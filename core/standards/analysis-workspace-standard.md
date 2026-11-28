@@ -30,7 +30,7 @@ roadmaps home.
 |---|---|
 | **Path** | The repo-root `analysis/` folder. Cross-cutting working material owned by no single module → sited at the root, parallel to the git-ignored `audit-output/` working dir. |
 | **Placement** | A registered in-repo working-state home that applies the folder-plus-README-tracked idiom of the instance-data placement standard (`core/standards/instance-data-placement-standard.md`). For this home: `analysis/README.md` is the only tracked file; every `<name>-YYYY-MM-DD/` subfolder is git-ignored by the `/analysis/*` and `!/analysis/README.md` pair; and the folder ships on clone, so no install or resolver step creates it. Operator-written analysis never enters git history. |
-| **Write path** | A session whose file tools reach the main checkout — a main session, or a spawned spoke launched without worktree isolation — writes a dated subfolder of the main checkout's workspace, `analysis/<sub>/…`, with the file-write tools (`Write`/`Edit`) or the shell, and **no hook bypass**. `BLOCK-DESTRUCTIVE-019` admits that shape from any working directory, as the registered-homes carve-out in `core/rules/git-workflow.md` § Primary Checkout Discipline states. The carve-out is enforced on the file-write channel; inside the workspace, in that exact shape, a write is permitted on any channel for a session whose file tools reach the main checkout, and the shell channel carries no guard. A spoke launched with worktree isolation writes the workspace on no channel: its folder reaches the workspace only through the launching session's promotion (§ 1.1, Spoke-run analysis). A write that any control refused is never re-attempted through the shell. The tracked `analysis/README.md` is **not** admitted and is edited from a worktree like any other tracked file. |
+| **Write path** | A session whose file tools reach the main checkout — a main session, or a spawned spoke launched without worktree isolation — writes a dated subfolder of the main checkout's workspace, `analysis/<sub>/…`, with the file-write tools (`Write`/`Edit`) or the shell, and **no hook bypass**. `BLOCK-DESTRUCTIVE-019` admits that shape from any working directory, as the registered-homes carve-out in `core/rules/git-workflow.md` § Primary Checkout Discipline states. The carve-out is enforced on the file-write channel; inside the workspace, in that exact shape, a write is permitted on any channel for a session whose file tools reach the main checkout, and the shell channel carries no guard. That is the platform's permission, and a guard of the harness narrows it for every spawned spoke: it refuses an Agent-tool subagent's file-tool write of a report file, such as a folder's `SUMMARY.md`, whatever the spoke's launch shape. So a spawned spoke that runs an audit mode writes its folder on no channel, in either shape: it returns the folder's files as text, and the main session that launched it writes them (§ 1.1, Spoke-run analysis). A write that any control refused is never re-attempted through the shell. The tracked `analysis/README.md` is **not** admitted and is edited from a worktree like any other tracked file. |
 
 **Scope boundary.** This workspace is for analysis **about the platform/repo** (release,
 backlog, platform audits/reviews/gap analyses). It is **not** for:
@@ -44,49 +44,58 @@ repository's in-repo homes admit only content about that repository.
 
 ### 1.1 Spoke-run analysis
 
-A spawned spoke that runs an audit mode gets its dated folder to the workspace according to
-the shape it was launched in. A spoke launched with worktree isolation writes the workspace
-on no channel. The harness confines its file-write tools to its own worktree, so the main
-checkout's workspace is out of its reach whatever the hook admits, and its folder reaches the
-workspace only through the launching session's promotion. A refusal there is reported, and
-never re-attempted through the shell.
+A spawned spoke that runs an audit mode writes its dated folder on no channel, in either
+launch shape. A guard of the harness, outside the platform, refuses an Agent-tool subagent's
+file-tool write of a report file, a folder's `SUMMARY.md` among them, whether the spoke runs in
+its own worktree or shares the launching session's working tree; its refusal asks the subagent
+to return its findings as text. That guard is a control, and its refusal attaches to the action
+rather than to the tool, so the spoke never reaches the same write through the shell, before a
+refusal or after one. The spoke returns the folder's files as text instead, and the main session
+that launched it, whose file tools reach the main checkout, writes them at the workspace.
 
-| Launch shape | Where the spoke writes the dated folder | How the folder reaches the workspace |
+| Step | Who | What |
 |---|---|---|
-| Without worktree isolation — the spoke shares the launching session's working tree | The workspace itself, `<OPERATOR_INSTANCE_ANALYSIS_PATH>/<name>-YYYY-MM-DD/`, with the file-write tools or the shell. The shared working tree carries its own git-ignored `analysis/`, which is not the workspace, so the spoke confirms that its target sits under the main checkout's root before it writes | It is already there |
-| With worktree isolation — the spoke runs in its own worktree | The same relative path inside its own worktree, `analysis/<name>-YYYY-MM-DD/`, with the file-write tools; the staged copy is git-ignored there too | The launching session promotes it into the workspace after the spoke returns and before anything removes the spoke's worktree, confirms the copy is byte-identical, then removes the staged copy |
+| Return | The spoke | Its final message to the launching session carries every file of the folder: each file's path relative to the folder, then that file's full content. Its public output comment carries none of that content (§ 6); it carries only the `Analysis output:` line below |
+| Write | The launching main session | Writes each returned file at `<OPERATOR_INSTANCE_ANALYSIS_PATH>/<name>-YYYY-MM-DD/<its relative path>` with the file-write tools, in the routing turn the spoke returns in, then confirms the folder by its listing, its file count against the count the spoke reported, and `git check-ignore` on its `SUMMARY.md` |
+| Hand-off | The operator | Receives, as a one-line copy command, any file the launching session cannot write in one write and any write a control refused. The launching session never writes such a file through the shell: a write that any control refused is never re-attempted through the shell |
 
-**Which shape an audit run takes.** A run that changes no tracked file, whose only durable
-output is the folder, is launched without isolation. A run that also changes a tracked file is
-launched with isolation, as its stage requires: an audit mode that overwrites its committed
-summary, or a content-modifying stage that runs an audit. The reason is survival. An isolated
-worktree that holds a tracked change is kept when the spoke returns. One whose only change is
-git-ignored content may be cleaned up at return, taking the staged folder with it.
+**Which shape an audit run takes.** The shape is decided by the run's tracked change alone; the
+folder's placement does not depend on it. A run that changes no tracked file is launched
+without isolation. A run that also changes a tracked file is launched with isolation, as its
+stage requires: an audit mode that overwrites its committed summary, or a content-modifying
+stage that runs an audit. An isolated worktree that holds a tracked change is kept when the
+spoke returns, so the change survives until it is committed or carried onto the release branch.
 
-**What protects a staged folder until it is promoted.** The release tooling's orphan-state
-sweep never removes a worktree that holds git-ignored files. A release hub that launches an
-isolated audit spoke records the promotion as an action item before the launch, and the item
-blocks the release's close until it is resolved. The steps are in the release-hub skill's
-spoke-launch reference, § Audit output. A hand-run `git worktree remove` deletes git-ignored
-files without `--force`, so a manual sweep checks for them first, as the git-workflow rule's
-sweep-deletion safety requires.
+**What protects the returned files until they are written.** They exist only in the spoke's
+final message, which the launching session holds, and nothing else carries a copy. A release
+hub that launches an audit spoke records the write as an action item before the launch, and
+writes the folder in the same routing turn as the return; the item blocks the release's close
+until it is resolved. A hub cut off before that write, whose resumed session no longer holds the
+spoke's final message, has nothing to write from: the item stays open and goes to the operator.
+The steps are in the release-hub skill's spoke-launch reference, § Audit output.
+
+**A folder left in a worktree.** A dated folder in a spoke's own `analysis/` is what a run left
+there with no brief, or against one: as much of the folder as the harness let through. It is
+git-ignored there. The release tooling's orphan-state sweep never removes a worktree that holds
+git-ignored files, and a hand-run `git worktree remove` deletes them without `--force`, so a
+manual sweep checks for them first, as the git-workflow rule's sweep-deletion safety requires.
 
 **What the spoke reports.** Every spoke briefed to run an audit mode ends its output with one
-line, whether or not it wrote anything:
+line, whether or not its run produced a folder:
 
-- `Analysis output: written — <OPERATOR_INSTANCE_ANALYSIS_PATH>/<folder>/ (<N> files)`
-- `Analysis output: staged — <the spoke's worktree path from the main checkout's root>/analysis/<folder>/ (<N> files)`
+- `Analysis output: returned (<N> files)`
 - `Analysis output: none — <reason>`
 
-**Counting runs.** A count of dated folders at the workspace sees every run written directly
-and every run whose promotion completed. For the runs a release hub launched with the
-audit-output clause, a run still awaiting promotion is counted by its open action item in the
+**Counting runs.** A count of dated folders at the workspace sees every run whose returned
+folder the launching session wrote. For the runs a release hub launched with the audit-output
+clause, a run whose folder is not yet written is counted by its open action item in the
 launching hub's run folder, so the workspace count plus those open items is the whole
 population of briefed runs. A run no brief predicted has no item until the hub finds its
 folder: at each spoke's return, and before the release close's orphan-state sweep, the hub
 lists the `analysis/` of every worktree its own spokes ran in, and a dated folder found there
-opens an item and is promoted. A count taken inside a worktree's own `analysis/` is not a
-count of runs.
+opens an item and is written at the workspace. A run no brief predicted whose writes the guard
+refused leaves no folder in any tree, and no count sees it. A count taken inside a worktree's
+own `analysis/` is not a count of runs.
 
 ## 2. Folder convention
 
