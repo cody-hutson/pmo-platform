@@ -55,7 +55,7 @@
 # ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/evals/results):
 #   grep -h '#N' <RESULTS>/{pipeline-event-log,calibration-data,iteration-log}.md
 #
-# Exit codes: 0 = success (rows may be 0), 1 = file missing / invalid args
+# Exit codes: 0 = success (rows may be 0), 1 = file missing / invalid args, 2/3 = the event-log path could not be resolved (core/deploy/lib-instance-path.sh refused it, its status passed through; 3 also when that resolver is missing)
 
 set -euo pipefail
 export PATH="/usr/bin:/bin"
@@ -91,12 +91,18 @@ REPO_ROOT="$( cd "$SCRIPT_DIR/../.." && pwd )"
 # so sourcing while $1 is still a flag would hand the library the caller's argv.
 # Fail-OPEN was considered and rejected: a silent fallback would restore the
 # duplicate resolution this change exists to remove, and hide it.
+# The missing-resolver exit is 3, not 1: 1 is this tool's "log file missing", which
+# the DORA and synthesis consumers read as a legitimate empty, so a reader that
+# could not resolve the log at all must never answer with it.
 INSTANCE_LIB="$REPO_ROOT/core/deploy/lib-instance-path.sh"
-[[ -r "$INSTANCE_LIB" ]] || { echo "ERROR: instance-path resolver missing at $INSTANCE_LIB" >&2; exit 1; }
+[[ -r "$INSTANCE_LIB" ]] || { echo "ERROR: instance-path resolver missing at $INSTANCE_LIB" >&2; exit 3; }
 # shellcheck source=/dev/null
 source "$INSTANCE_LIB" ""
 
-EVALS_RESULTS_PATH="$(pmo_evals_results_path)"
+# Captured, then checked, with this checkout named as --repo. The resolver's own
+# status (2 usage, 3 refusal) passes through unchanged and is never folded into this
+# tool's 1, for the same reason as above.
+EVALS_RESULTS_PATH="$(pmo_evals_results_path --repo "$REPO_ROOT")" || exit "$?"
 
 LOG_FILE="$EVALS_RESULTS_PATH/pipeline-event-log.md"
 
