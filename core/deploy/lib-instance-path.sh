@@ -723,18 +723,21 @@ pmo_analysis_path_for() {
 #      their result, override-derived included, passes the work-tree refusal.
 #
 # THE WORK-TREE REFUSAL runs no git process: a path is refused (3) when a component
-# of it is .git, or when walking from its first existing ancestor, made physical, up
-# to / finds a directory holding a .git entry of any type (a dangling link
-# included), a directory named .git, or a directory git's own layout calls a
-# repository (HEAD, objects/ and refs/). A symbolic link the walk meets is followed
-# to its final target first, so a link to a file, or a dangling link, is judged
-# where it leads. GIT_CEILING_DIRECTORIES, safe.directory and
-# GIT_DISCOVERY_ACROSS_FILESYSTEM cannot change the answer, because nothing asks git.
-# A path the walk cannot anchor is refused (3) as well, so the walk decides every
-# input and always ends: one that is not absolute (a relative override, or an
-# unexpanded ~/), and one whose first existing ancestor cannot be made physical (a
-# folder this user cannot traverse, or a link that cannot be followed to its end:
-# unreadable, or a cycle).
+# of it, or of the target of a link the walk follows, is .git, or when walking from
+# its first existing ancestor, made physical, up to / finds a directory holding a
+# .git entry of any type (a dangling link included), a directory named .git, or a
+# directory git's own layout calls a repository (HEAD, objects/ and refs/). A
+# symbolic link the walk meets is followed to its final target first, so a link to
+# a file, or a dangling link, is judged where it leads. A . or .. after a folder
+# that exists is resolved by the filesystem, never removed from the string as a
+# name. GIT_CEILING_DIRECTORIES, safe.directory and GIT_DISCOVERY_ACROSS_FILESYSTEM
+# cannot change the answer, because nothing asks git. A path the walk cannot anchor
+# is refused (3) as well, so the walk decides every input and always ends: one that
+# is not absolute (a relative override, or an unexpanded ~/); one with a . or ..
+# after a folder that does not exist or cannot be entered, in the path or in a
+# link's target (where it leads is known only once that folder is created); and one
+# whose first existing ancestor cannot be made physical (a folder this user cannot
+# traverse, or a link that cannot be followed to its end: unreadable, or a cycle).
 #
 # FAILURE CONTRACT. Exit 0: exactly one path and a newline on stdout, with no
 # trailing slash (a directory, except needles and roster, which are files). Exit 2
@@ -999,6 +1002,13 @@ _pmo_refuse_in_tree() {
     _a="$_p"
     while :; do
       while [[ -n "$_a" && "$_a" != "/" && ! -e "$_a" && ! -L "$_a" ]]; do
+        # A . or .. is never stripped as a name: after a folder that does not exist,
+        # or cannot be entered, the string does not say where the path leads.
+        case "${_a##*/}" in
+          .|..)
+            _pmo_lib_err "refused: the '${_a##*/}' in ${_a}, on the walk from ${_p}, follows a folder that does not exist or cannot be entered, so where the path leads, and whether it lies inside a git work tree, cannot be decided"
+            return 3 ;;
+        esac
         _n="${_a%/*}"
         if [[ -z "$_n" ]]; then _n="/"; fi
         if [[ "$_n" == "$_a" ]]; then
@@ -1026,6 +1036,12 @@ _pmo_refuse_in_tree() {
       case "$_t" in
         /*) _a="$_t" ;;
         *)  _a="${_a%/*}/${_t}" ;;
+      esac
+      # The target gets the input's .git component screen before the walk goes on.
+      case "/${_a}/" in
+        */.git/*)
+          _pmo_lib_err "refused: ${_p} is inside a git work tree or git directory (a .git path component of the link target ${_a}); a per-user home never lives in a repository, ignored or not"
+          return 3 ;;
       esac
     done
     if [[ -d "$_a" ]]; then

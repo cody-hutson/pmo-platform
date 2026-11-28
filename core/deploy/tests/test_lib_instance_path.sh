@@ -1218,6 +1218,46 @@ pin "8020-AC6 work-tree refusal: precondition — dangling-outside is a dangling
   "$([ -L "${FX}/rel/out/dangling-outside.txt" ] && [ ! -e "${FX}/rel/out/dangling-outside.txt" ] && echo ok)" "ok"
 RUN_B="${FX}/rel/cwd" chk "8020-AC6 work-tree refusal: control — a dangling symlink whose target lies outside every tree is returned, as given" 0 \
   "${FX}/rel/out/dangling-outside.txt" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/dangling-outside.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+# The walk decides where a path leads, not what its string says. A . or .. after a folder
+# that exists is resolved by the filesystem; one after a folder that does not exist yet
+# names no place until that folder is created (rel/out/missing/../../tree/open becomes a
+# folder inside the tree once a consumer creates it), so the walk refuses it rather than
+# strip it as a name. A string collapse is not the fix either: dirlink/.. leads into the
+# tree, though the collapsed string reads rel/out. A link's target gets the input's .git
+# component screen. Nothing here creates a fixture path through a . or .. component.
+ln -s "${FX}/rel/tree/open" "${FX}/rel/out/dirlink" \
+  && ln -s "${FX}/rel/out/missing/../../tree/open/x.txt" "${FX}/rel/out/dl-dotdot.txt" \
+  && ln -s "${FX}/rel/out/.git/needles.txt" "${FX}/rel/out/dl-gitcomp.txt" \
+  && ln -s "${FX}/rel/out/.github/needles.txt" "${FX}/rel/out/dl-github.txt"
+pin "8020-AC6 work-tree refusal: precondition — rel/out/missing does not exist, and rel/tree, marked by a .git file, holds open/" \
+  "$([ ! -e "${FX}/rel/out/missing" ] && [ ! -L "${FX}/rel/out/missing" ] && [ -d "${FX}/rel/tree/open" ] && [ -f "${FX}/rel/tree/.git" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a .. after a folder that does not exist, leading into a work tree, is refused" 3 \
+  "follows a folder that does not exist" XDG_DATA_HOME="${FX}/rel/out/missing/../../tree/open" pmo_leak_risk_path_for "${W}" home --home governed
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a .. after a folder that does not exist is refused even where it would lead outside every tree" 3 \
+  "follows a folder that does not exist" XDG_DATA_HOME="${FX}/rel/out/missing/.." pmo_leak_risk_path_for "${W}" home --home governed
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a . after a folder that does not exist is refused, never removed as a name" 3 \
+  "follows a folder that does not exist" XDG_DATA_HOME="${FX}/rel/out/missing/." pmo_leak_risk_path_for "${W}" home --home governed
+pin "8020-AC6 work-tree refusal: precondition — rel/tree/open/../../out is, physically, rel/out" \
+  "$(cd -P "${FX}/rel/tree/open/../../out" 2>/dev/null && pwd -P)" "${FX}/rel/out"
+RUN_B="${FX}/rel/cwd" chk "8020-AC6 work-tree refusal: control — a .. after an existing folder, through the tree's name and out of every tree, is returned, as given" 0 \
+  "${FX}/rel/tree/open/../../out/pmo-platform/pmo-private" XDG_DATA_HOME="${FX}/rel/tree/open/../../out" pmo_leak_risk_path_for "${W}" home --home governed
+pin "8020-AC6 work-tree refusal: precondition — dirlink is a link to a folder inside the work tree, so dirlink/.. is, physically, rel/tree" \
+  "$([ -L "${FX}/rel/out/dirlink" ] && [ "$(cd -P "${FX}/rel/out/dirlink/.." 2>/dev/null && pwd -P)" = "${FX}/rel/tree" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: control — a .. after a link to a folder inside a work tree is refused by the walk, not read as outside" 3 \
+  "inside a git work tree" XDG_DATA_HOME="${FX}/rel/out/dirlink/.." pmo_leak_risk_path_for "${W}" home --home governed
+pin "8020-AC6 work-tree refusal: precondition — dl-dotdot is a dangling link whose target has a .. after a folder that does not exist" \
+  "$([ -L "${FX}/rel/out/dl-dotdot.txt" ] && [ ! -e "${FX}/rel/out/dl-dotdot.txt" ] \
+      && [ "$(readlink "${FX}/rel/out/dl-dotdot.txt")" = "${FX}/rel/out/missing/../../tree/open/x.txt" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a dangling link whose target has a .. after a folder that does not exist is refused" 3 \
+  "follows a folder that does not exist" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/dl-dotdot.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+pin "8020-AC6 work-tree refusal: precondition — dl-gitcomp is a dangling link to a .git component under rel/out, which holds no .git entry" \
+  "$([ -L "${FX}/rel/out/dl-gitcomp.txt" ] && [ ! -e "${FX}/rel/out/dl-gitcomp.txt" ] && [ ! -e "${FX}/rel/out/.git" ] && [ ! -L "${FX}/rel/out/.git" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a dangling link whose target has a .git path component is refused" 3 \
+  "a .git path component of the link target" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/dl-gitcomp.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+pin "8020-AC6 work-tree refusal: precondition — dl-github is a dangling link to a .github component under rel/out, which holds neither" \
+  "$([ -L "${FX}/rel/out/dl-github.txt" ] && [ ! -e "${FX}/rel/out/dl-github.txt" ] && [ ! -e "${FX}/rel/out/.github" ] && [ ! -e "${FX}/rel/out/.git" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk "8020-AC6 work-tree refusal: control — a dangling link whose target has a .github component, outside every tree, is returned, as given" 0 \
+  "${FX}/rel/out/dl-github.txt" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/dl-github.txt" pmo_leak_risk_path_for "${W}" needles --home governed
 cfg 'governed_homes = "widget"' 'operator_instance_hub_state_path = "rel/hub"'
 chk_fail "8020-AC6 work-tree refusal: a relative governed working-state override is refused, not returned" 3 "is not an absolute path" \
   pmo_working_state_path_for "${W}" release-runs --repo "${W1}"
