@@ -1801,6 +1801,45 @@ for c8_t in compute-dora-metrics synthesize-release-learnings; do
   c8_ok=0; [ "${c8_rc}" != 0 ] && grep -q 'CQ-1' "${C8}/.st" && c8_ok=1
   report "8021-CD1 query status: MUTATION — ${c8_t} with one query_read_ok line deleted fails its CQ-1 arm" "${c8_ok}" "rc=${c8_rc}: $(tail -1 "${C8}/.st")"
 done
+# FM-E: with the resolver library missing, the query tool exits exactly 3 — never its 1 ("log
+# file missing"), which the consumers read as a legitimate empty — and DORA and synthesis die
+# naming that 3. Control: the same tree with that exit mutated to 1 reads as today's empty.
+C8_NOLIB="${C8}/trees/nolib"; C8OK=1
+c8_tree "${REPO_ROOT}" "${C8_NOLIB}" >/dev/null || C8OK=0
+c8_guard "${C8_NOLIB}/core/deploy/lib-instance-path.sh" && rm -f "${C8_NOLIB}/core/deploy/lib-instance-path.sh"
+pin "8021-CD1 query status: precondition — the tree holds the tools and no resolver library" \
+  "${C8OK}:$([ -e "${C8_NOLIB}/core/deploy/lib-instance-path.sh" ] && echo present)" "1:"
+c8_reset "${HOME}/Claude"
+c8_rc=0; c8_o="$( c8_clean_env; /bin/bash "$(c8_tool "${C8_NOLIB}" query-pipeline-event)" --count 2>"${C8}/.cerr" )" || c8_rc=$?
+c8_ok=1; [ "${c8_rc}" = 3 ] || c8_ok=0; [ -z "${c8_o}" ] || c8_ok=0
+case "$(cat "${C8}/.cerr")" in *"instance-path resolver missing"*) ;; *) c8_ok=0 ;; esac
+report "8021-CD1 query status: FM-E — with the resolver library missing the query tool exits exactly 3, naming it" "${c8_ok}" \
+  "rc=${c8_rc} out='${c8_o}' err='$(head -c 300 "${C8}/.cerr")'"
+for c8_t in compute-dora-metrics synthesize-release-learnings; do
+  c8_rc=0
+  case "${c8_t}" in
+    compute-dora-metrics) set -- --window-occasions 10 --json; c8_read="reading the deployment-status rows" ;;
+    *) set -- --mode per-release --version fx-rel; c8_read="reading the release-synthesis rows for fx-rel" ;;
+  esac
+  c8_o="$( c8_clean_env; /bin/bash "$(c8_tool "${C8_NOLIB}" "${c8_t}")" "$@" 2>"${C8}/.cerr" )" || c8_rc=$?
+  c8_ok=1; [ "${c8_rc}" = 1 ] || c8_ok=0; [ -z "${c8_o}" ] || c8_ok=0
+  case "$(cat "${C8}/.cerr")" in *"${C8_QTOK} ${c8_read}"*) ;; *) c8_ok=0 ;; esac
+  report "8021-CD1 query status: FM-E — ${c8_t} exits 1 naming the query tool's 3 when the resolver library is missing" "${c8_ok}" \
+    "rc=${c8_rc} out='${c8_o}' err='$(head -c 300 "${C8}/.cerr")'"
+  set --
+done
+c8_q="$(c8_tool "${C8_NOLIB}" query-pipeline-event)"
+# Written back in place, so the file keeps the executable bit its consumers check for.
+awk 'index($0, "instance-path resolver missing at") > 0 { sub(/exit 3;/, "exit 1;") } { print }' "${c8_q}" > "${c8_q}.m" \
+  && cat "${c8_q}.m" > "${c8_q}" && rm -f "${c8_q}.m"
+pin "8021-CD1 query status: MUTATION precondition — the missing-library exit now reads 1, on its one line" \
+  "$(grep -c -F 'resolver missing at $INSTANCE_LIB" >&2; exit 1; }' "${c8_q}"):$(grep -c -F 'resolver missing at $INSTANCE_LIB" >&2; exit 3; }' "${c8_q}")" "1:0"
+for c8_t in compute-dora-metrics:df=null synthesize-release-learnings:source-events=0; do
+  c8_v="$( c8_clean_env; c8_consumer "${C8_NOLIB}" "${c8_t%%:*}" )"
+  if [ "${c8_v}" = "${c8_t#*:}" ]; then report "8021-CD1 query status: MUTATION — with that exit at 1, ${c8_t%%:*} reads a missing library as today's empty (${c8_t#*:})" 1
+  else report "8021-CD1 query status: MUTATION — with that exit at 1, ${c8_t%%:*} reads a missing library as today's empty (${c8_t#*:})" 0 \
+    "got '${c8_v}' err='$(head -c 300 "${C8}/.cserr")'"; fi
+done
 
 # =====================================================================================
 printf '\n8021-PR2 discovery — the rollup'"'"'s last rung reads the platform repository name\n'
