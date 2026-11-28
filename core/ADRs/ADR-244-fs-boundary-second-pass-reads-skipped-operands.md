@@ -1,5 +1,5 @@
 ---
-title: ADR-242 — The filesystem-boundary guard reads, in a second add-only pass, the operands its token walk does not hand over
+title: ADR-244 — The filesystem-boundary guard reads, in a second add-only pass, the operands its token walk does not hand over
 status: Proposed
 date: 2026-11-28
 release: fs-boundary-judges-every-listed-verb-operand
@@ -13,11 +13,13 @@ source_observations:
   - "Inside a shell function, under set -euo pipefail without errtrace, a failing command exits the hook with status 1 and its ERR trap does not run, which a PreToolUse hook reads as non-blocking."
 ---
 
-# ADR-242 — The filesystem-boundary guard reads, in a second add-only pass, the operands its token walk does not hand over
+# ADR-244 — The filesystem-boundary guard reads, in a second add-only pass, the operands its token walk does not hand over
 
 ## Status
 
 **Proposed** — authored at Stage 6 Engineering from the Stage 5 design (revision 1). Ratification is recorded in this frontmatter's `status:` field and is never inferred from milestone closure.
+
+**Numbering provenance — `242 → 244`.** Held **ADR-242** branch-local; renumbered to **ADR-244** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 242. In-release citations that read "ADR-242" denote this record.
 
 ## Context
 
