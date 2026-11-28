@@ -333,8 +333,8 @@ Lint record (G4-06), from `release/tools/verify-release-plan.sh --ciac-lint` on 
 | #8020 | AC-12 | `grep -c -F "A4 structure" core/hooks/tests/git-pre-commit-pii-env-inputs.test.sh` at least 1 | group A is present; its positive rows fail against the guard as it stood before this release (Stage 7 runs them against `origin/main`'s guard) |
 | #8021 | AC-1 | `grep -c -F "CIAC-2 single resolution site" core/deploy/tests/test_lib_instance_path.sh` at least 1 | no listed tool builds a hub-state, event-log or register path itself |
 | #8021 | AC-2 | `grep -c -F "CIAC-1 switch-off parity" core/deploy/tests/test_lib_instance_path.sh` at least 1 | each tool's suite passes with no assertion weakened, and the before/after comparison is byte-identical on every rung |
-| #8021 | AC-3 | [DEFERRED — graded at Stage 7 by the switch-set fixture rows #8021's design places in core/deploy/tests/test_lib_instance_path.sh] | each tool reads and writes under the fixture's `/local-state/` |
-| #8021 | AC-4 | [DEFERRED — the 8021-CD1 arm lands with #8021's commits; graded at Stage 7 by that arm and each tool's self-test] | a refused event-log path makes the two consumers exit non-zero naming the read; output unchanged with the switch off |
+| #8021 | AC-3 | `grep -c -F "8021-AC3 switch set" core/deploy/tests/test_lib_instance_path.sh` at least 1 | the arm is present; each tool reads and writes under the fixture's `/local-state/`, every row with its switch-absent control (its run graded in install-tests and at Stage 7) |
+| #8021 | AC-4 | `grep -c -F "8021-CD1 query status" core/deploy/tests/test_lib_instance_path.sh` at least 1 | the arm is present; a refused event-log path makes the two consumers exit non-zero naming the read, output unchanged with the switch off, and each tool's CQ-1 self-test arm fails on a mutant |
 
 **Before/after comparison (constraint 1).** Each routed tool's path-resolution entry point runs at the base commit and at the head on byte-identical fixture inputs and is compared byte for byte, on the default tier and on one row per override rung the tool honors today. Its control perturbs one resolved path in a fixture copy of the resolver and must be caught; a comparison whose control also matches is a broken probe. It runs once at Stage 7 on a full clone.
 
@@ -344,7 +344,7 @@ Lint record (G4-06), from `release/tools/verify-release-plan.sh --ciac-lint` on 
 
 - **Branch and PR:** single branch `release/one-resolver-and-release-tool-routing`; Engineering Commit 0 is this file; ordered commits, #8020's slices then #8021's; one PR, opened in draft after Commit 0, merged once.
 - **Stage 7/8:** one spoke per card, parallel-eligible after Engineering.
-- **Stage 12:** a plain merge, in a quiet window (R5), with the schema `since` value restamped to the claimed version if the claim lands on a number other than the one authored (Collective Review fix package, R5 release item).
+- **Stage 12:** a plain merge, in a quiet window (R5), with the schema `since` value restamped to the claimed version if the claim lands on a number other than the one authored (Collective Review fix package, R5 release item). The same claim restamps `core/skills/finops-usage-extractor/SKILL.md`'s `version:` (authored `v5.15`, provisional, ruling D-4; `v5.15` is already a sibling's tag, so this restamp is expected) and rebuilds `packages/finops-usage-extractor.skill` and its `.sha256` with `core/deploy/tools/build-skill-packages.sh finops-usage-extractor` in the same change.
 - **Rollback:** a single-PR revert of the merge commit restores the resolver, template, schema, consumers and tools. No data moves while the switch is off, and no new file lands in the container. A hub that synced main between the merge and the revert runs the new code until it re-syncs. Tier **MODERATE**, rollback feasible. A switch flipped before its guard shipped would make rollback EXPENSIVE (data to move back), which is why it ships off.
 
 ## Quota Budget
@@ -417,6 +417,11 @@ Recorded on #9202: scope hard-locked through Stage 9 and Engineering authorized.
 | DEV-14 | 6 | **#8020 commit order.** The resolver suite (Change 8) landed after the decision record and the catalog rows (Changes 9 to 11), not before them, because its CIAC-3 arm requires all eight scanned surfaces to exist; an earlier commit of the suite would have been red at its own head. Content unchanged | Stage-6 spoke, Tier 1 |
 | DEV-15 | 6 | **#8020 test-design readings under the revision-1 text.** (a) Round 0's "no-origin same-name clone exits 3" row is re-derived under frozen interface v2's history rule: a same-name clone with no origin and shared root commits is designated (on), and identity that cannot be confirmed from history (a shallow clone) is the row that refuses; (b) the work-tree-refusal rows that assert no git process ran use `--home governed`, which needs no designation, while the embargoed in-tree row and the designation git-error row run real git; (c) the relative-`XDG_DATA_HOME` row runs with the config root unset, because with it set the D-ConfigRoot refusal answers first, as the 8020-D rows assert; (d) the schema check reads the multi-line JSON object the schema file uses; (e) the config-root workspace-root refusal (D-v1-WsRoot) is applied somewhat wider than the frozen text states: it also fires on a no-argument embargoed call with a non-empty switch, and it fires before designation could read "off". Both widenings fail closed and reach no normal path, since `PMO_PLATFORM_CONFIG_ROOT` is set only in sandboxes | Stage-6 spoke, Tier 1 |
 | DEV-16 | 6 | **Agent-side runs a control refused.** `core/deploy/tools/check-operator-toml-schema.sh` is in no form of the script-execution allowlist, so its parity verdict is graded by CI's repo-integrity run; the spoke read the same key-set parity directly (0 template-only, 0 schema-only keys). A full `deploy.sh --self-test` was not run (its writes could not be confirmed sandboxed); CI runs it | Stage-6 spoke, recorded |
+| DEV-17 | 6 | **#8021 commit grouping.** The routing card landed in five commits by route class, as the Stage-6 brief groups it, rather than the design's one commit per change: the four code-routed tools; the event-log writer and reader (with FM-E); the DORA and synthesis status checks with the three consumer headers; the skill file and its package pair; the resolver suite. Content unchanged | Stage-6 spoke, Tier 1 |
+| DEV-18 | 6 | **#8021 recorded readings of the design text.** (a) The producer's self-test gains the empty config-root folder its Change 3 says to create, with a two-line comment, so its self-test diff is the six T7–T9 prefixes plus those three added lines; no assertion changed. (b) The skill's roll-up sentence says the checkout is needed when *either* `FINOPS_*` override is unset (the design text read "neither … set"): discovery runs whenever one default is needed, so the sentence states the code's condition. (c) The FM-3 hub-state run-key sentinel is not planted: no #8021 arm writes hub state (the close-out, integrity and roll-up arms only read it), so it would have no writer to catch; the nonce is carried by every payload this card writes (the switch-set append and its control, the refusal-row append, the register triple's ids, the roll-up store's session ids), and the resolver card's name scan over live hub state stays. (d) The refusal rows use the invocation whose switch-absent control can exit 0 on fixtures alone: the integrity check's `--version`, the writer's `--dry-run` for its control, and the consumer log planted at the default for the reader's and the three consumers' controls | Stage-6 spoke, Tier 1 |
+| DEV-19 | 6 | **#8021 runs a control refused, and what ran instead.** The session's worktree-isolation guard refuses any command that sets `HOME`, so each tool's own `--self-test` ran with the config root at an empty fixture folder, both XDG bases and `TMPDIR` at fixture folders and every direct override unset, `HOME` live — the design's P2a form; the resolver suite, which sets `HOME` itself, is fixture-only end to end. `core/deploy/tests/test_version_stamping.sh` is in no allowlisted invocation form (BLOCK-DESTRUCTIVE-022), and `test_instance_path_roundtrip.sh` and `test_check19_event_log_integrity.sh` were not run (the resolver card's DEV-13 reading); the install-tests job runs all three. The `test-run` event is handed to the hub as a payload, not emitted (AI-002, R13) | Stage-6 spoke, recorded |
+| DEV-20 | 6 | **Per-issue rows for #8021's third and fourth criteria.** The two `[DEFERRED …]` method cells became label-presence probes now that the `8021-AC3 switch set` and `8021-CD1 query status` arms have landed, the same form as every other row | Stage-6 spoke, Tier 1 |
+| DEV-21 | 6 | **Skill version slot.** `core/skills/finops-usage-extractor/SKILL.md` is authored `version: v5.15`, as the design and brief state, although `v5.15` is already the sibling release's tag on `main`. The Stage-12 claim restamps it and rebuilds the package pair (§ Delivery Strategy · Rollback Strategy); the roll-up stamps `generator_version` from that field, so the store's `meta` follows the restamp with no further edit | Stage-6 spoke, recorded |
 
 ## Verification Evidence
 
@@ -438,4 +443,65 @@ Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree. Ev
 - ADR index: N/A for `release/ADRs/` — this release adds no record there (ADR-243 is under `core/ADRs/`, whose index is curated).
 - `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — #8020's 12 per-issue rows PASS; CIAC-3 and CIAC-4 PASS; CIAC-1 and CIAC-2 and #8021's two label rows read short until #8021's arms land (expected); fcm-delivery PASS; provenance-survival PASS.
 
+### #8021 (Stage 6, head `75d65939`)
+
+Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree. Every arm of the resolver suite ran inside its fixture root; each tool's own self-test ran with the config root, both XDG bases and `TMPDIR` at fixture folders and every direct override unset (DEV-19); nothing live was written.
+
+- **Criterion 1 (no listed tool builds or reads a home itself).** `CIAC-2 single resolution site` in `core/deploy/tests/test_lib_instance_path.sh`: (a) 0 leaf lines outside the six declared regions over the nine tools, exactly 1 inside the roll-up's store arm, all six regions found once; (e) 0 override-key reads outside the regions in the four code-routed tools; (b) 0 swallow idioms; (c) each of the eight call sites counted once; (h) all twelve capture lines carry their check; (f) the five key rows FOLLOW. Every scan's planted control fired (a leaf outside the region 1, inside 0, a comment 0; a key read 1; an idiom 1; an unchecked capture 1; an inline register folder reads SPELLS).
+- **Criterion 2 (switch unset: no assertion weakened; paths and output byte-identical).** `CIAC-1 switch-off parity`: 75 path rows and the functional cases pass against their literals; the perturbed resolver is missed by all nine tools. The Stage-7 comparison, run here on the merge base `7499df9f` and this head: `--ciac1-dump` byte-identical (92 lines, `cmp` 0); the perturbed head dump differs (`cmp` 1, 60 lines); `--ciac2-follow` reads 5 SPELLS on the base (close-out, integrity and roll-up hub state, the register folder, the roll-up event log) and 0 on the head. Self-tests, each rc 0: close-out (TK-1 at floor 3), integrity (84/84), the register producer (64 assertions), the event-log writer, cycle-time, DORA and synthesis (their CQ-1 arms over 2 and 3 reads), the roll-up, and the estimate and report parity self-tests (SE-1 and SM-1, 6/6 helpers byte-identical). External suites run here: `test_corpus_home_tolerance.sh`, `test_plan_status_terminal_transition.sh` (23/0), `test_verify_release_plan.sh` (645/0); the three named in DEV-19 run in install-tests. The two recorded output deltas stand: the deployed roll-up's exit 2 with no checkout (D-3, pinned by `8021-PR2`) and the store's `meta.generator_version` (FM-6; the roll-up projection excludes `meta`).
+- **Criterion 3 (switch set: reads and writes under the fixture's `/local-state/`).** `8021-AC3 switch set`: all nine tools, each row with its switch-absent control, plus the CD-4 row outside every work tree (five tools refuse, the precondition asserted).
+- **Criterion 4 (a refused read is not "no events").** `8021-CD1 query status`: the DORA and synthesis tools exit 1 naming the read with no report; with the switch absent and no log they report today's empty; each tool's CQ-1 arm passes, and a mutant with one check deleted fails it.
+- **The suite:** `bash core/deploy/tests/test_lib_instance_path.sh` — 491 PASS, 0 FAIL (bash 3.2.57), the resolver card's 282 included; its containment block now covers 259 ledger values, and the switch-set event log carries the run's nonce (the FM-3 sensitivity arm).
+- `python3 core/deploy/tools/build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0. `bash core/deploy/deploy.sh --check-package-freshness` — 55 rostered packages content-fresh; `--skills-for-paths` over the changed paths names `finops-usage-extractor` only.
+- `release/tools/verify-release-plan.sh --stage4-comment <the Stage-4 plan comment>` on this file — 26 PASS, 0 FAIL, 1 SKIP: all 16 per-issue rows and the four CIAC rows pass; FCM-COVERAGE reads SKIP (`fcm-rows-uninterpreted:2`, two paths the matrix section names in prose with no intent marker; the matrix itself is unchanged by this card). `--ciac-lint`: declared=4 parsed=4 clean=4 flagged=0.
+- ADR index: N/A — this release adds no record under `release/ADRs/`.
+
 Later slices append their verification under this heading.
+
+## Change Description
+
+(Authored by the last Stage 6 Engineering spoke per `release/governance/RELEASE_PROTOCOL.md` § Change Description Protocol, once both cards' commits had landed on this branch. Operator-facing, pre-merge.)
+
+### Outcome
+
+`core/deploy/lib-instance-path.sh` now has one resolver per data class — working state per repository, working state install-scoped, and leak-risk — behind a per-repository switch, `operator.toml [adapters] governed_homes`, that ships empty. With the switch empty every resolver returns today's path by today's rungs and runs no git process. The nine release tools that read or write hub state, the pipeline event log or the close-out registers now take those paths from it, each keeping its own override order, so the later cutover of a repository changes one switch value and no tool.
+
+### Issues resolved
+
+| # | Outcome (one line) | Status |
+|---|---|---|
+| #8020 | The class resolvers, the run-class argument, the designated-main-checkout rule, the work-tree refusal and the shipped-off switch; ADR-243 records the contract; `deploy.sh`'s two event-log reads and the PII guard's anchored read hardened against the new failure contract | DONE |
+| #8021 | The close-out tool, the integrity check, the register producer and the usage roll-up route through the resolver; the event-log writer and reader name their repository and the reader passes a refusal through; the DORA and synthesis tools check the query tool's own status; the resolver suite grades all nine tools | DONE |
+
+### Key decisions
+
+Every verdict below is recorded in § Operator Decisions — rendered and § Deviation Log.
+
+- **D-ResolverScope (A):** the resolver card carries the full resolver assignment ADR-231 and the placement standard give it.
+- **D-FinopsStoreArm (A):** the usage-store paths are out of this release (follow-up FU-1); only hub-state, event-log and register paths are routed.
+- **D-ConfigRoot (D):** the switch and the governed arm read through the config root; today's arm keeps reading the operator's own `operator.toml`.
+- **CD-2 / CD-3 / CD-4:** a family-wide relocation is refused, not dropped, on the governed arm; the run-class record is a reserved, fail-closed contract; a run-scoped member names its repository once the switch is non-empty.
+- **D-RepoSource (ii):** each run-scoped release tool names its own checkout; the target-checkout swap is a Stage-5 input to the platform-flip card (FU-5).
+- **D-1:** the close-out tool's key-read floor moves from 4 to 3 with the population this release shrinks; no assertion is weakened.
+- **D-3 / D-4:** a deployed roll-up with no discoverable checkout now exits 2; the usage skill's version is bumped and restamped at the Stage-12 claim.
+- **Size:** the resolver card stays L with the rubric deviation recorded (DEV-11).
+
+### Reversibility
+
+**MODERATE — HIGH confidence.** A single-PR revert of the merge commit restores the resolver, the configuration declaration, the hardened consumers and the nine tools. No data moves while the switch is empty, and no new file lands in the out-of-tree container; the claimed version tag is retained and recorded, never deleted.
+
+### Downstream impact
+
+- Five later cards bind to frozen interface v2 through ADR-243: consumer routing (#8025), home provisioning (#8027), migration dual-read (#8030), the leak-risk migration and run-class helper (#8032), and external targets (#8037). The wave-3 conformance card (#8026) may absorb the CIAC-2 scan.
+- Two output changes with the switch empty, both recorded: a deployed roll-up that finds no platform checkout exits 2 instead of resolving the container default (D-3); the roll-up store's `meta.generator_version` follows the skill version (FM-6). The release note's behavior-change line carries the first.
+- The DORA and synthesis tools now fail loudly on an event log the query tool could not read; with the switch empty that cannot happen, and their output is unchanged.
+- At Stage 12: the schema `since` value, the usage skill's `version:` and its package pair are restamped to the claimed version (`v5.15` is already a sibling's tag), and ADR-243's slug tokens are stamped.
+- Carried forward: FU-1 to FU-5 in § Release follow-ups.
+- No repository is listed in the switch by this release; each repository's entry is added by its own cutover change.
+
+### Cross-references
+
+- Release plan: this file, top section.
+- Milestone: `one-resolver-and-release-tool-routing` (milestone 451).
+- Decision record: `core/ADRs/ADR-243-class-homes-switch-and-designation.md`.
+- User-facing release notes: authored at Stage 13 Close per the release-notes standard.
