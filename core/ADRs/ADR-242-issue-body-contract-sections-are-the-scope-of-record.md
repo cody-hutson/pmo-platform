@@ -20,7 +20,7 @@ source_observations:
 
 **Accepted** — operator-ratified at the `issue-body-is-the-scope-of-record` Stage 13 Close ratification beat (Phase A13), 2026-11-28, as one record of a decision rendered per record; Gate 13 row G-CL9 reads it on `main`. Authored at Stage 6 of that release from its Stage 5 design as `Proposed`. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
-**Numbering provenance.** This record was authored at the next-free number computed from the mainline anchor. An ADR number is allocated at authorship but claimed at merge; should the mainline claim this number first, the renumbering tool moves this record at merge time and appends one provenance note here per hop. Citations use the slug token `ADR-242`, which resolves at the claim.
+**Numbering provenance.** This record was authored at the next-free number computed from the mainline anchor. An ADR number is allocated at authorship but claimed at merge; should the mainline claim this number first, the renumbering tool moves this record at merge time and appends one provenance note here per hop. Citations used the record's slug token, which carries no number and resolved to `ADR-242` at the claim.
 
 This decision is extended or reversed only by a successor ADR, never by an in-place edit of this record.
 
