@@ -2070,7 +2070,6 @@ fsbp_report() {
     esac
   done < "$1"
 }
-# fsbp-table.sh — provisional corpus (pre/post to be measured). Sourced after fsbp-lib.sh.
 # class 1 — after a redirection operator that carries an ampersand
 fsbp_form 'FSB-POS1-dupout|rd|a|P|a|a|-|@V@ @A@>&2 @X@@Z@'
 fsbp_form 'FSB-POS1-dupfd|st|a|P|a|a|-|@V@ @A@2>&1 @X@@Z@'
