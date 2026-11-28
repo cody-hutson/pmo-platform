@@ -113,22 +113,27 @@ source "$INSTANCE_LIB" ""
 # The SAME resolver the writer and the reader use. A validator that resolved the
 # path itself could validate a file the writer never writes — the exact drift
 # that put a reader and its writer in different directories until #5634.
-EVALS_RESULTS_PATH="$(pmo_evals_results_path)"
+# Captured, then checked: a refusal stops the validator (exit 2) rather than
+# composing a root-anchored log path. This checkout is named as --repo.
+EVALS_RESULTS_PATH="$(pmo_evals_results_path --repo "$REPO_ROOT")" \
+  || { echo "ERROR: event-log directory unresolvable — core/deploy/lib-instance-path.sh refused member event-log" >&2; exit 2; }
 LOG_FILE="$EVALS_RESULTS_PATH/pipeline-event-log.md"
 WRITE_LOG="$EVALS_RESULTS_PATH/pipeline-event-log-write.log"
 
-# Hub-state root, resolved on the ladder automated-closeout.sh already publishes:
-#   $HUB_STATE_PATH -> operator.toml operator_instance_hub_state_path
-#                   -> $PMO_INSTANCE_PATH (inherited) -> the rooted default.
-# The optional-key grep is guarded because a no-match `grep` under `pipefail`
-# would abort at LOAD time, before argument parsing — a silent total failure of
-# the tool caused by the ABSENCE of an optional config key.
+# Hub-state root: $HUB_STATE_PATH, else core/deploy/lib-instance-path.sh
+# pmo_working_state_path, member release-runs (the no-argument form), with this
+# checkout named as --repo. With the class-home switch off that arm is this tool's
+# ladder: operator.toml operator_instance_hub_state_path -> $PMO_INSTANCE_PATH ->
+# the ${CLAUDE_WORKSPACE_ROOT:-$HOME/Claude}-rooted default. $WORKSPACE_ROOT and the
+# operator.toml claude_workspace_root key are NOT honored here, unlike
+# automated-closeout.sh's ladder. Captured, then checked. Both defaults are
+# resolved at load, before argument parsing, so a resolver refusal also stops
+# --help and --self-test; with the switch empty these calls cannot refuse.
 HUB_STATE_PATH="${HUB_STATE_PATH:-}"
-if [[ -z "$HUB_STATE_PATH" ]] && [[ -r "${HOME}/.config/pmo-platform/operator.toml" ]]; then
-  _hs=$(/usr/bin/grep -m1 -E '^operator_instance_hub_state_path' "${HOME}/.config/pmo-platform/operator.toml" 2>/dev/null | /usr/bin/awk -F= '{gsub(/[" ]/,"",$2); print $2}' || true)
-  [[ -n "$_hs" ]] && HUB_STATE_PATH="$_hs"
+if [[ -z "$HUB_STATE_PATH" ]]; then
+  HUB_STATE_PATH="$(pmo_working_state_path release-runs --repo "$REPO_ROOT")" \
+    || { echo "ERROR: hub-state root unresolvable — core/deploy/lib-instance-path.sh refused member release-runs" >&2; exit 2; }
 fi
-HUB_STATE_PATH="${HUB_STATE_PATH:-$(pmo_instance_path)/hub-state}"
 
 die() { echo "ERROR: $*" >&2; exit "${2:-2}"; }
 
