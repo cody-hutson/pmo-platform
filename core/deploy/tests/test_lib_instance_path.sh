@@ -1093,6 +1093,13 @@ PMO_INSTANCE_PATH="${FX}/p" chk_fail "8020-AC4 embargoed run: a set PMO_INSTANCE
   pmo_working_state_path_for "${W}" release-runs --run-class leak-risk --repo "${W1}"
 XDG_DATA_HOME="" chk_fail "8020-AC4 embargoed run: a sandboxed config root with no XDG_DATA_HOME is refused" 3 "sandboxed config root without XDG_DATA_HOME" \
   pmo_working_state_path_for "${W}" release-runs --run-class leak-risk --repo "${W1}"
+# The embargoed arm's relocation rule: PMO_INSTANCE_PATH refused for every run-scoped member,
+# WORKSPACE_ROOT never read — the no-argument event-log form, the switch empty.
+cfg_clear
+PMO_INSTANCE_PATH="${FX}/p" chk_fail "8020-AC4 embargoed run: a set PMO_INSTANCE_PATH is refused for event-log too" 3 "PMO_INSTANCE_PATH" \
+  pmo_working_state_path event-log --repo "${W1}" --run-class leak-risk
+WORKSPACE_ROOT="${FX}/wr" chk "8020-AC4 embargoed run: control — WORKSPACE_ROOT is not read there, and the same call resolves" 0 "${EMB}/event-log" \
+  pmo_working_state_path event-log --repo "${W1}" --run-class leak-risk
 
 # =====================================================================================
 printf '\n8020-AC6 work-tree refusal — a filesystem walk; git is never asked\n'
