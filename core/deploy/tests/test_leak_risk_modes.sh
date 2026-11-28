@@ -35,6 +35,9 @@
 #   Part I — a real install on a sandbox copy of this checkout (Darwin)
 #   Part U — real updates and dry runs on the same sandbox (Darwin)
 #   Part S — `update.sh --surfaces-only` runs no mode pass (Darwin)
+#   Part R — a re-run of the installer over the installed sandbox takes the re-bootstrap
+#            flow and sets a loosened member; a mutant without that flow's call leaves
+#            it loose (Darwin)
 #   Part P — opt-in: the pass timed on a tree the size of the largest live S-40 copy,
 #            only when T8024_MEASURE_FILES is set to a file count
 #
@@ -641,7 +644,7 @@ done
 # =========================================================================== #
 if [ "${IS_DARWIN}" -ne 1 ]; then
   printf '\nParts I, U, S. Real install and update\n'
-  skip "T8024-I*, T8024-U*, T8024-S1" "setup-workspace.sh is Darwin-only"
+  skip "T8024-I*, T8024-U*, T8024-S1, T8024-R*" "setup-workspace.sh is Darwin-only"
 else
   printf '\nPart I. A real install on a sandbox copy\n'
   WS="${SBX}/ws"
@@ -855,6 +858,49 @@ TOML
   vout="$(validate)"
   report "T8024-I8: validate-install A11 PASSes once every member is at the policy" \
     "$(grep -qE '^\[A11\] PASS' <<<"${vout}" && echo 1 || echo 0)" "A11: $(grep -m1 '^\[A11\]' <<<"${vout}")"
+
+  printf '\nPart R. A re-run of the installer: the re-bootstrap flow\n'
+  # The re-bootstrap flow is the one an existing operator takes, and its leak-risk pass is
+  # the installer's second call site; Part I reaches only the first. The mutant runs first
+  # and must leave a loosened member loose; the real installer then sets it.
+  # mutate_rebootstrap <script> <copy> — drop the pass from rebootstrap() only; prints how
+  # many calls that function held.
+  mutate_rebootstrap() {
+    python3 - "$1" "$2" <<'PY'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+start = t.find("\nrebootstrap() {\n")
+end = t.find("\n}\n", start + 1) if start >= 0 else -1
+call = "\n  apply_leak_risk_modes\n"
+body = t[start:end] if start >= 0 and end >= 0 else ""
+print(body.count(call))
+open(sys.argv[2], "w", encoding="utf-8").write(t[:start] + body.replace(call, "\n") + t[end:] if body else t)
+PY
+  }
+  chmod 644 "${P09}"
+  expect_mode "T8024-R0 control: before the re-runs S-09 is loosened to 644" "${P09}" 644
+  RMUT="${SBX}/mut-rebootstrap.sh"
+  n="$(mutate_rebootstrap "${SETUP}" "${RMUT}")"
+  if [ "${n}" = "1" ]; then
+    rmout="$(bash "${RMUT}" --source-repo "${SRC}" --workspace-root "${WS}" --config-root "${CFG}" < <(yes "") 2>&1)"
+    report "T8024-R1 sensitivity: the mutant re-run takes the re-bootstrap flow" \
+      "$(has_line "${rmout}" "RE-BOOTSTRAP flow" && ! has_line "${rmout}" "FRESH-INSTALL flow" && echo 1 || echo 0)" \
+      "tail: $(tail -3 <<<"${rmout}" | tr '\n' '|')"
+    expect_mode "T8024-R1 sensitivity: without the re-bootstrap call S-09 stays at 644" "${P09}" 644
+  else
+    report "T8024-R1 sensitivity: the call is found once in rebootstrap()" 0 "found ${n} times"
+  fi
+  t0=${SECONDS}
+  rout="$("${SETUP}" --source-repo "${SRC}" --workspace-root "${WS}" --config-root "${CFG}" < <(yes "") 2>&1)"
+  rrc=$?
+  printf '  (re-bootstrap: %ss)\n' "$((SECONDS - t0))"
+  report "T8024-R1: the re-run takes the re-bootstrap flow" \
+    "$(has_line "${rout}" "RE-BOOTSTRAP flow" && ! has_line "${rout}" "FRESH-INSTALL flow" && echo 1 || echo 0)" \
+    "tail: $(tail -3 <<<"${rout}" | tr '\n' '|')"
+  report "T8024-R1: the re-run exits 0 (exit ${rrc})" "$([ "${rrc}" -eq 0 ] && echo 1 || echo 0)"
+  expect_mode "T8024-R1: S-09 loosened to 0644 reads 600 after the re-run" "${P09}" 600
+  report "T8024-R1: the re-run's log names it" \
+    "$(has_line "${rout}" "LEAK-RISK-MODE: S-09 ${P09} 644 -> 600" && echo 1 || echo 0)"
 fi
 
 # =========================================================================== #
