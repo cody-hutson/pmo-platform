@@ -729,8 +729,35 @@ CFG="${PMO_PLATFORM_CONFIG_ROOT}/operator.toml"
 : > "${FX}/ledger"
 cfg() { printf '%s\n' "$@" > "${CFG}"; }        # the fixture config root's operator.toml (also HOME's)
 cfg_clear() { : > "${CFG}"; }
-# run_r <cmd...> -> OUT, RC, ERR
-run_r() { OUT="$("$@" 2>"${FX}/.err")"; RC=$?; ERR="$(cat "${FX}/.err")"; }
+# run_r <cmd...> -> OUT, RC, ERR. With RUN_B set, the call runs bounded instead (run_b).
+run_r() {
+  if [ -n "${RUN_B:-}" ]; then run_b "${RUN_B}" "$@"; return 0; fi
+  OUT="$("$@" 2>"${FX}/.err")"; RC=$?; ERR="$(cat "${FX}/.err")"
+}
+# run_b <cwd> [NAME=value ...] <fn> [args...] -> OUT, RC, ERR — the resolver function in a
+# child bash that sources the library, run from <cwd> (which must lie under the fixture
+# root) with the leading assignments exported, under a watchdog of RUN_B_TICKS tenths of a
+# second (default 100). A call that never returns fails its row with RC "stopped" rather
+# than hanging the suite.
+run_b() {
+  local cwd="$1" pid n=0; shift
+  case "${cwd}" in "${FX}"/*) ;; *) OUT=""; RC=refused; ERR="run_b: ${cwd} is outside the fixture root"; return 0 ;; esac
+  (
+    cd "${cwd}" || exit 96
+    while [ $# -gt 0 ]; do case "$1" in [A-Z_]*=*) export "$1"; shift ;; *) break ;; esac; done
+    exec "${BASH32}" -c '. "$1"; shift; "$@"' _ "${LIB}" "$@"
+  ) > "${FX}/.bout" 2>"${FX}/.err" &
+  pid=$!
+  while kill -0 "${pid}" 2>/dev/null; do
+    if [ "${n}" -ge "${RUN_B_TICKS:-100}" ]; then
+      kill -9 "${pid}" 2>/dev/null; wait "${pid}" 2>/dev/null
+      RC=stopped; OUT="$(cat "${FX}/.bout")"; ERR="$(cat "${FX}/.err")"; return 0
+    fi
+    sleep 0.1; n=$((n + 1))
+  done
+  RC=0; wait "${pid}" || RC=$?
+  OUT="$(cat "${FX}/.bout")"; ERR="$(cat "${FX}/.err")"
+}
 MODE=report; MISS=0
 # chk <label> <want-rc> <want-out> <cmd...>
 chk() {
@@ -1102,6 +1129,46 @@ chk_fail "8020-AC6 work-tree refusal: designation's git error (a .git file point
 cfg_clear
 PMO_INSTANCE_PATH="${W}/widget/inst" chk "8020-AC6 work-tree refusal: control — switch off, an in-tree PMO_INSTANCE_PATH is today's path, untouched" 0 \
   "${W}/widget/inst" pmo_leak_risk_path_for "${W}" home
+# A path the walk cannot anchor: a relative override, and an ancestor that cannot be made
+# physical. Each row runs bounded (run_b) from a folder under the fixture root, so a walk
+# that never ends fails its row instead of hanging the suite; the first row is the
+# watchdog's own sensitivity arm.
+fx_mkdir "${FX}/rel/cwd" && fx_mkdir "${FX}/rel/out" && fx_mkdir "${FX}/rel/tree/open" && fx_mkdir "${FX}/rel/tree/locked" \
+  && printf 'gitdir: /nonexistent\n' > "${FX}/rel/tree/.git" && : > "${FX}/rel/tree/open/needles.txt"
+RUN_B_TICKS=10 run_b "${FX}/rel/cwd" eval 'while :; do :; done'
+pin "8020-AC6 work-tree refusal: SENSITIVITY — the bounded runner stops a call that never returns" "${RC}" "stopped"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a relative needles override that does not exist is refused, not walked forever" 3 \
+  "is not an absolute path" PMO_LOCALIZED_NEEDLES=rel-needles.txt pmo_leak_risk_path_for "${W}" needles --home governed
+RUN_B="${FX}/rel/cwd" chk "8020-AC6 work-tree refusal: control — the needles override, absolute and outside every tree, resolves" 0 \
+  "${FX}/rel/out/needles.txt" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/needles.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a relative roster override that does not exist is refused, not walked forever" 3 \
+  "is not an absolute path" PMO_PEOPLE_ROSTER=rel-roster.yaml pmo_leak_risk_path_for "${W}" roster --home governed
+RUN_B="${FX}/rel/cwd" chk "8020-AC6 work-tree refusal: control — the roster override, absolute and outside every tree, resolves" 0 \
+  "${FX}/rel/out/roster.yaml" PMO_PEOPLE_ROSTER="${FX}/rel/out/roster.yaml" pmo_leak_risk_path_for "${W}" roster --home governed
+cfg 'operator_instance_finops_store_path = "~/finops"'
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: an unexpanded ~/ usage-store override is refused, not walked forever" 3 \
+  "is not an absolute path" pmo_install_state_path_for "${W}" usage-store --home governed
+cfg "operator_instance_finops_store_path = \"${FX}/rel/out/finops\""
+RUN_B="${FX}/rel/cwd" chk "8020-AC6 work-tree refusal: control — the usage-store override, absolute and outside every tree, resolves" 0 \
+  "${FX}/rel/out/finops" pmo_install_state_path_for "${W}" usage-store --home governed
+cfg_clear
+RUN_B="${FX}/rel/tree/open" chk_fail "8020-AC6 work-tree refusal: a relative needles override that exists inside a work tree is refused, not returned bare" 3 \
+  "is not an absolute path" PMO_LOCALIZED_NEEDLES=needles.txt pmo_leak_risk_path_for "${W}" needles --home governed
+RUN_B="${FX}/rel/tree/open" chk_fail "8020-AC6 work-tree refusal: control — the same file named absolutely is refused as inside the work tree" 3 \
+  "inside a git work tree" PMO_LOCALIZED_NEEDLES="${FX}/rel/tree/open/needles.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+chmod 000 "${FX}/rel/tree/locked"
+pin "8020-AC6 work-tree refusal: precondition — this user cannot enter the mode-000 folder" "$( (cd "${FX}/rel/tree/locked") 2>/dev/null && echo entered)" ""
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: an untraversable first existing ancestor inside a work tree is refused, not passed" 3 \
+  "cannot be made physical" XDG_DATA_HOME="${FX}/rel/tree/locked/sub" pmo_leak_risk_path_for "${W}" home --home governed
+chmod 700 "${FX}/rel/tree/locked"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: control — the traversable sibling inside the same work tree is refused by the walk" 3 \
+  "inside a git work tree" XDG_DATA_HOME="${FX}/rel/tree/open/sub" pmo_leak_risk_path_for "${W}" home --home governed
+cfg 'governed_homes = "widget"' 'operator_instance_hub_state_path = "rel/hub"'
+chk_fail "8020-AC6 work-tree refusal: a relative governed working-state override is refused, not returned" 3 "is not an absolute path" \
+  pmo_working_state_path_for "${W}" release-runs --repo "${W1}"
+cfg 'governed_homes = "widget"' "operator_instance_hub_state_path = \"${FX}/T\""
+chk "8020-AC6 work-tree refusal: control — the same override, absolute, is returned" 0 "${FX}/T" pmo_working_state_path_for "${W}" release-runs --repo "${W1}"
+cfg_clear
 
 # =====================================================================================
 printf '\n8020-AC7 designated main checkout — one rule, a relocated checkout\n'

@@ -710,7 +710,8 @@ pmo_analysis_path_for() {
 #   7. Designate. Off, and no --home governed: today's arm.
 #   8. The governed arm. A set family-wide relocation the member's today arm honors
 #      (the "refused" column) is 3, naming it. The member's override, if set, wins
-#      (one set per member, the union of its forms, read through the config root).
+#      (one set per member, the union of its forms, read through the config root);
+#      a working-state override that is not an absolute path is 3, never returned.
 #      Otherwise working state is <D>/local-state/<sub> (or <D>/analysis), and that
 #      base folder must exist (3 otherwise: a listed repository with no home fails
 #      loud rather than falling back); per-user classes take their class home,
@@ -724,6 +725,10 @@ pmo_analysis_path_for() {
 # included), a directory named .git, or a directory git's own layout calls a
 # repository (HEAD, objects/ and refs/). GIT_CEILING_DIRECTORIES, safe.directory and
 # GIT_DISCOVERY_ACROSS_FILESYSTEM cannot change the answer, because nothing asks git.
+# A path the walk cannot anchor is refused (3) as well, so the walk decides every
+# input and always ends: one that is not absolute (a relative override, or an
+# unexpanded ~/), and one whose first existing ancestor cannot be made physical (a
+# folder this user cannot traverse).
 #
 # FAILURE CONTRACT. Exit 0: exactly one path and a newline on stdout, with no
 # trailing slash (a directory, except needles and roster, which are files). Exit 2
@@ -974,15 +979,26 @@ EOF
 # Private. The work-tree refusal: prints the path, or returns 3 with one stderr
 # line when it lies inside a git work tree or a git directory. Runs no git.
 _pmo_refuse_in_tree() {
-  local _p="$1" _a _d _hit=""
+  local _p="$1" _a _n _d _hit=""
+  case "$_p" in
+    /*) ;;
+    *)
+      _pmo_lib_err "refused: '${_p}' is not an absolute path, so whether it lies inside a git work tree cannot be decided; a per-user or embargoed home resolves only to an absolute path"
+      return 3 ;;
+  esac
   case "/${_p}/" in
     */.git/*) _hit="a .git path component" ;;
   esac
   if [[ -z "$_hit" ]]; then
     _a="$_p"
     while [[ -n "$_a" && "$_a" != "/" && ! -e "$_a" && ! -L "$_a" ]]; do
-      _a="${_a%/*}"
-      if [[ -z "$_a" ]]; then _a="/"; fi
+      _n="${_a%/*}"
+      if [[ -z "$_n" ]]; then _n="/"; fi
+      if [[ "$_n" == "$_a" ]]; then
+        _pmo_lib_err "refused: the walk from ${_p} toward / made no progress at ${_a}, so whether it lies inside a git work tree cannot be decided"
+        return 3
+      fi
+      _a="$_n"
     done
     if [[ -z "$_a" ]]; then _a="/"; fi
     if [[ -d "$_a" ]]; then
@@ -992,7 +1008,12 @@ _pmo_refuse_in_tree() {
       if [[ -z "$_d" ]]; then _d="/"; fi
       _d="$(_pmo_phys "$_d")"
     fi
-    if [[ -z "$_d" ]]; then _d="/"; fi
+    case "$_d" in
+      /*) ;;
+      *)
+        _pmo_lib_err "refused: the first existing ancestor of ${_p} (${_a}) cannot be made physical — this user cannot traverse it — so whether it lies inside a git work tree cannot be decided"
+        return 3 ;;
+    esac
     while :; do
       if [[ -e "${_d%/}/.git" || -L "${_d%/}/.git" ]]; then _hit="${_d%/}/.git"; break; fi
       case "$_d" in */.git) _hit="$_d"; break ;; esac
@@ -1186,7 +1207,13 @@ _pmo_ws_engine() {
     return 3
   fi
   _ov="$(_pmo_ws_override "$_member")"
-  if [[ -n "$_ov" ]]; then printf '%s\n' "$_ov"; return 0; fi
+  if [[ -n "$_ov" ]]; then
+    case "$_ov" in
+      /*) printf '%s\n' "$_ov"; return 0 ;;
+    esac
+    _pmo_lib_err "refused: the ${_member} override '${_ov}' is not an absolute path — the governed arm returns only an absolute path and does not anchor a relative one"
+    return 3
+  fi
   if [[ "$_member" == "analysis" ]]; then _base="${_d}/analysis"; else _base="${_d}/local-state"; fi
   if [[ ! -d "$_base" ]]; then
     _pmo_lib_err "refused: the governed home ${_base} of ${_nm} is absent — the resolver does not fall back to today's path"
