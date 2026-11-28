@@ -462,6 +462,17 @@ Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree. Ev
 - `release/tools/verify-release-plan.sh --stage4-comment <the Stage-4 plan comment>` on this file — 26 PASS, 0 FAIL, 1 SKIP: all 16 per-issue rows and the four CIAC rows pass; FCM-COVERAGE reads SKIP (`fcm-rows-uninterpreted:2`; the two are inferred, not read from the tool, to be the prose-named `release/tools/renumber-adr.py` and `/local-state/`, which carry no intent marker; the matrix itself is unchanged by this card). `--ciac-lint`: declared=4 parsed=4 clean=4 flagged=0. `core/deploy/tools/check-doc-links.py --require-targets` over the two changed markdown files reads 0 broken (its `--self-test` passes 12 fixtures).
 - ADR index: N/A — this release adds no record under `release/ADRs/`.
 
+### DT↔Engineering iteration 1 (Stage 6, head `0d80f9c6`)
+
+Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree, after the fixes DEV-22 to DEV-27 record. Every arm ran inside the resolver suite's fixture root; nothing live was written.
+
+- `bash core/deploy/tests/test_lib_instance_path.sh` — 526 PASS, 0 FAIL (bash 3.2.57): the 491 rows before this iteration and 35 new ones — `8020-AC6` 14, `8020-D` 4, `8020-AC4` 2, `CIAC-1` 8, `8021-CD1` 7. Red first: before the resolver change, the six new `8020-AC6` refusal rows failed (three stopped by the bounded runner, three returned exit 0) and their controls passed.
+- `bash core/hooks/tests/git-pre-commit-pii-env-inputs.test.sh` — 46 PASS, 0 FAIL.
+- The Stage-7 comparison, re-run on a `git archive` of the merge base `7499df9f` and this head: `--ciac1-dump` byte-identical (92 lines, `cmp` 0), with the three consumers' lines now carrying their stdout hash and stderr flag; a second head dump about a minute later is byte-identical, so the clock normalization holds; the perturbed head dump differs on 60 lines, across all nine tools; `--ciac2-follow` reads 5 SPELLS on the base and 0 on the head.
+- `release/tools/check-ac-binding.py --fetch` — all 16 rows BOUND (verdict BOUND, exit 0). `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — 25 PASS, 0 FAIL, 2 SKIP; `--ciac-lint` clean=4 flagged=0.
+- `core/deploy/deploy.sh` is untouched (23529 lines); `build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0. `check-adr-durability.py --diff-base origin/main` on ADR-243 — COUNT 0; `check-adr-numbers.py` — PASS, contiguous 001..243. `check-doc-links.py --require-targets` over the two changed markdown files — 0 broken.
+- Not changed: #8021's Stage-7 F-03 (Cosmetic, the `domain_practice` label's heading). Moving the label under § Release Class declaration also moves its rationale paragraph and changes row 1 of the Commit-0 Survival Set, so it is not the one-line fix the iteration brief admits; it stays accepted, as Stage 7 recommended.
+
 Later slices append their verification under this heading.
 
 ## Change Description
