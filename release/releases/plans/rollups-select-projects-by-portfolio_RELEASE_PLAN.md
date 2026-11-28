@@ -116,7 +116,7 @@ S3, S4, S5 ──► S6 package rebuild
 One card, a Commit-0 plus six slices, each one or more commits on `release/rollups-select-projects-by-portfolio`, pushed after each slice. Change numbers are the Stage-5 delta's (Changes 9 and 10 are withdrawn and stay retired; Change 41 is operator-executed).
 
 0. **Engineering Commit 0** — this file (Change 1), with the Commit-0 version re-verify and `claim-version.sh --verify-stamp`.
-1. **S1 — the rule and its carriers.** Change 2 (contract § 7 Portfolio scoping, § 2 join keys, the § 1 / § 3 / § 4 / § 5 reconciliations), Change 7 (rollup template `portfolio_id` line), Change 8 (its provenance sidecar), Change 11 (entity-model Portfolio physicalization note), Change 12 (project-schema § 3b cell), Change 56 (`_frontmatter.py` count), and the ADR `{{ADR:portfolio-scoped-selection}}`. Includes the round-2 contract text: the § 7.2 first-row stop (D-RecordlessTwoIds), the one-to-two-transition rationale (D-UnresolvedAtOnePortfolio), the § 7.1 composed-file exception (D-RecordNotComposedFile), the bounded record walk (FM-D2 / CD-D1), and the § 7.5 folder-file sentence (CD-D2).
+1. **S1 — the rule and its carriers.** Change 2 (contract § 7 Portfolio scoping, § 2 join keys, the § 1 / § 3 / § 4 / § 5 reconciliations), Change 7 (rollup template `portfolio_id` line), Change 8 (its provenance sidecar), Change 11 (entity-model Portfolio physicalization note), Change 12 (project-schema § 3b cell), Change 56 (`_frontmatter.py` count), and the ADR `ADR-243`. Includes the round-2 contract text: the § 7.2 first-row stop (D-RecordlessTwoIds), the one-to-two-transition rationale (D-UnresolvedAtOnePortfolio), the § 7.1 composed-file exception (D-RecordNotComposedFile), the bounded record walk (FM-D2 / CD-D1), and the § 7.5 folder-file sentence (CD-D2).
 2. **S2 — the engine.** Changes 5 and 6 (the two fixture trees), Change 3 (the composer), Change 4 (tools README). Evidence shape: two RED/GREEN pairs. Pair 1 lands the nine Stage-5 arms RED against an interface-only composer, then the literal Stage-5 patch GREEN. Pair 2 lands the round-2 and absorbed arms RED against pair 1's head, then their fixes GREEN.
 3. **S3 — emitter and composer consumers.** Change 25 (ppm-agent), Changes 13–15 (weekly-status-rollup and two references), Changes 17–19 (health-check and two references), Changes 20–24 (health-check evals), Change 37 (gate-coverage register row).
 4. **S4 — direct readers.** Change 16 (daily-status), Change 26 (project-initiator Mode A and Mode B).
@@ -459,7 +459,7 @@ Recorded on #9180 (comment 7234535888): **split** — the Engineering spoke buil
 
 - **Held for the Stage 9 follow-up filing step:** PR-6 — a deterministic served-portfolio resolver for the prose surfaces (R19); the `cmd_report` relative-path defect for its other two governance-presence entries (`follow-up: none · bug`).
 - **Routing comments (hub):** #9178 — rung-2 layout continuity ships here, per-project selection stays its own; #2373 — each portfolio's composed file has a folder under `projects/_config/`, an output home keyed by `portfolio_id`, not a classifier; #8546 — check 0(f)'s `PORTFOLIO.md` item and the not-recreated clause, and that the charter's Governance File Map row now names the per-folder location its own criterion grades against.
-- **ADR number:** this release and `issue-body-is-the-scope-of-record` both add a core ADR at the same next-free number; the second to merge is renumbered at its claim, and citations here use `{{ADR:portfolio-scoped-selection}}`.
+- **ADR number:** this release and `issue-body-is-the-scope-of-record` both add a core ADR at the same next-free number; the second to merge is renumbered at its claim, and citations here use `ADR-243`.
 
 ## Deviation Log
 
@@ -619,5 +619,5 @@ MODERATE · confidence HIGH. Each slice reverts by its own commits and the seven
 
 - This plan: `release/releases/plans/rollups-select-projects-by-portfolio_RELEASE_PLAN.md` (top: § Header, § Summary).
 - Milestone 435, `rollups-select-projects-by-portfolio`.
-- The record: `{{ADR:portfolio-scoped-selection}}`.
+- The record: `ADR-243`.
 - User-facing release notes: authored at Stage 13 Close under `release/releases/notes/`.
