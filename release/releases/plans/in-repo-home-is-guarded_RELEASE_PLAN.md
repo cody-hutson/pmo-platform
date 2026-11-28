@@ -451,7 +451,7 @@ core/deploy/tests/run-install-regression.sh                      edit   # one RE
 core/standards/instance-data-placement-standard.md               edit   # § Protections Leak-risk delivery cell in the present tense; register row S-48 for the second PII scan list (CD-2)
 # ── #8024 — CONDITIONAL rows resolved NOT FIRED ──
 core/deploy/tests/test_install_end_to_end.sh                     NOT EDITED   # CONDITIONAL:INSTALL-ARM-IN-E2E did not fire: it installs from the real checkout, so the /local-state/ near-miss cannot be planted there
-.github/workflows/install-tests.yml                              NOT EDITED   # CONDITIONAL:REGRESSION-STEP-BUDGET did not fire: it fires above about 101 minutes on either gating step (adversarial FM-4, DEV-38)
+.github/workflows/install-tests.yml                              NOT EDITED   # CONDITIONAL:REGRESSION-STEP-BUDGET not fired at Stage 6 and expected not to: it fires above about 101 minutes on either gating step, read on the PR's CI run at Stage 7 (adversarial FM-4, DEV-38)
 ```
 
 
