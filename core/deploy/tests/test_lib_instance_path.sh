@@ -354,17 +354,28 @@ c8_clean_env() { # the assignments every functional run starts from
   : > "${C8CFG}"
 }
 c8_consumer() { # <tree> <tool> — cycle-time's iso line, DORA's deployment frequency, or the synthesis source-event count
-  local f out rc=0
+  local f out raw rc=0
   f="$(c8_tool "$1" "$2")"
   case "$2" in
-    compute-cycle-time) out="$(/bin/bash "${f}" --version fx-rel --iso 2>/dev/null)" || rc=$? ;;
-    compute-dora-metrics) out="$(/bin/bash "${f}" --window-occasions 10 --json 2>/dev/null)" || rc=$?
+    compute-cycle-time) out="$(/bin/bash "${f}" --version fx-rel --iso 2>"${C8}/.cserr")" || rc=$?; raw="${out}" ;;
+    compute-dora-metrics) out="$(/bin/bash "${f}" --window-occasions 10 --json 2>"${C8}/.cserr")" || rc=$?; raw="${out}"
       if [ "${rc}" = 0 ]; then out="df=$(printf '%s' "${out}" | jq -r '.deployment_frequency.value')"; fi ;;
-    synthesize-release-learnings) out="$(/bin/bash "${f}" --mode per-release --version fx-rel 2>/dev/null)" || rc=$?
+    synthesize-release-learnings) out="$(/bin/bash "${f}" --mode per-release --version fx-rel 2>"${C8}/.cserr")" || rc=$?; raw="${out}"
       if [ "${rc}" = 0 ]; then out="$(printf '%s\n' "${out}" | awk 'index($0, "**Source events:** ") == 1 { print "source-events=" $3 }')"; fi ;;
   esac
-  if [ "${rc}" = 0 ]; then printf '%s\n' "${out}"; else printf 'rc=%s\n' "${rc}"; fi
+  if [ "${rc}" != 0 ]; then out="rc=${rc}"; fi
+  # The dump (C8_HASH=1) also compares the whole stdout, hashed after c8_cnorm, and whether
+  # stderr stayed silent — the dump contract's out-sha256, beyond the token the suite pins.
+  if [ "${C8_HASH:-0}" = 1 ]; then
+    printf '%s' "${raw}" > "${C8}/.cout"
+    out="${out} out-sha256=$(c8_norm "${raw}" | c8_cnorm | c8_sha) stderr=$([ -s "${C8}/.cserr" ] && echo non-empty || echo empty)"
+  fi
+  printf '%s\n' "${out}"
 }
+# c8_cnorm — the consumers' wall-clock fields, read from their code: DORA's window_ending
+# (its run time; the occasions window reads no other clock) and synthesis's Synthesized-at
+# stamp. Cycle-time prints no clock.
+c8_cnorm() { sed -E -e 's/"window_ending": "[^"]*"/"window_ending": "<NOW>"/' -e 's/^(\*\*Synthesized at:\*\* ).*/\1<NOW>/'; }
 # c8_consumer_case <tree> <tool> <rung: default|E|W> [<plant>] — the consumer fixture planted
 # ONLY at <plant>'s folder (default: the rung's own), the tool run under <rung>'s setting.
 c8_consumer_case() {
@@ -440,9 +451,9 @@ EOF
   printf 'rollup-attribution\tfunctional:--emit override\t%s\n' "$(c8_rollup_case "${t}" override)"
   for tool in compute-cycle-time compute-dora-metrics synthesize-release-learnings; do
     for surf in default E W; do
-      printf '%s\tfunctional:%s\t%s\n' "${tool}" "${surf}" "$(c8_consumer_case "${t}" "${tool}" "${surf}")"
+      printf '%s\tfunctional:%s\t%s\n' "${tool}" "${surf}" "$(C8_HASH=1 c8_consumer_case "${t}" "${tool}" "${surf}")"
     done
-    printf '%s\tfunctional:E with the log at the default\t%s\n' "${tool}" "$(c8_consumer_case "${t}" "${tool}" E default)"
+    printf '%s\tfunctional:E with the log at the default\t%s\n' "${tool}" "$(C8_HASH=1 c8_consumer_case "${t}" "${tool}" E default)"
   done
   : > "${C8CFG}"
 }
@@ -1406,6 +1417,35 @@ for c8_t in compute-cycle-time compute-dora-metrics synthesize-release-learnings
   if [ "$(c8_consumer_case "${C8_HEAD}" "${c8_t}" default)" != "$(c8_consumer_case "${C8}/trees/pert" "${c8_t}" default)" ]; then
     report "CIAC-1 switch-off parity: CONTROL — ${c8_t} default-tier token mismatches on the perturbed resolver" 1
   else report "CIAC-1 switch-off parity: CONTROL — ${c8_t} default-tier token mismatches on the perturbed resolver" 0 "0 mismatches: a broken probe"; fi
+done
+# The dump's consumer lines (C8_HASH=1) carry the whole stdout, hashed after the clock fields
+# are normalized, and whether stderr stayed silent. Controls: each normalizer meets its field
+# in the raw output; and a copy whose synthesis prints one more stdout line, and whose DORA
+# writes one stderr line, keeps the token the suite pins but changes the dump's line.
+for c8_t in compute-cycle-time compute-dora-metrics synthesize-release-learnings; do
+  c8_v="$(C8_HASH=1 c8_consumer_case "${C8_HEAD}" "${c8_t}" default)"
+  case "${c8_v}" in *" out-sha256="?*" stderr=empty") report "CIAC-1 switch-off parity: the dump's ${c8_t} line hashes stdout and reads stderr silent" 1 ;;
+    *) report "CIAC-1 switch-off parity: the dump's ${c8_t} line hashes stdout and reads stderr silent" 0 "got ${c8_v}" ;; esac
+  case "${c8_t}" in
+    compute-dora-metrics) pin "CIAC-1 switch-off parity: the dump normalizes DORA's window_ending (raw:normalized)" \
+      "$(grep -c -F '"window_ending": "20' "${C8}/.cout"):$(c8_cnorm < "${C8}/.cout" | grep -c -F '"window_ending": "<NOW>"')" "1:1" ;;
+    synthesize-release-learnings) pin "CIAC-1 switch-off parity: the dump normalizes synthesis's Synthesized-at stamp (raw:normalized)" \
+      "$(grep -c -F '**Synthesized at:** 20' "${C8}/.cout"):$(c8_cnorm < "${C8}/.cout" | grep -c -F '**Synthesized at:** <NOW>')" "1:1" ;;
+  esac
+done
+c8_mc="${C8}/trees/mut-consumers"; C8OK=1; c8_tree "${REPO_ROOT}" "${c8_mc}" >/dev/null || C8OK=0
+c8_f="$(c8_tool "${c8_mc}" synthesize-release-learnings)"
+awk '{ print } index($0, "echo \"**Synthesized at:** $now_iso\"") > 0 { print "  echo \"fx-extra-line\"" }' "${c8_f}" > "${c8_f}.m" && mv "${c8_f}.m" "${c8_f}" || C8OK=0
+c8_g="$(c8_tool "${c8_mc}" compute-dora-metrics)"
+awk '{ print } index($0, "NOW_ISO=\"$(date -u") == 1 { print "echo fx-stderr-line >&2" }' "${c8_g}" > "${c8_g}.m" && mv "${c8_g}.m" "${c8_g}" || C8OK=0
+pin "CIAC-1 switch-off parity: precondition — one stdout line planted in synthesis, one stderr line in DORA" \
+  "${C8OK}:$(grep -c -F 'fx-extra-line' "${c8_f}"):$(grep -c -F 'fx-stderr-line' "${c8_g}")" "1:1:1"
+for c8_t in compute-dora-metrics synthesize-release-learnings; do
+  c8_a="$(c8_consumer_case "${C8_HEAD}" "${c8_t}" default)"; c8_b="$(c8_consumer_case "${c8_mc}" "${c8_t}" default)"
+  c8_ha="$(C8_HASH=1 c8_consumer_case "${C8_HEAD}" "${c8_t}" default)"; c8_hb="$(C8_HASH=1 c8_consumer_case "${c8_mc}" "${c8_t}" default)"
+  if [ "${c8_a}" = "${c8_b}" ] && [ "${c8_ha}" != "${c8_hb}" ]; then
+    report "CIAC-1 switch-off parity: CONTROL — a ${c8_t} change its token cannot see changes the dump's line" 1
+  else report "CIAC-1 switch-off parity: CONTROL — a ${c8_t} change its token cannot see changes the dump's line" 0 "token '${c8_a}' / '${c8_b}'; dump '${c8_ha}' / '${c8_hb}'"; fi
 done
 
 # =====================================================================================
