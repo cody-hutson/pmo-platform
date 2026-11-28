@@ -6,7 +6,7 @@
 # Computes the four DORA delivery metrics over a bounded window as a READ-MODEL
 # over the operator-instance pipeline event log at
 # <OPERATOR_INSTANCE_EVALS_RESULTS_PATH>/pipeline-event-log.md
-# (canonical default: ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/evals/results/)
+# (resolved by core/deploy/lib-instance-path.sh's event-log member; switch off: ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/evals/results/)
 # via query-pipeline-event.sh (sibling tool; it resolves the log location), plus a
 # thin `git log --format=%cI` read for the lead-time commit-time numerator.
 #
@@ -89,6 +89,16 @@ QUERY_TOOL="$SCRIPT_DIR/query-pipeline-event.sh"
 PY=/usr/bin/python3
 
 die() { echo "ERROR: $*" >&2; exit "${2:-1}"; }
+
+# The query tool's OWN status decides, never the pipeline's. 1 is its "log file missing",
+# today's legitimate empty, kept byte-identical. Any other status, or a line from the path
+# resolver, means the log could not be read; a read that never happened is not a measured
+# absence. No pipe into a short-circuiting reader (the sigpipe-idiom gate).
+query_read_ok() {   # <status> <captured stdout+stderr> <what was read>
+  case "$1" in 0|1) ;; *) die "query-pipeline-event.sh exited $1 reading $3 — the event log could not be read, so this is not evaluated" ;; esac
+  case $'\n'"$2" in *$'\n''lib-instance-path: '*)
+    die "query-pipeline-event.sh could not resolve the event log reading $3: $(/usr/bin/grep -m1 '^lib-instance-path: ' <<<"$2")" ;; esac
+}
 
 usage() {
   /usr/bin/sed -n '4,68p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//'
@@ -477,12 +487,29 @@ ROWS
   R="$(_dora_field "$DF_JSON" change_failure_rate value_permille)"
   [[ "$R" == "1000" ]] || die "self-test: DF-6 NEGATIVE CONTROL — with deploy-package admitted to the anchor set the SAME fixture must read 1000permille (expected 1000, got ${R}permille); if it does not, DF-5's zero is uninformative and proves nothing about the narrowing"
 
+  # CQ-1 EVERY QUERY-TOOL READ CHECKS THE TOOL'S OWN STATUS, read from this file's source
+  #      outside this self-test block (the cycle-time tool's CG-12 shape): each non-comment
+  #      "$QUERY_TOOL" read must be a capture ending `|| _q_rc=$?`, followed within its next
+  #      two lines by query_read_ok. A count under 2 means the probe found neither read
+  #      (deployment-status and self-repair), which is a broken probe, not a pass.
+  _cq_reads="$(/usr/bin/awk '
+      index($0, "if [[ \"${1:-}\" == \"--self-test\" ]]; then") == 1 { skip = 1; next }
+      skip { if ($0 == "fi") skip = 0; next }
+      /^[[:space:]]*#/ { next }
+      pend > 0 { if (index($0, "query_read_ok \"")) { g++; pend = 0 } else { pend-- } }
+      /"[$]QUERY_TOOL" --/ { r++; pend = ($0 ~ /[|][|] _q_rc=[$][?][[:space:]]*$/) ? 2 : 0 }
+      END { printf "%d %d", r, g }' "${BASH_SOURCE[0]}")"
+  read -r _cq_r _cq_g <<<"$_cq_reads"
+  [[ "$_cq_r" -ge 2 ]] || die "self-test: CQ-1 found $_cq_r query-tool read(s) outside the self-test, expected at least 2 (deployment-status and self-repair): the probe is broken, repair it"
+  [[ "$_cq_g" -eq "$_cq_r" ]] || die "self-test: CQ-1 $((_cq_r - _cq_g)) of $_cq_r query-tool read(s) do not check the tool's own exit status: a refused read would publish as zero deployments"
+
   echo "self-test: PASS"
   echo "  duration formatter validated (sub-hour / over-hour / multi-day / zero)"
   echo "  cadence label thresholds validated"
   echo "  DORA aggregation validated (per-target row collapse to occasions, lead-median, CFR, MTTR)"
   echo "  CFR real-zero vs N/A discriminator validated"
   echo "  query-pipeline-event.sh dependency validated"
+  echo "  CQ-1: all ${_cq_r} query-tool reads check the tool's own exit status (query_read_ok)"
   echo "  every arm above ran through the LIVE \$AGG_PY engine, not a transcription of it"
   echo "  failed deploys reach the CFR NUMERATOR validated (#4215, group DF):"
   echo "    DF-1 an all-targets-failed release reads CFR 100% (it used to read 0.0% — failed deploys entered the denominator ALONE, so the platform's change-failure rate improved as its deploys failed, permanently) / DF-1b and it STAYS in the denominator, because a deploy that ran and failed is still a deployment event / DF-2 CONTROL an all-targets-succeeded release reads 0% / DF-3 a PARTIAL failure is a failure / DF-4 rollback + failed-deploy on one release is ONE failed occasion, not two (union, not sum) / DF-5 SPECIFICITY a failed deploy-package row is not an anchor and does not mark the occasion failed / DF-6 NEGATIVE CONTROL the SAME fixture through an engine widened to admit deploy-package — derived from the shipped \$AGG_PY by an asserted transform, never transcribed — DOES read 1000permille, so DF-5's zero is the narrowing biting rather than an inert probe"
@@ -533,9 +560,15 @@ esac
 
 # The query tool filters event_type but not subtype; the python aggregator below
 # applies the subtype filter (deploy-skill / deploy-harness ; rollback). Read both
-# event types; legitimate-empty is the pre-cutover / no-event case.
-DEPLOY_ROWS="$("$QUERY_TOOL" --event-type deployment-status 2>/dev/null | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
-ROLLBACK_ROWS="$("$QUERY_TOOL" --event-type self-repair 2>/dev/null | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
+# event types; the query tool's status 1 (log file missing) is the legitimate-empty pre-cutover / no-event case, and any other status is fatal (query_read_ok).
+_q_out="" _q_rc=0
+_q_out="$("$QUERY_TOOL" --event-type deployment-status 2>&1)" || _q_rc=$?
+query_read_ok "$_q_rc" "$_q_out" "the deployment-status rows"
+DEPLOY_ROWS="$(/usr/bin/printf '%s\n' "$_q_out" | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
+_q_out="" _q_rc=0
+_q_out="$("$QUERY_TOOL" --event-type self-repair 2>&1)" || _q_rc=$?
+query_read_ok "$_q_rc" "$_q_out" "the self-repair rows"
+ROLLBACK_ROWS="$(/usr/bin/printf '%s\n' "$_q_out" | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
 ALL_ROWS="$(printf '%s\n%s\n' "$DEPLOY_ROWS" "$ROLLBACK_ROWS" | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
 
 # ─── Resolve the commit-anchor map for lead-time ─────────────────────────────

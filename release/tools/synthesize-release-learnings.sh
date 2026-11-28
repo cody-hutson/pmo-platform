@@ -3,7 +3,7 @@
 # Per release/references/standards/pipeline-event-log-schema.md § 11.
 # Reads the operator-instance pipeline event log at
 # <OPERATOR_INSTANCE_EVALS_RESULTS_PATH>/pipeline-event-log.md
-# (canonical default: ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/evals/results/)
+# (resolved by core/deploy/lib-instance-path.sh's event-log member; switch off: ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/evals/results/)
 # via query-pipeline-event.sh (sibling tool; it resolves the log location).
 #
 # Per the Stage 5 spec.
@@ -134,6 +134,16 @@ fi
 export PMO_REPO_SLUG="$REPO_SLUG"
 
 die() { echo "ERROR: $*" >&2; exit "${2:-1}"; }
+
+# The query tool's OWN status decides, never the pipeline's. 1 is its "log file missing",
+# today's legitimate empty, kept byte-identical. Any other status, or a line from the path
+# resolver, means the log could not be read; a read that never happened is not a measured
+# absence. No pipe into a short-circuiting reader (the sigpipe-idiom gate).
+query_read_ok() {   # <status> <captured stdout+stderr> <what was read>
+  case "$1" in 0|1) ;; *) die "query-pipeline-event.sh exited $1 reading $3 — the event log could not be read, so this is not evaluated" ;; esac
+  case $'\n'"$2" in *$'\n''lib-instance-path: '*)
+    die "query-pipeline-event.sh could not resolve the event log reading $3: $(/usr/bin/grep -m1 '^lib-instance-path: ' <<<"$2")" ;; esac
+}
 
 # ─── gh resolution — ABSOLUTE path, LAZY ─────────────────────────────────────
 # The pinned PATH above cannot see the Homebrew prefixes, so the bare `gh` this
@@ -284,8 +294,10 @@ emit_per_release_block() {
   # emitted rows. --release resolves through the § 2a ladder and accepts either
   # form, so legacy callers passing vX.Y keep working.
   local rows
-  rows="$("$QUERY_TOOL" --event-type release-synthesis --event-subtype learnings-triple --release "$version" 2>/dev/null \
-    | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
+  local _q_out="" _q_rc=0
+  _q_out="$("$QUERY_TOOL" --event-type release-synthesis --event-subtype learnings-triple --release "$version" 2>&1)" || _q_rc=$?
+  query_read_ok "$_q_rc" "$_q_out" "the release-synthesis rows for $version"
+  rows="$(/usr/bin/printf '%s\n' "$_q_out" | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
 
   local n=0
   if [[ -n "$rows" ]]; then
@@ -412,11 +424,13 @@ emit_pattern_detect_report() {
   # disagreement the Indicator-4 pointer discipline rejects.
   local src_label            # human name in report/N-A strings
   local rows
+  local _q_out="" _q_rc=0
   case "$source" in
     release-synthesis)
       src_label="release-synthesis/learnings-triple"
-      rows="$("$QUERY_TOOL" --event-type release-synthesis --event-subtype learnings-triple 2>/dev/null \
-        | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
+      _q_out="$("$QUERY_TOOL" --event-type release-synthesis --event-subtype learnings-triple 2>&1)" || _q_rc=$?
+      query_read_ok "$_q_rc" "$_q_out" "the release-synthesis rows"
+      rows="$(/usr/bin/printf '%s\n' "$_q_out" | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
       ;;
     session-retro)
       # All three subtypes are read here; `no-learning` rows are then excluded
@@ -424,8 +438,9 @@ emit_pattern_detect_report() {
       # not left to tokenize to nothing on the assumption they carry no `theme:`.
       # That assumption was emitter discipline, and a mis-emitted row broke it.
       src_label="session-retro"
-      rows="$("$QUERY_TOOL" --event-type session-retro 2>/dev/null \
-        | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
+      _q_out="$("$QUERY_TOOL" --event-type session-retro 2>&1)" || _q_rc=$?
+      query_read_ok "$_q_rc" "$_q_out" "the session-retro rows"
+      rows="$(/usr/bin/printf '%s\n' "$_q_out" | /usr/bin/grep -E '^\| [0-9]{4}-' || true)"
       ;;
     *)
       die "--source must be one of: release-synthesis | session-retro (got '$source')"
@@ -1304,11 +1319,29 @@ STUB
 
   /bin/rm -rf "$nt_dir" "$ntz_dir"
 
+  # CQ-1 EVERY QUERY-TOOL READ CHECKS THE TOOL'S OWN STATUS, read from this file's source
+  #      outside this function (the cycle-time tool's CG-12 shape): each non-comment
+  #      "$QUERY_TOOL" read must be a capture ending `|| _q_rc=$?`, followed within its next
+  #      two lines by query_read_ok. A count under 3 means the probe missed a read (the
+  #      per-release read and the two pattern-detect reads): a broken probe, not a pass.
+  local _cq_reads _cq_r _cq_g
+  _cq_reads="$(/usr/bin/awk '
+      $0 == "run_self_test() {" { skip = 1; next }
+      skip { if ($0 == "}") skip = 0; next }
+      /^[[:space:]]*#/ { next }
+      pend > 0 { if (index($0, "query_read_ok \"")) { g++; pend = 0 } else { pend-- } }
+      /"[$]QUERY_TOOL" --/ { r++; pend = ($0 ~ /[|][|] _q_rc=[$][?][[:space:]]*$/) ? 2 : 0 }
+      END { printf "%d %d", r, g }' "${BASH_SOURCE[0]}")"
+  read -r _cq_r _cq_g <<<"$_cq_reads"
+  [[ "$_cq_r" -ge 3 ]] || die "self-test: CQ-1 found $_cq_r query-tool read(s) outside the self-test, expected at least 3: the probe is broken, repair it"
+  [[ "$_cq_g" -eq "$_cq_r" ]] || die "self-test: CQ-1 $((_cq_r - _cq_g)) of $_cq_r query-tool read(s) do not check the tool's own exit status: a refused read would publish as no novel learning"
+
   echo "self-test: PASS"
   echo "  parse_triple validated (synthetic + real payload)"
   echo "  N/A sentinel exact-match validated"
   echo "  key-read tolerance K-1..K-4: all ${kr_pop} operator.toml key read(s) tolerate an ABSENT key; ${kr_head} pipe into head; the extracted production line survives a key-less config (rc ${kr_rc_new}) and ABORTS with the tolerance stripped (rc ${kr_rc_old})"
   echo "  per-release block emit validated (with-events + zero-events)"
+  echo "  CQ-1: all ${_cq_r} query-tool reads check the tool's own exit status (query_read_ok)"
   echo "  pattern-detect report renders cleanly on current data"
   echo "  dry-run-vs-apply switch validated"
   echo "  --emit rate (cross_release_pattern_emergence_rate) validated"
