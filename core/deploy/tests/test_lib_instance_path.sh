@@ -27,6 +27,13 @@
 # shared surfaces for a per-run nonce and stats the live config root, and it never opens
 # the live operator.toml. Cases 1-9 keep passing unchanged, because their expectations
 # derive from $HOME or are pure strings.
+#
+# THE ROUTED RELEASE TOOLS (#8021: CIAC-1, CIAC-2, 8021-AC3, 8021-CD1, 8021-PR2). The nine
+# release tools that read or write hub state, the event log or the registers run from tree
+# copies under $FX, never from this checkout, and their arms sit before the containment
+# block so its ledger, nonce scan and tree check cover them. Two read-only modes serve
+# Stage 7's base-versus-head comparison: --ciac1-dump <tree> [--perturb] and
+# --ciac2-follow <tree> (the #8021 harness block below states both).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -84,6 +91,398 @@ unset WORKSPACE_ROOT PMO_INSTANCE_PATH EVALS_RESULTS_PATH HUB_STATE_PATH PMO_LOC
 # Every arm below sets its own environment explicitly. Start from a known-clear state so a
 # variable inherited from the caller cannot make an arm pass for the wrong reason.
 unset PMO_INSTANCE_PATH CLAUDE_WORKSPACE_ROOT 2>/dev/null || true
+
+# =====================================================================================
+# #8021 HARNESS — the release tools route through the resolver. It sits right after the
+# file-level sandbox, so the two read-only modes below run inside it and before any arm:
+#   --ciac1-dump <tree> [--perturb]  every CIAC-1 row and functional case of the tools in
+#                                    <tree>, one "tool<TAB>row<TAB>result" line each, with
+#                                    the fixture root written <FX> and the nonce <NONCE>
+#   --ciac2-follow <tree>            FOLLOWS or SPELLS per routed surface: the default-tier
+#                                    value on a copy of <tree>, against the same copy with
+#                                    the resolver's leaves perturbed
+# Stage 7 runs both on a base-commit extract and on the head (the before/after comparison
+# and its control). Every artifact lands under $FX; nothing outside it is written. The
+# tools run from tree copies, never from this checkout, so a tool's own REPO_ROOT is the
+# copy's root.
+# =====================================================================================
+C8="${FX}/c8021"; C8CFG="${PMO_PLATFORM_CONFIG_ROOT}/operator.toml"
+mkdir -p "${C8}/fixtures" "${C8}/trees" "${C8}/v"
+c8_guard() { case "$1" in "${FX}"/*) return 0 ;; *) printf 'c8021: refused %s (outside the fixture)\n' "$1" >&2; return 97 ;; esac; }
+c8_reset() { c8_guard "$1" || return 97; rm -rf "$1"; mkdir -p "$1"; }   # an empty fixture folder
+c8_norm() { local s="$1"; s="${s//"${FX}"/<FX>}"; s="${s//"${NONCE}"/<NONCE>}"; printf '%s' "${s}"; }
+c8_sha() { shasum -a 256 | awk '{ print $1 }'; }
+C8_UNSET="CLAUDE_WORKSPACE_ROOT WORKSPACE_ROOT PMO_INSTANCE_PATH EVALS_RESULTS_PATH HUB_STATE_PATH FINOPS_HUB_STATE_DIR FINOPS_PIPELINE_EVENT_LOG PMO_SRC_ROOT STORE FINOPS_STORE_PATH"
+
+# The fixtures. The consumer log holds two fx-rel rows in the cycle-time RI fixture's shape
+# and one learnings-triple row re-keyed from the synthesis tool's own self-test fixture;
+# the release log binds fx-rel for --release. Every payload this card WRITES carries the
+# run's nonce (the register triple's ids, the rollup store's session ids, the AC3 append),
+# so the content-keyed containment detector at the end of this file can see a stray write.
+printf '%s\n' '| Version | Milestone | Issues | Release PR | Merge SHA | Tag | State | Date |' \
+  '|---|---|---|---|---|---|---|---|' '| v9.94 | fx-rel | n/a | n/a | n/a | v9.94 | VERIFIED | 2026-02-02 |' \
+  > "${C8}/fixtures/RELEASE_LOG.md"
+printf '%s\n' '| ts_iso | version | stage | event_type | event_subtype | actor | subject | reversibility | outcome | payload |' \
+  '|---|---|---|---|---|---|---|---|---|---|' \
+  '| 2026-02-02T09:00:00Z | fx-rel | 9 | gate-outcome | plan-review-go | operator | milestone:#13 | MODERATE | resolved | p |' \
+  '| 2026-02-02T09:47:00Z | fx-rel | 12 | deployment-status | deploy-skill | hub | skill:s | CHEAP | resolved | p |' \
+  '| 2026-02-02T10:00:00Z | fx-rel | 13 | release-synthesis | learnings-triple | skill:synthesize-release-learnings | release:fx-rel | CHEAP | resolved | surprise: fixture surprise; would-change: fixture would-change; watch-for: fixture watch-for |' \
+  > "${C8}/fixtures/consumer-log.md"
+printf '%s\n' '#### Release Learnings v0.00' '' "**Surprise:** S-8021-${NONCE}" "**Would-change:** W-8021-${NONCE}" \
+  "**Watch-for:** H-8021-${NONCE}" > "${C8}/fixtures/triple.md"
+C8_ROLLUP_SRC="${REPO_ROOT}/core/skills/finops-usage-extractor/test-fixtures/rollup"
+C8_EVREC_SRC="${REPO_ROOT}/release/tools/tests/fixtures/event-record"
+sed -E "s/(\"session_id\":\"[^\"]*)\"/\1-${NONCE}\"/" "${C8_ROLLUP_SRC}/usage.jsonl" > "${C8}/fixtures/usage.jsonl"
+
+c8_tool() { # <tree> <tool> — the tool's path inside a tree
+  case "$2" in
+    rollup-attribution) printf '%s\n' "$1/core/skills/finops-usage-extractor/scripts/rollup-attribution.sh" ;;
+    *) printf '%s\n' "$1/release/tools/$2.sh" ;;
+  esac
+}
+
+# c8_tree <src-root> <dest> [--perturb | --perturb-keys] — copy the tools and what they read
+# into <dest>. --perturb changes the COPIED resolver's three leaves and prints the per-leaf
+# count of lines it changed; --perturb-keys renames the two member override keys there.
+c8_tree() {
+  local src="$1" dst="$2" lib a b c p
+  c8_guard "${dst}" || return 97
+  for p in release/tools core/deploy core/skills release/references/standards release/references/templates; do
+    mkdir -p "${dst}/${p}" || return 1
+  done
+  cp -R "${src}/release/tools/." "${dst}/release/tools/" \
+    && cp "${src}/core/deploy/lib-instance-path.sh" "${dst}/core/deploy/" \
+    && cp -R "${src}/core/skills/finops-usage-extractor" "${dst}/core/skills/" \
+    && cp "${src}/release/references/standards/pipeline-event-log-schema.md" "${dst}/release/references/standards/" \
+    && cp "${src}/release/references/templates/release-learnings-register-template.md" "${dst}/release/references/templates/" \
+    || return 1
+  lib="${dst}/core/deploy/lib-instance-path.sh"
+  case "${3:-}" in
+    --perturb)
+      a="$(grep -c '/hub-state' "${lib}")"; b="$(grep -c 'releases/registers' "${lib}")"; c="$(grep -c 'evals/results' "${lib}")"
+      sed -e 's#/hub-state#/hub-statex#g' -e 's#releases/registers#releases/registersx#g' -e 's#evals/results#evals/resultsx#g' \
+        "${lib}" > "${lib}.p" && mv "${lib}.p" "${lib}" || return 1
+      if [ "$((a + b + c))" -eq 0 ]; then printf 'c8_tree: the perturbation changed no line: a broken probe\n' >&2; return 1; fi
+      printf '%s %s %s\n' "${a}" "${b}" "${c}" ;;
+    --perturb-keys)
+      sed -e 's#operator_instance_hub_state_path#operator_instance_hub_state_pathx#g' \
+          -e 's#operator_instance_evals_results_path#operator_instance_evals_results_pathx#g' \
+        "${lib}" > "${lib}.p" && mv "${lib}.p" "${lib}" || return 1 ;;
+  esac
+  return 0
+}
+
+# c8_window <tool-file> <end-prefix> <epilogue> — the witness window, written beside the tool
+# so BASH_SOURCE, SCRIPT_DIR and REPO_ROOT resolve as in production: the tool's own `set -`
+# and `export PATH=` lines above `SCRIPT_DIR=`, its lines from `SCRIPT_DIR=` up to (not
+# including) the end anchor, then one epilogue. Each anchor must occur exactly once (98).
+c8_window() {
+  local f="$1" e="$2" w n
+  w="${f%/*}/.ciac-window-$(basename "${f}" .sh)"
+  n="$(awk -v e="${e}" 'index($0, "SCRIPT_DIR=") == 1 { s++ } index($0, e) == 1 { t++ } END { print s + 0 ":" t + 0 }' "${f}")"
+  if [ "${n}" != "1:1" ]; then printf 'c8_window: anchors in %s counted %s, want 1:1\n' "${f}" "${n}" >&2; return 98; fi
+  awk -v e="${e}" '
+    !on && index($0, "SCRIPT_DIR=") == 1 { on = 1 }
+    !on && (index($0, "set -") == 1 || index($0, "export PATH=") == 1) { print; next }
+    on && index($0, e) == 1 { exit }
+    on { print }' "${f}" > "${w}" || return 1
+  printf '%s\n' "$3" >> "${w}"
+  printf '%s\n' "${w}"
+}
+
+# c8_witness <tree> <tool> [<version>] — the paths a tool resolves, as surface=value lines,
+# or rc=<n> when it exits non-zero; its stderr is kept in ${C8}/.werr. The register script
+# is asked through its own --print-path; the others through their witness windows.
+c8_witness() {
+  local tree="$1" tool="$2" ver="${3:-v0.00}" f w e epi out rc=0
+  f="$(c8_tool "${tree}" "${tool}")"
+  if [ "${tool}" = produce-learnings-register ]; then
+    out="$(/bin/bash "${f}" "${ver}" --print-path 2>"${C8}/.werr")" || rc=$?
+    if [ "${rc}" = 0 ]; then printf 'registers=%s\n' "${out}"; else printf 'rc=%s\n' "${rc}"; fi
+    return 0
+  fi
+  case "${tool}" in
+    automated-closeout) e='COMPUTE_CLOSE_CLASS_TELEMETRY='; epi='printf "release-runs=%s\n" "$HUB_STATE_PATH"' ;;
+    check-event-record-integrity) e='die() {'; epi='printf "release-runs=%s\nevent-log=%s\n" "$HUB_STATE_PATH" "$EVALS_RESULTS_PATH"' ;;
+    append-pipeline-event) e='LOG_FILE='; epi='printf "event-log=%s\n" "$EVALS_RESULTS_PATH"' ;;
+    query-pipeline-event) e='die() {'; epi='printf "event-log=%s\n" "$EVALS_RESULTS_PATH"' ;;
+    rollup-attribution) e='# ── Main ──'
+      epi='d="$(resolve_hub_state_dir)" || exit 2; l="$(resolve_event_log)" || exit 2; printf "release-runs=%s\nevent-log=%s\n" "$d" "$l"' ;;
+    *) printf 'rc=99\n'; return 0 ;;
+  esac
+  w="${f%/*}/.ciac-window-$(basename "${f}" .sh)"
+  if [ ! -f "${w}" ]; then w="$(c8_window "${f}" "${e}" "${epi}")" || { printf 'rc=98\n'; return 0; }; fi
+  out="$(/bin/bash "${w}" 2>"${C8}/.werr")" || rc=$?
+  if [ "${rc}" = 0 ]; then printf '%s\n' "${out}"; else printf 'rc=%s\n' "${rc}"; fi
+}
+
+# c8_val SYM[/rest] — a row's literal: H is $HOME; L is the FINOPS event-log file; every
+# other symbol is a fixture folder under ${C8}/v.
+c8_val() {
+  local s="${1%%/*}" r=""
+  case "$1" in */*) r="/${1#*/}" ;; esac
+  case "${s}" in
+    H) printf '%s%s\n' "${HOME}" "${r}" ;;
+    L) printf '%s%s\n' "${C8}/v/L.md" "${r}" ;;
+    *) printf '%s%s\n' "${C8}/v/${s}" "${r}" ;;
+  esac
+}
+
+# c8_row <tree> <tool> <surface> <tokens> — one CIAC-1 row: the tokens' settings applied to a
+# clean environment and a fixture operator.toml with no switch, then the surface's value.
+#   X  the tool's own direct override (HUB_STATE_PATH; FINOPS_HUB_STATE_DIR for the rollup)
+#   T  the member's operator.toml key       K  operator.toml claude_workspace_root
+#   P  PMO_INSTANCE_PATH  W  WORKSPACE_ROOT  C  CLAUDE_WORKSPACE_ROOT  E  EVALS_RESULTS_PATH
+#   L  FINOPS_PIPELINE_EVENT_LOG  HSP  HUB_STATE_PATH  V  the version key not-a-version
+c8_row() {
+  local tree="$1" tool="$2" surf="$3" toks="$4"
+  (
+    t="" ver=v0.00 toml=""
+    # shellcheck disable=SC2086
+    unset ${C8_UNSET}
+    for t in ${toks}; do
+      case "${t}" in
+        X) if [ "${tool}" = rollup-attribution ]; then export FINOPS_HUB_STATE_DIR="$(c8_val X)"; else export HUB_STATE_PATH="$(c8_val X)"; fi ;;
+        HSP) export HUB_STATE_PATH="$(c8_val HSP)" ;;
+        T) if [ "${surf}" = release-runs ]; then toml="${toml}operator_instance_hub_state_path = \"$(c8_val T)\"
+"; else toml="${toml}operator_instance_evals_results_path = \"$(c8_val T)\"
+"; fi ;;
+        K) toml="${toml}claude_workspace_root = \"$(c8_val K)\"
+" ;;
+        E) export EVALS_RESULTS_PATH="$(c8_val E)" ;;
+        L) export FINOPS_PIPELINE_EVENT_LOG="$(c8_val L)" ;;
+        P) export PMO_INSTANCE_PATH="$(c8_val P)" ;;
+        W) export WORKSPACE_ROOT="$(c8_val W)" ;;
+        C) export CLAUDE_WORKSPACE_ROOT="$(c8_val C)" ;;
+        V) ver=not-a-version ;;
+      esac
+    done
+    printf '%s' "${toml}" > "${C8CFG}"
+    out="$(c8_witness "${tree}" "${tool}" "${ver}")"
+    case "${out}" in
+      rc=*) printf '%s\n' "${out}" ;;
+      *) printf '%s\n' "${out}" | awk -v s="${surf}=" 'index($0, s) == 1 { print substr($0, length(s) + 1) }' ;;
+    esac
+  )
+}
+
+# The CIAC-1 matrix: tool|surface|tokens|expected. "-" is the default tier. Each expected
+# value is what the PRE-CHANGE code resolves for the same inputs (read from the tools'
+# cascades at the Stage-4 baseline); Stage 7's base-versus-head cmp proves it per row.
+C8_ROWS='automated-closeout|release-runs|-|H/Claude/pmo-instance/hub-state
+automated-closeout|release-runs|X|X
+automated-closeout|release-runs|T|T
+automated-closeout|release-runs|P|P/hub-state
+automated-closeout|release-runs|W|W/pmo-instance/hub-state
+automated-closeout|release-runs|C|C/pmo-instance/hub-state
+automated-closeout|release-runs|K|K/pmo-instance/hub-state
+automated-closeout|release-runs|X T|X
+automated-closeout|release-runs|T P|T
+automated-closeout|release-runs|P W|P/hub-state
+automated-closeout|release-runs|W C|W/pmo-instance/hub-state
+automated-closeout|release-runs|C K|C/pmo-instance/hub-state
+check-event-record-integrity|release-runs|-|H/Claude/pmo-instance/hub-state
+check-event-record-integrity|release-runs|X|X
+check-event-record-integrity|release-runs|T|T
+check-event-record-integrity|release-runs|P|P/hub-state
+check-event-record-integrity|release-runs|C|C/pmo-instance/hub-state
+check-event-record-integrity|release-runs|W|H/Claude/pmo-instance/hub-state
+check-event-record-integrity|release-runs|K|H/Claude/pmo-instance/hub-state
+check-event-record-integrity|release-runs|X T|X
+check-event-record-integrity|release-runs|T P|T
+check-event-record-integrity|release-runs|P C|P/hub-state
+check-event-record-integrity|event-log|-|H/Claude/pmo-instance/evals/results
+check-event-record-integrity|event-log|E|E
+check-event-record-integrity|event-log|T|T
+check-event-record-integrity|event-log|W|W/pmo-instance/evals/results
+check-event-record-integrity|event-log|C|C/pmo-instance/evals/results
+check-event-record-integrity|event-log|K|K/pmo-instance/evals/results
+check-event-record-integrity|event-log|P|H/Claude/pmo-instance/evals/results
+check-event-record-integrity|event-log|E T|E
+check-event-record-integrity|event-log|W C|W/pmo-instance/evals/results
+append-pipeline-event|event-log|-|H/Claude/pmo-instance/evals/results
+append-pipeline-event|event-log|E|E
+append-pipeline-event|event-log|T|T
+append-pipeline-event|event-log|W|W/pmo-instance/evals/results
+append-pipeline-event|event-log|C|C/pmo-instance/evals/results
+append-pipeline-event|event-log|K|K/pmo-instance/evals/results
+append-pipeline-event|event-log|P|H/Claude/pmo-instance/evals/results
+append-pipeline-event|event-log|E T|E
+append-pipeline-event|event-log|W C|W/pmo-instance/evals/results
+query-pipeline-event|event-log|-|H/Claude/pmo-instance/evals/results
+query-pipeline-event|event-log|E|E
+query-pipeline-event|event-log|T|T
+query-pipeline-event|event-log|W|W/pmo-instance/evals/results
+query-pipeline-event|event-log|C|C/pmo-instance/evals/results
+query-pipeline-event|event-log|K|K/pmo-instance/evals/results
+query-pipeline-event|event-log|P|H/Claude/pmo-instance/evals/results
+query-pipeline-event|event-log|E T|E
+query-pipeline-event|event-log|W C|W/pmo-instance/evals/results
+produce-learnings-register|registers|-|H/Claude/pmo-instance/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md
+produce-learnings-register|registers|P|P/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md
+produce-learnings-register|registers|C|C/pmo-instance/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md
+produce-learnings-register|registers|W|H/Claude/pmo-instance/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md
+produce-learnings-register|registers|K|H/Claude/pmo-instance/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md
+produce-learnings-register|registers|HSP|H/Claude/pmo-instance/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md
+produce-learnings-register|registers|P V|P/releases/registers/_unversioned/not-a-version_RELEASE_LEARNINGS_REGISTER.md
+rollup-attribution|release-runs|-|H/Claude/pmo-instance/hub-state
+rollup-attribution|release-runs|X|X
+rollup-attribution|release-runs|T|T
+rollup-attribution|release-runs|C|C/pmo-instance/hub-state
+rollup-attribution|release-runs|K|K/pmo-instance/hub-state
+rollup-attribution|release-runs|P|H/Claude/pmo-instance/hub-state
+rollup-attribution|release-runs|W|H/Claude/pmo-instance/hub-state
+rollup-attribution|release-runs|HSP|H/Claude/pmo-instance/hub-state
+rollup-attribution|release-runs|X T|X
+rollup-attribution|release-runs|C K|C/pmo-instance/hub-state
+rollup-attribution|event-log|-|H/Claude/pmo-instance/evals/results/pipeline-event-log.md
+rollup-attribution|event-log|L|L
+rollup-attribution|event-log|T|T/pipeline-event-log.md
+rollup-attribution|event-log|C|C/pmo-instance/evals/results/pipeline-event-log.md
+rollup-attribution|event-log|K|K/pmo-instance/evals/results/pipeline-event-log.md
+rollup-attribution|event-log|E|H/Claude/pmo-instance/evals/results/pipeline-event-log.md
+rollup-attribution|event-log|P|H/Claude/pmo-instance/evals/results/pipeline-event-log.md
+rollup-attribution|event-log|W|H/Claude/pmo-instance/evals/results/pipeline-event-log.md
+rollup-attribution|event-log|L T|L'
+
+# Functional cases. Each plants its fixtures, runs the real tool from a tree, and prints a
+# token stable across runs (the fixture root and the nonce normalized away).
+c8_clean_env() { # the assignments every functional run starts from
+  # shellcheck disable=SC2086
+  unset ${C8_UNSET}
+  export RELEASE_LOG_FILE="${C8}/fixtures/RELEASE_LOG.md"
+  : > "${C8CFG}"
+}
+c8_consumer() { # <tree> <tool> — cycle-time's iso line, DORA's deployment frequency, or the synthesis source-event count
+  local f out rc=0
+  f="$(c8_tool "$1" "$2")"
+  case "$2" in
+    compute-cycle-time) out="$(/bin/bash "${f}" --version fx-rel --iso 2>/dev/null)" || rc=$? ;;
+    compute-dora-metrics) out="$(/bin/bash "${f}" --window-occasions 10 --json 2>/dev/null)" || rc=$?
+      if [ "${rc}" = 0 ]; then out="df=$(printf '%s' "${out}" | jq -r '.deployment_frequency.value')"; fi ;;
+    synthesize-release-learnings) out="$(/bin/bash "${f}" --mode per-release --version fx-rel 2>/dev/null)" || rc=$?
+      if [ "${rc}" = 0 ]; then out="$(printf '%s\n' "${out}" | awk 'index($0, "**Source events:** ") == 1 { print "source-events=" $3 }')"; fi ;;
+  esac
+  if [ "${rc}" = 0 ]; then printf '%s\n' "${out}"; else printf 'rc=%s\n' "${rc}"; fi
+}
+# c8_consumer_case <tree> <tool> <rung: default|E|W> [<plant>] — the consumer fixture planted
+# ONLY at <plant>'s folder (default: the rung's own), the tool run under <rung>'s setting.
+c8_consumer_case() {
+  local tree="$1" tool="$2" rung="$3" plant="${4:-$3}" dir=""
+  c8_reset "${HOME}/Claude"; c8_reset "$(c8_val E)"; c8_reset "$(c8_val W)"
+  case "${plant}" in
+    default) dir="${HOME}/Claude/pmo-instance/evals/results" ;;
+    E) dir="$(c8_val E)" ;;
+    W) dir="$(c8_val W)/pmo-instance/evals/results" ;;
+  esac
+  mkdir -p "${dir}" && cp "${C8}/fixtures/consumer-log.md" "${dir}/pipeline-event-log.md"
+  (
+    c8_clean_env
+    case "${rung}" in E) export EVALS_RESULTS_PATH="$(c8_val E)" ;; W) export WORKSPACE_ROOT="$(c8_val W)" ;; esac
+    c8_consumer "${tree}" "${tool}"
+  )
+}
+c8_closeout_case() { # <tree> — --check-paths: its rc, and the hash of its stderr, where check_paths() writes (FM-6)
+  local err rc=0
+  c8_reset "${HOME}/Claude"
+  err="$( ( c8_clean_env; /bin/bash "$(c8_tool "$1" automated-closeout)" --check-paths ) 2>&1 >/dev/null )" || rc=$?
+  printf 'rc=%s stderr=%s\n' "${rc}" "$(c8_norm "${err}" | c8_sha)"
+}
+c8_integrity_case() { # <tree> — the committed hub-state tree and log at the default-tier roots
+  local out rc=0 hub="${HOME}/Claude/pmo-instance/hub-state" ev="${HOME}/Claude/pmo-instance/evals/results"
+  c8_reset "${HOME}/Claude"; mkdir -p "${hub}" "${ev}"
+  cp -R "${C8_EVREC_SRC}/hub-state-tree/." "${hub}/" && cp "${C8_EVREC_SRC}/log-m4.md" "${ev}/pipeline-event-log.md"
+  out="$( c8_clean_env; /bin/bash "$(c8_tool "$1" check-event-record-integrity)" --surface=both --since 2020-01-01T00:00:00Z --format=json 2>/dev/null )" || rc=$?
+  printf 'rc=%s out=%s\n' "${rc}" "$(c8_norm "${out}" | c8_sha)"
+}
+c8_register_case() { # <tree> — a dry-run render seeded by the fixture triple
+  local out rc=0 s=unseeded
+  c8_reset "${HOME}/Claude"
+  out="$( c8_clean_env; /bin/bash "$(c8_tool "$1" produce-learnings-register)" v0.00 --triple-file "${C8}/fixtures/triple.md" --close-date 2026-01-15 2>/dev/null )" || rc=$?
+  case "${out}" in *"S-8021-${NONCE}"*) s=seeded ;; esac
+  printf 'rc=%s %s out=%s\n' "${rc}" "${s}" "$(c8_norm "${out}" | c8_sha)"
+}
+# c8_rollup_case <tree> <default|override> [<hub-dir> <log-file>] — --emit over the fixture
+# store copy, with the rollup fixtures either planted at the given (default: default-tier)
+# roots or named through the two FINOPS_* overrides. The projection is the rollup self-test's
+# own normalization; it excludes `meta`, so the generator-version delta is not seen here (FM-6).
+c8_rollup_case() {
+  local tree="$1" how="$2" hub="${3:-${HOME}/Claude/pmo-instance/hub-state}" log="${4:-${HOME}/Claude/pmo-instance/evals/results/pipeline-event-log.md}"
+  local st="${C8}/rstore-$2" rc=0 proj lin
+  c8_reset "${st}"; cp "${C8}/fixtures/usage.jsonl" "${st}/usage.jsonl"
+  if [ "${how}" = default ]; then
+    mkdir -p "${hub}" "${log%/*}" && cp -R "${C8_ROLLUP_SRC}/hub-state/." "${hub}/" && cp "${C8_ROLLUP_SRC}/pipeline-event-log.md" "${log}"
+  fi
+  ( c8_clean_env; export STORE="${st}"
+    if [ "${how}" = override ]; then export FINOPS_HUB_STATE_DIR="${C8_ROLLUP_SRC}/hub-state" FINOPS_PIPELINE_EVENT_LOG="${C8_ROLLUP_SRC}/pipeline-event-log.md"; fi
+    if [ -n "${C8_CWR:-}" ]; then export CLAUDE_WORKSPACE_ROOT="${C8_CWR}"; fi
+    if [ -n "${C8_SWITCH:-}" ]; then printf 'governed_homes = "%s"\n' "${C8_SWITCH}" > "${C8CFG}"; fi
+    /bin/bash "$(c8_tool "${tree}" rollup-attribution)" --emit >/dev/null 2>&1 ) || rc=$?
+  proj="$(c8_norm "$(jq -c 'select(.record=="rollup" or .record=="coverage") | del(.rolled_up_utc)' "${st}/usage.jsonl" 2>/dev/null)" | c8_sha)"
+  lin="$(jq -s '[.[] | select(.record=="rollup" and .attribution_tier=="hub-state-lineage")] | length' "${st}/usage.jsonl" 2>/dev/null)"
+  printf 'rc=%s lineage=%s projection=%s\n' "${rc}" "${lin:-?}" "${proj}"
+}
+
+c8_dump() { # <src-tree> [--perturb] — every CIAC-1 row and functional case, one TSV line each
+  local t="${C8}/trees/dump" tool surf toks want
+  c8_reset "${t}" || return 1   # a fixed name, so a base dump and a head dump name the same tree
+  c8_tree "$1" "${t}" "${2:-}" >/dev/null || { printf 'ciac1-dump: the tools could not be copied from %s\n' "$1" >&2; return 1; }
+  while IFS='|' read -r tool surf toks want; do
+    [ -n "${tool}" ] || continue
+    printf '%s\t%s:%s\t%s\n' "${tool}" "${surf}" "${toks}" "$(c8_norm "$(c8_row "${t}" "${tool}" "${surf}" "${toks}")")"
+  done <<EOF
+${C8_ROWS}
+EOF
+  printf 'automated-closeout\tfunctional:--check-paths\t%s\n' "$(c8_closeout_case "${t}")"
+  printf 'check-event-record-integrity\tfunctional:--surface=both\t%s\n' "$(c8_integrity_case "${t}")"
+  printf 'produce-learnings-register\tfunctional:render\t%s\n' "$(c8_register_case "${t}")"
+  printf 'rollup-attribution\tfunctional:--emit default\t%s\n' "$(c8_rollup_case "${t}" default)"
+  printf 'rollup-attribution\tfunctional:--emit override\t%s\n' "$(c8_rollup_case "${t}" override)"
+  for tool in compute-cycle-time compute-dora-metrics synthesize-release-learnings; do
+    for surf in default E W; do
+      printf '%s\tfunctional:%s\t%s\n' "${tool}" "${surf}" "$(c8_consumer_case "${t}" "${tool}" "${surf}")"
+    done
+    printf '%s\tfunctional:E with the log at the default\t%s\n' "${tool}" "$(c8_consumer_case "${t}" "${tool}" E default)"
+  done
+  : > "${C8CFG}"
+}
+
+# c8_follow <src-tree> [plant] — FOLLOWS or SPELLS per routed surface: the default-tier value
+# on a copy against the same copy with the resolver's leaves perturbed. A surface the tool
+# spells itself does not move (SPELLS). With "plant", both copies of the register script
+# spell their register folder inline first: the arm's own control.
+C8_FOLLOW_SURFACES="automated-closeout:release-runs check-event-record-integrity:release-runs check-event-record-integrity:event-log produce-learnings-register:registers rollup-attribution:release-runs rollup-attribution:event-log append-pipeline-event:event-log query-pipeline-event:event-log"
+c8_follow() {
+  local p q spec tool surf a b reg
+  p="$(mktemp -d "${C8}/trees/follow.XXXXXX")"; q="$(mktemp -d "${C8}/trees/follow.XXXXXX")"
+  c8_tree "$1" "${p}" >/dev/null && c8_tree "$1" "${q}" --perturb >/dev/null || { printf 'ciac2-follow: the tools could not be copied from %s\n' "$1" >&2; return 1; }
+  if [ "${2:-}" = plant ]; then
+    for reg in "${p}" "${q}"; do
+      reg="$(c8_tool "${reg}" produce-learnings-register)"
+      sed 's#dir="$(pmo_working_state_path registers --repo "$REPO_ROOT")" || return 1#dir="$(pmo_instance_path)/releases/registers"#' \
+        "${reg}" > "${reg}.p" && mv "${reg}.p" "${reg}"
+    done
+  fi
+  for spec in ${C8_FOLLOW_SURFACES}; do
+    tool="${spec%%:*}"; surf="${spec#*:}"
+    a="$(c8_row "${p}" "${tool}" "${surf}" -)"; b="$(c8_row "${q}" "${tool}" "${surf}" -)"
+    if [ "${a}" = "${b}" ]; then printf 'SPELLS\t%s\n' "${spec}"; else printf 'FOLLOWS\t%s\n' "${spec}"; fi
+  done
+  for tool in compute-cycle-time compute-dora-metrics synthesize-release-learnings; do
+    a="$(c8_consumer_case "${p}" "${tool}" default)"; b="$(c8_consumer_case "${q}" "${tool}" default)"
+    if [ "${a}" = "${b}" ]; then printf 'SPELLS\t%s:event-log\n' "${tool}"; else printf 'FOLLOWS\t%s:event-log\n' "${tool}"; fi
+  done
+  : > "${C8CFG}"
+}
+
+case "${1:-}" in
+  --ciac1-dump)
+    [ -d "${2:-}" ] || { printf 'usage: %s --ciac1-dump <tree> [--perturb]\n' "$0" >&2; exit 2; }
+    c8_dump "$2" "${3:-}"; exit $? ;;
+  --ciac2-follow)
+    [ -d "${2:-}" ] || { printf 'usage: %s --ciac2-follow <tree>\n' "$0" >&2; exit 2; }
+    c8_follow "$2"; exit $? ;;
+esac
 
 printf '\nCase 1: the no-arg resolver honours CLAUDE_WORKSPACE_ROOT, then falls back to HOME\n'
 CLAUDE_WORKSPACE_ROOT="/tmp/ws-alpha"
@@ -841,6 +1240,463 @@ pin "CIAC-3 default-off: no non-empty assignment and no imperative to set the sw
 printf '# Set governed_homes = "pmo-platform" to cut over.\n' > "${FX}/ciac3-planted.txt"
 pin "CIAC-3 default-off: SENSITIVITY — a planted flip instruction is flagged by both patterns" \
   "$(grep -cE "${CIAC3_SET}" "${FX}/ciac3-planted.txt"):$(grep -cE "${CIAC3_IMP}" "${FX}/ciac3-planted.txt")" "1:1"
+
+# =====================================================================================
+# The routed release tools (#8021). Every arm runs inside the file-level sandbox; each tool
+# runs from a tree copy under $FX; every path value is appended to the containment ledger;
+# every writer's payload carries the run's nonce (8020-AC8 / CIAC-4 below read both).
+# =====================================================================================
+c8_pin() { # <label> <got> <want> — a pin whose path value also enters the ledger
+  pin "$1" "$2" "$3"
+  case "$2" in "${FX}"/*) printf '%s\n' "$2" >> "${FX}/ledger" ;; esac
+}
+c8_has() { case "$2" in *"$3"*) report "$1" 1 ;; *) report "$1" 0 "${4:-got '$2'}" ;; esac; }
+# c8_sw <switch|""> [NAME=value ...] <cmd...> — a subshell with the switch-set environment:
+# the fixture repository's workspace root, the given switch value, the given assignments.
+c8_sw() {
+  local sw="$1"; shift
+  (
+    c8_clean_env
+    export CLAUDE_WORKSPACE_ROOT="${W}"
+    if [ -n "${sw}" ]; then printf 'governed_homes = "%s"\n' "${sw}" > "${C8CFG}"; fi
+    while [ $# -gt 0 ]; do case "$1" in [A-Z]*=*) export "$1"; shift ;; *) break ;; esac; done
+    "$@"
+  )
+}
+C8_HEAD="${C8}/trees/head"
+C8OK=1; c8_tree "${REPO_ROOT}" "${C8_HEAD}" || C8OK=0
+report "8021 fixture: the head tree (the nine tools and what they read) copied under the fixture root" "${C8OK}"
+
+# =====================================================================================
+printf '\nCIAC-1 switch-off parity — each routed tool, each rung it honors today, against a literal\n'
+while IFS='|' read -r c8t c8s c8k c8w; do
+  [ -n "${c8t}" ] || continue
+  c8_pin "CIAC-1 switch-off parity: ${c8t} ${c8s} [${c8k}]" "$(c8_row "${C8_HEAD}" "${c8t}" "${c8s}" "${c8k}")" "$(c8_val "${c8w}")"
+done <<EOF
+${C8_ROWS}
+EOF
+# Functional cases: the real tools, run end to end on planted fixtures.
+c8_v="$(c8_closeout_case "${C8_HEAD}")"
+c8_has "CIAC-1 switch-off parity: closeout --check-paths exits 0 (gh at a standard path is its precondition)" "${c8_v}" "rc=0 "
+c8_v="$(c8_integrity_case "${C8_HEAD}")"
+c8_has "CIAC-1 switch-off parity: integrity --surface=both over the fixtures at the default-tier roots exits 0" "${c8_v}" "rc=0 "
+c8_v="$(c8_register_case "${C8_HEAD}")"
+c8_has "CIAC-1 switch-off parity: the register render exits 0 seeded by the fixture triple" "${c8_v}" "rc=0 seeded "
+c8_rd="$(c8_rollup_case "${C8_HEAD}" default)"; c8_ro="$(c8_rollup_case "${C8_HEAD}" override)"
+pin "CIAC-1 switch-off parity: rollup --emit through the default-tier roots equals the run through both FINOPS_* overrides" "${c8_rd}" "${c8_ro}"
+case "${c8_rd}" in "rc=0 lineage=0 "*|"rc=0 lineage=? "*) report "CIAC-1 switch-off parity: that roll-up carries a hub-state-lineage record" 0 "${c8_rd}" ;;
+  "rc=0 lineage="*) report "CIAC-1 switch-off parity: that roll-up carries a hub-state-lineage record" 1 ;;
+  *) report "CIAC-1 switch-off parity: that roll-up carries a hub-state-lineage record" 0 "${c8_rd}" ;; esac
+C8_TOK_CT='T_GO=2026-02-02T09:00:00Z; T_DEPLOY=2026-02-02T09:47:00Z; delta=2820s'
+for c8_r in default E W; do
+  pin "CIAC-1 switch-off parity: cycle-time reads the log at the ${c8_r} rung" "$(c8_consumer_case "${C8_HEAD}" compute-cycle-time "${c8_r}")" "${C8_TOK_CT}"
+  pin "CIAC-1 switch-off parity: DORA reads the log at the ${c8_r} rung" "$(c8_consumer_case "${C8_HEAD}" compute-dora-metrics "${c8_r}")" "df=1"
+  pin "CIAC-1 switch-off parity: synthesis reads the log at the ${c8_r} rung" "$(c8_consumer_case "${C8_HEAD}" synthesize-release-learnings "${c8_r}")" "source-events=1"
+done
+for c8_t in compute-cycle-time compute-dora-metrics synthesize-release-learnings; do
+  c8_v="$(c8_consumer_case "${C8_HEAD}" "${c8_t}" E default)"
+  case "${c8_v}" in "${C8_TOK_CT}"|df=1|source-events=1) report "CIAC-1 switch-off parity: control — ${c8_t} with EVALS_RESULTS_PATH set and the log only at the default misses it" 0 "got ${c8_v}" ;;
+    *) report "CIAC-1 switch-off parity: control — ${c8_t} with EVALS_RESULTS_PATH set and the log only at the default misses it" 1 ;; esac
+done
+# The perturbation control: the same default-tier rows on a copy whose resolver leaves are
+# perturbed must mismatch for EVERY tool. A tool with no mismatch is a broken probe.
+c8_counts="$(c8_tree "${REPO_ROOT}" "${C8}/trees/pert" --perturb)"
+c8_n0=0; for c8_c in ${c8_counts}; do [ "${c8_c}" -ge 1 ] || c8_n0=$((c8_n0 + 1)); done
+pin "CIAC-1 switch-off parity: the head resolver spells each perturbed leaf (hub-state releases/registers evals/results: ${c8_counts})" "${c8_n0}" "0"
+for c8_t in automated-closeout check-event-record-integrity produce-learnings-register rollup-attribution append-pipeline-event query-pipeline-event; do
+  c8_miss=0
+  while IFS='|' read -r c8a c8s c8k c8w; do
+    [ "${c8a}" = "${c8_t}" ] && [ "${c8k}" = "-" ] || continue
+    [ "$(c8_row "${C8_HEAD}" "${c8a}" "${c8s}" -)" = "$(c8_row "${C8}/trees/pert" "${c8a}" "${c8s}" -)" ] || c8_miss=$((c8_miss + 1))
+  done <<EOF
+${C8_ROWS}
+EOF
+  if [ "${c8_miss}" -ge 1 ]; then report "CIAC-1 switch-off parity: CONTROL — ${c8_t} default-tier rows mismatch on the perturbed resolver (${c8_miss})" 1
+  else report "CIAC-1 switch-off parity: CONTROL — ${c8_t} default-tier rows mismatch on the perturbed resolver" 0 "0 mismatches: a broken probe"; fi
+done
+for c8_t in compute-cycle-time compute-dora-metrics synthesize-release-learnings; do
+  if [ "$(c8_consumer_case "${C8_HEAD}" "${c8_t}" default)" != "$(c8_consumer_case "${C8}/trees/pert" "${c8_t}" default)" ]; then
+    report "CIAC-1 switch-off parity: CONTROL — ${c8_t} default-tier token mismatches on the perturbed resolver" 1
+  else report "CIAC-1 switch-off parity: CONTROL — ${c8_t} default-tier token mismatches on the perturbed resolver" 0 "0 mismatches: a broken probe"; fi
+done
+
+# =====================================================================================
+printf '\nCIAC-2 single resolution site — no routed tool builds or reads a home itself\n'
+# (a) leaf scan, (b) idiom scan and (e) key scan over the tools' non-comment lines; the
+# self-test literals and the out-of-scope store arm are excluded by DECLARED region, each
+# region found exactly once and non-empty (D-2).
+C8_SCAN_PY='
+import re, sys
+LEAF = r"(pmo-instance|hub-state|evals/results|releases/registers)"
+F1 = re.compile(r"/" + LEAF + r"(?![A-Za-z0-9_-])")
+F2 = re.compile(r"=[\"\x27]?" + LEAF + r"[\"\x27]?(?=\s|;|$)")
+KEY = re.compile(r"operator_instance_(hub_state|evals_results)_path")
+IDIOM = re.compile(r"\$\{[A-Za-z_]+:-\$\(pmo_|local [A-Za-z_]+=\"\$\(pmo_working")
+SELFIF = "if [[ \"$SELF_TEST\" == \"true\" ]]; then"
+REGIONS = {
+  "automated-closeout.sh": [("self_test() {", "}")],
+  "rollup-attribution.sh": [("self_test() {", "}"), ("resolve_store() {", "}")],
+  "produce-learnings-register.sh": [(SELFIF, "fi")],
+  "append-pipeline-event.sh": [(SELFIF, "fi")],
+  "check-event-record-integrity.sh": [(SELFIF, "fi")],
+}
+for path in sys.argv[1:]:
+    name = path.rsplit("/", 1)[-1]
+    if "::" in path:
+        path, name = path.split("::")
+    lines = open(path, encoding="utf-8").read().split("\n")
+    regs, bad = [], 0
+    for s, e in REGIONS.get(name, []):
+        idx = [i for i, l in enumerate(lines) if l == s]
+        end = None
+        if len(idx) == 1:
+            end = next((k for k in range(idx[0] + 1, len(lines)) if lines[k] == e), None)
+        if len(idx) != 1 or end is None or end - idx[0] < 2:
+            bad += 1
+            continue
+        regs.append((idx[0], end, s))
+    leaf_out = leaf_store = key_out = idiom = 0
+    for i, l in enumerate(lines):
+        if l.lstrip().startswith("#"):
+            continue
+        r = next((s for a, b, s in regs if a <= i <= b), None)
+        if F1.search(l) or F2.search(l):
+            if r is None:
+                leaf_out += 1
+                print("LEAF %s:%d %s" % (name, i + 1, l.strip()))
+            elif r == "resolve_store() {":
+                leaf_store += 1
+        if KEY.search(l) and r is None:
+            key_out += 1
+            print("KEY %s:%d %s" % (name, i + 1, l.strip()))
+        if IDIOM.search(l):
+            idiom += 1
+            print("IDIOM %s:%d %s" % (name, i + 1, l.strip()))
+    print("COUNT %s leaf_out=%d leaf_store=%d key_out=%d idiom=%d regions=%d/%d" % (
+        name, leaf_out, leaf_store, key_out, idiom, len(regs), len(REGIONS.get(name, []))))
+'
+C8_PY="/usr/bin/python3"; [ -x "${C8_PY}" ] || C8_PY="python3"
+c8_scan() { "${C8_PY}" -I -c "${C8_SCAN_PY}" "$@"; }
+c8_field() { awk -v k="$2=" '{ for (i = 1; i <= NF; i++) if (index($i, k) == 1) s += substr($i, length(k) + 1) } END { print s + 0 }' <<<"$1"; }
+C8_NINE=""; for c8_t in automated-closeout check-event-record-integrity produce-learnings-register rollup-attribution \
+  append-pipeline-event query-pipeline-event compute-cycle-time compute-dora-metrics synthesize-release-learnings; do
+  C8_NINE="${C8_NINE} $(c8_tool "${REPO_ROOT}" "${c8_t}")"
+done
+C8_FOUR="$(c8_tool "${REPO_ROOT}" automated-closeout) $(c8_tool "${REPO_ROOT}" check-event-record-integrity) $(c8_tool "${REPO_ROOT}" produce-learnings-register) $(c8_tool "${REPO_ROOT}" rollup-attribution)"
+# shellcheck disable=SC2086
+c8_out="$(c8_scan ${C8_NINE})"
+pin "CIAC-2 single resolution site: (a) the scan read the nine tools" "$(grep -c '^COUNT ' <<<"${c8_out}")" "9"
+pin "CIAC-2 single resolution site: (a) every declared region is found once and non-empty (6 regions)" \
+  "$(awk '/^COUNT /{ split($NF, r, "[=/]"); got += r[2]; want += r[3] } END { print got ":" want }' <<<"${c8_out}")" "6:6"
+pin "CIAC-2 single resolution site: (a) no assembled home leaf outside the regions" "$(c8_field "${c8_out}" leaf_out)" "0" \
+  "$(grep '^LEAF ' <<<"${c8_out}" | tr '\n' ' ')"
+pin "CIAC-2 single resolution site: (a) exactly one leaf inside the rollup's out-of-scope store arm" "$(c8_field "${c8_out}" leaf_store)" "1"
+# shellcheck disable=SC2086
+c8_out4="$(c8_scan ${C8_FOUR})"
+pin "CIAC-2 single resolution site: (e) no code-routed tool names a member override key outside its regions" "$(c8_field "${c8_out4}" key_out)" "0" \
+  "$(grep '^KEY ' <<<"${c8_out4}" | tr '\n' ' ')"
+pin "CIAC-2 single resolution site: (b) no code-routed tool carries a swallow idiom" "$(c8_field "${c8_out4}" idiom)" "0" \
+  "$(grep '^IDIOM ' <<<"${c8_out4}" | tr '\n' ' ')"
+# Controls on planted copies of the integrity check (a fixture copy; the tool is not touched).
+c8_int="$(c8_tool "${REPO_ROOT}" check-event-record-integrity)"; c8_pl="${C8}/plant"; mkdir -p "${c8_pl}"
+c8_plant() { # <after-line-prefix> <planted line> <out> — insert one line after the first line that starts with the prefix
+  awk -v a="$1" -v l="$2" '{ print } !d && index($0, a) == 1 { print l; d = 1 }' "${c8_int}" > "$3"
+}
+c8_plant 'WRITE_LOG="$EVALS_RESULTS_PATH/' 'X="${WS}/pmo-instance/hub-state"' "${c8_pl}/leaf-out.sh"
+c8_plant 'if [[ "$SELF_TEST" == "true" ]]; then' 'X="${WS}/pmo-instance/hub-state"' "${c8_pl}/leaf-in.sh"
+c8_plant 'WRITE_LOG="$EVALS_RESULTS_PATH/' '# X="${WS}/pmo-instance/hub-state"' "${c8_pl}/leaf-comment.sh"
+c8_plant 'WRITE_LOG="$EVALS_RESULTS_PATH/' "_x=\$(/usr/bin/grep -m1 -E '^operator_instance_hub_state_path' f || true)" "${c8_pl}/key.sh"
+c8_plant 'WRITE_LOG="$EVALS_RESULTS_PATH/' 'HUB_STATE_PATH="${HUB_STATE_PATH:-$(pmo_working_state_path release-runs)}"' "${c8_pl}/idiom.sh"
+c8_n="$(c8_scan "${c8_pl}/leaf-out.sh::check-event-record-integrity.sh")"
+pin "CIAC-2 single resolution site: (a) SENSITIVITY — a leaf planted outside the region is flagged" "$(c8_field "${c8_n}" leaf_out)" "1"
+c8_n="$(c8_scan "${c8_pl}/leaf-in.sh::check-event-record-integrity.sh")"
+pin "CIAC-2 single resolution site: (a) SPECIFICITY — the same leaf planted inside the self-test region is not" "$(c8_field "${c8_n}" leaf_out)" "0"
+c8_n="$(c8_scan "${c8_pl}/leaf-comment.sh::check-event-record-integrity.sh")"
+pin "CIAC-2 single resolution site: (a) SPECIFICITY — a planted comment line is not" "$(c8_field "${c8_n}" leaf_out)" "0"
+c8_n="$(c8_scan "${c8_pl}/key.sh::check-event-record-integrity.sh")"
+pin "CIAC-2 single resolution site: (e) SENSITIVITY — an inline override-key read is flagged" "$(c8_field "${c8_n}" key_out)" "1"
+c8_n="$(c8_scan "${c8_pl}/idiom.sh::check-event-record-integrity.sh")"
+pin "CIAC-2 single resolution site: (b) SENSITIVITY — a planted \${X:-\$(pmo_…)} capture is flagged" "$(c8_field "${c8_n}" idiom)" "1"
+
+# (c) the eight call sites, each exactly once.
+c8_site() { pin "CIAC-2 single resolution site: (c) $1 calls '$3' exactly once" "$(grep -c -F -- "$3" "$(c8_tool "${REPO_ROOT}" "$2")")" "1"; }
+c8_site closeout automated-closeout 'pmo_working_state_path_for "$WORKSPACE_ROOT" release-runs --repo "$REPO_ROOT"'
+c8_site integrity check-event-record-integrity 'pmo_working_state_path release-runs --repo "$REPO_ROOT"'
+c8_site integrity check-event-record-integrity 'pmo_evals_results_path --repo "$REPO_ROOT"'
+c8_site register produce-learnings-register 'pmo_working_state_path registers --repo "$REPO_ROOT"'
+c8_site rollup rollup-attribution 'pmo_working_state_path_for "$(workspace_root)" release-runs --repo "$_rl_src"'
+c8_site rollup rollup-attribution 'pmo_working_state_path_for "$(workspace_root)" event-log --repo "$_rl_src"'
+c8_site append append-pipeline-event 'pmo_evals_results_path --repo "$REPO_ROOT"'
+c8_site query query-pipeline-event 'pmo_evals_results_path --repo "$REPO_ROOT"'
+
+# (h) the positive call-site form: each resolver call line, and each outermost consumer of a
+# resolving function, carries its check on the line or its continuation, and none is a
+# `local x="$(…)"` capture or a "$(pmo_…)/leaf" composition.
+C8_FORM_PY='
+import re, sys
+CHECK = re.compile(r"\|\|\s*(exit|return|die|\{)")
+BAN = re.compile(r"local [A-Za-z_]+=\"\$\(|\"\$\(pmo_[^)]*\)/")
+bad = 0
+for spec in sys.argv[1:]:
+    path, needle = spec.split("::", 1)
+    lines = open(path, encoding="utf-8").read().split("\n")
+    hits = [i for i, l in enumerate(lines) if needle in l and not l.lstrip().startswith("#")]
+    if len(hits) != 1:
+        print("MISSING %s %r (%d)" % (path.rsplit("/", 1)[-1], needle, len(hits))); bad += 1; continue
+    i = hits[0]; seg = lines[i]
+    while seg.rstrip().endswith("\\") and i + 1 < len(lines):
+        i += 1; seg += "\n" + lines[i]
+    if not CHECK.search(seg) or BAN.search(seg):
+        print("UNCHECKED %s:%d %s" % (path.rsplit("/", 1)[-1], hits[0] + 1, lines[hits[0]].strip())); bad += 1
+print("FORM-BAD %d" % bad)
+'
+c8_form() { "${C8_PY}" -I -c "${C8_FORM_PY}" "$@"; }
+c8_C="$(c8_tool "${REPO_ROOT}" automated-closeout)"; c8_I="${c8_int}"; c8_R="$(c8_tool "${REPO_ROOT}" produce-learnings-register)"
+c8_U="$(c8_tool "${REPO_ROOT}" rollup-attribution)"; c8_A="$(c8_tool "${REPO_ROOT}" append-pipeline-event)"; c8_Q="$(c8_tool "${REPO_ROOT}" query-pipeline-event)"
+c8_out="$(c8_form \
+  "${c8_C}::pmo_working_state_path_for \"\$WORKSPACE_ROOT\" release-runs --repo \"\$REPO_ROOT\"" \
+  "${c8_I}::pmo_working_state_path release-runs --repo \"\$REPO_ROOT\"" \
+  "${c8_I}::pmo_evals_results_path --repo \"\$REPO_ROOT\"" \
+  "${c8_R}::pmo_working_state_path registers --repo \"\$REPO_ROOT\"" \
+  "${c8_U}::pmo_working_state_path_for \"\$(workspace_root)\" release-runs --repo \"\$_rl_src\"" \
+  "${c8_U}::pmo_working_state_path_for \"\$(workspace_root)\" event-log --repo \"\$_rl_src\"" \
+  "${c8_A}::pmo_evals_results_path --repo \"\$REPO_ROOT\"" \
+  "${c8_Q}::pmo_evals_results_path --repo \"\$REPO_ROOT\"" \
+  "${c8_U}::hub_dir=\"\$(resolve_hub_state_dir)\"" \
+  "${c8_U}::log=\"\$(resolve_event_log)\"" \
+  "${c8_R}::  resolve_target_path ||" \
+  "${c8_R}::TARGET=\"\$(resolve_target_path)\"")"
+pin "CIAC-2 single resolution site: (h) all twelve capture lines carry their check, and none is a banned shape" "$(tail -1 <<<"${c8_out}")" "FORM-BAD 0" \
+  "$(grep -v '^FORM-BAD' <<<"${c8_out}" | tr '\n' ' ')"
+sed 's#dir="$(pmo_working_state_path registers --repo "$REPO_ROOT")" || return 1#dir="$(pmo_working_state_path registers --repo "$REPO_ROOT")"#' "${c8_R}" > "${c8_pl}/form.sh"
+pin "CIAC-2 single resolution site: (h) SENSITIVITY — a planted copy whose capture lost its check is flagged" \
+  "$(c8_form "${c8_pl}/form.sh::pmo_working_state_path registers --repo \"\$REPO_ROOT\"" | tail -1)" "FORM-BAD 1"
+
+# (d) the follow arm: perturbing the resolver's leaves moves every routed surface.
+c8_out="$(c8_follow "${REPO_ROOT}")"
+pin "CIAC-2 single resolution site: (d) every routed surface FOLLOWS the resolver (11 surfaces)" \
+  "$(grep -c '^FOLLOWS' <<<"${c8_out}"):$(grep -c '^SPELLS' <<<"${c8_out}")" "11:0" "$(grep '^SPELLS' <<<"${c8_out}" | tr '\n' ' ')"
+c8_out="$(c8_follow "${REPO_ROOT}" plant)"
+pin "CIAC-2 single resolution site: (d) CONTROL — a register copy that spells its folder inline reads SPELLS" \
+  "$(grep -c -F "$(printf 'SPELLS\tproduce-learnings-register:registers')" <<<"${c8_out}")" "1"
+# (f) the key-perturbation follow: renaming the member override keys in the copied resolver
+# makes each code-routed tool LOSE its operator.toml-key rung. A tool still reading the key
+# itself would keep it (SPELLS).
+c8_tree "${REPO_ROOT}" "${C8}/trees/keys" --perturb-keys >/dev/null
+for c8_spec in automated-closeout:release-runs check-event-record-integrity:release-runs check-event-record-integrity:event-log \
+               rollup-attribution:release-runs rollup-attribution:event-log; do
+  c8_t="${c8_spec%%:*}"; c8_s="${c8_spec#*:}"
+  c8_a="$(c8_row "${C8_HEAD}" "${c8_t}" "${c8_s}" T)"; c8_b="$(c8_row "${C8}/trees/keys" "${c8_t}" "${c8_s}" T)"
+  if [ "${c8_a}" != "${c8_b}" ]; then report "CIAC-2 single resolution site: (f) ${c8_spec} FOLLOWS the resolver's key (it loses the T rung)" 1
+  else report "CIAC-2 single resolution site: (f) ${c8_spec} FOLLOWS the resolver's key" 0 "SPELLS: the tool reads the key itself (${c8_b})"; fi
+done
+
+# (g) refusal rows (#8020's FM-1 rows): with a switch value that breaks the entry grammar, each
+# tool exits non-zero, prints no path, writes nothing, and its stderr carries the refusal's own
+# text — the resolver's line, or for the three consumers their die naming the query tool's 3
+# (erratum E1: a row that exits non-zero without its token FAILs as a precondition miss).
+# Control: the same row with the switch absent exits 0.
+c8_reset "${HOME}/Claude"
+c8_g() { # <label> <tree> <token> <cmd...> — one refusal row under governed_homes = "a/b"
+  local label="$1" tree="$2" tok="$3" out rc=0 ok=1; shift 3
+  out="$( c8_clean_env; printf 'governed_homes = "a/b"\n' > "${C8CFG}"; "$@" 2>"${C8}/.gerr" )" || rc=$?
+  [ "${rc}" != 0 ] || ok=0
+  case "${out}" in *"${FX}"*|/*) ok=0 ;; esac
+  case "$(cat "${C8}/.gerr")" in *"${tok}"*) ;; *) ok=0 ;; esac
+  report "CIAC-2 single resolution site: (g) refusal — ${label}" "${ok}" "rc=${rc} out='${out}' err='$(head -c 300 "${C8}/.gerr")'"
+  return 0
+}
+C8_LIBTOK='lib-instance-path: '; C8_QTOK='query-pipeline-event.sh exited 3'
+c8_g "closeout --check-paths" "${C8_HEAD}" "${C8_LIBTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" automated-closeout)" --check-paths
+c8_g "integrity --version" "${C8_HEAD}" "${C8_LIBTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" check-event-record-integrity)" --version
+c8_g "register --print-path" "${C8_HEAD}" "${C8_LIBTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" produce-learnings-register)" v0.00 --print-path
+c8_g "register --apply" "${C8_HEAD}" "${C8_LIBTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" produce-learnings-register)" v0.00 \
+  --triple-file "${C8}/fixtures/triple.md" --close-date 2026-01-15 --apply
+pin "CIAC-2 single resolution site: (g) refusal — the register --apply wrote no register (today's target is absent)" \
+  "$([ -e "${HOME}/Claude/pmo-instance/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md" ] && echo written)" ""
+C8_APPEND_ARGS="--version fx-rel --stage 13 --event-type decision --event-subtype empirical-verification-finding --actor operator --subject milestone:#1 --reversibility CHEAP --outcome resolved"
+# shellcheck disable=SC2086
+c8_g "append (a real append)" "${C8_HEAD}" "${C8_LIBTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" append-pipeline-event)" ${C8_APPEND_ARGS} --payload "fx-8021-g-${NONCE}"
+pin "CIAC-2 single resolution site: (g) refusal — the append wrote no log (today's target is absent)" \
+  "$([ -e "${HOME}/Claude/pmo-instance/evals/results/pipeline-event-log.md" ] && echo written)" ""
+c8_g "query --count" "${C8_HEAD}" "${C8_LIBTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" query-pipeline-event)" --count
+c8_reset "${C8}/gstore"; cp "${C8}/fixtures/usage.jsonl" "${C8}/gstore/usage.jsonl"; c8_h0="$(c8_sha < "${C8}/gstore/usage.jsonl")"
+c8_g "rollup --emit" "${C8_HEAD}" "${C8_LIBTOK}" env STORE="${C8}/gstore" /bin/bash "$(c8_tool "${C8_HEAD}" rollup-attribution)" --emit
+pin "CIAC-2 single resolution site: (g) refusal — the rollup left its store byte-identical" "$(c8_sha < "${C8}/gstore/usage.jsonl")" "${c8_h0}"
+c8_g "cycle-time" "${C8_HEAD}" "${C8_QTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" compute-cycle-time)" --version fx-rel --iso
+c8_g "DORA" "${C8_HEAD}" "${C8_QTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" compute-dora-metrics)" --window-occasions 10 --json
+c8_g "synthesis" "${C8_HEAD}" "${C8_QTOK}" /bin/bash "$(c8_tool "${C8_HEAD}" synthesize-release-learnings)" --mode per-release --version fx-rel
+# Controls: the switch absent, each row exits 0 (the query consumers with the log planted).
+c8_ctl() { local label="$1" rc=0; shift; ( c8_clean_env; "$@" ) >/dev/null 2>&1 || rc=$?; pin "CIAC-2 single resolution site: (g) control — ${label}, switch absent, exits 0" "${rc}" "0"; }
+c8_ctl "closeout --check-paths" /bin/bash "$(c8_tool "${C8_HEAD}" automated-closeout)" --check-paths
+c8_ctl "integrity --version" /bin/bash "$(c8_tool "${C8_HEAD}" check-event-record-integrity)" --version
+c8_ctl "register --print-path" /bin/bash "$(c8_tool "${C8_HEAD}" produce-learnings-register)" v0.00 --print-path
+# shellcheck disable=SC2086
+c8_ctl "append --dry-run" /bin/bash "$(c8_tool "${C8_HEAD}" append-pipeline-event)" ${C8_APPEND_ARGS} --payload "fx-8021-g-${NONCE}" --dry-run
+c8_ctl "rollup --emit" env STORE="${C8}/gstore" /bin/bash "$(c8_tool "${C8_HEAD}" rollup-attribution)" --emit
+c8_reset "${HOME}/Claude"; mkdir -p "${HOME}/Claude/pmo-instance/evals/results"
+cp "${C8}/fixtures/consumer-log.md" "${HOME}/Claude/pmo-instance/evals/results/pipeline-event-log.md"
+c8_ctl "query --count" /bin/bash "$(c8_tool "${C8_HEAD}" query-pipeline-event)" --count
+c8_ctl "cycle-time" /bin/bash "$(c8_tool "${C8_HEAD}" compute-cycle-time)" --version fx-rel --iso
+c8_ctl "DORA" /bin/bash "$(c8_tool "${C8_HEAD}" compute-dora-metrics)" --window-occasions 10 --json
+c8_ctl "synthesis" /bin/bash "$(c8_tool "${C8_HEAD}" synthesize-release-learnings)" --mode per-release --version fx-rel
+c8_reset "${HOME}/Claude"
+# MUTATION controls (the review's two bash-3.2 reproductions): with the outer check deleted from
+# the rollup, or the inner one from the register script, the same (g) predicate must FAIL.
+c8_mut() { # <tree-name> <tool> <sed expression> — a head-tree copy with one check deleted
+  local t="${C8}/trees/$1" f
+  c8_tree "${REPO_ROOT}" "${t}" >/dev/null || return 1
+  f="$(c8_tool "${t}" "$2")"; sed "$3" "${f}" > "${f}.m" && mv "${f}.m" "${f}"
+  printf '%s\n' "${t}"
+}
+c8_mt="$(c8_mut mut-rollup rollup-attribution 's#hub_dir="$(resolve_hub_state_dir)" || exit 2#hub_dir="$(resolve_hub_state_dir)"#; s#log="$(resolve_event_log)" || exit 2#log="$(resolve_event_log)"#')"
+c8_reset "${C8}/mstore"; cp "${C8}/fixtures/usage.jsonl" "${C8}/mstore/usage.jsonl"; c8_h0="$(c8_sha < "${C8}/mstore/usage.jsonl")"
+c8_rc=0; ( c8_clean_env; printf 'governed_homes = "a/b"\n' > "${C8CFG}"; STORE="${C8}/mstore" /bin/bash "$(c8_tool "${c8_mt}" rollup-attribution)" --emit ) >/dev/null 2>&1 || c8_rc=$?
+if [ "${c8_rc}" = 0 ] || [ "$(c8_sha < "${C8}/mstore/usage.jsonl")" != "${c8_h0}" ]; then
+  report "CIAC-2 single resolution site: (g) MUTATION — the rollup without do_emit's check fails the refusal predicate" 1
+else report "CIAC-2 single resolution site: (g) MUTATION — the rollup without do_emit's check fails the refusal predicate" 0 "the mutant still refused (rc ${c8_rc}): a broken probe"; fi
+c8_mt="$(c8_mut mut-register produce-learnings-register 's#dir="$(pmo_working_state_path registers --repo "$REPO_ROOT")" || return 1#dir="$(pmo_working_state_path registers --repo "$REPO_ROOT")"#')"
+c8_rc=0; c8_o="$( c8_clean_env; printf 'governed_homes = "a/b"\n' > "${C8CFG}"; /bin/bash "$(c8_tool "${c8_mt}" produce-learnings-register)" v0.00 --print-path 2>/dev/null )" || c8_rc=$?
+if [ "${c8_rc}" = 0 ] || [ -n "${c8_o}" ]; then
+  report "CIAC-2 single resolution site: (g) MUTATION — the register script without its inner check fails the refusal predicate (it printed '${c8_o}')" 1
+else report "CIAC-2 single resolution site: (g) MUTATION — the register script without its inner check fails the refusal predicate" 0 "the mutant still refused (rc ${c8_rc}): a broken probe"; fi
+: > "${C8CFG}"
+
+# =====================================================================================
+printf '\n8021-AC3 switch set — each tool reads and writes under the fixture repository'"'"'s /local-state/\n'
+# The tools are copied INTO the fixture repository's worktree, so each tool's own REPO_ROOT is
+# that worktree and its --repo designates ${W}/widget through its main worktree, exactly as a
+# session worktree reaches the main checkout (CD-4). PMO_SRC_ROOT is unset: the rollup finds
+# its library through its own checkout. Every row has its control: the switch absent.
+G="${W}/widget/local-state"
+C8OK=1; c8_tree "${REPO_ROOT}" "${W1}" >/dev/null || C8OK=0
+report "8021-AC3 switch set: the tools copied into the fixture repository's worktree" "${C8OK}"
+c8_ac3() { # <label> <want-on> <want-off> <tool> <surface>
+  c8_pin "8021-AC3 switch set: $1" "$(c8_sw widget c8_witness "${W1}" "$4" | awk -v s="$5=" 'index($0, s) == 1 { print substr($0, length(s) + 1) }')" "$2"
+  c8_pin "8021-AC3 switch set: $1 — control, switch absent" "$(c8_sw "" c8_witness "${W1}" "$4" | awk -v s="$5=" 'index($0, s) == 1 { print substr($0, length(s) + 1) }')" "$3"
+}
+c8_ac3 "closeout release-runs" "${G}/release-runs" "${W}/pmo-instance/hub-state" automated-closeout release-runs
+c8_pin "8021-AC3 switch set: closeout honors HUB_STATE_PATH with the switch on" \
+  "$(c8_sw widget HUB_STATE_PATH="$(c8_val X)" c8_witness "${W1}" automated-closeout | sed 's/^release-runs=//')" "$(c8_val X)"
+c8_ac3 "integrity release-runs" "${G}/release-runs" "${W}/pmo-instance/hub-state" check-event-record-integrity release-runs
+c8_ac3 "integrity event-log" "${G}/event-log" "${W}/pmo-instance/evals/results" check-event-record-integrity event-log
+c8_reset "${G}/release-runs"; c8_reset "${G}/event-log"
+cp -R "${C8_EVREC_SRC}/hub-state-tree/." "${G}/release-runs/" && cp "${C8_EVREC_SRC}/log-m4.md" "${G}/event-log/pipeline-event-log.md"
+c8_rc=0; c8_sw widget /bin/bash "$(c8_tool "${W1}" check-event-record-integrity)" --surface=both --since 2020-01-01T00:00:00Z --format=json >/dev/null 2>&1 || c8_rc=$?
+pin "8021-AC3 switch set: integrity --surface=both reads the fixtures under local-state/ (rc 0)" "${c8_rc}" "0"
+c8_rc=0; c8_sw "" /bin/bash "$(c8_tool "${W1}" check-event-record-integrity)" --surface=both --since 2020-01-01T00:00:00Z --format=json >/dev/null 2>&1 || c8_rc=$?
+pin "8021-AC3 switch set: integrity — control, switch absent, finds no surface (rc 2)" "${c8_rc}" "2"
+c8_ac3 "register --print-path" "${G}/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md" "${W}/pmo-instance/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md" produce-learnings-register registers
+pin "8021-AC3 switch set: register --apply writes under local-state/registers/" \
+  "$(c8_sw widget /bin/bash "$(c8_tool "${W1}" produce-learnings-register)" v0.00 --triple-file "${C8}/fixtures/triple.md" --close-date 2026-01-15 --apply 2>/dev/null)" "written"
+c8_has "8021-AC3 switch set: the register it wrote carries the fixture triple" "$(cat "${G}/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md" 2>/dev/null)" "S-8021-${NONCE}"
+printf '%s\n' "${G}/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md" >> "${FX}/ledger"
+c8_ac3 "rollup release-runs" "${G}/release-runs" "${W}/pmo-instance/hub-state" rollup-attribution release-runs
+c8_ac3 "rollup event-log" "${G}/event-log/pipeline-event-log.md" "${W}/pmo-instance/evals/results/pipeline-event-log.md" rollup-attribution event-log
+c8_pin "8021-AC3 switch set: rollup honors FINOPS_HUB_STATE_DIR with the switch on" \
+  "$(c8_sw widget FINOPS_HUB_STATE_DIR="$(c8_val X)" c8_witness "${W1}" rollup-attribution | awk 'index($0, "release-runs=") == 1 { print substr($0, 14) }')" "$(c8_val X)"
+c8_reset "${G}/release-runs"; c8_reset "${G}/event-log"
+c8_v="$(C8_SWITCH=widget C8_CWR="${W}" c8_rollup_case "${W1}" default "${G}/release-runs" "${G}/event-log/pipeline-event-log.md")"
+case "${c8_v}" in "rc=0 lineage=0 "*|"rc=0 lineage=? "*) c8_ok=0 ;; "rc=0 lineage="*) c8_ok=1 ;; *) c8_ok=0 ;; esac
+report "8021-AC3 switch set: rollup --emit with the fixtures under local-state/ carries a hub-state-lineage record" "${c8_ok}" "${c8_v}"
+c8_v="$(C8_CWR="${W}" c8_rollup_case "${W1}" control)"
+case "${c8_v}" in "rc=0 lineage=0 "*) c8_ok=1 ;; *) c8_ok=0 ;; esac
+report "8021-AC3 switch set: rollup — control, switch absent, finds no lineage" "${c8_ok}" "${c8_v}"
+c8_reset "${G}/event-log"; cp "${C8}/fixtures/consumer-log.md" "${G}/event-log/pipeline-event-log.md"
+c8_pin "8021-AC3 switch set: cycle-time reads local-state/event-log" "$(c8_sw widget c8_consumer "${W1}" compute-cycle-time)" "${C8_TOK_CT}"
+c8_pin "8021-AC3 switch set: DORA reads local-state/event-log" "$(c8_sw widget c8_consumer "${W1}" compute-dora-metrics)" "df=1"
+c8_pin "8021-AC3 switch set: synthesis reads local-state/event-log" "$(c8_sw widget c8_consumer "${W1}" synthesize-release-learnings)" "source-events=1"
+c8_reset "${W}/pmo-instance"
+for c8_t in compute-cycle-time compute-dora-metrics synthesize-release-learnings; do
+  c8_v="$(c8_sw "" c8_consumer "${W1}" "${c8_t}")"
+  case "${c8_v}" in "${C8_TOK_CT}"|df=1|source-events=1) c8_ok=0 ;; *) c8_ok=1 ;; esac
+  report "8021-AC3 switch set: ${c8_t} — control, switch absent, misses the fixture" "${c8_ok}" "got ${c8_v}"
+done
+c8_ac3 "append event-log" "${G}/event-log" "${W}/pmo-instance/evals/results" append-pipeline-event event-log
+c8_ac3 "query event-log" "${G}/event-log" "${W}/pmo-instance/evals/results" query-pipeline-event event-log
+c8_reset "${G}/event-log"
+c8_rc=0
+# shellcheck disable=SC2086
+c8_sw widget /bin/bash "$(c8_tool "${W1}" append-pipeline-event)" ${C8_APPEND_ARGS} --payload "fx-8021-ac3-${NONCE}" --dry-run >/dev/null 2>&1 || c8_rc=$?
+pin "8021-AC3 switch set: append --dry-run exits 0" "${c8_rc}" "0"
+# shellcheck disable=SC2086
+c8_sw widget /bin/bash "$(c8_tool "${W1}" append-pipeline-event)" ${C8_APPEND_ARGS} --payload "fx-8021-ac3-${NONCE}" >/dev/null 2>&1
+pin "8021-AC3 switch set: the append lands in local-state/event-log/ (its payload counted once)" \
+  "$(grep -c -F "fx-8021-ac3-${NONCE}" "${G}/event-log/pipeline-event-log.md" 2>/dev/null)" "1"
+# shellcheck disable=SC2086
+c8_sw "" /bin/bash "$(c8_tool "${W1}" append-pipeline-event)" ${C8_APPEND_ARGS} --payload "fx-8021-ac3-ctl-${NONCE}" >/dev/null 2>&1
+pin "8021-AC3 switch set: append — control, switch absent, lands in today's folder" \
+  "$(grep -c -F "fx-8021-ac3-ctl-${NONCE}" "${W}/pmo-instance/evals/results/pipeline-event-log.md" 2>/dev/null)" "1"
+printf '%s\n' "${G}/event-log/pipeline-event-log.md" "${W}/pmo-instance/evals/results/pipeline-event-log.md" >> "${FX}/ledger"
+pin "8021-AC3 switch set: query --payload-contains counts the switch-set row" \
+  "$(c8_sw widget /bin/bash "$(c8_tool "${W1}" query-pipeline-event)" --payload-contains "fx-8021-ac3-${NONCE}" --count 2>/dev/null)" "1"
+pin "8021-AC3 switch set: query — control, switch absent, does not see the switch-set row" \
+  "$(c8_sw "" /bin/bash "$(c8_tool "${W1}" query-pipeline-event)" --payload-contains "fx-8021-ac3-${NONCE}" --count 2>/dev/null)" "0"
+# CD-4: the same tree OUTSIDE every git work tree. Its checkout cannot be designated, so each
+# run-scoped tool refuses naming the resolver. The precondition — the fixture root lies
+# outside every work tree — is asserted, or the row would not be evidence.
+c8_rc=0; _pmo_refuse_in_tree "${FX}" >/dev/null 2>&1 || c8_rc=$?
+pin "8021-AC3 switch set: CD-4 precondition — the fixture root lies outside every git work tree" "${c8_rc}" "0"
+C8OK=1; c8_tree "${REPO_ROOT}" "${C8}/trees/ac3-out" >/dev/null || C8OK=0
+for c8_t in automated-closeout check-event-record-integrity produce-learnings-register append-pipeline-event query-pipeline-event; do
+  c8_v="$(c8_sw widget c8_witness "${C8}/trees/ac3-out" "${c8_t}")"
+  case "${c8_v}:$(cat "${C8}/.werr")" in rc=*"${C8_LIBTOK}"*) c8_ok="${C8OK}" ;; *) c8_ok=0 ;; esac
+  report "8021-AC3 switch set: CD-4 — ${c8_t} outside a work tree names no repository and refuses" "${c8_ok}" "got ${c8_v}: $(head -c 200 "${C8}/.werr")"
+done
+
+# =====================================================================================
+printf '\n8021-CD1 query status — a refused event-log read is not "no events"\n'
+for c8_t in compute-dora-metrics synthesize-release-learnings; do
+  c8_rc=0
+  case "${c8_t}" in
+    compute-dora-metrics) set -- --window-occasions 10 --json; c8_read="reading the deployment-status rows" ;;
+    *) set -- --mode per-release --version fx-rel; c8_read="reading the release-synthesis rows for fx-rel" ;;
+  esac
+  c8_o="$( c8_clean_env; printf 'governed_homes = "a/b"\n' > "${C8CFG}"; /bin/bash "$(c8_tool "${C8_HEAD}" "${c8_t}")" "$@" 2>"${C8}/.cerr" )" || c8_rc=$?
+  c8_ok=1; [ "${c8_rc}" = 1 ] || c8_ok=0; [ -z "${c8_o}" ] || c8_ok=0
+  case "$(cat "${C8}/.cerr")" in *"${C8_QTOK} ${c8_read}"*) ;; *) c8_ok=0 ;; esac
+  report "8021-CD1 query status: ${c8_t} exits 1 naming the read, with no report, when the path is refused" "${c8_ok}" "rc=${c8_rc} out='${c8_o}' err='$(head -c 300 "${C8}/.cerr")'"
+  set --
+done
+c8_reset "${HOME}/Claude"
+pin "8021-CD1 query status: with the switch absent and no log, DORA reports today's empty (status 1 is the legitimate empty)" \
+  "$( c8_clean_env; c8_consumer "${C8_HEAD}" compute-dora-metrics )" "df=null"
+pin "8021-CD1 query status: with the switch absent and no log, synthesis reports today's 0 events" \
+  "$( c8_clean_env; c8_consumer "${C8_HEAD}" synthesize-release-learnings )" "source-events=0"
+for c8_t in compute-dora-metrics synthesize-release-learnings; do
+  c8_rc=0; ( c8_clean_env; /bin/bash "$(c8_tool "${C8_HEAD}" "${c8_t}")" --self-test ) > "${C8}/.st" 2>&1 || c8_rc=$?
+  c8_ok=0; [ "${c8_rc}" = 0 ] && grep -q 'CQ-1: all' "${C8}/.st" && c8_ok=1
+  report "8021-CD1 query status: ${c8_t} --self-test passes, its CQ-1 arm included" "${c8_ok}" "rc=${c8_rc}"
+  c8_m="$(c8_tool "${C8_HEAD}" "${c8_t}")"; c8_m="${c8_m%.sh}-mut.sh"
+  awk '!d && index($0, "query_read_ok \"$_q_rc\"") > 0 && index($0, "#") != 1 { d = 1; next } { print }' "$(c8_tool "${C8_HEAD}" "${c8_t}")" > "${c8_m}"
+  c8_rc=0; ( c8_clean_env; /bin/bash "${c8_m}" --self-test ) > "${C8}/.st" 2>&1 || c8_rc=$?
+  c8_ok=0; [ "${c8_rc}" != 0 ] && grep -q 'CQ-1' "${C8}/.st" && c8_ok=1
+  report "8021-CD1 query status: MUTATION — ${c8_t} with one query_read_ok line deleted fails its CQ-1 arm" "${c8_ok}" "rc=${c8_rc}: $(tail -1 "${C8}/.st")"
+done
+
+# =====================================================================================
+printf '\n8021-PR2 discovery — the rollup'"'"'s last rung reads the platform repository name\n'
+# A deployed-shaped copy: four levels below a folder that holds no library, outside any checkout.
+C8_DEP="${C8}/pr2/a/b"; mkdir -p "${C8_DEP}" "${C8}/pr2ws/fork-x/core/deploy"
+cp -R "${REPO_ROOT}/core/skills/finops-usage-extractor" "${C8_DEP}/" && cp "${LIB}" "${C8}/pr2ws/fork-x/core/deploy/"
+c8_pr2() { # <operator.toml line or ""> — --emit through the deployed copy; prints rc
+  local rc=0
+  c8_reset "${C8}/pr2store"; cp "${C8}/fixtures/usage.jsonl" "${C8}/pr2store/usage.jsonl"
+  ( c8_clean_env; export CLAUDE_WORKSPACE_ROOT="${C8}/pr2ws" STORE="${C8}/pr2store"; printf '%s\n' "$1" > "${C8CFG}"
+    /bin/bash "${C8_DEP}/finops-usage-extractor/scripts/rollup-attribution.sh" --emit ) >/dev/null 2>"${C8}/.perr" || rc=$?
+  printf '%s\n' "${rc}"
+}
+pin "8021-PR2 discovery: pmo_platform_repo_name = fork-x finds <ws>/fork-x and --emit exits 0" "$(c8_pr2 'pmo_platform_repo_name = "fork-x"')" "0"
+pin "8021-PR2 discovery: with the key absent there is no <ws>/pmo-platform, and --emit exits 2 (D-3)" "$(c8_pr2 '')" "2"
+c8_has "8021-PR2 discovery: its FATAL line names the rung it tried" "$(cat "${C8}/.perr")" "<workspace-root>/<pmo_platform_repo_name, default pmo-platform>"
+: > "${C8CFG}"
+
+# CIAC-4 extension (FM-3): the switch-set writer's own target carries the nonce, the sensitivity
+# arm for the content-keyed live-surface scan below, which covers this block's writers too.
+c8_n="$(grep -c -F "${NONCE}" "${G}/event-log/pipeline-event-log.md" 2>/dev/null)"
+if [ "${c8_n:-0}" -ge 1 ]; then report "CIAC-4 sandbox parity: SENSITIVITY — the fixture's local-state/event-log carries this run's nonce (${c8_n})" 1
+else report "CIAC-4 sandbox parity: SENSITIVITY — the fixture's local-state/event-log carries this run's nonce" 0 "0 hits: a broken probe"; fi
+cfg_clear
 
 # =====================================================================================
 printf '\n8020-AC8 fixture-root containment, and CIAC-4 sandbox parity\n'
