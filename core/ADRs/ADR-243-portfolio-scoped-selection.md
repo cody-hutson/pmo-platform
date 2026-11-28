@@ -1,5 +1,5 @@
 ---
-title: ADR-242 — Portfolio-level surfaces select by portfolio_id, keep one composed file per portfolio folder, and fail closed
+title: ADR-243 — Portfolio-level surfaces select by portfolio_id, keep one composed file per portfolio folder, and fail closed
 status: Proposed (flips to Accepted when the workspace owner ratifies it at the release's close)
 date: 2026-11-28
 release: rollups-select-projects-by-portfolio
@@ -12,13 +12,15 @@ source_observations:
   - "The rollup contract states a seven-field count in several places, one of them a Tier-0-floored governance file, so a portfolio key added as an eighth contract field would cascade into an operator-executed edit."
 ---
 
-# ADR-242 — Portfolio-level surfaces select by portfolio_id, keep one composed file per portfolio folder, and fail closed
+# ADR-243 — Portfolio-level surfaces select by portfolio_id, keep one composed file per portfolio folder, and fail closed
 
 ## Status
 
 **Proposed** — authored at Stage 6 Engineering for the `rollups-select-projects-by-portfolio` release, as the record the Stage-5 design called for. Ratification is recorded in this file's frontmatter `status:` field, which is where it must be verified, and is never inferred from milestone closure.
 
 **Numbering provenance.** Claimed as **242** against an anchor of **241** on `origin/main`, read from `release/tools/renumber-adr.py --detect` immediately before this file was created. A branch claim is detection-only and never binds; at authoring, a sibling release in flight held a branch claim on the same slot. Whichever of the two merges second is moved by the renumbering tool at merge time, which appends one provenance note per hop. Citations from other branch-authored artifacts use the slug token keyed on this record's slug, which carries no number shape and resolves at the claim.
+
+**Numbering provenance — `242 → 243`.** Held **ADR-242** branch-local; renumbered to **ADR-243** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 242. In-release citations that read "ADR-242" denote this record.
 
 ## Context
 

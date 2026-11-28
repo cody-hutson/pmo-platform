@@ -187,7 +187,7 @@ operations/templates/project-rollup-template.md.provenance.yml  EDIT
 core/disciplines/project-entity-model.md  EDIT
 core/schemas/project-schema.md  EDIT
 core/deploy/tools/_frontmatter.py  EDIT
-core/ADRs/ADR-242-portfolio-scoped-selection.md  ADD
+core/ADRs/ADR-243-portfolio-scoped-selection.md  ADD
 # ── S2, the engine ──
 core/deploy/tools/compose-portfolio.py  EDIT
 core/deploy/tools/README.md  EDIT
