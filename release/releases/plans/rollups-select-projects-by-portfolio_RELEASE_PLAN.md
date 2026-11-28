@@ -163,6 +163,10 @@ Re-derived at Stage 6 entry against `core/hooks/block-autonomy-ceiling.sh` and `
 
 `core/deploy/deploy.sh` is a hot file; this release edits three localized hunks and one top-level helper.
 
+### Baseline SHA
+
+Stage-9 GO baseline (G-PR9): `7499df9f74d5089d46f358956efb43104ef5787e`, the merge of the sibling release `issue-body-is-the-scope-of-record`. At Stage 12 Phase A.5, `git log 7499df9f..origin/main --name-status --find-renames` read 0 commits, so the GO is current (control: `8ed5e273..7499df9f` reads 11); the baseline was merged into this branch at `13bf54ca`.
+
 ### In-Flight Release Roster
 
 **Measured at:** `8ed5e273` · 2026-11-28 (Stage 6 entry) · **Population:** n=2 siblings with a remote `release/*` head.
