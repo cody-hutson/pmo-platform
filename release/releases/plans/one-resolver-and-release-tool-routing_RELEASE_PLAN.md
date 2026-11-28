@@ -414,6 +414,9 @@ Recorded on #9202: scope hard-locked through Stage 9 and Engineering authorized.
 | DEV-11 | 5 | **Size-rubric deviation.** The size rubric reads the resolver card as XL by its second limb (the PII-guard hardening could ship on its own). The operator keeps it at L knowingly: the hardening is two surfaces the operator deliberately kept in this release, and L describes the release's capacity draw honestly | operator, Collective Review round 2 |
 | DEV-12 | 6 | **Branch base.** The release branch was cut at `7499df9f`, not at the Stage-4 baseline `8ed5e273`. The window is the merge of `issue-body-is-the-scope-of-record`; of this matrix it touches only `core/ADRs/README.md`, the overlap the Stage-5 design had serialized behind it (that release's index entry now sits after this release's insertion point, so the two do not share a hunk). The release branch did not exist on the remote at Commit 0 (the hub's local branch sat at `8ed5e273`); Commit 0's push creates it, and `7499df9f` descends from `8ed5e273` on its first parent | Stage-6 spoke, recorded determination |
 | DEV-13 | 6 | **Stage-6 spec steps not run by this spoke, with reason.** The A1–A2 operator checkpoint is discharged by the Collective Review scope lock, which authorized Engineering; the A2 decomposition container is this plan's Implementation Sequence plus the Stage-6 sub-task, with no new sub-issues created; the `test-run` event is handed to the hub as a payload rather than emitted (AI-002, R13); a full `deploy.sh --check` is not run locally (it appends to the live warn log) and CI runs it | Stage-6 brief; hub controls |
+| DEV-14 | 6 | **#8020 commit order.** The resolver suite (Change 8) landed after the decision record and the catalog rows (Changes 9 to 11), not before them, because its CIAC-3 arm requires all eight scanned surfaces to exist; an earlier commit of the suite would have been red at its own head. Content unchanged | Stage-6 spoke, Tier 1 |
+| DEV-15 | 6 | **#8020 test-design readings under the revision-1 text.** (a) Round 0's "no-origin same-name clone exits 3" row is re-derived under frozen interface v2's history rule: a same-name clone with no origin and shared root commits is designated (on), and identity that cannot be confirmed from history (a shallow clone) is the row that refuses; (b) the work-tree-refusal rows that assert no git process ran use `--home governed`, which needs no designation, while the embargoed in-tree row and the designation git-error row run real git; (c) the relative-`XDG_DATA_HOME` row runs with the config root unset, because with it set the D-ConfigRoot refusal answers first, as the 8020-D rows assert; (d) the schema check reads the multi-line JSON object the schema file uses | Stage-6 spoke, Tier 1 |
+| DEV-16 | 6 | **Agent-side runs a control refused.** `core/deploy/tools/check-operator-toml-schema.sh` is in no form of the script-execution allowlist, so its parity verdict is graded by CI's repo-integrity run; the spoke read the same key-set parity directly (0 template-only, 0 schema-only keys). A full `deploy.sh --self-test` was not run (its writes could not be confirmed sandboxed); CI runs it | Stage-6 spoke, recorded |
 
 ## Verification Evidence
 
@@ -421,5 +424,18 @@ Recorded on #9202: scope hard-locked through Stage 9 and Engineering authorized.
 
 - **Stamp manifest (step 3b):** `release/tools/claim-version.sh --verify-stamp one-resolver-and-release-tool-routing` — its verdict line is quoted in the Commit 0 message.
 - **Plan verifier, Commit-0 families:** `release/tools/verify-release-plan.sh` on this file (no `--emit-events`, so no event-log write; no row declares the deploy check) — the provenance-survival, fcm-delivery and per-issue families; and `--ciac-lint` on this file. Their summary lines are quoted in the Commit 0 message. The per-issue label-presence rows read their floors only once the arms land, so at Commit 0 they are expected to read short; the row set is the binding, not the count.
+
+### #8020 (Stage 6, head `bdd03726`)
+
+Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree. Every arm ran inside a fixture root; nothing live was written.
+
+- `bash core/deploy/tests/test_lib_instance_path.sh` — 282 PASS, 0 FAIL (bash 3.2.57). Every `8020-*` arm, `CIAC-3` and `CIAC-4` passed, and each sensitivity or mutation control fired.
+- `bash core/hooks/tests/git-pre-commit-pii-env-inputs.test.sh` — 46 PASS, 0 FAIL. Against a copy of `origin/main`'s guard: 42 PASS, 4 FAIL, exactly A1, A2, A3 and A4 — the suite's can-fail doctrine, measured.
+- `core/deploy/deploy.sh` — 23529 lines, the same as `origin/main`; 12 lines rewritten in place. `python3 core/deploy/tools/build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0.
+- Template and schema key-set parity, read directly over every section — 0 template-only and 0 schema-only keys (the parity checker script is graded by CI, DEV-16).
+- `python3 release/tools/check-adr-numbers.py` — PASS, contiguous 001..243. `renumber-adr.py --detect` — ADR-243 BINDS. `check-adr-durability.py --diff-base origin/main` on ADR-243 — COUNT 0; a planted copy reads 3.
+- `renumber-adr.py --stamp` (dry run) — 5 slug tokens across 4 files, all in scope for the Stage-12 stamp.
+- ADR index: N/A for `release/ADRs/` — this release adds no record there (ADR-243 is under `core/ADRs/`, whose index is curated).
+- `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — #8020's 12 per-issue rows PASS; CIAC-3 and CIAC-4 PASS; CIAC-1 and CIAC-2 and #8021's two label rows read short until #8021's arms land (expected); fcm-delivery PASS; provenance-survival PASS.
 
 Later slices append their verification under this heading.
