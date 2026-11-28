@@ -726,12 +726,15 @@ pmo_analysis_path_for() {
 # of it is .git, or when walking from its first existing ancestor, made physical, up
 # to / finds a directory holding a .git entry of any type (a dangling link
 # included), a directory named .git, or a directory git's own layout calls a
-# repository (HEAD, objects/ and refs/). GIT_CEILING_DIRECTORIES, safe.directory and
+# repository (HEAD, objects/ and refs/). A symbolic link the walk meets is followed
+# to its final target first, so a link to a file, or a dangling link, is judged
+# where it leads. GIT_CEILING_DIRECTORIES, safe.directory and
 # GIT_DISCOVERY_ACROSS_FILESYSTEM cannot change the answer, because nothing asks git.
 # A path the walk cannot anchor is refused (3) as well, so the walk decides every
 # input and always ends: one that is not absolute (a relative override, or an
 # unexpanded ~/), and one whose first existing ancestor cannot be made physical (a
-# folder this user cannot traverse).
+# folder this user cannot traverse, or a link that cannot be followed to its end:
+# unreadable, or a cycle).
 #
 # FAILURE CONTRACT. Exit 0: exactly one path and a newline on stdout, with no
 # trailing slash (a directory, except needles and roster, which are files). Exit 2
@@ -982,7 +985,7 @@ EOF
 # Private. The work-tree refusal: prints the path, or returns 3 with one stderr
 # line when it lies inside a git work tree or a git directory. Runs no git.
 _pmo_refuse_in_tree() {
-  local _p="$1" _a _n _d _hit=""
+  local _p="$1" _a _n _d _t _hops=0 _hit=""
   case "$_p" in
     /*) ;;
     *)
@@ -994,16 +997,37 @@ _pmo_refuse_in_tree() {
   esac
   if [[ -z "$_hit" ]]; then
     _a="$_p"
-    while [[ -n "$_a" && "$_a" != "/" && ! -e "$_a" && ! -L "$_a" ]]; do
-      _n="${_a%/*}"
-      if [[ -z "$_n" ]]; then _n="/"; fi
-      if [[ "$_n" == "$_a" ]]; then
-        _pmo_lib_err "refused: the walk from ${_p} toward / made no progress at ${_a}, so whether it lies inside a git work tree cannot be decided"
+    while :; do
+      while [[ -n "$_a" && "$_a" != "/" && ! -e "$_a" && ! -L "$_a" ]]; do
+        _n="${_a%/*}"
+        if [[ -z "$_n" ]]; then _n="/"; fi
+        if [[ "$_n" == "$_a" ]]; then
+          _pmo_lib_err "refused: the walk from ${_p} toward / made no progress at ${_a}, so whether it lies inside a git work tree cannot be decided"
+          return 3
+        fi
+        _a="$_n"
+      done
+      if [[ -z "$_a" ]]; then _a="/"; fi
+      if [[ ! -L "$_a" ]]; then break; fi
+      # A symbolic link: follow it to its target (a relative one against the link's
+      # own folder) and walk again from there, so a link to a file, or a dangling
+      # link, is judged where it leads. Bounded: past 40 links, or a link that
+      # cannot be read, refuses.
+      _hops=$((_hops + 1))
+      _t=""
+      if [[ $_hops -le 40 ]]; then
+        if ! _t="$(readlink -n -- "$_a" 2>/dev/null && printf x)"; then _t=""; fi
+        _t="${_t%x}"
+      fi
+      if [[ -z "$_t" ]]; then
+        _pmo_lib_err "refused: the symbolic link ${_a} on the walk from ${_p} cannot be followed to its end (unreadable, or more than 40 links: a cycle), so whether it lies inside a git work tree cannot be decided"
         return 3
       fi
-      _a="$_n"
+      case "$_t" in
+        /*) _a="$_t" ;;
+        *)  _a="${_a%/*}/${_t}" ;;
+      esac
     done
-    if [[ -z "$_a" ]]; then _a="/"; fi
     if [[ -d "$_a" ]]; then
       _d="$(_pmo_phys "$_a")"
     else

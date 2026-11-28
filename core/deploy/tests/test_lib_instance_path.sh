@@ -1181,6 +1181,43 @@ RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: an untraversable fir
 chmod 700 "${FX}/rel/tree/locked"
 RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: control — the traversable sibling inside the same work tree is refused by the walk" 3 \
   "inside a git work tree" XDG_DATA_HOME="${FX}/rel/tree/open/sub" pmo_leak_risk_path_for "${W}" home --home governed
+# A symbolic link outside every tree whose target is a FILE: `-d` does not follow it, so
+# the walk must follow the link to its final target and walk from that target's physical
+# parent. Every link lives in rel/out, outside every tree; the chain's first hop is
+# relative, so it resolves against the link's own folder, never the call's cwd (rel/cwd).
+# A cycle is refused rather than followed forever, and a dangling link is walked from
+# its target. Each row runs bounded, with a precondition pin on its fixture.
+ln -s "${FX}/rel/tree/open/needles.txt" "${FX}/rel/out/link-in-tree.txt" \
+  && ln -s "link-in-tree.txt" "${FX}/rel/out/chain-in-tree.txt" \
+  && : > "${FX}/rel/out/plain.txt" && ln -s "${FX}/rel/out/plain.txt" "${FX}/rel/out/link-outside.txt" \
+  && ln -s "cycle-b.txt" "${FX}/rel/out/cycle-a.txt" && ln -s "cycle-a.txt" "${FX}/rel/out/cycle-b.txt" \
+  && ln -s "${FX}/rel/tree/open/missing.txt" "${FX}/rel/out/dangling-in-tree.txt" \
+  && ln -s "${FX}/rel/out/missing.txt" "${FX}/rel/out/dangling-outside.txt"
+pin "8020-AC6 work-tree refusal: precondition — link-in-tree is a symbolic link to a file inside the work tree" \
+  "$([ -L "${FX}/rel/out/link-in-tree.txt" ] && [ -f "${FX}/rel/out/link-in-tree.txt" ] && [ -f "${FX}/rel/tree/.git" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a symlink outside every tree to a FILE inside a work tree is refused" 3 \
+  "inside a git work tree" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/link-in-tree.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+pin "8020-AC6 work-tree refusal: precondition — chain-in-tree is a relative link to a second link, ending at that file" \
+  "$([ -L "${FX}/rel/out/chain-in-tree.txt" ] && [ "$(readlink "${FX}/rel/out/chain-in-tree.txt")" = link-in-tree.txt ] \
+      && [ -L "${FX}/rel/out/link-in-tree.txt" ] && [ -f "${FX}/rel/out/chain-in-tree.txt" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a chain of two symlinks ending at a file inside a work tree is refused" 3 \
+  "inside a git work tree" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/chain-in-tree.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+pin "8020-AC6 work-tree refusal: precondition — link-outside is a symbolic link to a file outside every tree" \
+  "$([ -L "${FX}/rel/out/link-outside.txt" ] && [ -f "${FX}/rel/out/link-outside.txt" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk "8020-AC6 work-tree refusal: control — a symlink outside every tree to a file outside every tree is returned, as given" 0 \
+  "${FX}/rel/out/link-outside.txt" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/link-outside.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+pin "8020-AC6 work-tree refusal: precondition — cycle-a and cycle-b are links to each other, so neither has an end" \
+  "$([ -L "${FX}/rel/out/cycle-a.txt" ] && [ -L "${FX}/rel/out/cycle-b.txt" ] && [ ! -e "${FX}/rel/out/cycle-a.txt" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a cycle of symlinks is refused, not followed forever" 3 \
+  "cannot be followed to its end" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/cycle-a.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+pin "8020-AC6 work-tree refusal: precondition — dangling-in-tree is a dangling link whose target's folder is inside the work tree" \
+  "$([ -L "${FX}/rel/out/dangling-in-tree.txt" ] && [ ! -e "${FX}/rel/out/dangling-in-tree.txt" ] && [ -d "${FX}/rel/tree/open" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk_fail "8020-AC6 work-tree refusal: a dangling symlink whose target lies inside a work tree is refused" 3 \
+  "inside a git work tree" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/dangling-in-tree.txt" pmo_leak_risk_path_for "${W}" needles --home governed
+pin "8020-AC6 work-tree refusal: precondition — dangling-outside is a dangling link whose target's folder is outside every tree" \
+  "$([ -L "${FX}/rel/out/dangling-outside.txt" ] && [ ! -e "${FX}/rel/out/dangling-outside.txt" ] && echo ok)" "ok"
+RUN_B="${FX}/rel/cwd" chk "8020-AC6 work-tree refusal: control — a dangling symlink whose target lies outside every tree is returned, as given" 0 \
+  "${FX}/rel/out/dangling-outside.txt" PMO_LOCALIZED_NEEDLES="${FX}/rel/out/dangling-outside.txt" pmo_leak_risk_path_for "${W}" needles --home governed
 cfg 'governed_homes = "widget"' 'operator_instance_hub_state_path = "rel/hub"'
 chk_fail "8020-AC6 work-tree refusal: a relative governed working-state override is refused, not returned" 3 "is not an absolute path" \
   pmo_working_state_path_for "${W}" release-runs --repo "${W1}"
