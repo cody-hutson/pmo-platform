@@ -157,6 +157,7 @@ ADR-236 (`release-graph-cost-unit`) → **ADR-238** by `release/tools/renumber-a
 ADR-238 (`release-graph-cost-unit`) → **ADR-239** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 238; the record's Status section carries the provenance note.
 ADR-239 (`release-graph-cost-unit`) → **ADR-240** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 239; the record's Status section carries the provenance note.
 ADR-240 (`superseded-run-cancellation-convention`) → **ADR-241** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 240; the record's Status section carries the provenance note.
+ADR-242 (`portfolio-scoped-selection`) → **ADR-243** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
