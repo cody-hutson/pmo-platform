@@ -289,7 +289,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - the seven `.skill` packages and their sidecars, rebuilt in the release PR;
   - the composer `core/deploy/tools/compose-portfolio.py` with its fixtures, `core/standards/portfolio-writeback-contract.md` § Portfolio scoping, and ADR-243 (added);
   - `core/deploy/deploy.sh`, `core/CLAUDE.md.template`, `core/rules/operations-bridge.md` (a rules-mirror member), the cascade docs, the process-catalog pages the A.5.8 repair re-resolved, and this release's plan.
-- **(2) Phase B4 ran once.** It ran from the Stage-12 session worktree detached at `origin/main` `a490868b`. That is one merge past this release's merge, the sibling v5.15 Stage 12 chore PR, which landed between the claim and the deploy; `merge-base --is-ancestor f4ff76ff HEAD` exit 0.
+- **(2) Phase B4 ran once.** It ran from the Stage-12 session worktree detached at `origin/main` `a490868b`. That is one merge past this release's merge, the sibling v5.15 Stage 12 chore PR, which landed at 22:59:47Z, between this release's merge and the claim; `merge-base --is-ancestor f4ff76ff HEAD` exit 0.
   - **Command:** `bash core/deploy/deploy.sh --deploy --release rollups-select-projects-by-portfolio build-reviewer daily-status health-check pmo-skill-refiner ppm-agent project-initiator weekly-status-rollup`. It exited 0 and printed no deployment-failures line.
   - **B4.5 record:**
     - **Join key:** `rollups-select-projects-by-portfolio`, derived from the PR's head ref, asserted non-empty and read back with 70 rows under it before the claim and 71 after the version-binding row. Control: an unknown slug reads 0.
