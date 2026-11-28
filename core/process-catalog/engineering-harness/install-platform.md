@@ -69,7 +69,7 @@ flowchart TD
 |---|---|---|---|
 | Bootstrap the workspace (Phase 1) | script:setup-workspace.sh | Lay down layout, config, composed files, hooks and seeds; verify and record the state | [bootstrap-workspace](bootstrap-workspace.md) |
 | Deploy the full skill roster (Phase 2) | script:deploy.sh | The deploy sub-process entered with no arguments on an empty mirror — shared with `deploy-merged-changes` | [select-deploy-targets](select-deploy-targets.md) · [deploy-skill-artifacts](deploy-skill-artifacts.md) |
-| Validate the install and the first task | script:validate-install.sh | Assert the sixteen install facts and hand the operator the demo-skill proof | [validate-install](validate-install.md) |
+| Validate the install and the first task | script:validate-install.sh | Assert the seventeen install facts and hand the operator the demo-skill proof | [validate-install](validate-install.md) |
 
 ## Controls
 

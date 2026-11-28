@@ -22,7 +22,7 @@ pack_version: 2
 ## Summary
 
 The operator runs `validate-install.sh` after the install (the documented fourth command) and after every update.
-Mode A asserts sixteen install facts (A1–A10 with six sub-checks), including a `deploy.sh --check --warn` run
+Mode A asserts seventeen install facts (A1–A11 with six sub-checks), including a `deploy.sh --check --warn` run
 and the skill roster; Mode B hands the operator a demo-skill invocation and, on `--continue`, reads the pasted
 response back and checks its structure. Every run writes a timestamped `run.json`, the machine-readable verdict.
 Diagnosing a broken install read-only (`doctor.sh`, then the QA-as-code registry through `qa.sh`) is not part of
@@ -43,7 +43,7 @@ flowchart TD
         o1[[Run validate-install]] --> o3[[Invoke the demo skill, paste the response]]
     end
     subgraph VAL[validate-install.sh]
-        a[Mode A: checks A1 to A10] --> g1{Mode A verdict}
+        a[Mode A: checks A1 to A11] --> g1{Mode A verdict}
         g1 -->|FAIL| sk[Mode B skipped]
         g1 -->|PASS| b1[B1, B2: hand-off instructions]
         b2[B3, B4: output present and structural] --> r[/run.json and summary/]
@@ -93,7 +93,7 @@ flowchart TD
 |---|---|---|---|
 | designed | [`docs/INSTALL.md`](/docs/INSTALL.md), "Verify install"; [`docs/UPDATE.md`](/docs/UPDATE.md), "Verify" | the validator is the documented post-install step and a required post-update follow-up; A5b's FAIL-not-silent posture is called out | [SOURCE] |
 | designed | [`docs/scripts/validate-install.sh`](/docs/scripts/validate-install.sh), the header comment | the absorbed counter-designs: clipboard hand-off for Mode B, modal sub-mode instead of a skip flag, minimum-viable-artifact signals, `run.json` as the machine surface | [SOURCE] |
-| built | [`docs/scripts/validate-install.sh`](/docs/scripts/validate-install.sh), `mode_a_install_verify`, `mode_a_operator_pre_existing` and `mode_all` | fifteen Mode A records in both sub-modes; Mode B skipped whole on a Mode A FAIL | [SOURCE] |
+| built | [`docs/scripts/validate-install.sh`](/docs/scripts/validate-install.sh), `mode_a_install_verify`, `mode_a_operator_pre_existing` and `mode_all` | seventeen Mode A records in both sub-modes; Mode B skipped whole on a Mode A FAIL | [SOURCE] |
 | executed | measure `workflow-runs-install-security` — [workflow-run-history.py](/core/deploy/tools/process-catalog-measures/workflow-run-history.py) (population: every run of each named workflow created in the trailing window, split by trigger event, read in slices and verified against the host's total for each slice) · [`install-tests.yml`](/.github/workflows/install-tests.yml) | The measure reports the runs of the install-test workflow by trigger event and conclusion. Its regression suite runs the validator's own test and a full install in a sandbox; a run shows nothing of an operator's own validation run | [SOURCE] |
 | executed | no measure — what would show an operator's run is the `run.json` the validator writes under that workspace's validation directory. | No measure in the measures register reads an operator's run of the validator | [SOURCE] |
 
