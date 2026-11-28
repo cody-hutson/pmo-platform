@@ -661,8 +661,11 @@ pmo_analysis_path_for() {
 # --home governed or --run-class leak-risk in either switch state. The designation's
 # workspace root is the _for form's argument; for a no-argument form it is
 # CLAUDE_WORKSPACE_ROOT, else the config root's claude_workspace_root, else
-# $HOME/Claude — and a governed working-state no-argument resolution refuses
-# (exit 3) when PMO_PLATFORM_CONFIG_ROOT is set and that last rung would be used.
+# $HOME/Claude. With PMO_PLATFORM_CONFIG_ROOT set, a no-argument working-state
+# resolution refuses (exit 3) where that last rung would be used, at every point it
+# reads the workspace root: any call that reads a non-empty switch, the embargoed
+# arm included, before designation can read off; and any call under --home governed
+# with no --repo. The per-user no-argument forms do not take this refusal.
 #
 # THE DESIGNATED-MAIN-CHECKOUT RULE (one rule for every repository):
 #   1. M is the context clone's main worktree: the first `worktree` entry of

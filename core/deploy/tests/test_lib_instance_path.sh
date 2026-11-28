@@ -1224,6 +1224,20 @@ HOME="${SH}" PMO_PLATFORM_CONFIG_ROOT="${SC}" CLAUDE_WORKSPACE_ROOT="" chk "8020
 ccfg 'governed_homes = "widget"'; hcfg "claude_workspace_root = \"${W}\""
 HOME="${SH}" PMO_PLATFORM_CONFIG_ROOT="${SC}" CLAUDE_WORKSPACE_ROOT="" chk_fail "8020-D split roots: D6 — the key in HOME's toml only is not read by the governed arm" 3 \
   "no workspace root" pmo_working_state_path logs
+# D7: the refusal's stated scope — the embargoed arm reading a non-empty switch, and
+# --home governed with no --repo while the switch is empty; each with its control.
+ccfg 'governed_homes = "widget"'; hcfg ""
+HOME="${SH}" PMO_PLATFORM_CONFIG_ROOT="${SC}" CLAUDE_WORKSPACE_ROOT="" chk_fail "8020-D split roots: D7 — a no-argument embargoed call reading a non-empty switch is refused too" 3 \
+  "no workspace root" pmo_working_state_path release-runs --run-class leak-risk --repo "${W1}"
+ccfg 'governed_homes = "widget"' "claude_workspace_root = \"${W}\""
+HOME="${SH}" PMO_PLATFORM_CONFIG_ROOT="${SC}" CLAUDE_WORKSPACE_ROOT="" chk "8020-D split roots: D7 — control — with the config root's claude_workspace_root the embargoed call resolves" 0 \
+  "${EMB}/release-runs" pmo_working_state_path release-runs --run-class leak-risk --repo "${W1}"
+ccfg ""
+HOME="${SH}" PMO_PLATFORM_CONFIG_ROOT="${SC}" CLAUDE_WORKSPACE_ROOT="" chk_fail "8020-D split roots: D7 — with the switch empty, --home governed and no --repo is refused too" 3 \
+  "no workspace root" pmo_working_state_path logs --home governed
+ccfg "claude_workspace_root = \"${W}\""
+HOME="${SH}" PMO_PLATFORM_CONFIG_ROOT="${SC}" CLAUDE_WORKSPACE_ROOT="" chk "8020-D split roots: D7 — control — with the config root's claude_workspace_root that call resolves" 0 \
+  "${W}/widget/local-state/logs" pmo_working_state_path logs --home governed
 unset PMO_SRC_ROOT
 
 # =====================================================================================
