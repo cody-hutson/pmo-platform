@@ -158,6 +158,7 @@ ADR-238 (`release-graph-cost-unit`) → **ADR-239** by `release/tools/renumber-a
 ADR-239 (`release-graph-cost-unit`) → **ADR-240** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 239; the record's Status section carries the provenance note.
 ADR-240 (`superseded-run-cancellation-convention`) → **ADR-241** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 240; the record's Status section carries the provenance note.
 ADR-242 (`portfolio-scoped-selection`) → **ADR-243** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
+ADR-243 (`class-homes-switch-and-designation`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 243; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
@@ -378,12 +379,12 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Reversibility:** EXPENSIVE (MEDIUM confidence) — nothing moves in the release that ships it; once ratified it changes only by supersession, and each cutover that executes it carries its own rehearsal.
 **File:** [ADR-231-non-tracked-data-homed-by-risk-class.md](ADR-231-non-tracked-data-homed-by-risk-class.md)
 
-### ADR-243 — One resolver per class, behind a per-repository switch read through the config root, with a repository's main checkout designated by name
+### ADR-244 — One resolver per class, behind a per-repository switch read through the config root, with a repository's main checkout designated by name
 
 **Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `one-resolver-and-release-tool-routing` release; ratified at its Stage 13 close). Composes with ADR-231 and supersedes nothing.
 **Decision:** Each class resolves through one function in `core/deploy/lib-instance-path.sh`, behind `operator.toml [adapters] governed_homes`, which lists repository names, ships empty, and is read through the config root. With the switch empty every function returns today's path by today's rungs; once a repository is listed, its working state resolves under its designated main checkout's `/local-state/`, its run-scoped members require the repository to be named, family-wide relocations are refused rather than dropped, and per-user results are refused inside any git work tree and in a config-root sandbox with no XDG base. A run's class is an argument; its record is positive and fail-closed.
 **Reversibility:** CHEAP while no repository is listed; MODERATE once later waves build against the contract.
-**File:** [ADR-243-class-homes-switch-and-designation.md](ADR-243-class-homes-switch-and-designation.md)
+**File:** [ADR-244-class-homes-switch-and-designation.md](ADR-244-class-homes-switch-and-designation.md)
 
 ## Release-ops / capacity ADRs
 

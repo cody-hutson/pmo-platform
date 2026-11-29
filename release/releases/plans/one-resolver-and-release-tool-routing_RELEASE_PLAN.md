@@ -205,7 +205,7 @@ core/config/operator.toml.template  edit
 core/config/operator-toml-schema.json  edit
 core/deploy/tests/test_lib_instance_path.sh  edit
 core/standards/instance-data-placement-standard.md  edit
-core/ADRs/ADR-243-class-homes-switch-and-designation.md  add
+core/ADRs/ADR-244-class-homes-switch-and-designation.md  add
 core/ADRs/README.md  edit
 docs/platform-config-reference.md  edit
 core/schemas/platform-config-schema.md  edit
@@ -447,9 +447,9 @@ Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree. Ev
 - `bash core/hooks/tests/git-pre-commit-pii-env-inputs.test.sh` — 46 PASS, 0 FAIL. Against a copy of `origin/main`'s guard: 42 PASS, 4 FAIL, exactly A1, A2, A3 and A4 — the suite's can-fail doctrine, measured.
 - `core/deploy/deploy.sh` — 23529 lines, the same as `origin/main`; 12 lines rewritten in place. `python3 core/deploy/tools/build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0.
 - Template and schema key-set parity, read directly over every section — 0 template-only and 0 schema-only keys (the parity checker script is graded by CI, DEV-16).
-- `python3 release/tools/check-adr-numbers.py` — PASS, contiguous 001..243. `renumber-adr.py --detect` — ADR-243 BINDS. `check-adr-durability.py --diff-base origin/main` on ADR-243 — COUNT 0; a planted copy reads 3.
+- `python3 release/tools/check-adr-numbers.py` — PASS, contiguous 001..243. `renumber-adr.py --detect` — ADR-244 BINDS. `check-adr-durability.py --diff-base origin/main` on ADR-244 — COUNT 0; a planted copy reads 3.
 - `renumber-adr.py --stamp` (dry run) — 5 slug tokens across 4 files, all in scope for the Stage-12 stamp.
-- ADR index: N/A for `release/ADRs/` — this release adds no record there (ADR-243 is under `core/ADRs/`, whose index is curated).
+- ADR index: N/A for `release/ADRs/` — this release adds no record there (ADR-244 is under `core/ADRs/`, whose index is curated).
 - `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — #8020's 12 per-issue rows PASS; CIAC-3 and CIAC-4 PASS; CIAC-1 and CIAC-2 and #8021's two label rows read short until #8021's arms land (expected); fcm-delivery PASS; provenance-survival PASS.
 
 ### #8021 (Stage 6, head `75d65939`)
@@ -473,7 +473,7 @@ Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree, af
 - `bash core/hooks/tests/git-pre-commit-pii-env-inputs.test.sh` — 46 PASS, 0 FAIL.
 - The Stage-7 comparison, re-run on a `git archive` of the merge base `7499df9f` and this head: `--ciac1-dump` byte-identical (92 lines, `cmp` 0), with the three consumers' lines now carrying their stdout hash and stderr flag; a second head dump about a minute later is byte-identical, so the clock normalization holds; the perturbed head dump differs on 60 lines, across all nine tools; `--ciac2-follow` reads 5 SPELLS on the base and 0 on the head.
 - `release/tools/check-ac-binding.py --fetch` — all 16 rows BOUND (verdict BOUND, exit 0). `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — 25 PASS, 0 FAIL, 2 SKIP; `--ciac-lint` clean=4 flagged=0.
-- `core/deploy/deploy.sh` is untouched (23529 lines); `build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0. `check-adr-durability.py --diff-base origin/main` on ADR-243 — COUNT 0; `check-adr-numbers.py` — PASS, contiguous 001..243. `check-doc-links.py --require-targets` over the two changed markdown files — 0 broken.
+- `core/deploy/deploy.sh` is untouched (23529 lines); `build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0. `check-adr-durability.py --diff-base origin/main` on ADR-244 — COUNT 0; `check-adr-numbers.py` — PASS, contiguous 001..243. `check-doc-links.py --require-targets` over the two changed markdown files — 0 broken.
 - Not changed: #8021's Stage-7 F-03 (Cosmetic, the `domain_practice` label's heading). Moving the label under § Release Class declaration also moves its rationale paragraph and changes row 1 of the Commit-0 Survival Set, so it is not the one-line fix the iteration brief admits; it stays accepted, as Stage 7 recommended.
 
 ### DT↔Engineering iteration 1b (Stage 6, head `cf378072`)
@@ -483,7 +483,7 @@ Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree, af
 - `bash core/deploy/tests/test_lib_instance_path.sh` — 538 PASS, 0 FAIL (bash 3.2.57): the 526 rows before this iteration and 12 new `8020-AC6` ones (6 rows, 6 precondition pins). Red first: against the unchanged resolver at `cd57520f` the suite read 534 PASS, 4 FAIL — exactly the four new refusal rows, each returning exit 0 with the link's own path — and the two controls and six preconditions passed.
 - `bash core/hooks/tests/git-pre-commit-pii-env-inputs.test.sh` — 46 PASS, 0 FAIL.
 - Switch-off parity, re-run on a `git archive` of the merge base `7499df9f` and of this head: `--ciac1-dump` byte-identical (92 lines, `cmp` 0, both stderr empty); the perturbed head dump differs on 60 lines, across all nine tools (the control).
-- `build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0. `core/deploy/deploy.sh` and ADR-243 are not in this iteration's diff.
+- `build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0. `core/deploy/deploy.sh` and ADR-244 are not in this iteration's diff.
 - `release/tools/check-ac-binding.py --fetch` — verdict BOUND, exit 0. `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — 25 PASS, 0 FAIL, 2 SKIP, the same two SKIPs as iteration 1; `--ciac-lint` clean=4 flagged=0. `check-doc-links.py --require-targets` over this file — 0 broken.
 
 ### DT↔Engineering iteration 3 (Stage 6, head `6710c28b`)
@@ -493,7 +493,7 @@ Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree, af
 - `bash core/deploy/tests/test_lib_instance_path.sh` — 552 PASS, 0 FAIL (bash 3.2.57): the 538 rows before this iteration and 14 new `8020-AC6` ones (8 rows, 6 precondition pins), so `8020-AC6` now reads 57. Red first: with the rows added and the resolver unchanged from `f4457cb7`, the suite read 547 PASS, 5 FAIL — exactly the five new refusal rows, each returning exit 0 with the path as given — and the three controls and six preconditions passed.
 - `bash core/hooks/tests/git-pre-commit-pii-env-inputs.test.sh` — 46 PASS, 0 FAIL.
 - Switch-off parity, re-run on a `git archive` of the merge base `7499df9f` and of this head: `--ciac1-dump` byte-identical (92 lines, `cmp` 0, both stderr empty); the perturbed head dump differs on 60 lines, across all nine tools (the control).
-- `build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0. `core/deploy/deploy.sh` and ADR-243 are not in this iteration's diff.
+- `build-process-catalog.py anchors resolve --check` — current=486 moved=0 gone=0. `core/deploy/deploy.sh` and ADR-244 are not in this iteration's diff.
 - `release/tools/check-ac-binding.py --fetch` — all 16 rows BOUND (verdict BOUND, exit 0). `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — 25 PASS, 0 FAIL, 2 SKIP, the same two SKIPs as iteration 1; `--ciac-lint` clean=4 flagged=0. `check-doc-links.py --require-targets` over this file — 0 broken.
 
 ### Pre-Stage-9 final fix batch (Stage 6, head `18af49e4`)
@@ -505,8 +505,8 @@ Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree, af
 - `bash core/hooks/tests/git-pre-commit-pii-env-inputs.test.sh` — 46 PASS, 0 FAIL.
 - Switch-off parity, re-run on a `git archive` of the merge base `7499df9f` and of this head: `--ciac1-dump` byte-identical (92 lines, `cmp` 0, all stderr empty); the perturbed head dump differs on 60 lines, across all nine tools (the control).
 - The smoke job's steps after the plan-identity lint, which its failure had kept from running on this branch, run here: `test_plan_status_terminal_transition.sh` 23/0; `test_verify_release_plan.sh` 645/0; `test_corpus_walker_parity.py`, `test_av_verify.py`, `test_native_dep_mirror.py` and `test_compute_chain_head_rollup.py` each pass.
-- ADR-243: `check-adr-numbers.py` — PASS, contiguous 001..243. `check-adr-durability.py --diff-base origin/main` — COUNT 0; a planted copy reads 3.
-- Run after this record was written: `release/tools/check-ac-binding.py --fetch` — all 16 rows BOUND (verdict BOUND, exit 0). `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — 25 PASS, 0 FAIL, 2 SKIP, the same two SKIPs as iteration 1; `--ciac-lint` clean=4 flagged=0. `check-doc-links.py --require-targets` over this file and ADR-243 — 0 broken (its `--self-test` passes 12 fixtures).
+- ADR-244: `check-adr-numbers.py` — PASS, contiguous 001..243. `check-adr-durability.py --diff-base origin/main` — COUNT 0; a planted copy reads 3.
+- Run after this record was written: `release/tools/check-ac-binding.py --fetch` — all 16 rows BOUND (verdict BOUND, exit 0). `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — 25 PASS, 0 FAIL, 2 SKIP, the same two SKIPs as iteration 1; `--ciac-lint` clean=4 flagged=0. `check-doc-links.py --require-targets` over this file and ADR-244 — 0 broken (its `--self-test` passes 12 fixtures).
 
 Later slices append their verification under this heading.
 
@@ -522,7 +522,7 @@ Later slices append their verification under this heading.
 
 | # | Outcome (one line) | Status |
 |---|---|---|
-| #8020 | The class resolvers, the run-class argument, the designated-main-checkout rule, the work-tree refusal and the shipped-off switch; ADR-243 records the contract; `deploy.sh`'s two event-log reads and the PII guard's anchored read hardened against the new failure contract | DONE |
+| #8020 | The class resolvers, the run-class argument, the designated-main-checkout rule, the work-tree refusal and the shipped-off switch; ADR-244 records the contract; `deploy.sh`'s two event-log reads and the PII guard's anchored read hardened against the new failure contract | DONE |
 | #8021 | The close-out tool, the integrity check, the register producer and the usage roll-up route through the resolver; the event-log writer and reader name their repository and the reader passes a refusal through; the DORA and synthesis tools check the query tool's own status; the resolver suite grades all nine tools | DONE |
 
 ### Key decisions
@@ -544,10 +544,10 @@ Every verdict below is recorded in § Operator Decisions — rendered and § Dev
 
 ### Downstream impact
 
-- Five later cards bind to frozen interface v2 through ADR-243: consumer routing (#8025), home provisioning (#8027), migration dual-read (#8030), the leak-risk migration and run-class helper (#8032), and external targets (#8037). The wave-3 conformance card (#8026) may absorb the CIAC-2 scan.
+- Five later cards bind to frozen interface v2 through ADR-244: consumer routing (#8025), home provisioning (#8027), migration dual-read (#8030), the leak-risk migration and run-class helper (#8032), and external targets (#8037). The wave-3 conformance card (#8026) may absorb the CIAC-2 scan.
 - Three output changes with the switch empty, each an operator ruling: a deployed roll-up that finds no usable platform checkout exits 2 instead of resolving the container default, and so does one whose checkout's resolver library predates the class resolvers (D-3, Collective Review round 1); the roll-up store's `meta.generator_version` follows the skill version (FM-6, round 1); and with the resolver library missing, the query tool exits 3 where it exited 1, so the DORA and synthesis tools exit 1 naming that 3 where they reported today's empty, and cycle-time, which already stopped, names exit 3 instead of 1 (FM-E, the round-2 scope lock). The release note's behavior-change line carries the first.
 - The DORA and synthesis tools now fail loudly on an event log the query tool could not read. With the switch empty no path is refused, so on an install whose resolver library is present their output is unchanged; a missing library is the one switch-empty case that reaches that failure (FM-E, above).
-- At Stage 12: the schema `since` value, the usage skill's `version:` and its package pair are restamped to the claimed version (`v5.15` is already a sibling's tag), and ADR-243's slug tokens are stamped.
+- At Stage 12: the schema `since` value, the usage skill's `version:` and its package pair are restamped to the claimed version (`v5.15` is already a sibling's tag), and ADR-244's slug tokens are stamped.
 - Carried forward: FU-1 to FU-5 in § Release follow-ups.
 - No repository is listed in the switch by this release; each repository's entry is added by its own cutover change.
 
@@ -555,5 +555,5 @@ Every verdict below is recorded in § Operator Decisions — rendered and § Dev
 
 - Release plan: this file, top section.
 - Milestone: `one-resolver-and-release-tool-routing` (milestone 451).
-- Decision record: `core/ADRs/ADR-243-class-homes-switch-and-designation.md`.
+- Decision record: `core/ADRs/ADR-244-class-homes-switch-and-designation.md`.
 - User-facing release notes: authored at Stage 13 Close per the release-notes standard.
