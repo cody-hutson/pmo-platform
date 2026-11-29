@@ -245,7 +245,6 @@ core/skills/finops-usage-extractor/scripts/rank-command-templates.sh  READ
 .github/workflows/install-tests.yml  READ
 .github/workflows/decision-emission.yml  READ
 release/references/pipeline/stage-13-close.md  READ
-.gitignore  READ
 ```
 
 #### Release-wide explicit non-scope
@@ -265,8 +264,9 @@ core/skills/finops-usage-extractor/scripts/extract-usage.sh  NOT EDITED
 core/skills/finops-usage-extractor/scripts/report-usage.sh  NOT EDITED
 release/tools/compute-front-cluster-telemetry.sh  NOT EDITED
 release/tools/compute-middle-cluster-telemetry.sh  NOT EDITED
-local-state/README.md  NOT EDITED
 ```
+
+Two paths sit outside the matrix fences because the matrix parser reads only module-rooted paths: `.gitignore` is read, not edited, and `local-state/README.md` is not edited here — it ships with the `in-repo-home-is-guarded` release. (Moved out of the fences at the Stage 9 evidence repair, G-PR11.)
 
 The deploy and install consumers other than the two `deploy.sh` event-log reads are wave-3 and wave-4 scope (#8025, #8027). The two cluster-telemetry tools reach the log only through the query tool. `/local-state/` and its README ship with `in-repo-home-is-guarded`. The five formerly conditional rows above are non-scope because their conditions did not fire (DEV-8).
 
@@ -519,7 +519,7 @@ Read 2026-11-28 (Saturday, UTC) by the Stage-6 spoke in its session worktree, af
 - Switch-off parity against the new merge base: `--ciac1-dump` on a `git archive` of `a490868b` and of this head — byte-identical (92 lines, `cmp` 0, all stderr empty). The perturbed head dump differs on 60 lines, across all nine tools (the control).
 - ADR-244: `check-adr-numbers.py` — PASS, contiguous 001..244, no duplicates. The same check on the merge commit's tree, before the renumber, fails on a duplicate ADR-243 (the control). `generate-adr-index.py --verify` — COUNT 0. `renumber-adr.py --detect` — ADR-244 BINDS, no DUPLICATE. Two other in-flight branches also hold 244 branch-local; that claim is detection only and never binds. `check-adr-durability.py --diff-base origin/main` on ADR-244 — COUNT 0.
 - Skill packages: `build-skill-packages.sh --skills-for-paths` names seven skills for main's changes, and main rebuilt each of those packages itself. For this release's changes it names only `finops-usage-extractor`, whose package this branch already rebuilt. The package-freshness probe itself is left to its CI gate, because it is a `deploy.sh` mode.
-- Reference cascade, over this release's 25 changed files: the path-exact name `ADR-243-class-homes-switch-and-designation` occurs 4 times before the renumber and 0 after. Bare `ADR-243` tokens naming this record: 19 before, 0 after. The tokens that remain name the old number on purpose: the record's provenance note (two) and its Renumber-log line. The sibling's Renumber-log line in `core/ADRs/README.md` is unchanged, one before and one after (the specificity arm). DEV-31 and this record name the sibling's ADR-243 and the duplicate the renumber cleared.
+- Reference cascade, over this release's 25 changed files: the path-exact name of this record's pre-renumber file occurred 4 times in those files before the renumber and 0 after (this sentence quotes it only by description). Bare `ADR-243` tokens naming this record: 19 before, 0 after. The tokens that remain name the old number on purpose: the record's provenance note (two) and its Renumber-log line. The sibling's Renumber-log line in `core/ADRs/README.md` is unchanged, one before and one after (the specificity arm). DEV-31 and this record name the sibling's ADR-243 and the duplicate the renumber cleared.
 - Run after this record was written: `/usr/bin/python3 core/deploy/tools/lint_release_corpus.py --check plan-identity` — exit 0. `release/tools/verify-release-plan.sh` on this file (no `--emit-events`) — 25 PASS, 0 FAIL, 2 SKIP, and the File Change Matrix's declared addition resolves to the ADR-244 path; `--ciac-lint` clean=4 flagged=0. `release/tools/check-ac-binding.py --fetch` — all 16 rows BOUND. `check-doc-links.py --require-targets` over this file, ADR-244 and `core/ADRs/README.md` — 0 broken. The same check on the pre-renumber index, with the record renamed, flags its link to the old file (the control). `check-commit-close-keywords.py --base origin/main --head HEAD` — CLEAN.
 
 Later slices append their verification under this heading.
