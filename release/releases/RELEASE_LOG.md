@@ -277,7 +277,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v5.12 | obligation-runners-declared | #6227, #6226, #6225, #7842 | #8995 | `59be7694d4d5af4704f46dda7019b59afbdcc917` | `v5.12` | VERIFIED | 2026-11-17 |
 | v5.13 | superseded-pr-runs-cancelled | #8440, #9007 | #9026 | `f5df15cdc3000068c475487f21032c4e7e85c7bb` | `v5.13` | VERIFIED | 2026-11-17 |
 | v5.14 | script-guard-refuses-only-what-executes | #8490, #8548, #8326, #8493, #8327 | #9093 | `d8814512bf4612d330ef23132316d9b536fef312` | `v5.14` | VERIFIED | 2026-11-22 |
-| v5.15 | issue-body-is-the-scope-of-record | #7970 | #9201 | `7499df9f74d5089d46f358956efb43104ef5787e` | `v5.15` | DEPLOYED | 2026-11-28 |
+| v5.15 | issue-body-is-the-scope-of-record | #7970 | #9201 | `7499df9f74d5089d46f358956efb43104ef5787e` | `v5.15` | VERIFIED | 2026-11-28 |
 | v6.00 | rollups-select-projects-by-portfolio | #8478 | #9246 | `f4ff76ff88e452c6f5f4096a698d9e60b3ffe586` | `v6.00` | DEPLOYED | 2026-11-28 |
 
 #### Deployment Log v6.00
@@ -378,7 +378,20 @@ The day of the week is computed from the date.
 
 The day of the week is computed from the date.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v5.15, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written))
+**Velocity:** planned 4 pts / delivered 4 pts (1.00); files-changed 11; allocation 0/4/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp and the release-stamped rules-mirror deploy are complete and read back, and the release owes no other deployment item.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 8/8 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v5.15
+
+**Synthesized at:** 2026-11-28T23:19:41Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v5.15`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-11-28T23:11:03Z`
+
+**Surprise:** the Stage 12 number stamp also rewrote two sentences explaining the slug token, so they named the number
+**Would-change:** write prose about a slug token without its literal shape
+**Watch-for:** a card closing at the merge while one of its criteria is graded only at Stage 13
 
 #### Deployment Log v5.14
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped rules-mirror deploy are complete.** Each was read back. The plan's one deployment item, the refresh of the deployed security-hook bundle, is operator-side and is pending (item 3), so the deployed `block-destructive.sh` is not yet the merged version. Paths are repository-relative.

@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v5.15 (2026-11-28) — A card's body now holds its current scope, edited in place
+
 ### v5.14 (2026-11-22) — The script guard lets harmless text through and refuses what it cannot finish
 
 ### v5.13 (2026-11-18) — A newer push cancels the older push's CI runs, and a gate keeps it that way
