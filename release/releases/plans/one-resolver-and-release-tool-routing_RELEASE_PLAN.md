@@ -2,7 +2,7 @@
 title: Release Plan — one-resolver-and-release-tool-routing (one resolver per data class, and the release tools route through it)
 type: release-plan
 plan_type: release
-status: EXECUTING
+status: ACTIVE
 release: versioned (bump-class minor; the concrete number binds only at the Stage-12 atomic claim)
 milestone: one-resolver-and-release-tool-routing
 release_class: novel
