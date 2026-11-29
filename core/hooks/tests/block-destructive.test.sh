@@ -4515,6 +4515,11 @@ fi
 # admits" column) and -019's static set, read in BOTH views, name one set of home shapes.
 # One awk pass, index()/substr()/split() only, exits only in END, no pipeline. FAILS CLOSED:
 # an unreadable standard or hook, a missing table/column/marker, or an empty set never reads AGREE.
+# Inside -019 blank and comment lines are skipped, so an arm is read by its body wherever it sits.
+# A view-1 pattern under the repo root whose arm sets neither exempt_home nor exempt_withheld (the
+# one Layer-1 classifier arm aside, matched by its exact text), and a view-2 pattern that does not
+# open with a "<label>: prefix, read UNRECOGNIZED, so the verdict is DISAGREE. The worktree home
+# is left out of the comparison by its exact folder and glob, never by its label.
 # The standard is found through the layout's .source-repo-root marker (CI builds with --sandbox),
 # else three levels up (a source-tree run, or the layout at the checkout root).
 t8019_root=""
@@ -4545,6 +4550,13 @@ function arm(line, prefix,   p, rest, q, folder) {
   q = index(rest, ")"); if (q == 0) return ""
   return folder "|" substr(rest, 1, q - 1)
 }
+function admit(view, pat, label,   q, folder, glob) {
+  if (pat == "") { add(view, "UNRECOGNIZED:" label); return 0 }
+  q = index(pat, "|"); folder = substr(pat, 1, q - 1); glob = substr(pat, q + 1)
+  if (folder == ".claude/worktrees" && glob == "*/*" && label == "worktree") return 0
+  if (label != folder) add(view, "MISMATCH:" label); else add(view, folder "/" shape(glob))
+  return 0
+}
 FNR == 1 { file++ }
 file == 1 && index($0, "### Registered in-repo git-ignored homes") == 1 { sec = 1; next }
 file == 1 && sec == 1 && substr($0, 1, 1) == "#" { sec = 2 }
@@ -4563,14 +4575,17 @@ file == 2 && index($0, "# BLOCK-DESTRUCTIVE-019 ") { in019 = 1; hdr = 1; next }
 file == 2 && in019 && index($0, "block \"BLOCK-DESTRUCTIVE-019\"") { in019 = 0; next }
 file == 2 && in019 {
   l = trim($0)
-  if (pend1 != "") { if (index(l, "exempt_home=\"") == 1) { h = substr(l, 14); sub(/".*/, "", h); split(pend1, fg, "|")
-        if (h != "worktree") { if (h != fg[1]) add("1", "MISMATCH:" h); else add("1", fg[1] "/" shape(fg[2])) } }
-      pend1 = "" }
-  if (pend2 != "") { if (l == "") next; if (l == "exit 0") { split(pend2, fg, "|")
-        if (pend2h != "worktree") { if (pend2h != fg[1]) add("2", "MISMATCH:" pend2h); else add("2", fg[1] "/" shape(fg[2])) } }
-      pend2 = "" }
-  if (index(l, "\"${PRIMARY_ROOT}/pmo-platform/") == 1) pend1 = arm(l, "${PRIMARY_ROOT}")
-  else if (substr(l, 1, 1) == "\"" && index(l, ":${exempt_root}/pmo-platform/")) { pend2 = arm(l, "${exempt_root}"); x = substr(l, 2); pend2h = substr(x, 1, index(x, ":") - 1) }
+  if (l == "" || substr(l, 1, 1) == "#") next
+  if (p1) {
+    if (index(l, "exempt_home=\"") == 1) { h = substr(l, 14); sub(/".*/, "", h); admit("1", p1a, h) }
+    else if (index(l, "exempt_withheld=\"") != 1 && !(p1c && index(l, "is_layer1=\"") == 1)) add("1", "UNRECOGNIZED:" p1a)
+    p1 = 0 }
+  if (p2) { if (l == "exit 0") admit("2", p2a, p2h); p2 = 0 }
+  if (index(l, "\"${PRIMARY_ROOT}/pmo-platform/") == 1) { p1 = 1; p1a = arm(l, "${PRIMARY_ROOT}"); p1c = 0; if (l == "\"${PRIMARY_ROOT}/pmo-platform/\"*)") p1c = 1 }
+  else if (index(l, "${exempt_root}/pmo-platform/")) {
+    p2 = 1; p2a = arm(l, "${exempt_root}"); x = substr(l, 2); p2h = substr(x, 1, index(x, ":") - 1); y = p2h; gsub(/[a-z-]/, "", y)
+    if (substr(l, 1, 1) != "\"" || p2h == "" || y != "" || index(l, "\"" p2h ":${exempt_root}/pmo-platform/") != 1) { add("2", "UNRECOGNIZED:" l); p2 = 0 }
+  }
 }
 END {
   if (sec == 0) { printf "TABLE-MISSING"; exit }
@@ -4583,10 +4598,12 @@ END {
 }' "$1" "$2"
 }
 
-# Arm assertions. P1 reads the shipped standard and hook. P2-P4b are its red-before controls:
+# Arm assertions. P1 reads the shipped standard and hook. P2-P4d are its red-before controls:
 # each mutates ONE surface in a temporary copy and must read DISAGREE — P2 the standard's
 # /local-state/ carve-out cell, P3 a whole table row, P4 the hook's view-1 admit arm and P4b
-# its view-2 admit arm, so a view-2 extraction that silently followed view 1 is caught. P5 is
+# its view-2 admit arm, so a view-2 extraction that silently followed view 1 is caught. P4c and
+# P4d each add an admit arm for an unregistered folder to both views of the hook: P4c under the
+# worktree label, P4d with a comment line opening each arm. P5 is
 # the specificity control: a reordered table and a changed non-carve-out cell must still read
 # AGREE. A mutant that cmp finds byte-identical to its source FAILs as INERT (the T7497-FM2c
 # rule) rather than testing the shipped surface by accident.
@@ -4614,6 +4631,8 @@ T8019_M_P2="$(/usr/bin/mktemp)"
 T8019_M_P3="$(/usr/bin/mktemp)"
 T8019_M_P4="$(/usr/bin/mktemp)"
 T8019_M_P4B="$(/usr/bin/mktemp)"
+T8019_M_P4C="$(/usr/bin/mktemp)"
+T8019_M_P4D="$(/usr/bin/mktemp)"
 T8019_M_P5="$(/usr/bin/mktemp)"
 # Each awk program and key is literal text; nothing in it may expand.
 # shellcheck disable=SC2016
@@ -4629,6 +4648,16 @@ T8019_M_P5="$(/usr/bin/mktemp)"
   f { t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t); if (t == "exit 0") { f = 0; next } }
   { print }' "$HOOK" > "$T8019_M_P4B"
 # shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' -v k2='"analysis:${exempt_root}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        \"${PRIMARY_ROOT}/pmo-platform/core/\"*/*)"; print "          exempt_home=\"worktree\""; print "          ;;" }
+  index($0, k2) { print "            \"worktree:${exempt_root}/pmo-platform/core/\"*/*)"; print "              exit 0"; print "              ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4C"
+# shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' -v k2='"analysis:${exempt_root}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        \"${PRIMARY_ROOT}/pmo-platform/core/\"*/*)"; print "          # an added arm"; print "          exempt_home=\"core\""; print "          ;;" }
+  index($0, k2) { print "            \"core:${exempt_root}/pmo-platform/core/\"*/*)"; print "              # an added arm"; print "              exit 0"; print "              ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4D"
+# shellcheck disable=SC2016
 /usr/bin/awk -v ana='| `/analysis/` |' -v rdm='| `/roadmaps/` |' -v lst='| `/local-state/` |' '
   index($0, ana) == 1 { held = $0; next }
   index($0, rdm) == 1 { print; if (held != "") { print held; held = "" } next }
@@ -4640,8 +4669,10 @@ t8019_par_mutant "T8019-P2" "a mutated /local-state/ carve-out cell in the stand
 t8019_par_mutant "T8019-P3" "a standard missing its /roadmaps/ row reads DISAGREE" "$T8019_STD" "$T8019_M_P3" std "DISAGREE"
 t8019_par_mutant "T8019-P4" "a hook missing its view-1 local-state admit arm reads DISAGREE" "$HOOK" "$T8019_M_P4" hook "DISAGREE"
 t8019_par_mutant "T8019-P4b" "a hook missing its view-2 local-state admit (the exit under the */* arm) reads DISAGREE" "$HOOK" "$T8019_M_P4B" hook "DISAGREE"
+t8019_par_mutant "T8019-P4c" "a hook with an added core/ admit arm in both views, labelled worktree, reads DISAGREE" "$HOOK" "$T8019_M_P4C" hook "DISAGREE"
+t8019_par_mutant "T8019-P4d" "a hook with an added core/ admit arm in both views, a comment line opening each arm, reads DISAGREE" "$HOOK" "$T8019_M_P4D" hook "DISAGREE"
 t8019_par_mutant "T8019-P5" "a reordered table with a changed non-carve-out cell still reads AGREE (specificity)" "$T8019_STD" "$T8019_M_P5" std "AGREE"
-/bin/rm -f "$T8019_M_P2" "$T8019_M_P3" "$T8019_M_P4" "$T8019_M_P4B" "$T8019_M_P5"
+/bin/rm -f "$T8019_M_P2" "$T8019_M_P3" "$T8019_M_P4" "$T8019_M_P4B" "$T8019_M_P4C" "$T8019_M_P4D" "$T8019_M_P5"
 
 # ==========================================================================
 # PARSE-* — parse-only (noexec) exemption + the two admitted allowlist paths
