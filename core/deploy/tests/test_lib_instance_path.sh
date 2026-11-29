@@ -974,12 +974,18 @@ for spec in "needles:localized-context-needles.txt:PMO_LOCALIZED_NEEDLES" "roste
   pin "8020-AC2 switch unset: ${m} _for direct variable ${var}" "${OUT}" "${FX}/direct"
 done
 # The switch's off states, and --repo not read while it is off (no git process runs).
-for val in "ABSENT" '""' '"  "'; do
+# Every TOML-valid empty or blank string is off: either quote style, with or without a
+# trailing comment, a comment that names repositories included.
+for val in "ABSENT" '""' '"  "' "''" '"" # not yet' '"" # widget,bare-widget' "'  ' # blank"; do
   if [ "${val}" = ABSENT ]; then cfg_clear; else cfg "governed_homes = ${val}"; fi
   PMO_SRC_ROOT="${W}/widget" chk "8020-AC2 switch unset: governed_homes ${val} gives the default, --repo and PMO_SRC_ROOT set" 0 \
     "${W}/pmo-instance/hub-state" pmo_working_state_path_for "${W}" release-runs --repo "${W1}"
   chk "8020-AC2 switch unset: governed_homes ${val} — pmo_governed_homes_for prints off" 0 "off" pmo_governed_homes_for "${W}" "${W1}"
 done
+# Control: a non-empty value is not read as empty (the entry-grammar loop below holds a
+# second one, a # inside the string, which is not a comment).
+cfg 'governed_homes = "widget"'
+chk "8020-AC2 switch unset: control — governed_homes \"widget\" is not read as empty: pmo_governed_homes_for prints on" 0 "on" pmo_governed_homes_for "${W}" "${W1}"
 cfg_clear
 git() { printf 'x' >> "${FX}/.gitcalls"; command git "$@"; }
 chk "8020-AC2 switch unset: pmo_evals_results_path --repo is not read while the switch is off" 0 "${H}/Claude/pmo-instance/evals/results" \
@@ -1024,7 +1030,7 @@ chk_fail "8020-AC3 switch set: a listed repository with no local-state/ fails lo
 chk_fail "8020-AC3 switch set: U5 near-miss — an unregistered member resolves to no home" 2 "unknown working-state member" \
   pmo_working_state_path_for "${W}" scratch --repo "${W1}"
 pin "8020-AC3 switch set: U5 near-miss — nothing exists under local-state/scratch" "$([ -e "${W}/widget/local-state/scratch" ] && echo exists)" ""
-for bad in '"../escape"' '"a/b"' '["widget"]'; do
+for bad in '"../escape"' '"a/b"' '["widget"]' '"widget#x"'; do
   cfg "governed_homes = ${bad}"
   chk_fail "8020-AC3 switch set: entry grammar — governed_homes = ${bad} is refused" 3 "entry grammar" pmo_working_state_path_for "${W}" logs --repo "${W1}"
 done

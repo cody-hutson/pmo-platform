@@ -650,7 +650,9 @@ pmo_analysis_path_for() {
 # read: the reader's quote-stripping turns one into a bracketed word, which fails
 # the grammar, loudly. An absent, empty or blank value is off for every repository,
 # which is the shipped state: each repository's entry is added by that repository's
-# cutover change, after its homes exist and its data is copied.
+# cutover change, after its homes exist and its data is copied. An empty or blank
+# string is off in either TOML quote style and with or without a trailing # comment;
+# the switch decides that on its raw line, before the shared reader's quote-stripping.
 #
 # WHICH REPOSITORY A CALL IS ABOUT. Working state follows --repo (an empty value
 # exits 2). With no --repo, and always for the per-user classes, the context is the
@@ -787,7 +789,17 @@ _pmo_cfg_key() {
 # Private. The switch's entries, one per line; nothing when it is off. Returns 3
 # when any entry breaks the grammar.
 _pmo_governed_entries() {
-  local _raw _rest _e _re='^[A-Za-z0-9][A-Za-z0-9._-]*$' _out=""
+  local _raw _rest _e _re='^[A-Za-z0-9][A-Za-z0-9._-]*$' _out="" _f _line
+  local _off="^[[:space:]]*(\"[[:space:]]*\"|'[[:space:]]*')[[:space:]]*(#.*)?\$"
+  # An empty or blank string, in either TOML quote style and with or without a
+  # trailing comment, is off. It is decided on the raw line, the same first match the
+  # shared reader takes, because that reader keeps single quotes and joins a comment
+  # to the value. Every other value takes the shared reader's result unchanged.
+  _f="$(_pmo_cfg_toml)"
+  if [[ -r "$_f" ]]; then
+    _line="$(grep -m1 -E '^governed_homes' "$_f" 2>/dev/null || true)"
+    if [[ "$_line" == *=* && "${_line#*=}" =~ $_off ]]; then return 0; fi
+  fi
   _raw="$(_pmo_cfg_key governed_homes)"
   if [[ -z "$_raw" ]]; then return 0; fi
   _rest="${_raw},"
