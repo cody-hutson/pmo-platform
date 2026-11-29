@@ -1,5 +1,5 @@
 ---
-title: ADR-242 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
+title: ADR-244 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
 status: Proposed
 date: 2026-11-28
 release: in-repo-home-is-guarded
@@ -12,13 +12,15 @@ source_observations:
   - "Every CI layer reads a branch that is already on the remote: the push-time scan runs after the push, and a pull-request job needs the head branch published."
 ---
 
-# ADR-242 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
+# ADR-244 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
 
 ## Status
 
 **Proposed** — authored at Stage 6 Engineering for the `in-repo-home-is-guarded` release, carrying the option the workspace owner chose at that release's Collective Review scope lock. Ratification is recorded in this file's frontmatter `status:` field at the release's Stage 13 Close, which is where it must be verified, and is never inferred from milestone closure.
 
 **Numbering provenance.** Claimed as **242** against an anchor of **241** on `origin/main`, read from `release/tools/renumber-adr.py --detect` at this record's authoring commit, which reported 242 as the next free number and also as a branch-only claim of sibling releases in flight. A branch claim is detection-only and never binds, and the ADR-number integrity gate refuses a gap, so the record takes the binding oracle's number; whichever claimant merges later is moved by the renumbering tool at merge time, which appends one provenance note per hop and rewrites this release's in-branch citations.
+
+**Numbering provenance — `242 → 244`.** Held **ADR-242** branch-local; renumbered to **ADR-244** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 242. In-release citations that read "ADR-242" denote this record.
 
 ## Context
 
