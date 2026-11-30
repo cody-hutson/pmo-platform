@@ -4516,7 +4516,8 @@ fi
 # One awk pass, index()/substr()/split() only, exits only in END, no pipeline. FAILS CLOSED:
 # an unreadable standard or hook, a missing table/column/marker, or an empty set never reads AGREE.
 # The -019 block is bounded by code lines only: it opens once, at the hook's one is_layer1="" line,
-# and closes at its one -019 block call, each matched as the whole trimmed line. A quote state is
+# and closes at its one -019 block call outside any arm body, each matched as the whole trimmed
+# line; inside an arm body that line is a body statement and reads UNRECOGNIZED. A quote state is
 # carried across the hook's lines ('...', "...", $'...', a backslash-newline), so text inside a
 # string is never read as code; inside the block a line that opens, continues or closes one reads
 # UNRECOGNIZED, and so does any here-document up to the block's close. A "#" is a comment only where
@@ -4636,7 +4637,7 @@ file == 2 && !done && !in019 { if (w == "" && l == "is_layer1=\"\"") { in019 = 1
 file == 2 && in019 {
   if (w != "" || cq != "") { add("1", "UNRECOGNIZED:" l); next }
   if (l == "" || substr(l, 1, 1) == "#") next
-  if (l == "block \"BLOCK-DESTRUCTIVE-019\" \"$r019_reason\" \"$r019_override\"") { in019 = 0; done = 1; next }
+  if (!p1 && !p2 && !p3 && l == "block \"BLOCK-DESTRUCTIVE-019\" \"$r019_reason\" \"$r019_override\"") { in019 = 0; done = 1; next }
   if (p1) { body1(l); next }
   if (p2) { body2(l); next }
   if (p3) { body3(l); next }
@@ -4681,7 +4682,8 @@ END {
 # forms the hook does not ship. P4m-P4t test the block's bounds and the line reading: P4m and P4n add
 # the arm set off by comment lines and by trailing comments; P4o-P4r add a view-2 admit arm after a
 # multi-line '...' string, a multi-line $'...' string, a here-document and a continuation; P4s and
-# P4t hide a pattern's ")" behind an escaped space and a $'...' quote. P5 is
+# P4t hide a pattern's ")" behind an escaped space and a $'...' quote; P4u adds a view-2 admit arm
+# after the last arm, whose body carries the block call. P5 is
 # the specificity control: a reordered table and a changed non-carve-out cell must still read
 # AGREE. A mutant that cmp finds byte-identical to its source FAILs as INERT (the T7497-FM2c
 # rule) rather than testing the shipped surface by accident.
@@ -4727,6 +4729,7 @@ T8019_M_P4Q="$(/usr/bin/mktemp)"
 T8019_M_P4R="$(/usr/bin/mktemp)"
 T8019_M_P4S="$(/usr/bin/mktemp)"
 T8019_M_P4T="$(/usr/bin/mktemp)"
+T8019_M_P4U="$(/usr/bin/mktemp)"
 T8019_M_P5="$(/usr/bin/mktemp)"
 # Each awk program and key is literal text; nothing in it may expand.
 # shellcheck disable=SC2016
@@ -4831,6 +4834,13 @@ T8019_M_P5="$(/usr/bin/mktemp)"
   index($0, k2) { print "            core:*/pmo-platform/core/*/*$\047\\\047\047x)"; print "              exec /usr/bin/true"; print "              ;;" }
   { print }' "$HOOK" > "$T8019_M_P4T"
 # shellcheck disable=SC2016
+/usr/bin/awk -v k3='"local-state:${exempt_root}/pmo-platform/local-state/"*/*)' '
+  index($0, k3) { f = 1; print; next }
+  f { t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t)
+      if (t == "exit 0") { print; print "              block \"BLOCK-DESTRUCTIVE-019\" \"$r019_reason\" \"$r019_override\""; next }
+      if (t == ";;") { print; print "            \"analysis:${exempt_root}/pmo-platform/core/\"*/*)"; print "              exit 0"; print "              ;;"; f = 0; next } }
+  { print }' "$HOOK" > "$T8019_M_P4U"
+# shellcheck disable=SC2016
 /usr/bin/awk -v ana='| `/analysis/` |' -v rdm='| `/roadmaps/` |' -v lst='| `/local-state/` |' '
   index($0, ana) == 1 { held = $0; next }
   index($0, rdm) == 1 { print; if (held != "") { print held; held = "" } next }
@@ -4860,8 +4870,9 @@ t8019_par_mutant "T8019-P4q" "a hook with an added view-2 admit arm placed after
 t8019_par_mutant "T8019-P4r" "a hook with an added view-2 admit arm placed after a backslash-newline continuation reads DISAGREE" "$HOOK" "$T8019_M_P4R" hook "DISAGREE"
 t8019_par_mutant "T8019-P4s" "a hook with an added core/ admit arm in both views, each pattern holding an escaped space before a hash, reads DISAGREE" "$HOOK" "$T8019_M_P4S" hook "DISAGREE"
 t8019_par_mutant "T8019-P4t" "a hook with an added core/ admit arm in both views, each pattern holding an ANSI-C quoted quote, reads DISAGREE" "$HOOK" "$T8019_M_P4T" hook "DISAGREE"
+t8019_par_mutant "T8019-P4u" "a hook with an added view-2 admit arm after the last arm, whose body carries the block call, reads DISAGREE" "$HOOK" "$T8019_M_P4U" hook "DISAGREE"
 t8019_par_mutant "T8019-P5" "a reordered table with a changed non-carve-out cell still reads AGREE (specificity)" "$T8019_STD" "$T8019_M_P5" std "AGREE"
-/bin/rm -f "$T8019_M_P2" "$T8019_M_P3" "$T8019_M_P4" "$T8019_M_P4B" "$T8019_M_P4C" "$T8019_M_P4D" "$T8019_M_P4E" "$T8019_M_P4F" "$T8019_M_P4G" "$T8019_M_P4H" "$T8019_M_P4I" "$T8019_M_P4J" "$T8019_M_P4K" "$T8019_M_P4L" "$T8019_M_P4M" "$T8019_M_P4N" "$T8019_M_P4O" "$T8019_M_P4P" "$T8019_M_P4Q" "$T8019_M_P4R" "$T8019_M_P4S" "$T8019_M_P4T" "$T8019_M_P5"
+/bin/rm -f "$T8019_M_P2" "$T8019_M_P3" "$T8019_M_P4" "$T8019_M_P4B" "$T8019_M_P4C" "$T8019_M_P4D" "$T8019_M_P4E" "$T8019_M_P4F" "$T8019_M_P4G" "$T8019_M_P4H" "$T8019_M_P4I" "$T8019_M_P4J" "$T8019_M_P4K" "$T8019_M_P4L" "$T8019_M_P4M" "$T8019_M_P4N" "$T8019_M_P4O" "$T8019_M_P4P" "$T8019_M_P4Q" "$T8019_M_P4R" "$T8019_M_P4S" "$T8019_M_P4T" "$T8019_M_P4U" "$T8019_M_P5"
 
 # ==========================================================================
 # PARSE-* — parse-only (noexec) exemption + the two admitted allowlist paths
