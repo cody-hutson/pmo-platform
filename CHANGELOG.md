@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v5.15] - 2026-11-28
+
+A card's body now holds its current scope: the parts that say what it asks for are edited in place, and what was observed is never rewritten.
+
+[Full notes](release/releases/notes/v5.15_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v5.15)
+
 ## [v5.14] - 2026-11-22
 
 The script guard lets harmless text and here-documents through, names its option check's cause, and refuses commands it cannot finish.
