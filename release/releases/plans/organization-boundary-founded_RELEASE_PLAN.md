@@ -32,9 +32,9 @@ reversibility: MODERATE / Confidence HIGH — three cards on one branch, one pul
 | **Bump Class** | minor — the durable determination (D-Version, a recorded determination at the Stage-4 gate): schema, protocol and reference additions, with no new skill and no new governance file, per the Bump-Class Selection Guide. The rule-computed next-free re-verified at Engineering Commit 0 is `v6.01` (§ Commit-0 Version Re-Verify Record); the Stage-12 atomic claim decides it. |
 | **Date Created** | 2026-11-29 (Sunday) — the Stage-4 plan; Engineering Commit 0 on 2026-11-30 (Monday, UTC) |
 | **Release Manager** | Agent-assisted (release-hub; one Stage-6 Engineering spoke per wave) |
-| **Status** | Executing — Stage 6 Engineering, Wave 0 (#9280); draft PR open |
+| **Status** | Executing — Stage 6 Engineering: W0 (#9280) landed; W1 (#9281) next |
 | **Branch** | `release/organization-boundary-founded` |
-| **PR** | opened in **draft** at Stage 6, after the Commit-0 push |
+| **PR** | #9331, opened in **draft** at Stage 6 after the Commit-0 push |
 | **Milestone** | `organization-boundary-founded` |
 
 `domain_practice: { source: N/A — pipeline-internal release, date: 2026-11-29, domain: data }`
@@ -485,5 +485,27 @@ The #9280 AC-3 row is re-bound at Commit 0 to the clause label and the timing cl
 ### Commit 0
 
 - **Version half:** PROCEED — `v6.01` free on the tag arm and equal to the recomputed next-free (§ Commit-0 Version Re-Verify Record).
-- **Manifest half:** `claim-version.sh --verify-stamp organization-boundary-founded` ran after this file was written and before its commit; its verdict line is recorded in the Engineering Commit 0 message.
+- **Manifest half:** `claim-version.sh --verify-stamp organization-boundary-founded` → "verify-stamp OK … plan-only manifest (0 --stamp-file target(s))", exit 0, run after this file was written and before its commit.
 - **Baseline:** `37d717f5..origin/main` empty at Commit 0; branch cut at `37d717f5`.
+- **Plan checks before commit:** the CIAC lint reads `CIAC-LINT-SUMMARY declared=4 parsed=4 clean=3 declared-deferral=1 flagged=0`; the plan verifier reads FCM-COVERAGE PASS (46 rows declared and interpreted, 0 uninterpreted, 3 ADD obligations) and PROV-PRESENCE, PROV-GRAMMAR and PROV-DELTA PASS against the Stage-4 comment; the plan carries no markdown link (0, control `README.md` 20).
+
+### W0 — #9280 (the founding decision record)
+
+| Check | Method | Result |
+|---|---|---|
+| AC-1 | `ls core/ADRs/ADR-*-organization-boundary.md`; read its `status:` line | one path, `core/ADRs/ADR-244-organization-boundary.md`; `status: Proposed` |
+| AC-2 | the anchored extraction of Decision items on both sides (the Stage-5 FM-2 script), then `diff` | empty `diff`; 14 items each side · control: one letter's case swapped in item 7 → a 4-line `diff` |
+| AC-3 | the clause-label greps and status reads | the new record carries `supersedes: ADR-058 in-part (Decision item 2 one-representation clause)`; ADR-058 has one `superseded_by:` key naming the slug token with the same label and keeps `status: Accepted` (`git diff --numstat` `2 0`); ADR-179 gains one Related ADRs bullet only (`1 0`), status unchanged. R6 limb: graded on the Stage-7 stamped copy and at Stage 12 |
+| AC-4 | read `## Reversibility` against item 13 | MODERATE / Confidence HIGH for the model; CHEAP per tool run; IRREVERSIBLE for disposal once the Trash is emptied |
+| AC-5 | the five concept headings in `docs/organizations.md` | 5 of 5 |
+| Durability lint | `check-adr-durability.py --root . --diff-base origin/main --files` the new record, ADR-058, ADR-179 | 2 rows, both R6 and both expected before the stamp: the token entry does not match the number grammar, and so the reciprocal reads absent. No other rule fires. The lint's own count, SHA and identity-issue regexes read 0 on the new record (controls: "the 44 skills" and a SHA fire) |
+| Stamp dry run | `renumber-adr.py --stamp` (no `--apply`) | would stamp 2 tokens in ADR-058, 1 in ADR-179, 3 in this file; 0 refusals once the record exists |
+| ADR numbering | `renumber-adr.py --detect`; `check-adr-numbers.py` | ANCHOR 243, claim `ADR-244` (branch claim; sibling releases hold branch claims on the same slot); integrity PASS, contiguous, no duplicates |
+| Concept page | the R0-18 greps and the CIAC-3 grep | `owner_org_id` 1; "Only a shared page", "Every Strategic Initiative is neutral", "An organization is not a level", "may cite a neutral record", "Unassigned is not neutral" 1 each; no placeholder, no hash-number, no deferred-framing word (control `docs/INSTALL.md` 1); the page equals the addendum's literal byte for byte with the record's number bound |
+| Links | `check-doc-links.py` over the seven changed markdown files with `--require-targets`; `check-release-links.py` with anchors and the plan-depth lint | 0 findings; self-tests pass; every relative link target resolved by hand |
+| Close keywords | `check-commit-close-keywords.py --base origin/main --head HEAD` before each push | CLEAN at every push |
+
+- **ADR index:** N/A — this release adds no record under `release/ADRs/`. The core ADR README is curated, with no projector; its entry is hand-added.
+- **Sync (C3):** N/A — #9280 touches no deployed copy (no `core/rules/` file, no skill file).
+- **Runtime suite:** the no-match row of the runtime-suite selection map (ADR, docs and plan text only), so `suite-skip`. The event is not emitted by this spoke: the pipeline event log lives in the operator-instance tree, which the Stage-6 sub-task forbids this spoke to touch.
+- **Deliverable state:** `deployed-copy-synced` for every #9280 file, on its no-propagation-target limb: each change is committed on the release branch, and none has a Layer-2 propagation target.
