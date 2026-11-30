@@ -32,7 +32,7 @@ reversibility: MODERATE / Confidence HIGH — three cards on one branch, one pul
 | **Bump Class** | minor — the durable determination (D-Version, a recorded determination at the Stage-4 gate): schema, protocol and reference additions, with no new skill and no new governance file, per the Bump-Class Selection Guide. The rule-computed next-free re-verified at Engineering Commit 0 is `v6.01` (§ Commit-0 Version Re-Verify Record); the Stage-12 atomic claim decides it. |
 | **Date Created** | 2026-11-29 (Sunday) — the Stage-4 plan; Engineering Commit 0 on 2026-11-30 (Monday, UTC) |
 | **Release Manager** | Agent-assisted (release-hub; one Stage-6 Engineering spoke per wave) |
-| **Status** | Executing — Stage 6 Engineering: W0 (#9280) and W1 (#9281) landed; W2 (#9282) next |
+| **Status** | Executing — Stage 6 Engineering complete: W0 (#9280), W1 (#9281) and W2 (#9282) landed, and the Change Description is authored; Stage 7 Dev Testing next |
 | **Branch** | `release/organization-boundary-founded` |
 | **PR** | #9331, opened in **draft** at Stage 6 after the Commit-0 push |
 | **Milestone** | `organization-boundary-founded` |
@@ -484,6 +484,9 @@ The #9280 AC-3 row is re-bound at Commit 0 to the clause label and the timing cl
 | DEV-6 | 6 (W1) | The rollup template's frontmatter comment cites the founding record for the freeze at 20, as its body line does under the design; the design named only the count for that comment, and keeping the prior record there would cite a freeze at 20 to the record that froze 19 | B3 minor adjustment (consistency within one file) |
 | DEV-7 | 6 (W1) | Four wording fits around the design literals, meaning unchanged: the section 3.10 count's parenthetical adds the Organization's operator rule (8 + 4 + 1 = 13); the entity model's adjacency-grid note reads "chains 22–24 are the Organization entity's edges"; the knowledge-architecture boundary note reads "The work-org hierarchy and its frozen enum are untouched by this axis; …"; the protocol's chain 22–24 bullet carries the clause that the owner edge is written by the migration harness, never by a transition, which 9281/INT-9 reads | B3 minor adjustment |
 | DEV-8 | 6 (W1) | One file outside the File Change Matrix: `core/deploy/allowlists/count-structure-baseline.txt` loses the row for the shared-and-portfolio protocol's old 8-entity scope preamble. Editing that preamble to 9 re-keyed the row, Check 63 (enforcing) then read 9 against a two-item list, and the protocol's tier bullets now state their sizes (3 and 6) so the count reconciles; the register's own ratchet asks for the stale row to go, as earlier prunes did | the debt register's STALE ratchet; rename-reference-cascade (a count is a reference) |
+| DEV-9 | 6 (W2) | One file outside the File Change Matrix: `core/deploy/allowlists/count-structure-baseline.txt` gains one hand-added `over-match:` row for the founding record's "For item 5's open choice" preamble, where the 5 is the Decision item's number, not a count of the four alternatives beneath it. The prose is correct and is not reworded. The header ENTRIES count is set to the measured 71 rows: it read 72 against 71 rows on `origin/main`, and 70 after DEV-8 | the hub's determination 5 on the W1 sub-task (Tier 1), routing W1's Check 63 finding to W2 |
+| DEV-10 | 6 (W2) | Block 6.20 gains a `start_date` row (create, L at every transition, owner creator), which the design literal lacked though section 3.20 carries the field. The create cell reads `⚪ C`, the block's form for an optional field supplied at create | the hub's determination 3(a) on the W1 sub-task (Tier 1) |
+| DEV-11 | 6 (W2) | Three format fits around the design literals, meaning unchanged: NT-PRJ-8, NT-PRJ-9 and NT-VEN-3 join their sections' one-line negative-test lists with the file's ` · ` separator, as the design says for the Project line; CW-8's Entity.field cell carries the D-CR4 phrase file-qualified, "(`entity-field-schemas.md` §3.0d's table)", because it sits in the lifecycle matrix, which has no section 3.0d of its own (the design's own cell carried the same qualifier); the owner-key clause joins W1's amendment note as a second paragraph of the same blockquote, so the note's marker still reads once | B3 minor adjustment |
 
 ## Verification Evidence
 
@@ -547,3 +550,79 @@ Commits on the branch: d882a869e (the schema), 333161411 (the entity model with 
 - **Sync (C3):** the two rebuilt packages are on the branch; the deployed skill copies and the deployed allowlist copy (a comment-only edit) sync at the Stage 12 deploy.
 - **ADR index:** N/A — this wave adds no record under `release/ADRs/`.
 - **Deliverable state:** `deployed-copy-synced` for every #9281 file: each change is committed on the release branch; the skill and allowlist propagation targets sync at the Stage 12 deploy, and the rest have none.
+
+### W2 — #9282 (the owner keys)
+
+Commits on the branch: 285e54f9e (the entity schema: section 3.0d, the owner-key rows, V-PRJ-12, V-VEN-06, X-39 to X-45, the coverage text, section 4.1, the section 7 cell, the X-range labels), 1b3f77f9e (the frontmatter schema), 04b8ad609 (the entity model's field lists and amendment clause; the project schema), fd5cb7716 (the lifecycle matrix: the `migration harness` legend, five owner-key rows, CW-7, CW-8, the block 6.20 `start_date` row), 0d513e2b0 (the three entity templates and their sidecars), 42389a65f (the count-structure baseline row, DEV-9). Built from the Stage 5 design with the addendum's 33 replace pairs applied by script to a scratch copy (each replace text matched once; 0 failures) and the span texts R2-14, R2-25, R2-26 and R2-27 taken whole. Decomposition container (A2): GitHub sub-issues, one per change unit plus the sync, plan-update and verification units, each marked closed on its landing commit with the SHA named.
+
+| Check | Method | Result |
+|---|---|---|
+| AC-1 | the `owner_org_id` line count; the field-table rows, X-rows and coverage text | 29 lines (baseline 0); a 3.0d group row plus a field row on Project (fallback), Person, System, Vendor and Portfolio; six owner-key X-rows (X-39 to X-44), the shared-page row admitting `neutral` as its stated exception; the coverage text restated ("No entity is FK-free any longer"); the entity model's five field lists carry the key, and its one amendment note carries the owner-key clause |
+| AC-2 | the `inherit.{0,80}project_id` grep; read section 3.0d | 4 lines; records and pages anchored to a project inherit through `project_id` and carry no copy |
+| AC-3 | the `R-REF-1` grep; read section 4.1 | 1; the crossing rule is a validity constraint on the target the ADR-179 resolution chain returns; level 0, the one sanctioned crossing (by field and by `GENERATES` edge), N1 to N5 and the verdicts |
+| AC-4 | the `vendor.{0,20}client.{0,20}partner` grep; read section 3.12 | 2 (baseline 0); `vendor_category` reserves the three literals; V-VEN-06 rejects case and one-trailing-`s` variants |
+| AC-5 | the `NT-.*unassigned` grep; read the NT rows | 2; NT-OWN-1 reads an absent key at two organizations as unassigned, not neutral; NT-OWN-2 flags a copied key on a RAID Item (V-OWN-01) and, by its page arm, a key on a file in a project's 01–08 folders |
+| V-a (rows and ids) | python scan of the schema; the same scan of the `origin/main` copy as control | 6 `owner_org_id` table rows, 6 owner-key X-rows, 1 crossing X-row, X-01 to X-45 contiguous, every NT-OWN and NT-OB bullet on one line · control: 0 / 0 / 0, X-01 to X-37 |
+| V-b (template renders) | `_frontmatter.read_frontmatter` on the three templates, raw and rendered with synthetic values | `owner_org_id` reads `''` on all three; `person_id` reads `{{PERSON_ID}}` and `vendor_category` reads `{{VENDOR_CATEGORY}}` with no comment text; no key derived from a comment line · control: on `origin/main` the same reads return `person_id` and `vendor_category` with their trailing comments, and `primary_contact_person_id` keeps its comment on the branch (the reader's F-4 is live) |
+| V-c, V-d, literals | python over the added lines of the W2 slices | 0 three-digit-or-longer issue numbers, 0 slug tokens in a link target, 0 home-path, suffixed-repo or personal-email literals · controls fire on synthetic positives |
+| CIAC-1 / CIAC-3 / CIAC-4 | the plan's greps | exactly 1 line names both keys (the coverage line) / 1 / 0 |
+| W2 integration rows | 9282/INT-1 to INT-8 methods | INT-1: the three lowercase literals in the entity model's Vendor definition, the section 3.12 notes, V-VEN-06, the vendor template comment, the concept page and the founding record; NT-VEN-3 carries `Client` and `vendors`. INT-2: 5 adopters plus the group row; 6 owner-key X-rows; 5 entity-model field lists; the concept page reads "Only a shared page" once. INT-3: `R-REF-1` 1; NT-OB-2's edge arm and NT-OB-6 present. INT-4: N5 present; the concept page reads "Unassigned is not neutral" once. INT-5: V-ORG-05 and X-38 carry no "owned by"; the 3.0d Organization row names the supersession chain head; NT-OB-5 present; no Organization `owner_org_id` row in any schema file. INT-6: X-01 to X-45 contiguous; the three range labels read X-45. INT-7: the amendment marker reads 1 and the clause sits inside that note. INT-8: the bare word reads 4 on the branch's added lines outside `release/releases/`, none of them W2's: 2 inside the founding record's items 6 and 8 (exempt by the row's own clause) and 2 the pre-existing "enforcement harness" phrase on cascade-edited lines (the hub's determination 2) · control: 12 over the design's original Change 5 text; `migration harness` appears in all six listed files; no `U` cell names it |
+| Cascade-Sweep | the design's six commands, pre at the W1 head and post at W2 | `X-37`: 5 → 3 lines (the three range labels moved to X-45; the section 4 intro clause, the X-37 row and the coverage line's X-37 mention are PRESERVE); "no outbound FK": 1 → 0; the G8 legend sentence kept, with the `migration harness` sentence after it; the vendor `vendor_category` line made bare; the person template's X-list: 1 → 0; "9-key set": 1, PRESERVE |
+| Check 54 | `check-ownership-collision.py` | ENTITIES_CHECKED 20, COLLISIONS 0 |
+| Count-vs-structure (Check 63) | `check-count-structure.py` over the W2 markdown; then the founding record; then the whole corpus | FAIL 0 on every W2 file (KNOWN 3, each pre-existing in an untouched preamble). The founding record's pair now reads KNOWN under its new row, not FAIL. Whole corpus: STALE 0, KNOWN 71, FAIL 6 — all six on five files this branch does not touch, the same set W1 reported |
+| Baseline row under a renumber | `renumber-adr.py`'s citation sweep run in memory on the baseline file, 244 → 245 | 1 rewrite, 0 ambiguous: the row's path moves with the record · specificity control: a 2440 token is untouched |
+| Links | `check-doc-links.py` over the 8 W2 markdown files with the tracked base allowlist and `--require-targets`; `check-release-links.py --check-anchors --images` over the same files and this plan | 0 findings (self-test 12/12); 0 broken links; 2 missing anchors, both pre-existing in `core/schemas/project-schema.md` and on no W2 added line |
+| Package freshness (Check 7) | `build-skill-packages.sh --skills-for-paths` with the W2 paths on stdin; `deploy.sh --check-package-freshness` | no skill named (control: `core/standards/template-protocol.md` names 6); 55 content-fresh |
+| Plan verifier | `verify-release-plan.sh` over this file; `--ciac-lint` | every runnable row PASS, including CIAC-1 and CIAC-4, #9282 AC-2 and AC-4, FCM-delivery and provenance; #9282 AC-1, AC-3 and AC-5 report UNRUNNABLE because their rows carry a reader-graded limb, and their command limbs pass above; CIAC lint declared=4 flagged=0 |
+| Stamp dry run | `renumber-adr.py --stamp` | 25 tokens across 8 files, 0 refusals; W2 adds 2, both in the entity schema |
+| ADR numbering | `renumber-adr.py --detect`; `check-adr-numbers.py` | the branch claim on 244 binds; PASS, 001 to 244 contiguous |
+| Close keywords | `check-commit-close-keywords.py --base origin/main --head HEAD` before each push | CLEAN at every push |
+
+- **Runtime suite:** row 2 of the runtime-suite selection map (`core/deploy/**` — the baseline file, DEV-9) selects the deploy `run:` steps of `.github/workflows/install-tests.yml`; every other W2 path matches the no-match row. 33 steps ran from the worktree root, stdin on the null device, each suite sandboxing itself: 32 passed (the install end-to-end test 71/71, sandbox roots, exit propagation, version skew, the compose units and the Check 54 teeth suite among them). The one step left, `run-install-regression.sh` (row 5's standing suite, which W1's allowlist edit also selects), hit this spoke's 600-second per-step cap; its orphaned children were stopped. Verdict: **NOT-EVALUATED** — not a pass. Stage 7 A8 runs it uncapped as the authoritative gate input. The `test-run` event is the hub's to emit, as for W0 and W1: the event log lives in the operator-instance tree this sub-task forbids.
+- **Sync (C3):** none of the W2 paths feeds a skill package, and none has a deployed copy; the count-structure baseline is read in place by Check 63.
+- **ADR index:** N/A — this release adds no record under `release/ADRs/`.
+- **Deliverable state:** `deployed-copy-synced` for every #9282 file, on its no-propagation-target limb.
+
+## Change Description
+
+Authored by the final Engineering wave per `RELEASE_PROTOCOL.md` § Change Description Protocol, for the whole release: W0, W1 and W2. Distinct from the user-facing release note authored at Stage 13 Close.
+
+### Outcome
+
+The entity model can now say which organization owns every shared record. An Organization entity exists (entity 20, short code `ORG`); Person, System, Vendor, Portfolio and the non-entity shared pages carry the owner key `owner_org_id`, with Project carrying it only as a fallback; records anchored to a project inherit their owner and never carry a copy; and the schema states that every reference resolves inside its record's organization, with level 0 as the one sanctioned crossing and `neutral` given defined rules. The founding decision record states the partition and what it supersedes. The key is optional, so a single-organization install sees no change, and no reader of the key ships in this release.
+
+### Issues resolved
+
+| # | Outcome (one line) | Status |
+|---|---|---|
+| #9280 | The founding decision record, `{{ADR:organization-boundary}}` (Proposed), with ADR-058's reciprocal partial-supersession edge, one ADR-179 back-link, and the concept page `docs/organizations.md` | DONE |
+| #9281 | Organization is entity 20: its field schema, 11 V-rules, X-38 at BLOCK-WRITE with the bootstrap order, lifecycle block 6.20, chains 22–24, Vendor widened to external parties, and the roster re-frozen at 20 across every live count | DONE |
+| #9282 | The owner key on the five adopters and the shared pages, the 20-entity ownership table, the crossing rule and the neutral rules (section 4.1), X-39 to X-45, the migration harness's `A` cells with CW-7 and CW-8, and the three entity templates | DONE |
+
+### Key decisions
+
+- **D-2:** keep the milestone whole at 28 raw / 36 effective points. The size cascade could not leave the change, since a count is a reference (§ Operator Decisions — rendered).
+- **D-CR1:** one Related-ADRs line on ADR-179 and nothing else on that record.
+- **D-CR2:** a superseded Organization is the same organization as the head of its supersession chain; organizations are counted by chain head.
+- **D-CR3:** the derivation path is locked (CW-7, CW-8), X-38 blocks the write, `protection` may be empty for `self`, and an organization's record may cite a neutral record (N4). The fourth part was the operator's call against the hub's recommendation.
+- **D-CR4:** CW-8 covers every field the owner is derived through, not only the two named anchors.
+- **D-REC1:** the founding record records D-CR2 and D-CR3's neutral-citation choice in its resolutions block, below Decision items 1–14, which stay byte-identical to the card.
+- **D-Version:** bump-class minor, provisional `v6.01`, binding at the Stage-12 atomic claim.
+
+### Reversibility
+
+**MODERATE — HIGH confidence.** Revert the release PR's merge commit: every edit is additive or count-only, the two rebuilt skill packages regenerate from the reverted sources, the founding record's number frees, and a claimed version tag is retained and recorded, never deleted.
+
+### Downstream impact
+
+- **Enables:** `organization-data-adopts-safely`, whose add-organization tool and migration harness are the writers the schema and lifecycle matrix now name, and the later milestones that read the key — the resolver, the write guard, protection generation and organization-tier selection.
+- **Affected surfaces:** `core/schemas/entity-field-schemas.md` (sections 3.0d, 3.20 and 4.1; X-38 to X-45), `core/disciplines/project-entity-model.md`, `core/schemas/entity-field-lifecycle-matrix.md`, `core/schemas/frontmatter-schema.md`, `core/schemas/project-schema.md`, both entity-lifecycle protocols, `core/disciplines/knowledge-architecture.md`, `docs/organizations.md`, four operations templates, and the ppm-agent and health-check packages (count lines only).
+- **Stage 12:** if the claimed version is not `v6.01`, rewrite `version:` in the four sidecars this release edits; run the post-stamp R6 check on the stamped founding record and ADR-058; write the bound record filename into #9280's Documentation Impact path before G-CL8.
+- **Stage 13:** the founding record ratifies only if ADR-243 and ADR-172 read Accepted; otherwise it stays Proposed and the hold is recorded.
+- **Carried:** a level-0 initiative's `sponsor` is a crossing at two or more organizations, so existing sponsor references move to `sponsor_external` in the keying run (design F-2); other entity-template key lines still carry inline comments the shared reader keeps in the value (design F-4, filed at Stage 9 only if it passes the filing threshold); the count-structure baseline row moves with the record if it is renumbered at merge.
+
+### Cross-references
+
+- Release plan: this file, top section
+- Milestone: `organization-boundary-founded`
+- User-facing release notes: the version-keyed note under `release/releases/notes/`, authored at Stage 13 Close per `release/references/standards/release-notes-standard.md`
