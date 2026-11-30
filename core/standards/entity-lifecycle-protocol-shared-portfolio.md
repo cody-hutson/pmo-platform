@@ -23,8 +23,8 @@ This protocol is the tier-(b) companion to the project-scoped protocol: it state
 
 **Scope — 9 shared + portfolio entities**, partitioned by `storage_tier` so no entity straddles the project-scoped (10 entities) / shared+portfolio (9 entities) boundary:
 
-- **Cross-project-shared** (`storage_tier: cross-project-shared → _pmo/`): Person (entity 10), System (entity 11), Vendor (entity 12).
-- **Portfolio-level** (`storage_tier: portfolio-level → projects/_config/`): Portfolio (entity 13), Program (entity 14), Cross-Project Dependency (entity 15), Cross-Project Resource Conflict (entity 16), Strategic Initiative (entity 17), Organization (entity 20).
+- **Cross-project-shared** (3 entities; `storage_tier: cross-project-shared → _pmo/`): Person (entity 10), System (entity 11), Vendor (entity 12).
+- **Portfolio-level** (6 entities; `storage_tier: portfolio-level → projects/_config/`): Portfolio (entity 13), Program (entity 14), Cross-Project Dependency (entity 15), Cross-Project Resource Conflict (entity 16), Strategic Initiative (entity 17), Organization (entity 20).
 
 **This is transcription, not design.** Every state set is copied verbatim from `project-entity-model.md §4` Axis-1 lines (entities 10–17 and 20); every triggering agent from §6 the owning-agent matrix (the *Maintains* column fires lifecycle transitions; the *Creates* agent fires only the create-entry transition); every side-effect cites only frozen §5.1 chains.
 

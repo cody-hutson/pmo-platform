@@ -85,7 +85,6 @@ core/standards/c2-intake-sweep-path-a.md	74d0b9662b95ca41	pre-existing:list
 # release edited this preamble (dedicated-artifact homes now include a catalog page), which re-keyed the
 # pre-existing:list row it replaces.
 core/standards/design-artifact-standard.md	891e106a431f5fcb	over-match:2-counts-the-two-frontmatter-fields-not-the-four-bullets-fields-plus-placement-plus-validation
-core/standards/entity-lifecycle-protocol-shared-portfolio.md	cf90762262abd3e2	pre-existing:list
 core/standards/failure-mode-standard.md	8b7a8f73ec477705	pre-existing:list
 # over-match, read at the site: "the closed two-value set `no-commitments` / `emit-skipped`" is the
 # cardinality of the attested-cause enum, and the probe binds "two" to the enum value no-commitments as
