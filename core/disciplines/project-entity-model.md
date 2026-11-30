@@ -111,6 +111,8 @@ Per-entity record: **Rationale & first-class justification** · **Entity-specifi
 > **Amended per [SCOPE CHANGE — RESOLVED via ADR-164 + ADR-163] (one-system-of-record-per-element, Tier-2):** two **field-list** amendments in one reopening, **no roster change**. **(1)** Project ([#1](#1-project)) gains `health_rag` + `health_derived_date` per [ADR-163](../ADRs/ADR-163-project-health-home.md) — the project-level composed health RAG and its derivation stamp, mastering the value `portfolio-writeback-contract.md` §2 previously mis-sourced to the Axis-1 lifecycle field. `health_rag` is a **materialized projection, never self-reported**: bands and the transparent roll-up rule stay owned by `channel-formats.md` § RAG Threshold Standards (ADR-065, retained owner), indexed by `metric-registry.md` § Project Metrics, composed in `weekly-status-rollup` Section 1, produced by `ppm-agent`; `health_derived_date` is its required companion stamp (**V-PRJ-11**, biconditional). **(2)** RAID Item ([#6](#6-raid-item)) and Work Item ([#18](#18-work-item)) adopt the optional **external-identity group** — `source_system` · `external_id` · `mirrored_date` (`entity-field-schemas.md` §3.0c, **V-EXT-01..03**) — recording which system authors a mirrored element and under what key, so the per-element system-of-record rule in [ADR-164](../ADRs/ADR-164-system-of-record-per-mirrored-element.md) is applicable per record. `source_system`'s value domain is `frontmatter-schema.md` § Category 3; `c3-external-sync-path-b.md`'s `source_adapter` is that field's persistence-dialect name, not a second field. Every field in both groups is **optional**, so no live record becomes malformed and no migration is owed. The Entity Core ([§3](#3-entity-core-schema) / Frozen Artifact 2) is untouched and **the roster is unchanged at 19** — both are field-list amendments, precedented by ADR-040. Roster + field lists **RE-FROZEN as amended**, authorized by this milestone's Stage 9 Plan Review GO.
 
 > **Amended per [SCOPE CHANGE — RESOLVED via {{ADR:organization-boundary}}] (organization-boundary-founded, Tier-2):** the roster is extended from 19 to **20** by the addition of the `Organization` entity ([#20](#20-organization), [§4](#4-entity-definitions-20)) — the owning organization, the partition every shared record is keyed to, created only by the add-organization tool. Delivered with it: Vendor's definition amended to cover external parties ([#12](#12-vendor)); §5.1 chains 22–24; the §6 and §7 Organization rows. Precedented by the ADR-044 Finding amendment (whole-new-entity + re-freeze + §6 row + §7 row). Roster + field lists **RE-FROZEN at 20 entities** as of 2026-11-30. Authorization: this milestone's Stage 9 GO.
+>
+> **Field-list amendment (owner key).** Person, System, Vendor and Portfolio gain the optional owner key `owner_org_id` → `Organization.organization_id`, and Project gains it as a fallback used only when its Portfolio carries none. Records and pages anchored to a project inherit their owner through `project_id` and never carry a copy. The key is optional, so no live record becomes malformed and no migration is owed. The ownership table, `neutral` and unassigned live in `entity-field-schemas.md` §3.0d, and the crossing rule and level 0 in §4.1.
 
 ### Project-scoped entities (live in `[Project]/`)
 
@@ -118,7 +120,7 @@ Per-entity record: **Rationale & first-class justification** · **Entity-specifi
 
 **Rationale & first-class justification.** The top-level unit of delivery the PMO tracks; every operational artifact is either project-scoped or explicitly cross-project. First-class because it owns the lifecycle (`ACTIVE→CLOSING→CLOSED`) that gates *all* skill processing (CLAUDE.md § Project Lifecycle) and is the anchor every project-scoped entity's `project_id` resolves to. The Project entity ⊇ `PROJECT.md`; `project-schema.md` is the persistence dialect of this entity's frontmatter.
 
-- **Fields:** `project_name`✅ str·1 · `project_owner`⚪ ref·1 → `Person.person_id` · `project_owner_external`⚪ str·1 *(external fallback — exactly-one-of {`project_owner`, `project_owner_external`}; Tier-2 SCOPE CHANGE — ADR-040)* · `status`✅ enum·1 · `delivery_approach`✅ enum8·1 · `portfolio_id`⚪ ref·1 · `program_id`⚪ ref·1 · `health_rag`⚪ enum·1 · `health_derived_date`⚪ date·1 *(the project-level composed health RAG and its derivation stamp — `entity-field-schemas.md` §3.1, V-PRJ-09/10/11; a materialized projection, never self-reported)*
+- **Fields:** `project_name`✅ str·1 · `project_owner`⚪ ref·1 → `Person.person_id` · `project_owner_external`⚪ str·1 *(external fallback — exactly-one-of {`project_owner`, `project_owner_external`}; Tier-2 SCOPE CHANGE — ADR-040)* · `status`✅ enum·1 · `delivery_approach`✅ enum8·1 · `portfolio_id`⚪ ref·1 · `program_id`⚪ ref·1 · `health_rag`⚪ enum·1 · `health_derived_date`⚪ date·1 *(the project-level composed health RAG and its derivation stamp — `entity-field-schemas.md` §3.1, V-PRJ-09/10/11; a materialized projection, never self-reported)* · `owner_org_id`⚪ ref·1 → `Organization.organization_id` *(fallback owner key — present only when its Portfolio carries none; never `neutral`; `entity-field-schemas.md` §3.0d)*
 - **Axis-1:** `ACTIVE → CLOSING → CLOSED` (reconciles 1:1 with `project-schema.md status`; Project ⊇ PROJECT.md)
 - **Axis-2:** Living (B) · **storage_tier:** project-scoped → `[Project]/` · **persistence_mode:** file-backed
 - **Owning agents:** creates `project-initiator` · maintains `ppm-agent` · readers: all PMO skills
@@ -206,7 +208,7 @@ Per-entity record: **Rationale & first-class justification** · **Entity-specifi
 
 **Rationale & first-class justification.** A global human identity (cross-project). First-class because it is the single source of identity that Resources, Decisions, RAID Items, and Conflicts reference; lives in `_pmo/` so one person is not duplicated per project (the deduplication anchor for all human references).
 
-- **Fields:** `full_name`✅ str·1 · `person_id`✅ str(global)·1 · `primary_role`✅ str·1 · `email`⚪ str·1
+- **Fields:** `full_name`✅ str·1 · `person_id`✅ str(global)·1 · `primary_role`✅ str·1 · `email`⚪ str·1 · `owner_org_id`⚪ ref·1 → `Organization.organization_id` *(owner key — `entity-field-schemas.md` §3.0d)*
 - **Axis-1:** `active → inactive`
 - **Axis-2:** Living (B) · **storage_tier:** cross-project-shared → `_pmo/` · **persistence_mode:** file-backed
 - **Owning agents:** creates `project-initiator` / `file-router` · maintains `ppm-agent` · readers: all PMO skills
@@ -217,7 +219,7 @@ Per-entity record: **Rationale & first-class justification** · **Entity-specifi
 
 **Rationale & first-class justification.** A technical system relevant to projects (ERP, data platform, integration bus, etc.). First-class cross-project record with its own `active→deprecated→retired` lifecycle, read by `pmo-technical-analyst`; shared so system facts are not re-stated per project.
 
-- **Fields:** `system_name`✅ str·1 · `system_id`✅ str·1 · `system_owner_person_id`⚪ ref·1
+- **Fields:** `system_name`✅ str·1 · `system_id`✅ str·1 · `system_owner_person_id`⚪ ref·1 · `owner_org_id`⚪ ref·1 → `Organization.organization_id` *(owner key — `entity-field-schemas.md` §3.0d)*
 - **Axis-1:** `active → deprecated → retired`
 - **Axis-2:** Living (B) · **storage_tier:** cross-project-shared → `_pmo/` · **persistence_mode:** file-backed
 - **Owning agents:** creates `ppm-agent` · maintains `ppm-agent` · readers: `pmo-technical-analyst`
@@ -226,7 +228,7 @@ Per-entity record: **Rationale & first-class justification** · **Entity-specifi
 
 **Rationale & first-class justification.** An external party — a vendor, client or partner that appears in the work — recorded inside one owning organization (amended by {{ADR:organization-boundary}}; `vendor_category` names which). First-class cross-project record (`active→inactive`) read by `change-management`; shared identity like Person so vendor facts and contacts are not duplicated per project.
 
-- **Fields:** `vendor_name`✅ str·1 · `vendor_id`✅ str·1 · `vendor_category`⚪ str·1 · `primary_contact_person_id`⚪ ref·1
+- **Fields:** `vendor_name`✅ str·1 · `vendor_id`✅ str·1 · `vendor_category`⚪ str·1 · `primary_contact_person_id`⚪ ref·1 · `owner_org_id`⚪ ref·1 → `Organization.organization_id` *(owner key — `entity-field-schemas.md` §3.0d)*
 - **Axis-1:** `active → inactive`
 - **Axis-2:** Living (B) · **storage_tier:** cross-project-shared → `_pmo/` · **persistence_mode:** file-backed
 - **Owning agents:** creates `ppm-agent` · maintains `ppm-agent` · readers: `change-management`
@@ -237,7 +239,7 @@ Per-entity record: **Rationale & first-class justification** · **Entity-specifi
 
 **Rationale & first-class justification.** The top-level grouping of programs/projects. First-class portfolio-level record (`active→archived`) that Projects `BELONG_TO`; the root of the portfolio → program → project hierarchy.
 
-- **Fields:** `portfolio_name`✅ str·1 · `portfolio_id`✅ str·1 · `portfolio_owner`⚪ ref·1 → `Person.person_id` · `portfolio_owner_external`⚪ str·1 *(external fallback — exactly-one-of {`portfolio_owner`, `portfolio_owner_external`}; Tier-2 SCOPE CHANGE — ADR-040)*
+- **Fields:** `portfolio_name`✅ str·1 · `portfolio_id`✅ str·1 · `portfolio_owner`⚪ ref·1 → `Person.person_id` · `portfolio_owner_external`⚪ str·1 *(external fallback — exactly-one-of {`portfolio_owner`, `portfolio_owner_external`}; Tier-2 SCOPE CHANGE — ADR-040)* · `owner_org_id`⚪ ref·1 → `Organization.organization_id` *(owner key — `entity-field-schemas.md` §3.0d)*
 - **Axis-1:** `active → archived`
 - **Axis-2:** Living (B) · **storage_tier:** portfolio-level → `projects/_config/` · **persistence_mode:** file-backed
 - **Owning agents:** creates `weekly-status-rollup` · maintains `weekly-status-rollup` · readers: `ppm-agent`

@@ -189,6 +189,7 @@ Field presence rules summary:
 | `delivery_approach` | V-PRJ-04 | the file's own `delivery_approach:` when present; otherwise the `operator.toml` `[methodology].default_delivery_approach`, which that file states the file-level key overrides |
 | exactly one of `project_owner` / `project_owner_external` | V-PRJ-02, V-PRJ-08 | see the owner rule below |
 | `portfolio_id` | V-PRJ-05 (optional) | the project's Portfolio input at scaffold (`project-initiator` Mode A, when supplied); for a project seeded later, the seeded portfolio-tier record's `portfolio_id` — and, once two or more active portfolios exist, only an operator-confirmed one, never a guessed one (`../standards/portfolio-writeback-contract.md` § Portfolio scoping). Written as the bare slug, with no inline comment on the line: the shared frontmatter reader keeps a trailing `# …` as part of the value, and a polluted key holds the project out of every portfolio's output |
+| `owner_org_id` | V-PRJ-12, V-OWN-01..03 (optional — the fallback) | **never written by a seeding run or by `project-initiator`**: the migration harness writes it, and only when the project's Portfolio carries no `owner_org_id` (`entity-field-schemas.md` §3.0d). A project under a keyed Portfolio inherits through `portfolio_id` and carries no copy. Written as the bare slug with no inline comment on the line, for the reason the `portfolio_id` row gives |
 
 **`relationships[]` is deliberately not persisted here.** V-CORE-07 is L2 / WARN-HEALTH, so omitting it leaves the record valid. Writing it would be actively harmful: `frontmatter-schema.md` Cat-4 defines `relationships[].target` as a reference to a **file**, resolved against the index's filename column, while V-CORE-07 requires `target` to resolve to an **entity**. Entity-id targets on a stamped node would therefore log a dangling-edge warning per edge on every index rebuild. The two FK obligations this dialect actually carries — V-PRJ-05 and V-PRJ-08 — are both scalar ref keys and are satisfied above. Reconciling the two target domains is a downstream automation concern, named here rather than silently inherited.
 
@@ -734,6 +735,7 @@ Populating the operational corpus with conformant entity records so that entity-
 | | `lifecycle_state` | **seed-written** — Axis-1 `∈ {active, archived}` (V-PORT-04, L1). No node stamper reaches this tier | seed-supplied |
 | | `created_date` | **seed-written** — the run date, ISO, ≤ today (V-PORT-05 = V-CORE-06 instance, L1) | seed-supplied |
 | | `relationships[]` | not written — V-CORE-07 is L2 / WARN-HEALTH; the scalar refs carry the graph | deliberately absent |
+| | `owner_org_id` | **not written** — written by the migration harness only (`entity-field-schemas.md` §3.0d); at zero or one organization no key is required and an unkeyed Portfolio belongs to the one organization | n/a by exclusion |
 | **S3 Person** | `full_name` | `operator.toml` `operator_name` | config |
 | | `primary_role` | `operator.toml` `operator_role_title` | config |
 | | `email` | `operator.toml` `operator_email` | config |
@@ -745,6 +747,7 @@ Populating the operational corpus with conformant entity records so that entity-
 | | `lifecycle_state` | **seed-written** — Axis-1 `∈ {active, inactive}` (V-PER-05, L1). §3.10's own field table does not list it; it is inherited Core | seed-supplied |
 | | `created_date` | **seed-written** — the run date, ISO, ≤ today (V-PER-06 = V-CORE-06 instance, L1) | seed-supplied |
 | | `relationships[]` | not written, as at S2 | deliberately absent |
+| | `owner_org_id` | **not written** — written by the migration harness only (`entity-field-schemas.md` §3.0d); at zero or one organization no key is required and an unkeyed Person belongs to the one organization | n/a by exclusion |
 
 **Scoped honestly rather than half-delivered.** The enumeration above is complete and is the FM3-1 mitigation. **Completing the *sourcing* is not a text fix** — six keys across the two tiers have no value source anywhere on this branch, and inventing one would violate no-invention. They are marked `UNSOURCED` and are **operator inputs collected at Stage 12 before S2/S3 run**, exactly as `project_owner` already is at S4. **S5 must assert each of them present and non-empty, or halt** — an `UNSOURCED` key silently defaulted is the failure this enumeration exists to prevent.
 
