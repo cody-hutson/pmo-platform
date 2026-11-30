@@ -14,7 +14,7 @@ consumers: the project-data-architecture cross-surface memory contract; operatio
 **Introduced:** project-data-foundation initiative (2026-05-16) — project-data-architecture initiative, roadmap `<OPERATOR_INSTANCE_ROADMAPS_PATH>/project-data-architecture.md` (operator-local)
 **Establishing scope:** N1 — first-pass operational-artifact inventory, W1 work-stream
 **Architectural basis:** the Two-Axis Entity Lifecycle ADR (**RATIFIED** at Collective Review, 2026-05-16)
-**Source-entity authority:** [`project-entity-model.md`](../disciplines/project-entity-model.md) (19-entity roster + owning-agent matrix, FROZEN)
+**Source-entity authority:** [`project-entity-model.md`](../disciplines/project-entity-model.md) (20-entity roster + owning-agent matrix, FROZEN)
 **Consumers (downstream):** N2 (template standard — consumes this inventory to scope entity-derived templatization) · N3 (templatization harness — consumes the `⚠ FINDING-3` set as its known-exception register)
 **Cross-references:** see [§7](#7-cross-references).
 
@@ -27,7 +27,7 @@ This doc satisfies the five acceptance criteria plus the task-mandated Finding-3
 | AC | Discharged by | Verification |
 |---|---|---|
 | AC-1 (≥40 artifacts × 5 classes) | [§5](#5-the-inventory) via the D7 recipe (~48 rows) | `grep -c` §5 data rows ≥ 40; all 5 `class` values present |
-| AC-2 (every row →  source-entity or `[ASSUMPTION – CONFIRM]`) | [§2](#2-column-schema) col 3 + [§4](#4-source-entity-derivation-rule); mandatory | no blank `source_entity`; values ∈ {#1..19, `RENDERING (ownerless — ADR-044)`, `[ASSUMPTION – CONFIRM]`, `⚠ NO-ENTITY-HOME (FINDING-3)`} |
+| AC-2 (every row →  source-entity or `[ASSUMPTION – CONFIRM]`) | [§2](#2-column-schema) col 3 + [§4](#4-source-entity-derivation-rule); mandatory | no blank `source_entity`; values ∈ {#1..20, `RENDERING (ownerless — ADR-044)`, `[ASSUMPTION – CONFIRM]`, `⚠ NO-ENTITY-HOME (FINDING-3)`} |
 | AC-3 (template-status + schema-status + owning-skill populated or explicit) | [§2](#2-column-schema) cols 5,6,7; mandatory | no blank in cols 5/6/7; `absent`/`unknown` explicit |
 | AC-4 (`tracker-schemas.md` pointer) | additive line in `tracker-schemas.md` §Purpose | pointer link resolves; distinct from prior line |
 | AC-5 (first-pass header string) | [§1](#1-purpose) verbatim disclaimer | exact-string grep |
@@ -49,7 +49,7 @@ The inventory uses an **8-column FROZEN schema** (transcribed verbatim from  D2)
 |---|---|---|---|---|
 | 1 | `artifact` | string | canonical filename pattern or artifact name | Verbatim from the seed source (file-pattern for trackers; artifact name for generated/typed) |
 | 2 | `class` | enum(5) | `core-tracker` · `methodology-variant-tracker` · `structural-file` · `generated-artifact` · `typed-plan` | §3 ordered discriminator decision tree (top-down, first match wins) |
-| 3 | `source_entity` | ref \| flag | `#N <EntityName>` (1..19 per project-entity-model §4 roster) · `RENDERING (ownerless — ADR-044)` · `[ASSUMPTION – CONFIRM]` · `⚠ NO-ENTITY-HOME (FINDING-3)` | §4 primary-entity rule (a **rendering** is a read-time projection of owned entities — ADR-044 §Decision.2 — that holds no data of its own, so it is ownerless: `source_entity = RENDERING`, `owning_skill = none`) |
+| 3 | `source_entity` | ref \| flag | `#N <EntityName>` (1..20 per project-entity-model §4 roster) · `RENDERING (ownerless — ADR-044)` · `[ASSUMPTION – CONFIRM]` · `⚠ NO-ENTITY-HOME (FINDING-3)` | §4 primary-entity rule (a **rendering** is a read-time projection of owned entities — ADR-044 §Decision.2 — that holds no data of its own, so it is ownerless: `source_entity = RENDERING`, `owning_skill = none`) |
 | 4 | `format` | enum | `.csv` · `.md` · `.json` · `.csv (+Confluence dual)` | From file pattern in seed source; RAID Log = dual per `tracker-schemas.md` §Confluence Dual-Format |
 | 5 | `template_status` | path \| enum | `operations/templates/<file>` · `absent` · `[ASSUMPTION – CONFIRM]` | Match artifact against the `templates/README.md` Registered-Templates table + `deploy.sh TEMPLATE_SYNC_MAP`; populate path if registered, else `absent` |
 | 6 | `schema_status` | enum(EAD-aligned) | `entity-derived` · `prose-only` · `absent` · `[ASSUMPTION – CONFIRM]` | `entity-derived` iff an `EAD(E,C,D,mode)` machine-schema file exists; else `prose-only` iff a prose schema exists in `tracker-schemas.md`/a `schemas/` doc; else `absent` |
@@ -74,15 +74,15 @@ The 5 class definitions are **mutually exclusive by construction** — classific
 
 ## 4. Source-Entity Derivation Rule
 
-**Primary rule:** `source_entity` = the entity (per [`project-entity-model.md`](../disciplines/project-entity-model.md) §4, 19-roster) whose **record the artifact primarily persists or aggregates**, cross-validated by the owning-agent matrix (the artifact's owning skill should be that entity's Create/Maintain agent — per project-entity-model §6). A **rendering** (ADR-044 §Decision.2 — a read-time projection of owned entities that holds no data of its own) resolves to no persisting entity: `source_entity = RENDERING (ownerless — ADR-044)`.
+**Primary rule:** `source_entity` = the entity (per [`project-entity-model.md`](../disciplines/project-entity-model.md) §4, 20-roster) whose **record the artifact primarily persists or aggregates**, cross-validated by the owning-agent matrix (the artifact's owning skill should be that entity's Create/Maintain agent — per project-entity-model §6). A **rendering** (ADR-044 §Decision.2 — a read-time projection of owned entities that holds no data of its own) resolves to no persisting entity: `source_entity = RENDERING (ownerless — ADR-044)`.
 
 **Three sub-rules (all FROZEN):**
 
 - **(a) Aggregator/composite artifacts** (e.g., Daily Status Log carries Blockers≈RAID Item + Decisions≈Decision + Actions + Meetings): `source_entity` = the dominant record-type entity; `reconciliation_flag = composite-multi-entity`; the row Notes enumerate the secondary entities. Do **not** force a single clean entity onto a genuinely multi-entity aggregator.
 - **(b) OOS-3 Artifact-seam** (per §4 entity #9): generated artifacts that are *themselves* "Artifacts" (reports, packages, transcripts-as-files) → `source_entity = #9 Artifact`; the row Notes record `content_lifecycle = inherits-per-file (A/B/C)` — the reconciliation seam to `frontmatter-schema.md`. G3/G4 physicalizes; **noted, not resolved here**.
-- **(c) No-entity-home** (the Finding-3 macro case): if no roster entity primarily persists the artifact's records (the artifact tracks a concept absent from the frozen 19-roster), `source_entity = ⚠ NO-ENTITY-HOME (FINDING-3)`. Do **NOT** add an entity (redefining the frozen surface is forbidden — Tier-2 SCOPE CHANGE territory, not a spoke action). Flag the row; downstream triage (N2/N3 or a future roster reopen) decides disposition.
+- **(c) No-entity-home** (the Finding-3 macro case): if no roster entity primarily persists the artifact's records (the artifact tracks a concept absent from the frozen 20-roster), `source_entity = ⚠ NO-ENTITY-HOME (FINDING-3)`. Do **NOT** add an entity (redefining the frozen surface is forbidden — Tier-2 SCOPE CHANGE territory, not a spoke action). Flag the row; downstream triage (N2/N3 or a future roster reopen) decides disposition.
 
-**Ratified Communications-Tracker policy (Collective Review 2026-05-16, decision item 4):** the Communications Tracker has no entity home in the frozen 17-roster [18-roster since ADR-018, 2026-06-07; 19-roster since ADR-044, 2026-07-12 — no Communication entity added at either] — recorded as `source_entity: ⚠ NO-ENTITY-HOME (FINDING-3)`, `reconciliation_flag: ⚠ FINDING-3`, **flag + carry as `out-of-standard-until-reconciled` known-exception**. Entity-roster expansion (adding a Communication entity) is a SEPARATE downstream decision (future roster reopen / later milestone) — **NOT in scope**. The flagged row *is* the deliverable; it routes the gap to downstream triage.
+**Ratified Communications-Tracker policy (Collective Review 2026-05-16, decision item 4):** the Communications Tracker has no entity home in the frozen 17-roster [18-roster since ADR-018, 2026-06-07; 19-roster since ADR-044, 2026-07-12; 20-roster since {{ADR:organization-boundary}}, 2026-11-30 — no Communication entity added at any] — recorded as `source_entity: ⚠ NO-ENTITY-HOME (FINDING-3)`, `reconciliation_flag: ⚠ FINDING-3`, **flag + carry as `out-of-standard-until-reconciled` known-exception**. Entity-roster expansion (adding a Communication entity) is a SEPARATE downstream decision (future roster reopen / later milestone) — **NOT in scope**. The flagged row *is* the deliverable; it routes the gap to downstream triage.
 
 ## 5. The Inventory
 
@@ -93,7 +93,7 @@ The 5 class definitions are **mutually exclusive by construction** — classific
 | artifact | class | source_entity | format | template_status | schema_status | owning_skill | reconciliation_flag | Notes |
 |---|---|---|---|---|---|---|---|---|
 | `[Project]_Daily_Status_Log.md` | core-tracker | entity 6 RAID Item | .md | `operations/templates/daily-status-log-template.md` | prose-only | tracker-manager | composite-multi-entity | Aggregator (D4a): dominant=entity 6 RAID Item; secondaries entity 5 Decision, entity 7 Meeting, entity 10 Person. Operational producer cross-check: `daily-status` |
-| `[Project]_Communications_Tracker.md` | core-tracker | ⚠ NO-ENTITY-HOME (FINDING-3) | .md | `operations/templates/communications-tracker-template.md` | prose-only | unknown | ⚠ FINDING-3 (artifact-element-no-entity-home) | **RATIFIED decision item 4** — no Communication entity in frozen 19-roster (unchanged by ADR-044, which added Finding not Communication); out-of-standard-until-reconciled known-exception; flag + carry; entity-roster expansion NOT in scope; do **NOT** add an entity |
+| `[Project]_Communications_Tracker.md` | core-tracker | ⚠ NO-ENTITY-HOME (FINDING-3) | .md | `operations/templates/communications-tracker-template.md` | prose-only | unknown | ⚠ FINDING-3 (artifact-element-no-entity-home) | **RATIFIED decision item 4** — no Communication entity in frozen 20-roster (unchanged by ADR-044, which added Finding not Communication); out-of-standard-until-reconciled known-exception; flag + carry; entity-roster expansion NOT in scope; do **NOT** add an entity |
 | `[Project]_Open_Meetings_Tracker.md` | core-tracker | entity 7 Meeting | .md | `operations/templates/open-meetings-tracker-template.md` | prose-only | ppm-agent | clean | Owning-agent cross-check: file-router creates, ppm-agent maintains ( §6) |
 | `[Project]_Transcript_Register.md` | core-tracker | #9 Artifact `[ASSUMPTION – CONFIRM]` | .md | `operations/templates/transcript-register-template.md` | prose-only | ppm-agent (route: file-router) | context-implicit | Passive search/reference index of transcript-Artifacts; `project_id` filename-implicit; "index not tracker" behavioral nuance (tracker-schemas.md Tracker 4 note) flagged, not forced |
 | `[Project]_RAID_Log.csv` | core-tracker | entity 6 RAID Item | .csv (+Confluence dual) | `operations/templates/raid-log-template.csv` | entity-derived | tracker-manager | clean | **EAD pilot proven** ([`raid-log.schema.json`](../schemas/raid-log.schema.json)) — the **only** first-pass `entity-derived` artifact; `impact`/`action_plan` re-frozen first-class per the Stage 5 Option-A spec |
@@ -171,7 +171,7 @@ All `source_entity = #4 Plan`; `owning_skill` = Maintains(#4 Plan) = `ppm-agent`
 
 **(a) EAD-readiness rule (derived — not a stored column).** An artifact is **EAD-derivable** iff:
 
-> `source_entity` resolves to #1..19 **∧** `schema_status` ≠ absent-without-entity **∧** `reconciliation_flag` ∈ {`clean`, `context-implicit`}
+> `source_entity` resolves to #1..20 **∧** `schema_status` ≠ absent-without-entity **∧** `reconciliation_flag` ∈ {`clean`, `context-implicit`}
 
 At first pass exactly **one** artifact satisfies this with a live machine-schema: `[Project]_RAID_Log.csv` (`entity 6 RAID Item` ∧ `entity-derived` ∧ `clean`). This is the precise signal N2 ( template standard) and N3 ( harness) consume to know which artifacts are ready for entity-derived templatization versus which are reconciliation-blocked.
 
@@ -189,7 +189,7 @@ This returns every artifact whose `source_entity`/`reconciliation_flag` is `⚠ 
 
 | Reference | Role relative to this inventory |
 |---|---|
-| [`project-entity-model.md`](../disciplines/project-entity-model.md) | **Source-entity + owning-skill authority.** §4 19-entity roster → `source_entity` col 3; §6 owning-agent matrix (Maintains) → `owning_skill` col 7. FROZEN derivation surface. |
+| [`project-entity-model.md`](../disciplines/project-entity-model.md) | **Source-entity + owning-skill authority.** §4 20-entity roster → `source_entity` col 3; §6 owning-agent matrix (Maintains) → `owning_skill` col 7. FROZEN derivation surface. |
 | [`schemas/entity-field-schemas.md`](../schemas/entity-field-schemas.md) | Per-entity field/validation schemas — the `schema_status` tri-state alignment authority (entity-derived vs prose-only). |
 | [`schemas/raid-log.schema.json`](../schemas/raid-log.schema.json) | The one first-pass `entity-derived` exemplar — EAD machine-schema for the RAID Log, derived from the RAID Item entity. |
 | [`schemas/tracker-schemas.md`](../schemas/tracker-schemas.md) | Seed for the 5 `core-tracker` rows (Trackers 1–5) + the 21 `methodology-variant-tracker` rows (§Methodology Variation matrix). Carries the additive §Purpose pointer back to this inventory (AC-4). |

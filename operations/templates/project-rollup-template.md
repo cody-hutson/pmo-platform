@@ -1,7 +1,7 @@
 ---
 # Project Rollup (composed) — per-project portfolio publishing rollup.
 # A COMPOSED read-surface over existing entities, NOT a roster entity: the entity roster is
-# FROZEN at 19 (project-entity-model.md §4, ADR-044) and this template adds none (ADR-019
+# FROZEN at 20 (project-entity-model.md §4, {{ADR:organization-boundary}}) and this template adds none (ADR-019
 # compose-not-absorb). Each field below READS its source entity (annotated inline) and
 # references that authoritative value — no field owns or duplicates one.
 # Governed by core/standards/portfolio-writeback-contract.md (the 7-field contract).
@@ -25,7 +25,7 @@ cross_project_conflicts: {{CROSS_PROJECT_CONFLICTS}}   # ← Cross-Project Resou
 ---
 # Project Rollup — {{PROJECT_NAME}}
 
-> **Composed read-surface — not a roster entity.** Every field above READS its source entity (annotated inline); this rollup references authoritative values, it does not own or duplicate them (ADR-019 compose-not-absorb; roster frozen at 19 per ADR-044). It is emitted/refreshed by `ppm-agent` per the [portfolio write-back contract](../../core/standards/portfolio-writeback-contract.md), and STAGED for the Cowork `PORTFOLIO.md` writer via `weekly-status-rollup` Section 6's human-in-the-loop checkpoint — **never auto-written into `projects/`**.
+> **Composed read-surface — not a roster entity.** Every field above READS its source entity (annotated inline); this rollup references authoritative values, it does not own or duplicate them (ADR-019 compose-not-absorb; roster frozen at 20 per {{ADR:organization-boundary}}). It is emitted/refreshed by `ppm-agent` per the [portfolio write-back contract](../../core/standards/portfolio-writeback-contract.md), and STAGED for the Cowork `PORTFOLIO.md` writer via `weekly-status-rollup` Section 6's human-in-the-loop checkpoint — **never auto-written into `projects/`**.
 
 **Project:** `{{PROJECT_ID}}` · **Status:** {{STATUS}} · **Last published:** {{LAST_PUBLISHED}}
 _Freshness: age = `today − last_published` in **business days** — `> 3 bd` renders `[STALE]`, `> 5 bd` auto-degrades (threshold values set by the portfolio health-score layer)._
