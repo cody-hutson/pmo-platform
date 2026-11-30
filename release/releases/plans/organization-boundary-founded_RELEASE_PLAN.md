@@ -379,6 +379,8 @@ Transcribed once from the reconciliation addendum (part 1/3, § 2), which merged
 
 ### Per-Issue Verification
 
+`ac_baseline: { #9280: 5, #9281: 6, #9282: 5, read_at: 37d717f5 }`
+
 | Issue | AC | Verification Method | Expected Result |
 |---|---|---|---|
 | #9280 | AC-1 | [DEFERRED — the file name carries a number bound at authoring and possibly moved at the Stage-12 claim; Stage 7 reads the added ADR's status line from the branch diff] | `status: Proposed` |
