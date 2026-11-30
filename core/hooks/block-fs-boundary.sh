@@ -889,7 +889,7 @@ check_verb() {
 
 # ==========================================================================
 # SECOND PASS — the operands the token walk does not hand over
-# ({{ADR:fs-boundary-second-pass-reads-skipped-operands}})
+# (ADR-244)
 # ==========================================================================
 # Runs after both rule-evaluation loops, so every first-pass verdict is reached first: under
 # enforce a first-pass refusal has already exited, and under warn its records are already
