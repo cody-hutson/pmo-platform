@@ -1,0 +1,489 @@
+---
+title: Release Plan — organization-boundary-founded (the owning organization becomes the partition for shared records)
+type: release-plan
+plan_type: release
+status: ACTIVE
+release: versioned (bump-class minor; the rule-computed next-free at Engineering Commit 0 is v6.01, equal to the Stage-4 provisional; the concrete number binds at the Stage-12 atomic claim)
+milestone: organization-boundary-founded
+release_class: cross-cutting
+reversibility: MODERATE / Confidence HIGH — three cards on one branch, one pull request and one merge; every edit is additive or count-only, so a revert of the merge commit restores the tree, and the two skill packages regenerate from the reverted sources. The founding record's number frees on revert. A claimed version tag is retained and recorded, never deleted.
+---
+# Release Plan — `organization-boundary-founded`
+
+**Milestone:** `organization-boundary-founded`. Three cards: **#9280** (the founding ADR, Wave 0), **#9281** (the Organization record, Wave 1) and **#9282** (the owner keys, Wave 2), the Wave-0 slice of the organization-boundary epic (#9279). The Stage-4 planning sub-task **#9307** carries the approved plan (comment 7264006982) and three Decision Recorded comments (7263663981, 7264210160 and 7265476727). The Stage-5 designs are on **#9308** (7264711861), **#9309** (7264734420) and **#9310** (7264766621); the reconciliation addendum (7266046807, 7266048049 and 7266049301, parts 1–3), its erratum (7266075073) and the addendum decision record (7266168016) are on #9308.
+
+**Version identity:** **versioned** — bump-class **`minor`**. The concrete number binds only at the Stage-12 atomic claim (ADR-092): the branch and this file stay slug-primary while in flight, and the Header `**Version**` cell carries the double-brace release-version placeholder, which this file reproduces in that cell only. The rule-computed next-free at Engineering Commit 0 is **`v6.01`**, equal to the Stage-4 provisional.
+
+**Topology:** D-C **SINGLE** — one release branch, `release/organization-boundary-founded`, cut from `origin/main` at `37d717f5`; one pull request opened in **draft**; one merge into `main`.
+
+**Concurrency posture:** **P0 fully serial**: Commit 0, then W0 (#9280) → W1 (#9281) → W2 (#9282), one Stage-6 Engineering spoke per wave, each starting from the previous wave's pushed head. Force-push, `--force-with-lease` included, is not used on the shared branch.
+
+**Release class:** `cross-cutting`; Stage 9 review depth **Deep**.
+
+> **Provenance and precedence.** This file transcribes the Stage-4 Release Planning output on #9307 and is amended, in order, by: the readiness Decision Recorded (7263663981); the plan-gate Decision Recorded (7264210160), which carries the second Override; the three Stage-5 designs; the Collective Review Decision Recorded (7265476727); the reconciliation addendum and its erratum; and the addendum decision record (7266168016). Where they differ, the later source wins. Stage 6 builds each card from its design **as amended by the addendum**, and the addendum's § 6 build list is each wave's change list.
+
+---
+
+## Header
+
+| Field | Value |
+|-------|-------|
+| **Version** | {{RELEASE_VERSION}} |
+| **Bump Class** | minor — the durable determination (D-Version, a recorded determination at the Stage-4 gate): schema, protocol and reference additions, with no new skill and no new governance file, per the Bump-Class Selection Guide. The rule-computed next-free re-verified at Engineering Commit 0 is `v6.01` (§ Commit-0 Version Re-Verify Record); the Stage-12 atomic claim decides it. |
+| **Date Created** | 2026-11-29 (Sunday) — the Stage-4 plan; Engineering Commit 0 on 2026-11-30 (Monday, UTC) |
+| **Release Manager** | Agent-assisted (release-hub; one Stage-6 Engineering spoke per wave) |
+| **Status** | Executing — Stage 6 Engineering, Wave 0 (#9280); draft PR open |
+| **Branch** | `release/organization-boundary-founded` |
+| **PR** | opened in **draft** at Stage 6, after the Commit-0 push |
+| **Milestone** | `organization-boundary-founded` |
+
+`domain_practice: { source: N/A — pipeline-internal release, date: 2026-11-29, domain: data }`
+
+**Date variable.** `${AUDIT_DATE_UTC}` = **`2026-11-30`**, resolved once at Engineering Commit 0 with `date -u +%Y-%m-%d`, per the date-variable convention ("resolves at Stage 6 first commit … Engineering propagates the resolved value consistently across all artifacts in the release"). W1 writes it in the four places its design names (the entity model's amendment note and establishing-issue header clause, the artifact inventory's roster-history clause, the rollup sidecar's `updated:`); W2 writes it in the three entity-template sidecars' `updated:`. W2's design text reads "resolves at the Stage 6 W2 commit"; the convention's first-commit rule binds, so both waves use this one value.
+
+## Commit-0 Version Re-Verify Record
+
+### Version half (steps 1–3, pre-write)
+
+1. `git fetch --tags origin` and `git fetch origin main` at Commit 0: `origin/main` = `37d717f5`; the highest version tag is `v6.00`; no `v6.01` tag exists on the remote (`git ls-remote --tags origin 'v6.01*'` returned nothing).
+2. Recomputed next-free for bump-class `minor` through the version-claim adapter (`release/tools/claim-version.sh --sha 37d717f5… --bump minor --dry-run`): **`v6.01`**.
+3. `v6.01` is not in the claimed set and equals the recomputed next-free: **PROCEED**. The tag arm binds. Corroborating arm, read at the remote tip: the release ledger at `origin/main` carries no `v6.01` row (control, the same read for `v6.00`: 9 rows). Four in-flight siblings compute the same slot (§ In-Flight Release Roster); the atomic claim arbitrates (risk R4).
+
+### Manifest half (step 3b, post-write and pre-commit)
+
+`release/tools/claim-version.sh --verify-stamp organization-boundary-founded` — run after this file was written and before its commit; its result is recorded in the Engineering Commit 0 message and in § Verification Evidence.
+
+### Commit-0 Survival Set
+
+| # | Element | Where in this file |
+|---|---|---|
+| 1 | `domain_practice` label | under § Header |
+| 2 | File Change Matrix (machine-readable) | § File Change Matrix (the Stage-5 refined matrices, transcribed once) |
+| 3 | Cross-Issue Acceptance Criteria | § Cross-Issue Acceptance Criteria (CIAC-1 to CIAC-4, verbatim) |
+| 4 | Verification Plan | § Verification Plan |
+| 5 | the release-version stamp manifest | § Header, the **Version** cell |
+| 6 | Stage Applicability Matrix | § Stage Applicability Matrix |
+| 7 | Release Class declaration | § Release Class declaration |
+| 8 | Implementation Sequence | § Implementation Sequence |
+| 9 | Baseline pin | Stage 4 `37d717f5`; branch cut at `37d717f5` (`37d717f5..origin/main` is empty at Commit 0) |
+
+## Summary (30 seconds)
+
+- **Three cards, one branch, one PR, serial.** #9280 writes the founding decision record (the owning organization is the partition for shared records and session context), its reciprocal supersession edge on ADR-058, one Related-ADRs line on ADR-179, the concept page `docs/organizations.md` and its two index entries. #9281 adds the Organization record to the entity model and schema, with the 19 → 20 roster cascade and the § 4 anchor repair. #9282 adds the owner key `owner_org_id` to Person, System, Vendor, Portfolio, the Project fallback and the non-entity shared pages, with the crossing rule and the neutral rules.
+- **The founding record** cites as `{{ADR:organization-boundary}}` in branch prose until the Stage-12 stamp (ADR-181). Its number is claimed at authoring from `renumber-adr.py --next-free`; three in-flight siblings hold branch claims on the same slot, and the renumbering tool reconciles at merge.
+- **Size:** 28 raw / 36 effective points, over the band and kept as one milestone by the operator's two Overrides (§ Operator Decisions). #9281 is XL by search (22 hand-edited files after Stage 5).
+- **Version:** bump-class minor, provisional `v6.01`, binding at the Stage-12 claim.
+- **Ratification dependencies:** the founding record ratifies at this release's Stage 13 close only if ADR-243 and ADR-172 already read Accepted; otherwise it stays Proposed and the hold is recorded.
+
+## Phase A0 — Triage→Design Re-Review
+
+Transcribed from #9307 (re-review date 2026-11-29, Sunday; baseline `37d717f5`). The G-PL5 cache read **missed** on L1+L2 (cards #9281 and #9282 moved after the readiness relay), so PT-1..4 were re-derived in full: no C3 on any card, so no Tier 0. Twelve readiness C2 deltas and four planning deltas were applied to the cards as Tier 1 [ADJUST] card adjustments at the plan gate (C2-1 to C2-12, N-A to N-D); #9280's Decision items 1–14 were not touched.
+
+A0 sub-gates: G-PL1 reference currency PASS (three mismatches routed Tier 1) · G-PL2 crisping PASS · G-PL3 placement SKIP (no release branch at Stage 4; empty window) · G-PL4 freshness admit-still-valid on all three cards. The currency-decision confidence gate read CONVERGENT (no-op on composition, with a Parallelization Map amend) and proceeded at the existing authorization.
+
+## Dependency Graph
+
+```
+#9280 (founding ADR) ──► #9281 (Organization record) ──► #9282 (owner keys)
+        └───────────────────────────────────────────────►┘
+```
+
+**In-milestone edges:**
+- Native edges, read through GraphQL `blockedBy`/`blocking`: #9280 → #9281, #9280 → #9282, #9281 → #9282. Acyclic.
+- No inbound edge comes from outside the milestone.
+
+**Outbound edges:** #9281 → #9286, #9288, #9299; #9282 → #9283, #9285, #9288, #9306. All point to later milestones in the epic, or to the unbundled #9306.
+
+**Body references:** 25 other open bodies cite one of the three cards, and all 25 belong to the epic family (downstream). Control: the epic #9279 matched.
+
+**Soft, order-dependent coupling (no edge):** milestone `entity-key-and-referential-contract` (#5843, #5850, #5847, all open):
+- #9281 AC1 reads the ADR-179 dual-key rule, which #5843 delivers.
+- #9281 AC2 reads the referential-action column, which #5850 delivers.
+- The second milestone to land owns three things: the roster count, the ADR-179 enumerations (D1 `TAG`, D3 dual-key) and the referential-action cells.
+
+## Implementation Sequence
+
+**Topology:** D-C SINGLE. One branch, `release/organization-boundary-founded`, cut from `origin/main`. One PR, whose Issue References block carries the three members' entries. **D-Concurrency Posture: P0** (fully serial). Three in-milestone edges and four shared files make any parallel engineering a merge risk on the same files.
+
+| Wave | Card | Execution path | Notes |
+|---|---|---|---|
+| Commit 0 | plan file | ordinary Engineering spoke | Re-verify the version (`claim-version.sh --dry-run`, then `--verify-stamp`) |
+| W0 | #9280 | ordinary Engineering spoke | Author the ADR from items 1–14 verbatim. Take its number from `renumber-adr.py --next-free` at authoring time, and never step above a visible branch claim. Cite it in branch prose as `{{ADR:<slug>}}` |
+| W1 | #9281 | ordinary spoke, **plus a sanctioned `pmo-skill-editor` Mode A session for the `ppm-agent` limb** | Run the roster cascade as a search-based sweep with a `[REFCASCADE]` pre/post token, plus the anchor-cascade repair |
+| W2 | #9282 | ordinary Engineering spoke | Owner keys. Its § 4 links use the post-W1 anchor |
+
+**Amended at Stage 5 and Collective Review.**
+- **Commit 0** writes this file and runs the Commit-0 version re-verify (steps 1–3b).
+- **W0 (#9280)** builds Changes 1–6 of its design as amended (order 1, 2, 3, 4, 5, 6): the founding record, ADR-058's two additive lines, the concept page, `docs/README.md`, the core ADR README entry, and ADR-179's one Related-ADRs bullet (Change 6, D-CR1). Commit slices: the record; the ADR-058 and ADR-179 lines; the docs and index entries.
+- **W1 (#9281)** now carries **two** sanctioned `pmo-skill-editor` Mode A sessions — `ppm-agent` and `health-check`, whose example-count sites Stage 5 classified live — then `build-skill-packages.sh ppm-agent health-check` in the same slice. The heading rename and its anchor moves land in one commit with the `[REFCASCADE]` token (pre 11 / post 0 for `4-entity-definitions-19`; pre 1 / post 0 for `30-core-v-rule-set-inherited-by-all-19`), each over the tracked tree minus `release/releases/`.
+- **W2 (#9282)** starts by re-running its six Cascade-Sweep commands on the branch head, resolving its X-row ids from the post-W1 state (W1 writes X-38 only; W2 writes X-39 onward and alone takes the three X-range labels to the final maximum), and re-reading W1's landed coverage-assertion line and lifecycle block 6.20 before writing its own coverage text and lifecycle rows.
+- **Phase C1 Change Description** (`RELEASE_PROTOCOL.md` § Change Description Protocol) is authored by the final Engineering wave, once every card has landed, and before the PR is marked ready at Stage 9.
+
+### Agent-Editability Read (Stage 4)
+
+**Derivation:** controls read at commit `37d717f5`.
+- **Tier-0 floor**, `core/hooks/block-autonomy-ceiling.sh`: **2** `case "$ABS_TARGET"` blocks invoke `always_block "BLOCK-AUTONOMY-001"`.
+  - Block 1 (anchored), arms verbatim:
+    - `"${PRIMARY_ROOT}/CLAUDE.md"`
+    - `"${PRIMARY_ROOT}/projects/CLAUDE.md"`
+    - `"${PRIMARY_ROOT}/pmo-platform/CLAUDE.md"`
+    - `"${PRIMARY_ROOT}/pmo-platform/"*"/CLAUDE.md"`
+    - `"${PRIMARY_ROOT}/pmo-platform/OPERATIONS.md"`
+    - `"${PRIMARY_ROOT}/pmo-platform/"*"/OPERATIONS.md"`
+    - `"${PRIMARY_ROOT}/pmo-platform/RELEASE_PROTOCOL.md"`
+    - `"${PRIMARY_ROOT}/pmo-platform/"*"/RELEASE_PROTOCOL.md"`
+    - `"${PRIMARY_ROOT}/.claude/settings.json"`
+    - `"${PRIMARY_ROOT}/.claude/hooks/"*`
+    - `"${PRIMARY_ROOT}/.claude/rules/"*`
+  - Block 2 (membership, worktree-scoped), arm verbatim: `*/CLAUDE.md|*/OPERATIONS.md|*/RELEASE_PROTOCOL.md`.
+  - No write-set path matches either block.
+- **Sanctioned-session gate**, `core/hooks/block-skill-direct-edit.sh`:
+  - `SKILL_SCOPE_RE` = `(^|/)(operations|release|core|pmo-platform)/skills/[^/]+/(SKILL\.md|references?/.+\.md)$`;
+  - arming key = `^skill_discipline_migrated_v10_2:[[:space:]]*true[[:space:]]*$`;
+  - exemption list resolved through `pmo_skill_editor_exemption_list_for` at the deployed workspace root: **present (1 entry)**. `ppm-agent` is not listed.
+
+| Card | Write-set path | Tier-0 ∩ | Skill-gate ∩ | Path class | Card class | Execution path |
+|---|---|---|---|---|---|---|
+| #9280 | the 5 rows above | no | no (conjunct 1 false) | unconstrained | unconstrained | ordinary Engineering spoke |
+| #9281 | `operations/skills/ppm-agent/SKILL.md` | no | **yes**: c1 true, c2 true (`skill_discipline_migrated_v10_2: true`), c3 true (absent from a present list); decided by c3 | sanctioned-session-required | **sanctioned-session-required** | `sanctioned-session: pmo-skill-editor Mode A (Targeted edit)`, never the bypass variable |
+| #9281 | `operations/skills/health-check/SKILL.md`, `.../references/structure-mode.md` (CONDITIONAL) | no | c1 true; c2 and c3 not read for this conditional row | `sanctioned-session-required` if edited (fail-safe) | (as above) | same session, if Stage 5 classifies the claim live |
+| #9281 | the other 18 rows | no | no (c1 false) | unconstrained | — | ordinary Engineering spoke |
+| #9281 | `packages/ppm-agent.skill`, `.sha256` | — | — | generated; class of source | — | `build-skill-packages.sh` after the sanctioned edit |
+| #9282 | all 11 rows | no | no (c1 false) | unconstrained | unconstrained | ordinary Engineering spoke |
+
+**Commit-0 re-read.** `37d717f5..origin/main` is empty at Commit 0, so the derivation above stands. Two rows changed after Stage 4: Collective Review added `core/ADRs/ADR-179-cross-boundary-key-form-for-entity-and-tracker-identifiers.md` to #9280's write set (one Related-ADRs line; matches neither the Tier-0 floor arms nor `SKILL_SCOPE_RE`, so #9280 stays **unconstrained** — the hub's editability refresh on the Stage-6 sub-task #9311), and Stage 5 classified the two `health-check` example sites live, so `operations/skills/health-check/SKILL.md` and `operations/skills/health-check/references/structure-mode.md` are **sanctioned-session-required** in W1, through the same `pmo-skill-editor` Mode A discipline as `ppm-agent`.
+
+## Stage Applicability Matrix
+
+| Stage | #9280 | #9281 | #9282 | Basis |
+|---|---|---|---|---|
+| 5 Solutioning | **APPLY** | **APPLY** | **APPLY** | Cross-cutting class carries activation bias ALL. Item 5 says "Solutioning picks one" (`TAG` vs never-polymorphic). Open design questions: S5-Q1..Q6 under Recommendations |
+| 6 Engineering | APPLY | APPLY (+ sanctioned session) | APPLY | — |
+| 7 Dev Testing | APPLY | APPLY | APPLY | Functional surfaces: the ADR durability lint (R6), ADR-number integrity, link and anchor checks (#9280); Check 54 parse of § 6, the Check 7 package rebuild and the anchor cascade (#9281); schema conformance and template render (#9282) |
+| 8 QA | APPLY | APPLY | APPLY | Per-criterion AC verdicts |
+| 9–13 | APPLY (release-scoped) | — | — | — |
+
+No stage skips. Every card has a functional limb.
+
+## Contention Map
+
+**Within-release (serialized by W0 → W1 → W2):**
+- `core/schemas/entity-field-schemas.md` (#9281, #9282)
+- `core/disciplines/project-entity-model.md` (#9281, #9282)
+- `core/schemas/entity-field-lifecycle-matrix.md` (#9281 block, #9282 rows)
+- `core/schemas/project-schema.md` (#9281 L173, #9282 § 3b)
+
+**Cross-milestone, soft file contention only** (no hard edge; probe P-C, Affected Files sections). **Bold** marks contention the standing Parallelization Map does not carry:
+
+| File | Other milestones (open cards) |
+|---|---|
+| `entity-field-schemas.md` | entity-key-and-referential-contract (#5843, #5847, #5850); conformance-and-stewardship-mechanized (#5842) |
+| `project-entity-model.md` | entity-key (3); cross-tier-rollup-resolves (#5853–#5857); adr-binding-holds (#4929); obligations-get-runners (#6436) |
+| `frontmatter-schema.md` | entity-key (#5843); **index-and-tracker-carry-the-schema (#5845)** |
+| **`entity-field-lifecycle-matrix.md`** | **entity-key (#5847); obligations-get-runners (#6436)** |
+| **`entity-lifecycle-protocol-shared-portfolio.md`** | **obligations-get-runners (#6436)** |
+| **`project-schema.md`** | **entity-key (#5847); conformance (#5842, #5848); bring-your-own-connect (#5866); enforcement-surfaces-act (#5904)** |
+| **`per-skill-output-contracts.md`** | **adr-binding-holds (#4929)** |
+| **`operational-artifact-inventory.md`** | **index-and-tracker (#5849); cross-project-rollups-have-one-home (#7508)** + org siblings |
+| **`portfolio-writeback-contract.md`** | **entity-key (#5843)** + org siblings |
+| **`operations/skills/ppm-agent/SKILL.md`** | **ppm-agent-findings-become-artifacts (#7541–#7543)** |
+| `ADR-058` | cross-project-rollups-have-one-home (#7508) |
+| **`core/ADRs/README.md`** | **one-resolver-and-release-tool-routing (#8020)** + the in-flight PRs below |
+| `knowledge-architecture.md`, `docs/organizations.md` | later org-epic milestones only (blocked by this one) |
+
+**Cross-PR, in flight** (4 open release PRs, 115 changed files read):
+
+| PR | Intersects this release |
+|---|---|
+| #9260 | adds an ADR-244; `core/ADRs/README.md` |
+| #9259 | adds an ADR-244; `core/ADRs/README.md`; `script-execution-allowlist.txt` (CONDITIONAL row only) |
+| #9257 | adds an ADR-244; `core/ADRs/README.md` |
+| #9258 | none |
+
+`core/ADRs/README.md` is append-pattern: each release adds its own entry.
+
+### Baseline SHA
+
+`37d717f5` — the Stage-4 A4 audit-start commit and the branch cut point.
+
+### In-Flight Release Roster
+
+**Measured at:** `37d717f5` · 2026-11-29T22:48:06Z (re-measured; identical to the first read) · **Population:** n=4 siblings, each holding an open PR. The remote `release/*` heads without a PR: none.
+
+| Slug | PR | Head SHA | Bump-class | Carried label | Recomputed next-free | EDITSET ∩ FCM |
+|---|---|---|---|---|---|---|
+| `one-resolver-and-release-tool-routing` | #9260 | `776d44242` | minor | token form (no number carried) | v6.01 | `core/ADRs/README.md`; ADR-244 slot |
+| `in-repo-home-is-guarded` | #9259 | `d879ebfbd` | minor | v5.15 (stale) | v6.01 | `core/ADRs/README.md`; ADR-244 slot; `script-execution-allowlist.txt` (CONDITIONAL) |
+| `worktree-sessions-reach-in-repo-homes` | #9258 | `c34b06eab` | minor | v5.15 (stale) | v6.01 | — |
+| `fs-boundary-judges-every-listed-verb-operand` | #9257 | `7b2e2e279` | minor | v5.15 (stale) | v6.01 | `core/ADRs/README.md`; ADR-244 slot |
+
+This roster is a pinned measurement and carries no verdict. Stage 9 § A6.6 re-measures it.
+
+## File Change Matrix
+
+The three cards' Stage-5 refined matrices, transcribed once. #9280: 6 rows after Collective Review (D-CR1 added ADR-179). #9281: 22 hand-edited files plus two generated packages (the Stage-5 refinement; the four sites the plan held conditional resolved live). #9282: 11 files, with the lifecycle-matrix row as amended by the addendum (the `migration harness` definition, CW-7 and CW-8). Shared files appear under each card that edits them. No row is a delete or a move.
+
+```
+# ── Commit 0 ──
+release/releases/plans/organization-boundary-founded_RELEASE_PLAN.md   add    # this file; renamed under plans/v6/ at the Stage-12 claim
+# ── #9280 (W0) ──
+core/ADRs/ADR-NNN-organization-boundary.md                       add     # the founding record; 244 claimed at authoring (renumber-adr.py --next-free); may move at the Stage-12 claim
+core/ADRs/ADR-058-pmo-entity-page-ssot.md                        edit    # superseded_by in-part (Decision item 2 one-representation clause) + one Related ADRs bullet; status stays Accepted
+core/ADRs/ADR-179-cross-boundary-key-form-for-entity-and-tracker-identifiers.md   edit   # one Related ADRs bullet only (D-CR1)
+docs/organizations.md                                            add     # concept page: organization, portfolio, party, neutral, unassigned
+docs/README.md                                                   edit    # registration row + one Reading-order clause
+core/ADRs/README.md                                              edit    # Data-architecture index entry for the founding record
+# ── #9281 (W1) — content ──
+core/schemas/entity-field-schemas.md                             edit    # §3.20, X-38, registry, coverage, Consumer row, 12→13, cascade
+core/disciplines/project-entity-model.md                         edit    # header, note, entity 20, Vendor, chains 22–24, §6/§7 rows, cascade, anchor
+core/schemas/entity-field-lifecycle-matrix.md                    edit    # §6.20 Organization block (×18 heading stays with the entity-key milestone)
+core/standards/entity-lifecycle-protocol-shared-portfolio.md     edit    # §3.9 table; 8→9; ranges; §4 statements; §3.1 Person create row
+core/disciplines/knowledge-architecture.md                       edit    # §5.1 Organization rung + boundary note
+# ── #9281 (W1) — cascade ──
+core/standards/entity-lifecycle-protocol.md                      edit    # added at Stage 5 — L16, L24 range
+core/ADRs/ADR-018-work-item-type-layer.md                        edit    # L22 link target only → #4-entity-definitions-20
+core/ADRs/ADR-040-leadership-owner-person-ref.md                 edit    # L13 link target only → #4-entity-definitions-20
+core/disciplines/README.md                                       edit    # L42 19→20
+core/disciplines/cross-chain-architecture-map.md                 edit    # L25 19→20 + 21→24 chains; L60 19→20
+core/schemas/per-skill-output-contracts.md                       edit    # L57, L63 counts; cause-A row + Organization
+core/schemas/project-schema.md                                   edit    # L173 19-roster→20-roster
+core/specs/operational-artifact-inventory.md                     edit    # roster claims → 20; L85 appended
+core/standards/migration-enforcement-protocol.md                 edit    # L224
+core/standards/portfolio-writeback-contract.md                   edit    # L16 (two occurrences)
+operations/skills/ppm-agent/SKILL.md                             edit    # L606 — sanctioned pmo-skill-editor Mode A
+operations/templates/project-rollup-template.md                  edit    # L4, L28
+operations/templates/project-rollup-template.md.provenance.yml   edit    # updated: ${AUDIT_DATE_UTC}
+.github/workflows/install-tests.yml                              edit    # L798 — classified live at Stage 5: drop the count
+core/config/allowlists/script-execution-allowlist.txt            edit    # L747 — classified live at Stage 5: drop the count (comment only)
+operations/skills/health-check/SKILL.md                          edit    # L398 — classified live at Stage 5 — sanctioned Mode A
+operations/skills/health-check/references/structure-mode.md      edit    # L148 — classified live at Stage 5 — sanctioned Mode A
+# ── #9282 (W2) ──
+core/schemas/entity-field-schemas.md                             edit    # §3.0d group; field rows; V-PRJ-12, V-VEN-06; X-rows; coverage; §4.1; §7 L2 cell; X-range labels
+core/schemas/frontmatter-schema.md                               edit    # § Organization ownership; 2 checklist lines
+core/disciplines/project-entity-model.md                         edit    # 5 field lists; owner-key clause in the amendment note
+core/schemas/project-schema.md                                   edit    # §3b owner_org_id row; S2 and S3 key-set rows
+core/schemas/entity-field-lifecycle-matrix.md                    edit    # §2 migration harness definition; 5 rows; CW-7 and CW-8
+operations/templates/person-entity-template.md                   edit    # owner key line; person_id X-list dropped
+operations/templates/system-entity-template.md                   edit    # owner key line
+operations/templates/vendor-entity-template.md                   edit    # owner key line; vendor_category comment names the reserved set
+operations/templates/person-entity-template.md.provenance.yml    edit    # updated, version
+operations/templates/system-entity-template.md.provenance.yml    edit    # updated, version
+operations/templates/vendor-entity-template.md.provenance.yml    edit    # updated, version
+# ── Generated (class of source; not hand-authored) ──
+packages/ppm-agent.skill                                         edit    # build-skill-packages.sh after the sanctioned edit (Check 7)
+packages/ppm-agent.skill.sha256                                  edit
+packages/health-check.skill                                      edit    # added at Stage 5 (follows the health-check edit)
+packages/health-check.skill.sha256                               edit
+```
+
+#### Release-wide explicit non-scope
+
+```
+core/ADRs/ADR-243-portfolio-scoped-selection.md                  NOT EDITED   # extended one tier in the founding record's prose only
+operations/templates/project-md-template.md                      NOT EDITED   # renders no entity keys
+```
+
+- ADR-058's `status:` line is not edited: a partial supersession never changes the target's status token.
+- ADR-179 takes exactly one `## Related ADRs` bullet (D-CR1) and nothing else: no frontmatter edge, no Decision text.
+- No issue in the `entity-key-and-referential-contract` milestone is edited.
+- No Organization entity template is authored (hub determination D-1.1): an Organization is created only by the add-organization tool, delivered by `organization-data-adopts-safely`.
+- The lifecycle matrix's "×18" heading and V-CORE-02 "∈ 18" stay with the entity-key milestone unless it lands first; in that case this release, as second lander, takes them to 20.
+
+**Placement:** G-PL3 SKIP, so every new file sits at a current-main path (`core/ADRs/`, `docs/`).
+
+## Integration Register (`<issue>/INT-n`, reconciled at Collective Review)
+
+Transcribed once from the reconciliation addendum (part 1/3, § 2), which merged the three designs' INT registers into one: 19 rows, one per shared surface, each with an owning card and a verification method. CIAC-1 to CIAC-4 stand as written below; the *Replaces · discharges* column names the row that carries each.
+
+**Rules.**
+- One assertion per shared surface.
+- The owning card is the one whose Stage 8 grades the row.
+- Each method is runnable on the merged branch, unless marked *reader*.
+- Graded with the Stage-8 per-criterion verdict enum. CIAC-1 to CIAC-4 stand as written in the plan; the column *Discharges* names the row that carries each.
+
+| ID | Owner | Shared surface | Assertion | Verification | Replaces · discharges |
+|---|---|---|---|---|---|
+| `9280/INT-1` | W0 | the founding record's slug token, on every branch file | On the branch's added lines, the set of `{{ADR:<slug>}}` tokens is exactly `{{ADR:organization-boundary}}`. `core/ADRs/ADR-*-organization-boundary.md` exists once. No token sits in a link target | python over the added lines of `git diff origin/main...HEAD`, excluding `release/releases/` (the plan quotes other token forms) → that one token; `ls` → 1 path; regex `\]\([^)]*\{\{ADR` over changed `*.md` → 0 | 9281 INT-1 · 9282 INT-6 (limb 1), V-d |
+| `9280/INT-2` | W0, graded by whichever release lands second | ADR-058 `superseded_by:` (shared with `cross-project-rollups-have-one-home`) | ADR-058 has exactly one `superseded_by:` key, listing every in-part entry. This record's entry carries `(Decision item 2 one-representation clause)` | `grep -c '^superseded_by:' core/ADRs/ADR-058-pmo-entity-page-ssot.md` → 1. After the stamp, an R6 run over both superseders → 0 rows | 9280 INT-X1 |
+| `9281/INT-1` | W1 | the short code | `ORG` is paired with Organization in the short-code registry line. The same literal appears in the founding ADR's item-5 resolution. The ADR-179 bullet (W0 Change 6) names D1. If the key-scheme milestone's `ENTITY_REF_RE` is on the branch, its `TAG` alternation carries `ORG` | python: the short-code registry line contains `ORG` followed by ` Organization` → 1 match. `grep -c -w ORG` on the founding ADR ≥ 1 | 9280 INT-1 · 9281 INT-3 |
+| `9281/INT-2` | W1 | the Organization field set, enums, lifecycle and `protection` cardinality | § 3.20's fields equal item 1's: `relationship` ∈ {employer, client, self}; `lifecycle_state` ∈ {active, closed, archived} with reopen `closed → active`. There is no extra record field beyond the Core. The states and reopen edge read the same in entity 20 (§ 4), the § 3.20 header, block 6.20 and protocol § 3.9. `protection` reads "at least one entry for an `employer` or `client`, zero or more for `self`" in § 3.20, entity 20's field list, block 6.20, § 3.9 and the § 5 consumer row (D-CR3.3) | *reader*, against item 1. `grep -c -F 'closed → active'` ≥ 1 in each of the 4 files | 9280 INT-2 · 9281 INT-2, INT-4 |
+| `9281/INT-3` | W1 | the dual-key binding | § 3.20 states `organization_id` byte-equal to `id`, either inside the dual-key companion rule (if it has landed) or by citing the founding ADR's D3 extension — never neither. The reference target form is `Organization.organization_id` | *reader* | 9280 INT-3 |
+| `9282/INT-1` | W2 | the Vendor party set | The same three lowercase literals — `vendor`, `client`, `partner` — appear in: the entity model's Vendor definition (W1); the § 3.12 `vendor_category` Notes and V-VEN-06 (W2); the vendor template comment (W2); the concept page § Party (W0); and ADR item 1. V-VEN-06 rejects case and one-trailing-`s` variants | plan AC-5 (#9281) and AC-4 (#9282) greps. NT-VEN-3 carries `Client` and `vendors` → FAIL | 9280 INT-4 · 9281 INT-5 · 9282 INT-5 · **CIAC-2** |
+| `9282/INT-2` | W2 | the owner-key population and who may hold `neutral` | The adopters are exactly Person, System, Vendor and Portfolio, plus the Project fallback and the shared pages. This holds in § 3.0d, the entity model's five field lists and the frontmatter schema. The six owner-key X-rows target `Organization.organization_id`. `neutral` is admissible only on a shared page (V-OWN-02; the shared-page X-row). The concept page says the same, and names `owner_org_id` | V-a scan: 5 field tables, 6 owner-key X-rows. `grep -c -F 'Only a shared page' docs/organizations.md` → 1. `grep -c -F owner_org_id docs/organizations.md` ≥ 1 | 9280 INT-5 (+ #9325 FM-1 iv) · **CIAC-3** |
+| `9282/INT-3` | W2 | the crossing rule, level 0 and the neutral rules | § 4.1 states the validity constraint, with R-REF-1 unchanged. It defines level 0 as the tier above Portfolio (canonical level 1), where Strategic Initiatives link Programs; Organization is not a rung. The one sanctioned crossing covers `linked_program_ids[]` and a `relationships[]` `GENERATES` edge to a Program. A reference from an organization's record to a neutral record crosses nothing. A neutral record references only neutral records except through that crossing, and every Strategic Initiative is neutral. The ADR's Terms bullet and the concept page's § Portfolio and § Neutral say the same | `grep -c -F R-REF-1` ≥ 1. NT-OB-2 (edge arm) and NT-OB-6 present. *Reader*, across the three texts | 9280 INT-6 · 9282 INT-6 (limb 2) |
+| `9282/INT-4` | W2 | unassigned versus neutral | § 3.0d, N5, NT-OWN-1, the frontmatter schema's shared-page rules and the concept page § Unassigned all read an absent key at two or more organizations as unassigned, never neutral | AC-5 grep `NT-.*unassigned` ≥ 1. `grep -c -F 'Unassigned is not neutral' docs/organizations.md` → 1 | 9280 INT-7 |
+| `9281/INT-4` | W1 | the bootstrap order (CIAC-1) | Exactly one line of `entity-field-schemas.md` names both `operator_person_id` and `owner_org_id`: the coverage-assertion line. It states the order: the operator's Person unkeyed, then the Organization (X-38 resolves at BLOCK-WRITE), then the migration harness keys the Person, all in one verified run. X-38 reads BLOCK-WRITE. Lifecycle CW-7's adoption act covers a record created earlier in the same run | the plan's CIAC-1 grep with `-c` → exactly 1 (not "≥ 1"). Read the X-38 row level and the CW-7 text | 9280 INT-8 · 9281 INT-6, INT-12 · 9282 INT-1 · **CIAC-1** |
+| `9282/INT-5` | W2 | an Organization's own organization | The § 3.0d table row reads: Organization — its own `organization_id`; once superseded, the head of its `SUPERSEDES` chain. § 3.20 says an Organization carries no `owner_org_id`. § 4.1 says its `operator_person_id` names a Person of that organization, and its `SUPERSEDES` relationship is not a crossing. V-ORG-05 states resolution only and points at § 4.1. No schema file gives Organization an `owner_org_id` row | the V-ORG-05 and X-38 rows contain no "owned by". NT-OB-5 present. *Reader* | 9281 INT-10 (reworded per #9326 FM-1 g) · 9282 INT-7 |
+| `9281/INT-5` | W1 | `neutral` is never an organization id | V-ORG-02 rejects `neutral` (L1), with NT-ORG-6. The "no Organization may take it" sentence in § 3.0d and in the frontmatter schema cites V-ORG-02. § 3.20's floor stays at 11 in-section V-rules | `grep -c -F NT-ORG-6` ≥ 1. The V-ORG-02 row contains `neutral` | 9282 INT-2 |
+| `9282/INT-6` | W2 | X-row numbering and the range claims | W1 writes X-38 only. W2 writes X-39 onward (X-39..X-45 when W1 added only X-38); the ids are unique and contiguous. W2 alone takes the three range labels (the AC-4 row, the § 4 intro, the Handoff line) to the final maximum. The § 4 intro carries W1's X-38 clause, then W2's range clause | V-a scan (contiguous X-ids). The three labels read one maximum | 9281 INT-7 · 9282 INT-3 |
+| `9281/INT-6` | W1 | the inbound-Person enumerations | **List:** the § 6.2 trace names every X-row whose target is Person — X-01/X-04/X-12/X-15/X-18/X-20/X-21/X-23/X-27/X-30/X-31/X-32/X-33/X-38, 14 ids. **Count:** § 3.10 reads **13** inbound person-FK rules, which is the same set minus X-27, a `relationships[]` edge the § 3.10 count has never included (8 operational, plus 4 leadership, plus X-38). **Template:** the person template's `person_id` line carries no X-list (#9327 FM-5) | python: the X-ids on the § 6.2 trace line equal the X-rows whose target is `Person`/`Person.person_id` (control: 9 at `37d717f5`). § 3.10 reads `13`. `grep -c 'X-01' operations/templates/person-entity-template.md` → 0 | 9282 INT-8 |
+| `9281/INT-7` | W1 | the § 5.1 chains | W1 writes chains 22–24 and the 21 → 24 cascade; W2 adds no § 5.1 row. The owner-key holders are chain 22 (Portfolio), chain 23 (Person) and the § 5.2 note (System, Vendor, Project fallback, shared pages). Chain 24 is the supersession edge D-CR2 reads | python: the § 5.1 table of `core/disciplines/project-entity-model.md` has exactly three rows numbered 22, 23 and 24. W2's diff adds no chain row | 9281 INT-8 |
+| `9282/INT-7` | W2 | the founding-reopening amendment note | One note carries both the roster addition (W1) and the owner-key clause (W2 appends it) | before the stamp: `grep -c -F 'SCOPE CHANGE — RESOLVED via {{ADR:organization-boundary}}' core/disciplines/project-entity-model.md` → 1. The owner-key clause sits inside that note | 9282 INT-4 (limb 1) |
+| `9281/INT-8` | W1, with W2 bound by it | the retired anchors | No link anywhere targets `#4-entity-definitions-19` or `#30-core-v-rule-set-inherited-by-all-19` | `git grep -c -F` on each, over the tree minus `release/releases/` (the plan quotes both anchors) → 0 (control at `37d717f5`: 11 and 1) | 9281 INT-9 · 9282 INT-4 (limb 2) · **CIAC-4** |
+| `9282/INT-8` | W2 (it writes the § 2 legend) | the owner token and class | One token and one class across every surface listed in § 3 below. No `U` cell names the token. The bare word `harness` appears on no added line except inside the ADR's ratified items 1–14 | python over the added lines outside `release/releases/`: `\bharness\b` not preceded by `migration ` → 0 outside the ADR's items 1–14 (control: the same count over #9282's original Change 5 text → ≥ 5). `grep -c -F 'migration harness'` ≥ 1 in each listed file | 9281 INT-11 · settles #9326 FM-1 (a)(b) and #9327 FM-1 (b) |
+| `9281/INT-9` | W1 | the protocol's statements on the owner edge | The shared-portfolio protocol agrees with the lifecycle owner-key rows: § 4's statement, the § 3.1 Person create row and the § 3.4 Portfolio create row all say the owner edge is written by the migration harness, never by a transition, and that no transition after create clears it | *reader*. The L63 side-effects cell no longer reads "no outbound frozen §5.1 chain" | #9326 FM-1 (h) |
+
+## Risk Register
+
+| ID | Class | Risk | Owner / mitigation | Tier · confidence |
+|---|---|---|---|---|
+| **R1** | scope (carried, hub D-1.3) | #9281 fires G3-12's five-file limb. It is kept as one because the five files are the delivery limbs of one atomic Tier-2 reopening | Carried as recorded. R2 supersedes its size premise | CHEAP · HIGH |
+| **R2** | **scope: Tier 2 [SCOPE CHANGE] for the hub** | **#9281 counts 17 surfaces by search, which is XL** (see the size record). The bundle reads 28 raw / **36 effective** against the Override's 26, and XL fires G2-10/G3-09/G3-12 (`size:XL`) | **Hub decides; this plan does not.** The class turns on one open design choice, renaming the count-bearing heading. Keeping `(×19)` violates AC4, and the rubric counts the largest open option, so 17 stands (XL); without the ADR-018/040 pair it would be 15 (L). Options for the hub: (A) a second keep-as-one Override, (B) split the roster cascade and anchor repair into its own card (a membership change), (C) reject the recount with a stated reason | MODERATE (a split) / CHEAP (an Override) · MEDIUM (the seeds are `[CALIBRATE-AFTER-3]`; XL sits one surface over the floor) |
+| R3 | dependency (soft) | Landing order with entity-key-and-referential-contract. If #5847 lands first, its 18 → 19 fixes become this release's 19 → 20 targets, and the "×18" heading falls to this release. If #5843 lands first, the dual-key and `TAG` rows fall to this release | Stage 9 A6.5 re-check. C2-3's conditional wording. CIAC-1 covers the cycle | MODERATE · HIGH |
+| R4 | contention (version + ADR slot) | Three siblings hold ADR-244, and four siblings compute v6.01. This release is most likely to merge after them | ADR: `renumber-adr.py` reconciles at merge (a DUPLICATE is the cheap failure); cite as `{{ADR:<slug>}}` until the A.5.7e stamp. Version: re-verify at Commit 0 and again at the Stage-12 atomic claim | CHEAP · HIGH |
+| R5 | integration | R6 needs a literal `ADR-NNN` on ADR-058's `superseded_by:`, while ADR-181 defers the number to the stamp. The R6 grammar rule will flag a token until the stamp (the durability lint is warn-mode). It is unverified whether `--stamp` rewrites a token inside frontmatter | Stage 5 question S5-Q3. Grade #9280 AC-3's R6 limb after the stamp | MODERATE · MEDIUM |
+| R6 | execution (skill) | The cascade edits `ppm-agent/SKILL.md`, which brings a sanctioned session, a `version:` per `version-field-semantics.md`, and a package rebuild (Check 7, a CI gate with no path filter) | Mode A session in W1. Run `build-skill-packages.sh` in the same slice | CHEAP · HIGH |
+| R7 | execution (parser) | Check 54 (`check-ownership-collision.py`) and its teeth suite parse § 6. A Maintains cell with `/` or `,` escalates I1 | One named maintainer in the Organization row. Stage 7 runs the primitive and the suite | CHEAP · HIGH |
+| R8 | structure (reference cascade) | Renaming the heading moves `#4-entity-definitions-19` (9 in-file links, ADR-018, ADR-040) and `#30-core-v-rule-set-inherited-by-all-19` (1 link) | A DTA-7 sweep with the `[REFCASCADE]` pre/post token. CIAC-4 | CHEAP · HIGH |
+| R9 | ratification | ADR-243 and ADR-172 read Proposed. They gate this release's Stage-13 ratification of the founding ADR, not its start (hub D-ADR-243) | If either is still Proposed at Stage 13, the founding ADR stays Proposed and the hold is recorded | CHEAP · HIGH |
+| R10 | cascade completeness | v3.75 missed limbs (lifecycle matrix, V-CORE-02) that became #5847 drift | Search-based sweep over the whole tree (ADRs and `release/releases/*` excluded as historical), with before and after counts recorded (#9281 AC-4) | CHEAP · HIGH |
+| R11 | public repo | Organization names, protection needles and bare issue numbers must stay out of durable corpus. The issue-ref validity gate is required | Synthetic examples ("Organization A"). C2-4 | CHEAP · HIGH |
+| R12 | rollback | One PR, so rollback is a revert of the merge commit. The version tag is retained (Tag Retention). A renumber-log line, if written, stays as history | **MODERATE** for the model, matching ADR item 13. Rollback is operator-authorized | MODERATE · HIGH |
+
+**Size record (Stage 4):**
+
+| Card | Labelled | By search | Surfaces |
+|---|---|---|---|
+| #9280 | M (4) | **M (4)**, 5 surfaces | new ADR, its index entry, ADR-058, `docs/organizations.md`, `docs/README.md` |
+| #9281 | L (8) | **XL (16), 17 surfaces** | 4 listed; `knowledge-architecture.md`; 9 cascade files; the rollup template's sidecar; ADR-018 and ADR-040 |
+| #9282 | L (8) | **L (8), 11 surfaces** | 3 listed; `project-schema.md`; lifecycle matrix; 3 entity templates; **3 sidecars** |
+
+**How the #9281 count moves:**
+- 21 with the 4 CONDITIONAL rows;
+- 15 (L) without the ADR-018 and ADR-040 anchor repairs — possible only if the heading keeps its anchor, which AC4 rules out. **The class turns on that pair.**
+
+**Sidecars are counted on both cards** (#9281's rollup sidecar and #9282's three). `template-protocol.md` says `updated:` is bumped "on every … substantive content edit", and a new record key in a payload template is substantive.
+
+**Excluded from the count:**
+- built packages and their digests (rubric);
+- `project-md-template.md` (renders no entity keys);
+- non-claim "19" hits: `deploy.sh` "nineteen rows", the number-word tables, CHANGELOG "nineteen role-Specialists", `l4-suite-integration.md` "19 roles", the dated measurement in `gate-efficacy-standard.md`, and the entity-number references such as `#19 Finding`.
+
+**Bundle:** 4 + 16 + 8 = **28 raw**, × 1.3 = **36 effective**. At the labelled sizes it reads 20 / 26.
+
+**Overrides.** The operator kept the milestone whole twice. First, at readiness (D-1.2): keep as one at 26 effective points; #9282 relabelled `size:L`. Second, at the plan gate (D-2): #9281 relabelled `size:XL` at the Stage-4 search recount (17 files — about 6 content files plus 11 mandatory cascade edits), the bundle reading **28 raw / 36 effective** points; the cascade cannot leave the change because `core/rules/rename-reference-cascade.md` § 2 step 3 lands every reference update with the identity change and § 3 treats a count as a reference, and no split fits the band. Stage 5 refined #9281 to 22 hand-edited files; the class stays XL and the bundle stays at 28 raw / 36 effective, so neither Override changes (hub determination, recorded in the milestone description).
+
+## Cross-Issue Acceptance Criteria
+
+**Cross-Issue Acceptance Criteria**
+- [ ] **CIAC-1 (#9281 × #9282 on `core/schemas/entity-field-schemas.md`):** the schema states the bootstrap order of the Person ↔ Organization key cycle on one line that names both `operator_person_id` (#9281) and `owner_org_id` (#9282). *Method:* `grep -c -E "operator_person_id.*owner_org_id|owner_org_id.*operator_person_id" core/schemas/entity-field-schemas.md` at least 1. *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-2 (#9281 × #9282 on the Vendor party set):** the entity model's Vendor definition (#9281) and the schema's reserved `vendor_category` set (#9282) name the same three values: vendor, client, partner. *Method:* declared, verification deferred to #9281 AC-5 and #9282 AC-4. *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-3 (#9280 × #9282 on `docs/organizations.md`):** the concept page (#9280) names the owner key exactly as the schema declares it (#9282). *Method:* `grep -c -F "owner_org_id" docs/organizations.md` at least 1. *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-4 (#9281 × #9282 on `core/disciplines/project-entity-model.md`):** after both cards land, no link targets the retired § 4 anchor. #9281 renames the heading; #9282's new field-list links must use the new anchor. *Method:* `grep -c -F "#4-entity-definitions-19" core/disciplines/project-entity-model.md` expect 0. *Graded at Stage 9 QC3.5 on the merged PR.* Control: the same command on the same file at `37d717f5` → 9.
+
+`CIAC-LINT-SUMMARY declared=4 parsed=4 clean=3 declared-deferral=1 flagged=0` — from `release/tools/verify-release-plan.sh --ciac-lint` on this drafted plan (CIAC-1, CIAC-3 and CIAC-4 CLEAN; CIAC-2 DECLARED).
+
+## Verification Plan
+
+**AC baseline**, read at `37d717f5` on 2026-11-29: #9280 = 5 ACs (body revision 21:38:55Z) · #9281 = 6 (22:25:01Z) · #9282 = 5 (22:25:03Z).
+
+### Per-Issue Verification
+
+| Issue | AC | Verification Method | Expected Result |
+|---|---|---|---|
+| #9280 | AC-1 | [DEFERRED — the file name carries a number bound at authoring and possibly moved at the Stage-12 claim; Stage 7 reads the added ADR's status line from the branch diff] | `status: Proposed` |
+| #9280 | AC-2 | [DEFERRED — Stage 8 compares Decision items 1–14 against the #9280 body item by item] | 14 of 14 present |
+| #9280 | AC-3 | `grep -c -F "in-part (Decision item 2 one-representation clause)" core/ADRs/ADR-058-pmo-entity-page-ssot.md` at least 1 [READER-GRADED — the founding record carries the matching supersedes entry with the same clause label; ADR-058 keeps status Accepted and one superseded_by key; ADR-179 carries one Related ADRs bullet and no other change; R6 reports no row on the Stage-7 stamped copy and on the stamped branch at Stage 12] | 1 or more; R6 clean after the stamp |
+| #9280 | AC-4 | [DEFERRED — Stage 8 reads the new ADR's Reversibility section against item 13] | MODERATE · CHEAP · IRREVERSIBLE limbs |
+| #9280 | AC-5 | `test -f docs/organizations.md` [READER-GRADED — defines organization, portfolio, party, neutral, unassigned] | exists; 5 of 5 defined |
+| #9281 | AC-1 | `grep -c -E "^#### 3\.[0-9]+ Organization" core/schemas/entity-field-schemas.md` at least 1 [READER-GRADED — fields, V-rules, reopen path, landing-order-conditional dual-key, short code] | 1 |
+| #9281 | AC-2 | `grep -c -F "operator_person_id" core/schemas/entity-field-schemas.md` at least 2 [READER-GRADED — X-rule on-unresolved level admits the bootstrap; coverage assertion holds] | at least 2 (baseline 0) |
+| #9281 | AC-3 | `grep -c -E "^[[:punct:]] Organization [[:punct:]]" core/disciplines/project-entity-model.md` at least 1 [READER-GRADED — § 4 roster and § 7 storage row; creator named by milestone slug; Check 54 primitive exits 0] | at least 1 |
+| #9281 | AC-4 | `grep -c -i -F "re-frozen at 20" core/disciplines/project-entity-model.md` at least 1 [READER-GRADED — before and after roster-claim counts recorded with the REFCASCADE token] | at least 1 |
+| #9281 | AC-5 | `grep -c -E "client.{0,60}partner" core/disciplines/project-entity-model.md` at least 1 | at least 1 |
+| #9281 | AC-6 | `grep -c -E "NT-[A-Z]+-.*operator_person_id" core/schemas/entity-field-schemas.md` at least 1 [READER-GRADED — an unknown-lifecycle-state NT row is also present] | at least 1 |
+| #9282 | AC-1 | `grep -c -F "owner_org_id" core/schemas/entity-field-schemas.md` at least 6 [READER-GRADED — five field lists, X-rows with the neutral exception, restated coverage assertion] | at least 6 (baseline 0) |
+| #9282 | AC-2 | `grep -c -i -E "inherit.{0,80}project_id" core/schemas/entity-field-schemas.md` at least 1 | at least 1 |
+| #9282 | AC-3 | `grep -c -F "R-REF-1" core/schemas/entity-field-schemas.md` at least 1 [READER-GRADED — validity constraint composed with R-REF-1, the level-0 exception, the neutral rules] | at least 1 (baseline 0) |
+| #9282 | AC-4 | `grep -c -E "vendor.{0,20}client.{0,20}partner" core/schemas/entity-field-schemas.md` at least 1 | at least 1 (baseline: "client" 0) |
+| #9282 | AC-5 | `grep -c -i -E "NT-.*unassigned" core/schemas/entity-field-schemas.md` at least 1 [READER-GRADED — copied-key row on a project-anchored record is flagged] | at least 1 (baseline: "unassigned" 0) |
+
+The #9280 AC-3 row is re-bound at Commit 0 to the clause label and the timing clause the card now carries (§ Deviation Log DEV-1); every other row is the Stage-4 row verbatim.
+
+**Integration rows.** The 19 `<issue>/INT-n` rows in § Integration Register are graded at Stage 8 with the Stage-8 per-criterion verdict enum, each by its owning card.
+
+**Stage-7 projected-stamp proof (required for #9280 AC-3's R6 limb).** `python3 release/tools/renumber-adr.py --stamp` with no `--apply` reports 2 tokens for `core/ADRs/ADR-058-pmo-entity-page-ssot.md` and 1 for `core/ADRs/ADR-179-cross-boundary-key-form-for-entity-and-tracker-identifiers.md`, beside the W1 and W2 files' tokens, and exits 0. Then, in a throwaway detached worktree that is never pushed, `--stamp --apply` followed by `python3 release/tools/check-adr-durability.py --root . --diff-base origin/main --files <the new ADR> core/ADRs/ADR-058-pmo-entity-page-ssot.md core/ADRs/ADR-179-cross-boundary-key-form-for-entity-and-tracker-identifiers.md` reads 0 `R6` rows and no other row on the added lines. **Post-stamp check for the Stage-12 brief:** right after `--stamp --check` reads 0 residual tokens, the same lint over the stamped record and ADR-058 records `R6 rows: 0`.
+
+**Release-wide checks:**
+- `bash core/deploy/deploy.sh --check`: grades the Check 7 package freshness and Check 54.
+- `python3 release/tools/renumber-adr.py --detect`.
+- `python3 release/tools/check-adr-numbers.py`.
+- The CIACs above.
+
+## Delivery Strategy · Rollback Strategy
+
+- **Delivery:** single branch, one PR, serial waves (§ Implementation Sequence). Each wave commits and pushes each coherent slice. Per-issue closure actions are recorded at Stage 13 as "mark #9280, #9281 and #9282 as closed".
+- **Rollback:** revert the merge commit (MODERATE for the model, matching the founding record's item 13; operator-authorized per `RELEASE_PROTOCOL.md` § Rollback protocol). Every edit is additive or count-only. The version tag is retained and recorded (Tag Retention), the founding record's number frees on revert, and a renumber-log line, if one was written, stays as history.
+
+## Quota Budget
+
+- **Verdict:** PASS (a projection, not a measurement).
+- **Parallel-eligible spokes per stage (from A2):** Stage 5: 3 · Stage 7: 3 · Stage 8: 3.
+- **Per-spoke cost estimate:** size-bucket ordinal band (protocol § 5): one M (low–moderate) and two at L/XL (moderate–high to highest). Source: heuristic.
+- **Envelope:** unstated at hub start. Per the refuse-to-synthesize rule, no draw percentage is presented as measured.
+- **Worst batch:** 3 spokes, well under the half-envelope band on the ordinal scale.
+- **Routing:** proceed.
+- **Note:** Checkpoint B re-validates at every `Agent` launch, wave or singleton (PROCEED / SERIALIZE / DEFER / REDUCE for a wave; PROCEED / DEFER for a singleton). STAGGER is a rate-limit defense only. The host-API pools are read at runtime. Bands `[CALIBRATE-AFTER-3]` MEDIUM.
+
+## Release Outcome Statement (as carried by the milestone)
+
+**AFTER** — The entity model can say which organization owns every shared record. An Organization record exists. Person, System, Vendor, Portfolio and the non-entity shared pages carry an owner key. Records and pages anchored to a project inherit their owner through `project_id` and never carry a copy. `neutral` has defined rules, and foreign keys resolve inside one organization. The founding ADR records the partition, the Vendor amendment, the level-0 crossing and what it supersedes.
+
+**BEFORE** — Shared people, system and vendor records are one global set with no owner, and no record represents an organization.
+
+**Actor(s):** Stage-6 engineering spokes on one milestone branch; the founding ADR is authored first, from the spec inline in #9280.
+
+**Success Indicator:** Reading the schema's NT rows shows the expected verdict for a missing owner key, a cross-organization reference, and an absent key at two organizations (read as unassigned, never as neutral), and the ADR's Decision section matches the ratified spec item for item. Method: read the NT rows; no runner executes NT rows yet.
+
+## Release Class declaration
+
+**cross-cutting** — trigger (c) holds: the A2 DAG has exactly three in-bundle compositional edges (#9280 → #9281, #9280 → #9282, #9281 → #9282). Triggers (a) and (b) do not hold (no `pipeline/stage-*.md` file; none of the six rule-defining surfaces). Posture: engagement Tight · Stage 9 review Deep · Stage 5 bias ALL · outcome window 30-day. Ratified at the plan gate (D-ReleaseClass).
+
+## Operator Decisions — rendered
+
+| ID | When | Decision (option text as recorded) | Reversibility |
+|---|---|---|---|
+| D-B1 | readiness, 2026-11-29 | "Neutral wording" — records and pages anchored to a project inherit their owner through `project_id` and never carry a copy; view-versus-record stays with the entity-key milestone | CHEAP |
+| D-B2 | readiness, 2026-11-29 | "Confirm, keep it private" — the operator confirmed the need is observed in their own deployment; no engagement detail on the public issue | CHEAP |
+| D-Cleanup | readiness, 2026-11-29 | "Fix card bodies, re-run R" | CHEAP |
+| D-1.2 | readiness, 2026-11-29 | "Keep as one" — the first Override; #9282 relabelled `size:L` | CHEAP |
+| D-2 | plan gate, 2026-11-29 | "Second override" — #9281 relabelled `size:XL`; 28 raw / 36 effective; scope and membership unchanged | CHEAP |
+| Plan approval | plan gate, 2026-11-29 | the Stage-4 plan with all three cards carried, under the kickoff's standing authorization ("Stop for me only at Stage 9 GO and Stage 12 Execute; drive everything else to done") | MODERATE |
+| D-ReleaseClass | plan gate, 2026-11-29 | cross-cutting | CHEAP |
+| D-CR1 | Collective Review, 2026-11-30 | "One-line back-link" — one bullet in ADR-179's Related ADRs naming the new record as extending D1, D3 and D5; ADR-179's decision text unchanged; nothing else on that record | CHEAP |
+| D-CR2 | Collective Review, 2026-11-30 | "Yes, follow the chain" — a key naming a superseded Organization resolves to the chain head, and the organization count counts chain heads | CHEAP |
+| D-CR3 | Collective Review, 2026-11-30 | "Lock derivation path", "X-38 blocks write", "protection optional for self", "Org may cite neutral records" — the fourth against the hub's recommendation; it binds: an organization's record may reference a neutral record, and a neutral record still may not reference an organization's record | CHEAP |
+| D-CR4 | addendum decision, 2026-11-30 | "Widen to all edges" — CW-8's Entity.field cell reads "every field `org(record)` derives an owner through (§ 3.0d's table)" | CHEAP |
+
+**Hub determinations.**
+
+| ID | Determination |
+|---|---|
+| D-1.1 | No Organization entity template in this milestone |
+| D-1.3 · D-2.1 | #9281 and #9282 each kept as one (the oversize predicate's five-file limb; the files are the delivery limbs of one atomic Tier-2 reopening) |
+| D-1.4 | No third readiness run |
+| D-G2-06 | The decision-date surface for G2-06 is the Stage-2 triage decision record on #9279 |
+| D-ADR-243 | ADR-243 and ADR-172 gate this milestone's Stage-13 ratification of the founding record, not its start |
+| D-Map-358 | The `entity-key-and-referential-contract` map row: semantic coupling, soft and order-dependent; the second milestone to land owns the roster count, the ADR-179 enumerations and the referential-action cells |
+| D-Version | bump-class minor, provisional `v6.01`; a recorded determination, re-verified at Commit 0 and decided at the Stage-12 claim |
+| D-C | single-branch topology; concurrency posture P0 |
+| D-REC1 | The founding record carries the addendum's pending texts A and B: two further resolution paragraphs (items 4 and 6 — an organization's record may cite a neutral record; item 5's id change — the same organization) and the reworded "belongs to itself" consequence. Items 1–14 are untouched |
+| D-REC3 | #9280 AC-3 carries the timing clause: "R6 reports no row once the slug token is stamped; Stage 7 proves this on a throwaway stamped copy, and the stamped branch is re-checked at Stage 12." |
+
+**Release action items opened at Collective Review:** the post-claim sidecar `version:` rewrite (Stage 12); the post-stamp Documentation Impact path for #9280 (Stage 12/13 — the card's Documentation Impact names `ADR-NNN-…`, which G-CL8 would grade absent until the bound filename is written); ratifying ADR-172 at the Stage 9 GO briefing.
+
+## Deviation Log
+
+| ID | Stage | Deviation | Authority |
+|---|---|---|---|
+| DEV-1 | 6 (Commit 0) | #9280 AC-3's verification row is re-bound to the criterion as amended after Stage 4: the clause label `(Decision item 2 one-representation clause)` and the timing clause (D-REC3). The method greps ADR-058 for the label instead of the bare field name, and the reader-graded limb names the Stage-7 stamped-copy proof and the Stage-12 re-check. AC-Binding requires the bound row to move with its criterion | Collective Review; D-REC3; the addendum's R0-10 |
+| DEV-2 | 6 (Commit 0) | The File Change Matrix is the Stage-5 refined set, not the Stage-4 rows: #9280 gains ADR-179 (D-CR1) and ADR-179 leaves the NOT EDITED list; #9281's four conditional rows are promoted (classified live) and `entity-lifecycle-protocol.md` and the `health-check` package are added; #9282's rows are the named templates, their sidecars and the lifecycle-matrix rows | the three Stage-5 designs; the addendum |
+| DEV-3 | 6 (W0) | A2 decomposition container: the PR-body checklist (W0's four doc-only slices plus the sync, plan-update and verification rows). No sub-issues are created | `stage-06-engineering.md` A2 predicate |
+
+## Verification Evidence
+
+### Commit 0
+
+- **Version half:** PROCEED — `v6.01` free on the tag arm and equal to the recomputed next-free (§ Commit-0 Version Re-Verify Record).
+- **Manifest half:** `claim-version.sh --verify-stamp organization-boundary-founded` ran after this file was written and before its commit; its verdict line is recorded in the Engineering Commit 0 message.
+- **Baseline:** `37d717f5..origin/main` empty at Commit 0; branch cut at `37d717f5`.
