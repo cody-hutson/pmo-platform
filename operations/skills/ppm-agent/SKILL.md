@@ -603,7 +603,7 @@ On the scheduled processing cadence (daily processing cycle; published weekly), 
 the per-project **rollup entity** (`[Project]_Rollup.md`) per the **portfolio write-back
 contract** (`../../../core/standards/portfolio-writeback-contract.md`). The rollup is a
 **COMPOSED read-surface, not a roster entity** (ADR-019 compose-not-absorb; the entity roster is
-frozen at 19). **READ each source entity and stage its value into the rollup's contract field —
+frozen at 20). **READ each source entity and stage its value into the rollup's contract field —
 never re-derive an authoritative value the source entity owns:**
 
 | Contract field | READS source entity (`project-entity-model.md` §4) |
