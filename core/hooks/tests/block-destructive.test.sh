@@ -4513,34 +4513,146 @@ fi
 
 # T8019-P1..P5 — the placement standard's registered-homes table (its "Main-checkout carve-out
 # admits" column) and -019's static set, read in BOTH views, name one set of home shapes.
-# One awk pass, index()/substr()/split() only, exits only in END, no pipeline. FAILS CLOSED:
-# an unreadable standard or hook, a missing table/column/marker, or an empty set never reads AGREE.
-# The -019 block is bounded by code lines only: it opens once, at the hook's one is_layer1="" line,
-# and closes at its one -019 block call outside any arm body, each matched as the whole trimmed
-# line; inside an arm body that line is a body statement and reads UNRECOGNIZED. A quote state is
-# carried across the hook's lines ('...', "...", $'...', a backslash-newline), so text inside a
-# string is never read as code; inside the block a line that opens, continues or closes one reads
-# UNRECOGNIZED, and so does any here-document up to the block's close. A "#" is a comment only where
-# bash reads one. Inside -019 blank and comment lines are skipped, and every case pattern in the
-# block is read: a line holding a ")" outside quotes and comments that no "(" opened. Before the dot guard each arm is a classifier
-# arm, and its body must leave a non-empty is_layer1. After it, a pattern must take the canonical
-# view-1 or view-2 form, naming its root variable (PRIMARY_ROOT or exempt_root, in either spelling),
-# and each body line must be a statement form the hook ships: exempt_home=, exempt_withheld= or
-# r019_override= with a quoted value free of $ and backticks in view 1, exit 0 in view 2, and ;;.
-# Outside any arm, an exempt_home= (the one initialiser aside) or an exit also reads UNRECOGNIZED.
-# Anything else reads UNRECOGNIZED, so the verdict is DISAGREE. The worktree home is left out of the
-# comparison by its exact folder and glob, never by its label.
+# POSITIVE RECOGNITION. Inside the -019 block every code line must be a form the block ships, in the
+# order the block ships it; any other line reads UNRECOGNIZED, and the verdict is DISAGREE. The
+# forms are the list T8019_KNOWN below: one entry per code line of the block, with comment and blank
+# lines left out, each compared as the whole line after trimming spaces and tabs. An entry that begins
+# with "@" is a slot for one admit arm of a registered home. Its pattern must take the canonical
+# view-1 or view-2 form over a closed set of characters and one of the two shipped globs; its view-1
+# body must set exempt_home to a value from that set; and the home it names is compared with the
+# standard's table. A slot's home may not stand ahead of a withhold arm of the same home in its view.
+# Comment and blank lines are skipped anywhere in the block. The worktree arms are fixed entries of
+# the list and are not compared. THE LIST IS THIS CHECK'S MAINTENANCE COST: an edit to the -019
+# block updates T8019_KNOWN in the same commit, or P1 reads DISAGREE.
+# The block is bounded by code lines only: it opens once, at the hook's one is_layer1="" line outside
+# any string (a quote state is carried across the lines before it), and closes at its one -019
+# block call once the whole list has been read. A hook holding a NUL byte, or a here-document ahead
+# of the block, reads DISAGREE. One awk pass, exits only in END, no pipeline. FAILS CLOSED: an
+# unreadable list, standard or hook, a missing table/column/marker, or an empty set never reads
+# AGREE. Its limits: edits outside the block are outside this check; withhold arms are not compared
+# with the table, and the behavioural deny arms own them.
 # The standard is found through the layout's .source-repo-root marker (CI builds with --sandbox),
 # else three levels up (a source-tree run, or the layout at the checkout root).
 t8019_root=""
 if [ -r "$(dirname "$0")/.source-repo-root" ]; then IFS= read -r t8019_root < "$(dirname "$0")/.source-repo-root" || true; fi
 [ -n "$t8019_root" ] && [ -f "${t8019_root}/core/standards/instance-data-placement-standard.md" ] || t8019_root="$(cd "$(dirname "$0")/../../.." && pwd -P)"
 T8019_STD="${t8019_root}/core/standards/instance-data-placement-standard.md"
-t8019_parity() {   # $1 standard  $2 hook -> AGREE T=… | DISAGREE T=… V1=… V2=… | STD-MISSING | HOOK-MISSING | TABLE-MISSING | COLUMN-MISSING | TABLE-EMPTY | HOOK-MARKER-MISSING | HOOK-EMPTY …
+# T8019_KNOWN — the forms the -019 block ships: one entry per code line between its is_layer1=""
+# line and its block call, in order. "@admit-pattern-view-1" with "@admit-home-view-1", and
+# "@admit-pattern-view-2", are the slots for the registered homes' admit arms. Update this list in
+# the same commit as any edit to the block.
+T8019_KNOWN="$(/usr/bin/mktemp)"
+/bin/cat > "$T8019_KNOWN" <<'T8019_KNOWN_FORMS'
+case "$abs_target" in
+"${PRIMARY_ROOT}/CLAUDE.md")
+is_layer1="CLAUDE.md (root governance)"
+;;
+"${PRIMARY_ROOT}/pmo-platform/"*)
+is_layer1="pmo-platform/** (Layer 1 source)"
+;;
+"${PRIMARY_ROOT}/.claude/settings.json")
+is_layer1=".claude/settings.json (security settings)"
+;;
+"${PRIMARY_ROOT}/.claude/hooks/"*)
+is_layer1=".claude/hooks/* (security hooks)"
+;;
+"${PRIMARY_ROOT}/.claude/rules/"*)
+is_layer1=".claude/rules/* (governance rules)"
+;;
+esac
+if [ -n "$is_layer1" ]; then
+exempt_home=""
+exempt_root=""
+exempt_resolved=""
+exempt_withheld=""
+r019_override="write the file inside a worktree (pmo-platform/.claude/worktrees/<name>/...), or set CLAUDE_HOOK_BYPASS=1"
+case "$FILE_PATH" in
+*"/../"*|*/..|*"/./"*|*/.)   # M-019-DOTGUARD — first: a dot segment withholds every home
+exempt_withheld="the path as written carries a dot segment ('.' or '..'), which withholds every exemption"
+r019_override="write the path with no '.' or '..' segment (each exemption reads the path as written), or set CLAUDE_HOOK_BYPASS=1"
+;;
+"${PRIMARY_ROOT}/pmo-platform/.claude/worktrees/"*/.[Gg][Ii][Tt])
+exempt_withheld="a worktree's .git is an excluded leaf, never exempt"
+r019_override="no Write/Edit workflow writes a worktree's .git pointer; set CLAUDE_HOOK_BYPASS=1 only if that is the intent"
+;;
+"${PRIMARY_ROOT}/pmo-platform/.claude/worktrees/"*/*)   # M-019-WORKTREE
+exempt_home="worktree"
+;;
+@admit-pattern-view-1
+@admit-home-view-1
+;;
+"${PRIMARY_ROOT}/pmo-platform/roadmaps/"[Rr][Ee][Aa][Dd][Mm][Ee].[Mm][Dd])
+exempt_withheld="roadmaps/README.md, the tracked file of the roadmaps home, is an excluded leaf"
+;;
+"${PRIMARY_ROOT}/pmo-platform/roadmaps/".*)
+exempt_withheld="a dot-leading leaf of the roadmaps home is an excluded leaf"
+;;
+@admit-pattern-view-1
+@admit-home-view-1
+;;
+"${PRIMARY_ROOT}/pmo-platform/local-state/"[Rr][Ee][Aa][Dd][Mm][Ee].[Mm][Dd]|"${PRIMARY_ROOT}/pmo-platform/local-state/"[Rr][Ee][Aa][Dd][Mm][Ee].[Mm][Dd]/*)
+exempt_withheld="local-state/README.md, the tracked file of the local-state home, is an excluded leaf"
+;;
+"${PRIMARY_ROOT}/pmo-platform/local-state/".*)
+exempt_withheld="a dot-leading entry at the top of the local-state home is an excluded leaf"
+;;
+@admit-pattern-view-1
+@admit-home-view-1
+;;
+esac
+if [ -n "$exempt_home" ]; then
+if ! exempt_root="$(script_realpath "$PRIMARY_ROOT")"; then exempt_root=""; fi
+if [ "$abs_resolved" = 1 ]; then exempt_resolved="$abs_target"; elif [ -L "$FILE_PATH" ]; then exempt_resolved=""; elif ! exempt_resolved="$(script_realpath "$FILE_PATH")"; then exempt_resolved=""; fi   # M-019-RESOLVE
+if [ -n "$exempt_root" ] && [ -n "$exempt_resolved" ]; then
+case "${exempt_home}:${exempt_resolved}" in
+"worktree:${exempt_root}/pmo-platform/.claude/worktrees/"*/.[Gg][Ii][Tt])
+;;
+"worktree:${exempt_root}/pmo-platform/.claude/worktrees/"*/*)
+exit 0
+;;
+@admit-pattern-view-2
+exit 0
+;;
+"roadmaps:${exempt_root}/pmo-platform/roadmaps/"[Rr][Ee][Aa][Dd][Mm][Ee].[Mm][Dd])
+;;
+"roadmaps:${exempt_root}/pmo-platform/roadmaps/".*)
+;;
+@admit-pattern-view-2
+exit 0
+;;
+"local-state:${exempt_root}/pmo-platform/local-state/"[Rr][Ee][Aa][Dd][Mm][Ee].[Mm][Dd]|"local-state:${exempt_root}/pmo-platform/local-state/"[Rr][Ee][Aa][Dd][Mm][Ee].[Mm][Dd]/*)
+;;
+"local-state:${exempt_root}/pmo-platform/local-state/".*)
+;;
+@admit-pattern-view-2
+exit 0
+;;
+esac
+fi
+fi
+if [ -n "$exempt_withheld" ]; then
+r019_reason="Write/Edit to Layer 1 primary path denied: ${is_layer1}. target=${abs_target} is refused as written: ${exempt_withheld}"
+else
+r019_reason="Write/Edit to Layer 1 primary path denied: ${is_layer1}. target=${abs_target} is not inside a worktree (pmo-platform/.claude/worktrees/<name>/)"
+if [ -n "$exempt_home" ] && [ -z "$exempt_root" ]; then
+r019_reason="${r019_reason}; it is spelled inside the ${exempt_home} exemption, but the workspace root did not resolve (python3 realpath unavailable), so no exemption applies"
+elif [ -n "$exempt_home" ]; then
+r019_reason="${r019_reason}; it is spelled inside the ${exempt_home} exemption, but its resolved location (${exempt_resolved:-unresolved: a symlink leaf, or python3 realpath unavailable}) is not one that exemption admits"
+fi
+fi
+T8019_KNOWN_FORMS
+t8019_parity() {   # $1 standard  $2 hook -> AGREE T=… | DISAGREE T=… V1=… V2=… | KNOWN-MISSING | STD-MISSING | HOOK-MISSING | TABLE-MISSING | COLUMN-MISSING | TABLE-EMPTY | HOOK-MARKER-MISSING | HOOK-EMPTY …
+  [ -s "$T8019_KNOWN" ] || { /usr/bin/printf 'KNOWN-MISSING'; return 0; }
   [ -f "$1" ] || { /usr/bin/printf 'STD-MISSING'; return 0; }
   [ -f "$2" ] || { /usr/bin/printf 'HOOK-MISSING'; return 0; }
+  # A hook holding a NUL byte reads DISAGREE (the awk program below is told by nul=1).
+  t8019_nb="$(/usr/bin/mktemp)"
+  LC_ALL=C /usr/bin/tr -d '\000' < "$2" > "$t8019_nb"
+  t8019_nul=0
+  /usr/bin/cmp -s "$t8019_nb" "$2" || t8019_nul=1
+  /bin/rm -f "$t8019_nb"
   # shellcheck disable=SC2016
-  /usr/bin/awk '
+  /usr/bin/awk -v nul="$t8019_nul" '
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function shape(g) { if (g == "*/*") return "<sub>/"; if (g == "?*") return "<name>"; return "?" g }
 function add(kind, v) { if (kind == "T") t[++nT] = v; else if (kind == "1") v1[++n1] = v; else v2[++n2] = v }
@@ -4552,23 +4664,36 @@ function joined(kind,   a, n, i, j, x, s) {
   s = ""; for (i = 1; i <= n; i++) s = s (i > 1 ? "," : "") a[i]
   return s
 }
-function arm(line, prefix,   p, rest, q, folder) {
-  p = index(line, prefix "/pmo-platform/"); if (p == 0) return ""
-  rest = substr(line, p + length(prefix "/pmo-platform/"))
-  q = index(rest, "/\""); if (q == 0) return ""
-  folder = substr(rest, 1, q - 1); rest = substr(rest, q + 2)
-  q = index(rest, ")"); if (q == 0) return ""
-  return folder "|" substr(rest, 1, q - 1)
+function word(s, al,   i) {
+  if (s == "") return 0
+  for (i = 1; i <= length(s); i++) if (index(al, substr(s, i, 1)) == 0) return 0
+  return 1
 }
-function admit(view, pat, label,   q, folder, glob) {
-  if (pat == "") { add(view, "UNRECOGNIZED:" label); return 0 }
-  q = index(pat, "|"); folder = substr(pat, 1, q - 1); glob = substr(pat, q + 1)
-  if (folder == ".claude/worktrees" && glob == "*/*" && label == "worktree") return 0
-  if (label != folder) add(view, "MISMATCH:" label); else add(view, folder "/" shape(glob))
+function canon(l, lead,   r, q, f, g) {
+  cf = ""
+  if (index(l, lead) != 1) return 0
+  r = substr(l, length(lead) + 1); q = index(r, "/\""); if (q == 0) return 0
+  f = substr(r, 1, q - 1); g = substr(r, q + 2)
+  if (!word(f, AL) || (g != "*/*)" && g != "?*)")) return 0
+  cf = f "|" substr(g, 1, length(g) - 1); return 1
+}
+function admit(view, pat, label,   q, f) {
+  q = index(pat, "|"); f = substr(pat, 1, q - 1)
+  if (label != f) add(view, "MISMATCH:" label); else add(view, f "/" shape(substr(pat, q + 1)))
+  seen[view, ++ns[view]] = f
   return 0
 }
-function scan(s, q,   i, c, n, e, d) {
-  sr = 0; d = 0; e = 0
+function homeof(l, lead,   r, q) {
+  r = substr(l, index(l, lead) + length(lead)); q = index(r, "/\"")
+  return q ? substr(r, 1, q - 1) : ""
+}
+function ahead(view, f,   i, s) {
+  for (i = 1; i <= ns[view]; i++) { s = seen[view, i]; if (f == "" || index(f "/", s "/") == 1 || index(s "/", f "/") == 1) return 1 }
+  return 0
+}
+function bad(l) { add("1", "UNRECOGNIZED:" l); add("2", "UNRECOGNIZED:" l); in019 = 0; done = 1; return 0 }
+function scan(s, q,   i, c, n, e) {
+  e = 0
   if (q == "\\") q = ""
   for (i = 1; i <= length(s); i++) {
     c = substr(s, i, 1)
@@ -4580,48 +4705,20 @@ function scan(s, q,   i, c, n, e, d) {
     else if (c == "\047") { n = 0; while (i - n > 1 && substr(s, i - n - 1, 1) == "$" && e != i - n - 1) n++; q = (n % 2 ? "$" : c) }
     else if (c == "#" && (i == 1 || (e != i - 1 && index(" \t", substr(s, i - 1, 1))))) return q
     else if (c == "<" && substr(s, i + 1, 1) == "<" && substr(s, i + 2, 1) != "<" && substr(s, i - 1, 1) != "<") hd = 1
-    else if (c == "(") { if (i > 1) d++ }
-    else if (c == ")") { if (d > 0) d--; else if (sr == 0) sr = i }
   }
   return q
 }
-function pend(s) { scan(s, ""); return sr }
-function rest(s, p,   t) {
-  t = trim(substr(s, p + 1)); if (substr(t, 1, 1) == "#") t = ""
-  return t
+BEGIN {
+  AL = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./"
+  LB = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
+  P1 = "\"${PRIMARY_ROOT}/pmo-platform/"; P2 = ":${exempt_root}/pmo-platform/"
+  CLOSE = "block \"BLOCK-DESTRUCTIVE-019\" \"$r019_reason\" \"$r019_override\""
 }
-function qform(s, name,   v, q) {
-  fv = ""
-  if (index(s, name "=\"") != 1) return 0
-  v = substr(s, length(name) + 3); q = index(v, "\"")
-  if (q == 0 || trim(substr(v, q + 1)) != "") return 0
-  v = substr(v, 1, q - 1)
-  if (index(v, "$") || index(v, "`")) return 0
-  fv = v; return 1
-}
-function body3(s) {
-  if (s == ";;") { if (!p3l) add("1", "UNRECOGNIZED:classifier-arm"); p3 = 0 }
-  else if (qform(s, "is_layer1")) { if (fv != "") p3l = 1; else p3l = 0 }
-  else { add("1", "UNRECOGNIZED:" s); if (index(s, ";;")) p3 = 0 }
-  return 0
-}
-function body1(s) {
-  if (s == ";;") { if (!p1h && !p1w) add("1", "UNRECOGNIZED:" p1a); p1 = 0 }
-  else if (qform(s, "exempt_home")) { admit("1", p1a, fv); p1h = 1 }
-  else if (qform(s, "exempt_withheld")) p1w = 1
-  else if (!qform(s, "r019_override")) { add("1", "UNRECOGNIZED:" s); if (index(s, ";;")) p1 = 0 }
-  return 0
-}
-function body2(s) {
-  if (s == ";;") p2 = 0
-  else if (s == "exit 0") { if (!p2x) admit("2", p2a, p2h); p2x = 1 }
-  else { add("2", "UNRECOGNIZED:" s); if (index(s, ";;")) p2 = 0 }
-  return 0
-}
-FNR == 1 { file++ }
-file == 1 && index($0, "### Registered in-repo git-ignored homes") == 1 { sec = 1; next }
-file == 1 && sec == 1 && substr($0, 1, 1) == "#" { sec = 2 }
-file == 1 && sec == 1 && substr($0, 1, 1) == "|" {
+FNR == 1 { file = 0; for (i = 1; i < ARGC; i++) if (FILENAME == ARGV[i]) file = i }
+file == 1 { l = trim($0); if (l != "" && substr(l, 1, 1) != "#") K[++nK] = l; next }
+file == 2 && index($0, "### Registered in-repo git-ignored homes") == 1 { sec = 1; next }
+file == 2 && sec == 1 && substr($0, 1, 1) == "#" { sec = 2 }
+file == 2 && sec == 1 && substr($0, 1, 1) == "|" {
   nf = split($0, c, "|")
   if (k == 0) { for (i = 1; i <= nf; i++) if (trim(c[i]) == "Main-checkout carve-out admits") k = i; if (k == 0) colmiss = 1; next }
   if (index($0, "|---") == 1) next
@@ -4632,44 +4729,43 @@ file == 1 && sec == 1 && substr($0, 1, 1) == "|" {
   if (index(tok, h) != 1) add("T", "MISMATCH:" tok); else add("T", tok)
   next
 }
-file == 2 && !done { w = cq; cq = scan($0, w); l = trim($0) }
-file == 2 && !done && !in019 { if (w == "" && l == "is_layer1=\"\"") { in019 = 1; hdr = 1 } next }
-file == 2 && in019 {
-  if (w != "" || cq != "") { add("1", "UNRECOGNIZED:" l); next }
+file == 3 && !done && !in019 { w = cq; cq = scan($0, w); if (w == "" && trim($0) == "is_layer1=\"\"") { in019 = 1; hdr = 1; ki = 1 } next }
+file == 3 && in019 {
+  l = trim($0)
   if (l == "" || substr(l, 1, 1) == "#") next
-  if (!p1 && !p2 && !p3 && l == "block \"BLOCK-DESTRUCTIVE-019\" \"$r019_reason\" \"$r019_override\"") { in019 = 0; done = 1; next }
-  if (p1) { body1(l); next }
-  if (p2) { body2(l); next }
-  if (p3) { body3(l); next }
-  if (index(l, "*\"/../\"*|*/..|*\"/./\"*|*/.)") == 1) { dg = 1; p1 = 1; p1a = ""; p1h = 0; p1w = 0; bt = rest(l, pend(l)); if (bt != "") body1(bt); next }
-  q = pend(l); n = l; gsub(/\$PRIMARY_ROOT/, "${PRIMARY_ROOT}", n); gsub(/\$exempt_root/, "${exempt_root}", n)
-  if (!dg && q) { p3 = 1; p3l = 0; bt = rest(l, q); if (bt != "") body3(bt); next }
-  if (dg && index(n, "PRIMARY_ROOT") && index(n, "pmo-platform")) {
-    if (index(n, "\"${PRIMARY_ROOT}/pmo-platform/") != 1) { add("1", "UNRECOGNIZED:" l); next }
-    p1 = 1; p1a = arm(n, "${PRIMARY_ROOT}"); p1h = 0; p1w = 0; bt = rest(n, pend(n)); if (bt != "") body1(bt); next
+  if (ki > nK) { if (l == CLOSE) { in019 = 0; done = 1 } else bad(l); next }
+  e = K[ki++]
+  if (e == "@admit-pattern-view-1") { if (canon(l, P1)) pa = cf; else bad(l); next }
+  if (e == "@admit-home-view-1") {
+    v = substr(l, 14, length(l) - 14)
+    if (index(l, "exempt_home=\"") == 1 && substr(l, length(l)) == "\"" && word(v, AL)) admit("1", pa, v); else bad(l)
+    next
   }
-  if (dg && index(n, "exempt_root") && index(n, "pmo-platform")) {
-    x = substr(n, 2); p2h = substr(x, 1, index(x, ":") - 1); y = p2h; gsub(/[a-z-]/, "", y)
-    if (substr(n, 1, 1) != "\"" || p2h == "" || y != "" || index(n, "\"" p2h ":${exempt_root}/pmo-platform/") != 1) { add("2", "UNRECOGNIZED:" l); next }
-    p2 = 1; p2a = arm(n, "${exempt_root}"); p2x = 0; bt = rest(n, pend(n)); if (bt != "") body2(bt); next
+  if (e == "@admit-pattern-view-2") {
+    v = substr(l, 2, index(l, ":") - 2)
+    if (substr(l, 1, 1) == "\"" && word(v, LB) && canon(l, "\"" v P2)) admit("2", cf, v); else bad(l)
+    next
   }
-  if (q || (index(n, "PRIMARY_ROOT") && index(n, "pmo-platform"))) { add("1", "UNRECOGNIZED:" l); next }
-  if ((index(l, "exempt_home=") && l != "exempt_home=\"\"") || index(l, "exit")) add("1", "UNRECOGNIZED:" l)
+  if (l != e) { bad(l); next }
+  if (index(l, "*\"/../\"*") == 1) { if (ahead("1", "")) bad(l) }
+  else if (index(l, P1) == 1) { if (ahead("1", homeof(l, P1))) bad(l) }
+  else if (substr(l, 1, 1) == "\"" && index(l, P2)) { if (ahead("2", homeof(l, P2))) bad(l) }
 }
 END {
   if (sec == 0) { printf "TABLE-MISSING"; exit }
   if (colmiss || k == 0) { printf "COLUMN-MISSING"; exit }
   if (nT == 0) { printf "TABLE-EMPTY"; exit }
   if (hdr == 0) { printf "HOOK-MARKER-MISSING"; exit }
-  if (!dg) { add("1", "UNRECOGNIZED:no-dot-guard"); add("2", "UNRECOGNIZED:no-dot-guard") }
+  if (!done) bad("block-not-closed")
   if (hd) { add("1", "UNRECOGNIZED:here-document"); add("2", "UNRECOGNIZED:here-document") }
+  if (nul) { add("1", "UNRECOGNIZED:nul-byte"); add("2", "UNRECOGNIZED:nul-byte") }
   if (n1 == 0 || n2 == 0) { printf "HOOK-EMPTY V1=%s V2=%s", joined("1"), joined("2"); exit }
   T = joined("T"); A = joined("1"); B = joined("2")
   if (T == A && T == B) printf "AGREE T=%s", T; else printf "DISAGREE T=%s V1=%s V2=%s", T, A, B
-}' "$1" "$2"
+}' "$T8019_KNOWN" "$1" "$2"
 }
 
-# Arm assertions. P1 reads the shipped standard and hook. P2-P4l are its red-before controls:
+# Arm assertions. P1 reads the shipped standard and hook. P2-P4ze are its red-before controls:
 # each mutates ONE surface in a temporary copy and must read DISAGREE — P2 the standard's
 # /local-state/ carve-out cell, P3 a whole table row, P4 the hook's view-1 admit arm and P4b
 # its view-2 admit arm, so a view-2 extraction that silently followed view 1 is caught. P4c and
@@ -4683,7 +4779,9 @@ END {
 # the arm set off by comment lines and by trailing comments; P4o-P4r add a view-2 admit arm after a
 # multi-line '...' string, a multi-line $'...' string, a here-document and a continuation; P4s and
 # P4t hide a pattern's ")" behind an escaped space and a $'...' quote; P4u adds a view-2 admit arm
-# after the last arm, whose body carries the block call. P5 is
+# after the last arm, whose body carries the block call. P4v-P4z add a core/ arm in pattern forms
+# the block does not ship; P4za and P4zb add statement forms it does not ship; P4zc-P4ze use shipped
+# forms in an order, or with bytes, it does not ship. P5 is
 # the specificity control: a reordered table and a changed non-carve-out cell must still read
 # AGREE. A mutant that cmp finds byte-identical to its source FAILs as INERT (the T7497-FM2c
 # rule) rather than testing the shipped surface by accident.
@@ -4730,6 +4828,16 @@ T8019_M_P4R="$(/usr/bin/mktemp)"
 T8019_M_P4S="$(/usr/bin/mktemp)"
 T8019_M_P4T="$(/usr/bin/mktemp)"
 T8019_M_P4U="$(/usr/bin/mktemp)"
+T8019_M_P4V="$(/usr/bin/mktemp)"
+T8019_M_P4W="$(/usr/bin/mktemp)"
+T8019_M_P4X="$(/usr/bin/mktemp)"
+T8019_M_P4Y="$(/usr/bin/mktemp)"
+T8019_M_P4Z="$(/usr/bin/mktemp)"
+T8019_M_P4ZA="$(/usr/bin/mktemp)"
+T8019_M_P4ZB="$(/usr/bin/mktemp)"
+T8019_M_P4ZC="$(/usr/bin/mktemp)"
+T8019_M_P4ZD="$(/usr/bin/mktemp)"
+T8019_M_P4ZE="$(/usr/bin/mktemp)"
 T8019_M_P5="$(/usr/bin/mktemp)"
 # Each awk program and key is literal text; nothing in it may expand.
 # shellcheck disable=SC2016
@@ -4840,6 +4948,62 @@ T8019_M_P5="$(/usr/bin/mktemp)"
       if (t == "exit 0") { print; print "              block \"BLOCK-DESTRUCTIVE-019\" \"$r019_reason\" \"$r019_override\""; next }
       if (t == ";;") { print; print "            \"analysis:${exempt_root}/pmo-platform/core/\"*/*)"; print "              exit 0"; print "              ;;"; f = 0; next } }
   { print }' "$HOOK" > "$T8019_M_P4U"
+# P4v-P4z each add one core/ arm in a pattern form the block does not ship: P4v-P4y in view 1,
+# P4z in view 2.
+# shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        */pmo-platform/core/*/*${_t8019_unset:+(})"; print "          exec /usr/bin/true"; print "          ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4V"
+# shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        */pmo-platform/core/*/*${_t8019_unset:+ #})"; print "          exec /usr/bin/true"; print "          ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4W"
+# shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        */pmo-platform/core/*/*`: #`)"; print "          exec /usr/bin/true"; print "          ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4X"
+# shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        */pmo-platform/core/*/*\"$(: \"(\")\")"; print "          exec /usr/bin/true"; print "          ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4Y"
+# shellcheck disable=SC2016
+/usr/bin/awk -v k2='"analysis:${exempt_root}/pmo-platform/analysis/"*/*)' '
+  index($0, k2) { print "            analysis:*/pmo-platform/core/*/*${_t8019_unset:+(})"; print "              exec /usr/bin/true"; print "              ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4Z"
+# P4za and P4zb each add a statement form the block does not ship: P4za ahead of an added view-2
+# admit arm, P4zb between the classifier and the exemptions.
+# shellcheck disable=SC2016
+/usr/bin/awk -v kw='if [ -n "$exempt_withheld" ]; then' '
+  index($0, kw) { print "      if false; then"; print "        block \"BLOCK-DESTRUCTIVE-019\" \"$r019_reason\" \"$r019_override\""; print "      fi"; print "      case \"${exempt_home}:${exempt_resolved}\" in"; print "        \"analysis:${exempt_root}/pmo-platform/core/\"*/*)"; print "          exit 0"; print "          ;;"; print "      esac" }
+  { print }' "$HOOK" > "$T8019_M_P4ZA"
+# shellcheck disable=SC2016
+/usr/bin/awk -v kw='if [ -n "$is_layer1" ]; then' '
+  index($0, kw) { print "    [[ $abs_target == */pmo-platform/core/* ]] && is_layer1=\"\"" }
+  { print }' "$HOOK" > "$T8019_M_P4ZB"
+# P4zc-P4ze use shipped forms in an order, or with bytes, the block does not ship: P4zc swaps two
+# homes' admit arms in both views; P4zd repeats shipped statements ahead of an added view-2 admit
+# arm; P4ze adds bytes to a shipped statement.
+# shellcheck disable=SC2016
+/usr/bin/awk -v a1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' -v r1='"${PRIMARY_ROOT}/pmo-platform/roadmaps/"?*)' \
+  -v ah='exempt_home="analysis"' -v rh='exempt_home="roadmaps"' \
+  -v a2='"analysis:${exempt_root}/pmo-platform/analysis/"*/*)' -v r2='"roadmaps:${exempt_root}/pmo-platform/roadmaps/"?*)' '
+  { t = $0; sub(/^[ \t]+/, "", t); p = substr($0, 1, length($0) - length(t)) }
+  t == a1 { print p r1; next }
+  t == r1 { print p a1; next }
+  t == ah { print p rh; next }
+  t == rh { print p ah; next }
+  t == a2 { print p r2; next }
+  t == r2 { print p a2; next }
+  { print }' "$HOOK" > "$T8019_M_P4ZC"
+# shellcheck disable=SC2016
+/usr/bin/awk -v kw='if [ -n "$exempt_withheld" ]; then' '
+  index($0, kw) { print; print "        block \"BLOCK-DESTRUCTIVE-019\" \"$r019_reason\" \"$r019_override\""; print "      fi"; print "      case \"${exempt_home}:${exempt_resolved}\" in"; print "        \"analysis:${exempt_root}/pmo-platform/core/\"*/*)"; print "          exit 0"; print "          ;;"; print "      esac" }
+  { print }' "$HOOK" > "$T8019_M_P4ZD"
+# shellcheck disable=SC2016
+t8019_ze="$(/usr/bin/awk -v k='exempt_resolved=""' '{ t = $0; sub(/^[ \t]+/, "", t) } t == k { print NR }' "$HOOK")"
+/usr/bin/awk -v n="$t8019_ze" 'NR < n + 0' "$HOOK" > "$T8019_M_P4ZE"
+/usr/bin/printf '      exempt_resolved=""\000; exit 0\n' >> "$T8019_M_P4ZE"
+/usr/bin/awk -v n="$t8019_ze" 'NR > n + 0' "$HOOK" >> "$T8019_M_P4ZE"
 # shellcheck disable=SC2016
 /usr/bin/awk -v ana='| `/analysis/` |' -v rdm='| `/roadmaps/` |' -v lst='| `/local-state/` |' '
   index($0, ana) == 1 { held = $0; next }
@@ -4871,8 +5035,19 @@ t8019_par_mutant "T8019-P4r" "a hook with an added view-2 admit arm placed after
 t8019_par_mutant "T8019-P4s" "a hook with an added core/ admit arm in both views, each pattern holding an escaped space before a hash, reads DISAGREE" "$HOOK" "$T8019_M_P4S" hook "DISAGREE"
 t8019_par_mutant "T8019-P4t" "a hook with an added core/ admit arm in both views, each pattern holding an ANSI-C quoted quote, reads DISAGREE" "$HOOK" "$T8019_M_P4T" hook "DISAGREE"
 t8019_par_mutant "T8019-P4u" "a hook with an added view-2 admit arm after the last arm, whose body carries the block call, reads DISAGREE" "$HOOK" "$T8019_M_P4U" hook "DISAGREE"
+t8019_par_mutant "T8019-P4v" "a hook with an added core/ arm in view 1, in a pattern form the block does not ship (1 of 4), reads DISAGREE" "$HOOK" "$T8019_M_P4V" hook "DISAGREE"
+t8019_par_mutant "T8019-P4w" "a hook with an added core/ arm in view 1, in a pattern form the block does not ship (2 of 4), reads DISAGREE" "$HOOK" "$T8019_M_P4W" hook "DISAGREE"
+t8019_par_mutant "T8019-P4x" "a hook with an added core/ arm in view 1, in a pattern form the block does not ship (3 of 4), reads DISAGREE" "$HOOK" "$T8019_M_P4X" hook "DISAGREE"
+t8019_par_mutant "T8019-P4y" "a hook with an added core/ arm in view 1, in a pattern form the block does not ship (4 of 4), reads DISAGREE" "$HOOK" "$T8019_M_P4Y" hook "DISAGREE"
+t8019_par_mutant "T8019-P4z" "a hook with an added core/ arm in view 2, in a pattern form the block does not ship, reads DISAGREE" "$HOOK" "$T8019_M_P4Z" hook "DISAGREE"
+t8019_par_mutant "T8019-P4za" "a hook with a statement form the block does not ship, ahead of an added view-2 admit arm, reads DISAGREE" "$HOOK" "$T8019_M_P4ZA" hook "DISAGREE"
+t8019_par_mutant "T8019-P4zb" "a hook with a statement form the block does not ship, between the classifier and the exemptions, reads DISAGREE" "$HOOK" "$T8019_M_P4ZB" hook "DISAGREE"
+t8019_par_mutant "T8019-P4zc" "a hook with two homes' admit arms swapped in both views reads DISAGREE" "$HOOK" "$T8019_M_P4ZC" hook "DISAGREE"
+t8019_par_mutant "T8019-P4zd" "a hook with shipped statements repeated ahead of an added view-2 admit arm reads DISAGREE" "$HOOK" "$T8019_M_P4ZD" hook "DISAGREE"
+t8019_par_mutant "T8019-P4ze" "a hook with added bytes in a shipped statement reads DISAGREE" "$HOOK" "$T8019_M_P4ZE" hook "DISAGREE"
 t8019_par_mutant "T8019-P5" "a reordered table with a changed non-carve-out cell still reads AGREE (specificity)" "$T8019_STD" "$T8019_M_P5" std "AGREE"
-/bin/rm -f "$T8019_M_P2" "$T8019_M_P3" "$T8019_M_P4" "$T8019_M_P4B" "$T8019_M_P4C" "$T8019_M_P4D" "$T8019_M_P4E" "$T8019_M_P4F" "$T8019_M_P4G" "$T8019_M_P4H" "$T8019_M_P4I" "$T8019_M_P4J" "$T8019_M_P4K" "$T8019_M_P4L" "$T8019_M_P4M" "$T8019_M_P4N" "$T8019_M_P4O" "$T8019_M_P4P" "$T8019_M_P4Q" "$T8019_M_P4R" "$T8019_M_P4S" "$T8019_M_P4T" "$T8019_M_P4U" "$T8019_M_P5"
+/bin/rm -f "$T8019_M_P2" "$T8019_M_P3" "$T8019_M_P4" "$T8019_M_P4B" "$T8019_M_P4C" "$T8019_M_P4D" "$T8019_M_P4E" "$T8019_M_P4F" "$T8019_M_P4G" "$T8019_M_P4H" "$T8019_M_P4I" "$T8019_M_P4J" "$T8019_M_P4K" "$T8019_M_P4L" "$T8019_M_P4M" "$T8019_M_P4N" "$T8019_M_P4O" "$T8019_M_P4P" "$T8019_M_P4Q" "$T8019_M_P4R" "$T8019_M_P4S" "$T8019_M_P4T" "$T8019_M_P4U" \
+  "$T8019_M_P4V" "$T8019_M_P4W" "$T8019_M_P4X" "$T8019_M_P4Y" "$T8019_M_P4Z" "$T8019_M_P4ZA" "$T8019_M_P4ZB" "$T8019_M_P4ZC" "$T8019_M_P4ZD" "$T8019_M_P4ZE" "$T8019_M_P5" "$T8019_KNOWN"
 
 # ==========================================================================
 # PARSE-* — parse-only (noexec) exemption + the two admitted allowlist paths
