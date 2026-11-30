@@ -149,7 +149,7 @@ The D2 re-anchoring is CHEAP in isolation and was made *before* consumption for 
 - The system-of-record-per-mirrored-element record (ADR-164) — fixes the external-identity boundary, which is what lets this key form owe external systems nothing and answers the URI candidate's strongest argument.
 - The instance-conformance validator record (ADR-178) — the recurring validator whose rule set will enforce the X-rows this decision re-forms; sibling record in this release.
 - Amendment-class precedents for a bounded reopening of the frozen entity surface: the work-item entity record (ADR-018), the leadership-owner type-lift (ADR-040), the finding entity (ADR-044), and the project-health home (ADR-163).
-- The organization-boundary record ({{ADR:organization-boundary}}) — extends this record without changing its Decision: Organization joins D1's `TAG` set, D3's dual-key population and D5's dual-key lane.
+- The organization-boundary record (ADR-245) — extends this record without changing its Decision: Organization joins D1's `TAG` set, D3's dual-key population and D5's dual-key lane.
 
 ## References
 
