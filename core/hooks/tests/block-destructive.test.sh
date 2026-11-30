@@ -4515,13 +4515,14 @@ fi
 # admits" column) and -019's static set, read in BOTH views, name one set of home shapes.
 # One awk pass, index()/substr()/split() only, exits only in END, no pipeline. FAILS CLOSED:
 # an unreadable standard or hook, a missing table/column/marker, or an empty set never reads AGREE.
-# Inside -019 blank and comment lines are skipped, and each arm is read over its whole body, up to
-# its ;; — any exempt_home= in a view-1 body, and any exit in a view-2 body, counts wherever it sits.
-# A line naming the root variable (PRIMARY_ROOT in view 1, exempt_root in view 2, in either spelling)
-# beside pmo-platform is a pattern and must take the canonical form. A view-1 arm under the repo root
-# that sets neither exempt_home nor exempt_withheld (the one Layer-1 classifier arm aside, matched by
-# its exact text), a view-2 pattern that does not open with a "<label>: prefix, and any pattern in
-# another form, read UNRECOGNIZED, so the verdict is DISAGREE. The worktree home is left out of the
+# Inside -019 blank and comment lines are skipped, and every case pattern in the block is read: a
+# line holding a ")" outside quotes that no "(" opened. Before the dot guard each arm is a classifier
+# arm, and its body must leave a non-empty is_layer1. After it, a pattern must take the canonical
+# view-1 or view-2 form, naming its root variable (PRIMARY_ROOT or exempt_root, in either spelling),
+# and each body line must be a statement form the hook ships: exempt_home=, exempt_withheld= or
+# r019_override= with a quoted value free of $ and backticks in view 1, exit 0 in view 2, and ;;.
+# Outside any arm, an exempt_home= (the one initialiser aside) or an exit also reads UNRECOGNIZED.
+# Anything else reads UNRECOGNIZED, so the verdict is DISAGREE. The worktree home is left out of the
 # comparison by its exact folder and glob, never by its label.
 # The standard is found through the layout's .source-repo-root marker (CI builds with --sandbox),
 # else three levels up (a source-tree run, or the layout at the checkout root).
@@ -4560,24 +4561,50 @@ function admit(view, pat, label,   q, folder, glob) {
   if (label != folder) add(view, "MISMATCH:" label); else add(view, folder "/" shape(glob))
   return 0
 }
-function body1(s,   r, p, v) {
-  if (index(s, "exempt_withheld=")) p1w = 1
-  if (index(s, "is_layer1=")) p1l = 1
-  r = s; p = index(r, "exempt_home=")
-  while (p > 0) {
-    r = substr(r, p + 12); v = r
-    if (substr(v, 1, 1) == "\"") { v = substr(v, 2); sub(/".*/, "", v) } else sub(/[ \t;].*/, "", v)
-    admit("1", p1a, v); p1h = 1; p = index(r, "exempt_home=")
+function pend(s,   i, c, q, d, r) {
+  q = ""; d = 0; r = 0
+  for (i = 1; i <= length(s) && r == 0; i++) {
+    c = substr(s, i, 1)
+    if (q == "\047") { if (c == "\047") q = "" }
+    else if (c == "\\") i++
+    else if (q == "\"") { if (c == "\"") q = "" }
+    else if (c == "\047" || c == "\"") q = c
+    else if (c == "#" && (i == 1 || substr(s, i - 1, 1) == " " || substr(s, i - 1, 1) == "\t")) i = length(s)
+    else if (c == "(") { if (i > 1) d++ }
+    else if (c == ")") { if (d > 0) d--; else r = i }
   }
-  if (index(s, ";;") || substr(s, 1, 4) == "esac") {
-    if (!p1h && !p1w && !(p1c && p1l)) add("1", "UNRECOGNIZED:" p1a)
-    p1 = 0
-  }
+  return r
+}
+function rest(s, p,   t) {
+  t = trim(substr(s, p + 1)); if (substr(t, 1, 1) == "#") t = ""
+  return t
+}
+function qform(s, name,   v, q) {
+  fv = ""
+  if (index(s, name "=\"") != 1) return 0
+  v = substr(s, length(name) + 3); q = index(v, "\"")
+  if (q == 0 || trim(substr(v, q + 1)) != "") return 0
+  v = substr(v, 1, q - 1)
+  if (index(v, "$") || index(v, "`")) return 0
+  fv = v; return 1
+}
+function body3(s) {
+  if (s == ";;") { if (!p3l) add("1", "UNRECOGNIZED:classifier-arm"); p3 = 0 }
+  else if (qform(s, "is_layer1")) { if (fv != "") p3l = 1; else p3l = 0 }
+  else { add("1", "UNRECOGNIZED:" s); if (index(s, ";;")) p3 = 0 }
+  return 0
+}
+function body1(s) {
+  if (s == ";;") { if (!p1h && !p1w) add("1", "UNRECOGNIZED:" p1a); p1 = 0 }
+  else if (qform(s, "exempt_home")) { admit("1", p1a, fv); p1h = 1 }
+  else if (qform(s, "exempt_withheld")) p1w = 1
+  else if (!qform(s, "r019_override")) { add("1", "UNRECOGNIZED:" s); if (index(s, ";;")) p1 = 0 }
   return 0
 }
 function body2(s) {
-  if (!p2x && index(s, "exit")) { admit("2", p2a, p2h); p2x = 1 }
-  if (index(s, ";;") || substr(s, 1, 4) == "esac") p2 = 0
+  if (s == ";;") p2 = 0
+  else if (s == "exit 0") { if (!p2x) admit("2", p2a, p2h); p2x = 1 }
+  else { add("2", "UNRECOGNIZED:" s); if (index(s, ";;")) p2 = 0 }
   return 0
 }
 FNR == 1 { file++ }
@@ -4601,38 +4628,45 @@ file == 2 && in019 {
   if (l == "" || substr(l, 1, 1) == "#") next
   if (p1) { body1(l); next }
   if (p2) { body2(l); next }
-  n = l; gsub(/\$PRIMARY_ROOT/, "${PRIMARY_ROOT}", n); gsub(/\$exempt_root/, "${exempt_root}", n)
-  if (index(n, "PRIMARY_ROOT") && index(n, "pmo-platform")) {
+  if (p3) { body3(l); next }
+  if (index(l, "*\"/../\"*|*/..|*\"/./\"*|*/.)") == 1) { dg = 1; p1 = 1; p1a = ""; p1h = 0; p1w = 0; bt = rest(l, pend(l)); if (bt != "") body1(bt); next }
+  q = pend(l); n = l; gsub(/\$PRIMARY_ROOT/, "${PRIMARY_ROOT}", n); gsub(/\$exempt_root/, "${exempt_root}", n)
+  if (!dg && q) { p3 = 1; p3l = 0; bt = rest(l, q); if (bt != "") body3(bt); next }
+  if (dg && index(n, "PRIMARY_ROOT") && index(n, "pmo-platform")) {
     if (index(n, "\"${PRIMARY_ROOT}/pmo-platform/") != 1) { add("1", "UNRECOGNIZED:" l); next }
-    p1 = 1; p1a = arm(n, "${PRIMARY_ROOT}"); p1c = 0; if (n == "\"${PRIMARY_ROOT}/pmo-platform/\"*)") p1c = 1; p1h = 0; p1w = 0; p1l = 0
-    body1(substr(n, index(n, ")") + 1)); next
+    p1 = 1; p1a = arm(n, "${PRIMARY_ROOT}"); p1h = 0; p1w = 0; bt = rest(n, pend(n)); if (bt != "") body1(bt); next
   }
-  if (index(n, "exempt_root") && index(n, "pmo-platform")) {
+  if (dg && index(n, "exempt_root") && index(n, "pmo-platform")) {
     x = substr(n, 2); p2h = substr(x, 1, index(x, ":") - 1); y = p2h; gsub(/[a-z-]/, "", y)
     if (substr(n, 1, 1) != "\"" || p2h == "" || y != "" || index(n, "\"" p2h ":${exempt_root}/pmo-platform/") != 1) { add("2", "UNRECOGNIZED:" l); next }
-    p2 = 1; p2a = arm(n, "${exempt_root}"); p2x = 0
-    body2(substr(n, index(n, ")") + 1)); next
+    p2 = 1; p2a = arm(n, "${exempt_root}"); p2x = 0; bt = rest(n, pend(n)); if (bt != "") body2(bt); next
   }
+  if (q || (index(n, "PRIMARY_ROOT") && index(n, "pmo-platform"))) { add("1", "UNRECOGNIZED:" l); next }
+  if ((index(l, "exempt_home=") && l != "exempt_home=\"\"") || index(l, "exit")) add("1", "UNRECOGNIZED:" l)
 }
 END {
   if (sec == 0) { printf "TABLE-MISSING"; exit }
   if (colmiss || k == 0) { printf "COLUMN-MISSING"; exit }
   if (nT == 0) { printf "TABLE-EMPTY"; exit }
   if (hdr == 0) { printf "HOOK-MARKER-MISSING"; exit }
+  if (!dg) { add("1", "UNRECOGNIZED:no-dot-guard"); add("2", "UNRECOGNIZED:no-dot-guard") }
   if (n1 == 0 || n2 == 0) { printf "HOOK-EMPTY V1=%s V2=%s", joined("1"), joined("2"); exit }
   T = joined("T"); A = joined("1"); B = joined("2")
   if (T == A && T == B) printf "AGREE T=%s", T; else printf "DISAGREE T=%s V1=%s V2=%s", T, A, B
 }' "$1" "$2"
 }
 
-# Arm assertions. P1 reads the shipped standard and hook. P2-P4g are its red-before controls:
+# Arm assertions. P1 reads the shipped standard and hook. P2-P4l are its red-before controls:
 # each mutates ONE surface in a temporary copy and must read DISAGREE — P2 the standard's
 # /local-state/ carve-out cell, P3 a whole table row, P4 the hook's view-1 admit arm and P4b
 # its view-2 admit arm, so a view-2 extraction that silently followed view 1 is caught. P4c and
 # P4d each add an admit arm for an unregistered folder to both views of the hook: P4c under the
 # worktree label, P4d with a comment line opening each arm. P4e-P4g add the same arm with a body that
 # opens with another statement, with a view-2 exit that carries a trailing comment, and with patterns
-# that name the root variable without braces. P5 is
+# that name the root variable without braces. P4h adds it with patterns that name no root variable;
+# P4i a classifier arm that sets no classification; P4j a view-1 arm that withholds and then exits;
+# P4k the same admit arm with the dot-guard arm removed; P4l the admit arm with bodies in statement
+# forms the hook does not ship. P5 is
 # the specificity control: a reordered table and a changed non-carve-out cell must still read
 # AGREE. A mutant that cmp finds byte-identical to its source FAILs as INERT (the T7497-FM2c
 # rule) rather than testing the shipped surface by accident.
@@ -4665,6 +4699,11 @@ T8019_M_P4D="$(/usr/bin/mktemp)"
 T8019_M_P4E="$(/usr/bin/mktemp)"
 T8019_M_P4F="$(/usr/bin/mktemp)"
 T8019_M_P4G="$(/usr/bin/mktemp)"
+T8019_M_P4H="$(/usr/bin/mktemp)"
+T8019_M_P4I="$(/usr/bin/mktemp)"
+T8019_M_P4J="$(/usr/bin/mktemp)"
+T8019_M_P4K="$(/usr/bin/mktemp)"
+T8019_M_P4L="$(/usr/bin/mktemp)"
 T8019_M_P5="$(/usr/bin/mktemp)"
 # Each awk program and key is literal text; nothing in it may expand.
 # shellcheck disable=SC2016
@@ -4705,6 +4744,31 @@ T8019_M_P5="$(/usr/bin/mktemp)"
   index($0, k2) { print "            \"core:$exempt_root/pmo-platform/core/\"*/*)"; print "              exit 0"; print "              ;;" }
   { print }' "$HOOK" > "$T8019_M_P4G"
 # shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' -v k2='"analysis:${exempt_root}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        */pmo-platform/core/*/*)"; print "          exempt_home=\"core\""; print "          ;;" }
+  index($0, k2) { print "            core:*/pmo-platform/core/*/*)"; print "              exit 0"; print "              ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4H"
+# shellcheck disable=SC2016
+/usr/bin/awk -v k0='"${PRIMARY_ROOT}/pmo-platform/"*)' '
+  index($0, k0) { print "      */pmo-platform/core/*)"; print "        ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4I"
+# shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        \"${PRIMARY_ROOT}/pmo-platform/core/\"*/*)"; print "          exempt_withheld=\"x\""; print "          exit 0"; print "          ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4J"
+# shellcheck disable=SC2016
+/usr/bin/awk -v kd='M-019-DOTGUARD' -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' -v k2='"analysis:${exempt_root}/pmo-platform/analysis/"*/*)' '
+  index($0, kd) { skip = 1; next }
+  skip { t = $0; sub(/^[ \t]+/, "", t); if (t == ";;") skip = 0; next }
+  index($0, k1) { print "        */pmo-platform/core/*/*)"; print "          exempt_home=\"core\""; print "          ;;" }
+  index($0, k2) { print "            core:*/pmo-platform/core/*/*)"; print "              exit 0"; print "              ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4K"
+# shellcheck disable=SC2016
+/usr/bin/awk -v k1='"${PRIMARY_ROOT}/pmo-platform/analysis/"*/*)' -v k2='"analysis:${exempt_root}/pmo-platform/analysis/"*/*)' '
+  index($0, k1) { print "        \"${PRIMARY_ROOT}/pmo-platform/core/\"*/*)"; print "          exempt_withheld=\"\""; print "          exempt_home+=\"core\""; print "          ;;" }
+  index($0, k2) { print "            \"core:${exempt_root}/pmo-platform/core/\"*/*)"; print "              exec /usr/bin/true"; print "              ;;" }
+  { print }' "$HOOK" > "$T8019_M_P4L"
+# shellcheck disable=SC2016
 /usr/bin/awk -v ana='| `/analysis/` |' -v rdm='| `/roadmaps/` |' -v lst='| `/local-state/` |' '
   index($0, ana) == 1 { held = $0; next }
   index($0, rdm) == 1 { print; if (held != "") { print held; held = "" } next }
@@ -4721,8 +4785,13 @@ t8019_par_mutant "T8019-P4d" "a hook with an added core/ admit arm in both views
 t8019_par_mutant "T8019-P4e" "a hook with an added core/ admit arm in both views, each body opening with another statement, reads DISAGREE" "$HOOK" "$T8019_M_P4E" hook "DISAGREE"
 t8019_par_mutant "T8019-P4f" "a hook with an added core/ admit arm in both views, the view-2 exit carrying a trailing comment, reads DISAGREE" "$HOOK" "$T8019_M_P4F" hook "DISAGREE"
 t8019_par_mutant "T8019-P4g" "a hook with an added core/ admit arm in both views, each pattern naming its root variable without braces, reads DISAGREE" "$HOOK" "$T8019_M_P4G" hook "DISAGREE"
+t8019_par_mutant "T8019-P4h" "a hook with an added core/ admit arm in both views, each pattern naming no root variable, reads DISAGREE" "$HOOK" "$T8019_M_P4H" hook "DISAGREE"
+t8019_par_mutant "T8019-P4i" "a hook with an added classifier arm, naming no root variable, that sets no classification reads DISAGREE" "$HOOK" "$T8019_M_P4I" hook "DISAGREE"
+t8019_par_mutant "T8019-P4j" "a hook with an added core/ arm in view 1 whose body withholds and then exits reads DISAGREE" "$HOOK" "$T8019_M_P4J" hook "DISAGREE"
+t8019_par_mutant "T8019-P4k" "a hook without its dot-guard arm, with an added core/ admit arm in both views, reads DISAGREE" "$HOOK" "$T8019_M_P4K" hook "DISAGREE"
+t8019_par_mutant "T8019-P4l" "a hook with an added core/ admit arm in both views, each body in a statement form the hook does not ship, reads DISAGREE" "$HOOK" "$T8019_M_P4L" hook "DISAGREE"
 t8019_par_mutant "T8019-P5" "a reordered table with a changed non-carve-out cell still reads AGREE (specificity)" "$T8019_STD" "$T8019_M_P5" std "AGREE"
-/bin/rm -f "$T8019_M_P2" "$T8019_M_P3" "$T8019_M_P4" "$T8019_M_P4B" "$T8019_M_P4C" "$T8019_M_P4D" "$T8019_M_P4E" "$T8019_M_P4F" "$T8019_M_P4G" "$T8019_M_P5"
+/bin/rm -f "$T8019_M_P2" "$T8019_M_P3" "$T8019_M_P4" "$T8019_M_P4B" "$T8019_M_P4C" "$T8019_M_P4D" "$T8019_M_P4E" "$T8019_M_P4F" "$T8019_M_P4G" "$T8019_M_P4H" "$T8019_M_P4I" "$T8019_M_P4J" "$T8019_M_P4K" "$T8019_M_P4L" "$T8019_M_P5"
 
 # ==========================================================================
 # PARSE-* — parse-only (noexec) exemption + the two admitted allowlist paths
