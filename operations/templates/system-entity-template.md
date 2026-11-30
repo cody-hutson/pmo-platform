@@ -10,6 +10,8 @@ created_date: {{CREATION_DATE}}          # ISO YYYY-MM-DD, ≤ today (V-SYS-05)
 system_name: {{SYSTEM_NAME}}
 system_id: {{SYSTEM_ID}}                 # unique within the cross-project-shared tier
 system_owner_person_id: {{OWNER_PERSON_ID}}   # optional → Person.person_id (V-SYS-03 / X-20, WARN-HEALTH); omit if none
+# owner key → Organization.organization_id (entity-field-schemas.md §3.0d) — written by the migration harness only, never by hand or by a creator skill; never neutral
+owner_org_id:
 ---
 # {{SYSTEM_NAME}}
 
