@@ -591,7 +591,7 @@ Authored by the final Engineering wave per `RELEASE_PROTOCOL.md` § Change Descr
 
 ### Outcome
 
-The entity model can now say which organization owns every shared record. An Organization entity exists (entity 20, short code `ORG`); Person, System, Vendor, Portfolio and the non-entity shared pages carry the owner key `owner_org_id`, with Project carrying it only as a fallback; records anchored to a project inherit their owner and never carry a copy; and the schema states that every reference resolves inside its record's organization, with level 0 as the one sanctioned crossing and `neutral` given defined rules. The founding decision record states the partition and what it supersedes. The key is optional, so a single-organization install sees no change, and no reader of the key ships in this release.
+The entity model can now say which organization owns every shared record. An Organization entity exists (entity 20, short code `ORG`); Person, System, Vendor, Portfolio and the non-entity shared pages carry the owner key `owner_org_id`, with Project carrying it only as a fallback; records anchored to a project inherit their owner and never carry a copy; and the schema states that every reference resolves inside its record's organization, with level 0 as the one sanctioned crossing and `neutral` given defined rules. The founding decision record states the partition and what it supersedes; the key is optional, so a single-organization install sees no change, and no reader of the key ships in this release.
 
 ### Issues resolved
 
