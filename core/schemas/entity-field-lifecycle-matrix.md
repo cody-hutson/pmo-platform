@@ -361,6 +361,23 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 
 > The C2 type-pack layer projects methodology labels onto this base machine and MAY add type-scoped sub-states over it ([`project-entity-model.md` §4 entity 18](../disciplines/project-entity-model.md)). Those projected/extended transitions inherit the same access cells: maintainer owns post-create writes; create-time supply is the creator's.
 
+### Organization-tier entity (live in `projects/_config/`)
+
+#### 6.20 Organization (ORG) — `active → closed → archived` · reopen `closed → active`
+*Create-time supply → §5 · creator add-organization tool · maintainer `migration harness`, which writes as automation (§2), so every post-create cell it holds is `A`*
+
+| Field | create | →closed | →archived | →active (reopen) | Owner |
+|---|---|---|---|---|---|
+| `organization_name` | **C** | A | L | A | migration harness |
+| `organization_id` | **C** | L | L | L | creator (never renamed) |
+| `relationship` | **C** | L | L | A | migration harness |
+| `operator_person_id` | **C** | L | L | L | creator |
+| `end_date` | — | **A** | L | A | migration harness |
+| `owned_paths` | ⚪ C | A | L | A | migration harness |
+| `protection` | ⚪ C (at least one entry for an `employer` or `client` — V-ORG-08) | A | A | A | migration harness (never locked — a closed or archived organization stays in the protection union) |
+| `policy` | ⚪ C | A | L | A | migration harness |
+| `lifecycle_state` | **C** (=`active`) | **A** | **A** | **A** | migration harness |
+
 ---
 
 ## 7. Cross-References
