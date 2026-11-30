@@ -245,7 +245,7 @@ The class is open: any page meeting (a)–(d) carries the key, whatever it is ca
 
 **One page, one owner.** A shared page carries exactly one `owner_org_id`. A glossary or registry holding entries of two organizations is split into one page per organization.
 
-**Rules for shared pages.** Organizations are counted in every lifecycle state.
+**Rules for shared pages.** Organizations are counted as `entity-field-schemas.md` §3.0d counts them: chain heads, in every lifecycle state.
 
 - **Zero or one organization:** the key is optional, and behaviour is unchanged.
 - **Two or more organizations:** a page with an absent or empty key is **unassigned** — excluded from every output and reported. It is never read as neutral, and it stops nothing on its own.
