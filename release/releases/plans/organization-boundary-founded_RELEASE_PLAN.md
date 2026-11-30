@@ -195,9 +195,9 @@ No stage skips. Every card has a functional limb.
 
 | PR | Intersects this release |
 |---|---|
-| #9260 | adds an ADR-244; `core/ADRs/README.md` |
-| #9259 | adds an ADR-244; `core/ADRs/README.md`; `script-execution-allowlist.txt` (CONDITIONAL row only) |
-| #9257 | adds an ADR-244; `core/ADRs/README.md` |
+| #9260 | adds a record on ADR slot 244; `core/ADRs/README.md` |
+| #9259 | adds a record on ADR slot 244; `core/ADRs/README.md`; `script-execution-allowlist.txt` (CONDITIONAL row only) |
+| #9257 | adds a record on ADR slot 244; `core/ADRs/README.md` |
 | #9258 | none |
 
 `core/ADRs/README.md` is append-pattern: each release adds its own entry.
@@ -212,10 +212,10 @@ No stage skips. Every card has a functional limb.
 
 | Slug | PR | Head SHA | Bump-class | Carried label | Recomputed next-free | EDITSET ∩ FCM |
 |---|---|---|---|---|---|---|
-| `one-resolver-and-release-tool-routing` | #9260 | `776d44242` | minor | token form (no number carried) | v6.01 | `core/ADRs/README.md`; ADR-244 slot |
-| `in-repo-home-is-guarded` | #9259 | `d879ebfbd` | minor | v5.15 (stale) | v6.01 | `core/ADRs/README.md`; ADR-244 slot; `script-execution-allowlist.txt` (CONDITIONAL) |
+| `one-resolver-and-release-tool-routing` | #9260 | `776d44242` | minor | token form (no number carried) | v6.01 | `core/ADRs/README.md`; ADR slot 244 |
+| `in-repo-home-is-guarded` | #9259 | `d879ebfbd` | minor | v5.15 (stale) | v6.01 | `core/ADRs/README.md`; ADR slot 244; `script-execution-allowlist.txt` (CONDITIONAL) |
 | `worktree-sessions-reach-in-repo-homes` | #9258 | `c34b06eab` | minor | v5.15 (stale) | v6.01 | — |
-| `fs-boundary-judges-every-listed-verb-operand` | #9257 | `7b2e2e279` | minor | v5.15 (stale) | v6.01 | `core/ADRs/README.md`; ADR-244 slot |
+| `fs-boundary-judges-every-listed-verb-operand` | #9257 | `7b2e2e279` | minor | v5.15 (stale) | v6.01 | `core/ADRs/README.md`; ADR slot 244 |
 
 This roster is a pinned measurement and carries no verdict. Stage 9 § A6.6 re-measures it.
 
@@ -330,7 +330,7 @@ Transcribed once from the reconciliation addendum (part 1/3, § 2), which merged
 | **R1** | scope (carried, hub D-1.3) | #9281 fires G3-12's five-file limb. It is kept as one because the five files are the delivery limbs of one atomic Tier-2 reopening | Carried as recorded. R2 supersedes its size premise | CHEAP · HIGH |
 | **R2** | **scope: Tier 2 [SCOPE CHANGE] for the hub** | **#9281 counts 17 surfaces by search, which is XL** (see the size record). The bundle reads 28 raw / **36 effective** against the Override's 26, and XL fires G2-10/G3-09/G3-12 (`size:XL`) | **Hub decides; this plan does not.** The class turns on one open design choice, renaming the count-bearing heading. Keeping `(×19)` violates AC4, and the rubric counts the largest open option, so 17 stands (XL); without the ADR-018/040 pair it would be 15 (L). Options for the hub: (A) a second keep-as-one Override, (B) split the roster cascade and anchor repair into its own card (a membership change), (C) reject the recount with a stated reason | MODERATE (a split) / CHEAP (an Override) · MEDIUM (the seeds are `[CALIBRATE-AFTER-3]`; XL sits one surface over the floor) |
 | R3 | dependency (soft) | Landing order with entity-key-and-referential-contract. If #5847 lands first, its 18 → 19 fixes become this release's 19 → 20 targets, and the "×18" heading falls to this release. If #5843 lands first, the dual-key and `TAG` rows fall to this release | Stage 9 A6.5 re-check. C2-3's conditional wording. CIAC-1 covers the cycle | MODERATE · HIGH |
-| R4 | contention (version + ADR slot) | Three siblings hold ADR-244, and four siblings compute v6.01. This release is most likely to merge after them | ADR: `renumber-adr.py` reconciles at merge (a DUPLICATE is the cheap failure); cite as `{{ADR:<slug>}}` until the A.5.7e stamp. Version: re-verify at Commit 0 and again at the Stage-12 atomic claim | CHEAP · HIGH |
+| R4 | contention (version + ADR slot) | Three siblings hold ADR slot 244, and four siblings compute v6.01. This release is most likely to merge after them | ADR: `renumber-adr.py` reconciles at merge (a DUPLICATE is the cheap failure); cite as `{{ADR:<slug>}}` until the A.5.7e stamp. Version: re-verify at Commit 0 and again at the Stage-12 atomic claim | CHEAP · HIGH |
 | R5 | integration | R6 needs a literal `ADR-NNN` on ADR-058's `superseded_by:`, while ADR-181 defers the number to the stamp. The R6 grammar rule will flag a token until the stamp (the durability lint is warn-mode). It is unverified whether `--stamp` rewrites a token inside frontmatter | Stage 5 question S5-Q3. Grade #9280 AC-3's R6 limb after the stamp | MODERATE · MEDIUM |
 | R6 | execution (skill) | The cascade edits `ppm-agent/SKILL.md`, which brings a sanctioned session, a `version:` per `version-field-semantics.md`, and a package rebuild (Check 7, a CI gate with no path filter) | Mode A session in W1. Run `build-skill-packages.sh` in the same slice | CHEAP · HIGH |
 | R7 | execution (parser) | Check 54 (`check-ownership-collision.py`) and its teeth suite parse § 6. A Maintains cell with `/` or `,` escalates I1 | One named maintainer in the Organization row. Stage 7 runs the primitive and the suite | CHEAP · HIGH |
@@ -479,6 +479,7 @@ The #9280 AC-3 row is re-bound at Commit 0 to the clause label and the timing cl
 | DEV-1 | 6 (Commit 0) | #9280 AC-3's verification row is re-bound to the criterion as amended after Stage 4: the clause label `(Decision item 2 one-representation clause)` and the timing clause (D-REC3). The method greps ADR-058 for the label instead of the bare field name, and the reader-graded limb names the Stage-7 stamped-copy proof and the Stage-12 re-check. AC-Binding requires the bound row to move with its criterion | Collective Review; D-REC3; the addendum's R0-10 |
 | DEV-2 | 6 (Commit 0) | The File Change Matrix is the Stage-5 refined set, not the Stage-4 rows: #9280 gains ADR-179 (D-CR1) and ADR-179 leaves the NOT EDITED list; #9281's four conditional rows are promoted (classified live) and `entity-lifecycle-protocol.md` and the `health-check` package are added; #9282's rows are the named templates, their sidecars and the lifecycle-matrix rows | the three Stage-5 designs; the addendum |
 | DEV-3 | 6 (W0) | A2 decomposition container: the PR-body checklist (W0's four doc-only slices plus the sync, plan-update and verification rows). No sub-issues are created | `stage-06-engineering.md` A2 predicate |
+| DEV-4 | 6 (W0) | The Stage-4 text transcribed into § Contention Map, § In-Flight Release Roster and § Risk Register named the sibling releases' records in the ADR-number token form. Those mentions now read "ADR slot 244", because a merge-time renumber of this release's record sweeps the ADR-number token in every branch-diff file outside a Deviation Log or renumber log, and would otherwise rewrite a statement about a sibling's record into a false one. The W0 evidence row names this branch's claim the same way. Meaning is unchanged | ADR-181 (citations bind at the claim); the renumbering tool's region classifier |
 
 ## Verification Evidence
 
@@ -500,11 +501,12 @@ The #9280 AC-3 row is re-bound at Commit 0 to the clause label and the timing cl
 | AC-5 | the five concept headings in `docs/organizations.md` | 5 of 5 |
 | Durability lint | `check-adr-durability.py --root . --diff-base origin/main --files` the new record, ADR-058, ADR-179 | 2 rows, both R6 and both expected before the stamp: the token entry does not match the number grammar, and so the reciprocal reads absent. No other rule fires. The lint's own count, SHA and identity-issue regexes read 0 on the new record (controls: "the 44 skills" and a SHA fire) |
 | Stamp dry run | `renumber-adr.py --stamp` (no `--apply`) | would stamp 2 tokens in ADR-058, 1 in ADR-179, 3 in this file; 0 refusals once the record exists |
-| ADR numbering | `renumber-adr.py --detect`; `check-adr-numbers.py` | ANCHOR 243, claim `ADR-244` (branch claim; sibling releases hold branch claims on the same slot); integrity PASS, contiguous, no duplicates |
+| ADR numbering | `renumber-adr.py --detect`; `check-adr-numbers.py` | ANCHOR 243; this branch's claim is on slot 244 (a branch claim, detection-only; sibling releases hold branch claims on the same slot); integrity PASS, contiguous, no duplicates |
 | Concept page | the R0-18 greps and the CIAC-3 grep | `owner_org_id` 1; "Only a shared page", "Every Strategic Initiative is neutral", "An organization is not a level", "may cite a neutral record", "Unassigned is not neutral" 1 each; no placeholder, no hash-number, no deferred-framing word (control `docs/INSTALL.md` 1); the page equals the addendum's literal byte for byte with the record's number bound |
 | Links | `check-doc-links.py` over the seven changed markdown files with `--require-targets`; `check-release-links.py` with anchors and the plan-depth lint | 0 findings; self-tests pass; every relative link target resolved by hand |
 | Close keywords | `check-commit-close-keywords.py --base origin/main --head HEAD` before each push | CLEAN at every push |
 
+- **`deploy.sh --check` (Check 14):** not run for W0. Check 14's declared scan scope (the governance, disciplines, schemas, standards, specs and rules corpora, the two release reference trees, `OPERATIONS.md` and skill `SKILL.md` files) contains none of W0's files; the same link primitive ran over W0's changed files instead (§ Links above). The release-wide `deploy.sh --check` row (Check 7 package freshness, Check 54) bears on W1's skill and entity-model edits and runs at Stage 7.
 - **ADR index:** N/A — this release adds no record under `release/ADRs/`. The core ADR README is curated, with no projector; its entry is hand-added.
 - **Sync (C3):** N/A — #9280 touches no deployed copy (no `core/rules/` file, no skill file).
 - **Runtime suite:** the no-match row of the runtime-suite selection map (ADR, docs and plan text only), so `suite-skip`. The event is not emitted by this spoke: the pipeline event log lives in the operator-instance tree, which the Stage-6 sub-task forbids this spoke to touch.
