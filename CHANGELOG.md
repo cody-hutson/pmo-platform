@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.00] - 2026-11-30
+
+Portfolio-level reports now cover one portfolio each: a project shows up only in the portfolio it names, and each portfolio has its own folder.
+
+[Full notes](release/releases/notes/v6.00_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.00)
+
 ## [v5.15] - 2026-11-28
 
 A card's body now holds its current scope: the parts that say what it asks for are edited in place, and what was observed is never rewritten.

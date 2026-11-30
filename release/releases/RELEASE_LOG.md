@@ -278,7 +278,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v5.13 | superseded-pr-runs-cancelled | #8440, #9007 | #9026 | `f5df15cdc3000068c475487f21032c4e7e85c7bb` | `v5.13` | VERIFIED | 2026-11-17 |
 | v5.14 | script-guard-refuses-only-what-executes | #8490, #8548, #8326, #8493, #8327 | #9093 | `d8814512bf4612d330ef23132316d9b536fef312` | `v5.14` | VERIFIED | 2026-11-22 |
 | v5.15 | issue-body-is-the-scope-of-record | #7970 | #9201 | `7499df9f74d5089d46f358956efb43104ef5787e` | `v5.15` | VERIFIED | 2026-11-28 |
-| v6.00 | rollups-select-projects-by-portfolio | #8478 | #9246 | `f4ff76ff88e452c6f5f4096a698d9e60b3ffe586` | `v6.00` | DEPLOYED | 2026-11-28 |
+| v6.00 | rollups-select-projects-by-portfolio | #8478 | #9246 | `f4ff76ff88e452c6f5f4096a698d9e60b3ffe586` | `v6.00` | VERIFIED | 2026-11-28 |
 
 #### Deployment Log v6.00
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of seven skills, their seven packages and the rules mirror are complete.** Each was read back. Two items are outside this deploy and are owed operator-side (item 4). Paths are repository-relative.
@@ -331,7 +331,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** 5h9m — (T_GO=2026-11-28T17:54:02Z; T_DEPLOY=2026-11-28T23:03:46Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.00` read with this row in place.
+**Velocity:** planned 16 pts / delivered 16 pts (1.00); files-changed 93; allocation 16/0/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp and the release-stamped deploy of seven skills, seven packages and the rules mirror are complete and read back; the charter recompose and the operations handoff are owed operator-side (item 4).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 18/18 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.00
+
+**Synthesized at:** 2026-11-30T01:02:59Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.00`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-11-29T20:15:20Z`
+
+**Surprise:** five skills restated the active Portfolio record count in prose, and Stage 7 took five passes to align them
+**Would-change:** give the prose surfaces one deterministic served-portfolio resolver first
+**Watch-for:** a root composed file beside an active Portfolio record stops each portfolio surface
 
 #### Deployment Log v5.15
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped rules-mirror deploy are complete.** Each was read back. The release has no other deployment item: its plan's Operational Deployment Manifest is N/A. Paths are repository-relative.
