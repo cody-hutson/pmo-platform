@@ -160,6 +160,7 @@ ADR-240 (`superseded-run-cancellation-convention`) → **ADR-241** by `release/t
 ADR-242 (`portfolio-scoped-selection`) → **ADR-243** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
 ADR-242 (`fs-boundary-second-pass-reads-skipped-operands`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
 ADR-242 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
+ADR-244 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-245** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
