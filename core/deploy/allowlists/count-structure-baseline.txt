@@ -56,7 +56,7 @@ core/ADRs/ADR-101-finops-store-frozen-kind-versioning-exemption.md	cfcede59439c1
 # over-match, read at the site: "For item 5's open choice" names Decision item NUMBER 5 of the founding
 # organization-boundary record, an identifier numeral. The four bullets beneath it are the four rejected
 # alternatives for that one open choice. The probe reads the 5 as a count of the list; nothing here counts.
-core/ADRs/ADR-244-organization-boundary.md	72f2ea887df358a6	over-match:item-5-is-a-decision-number-not-a-count
+core/ADRs/ADR-245-organization-boundary.md	72f2ea887df358a6	over-match:item-5-is-a-decision-number-not-a-count
 core/artifact-workflow-protocol.md	0c53daff33101cea	pre-existing:table
 core/disciplines/applicability-framework.md	10bf38915768be0c	pre-existing:table
 core/disciplines/applicability-framework.md	7066fb2d5953ae63	pre-existing:list

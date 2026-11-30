@@ -1,5 +1,5 @@
 ---
-title: ADR-244 — The owning organization is the partition for shared records and session context
+title: ADR-245 — The owning organization is the partition for shared records and session context
 status: Proposed
 date: 2026-11-29
 release: organization-boundary-founded
@@ -13,13 +13,15 @@ source_observations:
 supersedes: ADR-058 in-part (Decision item 2 one-representation clause)
 ---
 
-# ADR-244 — The owning organization is the partition for shared records and session context
+# ADR-245 — The owning organization is the partition for shared records and session context
 
 ## Status
 
 **Proposed.** Ratification is the workspace owner's at this release's Stage 13 close, and it is recorded in this file's frontmatter `status:` field, where it must be verified. Two records this one depends on must read Accepted first: the portfolio-selection decision (ADR-243), which this record extends one tier, and the partial-supersession carrier (ADR-172), which carries the edge to ADR-058. If either still reads Proposed at the close, this record stays Proposed and the hold is recorded.
 
 **Numbering provenance.** Claimed as **244** against an anchor of **243** on `origin/main`, read from `release/tools/renumber-adr.py --detect` immediately before this file was created. A branch claim is detection-only and never binds; at authoring, sibling releases in flight held branch claims on the same slot. Whichever merges later is moved by the renumbering tool at merge time, which appends one provenance note per hop. Citations from other branch-authored artifacts use this record's slug as a citation token until the Stage-12 stamp binds the number.
+
+**Numbering provenance — `244 → 245`.** Held **ADR-244** branch-local; renumbered to **ADR-245** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 244. In-release citations that read "ADR-244" denote this record.
 
 ## Context
 

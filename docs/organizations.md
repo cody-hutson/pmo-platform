@@ -63,7 +63,7 @@ The platform ships the boundary's data contract: the Organization record, the ow
 
 ## Related
 
-- [The organization-boundary decision record](../core/ADRs/ADR-244-organization-boundary.md)
+- [The organization-boundary decision record](../core/ADRs/ADR-245-organization-boundary.md)
 - [The entity schema](../core/schemas/entity-field-schemas.md) — the Organization record, the owner key and the crossing rule
 - [The frontmatter schema](../core/schemas/frontmatter-schema.md) — the shared-page class and its owner key
 - [The entity model](../core/disciplines/project-entity-model.md) — the entity roster and the Vendor definition
