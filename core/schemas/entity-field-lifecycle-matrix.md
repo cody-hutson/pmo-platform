@@ -61,7 +61,7 @@ Per entity, the columns are: **`create`** (the §5 creator's write) **+ one colu
 | `actual_date` | — | — | **A** (G8 stamp on completion) | — | automation |
 | `lifecycle_state` | **C** (=`planned`) | **U** | **U** | **U** | maintainer |
 
-The matrix structure is therefore: per-entity blocks, each = field-rows × (`create` + Axis-1-transition) columns, cells drawn from `{C, R, U, A, L, Ap, —}`. The column headers **are** the W0 transition edges. The `Owner` column names which §5/§6 role legitimately holds the post-create write authority (creator only at `create`; maintainer thereafter — see §3 CW-BASE); `automation` denotes a G8-owned `A` cell.
+The matrix structure is therefore: per-entity blocks, each = field-rows × (`create` + Axis-1-transition) columns, cells drawn from `{C, R, U, A, L, Ap, —}`. The column headers **are** the W0 transition edges. The `Owner` column names which §5/§6 role legitimately holds the post-create write authority (creator only at `create`; maintainer thereafter — see §3 CW-BASE); `automation` denotes a G8-owned `A` cell. `migration harness` denotes the organization-boundary writer delivered by `organization-data-adopts-safely`. Every owner-key write goes through it, and so does every post-create write to an Organization record, including those an add-organization run or a two-act move between organizations makes. It writes `A` cells: it is neither an agent nor a G8 hook, and CW-BASE treats it as automation (§3.1), so no agent writes a cell it holds. It fills the Organization row's §6 Maintains cell because every row there names its post-create writer.
 
 **Reading rule.** Only the discriminating entity-specific fields + `lifecycle_state` are surfaced per block (the §3.0 Core-field house style of `entity-field-schemas.md`). `lifecycle_state` is the Axis-1 state itself: `C` at create (entry state), `U` by the maintainer at each transition. Fields not listed inherit the default "creator writes at `create`, maintainer may `U` post-create, `L` once a Baselined entity is locked."
 
@@ -96,6 +96,8 @@ Every field whose §5 creator ≠ maintainer is a conflict candidate. The regist
 | **CW-4** | `Decision.decision_statement` | tracker-manager (maintainer) vs operator | **nobody** (CW-BASE: `L` immutable post-accept) | tracker-manager refuses the write; surfaces a correction-protocol recommendation |
 | **CW-5** | `Decision.rationale` | ppm-agent vs tracker-manager (multi-writer log) | **both** (CW-LADDER rung 3: `Ap` append) | neither overwrites; each appends an attributed entry |
 | **CW-6** | `Plan.version` | artifact-generator (creator) vs ppm-agent (maintainer) | **nobody once `approved`** (CW-BASE: `L` on a Baselined record); a new version is a new Plan via `SUPERSEDES` | writer issues a superseding Plan, not an in-place edit |
+| **CW-7** | `*.owner_org_id` (Person, System, Vendor, Portfolio, Project) | the §5 creator or maintainer vs the migration harness | **migration harness** (an `A` cell in every column — CW-BASE's automation clause) | the agent refuses the write. The migration harness writes the key at create, or once at adoption onto a record created before the key existed — including a record created earlier in the same run, as when an add-organization run writes the operator's Person unkeyed before its Organization. When a fallback-keyed Project joins a keyed Portfolio, the migration harness clears the Project's key in the same act (V-PRJ-12). When the migration harness keys a Portfolio, it clears in the same act each member Project's fallback key that names the same organization (§3.0d of `entity-field-schemas.md` — the same `SUPERSEDES` chain head); a member Project whose fallback key names a different organization stops the act, because clearing that key would move the project between organizations. Moving work between organizations is the migration harness's two-act move, never an edit of the key |
+| **CW-8** | every field `org(record)` derives an owner through (`entity-field-schemas.md` §3.0d's table) | the §5 maintainer vs the migration harness | **§5 maintainer** for an edit that leaves the record's derived organization unchanged; **migration harness** for one that changes it, at two or more organizations | an agent whose write would change the record's derived organization refuses it and surfaces the move; the migration harness performs it as its two-act move, never as an edit of the anchor alone. At zero or one organization the edit stays the maintainer's |
 
 > **General rule for unlisted disputed fields.** Apply CW-BASE first (maintainer wins post-create); if the field is multi-writer accreting (`Ap`), apply CW-LADDER rung 3 (both land); if the field is `L` on a Baselined entity, no agent wins (correction protocol only). The register grows by adding a row, not by re-deriving the rule.
 
@@ -163,6 +165,7 @@ One table per entity. Columns = `create` + the entity's Axis-1 transition edges 
 | `project_owner` | **C** | U | L | maintainer |
 | `status` | **C** (=`ACTIVE`) | **U** | **U** | maintainer |
 | `delivery_approach` | **C** | L | L | creator |
+| `owner_org_id` (fallback) | ⚪ A | A | A | migration harness |
 | `lifecycle_state` | **C** (=`ACTIVE`) | **U** | **U** | maintainer |
 
 #### 6.2 Milestone (MIL) — `planned → in-progress → completed | cancelled`
@@ -268,6 +271,7 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 | `person_id` | **C** | L | creator (global identity anchor) |
 | `primary_role` | **C** | U | maintainer |
 | `email` | ⚪ C | U | maintainer |
+| `owner_org_id` | ⚪ A | A | migration harness |
 | `lifecycle_state` | **C** (=`active`) | **U** | maintainer |
 
 #### 6.11 System (SYS) — `active → deprecated → retired`
@@ -278,6 +282,7 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 | `system_name` | **C** | U | L | owner |
 | `system_id` | **C** | L | L | owner |
 | `system_owner_person_id` | ⚪ C | U | L | owner |
+| `owner_org_id` | ⚪ A | A | A | migration harness |
 | `lifecycle_state` | **C** (=`active`) | **U** | **U** | owner |
 
 #### 6.12 Vendor (VEN) — `active → inactive`
@@ -289,6 +294,7 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 | `vendor_id` | **C** | L | owner |
 | `vendor_category` | ⚪ C | U | owner |
 | `primary_contact_person_id` | ⚪ C | U | owner |
+| `owner_org_id` | ⚪ A | A | migration harness |
 | `lifecycle_state` | **C** (=`active`) | **U** | owner |
 
 ### Portfolio-level entities (live in `projects/_config/`)
@@ -301,6 +307,7 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 | `portfolio_name` | **C** | L | owner |
 | `portfolio_id` | **C** | L | owner |
 | `portfolio_owner` | **C** | U | owner |
+| `owner_org_id` | ⚪ A | A | migration harness |
 | `lifecycle_state` | **C** (=`active`) | **U** | owner |
 
 #### 6.14 Program (PROG) — `active → closing → closed`
@@ -360,6 +367,24 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 | `lifecycle_state` | **C** (=`backlog`) | **U** | **U** | **U** | **U** | **U** | maintainer |
 
 > The C2 type-pack layer projects methodology labels onto this base machine and MAY add type-scoped sub-states over it ([`project-entity-model.md` §4 entity 18](../disciplines/project-entity-model.md)). Those projected/extended transitions inherit the same access cells: maintainer owns post-create writes; create-time supply is the creator's.
+
+### Organization-tier entity (live in `projects/_config/`)
+
+#### 6.20 Organization (ORG) — `active → closed → archived` · reopen `closed → active`
+*Create-time supply → §5 · creator add-organization tool · maintainer `migration harness`, which writes as automation (§2), so every post-create cell it holds is `A`*
+
+| Field | create | →closed | →archived | →active (reopen) | Owner |
+|---|---|---|---|---|---|
+| `organization_name` | **C** | A | L | A | migration harness |
+| `organization_id` | **C** | L | L | L | creator (never renamed) |
+| `relationship` | **C** | L | L | A | migration harness |
+| `operator_person_id` | **C** | L | L | L | creator |
+| `start_date` | ⚪ C | L | L | L | creator |
+| `end_date` | — | **A** | L | A | migration harness |
+| `owned_paths` | ⚪ C | A | L | A | migration harness |
+| `protection` | ⚪ C (at least one entry for an `employer` or `client` — V-ORG-08) | A | A | A | migration harness (never locked — a closed or archived organization stays in the protection union) |
+| `policy` | ⚪ C | A | L | A | migration harness |
+| `lifecycle_state` | **C** (=`active`) | **A** | **A** | **A** | migration harness |
 
 ---
 

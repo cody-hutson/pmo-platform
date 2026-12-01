@@ -221,7 +221,7 @@ Both procedures are **EXPENSIVE / operator-gated**: the operational tree carries
 
 ## 6. References
 
-- **[project-entity-model.md](../disciplines/project-entity-model.md)** — the 19-entity model, the data-vs-file boundary axiom, and the Storage-Location Map that `MM-1` reads.
+- **[project-entity-model.md](../disciplines/project-entity-model.md)** — the 20-entity model, the data-vs-file boundary axiom, and the Storage-Location Map that `MM-1` reads.
 - **[entity-field-schemas.md](../schemas/entity-field-schemas.md)** — the per-entity validation rules whose intra-record presence level supplies `MM-2`'s required-field set at the entity grain.
 - **[frontmatter-schema.md](../schemas/frontmatter-schema.md)** — the file-level metadata contract: the required-field column, and the additive-union `folder` migration window D3 backstops.
 - **[health-check-specification.md](../specs/health-check-specification.md)** — the document-ecosystem check inventory: the Frontmatter Completeness definition `MM-2` consumes, the run-count escalation form `N = 2` generalizes, and the status-band triple § 4.5 reuses.

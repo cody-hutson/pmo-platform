@@ -9,8 +9,11 @@ owning_agent: ppm-agent
 created_date: {{CREATION_DATE}}          # ISO YYYY-MM-DD, ≤ today (V-VEN-05)
 vendor_name: {{VENDOR_NAME}}
 vendor_id: {{VENDOR_ID}}                 # unique within the cross-project-shared tier
-vendor_category: {{VENDOR_CATEGORY}}     # optional
+# optional — reserved party kinds vendor · client · partner (entity-field-schemas.md §3.12 V-VEN-06); any other value, except a case or plural variant of those three, is a free category
+vendor_category: {{VENDOR_CATEGORY}}
 primary_contact_person_id: {{CONTACT_PERSON_ID}}   # optional → Person.person_id (V-VEN-03 / X-21, WARN-HEALTH); omit if none
+# owner key → Organization.organization_id (entity-field-schemas.md §3.0d) — written by the migration harness only, never by hand or by a creator skill; never neutral
+owner_org_id:
 ---
 # {{VENDOR_NAME}}
 

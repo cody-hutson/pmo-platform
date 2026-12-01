@@ -13,7 +13,7 @@ consumers: the G8 entity-lifecycle-automation layer; entity-field-lifecycle-matr
 **Introduced:** v2.20 `13-field-lifecycle-and-cmdb-automation` — initiative project-data-architecture (the L3 G8 entity-lifecycle-automation layer)
 **Establishing issue:** the project-scoped entity-lifecycle transition protocol work item.
 **Architectural basis:** the Two-Axis Entity Lifecycle ADR (RATIFIED). G1 (`core/disciplines/project-entity-model.md`) froze *what* entities + Axis-1 machines exist; G2 (`core/schemas/entity-field-schemas.md`) froze *how* fields validate. **Neither says who triggers which transition, on what evidence, with what side-effect, and what is forbidden — that is this protocol.**
-**Co-lock:** the shared+portfolio tier (entities 10–17) is the format-identical companion `core/standards/entity-lifecycle-protocol-shared-portfolio.md` (its own establishing work item). Both docs use the identical 5-column transition-table format defined in §2.
+**Co-lock:** the shared+portfolio tier (entities 10–17 and 20) is the format-identical companion `core/standards/entity-lifecycle-protocol-shared-portfolio.md` (its own establishing work item). Both docs use the identical 5-column transition-table format defined in §2.
 
 ---
 
@@ -21,7 +21,7 @@ consumers: the G8 entity-lifecycle-automation layer; entity-field-lifecycle-matr
 
 This protocol states, **per project-scoped entity, who triggers which Axis-1 transition on what evidence with what side-effect, and what is forbidden.** It transcribes (does **NOT** redesign) the FROZEN Axis-1 machines in `core/disciplines/project-entity-model.md §4`. State sets are **verbatim**; any change requires reopening the establishing issue via a Tier-2 SCOPE CHANGE per the Inter-Stage Feedback Protocol.
 
-**Scope — 10 project-scoped entities** (`project-entity-model.md §7` tier-1): Project (entity 1), Milestone (entity 2), Workstream (entity 3), Plan (entity 4), Decision (entity 5), RAID Item (entity 6), Meeting (entity 7), Resource (entity 8), Artifact (entity 9), and Work Item (entity 18). The shared+portfolio tier (entities 10–17) is the sibling doc.
+**Scope — 10 project-scoped entities** (`project-entity-model.md §7` tier-1): Project (entity 1), Milestone (entity 2), Workstream (entity 3), Plan (entity 4), Decision (entity 5), RAID Item (entity 6), Meeting (entity 7), Resource (entity 8), Artifact (entity 9), and Work Item (entity 18). The shared+portfolio tier (entities 10–17 and 20) is the sibling doc.
 
 **This is transcription, not design.** Every state set is copied verbatim from `project-entity-model.md §4` Axis-1 lines; every triggering agent from §6 the owning-agent matrix; every cascade from §5.1 the directed chains. No new or aliased states — that would breach the entity-model freeze and the `lifecycle-states-canonical.md §5` collision map.
 

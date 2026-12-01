@@ -22,7 +22,7 @@ The platform has rich *per-domain* architectures — an operational data model, 
 | **Flow / escalation path** | How work/state moves along the chain — a **link** to the authoritative flow (an entity relationship chain, a five-function-spine flow, a skill-mode sequence, or a lifecycle model). |
 | **Holding gate / check** | The gate/check that holds new work against the chain — a **link** to the guardrail, gate spec, tracker tier, or Document-Tier rule. `[ASSUMPTION – CONFIRM]` marks a cell not yet defined. |
 
-Entities are named as they appear in [`project-entity-model.md`](project-entity-model.md) §4 — the canonical **19-entity** model (§4 definitions · §5.1 the 21 directed chains, referenced below as `chain N` · §6 owning-agent matrix). The named entity is the durable key; the shipped model is the single authority for its number and fields.
+Entities are named as they appear in [`project-entity-model.md`](project-entity-model.md) §4 — the canonical **20-entity** model (§4 definitions · §5.1 the 24 directed chains, referenced below as `chain N` · §6 owning-agent matrix). The named entity is the durable key; the shipped model is the single authority for its number and fields.
 
 ## The index
 
@@ -57,7 +57,7 @@ The sources this index joins — referenced, not restated: each linked home keep
 
 | Source | The facet it owns in this index | Reference form |
 |---|---|---|
-| #160 — operational data-architecture epic | The **establishing epic** for the operational data model. The governing data model is the shipped [`project-entity-model.md`](project-entity-model.md) (**19 entities** — the current frozen roster); it is cited as origin only, and its older body count is not restated here (the shipped model is the sole count authority). | issue-ref + link to the shipped model |
+| #160 — operational data-architecture epic | The **establishing epic** for the operational data model. The governing data model is the shipped [`project-entity-model.md`](project-entity-model.md) (**20 entities** — the current frozen roster); it is cited as origin only, and its older body count is not restated here (the shipped model is the sole count authority). | issue-ref + link to the shipped model |
 | [`five-function-spine-and-process-flows.md`](five-function-spine-and-process-flows.md) | The **release-flow half (World A)** — the 13 stages × 5 functions + 10 cross-cutting flows. This index is its operational-chain analog (World B). | markdown link (resolves) |
 | #410 — Skills Architecture epic | The **agent / role layer** that staffs every chain (who acts); shipped homes [`architecture-evaluative-lens.md`](architecture-evaluative-lens.md) and [`operating-model.md`](operating-model.md). | issue-ref + link to the shipped homes |
 | #365 — Knowledge Architecture epic | The **K1–K5 knowledge layer** every chain's governance draws on; shipped home [`knowledge-architecture.md`](knowledge-architecture.md). | issue-ref + link to the shipped home |

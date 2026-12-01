@@ -795,7 +795,7 @@ jobs:
         # enforcing nothing. The primitive's own --self-test does not close that: it
         # asserts I1-fires / I3-fires against three-row fixtures written inline in
         # its own source, which shows the predicate compiles, never that it fires on
-        # the real 19-entity owning-agent matrix. This suite runs every arm against
+        # the real owning-agent matrix. This suite runs every arm against
         # COPIES of the live corpus with one mutation each: specificity arms require
         # the unmutated corpus to exit 0, sensitivity arms require exit 1 AND that
         # the output names the invariant, the declaring skill, the entity, and the
