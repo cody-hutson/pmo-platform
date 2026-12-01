@@ -280,7 +280,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v5.15 | issue-body-is-the-scope-of-record | #7970 | #9201 | `7499df9f74d5089d46f358956efb43104ef5787e` | `v5.15` | VERIFIED | 2026-11-28 |
 | v6.00 | rollups-select-projects-by-portfolio | #8478 | #9246 | `f4ff76ff88e452c6f5f4096a698d9e60b3ffe586` | `v6.00` | VERIFIED | 2026-11-28 |
 | v6.01 | fs-boundary-judges-every-listed-verb-operand | #8547 | #9257 | `4e555029fca1bcf88e321a0b066f70f0a40e38c5` | `v6.01` | DEPLOYED | 2026-11-30 |
-| v6.02 | organization-boundary-founded | #9280, #9281, #9282 | #9331 | `c3ae8aa2aa9fc2bf88df02a2b61771ce2e10a22a` | `v6.02` | DEPLOYED | 2026-12-01 |
+| v6.02 | organization-boundary-founded | #9280, #9281, #9282 | #9331 | `c3ae8aa2aa9fc2bf88df02a2b61771ce2e10a22a` | `v6.02` | VERIFIED | 2026-12-01 |
 
 #### Deployment Log v6.02
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of two skills, their two packages and the rules mirror are complete.** Each was read back. One composition-surface propagation is outside this deploy and is owed (item 4). Paths are repository-relative.
@@ -333,7 +333,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** 15h0m — (T_GO=2026-11-30T14:23:21Z; T_DEPLOY=2026-12-01T05:23:40Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.02` read with this row in place.
+**Velocity:** planned 28 pts / delivered 28 pts (1.00); files-changed 41; allocation 24/4/0 pts (feature/debt/protocol-slack); class cross-cutting; mechanism: compute-release-velocity.sh
 **Result:** PARTIAL — the merge, the version claim, the plan stamp and the release-stamped deploy of two skills, two packages and the rules mirror are complete and read back; the composition-surface propagation of one allowlist comment line is owed (item 4).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 38/38 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.02
+
+**Synthesized at:** 2026-12-01T10:10:47Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.02`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-01T09:55:25Z`
+
+**Surprise:** the claim adapter read the sibling's pushed v6.01 tag as an orphan, since it takes the frontier major from published Releases, and held this merge about 12.5h
+**Would-change:** take the frontier major from origin tags
+**Watch-for:** a second claim in a new major before its first Release publishes
 
 #### Deployment Log v6.01
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped rules-mirror deploy are complete.** Each was read back. The hook-bundle refresh that carries the changed guard to the deployed tree is owed operator-side (item 4). Paths are repository-relative.
