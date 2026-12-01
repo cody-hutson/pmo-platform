@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.02] - 2026-12-01
+
+Shared records can now name the organization that owns them, an Organization record exists, and one-organization installs see no change.
+
+[Full notes](release/releases/notes/v6.02_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.02)
+
 ## [v6.00] - 2026-11-30
 
 Portfolio-level reports now cover one portfolio each: a project shows up only in the portfolio it names, and each portfolio has its own folder.

@@ -7,6 +7,7 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v6.02 | organization-boundary-founded | 2026-12-01 | — | #9331 | [notes/v6.02_RELEASE_NOTES.md](notes/v6.02_RELEASE_NOTES.md) |
 | v6.00 | rollups-select-projects-by-portfolio | 2026-11-28 | — | #9246 | [notes/v6.00_RELEASE_NOTES.md](notes/v6.00_RELEASE_NOTES.md) |
 | v5.15 | issue-body-is-the-scope-of-record | 2026-11-28 | — | #9201 | [notes/v5.15_RELEASE_NOTES.md](notes/v5.15_RELEASE_NOTES.md) |
 | v5.14 | script-guard-refuses-only-what-executes | 2026-11-22 | — | #9093 | [notes/v5.14_RELEASE_NOTES.md](notes/v5.14_RELEASE_NOTES.md) |
