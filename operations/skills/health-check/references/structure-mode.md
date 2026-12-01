@@ -145,7 +145,7 @@ Completeness (MM-0): 72/100
   MM-1  entities-present      8/9   (89%)   completeness.entities_present
   MM-2  fields-populated     41/45  (91%)   completeness.fields_populated
   MM-3  composed-index      partial (88%)  completeness.composed_index
-Coverage envelope: 9 of 19 entity types in denominator · 10 excluded (not-expected: 0 records, 0 inbound refs)
+Coverage envelope: 9 of 20 entity types in denominator · 11 excluded (not-expected: 0 records, 0 inbound refs)
 [TIER UNPOPULATED: cross-project-shared, portfolio-level] — targets unresolvable by tier, not by record
 ```
 

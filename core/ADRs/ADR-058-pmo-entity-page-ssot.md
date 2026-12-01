@@ -7,6 +7,7 @@ date: 2026-06-30
 release: 21-shared-entity-storage-layout
 deciders: "[operator]"
 tags: [pmo-entity-store, person-id-ssot, compose-not-fork, shared-entity-layout, alias-convention, reversibility-moderate]
+superseded_by: ADR-245 in-part (Decision item 2 one-representation clause)
 ---
 
 # ADR-058 — The `_pmo/` entity page is the SSOT on `person_id`
@@ -61,3 +62,4 @@ The forks: **(1)** does the `_pmo/` page become the SSOT, or is the roster the r
 - **ADR-040** (leadership-owner Person ref) — supplies the leadership-owner refs that resolve against this SSOT; the resolve-by-name + clarification-queue migration pattern Step 2b mirrors.
 - **ADR-060** (PROJECT.md composed index) — same milestone; the composed index wiki-links INTO these entity pages.
 - **ADR-059** (`plan_type` open discriminator) — same milestone; a typed Plan's relationships resolve against these pages.
+- **ADR-245** (the organization boundary) — supersedes in part the one-representation clause of Decision item 2: inside one organization a person is represented once; across organizations the same human is deliberately two records, never linked. Every other clause of this record binds.

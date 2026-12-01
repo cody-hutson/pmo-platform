@@ -13,7 +13,7 @@ consumers: weekly-status-rollup (Section 6 write-back composition); ppm-agent (p
 **Status:** Canonical (Stage 6 Engineering until merged)
 **Owner:** `core/standards/portfolio-writeback-contract.md`
 **Introduced:** release `pda-rollup-and-portfolio` — the G7 project-to-portfolio rollup-contract work item (project-data-architecture initiative, portfolio write-back layer).
-**Architectural basis:** ADR-019 (compose-not-absorb) + the entity-roster freeze in [`../disciplines/project-entity-model.md`](../disciplines/project-entity-model.md) §4 (re-frozen at **19 entities** via ADR-044). The per-project rollup is a **COMPOSED read-surface over existing entities — NOT a roster entity**: the roster is frozen at 19 and this contract adds none. Each contract field READS its source entity and references that authoritative value; no field owns or duplicates one.
+**Architectural basis:** ADR-019 (compose-not-absorb) + the entity-roster freeze in [`../disciplines/project-entity-model.md`](../disciplines/project-entity-model.md) §4 (re-frozen at **20 entities** via ADR-245). The per-project rollup is a **COMPOSED read-surface over existing entities — NOT a roster entity**: the roster is frozen at 20 and this contract adds none. Each contract field READS its source entity and references that authoritative value; no field owns or duplicates one.
 
 ---
 

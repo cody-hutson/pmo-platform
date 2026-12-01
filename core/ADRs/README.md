@@ -159,6 +159,7 @@ ADR-239 (`release-graph-cost-unit`) → **ADR-240** by `release/tools/renumber-a
 ADR-240 (`superseded-run-cancellation-convention`) → **ADR-241** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 240; the record's Status section carries the provenance note.
 ADR-242 (`portfolio-scoped-selection`) → **ADR-243** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
 ADR-242 (`fs-boundary-second-pass-reads-skipped-operands`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
+ADR-244 (`organization-boundary`) → **ADR-245** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
@@ -286,6 +287,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Decision:** What a program reading a *resolved* type-pack kit may rely on is stated as a **three-tier contract partitioned by specification-presence, never by observed enforcement** — a property is guaranteed or specified-but-unenforced because a rule states it, and absent only where no rule states it at all, so a runner shipping or flipping posture re-derives the per-property enforcement column and moves nothing between tiers. What separates the first tier from the second is **what the specification is about**: the first is specified of the kind set a resolution delivers, the second of the declaration behind each resolved kind, and the resolver consults no second-tier key — so the first arrives resolved and the second arrives unconsulted, which is why they are read differently. On any second-tier violation a consumer emits **`NOT-EVALUATED` naming the kind, the key, and the denominator**, and renders no verdict for that kind; the denominator is required rather than advisory, because a caveat emitted for every kind is indistinguishable from a working consumer without it. The absent tier is not read at all. Two placement consequences are recorded rather than absorbed: the rule **extends the producer-side grammar section** rather than opening a consumer-side file, because one boundary in two files that must agree is the duplicate-source pattern that grammar declines by name; and the asymmetric kind-to-label limb is registered as a **second limb of an existing gate-coverage row**, stated as a **zero-instance invariant** rather than as a ratio, after the adversarial review showed the ratio's denominator was the population the probe could reach rather than the population the claim was about.
 **Reversibility:** CHEAP (prose only — a boundary section, one register row extended in place, and this record; nothing mints an identifier, declares a resolution pointer, adds a register row, or changes a validator, pack or fixture, so no runner's behaviour and no gate's denominator depends on it).
 **File:** [ADR-199-consumer-contract-is-tiered-and-unenforced.md](ADR-199-consumer-contract-is-tiered-and-unenforced.md)
+
+### ADR-245 — The owning organization is the partition for shared records and session context
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `organization-boundary-founded` release; ratified at its Stage 13 close).
+**Decision:** Supersedes ADR-058 in part (Decision item 2 one-representation clause) and extends ADR-179 and ADR-243. A new Organization record above Portfolio owns the shared records: Person, System, Vendor, Portfolio and the non-entity shared pages carry `owner_org_id`, and records and pages anchored to a project inherit their owner through `project_id` and never carry a copy. With two or more organizations an unkeyed record is unassigned, not neutral; foreign keys resolve inside their record's organization, and level 0 is the one sanctioned crossing.
+**Reversibility:** MODERATE for the model; CHEAP per tool run; IRREVERSIBLE for disposal once the Trash is emptied.
+**File:** [ADR-245-organization-boundary.md](ADR-245-organization-boundary.md)
 
 ## Automation-governance ADRs
 
