@@ -134,13 +134,15 @@ Preview first with `--dry-run` on the same command.
 
 ### 3.7 Organization data changes — offered, never run
 
-**`update.sh` never changes organization data, and never runs the migration harness, the tool that does.** Your `projects/` tree is outside everything an update touches (§ 2). An organization change — keying your existing records to an organization, for example — is a separate operator act that this procedure offers rather than performs.
+**`update.sh` never changes organization data, and never runs the migration harness or the add-organization tool, the tools that do.** Your `projects/` tree is outside everything an update touches (§ 2). An organization change — keying your existing records to an organization, for example — is a separate operator act that this procedure offers rather than performs.
 
 When you need one, run it yourself with the migration harness: preview it, apply the plan you previewed, and verify it. [organizations.md § Changing live data safely](organizations.md#changing-live-data-safely) is the procedure.
 
+To add an organization or take on a client, run the add-organization tool yourself; [organizations.md § Runbooks](organizations.md#runbooks) walks both.
+
 **Why it is a separate operator act.** A change to your live records should be seen before it is made, and the harness applies only a plan whose preview you confirmed. An update runs without that step, so it is not where such a change belongs.
 
-**Reversibility: CHEAP** per run. Every run keeps a copy of each file it changes and rolls back byte-for-byte.
+**Reversibility: CHEAP** per run. Every run keeps a copy of each file it changes and rolls back byte-for-byte. A rolled-back add-organization run also sets aside the records it created; nothing is deleted.
 
 ---
 

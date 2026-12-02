@@ -4,9 +4,10 @@ single shared corpus-traversal predicate for the deploy-tool family.
 
 This is the ONE place the deploy-tool family parses a doc's frontmatter block,
 so two checks that both reason about "does this doc carry frontmatter, and what
-keys does it carry" can never drift apart. Its eight live consumers, all under
+keys does it carry" can never drift apart. Its ten live consumers, all under
 core/deploy/tools/:
 
+  * add-organization.py — via read_frontmatter();
   * backfill-relationship-edges.py — via read_frontmatter();
   * build-doc-index.py — via read_frontmatter();
   * check-doc-frontmatter.py (Check 50) — via read_frontmatter(), the generalized
@@ -16,6 +17,8 @@ core/deploy/tools/:
   * check-version-anchors.py (Check 18b/18d) — via read_anchor(), which preserves
     that tool's exact 4-status contract;
   * compose-portfolio.py — via read_frontmatter();
+  * migration-harness.py — via read_frontmatter(), frontmatter_end() and
+    is_corpus_path();
   * stamp-node-frontmatter.py — via read_frontmatter(); and
   * _process_catalog.py (the process-catalog tools' shared library) — via
     read_frontmatter(), frontmatter_lines() and frontmatter_end(), by a static
@@ -55,8 +58,8 @@ leave a universal silently asserting the opposite of.
 FROZEN SEMANTICS
 ----------------
 The clauses below state what this module DOES, not what a YAML parser would do.
-They are frozen deliberately: every one of them is a property eight consumers
-already depend on, so changing one changes all eight resolved-value sets at once
+They are frozen deliberately: every one of them is a property ten consumers
+already depend on, so changing one changes all ten resolved-value sets at once
 and silently. Each clause is anchored by a named assertion in _self_test — F-1
 in cases (1), (2) and (5), F-2 / F-3 / F-4 in case (5), F-5 in case (1) — so a
 future well-meaning tightening fails a test rather than shipping. The case
@@ -326,7 +329,7 @@ def _self_test() -> int:
         # F-4 — a "#" in a value is CONTENT. Each value must resolve WHOLE.
         assert keys5["project_id"] == "proj-alpha        # renamed from alpha-2024", (
             "F-4: a trailing '#' comment is part of the value; a strip here "
-            "would change resolved values across all eight consumers at once"
+            "would change resolved values across all ten consumers at once"
         )
         assert keys5["anchor"] == "terminology-glossary.md#term-work-item", (
             "F-4: a heading anchor's '#' has no preceding whitespace and must "
@@ -371,7 +374,7 @@ def _self_test() -> int:
         # F-1 — the two FENCE-BOUNDARY clauses. They are pinned HERE because no
         # other case reaches them: every fixture above either opens with a fence
         # or carries no later fence at all, so a mutation to either boundary
-        # leaves all of them green. Both clauses are properties eight consumers
+        # leaves all of them green. Both clauses are properties ten consumers
         # resolve values under.
         #
         # First arm — frontmatter exists IFF the FIRST line is a fence, HOWEVER

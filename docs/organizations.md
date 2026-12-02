@@ -78,13 +78,51 @@ A run has four steps, and nothing is written before the second:
 
 **One run at a time.** While it applies or rolls back, the harness holds `_config/.migration-harness.lock` in your projects folder, and a second run refuses. The lock does not stop you, an agent or Cowork from editing during a run, so keep other work out of the projects folder while a run applies (see the [concurrency safeguards](../core/disciplines/concurrency-safeguards.md)); verify reports anything that slips through. The harness never removes the lock for you: if a run was interrupted, make sure none is in progress, delete the lock, and roll that run back.
 
-**What it keeps.** Its copies stay beside the files they came from, and its journal, `_config/.migration-harness-journal.jsonl`, records every run. Both stay in your projects folder and never enter the platform repository. A rollback also leaves any record it set aside beside its folder. Delete a run's copies once you no longer need to roll it back.
+**What it keeps.** Its copies stay beside the files they came from, and its journal, `_config/.migration-harness-journal.jsonl`, records every run. Both stay in your projects folder and never enter the platform repository. A rollback also leaves any record it set aside beside the record it came from. Delete a run's copies once you no longer need to roll it back.
 
 **What it refuses.** It does not change an owner key that already names another organization: moving work between organizations is two acts, never a key edit (the lifecycle matrix, CW-7 and CW-8). When it keys a portfolio, it clears, in the same act, each of that portfolio's projects whose own key names the same organization, and it stops if one names a different organization (the entity schema, § 3.0d). It refuses a change that would leave an employer or client organization with no protection entry. It creates only the two records the add-organization tool names, and refuses an owner key, `sponsor` or `sponsor_external` inside a record it creates: keys arrive as their own changes. It moves an initiative's sponsor only while the initiative is proposed or active.
 
+## Runbooks
+
+Both runbooks use the add-organization tool, `core/deploy/tools/add-organization.py`. It reads a spec you write, a small JSON file, and does only what the spec says: nothing the spec leaves out is guessed. It creates records and asks the migration harness for every key, so a run previews, applies, verifies and rolls back the way [Changing live data safely](#changing-live-data-safely) describes. Keep each spec outside every repository, and delete it after a verified apply: it holds your organizations' names. The tool refuses a spec inside the platform repository.
+
+To try a runbook first, copy `core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio` to a folder outside the repository and use that copy as `--root`.
+
+### Add an organization
+
+1. Write a spec naming the organization and your Person record in it:
+
+   ```json
+   {
+     "spec_version": 1,
+     "organizations": [{
+       "organization_id": "org-a",
+       "organization_name": "Organization A",
+       "relationship": "employer",
+       "protection": [{"kind": "name", "value": "Organization A", "confidence": "high"}],
+       "operator_person": {"person_id": "person-org-a-operator", "full_name": "<your name>", "primary_role": "<your role>"}
+     }]
+   }
+   ```
+
+   An employer or client needs at least one `protection` entry. If your Person record already exists, give only its `person_id`.
+2. Preview: `python3 core/deploy/tools/add-organization.py --root <projects folder> --spec <spec file>`. It lists the records it will create and the key it will write, then a plan digest.
+3. Apply: run the same command with `--apply --plan <digest>`. With one organization, no existing record changes, except your own Person record if you named an existing one: it gets its owner key.
+4. Keep the run id it prints. `--rollback <run-id>` undoes the run: keys are restored, and the created records are set aside as `.<name>.rolled-back-<run-id>`, never deleted.
+
+### Take on a client
+
+1. Write a spec that adds the client (for example "Example Client", `relationship: client`) with your Person record in it, and lists your existing organization by id alone (`{"organization_id": "org-a"}`).
+2. Preview once with no `keys`. The preview lists every record that would belong to no organization at two organizations: shared records, and projects whose portfolio carries no key and that carry none of their own.
+3. Add a `keys` map from each listed path (relative to `--root`) to its organization, or to `neutral` for a shared page that belongs to no organization. If any initiative names a sponsor, add `"initiative_sponsor"` with your own name: an initiative belongs to no organization, so it names you as free text. An initiative already completed or cancelled keeps its sponsor: the run lists it, and changing it goes through the operator-gated correction protocol for locked fields (`core/schemas/entity-field-lifecycle-matrix.md`, the `L` cell).
+4. Preview again, check the list is empty, and apply with `--apply --plan <digest>`. The portfolio composer's stop clears once any shared record carries a key, and the run always keys your own Person record.
+5. If you leave a record out, the run keys the rest and lists it. Add it to `keys` and run again; records already keyed are left alone.
+
+The tool records `protection` on the Organization. It does not build the protection list a scan reads; that list is generated from these records.
+
 ## What the boundary does today
 
-The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). No tool in the platform creates an Organization record, and no other surface, write guard or check enforces the rules on this page. The migration harness applies the keying rules to the writes it makes, and refuses a key change that would move a record between organizations; nothing stops a hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
+The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)); apart from it, the composer and the migration harness, no surface, write guard or check enforces the rules on this page. The migration harness applies the keying rules to the writes it makes, and refuses a key change that would move a record between organizations; nothing stops a hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
 
 ## Related
 
