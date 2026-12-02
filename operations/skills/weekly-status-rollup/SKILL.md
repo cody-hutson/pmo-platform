@@ -2,7 +2,7 @@
 name: weekly-status-rollup
 description: >
   Generates a weekly executive status roll-up across all active projects. Covers project health, key risks, decisions made/pending, and upcoming milestones. Writes back updated health indicators to PORTFOLIO.md. Triggers: "generate the weekly roll-up", "weekly status", "SteerCo prep deck", "executive status", "cross-project health summary", "refresh the health indicators".
-version: v6.00
+version: v6.03
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -289,7 +289,7 @@ staleness mechanism lives in the contract; the health-score layer supplies only 
 values. `cross_project_conflicts[]` makes the Cross-Project RAID (S6) and Resource Conflicts (S8)
 sections render deterministically from fields, not agent-synthesized prose.
 
-**Composer exit codes.** Exit 0 is a clean run, including one that excluded rollups outside the served portfolio — its standard-error report line is repeated in the checkpoint below. Exit 1 is contract drift and halts the write-back: a `project_id` or `portfolio_id` that is empty, polluted or misspelled halts every portfolio's run; a malformed contract field halts only the run of the portfolio its rollup belongs to. Exit 2 is a calling or configuration error — a missing or wrong `--portfolio`, a root that is not the projects root, a malformed Portfolio record, a composed `PORTFOLIO.md` that carries a Portfolio record, one `portfolio_id` held in conflicting states, an install with no active Portfolio record whose rollups name two or more portfolios (create the Portfolio records), or `projects/_config/PORTFOLIO.md` still present beside an active Portfolio record (move it into its portfolio's folder). Unassigned, unresolved and held projects are named in the checkpoint, never in the composed body.
+**Composer exit codes.** Exit 0 is a clean run, including one that excluded rollups outside the served portfolio — its standard-error report line is repeated in the checkpoint below. Exit 1 is contract drift and halts the write-back: a `project_id` or `portfolio_id` that is empty, polluted or misspelled halts every portfolio's run; a malformed contract field halts only the run of the portfolio its rollup belongs to. Exit 2 is a calling or configuration error — a missing or wrong `--portfolio`, a root that is not the projects root, a malformed Portfolio or Organization record, a composed `PORTFOLIO.md` that carries a Portfolio or Organization record, one `portfolio_id` held in conflicting states, an install with no active Portfolio record whose rollups name two or more portfolios (create the Portfolio records), an install with two or more organizations whose shared records carry no `owner_org_id` (un-migrated organization data: run the add-organization tool, which creates the Organization records and keys the shared records), or `projects/_config/PORTFOLIO.md` still present beside an active Portfolio record (move it into its portfolio's folder). Unassigned, unresolved and held projects are named in the checkpoint, never in the composed body.
 
 **Portfolio Health Hard-Gate (Rules 1-3) — the right-sized health-scoring layer.** The portfolio
 `Health` summary is governed by a three-rule hard gate applied to the composed output at the
