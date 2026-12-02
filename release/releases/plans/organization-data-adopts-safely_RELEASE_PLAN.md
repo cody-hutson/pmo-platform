@@ -578,7 +578,7 @@ The #9283 rows are the design's runnable form, with the self-test rows written i
 | CIAC-1 | the three headings in `docs/organizations.md` | 3 (control: 7 level-2 headings) | PASS |
 | CIAC-5 | `verify-release-plan.sh --ciac-lint` | DECLARED; declared 6, clean 4, declared-deferral 2, flagged 0 | PASS (lint) |
 | Doc links | `check-doc-links.py --require-targets` over Check 14's scope; `check-release-links.py` anchors and images on the eight changed pages | 0 findings (its self-test: 12 fixtures); 0 broken (control: a scratch mirror with the targets absent and one planted link reads 18 broken across 2 files) | PASS |
-| Count cascade | the frontmatter module's consumer count over the tracked tree | pre 8 / post 0 live sites; the two v4.65 lines kept (DEV-10); control, "ten consumers": 5 in the module, 1 in the README | PASS |
+| Count cascade | the frontmatter module's consumer count over the tracked tree | pre 8 / post 0 live sites; the two v4.65 lines kept (DEV-10); control, the word "ten": 5 in the module (one at each changed site), 1 in the README row | PASS |
 | Close keywords | `check-commit-close-keywords.py --base origin/main --head HEAD` | CLEAN over every commit on the branch | PASS |
 
 **Release-plan verifier.** `verify-release-plan.sh --format=json` exits 0 at W3: 23 PASS; 17 SKIP, which are 16 declared deferrals plus PROV-DELTA (no Stage-4 comment was supplied for its comparison, and the verifier does not count it as a pass); and 2 UNRUNNABLE, which are the reader limbs of #9283 AC-1 and #9285 AC-6, whose grep limbs pass. FCM-1..15 deliver every declared addition, FCM-COVERAGE interprets 47 of 47 rows, CIAC-1, CIAC-2, CIAC-3 and CIAC-6 pass, and CIAC-4 and CIAC-5 are declared.
