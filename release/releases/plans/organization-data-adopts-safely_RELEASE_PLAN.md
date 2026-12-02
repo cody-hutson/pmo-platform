@@ -497,6 +497,8 @@ The #9283 rows are the design's runnable form, with the self-test rows written i
 | DEV-4 | 6 (Commit 0) | The Verification Plan rows are re-bound at Commit 0 to the criteria as amended after Stage 4: #9283 AC-1..AC-4 to the design's runnable form; #9284 AC-1..AC-5 to the design's arms plus the addendum's A8 arms, and AC-6 to the three-limb row bound on #9367; #9285 AC-1..AC-6 to the design's arms, with AC-2 per the addendum § 5 (D-CR-C2). CIAC-5's body is the addendum § 5 text (D-CR-OR). AC-Binding requires the bound row to move with its criterion | the three Stage-5 designs; the addendum §§ 5 and 7 (A8) |
 | DEV-5 | 6 (C2) | The release PR's Issue References block reads `closes #9283, closes #9284, closes #9285` on one line, per the hub's Stage-6 brief; the #9360 sub-task body says one per line. Either form carries one closing keyword per issue inside the block only | the hub's Stage-6 W1 brief |
 | DEV-6 | 6 (A1) | The CIAC authoring lint flags CIAC-5 `not-runnable:python3`: the addendum § 5 body, transcribed verbatim, names `python3` methods. No Gate-1 operator decision covers it, so Phase A1 reads **CAVEATS** (not HOLD) and the text is kept as the Collective Review reconciled it. The lint remedy — the declared form, `declared, verification deferred to` the same two suite arms — is routed to the hub as a Tier 1 [ADJUST] candidate | `stage-06-engineering.md` A1 (a flagged CIAC is a CAVEATS input) |
+| DEV-7 | 6 (W1) | The two-organization fixture's `proj-b` rollup carries `last_published: 2026-07-15`, not the older date its source rollup in the two-portfolio fixture carries, per the design's fixture bullet ("last_published 2026-07-15 on both rollups"). The source rollup's prose calls it the aged one; that sentence is fitted to say both rollups read 0 business days old at the self-test anchor. No assertion reads the sentence | the #9283 design, fixture bullet |
+| DEV-8 | 6 (W1) | The `organization-key-dispositions` arm's combination case uses an **archived** Portfolio record carrying `owner_org_id: org-a # x`, where the addendum (FM-2) says a closed one. The Portfolio lifecycle is `active` / `archived` only (V-PORT-04; the composer's `PORTFOLIO_STATES`), so a closed Portfolio record is a § 7.1 configuration error and would exit 2 before the organization tier runs. The case still asserts what FM-2 binds: a carried, unreadable key on a non-active Portfolio record excludes the project as owner key unreadable even though the project carries its own readable key | the addendum FM-2; contract § 7.1 |
 
 ## Verification Evidence
 
@@ -505,4 +507,24 @@ The #9283 rows are the design's runnable form, with the self-test rows written i
 - **Version half:** PROCEED — `v6.03` free on the tag arm and equal to the recomputed next-free (§ Commit-0 Version Re-Verify Record).
 - **Manifest half:** `claim-version.sh --verify-stamp organization-data-adopts-safely` ran after this file was written and before its commit; its verdict line is recorded in the Engineering Commit 0 message.
 - **Baseline:** `d6194905f..origin/main` empty at Commit 0; branch cut at `d6194905f`.
+
+### W1 — #9283
+
+**Commits (each signed, each pushed on its own):** `b0cf8d138` the two-organization fixture (10 files) · `6272633a6` the composer's organization tier and its eight self-test arms · `c93f54870` contract § 8 · `c0f89c59b` `docs/organizations.md` · `0876a9d82` `weekly-status-rollup` SKILL.md and its package, in a sanctioned `pmo-skill-editor` Mode A session (`Skill-Editor-Audit-Trail:` trailer present; Gate 2 did not block; no sentinel created). Surface count 14: the contract, the composer, 10 fixture files, `docs/organizations.md` and the SKILL.md, plus the rebuilt package and its sidecar.
+
+| Criterion | Probe | Observed | Verdict |
+|---|---|---|---|
+| AC-1 | `grep -c -F "ADR-245-organization-boundary.md"` on the contract; the § 8 slice probe | `1` (baseline 0); `False True True True` (control: a temporal string trips the same regex) | PASS limb 1 and the slice probe; the reader-graded limb stays with its reader |
+| AC-2, AC-3, AC-4 | `python3 core/deploy/tools/compose-portfolio.py --self-test` | rc 0; the OK line names `organization-records`, `organization-byte-identity`, `organization-unassigned`, `organization-stop`, `organization-zero-shared`, `organization-chain-head`, `organization-key-dispositions`, `organization-report-line` | PASS |
+| AC-4 pins | the four baseline digests re-measured (single-portfolio `port-alpha`; two-portfolio `port-alpha` and `port-beta`; base fixture unscoped) | each equals its pin | PASS |
+| Arm sensitivity | eight mutants of the composer, each run in a scratch mirror against the self-test | 8 of 8 RED, each in its named arm (stop disabled; own key over a carried key; one-candidate notices dropped; unscoped segment suppressed; `relationships` carrier ignored; installer README counted; exclusions not masked; tier read at one organization) | PASS |
+| Walker parity | `python3 core/deploy/tools/tests/test_corpus_walker_parity.py` | OK, file untouched | PASS |
+| CIAC-2 | fixture paths in the release diff | 10 (≤ 10) | PASS |
+| CIAC-3 | the existing fixtures in the release diff | 0 | PASS |
+| Check 7 | `bash core/deploy/deploy.sh --check-package-freshness` | 55 rostered packages content-fresh; the rollup sidecar changed (`814f36b…` to `5906c4c…`) | PASS |
+| Doc links | `check-doc-links.py --require-targets` over the contract, the docs page and the SKILL.md; `check-release-links.py` anchors and images over the contract and the docs page | 0 findings; 0 broken, 0 anchor warnings (control: a planted broken link reads 1 finding). Same-page anchors are skipped by both checkers, so the docs page's new anchor was checked against its heading slugs directly | PASS |
+| String parity | the composer's report segment and stop message against contract § 8.4 and § 8.5 | equal | PASS |
+| Close keywords | `check-commit-close-keywords.py --base origin/main --head HEAD` | CLEAN over every commit on the branch | PASS |
+
+**Release-plan verifier.** `verify-release-plan.sh --format=json` exits 3 at W1. Every FAIL belongs to the W2 and W3 surfaces, which are not built yet: FCM-12..15 (the migration harness, the add-organization tool and their tests), #9285 AC-6, CIAC-1 (two of the three `docs/organizations.md` headings come from W2 and W3) and CIAC-6. Every #9283 row is PASS, declared-deferred to the self-test arms above, or the AC-1 reader limb. FCM-1..11 deliver the W1 additions, FCM-COVERAGE interprets 47 of 47 declared rows, and CIAC-5 reads UNRUNNABLE as DEV-6 records.
 
