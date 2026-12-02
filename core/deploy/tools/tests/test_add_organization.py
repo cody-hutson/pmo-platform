@@ -400,10 +400,11 @@ def ac2_incomplete_mapping(tmp: Path) -> list:
 @arm
 def ac2_sponsor_move(tmp: Path) -> list:
     p = []
+    closed = ("_pmo/initiatives/init-done.md", "_pmo/initiatives/init-cancelled.md")
     root = copy_tree(TWO_ORG, tmp, plant={
         "_pmo/people/person-sponsor.md": SPONSOR_PERSON,
         "_pmo/initiatives/init-open.md": _initiative("active"),
-        "_pmo/initiatives/init-done.md": _initiative("completed")})
+        closed[0]: _initiative("completed"), closed[1]: _initiative("cancelled")})
     before = tree_hash(root)
     spec = {"spec_version": 1, "organizations": ADOPT_BOTH,
             "keys": {"_pmo/people/person-sponsor.md": "org-a"},
@@ -413,11 +414,10 @@ def ac2_sponsor_move(tmp: Path) -> list:
     opened = own_scalars(root / "_pmo/initiatives/init-open.md")
     expect(p, "sponsor" not in opened and opened.get("sponsor_external") == OPERATOR,
            f"the open initiative reads {opened}")
-    expect(p, "init-done.md is completed and keeps its locked sponsor" in out,
-           "the completed initiative was not reported")
-    done = root / "_pmo/initiatives/init-done.md"
-    expect(p, own_scalars(done).get("sponsor") == "person-sponsor"
-           and "sponsor_external" not in own_scalars(done), "control: the completed initiative moved")
+    for rel, state in zip(closed, ("completed", "cancelled")):
+        expect(p, f"{rel} is {state} and keeps its locked sponsor" in out
+               and "correction protocol" in out, f"control: the {state} initiative was not reported")
+        expect(p, tree_hash(root).get(rel) == before[rel], f"control: the {state} initiative changed")
     intent = [e for e in journal(root) if e.get("run_id") == rid and "acts" in e]
     moves = [c for e in intent for a in e["acts"] for c in a["changes"]
              if c[4] == "initiative-sponsor"]
@@ -430,21 +430,20 @@ def ac2_sponsor_move(tmp: Path) -> list:
     after = tree_hash(root)
     expect(p, after.get("_pmo/initiatives/init-open.md") == before["_pmo/initiatives/init-open.md"],
            "rollback did not restore the open initiative byte for byte")
-    expect(p, after.get("_pmo/initiatives/init-done.md") == before["_pmo/initiatives/init-done.md"],
-           "control: the completed initiative changed")
+    expect(p, all(after.get(rel) == before[rel] for rel in closed),
+           "control: a closed initiative changed across the rollback")
     return p
 
 
 @arm
 def ac3_stop_clears(tmp: Path) -> list:
     p = []
-    root = copy_tree(TWO_ORG, tmp, strip=PORTFOLIOS)
+    root = _ac2_tree(tmp, "stop")
     for pid in ("port-a", "port-b"):
         rc, _out, err = run_composer(root, pid)
         expect(p, rc == 2 and "un-migrated organization data" in err,
                f"control: before the run, the composer serving {pid} exits {rc}: {err[-300:]}")
-    spec = {"spec_version": 1, "organizations": ADOPT_BOTH,
-            "keys": {PORTFOLIOS[0]: "org-a", PORTFOLIOS[1]: "org-b"}}
+    spec = {"spec_version": 1, "organizations": ADOPT_BOTH, "keys": FULL_MAP}
     rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(tmp, spec))
     expect(p, rc == 0 and arc == 0, f"preview {rc}, apply {arc}: {aout[-300:]}")
     for pid in ("port-a", "port-b"):
@@ -452,7 +451,7 @@ def ac3_stop_clears(tmp: Path) -> list:
         m = SEGMENT.search(err)
         expect(p, rc == 0 and m and m.group(4) == "none" and m.group(5) == "none",
                f"after the run, the composer serving {pid} exits {rc}: {err[-300:]}")
-    problems = _oracle(root, (), out)
+    problems = _oracle(root, ["_pmo/terms.md"], out)
     expect(p, not problems, f"the oracle: {problems}")
     return p
 
@@ -512,6 +511,13 @@ def ac4_single_org_noop(tmp: Path) -> list:
                    if not (k == JOURNAL or ".pre-migration-" in k))
     expect(p, created <= set(after) and not extra, f"files beyond the creates and the harness's "
                                                    f"own: {extra}")
+    folders = ("_pmo", "_pmo/people")
+    expect(p, not any(f.startswith(d + "/") for d in folders for f in before),
+           "control: the fixture already holds a folder the run should create")
+    made = [e.get("path") for e in journal(root)
+            if e.get("run_id") == rid and e["event"] == "dir-created"]
+    expect(p, all((root / d).is_dir() for d in folders) and made == list(folders),
+           f"the run's new folders are not the two it journaled: dir-created {made}")
     rc, out = run_tool(root, "--spec", str(spec_path))
     expect(p, rc == 0 and "nothing to do" in out, f"a re-run plans again: exit {rc}: {out[:400]}")
 
