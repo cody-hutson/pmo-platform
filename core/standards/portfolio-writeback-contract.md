@@ -1,6 +1,6 @@
 ---
 title: Portfolio Write-Back Contract — G7 Project-to-Portfolio Rollup
-purpose: The G7 project-to-portfolio rollup publishing contract — the per-project 7-field schema, per-field cadence, staleness anchor, and PORTFOLIO.md section-schema map that ppm-agent emits, the deterministic composer renders, and the Cowork PORTFOLIO.md writer stages; and the portfolio-tier rule every portfolio-level surface selects its project set by, with the location of each portfolio's composed file (§7).
+purpose: The G7 project-to-portfolio rollup publishing contract — the per-project 7-field schema, per-field cadence, staleness anchor, and PORTFOLIO.md section-schema map that ppm-agent emits, the deterministic composer renders, and the Cowork PORTFOLIO.md writer stages; and the portfolio-tier rule every portfolio-level surface selects its project set by, with the location of each portfolio's composed file (§7); and the organization tier the composer applies (§8).
 type: standard
 status: ACTIVE
 reversibility: MODERATE / Confidence HIGH
@@ -25,7 +25,7 @@ Project → portfolio rollup was implicit: `PORTFOLIO.md` was hand-synthesized b
 
 **Roster-rule exemption (explicit).** The per-project rollup record is a composed read-surface, so it is **exempt from `V-CORE-02`** (`entity_type` ∈ the frozen roster): its `entity_type: "Project Rollup (composed)"` is deliberately non-roster and is the composer's **discovery key** (`../deploy/tools/compose-portfolio.py`), not a roster claim — a roster-legal value would make the composer discover **zero** rollups. It is likewise exempt from **`V-CORE-03`/`V-CORE-03b`** (`lifecycle_state`) and **`V-CORE-06`** (`created_date`): the record carries no lifecycle of its own, and its freshness is carried by `last_published` per §3. No other Core rule is waived. **Honest enforcement status:** these rules are today *declared* L1-blocking in [`../schemas/entity-field-schemas.md`](../schemas/entity-field-schemas.md) §3.0 but are **mechanically unenforced** — the entire `V-CORE` family has **zero** executable references across the corpus's `.py`/`.sh` files, and the only executable reader of `entity_type` is the composer, which uses it as a discovery key rather than a validator. This exemption is therefore **governance-correctness**: it is stated so that a future mechanization does not fail a record the contract deliberately excludes. It closes no live enforcement gap and must not be cited as though it does.
 
-**What this contract owns vs. what parameterizes it.** This contract owns the field set (§2), the `last_published` freshness field and the `[STALE]` render marker and the staleness **anchor definition** (§3), the `PORTFOLIO.md` section-schema map (§4), and the portfolio-tier selection rule with the location of each portfolio's composed file (§7). The portfolio health-score work item supplies the threshold **values** that parameterize the one staleness mechanism in §3 — it introduces no second freshness field. The deterministic composer is the execution engine that renders §4 from §2; this contract is its input schema.
+**What this contract owns vs. what parameterizes it.** This contract owns the field set (§2), the `last_published` freshness field and the `[STALE]` render marker and the staleness **anchor definition** (§3), the `PORTFOLIO.md` section-schema map (§4), the portfolio-tier selection rule with the location of each portfolio's composed file (§7), and the organization tier the composer applies (§8). The portfolio health-score work item supplies the threshold **values** that parameterize the one staleness mechanism in §3 — it introduces no second freshness field. The deterministic composer is the execution engine that renders §4 from §2; this contract is its input schema.
 
 ## §2 Per-project publishing schema (7 fields)
 
@@ -191,6 +191,8 @@ flowchart LR
     recs[/"Portfolio records — entity_type Portfolio, under the projects config folder"/] --> resolve{"Resolve the served portfolio — the calling surface, per §7.3"}
     resolve -->|"--portfolio S"| comp["compose-portfolio.py — read records, select per §7.2, cross-check PROJECT.md, render"]
     recs --> comp
+    orgs[/"Organization records — entity_type Organization, under the projects config folder"/] --> comp
+    comp -.->|"exit 2: un-migrated organization data — names the add-organization tool"| stage
     rollup --> comp
     prj --> comp
     comp -->|"stdout: S's members only; stderr: the report line"| stage[["weekly-status-rollup Section 6 — human-in-the-loop checkpoint"]]
@@ -208,6 +210,77 @@ flowchart LR
     class resolve gate;
     class writer external;
 ```
+
+## §8 Organization tier
+
+**Scope.** This section is the organization-tier selection rule, and the deterministic composer is the reader that applies it: on top of the portfolio tier (§7), a composer run serves one organization and composes only that organization's projects. This section states no step for any other surface. Ownership itself — the owner key, `org(record)`, and how organizations are counted — is defined in [`../schemas/entity-field-schemas.md`](../schemas/entity-field-schemas.md) § 3.0d and is not restated here. The decision record is [`../ADRs/ADR-245-organization-boundary.md`](../ADRs/ADR-245-organization-boundary.md): its Decision item 3 sets when an unkeyed record is unassigned and when a surface stops, and its Decision item 7 sets the order in which the served organization is chosen.
+
+### §8.1 Inputs
+
+- **Organization records.** An Organization record is read from the record locations §7.1 names for a Portfolio record, by the same bounded read, and is located by frontmatter `entity_type` exactly `Organization`. The composer reads its `organization_id`, its `lifecycle_state` and its supersession edge. It accepts the edge in either carrier the frontmatter schema admits: a `relationships` entry of `type: SUPERSEDES`, or the `supersedes:` scalar. An edge's target resolves by `organization_id` first, then by the filename stem of an Organization record. The candidates are the Organization records plus every record whose type key is a near-miss of `Organization`. With two or more candidates each defect below is a configuration error (exit 2): the organization count, which decides whether any key is read, is then undecidable. With one candidate the count is at most one under every reading, so a defect in it is reported on standard error, that record is not read, and the composed body and the report line are unchanged.
+
+| Defect | One candidate | Two or more candidates |
+|---|---|---|
+| a type key that is a near-miss of `Organization` | reported | exit 2 |
+| a composed `PORTFOLIO.md` carries the record | reported | exit 2 |
+| `organization_id` absent, not a kebab slug, or `neutral` | reported | exit 2 |
+| `lifecycle_state` not `active`, `closed` or `archived` | reported | exit 2 |
+| a supersession edge whose target resolves to no Organization record | reported | exit 2 |
+| a record that supersedes itself | reported | exit 2 |
+| two records carrying one `organization_id` | — | exit 2 |
+| a fork: two records superseding one, or one record whose edges name two targets | — | exit 2 |
+| a cycle across records | — | exit 2 |
+
+- **The organization count.** Organizations are counted by `SUPERSEDES` chain head, in every lifecycle state (§ 3.0d).
+- **Owner keys.** The composer reads `owner_org_id` on Portfolio records in every lifecycle state, and on a project's `PROJECT.md` as the fallback § 3.0d allows when the project's Portfolio carries none. It reads no key on a rollup. Each key read takes one disposition:
+
+| The key | Disposition |
+|---|---|
+| absent or empty | unkeyed |
+| not a kebab slug `^[a-z0-9][a-z0-9-]*$` — a trailing `# …` included | unreadable: polluted |
+| `neutral` | unreadable: neutral |
+| a slug no Organization record carries | unreadable: unresolved |
+| an Organization's `organization_id` | that organization's chain head |
+
+Two records holding one `portfolio_id` whose keys name different organizations make that portfolio's key unreadable: conflicting.
+
+### §8.2 Zero or one organization
+
+With zero or one organization the tier is inert: no key is read, no project is excluded for its key, and the composed body and the report line are the bytes they are without Organization records. A defect in a lone Organization record is reported on standard error and changes nothing else; only a defect among two or more Organization records stops such a run (§8.1).
+
+### §8.3 Two or more organizations — the served organization
+
+The composer takes no organization flag. A portfolio belongs to exactly one organization, so the served portfolio decides the served organization, **O**:
+
+| Run | O |
+|---|---|
+| scoped (`--portfolio S`) | the organization S's Portfolio record names; none when S's key is unkeyed or unreadable |
+| unscoped (no active Portfolio record) | the one active organization; none when two or more are active, or none is |
+
+The composer never falls back to another organization: a run whose S names none serves none. When O is closed or archived, no project is composed.
+
+A project's organization is that of its Portfolio record, in any state; when that record carries no key, its own key; a carried key decides, and an unreadable one excludes the project as owner key unreadable. Within the portfolio tier's output (§7.2):
+
+| The project's organization | In the output | Listed to the operator as |
+|---|---|---|
+| O | yes | — |
+| another organization | no | counted, never named |
+| none — an unkeyed Portfolio and no key of its own | no | an unassigned project |
+| the deciding key is unreadable | no | owner key unreadable, with the reason |
+
+An excluded project's identifiers render `[OTHER PORTFOLIO]`, as §7.4 sets for another portfolio's projects. **Nothing stops for a record**: an unassigned project, an unassigned Portfolio record and an unreadable key are each excluded and reported, and the run continues.
+
+### §8.4 The one stop
+
+A run stops — exit 2, no body — when the install has two or more organizations, at least one shared record in any state, and no shared record carrying `owner_org_id`: the un-migrated organization state. The shared records are the records § 3.0d keys directly: the Portfolio records, read where §7.1 reads them; and the Person, System and Vendor records and the non-entity shared pages, found by the composer's existing corpus walk. A non-entity shared page is a page under `_pmo/` that meets the four conditions `core/schemas/frontmatter-schema.md` § Organization ownership sets: it carries no `entity_type`, it carries no `project_id`, it is not a generated navigation page, and it is not an installer-seeded `README.md`. A key that is present but unreadable counts as carried, and a project's own key does not count. The message names the remedy: run the add-organization tool, which creates the Organization records and keys the shared records. An install with two or more organizations and no shared record does not stop. The stop is tested after the configuration errors of §7 and §8.1 and after join-key drift (§7.4), and before selection.
+
+### §8.5 The report line
+
+With two or more organizations the composer appends to its §7.4 report line:
+
+`; Organization: <O> (<N> organizations) — unassigned Portfolio record(s): <portfolio_id list or none>; unassigned project(s): <project id list or none>; owner key unreadable: <id (reason) list or none>; excluded, another organization: <count>`
+
+`<O>` is `none`, an `organization_id`, or an `organization_id` followed by ` [closed]` or ` [archived]`. An unscoped run prints the line whenever the segment is present. With zero or one organization the segment is absent. The segment is never in the composed body.
 
 ## Provenance
 
