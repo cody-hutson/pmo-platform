@@ -2201,6 +2201,13 @@ def _self_test() -> int:
             expect(p, chain_head(root, oid) == heads[oid], f"chain_head({oid}) disagrees with the composer")
         expect(p, chain_head(root, "org-a-old") == "org-a", "org-a-old does not resolve to org-a")
         expect(p, chain_head(root, "org-z") is None, "an unknown organization has a head")
+        fixture = Path(__file__).resolve().parent / "tests" / "fixtures" / \
+            "portfolio-composer-two-organization"
+        fixture_heads = cp.organization_heads(cp.discover_organization_records(fixture))
+        expect(p, len(fixture_heads) == 2, f"the two-organization fixture reads {sorted(fixture_heads)}")
+        for oid, head in sorted(fixture_heads.items()):
+            expect(p, chain_head(fixture, oid) == head,
+                   f"chain_head({oid}) disagrees with the composer on the two-organization fixture")
         rel_form = dict(_SELFTEST_TREE)
         rel_form["_config/org-a.md"] = _ORG.format(
             oid="org-a", state="active", rel="employer", name="Organization A",
