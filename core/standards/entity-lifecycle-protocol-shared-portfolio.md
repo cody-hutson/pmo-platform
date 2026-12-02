@@ -56,13 +56,17 @@ States are **VERBATIM** from `project-entity-model.md §4` (entities 10–17 and
 
 ### §3.1 Person (entity 10)
 
-Axis-1 (verbatim §4): `active → inactive` · creates `project-initiator` / `file-router` · maintains `ppm-agent` · Axis-2: Living (B)
+Axis-1 (verbatim §4): `active → inactive` · creates `project-initiator` / `file-router` / add-organization tool (the operator's own Person in each organization only) · maintains `ppm-agent` · Axis-2: Living (B)
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the Axis-1 creator list, kept verbatim with the entity model: the add-organization tool creates one Person in each organization: the operator's own (ADR-245 Decision item 5 — one operator Person per organization, never linked; operator identity stays in the workspace-owner parameter). It writes that Person unkeyed, then the Organization record whose `operator_person_id` names it, and the migration harness then keys the Person: the bootstrap order stated in `core/schemas/entity-field-schemas.md` § 4 (its coverage-assertion note), to which ADR-245's Consequences defer. Every other Person is created as before. Authorization: this milestone's Stage 9 GO.
 
 | From → To | Triggering agent | Qualifying evidence | Side-effects | Marker |
 |---|---|---|---|---|
-| (none) → `active` | project-initiator / file-router (create) | Person record created in `_pmo/` (new global identity); `full_name` / `person_id` / `primary_role` supplied (§4 entity 10) | — (identity entity; its one outbound frozen §5.1 chain, 23 `BELONGS_TO` Organization, is carried by the owner key, which the migration harness writes — never this transition) | valid |
+| (none) → `active` | project-initiator / file-router (create); add-organization tool (the operator's own Person in each organization only; create, in § 3.9's order) | Person record created in `_pmo/` (new global identity); `full_name` / `person_id` / `primary_role` supplied (§4 entity 10) | — (identity entity; its one outbound frozen §5.1 chain, 23 `BELONGS_TO` Organization, is carried by the owner key, which the migration harness writes — never this transition) | valid |
 | `active` → `inactive` | ppm-agent | Evidence the person is no longer an active participant across all projects (departure / role-end) | **Referential-integrity FLAG, not cascade:** inbound `ASSIGNED_TO` (§5.1 chain 10 RAID Item→Person, chain 11 Decision→Person) and `RELATES_TO` (chain 12 Resource→Person, chain 14 Cross-Project Resource Conflict→Person) dependents are flagged for each dependent's maintainer; deactivation does NOT auto-mutate dependents | valid |
 | `inactive` → `active` | ppm-agent | Evidence of re-activation (person returns to an active role) | inbound dependents re-validate against the re-activated identity | valid |
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the create row's triggering agent: the add-organization tool creates one Person in each organization: the operator's own (ADR-245 Decision item 5 — one operator Person per organization, never linked; operator identity stays in the workspace-owner parameter). It writes that Person unkeyed, then the Organization record whose `operator_person_id` names it, and the migration harness then keys the Person: the bootstrap order stated in `core/schemas/entity-field-schemas.md` § 4 (its coverage-assertion note), to which ADR-245's Consequences defer. Every other Person is created as before. Authorization: this milestone's Stage 9 GO.
 
 **Forbidden transitions (entity 10):**
 

@@ -98,6 +98,7 @@ Every field whose §5 creator ≠ maintainer is a conflict candidate. The regist
 | **CW-6** | `Plan.version` | artifact-generator (creator) vs ppm-agent (maintainer) | **nobody once `approved`** (CW-BASE: `L` on a Baselined record); a new version is a new Plan via `SUPERSEDES` | writer issues a superseding Plan, not an in-place edit |
 | **CW-7** | `*.owner_org_id` (Person, System, Vendor, Portfolio, Project) | the §5 creator or maintainer vs the migration harness | **migration harness** (an `A` cell in every column — CW-BASE's automation clause) | the agent refuses the write. The migration harness writes the key at create, or once at adoption onto a record created before the key existed — including a record created earlier in the same run, as when an add-organization run writes the operator's Person unkeyed before its Organization. When a fallback-keyed Project joins a keyed Portfolio, the migration harness clears the Project's key in the same act (V-PRJ-12). When the migration harness keys a Portfolio, it clears in the same act each member Project's fallback key that names the same organization (§3.0d of `entity-field-schemas.md` — the same `SUPERSEDES` chain head); a member Project whose fallback key names a different organization stops the act, because clearing that key would move the project between organizations. Moving work between organizations is the migration harness's two-act move, never an edit of the key |
 | **CW-8** | every field `org(record)` derives an owner through (`entity-field-schemas.md` §3.0d's table) | the §5 maintainer vs the migration harness | **§5 maintainer** for an edit that leaves the record's derived organization unchanged; **migration harness** for one that changes it, at two or more organizations | an agent whose write would change the record's derived organization refuses it and surfaces the move; the migration harness performs it as its two-act move, never as an edit of the anchor alone. At zero or one organization the edit stays the maintainer's |
+| **CW-9** | `StrategicInitiative.sponsor` / `.sponsor_external` | the §5 maintainer vs the migration harness | **migration harness**, once, at the adoption of a second organization (`entity-field-schemas.md` §4.1 N2) | the harness clears `sponsor` and sets `sponsor_external` in one act on a `proposed` or `active` initiative, from operator-supplied text; every other write stays the maintainer's |
 
 > **General rule for unlisted disputed fields.** Apply CW-BASE first (maintainer wins post-create); if the field is multi-writer accreting (`Ap`), apply CW-LADDER rung 3 (both land); if the field is `L` on a Baselined entity, no agent wins (correction protocol only). The register grows by adding a row, not by re-deriving the rule.
 
@@ -263,7 +264,7 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 ### Cross-project shared entities (live in `_pmo/`)
 
 #### 6.10 Person (PER) — `active → inactive`
-*Create-time supply → §5 · creator `project-initiator` / `file-router` · maintainer `ppm-agent`*
+*Create-time supply → §5 · creator `project-initiator` / `file-router` / add-organization tool (the operator's own Person in each organization only) · maintainer `ppm-agent`*
 
 | Field | create | →inactive | Owner |
 |---|---|---|---|
@@ -273,6 +274,8 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 | `email` | ⚪ C | U | maintainer |
 | `owner_org_id` | ⚪ A | A | migration harness |
 | `lifecycle_state` | **C** (=`active`) | **U** | maintainer |
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the § 6.10 creator line: the tool holds the **C** cells for that record at create, and the `owner_org_id` **A** cell stays the migration harness's (CW-7); the add-organization tool creates one Person in each organization: the operator's own (ADR-245 Decision item 5 — one operator Person per organization, never linked; operator identity stays in the workspace-owner parameter). It writes that Person unkeyed, then the Organization record whose `operator_person_id` names it, and the migration harness then keys the Person: the bootstrap order stated in `core/schemas/entity-field-schemas.md` § 4 (its coverage-assertion note), to which ADR-245's Consequences defer. Every other Person is created as before. Authorization: this milestone's Stage 9 GO.
 
 #### 6.11 System (SYS) — `active → deprecated → retired`
 *Create-time supply → §5 · creator `ppm-agent` · maintainer `ppm-agent` (single owner)*
@@ -354,6 +357,8 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 | `linked_program_ids` | ⚪ C | **U** | U | L | maintainer |
 | `target_outcome` | ⚪ C | U | L | L | maintainer |
 | `lifecycle_state` | **C** (=`proposed`) | **U** | **U** | **U** | maintainer |
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the § 3.3 register gains row CW-9. At the adoption of a second organization, a Strategic Initiative — a record that belongs to no organization — may name in `sponsor` a Person who belongs to one, so the migration harness moves the sponsor to `sponsor_external` once, from the operator's own text, on a `proposed` or `active` initiative (ADR-245 Decision item 4; `core/schemas/entity-field-schemas.md` § 4.1 N2). A completed or cancelled initiative keeps its locked `sponsor` and is reported for the correction protocol. Every other write to the two fields stays the § 5 maintainer's. Authorization: this milestone's Stage 9 GO.
 
 ### Work-item tier entity (live in `[Project]/`)
 
