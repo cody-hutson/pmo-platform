@@ -1,0 +1,672 @@
+#!/usr/bin/env python3
+"""test_add_organization.py — drives the add-organization tool's operator command
+end to end, on temp copies of the composer fixtures.
+
+WHY THIS SUITE EXISTS, AND WHY IT IS NOT THE TOOL'S OWN SELF-TEST. The tool's
+self-test exercises its spec checks, rendering and plan order as functions. This
+suite runs what the operator runs: the tool's CLI, then the portfolio composer's
+CLI on the result, exit codes included. Each arm plants the failure one of the
+tool's promises exists to catch, beside a control that shows the arm can pass:
+
+  * the operator's Person, then the Organization record, then the Person's key, in
+    one gated run (ac1_create_order); a spec the entity rules refuse writes nothing
+    (ac1_protection_refused);
+  * a mapping that leaves a record out lists it by path and never guesses, and every
+    key is written by the migration harness (ac2_incomplete_mapping); an open
+    initiative's sponsor moves to sponsor_external and rolls back, and a closed one
+    is reported, byte-unchanged (ac2_sponsor_move);
+  * the composer's un-migrated stop clears, graded by an oracle that imports neither
+    the tool nor the composer (ac3_stop_clears); a key naming a superseded
+    organization counts by its chain head (ac3_superseded_head);
+  * adding the first organization changes nothing a single-organization install
+    reads (ac4_single_org_noop);
+  * rollback sets the creates aside and deletes nothing (int_rollback_retires_creates);
+    the tool writes no owner key itself (int_no_direct_key_write); and a root or a
+    spec inside the platform repository is refused (int_root_refused).
+
+Every tree is a temp copy outside the checkout; the suite adds no fixture file.
+Stdlib-only; Python 3.9 floor. No self-test flag and no top-level placement, both
+deliberate: either would pull this file into the self-test manifest's scope globs.
+The CLAUDECODE variable is cleared for every subprocess. Prints PASS <arm> or
+FAIL <arm>: <diagnostic>, and exits 1 on any failure. Run it directly:
+
+    python3 core/deploy/tools/tests/test_add_organization.py
+"""
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TESTS_DIR = Path(__file__).resolve().parent
+TOOLS_DIR = TESTS_DIR.parent
+TOOL = TOOLS_DIR / "add-organization.py"
+COMPOSER = TOOLS_DIR / "compose-portfolio.py"
+TWO_ORG = TESTS_DIR / "fixtures" / "portfolio-composer-two-organization"
+SINGLE = TESTS_DIR / "fixtures" / "portfolio-composer-single-portfolio"
+
+KEY = "owner_org_id"
+JOURNAL = "_config/.migration-harness-journal.jsonl"
+WRITER = "migration harness"
+PRODUCER = "add-organization.py"
+AS_OF = "2026-07-20"
+OPERATOR = "Operator (synthetic)"
+ADOPTERS = ("Person", "System", "Vendor", "Portfolio")
+SEGMENT = re.compile(
+    r"Organization: (\S+)(?: \[(closed|archived)\])? \((\d+) organizations\) — unassigned "
+    r"Portfolio record\(s\): ([^;]+); unassigned project\(s\): ([^;]+); owner key unreadable: "
+    r"([^;]+); excluded, another organization: (\d+)$", re.MULTILINE)
+DIGEST = re.compile(r"^plan digest: ([0-9a-f]{64})$", re.MULTILINE)
+RUN_ID = re.compile(r"^run ([0-9]{8}T[0-9]{6}Z-[0-9a-f]{6})\b", re.MULTILINE)
+LISTED = re.compile(r"^  - (\S+) \((Person|System|Vendor|shared-page|Portfolio|Project)"
+                    r"(?: (\S+))?\)$", re.MULTILINE)
+
+SPONSOR_PERSON = ("---\nentity_type: Person\nperson_id: person-sponsor\nfull_name: \"Sponsor\"\n"
+                  "primary_role: \"Sponsor\"\nlifecycle_state: active\n---\n# Sponsor\n")
+SYSTEM = "---\nentity_type: System\nsystem_id: sys-a\n---\n# System A\n"
+TERMS = "---\ntitle: Terms\n---\n# Terms\n"
+UNFILED_PROJECT = "---\nentity_type: Project\nproject_id: proj-c\n---\n# Project C\n"
+
+
+def _initiative(state: str) -> str:
+    return (f"---\nentity_type: Strategic Initiative\nlifecycle_state: {state}\n"
+            f"sponsor: person-sponsor\n---\n# Initiative ({state})\n")
+
+
+# --------------------------------------------------------------------------- #
+# Trees, runs and reads.
+# --------------------------------------------------------------------------- #
+
+def copy_tree(src: Path, base: Path, *, strip=(), plant=None) -> Path:
+    """A temp copy of a fixture: `strip` drops each record's owner key line; `plant`
+    adds in-test files. The committed fixture is never written."""
+    root = base / "projects"
+    shutil.copytree(src, root)
+    for rel in strip:
+        p = root / rel
+        text = p.read_text(encoding="utf-8")
+        cut = re.sub(rf"(?m)^{KEY}:.*\n", "", text)
+        assert cut != text, f"{rel} carries no owner key to strip"
+        p.write_text(cut, encoding="utf-8")
+    for rel, text in (plant or {}).items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(text.encode("utf-8"))
+    return root.resolve()
+
+
+PORTFOLIOS = ("_config/port-a/portfolio-record.md", "_config/port-b/portfolio-record.md")
+
+
+def tree_hash(root: Path) -> dict:
+    out = {}
+    for dirpath, _dirs, names in os.walk(root):
+        for n in names:
+            p = Path(dirpath) / n
+            out[p.relative_to(root).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def _env() -> dict:
+    return {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+
+
+def run_tool(root: Path, *args) -> tuple:
+    proc = subprocess.run([sys.executable, str(TOOL), "--root", str(root), *args],
+                          capture_output=True, text=True, env=_env(), cwd=str(root.parent),
+                          timeout=300)
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def run_composer(root: Path, portfolio: str) -> tuple:
+    proc = subprocess.run([sys.executable, str(COMPOSER), "--root", str(root), "--portfolio",
+                           portfolio, "--as-of", AS_OF],
+                          capture_output=True, text=True, env=_env(), cwd=str(root.parent),
+                          timeout=300)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def write_spec(base: Path, spec: dict, name: str = "spec.json") -> Path:
+    path = base / name
+    path.write_text(json.dumps(spec, indent=1), encoding="utf-8")
+    return path
+
+
+def operator(oid: str) -> dict:
+    return {"person_id": f"person-{oid}-operator", "full_name": OPERATOR,
+            "primary_role": "Program manager"}
+
+
+def new_org(oid: str, relationship: str = "employer", protection=None) -> dict:
+    if protection is None:
+        protection = [{"kind": "name", "value": "Organization A", "confidence": "high"},
+                      {"kind": "domain", "value": "org-a.example", "confidence": "fuzzy"}]
+    return {"organization_id": oid, "organization_name": "Organization A",
+            "relationship": relationship, "protection": protection,
+            "operator_person": operator(oid)}
+
+
+ADOPT_BOTH = [{"organization_id": "org-a", "operator_person": operator("org-a")},
+              {"organization_id": "org-b", "operator_person": operator("org-b")}]
+
+
+def preview_and_apply(root: Path, spec_path: Path) -> tuple:
+    """(preview exit, preview output, apply exit, apply output, run id)."""
+    rc, out = run_tool(root, "--spec", str(spec_path))
+    m = DIGEST.search(out)
+    if not m:
+        return rc, out, None, "", None
+    arc, aout = run_tool(root, "--spec", str(spec_path), "--apply", "--plan", m.group(1))
+    rid = RUN_ID.search(aout)
+    return rc, out, arc, aout, rid.group(1) if rid else None
+
+
+def rollback(root: Path, run_id: str) -> tuple:
+    rc, out = run_tool(root, "--rollback", run_id)
+    m = DIGEST.search(out)
+    if rc != 0 or not m:
+        return rc, out
+    return run_tool(root, "--rollback", run_id, "--apply", "--plan", m.group(1))
+
+
+def journal(root: Path) -> list:
+    path = root / JOURNAL
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def own_scalars(path: Path) -> dict:
+    """Top-level frontmatter scalars, by this suite's own reader (the oracle imports no
+    platform parser): `key: value` lines between the fences, quotes stripped."""
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    if not text.startswith("---\n"):
+        return {}
+    end = text.find("\n---\n", 3)
+    if end < 0:
+        return {}
+    out = {}
+    for line in text[4:end].split("\n"):
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$", line)
+        if not m:
+            continue
+        value = m.group(2).strip()
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        out[m.group(1)] = value
+    return out
+
+
+def listed(out: str) -> list:
+    """The tool's list of records with no organization after the plan: [(rel, class, id)]."""
+    return [(m.group(1), m.group(2), m.group(3) or "") for m in LISTED.finditer(out)]
+
+
+# --------------------------------------------------------------------------- #
+# The oracle (9285/INT-5). It imports neither the tool nor the composer: its walk is
+# os.walk, its reader is own_scalars(), and the composer is read only as a
+# subprocess, through the § 8.5 segment.
+# --------------------------------------------------------------------------- #
+
+def _oracle(root: Path, planted_shared=(), tool_out: str = "") -> list:
+    problems = []
+    records = {}
+    for dirpath, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for n in sorted(names):
+            if n.startswith(".") or not n.endswith(".md"):
+                continue
+            p = Path(dirpath) / n
+            records[p.relative_to(root).as_posix()] = own_scalars(p)
+
+    def in_project_folder(rel: str) -> bool:
+        parts = rel.split("/")
+        return len(parts) >= 2 and parts[0] not in ("_config", "_pmo")
+
+    orgs = {s.get("organization_id") for rel, s in records.items()
+            if s.get("entity_type") == "Organization" and rel.startswith("_config/")}
+    portfolio_key, active = {}, []
+    for rel, s in sorted(records.items()):
+        if s.get("entity_type") in ADOPTERS and not in_project_folder(rel):
+            if s.get(KEY, "") not in orgs:
+                problems.append(f"record: {rel} ({s['entity_type']}) carries "
+                                f"{s.get(KEY) or 'no owner key'}, not an Organization in the copy")
+            if s["entity_type"] == "Portfolio":
+                portfolio_key[s.get("portfolio_id")] = s.get(KEY, "")
+                if s.get("lifecycle_state") == "active":
+                    active.append(s.get("portfolio_id"))
+    for rel in planted_shared:
+        if not records.get(rel, {}).get(KEY):
+            problems.append(f"shared: {rel} carries no owner key")
+    for rel, s in sorted(records.items()):
+        if re.match(r"^[^/]+/PROJECT\.md$", rel) and rel.split("/")[0] not in ("_config", "_pmo"):
+            pid = s.get("portfolio_id")
+            key = portfolio_key.get(pid, "") if pid else s.get(KEY, "")
+            if key not in orgs:
+                problems.append(f"project: {rel} resolves to no organization "
+                                f"({'Portfolio ' + pid if pid else 'its own key'})")
+    composer_ports, composer_projects = set(), set()
+    for pid in sorted(active):
+        rc, _out, err = run_composer(root, pid)
+        m = SEGMENT.search(err)
+        if rc != 0 or not m:
+            problems.append(f"list: the composer, serving {pid}, exits {rc} with no § 8.5 segment: "
+                            f"{err.strip()[-300:]}")
+            continue
+        composer_ports |= {x for x in m.group(4).split(", ") if x != "none"}
+        composer_projects |= {x for x in m.group(5).split(", ") if x != "none"}
+    tool_ports = {ident for _rel, cls, ident in listed(tool_out) if cls == "Portfolio"}
+    tool_projects = {ident for _rel, cls, ident in listed(tool_out) if cls == "Project"}
+    if tool_ports != composer_ports or tool_projects != composer_projects:
+        problems.append(f"list: the tool lists Portfolio {sorted(tool_ports)} and project "
+                        f"{sorted(tool_projects)}; the composer's § 8.5 segments list "
+                        f"{sorted(composer_ports)} and {sorted(composer_projects)}")
+    return problems
+
+
+# --------------------------------------------------------------------------- #
+# Arms.
+# --------------------------------------------------------------------------- #
+
+ARMS = []
+
+
+def arm(fn):
+    ARMS.append(fn)
+    return fn
+
+
+def expect(problems: list, cond, msg: str) -> None:
+    if not cond:
+        problems.append(msg)
+
+
+@arm
+def ac1_create_order(tmp: Path) -> list:
+    p = []
+    root = copy_tree(SINGLE, tmp)
+    spec = {"spec_version": 1, "organizations": [new_org("org-a")]}
+    rc, out, arc, aout, rid = preview_and_apply(root, write_spec(tmp, spec))
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {aout[-400:]}")
+    events = [e for e in journal(root) if e.get("run_id") == rid]
+    order = [(e["event"], e.get("path")) for e in events
+             if e["event"] in ("dir-created", "created", "changed")]
+    person = "_pmo/people/person-org-a-operator.md"
+    expect(p, order == [("dir-created", "_pmo"), ("dir-created", "_pmo/people"),
+                        ("created", person), ("created", "_config/org-a.md"),
+                        ("changed", person)], f"journal order {order}")
+    expect(p, events and all(e.get("writer") == WRITER and e.get("producer") == PRODUCER
+                             for e in events), "an event names another writer or producer")
+    intent = [e for e in events if "acts" in e]
+    changes = [c for e in intent for a in e["acts"] for c in a["changes"]]
+    expect(p, changes == [[person, "set", KEY, "org-a", "owner-key", changes[0][5]]]
+           if changes else False, f"the run's one change is not the Person's key: {changes}")
+    text = (root / "_config/org-a.md").read_text(encoding="utf-8")
+    triples = re.findall(r'(?m)^  - kind: (\S+)\n    value: "([^"]*)"\n    confidence: (\S+)$', text)
+    expect(p, [list(t) for t in triples] ==
+           [[e["kind"], e["value"], e["confidence"]] for e in spec["organizations"][0]["protection"]],
+           f"protection {triples} differs from the spec")
+    expect(p, own_scalars(root / "_config/org-a.md").get("operator_person_id") ==
+           "person-org-a-operator", "the Organization record names another operator Person")
+    rc, out = run_tool(root, "--verify", rid or "none")
+    expect(p, rc == 0, f"--verify exits {rc}: {out[-300:]}")
+    return p
+
+
+@arm
+def ac1_protection_refused(tmp: Path) -> list:
+    p = []
+    root = copy_tree(SINGLE, tmp)
+    before = tree_hash(root)
+    bare = {"spec_version": 1, "organizations": [new_org("org-a", "client", [])]}
+    rc, out = run_tool(root, "--spec", str(write_spec(tmp, bare, "bare.json")))
+    expect(p, rc == 2 and "V-ORG-08" in out, f"a client with no protection: exit {rc}: {out[-300:]}")
+    expect(p, tree_hash(root) == before, "a refused spec changed the tree")
+    one = {"spec_version": 1, "organizations": [new_org("org-a", "client", [
+        {"kind": "name", "value": "Example Client", "confidence": "high"}])]}
+    rc, _out, arc, aout, _rid = preview_and_apply(root, write_spec(tmp, one, "one.json"))
+    expect(p, rc == 0 and arc == 0, f"control: one protection entry: preview {rc}, apply {arc}: "
+                                    f"{aout[-300:]}")
+    return p
+
+
+def _ac2_tree(tmp: Path, name: str) -> Path:
+    base = tmp / name
+    base.mkdir()
+    return copy_tree(TWO_ORG, base, strip=PORTFOLIOS, plant={
+        "_pmo/people/person-sponsor.md": SPONSOR_PERSON, "_pmo/systems/sys-a.md": SYSTEM,
+        "_pmo/terms.md": TERMS, "proj-c/PROJECT.md": UNFILED_PROJECT})
+
+
+FULL_MAP = {"_config/port-a/portfolio-record.md": "org-a",
+            "_config/port-b/portfolio-record.md": "org-b",
+            "_pmo/people/person-sponsor.md": "org-a", "_pmo/systems/sys-a.md": "org-b",
+            "_pmo/terms.md": "neutral", "proj-c/PROJECT.md": "org-a"}
+
+
+@arm
+def ac2_incomplete_mapping(tmp: Path) -> list:
+    p = []
+    root = _ac2_tree(tmp, "partial")
+    partial = {k: v for k, v in FULL_MAP.items() if k != "_pmo/systems/sys-a.md"}
+    spec = {"spec_version": 1, "organizations": ADOPT_BOTH, "keys": partial}
+    rc, out, arc, aout, rid = preview_and_apply(root, write_spec(tmp, spec, "partial.json"))
+    expect(p, rc == 1 and listed(out) == [("_pmo/systems/sys-a.md", "System", "")],
+           f"preview {rc} lists {listed(out)}")
+    expect(p, arc == 1 and rid, f"apply of the partial mapping: exit {arc}: {aout[-300:]}")
+    expect(p, KEY not in own_scalars(root / "_pmo/systems/sys-a.md"), "the unmapped System was keyed")
+    for rel, value in partial.items():
+        expect(p, own_scalars(root / rel).get(KEY) == value, f"{rel} is not keyed {value}")
+    changed = [e for e in journal(root) if e.get("run_id") == rid and e["event"] == "changed"]
+    expect(p, sorted(e["path"] for e in changed) ==
+           sorted(list(partial) + ["_pmo/people/person-org-a-operator.md",
+                                   "_pmo/people/person-org-b-operator.md"]),
+           f"changed {sorted(e['path'] for e in changed)}")
+    expect(p, all(e.get("writer") == WRITER and e.get("producer") == PRODUCER for e in changed),
+           "a key was written by another writer or producer")
+    sensed = _oracle(root, ["_pmo/terms.md"], out)
+    expect(p, any("sys-a.md" in s for s in sensed), f"sensitivity: the oracle passed a tree "
+                                                    f"with an unkeyed System: {sensed}")
+
+    root = _ac2_tree(tmp, "full")
+    spec = {"spec_version": 1, "organizations": ADOPT_BOTH, "keys": FULL_MAP}
+    rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(tmp, spec, "full.json"))
+    expect(p, rc == 0 and arc == 0 and listed(out) == [],
+           f"control: the full mapping: preview {rc}, apply {arc}, listed {listed(out)}")
+    problems = _oracle(root, ["_pmo/terms.md"], out)
+    expect(p, not problems, f"control: the oracle on the full mapping: {problems}")
+
+    root = _ac2_tree(tmp, "no-port-b")
+    left = {k: v for k, v in FULL_MAP.items() if k != "_config/port-b/portfolio-record.md"}
+    spec = {"spec_version": 1, "organizations": ADOPT_BOTH, "keys": left}
+    rc, out, arc, _aout, _rid = preview_and_apply(root, write_spec(tmp, spec, "left.json"))
+    expect(p, rc == 1 and arc == 1 and listed(out) == [
+        ("_config/port-b/portfolio-record.md", "Portfolio", "port-b"),
+        ("proj-b/PROJECT.md", "Project", "proj-b")], f"port-b left out: lists {listed(out)}")
+    problems = _oracle(root, ["_pmo/terms.md"], out)
+    expect(p, not [s for s in problems if s.startswith("list:")],
+           f"the tool's list and the composer's § 8.5 segments disagree: {problems}")
+    expect(p, any("port-b" in s for s in problems), f"the oracle missed the unkeyed port-b: {problems}")
+    return p
+
+
+@arm
+def ac2_sponsor_move(tmp: Path) -> list:
+    p = []
+    root = copy_tree(TWO_ORG, tmp, plant={
+        "_pmo/people/person-sponsor.md": SPONSOR_PERSON,
+        "_pmo/initiatives/init-open.md": _initiative("active"),
+        "_pmo/initiatives/init-done.md": _initiative("completed")})
+    before = tree_hash(root)
+    spec = {"spec_version": 1, "organizations": ADOPT_BOTH,
+            "keys": {"_pmo/people/person-sponsor.md": "org-a"},
+            "initiative_sponsor": OPERATOR}
+    rc, out, arc, aout, rid = preview_and_apply(root, write_spec(tmp, spec))
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {out[-300:]} {aout[-300:]}")
+    opened = own_scalars(root / "_pmo/initiatives/init-open.md")
+    expect(p, "sponsor" not in opened and opened.get("sponsor_external") == OPERATOR,
+           f"the open initiative reads {opened}")
+    expect(p, "init-done.md is completed and keeps its locked sponsor" in out,
+           "the completed initiative was not reported")
+    done = root / "_pmo/initiatives/init-done.md"
+    expect(p, own_scalars(done).get("sponsor") == "person-sponsor"
+           and "sponsor_external" not in own_scalars(done), "control: the completed initiative moved")
+    intent = [e for e in journal(root) if e.get("run_id") == rid and "acts" in e]
+    moves = [c for e in intent for a in e["acts"] for c in a["changes"]
+             if c[4] == "initiative-sponsor"]
+    expect(p, sorted((c[0], c[1], c[2], c[3]) for c in moves) ==
+           [("_pmo/initiatives/init-open.md", "clear", "sponsor", None),
+            ("_pmo/initiatives/init-open.md", "set", "sponsor_external", OPERATOR)],
+           f"journaled sponsor act {moves}")
+    rc, out = rollback(root, rid or "none")
+    expect(p, rc == 0, f"rollback exits {rc}: {out[-300:]}")
+    after = tree_hash(root)
+    expect(p, after.get("_pmo/initiatives/init-open.md") == before["_pmo/initiatives/init-open.md"],
+           "rollback did not restore the open initiative byte for byte")
+    expect(p, after.get("_pmo/initiatives/init-done.md") == before["_pmo/initiatives/init-done.md"],
+           "control: the completed initiative changed")
+    return p
+
+
+@arm
+def ac3_stop_clears(tmp: Path) -> list:
+    p = []
+    root = copy_tree(TWO_ORG, tmp, strip=PORTFOLIOS)
+    for pid in ("port-a", "port-b"):
+        rc, _out, err = run_composer(root, pid)
+        expect(p, rc == 2 and "un-migrated organization data" in err,
+               f"control: before the run, the composer serving {pid} exits {rc}: {err[-300:]}")
+    spec = {"spec_version": 1, "organizations": ADOPT_BOTH,
+            "keys": {PORTFOLIOS[0]: "org-a", PORTFOLIOS[1]: "org-b"}}
+    rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(tmp, spec))
+    expect(p, rc == 0 and arc == 0, f"preview {rc}, apply {arc}: {aout[-300:]}")
+    for pid in ("port-a", "port-b"):
+        rc, _out, err = run_composer(root, pid)
+        m = SEGMENT.search(err)
+        expect(p, rc == 0 and m and m.group(4) == "none" and m.group(5) == "none",
+               f"after the run, the composer serving {pid} exits {rc}: {err[-300:]}")
+    problems = _oracle(root, (), out)
+    expect(p, not problems, f"the oracle: {problems}")
+    return p
+
+
+@arm
+def ac3_superseded_head(tmp: Path) -> list:
+    p = []
+    successor = ("---\nid: org-a2\nentity_type: Organization\nlifecycle_state: active\n"
+                 "organization_id: org-a2\norganization_name: \"Organization A (renamed)\"\n"
+                 "relationship: employer\noperator_person_id: person-org-a2-operator\n"
+                 "supersedes: org-a\nprotection:\n  - kind: name\n    value: \"Organization A\"\n"
+                 "    confidence: high\n---\n# org-a2\n")
+    root = copy_tree(TWO_ORG, tmp, strip=PORTFOLIOS, plant={"_config/org-a2.md": successor})
+    org_a = root / "_config/org-a.md"
+    org_a.write_text(org_a.read_text(encoding="utf-8").replace(
+        "lifecycle_state: active", "lifecycle_state: closed", 1), encoding="utf-8")
+    spec = {"spec_version": 1, "organizations": [
+        {"organization_id": "org-a2", "operator_person": operator("org-a2")},
+        {"organization_id": "org-b", "operator_person": operator("org-b")}],
+        "keys": {PORTFOLIOS[0]: "org-a", PORTFOLIOS[1]: "org-b"}}
+    rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(tmp, spec))
+    expect(p, "organizations: 2 before this run, 2 after it" in out,
+           f"three records did not count as two organizations: {out[:300]}")
+    expect(p, rc == 0 and arc == 0, f"preview {rc}, apply {arc}: {aout[-300:]}")
+    expect(p, own_scalars(root / PORTFOLIOS[0]).get(KEY) == "org-a",
+           "the key was not written as the spec gave it")
+    rc, _out, err = run_composer(root, "port-a")
+    m = SEGMENT.search(err)
+    expect(p, rc == 0 and m and m.group(1) == "org-a2" and m.group(4) == "none"
+           and m.group(5) == "none", f"the composer serving port-a: exit {rc}: {err[-300:]}")
+    again = dict(spec, keys={PORTFOLIOS[0]: "org-a2", PORTFOLIOS[1]: "org-b"})
+    rc, out = run_tool(root, "--spec", str(write_spec(tmp, again, "head.json")))
+    expect(p, rc == 0 and "nothing to do" in out and f"already assigned: {PORTFOLIOS[0]} (org-a)"
+           in out, f"a key naming the head was not counted as assigned: exit {rc}: {out[:500]}")
+    return p
+
+
+@arm
+def ac4_single_org_noop(tmp: Path) -> list:
+    p = []
+    base = tmp / "new"
+    base.mkdir()
+    root = copy_tree(SINGLE, base)
+    before = tree_hash(root)
+    rc0, stdout0, _err = run_composer(root, "port-alpha")
+    spec_path = write_spec(base, {"spec_version": 1, "organizations": [new_org("org-a")]})
+    rc, out, arc, aout, rid = preview_and_apply(root, spec_path)
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {aout[-300:]}")
+    after = tree_hash(root)
+    expect(p, len(before) == 6 and all(after.get(k) == v for k, v in before.items()),
+           "a pre-existing file changed")
+    rc1, stdout1, _err = run_composer(root, "port-alpha")
+    expect(p, rc0 == rc1 == 0 and hashlib.sha256(stdout0.encode()).hexdigest() ==
+           hashlib.sha256(stdout1.encode()).hexdigest(), "the composer's output changed")
+    created = {"_config/org-a.md", "_pmo/people/person-org-a-operator.md"}
+    extra = sorted(k for k in set(after) - set(before) - created
+                   if not (k == JOURNAL or ".pre-migration-" in k))
+    expect(p, created <= set(after) and not extra, f"files beyond the creates and the harness's "
+                                                   f"own: {extra}")
+    rc, out = run_tool(root, "--spec", str(spec_path))
+    expect(p, rc == 0 and "nothing to do" in out, f"a re-run plans again: exit {rc}: {out[:400]}")
+
+    base = tmp / "existing"
+    base.mkdir()
+    person = "---\nentity_type: Person\nperson_id: person-op\nfull_name: \"Op\"\n---\n# Op\n"
+    root = copy_tree(SINGLE, base, plant={"_pmo/people/person-op.md": person})
+    org = dict(new_org("org-a"), operator_person={"person_id": "person-op"})
+    rc, _out, arc, aout, _rid = preview_and_apply(
+        root, write_spec(base, {"spec_version": 1, "organizations": [org]}))
+    lines = (root / "_pmo/people/person-op.md").read_text(encoding="utf-8").split("\n")
+    old = person.split("\n")
+    expect(p, rc == 0 and arc == 0 and [x for x in lines if x not in old] == [f"{KEY}: org-a"]
+           and [x for x in lines if x in old] == old,
+           f"the existing Person changed beyond its key line: {lines}")
+    return p
+
+
+@arm
+def int_rollback_retires_creates(tmp: Path) -> list:
+    p = []
+    base = tmp / "clean"
+    base.mkdir()
+    root = copy_tree(SINGLE, base)
+    port = "_config/port-alpha/portfolio-record.md"
+    original = tree_hash(root)
+    spec = {"spec_version": 1, "organizations": [new_org("org-a"), new_org("org-b", "client")],
+            "keys": {port: "org-a"}}
+    rc, _out, arc, aout, rid = preview_and_apply(root, write_spec(base, spec))
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {aout[-300:]}")
+    applied = tree_hash(root)
+    creates = ["_pmo/people/person-org-a-operator.md", "_config/org-a.md",
+               "_pmo/people/person-org-b-operator.md", "_config/org-b.md"]
+    created_sha = {e["path"]: e["sha"] for e in journal(root)
+                   if e.get("run_id") == rid and e["event"] == "created"}
+    rc, out = rollback(root, rid or "none")
+    expect(p, rc == 0, f"rollback exits {rc}: {out[-300:]}")
+    after = tree_hash(root)
+    expect(p, after.get(port) == original[port], "the keyed Portfolio was not restored byte for byte")
+    for rel in creates:
+        aside = str(Path(rel).parent / f".{Path(rel).name}.rolled-back-{rid}")
+        expect(p, rel not in after and after.get(aside) == created_sha.get(rel),
+               f"{rel} was not set aside as its created bytes")
+    gone = [k for k in applied if k not in after
+            and k not in creates]
+    expect(p, not gone, f"rollback deleted {gone}")
+
+    base = tmp / "edited"
+    base.mkdir()
+    root = copy_tree(SINGLE, base)
+    rc, _out, arc, _aout, rid = preview_and_apply(root, write_spec(base, spec))
+    edited = root / "_config/org-b.md"
+    edited.write_text(edited.read_text(encoding="utf-8") + "An edit after the run.\n",
+                      encoding="utf-8")
+    held = tree_hash(root)
+    rc, out = rollback(root, rid or "none")
+    expect(p, rc != 0 and tree_hash(root) == held,
+           f"control: rollback over an edited create exits {rc} and the tree "
+           f"{'is unchanged' if tree_hash(root) == held else 'changed'}: {out[-300:]}")
+    return p
+
+
+def _direct_key_writes(source: str, key: str) -> list:
+    """Where `source` names the owner key outside a harness Change or a read: an
+    attribute `.KEY` outside a Change(...) or .get(...) call and outside the self-test,
+    or a non-docstring string constant that spells the key."""
+    tree = ast.parse(source)
+    docs = {id(n.body[0].value) for n in ast.walk(tree)
+            if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body
+            and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+    allowed = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            fn = node.func
+            name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+            if name in ("Change", "get"):
+                allowed |= {id(n) for n in ast.walk(node)}
+    tests = [fn for fn in ast.walk(tree) if isinstance(fn, ast.FunctionDef) and fn.name == "_self_test"]
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "KEY" and id(node) not in allowed \
+                and not any(fn.lineno <= node.lineno <= fn.end_lineno for fn in tests):
+            out.append(f"line {node.lineno}: the owner key outside a Change or a read")
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                and id(node) not in docs and key in node.value:
+            out.append(f"line {node.lineno}: the owner key spelled as a literal")
+    return out
+
+
+@arm
+def int_no_direct_key_write(tmp: Path) -> list:
+    p = []
+    hits = _direct_key_writes(TOOL.read_text(encoding="utf-8"), KEY)
+    expect(p, not hits, f"the tool names the owner key itself: {hits}")
+    planted = ("def render(person):\n    return 'id: x\\n" + KEY + ": org-a\\n'\n\n"
+               "def write(H, scalars):\n    scalars[H.KEY] = 'org-a'\n")
+    expect(p, len(_direct_key_writes(planted, KEY)) == 2,
+           "sensitivity: a planted literal and a planted direct write were not both found")
+    root = copy_tree(TWO_ORG, tmp, strip=PORTFOLIOS)
+    spec = {"spec_version": 1, "organizations": ADOPT_BOTH,
+            "keys": {PORTFOLIOS[0]: "org-a", PORTFOLIOS[1]: "org-b"}}
+    rc, _out, arc, aout, rid = preview_and_apply(root, write_spec(tmp, spec))
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {aout[-300:]}")
+    rc, out = run_tool(root, "--verify", rid or "none")
+    expect(p, rc == 0, f"--verify exits {rc}: {out[-300:]}")
+    keyed = sorted(rel for rel in tree_hash(root)
+                   if rel.endswith(".md") and not Path(rel).name.startswith(".")
+                   and own_scalars(root / rel).get(KEY))
+    changed = sorted(e["path"] for e in journal(root)
+                     if e.get("run_id") == rid and e["event"] == "changed"
+                     and e.get("writer") == WRITER and e.get("producer") == PRODUCER)
+    expect(p, keyed == changed, f"keyed records {keyed} differ from the harness's changed events "
+                                f"{changed}")
+    return p
+
+
+@arm
+def int_root_refused(tmp: Path) -> list:
+    p = []
+    spec_path = write_spec(tmp, {"spec_version": 1, "organizations": [new_org("org-a")]})
+    rc, out = run_tool(SINGLE, "--spec", str(spec_path))
+    expect(p, rc == 2 and "platform repository" in out, f"a root in the checkout: exit {rc}: "
+                                                        f"{out[-300:]}")
+    bare = tmp / "bare"
+    bare.mkdir()
+    rc, out = run_tool(bare, "--spec", str(spec_path))
+    expect(p, rc == 2 and "no _config/ folder" in out, f"a root with no _config/: exit {rc}: "
+                                                       f"{out[-300:]}")
+    root = copy_tree(SINGLE, tmp)
+    before = tree_hash(root)
+    rc, out = run_tool(root, "--spec", str(Path(__file__).resolve()))
+    expect(p, rc == 2 and "--spec is inside the platform repository" in out,
+           f"a spec in the checkout: exit {rc}: {out[-300:]}")
+    expect(p, tree_hash(root) == before, "a refused spec changed the tree")
+    rc, out = run_tool(root, "--spec", str(spec_path))
+    expect(p, rc == 0, f"control: a temp root and a temp spec: exit {rc}: {out[-300:]}")
+    return p
+
+
+def main() -> int:
+    failed = 0
+    for fn in ARMS:
+        with tempfile.TemporaryDirectory(prefix="test-add-organization-") as tmp:
+            try:
+                problems = fn(Path(tmp))
+            except Exception as exc:   # a crash in an arm is that arm's failure
+                problems = [f"raised {type(exc).__name__}: {exc}"]
+        if problems:
+            failed += 1
+            print(f"FAIL {fn.__name__}: " + " | ".join(problems))
+        else:
+            print(f"PASS {fn.__name__}")
+    print(f"test_add_organization: {len(ARMS) - failed}/{len(ARMS)} arms pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
