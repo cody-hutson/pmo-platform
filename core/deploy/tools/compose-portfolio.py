@@ -91,6 +91,19 @@ operations config home relocatable (operator.toml `[paths]`, the projects-config
 key), but no code reads that override yet; this composer is one of its consumers to
 wire when one does.
 
+ORGANIZATION TIER (contract §8). §8 is implemented here, and the self-test's organization
+arms are its implementing check. Organization records are read by the same bounded
+config-folder walk as Portfolio records. With zero or one organization (counted by
+supersession-chain head) the tier is inert: no owner key is read and every byte is what
+it was without Organization records. With two or more, the served portfolio's record
+names the served organization (an unscoped run serves the one active organization), and
+projects of any other organization, with no organization, or whose deciding key is
+unreadable are excluded, masked and reported. A run stops (exit 2) only on un-migrated
+organization data: two or more organizations and no shared record carrying an owner key.
+The module-level functions discover_organization_records, organization_heads,
+portfolio_owner_keys, owner_key_disposition and shared_record_class are a binding API:
+the migration harness and the add-organization tool load them by path.
+
 Stdlib-only, Python 3.9 (`/usr/bin/python3`). Imports the shared `_frontmatter.py`
 reader (F1 consistency); the structured-field block parse is composer-local.
 
@@ -118,7 +131,9 @@ Exit codes (fail-loud family contract; #1771-F1 separates [STALE] from drift):
                   run at a root that holds one, an unmigrated layout, a malformed record,
                   a composed PORTFOLIO.md carrying a Portfolio record, one portfolio_id in
                   conflicting states, a reserved portfolio_id, or a root with no active record
-                  whose rollups name two or more portfolios
+                  whose rollups name two or more portfolios; or a §8 error — a malformed
+                  Organization record among two or more (a lone one is reported and not
+                  read), or un-migrated organization data (the one organization-tier stop)
   3  path-unresolvable — --root does not resolve, or --out's parent does not exist
 """
 from __future__ import annotations
@@ -222,6 +237,19 @@ CONFIG_DIRNAME = "_config"              # Portfolio records are read under <root
 ROOT_COMPOSED_NAME = "PORTFOLIO.md"     # <root>/_config/PORTFOLIO.md = the no-record layout
 RESERVED_PORTFOLIO_IDS = ("releases",)  # the config folder's own child folder (contract §7.5)
 
+# Contract §8 Organization tier. An Organization record is read where a Portfolio record
+# is (§7.1's bounded walk) and located by `entity_type` exactly; the owner key is the
+# bare `organization_id` (entity-field-schemas.md § 3.0d), on the same slug grammar.
+ORGANIZATION_ENTITY_TYPE = "Organization"
+ORGANIZATION_STATES = ("active", "closed", "archived")   # V-ORG-10 Axis-1
+ORGANIZATION_ID_FIELD = "organization_id"
+OWNER_KEY_FIELD = "owner_org_id"
+OWNER_KEY_RE = PROJECT_ID_RE
+NEUTRAL_OWNER = "neutral"          # the reserved literal: belongs to no organization (§ 3.0d)
+SUPERSEDES_TYPE = "SUPERSEDES"     # the relationships[] verb; `supersedes:` is its scalar carrier
+SHARED_ENTITY_TYPES = ("Person", "System", "Vendor")   # keyed directly (§ 3.0d), beside Portfolio
+SHARED_PAGE_DIRNAME = "_pmo"       # a non-entity shared page lives under this first segment
+
 # Per-structured-field required sub-keys (shape validation for drift detection).
 # HARD-required = the item-identity keys below (a missing one is structural drift ->
 # exit 1 halt). `owner` / `mitigation` on the two risk-bearing legs (top_risks,
@@ -266,9 +294,11 @@ class ContractDrift(Exception):
 
 
 class PortfolioScopeError(Exception):
-    """A contract §7 configuration or calling error (no active record for a scoped run, an
-    unnamed run on a scoped root, an unmigrated layout, a malformed or near-miss
-    Portfolio record). Surfaced as exit 2; the composer emits no body."""
+    """A contract §7 or §8 configuration or calling error (no active record for a scoped
+    run, an unnamed run on a scoped root, an unmigrated layout, a malformed or near-miss
+    Portfolio record; a malformed Organization record among two or more, or the one
+    organization-tier stop: un-migrated organization data). Surfaced as exit 2; the
+    composer emits no body."""
 
 
 # --------------------------------------------------------------------------- #
@@ -648,10 +678,17 @@ def _normalized_entity_type(value) -> str:
     return v
 
 
-def discover_rollups(root: Path) -> list:
+def discover_rollups(root: Path, *, shared=None) -> list:
     """Deterministic sorted-POSIX discovery of rollup entities under `root`
     (frontmatter `entity_type == ROLLUP_ENTITY_TYPE`). Sorted enumeration is the
     idempotency guarantee — filesystem order is never trusted.
+
+    SHARED RECORDS (contract §8.4). When `shared` is a list, each corpus file whose
+    `shared_record_class()` is not None appends `(rel, class, carries_key)` to it, from
+    inside this one walk — after the traversal guard and the frontmatter read, and before
+    the `status != "ok"` skip, so a `_pmo/` page with no frontmatter block counts as a
+    shared page carrying no key. The return value, the near-miss raise and the walk
+    itself are unchanged; it stays one of the three corpus walkers, not a fourth.
 
     Discovery distinguishes *no rollups here* from *a rollup whose discovery key
     was polluted*. The second case is the more dangerous of the two pollution
@@ -702,6 +739,11 @@ def discover_rollups(root: Path) -> list:
         if not is_corpus_path(path, root):
             continue
         scalars, status = read_frontmatter(path)
+        if shared is not None:
+            _rel = path.relative_to(root).as_posix()
+            _cls = shared_record_class(_rel, scalars, status)
+            if _cls is not None:
+                shared.append((_rel, _cls, _carries_owner_key(scalars)))
         if status != "ok":
             continue
         et = scalars.get("entity_type")
@@ -787,6 +829,240 @@ def discover_portfolio_records(root: Path) -> list:
         raise PortfolioScopeError("malformed Portfolio record(s) under "
                                   f"{CONFIG_DIRNAME}/ — " + "; ".join(bad))
     return found
+
+
+# --------------------------------------------------------------------------- #
+# Contract §8 Organization tier — module-level, names and return shapes BINDING:
+# the migration harness and the add-organization tool load these by path.
+# --------------------------------------------------------------------------- #
+
+def _carries_owner_key(scalars: dict) -> bool:
+    """§8.4: a key is CARRIED when present and non-empty, readable or not."""
+    return bool((scalars.get(OWNER_KEY_FIELD) or "").strip()) if scalars else False
+
+
+def _supersedes_targets(path: Path, scalars: dict) -> list:
+    """The raw supersession targets in both carriers the frontmatter schema admits: a
+    `relationships` entry of `type: SUPERSEDES` (its `target`), and the `supersedes:`
+    scalar. Sorted, de-duplicated; `null` / `~` / empty read as no edge."""
+    out = set()
+    scalar = (scalars.get("supersedes") or "").strip()
+    if scalar and scalar.lower() not in ("null", "~"):
+        out.add(scalar)
+    rels = parse_structured_fields(_frontmatter_body(path), ("relationships",)).get("relationships")
+    for entry in rels if isinstance(rels, list) else []:
+        if isinstance(entry, dict) and (entry.get("type") or "").strip() == SUPERSEDES_TYPE:
+            tgt = (entry.get("target") or "").strip()
+            if tgt and tgt.lower() not in ("null", "~"):
+                out.add(tgt)
+    return sorted(out)
+
+
+def discover_organization_records(root: Path, *, notices=None) -> dict:
+    """Contract §8.1: the Organization records, read where §7.1 reads a Portfolio record
+    (the same bounded walk) and located by `entity_type` exactly `Organization`. Returns
+    `{organization_id: (rel, lifecycle_state, supersedes_target or None)}`, where the
+    target is the resolved record's `organization_id`.
+
+    The candidates are the Organization records plus every record whose type key is a
+    near-miss of `Organization`. With TWO OR MORE candidates every §8.1 defect is a
+    configuration error (PortfolioScopeError -> exit 2): the organization count, which
+    decides whether any key is read, is then undecidable. With ONE candidate the count is
+    at most one under every reading, so a defect is not fatal: the record is not read,
+    this returns {}, and when `notices` is a list it receives `"<rel>: <defect>"`."""
+    cfg = root / CONFIG_DIRNAME
+    if not cfg.is_dir():
+        return {}
+    cands = []          # (path, rel, scalars, exact)
+    for path in _record_candidates(cfg, root):
+        scalars, status = read_frontmatter(path)
+        if status != "ok":
+            continue
+        et = scalars.get("entity_type")
+        if et == ORGANIZATION_ENTITY_TYPE:
+            cands.append((path, path.relative_to(root).as_posix(), scalars, True))
+        elif _normalized_entity_type(et) == ORGANIZATION_ENTITY_TYPE:
+            cands.append((path, path.relative_to(root).as_posix(), scalars, False))
+    if not cands:
+        return {}
+    ids_of = {}         # organization_id -> [rel]
+    stem_of = {}        # filename stem -> organization_id (the second resolution key)
+    for path, rel, scalars, exact in cands:
+        oid = (scalars.get(ORGANIZATION_ID_FIELD) or "").strip()
+        if exact and oid:
+            ids_of.setdefault(oid, []).append(rel)
+            stem_of.setdefault(path.stem, oid)
+    defects = []        # (rel, defect)
+    parsed = {}         # organization_id -> (rel, state, target)
+    for path, rel, scalars, exact in cands:
+        if not exact:
+            defects.append((rel, f"entity_type {scalars.get('entity_type')!r} is a near-miss "
+                                 f"of {ORGANIZATION_ENTITY_TYPE!r}"))
+            continue
+        bad = []
+        if path.name.lower() == ROOT_COMPOSED_NAME.lower():
+            bad.append(f"a composed {ROOT_COMPOSED_NAME} carries entity_type: Organization — a "
+                       f"composed file is never an Organization record")
+        oid = (scalars.get(ORGANIZATION_ID_FIELD) or "").strip()
+        if not OWNER_KEY_RE.match(oid) or oid == NEUTRAL_OWNER:
+            bad.append(f"organization_id {oid!r} is absent, not a kebab slug, or the reserved "
+                       f"{NEUTRAL_OWNER!r} (V-ORG-02)")
+        state = (scalars.get("lifecycle_state") or "").strip().lower()
+        if state not in ORGANIZATION_STATES:
+            bad.append(f"lifecycle_state {state!r} not in {ORGANIZATION_STATES} (V-ORG-10)")
+        resolved = set()
+        for raw in _supersedes_targets(path, scalars):
+            tgt = raw if raw in ids_of else stem_of.get(raw)
+            if tgt is None:
+                bad.append(f"supersession edge target {raw!r} resolves to no Organization record")
+            else:
+                resolved.add(tgt)
+        if oid and oid in resolved:
+            bad.append("the record supersedes itself")
+            resolved.discard(oid)
+        if len(resolved) > 1:
+            bad.append(f"its supersession edges name two or more targets "
+                       f"({', '.join(sorted(resolved))}) — a fork")
+        defects.extend((rel, d) for d in bad)
+        if not bad:
+            parsed.setdefault(oid, (rel, state, next(iter(resolved)) if resolved else None))
+    if len(cands) == 1:
+        if defects:
+            if notices is not None:
+                notices.extend(f"{rel}: {d}" for rel, d in defects)
+            return {}
+        return parsed
+    for oid in sorted(ids_of):
+        if len(ids_of[oid]) > 1:
+            defects.append((", ".join(ids_of[oid]), f"two or more records carry organization_id "
+                                                    f"{oid!r} (V-ORG-02)"))
+    if defects:
+        raise PortfolioScopeError(
+            f"malformed Organization record(s) under {CONFIG_DIRNAME}/ (contract §8.1; with "
+            f"{len(cands)} candidates the organization count is undecidable) — "
+            + "; ".join(f"{rel}: {d}" for rel, d in defects))
+    organization_heads(parsed)      # a fork across records or a cycle raises here
+    return parsed
+
+
+def organization_heads(orgs: dict) -> dict:
+    """`{organization_id: head organization_id}` over `discover_organization_records`'
+    return. A record superseded by another resolves to the newest record of its chain;
+    organizations are counted by distinct head (§ 3.0d). Raises PortfolioScopeError on a
+    fork (two records superseding one) or a cycle. This is the platform's ONE chain-head
+    definition: the migration harness's chain-head helper delegates to it."""
+    superseded_by = {}
+    forks = []
+    for oid in sorted(orgs):
+        tgt = orgs[oid][2]
+        if tgt is None:
+            continue
+        if tgt in superseded_by:
+            forks.append(f"{tgt!r} is superseded by both {superseded_by[tgt]!r} and {oid!r}")
+        else:
+            superseded_by[tgt] = oid
+    if forks:
+        raise PortfolioScopeError("Organization supersession fork (contract §8.1) — "
+                                  + "; ".join(forks))
+    heads = {}
+    for oid in sorted(orgs):
+        seen, cur = [oid], oid
+        while cur in superseded_by:
+            cur = superseded_by[cur]
+            if cur in seen:
+                raise PortfolioScopeError(
+                    f"Organization supersession cycle (contract §8.1) — "
+                    f"{' -> '.join(seen + [cur])}")
+            seen.append(cur)
+        heads[oid] = cur
+    return heads
+
+
+def portfolio_owner_keys(root: Path, records: list) -> dict:
+    """`{portfolio_id: (raw value or None, conflicting)}` over `discover_portfolio_records`'
+    `[(rel, portfolio_id, lifecycle_state)]`. The raw `owner_org_id` is returned as read
+    (empty reads as None) for `owner_key_disposition` to judge. Two records holding one
+    `portfolio_id` whose keys name different organizations make it `conflicting`."""
+    seen = {}
+    for rel, pid, _state in records:
+        scalars, status = read_frontmatter(root / rel)
+        raw = (scalars.get(OWNER_KEY_FIELD) or "").strip() if status == "ok" else ""
+        seen.setdefault(pid, []).append(raw or None)
+    out = {}
+    for pid in sorted(seen):
+        named = sorted({v for v in seen[pid] if v is not None})
+        out[pid] = (named[0] if named else None, len(named) > 1)
+    return out
+
+
+def owner_key_disposition(raw, orgs: dict, heads: dict) -> tuple:
+    """`(disposition, head or None)` for one owner key (contract §8.1 table): `unkeyed`
+    (absent or empty), `polluted` (not a kebab slug — a trailing `# …` included),
+    `neutral`, `unresolved` (a slug no Organization record carries), or `ok` with that
+    organization's chain head. A conflict is taken from `portfolio_owner_keys`."""
+    raw = (raw or "").strip()
+    if not raw:
+        return "unkeyed", None
+    if not OWNER_KEY_RE.match(raw):
+        return "polluted", None
+    if raw == NEUTRAL_OWNER:
+        return "neutral", None
+    if raw not in orgs:
+        return "unresolved", None
+    return "ok", heads.get(raw, raw)
+
+
+def shared_record_class(rel: str, scalars: dict, status: str):
+    """The §8.4 shared-record test. `"Person"`, `"System"` or `"Vendor"` for that exact
+    `entity_type`; `"shared-page"` for a non-entity shared page — the first path segment
+    is `_pmo`, the basename is not `README.md`, and either there is no frontmatter block,
+    or there is one carrying no `entity_type`, no `project_id` and no `page_type` (the
+    navigation-page key); otherwise None. Portfolio records are not classed here: they
+    enter the population from `discover_portfolio_records`."""
+    scalars = scalars or {}
+    if status == "ok" and scalars.get("entity_type") in SHARED_ENTITY_TYPES:
+        return scalars["entity_type"]
+    parts = rel.split("/")
+    if len(parts) < 2 or parts[0] != SHARED_PAGE_DIRNAME or parts[-1] == "README.md":
+        return None
+    if status == "no-frontmatter":
+        return "shared-page"
+    if status == "ok" and not any((scalars.get(k) or "").strip()
+                                  for k in ("entity_type", "project_id", "page_type")):
+        return "shared-page"
+    return None
+
+
+def _project_owner_key(project_md) -> object:
+    """A project's own `owner_org_id` from its PROJECT.md (the § 3.0d fallback), raw."""
+    if project_md is None:
+        return None
+    scalars, status = read_frontmatter(project_md)
+    if status != "ok":
+        return None
+    return (scalars.get(OWNER_KEY_FIELD) or "").strip() or None
+
+
+def _mask_sets(root: Path, paths: list, member_set: set) -> tuple:
+    """(redact, alias, keep_ids, keep) in the shape `select_rollups` returns, built from
+    the final member set: each excluded `project_id` redacted by prefix, each excluded
+    PROJECT.md `id` by exact match through the alias set (contract §7.4, §8.3)."""
+    redact_ids, redact_aliases, keep_ids, keep_aliases = set(), set(), set(), set()
+    for p in paths:
+        _rel, project_id, _key, _d = read_rollup_keys(p, root)
+        prj = _own_project_record(p, root)
+        prj_id = _project_portfolio(prj)[1] if prj else None
+        if p in member_set:
+            keep_ids.add(project_id)
+            if prj_id:
+                keep_aliases.add(prj_id)
+        else:
+            redact_ids.add(project_id)
+            if prj_id:
+                redact_aliases.add(prj_id)
+    keep = keep_ids | keep_aliases
+    return (frozenset(redact_ids - keep), frozenset(redact_aliases - keep),
+            frozenset(keep_ids), frozenset(keep))
 
 
 def _own_project_record(doc_path: Path, root: Path):
@@ -1245,15 +1521,72 @@ SECTION_REGISTRY = (
 # Compose (the deterministic core — no section shape lives here).
 # --------------------------------------------------------------------------- #
 
-def compose(root: Path, as_of: date, portfolio=None, report=None) -> str:
+def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pkeys) -> tuple:
+    """Contract §8.3, applied to the portfolio tier's output when there are two or more
+    organizations. Returns (composed, report fields). The served organization O comes
+    from the served portfolio's record (scoped) or is the one active organization
+    (unscoped); the composer never falls back to another. A project's organization is
+    its Portfolio record's, in any state; when that record carries no key, its own key; a
+    carried but unreadable key excludes the project as owner key unreadable."""
+    def state_of(o):
+        return orgs[o][1] if o in orgs else None
+
+    if portfolio is not None:
+        raw, conflicting = pkeys.get(portfolio, (None, False))
+        disp, head = (("conflicting", None) if conflicting
+                      else owner_key_disposition(raw, orgs, heads))
+        served = head if disp == "ok" else None
+    else:
+        active_heads = sorted({h for h in heads.values() if state_of(h) == "active"})
+        served = active_heads[0] if len(active_heads) == 1 else None
+    served_state = state_of(served) if served else None
+    by_path = {p: (pid, key) for p, (_rel, pid, key, _d) in zip(paths, keyed)}
+    composed, unassigned, unreadable, other = [], [], [], 0
+    for p in members:
+        project_id, rkey = by_path[p]
+        prj = _own_project_record(p, root)
+        prj_key = _project_portfolio(prj)[0] if prj else None
+        pid = portfolio if portfolio is not None else (rkey or prj_key)
+        raw, conflicting = pkeys.get(pid, (None, False)) if pid else (None, False)
+        if conflicting:
+            disp, head = "conflicting", None
+        elif raw is not None:
+            disp, head = owner_key_disposition(raw, orgs, heads)
+        else:
+            disp, head = owner_key_disposition(_project_owner_key(prj), orgs, heads)
+        if disp == "unkeyed":
+            unassigned.append(project_id)
+        elif disp != "ok":
+            unreadable.append(f"{project_id} ({disp})")
+        elif head != served:
+            other += 1
+        elif served_state == "active":
+            composed.append(p)
+        # else: O is closed or archived, so no project is composed (§8.3)
+    return composed, {
+        "org_served": served, "org_state": served_state,
+        "org_count": len(set(heads.values())),
+        "org_unassigned_records": sorted(pid for pid, (raw, c) in pkeys.items()
+                                         if raw is None and not c),
+        "org_unassigned_projects": sorted(unassigned),
+        "org_unreadable": sorted(unreadable), "org_other": other}
+
+
+def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None) -> str:
     """Read every rollup under `root`, validate against the contract (raises
     ContractDrift on any type violation), select the served portfolio's member
     rollups (contract §7 — `portfolio` None = unscoped, legal only at a root whose
-    `_config/` holds no active Portfolio record; raises PortfolioScopeError otherwise), and
-    render the section registry. Returns the composed markdown (LF newlines, single
-    trailing newline). `report`, when a dict, receives the §7 counts."""
-    paths = discover_rollups(root)
+    `_config/` holds no active Portfolio record; raises PortfolioScopeError otherwise),
+    apply the organization tier when the install has two or more organizations (contract
+    §8), and render the section registry. Returns the composed markdown (LF newlines,
+    single trailing newline). `report`, when a dict, receives the §7 and §8 counts;
+    `notices`, when a list, receives each one-candidate Organization-record defect (§8.1)."""
+    shared: list = []
+    paths = discover_rollups(root, shared=shared)
     records = discover_portfolio_records(root)
+    orgs = discover_organization_records(root, notices=notices if notices is not None else [])
+    heads = organization_heads(orgs)
+    org_count = len(set(heads.values()))
     active = sorted({pid for _, pid, st in records if st == "active"})
     dupes = sorted({pid for _, pid, st in records
                     if st == "active" and sum(1 for _, q, s in records if q == pid and s == "active") > 1})
@@ -1262,9 +1595,27 @@ def compose(root: Path, as_of: date, portfolio=None, report=None) -> str:
     if key_drift:
         raise ContractDrift("join-key drift — membership is undecidable, so every "
                             "portfolio's run halts: " + " | ".join(key_drift))
-    rep_ = {"served": portfolio, "portfolios": len(active), "active": active, "duplicates": dupes}
+    rep_ = {"served": portfolio, "portfolios": len(active), "active": active, "duplicates": dupes,
+            "org_count": org_count}
     redact, keep = frozenset(), frozenset()
     alias, keep_ids = frozenset(), frozenset()
+    pkeys = portfolio_owner_keys(root, records) if org_count >= 2 else {}
+
+    def _organization_stop():
+        """§8.4: two or more organizations, at least one shared record, and none carrying
+        `owner_org_id` (an unreadable key counts as carried; a project's own does not)."""
+        if org_count < 2:
+            return
+        shared_n = len(records) + len(shared)
+        carried = (any(raw is not None or c for raw, c in pkeys.values())
+                   or any(has_key for _, _, has_key in shared))
+        if shared_n and not carried:
+            raise PortfolioScopeError(
+                f"organization tier — un-migrated organization data: {org_count} organizations, "
+                f"{shared_n} shared record(s), and no shared record carries {OWNER_KEY_FIELD}; "
+                f"run the add-organization tool, which creates the Organization records and "
+                f"keys the shared records")
+
     if portfolio is None:
         if active:
             raise PortfolioScopeError(
@@ -1277,6 +1628,7 @@ def compose(root: Path, as_of: date, portfolio=None, report=None) -> str:
                 f"({', '.join(named)}) but the root holds no active Portfolio record — "
                 f"create the Portfolio records, one per portfolio, then compose each "
                 f"portfolio (contract §7)")
+        _organization_stop()
         members = paths
         rep_.update({"members": len(paths), "unresolved": sorted(p for _, p, k, _ in keyed if k)})
     else:
@@ -1290,6 +1642,7 @@ def compose(root: Path, as_of: date, portfolio=None, report=None) -> str:
                 f"unmigrated layout — {CONFIG_DIRNAME}/{ROOT_COMPOSED_NAME} exists beside active "
                 f"Portfolio records; move it to {CONFIG_DIRNAME}/<portfolio_id>/{ROOT_COMPOSED_NAME} "
                 f"(contract §7) before composing")
+        _organization_stop()
         members, sel, redact, alias, keep_ids, keep = select_rollups(root, paths, portfolio, records)
         rep_.update(sel)
         member_set = set(members)
@@ -1300,6 +1653,13 @@ def compose(root: Path, as_of: date, portfolio=None, report=None) -> str:
                 read_rollup(p, root)
             except ContractDrift:
                 rep_["drift_outside"] += 1
+    if org_count >= 2:                                     # §8.3 on the portfolio tier's output
+        members, org_rep = _organization_select(root, paths, members, portfolio, keyed,
+                                                orgs, heads, pkeys)
+        rep_.update(org_rep)
+        if portfolio is None:
+            rep_["members"] = len(members)
+        redact, alias, keep_ids, keep = _mask_sets(root, paths, set(members))
     if report is not None:
         report.update(rep_)
     rollups = [read_rollup(p, root) for p in members]   # phase 2: members halt on field drift
@@ -1469,6 +1829,41 @@ def run_self_test() -> int:
                      prints the active set, and labels an archived-only unscoped run "no
                      active Portfolio record". CONTROL: the committed zero-record
                      fixture's line stays empty.
+      The eight organization arms are contract §8's implementing check; each extra case
+      is an in-test temp copy of the two-organization fixture, which stays at 10 files.
+      (organization-records) §8.1 — each defect planted among two or more candidates
+                     (near-miss type; a composed PORTFOLIO.md carrying one; a `neutral`
+                     or non-slug id; state `suspended`; a dangling edge; a
+                     self-supersession; a duplicate id; a fork, both forms; a cycle) is
+                     exit 2. With one candidate the same defects are reported on
+                     stderr and change no byte of the pinned body or line. CONTROL:
+                     the two-organization fixture counts 2 and raises nothing.
+      (organization-byte-identity) AC-4 — the four pinned (body, line) digests hold; each
+                     existing fixture plus one Organization record, plus that record and
+                     an owner key on a Portfolio record, plus a superseding pair, equals
+                     the bare run, and main() exits 0 on each.
+      (organization-unassigned) AC-2 — with port-b unkeyed, serving port-a composes
+                     proj-a and lists port-b as an unassigned Portfolio record; serving
+                     port-b composes nothing and lists proj-b as an unassigned project;
+                     both exit 0. SPECIFICITY: the keyed fixture lists none.
+      (organization-stop) AC-3 — both Portfolio keys stripped stop the run (exit 2, no
+                     body) naming the remedy. Near-miss controls: a polluted key counts
+                     as carried; a keyed Person under _pmo/ clears it; with no Portfolio
+                     record an unkeyed Person still stops it.
+      (organization-zero-shared) AC-3 — two organizations and no shared record compose
+                     (an installer README is not a shared page); with one active
+                     organization and project-level keys, the other organization's
+                     project is counted, never named, and the mask marker renders.
+      (organization-chain-head) AC-3 — a superseding pair is one organization with the
+                     pinned bytes; a Portfolio keyed to a superseded record is served as
+                     its chain head, once per carrier (relationships entry, supersedes
+                     scalar, a filename-stem target one slug folder below the config).
+      (organization-key-dispositions) polluted, neutral, unresolved and conflicting
+                     keys each exclude and report the project, a closed served
+                     organization composes nothing and is marked, and a carried
+                     unreadable Portfolio key decides over the project's own key.
+      (organization-report-line) §8.5 — the segment matches its regex at two
+                     organizations, scoped and unscoped; at one the line is the pin.
     """
     import contextlib
     import io
@@ -2188,6 +2583,337 @@ def run_self_test() -> int:
             failures.append("(portfolio-report-line) CONTROL FAILED — the committed zero-record "
                             "fixture's report line is no longer empty")
 
+        # ---- contract §8 Organization tier ----------------------------------------
+        # Every extra case is an in-test temp copy: the committed two-organization fixture
+        # stays at exactly its 10 files.
+        o2_root = Path(td) / "org2"
+        shutil.copytree(_fixture_dir("portfolio-composer-two-organization"), o2_root)
+
+        def _main_capture(argv):
+            _o, _e = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(_o), contextlib.redirect_stderr(_e):
+                _rc = main(argv)
+            return _rc, _o.getvalue(), _e.getvalue()
+
+        def _org_rec(oid, state="active", extra=""):
+            return ("---\n"
+                    f"id: {oid}\nentity_type: Organization\nlifecycle_state: {state}\n"
+                    "content_lifecycle_pattern: Living\nowning_agent: migration harness\n"
+                    f"created_date: 2026-07-01\norganization_id: {oid}\n"
+                    f'organization_name: "Organization {oid} (fixture)"\nrelationship: client\n'
+                    f"operator_person_id: person-{oid}-operator\n"
+                    'protection:\n  - kind: name\n    value: "Example Client"\n    confidence: high\n'
+                    f"{extra}---\n# Organization record — {oid} (in-test)\n")
+
+        def _sha(text):
+            return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+        def _body_line(r, s):
+            _rp = {}
+            _bd = compose(r, as_of, s, _rp)
+            return _sha(_bd), _sha(portfolio_report_line(_rp)), _rp, _bd
+
+        def _fresh(name):
+            dst = Path(td) / f"fresh-{name}-{len(list(Path(td).iterdir()))}"
+            shutil.copytree(_fixture_dir(name), dst)
+            return dst
+
+        OA, OB = "_config/org-a.md", "_config/org-b.md"
+        PA, PB = "_config/port-a/portfolio-record.md", "_config/port-b/portfolio-record.md"
+        KA, KB = "owner_org_id: org-a\n", "owner_org_id: org-b\n"
+        AR2 = "proj-a/04-PMO-Operations/proj-a_Rollup.md"
+        BR2 = "proj-b/04-PMO-Operations/proj-b_Rollup.md"
+        AP2, BP2 = "proj-a/PROJECT.md", "proj-b/PROJECT.md"
+        SP_REC = "_config/port-alpha/portfolio-record.md"
+        _OK1 = ["--as-of", _iso]
+        # The four baseline pins (body sha256, report-line sha256) at the self-test anchor,
+        # measured at the release's baseline commit. A re-pin is deliberate, and its reason
+        # goes in the commit message: these digests are AC-4's byte-identity proof.
+        _PINS = {
+            ("portfolio-composer-single-portfolio", "port-alpha"): (
+                "8a5fe095e1000962552a39bd499b852b6d7419bab1e7415c7ab05623a5e47a48",
+                "2be698fb563cd182cdc560f591919bf97cb98d2e7f510d75adfda50bcc438b69"),
+            ("portfolio-composer-two-portfolio", "port-alpha"): (
+                "edcd9ccc5460e4e098831b1e404de29a4f9ec131d5d5b1372194e04d8f407fe9",
+                "033abd3d26d962636a8d4477acd6ce5e1029d56d15e8c48377ab99da62b728ee"),
+            ("portfolio-composer-two-portfolio", "port-beta"): (
+                "76d1d412da8a6707f0cad0307f8dfe3299edd8a3d5a50750ab397bd1ee9e184c",
+                "b59ef7e41272ab150ff7db292f0785dde1f26356af212cad3edb8e6055c1f9ec"),
+            ("portfolio-composer", None): (
+                "2b128c4fb1e2422f2c578ec05767d4ba645b4f6e0a4f02b99cb255a5aaef6f4c",
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        }
+        _S85 = re.compile(
+            r"Organization: (\S+)(?: \[(closed|archived)\])? \((\d+) organizations\) — "
+            r"unassigned Portfolio record\(s\): ([^;]+); unassigned project\(s\): ([^;]+); "
+            r"owner key unreadable: ([^;]+); excluded, another organization: (\d+)$")
+        _NOTICE = "Organization record not read (one candidate, so the tier is inert)"
+
+        def _sp_argv(r, s):
+            return ["--root", str(r), *_OK1] + (["--portfolio", s] if s else [])
+
+        # (organization-records) §8.1 — at two or more candidates every defect is exit 2.
+        _defects = (
+            ("near-miss", [("_config/org-c.md", None,
+                            _org_rec("org-c").replace("entity_type: Organization\n",
+                                                      "entity_type: Organization   # draft\n"))]),
+            ("composed", [("_config/port-a/PORTFOLIO.md", "# Portfolio Dashboard\n",
+                           _org_rec("org-c").split("# Organization record")[0]
+                           + "# Portfolio Dashboard\n")]),
+            ("neutral-id", [(OB, "organization_id: org-b\n", "organization_id: neutral\n")]),
+            ("non-slug-id", [(OB, "organization_id: org-b\n", "organization_id: Org B\n")]),
+            ("suspended", [(OB, "lifecycle_state: active\n", "lifecycle_state: suspended\n")]),
+            ("dangling", [(OB, "relationship: client\n", "relationship: client\nsupersedes: org-zz\n")]),
+            ("self", [(OB, "relationship: client\n", "relationship: client\nsupersedes: org-b\n")]),
+            ("duplicate", [("_config/org-a-copy.md", None, _org_rec("org-a"))]),
+            ("fork-two-on-one", [("_config/org-c.md", None, _org_rec("org-c", extra="supersedes: org-a\n")),
+                                 (OB, "relationship: client\n",
+                                  "relationship: client\nsupersedes: org-a\n")]),
+            ("fork-two-targets", [("_config/org-c.md", None, _org_rec(
+                "org-c", extra="supersedes: org-a\nrelationships:\n  - type: SUPERSEDES\n"
+                               "    target: org-b\n"))]),
+            ("cycle", [(OA, "relationship: employer\n", "relationship: employer\nsupersedes: org-b\n"),
+                       (OB, "relationship: client\n", "relationship: client\nsupersedes: org-a\n")]),
+        )
+        for _name, _edits in _defects:
+            _msg = _scope_error(_variant(f"org-rec-{_name}", o2_root, _edits), "port-a")
+            if _msg is None or "Organization" not in _msg:
+                failures.append(f"(organization-records) the {_name} defect among two or more "
+                                f"candidates was not a configuration error: {_msg!r}")
+        _sp_pin = _PINS[("portfolio-composer-single-portfolio", "port-alpha")]
+        for _name, _text in (
+                ("near-miss", _org_rec("org-x").replace("entity_type: Organization\n",
+                                                        "entity_type: Organization   # draft\n")),
+                ("non-slug-id", _org_rec("org-x").replace("organization_id: org-x\n",
+                                                          "organization_id: Org X\n")),
+                ("suspended", _org_rec("org-x", state="suspended")),
+                ("dangling", _org_rec("org-x", extra="supersedes: org-zz\n")),
+                ("self", _org_rec("org-x", extra="supersedes: org-x\n"))):
+            _r = _variant(f"org-one-{_name}", _fresh("portfolio-composer-single-portfolio"),
+                          [("_config/org-x.md", None, _text)])
+            try:
+                _bh, _lh, _rp, _bd = _body_line(_r, "port-alpha")
+            except (ContractDrift, PortfolioScopeError) as _e:
+                failures.append(f"(organization-records) one candidate with the {_name} defect "
+                                f"raised: {_e}")
+                continue
+            _rc, _out, _err = _main_capture(_sp_argv(_r, "port-alpha"))
+            if _rc != 0 or (_bh, _lh) != _sp_pin or _sha(_out) != _sp_pin[0]:
+                failures.append(f"(organization-records) one candidate with the {_name} defect "
+                                f"moved the bytes or the exit: rc {_rc}")
+            if _NOTICE not in _err:
+                failures.append(f"(organization-records) one candidate with the {_name} defect "
+                                f"printed no 'not read' notice on stderr")
+        try:
+            _h = organization_heads(discover_organization_records(o2_root))
+            if len(set(_h.values())) != 2:
+                failures.append(f"(organization-records) CONTROL FAILED — the two-organization "
+                                f"fixture counts {len(set(_h.values()))} organizations, expected 2")
+        except PortfolioScopeError as _e:
+            failures.append(f"(organization-records) CONTROL FAILED — the two-organization "
+                            f"fixture raised: {_e}")
+
+        # (organization-byte-identity) AC-4 — zero or one organization changes no byte.
+        for (_fx, _s), _pin in sorted(_PINS.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
+            _r = _fresh(_fx)
+            if _body_line(_r, _s)[:2] != _pin:
+                failures.append(f"(organization-byte-identity) {_fx} served {_s}: the body or "
+                                f"report line no longer equals its pin")
+            _variants = [("one-record", [(OA, None, _org_rec("org-a"))]),
+                         ("superseding-pair", [(OA, None, _org_rec("org-a")),
+                                               ("_config/org-a2.md", None,
+                                                _org_rec("org-a2", extra="supersedes: org-a\n"))])]
+            if _s is not None:      # both record-bearing fixtures hold port-alpha's record here
+                _variants.append(("record-and-key", [
+                    (OA, None, _org_rec("org-a")),
+                    (SP_REC, "portfolio_id: port-alpha\n",
+                     "portfolio_id: port-alpha\nowner_org_id: org-a\n")]))
+            for _vn, _edits in _variants:
+                _v = _variant(f"org-bi-{_fx}-{_s}-{_vn}", _r, _edits)
+                try:
+                    _got = _body_line(_v, _s)[:2]
+                except (ContractDrift, PortfolioScopeError) as _e:
+                    failures.append(f"(organization-byte-identity) {_fx}/{_s} {_vn} raised: {_e}")
+                    continue
+                if _got != _pin:
+                    failures.append(f"(organization-byte-identity) {_fx}/{_s} {_vn}: the body or "
+                                    f"report line differs from the bare run")
+                if _quiet_main(_sp_argv(_v, _s)) != 0:
+                    failures.append(f"(organization-byte-identity) {_fx}/{_s} {_vn}: main() rc != 0")
+
+        # (organization-unassigned) AC-2 — an unkeyed Portfolio record is listed, not stopped.
+        ua = _variant("org-unassigned", o2_root, [(PB, KB, "")])
+        _rp = {}
+        _b, _err = _try_compose(ua, "port-a", _rp)
+        if (_err or _s1_ids(_b) != ["proj-a"]
+                or "unassigned Portfolio record(s): port-b;" not in portfolio_report_line(_rp)):
+            failures.append(f"(organization-unassigned) serving port-a with port-b unkeyed: {_err} "
+                            f"{portfolio_report_line(_rp)!r}")
+        _rp = {}
+        _b, _err = _try_compose(ua, "port-b", _rp)
+        if (_err or _s1_ids(_b) != []
+                or "unassigned project(s): proj-b;" not in portfolio_report_line(_rp)):
+            failures.append(f"(organization-unassigned) serving the unkeyed port-b: {_err} "
+                            f"{portfolio_report_line(_rp)!r}")
+        for _s in ("port-a", "port-b"):
+            if _quiet_main(_sp_argv(ua, _s)) != 0:
+                failures.append(f"(organization-unassigned) serving {_s}: main() rc != 0")
+        for _s, _mine in (("port-a", "proj-a"), ("port-b", "proj-b")):
+            _rp = {}
+            _b, _err = _try_compose(o2_root, _s, _rp)
+            if (_err or _s1_ids(_b) != [_mine] or _rp.get("org_unassigned_records")
+                    or _rp.get("org_unassigned_projects")):
+                failures.append(f"(organization-unassigned) SPECIFICITY FAILED — the keyed fixture "
+                                f"serving {_s}: {_err} {_rp.get('org_unassigned_records')} "
+                                f"{_rp.get('org_unassigned_projects')}")
+
+        # (organization-stop) AC-3 — the one stop, and its near-miss controls.
+        st = _variant("org-stop", o2_root, [(PA, KA, ""), (PB, KB, "")])
+        _msg = _scope_error(st, "port-a")
+        if (_msg is None or "un-migrated organization data" not in _msg
+                or "add-organization tool" not in _msg):
+            failures.append(f"(organization-stop) two organizations with no shared record keyed "
+                            f"did not stop with the remedy: {_msg!r}")
+        _rc, _out, _err = _main_capture(_sp_argv(st, "port-a"))
+        if _rc != 2 or _out:
+            failures.append(f"(organization-stop) the stop through main() is rc {_rc}, stdout "
+                            f"{len(_out)} bytes — expected rc 2 and no body")
+        _PERSON = ("---\nid: person-a\nentity_type: Person\nlifecycle_state: active\n"
+                   "person_id: person-a\n{key}---\n# Person (in-test)\n")
+        for _name, _r, _s, _want_stop in (
+                ("(i) a polluted Portfolio key counts as carried",
+                 _variant("org-stop-i", o2_root, [(PA, KA, "owner_org_id: org-a # x\n"), (PB, KB, "")]),
+                 "port-a", False),
+                ("(ii) a keyed Person under _pmo/people/",
+                 _variant("org-stop-ii", st, [("_pmo/people/person-a.md", None,
+                                               _PERSON.format(key=KA))]),
+                 "port-a", False),
+                ("(iii) no Portfolio record and one unkeyed Person",
+                 _variant("org-stop-iii", o2_root, [
+                     (AR2, "portfolio_id: port-a\n", ""), (BR2, "portfolio_id: port-b\n", ""),
+                     ("_pmo/people/person-a.md", None, _PERSON.format(key=""))]),
+                 None, True)):
+            if _s is None:
+                for _rec in (PA, PB):
+                    (_r / _rec).unlink()
+            _msg = _scope_error(_r, _s)
+            _stopped = _msg is not None and "un-migrated organization data" in _msg
+            if _stopped != _want_stop:
+                failures.append(f"(organization-stop) near-miss control {_name}: stop={_stopped}, "
+                                f"expected {_want_stop}: {_msg!r}")
+
+        # (organization-zero-shared) AC-3 — no shared record, no stop; the single-active fallback.
+        _bare = [(AR2, "portfolio_id: port-a\n", ""), (BR2, "portfolio_id: port-b\n", ""),
+                 (AP2, "portfolio_id: port-a\n", ""), (BP2, "portfolio_id: port-b\n", "")]
+        zs = _variant("org-zero-shared", o2_root, _bare)
+        for _rec in (PA, PB):
+            (zs / _rec).unlink()
+        if _quiet_main(_sp_argv(zs, None)) != 0:
+            failures.append("(organization-zero-shared) two organizations and no shared record "
+                            "did not compose (rc != 0)")
+        zr = _variant("org-zero-shared-readme", zs, [("_pmo/README.md", None, "# Shared pages\n")])
+        if _quiet_main(_sp_argv(zr, None)) != 0:
+            failures.append("(organization-zero-shared) an installer README under _pmo/ was "
+                            "counted as a shared record")
+        fb = _variant("org-single-active", zs, [
+            (OB, "lifecycle_state: active\n", "lifecycle_state: closed\n"),
+            (AP2, "delivery_approach: Scrum\n", "delivery_approach: Scrum\n" + KA),
+            (BP2, "delivery_approach: Scrum\n", "delivery_approach: Scrum\n" + KB)])
+        _rp = {}
+        _b, _err = _try_compose(fb, None, _rp)
+        if _err or _s1_ids(_b) != ["proj-a"] or _rp.get("org_other") != 1:
+            failures.append(f"(organization-zero-shared) the single-active fallback: {_err} "
+                            f"S1 {_s1_ids(_b) if _b else None} other {_rp.get('org_other')}")
+        elif "proj-b" in _b or "b-delivery" in _b or OTHER_PORTFOLIO_REF not in _b:
+            failures.append("(organization-zero-shared) the other organization's project is named "
+                            "in the body, or no mask marker rendered")
+
+        # (organization-chain-head) AC-3 — organizations are counted by chain head.
+        _ch = _variant("org-chain-single", _fresh("portfolio-composer-single-portfolio"), [
+            (OA, None, _org_rec("org-a")),
+            ("_config/org-a2.md", None, _org_rec("org-a2", extra="supersedes: org-a\n"))])
+        try:
+            _h = organization_heads(discover_organization_records(_ch))
+            if len(set(_h.values())) != 1 or _body_line(_ch, "port-alpha")[:2] != _sp_pin:
+                failures.append("(organization-chain-head) a superseding pair is not one "
+                                "organization with the pinned bytes")
+        except PortfolioScopeError as _e:
+            failures.append(f"(organization-chain-head) a superseding pair raised: {_e}")
+        _b0 = [("_config/org-b0.md", None, _org_rec("org-b0")), (PB, KB, "owner_org_id: org-b0\n")]
+        for _carrier, _extra in (
+                ("relationships entry", [(OB, "relationship: client\n",
+                                          "relationship: client\nrelationships:\n"
+                                          "  - type: SUPERSEDES\n    target: org-b0\n")]),
+                ("supersedes scalar", [(OB, "relationship: client\n",
+                                        "relationship: client\nsupersedes: org-b0\n")]),
+                ("filename stem", [("_config/legacy/b-old.md", None, _org_rec("org-b0")),
+                                   (PB, KB, "owner_org_id: org-b0\n"),
+                                   (OB, "relationship: client\n",
+                                    "relationship: client\nsupersedes: b-old\n")])):
+            _edits = _extra if _carrier == "filename stem" else _b0 + _extra
+            _r = _variant(f"org-chain-{_carrier.replace(' ', '-')}", o2_root, _edits)
+            _rp = {}
+            _b, _err = _try_compose(_r, "port-b", _rp)
+            if (_err or _rp.get("org_count") != 2 or _rp.get("org_served") != "org-b"
+                    or _s1_ids(_b) != ["proj-b"]):
+                failures.append(f"(organization-chain-head) {_carrier}: {_err} count "
+                                f"{_rp.get('org_count')} served {_rp.get('org_served')}")
+
+        # (organization-key-dispositions) each key disposition excludes and reports.
+        for _name, _edits, _want in (
+                ("polluted", [(PA, KA, "owner_org_id: org-a # x\n")], "proj-a (polluted)"),
+                ("neutral", [(PA, KA, "owner_org_id: neutral\n")], "proj-a (neutral)"),
+                ("unresolved", [(PA, KA, "owner_org_id: org-zz\n")], "proj-a (unresolved)"),
+                ("conflicting", [("_config/port-a.md", None,
+                                  (o2_root / PA).read_text(encoding="utf-8").replace(KA, KB))],
+                 "proj-a (conflicting)")):
+            _r = _variant(f"org-key-{_name}", o2_root, _edits)
+            _rp = {}
+            _b, _err = _try_compose(_r, "port-a", _rp)
+            if (_err or _s1_ids(_b) != [] or _rp.get("org_unreadable") != [_want]
+                    or _rp.get("org_served") is not None):
+                failures.append(f"(organization-key-dispositions) {_name}: {_err} "
+                                f"{_rp.get('org_unreadable')} served {_rp.get('org_served')}")
+            if _quiet_main(_sp_argv(_r, "port-a")) != 0:
+                failures.append(f"(organization-key-dispositions) {_name}: main() rc != 0")
+        _r = _variant("org-key-closed", o2_root, [(OA, "lifecycle_state: active\n",
+                                                   "lifecycle_state: closed\n")])
+        _rp = {}
+        _b, _err = _try_compose(_r, "port-a", _rp)
+        if (_err or _s1_ids(_b) != [] or _rp.get("org_served") != "org-a"
+                or "Organization: org-a [closed] (2 organizations)" not in portfolio_report_line(_rp)):
+            failures.append(f"(organization-key-dispositions) a closed served organization: {_err} "
+                            f"{portfolio_report_line(_rp)!r}")
+        # The combination: a Portfolio record in a non-active state carrying a polluted key,
+        # whose project carries its own readable key — the carried key decides.
+        _r = _variant("org-key-combination", o2_root, [
+            (PA, "lifecycle_state: active\n", "lifecycle_state: archived\n"),
+            (PA, KA, "owner_org_id: org-a # x\n"),
+            (PB, "lifecycle_state: active\n", "lifecycle_state: archived\n"),
+            (BR2, "portfolio_id: port-b\n", ""),
+            (OB, "lifecycle_state: active\n", "lifecycle_state: closed\n"),
+            (AP2, "delivery_approach: Scrum\n", "delivery_approach: Scrum\n" + KA)])
+        _rp = {}
+        _b, _err = _try_compose(_r, None, _rp)
+        if (_err or "proj-a" in (_s1_ids(_b) if _b else [])
+                or "proj-a (polluted)" not in (_rp.get("org_unreadable") or [])):
+            failures.append(f"(organization-key-dispositions) the combination: {_err} "
+                            f"{_rp.get('org_unreadable')}")
+
+        # (organization-report-line) §8.5 — present at two or more, absent at one or zero.
+        for _r, _s in ((o2_root, "port-a"), (zs, None)):
+            _rp = {}
+            _b, _err = _try_compose(_r, _s, _rp)
+            _ln = portfolio_report_line(_rp) if not _err else ""
+            if not _S85.search(_ln):
+                failures.append(f"(organization-report-line) the §8.5 segment is absent or does "
+                                f"not match its regex (served {_s}): {_err} {_ln!r}")
+        _one = _variant("org-line-one", _fresh("portfolio-composer-single-portfolio"),
+                        [(OA, None, _org_rec("org-a"))])
+        _bh, _lh, _rp, _bd = _body_line(_one, "port-alpha")
+        if _lh != _sp_pin[1] or "Organization:" in portfolio_report_line(_rp):
+            failures.append("(organization-report-line) at one organization the line moved")
+
         # (guard) an --out path under projects/ is rejected.
         if not out_path_rejected(str(Path(td) / "projects" / "_config" / "PORTFOLIO.md")):
             failures.append("(guard) an --out path under projects/ was NOT rejected")
@@ -2252,7 +2978,10 @@ def run_self_test() -> int:
           "single-portfolio-unchanged / portfolio-membership / portfolio-crosscheck / "
           "portfolio-key-drift / portfolio-field-drift / portfolio-records / portfolio-guards / "
           "portfolio-recordless-stop / portfolio-composed-not-record / portfolio-record-walk / "
-          "portfolio-project-key / portfolio-alias-exact / portfolio-report-line)")
+          "portfolio-project-key / portfolio-alias-exact / portfolio-report-line / "
+          "organization-records / organization-byte-identity / organization-unassigned / "
+          "organization-stop / organization-zero-shared / organization-chain-head / "
+          "organization-key-dispositions / organization-report-line)")
     return 0
 
 
@@ -2260,18 +2989,28 @@ def portfolio_report_line(r: dict) -> str:
     """The §7 operator-side report line (stderr). It leads with the fields every surface's
     report line carries (contract §7.4) — served portfolio, unassigned, unresolved — and
     then what only the composer can compute. Empty for an unscoped run with no keyed
-    rollup and no duplicate, so a legacy run's stderr stays empty."""
+    rollup and no duplicate, so a legacy run's stderr stays empty — unless the install has
+    two or more organizations, when the §8.5 segment is appended in every branch."""
     if not r:
         return ""
     dup = (f"; duplicate Portfolio record(s): {', '.join(r['duplicates'])}"
            if r.get("duplicates") else "")
+    nm = lambda k: ", ".join(r.get(k) or []) or "none"  # noqa: E731
+    org = ""
+    if (r.get("org_count") or 0) >= 2:      # contract §8.5; absent at zero or one organization
+        served = r.get("org_served") or "none"
+        if r.get("org_served") and r.get("org_state") in ("closed", "archived"):
+            served = f"{served} [{r['org_state']}]"
+        org = (f"; Organization: {served} ({r['org_count']} organizations) — unassigned "
+               f"Portfolio record(s): {nm('org_unassigned_records')}; unassigned project(s): "
+               f"{nm('org_unassigned_projects')}; owner key unreadable: {nm('org_unreadable')}; "
+               f"excluded, another organization: {r.get('org_other', 0)}")
     if r.get("served") is None:
-        if not r.get("unresolved") and not dup:
+        if not r.get("unresolved") and not dup and not org:
             return ""
         return (f"compose-portfolio: Portfolio: unscoped (no active Portfolio record) — "
                 f"unassigned: none; unresolved portfolio_id: "
-                f"{', '.join(r['unresolved']) or 'none'}; {r['members']} rollup(s) composed{dup}")
-    nm = lambda k: ", ".join(r.get(k) or []) or "none"  # noqa: E731
+                f"{', '.join(r['unresolved']) or 'none'}; {r['members']} rollup(s) composed{dup}{org}")
     elsewhere = f" (+{r['held_elsewhere']} elsewhere)" if r.get("held_elsewhere") else ""
     return (f"compose-portfolio: Portfolio: {r['served']} — unassigned: {nm('unassigned')}; "
             f"unresolved portfolio_id: {nm('unresolved')}; {r['members']} member rollup(s); "
@@ -2280,7 +3019,7 @@ def portfolio_report_line(r: dict) -> str:
             f"PROJECT.md portfolio_id polluted (remove the inline comment): "
             f"{nm('polluted')}; excluded, another portfolio: {r['other_portfolio']}; "
             f"contract drift outside the served portfolio: {r['drift_outside']}; "
-            f"active Portfolio record(s): {nm('active')}{dup}")
+            f"active Portfolio record(s): {nm('active')}{dup}{org}")
 
 
 # --------------------------------------------------------------------------- #
@@ -2329,14 +3068,24 @@ def main(argv=None) -> int:
         return 2
 
     report: dict = {}
+    notices: list = []
+
+    def _notices():
+        for n in notices:     # contract §8.1: a lone Organization record's defect, not fatal
+            print(f"organization tier — Organization record not read (one candidate, so the "
+                  f"tier is inert): {n}", file=sys.stderr)
+
     try:
-        markdown = compose(root, as_of, args.portfolio, report)
+        markdown = compose(root, as_of, args.portfolio, report, notices)
     except ContractDrift as exc:
+        _notices()
         print(f"compose-portfolio: contract drift — {exc}", file=sys.stderr)
         return 1   # #1771-F1: drift is the ONLY non-zero-for-findings path ([STALE] is not)
     except PortfolioScopeError as exc:
+        _notices()
         print(f"compose-portfolio: portfolio scoping — {exc}", file=sys.stderr)
         return 2
+    _notices()
     line = portfolio_report_line(report)
     if line:
         print(line, file=sys.stderr)
