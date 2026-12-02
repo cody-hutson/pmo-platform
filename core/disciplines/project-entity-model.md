@@ -211,7 +211,9 @@ Per-entity record: **Rationale & first-class justification** · **Entity-specifi
 - **Fields:** `full_name`✅ str·1 · `person_id`✅ str(global)·1 · `primary_role`✅ str·1 · `email`⚪ str·1 · `owner_org_id`⚪ ref·1 → `Organization.organization_id` *(owner key — `entity-field-schemas.md` §3.0d)*
 - **Axis-1:** `active → inactive`
 - **Axis-2:** Living (B) · **storage_tier:** cross-project-shared → `_pmo/` · **persistence_mode:** file-backed
-- **Owning agents:** creates `project-initiator` / `file-router` · maintains `ppm-agent` · readers: all PMO skills
+- **Owning agents:** creates `project-initiator` / `file-router` / add-organization tool (the operator's own Person in each organization only) · maintains `ppm-agent` · readers: all PMO skills
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the Owning agents bullet gains a third creator: the add-organization tool creates one Person in each organization: the operator's own (ADR-245 Decision item 5 — one operator Person per organization, never linked; operator identity stays in the workspace-owner parameter). It writes that Person unkeyed, then the Organization record whose `operator_person_id` names it, and the migration harness then keys the Person: the bootstrap order stated in `core/schemas/entity-field-schemas.md` § 4 (its coverage-assertion note), to which ADR-245's Consequences defer. Every other Person is created as before. Authorization: this milestone's Stage 9 GO.
 
 **Operationalization — functional people-roster (ADR-018 declarative config-layer).** Person is operationalized for functional coordination via an operator-instance people-roster: a declarative YAML config-layer keyed on `person_id` (the §3.10 dedup anchor) carrying functional attributes — preferred name + spelling, role(s), team, capability tags, backup/coverage, comms-calibration, escalation-routing — WITHOUT amending the 4 frozen Person fields and without adding an entity (the ADR-018 thin-entity dividend: attribute variability lives in the separate declarative layer). The filled roster is operator-instance and never committed: out-of-tree placement is the primary protection — it lives outside the repository tree, so a repository commit cannot reach it — with the `.gitignore` `**/people-roster.yaml` rule as a stray-copy backstop and the PII pre-commit needle list (fed by `core/deploy/extract-roster-needles.sh`) as a third layer; only a de-identified template ships. Reading contract (honored, not runtime-enforced): the roster is a functional coordination artifact, not an HR/performance system — read only the closed allow-list fields, express capability as tags never ratings, and represent an unknown value as `unknown` rather than inferring it. The capability/coverage graph (who-does-what / who-covers-whom / coverage-by-capability) composes this Person entity with the Resource entity (§4) and this functional roster at read time, keyed on `person_id` — see [`people-coverage-graph.md`](people-coverage-graph.md). That composition reads the three sources and adds no frozen field to either entity.
 
@@ -394,7 +396,7 @@ Which skill **creates**, **maintains**, and **reads** each entity (FROZEN Artifa
 | Meeting | file-router | ppm-agent | ppm-agent |
 | Resource | delivery-engine | delivery-engine | weekly-status-rollup |
 | Artifact | artifact-generator | ppm-agent (route: file-router) | all PMO skills |
-| Person | project-initiator / file-router | ppm-agent | all PMO skills |
+| Person | project-initiator / file-router / add-organization tool (the operator's own Person in each organization only) | ppm-agent | all PMO skills |
 | System | ppm-agent | ppm-agent | pmo-technical-analyst |
 | Vendor | ppm-agent | ppm-agent | change-management |
 | Portfolio | weekly-status-rollup | weekly-status-rollup | ppm-agent |
@@ -405,6 +407,8 @@ Which skill **creates**, **maintains**, and **reads** each entity (FROZEN Artifa
 | Work Item | intake-desk | delivery-engine | ppm-agent, daily-status, weekly-status-rollup |
 | Finding | build-reviewer / pmo-qa-auditor / pmo-technical-analyst | pmo-qa-lead | implementation-planner, pmo-software-engineer, ppm-agent |
 | Organization | add-organization tool (`organization-data-adopts-safely`) | migration harness (`organization-data-adopts-safely`) | all PMO skills |
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the Person row's Creates cell: the add-organization tool creates one Person in each organization: the operator's own (ADR-245 Decision item 5 — one operator Person per organization, never linked; operator identity stays in the workspace-owner parameter). It writes that Person unkeyed, then the Organization record whose `operator_person_id` names it, and the migration harness then keys the Person: the bootstrap order stated in `core/schemas/entity-field-schemas.md` § 4 (its coverage-assertion note), to which ADR-245's Consequences defer. Every other Person is created as before. Authorization: this milestone's Stage 9 GO.
 
 ## 7. Storage-Location Map
 
