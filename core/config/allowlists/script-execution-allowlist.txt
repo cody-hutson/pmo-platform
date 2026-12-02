@@ -1176,7 +1176,7 @@ core/deploy/tests/test_deploy_path_literals.sh
 # blocks graduation, and its remedy is a sanctioned form for that logic, not a row.
 # The `.pl`, `.pm`, `.rb`, `.js`, `.mjs` and `.cjs` domains hold no row yet.
 #
-# TEN GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
+# TWELVE GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
 # rowed when this section first met a mainline that added it: a pipeline
 # specification mandates that tool, and with this section holding `.py` rows Arm F
 # of release/tools/check-selftest-coverage.py grades an unrowed mandated tool as
@@ -1196,8 +1196,12 @@ core/deploy/tests/test_deploy_path_literals.sh
 # core/deploy/tools/tests/test_migration_harness.py were rowed by the release that
 # added them: the migration harness, which an operator runs on live records, and the
 # suite that runs it end to end. Rowing them at birth keeps both runnable once this
-# arm reads `enforce`. These ten are the groups below that did not come from the
-# drain.
+# arm reads `enforce`. core/deploy/tools/add-organization.py and
+# core/deploy/tools/tests/test_add_organization.py were rowed by the release that
+# added them: the add-organization tool, which an operator runs on live records, and
+# the suite that runs it end to end. Rowing them at birth keeps both runnable once
+# this arm reads `enforce`. These twelve are the groups below that did not come from
+# the drain.
 #
 # WHAT A ROW CHANGES. A row stops the drain recording that tool, so the next reading
 # measures what remains. It also opens one shape the walk does not see past: with no
@@ -1229,6 +1233,10 @@ core/deploy/tools/_frontmatter.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/_process_catalog.py
 ./core/deploy/tools/_process_catalog.py
 core/deploy/tools/_process_catalog.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/add-organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/add-organization.py
+./core/deploy/tools/add-organization.py
+core/deploy/tools/add-organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/backfill-relationship-edges.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/backfill-relationship-edges.py
 ./core/deploy/tools/backfill-relationship-edges.py
@@ -1325,6 +1333,10 @@ core/deploy/tools/repair-warn-log-escapes.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/stamp-node-frontmatter.py
 ./core/deploy/tools/stamp-node-frontmatter.py
 core/deploy/tools/stamp-node-frontmatter.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_add_organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_add_organization.py
+./core/deploy/tools/tests/test_add_organization.py
+core/deploy/tools/tests/test_add_organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_migration_harness.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_migration_harness.py
 ./core/deploy/tools/tests/test_migration_harness.py

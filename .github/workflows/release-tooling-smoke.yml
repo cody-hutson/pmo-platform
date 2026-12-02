@@ -1115,6 +1115,17 @@ jobs:
         # Arm D only annotates an unwired suite and exits 0; this required job gates it.
         run: python3 core/deploy/tools/tests/test_migration_harness.py
 
+      - name: Add-organization tool — end to end on fixture copies
+        # Invokes core/deploy/tools/tests/test_add_organization.py, which runs the
+        # add-organization tool on temp copies of the composer fixtures.
+        #
+        # What rots without it: the tool creates Organization records and the operator's
+        # Person in each organization, and routes every key through the migration harness.
+        # Each arm plants the failure one promise exists to catch, beside a control. Not
+        # redundant with --self-test, which tests the spec and rendering as functions.
+        # Hermetic, stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tools/tests/test_add_organization.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22

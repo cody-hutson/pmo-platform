@@ -1,0 +1,1221 @@
+#!/usr/bin/env python3
+# selftest-runner: macos
+"""add-organization.py — the add-organization tool: adds an organization to a
+projects folder from a spec the operator writes, in one verified run of the
+migration harness.
+
+AUTHORITY. The tool is the creator the entity model's § 6 and the entity schema's
+§ 5 name for two records, and only these two (protocol § 3.9, the create row):
+  * the Organization record, at _config/<organization_id>.md; and
+  * the operator's own Person in each organization, at
+    _pmo/people/<person_id>.md (ADR-245 Decision item 5: one operator Person per
+    organization, never linked; every other Person is created as before).
+It writes neither itself. Each create is a declared create on the harness Plan,
+and every other write is a harness Change: the owner key as an `owner-key`
+Change (lifecycle matrix CW-7), and an initiative's sponsor as an
+`initiative-sponsor` act (CW-9). The tool writes no owner key line, no sponsor
+line and no file: one plan digest gates the creates and the changes together, and
+the harness's journal, verify and rollback cover the whole run.
+
+It has no walker and no chain-head rule of its own. Records are found by
+stamp-node-frontmatter.py's iter_corpus_files() (markdown only, as the
+composer's walk reads them) and classed by the harness's eligible(). Chain heads
+come from the harness's chain_head(), which delegates to the composer's
+organization_heads(). Owner keys are judged by the composer's
+owner_key_disposition() and portfolio_owner_keys(). All three files are loaded
+by path.
+
+THE SPEC (JSON; never stored, and refused inside the platform repository):
+  spec_version          1; any other value is refused.
+  organizations[]       one object per organization, either
+                          new:   organization_id, organization_name,
+                                 relationship (employer | client | self),
+                                 protection [{kind: name|domain|alias, value,
+                                 confidence: high|fuzzy}] (at least one entry for
+                                 an employer or a client), operator_person, and
+                                 optionally start_date, owned_paths, policy; or
+                          adopt: organization_id alone (an existing record),
+                                 with operator_person only when the record's
+                                 operator_person_id resolves to no Person.
+  operator_person       {person_id} for an existing Person (unkeyed, or keyed to
+                        the same organization), or {person_id, full_name,
+                        primary_role[, email]} for a new one.
+  keys                  {"<path relative to --root>": "<organization_id>" or
+                        "neutral"}: the operator's mapping. A value may name a
+                        superseded organization; it is written as given and
+                        counts by chain head. Ignored, and reported, when the run
+                        ends at one organization.
+  initiative_sponsor    the text an open initiative's sponsor_external takes at
+                        two or more organizations; it names the operator. Never
+                        derived from a record, never defaulted.
+  A text value may not be empty or padded, and may not carry '#', a double
+  quote, a backslash or a line break.
+
+RUN ORDER.
+  1. Refuse a --root the harness's validate_root() refuses, then a --spec that
+     in_platform_repository() places inside the platform repository (before the
+     spec is read), then an invalid spec.
+  2. Discover the Organization records and count organizations by chain head:
+     H before, and H after with the new organizations added.
+  3. Plan the creates for each new organization: the operator's Person
+     (unkeyed), then the Organization record naming it.
+  4. Bootstrap key: each organization's operator Person is keyed to it.
+  5. Only when H after is two or more: the mapped keys, and the list of records
+     that would belong to no organization after the plan.
+  6. Only when H after is two or more: each open initiative's sponsor moves to
+     sponsor_external.
+  7. The harness admits the plan, previews it and prints its digest; the preview
+     is printed whole. --apply --plan <digest> applies, then verifies.
+  An organization already on disk whose record names the spec's operator Person
+  is in place: re-running the same spec plans nothing that is already done.
+
+EXIT: 0 clean or nothing to do · 1 findings (a harness stop; records left with
+no organization, at preview or after a verified apply; a failed verify) ·
+2 refused before anything is written (usage, root, spec) · 3 the harness gate
+(no or stale digest, a held lock, an interrupted run).
+
+OPERATOR ACTS. --apply and --rollback ... --apply are operator acts on a live
+projects folder. --verify and --rollback pass through to the harness.
+
+Stdlib only; Python 3.9 floor. Frontmatter is read only through _frontmatter.py.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import datetime
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+from typing import Optional
+
+TOOLS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS_DIR))
+from _frontmatter import read_frontmatter  # noqa: E402
+
+HARNESS_API = 1
+PROG = "add-organization"
+NEUTRAL = "neutral"
+SPEC_VERSION = 1
+SPEC_KEYS = ("spec_version", "organizations", "keys", "initiative_sponsor")
+RELATIONSHIPS = ("employer", "client", "self")
+EMPLOYER_OR_CLIENT = ("employer", "client")
+PROTECTION_KINDS = ("name", "domain", "alias")
+CONFIDENCES = ("high", "fuzzy")
+NEW_ORG_KEYS = ("organization_id", "organization_name", "relationship", "protection",
+                "operator_person", "start_date", "owned_paths", "policy")
+NEW_ORG_REQUIRED = ("organization_id", "organization_name", "relationship", "operator_person")
+ADOPT_KEYS = ("organization_id", "operator_person")
+PERSON_KEYS = ("person_id", "full_name", "primary_role", "email")
+POLICY_KEYS = ("allowed_connector_ids", "model_classes", "retention_days", "export_rule")
+PERSON_DIR = "_pmo/people"
+CONFIG_DIR = "_config"
+PROJECT_RECORD = "PROJECT.md"
+
+EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE, EXIT_GATE = 0, 1, 2, 3
+
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class Refusal(Exception):
+    """Exit 2: the run is refused before anything is written."""
+
+
+# --------------------------------------------------------------------------- #
+# The three modules this tool calls, each loaded once by path.
+# --------------------------------------------------------------------------- #
+
+_LOADED = {}
+
+
+def _load(name: str, filename: str):
+    if name not in _LOADED:
+        path = TOOLS_DIR / filename
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            raise Refusal(f"cannot load {filename}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(name, None)
+            raise
+        _LOADED[name] = module
+    return _LOADED[name]
+
+
+def harness():
+    """migration-harness.py; refused (exit 2) unless it serves plan API version 1."""
+    module = _load("_add_organization_harness", "migration-harness.py")
+    if getattr(module, "API_VERSION", None) != HARNESS_API:
+        raise Refusal(f"the migration harness serves plan API version "
+                      f"{getattr(module, 'API_VERSION', None)!r}; this tool speaks version "
+                      f"{HARNESS_API}")
+    return module
+
+
+def composer():
+    return _load("_add_organization_compose_portfolio", "compose-portfolio.py")
+
+
+def walker():
+    return _load("_add_organization_stamp_node", "stamp-node-frontmatter.py")
+
+
+# --------------------------------------------------------------------------- #
+# The spec.
+# --------------------------------------------------------------------------- #
+
+def _text_problem(where: str, value) -> Optional[str]:
+    if not isinstance(value, str):
+        return f"{where} must be text"
+    if not value or value != value.strip():
+        return f"{where} is empty or padded"
+    if any(ch in value for ch in '#"\\'):
+        return f"{where} carries '#', a double quote or a backslash"
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return f"{where} carries a line break or a control character"
+    return None
+
+
+def _date_problem(where: str, value) -> Optional[str]:
+    if not isinstance(value, str) or not _DATE_RE.match(value):
+        return f"{where} is not a YYYY-MM-DD date"
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return f"{where} is not a calendar date"
+    return None
+
+
+def _person_problems(where: str, person) -> list:
+    if not isinstance(person, dict):
+        return [f"{where} must be an object"]
+    out = [f"{where}: unknown key {k!r}" for k in sorted(person) if k not in PERSON_KEYS]
+    pid = person.get("person_id")
+    if not isinstance(pid, str) or not _SLUG_RE.match(pid) or pid == NEUTRAL:
+        out.append(f"{where}.person_id must be a kebab slug other than {NEUTRAL!r}")
+    if set(person) - {"person_id"}:
+        for field in ("full_name", "primary_role"):
+            if field not in person:
+                out.append(f"{where}: a new Person needs {field} (V-PER-01, V-PER-03); an "
+                           f"existing one is named by person_id alone")
+            else:
+                bad = _text_problem(f"{where}.{field}", person[field])
+                if bad:
+                    out.append(bad)
+        if "email" in person:
+            bad = _text_problem(f"{where}.email", person["email"])
+            if bad:
+                out.append(bad)
+            elif not _EMAIL_RE.match(person["email"]):
+                out.append(f"{where}.email is not an address (V-PER-04)")
+    return out
+
+
+def _new_org_problems(where: str, org: dict) -> list:
+    out = [f"{where}: unknown key {k!r}" for k in sorted(org) if k not in NEW_ORG_KEYS]
+    for field in NEW_ORG_REQUIRED:
+        if field not in org:
+            rule = {"organization_name": "V-ORG-01", "relationship": "V-ORG-03",
+                    "operator_person": "V-ORG-04"}.get(field, "V-ORG-02")
+            out.append(f"{where}: a new organization needs {field} ({rule}); an existing one is "
+                       f"named by organization_id alone")
+    if "organization_name" in org:
+        bad = _text_problem(f"{where}.organization_name", org["organization_name"])
+        if bad:
+            out.append(bad)
+    rel = org.get("relationship")
+    if "relationship" in org and rel not in RELATIONSHIPS:
+        out.append(f"{where}.relationship {rel!r} is not one of {', '.join(RELATIONSHIPS)} "
+                   f"(V-ORG-03)")
+    protection = org.get("protection", [])
+    if not isinstance(protection, list):
+        out.append(f"{where}.protection must be a list")
+        protection = []
+    for i, entry in enumerate(protection):
+        at = f"{where}.protection[{i}]"
+        if not isinstance(entry, dict) or set(entry) != {"kind", "value", "confidence"}:
+            out.append(f"{at} must carry exactly kind, value and confidence (V-ORG-08)")
+            continue
+        if entry["kind"] not in PROTECTION_KINDS:
+            out.append(f"{at}.kind {entry['kind']!r} is not one of {', '.join(PROTECTION_KINDS)}")
+        if entry["confidence"] not in CONFIDENCES:
+            out.append(f"{at}.confidence {entry['confidence']!r} is not high or fuzzy")
+        bad = _text_problem(f"{at}.value", entry["value"])
+        if bad:
+            out.append(bad)
+    if rel in EMPLOYER_OR_CLIENT and not protection:
+        out.append(f"{where}: an {rel} organization needs at least one protection entry "
+                   f"(V-ORG-08)")
+    if "start_date" in org:
+        bad = _date_problem(f"{where}.start_date", org["start_date"])
+        if bad:
+            out.append(bad + " (V-ORG-06)")
+    if "owned_paths" in org:
+        paths = org["owned_paths"]
+        if not isinstance(paths, list):
+            out.append(f"{where}.owned_paths must be a list")
+        else:
+            for i, p in enumerate(paths):
+                bad = _text_problem(f"{where}.owned_paths[{i}]", p)
+                if bad:
+                    out.append(bad)
+                elif p.startswith("/") or ".." in p.split("/"):
+                    out.append(f"{where}.owned_paths[{i}] must be workspace-relative, with no "
+                               f"'..' segment (V-ORG-07)")
+    if "policy" in org:
+        policy = org["policy"]
+        if not isinstance(policy, dict):
+            out.append(f"{where}.policy must be an object")
+        else:
+            out += [f"{where}.policy: unknown key {k!r}" for k in sorted(policy)
+                    if k not in POLICY_KEYS]
+            if "retention_days" in policy:
+                days = policy["retention_days"]
+                if isinstance(days, bool) or not isinstance(days, int) or days < 0:
+                    out.append(f"{where}.policy.retention_days must be an integer of 0 or more "
+                               f"(V-ORG-09)")
+            for field in ("allowed_connector_ids", "model_classes"):
+                if field in policy:
+                    items = policy[field]
+                    if not isinstance(items, list):
+                        out.append(f"{where}.policy.{field} must be a list (V-ORG-09)")
+                        continue
+                    for i, item in enumerate(items):
+                        bad = _text_problem(f"{where}.policy.{field}[{i}]", item)
+                        if bad:
+                            out.append(bad)
+            if "export_rule" in policy:
+                bad = _text_problem(f"{where}.policy.export_rule", policy["export_rule"])
+                if bad:
+                    out.append(bad)
+    if "operator_person" in org:
+        out += _person_problems(f"{where}.operator_person", org["operator_person"])
+    return out
+
+
+def validate_spec(spec) -> dict:
+    """The spec's shape, judged without reading the tree. Returns the spec with each
+    organization marked new or adopt; raises Refusal naming every problem."""
+    if not isinstance(spec, dict):
+        raise Refusal("the spec must be a JSON object")
+    problems = [f"unknown top-level key {k!r}" for k in sorted(spec) if k not in SPEC_KEYS]
+    version = spec.get("spec_version")
+    if isinstance(version, bool) or version != SPEC_VERSION:
+        problems.append(f"spec_version must be {SPEC_VERSION}, not {version!r}")
+    orgs = spec.get("organizations")
+    entries = []
+    if not isinstance(orgs, list) or not orgs:
+        problems.append("organizations must be a list of one or more organizations")
+        orgs = []
+    seen_ids, seen_people = {}, {}
+    for i, org in enumerate(orgs):
+        where = f"organizations[{i}]"
+        if not isinstance(org, dict):
+            problems.append(f"{where} must be an object")
+            continue
+        oid = org.get("organization_id")
+        if not isinstance(oid, str) or not _SLUG_RE.match(oid) or oid == NEUTRAL:
+            problems.append(f"{where}.organization_id {oid!r} must be a kebab slug other than "
+                            f"the reserved {NEUTRAL!r} (V-ORG-02)")
+            continue
+        if oid in seen_ids:
+            problems.append(f"{where}: organization_id {oid!r} is given twice (V-ORG-02)")
+            continue
+        seen_ids[oid] = i
+        new = not set(org) <= set(ADOPT_KEYS)
+        if new:
+            problems += _new_org_problems(where, org)
+        elif "operator_person" in org:
+            problems += _person_problems(f"{where}.operator_person", org["operator_person"])
+        person = org.get("operator_person")
+        if isinstance(person, dict) and isinstance(person.get("person_id"), str):
+            pid = person["person_id"]
+            if pid in seen_people:
+                problems.append(f"{where}: Person {pid!r} is already the operator Person of "
+                                f"{seen_people[pid]}; each organization has its own (ADR-245 "
+                                f"Decision item 5)")
+            seen_people[pid] = oid
+        entries.append({"organization_id": oid, "new": new, "org": org})
+    keys = spec.get("keys", {})
+    if not isinstance(keys, dict):
+        problems.append("keys must be an object of path -> organization_id")
+        keys = {}
+    for rel, value in sorted(keys.items()):
+        parts = rel.split("/") if isinstance(rel, str) else []
+        if (not parts or rel.startswith("/") or "\\" in rel
+                or any(p in ("", ".", "..") for p in parts)):
+            problems.append(f"keys: {rel!r} is not a path relative to --root in POSIX form")
+        if not isinstance(value, str) or not _SLUG_RE.match(value):
+            problems.append(f"keys: {rel!r} maps to {value!r}, not an organization_id or "
+                            f"{NEUTRAL!r}")
+    if "initiative_sponsor" in spec:
+        bad = _text_problem("initiative_sponsor", spec["initiative_sponsor"])
+        if bad:
+            problems.append(bad)
+    if problems:
+        raise Refusal("the spec is refused: " + "; ".join(problems))
+    return {"entries": entries, "keys": dict(keys),
+            "initiative_sponsor": spec.get("initiative_sponsor")}
+
+
+def load_spec(path) -> dict:
+    """Read and validate the spec file. The location test runs first: a spec inside
+    the platform repository or one of its worktrees is refused before it is read."""
+    path = Path(path).expanduser()
+    if harness().in_platform_repository(path):
+        raise Refusal("--spec is inside the platform repository or one of its worktrees: a "
+                      "spec names your organizations, so keep it outside every repository")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise Refusal(f"--spec cannot be read: {exc.strerror or exc}")
+    try:
+        spec = json.loads(text)
+    except ValueError as exc:
+        raise Refusal(f"--spec is not JSON: {exc}")
+    return validate_spec(spec)
+
+
+# --------------------------------------------------------------------------- #
+# Rendering the two records the tool creates.
+# --------------------------------------------------------------------------- #
+
+def _q(text: str) -> str:
+    return f'"{text}"'
+
+
+def render_person(person: dict, created_date: str) -> bytes:
+    """The operator's Person, keyed by the template's keys except the owner key: the
+    harness refuses a create body that carries one, and writes it as its own Change."""
+    pid, name, role = person["person_id"], person["full_name"], person["primary_role"]
+    lines = ["---", f"id: {pid}", "entity_type: Person", "lifecycle_state: active",
+             "content_lifecycle_pattern: Living", "owning_agent: ppm-agent",
+             f"created_date: {created_date}", f"full_name: {_q(name)}", f"person_id: {pid}",
+             f"primary_role: {_q(role)}"]
+    if person.get("email"):
+        lines.append(f"email: {_q(person['email'])}")
+    lines += ["aliases: []", "---", f"# {name}", "",
+              f"**person_id:** `{pid}` · **Primary role:** {role} · **Status:** active", "",
+              "> The operator's own Person record in one organization, created by the "
+              "add-organization tool. Its owner key is written by the migration harness."]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def render_organization(org: dict, person_id: str, created_date: str) -> bytes:
+    oid = org["organization_id"]
+    lines = ["---", f"id: {oid}", "entity_type: Organization", "lifecycle_state: active",
+             "content_lifecycle_pattern: Living", "owning_agent: migration harness",
+             f"created_date: {created_date}", f"organization_id: {oid}",
+             f"organization_name: {_q(org['organization_name'])}",
+             f"relationship: {org['relationship']}", f"operator_person_id: {person_id}"]
+    if org.get("start_date"):
+        lines.append(f"start_date: {org['start_date']}")
+    if org.get("owned_paths"):
+        lines.append("owned_paths:")
+        lines += [f"  - {_q(p)}" for p in org["owned_paths"]]
+    protection = org.get("protection") or []
+    if protection:
+        lines.append("protection:")
+        for entry in protection:
+            lines += [f"  - kind: {entry['kind']}", f"    value: {_q(entry['value'])}",
+                      f"    confidence: {entry['confidence']}"]
+    else:
+        lines.append("protection: []")
+    policy = org.get("policy") or {}
+    if policy:
+        lines.append("policy:")
+        for field in POLICY_KEYS:
+            if field not in policy:
+                continue
+            value = policy[field]
+            if field == "retention_days":
+                lines.append(f"  {field}: {value}")
+            elif isinstance(value, list):
+                lines.append(f"  {field}: [" + ", ".join(_q(v) for v in value) + "]")
+            else:
+                lines.append(f"  {field}: {_q(value)}")
+    lines += ["---", f"# Organization record — {oid}", "",
+              "Created by the add-organization tool. After create, its fields are the "
+              "migration harness's to write (`core/schemas/entity-field-lifecycle-matrix.md` "
+              "§ 6.20)."]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+# --------------------------------------------------------------------------- #
+# The tree, as the plan reads it.
+# --------------------------------------------------------------------------- #
+
+def _sha(root: Path, rel: str) -> str:
+    return hashlib.sha256((root / rel).read_bytes()).hexdigest()
+
+
+def _scalar(scalars: dict, field: str) -> str:
+    return (scalars.get(field) or "").strip()
+
+
+def _index(root: Path) -> list:
+    """[(rel, class, scalars, status)] for every markdown corpus file, in walk order:
+    iter_corpus_files() walks, the harness's eligible() classes."""
+    H, SN = harness(), walker()
+    out = []
+    for path in SN.iter_corpus_files(root):
+        if path.suffix.lower() != ".md":
+            continue
+        rel = path.relative_to(root).as_posix()
+        scalars, status = read_frontmatter(path)
+        out.append((rel, H.eligible(root, rel), scalars if status == "ok" else {}, status))
+    return out
+
+
+def _own_key(scalars: dict) -> Optional[str]:
+    """A record's owner key as read: the raw value, or None when absent or empty."""
+    H = harness()
+    return (scalars.get(H.KEY) or "").strip() or None
+
+
+class _Tree:
+    """What one run reads: organizations and their heads, the corpus index, Persons
+    by person_id, Portfolio records and their keys."""
+
+    def __init__(self, root: Path):
+        H, CP = harness(), composer()
+        self.root = root
+        self.notices = []
+        try:
+            self.orgs = CP.discover_organization_records(root, notices=self.notices)
+            self.portfolios = CP.discover_portfolio_records(root)
+            self.pkeys = CP.portfolio_owner_keys(root, self.portfolios)
+        except CP.PortfolioScopeError as exc:
+            raise Refusal(f"the records under {CONFIG_DIR}/ cannot be planned on: {exc}")
+        try:
+            self.heads = {oid: H.chain_head(root, oid) for oid in sorted(self.orgs)}
+        except H.HarnessStop as exc:
+            raise Refusal(f"the Organization records cannot be planned on: {exc}")
+        self.index = _index(root)
+        self.by_rel = {rel: (cls, scalars, status) for rel, cls, scalars, status in self.index}
+        self.persons = {}
+        for rel, cls, scalars, _status in self.index:
+            if cls == "Person" and _scalar(scalars, "person_id"):
+                self.persons.setdefault(_scalar(scalars, "person_id"), []).append(rel)
+        self.consulted = {}
+
+    def consult(self, rel: str) -> None:
+        self.consulted[rel] = _sha(self.root, rel)
+
+    def scalars(self, rel: str) -> dict:
+        if rel in self.by_rel:
+            return self.by_rel[rel][1]
+        scalars, status = read_frontmatter(self.root / rel)
+        return scalars if status == "ok" else {}
+
+    def person_rel(self, pid: str) -> Optional[str]:
+        rels = self.persons.get(pid, [])
+        if len(rels) > 1:
+            raise Refusal(f"person_id {pid!r} is carried by {len(rels)} records "
+                          f"({', '.join(rels)}) (V-PER-02); repair them by hand first")
+        return rels[0] if rels else None
+
+    def head_of_key(self, raw: str) -> tuple:
+        """(disposition, head) for a raw owner key, by the composer's table."""
+        return composer().owner_key_disposition(raw, self.orgs, self.heads)
+
+    def portfolio_of(self, rel: str) -> Optional[str]:
+        """A project's portfolio: its portfolio_id; with none, the one active portfolio
+        when exactly one is active (the composer's membership)."""
+        pid = _scalar(self.scalars(rel), "portfolio_id")
+        if pid:
+            return pid
+        active = sorted({p for _r, p, st in self.portfolios if st == "active"})
+        return active[0] if len(active) == 1 else None
+
+
+# --------------------------------------------------------------------------- #
+# The plan.
+# --------------------------------------------------------------------------- #
+
+class Run:
+    def __init__(self):
+        self.plan = None
+        self.h_before = 0
+        self.h_after = 0
+        self.report = []
+        self.unassigned = []      # [(rel, class, id or "")]
+        self.empty = False
+
+
+def plan_creates(tree: _Tree, entries: list, created_date: str, run: Run) -> tuple:
+    """The declared creates and the bootstrap key of each organization's operator
+    Person. Returns (creates, bootstrap acts, new organization ids)."""
+    H = harness()
+    creates, acts, new_ids = [], [], []
+    for entry in entries:
+        oid, org = entry["organization_id"], entry["org"]
+        person = org.get("operator_person")
+        on_disk = oid in tree.orgs
+        org_rel = f"{CONFIG_DIR}/{oid}.md"
+        if on_disk:
+            rec_rel = tree.orgs[oid][0]
+            tree.consult(rec_rel)
+            rec = tree.scalars(rec_rel)
+            opid = _scalar(rec, "operator_person_id")
+            if entry["new"]:
+                differs = [f for f in ("organization_name", "relationship")
+                           if _scalar(rec, f) != org.get(f)]
+                if (not isinstance(person, dict) or person.get("person_id") != opid) or differs:
+                    raise Refusal(f"organization_id {oid!r} already has a record ({rec_rel}) "
+                                  f"with another operator Person or other fields (V-ORG-02): "
+                                  f"name it by organization_id alone, and the tool leaves it as "
+                                  f"it is")
+                run.report.append(f"in place: {rec_rel} (Organization {oid}) already exists")
+            if isinstance(person, dict) and person.get("person_id") != opid:
+                raise Refusal(f"organization {oid!r} names operator Person {opid!r}; the spec's "
+                              f"operator_person {person.get('person_id')!r} is another (V-ORG-05)")
+            pid = opid
+            prel = tree.person_rel(pid) if pid else None
+            if prel is None:
+                if not (isinstance(person, dict) and set(person) - {"person_id"}):
+                    raise Refusal(f"organization {oid!r}: its operator_person_id {opid!r} "
+                                  f"resolves to no Person; give operator_person with that "
+                                  f"person_id, full_name and primary_role (V-ORG-05)")
+        else:
+            if not entry["new"]:
+                raise Refusal(f"organization_id {oid!r} names no Organization record the "
+                              f"composer reads: a new organization needs organization_name, "
+                              f"relationship and operator_person")
+            if os.path.lexists(tree.root / org_rel):
+                raise Refusal(f"{org_rel} already exists and is not an Organization record the "
+                              f"composer reads: move it aside first")
+            pid = person["person_id"]
+            prel = tree.person_rel(pid)
+            if prel is not None and set(person) - {"person_id"}:
+                raise Refusal(f"Person {pid!r} already exists ({prel}) (V-PER-02): name it by "
+                              f"person_id alone")
+            if prel is None and not set(person) - {"person_id"}:
+                raise Refusal(f"Person {pid!r} resolves to no Person record: give full_name and "
+                              f"primary_role to create it, or name an existing Person")
+            new_ids.append(oid)
+        if prel is None:
+            prel = f"{PERSON_DIR}/{pid}.md"
+            if os.path.lexists(tree.root / prel):
+                raise Refusal(f"{prel} already exists and carries no Person {pid!r}: move it "
+                              f"aside first")
+            creates.append((prel, render_person(person, created_date)))
+            raw = None
+        else:
+            tree.consult(prel)
+            raw = _own_key(tree.scalars(prel))
+        if not on_disk:
+            creates.append((org_rel, render_organization(org, pid, created_date)))
+        if raw is None:
+            acts.append(H.Act(f"key the operator's Person {pid} to {oid}", (H.Change(
+                prel, "set", H.KEY, oid, "owner-key",
+                f"the operator's own Person in {oid}: the bootstrap key, written after the "
+                f"Organization record that names it (protocol § 3.9)"),)))
+            continue
+        disp, head = tree.head_of_key(raw)
+        target = tree.heads.get(oid, oid)
+        if disp == "ok" and head == target:
+            run.report.append(f"already assigned: {prel} ({raw})")
+            continue
+        raise Refusal(f"the operator Person {prel} carries owner key {raw!r} ({disp}), not "
+                      f"organization {oid!r}: a key change between organizations is a move, never "
+                      f"part of adding one")
+    return creates, acts, new_ids
+
+
+def plan_keys(tree: _Tree, keys: dict, heads_after: dict, run: Run) -> tuple:
+    """The mapped keys, through the harness's own owner-key producer (which adds a
+    keyed Portfolio's member fallback clears in the same act). Returns (acts, stops)."""
+    H = harness()
+    for rel in sorted(keys):
+        value = keys[rel]
+        cls = H.eligible(tree.root, rel) if (tree.root / rel).is_file() else None
+        if value == NEUTRAL and cls != "shared-page":
+            raise Refusal(f"keys: {rel} maps to {NEUTRAL!r}, which only a shared page may take "
+                          f"(V-OWN-02); it is a {cls or 'record no owner key admits'}")
+        if cls == "Project":
+            pid = tree.portfolio_of(rel)
+            prels = sorted(r for r, p, _s in tree.portfolios if p == pid)
+            keyed = pid is not None and (tree.pkeys.get(pid, (None, False))[0] is not None
+                                         or any(r in keys for r in prels))
+            if keyed:
+                raise Refusal(f"keys: {rel} is a project of portfolio {pid}, whose Portfolio "
+                              f"record carries a key or gets one in this plan; a project's own "
+                              f"key is a fallback only while its Portfolio carries none "
+                              f"(V-PRJ-12)")
+    groups = {}
+    for rel in sorted(keys):
+        value = keys[rel]
+        raw = _own_key(tree.scalars(rel)) if (tree.root / rel).is_file() else None
+        if raw is not None:
+            target = NEUTRAL if value == NEUTRAL else heads_after.get(value)
+            disp, head = tree.head_of_key(raw)
+            if raw == NEUTRAL:
+                disp, head = "ok", NEUTRAL
+            if disp == "ok" and target is not None and head == target:
+                run.report.append(f"already assigned: {rel} ({raw})")
+                continue
+        groups.setdefault(value, []).append(rel)
+    acts, stops = [], []
+    for value in sorted(groups):
+        sub = H.build_key_plan(tree.root, value, groups[value])
+        acts += list(sub.acts)
+        stops += list(sub.stops)
+        tree.consulted.update(dict(sub.consulted))
+    return acts, stops
+
+
+def plan_sponsors(tree: _Tree, text: Optional[str], run: Run) -> list:
+    """CW-9: each open initiative's sponsor moves to sponsor_external, in one act, with
+    the spec's text and nothing else. Reported and never moved: an initiative the spec
+    leaves uncovered, a completed or cancelled one, one with both fields, and one whose
+    sponsor resolves to no Person."""
+    H = harness()
+    acts = []
+    for rel, _cls, scalars, status in tree.index:
+        if status != "ok" or scalars.get("entity_type") != H.INITIATIVE_TYPE:
+            continue
+        sponsor, external = _scalar(scalars, "sponsor"), _scalar(scalars, "sponsor_external")
+        state = _scalar(scalars, "lifecycle_state")
+        if not sponsor:
+            continue
+        if external:
+            run.report.append(f"initiative reported: {rel} carries both sponsor and "
+                              f"sponsor_external (V-INIT-03); repair it by hand")
+            continue
+        if state not in H.INITIATIVE_OPEN_STATES:
+            run.report.append(f"initiative reported: {rel} is {state or 'unset'} and keeps its "
+                              f"locked sponsor; changing it goes through the correction "
+                              f"protocol for locked fields")
+            continue
+        if sponsor not in tree.persons:
+            run.report.append(f"initiative reported: {rel}: its sponsor {sponsor!r} resolves to "
+                              f"no Person (V-INIT-08); repair it by hand")
+            continue
+        if text is None:
+            run.report.append(f"initiative left uncovered: {rel}: the spec gives no "
+                              f"initiative_sponsor, so its sponsor is not moved")
+            continue
+        tree.consult(rel)
+        reason = ("at two or more organizations an initiative names its sponsor as free text "
+                  "(entity-field-schemas.md § 4.1 N2; CW-9)")
+        acts.append(H.Act(f"move the sponsor of {rel} to sponsor_external", (
+            H.Change(rel, "clear", "sponsor", None, "initiative-sponsor", reason),
+            H.Change(rel, "set", "sponsor_external", text, "initiative-sponsor", reason))))
+    return acts
+
+
+def unassigned_after(tree: _Tree, acts: list) -> list:
+    """Every record whose organization is none after the plan (entity-field-schemas.md
+    § 3.0d): a Person, System, Vendor, Portfolio or shared page whose own key is absent or
+    empty, and a project only when its Portfolio carries no key and it carries none
+    itself. Returns [(rel, class, id)] in walk order."""
+    after = {}
+    for act in acts:
+        for c in act.changes:
+            if c.write_class == "owner-key":
+                after[c.path] = c.value if c.op == "set" else None
+
+    def key_after(rel: str) -> Optional[str]:
+        return after[rel] if rel in after else _own_key(tree.scalars(rel))
+
+    def portfolio_keyed(pid: Optional[str]) -> bool:
+        if pid is None:
+            return False
+        rels = [r for r, p, _s in tree.portfolios if p == pid]
+        if not rels:
+            raw, conflicting = tree.pkeys.get(pid, (None, False))
+            return raw is not None or conflicting
+        return any(key_after(r) is not None for r in rels)
+
+    out = []
+    for rel, cls, scalars, _status in tree.index:
+        if cls in ("Person", "System", "Vendor", "shared-page"):
+            if key_after(rel) is None:
+                out.append((rel, cls, ""))
+        elif cls == "Portfolio":
+            if key_after(rel) is None:
+                out.append((rel, cls, _scalar(scalars, "portfolio_id")))
+        elif cls == "Project":
+            if portfolio_keyed(tree.portfolio_of(rel)) or key_after(rel) is not None:
+                continue
+            out.append((rel, cls, _scalar(scalars, "project_id") or rel.split("/")[-2]))
+    return out
+
+
+def build_run(root, spec: dict, created_date: str) -> Run:
+    """The admitted harness Plan for one spec, with its report. Raises Refusal."""
+    H = harness()
+    root = Path(root).resolve()
+    tree = _Tree(root)
+    run = Run()
+    run.h_before = len(set(tree.heads.values()))
+    for oid, (rel, _state, _tgt) in sorted(tree.orgs.items()):
+        tree.consult(rel)
+    for rel, _pid, _state in tree.portfolios:
+        tree.consult(rel)
+    creates, acts, new_ids = plan_creates(tree, spec["entries"], created_date, run)
+    heads_after = dict(tree.heads)
+    for oid in new_ids:
+        heads_after[oid] = oid
+    run.h_after = len(set(heads_after.values()))
+    if tree.notices and new_ids:
+        raise Refusal("an Organization record the composer cannot read stands beside the "
+                      "organization this run adds, and the composer would stop on every run "
+                      "after it: " + "; ".join(tree.notices) + " — repair or move that record "
+                      "first")
+    stops = []
+    if run.h_after >= 2:
+        key_acts, stops = plan_keys(tree, spec["keys"], heads_after, run)
+        acts += key_acts
+        acts += plan_sponsors(tree, spec["initiative_sponsor"], run)
+        run.unassigned = unassigned_after(tree, acts)
+    elif spec["keys"]:
+        run.report.append(f"keys ignored: the run ends at one organization, so no record needs "
+                          f"a key ({len(spec['keys'])} entr{'y' if len(spec['keys']) == 1 else 'ies'} "
+                          f"not used)")
+    plan = H.Plan(root, H.CREATE_PRODUCER, tuple(acts), tuple(stops),
+                  tuple(sorted(tree.consulted.items())), tuple(creates))
+    run.plan = H.admit(plan)
+    run.empty = not run.plan.creates and not any(a.changes for a in run.plan.acts)
+    return run
+
+
+def render_report(run: Run, applying: bool = False) -> str:
+    out = [f"{PROG} — {'the plan this run applies' if applying else 'preview (writes nothing)'}",
+           f"organizations: {run.h_before} before this run, {run.h_after} after it"]
+    for rel, data in run.plan.creates:
+        out.append(f"create: {rel}")
+    out += run.report
+    if run.h_after >= 2:
+        if run.unassigned:
+            out.append(f"records that belong to no organization after the plan "
+                       f"({len(run.unassigned)}): add each to keys")
+            for rel, cls, ident in run.unassigned:
+                out.append(f"  - {rel} ({cls}{' ' + ident if ident else ''})")
+        else:
+            out.append("records that belong to no organization after the plan: none")
+    if run.empty and not run.plan.stops:
+        out.append("nothing to do: every record the spec names is already in place")
+    return "\n".join(out)
+
+
+# --------------------------------------------------------------------------- #
+# CLI.
+# --------------------------------------------------------------------------- #
+
+def _created_date(value: Optional[str]) -> str:
+    today = datetime.date.today()
+    if value is None:
+        return today.isoformat()
+    bad = _date_problem("--created-date", value)
+    if bad:
+        raise Refusal(bad)
+    if datetime.date.fromisoformat(value) > today:
+        raise Refusal("--created-date is after today (V-ORG-11)")
+    return value
+
+
+def main(argv=None) -> int:
+    """One action per run; the preview is the default:
+      --root PATH --spec FILE [--created-date YYYY-MM-DD] [--apply --plan DIGEST]
+      --root PATH --verify RUN_ID
+      --root PATH --rollback RUN_ID [--apply --plan DIGEST]
+      --self-test"""
+    parser = argparse.ArgumentParser(
+        prog="add-organization.py",
+        description="Add an organization to a projects folder from a spec, in one verified "
+                    "migration-harness run.")
+    parser.add_argument("--root", help="the projects folder (no default)")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--spec", metavar="FILE")
+    action.add_argument("--verify", metavar="RUN_ID")
+    action.add_argument("--rollback", metavar="RUN_ID")
+    action.add_argument("--self-test", action="store_true")
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--plan", metavar="DIGEST")
+    parser.add_argument("--created-date", metavar="YYYY-MM-DD")
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return EXIT_CLEAN if exc.code in (0, None) else EXIT_USAGE
+
+    def usage(msg: str) -> int:
+        print(f"{PROG}: {msg}", file=sys.stderr)
+        return EXIT_USAGE
+
+    if args.self_test:
+        return _self_test()
+    if not (args.spec or args.verify or args.rollback):
+        return usage("one of --spec, --verify, --rollback or --self-test is required")
+    if not args.root:
+        return usage("--root is required and has no default")
+    if args.plan is not None and not args.apply:
+        return usage("--plan is given only with --apply")
+    if args.plan is not None and not _DIGEST_RE.match(args.plan):
+        return usage("--plan takes the 64-hex digest a preview printed")
+    try:
+        H = harness()
+        if args.verify or args.rollback:
+            if args.created_date:
+                return usage("--created-date is given only with --spec")
+            passed = ["--root", args.root]
+            passed += ["--verify", args.verify] if args.verify else ["--rollback", args.rollback]
+            if args.apply:
+                passed.append("--apply")
+            if args.plan:
+                passed += ["--plan", args.plan]
+            return H.main(passed)
+        root = Path(args.root).expanduser()
+        if not root.is_dir():
+            return usage(f"--root {args.root} is not a folder")
+        refusal = H.validate_root(root, "create")
+        if refusal:
+            return usage(refusal)
+        root = root.resolve()
+        created = _created_date(args.created_date)
+        spec = load_spec(args.spec)
+        run = build_run(root, spec, created)
+    except Refusal as exc:
+        return usage(str(exc))
+    print(render_report(run, applying=args.apply))
+    print(H.preview(run.plan))
+    if run.plan.stops:
+        return EXIT_FINDINGS
+    if not args.apply:
+        return EXIT_FINDINGS if run.unassigned else EXIT_CLEAN
+    if not args.plan:
+        print("apply refused: --apply needs --plan <digest> from a preview")
+        return EXIT_GATE
+    try:
+        res = H.apply(run.plan, plan_digest=args.plan)
+    except H.RunInterrupted as exc:
+        print(f"run {exc.run_id} was interrupted: {exc}. The lock is left in place: confirm no "
+              f"run is in progress, delete {CONFIG_DIR}/{H.LOCK_NAME}, then run --rollback "
+              f"{exc.run_id}.", file=sys.stderr)
+        return EXIT_FINDINGS
+    print("\n".join(res["lines"]))
+    if res["exit"] != EXIT_CLEAN:
+        return res["exit"]
+    if run.unassigned and res["verified"]:
+        print(f"{len(run.unassigned)} record(s) still belong to no organization; add each to "
+              f"keys and run again (records already keyed are left alone)")
+        return EXIT_FINDINGS
+    return EXIT_CLEAN
+
+
+# --------------------------------------------------------------------------- #
+# Self-test (function-level arms; the CLI is driven end to end by
+# tests/test_add_organization.py).
+# --------------------------------------------------------------------------- #
+
+def _st_person_text(pid: str) -> str:
+    return (f"---\nentity_type: Person\nperson_id: {pid}\nfull_name: \"{pid}\"\n"
+            f"primary_role: \"Role\"\nlifecycle_state: active\n---\n# {pid}\n")
+
+
+def _st_org_text(oid: str, pid: str) -> str:
+    return (f"---\nid: {oid}\nentity_type: Organization\nlifecycle_state: active\n"
+            f"organization_id: {oid}\norganization_name: \"Organization A\"\n"
+            f"relationship: employer\noperator_person_id: {pid}\nprotection:\n  - kind: name\n"
+            f"    value: \"Organization A\"\n    confidence: high\n---\n# {oid}\n")
+
+
+_ST_PORTFOLIO = ("---\nentity_type: Portfolio\nportfolio_id: port-one\nlifecycle_state: active\n"
+                 "---\n# Portfolio one\n")
+_ST_PROJECT = "---\nentity_type: Project\nproject_id: proj-one\nportfolio_id: port-one\n---\n# One\n"
+
+
+def _st_tree(base: Path, files: dict) -> Path:
+    root = base / "projects"
+    (root / CONFIG_DIR).mkdir(parents=True)
+    for rel, text in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(text.encode("utf-8"))
+    return root.resolve()
+
+
+def _st_new_org(oid: str, pid: str, relationship: str = "employer", protection=None) -> dict:
+    if protection is None:
+        protection = [{"kind": "name", "value": "Organization A", "confidence": "high"}]
+    return {"organization_id": oid, "organization_name": "Organization A",
+            "relationship": relationship, "protection": protection,
+            "operator_person": {"person_id": pid, "full_name": "Operator (synthetic)",
+                                "primary_role": "Program manager"}}
+
+
+def _st_keys_of(data: bytes) -> tuple:
+    fd, tmp = tempfile.mkstemp(prefix="add-organization-read-", suffix=".md")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        return read_frontmatter(Path(tmp))
+    finally:
+        os.unlink(tmp)
+
+
+def _self_test() -> int:
+    results = []
+
+    def arm(name):
+        def wrap(fn):
+            with tempfile.TemporaryDirectory(prefix="add-organization-selftest-") as tmp:
+                try:
+                    problems = fn(Path(tmp))
+                except Exception as exc:     # a crash in an arm is that arm's failure
+                    problems = [f"raised {type(exc).__name__}: {exc}"]
+            results.append((name, problems))
+            return fn
+        return wrap
+
+    def expect(problems, cond, msg):
+        if not cond:
+            problems.append(msg)
+
+    def refused(spec, root=None, created="2026-07-01"):
+        try:
+            checked = validate_spec(spec)
+            if root is not None:
+                build_run(root, checked, created)
+        except Refusal as exc:
+            return str(exc)
+        return None
+
+    @arm("spec-refusals")
+    def _(tmp):
+        p = []
+        good = {"spec_version": 1, "organizations": [_st_new_org("org-a", "person-a")]}
+        clean = _st_tree(tmp / "clean", {})
+        expect(p, refused(good, clean) is None, f"control: a complete spec was refused "
+                                                f"({refused(good, clean)})")
+        selfish = {"spec_version": 1, "organizations": [
+            _st_new_org("org-s", "person-s", "self", [])]}
+        expect(p, refused(selfish, clean) is None, "control: a self organization with no "
+                                                   "protection entry was refused")
+        missing = json.loads(json.dumps(good))
+        del missing["organizations"][0]["relationship"]
+        msg = refused(missing) or ""
+        expect(p, "relationship" in msg and "V-ORG-03" in msg, f"a missing relationship: {msg!r}")
+        for rel in EMPLOYER_OR_CLIENT:
+            bare = {"spec_version": 1, "organizations": [_st_new_org("org-a", "person-a", rel, [])]}
+            msg = refused(bare) or ""
+            expect(p, "V-ORG-08" in msg, f"an {rel} with no protection entry: {msg!r}")
+        msg = refused({"spec_version": 1, "organizations": [_st_new_org(NEUTRAL, "person-a")]}) or ""
+        expect(p, "V-ORG-02" in msg, f"the reserved id: {msg!r}")
+        twice = {"spec_version": 1, "organizations": [_st_new_org("org-a", "person-a"),
+                                                      _st_new_org("org-a", "person-b")]}
+        msg = refused(twice) or ""
+        expect(p, "twice" in msg, f"a duplicate id in the spec: {msg!r}")
+        held = _st_tree(tmp / "held", {"_config/org-a.md": _st_org_text("org-a", "person-z"),
+                                       f"{PERSON_DIR}/person-z.md": _st_person_text("person-z")})
+        msg = refused(good, held) or ""
+        expect(p, "V-ORG-02" in msg, f"an id an existing record carries: {msg!r}")
+        msg = refused({"spec_version": 1, "organizations": [{"organization_id": "org-q"}]},
+                      clean) or ""
+        expect(p, "names no Organization record" in msg, f"an adopt of an absent record: {msg!r}")
+        taken = _st_tree(tmp / "taken", {f"{PERSON_DIR}/person-a.md": _st_person_text("person-a")})
+        msg = refused(good, taken) or ""
+        expect(p, "V-PER-02" in msg, f"a new person_id that exists: {msg!r}")
+        msg = refused({"spec_version": 2, "organizations": good["organizations"]}) or ""
+        expect(p, "spec_version" in msg, f"spec_version 2: {msg!r}")
+        hashed = json.loads(json.dumps(good))
+        hashed["organizations"][0]["organization_name"] = "Organization # A"
+        expect(p, "'#'" in (refused(hashed) or ""), "a '#' in a name was admitted")
+        msg = refused(dict(good, initiative_sponsor="Operator\nname")) or ""
+        expect(p, "line break" in msg, f"a line break in initiative_sponsor: {msg!r}")
+        two = _st_tree(tmp / "two", {
+            "_config/org-a.md": _st_org_text("org-a", "person-a"),
+            f"{PERSON_DIR}/person-a.md": _st_person_text("person-a"),
+            "_config/port-one.md": _ST_PORTFOLIO, "proj-one/PROJECT.md": _ST_PROJECT})
+        adopt_b = {"spec_version": 1, "organizations": [
+            {"organization_id": "org-a"}, _st_new_org("org-b", "person-b")]}
+        both = dict(adopt_b, keys={"_config/port-one.md": "org-a", "proj-one/PROJECT.md": "org-a"})
+        msg = refused(both, two) or ""
+        expect(p, "V-PRJ-12" in msg, f"a project key beside its Portfolio's: {msg!r}")
+        expect(p, refused(dict(adopt_b, keys={"_config/port-one.md": "org-a"}), two) is None,
+               "control: the Portfolio key alone was refused")
+        msg = refused(dict(adopt_b, keys={f"{PERSON_DIR}/person-a.md": NEUTRAL}), two) or ""
+        expect(p, "V-OWN-02" in msg, f"neutral mapped to a Person: {msg!r}")
+        lone = _st_tree(tmp / "lone", {"_config/org-z.md": (
+            "---\nentity_type: \"Organization\"   # near-miss\norganization_id: org-z\n---\n")})
+        msg = refused(good, lone) or ""
+        expect(p, "cannot read" in msg and "org-z.md" in msg,
+               f"a one-candidate defect beside a new organization: {msg!r}")
+        return p
+
+    @arm("render-shape")
+    def _(tmp):
+        p = []
+        spec = validate_spec({"spec_version": 1, "organizations": [_st_new_org("org-a", "person-a")]})
+        person = dict(spec["entries"][0]["org"]["operator_person"], email="operator@example.com")
+        pdata = render_person(person, "2026-07-01")
+        odata = render_organization(spec["entries"][0]["org"], "person-a", "2026-07-01")
+        repo = TOOLS_DIR.parents[2]
+        template, tstatus = read_frontmatter(repo / "operations/templates/person-entity-template.md")
+        fixture, fstatus = read_frontmatter(
+            TOOLS_DIR / "tests/fixtures/portfolio-composer-two-organization/_config/org-a.md")
+        expect(p, tstatus == "ok" and fstatus == "ok", "the template or the fixture did not read")
+        tkeys = {k for k in template if not k.startswith("#")}
+        H = harness()
+        for label, data, want in (("Person", pdata, tkeys - {H.KEY}), ("Organization", odata, set(fixture))):
+            scalars, status = _st_keys_of(data)
+            expect(p, status == "ok", f"the {label} renders no frontmatter")
+            expect(p, set(scalars) == want, f"{label} keys {sorted(set(scalars) ^ want)} differ "
+                                            f"from the reference")
+            block = data.decode("utf-8").split("\n---\n", 1)[0]
+            expect(p, "#" not in block, f"the {label} frontmatter carries a '#'")
+            expect(p, H.KEY not in scalars, f"the {label} create body carries the owner key")
+        expect(p, H.KEY in tkeys, "control: the template carries no owner key to subtract")
+        root = _st_tree(tmp, {})
+        run = build_run(root, spec, "2026-07-01")
+        expect(p, not run.plan.stops, f"the harness refused the rendered creates: {run.plan.stops}")
+        return p
+
+    @arm("plan-order")
+    def _(tmp):
+        p = []
+        H = harness()
+        root = _st_tree(tmp, {})
+        spec = validate_spec({"spec_version": 1, "organizations": [_st_new_org("org-a", "person-a")]})
+        run = build_run(root, spec, "2026-07-01")
+        expect(p, [rel for rel, _d in run.plan.creates] ==
+               [f"{PERSON_DIR}/person-a.md", "_config/org-a.md"], "creates are not Person, then "
+                                                                   "Organization")
+        changes = [c for a in run.plan.acts for c in a.changes]
+        expect(p, [(c.path, c.op, c.value, c.write_class) for c in changes] ==
+               [(f"{PERSON_DIR}/person-a.md", "set", "org-a", "owner-key")],
+               f"the only change is not the Person's key: {changes}")
+        res = H.apply(run.plan, plan_digest=H.digest(run.plan))
+        expect(p, res["exit"] == 0 and res["verified"], f"apply: {res['lines']}")
+        events = [json.loads(line) for line in
+                  (root / CONFIG_DIR / H.JOURNAL_NAME).read_text().splitlines()]
+        order = [(e["event"], e.get("path")) for e in events
+                 if e["event"] in ("created", "changed")]
+        expect(p, order == [("created", f"{PERSON_DIR}/person-a.md"),
+                            ("created", "_config/org-a.md"),
+                            ("changed", f"{PERSON_DIR}/person-a.md")],
+               f"journal order {order}")
+        expect(p, all(e.get("producer") == H.CREATE_PRODUCER for e in events),
+               "an event names another producer")
+        again = build_run(root, spec, "2026-07-01")
+        expect(p, again.empty and not again.plan.stops, f"a re-run plans again: {again.plan}")
+        return p
+
+    @arm("sponsor-from-spec")
+    def _(tmp):
+        p = []
+        files = {"_config/org-a.md": _st_org_text("org-a", "person-a"),
+                 f"{PERSON_DIR}/person-a.md": _st_person_text("person-a"),
+                 f"{PERSON_DIR}/person-s.md": _st_person_text("person-s"),
+                 "_pmo/initiatives/init-open.md": (
+                     "---\nentity_type: Strategic Initiative\nlifecycle_state: active\n"
+                     "sponsor: person-s\n---\n# Open\n")}
+        root = _st_tree(tmp, files)
+        base = {"spec_version": 1, "organizations": [
+            {"organization_id": "org-a"}, _st_new_org("org-b", "person-b")]}
+        text = "Operator (synthetic)"
+        run = build_run(root, validate_spec(dict(base, initiative_sponsor=text)), "2026-07-01")
+        moves = [c for a in run.plan.acts for c in a.changes if c.write_class == "initiative-sponsor"]
+        expect(p, sorted((c.op, c.field, c.value) for c in moves) ==
+               [("clear", "sponsor", None), ("set", "sponsor_external", text)],
+               f"the sponsor act is not the spec's text: {moves}")
+        expect(p, not run.plan.stops, f"the harness refused the sponsor act: {run.plan.stops}")
+        bare = build_run(root, validate_spec(base), "2026-07-01")
+        expect(p, not [c for a in bare.plan.acts for c in a.changes
+                       if c.write_class == "initiative-sponsor"],
+               "a sponsor moved with no initiative_sponsor in the spec")
+        expect(p, any("left uncovered" in line for line in bare.report),
+               "the uncovered initiative was not reported")
+        return p
+
+    @arm("single-org-keys-ignored")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp, {"_config/port-one.md": _ST_PORTFOLIO,
+                              "proj-one/PROJECT.md": _ST_PROJECT})
+        spec = validate_spec({"spec_version": 1, "organizations": [_st_new_org("org-a", "person-a")],
+                              "keys": {"_config/port-one.md": "org-a"}})
+        run = build_run(root, spec, "2026-07-01")
+        paths = [c.path for a in run.plan.acts for c in a.changes]
+        expect(p, run.h_after == 1, f"h_after {run.h_after}")
+        expect(p, paths == [f"{PERSON_DIR}/person-a.md"], f"changes beyond the Person: {paths}")
+        expect(p, any(line.startswith("keys ignored") for line in run.report),
+               "the ignored keys were not reported")
+        expect(p, run.unassigned == [], f"a list at one organization: {run.unassigned}")
+        return p
+
+    @arm("no-direct-key-write")
+    def _(tmp):
+        p = []
+        source = Path(__file__).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        docs = {id(n.body[0].value) for n in ast.walk(tree)
+                if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body
+                and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+        allowed = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                fn = node.func
+                name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+                if name in ("Change", "get"):
+                    allowed |= {id(n) for n in ast.walk(node)}
+        key = harness().KEY
+        tests = [fn for fn in ast.walk(tree)
+                 if isinstance(fn, ast.FunctionDef) and fn.name == "_self_test"]
+        hits = 0
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr == "KEY":
+                hits += 1
+                line = node.lineno
+                if id(node) not in allowed and not any(
+                        fn.lineno <= line <= fn.end_lineno for fn in tests):
+                    p.append(f"line {line}: the owner key is named outside a Change or a read")
+            if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                    and id(node) not in docs and key in node.value):
+                p.append(f"line {node.lineno}: the owner key is spelled as a literal")
+        expect(p, hits >= 2, f"control: only {hits} owner-key references found")
+        expect(p, len(tests) == 1, "control: the self-test function was not found")
+        return p
+
+    @arm("harness-api-guard")
+    def _(tmp):
+        p = []
+        H = harness()
+        real = H.API_VERSION
+        try:
+            H.API_VERSION = real + 1
+            try:
+                harness()
+                p.append("a harness serving another API version was accepted")
+            except Refusal as exc:
+                expect(p, "version" in str(exc), f"refusal text {exc}")
+        finally:
+            H.API_VERSION = real
+        expect(p, harness() is H, "control: the version-1 harness was refused")
+        return p
+
+    failed = 0
+    for name, problems in results:
+        if problems:
+            failed += 1
+            print(f"FAIL {name}: " + "; ".join(problems))
+        else:
+            print(f"PASS {name}")
+    print(f"{PROG} self-test: {len(results) - failed}/{len(results)} arms pass")
+    return EXIT_FINDINGS if failed else EXIT_CLEAN
+
+
+if __name__ == "__main__":
+    sys.exit(main())
