@@ -1,0 +1,508 @@
+---
+title: Release Plan — organization-data-adopts-safely (selection lifts to the organization tier, and adopting an organization keys live data in one verified run)
+type: release-plan
+plan_type: release
+status: ACTIVE
+release: versioned (bump-class minor; the rule-computed next-free at Engineering Commit 0 is v6.03, equal to the Stage-4 provisional; the concrete number binds at the Stage-12 atomic claim)
+milestone: organization-data-adopts-safely
+release_class: novel
+reversibility: MODERATE / Confidence HIGH — three cards on one branch, one pull request and one merge; the two tools and their tests are new files and the doc sections and amendment notes are additive, so a revert of the merge commit restores the tree and the skill package regenerates from the reverted source. The release writes no operator data; each operator-run tool run is dry-run by default with backup, verify and rollback (CHEAP per run). A claimed version tag is retained and recorded, never deleted.
+---
+# Release Plan — `organization-data-adopts-safely`
+
+**Milestone:** `organization-data-adopts-safely`. Three cards: **#9283** (the composer applies the organization tier, Wave 1), **#9284** (the migration harness, Wave 2) and **#9285** (the add-organization tool, Wave 3), a slice of the organization-boundary epic (#9279). The Stage-4 planning sub-task **#9356** carries the approved plan (comment 7351935716). The Stage-5 designs are on **#9357** (7353690751, #9283), **#9358** (7353355409, #9284) and **#9359** (7355212801, #9285); the Phase A6.5 adversarial reviews are on **#9374** (7356353839), **#9375** (7356551554) and **#9376** (7356367832); the reconciliation addendum is on #9357 (7357971445 and 7357974044, parts 1–2).
+
+**Version identity:** **versioned** — bump-class **`minor`**. The concrete number binds only at the Stage-12 atomic claim (ADR-092): the branch and this file stay slug-primary while in flight, and the Header `**Version**` cell carries the double-brace release-version placeholder, which this file reproduces in that cell only. The rule-computed next-free at Engineering Commit 0 is **`v6.03`**, equal to the Stage-4 provisional.
+
+**Topology:** D-C **SINGLE** — one release branch, `release/organization-data-adopts-safely`, cut from `origin/main` at `d6194905f`; one pull request opened in **draft**; one merge into `main`.
+
+**Concurrency posture:** **P0 fully serial**: Commit 0, then W1 (#9283) → W2 (#9284) → W3 (#9285), one Stage-6 Engineering spoke per wave, each starting from the previous wave's pushed head. Force-push, `--force-with-lease` included, is not used on the shared branch.
+
+**Release class:** `novel`; Stage 9 review depth **Deep**.
+
+> **Provenance and precedence.** This file transcribes the Stage-4 Release Planning output on #9356 (7351935716) and is amended, in order, by: the readiness (Mode R) decisions the Stage-4 plan carries; the three Stage-5 designs; the Stage-5 Decision Recorded (7355522477); the three Phase A6.5 reviews; the Collective Review Decision Recorded (7356881178); the reconciliation addendum (7357971445, 7357974044); and the addendum consumption record (7358027020). Where they differ, the later source wins. Stage 6 builds each card from its design **as amended by the addendum**, and the addendum's § 6 build list is each wave's change list.
+
+---
+
+## Header
+
+| Field | Value |
+|-------|-------|
+| **Version** | {{RELEASE_VERSION}} |
+| **Bump Class** | minor — the durable determination (D-Version, recorded at the Stage-4 plan): new deploy tools and protocol text are "Protocol text addition", the skill's exit-list line is "Skill configuration update", and there is no new skill, no new governance file and no altered skill processing logic, per the Bump-Class Selection Guide. AI-004 (R16) resolved NO at Stage 5, so the major floor does not apply. The rule-computed next-free re-verified at Engineering Commit 0 is `v6.03` (§ Commit-0 Version Re-Verify Record); the Stage-12 atomic claim decides it. |
+| **Date Created** | 2026-12-02 (Wednesday) — the Stage-4 plan; Engineering Commit 0 on 2026-12-02 (Wednesday, UTC) |
+| **Release Manager** | Agent-assisted (release-hub; one Stage-6 Engineering spoke per wave) |
+| **Status** | Executing — Stage 6 Engineering, Wave 1 (#9283); draft PR opened after the Commit-0 push |
+| **Branch** | `release/organization-data-adopts-safely` |
+| **PR** | opened in **draft** at Stage 6, after the Commit-0 push |
+| **Milestone** | `organization-data-adopts-safely` |
+
+`domain_practice: { source: N/A — pipeline-internal release, date: 2026-12-02, domain: data }`
+
+**Date variable.** `${AUDIT_DATE_UTC}` = **`2026-12-02`**, resolved once at Engineering Commit 0 with `date -u +%Y-%m-%d`, per the date-variable convention ("resolves at Stage 6 first commit … Engineering propagates the resolved value consistently across all artifacts in the release"). Every wave uses this one value wherever its design needs the date.
+
+## Commit-0 Version Re-Verify Record
+
+### Version half (steps 1–3, pre-write)
+
+1. `git fetch --tags origin` and `git fetch origin main` at Commit 0: `origin/main` = `d6194905f`; the highest version tag is `v6.02`; no `v6.03` tag exists on the remote (`git ls-remote --tags origin 'v6.03*'` returned nothing; control, the same read for `v6.02`: 1 ref).
+2. Recomputed next-free for bump-class `minor` through the version-claim adapter (`release/tools/claim-version.sh --sha d6194905f --bump minor --dry-run`): **`v6.03`**. Control, `--bump major`: `v7.00`.
+3. `v6.03` is not in the claimed set and equals the recomputed next-free: **PROCEED**. The tag arm binds. Three in-flight siblings compute the same slot (§ In-Flight Release Roster); the atomic claim arbitrates (risk R8).
+
+### Manifest half (step 3b, post-write and pre-commit)
+
+`release/tools/claim-version.sh --verify-stamp organization-data-adopts-safely` — run after this file was written and before its commit; its result is recorded in the Engineering Commit 0 message and in § Verification Evidence.
+
+### Commit-0 Survival Set
+
+| # | Element | Where in this file |
+|---|---|---|
+| 1 | `domain_practice` label | under § Header |
+| 2 | File Change Matrix (machine-readable) | § File Change Matrix (the Stage-5 refined matrices as the addendum's § 6 build lists amend them) |
+| 3 | Cross-Issue Acceptance Criteria | § Cross-Issue Acceptance Criteria (CIAC-1 to CIAC-4 and CIAC-6 verbatim; CIAC-5's body replaced per the addendum § 5) |
+| 4 | Verification Plan | § Verification Plan |
+| 5 | the release-version stamp manifest | § Header, the **Version** cell; no `--stamp-file` artifacts |
+| 6 | Stage Applicability Matrix | § Stage Applicability Matrix |
+| 7 | Release Class declaration | § Release Class declaration |
+| 8 | Implementation Sequence | § Implementation Sequence |
+| 9 | Baseline pin | Stage 4 `d6194905f`; branch cut at `d6194905f` (`d6194905f..origin/main` is empty at Commit 0) |
+
+## Summary (30 seconds)
+
+- **Three cards, one branch, one PR, serial.** #9283 states the organization tier in the portfolio write-back contract (§ 8) and implements it in the deterministic composer: the served organization, the unassigned and unreadable reports, and the one un-migrated stop, with eight self-test arms and one new ten-file two-organization fixture. #9284 adds the migration harness — dry-run default, backup, atomic apply, verify, rollback, run lock — as the sole writer of owner keys. #9285 adds the add-organization tool, which creates the Organization records and the operator's Person and keys every shared record through the harness in one verified run, plus the six-line Tier-2 reopening of the frozen entity model.
+- **Surface counts:** 14 / 10 / 12 (W1 / W2 / W3), each at or below its L ceiling. The bundle reads 24 raw / 28 effective; the operator's Overrides G3-15 and G3-12 P3 keep it whole.
+- **Version:** bump-class minor, provisional `v6.03`, binding at the Stage-12 claim.
+- **Release gate:** ADR-243 Accepted binds #9283's Stage-12 merge only (D-ADR-243); it reads Accepted now and is re-read at the Stage-12 gate.
+
+## Phase A0 — Triage→Design Re-Review
+
+Transcribed from #9356 (re-review date 2026-12-02, Wednesday; baseline `d6194905f`). The G-PL5 cache read **missed** (all three cards and the milestone description were edited after readiness run 3 captured its operands), so PT-1..4 were re-derived in full: **0 C3, 1 C2, 0 Tier 0**. The C2 is a citation refinement on #9285 AC-6 (Card Adjustment CA-4). A0 sub-gates: G-PL1 PASS with one C2 · G-PL2 PASS ×3 · G-PL3 SKIP (no commit between the baseline and `origin/main`) · G-PL4 admit-still-valid ×3. The currency decision read CONVERGENT: no-op on composition, plus a Parallelization Map amendment (CA-1 to CA-3).
+
+## Dependency Graph
+
+Source: the native GitHub Dependencies API (`issues/{n}/dependencies/blocked_by` and `/blocking`), read 2026-12-02.
+
+```
+#9282 (closed, organization-boundary-founded) ──┬──▶ #9283 ──┐
+                                                └────────────┼──▶ #9285
+                              (no upstream) ──▶ #9284 ───────┘
+```
+
+- **In-bundle edges (2):** #9283 → #9285 and #9284 → #9285. **Inbound edges from outside the bundle (2):** #9282 → #9283 and #9282 → #9285; #9282 is closed. The graph is acyclic. **G3-07 stays PASS:** no member waits on a later milestone.
+- **Outbound edges to later milestones (6), all hard and all in the same epic:**
+  - #9283 → #9293 (readers-select-by-organization)
+  - #9284 → #9287 (organization-protection-and-placement)
+  - #9284 → #9299 (context-surfaces-scope-by-organization)
+  - #9284 → #9301 and #9304 (organizations-close-cleanly)
+  - #9285 → #9304 (organizations-close-cleanly)
+  
+  None of these is on the Parallelization Map (Card Adjustment CA-2).
+- **Build edges and release gate:** the only release gate is ADR-243 Accepted, which binds #9283's Stage-12 merge only (D-ADR-243). It is satisfied now, and it is re-read at the Stage-12 gate.
+
+## Implementation Sequence
+
+**Topology:** D-C SINGLE. One branch, `release/organization-data-adopts-safely`, cut from `origin/main` at `d6194905f`. One PR, whose Issue References block carries the three members' entries. **D-Concurrency Posture: P0** (fully serial): W2 and W3 share five files (README, allowlist, manifest, workflow, `docs/UPDATE.md`), and all three waves revise `docs/organizations.md`.
+
+| Wave | Card | Execution path | Notes |
+|---|---|---|---|
+| Commit 0 | plan file | the W1 Engineering spoke (see § Deviation Log DEV-1) | Re-verify the version (`claim-version.sh --dry-run`, then `--verify-stamp`) |
+| W1 | #9283 | ordinary Engineering spoke, **plus a sanctioned `pmo-skill-editor` Mode A (Targeted edit) session for `operations/skills/weekly-status-rollup/SKILL.md`** and its package build | The contract § 8, the composer and its eight arms, the ten-file fixture, `docs/organizations.md` § Which organization a run serves. 14 surfaces |
+| W2 | #9284 | ordinary Engineering spoke | The harness, its test, one workflow step, the registration rows, the concurrency scope note, the docs, row S-48. Builds the W2 spec addendum posted on #9361 (7358014842). 10 surfaces |
+| W3 | #9285 | ordinary Engineering spoke (editability refreshed to unconstrained at Stage 5: the project-initiator row dropped) | The add-organization tool, its test (reuses W1's fixture), the docs § Runbooks, the six-line Tier-2 reopening (authorized only by the Stage-9 GO) and register row CW-9. 12 surfaces |
+
+**Amended at Stage 5 and Collective Review (the addendum's § 6 build lists).**
+- **Commit 0** writes this file and runs the Commit-0 version re-verify (steps 1–3b).
+- **W1 (#9283)** builds design Changes 1–14 as amended by D-CR-C1 (the stop counts every shared record, including non-entity shared pages) and the #9374 review's FM-1..FM-5 (FM-5 option (a)). The composer's shared functions are module-level with the names and return shapes register row 9283/INT-9 binds. Commit slices: the contract; the fixture; the composer and its self-test; the docs; the sanctioned skill edit plus its package. **Not built:** a fourth walker, a parity-test change, a new fixture file, any change to the § 8.5 segment, or a composer flag.
+- **W2 (#9284)** builds design Changes 1–11 as amended by the W2 spec addendum (A1–A10): declared creates on the harness `Plan` (D-S5-9285-FB), the `initiative-sponsor` write class (D-S5-9285-FA), the `org-field` V-ORG-08 refusal (D-CR-C3), and the D-CR-T1 fixes. **Not built:** state-aware `org-field` admission, the agent-session `--apply` refusal, the two-act cross-organization move, any edit to `update.sh` or `update.ps1`.
+- **W3 (#9285)** builds design Changes 1–13 as amended: D-9 replaced whole (D-CR-OR), the `--spec` refusal, the sponsor clause narrowed to open initiatives (D-CR-C2), and CW-9 in the lifecycle matrix § 3.3 (D-CR-CW9). **Not built:** FM-2's refusal and its `--allow-unassigned` flag (D-CR-FM2).
+- **Phase C1 Change Description** (`RELEASE_PROTOCOL.md` § Change Description Protocol) is authored by the final Engineering wave, once every card has landed, and before the PR is marked ready at Stage 9.
+
+### Agent-Editability Read (Stage 4)
+
+**Derivation** — controls read at commit `d6194905f`:
+- **Tier-0 floor.** `core/hooks/block-autonomy-ceiling.sh` has every `case` block whose arms invoke `always_block "BLOCK-AUTONOMY-001"`. **2 blocks observed** (3 invocations: one in block 1, two in block 2).
+  - Block 1 arms, verbatim: `"${PRIMARY_ROOT}/CLAUDE.md"` · `"${PRIMARY_ROOT}/projects/CLAUDE.md"` · `"${PRIMARY_ROOT}/pmo-platform/CLAUDE.md"` · `"${PRIMARY_ROOT}/pmo-platform/"*"/CLAUDE.md"` · `"${PRIMARY_ROOT}/pmo-platform/OPERATIONS.md"` · `"${PRIMARY_ROOT}/pmo-platform/"*"/OPERATIONS.md"` · `"${PRIMARY_ROOT}/pmo-platform/RELEASE_PROTOCOL.md"` · `"${PRIMARY_ROOT}/pmo-platform/"*"/RELEASE_PROTOCOL.md"` · `"${PRIMARY_ROOT}/.claude/settings.json"` · `"${PRIMARY_ROOT}/.claude/hooks/"*` · `"${PRIMARY_ROOT}/.claude/rules/"*`.
+  - Block 2 (repository-membership stage) arm, verbatim: `*/CLAUDE.md|*/OPERATIONS.md|*/RELEASE_PROTOCOL.md`.
+  - Tracked-index test at `d6194905f`: `git ls-files` returns 0 for `.claude/settings.json`, `.claude/hooks/`, `.claude/rules/`, `projects/CLAUDE.md` and any `CLAUDE.md`; those arms are discarded. The control, `core/hooks/`, returns 92.
+  - The surviving union is 3 tracked files: `core/governance/OPERATIONS.md`, `operations/OPERATIONS.md` and `release/governance/RELEASE_PROTOCOL.md`, plus any future `*/CLAUDE.md` via block 2.
+- **Sanctioned-session gate.** `core/hooks/block-skill-direct-edit.sh`:
+  - `SKILL_SCOPE_RE` = `'(^|/)(operations|release|core|pmo-platform)/skills/[^/]+/(SKILL\.md|references?/.+\.md)$'`;
+  - arming key = `^skill_discipline_migrated_v10_2:[[:space:]]*true[[:space:]]*$`;
+  - exemption list resolved through the deployed `lib-instance-path.sh` at `<workspace>/pmo-instance/skill-editor-exemption-list.txt`: **present (1 entry)**. Neither `weekly-status-rollup` nor `project-initiator` is listed.
+
+| Card | Write-set path | Tier-0 ∩ | Skill-gate ∩ | Path class | Card class | Execution path |
+|---|---|---|---|---|---|---|
+| #9283 | `operations/skills/weekly-status-rollup/SKILL.md` | no | regex ✓ · arming key ✓ (line 7) · not exempt ✓ | sanctioned-session-required | **sanctioned-session-required** | `sanctioned-session: pmo-skill-editor Targeted edit` |
+| #9283 | `packages/weekly-status-rollup.skill` (+ `.sha256`) | no | build-script output → class of its source | sanctioned-session-required | — | built inside the same session |
+| #9283 | contract, composer, fixture, `docs/organizations.md`, README (cond.) | no | conjunct 1 false | unconstrained | — | ordinary Engineering spoke |
+| #9284 | every write-set row (11, incl. conditional `update.sh` / `update.ps1`) | no | conjunct 1 false | unconstrained | **unconstrained** | ordinary Engineering spoke |
+| #9285 | `operations/skills/project-initiator/SKILL.md` (CONDITIONAL) + package | no | regex ✓ · arming key ✓ (line 7) · not exempt ✓ | sanctioned-session-required | **sanctioned-session-required** at the largest option; **unconstrained** if Stage 5 drops the row | `sanctioned-session: pmo-skill-editor Targeted edit` |
+| #9285 | the other 14 rows (incl. the four frozen entity-model files) | no | conjunct 1 false | unconstrained | — | ordinary Engineering spoke |
+
+No path is `tier-0-floored`. The hook-bypass variable is never an execution path. `unconstrained` means no control refuses the write; it does not mean ungoverned. The four frozen-file edits remain a Tier-2 change, authorized by the Stage-9 GO.
+
+**Commit-0 re-read.** `d6194905f..origin/main` is empty at Commit 0, so the derivation above stands. Stage 5 changed two rows: #9283 adds no composer flag, so its conditional README row resolves to no edit (D-S5-9283-F3, recorded facts); and AI-004 (R16) resolved NO, so #9285's `operations/skills/project-initiator/SKILL.md` row and its package drop and #9285's card class is **unconstrained** (refreshed on #9362). #9283 stays **sanctioned-session-required** for `operations/skills/weekly-status-rollup/SKILL.md` and its package.
+
+## Stage Applicability Matrix
+
+| Issue | 5 Solutioning | 6 Engineering | 7 Dev Testing | 8 QA | 9 Plan Review | 10–11 | 12 Execute | 13 Close |
+|---|---|---|---|---|---|---|---|---|
+| #9283 | **Yes**: a composer-flag choice is open; ADR-243/245 tier semantics | Yes (W1, sanctioned session for the skill) | Yes (functional: composer) | Yes | Yes (release) | Compress (git-native) | Yes (ADR-243 gate re-read) | Yes |
+| #9284 | **Yes**: the mechanism is `[ASSUMPTION – CONFIRM]` directional; the second consumer (#8030) needs are read here | Yes (W2) | Yes (new tool) | Yes | Yes | Compress | Yes | Yes |
+| #9285 | **Yes**: the Person-creator mechanism is open; the update path is open | Yes (W3) | Yes (new tool) | Yes | Yes (Deep: Tier-2 reopening) | Compress | Yes | Yes |
+
+No stage is skipped. Every card is a functional change, and every card carries an open design choice.
+
+## Contention Map
+
+**Within the release (A4 op 1).** The P0 order W1 → W2 → W3 resolves every row:
+
+| File | Cards | Shape | Resolution |
+|---|---|---|---|
+| `docs/organizations.md` | #9283, #9284, #9285 | three new sections, each disjoint; **#9283 and #9285 both revise 'What the boundary does today'** | W3 rebases on W1's revision; CIAC-1 |
+| `core/deploy/tools/README.md` | #9283 (cond.), #9284, #9285 | row appends / one row edit (line 110) | append-pattern |
+| `core/config/allowlists/script-execution-allowlist.txt` | #9284, #9285 | appends | append-pattern |
+| `core/deploy/allowlists/selftest-coverage-manifest.txt` | #9284, #9285 | appends | append-pattern |
+| `.github/workflows/release-tooling-smoke.yml` | #9284, #9285 | one step each | serial |
+| `docs/UPDATE.md` | #9284, #9285 | update-path text | serial |
+| `update.sh` / `update.ps1` | #9284, #9285 (both cond.) | update-path offer | serial; Stage 5 decides both together |
+| two-organization fixture | #9283 creates, #9285 reads | creator → reader | the dependency edge already orders it; CIAC-2, CIAC-3 |
+
+**Cross-PR overlap audit (A4 op 2)** — baseline SHA `d6194905f`, 2026-12-02T15:58Z.
+- **Population:** 3 open PRs. #9258: 29 files. #9259: 53 files. #9260: draft, 25 files. Each count equals the PR's `changedFiles`.
+- **#9259 ∩ FCM = 2 files:**
+  - `core/config/allowlists/script-execution-allowlist.txt`: one pure-append hunk (`@@ -774,6 +774,32 @@`). This release appends near the tool block at lines ~1296–1319. **`overlap_class`: append-pattern, LOW.**
+  - `update.sh`: 10 hunks (+84 / −13, lines 131–1425). This release's edit is conditional and has no diff yet. **`overlap_class`: single-pr today.** Re-baseline after #9259 merges, as the map's in-repo-home-is-guarded row says.
+- **#9258 ∩ FCM = 0; #9260 ∩ FCM = 0.** No PR carries a rename or delete row.
+
+### Baseline SHA
+
+`d6194905f` — the Stage-4 A4 audit-start commit and the branch cut point.
+
+### In-Flight Release Roster
+
+**Measured at:** `d6194905f` · `2026-12-02T15:58:00Z` · **Population:** n=3 sibling(s)
+
+| Slug | PR | Head SHA | Bump-class | Carried label | Recomputed next-free | EDITSET ∩ FCM |
+|---|---|---|---|---|---|---|
+| `in-repo-home-is-guarded` | `#9259` | `d879ebfbd` | `minor` | `v5.15` (stale) | `v6.03` | `update.sh`, `core/config/allowlists/script-execution-allowlist.txt` |
+| `one-resolver-and-release-tool-routing` | `#9260` (draft) | `776d44242` | `minor` | `v5.15` (stale) | `v6.03` | — |
+| `worktree-sessions-reach-in-repo-homes` | `#9258` | `e14cf51cb` | `minor` | `v5.15` (stale) | `v6.03` | — |
+
+The roster is a pinned measurement with no verdict. Stage 9 Phase A6.6 re-measures it.
+
+### Structural blast radius and cross-milestone contention
+
+**Structural blast radius (A4 sub-audit).**
+- **Mover axis:** this release declares no rename, relocate or delete, so `SURFACE(R)` holds no paths. No sibling has an R or D row. **No mover-axis Tier-S edge.**
+- **Version axis:** `SURFACE(R)` = {`Δversion/6.3.0`}, and **each of the 3 siblings intends the same token**. That is **3 version-axis serialization points**: the first to claim at Stage 12 takes v6.03, and the others take next-free at their own claim. These are recorded as Tier-S rows (CA-2) and in the Risk Register (R8).
+
+**Across milestones (A0 Parallelization-Map re-derivation).**
+- **Probe population:** 245 open, milestoned, non-sub-task, non-member issues. 222 have an Affected Files section; 23 have none and are INDETERMINATE (listed in Evidence).
+- **Matched:** every existing map row (14 file-contention rows plus the #9282 hard row).
+- **New, not on the map:**
+
+| Other milestone | Direction | Edge type | Body confirmation |
+|---|---|---|---|
+| cross-project-rollups-have-one-home | bidirectional | file-contention | #7508 edits `operations/skills/weekly-status-rollup/SKILL.md` § Output Formatting, and conditionally `operations/skills/project-initiator/SKILL.md` |
+| readers-select-by-organization (existing row, widen) | this-blocks-other + bidirectional | **hard** + file-contention | #9293 is blocked by #9283. #9295 also edits `weekly-status-rollup/SKILL.md`, #9294 `project-initiator/SKILL.md` and #9296 `docs/organizations.md` |
+| entity-key-and-referential-contract (existing row, widen) | bidirectional | file-contention | #5850 edits `operations/skills/project-initiator/SKILL.md` (closure archives XPD), against our conditional row |
+| organization-protection-and-placement | this-blocks-other + bidirectional | **hard** + file-contention | #9287 is blocked by #9284; #9286 and #9287 edit `docs/organizations.md` |
+| context-surfaces-scope-by-organization | this-blocks-other | **hard** | #9299 is blocked by #9284 |
+| organizations-close-cleanly | this-blocks-other + bidirectional | **hard** + file-contention | #9301 and #9304 are blocked by #9284, and #9304 also by #9285; #9301–#9304 edit `docs/organizations.md` |
+| cross-organization-writes-are-caught | bidirectional | file-contention | #9290 and #9291 edit `docs/organizations.md` |
+
+- **Rejected by reading:** #5842 on `compose-portfolio.py` ("may reuse … type checks", no edit).
+- **Package-sidecar class:** two releases editing the same skill both change its `.skill.sha256`. Whichever merges second rebuilds the package (Check 7). This applies to the weekly-status-rollup and project-initiator rows above.
+
+## File Change Matrix
+
+The three cards' Stage-5 refined matrices as the addendum's § 6 build lists amend them, transcribed once. #9283: 14 surfaces (the contract, the composer, ten fixture files, `docs/organizations.md`, the weekly-status-rollup SKILL.md) plus its generated package. #9284: 10 surfaces, with row S-48 promoted (its condition, the hub accepting R3, fired at D-S5-9284-R3). #9285: 12 surfaces, with CW-9 in the lifecycle matrix § 3.3 (D-CR-CW9). Shared files appear under each card that edits them. No row is a delete or a move.
+
+```
+# ── Commit 0 ──
+release/releases/plans/organization-data-adopts-safely_RELEASE_PLAN.md   add    # this file; renamed under plans/v6/ at the Stage-12 claim
+# ── #9283 (W1) ──
+core/standards/portfolio-writeback-contract.md                           edit   # purpose: line, line 28, new § 8 Organization tier, § 7.6 diagram two lines
+core/deploy/tools/compose-portfolio.py                                   edit   # organization tier, unassigned report, un-migrated stop, eight self-test arms
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/_config/org-a.md                                   add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/_config/org-b.md                                   add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/_config/port-a/portfolio-record.md                 add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/_config/port-a/PORTFOLIO.md                        add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/_config/port-b/portfolio-record.md                 add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/_config/port-b/PORTFOLIO.md                        add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/proj-a/PROJECT.md                                  add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/proj-b/PROJECT.md                                  add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/proj-a/04-PMO-Operations/proj-a_Rollup.md          add
+core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/proj-b/04-PMO-Operations/proj-b_Rollup.md          add
+docs/organizations.md                                                    edit   # adds Which organization a run serves; revises What the boundary does today
+operations/skills/weekly-status-rollup/SKILL.md                          edit   # line 292 exit-2 list + version — sanctioned pmo-skill-editor Mode A
+# ── #9284 (W2) ──
+core/deploy/tools/migration-harness.py                                   add    # mode 100755
+core/deploy/tools/tests/test_migration_harness.py                        add    # mode 100755; live-data tree built in a temp dir, no fixture directory
+.github/workflows/release-tooling-smoke.yml                              edit   # one step in closeout-smoke
+core/config/allowlists/script-execution-allowlist.txt                    edit   # append rows + count narrative
+core/deploy/allowlists/selftest-coverage-manifest.txt                    edit   # one line, through --emit-manifest
+core/deploy/tools/README.md                                              edit   # one inventory row
+core/disciplines/concurrency-safeguards.md                               edit   # one line under the Scope boundary
+docs/organizations.md                                                    edit   # adds Changing live data safely; one sentence in What the boundary does today
+docs/UPDATE.md                                                           edit   # new § 3.7 after § 3.6
+core/standards/instance-data-placement-standard.md                       edit   # register row S-48 — promoted from conditional at Commit 0 (D-S5-9284-R3)
+# ── #9285 (W3) ──
+core/deploy/tools/add-organization.py                                    add    # mode 100755
+core/deploy/tools/tests/test_add_organization.py                         add    # mode 100755; reuses the W1 fixture and the single-portfolio fixture; adds no fixture file
+.github/workflows/release-tooling-smoke.yml                              edit   # one step
+core/config/allowlists/script-execution-allowlist.txt                    edit   # append rows
+core/deploy/allowlists/selftest-coverage-manifest.txt                    edit   # one line
+core/deploy/tools/README.md                                              edit   # one row after the harness row
+docs/organizations.md                                                    edit   # adds Runbooks; revises What the boundary does today
+docs/UPDATE.md                                                           edit   # § 3.7 (the W2 subsection)
+core/disciplines/project-entity-model.md                                 edit   # § 4 entity 10 Owning agents + § 6 Person row + Tier-2 amendment note
+core/schemas/entity-field-schemas.md                                     edit   # § 5 Person row + note
+core/schemas/entity-field-lifecycle-matrix.md                            edit   # § 6.10 + note; register row CW-9 in § 3.3 and its note after the § 6.17 table
+core/standards/entity-lifecycle-protocol-shared-portfolio.md             edit   # § 3.1 Axis-1 line + create row + note
+# ── Generated (class of source; not hand-authored) ──
+packages/weekly-status-rollup.skill                                      edit   # build-skill-packages.sh inside the sanctioned W1 session (Check 7)
+packages/weekly-status-rollup.skill.sha256                               edit
+```
+
+#### Release-wide explicit non-scope
+
+```
+operations/skills/project-initiator/SKILL.md                             NOT EDITED   # AI-004 resolved NO; the tool is declared a Person creator at the six lines
+packages/project-initiator.skill                                         NOT EDITED   # follows the skill row
+packages/project-initiator.skill.sha256                                  NOT EDITED
+core/ADRs/ADR-243-portfolio-scoped-selection.md                          NOT EDITED   # the gate is read, never edited
+core/ADRs/ADR-245-organization-boundary.md                               NOT EDITED   # cited by path, never edited
+core/deploy/tools/tests/test_corpus_walker_parity.py                     NOT EDITED   # no fourth walker; discover_rollups keeps its one-argument call
+core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio/    NOT EDITED   # extra cases are in-test temp copies (CIAC-3)
+core/deploy/tools/tests/fixtures/portfolio-composer-two-portfolio/       NOT EDITED   # extra cases are in-test temp copies (CIAC-3)
+```
+
+- `update.sh` and `update.ps1` are NOT EDITED by any card: the update path is docs-only (D-8; D-S5-9284-R3). They are named here rather than in the block above because the matrix reader recognises no repository-root path.
+- #9283 writes no row of `core/deploy/tools/README.md`: the organization tier adds no composer flag (D-S5-9283-F3). W2 and W3 append their own rows.
+- No issue outside this milestone is edited.
+
+**Placement:** G-PL3 SKIP, so every new file sits at a current-main path (`core/deploy/tools/`, its `tests/` and `tests/fixtures/`).
+
+## Integration Register (`<issue>/INT-n`, reconciled at Collective Review)
+
+Transcribed once from the reconciliation addendum (part 1/2, § 2), which merged the three designs' INT registers into one: 21 rows, one per shared surface, each with an owning card and a verification method. Rows are graded at Stage 8 Phase B on the card named in "Graded on", with the Stage-8 per-criterion verdict enum.
+
+| Id | Assertion (shared surface) | Owner (wave) | Verification method | Graded on |
+|---|---|---|---|---|
+| 9283/INT-1 | **§ 3.0d resolution.** The composer's `org(record)`, its chain-head count and its unassigned set match the schema rows for Project and Portfolio and the counting paragraph. A project's own key is used only when its Portfolio carries none, and a carried but unreadable Portfolio key excludes the project as owner key unreadable | #9283 (W1) | Stage 8 read of `entity-field-schemas.md` § 3.0d against contract § 8.3; self-test arm `organization-key-dispositions` (its combination case) | #9283 |
+| 9283/INT-2 | **§ 3.20 fields.** The fields the composer reads are spelled as § 3.20 names them, its rejections match V-ORG-02 and V-ORG-10, and both fixture Organization records pass V-ORG-01..04, 06, 08, 10 and 11 (V-ORG-05 is the stated exception) | #9283 (W1) | Stage 8 read; arm `organization-records` | #9283 |
+| 9283/INT-3 | **Chain 24.** The composer reads both carriers, a `relationships` entry of type `SUPERSEDES` and the `supersedes:` scalar. It resolves a target by `organization_id` first, then by filename stem, rejects a fork, a cycle and a dangling edge (at two or more candidates), and counts one organization per chain | #9283 (W1) | arms `organization-chain-head` (one case per carrier form) and `organization-records` | #9283 |
+| 9283/INT-4 | **The one stop = ADR-245 Decision item 3.** § 8.4's conjunction holds over every shared record: Portfolio records, plus the Person, System and Vendor records and the non-entity shared pages that the composer's existing corpus walk classifies. § 8.3 follows item 7's chain. Both are cited by path | #9283 (W1) | Stage 8 read; arm `organization-stop` (its near-miss cases) | #9283 |
+| 9283/INT-5 | **The stop clears.** On the two-organization fixture's before-state (both Portfolio keys stripped), plus #9285's in-test plants, the composer exits 2 with `un-migrated organization data`. After the add-organization run it exits 0, and the § 8.5 segment reads `unassigned Portfolio record(s): none` and `unassigned project(s): none` | #9283 (W1) × #9285 (W3) | arm `ac3_stop_clears` | #9285 |
+| 9283/INT-6 | **Record location.** Every Organization record the add-organization tool writes is at `_config/<organization_id>.md`, inside the § 8.1 walk, with `entity_type` exactly `Organization` | #9283 (W1) × #9285 (W3) | arm `ac1_create_order`; the `create` row (9284/INT-6) | #9285 |
+| 9283/INT-7 | **Remedy name.** The stop's message names "the add-organization tool" by role. W3's runbook maps the role to the file name, and no later wave edits the composer or the SKILL.md for the name | #9283 (W1) × #9285 (W3) | Stage 8 read | #9285 |
+| 9283/INT-8 | **Key form.** Every key the harness writes is `owner_org_id: <organization_id>`, a bare slug with no inline comment, and the composer reads it as `ok`, not `polluted` | #9284 (W2) × #9283 (W1) × #9285 (W3) | arm `ac2_copy_atomic_idempotent`; the § 8.5 segment after `ac3_stop_clears` | #9285 |
+| 9283/INT-9 | **The composer API, binding** (#9374 FM-4). Module-level functions with these names and return shapes: `discover_organization_records(root, *, notices=None) -> {organization_id: (rel, lifecycle_state, supersedes_target or None)}`; `organization_heads(orgs) -> {organization_id: head_id}`; `portfolio_owner_keys(root, records) -> {portfolio_id: (raw or None, conflicting: bool)}`; `owner_key_disposition(raw, orgs, heads) -> (disposition, head or None)`, where the disposition is one of `unkeyed`, `polluted`, `neutral`, `unresolved` or `ok`; `shared_record_class(rel, scalars, status) -> Optional[str]`, returning `"Person"`, `"System"`, `"Vendor"`, `"shared-page"` or `None`; and `discover_rollups(root, *, shared=None) -> list`, whose return is unchanged | #9283 (W1) | Stage 8 read of the composer; the harness and the tool load these by path (9284/INT-3, 9284/INT-7, 9285/INT-2) | #9285 |
+| 9284/INT-1 | **`owner_org_id` writes** (refines CIAC-4). The add-organization tool writes no `owner_org_id` line itself: every key reaches disk as a harness `owner-key` Change. After a two-organization run `--verify` exits 0, and the events carry `writer: migration harness` and `producer: add-organization.py` | #9284 (W2) × #9285 (W3) | arm `int_no_direct_key_write`; journal read | #9285 |
+| 9284/INT-2 | **One gate.** One harness `--plan <digest>` covers the declared creates, the `owner-key` Changes and the `initiative-sponsor` Changes. There is no second token, and the exits stay 0/1/2/3 | #9284 (W2) × #9285 (W3) | arms `ac1_gate` (W2) and `ac1_create_order` (W3) | #9285 |
+| 9284/INT-3 | **One chain-head definition.** The composer's module-level `organization_heads()` is it. The harness's `chain_head()` delegates to it by path, and the tool defines none. All of them name the same head on the two-organization fixture plus an in-test superseded pair in each carrier form | #9283 (W1) × #9284 (W2) × #9285 (W3) | arms `cw7_member_clear` (W2) and `ac3_superseded_head` (W3) | #9284 and #9285 |
+| 9284/INT-4 | **Copies, creates and rollback.** An add-organization run's copies and journal land where a direct run's do (S-48). Rollback restores every record the run changed and sets aside every record it created (`.<name>.rolled-back-<run-id>`), restoring before it sets aside. It never deletes, and it leaves the folders it created | #9284 (W2) × #9285 (W3) | arms `fb_rollback_retires_create` (W2) and `int_rollback_retires_creates` (W3) | #9285 |
+| 9284/INT-5 | **Update-path text.** `docs/UPDATE.md` § 3.7 names both tools in one subsection, and neither card edits `update.sh` or `update.ps1` (the D-8 assumption) | #9284 (W2) × #9285 (W3) | `git diff --name-only origin/main...HEAD -- update.sh update.ps1` is empty; Stage 8 read | #9285 |
+| 9284/INT-6 | **The `create` row.** It admits exactly two triples: (add-organization tool, `Organization`, `_config/<organization_id>.md`) and (add-organization tool, `Person`, `_pmo/people/<person_id>.md`). `entity_type` must match exactly, the id field must equal the filename stem, and a create body carries no `owner_org_id`, `sponsor` or `sponsor_external`. Each refusal has its own arm, and Changes are grouped one copy per path, with restore before set-aside | #9284 (W2) × #9285 (W3) | W2 self-test `create-refused-*` arms (6); W3 `ac1_create_order` | #9285 |
+| 9284/INT-7 | **The harness API additions.** `Plan.creates`, `validate_root(root, write_class)`, `in_platform_repository(path)` and `eligible(root, rel_path)` exist with their stated shapes, and `API_VERSION` stays 1 | #9284 (W2) | Stage 8 read; W2 self-test `root-class` | #9285 |
+| 9285/INT-1 | **Same-run creates** (F-B (a)). One apply covers the creates and the keys. The journal holds `dir-created` where a parent folder was missing, then `created`, then the Person's key as `changed`. V2 accepts only the declared creates | #9285 (W3) × #9284 (W2) | arms `ac1_create_order`, `int_rollback_retires_creates` | #9285 |
+| 9285/INT-2 | **Root, spec location and eligibility.** The tool refuses a root or a `--spec` that `in_platform_repository()` places inside the platform repository or a worktree, and a root that `validate_root()` refuses. Its list of records with no organization after the plan uses the harness's `eligible()` for the population and the composer's key reader and disposition helper for § 3.0d | #9285 (W3) × #9284 (W2) × #9283 (W1) | arm `int_root_refused` (root and spec); arm `ac2_incomplete_mapping` | #9285 |
+| 9285/INT-3 | **The sponsor class** (F-A (a)). Each move is a harness `initiative-sponsor` act, journaled and rolled back. A completed or cancelled initiative is reported, not moved. The matrix carries CW-9 in § 3.3, added by W3: W2's text cites CW-9, and W2's own Stage 8 does not grade that row's presence | #9285 (W3) × #9284 (W2) | arms `ac2_sponsor_move` (W3) and `fa_initiative_sponsor` (W2); `grep -c -F '**CW-9**' core/schemas/entity-field-lifecycle-matrix.md` = 1 | #9285 |
+| 9285/INT-4 | **Docs build-on** (CIAC-1, R12). Exactly three level-2 headings in `docs/organizations.md` match the three exact titles `## Which organization a run serves`, `## Changing live data safely` and `## Runbooks` (one `grep -c -E` whose pattern alternates the three titles, anchored at both ends, reads 3). The boundary paragraph keeps W1's composer sentence, W2's harness sentence and W2's move-note sentence, and loses only "No tool in the platform creates an Organization record" | #9285 (W3) × #9283 (W1) × #9284 (W2) | the grep; Stage 8 read | #9285 |
+| 9285/INT-5 | **The CIAC-5 oracle** (D-CR-OR (c)). An in-test check in `test_add_organization.py` imports neither the tool nor the composer module. On the post-apply copy it asserts four things. Every Person, System, Vendor and Portfolio record carries an `owner_org_id` naming an Organization record in the copy. Every shared page the arm planted carries a key. Every project resolves, through a keyed Portfolio or, with no `portfolio_id`, its own key. And the tool's printed unassigned Portfolio and project entries equal the composer's § 8.5 segment lists, read by running the composer as a subprocess and matching the § 8.5 regex | #9285 (W3) × #9283 (W1) | arms `ac3_stop_clears` and `ac2_incomplete_mapping` | #9285 |
+
+**Renames (old → new).**
+
+| Where the old id appears | Old | New |
+|---|---|---|
+| #9283 design (7353690751) | INT-1 … INT-8 | 9283/INT-1 … 9283/INT-8 |
+| #9285 design (7355212801) | W1-INT-5 … W1-INT-8 | 9283/INT-5 … 9283/INT-8 |
+| #9284 design (7353355409) | INT-1 … INT-5 | 9284/INT-1 … 9284/INT-5 |
+| #9285 design | W2-INT-1 … W2-INT-5 | 9284/INT-1 … 9284/INT-5 |
+| #9285 design | W3-INT-1 … W3-INT-4 | 9285/INT-1 … 9285/INT-4 |
+| review 7356353839 (#9374) | "INT-1", "INT-3", "#9284's INT-3", and FM-4's "an INT row … that names both" | 9283/INT-1, 9283/INT-3, 9284/INT-3, **new** 9283/INT-9 |
+| review 7356551554 (#9375) | "INT-4", "W3-INT-1" | 9284/INT-4, 9285/INT-1 |
+| review 7356367832 (#9376) | "W2-INT-4", "W3-INT-1", "W3-INT-2" | 9284/INT-4, 9285/INT-1, 9285/INT-2 |
+| this addendum | (none) | **new** 9284/INT-6 (the `create` row), 9284/INT-7 (harness API), 9285/INT-5 (CIAC-5 oracle) |
+
+**Collisions resolved.** `INT-5` meant the stop clearing (#9283) in one design and the update-path text (#9284) in another; these are now 9283/INT-5 and 9284/INT-5. #9285's restated `W2-INT-2` and `W2-INT-4` ("as amended by F-B (a), see W3-INT-1") are replaced by 9284/INT-2 and 9284/INT-4 as amended above, so 9285/INT-1 no longer carries both. Each assertion now has one row.
+
+## Risk Register
+
+| ID | Risk | Owner | Mitigation | Reversibility |
+|---|---|---|---|---|
+| R1 | Bundle at 28 effective, above the 25 band (Override G3-15). | operator (recorded) | P0 serial; Stage 9 Deep; a split re-scopes and re-runs Stage 4 | MODERATE |
+| R2 | Each card has ≥ 5 Affected Files (Override G3-12 P3). | operator (recorded) | Each card is one capability's delivery limbs | CHEAP |
+| R3 | **No L headroom.** #9283 and #9285 read 15 surfaces, the ceiling. Named **16th-surface triggers**: see the list below the table. | Stage 5 (recount at design) | A 16th surface is a **Tier 2 [SCOPE CHANGE]** for the hub | MODERATE |
+| R4 | The ADR-243 gate binds #9283's Stage-12 merge. | hub | Accepted on `main`; re-read at the Stage-12 gate | CHEAP |
+| R5 | ADR-245 reads Proposed and is held while ADR-172 is Proposed. The cards cite its Decision items 3, 4, 5 and 7, so a pre-ratification revision would move them. | hub | Stage 9 re-reads ADR-245's item numbering against every citation | CHEAP |
+| R6 | F-01: the Tier-2 reopening of the frozen entity model (six lines) has landing-order contention with #6436 (Person-creator cells), #5847 (§ 6 notes and roster count) and #5850 (per-organization Person records). | W3 spoke / hub | Authorized only by the Stage-9 GO; whichever lands second rebases; notices are on #6436 and #5850 | MODERATE |
+| R7 | Open PR #9259 changes `update.sh` broadly (10 hunks) and appends to the allowlist. | Stage 5 / W2–W3 | Re-baseline after it merges; the allowlist is append-pattern | CHEAP |
+| R8 | Version-slot contention: 3 minor siblings recompute v6.03. | Stage 12 | The atomic claim takes next-free; the plan stays slug-primary | CHEAP |
+| R9 | `claim-version.sh` `lineage()` can read a fresh sibling tag as ORPHAN (#9354). The precondition, a new major with no published Release, is absent today: major 6 has v6.00 and v6.02 published, and every sibling is minor. | Stage 12 | Phase B3 compares the dry-run against `git ls-remote --tags` before the claim | CHEAP |
+| R10 | Package sidecar conflict on weekly-status-rollup (#7508, #9295) and project-initiator (#7508, #5850, #9294). | the second merger | Rebuild `.skill` and `.sha256`; Check 7 | CHEAP |
+| R11 | The live-data tools misapply a mapping on operator data. | W2 / W3 | Dry-run default, backup, verify, rollback, mutation test (#9284 AC-1..AC-5) | CHEAP per run |
+| R12 | #9283 and #9285 both revise one docs section. | W3 | P0 order; CIAC-1 | CHEAP |
+| R13 | This release gates six downstream cards in four later milestones, so any slip propagates. | hub | Map rows (CA-2) make the edges visible to sibling planning | CHEAP |
+| R14 | The entity-key milestone shares the four frozen files and `project-initiator/SKILL.md`. | hub | Re-baseline whichever lands second | CHEAP |
+| R15 | The weekly-status-rollup skill describes the composer in prose and cannot prove byte-identity; only the composer is asserted. | Stage 5 | The card's own risk line, carried | CHEAP |
+| R16 | The D-Version floor flips to major if the project-initiator option changes that skill's processing. | hub at Stage 5 | Re-run the D-Version determination; not an operator question | CHEAP |
+
+**R3, the named 16th-surface triggers:**
+- **#9283:**
+  - a golden-output file for AC-4 (the self-test compares in-test today, with no golden files);
+  - an 11th fixture file;
+  - a corpus-walker parity arm (`test_corpus_walker_parity.py` names exactly three walkers) if the composer gains a walker.
+- **#9285:**
+  - a seventh Person-creator site;
+  - an exception line in one of the three "never auto-create a Person" restatements;
+  - a parity arm, if the add-organization tool carries its own corpus walker rather than delegating to the harness.
+- **#9284** sits at 11, so the same parity arm leaves it at L.
+
+**Merge / split recommendation:** keep all three cards, unmerged and unsplit. The operator's Overrides G3-15 and G3-12 P3 stand, and every split leaves a one-card milestone below the floor. #9285 depends on both other cards.
+
+## Cross-Issue Acceptance Criteria
+
+**Cross-Issue Acceptance Criteria**
+- [ ] **CIAC-1 (#9283 × #9284 × #9285 on `docs/organizations.md`):** each card's new top-level section lands exactly once in the integrated page. *Method:* `grep -c -E "^## (Which organization a run serves|Changing live data safely|Runbooks)" docs/organizations.md` expect 3. *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-2 (#9283 × #9285 on the composer fixtures):** the release adds at most one fixture directory of at most 10 files, and #9285 adds no fixture file. *Method:* `git diff --name-only origin/main...HEAD -- core/deploy/tools/tests/fixtures/` at most 10. *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-3 (#9283 × #9285 on the existing composer fixtures):** both cards build their extra cases in-test, so the two existing composer fixtures are unchanged. *Method:* `git diff --name-only origin/main...HEAD -- core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio core/deploy/tools/tests/fixtures/portfolio-composer-two-portfolio` expect 0. *Graded at Stage 9 QC3.5 on the merged PR.* Control arm: the same scope assertion over the parent fixtures directory returns at least 1 (the new two-organization fixture).
+- [ ] **CIAC-4 (#9284 × #9285 on `owner_org_id` writes, CW-7):** every owner key the add-organization run writes is written through the migration harness, and the add-organization tool writes none itself. *Method:* declared, verification deferred to #9284 AC-6 and #9285 AC-2. *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-5 (#9283 × #9285 on the un-migrated stop report):** the add-organization card's before and after unassigned Portfolio and project entries are the composer card's § 8.5 report segment, on the composer card's two-organization fixture, and the stop clears after the run. Every other shared record (Person, System, Vendor, shared page) is graded by an in-test oracle in `core/deploy/tools/tests/test_add_organization.py` that imports neither the add-organization tool nor the composer module, never by harness verify. *Method:* `python3 core/deploy/tools/tests/test_add_organization.py`, arm `ac3_stop_clears` (it runs the oracle), and `python3 core/deploy/tools/compose-portfolio.py --self-test` (arm `organization-unassigned`). *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-6 (#9284 × #9285 on the tool registration surfaces):** both new tools are registered at all four registration sites. *Method:* `git diff --name-only origin/main...HEAD -- core/config/allowlists/script-execution-allowlist.txt core/deploy/allowlists/selftest-coverage-manifest.txt core/deploy/tools/README.md .github/workflows/release-tooling-smoke.yml` expect 4. *Graded at Stage 9 QC3.5 on the merged PR.* Stage 5 tightens this to one name-presence row per tool once the names are fixed.
+
+Lint record, from `release/tools/verify-release-plan.sh --ciac-lint` on this plan at Engineering Commit 0: declared 6, parsed 6, clean 4, declared-deferral 1, flagged 1. The clean entries are numbers 1, 2, 3 and 6; number 4 is declared; number 5 is flagged `not-runnable:python3`. Number 5 carries the addendum § 5 text verbatim, which names two `python3` commands, a tool outside the executor's verb set. Stage 6 A1 reads the flag as a CAVEATS input (§ Deviation Log DEV-6); the lint's own remedy is the declared form naming the same two suite arms.
+
+## Verification Plan
+
+**AC baseline**, read at `d6194905f` on 2026-12-02T16:12Z (body revisions 15:53:15Z, 15:48:53Z, 15:48:55Z): #9283 = 4 ACs · #9284 = 6 · #9285 = 6. #9285 AC-2 was amended after the baseline (D-CR-C2, read back by the hub); its count is unchanged.
+
+### Per-Issue Verification
+
+| Issue | AC | Verification Method | Expected Result |
+|---|---|---|---|
+| #9283 | AC-1 | `grep -c -F "ADR-245-organization-boundary.md" core/standards/portfolio-writeback-contract.md` at least 1 [READER-GRADED — the § 8 section states as current state that the composer applies the organization tier, cites Decision items 3 and 7 and § 3.0d by path, and names no milestone, release or until-clause; the design's section probe reads `False True True True`] | 1 or more (baseline 0) |
+| #9283 | AC-2 | declared, verification deferred to `python3 core/deploy/tools/compose-portfolio.py --self-test`, arm `organization-unassigned` (the selftest-discovery job in `.github/workflows/release-tooling-smoke.yml` runs the same self-test) | rc 0; the OK line contains `organization-unassigned` |
+| #9283 | AC-3 | declared, verification deferred to the composer `--self-test` arms `organization-stop`, `organization-zero-shared` and `organization-chain-head` | rc 0; the OK line contains all three |
+| #9283 | AC-4 | declared, verification deferred to the composer `--self-test` arm `organization-byte-identity` (the four pinned digests and the differential arms) and the Stage-7 cross-version probe (the tool at `d6194905f` against the branch tool over both existing fixtures, with and without one Organization record) | the OK line contains `organization-byte-identity`; old and new stdout and stderr byte-equal |
+| #9284 | AC-1 | declared, verification deferred to `python3 core/deploy/tools/tests/test_migration_harness.py`, arms `ac1_preview_default` and `ac1_gate` | both arms PASS |
+| #9284 | AC-2 | declared, verification deferred to the harness suite arm `ac2_copy_atomic_idempotent` and `core/deploy/tools/migration-harness.py --self-test` (atomic fault injection) | PASS; self-test exit 0 |
+| #9284 | AC-3 | declared, verification deferred to the harness suite arms `ac3_verify_rollback`, `fb_create_then_key` and `fb_rollback_retires_create` | PASS; control: the edited-file refusal |
+| #9284 | AC-4 | declared, verification deferred to the harness suite arm `ac4_held_lock` | PASS; control: lock removed → applies |
+| #9284 | AC-5 | declared, verification deferred to the harness suite arms `ac5_mutation` (M1–M4) and `fb_v2_undeclared_create` | PASS ×4 diagnostics; unplanted → 0 |
+| #9284 | AC-6 | declared, verification deferred to the Stage 8 read by three limbs, bound on #9367 (7358018909): **CW-7** — every code file mentioning `owner_org_id` classified as reader or writer; **§ 6.20** — the same classification over the seven harness-owned field names (`organization_name`, `relationship`, `end_date`, `owned_paths`, `protection`, `policy`, `lifecycle_state`), scoped to writes whose target is an Organization record, the `lifecycle_state` → `stamp-node-frontmatter.py` hit being the sensitivity arm; **CW-8** — recorded as "reserved: the harness refuses `anchor`; performed by the cross-organization move card" and graded as a carry, not a PASS; **CW-BASE** — every journal event carries `writer: migration harness` | the harness is the only writer of `owner_org_id` and of the § 6.20 harness-owned fields on Organization records, under the CW-BASE automation identity; CW-8 is a carry |
+| #9285 | AC-1 | declared, verification deferred to `python3 core/deploy/tools/tests/test_add_organization.py`, arms `ac1_create_order` and `ac1_protection_refused` | both arms PASS |
+| #9285 | AC-2 | declared, verification deferred to `python3 core/deploy/tools/tests/test_add_organization.py`, arms `ac2_incomplete_mapping` and `ac2_sponsor_move` | unmapped records reported by path and never guessed; every key through the migration harness; `sponsor` moved to `sponsor_external` on a proposed or active initiative, and a completed or cancelled one reported for the correction protocol, byte-unchanged |
+| #9285 | AC-3 | declared, verification deferred to the add-organization suite arms `ac3_stop_clears` (it runs the 9285/INT-5 oracle) and `ac3_superseded_head` | both arms PASS; the before-state exit 2 is the arm's own control |
+| #9285 | AC-4 | declared, verification deferred to the add-organization suite arm `ac4_single_org_noop` | PASS; no diff |
+| #9285 | AC-5 | declared, verification deferred to the Stage 8 walk of the `docs/organizations.md` Runbooks on a temp copy of the single-portfolio fixture outside the checkout: Add an organization, then Take on a client on its result | each step's stated result; after the second, the composer reads `unassigned Portfolio record(s): none` |
+| #9285 | AC-6 | `grep -c -F "ADR-245 Decision item 5" core/disciplines/project-entity-model.md` expect 2 [READER-GRADED — the same notes probe reads 1 / 1 / 2 in the entity schema, the lifecycle matrix and the shared-portfolio protocol, and the site probe for the add-organization tool's Person-creator clause reads 2 / 1 / 1 / 2 across the four files; read the six lines and their amendment notes; the CW-9 note cites item 4 and is not counted] | 2 (baseline 0 in all four files) |
+
+The #9283 rows are the design's runnable form, with the self-test rows written in the declared form because the executor does not run `python3`. The #9284 and #9285 rows are the Stage-5 rebinds as the addendum amends them (§ Deviation Log DEV-4). **Amending a criterion obliges updating its bound row in the same change.**
+
+**Integration rows.** The 21 `<issue>/INT-n` rows in § Integration Register are graded at Stage 8 with the Stage-8 per-criterion verdict enum, each on the card its "Graded on" cell names.
+
+**Release-wide checks:**
+- `bash core/deploy/deploy.sh --check`: grades Check 7 package freshness for `weekly-status-rollup`.
+- `python3 core/deploy/tools/compose-portfolio.py --self-test`, `python3 core/deploy/tools/tests/test_corpus_walker_parity.py`, and each new tool's `--self-test` and test suite (run by `.github/workflows/release-tooling-smoke.yml`).
+- The CIACs above.
+
+## Delivery Strategy · Rollback Strategy
+
+- **Delivery:** single branch, one PR, serial waves (§ Implementation Sequence). Each wave commits and pushes each coherent slice. Per-issue closure actions are recorded at Stage 13 as "mark #9283, #9284 and #9285 as closed".
+- **The release:** revert the single merge commit.
+  - The two tools and their tests are new files, so the revert removes them. The doc sections and the six amendment notes are additive, so they revert cleanly.
+  - The packages regenerate from the reverted sources.
+  - A claimed version tag is **retained and recorded, never deleted**.
+  - **MODERATE / HIGH**, because the Tier-2 reopening of the frozen model is undone by the revert plus a superseding record, not silently.
+- **Live data:** the release writes no operator data. Only an operator-run tool does, and each run is dry-run by default with a backup, verify and rollback (#9284 AC-1..AC-3): **CHEAP** per run.
+
+## Quota Budget
+
+- **Verdict:** PASS (per `quota-budget-protocol.md` Checkpoint A)
+- **Parallel-eligible spokes per parallel stage (from A2 Stage Applicability Matrix):** Stage 5: 3 · Stage 7: 3 · Stage 8: 3
+- **Per-spoke cost estimate:** `size:L` → moderate–high ordinal band (source: heuristic, § 5; no per-bucket telemetry cutover)
+- **Assumed/stated remaining usage-window envelope:** the operator stated none at hub start → conservative default, a full single window
+- **Estimated cumulative draw % (worst parallel batch):** about 15–25% [INFERRED: 3 L spokes at the heuristic's moderate–high band]
+- **Routing:** PASS: proceed
+- **Note:** Checkpoint B re-validates at every launch, on both axes (the usage window and the host-API pools, DEFER-dominant), and that check is binding. Stage 6 is serial under P0, so it adds no parallel batch. The bands are `[CALIBRATE-AFTER-3]` MEDIUM.
+
+## Release Class declaration
+
+**novel** — trigger (a) fires: two new tool files and a first-of-kind live-data migration seam; trigger (b) fires: open Stage-5 D-class choices (the Person-creator mechanism, the update-path offer, a composer flag), all resolved at Stage 5. The `cross-cutting` triggers read 0 / 0 / 2 of 3 (no `pipeline/stage-*.md` file, none of the six rule-defining surfaces, two in-bundle edges). Posture: engagement density Standard · Stage 9 review Deep · Stage 5 activation ALL · outcome window 30-day. Proposed equals declared (D-ReleaseClass).
+
+## Operator Decisions — rendered
+
+| ID | When | Decision | Reversibility |
+|---|---|---|---|
+| G3-15 Override | readiness (Mode R) | the milestone kept whole above the size band (24 raw / 28 effective, re-confirmed by the Stage-4 search recount) | MODERATE |
+| G3-12 P3 Override | readiness (Mode R) | #9284 and #9285 each kept as one card with five or more Affected Files; #9283 kept as one card (each card is one capability's delivery limbs) | CHEAP |
+| D-1R3 | readiness run 3 | the fixture layouts pinned: one new two-organization fixture directory of at most ten files; #9285 adds no fixture file | CHEAP |
+| D-2 | readiness | the operator confirmed the need is observed in their own deployment (PV-D, corpus-only evidence); not re-opened at Stage 4 | CHEAP |
+| Plan approval | plan gate | the Stage-4 plan with all three cards carried, under the kickoff's standing authorization ("Stop for me only at Stage 9 GO and Stage 12 Execute; drive everything else to done") | MODERATE |
+| D-S5-9285-FB | Stage 5, 2026-12-02 (Wednesday) | "Creates on the harness plan (Recommended)": #9284's Stage 6 adds declared creates to the harness `Plan`, giving one gate, one journal and one rollback | CHEAP |
+| D-S5-9285-FA | Stage 5, 2026-12-02 (Wednesday) | "Harness write class (Recommended)": an `initiative-sponsor` write class on #9284's harness, plus register row CW-9 | CHEAP |
+| Collective Review scope-lock | Stage 5, under the kickoff authorization | the scope locked with the three cards as planned and the D-CR decisions below; no membership change, no size-class change | CHEAP |
+
+**Hub determinations.**
+
+| ID | Determination |
+|---|---|
+| D-ADR-243 | ADR-243 Accepted binds #9283's Stage-12 merge only, not its build; re-read at the Stage-12 gate |
+| D-Version | bump-class minor, provisional `v6.03`; a recorded determination, re-verified at Commit 0 and decided at the Stage-12 claim |
+| D-C | single-branch topology; concurrency posture P0 |
+| D-ReleaseClass | `novel` (proposed = declared) |
+| D-S5-9284-R2 | #9284 AC-6 graded by reading (a): "only writer" for CW-8 and § 6.20 is met structurally |
+| D-S5-9284-R3 | the #9284 write set: `update.sh` and `update.ps1` dropped (D-8); `core/standards/instance-data-placement-standard.md` added for row S-48; 10 surfaces, still L |
+| D-S5-9283-F1 | CIAC-5 [ADJUST] accepted for the plan file — **its oracle is superseded by D-CR-OR** |
+| D-S5-9283-F2 | the D-Stop residual over Portfolio records only — **superseded by D-CR-C1** |
+| D-S5-9283-F3 | the Stage-5 run-directory lapse; #9358's output confirmed intact. Recorded facts: #9283 adds no composer flag and writes no README row; #9283 is at 14 of 15 surfaces; D-Version minor stands |
+| AI-004 (R16) | resolved NO: the tool is declared a Person creator at the six lines; the project-initiator skill's processing is unchanged; the bump stays minor. #9285's editability refreshed to unconstrained |
+| D-CR-C1 | #9283's un-migrated stop counts every shared record — Person, System, Vendor, Portfolio and non-entity shared pages — through the walk the composer already does. Supersedes D-S5-9283-F2 |
+| D-CR-C2 | #9285 AC-2's sponsor clause narrows to open initiatives: "… on a proposed or active initiative; a completed or cancelled one is reported for the correction protocol"; the bound verification row is updated in the same change |
+| D-CR-C3 | #9284's `org-field` class stays as designed; admission additionally refuses a `protection` write that leaves an employer or client organization with no entry (V-ORG-08). State-aware admission becomes a residual with a forward note for the close-archive-reopen card |
+| D-CR-OR | the #9376 review's PR-1 and CD-1 adopted: "unassigned" is defined by § 3.0d through the composer's own resolution, and #9285 AC-3 is graded by an in-test oracle that does not import the tool. Supersedes D-S5-9283-F1's oracle |
+| D-CR-T1 | the Tier 1 fixes, applied through the reconciliation addendum: one `create` row in the harness authority table; #9284 FM-1, FM-3..FM-6, FM-7 parts (1)–(2), CD-2, CD-3, PR-1, PR-2; #9283 FM-1..FM-5 (FM-5 option (a)); #9285 PR-2, FM-3, FM-4 |
+| D-CR-FM2 | the #9376 review's FM-2 dropped, with its optional `--allow-unassigned` flag |
+| D-CR-CW9 | register row CW-9 (`initiative-sponsor`) lands in the lifecycle matrix § 3.3 as part of #9285's design Change 11, not in `core/disciplines/concurrency-safeguards.md` |
+
+**Stage-4 Card Adjustments** (Tier 1 [ADJUST], routed to the hub): CA-1 to CA-3 on the milestone's Parallelization Map; CA-4 on #9285 AC-6's citation.
+
+## Stage 9 briefing lines (the addendum's § 8)
+
+- **Stop reachability (D-CR-C1).**
+  - **The rule.** Contract § 8.4 now tests the stop over every shared record: Portfolio records, plus Person, System and Vendor records and non-entity shared pages, found by the composer's existing walk.
+  - **After the tool runs.** An add-organization apply always keys the operator's own Person through the harness (W3 D-6 step 4), so the stop cannot fire afterwards.
+  - **When it fires.** It catches a second Organization record created by hand before any key exists, and its message names the add-organization tool.
+  - **Records left unkeyed.** After a tool run, an unkeyed record is unassigned. A Portfolio or project is excluded and reported in the § 8.5 segment. Any record shows in the tool's own list, and the run exits 1 after a verified apply. No partial-apply refusal exists (D-CR-FM2).
+- **Closed initiatives (D-CR-C2).**
+  - **The rule.** AC-2 now reads "… on a proposed or active initiative; a completed or cancelled one is reported for the correction protocol".
+  - **Enforcement.** The harness's `initiative-sponsor` row refuses a completed or cancelled initiative, the tool reports it, and the runbook names the operator-gated correction protocol.
+  - **What is left.** Such an initiative remains an N2 crossing, malformed under BLOCK-WRITE (schema § 4.1), until the operator corrects it.
+- **State-blind `org-field` (D-CR-C3).**
+  - **Admitted.** The seven § 6.20 harness-owned fields in every `lifecycle_state`.
+  - **Refused.** The three creator-locked fields, and a `protection` write that leaves an employer or client organization with no entry (V-ORG-08).
+  - **Why this is safe now.** No producer in this milestone writes `org-field`.
+  - **Who adds the rule.** The close-archive-reopen card adds the per-state transition rule together with its producer, and a forward note goes on that card.
+
+## Deviation Log
+
+| ID | Stage | Deviation | Authority |
+|---|---|---|---|
+| DEV-1 | 6 (Commit 0) | Engineering Commit 0 is written by the W1 Engineering spoke, not the hub. The #9360 sub-task body says the hub writes it; the hub's Stage-6 brief for W1 assigns it to this spoke, which is the first writer on the branch | the hub's Stage-6 W1 brief |
+| DEV-2 | 5 | The three Stage-5 design sub-tasks (#9357–#9359) were closed before Phase A6.5 ran; Phase A6.5 then ran on its own sub-tasks (#9374–#9376). The design comments are unchanged, and Stage 6 builds from the designs as the addendum amends them | the Collective Review Decision Recorded (7356881178), process note |
+| DEV-3 | 6 (Commit 0) | The File Change Matrix is the Stage-5 refined set, not the Stage-4 projection: every placeholder add path carries its real name; #9283's conditional README row resolved to no edit (D-S5-9283-F3); `update.sh` and `update.ps1` dropped from #9284 and #9285 (D-8, D-S5-9284-R3); row S-48 added to #9284 and promoted from conditional because its condition fired (D-S5-9284-R3); #9285's project-initiator row and package dropped (AI-004 NO); CW-9 placed in the lifecycle matrix § 3.3 (D-CR-CW9) | the three Stage-5 designs; the Stage-5 and Collective Review decision records; the addendum § 6 |
+| DEV-4 | 6 (Commit 0) | The Verification Plan rows are re-bound at Commit 0 to the criteria as amended after Stage 4: #9283 AC-1..AC-4 to the design's runnable form; #9284 AC-1..AC-5 to the design's arms plus the addendum's A8 arms, and AC-6 to the three-limb row bound on #9367; #9285 AC-1..AC-6 to the design's arms, with AC-2 per the addendum § 5 (D-CR-C2). CIAC-5's body is the addendum § 5 text (D-CR-OR). AC-Binding requires the bound row to move with its criterion | the three Stage-5 designs; the addendum §§ 5 and 7 (A8) |
+| DEV-5 | 6 (C2) | The release PR's Issue References block reads `closes #9283, closes #9284, closes #9285` on one line, per the hub's Stage-6 brief; the #9360 sub-task body says one per line. Either form carries one closing keyword per issue inside the block only | the hub's Stage-6 W1 brief |
+| DEV-6 | 6 (A1) | The CIAC authoring lint flags CIAC-5 `not-runnable:python3`: the addendum § 5 body, transcribed verbatim, names `python3` methods. No Gate-1 operator decision covers it, so Phase A1 reads **CAVEATS** (not HOLD) and the text is kept as the Collective Review reconciled it. The lint remedy — the declared form, `declared, verification deferred to` the same two suite arms — is routed to the hub as a Tier 1 [ADJUST] candidate | `stage-06-engineering.md` A1 (a flagged CIAC is a CAVEATS input) |
+
+## Verification Evidence
+
+### Commit 0
+
+- **Version half:** PROCEED — `v6.03` free on the tag arm and equal to the recomputed next-free (§ Commit-0 Version Re-Verify Record).
+- **Manifest half:** `claim-version.sh --verify-stamp organization-data-adopts-safely` ran after this file was written and before its commit; its verdict line is recorded in the Engineering Commit 0 message.
+- **Baseline:** `d6194905f..origin/main` empty at Commit 0; branch cut at `d6194905f`.
+
