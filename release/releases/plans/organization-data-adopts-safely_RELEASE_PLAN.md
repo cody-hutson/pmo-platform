@@ -499,6 +499,7 @@ The #9283 rows are the design's runnable form, with the self-test rows written i
 | DEV-6 | 6 (A1) | The CIAC authoring lint flags CIAC-5 `not-runnable:python3`: the addendum § 5 body, transcribed verbatim, names `python3` methods. No Gate-1 operator decision covers it, so Phase A1 reads **CAVEATS** (not HOLD) and the text is kept as the Collective Review reconciled it. The lint remedy — the declared form, `declared, verification deferred to` the same two suite arms — is routed to the hub as a Tier 1 [ADJUST] candidate | `stage-06-engineering.md` A1 (a flagged CIAC is a CAVEATS input) |
 | DEV-7 | 6 (W1) | The two-organization fixture's `proj-b` rollup carries `last_published: 2026-07-15`, not the older date its source rollup in the two-portfolio fixture carries, per the design's fixture bullet ("last_published 2026-07-15 on both rollups"). The source rollup's prose calls it the aged one; that sentence is fitted to say both rollups read 0 business days old at the self-test anchor. No assertion reads the sentence | the #9283 design, fixture bullet |
 | DEV-8 | 6 (W1) | The `organization-key-dispositions` arm's combination case uses an **archived** Portfolio record carrying `owner_org_id: org-a # x`, where the addendum (FM-2) says a closed one. The Portfolio lifecycle is `active` / `archived` only (V-PORT-04; the composer's `PORTFOLIO_STATES`), so a closed Portfolio record is a § 7.1 configuration error and would exit 2 before the organization tier runs. The case still asserts what FM-2 binds: a carried, unreadable key on a non-active Portfolio record excludes the project as owner key unreadable even though the project carries its own readable key | the addendum FM-2; contract § 7.1 |
+| DEV-9 | 6 (W2) | D-S6-W1-CIAC5 is not applied. Its declared form for CIAC-5's *Method:* (`declared, verification deferred to` the add-organization test's arm and the composer self-test's arm) still reads FLAG, now `declared-without-evidence`: the lint admits a deferral as evidenced only when it names a repository path, a `V<n>-<X><n>` arm label, or a per-issue criterion for each spanned issue. Per the brief's stop clause the limb stops: CIAC-5 keeps its committed text, the lint record below the CIAC list stands, and DEV-6 stays open. A form naming the two files' paths grades DECLARED on a scratch copy (§ Verification Evidence, W2); it is routed to the hub, not applied | the hub's Stage-6 W2 brief (the D-S6-W1-CIAC5 stop clause) |
 
 ## Verification Evidence
 
@@ -527,4 +528,29 @@ The #9283 rows are the design's runnable form, with the self-test rows written i
 | Close keywords | `check-commit-close-keywords.py --base origin/main --head HEAD` | CLEAN over every commit on the branch | PASS |
 
 **Release-plan verifier.** `verify-release-plan.sh --format=json` exits 3 at W1. Every FAIL belongs to the W2 and W3 surfaces, which are not built yet: FCM-12..15 (the migration harness, the add-organization tool and their tests), #9285 AC-6, CIAC-1 (two of the three `docs/organizations.md` headings come from W2 and W3) and CIAC-6. Every #9283 row is PASS, declared-deferred to the self-test arms above, or the AC-1 reader limb. FCM-1..11 deliver the W1 additions, FCM-COVERAGE interprets 47 of 47 declared rows, and CIAC-5 reads UNRUNNABLE as DEV-6 records.
+
+### W2 — #9284
+
+**Commits (each signed, each pushed on its own):** `dc1eda010` the migration harness and its self-test · `630a08b66` the CLI suite (13 arms) and the self-test's two-organization fixture limb for `chain_head` · `14733c024` the registration rows (the `closeout-smoke` step, the allowlist rows, the manifest line, the README row) · `5dcad9fcc` the operator docs (`docs/organizations.md`, `docs/UPDATE.md` § 3.7), the concurrency-safeguards scope line and register row S-48. Surface count 10, as the design's write set states.
+
+| Criterion | Probe | Observed | Verdict |
+|---|---|---|---|
+| AC-1 | `python3 core/deploy/tools/tests/test_migration_harness.py`, arms `ac1_preview_default`, `ac1_gate` | both PASS; the preview leaves the tree hash, copies, journal and lock untouched; no `--plan` and a stale digest each exit 3 and write nothing (control: the fresh digest applies) | PASS |
+| AC-2 | arm `ac2_copy_atomic_idempotent`; the self-test's `atomic-fault-before-replace` | PASS (copy equals the pre-bytes, inode replaced, mode 0640 and CRLF kept, a second run plans nothing); self-test exit 0 | PASS |
+| AC-3 | arms `ac3_verify_rollback`, `fb_create_then_key`, `fb_rollback_retires_create` | PASS; rollback restores the pre-sha and sets creates aside with their created bytes (control: an edited file makes rollback exit 1 and restore nothing) | PASS |
+| AC-4 | arm `ac4_held_lock` | PASS; exit 3 naming the lock and its remedy, tree unchanged (control: lock removed, the run applies and releases it) | PASS |
+| AC-5 | arms `ac5_mutation` (M1–M4), `fb_v2_undeclared_create` | four diagnostics (V1, V1, V2, V3) and the stray create named (control: unplanted verify exits 0) | PASS |
+| AC-6 | the Stage 8 three-limb read | not graded at Stage 6 | DEFERRED |
+| Harness self-test | `python3 core/deploy/tools/migration-harness.py --self-test` | 20 of 20 arms; `chain-head` now also agrees with the composer on every Organization of the two-organization fixture | PASS |
+| Self-test sensitivity | 10 mutants of the harness, each run in a scratch mirror | 10 of 10 RED, each in its named arm | PASS |
+| Suite sensitivity | 9 mutants of the harness under the suite, plus an unmutated control | 9 of 9 RED, each in its named arm (digest gate off; lock not exclusive; mode not kept; idempotence off; V2 off; rollback foreign check off; member clear off; sponsor state check off; set-aside off); control green | PASS |
+| Registration | `check-selftest-coverage.py --reconcile`; `--emit-manifest`; `check-tool-exec-mode.py` | CLEAN (Arm E 56 of 56; Arm D lists one pre-existing unwired suite, not this one); a one-line manifest diff adding the harness; 0 findings (control: 122 files at 100755) | PASS |
+| Workflow | `check-workflow-concurrency.py`; a YAML parse of the job | CLEAN; the new step is `closeout-smoke`'s last | PASS |
+| CIAC-6 | the verifier's scope count | 4 (== 4) | PASS |
+| Doc links | `check-doc-links.py --require-targets` over Check 14's scope; `check-release-links.py` anchors and images on the five changed pages | 0 findings; 0 broken (control: a scratch mirror with the targets absent reads 20 broken across 3 files) | PASS |
+| Close keywords | `check-commit-close-keywords.py --base origin/main --head HEAD` | CLEAN over every commit on the branch | PASS |
+
+**Release-plan verifier.** `verify-release-plan.sh --format=json` exits 3 at W2. Every FAIL belongs to W3's surfaces: FCM-14 and FCM-15 (the add-organization tool and its test), #9285 AC-6, and CIAC-1, which now counts 2 of 3 headings (W3 adds the third). FCM-12 and FCM-13 deliver the W2 additions, FCM-COVERAGE interprets 47 of 47 declared rows, CIAC-6 now passes, and every #9284 row is declared-deferred to the arms above or, for AC-6, to Stage 8.
+
+**CIAC lint (D-S6-W1-CIAC5).** `verify-release-plan.sh --ciac-lint` with the decision's form in place reads CIAC-5 FLAG `declared-without-evidence` (clean 4, declared-deferral 1, flagged 1), so the limb stopped (DEV-9). On scratch copies of this plan, the same form reproduces the flag, and a form naming `core/deploy/tools/tests/test_add_organization.py` and `core/deploy/tools/compose-portfolio.py` as the two arms' files reads DECLARED (clean 4, declared-deferral 2, flagged 0), with or without backticks.
 
