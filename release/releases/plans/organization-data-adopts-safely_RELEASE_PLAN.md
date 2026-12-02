@@ -581,7 +581,7 @@ The #9283 rows are the design's runnable form, with the self-test rows written i
 | Count cascade | the frontmatter module's consumer count over the tracked tree | pre 8 / post 0 live sites; the two v4.65 lines kept (DEV-10); control, "ten consumers": 5 in the module, 1 in the README | PASS |
 | Close keywords | `check-commit-close-keywords.py --base origin/main --head HEAD` | CLEAN over every commit on the branch | PASS |
 
-**Release-plan verifier.** `verify-release-plan.sh --format=json` exits 0 at W3: 23 PASS, 17 SKIP (declared deferrals), and 2 UNRUNNABLE, which are the reader limbs of #9283 AC-1 and #9285 AC-6, whose grep limbs pass. FCM-1..15 deliver every declared addition, FCM-COVERAGE interprets 47 of 47 rows, CIAC-1, CIAC-2, CIAC-3 and CIAC-6 pass, and CIAC-4 and CIAC-5 are declared.
+**Release-plan verifier.** `verify-release-plan.sh --format=json` exits 0 at W3: 23 PASS; 17 SKIP, which are 16 declared deferrals plus PROV-DELTA (no Stage-4 comment was supplied for its comparison, and the verifier does not count it as a pass); and 2 UNRUNNABLE, which are the reader limbs of #9283 AC-1 and #9285 AC-6, whose grep limbs pass. FCM-1..15 deliver every declared addition, FCM-COVERAGE interprets 47 of 47 rows, CIAC-1, CIAC-2, CIAC-3 and CIAC-6 pass, and CIAC-4 and CIAC-5 are declared.
 
 ## Change Description
 
@@ -618,7 +618,7 @@ An install can now hold a second organization without mixing its data. The portf
 ### Downstream impact
 
 - **Enables:** readers-select-by-organization (the composer's served organization), organization-protection-and-placement and context-surfaces-scope-by-organization (the harness as the key writer), and organizations-close-cleanly (the harness and the add-organization tool).
-- **Affected surfaces:** `core/standards/portfolio-writeback-contract.md` § 8, `core/deploy/tools/compose-portfolio.py`, the two new tools and their suites, `docs/organizations.md`, `docs/UPDATE.md` § 3.7, `core/disciplines/project-entity-model.md`, `core/schemas/entity-field-schemas.md`, `core/schemas/entity-field-lifecycle-matrix.md`, `core/standards/entity-lifecycle-protocol-shared-portfolio.md`, `core/disciplines/concurrency-safeguards.md` (row S-48), the registration rows, and the weekly-status-rollup package.
+- **Affected surfaces:** `core/standards/portfolio-writeback-contract.md` § 8, `core/deploy/tools/compose-portfolio.py`, the two new tools and their suites, the two-organization fixture, `core/deploy/tools/_frontmatter.py` (its consumer count), `docs/organizations.md`, `docs/UPDATE.md` § 3.7, `core/disciplines/project-entity-model.md`, `core/schemas/entity-field-schemas.md`, `core/schemas/entity-field-lifecycle-matrix.md`, `core/standards/entity-lifecycle-protocol-shared-portfolio.md`, `core/disciplines/concurrency-safeguards.md` (one scope line), `core/standards/instance-data-placement-standard.md` (row S-48), the four registration surfaces, and `operations/skills/weekly-status-rollup/SKILL.md` with its package.
 - **Stage 7:** the #9283 AC-4 cross-version probe (the composer at `d6194905f` against the branch, over both existing fixtures, with and without one Organization record).
 - **Stage 8:** #9285 AC-5 walks both Runbooks on a temp copy of the single-portfolio fixture; #9284 AC-6 is the three-limb read, with CW-8 graded as a carry.
 - **Stage 9:** the six-line Tier-2 reopening of the frozen entity model takes effect only on the Stage-9 GO.
