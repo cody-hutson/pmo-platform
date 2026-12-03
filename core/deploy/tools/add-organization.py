@@ -22,8 +22,9 @@ stamp-node-frontmatter.py's iter_corpus_files() (markdown only, as the
 composer's walk reads them) and classed by the harness's eligible(). Chain heads
 come from the harness's chain_head(), which delegates to the composer's
 organization_heads(). Owner keys are judged by the composer's
-owner_key_disposition() and portfolio_owner_keys(). All three files are loaded
-by path.
+owner_key_disposition(), and Portfolio keys are reduced as its
+portfolio_owner_keys() reduces them, over each key as it reads after the plan.
+All three files are loaded by path.
 
 THE SPEC (JSON; never stored, and refused inside the platform repository):
   spec_version          1; any other value is refused.
@@ -60,8 +61,9 @@ RUN ORDER.
   3. Plan the creates for each new organization: the operator's Person
      (unkeyed), then the Organization record naming it.
   4. Bootstrap key: each organization's operator Person is keyed to it.
-  5. Only when H after is two or more: the mapped keys, and the list of records
-     that would belong to no organization after the plan.
+  5. Only when H after is two or more: the mapped keys, the list of records
+     that would belong to no organization after the plan, and the owner keys that
+     cannot be read after it.
   6. Only when H after is two or more: each open initiative's sponsor moves to
      sponsor_external.
   7. The harness admits the plan, previews it and prints its digest; the preview
@@ -70,7 +72,8 @@ RUN ORDER.
   is in place: re-running the same spec plans nothing that is already done.
 
 EXIT: 0 clean or nothing to do · 1 findings (a harness stop; records left with
-no organization, at preview or after a verified apply; a failed verify) ·
+no organization or an owner key that cannot be read, at preview or after a
+verified apply; a failed verify) ·
 2 refused before anything is written (usage, root, spec) · 3 the harness gate
 (no or stale digest, a held lock, an interrupted run).
 
@@ -551,6 +554,7 @@ class Run:
         self.h_after = 0
         self.report = []
         self.unassigned = []      # [(rel, class, id or "")]
+        self.unreadable = []      # [(rel, class, id or "", disposition, [project ids])]
         self.empty = False
 
 
@@ -716,11 +720,22 @@ def plan_sponsors(tree: _Tree, text: Optional[str], run: Run) -> list:
     return acts
 
 
-def unassigned_after(tree: _Tree, acts: list) -> list:
-    """Every record whose organization is none after the plan (entity-field-schemas.md
-    § 3.0d): a Person, System, Vendor, Portfolio or shared page whose own key is absent or
-    empty, and a project only when its Portfolio carries no key and it carries none
-    itself. Returns [(rel, class, id)] in walk order."""
+def unassigned_after(tree: _Tree, acts: list, heads_after: dict) -> tuple:
+    """The records whose organization is none after the plan (entity-field-schemas.md
+    § 3.0d), and the owner keys that cannot be read after it, each judged by the
+    composer's owner_key_disposition() over the organizations that hold after the plan.
+    Returns (unassigned [(rel, class, id)], unreadable [(rel, class, id, disposition,
+    projects)]), each in walk order.
+
+      Person, System, Vendor, shared page: its own key decides; unkeyed is unassigned,
+      neutral on a shared page is assigned, any other value that is not ok is
+      unreadable.
+      Portfolio: the keys of every record of one portfolio_id are reduced as the
+      composer's portfolio_owner_keys() reduces them; unkeyed lists the portfolio once
+      (its first record), and conflicting or not ok is one unreadable entry naming
+      the projects it leaves unplaced.
+      Project: in _organization_select()'s order, a Portfolio that carries a key
+      decides (an unreadable one is already reported); otherwise its own key does."""
     after = {}
     for act in acts:
         for c in act.changes:
@@ -730,28 +745,56 @@ def unassigned_after(tree: _Tree, acts: list) -> list:
     def key_after(rel: str) -> Optional[str]:
         return after[rel] if rel in after else _own_key(tree.scalars(rel))
 
-    def portfolio_keyed(pid: Optional[str]) -> bool:
-        if pid is None:
-            return False
-        rels = [r for r, p, _s in tree.portfolios if p == pid]
-        if not rels:
-            raw, conflicting = tree.pkeys.get(pid, (None, False))
-            return raw is not None or conflicting
-        return any(key_after(r) is not None for r in rels)
+    def judge(raw: Optional[str]) -> str:
+        return composer().owner_key_disposition(raw, heads_after, heads_after)[0]
 
-    out = []
+    # portfolio_owner_keys() reads from disk, so it cannot see the plan: its reduction,
+    # over each record's key after the plan.
+    raws = {}
+    for rel, pid, _state in tree.portfolios:
+        raws.setdefault(pid, []).append(key_after(rel))
+    pkeys = {}
+    for pid, values in raws.items():
+        named = sorted({v for v in values if v is not None})
+        pkeys[pid] = (named[0] if named else None, len(named) > 1)
+
+    def project_id(rel: str, scalars: dict) -> str:
+        return _scalar(scalars, "project_id") or rel.split("/")[-2]
+
+    members = {}
+    for rel, cls, scalars, _status in tree.index:
+        if cls == "Project":
+            members.setdefault(tree.portfolio_of(rel), []).append(project_id(rel, scalars))
+
+    unassigned, unreadable, listed = [], [], set()
     for rel, cls, scalars, _status in tree.index:
         if cls in ("Person", "System", "Vendor", "shared-page"):
-            if key_after(rel) is None:
-                out.append((rel, cls, ""))
+            disp = judge(key_after(rel))
+            if disp == "unkeyed":
+                unassigned.append((rel, cls, ""))
+            elif disp != "ok" and not (disp == "neutral" and cls == "shared-page"):
+                unreadable.append((rel, cls, "", disp, []))
         elif cls == "Portfolio":
-            if key_after(rel) is None:
-                out.append((rel, cls, _scalar(scalars, "portfolio_id")))
-        elif cls == "Project":
-            if portfolio_keyed(tree.portfolio_of(rel)) or key_after(rel) is not None:
+            pid = _scalar(scalars, "portfolio_id")
+            if pid in listed:
                 continue
-            out.append((rel, cls, _scalar(scalars, "project_id") or rel.split("/")[-2]))
-    return out
+            listed.add(pid)
+            raw, conflicting = pkeys.get(pid, (key_after(rel), False))
+            disp = "conflicting" if conflicting else judge(raw)
+            if disp == "unkeyed":
+                unassigned.append((rel, cls, pid))
+            elif disp != "ok":
+                unreadable.append((rel, cls, pid, disp, sorted(members.get(pid, []))))
+        elif cls == "Project":
+            raw, conflicting = pkeys.get(tree.portfolio_of(rel), (None, False))
+            if conflicting or raw is not None:
+                continue
+            disp = judge(key_after(rel))
+            if disp == "unkeyed":
+                unassigned.append((rel, cls, project_id(rel, scalars)))
+            elif disp != "ok":
+                unreadable.append((rel, cls, project_id(rel, scalars), disp, []))
+    return unassigned, unreadable
 
 
 def build_run(root, spec: dict, created_date: str) -> Run:
@@ -780,7 +823,7 @@ def build_run(root, spec: dict, created_date: str) -> Run:
         key_acts, stops = plan_keys(tree, spec["keys"], heads_after, run)
         acts += key_acts
         acts += plan_sponsors(tree, spec["initiative_sponsor"], run)
-        run.unassigned = unassigned_after(tree, acts)
+        run.unassigned, run.unreadable = unassigned_after(tree, acts, heads_after)
     elif spec["keys"]:
         run.report.append(f"keys ignored: the run ends at one organization, so no record needs "
                           f"a key ({len(spec['keys'])} entr{'y' if len(spec['keys']) == 1 else 'ies'} "
@@ -801,11 +844,21 @@ def render_report(run: Run, applying: bool = False) -> str:
     if run.h_after >= 2:
         if run.unassigned:
             out.append(f"records that belong to no organization after the plan "
-                       f"({len(run.unassigned)}): add each to keys")
+                       f"({len(run.unassigned)}): add each to keys, except a project whose "
+                       f"Portfolio record you key (keying the Portfolio places it)")
             for rel, cls, ident in run.unassigned:
                 out.append(f"  - {rel} ({cls}{' ' + ident if ident else ''})")
         else:
             out.append("records that belong to no organization after the plan: none")
+        if run.unreadable:
+            out.append(f"owner keys that cannot be read after the plan ({len(run.unreadable)}): "
+                       f"repair each key by hand, then run again (the migration harness will "
+                       f"not re-key or clear it)")
+            for rel, cls, ident, disp, projects in run.unreadable:
+                left = f"; projects left unplaced: {', '.join(projects)}" if projects else ""
+                out.append(f"  ! {rel} ({cls}{' ' + ident if ident else ''}) key is {disp}{left}")
+        else:
+            out.append("owner keys that cannot be read after the plan: none")
     if run.empty and not run.plan.stops:
         out.append("nothing to do: every record the spec names is already in place")
     return "\n".join(out)
@@ -894,7 +947,7 @@ def main(argv=None) -> int:
     if run.plan.stops:
         return EXIT_FINDINGS
     if not args.apply:
-        return EXIT_FINDINGS if run.unassigned else EXIT_CLEAN
+        return EXIT_FINDINGS if run.unassigned or run.unreadable else EXIT_CLEAN
     if not args.plan:
         print("apply refused: --apply needs --plan <digest> from a preview")
         return EXIT_GATE
@@ -908,9 +961,14 @@ def main(argv=None) -> int:
     print("\n".join(res["lines"]))
     if res["exit"] != EXIT_CLEAN:
         return res["exit"]
-    if run.unassigned and res["verified"]:
-        print(f"{len(run.unassigned)} record(s) still belong to no organization; add each to "
-              f"keys and run again (records already keyed are left alone)")
+    if (run.unassigned or run.unreadable) and res["verified"]:
+        if run.unassigned:
+            print(f"{len(run.unassigned)} record(s) still belong to no organization; add each "
+                  f"to keys and run again (a Portfolio record you key clears its projects' own "
+                  f"keys, so leave those projects out)")
+        if run.unreadable:
+            print(f"{len(run.unreadable)} owner key(s) cannot be read; repair each by hand, then "
+                  f"run again (the migration harness will not re-key or clear it)")
         return EXIT_FINDINGS
     return EXIT_CLEAN
 

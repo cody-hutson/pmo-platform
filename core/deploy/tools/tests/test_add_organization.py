@@ -28,7 +28,18 @@ tool's promises exists to catch, beside a control that shows the arm can pass:
     pass-through, names its record relative to --root, never an absolute machine
     path, and exits 1 with no traceback (dt_write_error_relative); so does a read
     the OS refuses, through the --verify and --rollback pass-throughs, and none of
-    them leaves the lock (dt_read_error_relative).
+    them leaves the lock (dt_read_error_relative);
+  * Take on a client walks as docs/organizations.md writes it: keying the Portfolio
+    record places its projects, and a project key beside it is refused
+    (ac5_client_runbook_walk);
+  * the list is decided by the composer's own key judgment, and an owner key it
+    cannot read is reported on its own line, exit 1, equal to the composer's § 8.5
+    owner-key-unreadable list: two records of one portfolio (qf02_duplicate_portfolio),
+    a Portfolio key that is unresolved, polluted, neutral or conflicting
+    (qf02_portfolio_key_unresolved, qf02_portfolio_key_polluted,
+    qf02_portfolio_key_neutral, qf02_portfolio_keys_conflicting), a project's own
+    unresolved key (qf02_project_key_unresolved) and a Person's
+    (qf02_person_key_unresolved).
 
 Every tree is a temp copy outside the checkout; the suite adds no fixture file.
 Stdlib-only; Python 3.9 floor. No self-test flag and no top-level placement, both
@@ -75,6 +86,18 @@ DIGEST = re.compile(r"^plan digest: ([0-9a-f]{64})$", re.MULTILINE)
 RUN_ID = re.compile(r"^run ([0-9]{8}T[0-9]{6}Z-[0-9a-f]{6})\b", re.MULTILINE)
 LISTED = re.compile(r"^  - (\S+) \((Person|System|Vendor|shared-page|Portfolio|Project)"
                     r"(?: (\S+))?\)$", re.MULTILINE)
+UNREADABLE = re.compile(r"^  ! (\S+) \((Person|System|Vendor|shared-page|Portfolio|Project)"
+                        r"(?: (\S+))?\) key is (\S+)(?:; projects left unplaced: (.+))?$",
+                        re.MULTILINE)
+UNREADABLE_NONE = "owner keys that cannot be read after the plan: none"
+LIST_NONE = "records that belong to no organization after the plan: none"
+PORT_ALPHA = "_config/port-alpha/portfolio-record.md"
+PROJECTS = ("proj-alpha/PROJECT.md", "proj-gamma/PROJECT.md")
+CLIENT = {"organization_id": "example-client", "organization_name": "Example Client",
+          "relationship": "client",
+          "protection": [{"kind": "name", "value": "Example Client", "confidence": "high"}],
+          "operator_person": {"person_id": "person-example-client-operator",
+                              "full_name": "Operator (synthetic)", "primary_role": "Program manager"}}
 
 SPONSOR_PERSON = ("---\nentity_type: Person\nperson_id: person-sponsor\nfull_name: \"Sponsor\"\n"
                   "primary_role: \"Sponsor\"\nlifecycle_state: active\n---\n# Sponsor\n")
@@ -217,14 +240,21 @@ def listed(out: str) -> list:
     return [(m.group(1), m.group(2), m.group(3) or "") for m in LISTED.finditer(out)]
 
 
+def unreadable_entries(out: str) -> list:
+    """The tool's owner keys that cannot be read after the plan:
+    [(rel, class, id, disposition, [project ids])]."""
+    return [(m.group(1), m.group(2), m.group(3) or "", m.group(4),
+             m.group(5).split(", ") if m.group(5) else []) for m in UNREADABLE.finditer(out)]
+
+
 # --------------------------------------------------------------------------- #
 # The oracle (9285/INT-5). It imports neither the tool nor the composer: its walk is
 # os.walk, its reader is own_scalars(), and the composer is read only as a
 # subprocess, through the § 8.5 segment.
 # --------------------------------------------------------------------------- #
 
-def _oracle(root: Path, planted_shared=(), tool_out: str = "") -> list:
-    problems = []
+def _walk(root: Path) -> dict:
+    """{rel: own_scalars} for every visible markdown file under root."""
     records = {}
     for dirpath, dirs, names in os.walk(root):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -233,14 +263,90 @@ def _oracle(root: Path, planted_shared=(), tool_out: str = "") -> list:
                 continue
             p = Path(dirpath) / n
             records[p.relative_to(root).as_posix()] = own_scalars(p)
+    return records
 
-    def in_project_folder(rel: str) -> bool:
-        parts = rel.split("/")
-        return len(parts) >= 2 and parts[0] not in ("_config", "_pmo")
 
-    orgs = {s.get("organization_id") for rel, s in records.items()
+def in_project_folder(rel: str) -> bool:
+    parts = rel.split("/")
+    return len(parts) >= 2 and parts[0] not in ("_config", "_pmo")
+
+
+def _orgs(records: dict) -> set:
+    return {s.get("organization_id") for rel, s in records.items()
             if s.get("entity_type") == "Organization" and rel.startswith("_config/")}
-    portfolio_key, active = {}, []
+
+
+def _own_disposition(raw, orgs: set) -> str:
+    """The oracle's own reading of one owner key (contract § 8.1), importing nothing."""
+    raw = (raw or "").strip()
+    if not raw:
+        return "unkeyed"
+    if not re.match(r"^[a-z0-9][a-z0-9-]*$", raw):
+        return "polluted"
+    if raw == "neutral":
+        return "neutral"
+    return "ok" if raw in orgs else "unresolved"
+
+
+def _list_parity(root: Path, tool_out: str) -> list:
+    """The oracle's fourth assertion. The tool's unassigned Portfolio and project entries
+    equal the composer's § 8.5 unassigned lists (groups 4 and 5), and its unreadable
+    entries equal the § 8.5 owner-key-unreadable list (group 6): a Portfolio entry is one
+    `<project> (<disposition>)` per project it names, a project entry is itself. A Person,
+    System or Vendor entry has no § 8.5 counterpart: the oracle's own reading of that
+    record's key must give the same disposition, and every such record whose key it
+    reads as neither ok nor unkeyed must be an entry."""
+    problems = []
+    records = _walk(root)
+    orgs = _orgs(records)
+    active = sorted({s.get("portfolio_id") for rel, s in records.items()
+                     if s.get("entity_type") == "Portfolio" and not in_project_folder(rel)
+                     and s.get("lifecycle_state") == "active"})
+    composer = {4: set(), 5: set(), 6: set()}
+    for pid in active:
+        rc, _out, err = run_composer(root, pid)
+        m = SEGMENT.search(err)
+        if rc != 0 or not m:
+            problems.append(f"list: the composer, serving {pid}, exits {rc} with no § 8.5 segment: "
+                            f"{err.strip()[-300:]}")
+            continue
+        for g in composer:
+            composer[g] |= {x for x in m.group(g).split(", ") if x != "none"}
+    entries = listed(tool_out)
+    tool_ports = {ident for _rel, cls, ident in entries if cls == "Portfolio"}
+    tool_projects = {ident for _rel, cls, ident in entries if cls == "Project"}
+    if tool_ports != composer[4] or tool_projects != composer[5]:
+        problems.append(f"list: the tool lists Portfolio {sorted(tool_ports)} and project "
+                        f"{sorted(tool_projects)}; the composer's § 8.5 segments list "
+                        f"{sorted(composer[4])} and {sorted(composer[5])}")
+    tool_unreadable, shared_entries = set(), set()
+    for rel, cls, ident, disp, projects in unreadable_entries(tool_out):
+        if cls == "Portfolio":
+            tool_unreadable |= {f"{p} ({disp})" for p in projects}
+        elif cls == "Project":
+            tool_unreadable.add(f"{ident} ({disp})")
+        else:
+            shared_entries.add(rel)
+            own = _own_disposition(records.get(rel, {}).get(KEY), orgs)
+            if own != disp:
+                problems.append(f"list: the tool reads {rel}'s key as {disp}; the oracle reads {own}")
+    if tool_unreadable != composer[6]:
+        problems.append(f"list: the tool's unreadable entries cover {sorted(tool_unreadable)}; the "
+                        f"composer's § 8.5 owner-key-unreadable list is {sorted(composer[6])}")
+    want = {rel for rel, s in records.items()
+            if s.get("entity_type") in ("Person", "System", "Vendor") and not in_project_folder(rel)
+            and _own_disposition(s.get(KEY), orgs) not in ("ok", "unkeyed")}
+    if not want <= shared_entries:
+        problems.append(f"list: the tool does not report the unreadable key of "
+                        f"{sorted(want - shared_entries)}")
+    return problems
+
+
+def _oracle(root: Path, planted_shared=(), tool_out: str = "") -> list:
+    problems = []
+    records = _walk(root)
+    orgs = _orgs(records)
+    portfolio_key = {}
     for rel, s in sorted(records.items()):
         if s.get("entity_type") in ADOPTERS and not in_project_folder(rel):
             if s.get(KEY, "") not in orgs:
@@ -248,8 +354,6 @@ def _oracle(root: Path, planted_shared=(), tool_out: str = "") -> list:
                                 f"{s.get(KEY) or 'no owner key'}, not an Organization in the copy")
             if s["entity_type"] == "Portfolio":
                 portfolio_key[s.get("portfolio_id")] = s.get(KEY, "")
-                if s.get("lifecycle_state") == "active":
-                    active.append(s.get("portfolio_id"))
     for rel in planted_shared:
         if not records.get(rel, {}).get(KEY):
             problems.append(f"shared: {rel} carries no owner key")
@@ -260,23 +364,7 @@ def _oracle(root: Path, planted_shared=(), tool_out: str = "") -> list:
             if key not in orgs:
                 problems.append(f"project: {rel} resolves to no organization "
                                 f"({'Portfolio ' + pid if pid else 'its own key'})")
-    composer_ports, composer_projects = set(), set()
-    for pid in sorted(active):
-        rc, _out, err = run_composer(root, pid)
-        m = SEGMENT.search(err)
-        if rc != 0 or not m:
-            problems.append(f"list: the composer, serving {pid}, exits {rc} with no § 8.5 segment: "
-                            f"{err.strip()[-300:]}")
-            continue
-        composer_ports |= {x for x in m.group(4).split(", ") if x != "none"}
-        composer_projects |= {x for x in m.group(5).split(", ") if x != "none"}
-    tool_ports = {ident for _rel, cls, ident in listed(tool_out) if cls == "Portfolio"}
-    tool_projects = {ident for _rel, cls, ident in listed(tool_out) if cls == "Project"}
-    if tool_ports != composer_ports or tool_projects != composer_projects:
-        problems.append(f"list: the tool lists Portfolio {sorted(tool_ports)} and project "
-                        f"{sorted(tool_projects)}; the composer's § 8.5 segments list "
-                        f"{sorted(composer_ports)} and {sorted(composer_projects)}")
-    return problems
+    return problems + _list_parity(root, tool_out)
 
 
 # --------------------------------------------------------------------------- #
@@ -831,6 +919,212 @@ def dt_read_error_relative(tmp: Path) -> list:
     aside = f"_pmo/people/.person-org-a-operator.md.rolled-back-{rid}"
     expect(p, rc == 0 and not (root / person).exists() and (root / aside).is_file(),
            f"control: with the mode restored the rollback does not complete: {rc}: {out[-300:]}")
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# Take on a client (Runbook 2), and the owner keys the list cannot place.
+# --------------------------------------------------------------------------- #
+
+def _with_key(rel: str, value: str) -> str:
+    """The single-portfolio fixture's record at `rel`, with an owner key line added."""
+    text = (SINGLE / rel).read_text(encoding="utf-8")
+    return text.replace("\n---\n", f"\n{KEY}: {value}\n---\n", 1)
+
+
+def _portfolio_copy(key: str = "") -> str:
+    """A second record of port-alpha, in the same state as the first."""
+    line = f"{KEY}: {key}\n" if key else ""
+    return ("---\nentity_type: Portfolio\nportfolio_id: port-alpha\nlifecycle_state: active\n"
+            f"{line}---\n# Portfolio record — port-alpha, a second copy\n")
+
+
+def _added_org_a(tmp: Path, name: str, plant=None) -> tuple:
+    """Runbook 1 on a single-portfolio copy: add org-a, applied. Returns (base, root,
+    problems)."""
+    base = tmp / name
+    base.mkdir()
+    root = copy_tree(SINGLE, base, plant=plant)
+    spec = {"spec_version": 1, "organizations": [new_org("org-a")]}
+    rc, _out, arc, aout, rid = preview_and_apply(root, write_spec(base, spec, "add-org-a.json"))
+    ok = rc == 0 and arc == 0 and rid
+    return base, root, [] if ok else [f"{name}: Runbook 1: preview {rc}, apply {arc}: {aout[-300:]}"]
+
+
+def _client(keys=None) -> dict:
+    """Runbook 2's spec: add Example Client, and list org-a by id alone."""
+    spec = {"spec_version": 1, "organizations": [{"organization_id": "org-a"}, CLIENT]}
+    if keys is not None:
+        spec["keys"] = keys
+    return spec
+
+
+def _segment(root: Path, portfolio: str = "port-alpha"):
+    rc, _out, err = run_composer(root, portfolio)
+    m = SEGMENT.search(err)
+    return rc, (m.group(4), m.group(5), m.group(6)) if m else None
+
+
+@arm
+def ac5_client_runbook_walk(tmp: Path) -> list:
+    """Runbook 2 as docs/organizations.md writes it, after Runbook 1: the list's header
+    and the post-apply line name the Portfolio record as what places its projects, and
+    the run refuses a project key beside its Portfolio's (V-PRJ-12)."""
+    header = ("add each to keys, except a project whose Portfolio record you key (keying the "
+              "Portfolio places it)")
+    base, root, p = _added_org_a(tmp, "walk")
+    # (a) step 2: preview once with no keys.
+    rc, out = run_tool(root, "--spec", str(write_spec(base, _client(), "client.json")))
+    expect(p, rc == 1 and sorted(listed(out)) == sorted(
+        [(PORT_ALPHA, "Portfolio", "port-alpha"), (PROJECTS[0], "Project", "proj-alpha"),
+         (PROJECTS[1], "Project", "proj-gamma")]), f"(a) no keys: exit {rc}, lists {listed(out)}")
+    expect(p, header in out, f"(a) the list's header does not say keying the Portfolio places "
+                             f"its projects: {out[:600]}")
+    # (b) every listed path keyed: the run refuses the project keys and writes nothing.
+    every = {PORT_ALPHA: "org-a", PROJECTS[0]: "org-a", PROJECTS[1]: "org-a"}
+    spec_path = write_spec(base, _client(every), "every.json")
+    before = tree_hash(root)
+    rc, out = run_tool(root, "--spec", str(spec_path))
+    expect(p, rc == 2 and "V-PRJ-12" in out, f"(b) every listed path keyed: exit {rc}: {out[-300:]}")
+    rc, out = run_tool(root, "--spec", str(spec_path), "--apply", "--plan", "0" * 64)
+    expect(p, rc == 2 and tree_hash(root) == before,
+           f"(b) with --apply: exit {rc}, the tree {'unchanged' if tree_hash(root) == before else 'changed'}")
+    # (c) the Portfolio record alone: the list is empty and the composer places both projects.
+    rc, out, arc, aout, _rid = preview_and_apply(
+        root, write_spec(base, _client({PORT_ALPHA: "org-a"}), "portfolio.json"))
+    expect(p, rc == 0 and arc == 0 and LIST_NONE in out and UNREADABLE_NONE in out,
+           f"(c) the Portfolio alone: preview {rc}, apply {arc}: {out[-600:]} {aout[-300:]}")
+    crc, seg = _segment(root)
+    expect(p, crc == 0 and seg == ("none", "none", "none"), f"(c) the composer: exit {crc}, {seg}")
+    # (d) step 5 on a fresh copy: the projects alone leave the Portfolio listed; keying the
+    # Portfolio then clears the projects' own keys in the same act.
+    base, root, more = _added_org_a(tmp, "projects-first")
+    p += more
+    projects = {PROJECTS[0]: "org-a", PROJECTS[1]: "org-a"}
+    rc, out, arc, aout, _rid = preview_and_apply(
+        root, write_spec(base, _client(projects), "projects.json"))
+    last = aout.strip().splitlines()[-1] if aout.strip() else ""
+    expect(p, rc == 1 and arc == 1 and listed(out) == [(PORT_ALPHA, "Portfolio", "port-alpha")],
+           f"(d) the projects alone: preview {rc}, apply {arc}, lists {listed(out)}")
+    expect(p, "a Portfolio record you key clears its projects' own keys, so leave those projects "
+              "out" in last, f"(d) the post-apply line does not say to leave the projects out: {last}")
+    rc, out, arc, aout, _rid = preview_and_apply(
+        root, write_spec(base, _client({PORT_ALPHA: "org-a"}), "then-portfolio.json"))
+    expect(p, rc == 0 and arc == 0 and LIST_NONE in out,
+           f"(d) then the Portfolio alone: preview {rc}, apply {arc}: {aout[-300:]}")
+    expect(p, not any(KEY in own_scalars(root / rel) for rel in PROJECTS),
+           "(d) a project still carries its own key after its Portfolio was keyed")
+    crc, seg = _segment(root)
+    expect(p, crc == 0 and seg == ("none", "none", "none"), f"(d) the composer: exit {crc}, {seg}")
+    return p
+
+
+def _qf02(tmp: Path, plant: dict, keys: dict) -> tuple:
+    """A planted key state under Runbook 2: (problems, root, preview exit, preview output,
+    apply exit, apply output)."""
+    base, root, p = _added_org_a(tmp, "qf02", plant)
+    rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(base, _client(keys), "client.json"))
+    return p, root, rc, out, arc, aout
+
+
+def _one_unreadable(p: list, out: str, want: tuple) -> None:
+    """Exactly one unreadable entry, of this (class, id, disposition, projects)."""
+    got = [e[1:] for e in unreadable_entries(out)]
+    expect(p, got == [want], f"the unreadable entries are {got}, not [{want}]")
+
+
+@arm
+def qf02_duplicate_portfolio(tmp: Path) -> list:
+    """Two records of one portfolio, one keyed by the plan to an organization this same
+    run creates: the portfolio is placed, so nothing is listed (E-4)."""
+    p, root, rc, out, arc, aout = _qf02(tmp, {"_config/port-alpha-copy.md": _portfolio_copy()},
+                                         {PORT_ALPHA: "example-client"})
+    expect(p, rc == 0 and arc == 0 and LIST_NONE in out and UNREADABLE_NONE in out,
+           f"preview {rc}, apply {arc}, lists {listed(out)}: {out[-400:]}")
+    crc, seg = _segment(root)
+    expect(p, crc == 0 and seg is not None and seg[0] == "none",
+           f"control: the composer lists an unassigned Portfolio: exit {crc}, {seg}")
+    p += _list_parity(root, out)
+    return p
+
+
+def _portfolio_key_arm(tmp: Path, value: str, disposition: str) -> list:
+    """The Portfolio record carries a key the composer cannot read: the tool reports it on
+    its own line, naming the projects it leaves unplaced, and exits 1."""
+    p, root, rc, out, arc, aout = _qf02(tmp, {PORT_ALPHA: _with_key(PORT_ALPHA, value)}, None)
+    expect(p, rc == 1 and arc == 1 and LIST_NONE in out,
+           f"preview {rc}, apply {arc}: {out[-400:]} {aout[-200:]}")
+    _one_unreadable(p, out, ("Portfolio", "port-alpha", disposition, ["proj-alpha", "proj-gamma"]))
+    crc, seg = _segment(root)
+    expect(p, crc == 0 and seg is not None and f"proj-alpha ({disposition})" in seg[2],
+           f"control: the composer's unreadable list lacks the project: exit {crc}, {seg}")
+    p += _list_parity(root, out)
+    return p
+
+
+@arm
+def qf02_portfolio_key_unresolved(tmp: Path) -> list:
+    """E-11: a Portfolio key naming no Organization record."""
+    return _portfolio_key_arm(tmp, "org-zzz", "unresolved")
+
+
+@arm
+def qf02_portfolio_key_polluted(tmp: Path) -> list:
+    """A Portfolio key carrying a comment."""
+    return _portfolio_key_arm(tmp, "org-a # keyed by hand", "polluted")
+
+
+@arm
+def qf02_portfolio_key_neutral(tmp: Path) -> list:
+    """neutral, which only a shared page may hold, on a Portfolio record."""
+    return _portfolio_key_arm(tmp, "neutral", "neutral")
+
+
+@arm
+def qf02_portfolio_keys_conflicting(tmp: Path) -> list:
+    """Two records of one portfolio keyed to different organizations after the plan."""
+    p, root, rc, out, arc, aout = _qf02(
+        tmp, {"_config/port-alpha-copy.md": _portfolio_copy("example-client")}, {PORT_ALPHA: "org-a"})
+    expect(p, rc == 1 and arc == 1 and LIST_NONE in out,
+           f"preview {rc}, apply {arc}: {out[-400:]} {aout[-200:]}")
+    _one_unreadable(p, out, ("Portfolio", "port-alpha", "conflicting", ["proj-alpha", "proj-gamma"]))
+    crc, seg = _segment(root)
+    expect(p, crc == 0 and seg is not None and "proj-alpha (conflicting)" in seg[2],
+           f"control: the composer's unreadable list lacks the project: exit {crc}, {seg}")
+    p += _list_parity(root, out)
+    return p
+
+
+@arm
+def qf02_project_key_unresolved(tmp: Path) -> list:
+    """A project's own key naming no Organization record, under an unkeyed Portfolio."""
+    p, root, rc, out, arc, aout = _qf02(tmp, {PROJECTS[0]: _with_key(PROJECTS[0], "org-zzz")},
+                                         {PROJECTS[1]: "org-a"})
+    expect(p, rc == 1 and arc == 1 and listed(out) == [(PORT_ALPHA, "Portfolio", "port-alpha")],
+           f"preview {rc}, apply {arc}, lists {listed(out)}")
+    _one_unreadable(p, out, ("Project", "proj-alpha", "unresolved", []))
+    crc, seg = _segment(root)
+    expect(p, crc == 0 and seg is not None and seg[0] == "port-alpha"
+           and seg[2] == "proj-alpha (unresolved)",
+           f"control: the composer does not list port-alpha and proj-alpha: exit {crc}, {seg}")
+    p += _list_parity(root, out)
+    return p
+
+
+@arm
+def qf02_person_key_unresolved(tmp: Path) -> list:
+    """A Person whose key names no Organization record: reported, and exit 1."""
+    person = "_pmo/people/person-x.md"
+    p, root, rc, out, arc, aout = _qf02(
+        tmp, {person: "---\nentity_type: Person\nperson_id: person-x\n"
+                      f"{KEY}: org-zzz\n---\n# Person X\n"}, {PORT_ALPHA: "org-a"})
+    expect(p, rc == 1 and arc == 1 and LIST_NONE in out,
+           f"preview {rc}, apply {arc}: {out[-400:]} {aout[-200:]}")
+    _one_unreadable(p, out, ("Person", "", "unresolved", []))
+    expect(p, any(e[0] == person for e in unreadable_entries(out)), f"{person} is not named")
+    expect(p, "1 owner key(s) cannot be read" in aout,
+           f"the post-apply line does not report the key: {aout[-300:]}")
+    p += _list_parity(root, out)
     return p
 
 
