@@ -38,11 +38,11 @@ RUN. A plan (acts of Changes, plus declared creates) is previewed by default and
 writes nothing; the preview ends with `plan digest: <sha256>`. The digest is
 computed over root-relative POSIX paths, sorted, with the root itself excluded.
 `--apply --plan <digest>` then, in this order:
-  1. takes the lock (_config/.migration-harness.lock, O_CREAT|O_EXCL, never
-     auto-stolen);
-  2. under the lock, recomputes the plan and refuses (exit 3) unless the digest
-     matches, re-hashes every consulted path and every change target, and checks
-     that no declared create's path exists (exit 3 on any mismatch);
+  1. recomputes the plan and refuses (exit 3) unless the digest matches;
+  2. then takes the lock (_config/.migration-harness.lock, O_CREAT|O_EXCL, never
+     auto-stolen) and, under it, re-hashes every consulted path and every change
+     target, and checks that no declared create's path exists (exit 3 on any
+     mismatch);
   3. appends a write-ahead, fsynced `intent` to
      _config/.migration-harness-journal.jsonl. It holds each planned file's
      before-sha and expected after-sha, each declared create, the population
@@ -103,6 +103,12 @@ EXIT (the deploy-tool gate convention, as stamp-node-frontmatter.py states it):
   0 clean · 1 findings (a stop; verify or rollback failed) · 2 usage ·
   3 gate refused (no or stale digest; lock held; an interrupted run awaits
   --rollback).
+A write the OS refuses is reported by the record's path relative to --root (a
+basename for a path outside it), never an absolute machine path, and never with
+a traceback; each case exits 1. Before the write-ahead intent the run stops and
+releases the lock; after it the run is interrupted and leaves the lock; a
+rollback stops at the record it names and releases the lock, and the operator
+runs it again once the cause is corrected.
 
 API (load by path: importlib.util.spec_from_file_location). API_VERSION = 1.
   build_key_plan(root, organization_id, records, *, clear=False) -> Plan
@@ -1349,6 +1355,37 @@ class _RunAbort(Exception):
     """A write found the tree other than the plan expected; the run stops."""
 
 
+class _RollbackStopped(Exception):
+    """A rollback write the OS refused: the record it stopped at, the error with its
+    paths relative to the root, and what the rollback had done before it stopped."""
+
+    def __init__(self, rel: str, text: str, restored: list, set_aside: list):
+        super().__init__(f"{rel}: {text}")
+        self.rel, self.text = rel, text
+        self.restored, self.set_aside = restored, set_aside
+
+
+def _shown(path, root: Path) -> str:
+    """A path as the operator reads it: relative to the root, or its basename when it
+    lies outside the root. Never an absolute machine path."""
+    raw = os.fsdecode(path)
+    try:
+        return Path(os.path.abspath(raw)).relative_to(root).as_posix()
+    except ValueError:
+        return Path(raw).name
+
+
+def _error_text(exc: BaseException, root: Path) -> str:
+    """An error's text for the operator, every path in it relative to the root. An OS
+    error is rebuilt from its message and the file(s) it names, never from str(),
+    which carries the absolute path; any other error has the root cut from its text."""
+    if isinstance(exc, OSError):
+        names = [_shown(f, root) for f in (exc.filename, exc.filename2) if f is not None]
+        text = exc.strerror or type(exc).__name__
+        return f"{text}: {' -> '.join(names)}" if names else text
+    return str(exc).replace(str(root) + os.sep, "").replace(str(root), ".")
+
+
 def _write_new(path: Path, data: bytes) -> None:
     fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(path.parent))
     try:
@@ -1627,14 +1664,17 @@ def rollback_preview(root, run_id) -> str:
 def _perform_rollback(root: Path, run_id: str, intent: dict, actions: list, producer: str) -> tuple:
     restored, set_aside = [], []
     for rel, action, _cur in actions:
-        if action in ("restore", "restore+set-aside"):
-            _restore_from_copy(root, rel, run_id)
-            restored.append(rel)
-            _append(root, "restored", run_id, producer, path=rel, sha=_sha_file(root / rel))
-        if action in ("set-aside", "restore+set-aside"):
-            target = _set_aside(root, rel, run_id)
-            set_aside.append(rel)
-            _append(root, "set-aside", run_id, producer, path=rel, to=target)
+        try:
+            if action in ("restore", "restore+set-aside"):
+                _restore_from_copy(root, rel, run_id)
+                restored.append(rel)
+                _append(root, "restored", run_id, producer, path=rel, sha=_sha_file(root / rel))
+            if action in ("set-aside", "restore+set-aside"):
+                target = _set_aside(root, rel, run_id)
+                set_aside.append(rel)
+                _append(root, "set-aside", run_id, producer, path=rel, to=target)
+        except OSError as exc:
+            raise _RollbackStopped(rel, _error_text(exc, root), restored, set_aside) from None
     return restored, set_aside
 
 
@@ -1684,6 +1724,13 @@ def rollback(root, run_id, *, plan_digest) -> dict:
         res["findings"].append(str(exc))
         res["lines"] += res["findings"]
         return res
+    except OSError as exc:
+        res["exit"] = EXIT_FINDINGS
+        res["findings"].append(f"rollback of run {run_id} stopped before it wrote a record: the "
+                               f"lock {CONFIG_DIR}/{LOCK_NAME} could not be taken "
+                               f"({_error_text(exc, root)})")
+        res["lines"] += res["findings"]
+        return res
     try:
         restored, set_aside = _perform_rollback(root, run_id, intent, actions, producer)
         res["restored"], res["set_aside"] = restored, set_aside
@@ -1698,6 +1745,19 @@ def rollback(root, run_id, *, plan_digest) -> dict:
             res["lines"].append(f"run {run_id} rolled back: {len(restored)} restored, "
                                 f"{len(set_aside)} set aside; every planned file reads its "
                                 f"before state")
+    except _RollbackStopped as exc:
+        res["exit"] = EXIT_FINDINGS
+        res["restored"], res["set_aside"] = exc.restored, exc.set_aside
+        res["findings"].append(f"rollback of run {run_id} stopped at {exc.rel}: {exc.text}. "
+                               f"{len(exc.restored)} restored and {len(exc.set_aside)} set aside "
+                               f"before it stopped; correct the cause, then --rollback {run_id} "
+                               f"again")
+        res["lines"] += res["findings"]
+    except OSError as exc:
+        res["exit"] = EXIT_FINDINGS
+        res["findings"].append(f"rollback of run {run_id} stopped: {_error_text(exc, root)}; "
+                               f"correct the cause, then --rollback {run_id} again")
+        res["lines"] += res["findings"]
     finally:
         _release_lock(root, run_id)
     return res
@@ -1754,6 +1814,10 @@ def apply(plan: Plan, *, plan_digest) -> dict:
         _take_lock(root, run_id, plan.producer)
     except _GateRefused as exc:
         return done(EXIT_GATE, str(exc))
+    except OSError as exc:
+        return done(EXIT_FINDINGS, f"run {run_id} stopped before it wrote a record: the lock "
+                                   f"{CONFIG_DIR}/{LOCK_NAME} could not be taken "
+                                   f"({_error_text(exc, root)})")
 
     intent_written = False
     crashed = False
@@ -1850,7 +1914,10 @@ def apply(plan: Plan, *, plan_digest) -> dict:
     except Exception as exc:
         if intent_written:
             crashed = True
-            raise RunInterrupted(run_id, str(exc)) from exc
+            raise RunInterrupted(run_id, _error_text(exc, root)) from exc
+        if isinstance(exc, OSError):
+            return done(EXIT_FINDINGS, f"run {run_id} stopped before its write-ahead intent: "
+                                       f"{_error_text(exc, root)}; no record was changed")
         raise
     finally:
         if not crashed:

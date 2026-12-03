@@ -18,7 +18,12 @@ that shows the arm can pass:
     cw7_member_stop, authority_refusals);
   * declared creates, keyed in the same run, verified and retired on rollback
     (fb_create_then_key, fb_v2_undeclared_create, fb_rollback_retires_create);
-  * the CW-9 initiative-sponsor act (fa_initiative_sponsor).
+  * the CW-9 initiative-sponsor act (fa_initiative_sponsor);
+  * a write the OS refuses, on apply and on rollback, names its record relative to
+    --root, never an absolute machine path, and exits 1 with no traceback
+    (dt_write_error_relative);
+  * the project-record walk honors the shared dot-segment predicate: a member's twin
+    under a dot-leading folder is never planned (walker_dot_segment_twin).
 
 The CLI keys and clears owner keys only. Creates and initiative-sponsor acts reach
 the engine through its API, as the add-organization tool's do, so those arms build
@@ -41,6 +46,7 @@ import importlib.util
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -485,6 +491,113 @@ def fa_initiative_sponsor(tmp: Path, a: Arm):
             "the act is not journaled")
     rc, out = rollback_cli(root, res["run_id"])
     a.check(rc == 0 and (root / rel).read_bytes() == original, f"rollback is not byte for byte: {rc}: {out}")
+
+
+_ABSOLUTE = re.compile(r"(?<![\w.~-])/(?:[^\s/'\":,()]+/)+[^\s'\":,()]*")
+
+
+def leaks(out: str, *paths) -> list:
+    """What in `out` names the machine rather than the tree: each given path, as
+    given and resolved, any other absolute path, and a traceback."""
+    found = []
+    for p in paths:
+        for form in sorted({str(p), os.path.realpath(str(p))}):
+            if form in out:
+                found.append(form)
+    found += _ABSOLUTE.findall(out)
+    if "Traceback" in out:
+        found.append("a traceback")
+    return found
+
+
+def unwritable(folder: Path) -> bool:
+    """True when nothing can be created in `folder`: the read-only plant bites. It does
+    not as root, so an arm that plants it checks this rather than passing vacuously."""
+    probe = folder / ".write-probe"
+    try:
+        fd = os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except OSError:
+        return True
+    os.close(fd)
+    os.unlink(probe)
+    return False
+
+
+@arm
+def dt_write_error_relative(tmp: Path, a: Arm):
+    """A write the OS refuses, on apply and on rollback, is reported with the record's
+    path relative to --root: no absolute machine path and no traceback, and exit 1."""
+    rel, folder_rel = "_pmo/systems/sys-a.md", "_pmo/systems"
+
+    root = build(tmp / "apply")
+    original = (root / rel).read_bytes()
+    rc, out = run(root, "--set-key", "org-a", rel)
+    a.check(rc == 0 and digest_of(out), f"apply limb: preview exit {rc}: {out}")
+    folder = root / folder_rel
+    mode = stat.S_IMODE(folder.stat().st_mode)
+    os.chmod(folder, 0o555)
+    try:
+        bites = unwritable(folder)
+        if bites:
+            rc, out = run(root, "--set-key", "org-a", rel, "--apply", "--plan", digest_of(out))
+    finally:
+        os.chmod(folder, mode)
+    a.check(bites, "apply limb: the read-only plant does not bite here (root?); nothing is graded")
+    if bites:
+        a.check(rc == 1, f"apply limb: a refused write exits {rc}, not 1: {out[-400:]}")
+        a.check(not leaks(out, tmp, TOOLS_DIR),
+                f"apply limb: the output names {leaks(out, tmp, TOOLS_DIR)}: {out[-400:]}")
+        a.check(folder_rel + "/" in out and "interrupted" in out,
+                f"apply limb: the message names neither the record nor the interrupted run: {out[-400:]}")
+        a.check((root / rel).read_bytes() == original, "apply limb: the record changed")
+
+    root = build(tmp / "rollback")
+    original = (root / rel).read_bytes()
+    rc, out, rid = apply_cli(root, "--set-key", "org-a", rel)
+    a.check(rc == 0 and rid, f"rollback limb: apply exit {rc}: {out}")
+    rc, out = run(root, "--rollback", rid)
+    folder = root / folder_rel
+    mode = stat.S_IMODE(folder.stat().st_mode)
+    os.chmod(folder, 0o555)
+    try:
+        bites = unwritable(folder)
+        if bites:
+            rc, out = run(root, "--rollback", rid, "--apply", "--plan", digest_of(out))
+    finally:
+        os.chmod(folder, mode)
+    a.check(bites, "rollback limb: the read-only plant does not bite here (root?); nothing is graded")
+    if bites:
+        a.check(rc == 1, f"rollback limb: a refused write exits {rc}, not 1: {out[-400:]}")
+        a.check(not leaks(out, tmp, TOOLS_DIR),
+                f"rollback limb: the output names {leaks(out, tmp, TOOLS_DIR)}: {out[-400:]}")
+        a.check(f"run {rid}" in out and rel in out,
+                f"rollback limb: the message names neither the run nor the record: {out[-400:]}")
+        a.check(not (root / LOCK).exists(), "rollback limb: the stopped rollback left the lock held")
+    rc, out = rollback_cli(root, rid)
+    a.check(rc == 0 and (root / rel).read_bytes() == original,
+            f"control: with the mode restored the rollback does not complete: {rc}: {out[-400:]}")
+
+
+@arm
+def walker_dot_segment_twin(tmp: Path, a: Arm):
+    """The harness's project-record walk asks _frontmatter.is_corpus_path, as the other
+    corpus walkers do: the same member bytes under a dot-leading folder are not a
+    member, so a portfolio act plans the visible twin only."""
+    member = "---\nid: proj-x\nportfolio_id: port-a\nowner_org_id: org-a-old\n---\n# X\n"
+    visible, hidden = "proj-x/PROJECT.md", ".archive/proj-x/PROJECT.md"
+    root = build(tmp, extra={visible: member, hidden: member})
+    a.check(is_corpus_path(root / visible, root) and not is_corpus_path(root / hidden, root),
+            "control: the shared predicate does not split the twins")
+    rc, out = run(root, "--set-key", "org-a", "_config/port-a.md")
+    act = out.split("act: ", 1)[-1].split("plan digest:")[0]
+    a.check(rc == 0 and f"{visible}  clear owner_org_id" in act,
+            f"control: the visible twin is not planned: {rc}: {out}")
+    a.check(".archive/" not in out, f"the dot-segment twin is planned: {out}")
+    rc, out = run(root, "--set-key", "org-a", "_config/port-a.md", "--apply", "--plan", digest_of(out))
+    a.check(rc == 0, f"apply: {rc}: {out}")
+    scalars, _ = read_frontmatter(root / visible)
+    a.check(KEY not in scalars, "the visible twin's fallback key was not cleared")
+    a.check((root / hidden).read_text(encoding="utf-8") == member, "the dot-segment twin changed")
 
 
 def main() -> int:

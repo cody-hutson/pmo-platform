@@ -22,7 +22,10 @@ tool's promises exists to catch, beside a control that shows the arm can pass:
     reads (ac4_single_org_noop);
   * rollback sets the creates aside and deletes nothing (int_rollback_retires_creates);
     the tool writes no owner key itself (int_no_direct_key_write); and a root or a
-    spec inside the platform repository is refused (int_root_refused).
+    spec inside the platform repository is refused (int_root_refused);
+  * a write the OS refuses, through the tool's apply and its --rollback
+    pass-through, names its record relative to --root, never an absolute machine
+    path, and exits 1 with no traceback (dt_write_error_relative).
 
 Every tree is a temp copy outside the checkout; the suite adds no fixture file.
 Stdlib-only; Python 3.9 floor. No self-test flag and no top-level placement, both
@@ -40,6 +43,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -654,6 +658,103 @@ def int_root_refused(tmp: Path) -> list:
     expect(p, tree_hash(root) == before, "a refused spec changed the tree")
     rc, out = run_tool(root, "--spec", str(spec_path))
     expect(p, rc == 0, f"control: a temp root and a temp spec: exit {rc}: {out[-300:]}")
+    return p
+
+
+_ABSOLUTE = re.compile(r"(?<![\w.~-])/(?:[^\s/'\":,()]+/)+[^\s'\":,()]*")
+
+
+def leaks(out: str, *paths) -> list:
+    """What in `out` names the machine rather than the tree: each given path, as
+    given and resolved, any other absolute path, and a traceback."""
+    found = []
+    for p in paths:
+        for form in sorted({str(p), os.path.realpath(str(p))}):
+            if form in out:
+                found.append(form)
+    found += _ABSOLUTE.findall(out)
+    if "Traceback" in out:
+        found.append("a traceback")
+    return found
+
+
+def unwritable(folder: Path) -> bool:
+    """True when nothing can be created in `folder`: the read-only plant bites. It does
+    not as root, so the arm checks this rather than passing vacuously."""
+    probe = folder / ".write-probe"
+    try:
+        fd = os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except OSError:
+        return True
+    os.close(fd)
+    os.unlink(probe)
+    return False
+
+
+@arm
+def dt_write_error_relative(tmp: Path) -> list:
+    """A write the OS refuses, through the tool's apply and through its --rollback
+    pass-through, is reported relative to --root: no absolute machine path and no
+    traceback, and the tool's exit 1."""
+    p = []
+    people = "_pmo/people"
+    person = f"{people}/person-org-a-operator.md"
+    spec = {"spec_version": 1, "organizations": [new_org("org-a")]}
+
+    base = tmp / "apply"
+    base.mkdir()
+    root = copy_tree(SINGLE, base, plant={f"{people}/person-sponsor.md": SPONSOR_PERSON})
+    spec_path = write_spec(base, spec)
+    rc, out = run_tool(root, "--spec", str(spec_path))
+    m = DIGEST.search(out)
+    expect(p, rc == 0 and m, f"apply limb: preview exit {rc}: {out[-300:]}")
+    folder = root / people
+    mode = stat.S_IMODE(folder.stat().st_mode)
+    os.chmod(folder, 0o555)
+    try:
+        bites = unwritable(folder)
+        if bites and m:
+            rc, out = run_tool(root, "--spec", str(spec_path), "--apply", "--plan", m.group(1))
+    finally:
+        os.chmod(folder, mode)
+    expect(p, bites, "apply limb: the read-only plant does not bite here (root?); nothing is graded")
+    if bites and m:
+        expect(p, rc == 1, f"apply limb: a refused write exits {rc}, not 1: {out[-400:]}")
+        expect(p, not leaks(out, tmp, TOOLS_DIR),
+               f"apply limb: the output names {leaks(out, tmp, TOOLS_DIR)}: {out[-400:]}")
+        expect(p, people + "/" in out and "interrupted" in out,
+               f"apply limb: the message names neither the record nor the interrupted run: "
+               f"{out[-400:]}")
+        expect(p, not (root / person).exists(), "apply limb: the refused create exists")
+
+    base = tmp / "rollback"
+    base.mkdir()
+    root = copy_tree(SINGLE, base, plant={f"{people}/person-sponsor.md": SPONSOR_PERSON})
+    rc, _out, arc, aout, rid = preview_and_apply(root, write_spec(base, spec))
+    expect(p, rc == 0 and arc == 0 and rid, f"rollback limb: preview {rc}, apply {arc}: {aout[-300:]}")
+    rc, out = run_tool(root, "--rollback", rid or "none")
+    m = DIGEST.search(out)
+    expect(p, rc == 0 and m, f"rollback limb: rollback preview exit {rc}: {out[-300:]}")
+    folder = root / people
+    mode = stat.S_IMODE(folder.stat().st_mode)
+    os.chmod(folder, 0o555)
+    try:
+        bites = unwritable(folder)
+        if bites and m:
+            rc, out = run_tool(root, "--rollback", rid, "--apply", "--plan", m.group(1))
+    finally:
+        os.chmod(folder, mode)
+    expect(p, bites, "rollback limb: the read-only plant does not bite here (root?); nothing is graded")
+    if bites and m:
+        expect(p, rc == 1, f"rollback limb: a refused write exits {rc}, not 1: {out[-400:]}")
+        expect(p, not leaks(out, tmp, TOOLS_DIR),
+               f"rollback limb: the output names {leaks(out, tmp, TOOLS_DIR)}: {out[-400:]}")
+        expect(p, f"run {rid}" in out and person in out,
+               f"rollback limb: the message names neither the run nor the record: {out[-400:]}")
+    rc, out = rollback(root, rid or "none")
+    aside = f"{people}/.person-org-a-operator.md.rolled-back-{rid}"
+    expect(p, rc == 0 and not (root / person).exists() and (root / aside).is_file(),
+           f"control: with the mode restored the rollback does not complete: {rc}: {out[-300:]}")
     return p
 
 
