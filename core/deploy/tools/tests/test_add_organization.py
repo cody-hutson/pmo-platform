@@ -26,7 +26,9 @@ tool's promises exists to catch, beside a control that shows the arm can pass:
     spec inside the platform repository is refused (int_root_refused);
   * a write the OS refuses, through the tool's apply and its --rollback
     pass-through, names its record relative to --root, never an absolute machine
-    path, and exits 1 with no traceback (dt_write_error_relative).
+    path, and exits 1 with no traceback (dt_write_error_relative); so does a read
+    the OS refuses, through the --verify and --rollback pass-throughs, and none of
+    them leaves the lock (dt_read_error_relative).
 
 Every tree is a temp copy outside the checkout; the suite adds no fixture file.
 Stdlib-only; Python 3.9 floor. No self-test flag and no top-level placement, both
@@ -59,6 +61,7 @@ SINGLE = TESTS_DIR / "fixtures" / "portfolio-composer-single-portfolio"
 
 KEY = "owner_org_id"
 JOURNAL = "_config/.migration-harness-journal.jsonl"
+LOCK = "_config/.migration-harness.lock"
 WRITER = "migration harness"
 PRODUCER = "add-organization.py"
 AS_OF = "2026-07-20"
@@ -769,6 +772,63 @@ def dt_write_error_relative(tmp: Path) -> list:
                f"rollback limb: the message names neither the run nor the record: {out[-400:]}")
     rc, out = rollback(root, rid or "none")
     aside = f"{people}/.person-org-a-operator.md.rolled-back-{rid}"
+    expect(p, rc == 0 and not (root / person).exists() and (root / aside).is_file(),
+           f"control: with the mode restored the rollback does not complete: {rc}: {out[-300:]}")
+    return p
+
+
+def unreadable(path: Path) -> bool:
+    """True when `path` cannot be opened for reading: the mode-000 plant bites. It does
+    not as root, so the arm checks this rather than passing vacuously."""
+    try:
+        with open(path, "rb"):
+            return False
+    except OSError:
+        return True
+
+
+@arm
+def dt_read_error_relative(tmp: Path) -> list:
+    """A read the OS refuses, through the tool's --verify and --rollback pass-throughs
+    (the preview and the apply), is reported relative to --root: no absolute machine
+    path and no traceback, the tool's exit 1, and no lock left."""
+    p = []
+    person = "_pmo/people/person-org-a-operator.md"
+    spec = {"spec_version": 1, "organizations": [new_org("org-a")]}
+    base = tmp / "read"
+    base.mkdir()
+    root = copy_tree(SINGLE, base, plant={"_pmo/people/person-sponsor.md": SPONSOR_PERSON})
+    rc, _out, arc, aout, rid = preview_and_apply(root, write_spec(base, spec))
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {aout[-300:]}")
+    rc, out = run_tool(root, "--rollback", rid or "none")
+    m = DIGEST.search(out)
+    expect(p, rc == 0 and m, f"rollback preview exit {rc}: {out[-300:]}")
+    if not (rid and m):
+        return p
+    commands = (("--verify", ("--verify", rid)), ("--rollback", ("--rollback", rid)),
+                ("--rollback --apply", ("--rollback", rid, "--apply", "--plan", m.group(1))))
+    record = root / person
+    mode = stat.S_IMODE(record.stat().st_mode)
+    os.chmod(record, 0)
+    results = []
+    try:
+        bites = unreadable(record)
+        if bites:
+            results = [(name, *run_tool(root, *args)) for name, args in commands]
+    finally:
+        os.chmod(record, mode)
+    expect(p, bites, "the mode-000 plant does not bite here (root?); nothing is graded")
+    for name, rc, out in results:
+        expect(p, rc == 1, f"{name}: a refused read exits {rc}, not 1: {out[-400:]}")
+        expect(p, not leaks(out, tmp, TOOLS_DIR),
+               f"{name}: the output names {leaks(out, tmp, TOOLS_DIR)}: {out[-400:]}")
+        expect(p, f"run {rid}" in out and person in out,
+               f"{name}: the message names neither the run nor the record: {out[-400:]}")
+        expect(p, not (root / LOCK).exists(), f"{name}: the lock is left")
+    rc, out = run_tool(root, "--verify", rid)
+    expect(p, rc == 0, f"control: with the mode restored --verify exits {rc}: {out[-300:]}")
+    rc, out = rollback(root, rid)
+    aside = f"_pmo/people/.person-org-a-operator.md.rolled-back-{rid}"
     expect(p, rc == 0 and not (root / person).exists() and (root / aside).is_file(),
            f"control: with the mode restored the rollback does not complete: {rc}: {out[-300:]}")
     return p
