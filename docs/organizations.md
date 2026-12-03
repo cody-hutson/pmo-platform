@@ -108,7 +108,7 @@ To try a runbook first, copy `core/deploy/tools/tests/fixtures/portfolio-compose
    An employer or client needs at least one `protection` entry. If your Person record already exists, give only its `person_id`.
 2. Preview: `python3 core/deploy/tools/add-organization.py --root <projects folder> --spec <spec file>`. It lists the records it will create and the key it will write, then a plan digest.
 3. Apply: run the same command with `--apply --plan <digest>`. With one organization, no existing record changes, except your own Person record if you named an existing one: it gets its owner key.
-4. Keep the run id it prints. `--rollback <run-id>` undoes the run: keys are restored, and the created records are set aside as `.<name>.rolled-back-<run-id>`, never deleted.
+4. Keep the run id it prints. `--rollback <run-id> --apply --plan <digest>` undoes the run, with the digest a `--rollback <run-id>` preview prints: keys are restored, and the created records are set aside as `.<name>.rolled-back-<run-id>`, never deleted.
 
 ### Take on a client
 

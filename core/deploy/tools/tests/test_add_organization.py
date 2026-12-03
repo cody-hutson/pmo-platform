@@ -13,11 +13,12 @@ tool's promises exists to catch, beside a control that shows the arm can pass:
     (ac1_protection_refused);
   * a mapping that leaves a record out lists it by path and never guesses, and every
     key is written by the migration harness (ac2_incomplete_mapping); an open
-    initiative's sponsor moves to sponsor_external and rolls back, and a closed one
-    is reported, byte-unchanged (ac2_sponsor_move);
+    initiative's sponsor, active or proposed, moves to sponsor_external and rolls
+    back, and a closed one is reported, byte-unchanged (ac2_sponsor_move);
   * the composer's un-migrated stop clears, graded by an oracle that imports neither
     the tool nor the composer (ac3_stop_clears); a key naming a superseded
-    organization counts by its chain head (ac3_superseded_head);
+    organization counts by its chain head, through either supersession carrier, the
+    `supersedes:` scalar or a SUPERSEDES relationships entry (ac3_superseded_head);
   * adding the first organization changes nothing a single-organization install
     reads (ac4_single_org_noop);
   * rollback sets the creates aside and deletes nothing (int_rollback_retires_creates);
@@ -404,10 +405,13 @@ def ac2_incomplete_mapping(tmp: Path) -> list:
 @arm
 def ac2_sponsor_move(tmp: Path) -> list:
     p = []
+    # Both open states move: the harness's open set is proposed and active.
+    opened = (("_pmo/initiatives/init-open.md", "active"),
+              ("_pmo/initiatives/init-proposed.md", "proposed"))
     closed = ("_pmo/initiatives/init-done.md", "_pmo/initiatives/init-cancelled.md")
     root = copy_tree(TWO_ORG, tmp, plant={
         "_pmo/people/person-sponsor.md": SPONSOR_PERSON,
-        "_pmo/initiatives/init-open.md": _initiative("active"),
+        **{rel: _initiative(state) for rel, state in opened},
         closed[0]: _initiative("completed"), closed[1]: _initiative("cancelled")})
     before = tree_hash(root)
     spec = {"spec_version": 1, "organizations": ADOPT_BOTH,
@@ -415,9 +419,10 @@ def ac2_sponsor_move(tmp: Path) -> list:
             "initiative_sponsor": OPERATOR}
     rc, out, arc, aout, rid = preview_and_apply(root, write_spec(tmp, spec))
     expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {out[-300:]} {aout[-300:]}")
-    opened = own_scalars(root / "_pmo/initiatives/init-open.md")
-    expect(p, "sponsor" not in opened and opened.get("sponsor_external") == OPERATOR,
-           f"the open initiative reads {opened}")
+    for rel, state in opened:
+        moved = own_scalars(root / rel)
+        expect(p, "sponsor" not in moved and moved.get("sponsor_external") == OPERATOR,
+               f"the {state} initiative reads {moved}")
     for rel, state in zip(closed, ("completed", "cancelled")):
         expect(p, f"{rel} is {state} and keeps its locked sponsor" in out
                and "correction protocol" in out, f"control: the {state} initiative was not reported")
@@ -426,14 +431,15 @@ def ac2_sponsor_move(tmp: Path) -> list:
     moves = [c for e in intent for a in e["acts"] for c in a["changes"]
              if c[4] == "initiative-sponsor"]
     expect(p, sorted((c[0], c[1], c[2], c[3]) for c in moves) ==
-           [("_pmo/initiatives/init-open.md", "clear", "sponsor", None),
-            ("_pmo/initiatives/init-open.md", "set", "sponsor_external", OPERATOR)],
+           sorted(t for rel, _state in opened for t in (
+               (rel, "clear", "sponsor", None), (rel, "set", "sponsor_external", OPERATOR))),
            f"journaled sponsor act {moves}")
     rc, out = rollback(root, rid or "none")
     expect(p, rc == 0, f"rollback exits {rc}: {out[-300:]}")
     after = tree_hash(root)
-    expect(p, after.get("_pmo/initiatives/init-open.md") == before["_pmo/initiatives/init-open.md"],
-           "rollback did not restore the open initiative byte for byte")
+    for rel, state in opened:
+        expect(p, after.get(rel) == before[rel],
+               f"rollback did not restore the {state} initiative byte for byte")
     expect(p, all(after.get(rel) == before[rel] for rel in closed),
            "control: a closed initiative changed across the rollback")
     return p
@@ -463,33 +469,43 @@ def ac3_stop_clears(tmp: Path) -> list:
 @arm
 def ac3_superseded_head(tmp: Path) -> list:
     p = []
-    successor = ("---\nid: org-a2\nentity_type: Organization\nlifecycle_state: active\n"
-                 "organization_id: org-a2\norganization_name: \"Organization A (renamed)\"\n"
-                 "relationship: employer\noperator_person_id: person-org-a2-operator\n"
-                 "supersedes: org-a\nprotection:\n  - kind: name\n    value: \"Organization A\"\n"
-                 "    confidence: high\n---\n# org-a2\n")
-    root = copy_tree(TWO_ORG, tmp, strip=PORTFOLIOS, plant={"_config/org-a2.md": successor})
-    org_a = root / "_config/org-a.md"
-    org_a.write_text(org_a.read_text(encoding="utf-8").replace(
-        "lifecycle_state: active", "lifecycle_state: closed", 1), encoding="utf-8")
-    spec = {"spec_version": 1, "organizations": [
-        {"organization_id": "org-a2", "operator_person": operator("org-a2")},
-        {"organization_id": "org-b", "operator_person": operator("org-b")}],
-        "keys": {PORTFOLIOS[0]: "org-a", PORTFOLIOS[1]: "org-b"}}
-    rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(tmp, spec))
-    expect(p, "organizations: 2 before this run, 2 after it" in out,
-           f"three records did not count as two organizations: {out[:300]}")
-    expect(p, rc == 0 and arc == 0, f"preview {rc}, apply {arc}: {aout[-300:]}")
-    expect(p, own_scalars(root / PORTFOLIOS[0]).get(KEY) == "org-a",
-           "the key was not written as the spec gave it")
-    rc, _out, err = run_composer(root, "port-a")
-    m = SEGMENT.search(err)
-    expect(p, rc == 0 and m and m.group(1) == "org-a2" and m.group(4) == "none"
-           and m.group(5) == "none", f"the composer serving port-a: exit {rc}: {err[-300:]}")
-    again = dict(spec, keys={PORTFOLIOS[0]: "org-a2", PORTFOLIOS[1]: "org-b"})
-    rc, out = run_tool(root, "--spec", str(write_spec(tmp, again, "head.json")))
-    expect(p, rc == 0 and "nothing to do" in out and f"already assigned: {PORTFOLIOS[0]} (org-a)"
-           in out, f"a key naming the head was not counted as assigned: exit {rc}: {out[:500]}")
+    # Both carriers the frontmatter schema admits for one supersession edge: the
+    # `supersedes:` scalar, and a `relationships` entry of type SUPERSEDES.
+    carriers = (("scalar", "supersedes: org-a\n"),
+                ("relationships", "relationships:\n  - type: SUPERSEDES\n    target: org-a\n"))
+    for carrier, edge in carriers:
+        base = tmp / carrier
+        base.mkdir()
+        successor = ("---\nid: org-a2\nentity_type: Organization\nlifecycle_state: active\n"
+                     "organization_id: org-a2\norganization_name: \"Organization A (renamed)\"\n"
+                     "relationship: employer\noperator_person_id: person-org-a2-operator\n"
+                     f"{edge}protection:\n  - kind: name\n    value: \"Organization A\"\n"
+                     "    confidence: high\n---\n# org-a2\n")
+        root = copy_tree(TWO_ORG, base, strip=PORTFOLIOS, plant={"_config/org-a2.md": successor})
+        org_a = root / "_config/org-a.md"
+        org_a.write_text(org_a.read_text(encoding="utf-8").replace(
+            "lifecycle_state: active", "lifecycle_state: closed", 1), encoding="utf-8")
+        spec = {"spec_version": 1, "organizations": [
+            {"organization_id": "org-a2", "operator_person": operator("org-a2")},
+            {"organization_id": "org-b", "operator_person": operator("org-b")}],
+            "keys": {PORTFOLIOS[0]: "org-a", PORTFOLIOS[1]: "org-b"}}
+        rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(base, spec))
+        expect(p, "organizations: 2 before this run, 2 after it" in out,
+               f"{carrier}: three records did not count as two organizations: {out[:300]}")
+        expect(p, rc == 0 and arc == 0, f"{carrier}: preview {rc}, apply {arc}: {aout[-300:]}")
+        expect(p, own_scalars(root / PORTFOLIOS[0]).get(KEY) == "org-a",
+               f"{carrier}: the key was not written as the spec gave it")
+        rc, _out, err = run_composer(root, "port-a")
+        m = SEGMENT.search(err)
+        expect(p, rc == 0 and m and m.group(1) == "org-a2" and m.group(4) == "none"
+               and m.group(5) == "none",
+               f"{carrier}: the composer serving port-a: exit {rc}: {err[-300:]}")
+        again = dict(spec, keys={PORTFOLIOS[0]: "org-a2", PORTFOLIOS[1]: "org-b"})
+        rc, out = run_tool(root, "--spec", str(write_spec(base, again, "head.json")))
+        expect(p, rc == 0 and "nothing to do" in out
+               and f"already assigned: {PORTFOLIOS[0]} (org-a)" in out,
+               f"{carrier}: a key naming the head was not counted as assigned: "
+               f"exit {rc}: {out[:500]}")
     return p
 
 
