@@ -78,8 +78,8 @@ PORTFOLIO SCOPING (contract §7). With `--portfolio S` the composer serves ONE p
 it reads the Portfolio records in `<root>/_config/` and in one slug-named folder
 below it, never its `releases/` folder (located by `entity_type: Portfolio`, never by
 filename — except that a composed PORTFOLIO.md is never a record; the composer's
-config-folder read, on the shared is_corpus_path predicate; not a fourth node-corpus
-walker), selects S's member rollups AFTER discovery (discover_rollups is untouched),
+config-folder read, on the shared is_corpus_path predicate; not a node-corpus walker
+of its own), selects S's member rollups AFTER discovery (discover_rollups is untouched),
 and renders them. The body
 never names a portfolio, so a single-portfolio install composes the bytes it composed
 before §7. A scoped run is REFUSED (exit 2) at a root holding no active Portfolio
@@ -688,7 +688,8 @@ def discover_rollups(root: Path, *, shared=None) -> list:
     inside this one walk — after the traversal guard and the frontmatter read, and before
     the `status != "ok"` skip, so a `_pmo/` page with no frontmatter block counts as a
     shared page carrying no key. The return value, the near-miss raise and the walk
-    itself are unchanged; it stays one of the three corpus walkers, not a fourth.
+    itself are unchanged; it stays the composer's one corpus walker, and collecting
+    shared records adds no second walk.
 
     Discovery distinguishes *no rollups here* from *a rollup whose discovery key
     was polluted*. The second case is the more dangerous of the two pollution
@@ -722,10 +723,11 @@ def discover_rollups(root: Path, *, shared=None) -> list:
 
     OUT OF CORPUS. A rollup under a dot-leading path segment — a dot-leading
     DIRECTORY (`.body-backups/`) or a dot-leading FILENAME (`.draft.md`) — is not
-    in the corpus and is NOT discovered, on the one traversal predicate all three
-    deploy-tool corpus walkers share. Named here because the consequence is
-    silent by design: an operator corpus deliberately holding a live rollup under
-    such a path loses it from the composed portfolio, with no diagnostic.
+    in the corpus and is NOT discovered, on the one traversal predicate the
+    deploy-tool corpus walkers share (_frontmatter.py names them). Named here
+    because the consequence is silent by design: an operator corpus deliberately
+    holding a live rollup under such a path loses it from the composed portfolio,
+    with no diagnostic.
     """
     found: list = []
     near_miss: list = []
@@ -2921,9 +2923,10 @@ def run_self_test() -> int:
             failures.append("(guard) a safe --out staging path was wrongly rejected")
 
         # (dot-segment) a rollup under a dot-leading path segment is OUT OF CORPUS
-        # and is NOT discovered — the one traversal predicate all three deploy-tool
-        # walkers now share. BOTH shapes are planted, because both are over-returned
-        # identically pre-fix: a dot-leading DIRECTORY and a dot-leading FILENAME.
+        # and is NOT discovered — the one traversal predicate the deploy-tool corpus
+        # walkers share (_frontmatter.py names them). BOTH shapes are planted, because
+        # both are over-returned identically pre-fix: a dot-leading DIRECTORY and a
+        # dot-leading FILENAME.
         # This case FAILS BEFORE the fix (the bare rglob walked straight into them)
         # and passes after.
         ds_root = Path(td) / "dotseg"

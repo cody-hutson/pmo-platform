@@ -274,7 +274,7 @@ packages/project-initiator.skill                                         NOT EDI
 packages/project-initiator.skill.sha256                                  NOT EDITED
 core/ADRs/ADR-243-portfolio-scoped-selection.md                          NOT EDITED   # the gate is read, never edited
 core/ADRs/ADR-245-organization-boundary.md                               NOT EDITED   # cited by path, never edited
-core/deploy/tools/tests/test_corpus_walker_parity.py                     NOT EDITED   # no fourth walker; discover_rollups keeps its one-argument call
+core/deploy/tools/tests/test_corpus_walker_parity.py                     NOT EDITED   # discover_rollups keeps its one-argument call; the harness's project-record walk is held by its own suite (F-03)
 core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio/    NOT EDITED   # extra cases are in-test temp copies (CIAC-3)
 core/deploy/tools/tests/fixtures/portfolio-composer-two-portfolio/       NOT EDITED   # extra cases are in-test temp copies (CIAC-3)
 ```

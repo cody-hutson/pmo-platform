@@ -1072,7 +1072,7 @@ jobs:
         # Invokes core/deploy/tools/tests/test_corpus_walker_parity.py (a precondition
         # arm plus a verdict arm over two planted twins).
         #
-        # What rots without it: three tools walk the same corpus —
+        # What rots without it: three of the tools that walk the same corpus —
         # compose-portfolio.py::discover_rollups, stamp-node-frontmatter.py::
         # iter_corpus_files and build-doc-index.py::discover_files. They disagreed on
         # whether a dot-leading path segment is in the corpus, and the disagreement was

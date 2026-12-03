@@ -24,6 +24,9 @@ core/deploy/tools/:
     read_frontmatter(), frontmatter_lines() and frontmatter_end(), by a static
     import.
 
+Test suites that import this module, such as tests/test_migration_harness.py, are
+outside that count.
+
 The three checks among them — Checks 50, 18b/18d and 28 — load this module dynamically, through
 importlib.util.spec_from_file_location rather than a static import, which is why
 a grep for `import _frontmatter` UNDER-reports the consumer set. Count the
@@ -39,21 +42,29 @@ treats as "has frontmatter," because both ask THIS module.
 
 F1 COVERS TRAVERSAL TOO. The same guarantee spans a second axis: not only "what
 keys does this doc carry" but "is this doc in the corpus at all". is_corpus_path()
-below is the ONE traversal predicate the THREE deploy-tool corpus walkers share,
+below is the ONE traversal predicate the FOUR deploy-tool corpus walkers share,
 so a file is in the corpus for all of them or out of it for all of them — the
-same terms, one axis over. Those three previously carried that rule privately
+same terms, one axis over. Three of them previously carried that rule privately
 (two byte-identical copies and one omission) and disagreed on dot-leading
 segments; they now ask THIS module, exactly as they already ask it what a
-frontmatter block is. That is why this module is BOTH a reader and a traversal
-predicate, and why its name understates it.
+frontmatter block is. The fourth, migration-harness.py's project-record walk,
+has asked it since it was written. That is why this module is BOTH a reader and
+a traversal predicate, and why its name understates it.
 
-The population is stated as THREE deliberately, not left open. A bare "the
-deploy-tool corpus walkers" quantifies over a set nothing bounds, and the set is
-larger than the three: check-work-hierarchy.py also walks *.md under this tree
-and prunes dot-leading DIRECTORIES only, without asking this module. It is a
-governance-prose lint surface rather than a node-corpus walker, so it is out of
-this predicate's population by design — but that is a fact to state, not one to
-leave a universal silently asserting the opposite of.
+The population is stated as FOUR deliberately, not left open:
+compose-portfolio.py::discover_rollups, stamp-node-frontmatter.py::
+iter_corpus_files, build-doc-index.py::discover_files and migration-harness.py::
+_project_records. tests/test_corpus_walker_parity.py holds the first three to one
+verdict, and tests/test_migration_harness.py's walker_dot_segment_twin arm holds
+the fourth to the same one. Two further reads reach this predicate without being
+walkers of their own: the composer's bounded config-folder record read calls it
+directly, and add-organization.py reaches it only through iter_corpus_files. A
+bare "the deploy-tool corpus walkers" quantifies over a set nothing bounds, and
+the set of *.md walks is larger than the four: check-work-hierarchy.py also walks
+*.md under this tree and prunes dot-leading DIRECTORIES only, without asking this
+module. It is a governance-prose lint surface rather than a node-corpus walker,
+so it is out of this predicate's population by design — but that is a fact to
+state, not one to leave a universal silently asserting the opposite of.
 
 FROZEN SEMANTICS
 ----------------
@@ -244,7 +255,7 @@ def frontmatter_end(*, path: Path | None = None, text: str | None = None) -> int
 def is_corpus_path(path: Path, root: Path) -> bool:
     """True when `path` is inside the corpus rooted at `root` — i.e. NO segment of
     its root-relative path begins with a dot. This is the ONE traversal predicate
-    the THREE deploy-tool corpus walkers share, so a file is in the corpus for
+    the FOUR deploy-tool corpus walkers share, so a file is in the corpus for
     all of them or out of it for all of them (the F1 consistency guarantee,
     applied to traversal). The count bounds the claim: see the module docstring
     for the further *.md walker (check-work-hierarchy.py) that is deliberately
