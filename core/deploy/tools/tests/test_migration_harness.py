@@ -26,7 +26,10 @@ that shows the arm can pass:
     --rollback --apply, and none of the three leaves the lock
     (dt_read_error_relative);
   * the project-record walk honors the shared dot-segment predicate: a member's twin
-    under a dot-leading folder is never planned (walker_dot_segment_twin).
+    under a dot-leading folder is never planned (walker_dot_segment_twin);
+  * a rollback acts only on what it reads under its lock: a run that lands between
+    its preview check and its lock makes it refuse (exit 3), and a record edited
+    mid-rollback stops it there, kept (qa02_rollback_rechecks_under_lock).
 
 The CLI keys and clears owner keys only. Creates and initiative-sponsor acts reach
 the engine through its API, as the add-organization tool's do, so those arms build
@@ -651,6 +654,107 @@ def walker_dot_segment_twin(tmp: Path, a: Arm):
     scalars, _ = read_frontmatter(root / visible)
     a.check(KEY not in scalars, "the visible twin's fallback key was not cleared")
     a.check((root / hidden).read_text(encoding="utf-8") == member, "the dot-segment twin changed")
+
+
+def _org_field_run(root: Path, end_date: str) -> dict:
+    """One verified org-field run on _config/org-b.md, through the API."""
+    rel = "_config/org-b.md"
+    sha = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+    act = H.Act("set the end date", (H.Change(rel, "set", "end_date", end_date, "org-field",
+                                              "the engagement ends"),))
+    plan = H.admit(H.Plan(root, "add-organization.py", (act,), (), ((rel, sha),)))
+    return H.apply(plan, plan_digest=H.digest(plan))
+
+
+@arm
+def qa02_rollback_rechecks_under_lock(tmp: Path, a: Arm):
+    """--rollback --apply acts only on what it reads once it holds the lock. (a) A second
+    run that lands between the preview's digest check and the lock is not overwritten:
+    the rollback refuses with exit 3, names the record, changes nothing and leaves no
+    lock, and the second run still verifies. (b) A record edited after the rollback's
+    first restore stops it there, exit 1, the edit kept. (c) Control: with nothing
+    injected the same rollbacks complete."""
+    real_lock, real_restore = H._take_lock, H._restore_from_copy
+
+    # (a) a second harness run between the classification and the lock.
+    rel = "_config/org-b.md"
+    root = build(tmp / "a")
+    first = _org_field_run(root, "2026-12-02")
+    rid = first["run_id"]
+    a.check(first["exit"] == 0 and rid, f"(a) run 1: {first['lines']}")
+    plan = digest_of(H.rollback_preview(root, rid))
+    seen = {}
+
+    def interleaved(root_, run_id, producer):
+        if run_id == rid and "second" not in seen:
+            seen["second"] = _org_field_run(root, "2026-12-03")
+            seen["bytes"], seen["mark"] = (root / rel).read_bytes(), tree_hash(root)
+            seen["journal"] = journal(root, rid)
+        return real_lock(root_, run_id, producer)
+
+    H._take_lock = interleaved
+    try:
+        res = H.rollback(root, rid, plan_digest=plan)
+    finally:
+        H._take_lock = real_lock
+    second = seen.get("second") or {}
+    a.check(second.get("exit") == 0 and second.get("run_id"),
+            f"(a) control: the injected run did not apply: {second.get('lines')}")
+    text = "\n".join(res["lines"])
+    a.check(res["exit"] == 3, f"(a) a rollback over a run that landed before its lock exits "
+                              f"{res['exit']}, not 3: {text}")
+    a.check(rel in text and "the tree moved since the rollback preview" in text
+            and "preview again" in text, f"(a) the refusal does not name the record: {text}")
+    a.check((root / rel).read_bytes() == seen.get("bytes"),
+            "(a) the rollback overwrote the injected run's change")
+    a.check(tree_hash(root) == seen.get("mark"), "(a) the refused rollback changed the tree")
+    a.check(journal(root, rid) == seen.get("journal"), "(a) the refused rollback journalled")
+    a.check(not (root / LOCK).exists(), "(a) the lock is left")
+    if second.get("run_id"):
+        rc, out = run(root, "--verify", second["run_id"])
+        a.check(rc == 0, f"(a) the injected run no longer verifies: {rc}: {out[-400:]}")
+
+    # (b) a record edited after the rollback's first restore.
+    pair = ["_pmo/people/person-a.md", "_pmo/vendors/vendor-a.md"]
+    root = build(tmp / "b")
+    rc, out, rid = apply_cli(root, "--set-key", "org-a", *pair)
+    a.check(rc == 0 and rid, f"(b) run 1: {rc}: {out}")
+    plan = digest_of(H.rollback_preview(root, rid))
+    later = {}
+
+    def restore_then_edit(root_, rel_, run_id):
+        real_restore(root_, rel_, run_id)
+        if not later:
+            other = pair[1] if rel_ == pair[0] else pair[0]
+            path = root / other
+            path.write_bytes(path.read_bytes() + b"a later edit\n")
+            later["rel"], later["bytes"] = other, path.read_bytes()
+
+    H._restore_from_copy = restore_then_edit
+    try:
+        res = H.rollback(root, rid, plan_digest=plan)
+    finally:
+        H._restore_from_copy = real_restore
+    text = "\n".join(res["lines"])
+    a.check(res["exit"] == 1, f"(b) a record edited mid-rollback exits {res['exit']}, not 1: {text}")
+    a.check(f"stopped at {later.get('rel')}" in text and "1 restored and 0 set aside" in text,
+            f"(b) the stop does not name the record and its counts: {text}")
+    a.check(later.get("rel") and (root / later["rel"]).read_bytes() == later["bytes"],
+            "(b) the rollback overwrote the later edit")
+    a.check(not (root / LOCK).exists(), "(b) the lock is left")
+
+    # (c) control: the same two rollbacks, nothing injected.
+    for label, root in (("a", build(tmp / "c1")), ("b", build(tmp / "c2"))):
+        before = tree_hash(root)
+        if label == "a":
+            rid = _org_field_run(root, "2026-12-02")["run_id"]
+        else:
+            _rc, _out, rid = apply_cli(root, "--set-key", "org-a", *pair)
+        res = H.rollback(root, rid, plan_digest=digest_of(H.rollback_preview(root, rid)))
+        after = tree_hash(root)
+        off = [k for k, v in before.items() if after.get(k) != v]
+        a.check(res["exit"] == 0 and not off and not (root / LOCK).exists(),
+                f"(c) control {label}: exit {res['exit']}, not at before state {off}: {res['lines']}")
 
 
 def main() -> int:

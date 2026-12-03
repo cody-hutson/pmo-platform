@@ -85,6 +85,12 @@ ROLLBACK classifies each planned file against its intent:
 "Set aside" renames the file to `.<name>.rolled-back-<run-id>`. Nothing is
 deleted, and folders the run created stay. The terminal `rolled-back` event is
 written only once every planned file reads its before state.
+`--rollback ... --apply` classifies the files again once it holds the lock. If
+that digest differs from the approved one, or a file now reads as a foreign
+edit, it releases the lock, changes nothing, names the files that moved and
+refuses (exit 3): preview again. Each restore and each set-aside first re-reads
+its file, and the rollback stops at a file that no longer reads what that
+classification found (exit 1), leaving the file as found.
 
 OPERATOR ACTS. `--apply` and `--rollback ... --apply` are operator acts. A
 platform session never runs them on a live projects tree
@@ -101,8 +107,8 @@ repository — instance-data-placement-standard.md § Protections).
 
 EXIT (the deploy-tool gate convention, as stamp-node-frontmatter.py states it):
   0 clean · 1 findings (a stop; verify or rollback failed) · 2 usage ·
-  3 gate refused (no or stale digest; lock held; an interrupted run awaits
-  --rollback).
+  3 gate refused (no or stale digest, a rollback's read again under its lock;
+  lock held; an interrupted run awaits --rollback).
 A read or a write the OS refuses is reported by the record's path relative to
 --root (a basename for a path outside it), never an absolute machine path, and
 never with a traceback; each case exits 1. A read refused on --verify, or on
@@ -1667,15 +1673,28 @@ def rollback_preview(root, run_id) -> str:
     return "\n".join(out)
 
 
+_MOVED_UNDER_LOCK = ("it no longer reads what the rollback classified under its lock, so it "
+                     "is left as found")
+
+
 def _perform_rollback(root: Path, run_id: str, intent: dict, actions: list, producer: str) -> tuple:
+    """Each write first re-reads its file: a restore expects the sha the classification
+    read, and a set-aside expects that sha, or the copy's before-sha once the same step
+    has restored it. A file that reads otherwise stops the rollback there."""
     restored, set_aside = [], []
-    for rel, action, _cur in actions:
+    before = {f["path"]: f["before_sha"] for f in _intent_files(intent)}
+    for rel, action, cur in actions:
         try:
             if action in ("restore", "restore+set-aside"):
+                if _sha_file(root / rel) != cur:
+                    raise _RollbackStopped(rel, _MOVED_UNDER_LOCK, restored, set_aside)
                 _restore_from_copy(root, rel, run_id)
                 restored.append(rel)
                 _append(root, "restored", run_id, producer, path=rel, sha=_sha_file(root / rel))
             if action in ("set-aside", "restore+set-aside"):
+                expect = before[rel] if action == "restore+set-aside" else cur
+                if _sha_file(root / rel) != expect:
+                    raise _RollbackStopped(rel, _MOVED_UNDER_LOCK, restored, set_aside)
                 target = _set_aside(root, rel, run_id)
                 set_aside.append(rel)
                 _append(root, "set-aside", run_id, producer, path=rel, to=target)
@@ -1699,8 +1718,9 @@ def _at_before_state(root: Path, intent: dict) -> list:
 
 def rollback(root, run_id, *, plan_digest) -> dict:
     """Whole-file restore from copies, by the ROLLBACK table, gated by the rollback
-    preview's digest. Exit 0 done, 1 refused (a foreign edit) or incomplete, 2 unknown
-    run, 3 gate refused (no or stale digest, lock held)."""
+    preview's digest, which is checked again under the lock. Exit 0 done, 1 refused (a
+    foreign edit) or incomplete, 2 unknown run, 3 gate refused (no or stale digest, or
+    one gone stale before the lock was taken; lock held)."""
     root = Path(root).resolve()
     intent, events = _load_run(root, run_id)
     producer = intent.get("producer", PRODUCER)
@@ -1738,7 +1758,20 @@ def rollback(root, run_id, *, plan_digest) -> dict:
         res["lines"] += res["findings"]
         return res
     try:
-        restored, set_aside = _perform_rollback(root, run_id, intent, actions, producer)
+        # The preview's digest was checked before the lock; another run could have
+        # written in between. Classify again under the lock, and act only on that.
+        now = _classify_rollback(root, run_id, intent)
+        was = {rel: (a, c) for rel, a, c in actions}
+        moved = sorted(rel for rel, a, c in now if a == "foreign" or was.get(rel) != (a, c))
+        if moved or _rollback_digest(run_id, now) != plan_digest:
+            res["exit"] = EXIT_GATE
+            res["findings"].append(
+                f"rollback refused: the tree moved since the rollback preview "
+                f"({', '.join(moved) or 'its planned files'}); preview again with --rollback "
+                f"{run_id}. Nothing was changed")
+            res["lines"] += res["findings"]
+            return res
+        restored, set_aside = _perform_rollback(root, run_id, intent, now, producer)
         res["restored"], res["set_aside"] = restored, set_aside
         off = _at_before_state(root, intent)
         if off:
