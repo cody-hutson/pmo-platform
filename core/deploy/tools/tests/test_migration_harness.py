@@ -29,7 +29,8 @@ that shows the arm can pass:
     under a dot-leading folder is never planned (walker_dot_segment_twin);
   * a rollback acts only on what it reads under its lock: a run that lands between
     its preview check and its lock makes it refuse (exit 3), and a record edited
-    mid-rollback stops it there, kept (qa02_rollback_rechecks_under_lock).
+    mid-rollback, whether it is to be restored or only set aside, stops it there,
+    kept (qa02_rollback_rechecks_under_lock).
 
 The CLI keys and clears owner keys only. Creates and initiative-sponsor acts reach
 the engine through its API, as the add-organization tool's do, so those arms build
@@ -397,12 +398,18 @@ def authority_refusals(tmp: Path, a: Arm):
             f"control: neutral on the terms page: {rc}: {out}")
 
 
-def _create_key_plan(root: Path):
+def _create_key_plan(root: Path, person_first: bool = False):
+    """Create org-c and person-new, and key the Person to org-c. `person_first` orders
+    the creates as add-organization.py does, the operator's Person before the
+    Organization record, so a rollback restores the Person before it sets the
+    Organization record aside."""
     person = "_pmo/people/person-new.md"
     creates = (("_config/org-c.md",
                 b"---\nentity_type: Organization\norganization_id: org-c\nlifecycle_state: active\n"
                 b"relationship: self\nprotection: []\n---\n# Organization C\n"),
                (person, b"---\nentity_type: Person\nperson_id: person-new\n---\n# Person new\n"))
+    if person_first:
+        creates = creates[::-1]
     act = H.Act("key the new Person", (H.Change(person, "set", KEY, "org-c", "owner-key",
                                                 "the operator's own Person in org-c"),))
     return person, creates, H.admit(H.Plan(root, "add-organization.py", (act,), (), (), creates))
@@ -673,7 +680,9 @@ def qa02_rollback_rechecks_under_lock(tmp: Path, a: Arm):
     the rollback refuses with exit 3, names the record, changes nothing and leaves no
     lock, and the second run still verifies. (b) A record edited after the rollback's
     first restore stops it there, exit 1, the edit kept. (c) Control: with nothing
-    injected the same rollbacks complete."""
+    injected the same rollbacks complete. (d) A created record the rollback only sets
+    aside, edited after its first restore, stops it at that record before the
+    set-aside, exit 1, the edit kept in place."""
     real_lock, real_restore = H._take_lock, H._restore_from_copy
 
     # (a) a second harness run between the classification and the lock.
@@ -743,11 +752,50 @@ def qa02_rollback_rechecks_under_lock(tmp: Path, a: Arm):
             "(b) the rollback overwrote the later edit")
     a.check(not (root / LOCK).exists(), "(b) the lock is left")
 
-    # (c) control: the same two rollbacks, nothing injected.
-    for label, root in (("a", build(tmp / "c1")), ("b", build(tmp / "c2"))):
+    # (d) a created record that is only set aside, edited after the first restore.
+    org = "_config/org-c.md"
+    root = build(tmp / "d", people=False)
+    _person, _creates, made = _create_key_plan(root, person_first=True)
+    run1 = H.apply(made, plan_digest=H.digest(made))
+    rid = run1["run_id"]
+    a.check(run1["exit"] == 0 and rid, f"(d) run 1: {run1['lines']}")
+    preview = H.rollback_preview(root, rid)
+    a.check(f"  {org}  set aside as " in preview,
+            f"(d) control: {org} is not a set-aside-only record: {preview}")
+    plan = digest_of(preview)
+    aside = {}
+
+    def restore_then_edit_aside(root_, rel_, run_id):
+        real_restore(root_, rel_, run_id)
+        if not aside:
+            path = root / org
+            path.write_bytes(path.read_bytes() + b"a later edit\n")
+            aside["bytes"] = path.read_bytes()
+
+    H._restore_from_copy = restore_then_edit_aside
+    try:
+        res = H.rollback(root, rid, plan_digest=plan)
+    finally:
+        H._restore_from_copy = real_restore
+    text = "\n".join(res["lines"])
+    a.check(aside, "(d) control: no restore ran before the set-aside, so nothing was edited")
+    a.check(res["exit"] == 1, f"(d) a set-aside record edited mid-rollback exits {res['exit']}, "
+                              f"not 1: {text}")
+    a.check(f"stopped at {org}" in text and "1 restored and 1 set aside" in text,
+            f"(d) the stop does not name the record and its counts: {text}")
+    a.check((root / org).is_file() and (root / org).read_bytes() == aside.get("bytes"),
+            "(d) the rollback set the edited record aside")
+    a.check(not (root / LOCK).exists(), "(d) the lock is left")
+
+    # (c) control: the same three rollbacks, nothing injected.
+    for label, root in (("a", build(tmp / "c1")), ("b", build(tmp / "c2")),
+                        ("d", build(tmp / "c3", people=False))):
         before = tree_hash(root)
         if label == "a":
             rid = _org_field_run(root, "2026-12-02")["run_id"]
+        elif label == "d":
+            _p, _c, made = _create_key_plan(root, person_first=True)
+            rid = H.apply(made, plan_digest=H.digest(made))["run_id"]
         else:
             _rc, _out, rid = apply_cli(root, "--set-key", "org-a", *pair)
         res = H.rollback(root, rid, plan_digest=digest_of(H.rollback_preview(root, rid)))

@@ -107,8 +107,8 @@ repository — instance-data-placement-standard.md § Protections).
 
 EXIT (the deploy-tool gate convention, as stamp-node-frontmatter.py states it):
   0 clean · 1 findings (a stop; verify or rollback failed) · 2 usage ·
-  3 gate refused (no or stale digest, a rollback's read again under its lock;
-  lock held; an interrupted run awaits --rollback).
+  3 gate refused (no or stale digest, including a rollback whose files moved by
+  the time it holds its lock; lock held; an interrupted run awaits --rollback).
 A read or a write the OS refuses is reported by the record's path relative to
 --root (a basename for a path outside it), never an absolute machine path, and
 never with a traceback; each case exits 1. A read refused on --verify, or on
