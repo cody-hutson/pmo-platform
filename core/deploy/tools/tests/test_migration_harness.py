@@ -22,6 +22,9 @@ that shows the arm can pass:
   * a write the OS refuses, on apply and on rollback, names its record relative to
     --root, never an absolute machine path, and exits 1 with no traceback
     (dt_write_error_relative);
+  * so does a read the OS refuses, on --verify, on the --rollback preview and on
+    --rollback --apply, and none of the three leaves the lock
+    (dt_read_error_relative);
   * the project-record walk honors the shared dot-segment predicate: a member's twin
     under a dot-leading folder is never planned (walker_dot_segment_twin).
 
@@ -573,6 +576,56 @@ def dt_write_error_relative(tmp: Path, a: Arm):
         a.check(f"run {rid}" in out and rel in out,
                 f"rollback limb: the message names neither the run nor the record: {out[-400:]}")
         a.check(not (root / LOCK).exists(), "rollback limb: the stopped rollback left the lock held")
+    rc, out = rollback_cli(root, rid)
+    a.check(rc == 0 and (root / rel).read_bytes() == original,
+            f"control: with the mode restored the rollback does not complete: {rc}: {out[-400:]}")
+
+
+def unreadable(path: Path) -> bool:
+    """True when `path` cannot be opened for reading: the mode-000 plant bites. It does
+    not as root, so an arm that plants it checks this rather than passing vacuously."""
+    try:
+        with open(path, "rb"):
+            return False
+    except OSError:
+        return True
+
+
+@arm
+def dt_read_error_relative(tmp: Path, a: Arm):
+    """A read the OS refuses, on --verify, on the --rollback preview and on --rollback
+    --apply, is reported with the record's path relative to --root: no absolute machine
+    path and no traceback, exit 1, and no lock left."""
+    rel = "_pmo/systems/sys-a.md"
+    root = build(tmp)
+    original = (root / rel).read_bytes()
+    rc, out, rid = apply_cli(root, "--set-key", "org-a", rel)
+    a.check(rc == 0 and rid, f"apply exit {rc}: {out}")
+    rc, out = run(root, "--rollback", rid)
+    plan = digest_of(out)
+    a.check(rc == 0 and plan, f"rollback preview exit {rc}: {out}")
+    commands = (("verify", ("--verify", rid)), ("rollback preview", ("--rollback", rid)),
+                ("rollback apply", ("--rollback", rid, "--apply", "--plan", plan)))
+    record = root / rel
+    mode = stat.S_IMODE(record.stat().st_mode)
+    os.chmod(record, 0)
+    results = []
+    try:
+        bites = unreadable(record)
+        if bites:
+            results = [(name, *run(root, *args)) for name, args in commands]
+    finally:
+        os.chmod(record, mode)
+    a.check(bites, "the mode-000 plant does not bite here (root?); nothing is graded")
+    for name, rc, out in results:
+        a.check(rc == 1, f"{name}: a refused read exits {rc}, not 1: {out[-400:]}")
+        a.check(not leaks(out, tmp, TOOLS_DIR),
+                f"{name}: the output names {leaks(out, tmp, TOOLS_DIR)}: {out[-400:]}")
+        a.check(f"run {rid}" in out and rel in out,
+                f"{name}: the message names neither the run nor the record: {out[-400:]}")
+        a.check(not (root / LOCK).exists(), f"{name}: the lock is left")
+    rc, out = run(root, "--verify", rid)
+    a.check(rc == 0, f"control: with the mode restored --verify exits {rc}: {out[-400:]}")
     rc, out = rollback_cli(root, rid)
     a.check(rc == 0 and (root / rel).read_bytes() == original,
             f"control: with the mode restored the rollback does not complete: {rc}: {out[-400:]}")

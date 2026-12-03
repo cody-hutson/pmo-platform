@@ -103,12 +103,18 @@ EXIT (the deploy-tool gate convention, as stamp-node-frontmatter.py states it):
   0 clean · 1 findings (a stop; verify or rollback failed) · 2 usage ·
   3 gate refused (no or stale digest; lock held; an interrupted run awaits
   --rollback).
-A write the OS refuses is reported by the record's path relative to --root (a
-basename for a path outside it), never an absolute machine path, and never with
-a traceback; each case exits 1. Before the write-ahead intent the run stops and
-releases the lock; after it the run is interrupted and leaves the lock; a
-rollback stops at the record it names and releases the lock, and the operator
-runs it again once the cause is corrected.
+A read or a write the OS refuses is reported by the record's path relative to
+--root (a basename for a path outside it), never an absolute machine path, and
+never with a traceback; each case exits 1. A read refused on --verify, or on
+--rollback before it takes the lock, stops the command with nothing changed and
+no lock taken; the operator runs it again once the cause is corrected. If the
+lock cannot be taken the run stops, and a lock file it had already created is
+left: the next run refuses and names it. With the lock held and before the
+write-ahead intent the run stops and releases the lock (if the intent line was
+written before the stop, the next apply reports the run as interrupted and
+--rollback clears it); after the intent the run is interrupted and leaves the
+lock; a rollback stops at the record it names and releases the lock, and the
+operator runs it again once the cause is corrected.
 
 API (load by path: importlib.util.spec_from_file_location). API_VERSION = 1.
   build_key_plan(root, organization_id, records, *, clear=False) -> Plan
@@ -1916,8 +1922,9 @@ def apply(plan: Plan, *, plan_digest) -> dict:
             crashed = True
             raise RunInterrupted(run_id, _error_text(exc, root)) from exc
         if isinstance(exc, OSError):
-            return done(EXIT_FINDINGS, f"run {run_id} stopped before its write-ahead intent: "
-                                       f"{_error_text(exc, root)}; no record was changed")
+            return done(EXIT_FINDINGS, f"run {run_id} stopped: {_error_text(exc, root)}; no "
+                                       f"record was changed. If the next apply reports run "
+                                       f"{run_id} as interrupted, --rollback {run_id} clears it")
         raise
     finally:
         if not crashed:
@@ -1997,19 +2004,29 @@ def main(argv=None) -> int:
             refusal = validate_root(root, "owner-key")
             if refusal:
                 return usage(refusal)
-            if args.verify:
-                res = verify(root, args.verify)
+            try:
+                if args.verify:
+                    res = verify(root, args.verify)
+                    print("\n".join(res["lines"]))
+                    return res["exit"]
+                print(rollback_preview(root, args.rollback))
+                if not args.apply:
+                    return EXIT_CLEAN
+                if not args.plan:
+                    print("rollback refused: --apply needs --plan <digest> from the rollback preview")
+                    return EXIT_GATE
+                res = rollback(root, args.rollback, plan_digest=args.plan)
                 print("\n".join(res["lines"]))
                 return res["exit"]
-            print(rollback_preview(root, args.rollback))
-            if not args.apply:
-                return EXIT_CLEAN
-            if not args.plan:
-                print("rollback refused: --apply needs --plan <digest> from the rollback preview")
-                return EXIT_GATE
-            res = rollback(root, args.rollback, plan_digest=args.plan)
-            print("\n".join(res["lines"]))
-            return res["exit"]
+            except OSError as exc:
+                # A read the OS refuses: a planned record, a copy or the journal, read by
+                # verify or by the rollback's classification before any lock is taken.
+                # The rollback's restores and set-asides report their own errors from
+                # inside rollback(), under its lock, and release it.
+                act, run_id = ("verify", args.verify) if args.verify else ("rollback", args.rollback)
+                print(f"{act} of run {run_id} stopped: {_error_text(exc, root)}. Correct the "
+                      f"cause, then --{act} {run_id} again.", file=sys.stderr)
+                return EXIT_FINDINGS
 
         if args.set_key is not None:
             organization_id, records, clear = args.set_key[0], args.set_key[1:], False
