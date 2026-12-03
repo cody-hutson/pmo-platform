@@ -38,8 +38,9 @@ tool's promises exists to catch, beside a control that shows the arm can pass:
     a Portfolio key that is unresolved, polluted, neutral or conflicting
     (qf02_portfolio_key_unresolved, qf02_portfolio_key_polluted,
     qf02_portfolio_key_neutral, qf02_portfolio_keys_conflicting), a project's own
-    unresolved key (qf02_project_key_unresolved) and a Person's
-    (qf02_person_key_unresolved).
+    unresolved key (qf02_project_key_unresolved), a Person's
+    (qf02_person_key_unresolved) and a shared page's
+    (qf02_shared_page_key_unresolved).
 
 Every tree is a temp copy outside the checkout; the suite adds no fixture file.
 Stdlib-only; Python 3.9 floor. No self-test flag and no top-level placement, both
@@ -288,14 +289,25 @@ def _own_disposition(raw, orgs: set) -> str:
     return "ok" if raw in orgs else "unresolved"
 
 
+def _shared_page(rel: str, scalars: dict) -> bool:
+    """The oracle's own reading of a shared page (contract § 8.4), importing nothing: a
+    file under _pmo/ other than a README.md, carrying no entity_type, project_id or
+    page_type."""
+    parts = rel.split("/")
+    return (len(parts) >= 2 and parts[0] == "_pmo" and parts[-1] != "README.md"
+            and not any((scalars.get(k) or "").strip()
+                        for k in ("entity_type", "project_id", "page_type")))
+
+
 def _list_parity(root: Path, tool_out: str) -> list:
     """The oracle's fourth assertion. The tool's unassigned Portfolio and project entries
     equal the composer's § 8.5 unassigned lists (groups 4 and 5), and its unreadable
     entries equal the § 8.5 owner-key-unreadable list (group 6): a Portfolio entry is one
     `<project> (<disposition>)` per project it names, a project entry is itself. A Person,
-    System or Vendor entry has no § 8.5 counterpart: the oracle's own reading of that
-    record's key must give the same disposition, and every such record whose key it
-    reads as neither ok nor unkeyed must be an entry."""
+    System, Vendor or shared-page entry has no § 8.5 counterpart: the oracle's own reading
+    of that record's key must give the same disposition, and every such record whose key
+    it reads as neither ok nor unkeyed must be an entry, except `neutral` on a shared
+    page, which is readable there."""
     problems = []
     records = _walk(root)
     orgs = _orgs(records)
@@ -333,9 +345,18 @@ def _list_parity(root: Path, tool_out: str) -> list:
     if tool_unreadable != composer[6]:
         problems.append(f"list: the tool's unreadable entries cover {sorted(tool_unreadable)}; the "
                         f"composer's § 8.5 owner-key-unreadable list is {sorted(composer[6])}")
-    want = {rel for rel, s in records.items()
-            if s.get("entity_type") in ("Person", "System", "Vendor") and not in_project_folder(rel)
-            and _own_disposition(s.get(KEY), orgs) not in ("ok", "unkeyed")}
+    want = set()
+    for rel, s in records.items():
+        if in_project_folder(rel):
+            continue
+        if s.get("entity_type") in ("Person", "System", "Vendor"):
+            readable = ("ok", "unkeyed")
+        elif _shared_page(rel, s):
+            readable = ("ok", "unkeyed", "neutral")
+        else:
+            continue
+        if _own_disposition(s.get(KEY), orgs) not in readable:
+            want.add(rel)
     if not want <= shared_entries:
         problems.append(f"list: the tool does not report the unreadable key of "
                         f"{sorted(want - shared_entries)}")
@@ -1125,6 +1146,28 @@ def qf02_person_key_unresolved(tmp: Path) -> list:
     expect(p, "1 owner key(s) cannot be read" in aout,
            f"the post-apply line does not report the key: {aout[-300:]}")
     p += _list_parity(root, out)
+    return p
+
+
+@arm
+def qf02_shared_page_key_unresolved(tmp: Path) -> list:
+    """A shared page whose key names no Organization record: reported on its own line,
+    exit 1, and required by the oracle's list parity, which fails the same report with
+    that line taken out. `neutral` on a shared page stays readable (ac3_stop_clears)."""
+    page = "_pmo/terms.md"
+    p, root, rc, out, arc, aout = _qf02(
+        tmp, {page: f"---\ntitle: Terms\n{KEY}: org-zzz\n---\n# Terms\n"}, {PORT_ALPHA: "org-a"})
+    expect(p, rc == 1 and arc == 1 and LIST_NONE in out,
+           f"preview {rc}, apply {arc}: {out[-400:]} {aout[-200:]}")
+    _one_unreadable(p, out, ("shared-page", "", "unresolved", []))
+    line = f"  ! {page} (shared-page) key is unresolved"
+    expect(p, line in out.splitlines(), f"{page} is not named on its own line: {out[-400:]}")
+    expect(p, "1 owner key(s) cannot be read" in aout,
+           f"the post-apply line does not report the key: {aout[-300:]}")
+    p += _list_parity(root, out)
+    without = "\n".join(x for x in out.splitlines() if x != line)
+    expect(p, any(page in s for s in _list_parity(root, without)),
+           "sensitivity: list parity passes a report that leaves the shared page out")
     return p
 
 
