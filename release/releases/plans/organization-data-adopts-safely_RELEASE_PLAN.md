@@ -381,6 +381,8 @@ Lint record, from `release/tools/verify-release-plan.sh --ciac-lint` on this pla
 
 ### Per-Issue Verification
 
+`ac_baseline: { #9283: 4, #9284: 6, #9285: 6, read_at: d6194905f }`
+
 | Issue | AC | Verification Method | Expected Result |
 |---|---|---|---|
 | #9283 | AC-1 | `grep -c -F "ADR-245-organization-boundary.md" core/standards/portfolio-writeback-contract.md` at least 1 [READER-GRADED — the § 8 section states as current state that the composer applies the organization tier, cites Decision items 3 and 7 and § 3.0d by path, and names no milestone, release or until-clause; the design's section probe reads `False True True True`] | 1 or more (baseline 0) |

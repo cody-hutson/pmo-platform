@@ -259,7 +259,7 @@ The composer takes no organization flag. A portfolio belongs to exactly one orga
 
 The composer never falls back to another organization: a run whose S names none serves none. When O is closed or archived, no project is composed.
 
-A project's organization is that of its Portfolio record, in any state; when that record carries no key, its own key; a carried key decides, and an unreadable one excludes the project as owner key unreadable. Within the portfolio tier's output (§7.2):
+A project's organization is that of its Portfolio record, in any state; when that record carries no key, its own key; a carried key decides, and an unreadable key excludes the project as owner key unreadable. Within the portfolio tier's output (§7.2):
 
 | The project's organization | In the output | Listed to the operator as |
 |---|---|---|
