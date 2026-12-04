@@ -905,7 +905,7 @@ This extends the **owning-agent matrix** in [`project-entity-model.md` §6](../d
 | Meeting | `file-router` | `ppm-agent` | `meeting_date`,`attendee_person_ids` → `ppm-agent` (decision-package trace) |
 | Resource | `delivery-engine` | `delivery-engine` | `allocation_pct`,`period_*` → `weekly-status-rollup` |
 | Artifact | `artifact-generator` | `ppm-agent` (route `file-router`) | `artifact_type`,`domain` → all PMO skills |
-| Person | `project-initiator` / `file-router` | `ppm-agent` | `person_id`,`full_name`,`primary_role` → all PMO skills (the identity anchor) |
+| Person | `project-initiator` / `file-router` / add-organization tool (the operator's own Person in each organization only; supplies `full_name`,`person_id`,`primary_role` and leaves `owner_org_id` to the migration harness) | `ppm-agent` | `person_id`,`full_name`,`primary_role` → all PMO skills (the identity anchor) |
 | System | `ppm-agent` | `ppm-agent` | `system_name`,`lifecycle_state` → `pmo-technical-analyst` |
 | Vendor | `ppm-agent` | `ppm-agent` | `vendor_name`,`primary_contact_person_id` → `change-management` |
 | Portfolio | `weekly-status-rollup` | `weekly-status-rollup` | `portfolio_name`,`portfolio_owner` → `ppm-agent`. **`portfolio_owner` is now a `ref→Person.person_id` (ADR-040) — ppm-agent's `portfolio_owner` read must resolve ref-or-`portfolio_owner_external`-fallback (additive-compat regression, PR-1).** |
@@ -916,6 +916,8 @@ This extends the **owning-agent matrix** in [`project-entity-model.md` §6](../d
 | Work Item | `intake-desk` (supplies `work_item_type`,`parent_ref` — both `✅`) | `delivery-engine` | `work_item_type`,`parent_ref`,`lifecycle_state` → `ppm-agent`, `daily-status`, `weekly-status-rollup` (container rollup from work-item children) |
 | Finding | `build-reviewer` / `pmo-qa-auditor` / `pmo-technical-analyst` (supply `finding_title`,`project_id`,`severity`,`source_skill` — all `✅`) | `pmo-qa-lead` | `severity`,`root_cause`,`resolution`,`lifecycle_state` → `implementation-planner`, `pmo-software-engineer`, `ppm-agent` |
 | Organization | add-organization tool (`organization-data-adopts-safely`; supplies `organization_name`,`organization_id`,`relationship`,`operator_person_id` — all `✅` — and `protection`, at least one entry for an `employer` or `client`) | migration harness (`organization-data-adopts-safely`; writes as automation — `entity-field-lifecycle-matrix.md` §2) | `organization_id`,`lifecycle_state`,`owned_paths` → per-run and per-payload organization resolution; `protection` → protection generation (both delivered by later milestones; no field-level reader in this release) |
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the Person creator cell: the add-organization tool creates one Person in each organization: the operator's own (ADR-245 Decision item 5 — one operator Person per organization, never linked; operator identity stays in the workspace-owner parameter). It writes that Person unkeyed, then the Organization record whose `operator_person_id` names it, and the migration harness then keys the Person: the bootstrap order stated in `core/schemas/entity-field-schemas.md` § 4 (its coverage-assertion note), to which ADR-245's Consequences defer. Every other Person is created as before. Authorization: this milestone's Stage 9 GO.
 
 ## 6. Worked Examples + Validation Trace
 

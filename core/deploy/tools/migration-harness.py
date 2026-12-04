@@ -1,0 +1,2598 @@
+#!/usr/bin/env python3
+# selftest-runner: macos
+"""migration-harness.py — the migration harness: the one writer of organization
+ownership in the operations tree. Previews, applies, verifies and rolls back a
+change to live records, and refuses every write its authority table does not name.
+
+AUTHORITY (core/schemas/entity-field-lifecycle-matrix.md; writes as automation
+under CW-BASE § 3.1, every journal event carrying `writer: migration harness`).
+Every row admits the operator tree as its root class (validate_root):
+  owner-key   CW-7   owner_org_id per entity schema § 3.0d. SET on an unkeyed
+                     ADOPTER_TYPES record or a Project fallback, or on a shared
+                     page (`neutral` there only). CLEAR only where org(record) is
+                     unchanged. Keying a Portfolio clears its members' same-chain-
+                     head fallbacks in the same act and STOPS on a member naming
+                     another organization. A key naming another chain head is a
+                     move: refused. No key on a project's 01-08 files.
+  org-field   §6.20  ORG_FIELDS_HARNESS as whole top-level blocks;
+                     ORG_FIELDS_LOCKED refused; a `protection` write that leaves
+                     an employer or client organization with no entry refused
+                     (V-ORG-08); transition cells: the producer's.
+  initiative-sponsor  CW-9  on a Strategic Initiative whose lifecycle_state is
+                     `proposed` or `active`, with `sponsor` set and
+                     `sponsor_external` empty, when two or more organizations hold
+                     after the plan: one act that clears `sponsor` and sets
+                     `sponsor_external` to producer-supplied text. Any other
+                     state, either half alone, or fewer organizations: refused.
+  create      § 5 / § 6 creator cells; protocol § 3.9. A declared create,
+                     admitted only as (add-organization.py, Organization,
+                     _config/<organization_id>.md) or (add-organization.py,
+                     Person, _pmo/people/<person_id>.md). entity_type exact; the
+                     id field (organization_id, person_id) equals the filename
+                     stem; no owner_org_id, sponsor or sponsor_external in the
+                     body. Keys arrive only as owner-key Changes.
+  anchor      CW-8   refused (no producer here performs the two-act move).
+Every other field, record class, file or producer: refused.
+
+RUN. A plan (acts of Changes, plus declared creates) is previewed by default and
+writes nothing; the preview ends with `plan digest: <sha256>`. The digest is
+computed over root-relative POSIX paths, sorted, with the root itself excluded.
+`--apply --plan <digest>` then, in this order:
+  1. recomputes the plan and refuses (exit 3) unless the digest matches;
+  2. then takes the lock (_config/.migration-harness.lock, O_CREAT|O_EXCL, never
+     auto-stolen) and, under it, re-hashes every consulted path and every change
+     target, and checks that no declared create's path exists (exit 3 on any
+     mismatch);
+  3. appends a write-ahead, fsynced `intent` to
+     _config/.migration-harness-journal.jsonl. It holds each planned file's
+     before-sha and expected after-sha, each declared create, the population
+     snapshot (size, mtime_ns, inode and sha256 per file), and `agent_session`,
+     true when the CLAUDECODE environment variable is set;
+  4. creates any missing parent folder (journaled `dir-created`);
+  5. writes each declared create in plan order, through a temp file and
+     os.replace() (journaled `created`, with its sha);
+  6. changes files one path at a time, every edit to a path grouped into one
+     copy, one temp file and one replace. It copies the file beside itself as
+     `.<name>.pre-migration-<run-id>` (a file created in step 5 is copied as
+     created), writes a same-directory temp named with TEMP_PREFIX, copies the
+     mode, asserts the copy's sha equals the planned before-sha, and
+     os.replace()s it (journaled `changed`).
+Then it verifies:
+  V1  each planned file equals its copy plus that path's planned edits, and
+      _frontmatter.read_frontmatter returns the planned value for each planned
+      field and the copy's value for every other top-level key;
+      frontmatter_end moves only by the planned line delta;
+  V2  no file outside the plan changed and no file appeared beyond the declared
+      creates. Paths whose (size, mtime_ns, inode) are unchanged keep their
+      recorded sha; the sha stays authoritative. OS metadata (.DS_Store, ._*),
+      the harness's own files and its temps are not in the population;
+  V3  the copies are intact.
+A V1 or V3 failure restores the run's own files (ROLLBACK below), journals
+`verify-failed` and exits 1. A V2-only failure exits 1, keeps the run applied,
+journals `verify-failed` with `kept: true` and the foreign paths, and names them.
+The copy idiom is repair-warn-log-escapes.py's, keyed by run id.
+
+ROLLBACK classifies each planned file against its intent:
+  a changed file at its after-sha              -> restore it from its copy
+  a changed file at its before-sha             -> nothing to do
+  a created file that is absent                -> nothing to do
+  a created file at its created sha            -> set it aside
+  a created file also changed in the run,
+    at its after-sha                           -> restore the created bytes,
+                                                  then set it aside
+  anything else                                -> a foreign edit: the whole
+                                                  rollback refuses (exit 1)
+"Set aside" renames the file to `.<name>.rolled-back-<run-id>`. Nothing is
+deleted, and folders the run created stay. The terminal `rolled-back` event is
+written only once every planned file reads its before state.
+`--rollback ... --apply` classifies the files again once it holds the lock. If
+that digest differs from the approved one, or a file now reads as a foreign
+edit, it releases the lock, changes nothing, names the files that moved and
+refuses (exit 3): preview again. Each restore and each set-aside first re-reads
+its file, and the rollback stops at a file that no longer reads what that
+classification found (exit 1), leaving the file as found.
+
+OPERATOR ACTS. `--apply` and `--rollback ... --apply` are operator acts. A
+platform session never runs them on a live projects tree
+(core/rules/operations-bridge.md, rules 1-2).
+
+The lock excludes only a second harness run. Agents and Cowork take no lock; the
+behavioural convention in core/disciplines/concurrency-safeguards.md keeps them
+out of the tree during a run, and V2 reports a breach.
+
+ROOT. --root is the projects root and has no default. Refused (exit 2): a root
+with no _config/ folder, and a root inside the platform repository's work tree
+or any of its linked worktrees (Operator PMO content is never admitted to a
+repository — instance-data-placement-standard.md § Protections).
+
+EXIT (the deploy-tool gate convention, as stamp-node-frontmatter.py states it):
+  0 clean · 1 findings (a stop; verify or rollback failed) · 2 usage ·
+  3 gate refused (no or stale digest, including a rollback whose files moved by
+  the time it holds its lock; lock held; an interrupted run awaits --rollback).
+A read or a write the OS refuses is reported by the record's path relative to
+--root (a basename for a path outside it), never an absolute machine path, and
+never with a traceback; each case exits 1. A read refused on --verify, or on
+--rollback before it takes the lock, stops the command with nothing changed and
+no lock taken; the operator runs it again once the cause is corrected. If the
+lock cannot be taken the run stops, and a lock file it had already created is
+left: the next run refuses and names it. With the lock held and before the
+write-ahead intent the run stops and releases the lock (if the intent line was
+written before the stop, the next apply reports the run as interrupted and
+--rollback clears it); after the intent the run is interrupted and leaves the
+lock; a rollback stops at the record it names and releases the lock, and the
+operator runs it again once the cause is corrected.
+
+API (load by path: importlib.util.spec_from_file_location). API_VERSION = 1.
+  build_key_plan(root, organization_id, records, *, clear=False) -> Plan
+  admit(plan) -> Plan            # authority table; refusals become stops
+  preview(plan) -> str           # last line: "plan digest: <64 hex>"
+  digest(plan) -> str
+  apply(plan, *, plan_digest) -> dict   # run_id, verified, rolled_back, findings
+  verify(root, run_id) -> dict
+  rollback_preview(root, run_id) -> str  # ends "plan digest: <64 hex>"
+  rollback(root, run_id, *, plan_digest) -> dict  # whole-file restore from copies
+  chain_head(root, organization_id) -> Optional[str]
+                                 # the composer's organization_heads(), loaded by
+                                 # path; a composer configuration error is a stop
+  validate_root(root, write_class) -> Optional[str]   # refusal reason, or None
+  in_platform_repository(path) -> bool   # the ROOT rule's repository test
+  eligible(root, rel_path) -> Optional[str]
+                                 # "Person" | "System" | "Vendor" | "Portfolio" |
+                                 # "Project" | "shared-page" | None
+
+Stdlib only; Python 3.9 floor. Frontmatter is read only through _frontmatter.py.
+"""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import secrets
+import shutil
+import stat
+import sys
+import tempfile
+from pathlib import Path
+from typing import Optional, Tuple, Union
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _frontmatter import frontmatter_end, is_corpus_path, read_frontmatter  # noqa: E402
+
+API_VERSION = 1
+WRITER = "migration harness"
+LOCK_NAME = ".migration-harness.lock"
+JOURNAL_NAME = ".migration-harness-journal.jsonl"
+COPY_INFIX = ".pre-migration-"
+KEY = "owner_org_id"
+ADOPTER_TYPES = ("Person", "System", "Vendor", "Portfolio")
+ORG_TYPE = "Organization"
+ORG_FIELDS_HARNESS = ("organization_name", "relationship", "end_date", "owned_paths",
+                      "protection", "policy", "lifecycle_state")
+ORG_FIELDS_LOCKED = ("organization_id", "operator_person_id", "start_date")
+WRITE_CLASSES = ("owner-key", "org-field", "initiative-sponsor", "create", "anchor")   # "anchor" is always refused
+INITIATIVE_TYPE = "Strategic Initiative"
+INITIATIVE_OPEN_STATES = ("proposed", "active")
+CREATE_PRODUCER = "add-organization.py"
+ROOT_CLASS = {"owner-key": "operator-tree", "org-field": "operator-tree",
+              "initiative-sponsor": "operator-tree", "create": "operator-tree"}
+TEMP_PREFIX = ".migration-harness-"
+OS_METADATA = (".DS_Store",)          # plus every name that begins "._"
+
+# --------------------------------------------------------------------------- #
+# Internal constants (not part of the API).
+# --------------------------------------------------------------------------- #
+
+PRODUCER = "migration-harness.py"      # this tool's producer name (the owner-key CLI)
+SET_ASIDE_INFIX = ".rolled-back-"
+CONFIG_DIR = "_config"
+SHARED_DIR = "_pmo"
+PROJECT_RECORD = "PROJECT.md"
+NEUTRAL = "neutral"
+EMPLOYER_OR_CLIENT = ("employer", "client")
+TERMINAL_EVENTS = ("verified", "rolled-back", "verify-failed")
+CREATE_ROWS = {
+    # entity_type: (id field, the one admitted path pattern (group 1 is the stem), as read)
+    "Organization": ("organization_id", re.compile(r"^_config/([^/]+)\.md$"),
+                     "_config/<organization_id>.md"),
+    "Person": ("person_id", re.compile(r"^_pmo/people/([^/]+)\.md$"),
+               "_pmo/people/<person_id>.md"),
+}
+CREATE_FORBIDDEN_KEYS = (KEY, "sponsor", "sponsor_external")
+SPONSOR = "sponsor"
+SPONSOR_EXTERNAL = "sponsor_external"
+
+EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE, EXIT_GATE = 0, 1, 2, 3
+
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_PROJECT_FOLDER_RE = re.compile(r"^0[1-8]-")
+_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+_RUN_ID_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$")
+
+
+# --------------------------------------------------------------------------- #
+# Plan types (API).
+# --------------------------------------------------------------------------- #
+
+@dataclasses.dataclass(frozen=True)
+class Change:
+    path: str                                   # POSIX, relative to the run root
+    op: str                                     # "set" | "clear"
+    field: str                                  # a top-level frontmatter key
+    value: Union[None, str, Tuple[str, ...]]    # scalar, or block lines; None for clear
+    write_class: str                            # one of WRITE_CLASSES
+    reason: str                                 # one line; previewed and journalled
+
+
+@dataclasses.dataclass(frozen=True)
+class Act:
+    name: str
+    changes: Tuple[Change, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class Plan:
+    root: Path
+    producer: str                               # this tool's or the caller's basename
+    acts: Tuple[Act, ...]
+    stops: Tuple[str, ...]                      # non-empty: never applies (exit 1)
+    consulted: Tuple[Tuple[str, str], ...]      # (path, sha256) that decided the plan
+    creates: Tuple[Tuple[str, bytes], ...] = ()   # (path relative to root, full file bytes), in plan order
+
+
+# --------------------------------------------------------------------------- #
+# Errors.
+# --------------------------------------------------------------------------- #
+
+class HarnessStop(Exception):
+    """A stop: the plan never applies (exit 1). Also raised by chain_head() when the
+    composer refuses the Organization records."""
+
+
+class WriterRefusal(HarnessStop):
+    """The block writer cannot place an edit safely; the plan stops."""
+
+
+class UsageError(Exception):
+    """A usage error (exit 2): bad arguments, a refused root, an unknown run id."""
+
+
+class RunInterrupted(Exception):
+    """A run stopped after its write-ahead intent; it awaits --rollback."""
+
+    def __init__(self, run_id: str, message: str):
+        super().__init__(message)
+        self.run_id = run_id
+
+
+class _SimulatedCrash(BaseException):
+    """Self-test only: models a process that dies mid-run (the lock stays)."""
+
+
+# Self-test fault points. Production code never sets them.
+_FAULT = {"after_files": None, "before_replace": False, "before_verify": None}
+
+
+# --------------------------------------------------------------------------- #
+# Small helpers.
+# --------------------------------------------------------------------------- #
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha_file(path: Path) -> Optional[str]:
+    try:
+        with open(path, "rb") as fh:
+            return _sha(fh.read())
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+        return None
+
+
+def _now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _new_run_id() -> str:
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"{stamp}-{secrets.token_hex(3)}"
+
+
+def _umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+def _rel_refusal(rel: str) -> Optional[str]:
+    """Why `rel` is not a clean root-relative POSIX path, or None."""
+    if not isinstance(rel, str) or not rel:
+        return f"{rel!r} is not a path"
+    if rel.startswith("/") or "\\" in rel:
+        return f"{rel}: a record path is relative to --root, POSIX form"
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return f"{rel}: empty, '.' and '..' segments are not admitted"
+    return None
+
+
+def _in_project_folder(rel: str) -> bool:
+    """A file under a project's 01-08 folders (any directory segment `0N-…`)."""
+    return any(_PROJECT_FOLDER_RE.match(p) for p in rel.split("/")[:-1])
+
+
+def _read_fm_data(data: bytes) -> tuple:
+    """read_frontmatter over bytes that are not on disk yet (a declared create, or a
+    file's expected content): written to a private temp file and read there, so every
+    frontmatter read goes through _frontmatter.py."""
+    fd, tmp = tempfile.mkstemp(prefix="migration-harness-read-", suffix=".md")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        return read_frontmatter(Path(tmp))
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+
+
+def _value_lines(value) -> list:
+    return list(value) if isinstance(value, tuple) else [value]
+
+
+# --------------------------------------------------------------------------- #
+# The composer, loaded by path (W1's module-level functions; one chain-head rule).
+# --------------------------------------------------------------------------- #
+
+_COMPOSER = None
+_COMPOSER_MODULE_NAME = "_migration_harness_compose_portfolio"
+
+
+def _composer():
+    """compose-portfolio.py, loaded once by path. The module is registered in
+    sys.modules before exec_module, as importlib requires for a module whose
+    classes resolve string annotations through their own module."""
+    global _COMPOSER
+    if _COMPOSER is None:
+        path = Path(__file__).resolve().parent / "compose-portfolio.py"
+        spec = importlib.util.spec_from_file_location(_COMPOSER_MODULE_NAME, path)
+        if spec is None or spec.loader is None:
+            raise HarnessStop(f"cannot load the composer at {path.name}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[_COMPOSER_MODULE_NAME] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(_COMPOSER_MODULE_NAME, None)
+            raise
+        _COMPOSER = module
+    return _COMPOSER
+
+
+def _organizations(root: Path) -> tuple:
+    """(orgs, heads) from the composer. A composer configuration error is a stop."""
+    cp = _composer()
+    try:
+        orgs = cp.discover_organization_records(root)
+        heads = cp.organization_heads(orgs)
+    except cp.PortfolioScopeError as exc:
+        raise HarnessStop(f"the composer refuses the Organization records: {exc}")
+    return orgs, heads
+
+
+def _portfolios(root: Path) -> list:
+    cp = _composer()
+    try:
+        return cp.discover_portfolio_records(root)
+    except cp.PortfolioScopeError as exc:
+        raise HarnessStop(f"the composer refuses the Portfolio records: {exc}")
+
+
+def chain_head(root, organization_id) -> Optional[str]:
+    """The chain head of `organization_id`, by the composer's organization_heads();
+    None when no Organization record carries it. Raises HarnessStop (a stop, exit 1)
+    on a composer configuration error. No chain rule of its own."""
+    _orgs, heads = _organizations(Path(root).resolve())
+    return heads.get(organization_id)
+
+
+# --------------------------------------------------------------------------- #
+# Root rule (API).
+# --------------------------------------------------------------------------- #
+
+def _repository_roots() -> list:
+    """The platform repository's work tree and every linked worktree. The repository
+    is the one holding this file: found by its `.git` (a folder, or a worktree's
+    `gitdir:` file), else — an install with no git metadata — the tree this file sits
+    in (core/deploy/tools -> its root)."""
+    here = Path(__file__).resolve().parent
+    top = None
+    for cand in (here,) + tuple(here.parents):
+        if (cand / ".git").exists():
+            top = cand
+            break
+    if top is None:
+        return [here.parents[2]]
+    roots = [top]
+    git = top / ".git"
+    common = None
+    if git.is_dir():
+        common = git
+    else:
+        try:
+            text = git.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            text = ""
+        m = re.match(r"gitdir:\s*(.+)$", text)
+        if m:
+            gitdir = Path(m.group(1).strip())
+            if not gitdir.is_absolute():
+                gitdir = top / gitdir
+            gitdir = gitdir.resolve()
+            commondir = gitdir / "commondir"
+            if commondir.is_file():
+                common = (gitdir / commondir.read_text(encoding="utf-8").strip()).resolve()
+            else:
+                common = gitdir.parent.parent
+    if common is not None:
+        if common.name == ".git":
+            roots.append(common.parent)
+        worktrees = common / "worktrees"
+        if worktrees.is_dir():
+            for entry in sorted(worktrees.iterdir()):
+                pointer = entry / "gitdir"
+                if pointer.is_file():
+                    target = Path(pointer.read_text(encoding="utf-8").strip())
+                    roots.append(target.parent if target.name == ".git" else target)
+    out = []
+    for r in roots:
+        r = r.resolve()
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def in_platform_repository(path) -> bool:
+    """True when the resolved `path` is inside the platform repository's work tree
+    or any of its linked worktrees (the ROOT rule's repository limb)."""
+    p = Path(path).resolve()
+    return any(p == r or r in p.parents for r in _repository_roots())
+
+
+def validate_root(root, write_class) -> Optional[str]:
+    """The refusal reason for running `write_class` against `root`, or None. Reads
+    ROOT_CLASS[write_class]; a class with no entry (the refused `anchor`, or an unknown
+    class) is refused. For the operator tree: a root inside the platform repository is
+    refused, and so is a root with no _config/ folder. The two tests are independent."""
+    cls = ROOT_CLASS.get(write_class)
+    if cls is None:
+        return f"write class {write_class!r} names no root class: refused"
+    if cls != "operator-tree":
+        return f"root class {cls!r} is not one this harness knows: refused"
+    r = Path(root).resolve()
+    if in_platform_repository(r):
+        return ("--root is inside the platform repository's work tree or one of its "
+                "worktrees: operator records are never admitted to a repository "
+                "(instance-data-placement-standard.md § Protections)")
+    if not (r / CONFIG_DIR).is_dir():
+        return f"--root has no {CONFIG_DIR}/ folder, so it is not a projects root"
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# Record classes.
+# --------------------------------------------------------------------------- #
+
+def _classify(rel: str, scalars: dict, status: str) -> Optional[str]:
+    """The owner-key row's SET class for a record, from its frontmatter; no rule of
+    its own for shared records (the composer's shared_record_class decides)."""
+    if status == "no-file" or _in_project_folder(rel):
+        return None
+    et = scalars.get("entity_type") if status == "ok" else None
+    if et in ADOPTER_TYPES:
+        return et
+    parts = rel.split("/")
+    if len(parts) >= 2 and parts[-1] == PROJECT_RECORD and parts[0] not in (CONFIG_DIR, SHARED_DIR):
+        return "Project"
+    return _composer().shared_record_class(rel, scalars, status)
+
+
+def eligible(root, rel_path) -> Optional[str]:
+    """The class the owner-key row admits for SET: "Person" | "System" | "Vendor" |
+    "Portfolio" | "Project" | "shared-page", or None."""
+    scalars, status = read_frontmatter(Path(root) / rel_path)
+    return _classify(rel_path, scalars, status)
+
+
+class _View:
+    """The tree as a plan sees it: declared creates first, then disk. Every disk read
+    is recorded as consulted, so the digest binds what decided the plan."""
+
+    def __init__(self, root: Path, creates=()):
+        self.root = root
+        self.creates = {p: b for p, b in creates}
+        self.consulted = {}
+        self._fm = {}
+
+    def consult(self, rel: str) -> None:
+        if rel in self.creates:
+            return
+        sha = _sha_file(self.root / rel)
+        if sha is not None:
+            self.consulted[rel] = sha
+
+    def data(self, rel: str) -> Optional[bytes]:
+        if rel in self.creates:
+            return self.creates[rel]
+        try:
+            data = (self.root / rel).read_bytes()
+        except OSError:
+            return None
+        self.consulted[rel] = _sha(data)
+        return data
+
+    def frontmatter(self, rel: str) -> tuple:
+        if rel not in self._fm:
+            data = self.data(rel)
+            self._fm[rel] = ({}, "no-file") if data is None else _read_fm_data(data)
+        return self._fm[rel]
+
+    def key(self, rel: str) -> Optional[str]:
+        scalars, status = self.frontmatter(rel)
+        if status != "ok":
+            return None
+        return (scalars.get(KEY) or "").strip() or None
+
+    def classify(self, rel: str) -> Optional[str]:
+        scalars, status = self.frontmatter(rel)
+        return _classify(rel, scalars, status)
+
+    def consulted_tuple(self) -> tuple:
+        return tuple(sorted(self.consulted.items()))
+
+
+def _project_records(root: Path) -> list:
+    out = []
+    for p in sorted(root.rglob(PROJECT_RECORD)):
+        if not p.is_file() or not is_corpus_path(p, root):
+            continue
+        rel = p.relative_to(root).as_posix()
+        parts = rel.split("/")
+        if len(parts) >= 2 and parts[0] not in (CONFIG_DIR, SHARED_DIR) and not _in_project_folder(rel):
+            out.append(rel)
+    return out
+
+
+def _portfolio_of(view: _View, project_rel: str, portfolios: list) -> Optional[str]:
+    """A project's portfolio, by the composer's membership: its `portfolio_id`; with
+    none, the one active portfolio when exactly one is active."""
+    scalars, status = view.frontmatter(project_rel)
+    pid = (scalars.get("portfolio_id") or "").strip() if status == "ok" else ""
+    if pid:
+        return pid
+    active = sorted({p for _r, p, st in portfolios if st == "active"})
+    return active[0] if len(active) == 1 else None
+
+
+# --------------------------------------------------------------------------- #
+# The block writer (bytes end to end, so CRLF survives).
+# --------------------------------------------------------------------------- #
+
+def _lines(data: bytes) -> list:
+    lines = data.splitlines(keepends=True)
+    text = data.decode("utf-8", errors="replace")
+    if len(text.splitlines()) != len(lines):
+        raise WriterRefusal("the file holds a line separator other than LF, CRLF or CR, "
+                            "which the shared reader and the writer would number differently")
+    return lines
+
+
+def _eol(lines: list) -> bytes:
+    return b"\r\n" if lines and lines[0].endswith(b"\r\n") else b"\n"
+
+
+def _body(line: bytes) -> bytes:
+    return line.rstrip(b"\r\n")
+
+
+def _fence(lines: list) -> Optional[int]:
+    """The closing fence's index; None when the file has no frontmatter. Raises on an
+    unclosed block. Cross-checked against _frontmatter.frontmatter_end."""
+    if not lines or _body(lines[0]).strip() != b"---":
+        return None
+    for i in range(1, len(lines)):
+        if _body(lines[i]).strip() == b"---":
+            text = b"".join(lines).decode("utf-8", errors="replace")
+            if frontmatter_end(text=text) != i:
+                raise WriterRefusal("the frontmatter fence reads differently to the shared reader")
+            return i
+    raise WriterRefusal("the frontmatter block is not closed")
+
+
+def _is_key_line(line: bytes, field: str) -> bool:
+    body = _body(line)
+    if not body or body[:1] in (b" ", b"\t") or b":" not in body:
+        return False
+    return body.split(b":", 1)[0].strip() == field.encode("utf-8")
+
+
+def _extent(lines: list, close: int, field: str) -> Optional[tuple]:
+    """[start, end) of `field`'s key line and its continuation inside the block: its
+    indented lines and, under a key with no inline value, a list written at column 0.
+    A blank line belongs to the block only when a continuation line follows it."""
+    hits = [i for i in range(1, close) if _is_key_line(lines[i], field)]
+    if len(hits) > 1:
+        raise WriterRefusal(f"the key {field!r} appears {len(hits)} times at the top level")
+    if not hits:
+        return None
+    start = hits[0]
+    inline = _body(lines[start]).split(b":", 1)[1].strip()
+
+    def continuation(body: bytes) -> bool:
+        if body[:1] in (b" ", b"\t") and body.strip():
+            return True
+        return not inline and body.startswith(b"-")
+
+    end = start + 1
+    while end < close:
+        body = _body(lines[end])
+        if not body.strip():
+            nxt = end + 1
+            while nxt < close and not _body(lines[nxt]).strip():
+                nxt += 1
+            if nxt < close and continuation(_body(lines[nxt])):
+                end = nxt
+                continue
+            break
+        if not continuation(body):
+            break
+        end += 1
+    return start, end
+
+
+def _check_value(field: str, op: str, value) -> None:
+    if op == "clear":
+        if value is not None:
+            raise WriterRefusal(f"a clear of {field!r} carries a value")
+        return
+    if op != "set":
+        raise WriterRefusal(f"op {op!r} is not set or clear")
+    if isinstance(value, tuple):
+        if not value:
+            raise WriterRefusal(f"an empty block for {field!r}: write the scalar '[]' instead")
+        for line in value:
+            if not isinstance(line, str) or not line.strip():
+                raise WriterRefusal(f"a block line of {field!r} is empty or not text")
+            if not (line[:1].isspace() or line.startswith("-")):
+                raise WriterRefusal(f"a block line of {field!r} is neither indented nor a list item")
+    elif isinstance(value, str):
+        if not value or value != value.strip():
+            raise WriterRefusal(f"the value of {field!r} is empty or padded")
+    else:
+        raise WriterRefusal(f"the value of {field!r} is neither text nor block lines")
+    for line in _value_lines(value):
+        if "#" in line:
+            raise WriterRefusal(f"the value of {field!r} contains '#', which the shared reader "
+                                "keeps as content")
+        if "\r" in line or "\n" in line:
+            raise WriterRefusal(f"the value of {field!r} contains a line break")
+
+
+def _set_lines(field: str, value, eol: bytes) -> list:
+    if isinstance(value, tuple):
+        return [f"{field}:".encode("utf-8") + eol] + [line.encode("utf-8") + eol for line in value]
+    return [f"{field}: {value}".encode("utf-8") + eol]
+
+
+def _write_block(data: bytes, field: str, op: str, value) -> bytes:
+    """One edit: set `field` (a bare scalar, or `field:` plus block lines) or clear it,
+    as a whole top-level block. Refuses a duplicate key, an unclosed block, a value
+    with '#', and a clear of an absent key. A file with no frontmatter gains a block."""
+    _check_value(field, op, value)
+    lines = _lines(data)
+    eol = _eol(lines)
+    close = _fence(lines)
+    if close is None:
+        if op == "clear":
+            raise WriterRefusal(f"no frontmatter, so no {field!r} to clear")
+        return b"".join([b"---" + eol] + _set_lines(field, value, eol) + [b"---" + eol] + lines)
+    ext = _extent(lines, close, field)
+    if op == "set":
+        seg = _set_lines(field, value, eol)
+        if ext is None:
+            lines[close:close] = seg
+        else:
+            lines[ext[0]:ext[1]] = seg
+    else:
+        if ext is None:
+            raise WriterRefusal(f"{field!r} is absent, so there is nothing to clear")
+        del lines[ext[0]:ext[1]]
+    return b"".join(lines)
+
+
+def _apply_edits(data: bytes, edits: list) -> bytes:
+    for field, op, value in edits:
+        data = _write_block(data, field, op, value)
+    return data
+
+
+def _planned_delta(before: bytes, edits: list) -> int:
+    """The line delta the planned edits make to the frontmatter block, measured on the
+    before bytes, independently of the writer."""
+    lines = _lines(before)
+    close = _fence(lines)
+    delta = 0 if close is not None else 2
+    for field, op, value in edits:
+        old = 0
+        if close is not None:
+            ext = _extent(lines, close, field)
+            old = ext[1] - ext[0] if ext else 0
+        new = 0 if op == "clear" else (1 + len(value) if isinstance(value, tuple) else 1)
+        delta += new - old
+    return delta
+
+
+def _protection_entries(data: Optional[bytes]) -> int:
+    """How many `protection` entries a record's bytes carry (0 when absent)."""
+    if not data:
+        return 0
+    lines = _lines(data)
+    close = _fence(lines)
+    if close is None:
+        return 0
+    ext = _extent(lines, close, "protection")
+    if ext is None:
+        return 0
+    return _protection_count_from_value(
+        _body(lines[ext[0]]).split(b":", 1)[1].strip().decode("utf-8", errors="replace"),
+        [_body(l).decode("utf-8", errors="replace") for l in lines[ext[0] + 1:ext[1]]])
+
+
+def _protection_count_from_value(inline: str, block: list) -> int:
+    if inline:
+        inner = inline.strip()
+        if inner.startswith("[") and inner.endswith("]"):
+            inner = inner[1:-1].strip()
+            return 0 if not inner else len([x for x in inner.split(",") if x.strip()]) or 1
+        return 1
+    items = [l for l in block if l.lstrip().startswith("-")]
+    if not items:
+        return 0
+    indent = min(len(l) - len(l.lstrip()) for l in items)
+    return len([l for l in items if len(l) - len(l.lstrip()) == indent])
+
+
+# --------------------------------------------------------------------------- #
+# The owner-key producer.
+# --------------------------------------------------------------------------- #
+
+def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
+    """The owner-key plan for `records` (paths relative to root): SET to
+    `organization_id`, or CLEAR. Keying a Portfolio adds, in the same act, the clear of
+    each member Project's fallback naming the same chain head. Nothing already in
+    place is planned, so a second run plans nothing. admit() judges the result."""
+    root = Path(root).resolve()
+    view = _View(root)
+    try:
+        orgs, heads = _organizations(root)
+        portfolios = _portfolios(root)
+    except HarnessStop as exc:
+        return Plan(root, PRODUCER, (), (str(exc),), ())
+    cp = _composer()
+    for _oid, (rel, _state, _tgt) in sorted(orgs.items()):
+        view.consult(rel)
+    for rel, _pid, _state in portfolios:
+        view.consult(rel)
+    target_head = None
+    if not clear and organization_id is not None:
+        target_head = NEUTRAL if organization_id == NEUTRAL else heads.get(organization_id)
+    projects = None
+    acts = []
+    for rel in dict.fromkeys(records):
+        raw = view.key(rel)
+        cls = view.classify(rel)
+        if clear:
+            if raw is None:
+                continue
+            acts.append(Act(f"clear the owner key of {rel}", (Change(
+                rel, "clear", KEY, None, "owner-key",
+                f"{cls or 'non-adopter'} carrying {raw}; clear it (CW-7, org(record) unchanged)"),)))
+            continue
+        if raw == organization_id:
+            continue
+        changes = [Change(rel, "set", KEY, organization_id, "owner-key",
+                          f"{cls or 'record'} {'unkeyed' if raw is None else 'keyed ' + raw}; "
+                          f"key it to {organization_id} (CW-7)")]
+        if cls == "Portfolio" and target_head not in (None, NEUTRAL):
+            scalars, _status = view.frontmatter(rel)
+            pid = (scalars.get("portfolio_id") or "").strip()
+            if projects is None:
+                projects = _project_records(root)
+            for member in projects:
+                if _portfolio_of(view, member, portfolios) != pid:
+                    continue
+                mraw = view.key(member)
+                if mraw is None:
+                    continue
+                disp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
+                if disp == "ok" and mhead == target_head:
+                    changes.append(Change(
+                        member, "clear", KEY, None, "owner-key",
+                        f"member project of portfolio {pid}: its fallback {mraw} names the "
+                        f"organization its Portfolio now carries (§ 3.0d, V-PRJ-12)"))
+        acts.append(Act(f"key {rel} to {organization_id}", tuple(changes)))
+    return Plan(root, PRODUCER, tuple(acts), (), view.consulted_tuple())
+
+
+# --------------------------------------------------------------------------- #
+# The authority table.
+# --------------------------------------------------------------------------- #
+
+def _create_stops(plan: Plan, view: _View, orgs: dict) -> list:
+    stops = []
+    seen = set()
+    for rel, data in plan.creates:
+        where = f"create {rel}"
+        bad = _rel_refusal(rel)
+        if bad:
+            stops.append(f"{where}: {bad}")
+            continue
+        if rel in seen:
+            stops.append(f"{where}: declared twice")
+            continue
+        seen.add(rel)
+        if plan.producer != CREATE_PRODUCER:
+            stops.append(f"{where}: producer {plan.producer!r} is not {CREATE_PRODUCER} "
+                         f"(protocol § 3.9): refused")
+            continue
+        if not isinstance(data, bytes):
+            stops.append(f"{where}: its body is not bytes")
+            continue
+        if os.path.lexists(plan.root / rel):
+            stops.append(f"{where}: the path exists: a create never overwrites")
+            continue
+        scalars, status = _read_fm_data(data)
+        if status != "ok":
+            stops.append(f"{where}: the body has no frontmatter")
+            continue
+        et = scalars.get("entity_type")
+        row = CREATE_ROWS.get(et)
+        if row is None:
+            stops.append(f"{where}: entity_type {et!r} is not Organization or Person exactly: refused")
+            continue
+        id_field, pattern, template = row
+        m = pattern.match(rel)
+        if not m:
+            stops.append(f"{where}: a {et} is created only at {template}: refused")
+            continue
+        stem = m.group(1)
+        rid = (scalars.get(id_field) or "").strip()
+        if rid != stem:
+            stops.append(f"{where}: {id_field} {rid!r} is not the filename stem {stem!r}: refused")
+            continue
+        if not _SLUG_RE.match(rid) or rid == NEUTRAL:
+            stops.append(f"{where}: {id_field} {rid!r} is not a kebab slug, or is the reserved "
+                         f"{NEUTRAL!r}: refused")
+            continue
+        carried = [k for k in CREATE_FORBIDDEN_KEYS if k in scalars]
+        if carried:
+            stops.append(f"{where}: the body carries {', '.join(carried)}; keys arrive only as "
+                         f"owner-key Changes and a sponsor only through initiative-sponsor: refused")
+            continue
+        if et == ORG_TYPE and rid in orgs:
+            stops.append(f"{where}: an Organization record already carries organization_id "
+                         f"{rid!r} (V-ORG-02): refused")
+    return stops
+
+
+def admit(plan: Plan) -> Plan:
+    """The authority table: every Change and every declared create is judged, and each
+    refusal becomes a stop. A plan with stops never applies."""
+    stops = list(plan.stops)
+    root = Path(plan.root).resolve()
+    view = _View(root, plan.creates)
+    consulted = dict(plan.consulted)
+    try:
+        orgs, heads = _organizations(root)
+        portfolios = _portfolios(root)
+    except HarnessStop as exc:
+        return dataclasses.replace(plan, stops=tuple(dict.fromkeys(stops + [str(exc)])))
+    cp = _composer()
+    stops.extend(_create_stops(plan, view, orgs))
+    created_orgs = set()
+    for rel, data in plan.creates:
+        if isinstance(data, bytes):
+            scalars, status = _read_fm_data(data)
+            oid = (scalars.get("organization_id") or "").strip() if status == "ok" else ""
+            if status == "ok" and scalars.get("entity_type") == ORG_TYPE and oid:
+                created_orgs.add(oid)
+    heads_after = dict(heads)
+    for oid in created_orgs:
+        heads_after.setdefault(oid, oid)
+    organizations_after = set(heads_after.values())
+
+    all_changes = [(act, c) for act in plan.acts for c in act.changes]
+    after_key = {}            # path -> owner key after the plan, where the plan writes it
+    seen_fields = set()
+    for _act, c in all_changes:
+        if (c.path, c.field) in seen_fields:
+            stops.append(f"{c.path}: {c.field} is changed twice in one plan")
+        seen_fields.add((c.path, c.field))
+        if c.write_class == "owner-key" and c.field == KEY:
+            after_key[c.path] = c.value if c.op == "set" else None
+
+    def key_after(rel: str) -> Optional[str]:
+        return after_key[rel] if rel in after_key else view.key(rel)
+
+    pkeys = cp.portfolio_owner_keys(root, portfolios)
+    projects = None
+
+    def portfolio_key_after(pid: str) -> Optional[str]:
+        rels = [r for r, p, _s in portfolios if p == pid]
+        keys = sorted({k for k in (key_after(r) for r in rels) if k})
+        if keys:
+            return keys[0]
+        if not rels:
+            return pkeys.get(pid, (None, False))[0]
+        return None
+
+    for act, c in all_changes:
+        where = f"{c.path}"
+        bad = _rel_refusal(c.path)
+        if bad:
+            stops.append(bad)
+            continue
+        if c.write_class not in WRITE_CLASSES:
+            stops.append(f"{where}: write class {c.write_class!r} is not in the authority table: refused")
+            continue
+        if c.write_class == "anchor":
+            stops.append(f"{where}: anchor (CW-8) is refused: no producer here performs the "
+                         f"two-act move")
+            continue
+        if c.op not in ("set", "clear") or (c.op == "clear") != (c.value is None):
+            stops.append(f"{where}: op {c.op!r} with value {c.value!r} is not a set or a clear")
+            continue
+        if c.path not in view.creates:
+            if not (root / c.path).is_file():
+                stops.append(f"{where}: no such record")
+                continue
+            if c.path not in consulted:
+                stops.append(f"{where}: the change target is not among the plan's consulted "
+                             f"files, so the digest cannot bind its before-state")
+                continue
+        scalars, status = view.frontmatter(c.path)
+        et = scalars.get("entity_type") if status == "ok" else None
+
+        if c.write_class == "owner-key":
+            if c.field != KEY:
+                stops.append(f"{where}: the owner-key row writes {KEY} only, not {c.field!r}")
+                continue
+            raw = view.key(c.path)
+            cls = view.classify(c.path)
+            if c.op == "set":
+                if _in_project_folder(c.path):
+                    stops.append(f"{where}: a file in a project's 01-08 folders takes no key; it "
+                                 f"inherits its project's (V-OWN-01): refused")
+                    continue
+                if cls is None:
+                    stops.append(f"{where}: not a record the owner-key row admits (an adopter, a "
+                                 f"Project fallback or a shared page): refused")
+                    continue
+                if c.value == NEUTRAL:
+                    if cls != "shared-page":
+                        stops.append(f"{where}: {NEUTRAL!r} on a {cls} (V-OWN-02): only a shared "
+                                     f"page may be neutral: refused")
+                        continue
+                    new_head = NEUTRAL
+                else:
+                    if not isinstance(c.value, str) or not _SLUG_RE.match(c.value) \
+                            or c.value not in heads_after:
+                        stops.append(f"{where}: {c.value!r} resolves to no Organization (V-OWN-03): "
+                                     f"refused")
+                        continue
+                    new_head = heads_after[c.value]
+                if raw is not None:
+                    disp, head = cp.owner_key_disposition(raw, orgs, heads)
+                    if raw == NEUTRAL:
+                        head, disp = NEUTRAL, "ok"
+                    if disp != "ok":
+                        stops.append(f"{where}: carries an unreadable key {raw!r} ({disp}); clear "
+                                     f"it or repair it by hand first: refused")
+                        continue
+                    if raw == c.value:
+                        stops.append(f"{where}: already keyed {raw}: the change changes nothing")
+                        continue
+                    if head != new_head:
+                        stops.append(f"{where}: keyed {raw}, another organization than "
+                                     f"{c.value}: a key change between organizations is a move "
+                                     f"(CW-7, CW-8): refused")
+                        continue
+                if cls == "Project":
+                    pid = _portfolio_of(view, c.path, portfolios)
+                    if pid and portfolio_key_after(pid):
+                        stops.append(f"{where}: its Portfolio {pid} carries a key, and a project's "
+                                     f"own key is a fallback only while its Portfolio carries none "
+                                     f"(§ 3.0d, V-PRJ-12): refused")
+                        continue
+                if cls == "Portfolio":
+                    if projects is None:
+                        projects = _project_records(root)
+                    pid = (scalars.get("portfolio_id") or "").strip()
+                    act_clears = {x.path for x in act.changes
+                                  if x.write_class == "owner-key" and x.op == "clear"}
+                    for member in projects:
+                        if _portfolio_of(view, member, portfolios) != pid:
+                            continue
+                        view.consult(member)
+                        mraw = view.key(member)
+                        if mraw is None:
+                            continue
+                        mdisp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
+                        if mdisp == "ok" and mhead == new_head:
+                            if member not in act_clears:
+                                stops.append(f"{where}: member {member}'s fallback {mraw} must be "
+                                             f"cleared in the same act (§ 3.0d)")
+                        else:
+                            stops.append(f"{where}: member {member}'s own key {mraw!r} names "
+                                         f"another organization ({mdisp}); the act stops (§ 3.0d)")
+            else:  # clear
+                if raw is None:
+                    stops.append(f"{where}: carries no {KEY}: nothing to clear")
+                    continue
+                if cls is None:
+                    continue    # a copied key on a non-adopter: org(record) is derived
+                if cls == "Project":
+                    pid = _portfolio_of(view, c.path, portfolios)
+                    pkey = portfolio_key_after(pid) if pid else None
+                    rdisp, rhead = cp.owner_key_disposition(raw, orgs, heads)
+                    if pkey and rdisp == "ok" and heads_after.get(pkey) == rhead:
+                        continue
+                    stops.append(f"{where}: clearing this project's own key changes org(record): "
+                                 f"its Portfolio does not carry the same organization: refused")
+                    continue
+                stops.append(f"{where}: clearing the key of a {cls} changes org(record) (CW-7): "
+                             f"refused")
+            continue
+
+        if c.write_class == "org-field":
+            if et != ORG_TYPE:
+                stops.append(f"{where}: org-field writes only an Organization record (§ 6.20): refused")
+                continue
+            if c.field in ORG_FIELDS_LOCKED:
+                stops.append(f"{where}: {c.field} is locked after create (§ 6.20): refused")
+                continue
+            if c.field not in ORG_FIELDS_HARNESS:
+                stops.append(f"{where}: {c.field!r} is not a harness-owned Organization field "
+                             f"(§ 6.20): refused")
+                continue
+            continue
+
+        if c.write_class == "initiative-sponsor":
+            continue        # judged per act and path below
+
+    # initiative-sponsor: one act, one path, exactly the two halves.
+    for act in plan.acts:
+        by_path = {}
+        for c in act.changes:
+            if c.write_class == "initiative-sponsor":
+                by_path.setdefault(c.path, []).append(c)
+        for rel, cs in by_path.items():
+            shape = sorted((c.op, c.field) for c in cs)
+            if shape != [("clear", SPONSOR), ("set", SPONSOR_EXTERNAL)]:
+                stops.append(f"{rel}: initiative-sponsor is one act that clears {SPONSOR} and "
+                             f"sets {SPONSOR_EXTERNAL}; this act has {shape}: refused")
+                continue
+            setter = [c for c in cs if c.op == "set"][0]
+            if not isinstance(setter.value, str):
+                stops.append(f"{rel}: {SPONSOR_EXTERNAL} takes a scalar text: refused")
+                continue
+            scalars, status = view.frontmatter(rel)
+            if status != "ok" or scalars.get("entity_type") != INITIATIVE_TYPE:
+                stops.append(f"{rel}: initiative-sponsor writes only a {INITIATIVE_TYPE}: refused")
+                continue
+            state = (scalars.get("lifecycle_state") or "").strip()
+            if state not in INITIATIVE_OPEN_STATES:
+                stops.append(f"{rel}: the initiative is {state or 'unset'!s}, not proposed or "
+                             f"active (CW-9): refused; route it to the correction protocol")
+                continue
+            if not (scalars.get(SPONSOR) or "").strip() or (scalars.get(SPONSOR_EXTERNAL) or "").strip():
+                stops.append(f"{rel}: CW-9 needs {SPONSOR} set and {SPONSOR_EXTERNAL} empty: refused")
+                continue
+            if len(organizations_after) < 2:
+                stops.append(f"{rel}: CW-9 applies only when two or more organizations hold after "
+                             f"the plan ({len(organizations_after)} do): refused")
+
+    # V-ORG-08: no write may leave an employer or client organization without protection.
+    org_paths = sorted({c.path for _a, c in all_changes if c.write_class == "org-field"})
+    for rel in org_paths:
+        scalars, status = view.frontmatter(rel)
+        if status != "ok" or scalars.get("entity_type") != ORG_TYPE:
+            continue
+        rel_changes = {c.field: c for _a, c in all_changes
+                       if c.path == rel and c.write_class == "org-field"}
+        rc = rel_changes.get("relationship")
+        relationship = (rc.value if rc and rc.op == "set" else
+                        (None if rc else scalars.get("relationship")))
+        pc = rel_changes.get("protection")
+        if pc is None:
+            entries = _protection_entries(view.data(rel))
+        elif pc.op == "clear":
+            entries = 0
+        elif isinstance(pc.value, tuple):
+            entries = _protection_count_from_value("", list(pc.value))
+        else:
+            entries = _protection_count_from_value(pc.value, [])
+        if isinstance(relationship, str) and relationship.strip() in EMPLOYER_OR_CLIENT and entries == 0:
+            stops.append(f"{rel}: the write leaves a {relationship.strip()} organization with no "
+                         f"protection entry (V-ORG-08): refused")
+
+    # The writer itself: every path's edits must render.
+    for rel, edits in _edits_by_path(plan).items():
+        before = view.data(rel)
+        if before is None:
+            continue
+        try:
+            _apply_edits(before, edits)
+        except WriterRefusal as exc:
+            stops.append(f"{rel}: {exc}")
+    return dataclasses.replace(plan, stops=tuple(dict.fromkeys(stops)))
+
+
+def _edits_by_path(plan: Plan) -> dict:
+    out = {}
+    for act in plan.acts:
+        for c in act.changes:
+            out.setdefault(c.path, []).append((c.field, c.op, c.value))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Preview and digest.
+# --------------------------------------------------------------------------- #
+
+def digest(plan: Plan) -> str:
+    """sha256 over the canonical plan: its acts and changes in order, its stops, its
+    declared creates (path and sha256), and the consulted (path, sha256) pairs sorted.
+    Root-relative POSIX paths only; the root itself is excluded."""
+    payload = {
+        "api": API_VERSION,
+        "producer": plan.producer,
+        "acts": [{"name": a.name,
+                  "changes": [[c.path, c.op, c.field,
+                               list(c.value) if isinstance(c.value, tuple) else c.value,
+                               c.write_class, c.reason] for c in a.changes]}
+                 for a in plan.acts],
+        "stops": list(plan.stops),
+        "consulted": sorted([p, s] for p, s in plan.consulted),
+        "creates": [[p, _sha(b) if isinstance(b, bytes) else None] for p, b in plan.creates],
+    }
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _is_empty(plan: Plan) -> bool:
+    return not plan.creates and not any(a.changes for a in plan.acts)
+
+
+def preview(plan: Plan) -> str:
+    """The preview: one line per change (path, block, reason), each declared create,
+    each stop, and last the plan digest. Writes nothing."""
+    out = [f"migration harness — preview (writes nothing); producer: {plan.producer}"]
+    for rel, data in plan.creates:
+        size = len(data) if isinstance(data, bytes) else 0
+        sha = _sha(data)[:12] if isinstance(data, bytes) else "-"
+        out.append(f"  create {rel}  ({size} bytes, sha256 {sha})")
+    for act in plan.acts:
+        out.append(f"act: {act.name}")
+        for c in act.changes:
+            if c.op == "clear":
+                out.append(f"  {c.path}  clear {c.field}  [{c.write_class}] {c.reason}")
+            elif isinstance(c.value, tuple):
+                out.append(f"  {c.path}  set {c.field}:  [{c.write_class}] {c.reason}")
+                out.extend(f"      {line}" for line in c.value)
+            else:
+                out.append(f"  {c.path}  set {c.field}: {c.value}  [{c.write_class}] {c.reason}")
+    for s in plan.stops:
+        out.append(f"STOP: {s}")
+    if _is_empty(plan) and not plan.stops:
+        out.append("nothing to change")
+    out.append(f"plan digest: {digest(plan)}")
+    return "\n".join(out)
+
+
+# --------------------------------------------------------------------------- #
+# Journal, lock, population.
+# --------------------------------------------------------------------------- #
+
+def _journal_path(root: Path) -> Path:
+    return root / CONFIG_DIR / JOURNAL_NAME
+
+
+def _lock_path(root: Path) -> Path:
+    return root / CONFIG_DIR / LOCK_NAME
+
+
+def _append(root: Path, event: str, run_id: str, producer: str, **fields) -> None:
+    record = {"event": event, "run_id": run_id, "ts": _now(), "writer": WRITER,
+              "producer": producer}
+    record.update(fields)
+    line = (json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            + "\n").encode("utf-8")
+    fd = os.open(_journal_path(root), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666 & ~_umask())
+    try:
+        os.write(fd, line)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _read_journal(root: Path) -> list:
+    path = _journal_path(root)
+    events = []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return events
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue        # a line torn by a crash mid-write is not an event
+        if isinstance(record, dict) and "event" in record and "run_id" in record:
+            events.append(record)
+    return events
+
+
+def _runs(root: Path) -> dict:
+    runs = {}
+    for e in _read_journal(root):
+        runs.setdefault(e["run_id"], []).append(e)
+    return runs
+
+
+def _interrupted(root: Path) -> list:
+    out = []
+    for run_id, events in _runs(root).items():
+        if any(e["event"] == "intent" for e in events) and \
+                not any(e["event"] in TERMINAL_EVENTS for e in events):
+            out.append(run_id)
+    return sorted(out)
+
+
+def _load_run(root: Path, run_id: str) -> tuple:
+    if not isinstance(run_id, str) or not _RUN_ID_RE.match(run_id):
+        raise UsageError(f"{run_id!r} is not a run id")
+    events = _runs(root).get(run_id, [])
+    intents = [e for e in events if e["event"] == "intent"]
+    if not intents:
+        raise UsageError(f"no run {run_id} in {CONFIG_DIR}/{JOURNAL_NAME}")
+    return intents[0], events
+
+
+def _take_lock(root: Path, run_id: str, producer: str) -> None:
+    path = _lock_path(root)
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666 & ~_umask())
+    except FileExistsError:
+        try:
+            holder = path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            holder = ""
+        raise _GateRefused(
+            f"the lock {CONFIG_DIR}/{LOCK_NAME} is held ({holder or 'no holder recorded'}): "
+            f"another harness run may be in progress. The harness never removes it for you. "
+            f"If no run is in progress: confirm that, delete {CONFIG_DIR}/{LOCK_NAME}, then "
+            f"run --rollback <run-id> for the interrupted run it names.")
+    try:
+        os.write(fd, json.dumps({"run_id": run_id, "pid": os.getpid(), "started": _now(),
+                                 "producer": producer}, sort_keys=True).encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _release_lock(root: Path, run_id: str) -> None:
+    path = _lock_path(root)
+    try:
+        holder = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(holder, dict) and holder.get("run_id") == run_id:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+class _GateRefused(Exception):
+    """Internal: a gate refusal (exit 3)."""
+
+
+def _excluded(name: str) -> bool:
+    """Not in the population: OS metadata, the harness's own files, temps, copies and
+    set-aside records (matched by name, never by run id)."""
+    if name in OS_METADATA or name.startswith("._"):
+        return True
+    if name in (LOCK_NAME, JOURNAL_NAME) or name.startswith(TEMP_PREFIX):
+        return True
+    return name.startswith(".") and (COPY_INFIX in name or SET_ASIDE_INFIX in name)
+
+
+def _walk(root: Path) -> dict:
+    """{rel: (size, mtime_ns, inode)} for every regular file under root, minus the
+    excluded names. Symbolic links are not followed and not counted."""
+    out = {}
+    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
+        for name in filenames:
+            if _excluded(name):
+                continue
+            full = os.path.join(dirpath, name)
+            try:
+                st = os.lstat(full)
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            out[Path(full).relative_to(root).as_posix()] = (st.st_size, st.st_mtime_ns, st.st_ino)
+    return out
+
+
+def _snapshot(root: Path) -> dict:
+    return {rel: [size, mtime, ino, _sha_file(root / rel)]
+            for rel, (size, mtime, ino) in _walk(root).items()}
+
+
+def _copy_path(root: Path, rel: str, run_id: str) -> Path:
+    p = root / rel
+    return p.parent / f".{p.name}{COPY_INFIX}{run_id}"
+
+
+def _set_aside_path(root: Path, rel: str, run_id: str) -> Path:
+    p = root / rel
+    return p.parent / f".{p.name}{SET_ASIDE_INFIX}{run_id}"
+
+
+# --------------------------------------------------------------------------- #
+# Writes (the repair-warn-log-escapes.py copy idiom, keyed by run id).
+# --------------------------------------------------------------------------- #
+
+class _RunAbort(Exception):
+    """A write found the tree other than the plan expected; the run stops."""
+
+
+class _RollbackStopped(Exception):
+    """A rollback write the OS refused: the record it stopped at, the error with its
+    paths relative to the root, and what the rollback had done before it stopped."""
+
+    def __init__(self, rel: str, text: str, restored: list, set_aside: list):
+        super().__init__(f"{rel}: {text}")
+        self.rel, self.text = rel, text
+        self.restored, self.set_aside = restored, set_aside
+
+
+def _shown(path, root: Path) -> str:
+    """A path as the operator reads it: relative to the root, or its basename when it
+    lies outside the root. Never an absolute machine path."""
+    raw = os.fsdecode(path)
+    try:
+        return Path(os.path.abspath(raw)).relative_to(root).as_posix()
+    except ValueError:
+        return Path(raw).name
+
+
+def _error_text(exc: BaseException, root: Path) -> str:
+    """An error's text for the operator, every path in it relative to the root. An OS
+    error is rebuilt from its message and the file(s) it names, never from str(),
+    which carries the absolute path; any other error has the root cut from its text."""
+    if isinstance(exc, OSError):
+        names = [_shown(f, root) for f in (exc.filename, exc.filename2) if f is not None]
+        text = exc.strerror or type(exc).__name__
+        return f"{text}: {' -> '.join(names)}" if names else text
+    return str(exc).replace(str(root) + os.sep, "").replace(str(root), ".")
+
+
+def _write_new(path: Path, data: bytes) -> None:
+    fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o666 & ~_umask())
+        if os.path.lexists(path):
+            raise _RunAbort(f"{path.name} appeared before its create")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _replace_with_copy(root: Path, rel: str, run_id: str, before_sha: str, after: bytes) -> None:
+    path = root / rel
+    copy = _copy_path(root, rel, run_id)
+    if os.path.lexists(copy):
+        raise _RunAbort(f"{copy.name} already exists")
+    shutil.copy2(path, copy)
+    fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(after)
+            fh.flush()
+            os.fsync(fh.fileno())
+        shutil.copymode(path, tmp)
+        if _sha_file(copy) != before_sha:
+            raise _RunAbort(f"{rel} changed under the run: its copy does not match the planned "
+                            f"before-sha")
+        if _FAULT["before_replace"]:
+            raise _SimulatedCrash("before replace")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _restore_from_copy(root: Path, rel: str, run_id: str) -> None:
+    path = root / rel
+    copy = _copy_path(root, rel, run_id)
+    fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(path.parent))
+    os.close(fd)
+    try:
+        shutil.copy2(copy, tmp)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _set_aside(root: Path, rel: str, run_id: str) -> str:
+    target = _set_aside_path(root, rel, run_id)
+    if os.path.lexists(target):
+        raise _RunAbort(f"{target.name} already exists")
+    os.rename(root / rel, target)
+    return target.relative_to(root).as_posix()
+
+
+# --------------------------------------------------------------------------- #
+# Verify.
+# --------------------------------------------------------------------------- #
+
+def _intent_files(intent: dict) -> list:
+    return intent.get("files", [])
+
+
+def _changed_paths(events: list) -> set:
+    return {e["path"] for e in events if e["event"] == "changed"}
+
+
+def _v1(root: Path, run_id: str, f: dict) -> list:
+    """V1 for one planned file: bytes against copy + planned edits, the reader
+    round-trip, and the frontmatter line delta."""
+    rel = f["path"]
+    edits = [(e[0], e[1], tuple(e[2]) if isinstance(e[2], list) else e[2]) for e in f.get("edits", [])]
+    current_path = root / rel
+    try:
+        current = current_path.read_bytes()
+    except OSError:
+        return [f"V1: {rel} is missing"]
+    if not edits:               # a declared create the run did not change
+        if _sha(current) != f.get("created_sha"):
+            return [f"V1: {rel} is not the bytes the run created"]
+        return []
+    if f.get("created") and not os.path.lexists(_copy_path(root, rel, run_id)):
+        return [f"V1: {rel} has no copy to verify against"]
+    try:
+        base = _copy_path(root, rel, run_id).read_bytes()
+    except OSError:
+        return [f"V1: {rel} has no copy to verify against"]
+    diags = []
+    try:
+        expected = _apply_edits(base, edits)
+        delta = _planned_delta(base, edits)
+    except WriterRefusal as exc:
+        return [f"V1: {rel}: the planned edits no longer apply to its copy ({exc})"]
+    cur_s, cur_st = read_frontmatter(current_path)
+    base_s, _base_st = _read_fm_data(base)
+    planned = {field: (op, value) for field, op, value in edits}
+    if cur_st != "ok":
+        diags.append(f"V1: {rel}: the reader finds no frontmatter after the write")
+    for field, (op, value) in planned.items():
+        if op == "set":
+            want = value if isinstance(value, str) else ""
+            got = cur_s.get(field)
+            if got != want:
+                diags.append(f"V1: {rel}: the reader returns {field} = {got!r}, planned {want!r}")
+        elif field in cur_s:
+            diags.append(f"V1: {rel}: the reader still finds {field}, planned cleared")
+    for k, v in base_s.items():
+        if k not in planned and cur_s.get(k) != v:
+            diags.append(f"V1: {rel}: unplanned key {k} reads {cur_s.get(k)!r}, its copy {v!r}")
+    for k in cur_s:
+        if k not in planned and k not in base_s:
+            diags.append(f"V1: {rel}: unplanned key {k} appeared")
+    text_base = base.decode("utf-8", errors="replace")
+    text_cur = current.decode("utf-8", errors="replace")
+    be = frontmatter_end(text=text_base)
+    ce = frontmatter_end(text=text_cur)
+    moved = None if ce is None else ce - (be if be is not None else -1)
+    if moved != delta:
+        diags.append(f"V1: {rel}: the frontmatter end moved by {moved}, planned {delta}")
+    if current != expected:
+        diags.append(f"V1: {rel} differs from its copy plus the planned edits on an unplanned line")
+    return diags
+
+
+def _v2(root: Path, intent: dict) -> list:
+    """V2: the foreign paths (changed, removed or appeared outside the plan)."""
+    planned = {f["path"] for f in _intent_files(intent)}
+    creates = {c["path"] for c in intent.get("creates", [])}
+    population = intent.get("population", {})
+    now = _walk(root)
+    foreign = []
+    for rel, (size, mtime, ino, sha) in sorted(population.items()):
+        if rel in planned:
+            continue
+        st = now.get(rel)
+        if st is None:
+            foreign.append((rel, "removed"))
+        elif st != (size, mtime, ino) and _sha_file(root / rel) != sha:
+            foreign.append((rel, "changed"))
+    for rel in sorted(now):
+        if rel not in population and rel not in planned and rel not in creates:
+            foreign.append((rel, "appeared"))
+    return foreign
+
+
+def _v3(root: Path, run_id: str, intent: dict, events: list) -> list:
+    diags = []
+    changed = _changed_paths(events)
+    for f in _intent_files(intent):
+        if f["path"] not in changed:
+            continue
+        copy = _copy_path(root, f["path"], run_id)
+        if _sha_file(copy) != f["before_sha"]:
+            diags.append(f"V3: {copy.relative_to(root).as_posix()} no longer matches the "
+                         f"before-sha of {f['path']}")
+    return diags
+
+
+def _touched(root: Path, intent: dict) -> int:
+    n = 0
+    for f in _intent_files(intent):
+        cur = _sha_file(root / f["path"])
+        if f.get("created"):
+            n += cur is not None
+        else:
+            n += cur is not None and cur != f["before_sha"]
+    return n
+
+
+def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
+    v1 = []
+    changed = _changed_paths(events)
+    for f in _intent_files(intent):
+        if f.get("edits") and f["path"] not in changed:
+            v1.append(f"V1: {f['path']} was never changed by the run")
+            continue
+        v1.extend(_v1(root, run_id, f))
+    foreign = _v2(root, intent)
+    v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign]
+    v3 = _v3(root, run_id, intent, events)
+    return {"v1": v1, "v2": v2, "v3": v3, "foreign": [rel for rel, _how in foreign],
+            "planned": len(_intent_files(intent)), "touched": _touched(root, intent)}
+
+
+def verify(root, run_id) -> dict:
+    """Re-verify a run against the population its intent recorded. Never undoes
+    anything. Exit 0 clean, 1 findings, 2 unknown run."""
+    root = Path(root).resolve()
+    intent, events = _load_run(root, run_id)
+    kinds = [e["event"] for e in events]
+    res = {"run_id": run_id, "exit": EXIT_CLEAN, "findings": [], "lines": []}
+    if "rolled-back" in kinds:
+        res["lines"].append(f"run {run_id} was rolled back: nothing to verify")
+        return res
+    if not any(k in TERMINAL_EVENTS for k in kinds):
+        res["exit"] = EXIT_FINDINGS
+        res["findings"].append(f"run {run_id} never completed: roll it back with --rollback {run_id}")
+        res["lines"] += res["findings"]
+        return res
+    v = _verify_run(root, run_id, intent, events)
+    findings = v["v1"] + v["v2"] + v["v3"]
+    res["findings"] = findings
+    res["lines"] += findings
+    if findings:
+        res["exit"] = EXIT_FINDINGS
+    else:
+        res["lines"].append(f"planned {v['planned']} = touched {v['touched']}; no other change")
+    return res
+
+
+# --------------------------------------------------------------------------- #
+# Rollback.
+# --------------------------------------------------------------------------- #
+
+def _classify_rollback(root: Path, run_id: str, intent: dict) -> list:
+    """[(rel, action, current sha)] for each planned file, per the ROLLBACK table."""
+    out = []
+    for f in _intent_files(intent):
+        rel = f["path"]
+        cur = _sha_file(root / rel)
+        created = bool(f.get("created"))
+        edited = bool(f.get("edits"))
+        copy_ok = _sha_file(_copy_path(root, rel, run_id)) == f["before_sha"]
+        if not created:
+            if cur == f["after_sha"]:
+                action = "restore" if copy_ok else "foreign"
+            elif cur == f["before_sha"]:
+                action = "nothing"
+            else:
+                action = "foreign"
+        elif cur is None:
+            action = "nothing"
+        elif edited and cur == f["after_sha"]:
+            action = "restore+set-aside" if copy_ok else "foreign"
+        elif cur == f["created_sha"]:
+            action = "set-aside"
+        else:
+            action = "foreign"
+        out.append((rel, action, cur))
+    return out
+
+
+def _rollback_digest(run_id: str, actions: list) -> str:
+    blob = json.dumps({"run_id": run_id, "actions": sorted([list(a) for a in actions])},
+                      sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def rollback_preview(root, run_id) -> str:
+    """What --rollback RUN_ID would do, file by file; ends "plan digest: <64 hex>"."""
+    root = Path(root).resolve()
+    intent, events = _load_run(root, run_id)
+    actions = _classify_rollback(root, run_id, intent)
+    out = [f"migration harness — rollback preview of run {run_id} (writes nothing)"]
+    if any(e["event"] == "rolled-back" for e in events):
+        out.append(f"run {run_id} is already rolled back")
+    labels = {"restore": "restore from its copy", "nothing": "nothing to do",
+              "set-aside": f"set aside as .<name>{SET_ASIDE_INFIX}{run_id}",
+              "restore+set-aside": "restore the created bytes, then set aside",
+              "foreign": "FOREIGN EDIT: the whole rollback refuses"}
+    for rel, action, _cur in actions:
+        out.append(f"  {rel}  {labels[action]}")
+    restores = sum(a in ("restore", "restore+set-aside") for _r, a, _c in actions)
+    asides = sum(a in ("set-aside", "restore+set-aside") for _r, a, _c in actions)
+    out.append(f"{restores} restore(s), {asides} set aside")
+    out.append(f"plan digest: {_rollback_digest(run_id, actions)}")
+    return "\n".join(out)
+
+
+_MOVED_UNDER_LOCK = ("it no longer reads what the rollback classified under its lock, so it "
+                     "is left as found")
+
+
+def _perform_rollback(root: Path, run_id: str, intent: dict, actions: list, producer: str) -> tuple:
+    """Each write first re-reads its file: a restore expects the sha the classification
+    read, and a set-aside expects that sha, or the copy's before-sha once the same step
+    has restored it. A file that reads otherwise stops the rollback there."""
+    restored, set_aside = [], []
+    before = {f["path"]: f["before_sha"] for f in _intent_files(intent)}
+    for rel, action, cur in actions:
+        try:
+            if action in ("restore", "restore+set-aside"):
+                if _sha_file(root / rel) != cur:
+                    raise _RollbackStopped(rel, _MOVED_UNDER_LOCK, restored, set_aside)
+                _restore_from_copy(root, rel, run_id)
+                restored.append(rel)
+                _append(root, "restored", run_id, producer, path=rel, sha=_sha_file(root / rel))
+            if action in ("set-aside", "restore+set-aside"):
+                expect = before[rel] if action == "restore+set-aside" else cur
+                if _sha_file(root / rel) != expect:
+                    raise _RollbackStopped(rel, _MOVED_UNDER_LOCK, restored, set_aside)
+                target = _set_aside(root, rel, run_id)
+                set_aside.append(rel)
+                _append(root, "set-aside", run_id, producer, path=rel, to=target)
+        except OSError as exc:
+            raise _RollbackStopped(rel, _error_text(exc, root), restored, set_aside) from None
+    return restored, set_aside
+
+
+def _at_before_state(root: Path, intent: dict) -> list:
+    """The planned files that do not read their before state."""
+    off = []
+    for f in _intent_files(intent):
+        cur = _sha_file(root / f["path"])
+        if f.get("created"):
+            if cur is not None:
+                off.append(f["path"])
+        elif cur != f["before_sha"]:
+            off.append(f["path"])
+    return off
+
+
+def rollback(root, run_id, *, plan_digest) -> dict:
+    """Whole-file restore from copies, by the ROLLBACK table, gated by the rollback
+    preview's digest, which is checked again under the lock. Exit 0 done, 1 refused (a
+    foreign edit) or incomplete, 2 unknown run, 3 gate refused (no or stale digest, or
+    one gone stale before the lock was taken; lock held)."""
+    root = Path(root).resolve()
+    intent, events = _load_run(root, run_id)
+    producer = intent.get("producer", PRODUCER)
+    res = {"run_id": run_id, "exit": EXIT_CLEAN, "findings": [], "lines": [],
+           "restored": [], "set_aside": []}
+    actions = _classify_rollback(root, run_id, intent)
+    if not plan_digest or plan_digest != _rollback_digest(run_id, actions):
+        res["exit"] = EXIT_GATE
+        res["findings"].append("rollback refused: --plan does not match the rollback preview's "
+                               "digest (none given, or the tree moved since the preview)")
+        res["lines"] += res["findings"]
+        return res
+    foreign = [rel for rel, a, _c in actions if a == "foreign"]
+    if foreign:
+        res["exit"] = EXIT_FINDINGS
+        res["findings"] = [f"{rel}: changed since the run (a foreign edit); the rollback "
+                           f"refuses and changes nothing" for rel in foreign]
+        res["lines"] += res["findings"]
+        return res
+    if any(e["event"] == "rolled-back" for e in events):
+        res["lines"].append(f"run {run_id} is already rolled back: nothing to do")
+        return res
+    try:
+        _take_lock(root, run_id, producer)
+    except _GateRefused as exc:
+        res["exit"] = EXIT_GATE
+        res["findings"].append(str(exc))
+        res["lines"] += res["findings"]
+        return res
+    except OSError as exc:
+        res["exit"] = EXIT_FINDINGS
+        res["findings"].append(f"rollback of run {run_id} stopped before it wrote a record: the "
+                               f"lock {CONFIG_DIR}/{LOCK_NAME} could not be taken "
+                               f"({_error_text(exc, root)})")
+        res["lines"] += res["findings"]
+        return res
+    try:
+        # The preview's digest was checked before the lock; another run could have
+        # written in between. Classify again under the lock, and act only on that.
+        now = _classify_rollback(root, run_id, intent)
+        was = {rel: (a, c) for rel, a, c in actions}
+        moved = sorted(rel for rel, a, c in now if a == "foreign" or was.get(rel) != (a, c))
+        if moved or _rollback_digest(run_id, now) != plan_digest:
+            res["exit"] = EXIT_GATE
+            res["findings"].append(
+                f"rollback refused: the tree moved since the rollback preview "
+                f"({', '.join(moved) or 'its planned files'}); preview again with --rollback "
+                f"{run_id}. Nothing was changed")
+            res["lines"] += res["findings"]
+            return res
+        restored, set_aside = _perform_rollback(root, run_id, intent, now, producer)
+        res["restored"], res["set_aside"] = restored, set_aside
+        off = _at_before_state(root, intent)
+        if off:
+            res["exit"] = EXIT_FINDINGS
+            res["findings"] = [f"{rel} does not read its before state after the rollback"
+                               for rel in off]
+            res["lines"] += res["findings"]
+        else:
+            _append(root, "rolled-back", run_id, producer, restored=restored, set_aside=set_aside)
+            res["lines"].append(f"run {run_id} rolled back: {len(restored)} restored, "
+                                f"{len(set_aside)} set aside; every planned file reads its "
+                                f"before state")
+    except _RollbackStopped as exc:
+        res["exit"] = EXIT_FINDINGS
+        res["restored"], res["set_aside"] = exc.restored, exc.set_aside
+        res["findings"].append(f"rollback of run {run_id} stopped at {exc.rel}: {exc.text}. "
+                               f"{len(exc.restored)} restored and {len(exc.set_aside)} set aside "
+                               f"before it stopped; correct the cause, then --rollback {run_id} "
+                               f"again")
+        res["lines"] += res["findings"]
+    except OSError as exc:
+        res["exit"] = EXIT_FINDINGS
+        res["findings"].append(f"rollback of run {run_id} stopped: {_error_text(exc, root)}; "
+                               f"correct the cause, then --rollback {run_id} again")
+        res["lines"] += res["findings"]
+    finally:
+        _release_lock(root, run_id)
+    return res
+
+
+# --------------------------------------------------------------------------- #
+# Apply.
+# --------------------------------------------------------------------------- #
+
+def _write_classes(plan: Plan) -> list:
+    classes = {c.write_class for a in plan.acts for c in a.changes}
+    if plan.creates:
+        classes.add("create")
+    return sorted(classes)
+
+
+def apply(plan: Plan, *, plan_digest) -> dict:
+    """Apply an admitted plan whose digest is `plan_digest`, then verify it. Returns
+    {run_id, verified, rolled_back, findings, exit, lines}."""
+    res = {"run_id": None, "verified": False, "rolled_back": False, "findings": [],
+           "exit": EXIT_CLEAN, "lines": []}
+
+    def done(code: int, *msgs) -> dict:
+        res["exit"] = code
+        res["findings"] += [m for m in msgs if m]
+        res["lines"] += [m for m in msgs if m]
+        return res
+
+    root = Path(plan.root).resolve()
+    plan = dataclasses.replace(plan, root=root)
+    for cls in _write_classes(plan):
+        refusal = validate_root(root, cls)
+        if refusal:
+            return done(EXIT_USAGE, refusal)
+    given = digest(plan)
+    admitted = admit(plan)
+    if admitted.stops:
+        return done(EXIT_FINDINGS, *[f"STOP: {s}" for s in admitted.stops])
+    if not plan_digest:
+        return done(EXIT_GATE, "apply refused: --apply needs --plan <digest> from a preview")
+    if plan_digest != given:
+        return done(EXIT_GATE, "apply refused: the plan digest does not match this plan "
+                               "(stale or mistyped); preview again")
+    if _is_empty(plan):
+        res["lines"].append("nothing to change")
+        return res
+
+    edits = _edits_by_path(plan)
+    creates = {rel: data for rel, data in plan.creates}
+
+    run_id = _new_run_id()
+    res["run_id"] = run_id
+    try:
+        _take_lock(root, run_id, plan.producer)
+    except _GateRefused as exc:
+        return done(EXIT_GATE, str(exc))
+    except OSError as exc:
+        return done(EXIT_FINDINGS, f"run {run_id} stopped before it wrote a record: the lock "
+                                   f"{CONFIG_DIR}/{LOCK_NAME} could not be taken "
+                                   f"({_error_text(exc, root)})")
+
+    intent_written = False
+    crashed = False
+    try:
+        pending = _interrupted(root)
+        if pending:
+            return done(EXIT_GATE, f"apply refused: run {pending[0]} was interrupted and awaits "
+                                   f"--rollback {pending[0]}")
+        moved = [rel for rel, sha in plan.consulted if _sha_file(root / rel) != sha]
+        moved += [rel for rel in creates if os.path.lexists(root / rel)]
+        if moved:
+            return done(EXIT_GATE, "apply refused: the tree moved since the plan was made (" +
+                        ", ".join(sorted(set(moved))) + "); preview again")
+        files = []      # computed under the lock, from the bytes the re-hash just bound
+        for rel in list(creates) + [r for r in edits if r not in creates]:
+            before = creates[rel] if rel in creates else (root / rel).read_bytes()
+            after = _apply_edits(before, edits.get(rel, []))
+            files.append({"path": rel, "created": rel in creates,
+                          "created_sha": _sha(before) if rel in creates else None,
+                          "before_sha": _sha(before), "after_sha": _sha(after),
+                          "edits": [[f, o, list(v) if isinstance(v, tuple) else v]
+                                    for f, o, v in edits.get(rel, [])],
+                          "_after": after})
+        population = _snapshot(root)
+        _append(root, "intent", run_id, plan.producer, plan_digest=plan_digest,
+                files=[{k: v for k, v in f.items() if k != "_after"} for f in files],
+                creates=[{"path": rel, "sha": _sha(data)} for rel, data in plan.creates],
+                acts=[{"name": a.name, "changes": [[c.path, c.op, c.field,
+                                                     list(c.value) if isinstance(c.value, tuple)
+                                                     else c.value, c.write_class, c.reason]
+                                                    for c in a.changes]} for a in plan.acts],
+                population=population, agent_session=bool(os.environ.get("CLAUDECODE")))
+        intent_written = True
+        intent, _ = _load_run(root, run_id)
+
+        for rel in creates:
+            missing = []
+            parent = (root / rel).parent
+            while parent != root and not parent.exists():
+                missing.append(parent)
+                parent = parent.parent
+            for d in reversed(missing):
+                d.mkdir()
+                _append(root, "dir-created", run_id, plan.producer,
+                        path=d.relative_to(root).as_posix())
+        for rel, data in plan.creates:
+            _write_new(root / rel, data)
+            _append(root, "created", run_id, plan.producer, path=rel, sha=_sha(data))
+        n = 0
+        for f in files:
+            if not f["edits"]:
+                continue
+            _replace_with_copy(root, f["path"], run_id, f["before_sha"], f["_after"])
+            _append(root, "changed", run_id, plan.producer, path=f["path"],
+                    after_sha=f["after_sha"])
+            n += 1
+            if _FAULT["after_files"] is not None and n == _FAULT["after_files"]:
+                raise _SimulatedCrash(f"after file {n}")
+
+        if callable(_FAULT["before_verify"]):
+            _FAULT["before_verify"](root)
+        events = _runs(root).get(run_id, [])
+        v = _verify_run(root, run_id, intent, events)
+        if v["v1"] or v["v3"]:
+            actions = _classify_rollback(root, run_id, intent)
+            safe = [a for a in actions if a[1] != "foreign"]
+            restored, set_aside = _perform_rollback(root, run_id, intent, safe, plan.producer)
+            left = [rel for rel, a, _c in actions if a == "foreign"]
+            res["rolled_back"] = not left
+            _append(root, "verify-failed", run_id, plan.producer, kept=False,
+                    findings=v["v1"] + v["v3"], restored=restored, set_aside=set_aside, left=left)
+            msgs = v["v1"] + v["v3"] + v["v2"]
+            msgs.append(f"verify failed: the run's own files were put back ({len(restored)} "
+                        f"restored, {len(set_aside)} set aside" +
+                        (f"; left as found: {', '.join(left)}" if left else "") + ")")
+            return done(EXIT_FINDINGS, *msgs)
+        if v["v2"]:
+            _append(root, "verify-failed", run_id, plan.producer, kept=True, foreign=v["foreign"],
+                    findings=v["v2"])
+            return done(EXIT_FINDINGS, *v["v2"],
+                        f"verify failed outside the plan: run {run_id} is kept applied; check "
+                        f"the files named and --rollback {run_id} if you need to")
+        _append(root, "verified", run_id, plan.producer, planned=v["planned"], touched=v["touched"])
+        res["verified"] = True
+        res["lines"].append(f"run {run_id}: planned {v['planned']} = touched {v['touched']}; "
+                            f"no other change")
+        return res
+    except _RunAbort as exc:
+        return done(EXIT_FINDINGS, f"run {run_id} stopped: {exc}; roll it back with "
+                                   f"--rollback {run_id}")
+    except _SimulatedCrash:
+        crashed = intent_written
+        raise
+    except Exception as exc:
+        if intent_written:
+            crashed = True
+            raise RunInterrupted(run_id, _error_text(exc, root)) from exc
+        if isinstance(exc, OSError):
+            return done(EXIT_FINDINGS, f"run {run_id} stopped: {_error_text(exc, root)}; no "
+                                       f"record was changed. If the next apply reports run "
+                                       f"{run_id} as interrupted, --rollback {run_id} clears it")
+        raise
+    finally:
+        if not crashed:
+            _release_lock(root, run_id)
+
+
+# --------------------------------------------------------------------------- #
+# CLI.
+# --------------------------------------------------------------------------- #
+
+def _records_or_usage(root: Path, records: list) -> list:
+    out = []
+    for rel in records:
+        bad = _rel_refusal(rel)
+        if bad:
+            raise UsageError(bad)
+        if not (root / rel).is_file():
+            raise UsageError(f"{rel}: no such record under --root")
+        out.append(rel)
+    return out
+
+
+def main(argv=None) -> int:
+    """One action per run; --dry-run is the default and excludes --apply:
+      --root PATH --set-key ORG RECORD...  [--dry-run | --apply --plan DIGEST]
+      --root PATH --clear-key RECORD...    [--dry-run | --apply --plan DIGEST]
+      --root PATH --verify RUN_ID
+      --root PATH --rollback RUN_ID        [--dry-run | --apply --plan DIGEST]
+      --self-test
+    RECORD paths are relative to --root.
+    --apply and --rollback RUN_ID --apply are operator acts (see OPERATOR ACTS)."""
+    parser = argparse.ArgumentParser(
+        prog="migration-harness.py",
+        description="Preview, apply, verify and roll back a change to live operations records.")
+    parser.add_argument("--root", help="the projects root (no default)")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--set-key", nargs="+", metavar="ARG", help="ORG RECORD...")
+    action.add_argument("--clear-key", nargs="+", metavar="RECORD")
+    action.add_argument("--verify", metavar="RUN_ID")
+    action.add_argument("--rollback", metavar="RUN_ID")
+    action.add_argument("--self-test", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--apply", action="store_true")
+    parser.add_argument("--plan", metavar="DIGEST")
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return EXIT_CLEAN if exc.code in (0, None) else EXIT_USAGE
+
+    if args.self_test:
+        return _self_test()
+
+    def usage(msg: str) -> int:
+        print(f"migration-harness: {msg}", file=sys.stderr)
+        return EXIT_USAGE
+
+    if not (args.set_key or args.clear_key or args.verify or args.rollback):
+        return usage("one of --set-key, --clear-key, --verify, --rollback or --self-test is required")
+    if not args.root:
+        return usage("--root is required and has no default")
+    if args.plan is not None and not args.apply:
+        return usage("--plan is given only with --apply")
+    if args.plan is not None and not _DIGEST_RE.match(args.plan):
+        return usage("--plan takes the 64-hex digest a preview printed")
+    if args.verify and (args.apply or args.dry_run):
+        return usage("--verify takes no --apply or --dry-run")
+    if args.set_key is not None and len(args.set_key) < 2:
+        return usage("--set-key takes ORG and one or more RECORD paths")
+    root = Path(args.root).expanduser()
+    if not root.is_dir():
+        return usage(f"--root {args.root} is not a folder")
+    root = root.resolve()
+
+    try:
+        if args.verify or args.rollback:
+            refusal = validate_root(root, "owner-key")
+            if refusal:
+                return usage(refusal)
+            try:
+                if args.verify:
+                    res = verify(root, args.verify)
+                    print("\n".join(res["lines"]))
+                    return res["exit"]
+                print(rollback_preview(root, args.rollback))
+                if not args.apply:
+                    return EXIT_CLEAN
+                if not args.plan:
+                    print("rollback refused: --apply needs --plan <digest> from the rollback preview")
+                    return EXIT_GATE
+                res = rollback(root, args.rollback, plan_digest=args.plan)
+                print("\n".join(res["lines"]))
+                return res["exit"]
+            except OSError as exc:
+                # A read the OS refuses: a planned record, a copy or the journal, read by
+                # verify or by the rollback's classification before any lock is taken.
+                # The rollback's restores and set-asides report their own errors from
+                # inside rollback(), under its lock, and release it.
+                act, run_id = ("verify", args.verify) if args.verify else ("rollback", args.rollback)
+                print(f"{act} of run {run_id} stopped: {_error_text(exc, root)}. Correct the "
+                      f"cause, then --{act} {run_id} again.", file=sys.stderr)
+                return EXIT_FINDINGS
+
+        if args.set_key is not None:
+            organization_id, records, clear = args.set_key[0], args.set_key[1:], False
+        else:
+            organization_id, records, clear = None, args.clear_key, True
+        refusal = validate_root(root, "owner-key")
+        if refusal:
+            return usage(refusal)
+        records = _records_or_usage(root, records)
+        plan = admit(build_key_plan(root, organization_id, records, clear=clear))
+        for cls in _write_classes(plan):
+            refusal = validate_root(root, cls)
+            if refusal:
+                return usage(refusal)
+        print(preview(plan))
+        if plan.stops:
+            return EXIT_FINDINGS
+        if not args.apply:
+            return EXIT_CLEAN
+        if not args.plan:
+            print("apply refused: --apply needs --plan <digest> from a preview")
+            return EXIT_GATE
+        res = apply(plan, plan_digest=args.plan)
+        print("\n".join(res["lines"]))
+        return res["exit"]
+    except UsageError as exc:
+        return usage(str(exc))
+    except RunInterrupted as exc:
+        print(f"run {exc.run_id} was interrupted: {exc}. The lock is left in place: confirm no "
+              f"run is in progress, delete {CONFIG_DIR}/{LOCK_NAME}, then --rollback "
+              f"{exc.run_id}.", file=sys.stderr)
+        return EXIT_FINDINGS
+
+
+# --------------------------------------------------------------------------- #
+# Self-test (function-level arms; the CLI is driven end to end by
+# tests/test_migration_harness.py).
+# --------------------------------------------------------------------------- #
+
+_ORG = ("---\nentity_type: Organization\norganization_id: {oid}\nlifecycle_state: {state}\n"
+        "relationship: {rel}\nprotection:\n- kind: name\n  value: {name}\n  confidence: high\n"
+        "{extra}---\n# {name}\n")
+
+_SELFTEST_TREE = {
+    "_config/org-a.md": _ORG.format(oid="org-a", state="active", rel="employer",
+                                    name="Organization A", extra="supersedes: org-a-old\n"),
+    "_config/org-a-old.md": _ORG.format(oid="org-a-old", state="closed", rel="employer",
+                                        name="Organization A former", extra=""),
+    "_config/org-b.md": _ORG.format(oid="org-b", state="active", rel="client",
+                                    name="Example Client", extra=""),
+    "_config/port-a.md": "---\nentity_type: Portfolio\nportfolio_id: port-a\nlifecycle_state: active\n---\n",
+    "proj-one/PROJECT.md": "---\nid: proj-one\nportfolio_id: port-a\nowner_org_id: org-a-old\n---\n# One\n",
+    "proj-two/PROJECT.md": "---\nid: proj-two\nportfolio_id: port-a\n---\n# Two\n",
+    "proj-one/01-Governance/raid.md": "---\nentity_type: RAID Item\nproject_id: proj-one\n---\n",
+    "_pmo/people/person-a.md": "---\nentity_type: Person\nperson_id: person-a\n---\n# A\n",
+    "_pmo/people/person-b.md": "---\nentity_type: Person\nperson_id: person-b\n---\n# B\n",
+    "_pmo/people/person-c.md": "---\nentity_type: Person\nperson_id: person-c\n---\n# C\n",
+    "_pmo/systems/sys-a.md": "---\nentity_type: System\nsystem_id: sys-a\n---\n",
+    "_pmo/terms.md": "---\ntitle: Terms\n---\n# Terms\n",
+    "_pmo/initiatives/init-open.md": ("---\nentity_type: Strategic Initiative\n"
+                                      "lifecycle_state: active\nsponsor: person-a\n---\n"),
+    "_pmo/initiatives/init-done.md": ("---\nentity_type: Strategic Initiative\n"
+                                      "lifecycle_state: completed\nsponsor: person-a\n---\n"),
+}
+
+
+def _st_tree(base: Path, files=None) -> Path:
+    root = base / "projects"
+    (root / CONFIG_DIR).mkdir(parents=True)
+    for rel, text in (_SELFTEST_TREE if files is None else files).items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(text.encode("utf-8"))
+    return root.resolve()
+
+
+def _st_person(pid: str, extra: str = "") -> bytes:
+    return f"---\nentity_type: Person\nperson_id: {pid}\n{extra}---\n# {pid}\n".encode("utf-8")
+
+
+def _st_org(oid: str, extra: str = "", et: str = ORG_TYPE) -> bytes:
+    return (f"---\nentity_type: {et}\norganization_id: {oid}\nlifecycle_state: active\n"
+            f"relationship: self\nprotection: []\n{extra}---\n").encode("utf-8")
+
+
+def _st_reset_faults() -> None:
+    _FAULT["after_files"] = None
+    _FAULT["before_replace"] = False
+    _FAULT["before_verify"] = None
+
+
+def _st_apply(plan: Plan) -> dict:
+    plan = admit(plan)
+    return apply(plan, plan_digest=digest(plan))
+
+
+def _self_test() -> int:
+    results = []
+
+    def arm(name):
+        def wrap(fn):
+            with tempfile.TemporaryDirectory(prefix="migration-harness-selftest-") as tmp:
+                _st_reset_faults()
+                try:
+                    problems = fn(Path(tmp))
+                except Exception as exc:     # a crash in an arm is that arm's failure
+                    problems = [f"raised {type(exc).__name__}: {exc}"]
+                finally:
+                    _st_reset_faults()
+            results.append((name, problems))
+            return fn
+        return wrap
+
+    def expect(problems, cond, msg):
+        if not cond:
+            problems.append(msg)
+
+    # ---- D-11 function arms --------------------------------------------- #
+
+    @arm("writer-cases")
+    def _(tmp):
+        p = []
+        lf = b"---\na: 1\n---\nbody\n"
+        expect(p, _write_block(lf, KEY, "set", "org-a") == b"---\na: 1\nowner_org_id: org-a\n---\nbody\n",
+               "set on an absent key (LF)")
+        crlf = b"---\r\na: 1\r\n---\r\nbody\r\n"
+        out = _write_block(crlf, KEY, "set", "org-a")
+        expect(p, out == b"---\r\na: 1\r\nowner_org_id: org-a\r\n---\r\nbody\r\n", "set keeps CRLF")
+        expect(p, _write_block(b"---\nowner_org_id: x\nb: 2\n---\n", KEY, "set", "org-a")
+               == b"---\nowner_org_id: org-a\nb: 2\n---\n", "replace a scalar in place")
+        block = b"---\nprotection:\n- kind: name\n  value: A\nb: 2\n---\n"
+        expect(p, _write_block(block, "protection", "set", ("  - kind: domain", "    value: a.example"))
+               == b"---\nprotection:\n  - kind: domain\n    value: a.example\nb: 2\n---\n",
+               "a column-0 list under its key is part of the block")
+        expect(p, _write_block(b"---\na: 1\nowner_org_id: org-a\n---\n", KEY, "clear", None)
+               == b"---\na: 1\n---\n", "clear a key")
+        expect(p, _write_block(b"# Terms\n", KEY, "set", NEUTRAL)
+               == b"---\nowner_org_id: neutral\n---\n# Terms\n", "a page with no frontmatter gains one")
+        for label, data, field, op, value in (
+                ("duplicate key", b"---\nowner_org_id: a\nowner_org_id: b\n---\n", KEY, "set", "org-a"),
+                ("unclosed block", b"---\na: 1\nbody\n", KEY, "set", "org-a"),
+                ("'#' in a value", b"---\na: 1\n---\n", KEY, "set", "org-a # note"),
+                ("clear of an absent key", b"---\na: 1\n---\n", KEY, "clear", None),
+                ("padded value", b"---\na: 1\n---\n", KEY, "set", " org-a")):
+            try:
+                _write_block(data, field, op, value)
+                p.append(f"{label} was not refused")
+            except WriterRefusal:
+                pass
+        expect(p, _planned_delta(lf, [(KEY, "set", "org-a")]) == 1, "planned delta of one set")
+        expect(p, _planned_delta(b"# x\n", [(KEY, "set", NEUTRAL)]) == 3, "planned delta of a new block")
+        return p
+
+    @arm("atomic-fault-before-replace")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        rel = "_pmo/people/person-a.md"
+        before = (root / rel).read_bytes()
+        plan = admit(build_key_plan(root, "org-a", [rel]))
+        _FAULT["before_replace"] = True
+        try:
+            apply(plan, plan_digest=digest(plan))
+            p.append("the injected fault did not fire")
+        except _SimulatedCrash:
+            pass
+        _FAULT["before_replace"] = False
+        expect(p, (root / rel).read_bytes() == before, "the file changed although replace never ran")
+        temps = [n for n in os.listdir(root / "_pmo/people") if n.startswith(TEMP_PREFIX)]
+        expect(p, not temps, f"temp files left behind: {temps}")
+        expect(p, _lock_path(root).exists(), "a crashed run must leave its lock")
+        pending = _interrupted(root)
+        expect(p, len(pending) == 1, f"interrupted runs: {pending}")
+        if pending:
+            _lock_path(root).unlink()
+            preview_text = rollback_preview(root, pending[0])
+            dig = preview_text.rsplit("plan digest: ", 1)[-1].strip()
+            res = rollback(root, pending[0], plan_digest=dig)
+            expect(p, res["exit"] == 0 and not res["restored"], f"rollback of an unwritten run: {res}")
+            expect(p, not _interrupted(root), "the gate did not clear after rollback")
+        return p
+
+    @arm("digest-stability")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp / "one")
+        twin = _st_tree(tmp / "two")
+        recs = ["_pmo/people/person-a.md", "_pmo/terms.md"]
+        d1 = digest(admit(build_key_plan(root, "org-a", recs[:1])))
+        d2 = digest(admit(build_key_plan(root, "org-a", recs[:1])))
+        d3 = digest(admit(build_key_plan(twin, "org-a", recs[:1])))
+        expect(p, d1 == d2, "two builds of one plan differ")
+        expect(p, d1 == d3, "the same tree at another root gives another digest")
+        (root / recs[0]).write_bytes((root / recs[0]).read_bytes() + b"more\n")
+        expect(p, digest(admit(build_key_plan(root, "org-a", recs[:1]))) != d1,
+               "a consulted file changed but the digest did not")
+        expect(p, _DIGEST_RE.match(d1) is not None, "the digest is not 64 hex")
+        return p
+
+    @arm("authority-table")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+
+        def stops(changes, producer="test-producer.py", creates=()):
+            view = _View(root)
+            for c in changes:
+                view.consult(c.path)
+            return admit(Plan(root, producer, (Act("t", tuple(changes)),), (),
+                              view.consulted_tuple(), tuple(creates))).stops
+
+        ok_person = Change("_pmo/people/person-a.md", "set", KEY, "org-a", "owner-key", "t")
+        expect(p, not stops([ok_person]), "control: an unkeyed Person keyed to org-a is admitted")
+        expect(p, not stops([Change("_pmo/terms.md", "set", KEY, NEUTRAL, "owner-key", "t")]),
+               "control: neutral on a shared page is admitted")
+        refused = {
+            "neutral on an entity": Change("_pmo/people/person-a.md", "set", KEY, NEUTRAL, "owner-key", "t"),
+            "unknown organization": Change("_pmo/people/person-a.md", "set", KEY, "org-z", "owner-key", "t"),
+            "a 01-08 file": Change("proj-one/01-Governance/raid.md", "set", KEY, "org-a", "owner-key", "t"),
+            "a move": Change("proj-one/PROJECT.md", "set", KEY, "org-b", "owner-key", "t"),
+            "a locked org field": Change("_config/org-b.md", "set", "start_date", "2026-12-02", "org-field", "t"),
+            "an org field on a non-Organization": Change("_pmo/people/person-a.md", "set",
+                                                         "relationship", "self", "org-field", "t"),
+            "an unlisted org field": Change("_config/org-b.md", "set", "notes", "x", "org-field", "t"),
+            "anchor": Change("_pmo/people/person-a.md", "set", KEY, "org-a", "anchor", "t"),
+            "an unknown class": Change("_pmo/people/person-a.md", "set", KEY, "org-a", "rename", "t"),
+            "owner-key on another field": Change("_pmo/people/person-a.md", "set", "title", "x", "owner-key", "t"),
+        }
+        for label, change in refused.items():
+            expect(p, stops([change]), f"{label} was admitted")
+        expect(p, not stops([Change("_config/org-b.md", "set", "end_date", "2026-12-02", "org-field", "t")]),
+               "control: a harness-owned org field is admitted")
+        half = Change("_pmo/initiatives/init-open.md", "clear", SPONSOR, None, "initiative-sponsor", "t")
+        other = Change("_pmo/initiatives/init-open.md", "set", SPONSOR_EXTERNAL, "Example Client sponsor",
+                       "initiative-sponsor", "t")
+        expect(p, not stops([half, other]), "control: the two-half CW-9 act is admitted")
+        expect(p, stops([half]), "one CW-9 half alone was admitted")
+        expect(p, stops([dataclasses.replace(half, path="_pmo/initiatives/init-done.md"),
+                         dataclasses.replace(other, path="_pmo/initiatives/init-done.md")]),
+               "CW-9 on a completed initiative was admitted")
+        one_org = _st_tree(tmp / "single", {k: v for k, v in _SELFTEST_TREE.items()
+                                            if k not in ("_config/org-b.md",)})
+        view = _View(one_org)
+        view.consult(half.path)
+        single = admit(Plan(one_org, "t.py", (Act("t", (half, other)),), (), view.consulted_tuple()))
+        expect(p, single.stops, "CW-9 with one organization was admitted")
+        return p
+
+    @arm("chain-head")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        cp = _composer()
+        heads = cp.organization_heads(cp.discover_organization_records(root))
+        for oid in ("org-a", "org-a-old", "org-b"):
+            expect(p, chain_head(root, oid) == heads[oid], f"chain_head({oid}) disagrees with the composer")
+        expect(p, chain_head(root, "org-a-old") == "org-a", "org-a-old does not resolve to org-a")
+        expect(p, chain_head(root, "org-z") is None, "an unknown organization has a head")
+        fixture = Path(__file__).resolve().parent / "tests" / "fixtures" / \
+            "portfolio-composer-two-organization"
+        fixture_heads = cp.organization_heads(cp.discover_organization_records(fixture))
+        expect(p, len(fixture_heads) == 2, f"the two-organization fixture reads {sorted(fixture_heads)}")
+        for oid, head in sorted(fixture_heads.items()):
+            expect(p, chain_head(fixture, oid) == head,
+                   f"chain_head({oid}) disagrees with the composer on the two-organization fixture")
+        rel_form = dict(_SELFTEST_TREE)
+        rel_form["_config/org-a.md"] = _ORG.format(
+            oid="org-a", state="active", rel="employer", name="Organization A",
+            extra="relationships:\n  - type: SUPERSEDES\n    target: org-a-old\n")
+        root2 = _st_tree(tmp / "rel", rel_form)
+        heads2 = cp.organization_heads(cp.discover_organization_records(root2))
+        expect(p, chain_head(root2, "org-a-old") == heads2["org-a-old"] == "org-a",
+               "the relationships carrier does not resolve through the composer")
+        fork = dict(_SELFTEST_TREE)
+        fork["_config/org-b.md"] = _ORG.format(oid="org-b", state="active", rel="client",
+                                               name="Example Client", extra="supersedes: org-a-old\n")
+        root3 = _st_tree(tmp / "fork", fork)
+        try:
+            chain_head(root3, "org-a")
+            p.append("a supersession fork was not a stop")
+        except HarnessStop:
+            pass
+        plan = build_key_plan(root3, "org-a", ["_pmo/people/person-a.md"])
+        expect(p, plan.stops and not plan.acts, "a composer error did not become a plan stop")
+        return p
+
+    @arm("journal-order")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp, {k: v for k, v in _SELFTEST_TREE.items() if not k.startswith("_pmo/")})
+        person = "_pmo/people/person-new.md"
+        plan = Plan(root, CREATE_PRODUCER,
+                    (Act("key", (Change(person, "set", KEY, "org-c", "owner-key", "t"),)),), (), (),
+                    (("_config/org-c.md", _st_org("org-c")), (person, _st_person("person-new"))))
+        res = _st_apply(plan)
+        expect(p, res["exit"] == 0, f"apply: {res['lines']}")
+        events = [e for e in _read_journal(root) if e["run_id"] == res["run_id"]]
+        kinds = [e["event"] for e in events]
+        expect(p, kinds == ["intent", "dir-created", "dir-created", "created", "created", "changed",
+                            "verified"], f"journal order {kinds}")
+        expect(p, all(e["writer"] == WRITER and e["producer"] == CREATE_PRODUCER for e in events),
+               "an event lacks the writer or producer")
+        return p
+
+    @arm("copy-names")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        rel = "_pmo/people/person-a.md"
+        run_id = _new_run_id()
+        for path in (_copy_path(root, rel, run_id), _set_aside_path(root, rel, run_id)):
+            expect(p, not is_corpus_path(path, root), f"{path.name} is a corpus path")
+            expect(p, not path.name.endswith(".md"), f"{path.name} ends in .md")
+            expect(p, _excluded(path.name), f"{path.name} is in the population")
+        expect(p, _excluded(".DS_Store") and _excluded("._x.md") and _excluded(LOCK_NAME)
+               and _excluded(JOURNAL_NAME) and not _excluded("x.md"), "population exclusions")
+        return p
+
+    @arm("load-by-path")
+    def _(tmp):
+        p = []
+        name = "_migration_harness_selftest_load"
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve())
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        try:
+            spec.loader.exec_module(mod)
+            c = mod.Change("a.md", "set", KEY, "org-a", "owner-key", "t")
+            plan = mod.Plan(tmp, "x.py", (mod.Act("a", (c,)),), (), ())
+            expect(p, mod.API_VERSION == 1 and plan.creates == (), "API_VERSION or Plan.creates default")
+            expect(p, callable(mod.validate_root) and callable(mod.eligible)
+                   and callable(mod.in_platform_repository), "an API function is missing")
+        finally:
+            sys.modules.pop(name, None)
+        return p
+
+    # ---- A3 arms --------------------------------------------------------- #
+
+    def create_stops(tmp, creates, producer=CREATE_PRODUCER):
+        root = _st_tree(tmp, {})
+        return admit(Plan(root, producer, (), (), (), tuple(creates))).stops
+
+    @arm("create-refused-triple")
+    def _(tmp):
+        p = []
+        good = ("_config/org-c.md", _st_org("org-c"))
+        expect(p, not create_stops(tmp / "c", [good]), "control: the Organization create is refused")
+        expect(p, create_stops(tmp / "a", [good], producer="other-tool.py"),
+               "a create by another producer was admitted")
+        expect(p, create_stops(tmp / "b", [("_config/orgs/org-c.md", _st_org("org-c"))]),
+               "a create outside the two patterns was admitted")
+        return p
+
+    @arm("create-refused-type")
+    def _(tmp):
+        p = []
+        expect(p, create_stops(tmp / "a", [("_config/org-a.md", _st_org("org-a", et="Organisation"))]),
+               "entity_type Organisation was admitted")
+        expect(p, not create_stops(tmp / "b", [("_config/org-a.md", _st_org("org-a"))]),
+               "control: entity_type Organization was refused")
+        return p
+
+    @arm("create-refused-stem")
+    def _(tmp):
+        p = []
+        expect(p, create_stops(tmp / "a", [("_config/org-b.md", _st_org("org-a"))]),
+               "an id that is not the stem was admitted")
+        expect(p, not create_stops(tmp / "b", [("_config/org-b.md", _st_org("org-b"))]),
+               "control: the stem equal to the id was refused")
+        return p
+
+    for field_name, arm_name in ((KEY, "create-refused-owner-key"), (SPONSOR, "create-refused-sponsor"),
+                                 (SPONSOR_EXTERNAL, "create-refused-sponsor-external")):
+        @arm(arm_name)
+        def _(tmp, field_name=field_name):
+            p = []
+            rel = "_pmo/people/person-x.md"
+            expect(p, create_stops(tmp / "a", [(rel, _st_person("person-x", f"{field_name}: org-a\n"))]),
+                   f"a create carrying {field_name} was admitted")
+            expect(p, not create_stops(tmp / "b", [(rel, _st_person("person-x"))]),
+                   "control: the same body without it was refused")
+            return p
+
+    @arm("org-field-v-org-08")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        rel = "_config/org-a.md"
+        view = _View(root)
+        view.consult(rel)
+
+        def plan_for(value):
+            return admit(Plan(root, "t.py", (Act("t", (Change(rel, "set", "protection", value,
+                                                               "org-field", "t"),)),), (),
+                              view.consulted_tuple()))
+
+        expect(p, plan_for("[]").stops, "protection [] on an employer Organization was admitted")
+        expect(p, not plan_for(("- kind: name", "  value: Organization A", "  confidence: high")).stops,
+               "control: one protection entry was refused")
+        return p
+
+    @arm("rollback-after-partial")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        recs = ["_pmo/people/person-a.md", "_pmo/people/person-b.md", "_pmo/people/person-c.md"]
+        before = {r: (root / r).read_bytes() for r in recs}
+        plan = admit(build_key_plan(root, "org-a", recs))
+        _FAULT["after_files"] = 1
+        try:
+            apply(plan, plan_digest=digest(plan))
+            p.append("the injected fault did not fire")
+        except _SimulatedCrash:
+            pass
+        _FAULT["after_files"] = None
+        written = [r for r in recs if (root / r).read_bytes() != before[r]]
+        expect(p, len(written) == 1, f"files written before the fault: {written}")
+        pending = _interrupted(root)
+        expect(p, len(pending) == 1, "the interrupted run is not pending")
+        retry = admit(build_key_plan(root, "org-a", recs[1:]))
+        _lock_path(root).unlink()
+        refused = apply(retry, plan_digest=digest(retry))
+        expect(p, refused["exit"] == EXIT_GATE, f"an apply over an interrupted run: {refused['exit']}")
+        if pending:
+            text = rollback_preview(root, pending[0])
+            res = rollback(root, pending[0], plan_digest=text.rsplit("plan digest: ", 1)[-1].strip())
+            expect(p, res["exit"] == 0 and res["restored"] == written,
+                   f"rollback restored {res['restored']}, expected {written}")
+            expect(p, all((root / r).read_bytes() == before[r] for r in recs), "a file is not at its before-sha")
+            kinds = [e["event"] for e in _read_journal(root) if e["run_id"] == pending[0]]
+            expect(p, kinds[-1] == "rolled-back", f"terminal event {kinds[-1:]}")
+        again = admit(build_key_plan(root, "org-a", recs))
+        res = apply(again, plan_digest=digest(again))
+        expect(p, res["exit"] == 0 and res["verified"], f"control: an uninterrupted run: {res['lines']}")
+        return p
+
+    @arm("apply-rehash-under-lock")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        rel = "_pmo/people/person-a.md"
+        plan = admit(build_key_plan(root, "org-a", [rel]))
+        dig = digest(plan)
+        (root / rel).write_bytes((root / rel).read_bytes() + b"edited after the plan\n")
+        snap = _walk(root)
+        res = apply(plan, plan_digest=dig)
+        expect(p, res["exit"] == EXIT_GATE, f"a stale consulted sha: exit {res['exit']}")
+        expect(p, _walk(root) == snap and not _read_journal(root), "something was written")
+        expect(p, not _lock_path(root).exists(), "the lock was left")
+        fresh = admit(build_key_plan(root, "org-a", [rel]))
+        expect(p, apply(fresh, plan_digest=digest(fresh))["exit"] == 0, "control: a fresh plan")
+        return p
+
+    @arm("v1-reader-roundtrip")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        rel = "_pmo/people/person-a.md"
+        before = (root / rel).read_bytes()
+        real = globals()["_write_block"]
+
+        def misplaced(data, field, op, value):
+            if op != "set":
+                return real(data, field, op, value)
+            lines = _lines(data)
+            close = _fence(lines)
+            lines[close + 1:close + 1] = _set_lines(field, value, _eol(lines))
+            return b"".join(lines)
+
+        globals()["_write_block"] = misplaced
+        try:
+            res = _st_apply(build_key_plan(root, "org-a", [rel]))
+        finally:
+            globals()["_write_block"] = real
+        expect(p, res["exit"] == EXIT_FINDINGS, f"a misplaced key passed V1: {res['lines']}")
+        expect(p, any("reader returns" in m for m in res["findings"]), "V1 did not name the reader round-trip")
+        expect(p, (root / rel).read_bytes() == before, "the run's own file was not put back")
+        res = _st_apply(build_key_plan(root, "org-a", [rel]))
+        expect(p, res["exit"] == 0, f"control: the real writer: {res['lines']}")
+        return p
+
+    @arm("v2-foreign-kept-applied")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        rel = "_pmo/people/person-a.md"
+        _FAULT["before_verify"] = lambda r: (r / "_pmo/systems/sys-a.md").write_bytes(b"foreign\n")
+        plan = admit(build_key_plan(root, "org-a", [rel]))
+        res = apply(plan, plan_digest=digest(plan))
+        _FAULT["before_verify"] = None
+        expect(p, res["exit"] == EXIT_FINDINGS, f"exit {res['exit']}")
+        expect(p, any("_pmo/systems/sys-a.md" in m for m in res["findings"]), "the foreign path is not named")
+        events = [e for e in _read_journal(root) if e["run_id"] == res["run_id"]]
+        last = events[-1] if events else {}
+        expect(p, last.get("event") == "verify-failed" and last.get("kept") is True,
+               f"terminal event {last.get('event')} kept={last.get('kept')}")
+        files = {f["path"]: f for f in events[0]["files"]} if events else {}
+        expect(p, rel in files and _sha_file(root / rel) == files[rel]["after_sha"],
+               "the planned file did not keep its after-sha")
+        other = "_pmo/people/person-b.md"
+        res = _st_apply(build_key_plan(root, "org-a", [other]))
+        expect(p, res["exit"] == 0, f"control: nothing foreign: {res['lines']}")
+        return p
+
+    @arm("root-class")
+    def _(tmp):
+        p = []
+        root = _st_tree(tmp)
+        expect(p, validate_root(root, "anchor") is not None, "anchor has a root class")
+        expect(p, validate_root(root, "rename") is not None, "an unknown class has a root class")
+        expect(p, in_platform_repository(Path(__file__)), "this checkout is not the platform repository")
+        expect(p, not in_platform_repository(root), "a temp root reads as inside the repository")
+        here = Path(__file__).resolve().parent
+        inside = validate_root(here, "owner-key") or ""
+        expect(p, "platform repository" in inside,
+               f"a root inside this checkout was not refused by the repository limb ({inside!r})")
+        no_config = validate_root(tmp, "owner-key") or ""
+        expect(p, f"no {CONFIG_DIR}/" in no_config,
+               f"a root with no {CONFIG_DIR}/ was not refused by the config limb ({no_config!r})")
+        for cls in ("owner-key", "org-field", "initiative-sponsor", "create"):
+            expect(p, validate_root(root, cls) is None, f"control: {cls} refused a temp operator root")
+        return p
+
+    failed = 0
+    for name, problems in results:
+        if problems:
+            failed += 1
+            print(f"FAIL {name}: " + "; ".join(problems))
+        else:
+            print(f"PASS {name}")
+    print(f"migration-harness self-test: {len(results) - failed}/{len(results)} arms pass")
+    return EXIT_FINDINGS if failed else EXIT_CLEAN
+
+
+if __name__ == "__main__":
+    sys.exit(main())
