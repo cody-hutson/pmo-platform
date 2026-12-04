@@ -281,7 +281,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.00 | rollups-select-projects-by-portfolio | #8478 | #9246 | `f4ff76ff88e452c6f5f4096a698d9e60b3ffe586` | `v6.00` | VERIFIED | 2026-11-28 |
 | v6.01 | fs-boundary-judges-every-listed-verb-operand | #8547 | #9257 | `4e555029fca1bcf88e321a0b066f70f0a40e38c5` | `v6.01` | DEPLOYED | 2026-11-30 |
 | v6.02 | organization-boundary-founded | #9280, #9281, #9282 | #9331 | `c3ae8aa2aa9fc2bf88df02a2b61771ce2e10a22a` | `v6.02` | VERIFIED | 2026-12-01 |
-| v6.03 | organization-data-adopts-safely | #9283, #9284, #9285 | #9385 | `d4d3a5ff0307664ac0a111af2237613be4bd4b4e` | `v6.03` | DEPLOYED | 2026-12-04 |
+| v6.03 | organization-data-adopts-safely | #9283, #9284, #9285 | #9385 | `d4d3a5ff0307664ac0a111af2237613be4bd4b4e` | `v6.03` | VERIFIED | 2026-12-04 |
 
 #### Deployment Log v6.03
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One composition-surface propagation is outside this deploy and is owed (item 4). Paths are repository-relative.
@@ -334,7 +334,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** 26m — (T_GO=2026-12-04T01:40:46Z; T_DEPLOY=2026-12-04T02:07:40Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.03` read with this row in place.
+**Velocity:** planned 24 pts / delivered 24 pts (1.00); files-changed 33; allocation 24/0/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** PARTIAL — the merge, the version claim, the plan stamp and the release-stamped deploy of one skill, its package and the rules mirror are complete and read back; the composition-surface propagation of the script-execution allowlist's 16 new allow rows is owed (item 4).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 54/54 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.03
+
+**Synthesized at:** 2026-12-04T06:50:30Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.03`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-04T06:18:52Z`
+
+**Surprise:** the release edited a hook-tier composition surface its plan manifest had no row for, so Stage 12 could not deploy it and recorded it owed
+**Would-change:** Stage 4 adds a manifest row when a change set edits a composition surface
+**Watch-for:** a new tool runnable only after a surface refresh
 
 #### Deployment Log v6.02
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of two skills, their two packages and the rules mirror are complete.** Each was read back. One composition-surface propagation is outside this deploy and is owed (item 4). Paths are repository-relative.

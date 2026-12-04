@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.03] - 2026-12-04
+
+An install can key its records to a second organization in one verified run, and the portfolio composer serves one organization.
+
+[Full notes](release/releases/notes/v6.03_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.03)
+
 ## [v6.02] - 2026-12-01
 
 Shared records can now name the organization that owns them, an Organization record exists, and one-organization installs see no change.
