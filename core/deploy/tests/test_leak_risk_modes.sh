@@ -124,7 +124,7 @@ need_lib() {
   if [ "${LIB_OK}" -ne 1 ]; then report "$1" 0 "library absent: ${LIB}"; return 1; fi
   return 0
 }
-FILE_ROWS="S-08 S-09 S-10 S-15 S-33 S-48"
+FILE_ROWS="S-08 S-09 S-10 S-15 S-33 S-49"
 primary() { lib_leak_risk_primary_for "$1" "$2" 2>/dev/null; }
 
 # =========================================================================== #
@@ -185,7 +185,7 @@ if need_lib "T8024-L0: the library's rows equal the register's Leak-risk rows"; 
 fi
 
 # The L fixture: every resolvable primary; three backup forms for S-08, S-09 and S-10; the
-# dot-prefixed form for S-48; two S-40 copies. Near-miss plants (Part N) sit beside them.
+# dot-prefixed form for S-49; two S-40 copies. Near-miss plants (Part N) sit beside them.
 WS_L="${SBX}/l-ws"
 mkdir -p "${WS_L}"
 EXPECTED_L=""
@@ -210,7 +210,7 @@ build_l_fixture() {
 ${row}	file	${dir}/.${b}
 ${row}	file	${dir}/.${b}.bak-x
 " ;;
-      S-48)
+      S-49)
         seed "${dir}/.${b}" 644
         EXPECTED_L="${EXPECTED_L}${row}	file	${dir}/.${b}
 " ;;
@@ -238,7 +238,7 @@ seed_l_modes() {
     dir="${p%/*}"; b="${p##*/}"
     case "${row}" in
       S-08|S-09|S-10) chmod 644 "${dir}/${b}.bak-x" "${dir}/.${b}" "${dir}/.${b}.bak-x"; L_OFF_MEMBERS=$((L_OFF_MEMBERS + 3)) ;;
-      S-48) chmod 644 "${dir}/.${b}"; L_OFF_MEMBERS=$((L_OFF_MEMBERS + 1)) ;;
+      S-49) chmod 644 "${dir}/.${b}"; L_OFF_MEMBERS=$((L_OFF_MEMBERS + 1)) ;;
     esac
   done
   seed "${T1}/a" 644; seed "${T1}/sub/b" 755; seed "${T1}/sub/c" 400
@@ -347,9 +347,9 @@ if need_lib "T8024-L1: the population equals the expected set"; then
     "$([ -n "${dc3_leaf}" ] && [ "$(leaf S-33)" = "${dc3_leaf}" ] && echo 1 || echo 0)" \
     "library $(leaf S-33) vs deploy.sh ${dc3_leaf:-<none parsed>}"
   gi_leaf="$(awk -v a="/$(leaf S-15)" 'found && $0 !~ /^#/ && $0 != "" { print; exit } $0 == a { found = 1 }' "${REPO_ROOT}/.gitignore")"
-  report "T8024-L2b: S-48's leaf equals the .gitignore scan-list line after the S-15 line" \
-    "$([ -n "${gi_leaf}" ] && [ "$(leaf S-48)" = "${gi_leaf}" ] && echo 1 || echo 0)" \
-    "library $(leaf S-48) vs .gitignore ${gi_leaf:-<none parsed>}"
+  report "T8024-L2b: S-49's leaf equals the .gitignore scan-list line after the S-15 line" \
+    "$([ -n "${gi_leaf}" ] && [ "$(leaf S-49)" = "${gi_leaf}" ] && echo 1 || echo 0)" \
+    "library $(leaf S-49) vs .gitignore ${gi_leaf:-<none parsed>}"
   upd_root="$(grep -c -F 'BACKUP_DIR_ROOT="${WORKSPACE_ROOT}/.backup-pre-update"' "${REPO_ROOT}/update.sh")"
   upd_inst="$(grep -c -F '"${BACKUP_DIR_ROOT}-instance-$(date' "${REPO_ROOT}/update.sh")"
   report "T8024-L2b: the S-40 glob is the form update.sh writes" \
@@ -704,13 +704,13 @@ TOML
   B9I="${P09##*/}"
   if [ "${LIB_OK}" -eq 1 ]; then
     P10="$(primary "${WS}" S-10)"; P15="$(primary "${WS}" S-15)"
-    P33="$(primary "${WS}" S-33)"; P48="$(primary "${WS}" S-48)"
+    P33="$(primary "${WS}" S-33)"; P49="$(primary "${WS}" S-49)"
     add_seed S-10 "${P10}" 644
     add_seed S-10 "${P10%/*}/.${P10##*/}.bak-x" 644
     add_seed S-15 "${P15}" 755
     add_seed S-33 "${P33}" 640
-    add_seed S-48 "${P48}" 644
-    add_seed S-48 "${P48%/*}/.${P48##*/}" 644
+    add_seed S-49 "${P49}" 644
+    add_seed S-49 "${P49%/*}/.${P49##*/}" 644
   fi
   TI="${WS}/.backup-pre-update-instance-20260101T000000Z"
   mkdir -p "${TI}/sub"
@@ -742,7 +742,7 @@ TOML
     [ "${row}" = "S-15" ] && continue
     [ "$(mode_of "${p}")" = "600" ] || { i1=0; bad="${bad} ${row}:${p##*/}:$(mode_of "${p}")"; }
   done <<<"${SEEDED}"
-  report "T8024-I1: every S-08, S-09, S-10, S-33 and S-48 primary and backup reads 600" "${i1}" "off:${bad}"
+  report "T8024-I1: every S-08, S-09, S-10, S-33 and S-49 primary and backup reads 600" "${i1}" "off:${bad}"
   if need_lib "T8024-I2: the S-15 script reads 600 after the install"; then
     expect_mode "T8024-I2: the S-15 script reads 600 after the install" "${P15}" 600
   fi

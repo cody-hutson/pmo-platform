@@ -22,7 +22,7 @@
 #   S-10  roster clarification queue   pmo_instance_path_for + the queue template's leaf
 #   S-15  the scan script              pmo_instance_path_for + the register row's leaf
 #   S-33  project-key scan list        PMO_PROJECT_KEYS, else pmo_instance_path_for + deploy.sh's leaf
-#   S-48  the scan script's needles    pmo_instance_path_for + the .gitignore scan-list leaf
+#   S-49  the scan script's needles    pmo_instance_path_for + the .gitignore scan-list leaf
 #   S-40  pre-update container copies  <workspace-root>/.backup-pre-update-instance-*, as update.sh writes them
 #   S-19, S-46                         deferred; lib_leak_risk_rows says why
 #
@@ -45,7 +45,7 @@
 #   1. S-10's leaf, which today only the clarification-queue template's prose spells;
 #   2. S-15's leaf;
 #   3. S-33's leaf, which deploy.sh's DC3 pass also spells;
-#   4. S-48's leaf, which .gitignore's scan-list lines also spell;
+#   4. S-49's leaf, which .gitignore's scan-list lines also spell;
 #   5. the backup-name predicate (_lib_leak_risk_is_backup_name);
 #   6. the S-40 folder pattern, which mirrors update.sh's backup_instance_dir.
 #
@@ -79,7 +79,7 @@
 
 LIB_LEAK_RISK_FILE_MODE=600
 LIB_LEAK_RISK_DIR_MODE=700
-LIB_LEAK_RISK_FILE_ROWS="S-08 S-09 S-10 S-15 S-33 S-48"
+LIB_LEAK_RISK_FILE_ROWS="S-08 S-09 S-10 S-15 S-33 S-49"
 
 LIB_LEAK_RISK_CHANGED=0
 LIB_LEAK_RISK_AT_POLICY=0
@@ -175,7 +175,7 @@ lib_leak_risk_rows() {
   printf 'S-33\tresolved\n'
   printf 'S-40\tresolved\n'
   printf 'S-46\tdeferred\t%s\n' "no path token: it lives in the leak-risk home, which nothing resolves until the installer milestone provisions it"
-  printf 'S-48\tresolved\n'
+  printf 'S-49\tresolved\n'
   return 0
 }
 
@@ -191,7 +191,7 @@ lib_leak_risk_primary_for() {
     S-10) printf '%s/%s\n' "${c}" "people-graph-clarification-queue.md" ;;
     S-15) printf '%s/%s\n' "${c}" "scan.sh" ;;
     S-33) printf '%s\n' "${PMO_PROJECT_KEYS:-${c}/project-keys.txt}" ;;
-    S-48) printf '%s/%s\n' "${c}" "flip-scan-needles.txt" ;;
+    S-49) printf '%s/%s\n' "${c}" "flip-scan-needles.txt" ;;
   esac
   return 0
 }

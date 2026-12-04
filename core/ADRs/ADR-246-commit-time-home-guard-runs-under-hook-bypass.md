@@ -1,5 +1,5 @@
 ---
-title: ADR-245 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
+title: ADR-246 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
 status: Proposed
 date: 2026-11-28
 release: in-repo-home-is-guarded
@@ -12,7 +12,7 @@ source_observations:
   - "Every CI layer reads a branch that is already on the remote: the push-time scan runs after the push, and a pull-request job needs the head branch published."
 ---
 
-# ADR-245 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
+# ADR-246 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
 
 ## Status
 
@@ -23,6 +23,8 @@ source_observations:
 **Numbering provenance — `242 → 244`.** Held **ADR-242** branch-local; renumbered to **ADR-244** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 242. In-release citations that read "ADR-242" denote this record.
 
 **Numbering provenance — `244 → 245`.** Held **ADR-244** branch-local; renumbered to **ADR-245** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 244. In-release citations that read "ADR-244" denote this record.
+
+**Numbering provenance — `245 → 246`.** Held **ADR-245** branch-local; renumbered to **ADR-246** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 245. In-release citations that read "ADR-245" denote this record.
 
 ## Context
 

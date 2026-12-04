@@ -624,7 +624,7 @@ new_leak_arm() {
   ( . "${RESOLVER_LIB}"
     mkdir -p "$(pmo_inbox_path_for "${ws}")" "$(pmo_ambient_intake_path_for "${ws}")" \
              "$(pmo_external_sync_path_for "${ws}")" )
-  for row in S-08 S-09 S-10 S-15 S-48; do
+  for row in S-08 S-09 S-10 S-15 S-49; do
     p="$(leak_path "${ws}" "${row}")"
     [ -n "${p}" ] && seed_mode "${p}" 600
   done
@@ -640,7 +640,7 @@ new_leak_arm; SBX="${NEW_LEAK_ARM}"; WSV="${SBX}/Claude"
 P09V="$(leak_path "${WSV}" S-09)"
 P10V="$(leak_path "${WSV}" S-10)"
 P15V="$(leak_path "${WSV}" S-15)"
-P48V="$(leak_path "${WSV}" S-48)"
+P49V="$(leak_path "${WSV}" S-49)"
 
 chmod 644 "${P09V}"
 _run "${SBX}" "${SBX}/src" "install"
@@ -690,10 +690,10 @@ assert_line "${OUT}" '^\[A11\] PASS'                                          "T
 assert_line "${OUT}" '^\[A11\] INFO — .*S-09 .* 400'                          "T8024-V11: it is reported as an INFO naming S-09 and 400"
 chmod 600 "${P09V}"
 
-[ -n "${P48V}" ] && chmod 644 "${P48V}"
+[ -n "${P49V}" ] && chmod 644 "${P49V}"
 _run "${SBX}" "${SBX}/src" "install"
-assert_line "${OUT}" '^\[A11\] FAIL.*S-48 '                                   "T8024-V12: the second PII scan list (S-48) at 0644 FAILs A11"
-[ -n "${P48V}" ] && chmod 600 "${P48V}"
+assert_line "${OUT}" '^\[A11\] FAIL.*S-49 '                                   "T8024-V12: the second PII scan list (S-49) at 0644 FAILs A11"
+[ -n "${P49V}" ] && chmod 600 "${P49V}"
 
 # V7a / V7b — the library-absence branches (adversarial PR-2).
 new_arm; SBX="${NEW_ARM}"
