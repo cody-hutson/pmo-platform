@@ -10,6 +10,7 @@ reversibility: CHEAP / Confidence HIGH
 > **Status:** Stage 6 Engineering
 > **Reversibility tier:** CHEAP / Confidence: HIGH — new single reference doc; revert = delete the file.
 > **Scope boundary:** Documented conventions ONLY. This protocol defines **NO** lock-file infrastructure, **NO** write queues, and **NO** PreToolUse lock hooks. `.claude/settings.json` is **explicitly OUT of scope** — this protocol adds no hook component. Enforcement is behavioral + git-native, not mechanical. Rationale: the release Risk clause + Operator Decision D-1.
+> **One tool-local run lock, outside this protocol.** The migration harness (`core/deploy/tools/migration-harness.py`) holds a lock file in the operations tree while it applies or rolls back a run. The lock excludes only a second harness run: no agent session, Cowork session or hook takes it or waits on it, so the conventions below still govern every other writer, and the harness detects a concurrent write by verifying what changed after it applies.
 
 ---
 

@@ -4,9 +4,10 @@ single shared corpus-traversal predicate for the deploy-tool family.
 
 This is the ONE place the deploy-tool family parses a doc's frontmatter block,
 so two checks that both reason about "does this doc carry frontmatter, and what
-keys does it carry" can never drift apart. Its eight live consumers, all under
+keys does it carry" can never drift apart. Its ten live consumers, all under
 core/deploy/tools/:
 
+  * add-organization.py — via read_frontmatter();
   * backfill-relationship-edges.py — via read_frontmatter();
   * build-doc-index.py — via read_frontmatter();
   * check-doc-frontmatter.py (Check 50) — via read_frontmatter(), the generalized
@@ -16,10 +17,15 @@ core/deploy/tools/:
   * check-version-anchors.py (Check 18b/18d) — via read_anchor(), which preserves
     that tool's exact 4-status contract;
   * compose-portfolio.py — via read_frontmatter();
+  * migration-harness.py — via read_frontmatter(), frontmatter_end() and
+    is_corpus_path();
   * stamp-node-frontmatter.py — via read_frontmatter(); and
   * _process_catalog.py (the process-catalog tools' shared library) — via
     read_frontmatter(), frontmatter_lines() and frontmatter_end(), by a static
     import.
+
+Test suites that import this module, such as tests/test_migration_harness.py, are
+outside that count.
 
 The three checks among them — Checks 50, 18b/18d and 28 — load this module dynamically, through
 importlib.util.spec_from_file_location rather than a static import, which is why
@@ -36,27 +42,35 @@ treats as "has frontmatter," because both ask THIS module.
 
 F1 COVERS TRAVERSAL TOO. The same guarantee spans a second axis: not only "what
 keys does this doc carry" but "is this doc in the corpus at all". is_corpus_path()
-below is the ONE traversal predicate the THREE deploy-tool corpus walkers share,
+below is the ONE traversal predicate the FOUR deploy-tool corpus walkers share,
 so a file is in the corpus for all of them or out of it for all of them — the
-same terms, one axis over. Those three previously carried that rule privately
+same terms, one axis over. Three of them previously carried that rule privately
 (two byte-identical copies and one omission) and disagreed on dot-leading
 segments; they now ask THIS module, exactly as they already ask it what a
-frontmatter block is. That is why this module is BOTH a reader and a traversal
-predicate, and why its name understates it.
+frontmatter block is. The fourth, migration-harness.py's project-record walk,
+has asked it since it was written. That is why this module is BOTH a reader and
+a traversal predicate, and why its name understates it.
 
-The population is stated as THREE deliberately, not left open. A bare "the
-deploy-tool corpus walkers" quantifies over a set nothing bounds, and the set is
-larger than the three: check-work-hierarchy.py also walks *.md under this tree
-and prunes dot-leading DIRECTORIES only, without asking this module. It is a
-governance-prose lint surface rather than a node-corpus walker, so it is out of
-this predicate's population by design — but that is a fact to state, not one to
-leave a universal silently asserting the opposite of.
+The population is stated as FOUR deliberately, not left open:
+compose-portfolio.py::discover_rollups, stamp-node-frontmatter.py::
+iter_corpus_files, build-doc-index.py::discover_files and migration-harness.py::
+_project_records. tests/test_corpus_walker_parity.py holds the first three to one
+verdict, and tests/test_migration_harness.py's walker_dot_segment_twin arm holds
+the fourth to the same one. Two further reads reach this predicate without being
+walkers of their own: the composer's bounded config-folder record read calls it
+directly, and add-organization.py reaches it only through iter_corpus_files. A
+bare "the deploy-tool corpus walkers" quantifies over a set nothing bounds, and
+the set of *.md walks is larger than the four: check-work-hierarchy.py also walks
+*.md under this tree and prunes dot-leading DIRECTORIES only, without asking this
+module. It is a governance-prose lint surface rather than a node-corpus walker,
+so it is out of this predicate's population by design — but that is a fact to
+state, not one to leave a universal silently asserting the opposite of.
 
 FROZEN SEMANTICS
 ----------------
 The clauses below state what this module DOES, not what a YAML parser would do.
-They are frozen deliberately: every one of them is a property eight consumers
-already depend on, so changing one changes all eight resolved-value sets at once
+They are frozen deliberately: every one of them is a property ten consumers
+already depend on, so changing one changes all ten resolved-value sets at once
 and silently. Each clause is anchored by a named assertion in _self_test — F-1
 in cases (1), (2) and (5), F-2 / F-3 / F-4 in case (5), F-5 in case (1) — so a
 future well-meaning tightening fails a test rather than shipping. The case
@@ -241,7 +255,7 @@ def frontmatter_end(*, path: Path | None = None, text: str | None = None) -> int
 def is_corpus_path(path: Path, root: Path) -> bool:
     """True when `path` is inside the corpus rooted at `root` — i.e. NO segment of
     its root-relative path begins with a dot. This is the ONE traversal predicate
-    the THREE deploy-tool corpus walkers share, so a file is in the corpus for
+    the FOUR deploy-tool corpus walkers share, so a file is in the corpus for
     all of them or out of it for all of them (the F1 consistency guarantee,
     applied to traversal). The count bounds the claim: see the module docstring
     for the further *.md walker (check-work-hierarchy.py) that is deliberately
@@ -326,7 +340,7 @@ def _self_test() -> int:
         # F-4 — a "#" in a value is CONTENT. Each value must resolve WHOLE.
         assert keys5["project_id"] == "proj-alpha        # renamed from alpha-2024", (
             "F-4: a trailing '#' comment is part of the value; a strip here "
-            "would change resolved values across all eight consumers at once"
+            "would change resolved values across all ten consumers at once"
         )
         assert keys5["anchor"] == "terminology-glossary.md#term-work-item", (
             "F-4: a heading anchor's '#' has no preceding whitespace and must "
@@ -371,7 +385,7 @@ def _self_test() -> int:
         # F-1 — the two FENCE-BOUNDARY clauses. They are pinned HERE because no
         # other case reaches them: every fixture above either opens with a fence
         # or carries no later fence at all, so a mutation to either boundary
-        # leaves all of them green. Both clauses are properties eight consumers
+        # leaves all of them green. Both clauses are properties ten consumers
         # resolve values under.
         #
         # First arm — frontmatter exists IFF the FIRST line is a fence, HOWEVER

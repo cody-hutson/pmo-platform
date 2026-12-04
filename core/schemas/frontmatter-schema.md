@@ -34,7 +34,7 @@ Frontmatter is the storage mechanism: YAML metadata that agents maintain on ever
 - **Applies to:** all files in `projects/[Project]/01-08/` folders
 - **Markdown files (.md):** embedded YAML frontmatter block (standard `---` delimiters)
 - **Non-markdown files (.txt, .csv, .xlsx, .pdf, .docx, .html):** sidecar `.meta.yml` file (see Sidecar Specification below)
-- **Exclusions:** navigation layer pages (`_pmo/`) have their own simplified frontmatter; governance files at `projects/_config/` are exempt (governed by CLAUDE.md tier system)
+- **Exclusions:** navigation layer pages (`_pmo/`) have their own simplified frontmatter — except that the non-entity shared pages there carry the owner-key fields of § Organization ownership; governance files at `projects/_config/` are exempt (governed by CLAUDE.md tier system)
 - **Generated-vs-source separation:** the `domain` (`source`/`managed`/`generated`, Category 6) and `folder` (`08-generated` vs `01-07`, Category 6) fields, together with the source-vs-generated field split, are the schema's canonical generated-vs-source boundary — a generated artifact is `domain: generated` + `folder: 08-generated`; a source artifact is `domain: source` + an `01-07` folder.
 
 ---
@@ -218,6 +218,38 @@ Tags serve dual purpose: graph cluster anchors in Obsidian (green nodes that vis
 **Hierarchical behavior:** Obsidian's tag pane groups by prefix. `project/acme-implementation` creates a `project` parent and `project/acme-implementation` child. The parent connects all projects; the child connects one project's files.
 
 **Agent application:** File Router assigns `project/`, `delivery/`, `artifact/` tags on intake. PPM Agent adds `workstream/` tags during processing. Navigation generator adds `level/` tags to nav pages.
+
+## Organization ownership — `owner_org_id` and `neutral`
+
+This section is the file dialect of the entity owner key (`entity-field-schemas.md` §3.0d). It applies to every file in this schema's scope and, for these fields only, to the non-entity shared pages defined below, which the Scope section otherwise leaves out with the rest of `_pmo/`.
+
+| Field | Type | Required | Valid Values | Description |
+|-------|------|----------|-------------|-------------|
+| `owner_org_id` | String | No — see the rules below | an Organization's `organization_id` (bare, untagged), or the reserved literal `neutral` | The organization that owns a shared page. Empty counts as absent. No inline comment on the line (a trailing `# …` is kept as part of the value). Written only by the migration harness, never by hand. |
+
+**`neutral`** is a reserved literal meaning "belongs to no organization". No Organization may take it as its `organization_id` (`entity-field-schemas.md` V-ORG-02). Writes to a neutral page are scanned against every organization's protection entries; that scan belongs to the write guard, not to this schema.
+
+**Files in a project's 01–08 folders carry no key.** Every file in this schema's scope sits in a project folder and inherits its owner from that project by location, through the project's `project_id` (`PROJECT.md`) — never through the `project` field above, which is a display name. Records and pages anchored to a project inherit their owner through `project_id` and never carry a copy. A key present on such a file is a **copied key** and is flagged (Validation Checklist). `PROJECT.md`, outside this scope, may carry the Project's fallback key under `project-schema.md` §3b.
+
+**Non-entity shared pages — the class.** An authored page in the cross-project-shared tier (`_pmo/`) is a non-entity shared page when all four hold:
+
+- (a) it backs no entity record (it carries no `entity_type`);
+- (b) it is anchored to no project (it carries no `project_id`, and it is not the page of a project-anchored entity — a `_pmo/workstreams/` or `_pmo/decisions/` page inherits through its record's `project_id`);
+- (c) it is not a generated navigation page (`navigation-layer-schema.md`);
+- (d) it is not an installer-seeded orientation card — a `README.md` the install lays down in `_pmo/` or its subfolders. Those cards are platform text, belong to no organization, and carry no key.
+
+The class is open: any page meeting (a)–(d) carries the key, whatever it is called. Two kinds are named today:
+
+- **Terms page** — shared vocabulary (terms, acronyms, definitions) used across projects; the cross-project counterpart of a project's Key Terms Glossary.
+- **Meeting-registry entry** — one page per standing or recurring meeting series that is not one project's; the cross-project counterpart of a project's Open Meetings Tracker row.
+
+**One page, one owner.** A shared page carries exactly one `owner_org_id`. A glossary or registry holding entries of two organizations is split into one page per organization.
+
+**Rules for shared pages.** Organizations are counted as `entity-field-schemas.md` §3.0d counts them: chain heads, in every lifecycle state.
+
+- **Zero or one organization:** the key is optional, and behaviour is unchanged.
+- **Two or more organizations:** a page with an absent or empty key is **unassigned** — excluded from every output and reported. It is never read as neutral, and it stops nothing on its own.
+- **When the key is present:** it is either `neutral` or resolves to an Organization record (the shared-page owner-key row in `entity-field-schemas.md` §4). Every reference the page carries obeys the organization boundary (`entity-field-schemas.md` §4.1).
 
 ---
 
@@ -434,6 +466,8 @@ relationships:
 - [ ] Relationship `target` values resolve to existing files in the ecosystem
 - [ ] (WARN) Lineage-field path values (`parent_artifact`, `supersedes`, `superseded_by`) resolve to existing artifacts — WARN, not BLOCK (consistent with relationship-target resolution; a dangling lineage pointer is a flag, not a hard failure)
 - [ ] Relationship `type` values are one of the 7 MVP types
+- [ ] A file in this schema's scope (a project's 01–08 folders) carries no `owner_org_id` (its owner is its project's; a present key is a copied key); `PROJECT.md`'s fallback key is governed by `project-schema.md` §3b
+- [ ] (Shared pages) `owner_org_id`, when present and not empty, is `neutral` or resolves to an existing Organization record
 - [ ] Domain C files have `trigger_source` populated
 - [ ] (Domain C) if `promotion_state: promoted`, then `folder ≠ 08-generated` (promotion-location consistency)
 - [ ] Sidecar files follow the `{filename}.meta.yml` naming convention

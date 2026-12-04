@@ -56,6 +56,7 @@ release/tools/sweep-release-corpus.py
 # scope: core/deploy/tools/*.py
 core/deploy/tools/_frontmatter.py
 core/deploy/tools/_process_catalog.py
+core/deploy/tools/add-organization.py
 core/deploy/tools/backfill-relationship-edges.py
 core/deploy/tools/build-doc-index.py
 core/deploy/tools/build-element-inventory.py
@@ -89,6 +90,7 @@ core/deploy/tools/compose-portfolio.py
 core/deploy/tools/cross_module_audit_helper.py
 core/deploy/tools/generate_release_index.py
 core/deploy/tools/lint_release_corpus.py
+core/deploy/tools/migration-harness.py
 core/deploy/tools/reconcile-gate-posture.py
 core/deploy/tools/repair-warn-log-escapes.py
 core/deploy/tools/stamp-node-frontmatter.py
