@@ -1072,7 +1072,7 @@ jobs:
         # Invokes core/deploy/tools/tests/test_corpus_walker_parity.py (a precondition
         # arm plus a verdict arm over two planted twins).
         #
-        # What rots without it: three tools walk the same corpus —
+        # What rots without it: three of the tools that walk the same corpus —
         # compose-portfolio.py::discover_rollups, stamp-node-frontmatter.py::
         # iter_corpus_files and build-doc-index.py::discover_files. They disagreed on
         # whether a dot-leading path segment is in the corpus, and the disagreement was
@@ -1100,6 +1100,31 @@ jobs:
         # the closeout-smoke job, whose context is a registered required check (see the
         # header) — so the step makes the assertion RUN, and its job makes it GATE.
         run: python3 core/deploy/tools/tests/test_corpus_walker_parity.py
+
+      - name: Migration harness — preview, apply, verify, roll back on a planted tree
+        # Invokes core/deploy/tools/tests/test_migration_harness.py, which drives the
+        # migration harness CLI end to end on a live-data tree it builds in a temp dir.
+        #
+        # What rots without it: the harness is the one writer of organization ownership
+        # in operator records. Each arm plants the failure one of its promises exists to
+        # catch (no write without the previewed digest; copy first, replace in one step;
+        # verify fails on any unplanned change; byte-for-byte rollback), beside a control.
+        # Not redundant with --self-test, which tests the writer, digest and authority
+        # table as functions: this suite runs the operator's command, exit codes included.
+        # Hermetic and stdlib-only (Python 3.9 floor): no network, no gh, no checkout write.
+        # Arm D only annotates an unwired suite and exits 0; this required job gates it.
+        run: python3 core/deploy/tools/tests/test_migration_harness.py
+
+      - name: Add-organization tool — end to end on fixture copies
+        # Invokes core/deploy/tools/tests/test_add_organization.py, which runs the
+        # add-organization tool on temp copies of the composer fixtures.
+        #
+        # What rots without it: the tool creates Organization records and the operator's
+        # Person in each organization, and routes every key through the migration harness.
+        # Each arm plants the failure one promise exists to catch, beside a control. Not
+        # redundant with --self-test, which tests the spec and rendering as functions.
+        # Hermetic, stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tools/tests/test_add_organization.py
 
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
