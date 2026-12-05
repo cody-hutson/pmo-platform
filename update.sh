@@ -131,7 +131,7 @@ Options:
   --surfaces-only       Regenerate composition-surface managed sections ONLY.
                         Runs preflight, schema migration, the instance backup,
                         and managed-section regeneration — and nothing else.
-                        Skips: needle/roster scaffolds, skill redeploy, the
+                        Skips: roster scaffold, skill redeploy, the
                         security-hook bundle refresh, the legacy exemption-list
                         reconcile, the .version snapshot, and the .last-update
                         state write. Use this to refresh a single
@@ -572,45 +572,13 @@ backup_instance_dir() {
   fi
 }
 
-# --- Phase 2.5b: localized-context needle scaffold (#1830 Part 2 + Part 3) ---
-# Create-once ONLY: copy the tracked .example to the operator's needle file if and
-# only if it does NOT already exist. update.sh must NEVER regenerate this file (it
-# is pure operator data, unlike the marker-fenced composition surfaces Phase 3
-# regenerates) — the `[ -f ] ||` guard IS that guarantee. A filled needle file is
-# therefore byte-identical across repeated updates.
-scaffold_needles() {
-  info "Phase 2.5b: localized-context needle scaffold (create-once; never regenerated)"
-  resolve_instance_dir
-  local example="${REPO_ROOT}/core/config/localized-context-needles.txt.example"
-  if [ ! -f "${example}" ]; then
-    warn "Needle template not found at ${example}; skipping needle scaffold"
-    return 0
-  fi
-  if [ -z "${INSTANCE_DIR}" ]; then
-    warn "Instance dir unresolved; skipping needle scaffold"
-    return 0
-  fi
-  local needle_file="${PMO_LOCALIZED_NEEDLES:-${INSTANCE_DIR}/localized-context-needles.txt}"
-  if [ -f "${needle_file}" ]; then
-    info "PRESERVED (operator data, never regenerated): ${needle_file}"
-    return 0
-  fi
-  if [ "${DRY_RUN}" -eq 1 ]; then
-    info "[dry-run] would scaffold needle file → ${needle_file}"
-    return 0
-  fi
-  mkdir -p "$(dirname "${needle_file}")"
-  cp "${example}" "${needle_file}"
-  info "Scaffolded localized-context needle file → ${needle_file}"
-}
-
 # --- Phase 2.5c: people-roster scaffold (#2040) ---
 # Create-once ONLY: copy the tracked de-identified template to the operator's
 # people-roster.yaml if and only if it does NOT already exist. update.sh must
 # NEVER regenerate this file (it is pure operator PII, unlike the marker-fenced
 # composition surfaces Phase 3 regenerates) — the `[ -f ] ||` guard IS that
 # guarantee, and a clobber would be IRREVERSIBLE. A filled roster is therefore
-# byte-identical across repeated updates. Mirrors scaffold_needles exactly.
+# byte-identical across repeated updates.
 scaffold_roster() {
   info "Phase 2.5c: people-roster scaffold (create-once; never regenerated)"
   resolve_instance_dir
@@ -639,7 +607,7 @@ scaffold_roster() {
 
 # --- Phase 2.5e: ambient-intake directory scaffold (the drop-zone back-fill) ---
 # Create-once ONLY: the ambient-intake capability's three operator-instance
-# directories. Mirrors scaffold_needles / scaffold_roster exactly — an existing
+# directories. Mirrors scaffold_roster exactly — an existing
 # directory is PRESERVED and its contents are never regenerated, because these
 # hold operator content: dropped transcripts and emails, the dedup cursor, the
 # two sweep run-logs, and the external-sync poll snapshot.
@@ -696,8 +664,7 @@ scaffold_ambient_dirs() {
 # Create-once ONLY: write an empty {} to <ws>/.claude/settings.local.json if and only
 # if it does NOT already exist. update.sh must NEVER regenerate this file (it is pure
 # operator config, unlike the marker-fenced composition surfaces Phase 3 regenerates)
-# — the `[ -f ] ||` guard IS that guarantee. Mirrors scaffold_needles / scaffold_roster
-# exactly.
+# — the `[ -f ] ||` guard IS that guarantee. Mirrors scaffold_roster exactly.
 #
 # Scaffolding it HERE, on the update path, is what delivers the Layer-2 overlay to
 # workspaces that already exist. Installing it only at fresh install would leave every
@@ -1259,7 +1226,7 @@ refresh_version_snapshot() {
 # category: the hook-tier allowlists are composition-surface files refreshed by
 # update.sh's regenerate_managed_sections, not there.
 #
-# It does NOT scaffold needles or the roster, redeploy skills, refresh the
+# It does NOT scaffold the roster, redeploy skills, refresh the
 # security-hook bundle, reconcile a legacy exemption-list copy, restamp the .version
 # snapshot, or write .last-update.
 #
@@ -1288,11 +1255,10 @@ else
   preflight
   schema_migrate
   backup_instance_dir
-  scaffold_needles
   scaffold_roster
-  # Not a member of surfaces_only_flow — that flow omits scaffold_needles and
-  # scaffold_roster for the same reason: --surfaces-only regenerates composition
-  # surfaces, it does not scaffold operator-instance state.
+  # Not a member of surfaces_only_flow — that flow omits scaffold_roster for the
+  # same reason: --surfaces-only regenerates composition surfaces, it does not
+  # scaffold operator-instance state.
   scaffold_ambient_dirs
   scaffold_settings_local
   regenerate_managed_sections

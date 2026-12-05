@@ -1293,7 +1293,7 @@ resolve_all_tokens() {
 # The last three entries are the ambient-intake capability's member directories.
 # They are listed HERE, as ${WORKSPACE_ROOT}-relative literals, rather than
 # resolved through lib-instance-path.sh: this function runs before the resolver
-# is sourced (the needle and roster scaffolds source it later in the same flow),
+# is sourced (the roster scaffold sources it later in the same flow),
 # every sibling entry in this list is already a workspace-relative literal, and
 # the list-driven loop below is the one creation path that honors all three
 # guarantees an operator-data directory needs -- skip-if-exists, dry-run, and a
@@ -1487,8 +1487,8 @@ record_settings_baseline() {
 }
 
 # ADR-121 §Decision 7: create-once, empty, never regenerated. The `[ -f ]` guard IS
-# that guarantee — identical in contract to scaffold_localized_needles /
-# scaffold_localized_roster. The body is exactly `{}` and nothing else: any
+# that guarantee — identical in contract to scaffold_localized_roster. The body is
+# exactly `{}` and nothing else: any
 # commentary or default would make "has the operator customized this?" undecidable
 # (Stage-5 trap T-7).
 scaffold_settings_local() {
@@ -3234,51 +3234,13 @@ install_composition_surface_files() {
   info "Composition-surface install pass complete (${installed_count} installed, ${preserved_count} preserved)"
 }
 
-# --- Section 15c: localized-context needle scaffold (#1830 Part 2) ---
-# Create the operator's localized-context-needles.txt from the tracked .example
-# ONLY IF it does not already exist (create-once — never clobbers operator data).
-# Resolves the target via the single resolver (pmo_localized_needles), keyed on
-# the passed WORKSPACE_ROOT so a sandboxed install lands inside the sandbox.
-scaffold_localized_needles() {
-  local lib="${SOURCE_REPO}/core/deploy/lib-instance-path.sh"
-  if [ ! -f "${lib}" ]; then
-    warn "Instance-path resolver not found at ${lib}; skipping needle scaffold"
-    return 0
-  fi
-  # shellcheck source=/dev/null
-  source "${lib}"
-  local example="${SOURCE_REPO}/core/config/localized-context-needles.txt.example"
-  if [ ! -f "${example}" ]; then
-    warn "Needle template not found at ${example}; skipping needle scaffold"
-    return 0
-  fi
-  # Key the instance base on the passed WORKSPACE_ROOT (honors PMO_INSTANCE_PATH
-  # override; falls back to <workspace-root>/<instance-leaf>, not the $HOME default
-  # — so a sandboxed --workspace-root is respected).
-  local instance_base; instance_base="$(pmo_instance_path_for "${WORKSPACE_ROOT}")"
-  local needle_file="${PMO_LOCALIZED_NEEDLES:-${instance_base}/localized-context-needles.txt}"
-  if [ -f "${needle_file}" ]; then
-    info "PRESERVED (operator-state): localized-context-needles.txt"
-    return 0
-  fi
-  if [ "${DRY_RUN}" -eq 1 ]; then
-    info "[dry-run] would scaffold needle file → ${needle_file}"
-    return 0
-  fi
-  mkdir -p "$(dirname "${needle_file}")" || { err "mkdir failed: $(dirname "${needle_file}")"; exit 73; }
-  cp "${example}" "${needle_file}" || { err "needle scaffold copy failed → ${needle_file}"; exit 74; }
-  info "INSTALLED needle template: ${needle_file}"
-  printf 'rm-file:%s\n' "${needle_file}" >> "${ROLLBACK_OPS_FILE}"
-}
-
 # --- Section 15d: people-roster scaffold (#2040) ---
 # Create the operator's people-roster.yaml from the tracked de-identified template
 # ONLY IF it does not already exist (create-once — NEVER clobbers a filled roster,
 # which is operator PII; a clobber is IRREVERSIBLE). This is the PRIMARY seed site
-# (the install.sh guard is belt-and-suspenders; update.sh preserves). Mirrors
-# scaffold_localized_needles() byte-for-byte, substituting the roster source/target
-# and resolving the path via pmo_people_roster_for (keyed on WORKSPACE_ROOT so a
-# sandboxed install lands inside the sandbox).
+# (the install.sh guard is belt-and-suspenders; update.sh preserves). It resolves
+# the path via pmo_people_roster_for (keyed on WORKSPACE_ROOT so a sandboxed
+# install lands inside the sandbox).
 scaffold_localized_roster() {
   local lib="${SOURCE_REPO}/core/deploy/lib-instance-path.sh"
   if [ ! -f "${lib}" ]; then
@@ -3314,7 +3276,7 @@ scaffold_localized_roster() {
 # --- Section 15e: operations-tier seed scaffold (#5829) ---
 # Copy the tracked operations-tier orientation cards into the operator's operations
 # workspace, per file, ONLY IF the target does not already exist (create-once — never
-# clobbers operator data). A third sibling of scaffold_localized_needles() /
+# clobbers operator data). A sibling of the roster seeder,
 # scaffold_localized_roster(): tracked template in Layer 1, render in the git-ignored
 # Layer 2, resolved via the single accessor and keyed on the passed WORKSPACE_ROOT so a
 # sandboxed --workspace-root install lands inside its sandbox.
@@ -3329,8 +3291,8 @@ scaffold_localized_roster() {
 # create_dir_layout runs in fresh_install AND in rebootstrap, so a single call site here
 # would leave every ALREADY-INSTALLED operator — the population re-bootstrap exists to
 # serve, and the population this capability was built for — holding nine empty
-# directories and no orientation whatsoever. The needle and roster scaffolds above are
-# already dual-sited for exactly this reason; a one-site insertion "next to" them would
+# directories and no orientation whatsoever. The roster scaffold above is
+# already dual-sited for exactly this reason; a one-site insertion "next to" it would
 # have looked correct and reached only fresh clones.
 #
 # ORIENTATION, NEVER AUTHORITY. Each seed cites the governance that owns its folder and
@@ -3826,7 +3788,6 @@ fresh_install() {
   install_hooks
   configure_hook_activation
   install_composition_surface_files
-  scaffold_localized_needles
   scaffold_localized_roster
   # Call site 1 of 2. The twin is in rebootstrap() — see that call site's note.
   scaffold_operations_tiers
@@ -3868,7 +3829,6 @@ rebootstrap() {
   install_hooks
   configure_hook_activation
   install_composition_surface_files
-  scaffold_localized_needles
   scaffold_localized_roster
   # Call site 2 of 2, and the one that actually matters. create_dir_layout runs on THIS
   # flow too, so omitting this line would give every already-installed operator the nine
