@@ -1126,6 +1126,19 @@ jobs:
         # Hermetic, stdlib-only (Python 3.9 floor).
         run: python3 core/deploy/tools/tests/test_add_organization.py
 
+      - name: Per-path organization resolver — end to end
+        # Invokes core/deploy/tools/tests/test_resolve_path_organization.py, which drives the
+        # resolver CLI on trees it builds in a temp dir.
+        #
+        # What rots without it: the resolver is the one answer to "which organization owns
+        # this path" for the protection guards. Each arm plants the failure one promise
+        # exists to catch (rung order, the owned_paths-versus-chain conflict, never-neutral
+        # unassigned, leak-risk by path only, symlink and case-variant spellings) beside a
+        # control. Not redundant with --self-test, which tests the rungs as functions on the
+        # Ubuntu runner: this suite runs the command, exit codes included, on APFS.
+        # Hermetic, stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tools/tests/test_resolve_path_organization.py
+
       - name: Protection generator — end to end on sandbox records
         # The generator's refusals, carry-forward and coverage verdicts, and the
         # six-reader parity fixture. Hermetic, stdlib-only, synthetic names only.
