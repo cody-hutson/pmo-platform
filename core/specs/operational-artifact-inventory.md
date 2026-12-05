@@ -262,7 +262,7 @@ hits=[p for p in pop if pat.search(open(p,encoding="utf-8",errors="replace").rea
 print(len(pop),len(hits)); print("\n".join(hits))
 ```
 
-- **Counts when this section was written:** 373 files searched, 24 hits. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 24.
+- **Counts when this section was written:** 375 files searched, 25 hits. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 25.
 - **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
 - **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
 - A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.
@@ -294,6 +294,7 @@ print(len(pop),len(hits)); print("\n".join(hits))
 
 - `core/deploy/deploy.sh`: the skills mirror map; the configuration reader's portfolio rung, which counts composed `PORTFOLIO.md` files rather than records; and a layout check.
 - `core/deploy/lib-instance-path.sh`: resolves the roster's path and reads no record.
+- `core/deploy/lib-leak-risk-modes.sh`: its match is the phrase "people roster" in its list of leak-risk files. It resolves the roster's path only to read and set the file's mode, and never reads the file's contents.
 - `core/hooks/block-external-seam-shape.sh`: its match is the phrase "the destination system records".
 - `core/deploy/tools/stamp-node-frontmatter.py`: guards that exclude `_pmo/` pages.
 - `core/deploy/tools/README.md`: tool documentation.
