@@ -7,6 +7,7 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v6.01 | fs-boundary-judges-every-listed-verb-operand | 2026-11-30 | — | #9257 | [notes/v6.01_RELEASE_NOTES.md](notes/v6.01_RELEASE_NOTES.md) |
 | v6.03 | organization-data-adopts-safely | 2026-12-04 | — | #9385 | [notes/v6.03_RELEASE_NOTES.md](notes/v6.03_RELEASE_NOTES.md) |
 | v6.02 | organization-boundary-founded | 2026-12-01 | — | #9331 | [notes/v6.02_RELEASE_NOTES.md](notes/v6.02_RELEASE_NOTES.md) |
 | v6.00 | rollups-select-projects-by-portfolio | 2026-11-28 | — | #9246 | [notes/v6.00_RELEASE_NOTES.md](notes/v6.00_RELEASE_NOTES.md) |
