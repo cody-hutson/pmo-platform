@@ -164,6 +164,9 @@ build_layout() {   # <dest>
     'platform = "jira"' 'identifier = "PROJ"' 'scope = "private"' '[trackers.personal]' 'id = "personal"' \
     'platform = "github-issues"' 'identifier = "owner/public-repo"' 'scope = "public"' \
     > "$1/.config/pmo-platform/operator.toml"
+  # The same fixture at the root run_hook passes as PMO_PLATFORM_CONFIG_ROOT. The tracker parser
+  # reads that root ahead of HOME, so without this copy it finds no trackers and the hook allows.
+  /bin/cp "$1/.config/pmo-platform/operator.toml" "$1/.cfg/operator.toml" || return 1
   /usr/bin/printf 'AcmeCorp\nAcme Cutover\n' > "$1/needles.txt"
   /usr/bin/printf '# test allowlist\n# ---\n\n' > "$1/.claude/scope-segregation-allowlist.txt"
   return 0
