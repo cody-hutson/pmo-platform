@@ -575,10 +575,13 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
             if r1 is not None and head != r1:
                 return _answer("unreadable", "conflicting", None, "owned-paths+project-chain",
                                count, notices, orgs)
+            # The project's own key is an input to the chain, not a key a record carries.
+            own = _is_project_record(_prj, dest, ci)
             if r1 is not None:
+                if own:
+                    return _answer("resolved", None, r1, "owned-paths", count, notices, orgs)
                 return _r1_against_keys(cp, r1, dest_scalars, pay, count, notices, orgs, heads)
-            if _prj is not None and _same(_normalize(_prj), dest, ci):
-                # The project's own key is an input to the chain, not a key a record carries.
+            if own:
                 return _answer("resolved", None, head, "project-chain", count, notices, orgs)
             return _r1_against_keys(cp, head, dest_scalars, pay, count, notices, orgs, heads,
                                     rung="project-chain",
@@ -597,6 +600,11 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
     if rung == "none":
         return _answer("neutral", None, None, "none", count, notices, orgs)      # R4
     return _answer(cls, reason, head, rung, count, notices, orgs)
+
+
+def _is_project_record(prj, dest, ci) -> bool:
+    """`dest` is the project's own PROJECT.md, the record the chain was read from."""
+    return prj is not None and _same(_normalize(prj), dest, ci)
 
 
 def _r1_against_keys(cp, r1, dest_scalars, pay, count, notices, orgs, heads, *,

@@ -18,7 +18,8 @@ arm can pass:
     owned_paths (same_path_unreadable_chain_over_owned); and the project chain against a
     key the record carries, in its file or in the payload, as a conflict
     (chain_vs_carried_key), where a project's own PROJECT.md key is a chain input, not a
-    carried key (project_record_key_is_chain_input);
+    carried key, inside and outside an owned folder (project_record_key_is_chain_input,
+    project_record_key_is_chain_input_owned);
   * every class and code, and unassigned never neutral at two or more organizations, at
     the frontmatter rung (classes) and at the project-chain rung (unkeyed_project_chain);
     each organization's handoff file and knowledge home, overlaps, chain heads and a
@@ -383,6 +384,36 @@ def project_record_key_is_chain_input(tmp: Path) -> list:
     plain = write(root, "proj-b/notes/n.md", "# notes\n")
     check(p, ws, root, plain, 0, "resolved", "org-b", "project-chain",
           label="control: a plain file in that project")
+    return p
+
+
+@arm
+def project_record_key_is_chain_input_owned(tmp: Path) -> list:
+    """The same on the owned-folder branch: proj-h sits in a folder org-a owns and its
+    portfolio is keyed org-a, so the chain agrees with owned_paths. Its PROJECT.md keyed
+    org-b resolves to org-a at rung owned-paths, and so does a payload keyed org-b written to
+    it. Controls keep the owned_paths carried-key check alive in the same project: a Person
+    keyed org-b is still unreadable conflicting (14), and a plain file resolves to org-a."""
+    p = []
+    ws, root = sandbox(tmp)
+    write(root, "_config/org-a.md", org("org-a", owned=("work/org-a", "projects/home-a")))
+    prj = root / "home-a/proj-h/PROJECT.md"
+    write(root, "home-a/proj-h/PROJECT.md", project("proj-h", "port-a", key="org-b"))
+    check(p, ws, root, prj, 0, "resolved", "org-a", "owned-paths",
+          label="owned PROJECT.md keyed org-b under a portfolio keyed org-a")
+    write(root, "home-a/proj-h/PROJECT.md", project("proj-h", "port-a"))
+    payload = write(tmp, "pay-prj-h.md", project("proj-h", "port-a", key="org-b"))
+    check(p, ws, root, prj, 0, "resolved", "org-a", "owned-paths", "-",
+          "--payload", payload, label="payload keyed org-b for the owned project's PROJECT.md")
+    write(root, "home-a/proj-h/PROJECT.md", project("proj-h", "port-a", key="org-b"))
+    person = "home-a/proj-h/people/p.md"
+    write(root, person, rec(entity_type="Person", person_id="person-b-004",
+                            owner_org_id="org-b"))
+    check(p, ws, root, root / person, 14, "unreadable", "-", "owned-paths+frontmatter",
+          "conflicting", label="control: a Person keyed org-b in that owned project")
+    plain = write(root, "home-a/proj-h/notes/n.md", "# notes\n")
+    check(p, ws, root, plain, 0, "resolved", "org-a", "owned-paths",
+          label="control: a plain file in that owned project")
     return p
 
 
