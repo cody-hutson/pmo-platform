@@ -22,7 +22,8 @@ plants the property it tests beside a control that shows the arm can pass:
     the one active portfolio, through the composer's binding function (parity_one_active_*,
     parity_explicit_key_kept);
   * the check order, and the disagreeing pair that exits 33 (ac6_*);
-  * the three appended columns and the partition they state (ac7_*);
+  * the three appended columns and the partition they state, and an archived
+    Portfolio record in neither `portfolios` nor `unowned` (ac7_*);
   * a relative --project joins --root (ac8_*);
   * the resolver and the composer answer alike (parity_scoped, parity_closed,
     parity_only_active, parity_stop_message); usage and path errors (err_*); the
@@ -640,6 +641,45 @@ def ac7_partition_one_closed(tmp: Path) -> list:
            f"active {active}")
     expect(p, owned.get("org-a") == {"port-a"} and unowned == {"port-c"}
            and closed_owned == {"port-b"}, f"owned {owned}, unowned {unowned}")
+    return p
+
+
+def _port_b_state(tmp: Path, state: str) -> tuple:
+    """Two trees with port-b's lifecycle_state set to `state`: one where port-b keeps
+    its owner key (org-b), one where the key is removed. The arm and its control differ
+    only in `state`."""
+    keyed = tree(tmp, edits=((P_B, "lifecycle_state", state),), name="keyed")
+    unkeyed = tree(tmp, edits=((P_B, "lifecycle_state", state), (P_B, KEY, None)),
+                   name="unkeyed")
+    return keyed, unkeyed
+
+
+@arm
+def ac7_inactive_portfolio_excluded(tmp: Path) -> list:
+    """Contract § 8.6 builds `portfolios` and `unowned` over ACTIVE Portfolio records
+    only, so an archived record is in neither list, keyed or not. A Portfolio record is
+    `active` or `archived`; any other state is a configuration error (exit 2) that never
+    reaches the lists. The control is ac7_inactive_portfolio_control."""
+    p, (keyed, unkeyed) = [], _port_b_state(tmp, "archived")
+    check(p, run(keyed, "--org", "org-b"), 0, organization_id="org-b", portfolios="-",
+          unowned="-")
+    check(p, run(keyed, "--org", "org-a"), 0, portfolios="port-a", unowned="-")
+    check(p, run(unkeyed, "--org", "org-a"), 0, portfolios="port-a", unowned="-")
+    check(p, run(unkeyed), 30, unowned="-")
+    obj = _json(keyed, "--org", "org-b")
+    expect(p, (obj.get("portfolios"), obj.get("unowned")) == ([], []), f"json {obj}")
+    return p
+
+
+@arm
+def ac7_inactive_portfolio_control(tmp: Path) -> list:
+    """The same two trees with port-b active: org-b's `portfolios` when keyed, and
+    `unowned` as `unkeyed` when not, so ac7_inactive_portfolio_excluded can fail."""
+    p, (keyed, unkeyed) = [], _port_b_state(tmp, "active")
+    check(p, run(keyed, "--org", "org-b"), 0, organization_id="org-b", portfolios="port-b",
+          unowned="-")
+    check(p, run(unkeyed, "--org", "org-a"), 0, portfolios="port-a", unowned="port-b:unkeyed")
+    check(p, run(unkeyed), 30, unowned="port-b:unkeyed")
     return p
 
 
