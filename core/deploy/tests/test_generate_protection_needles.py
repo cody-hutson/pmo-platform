@@ -282,7 +282,8 @@ def build_layouts():
     TMP.mkdir()
     GEOM_HOOKS.mkdir(parents=True)
     (GEOM / "core" / "deploy").mkdir(parents=True)
-    for name in ("git-pre-commit-pii.sh", "git-pre-push-pii.sh"):
+    # The commit hook runs its sibling in-repo home guard and refuses when it is absent.
+    for name in ("git-pre-commit-pii.sh", "git-pre-push-pii.sh", "git-pre-commit-homes.sh"):
         shutil.copy2(HOOKS / name, GEOM_HOOKS / name)
     shutil.copy2(LIB, GEOM / "core" / "deploy" / "lib-instance-path.sh")
     (FG_HOOKS / "lib").mkdir(parents=True)
@@ -677,8 +678,9 @@ class Readers:
         self.push_base = git(self.push_repo, "rev-parse", "HEAD")
         git(self.push_repo, "update-ref", "refs/remotes/origin/main", self.push_base)
         new_repo(CI_REPO)
+        # The CI block refuses a pushed commit that does not carry the in-repo home guard.
         for rel in ("core/hooks/git-pre-push-pii.sh", "core/hooks/git-pre-commit-pii.sh",
-                    "core/deploy/lib-instance-path.sh"):
+                    "core/hooks/git-pre-commit-homes.sh", "core/deploy/lib-instance-path.sh"):
             (CI_REPO / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(GEOM / rel, CI_REPO / rel)
         git(CI_REPO, "add", "core")
@@ -1397,6 +1399,7 @@ def _h1_hook(ws):
     (layout / "hooks").mkdir(parents=True)
     (layout / "deploy").mkdir(parents=True)
     shutil.copy2(HOOKS / "git-pre-commit-pii.sh", layout / "hooks" / "git-pre-commit-pii.sh")
+    shutil.copy2(HOOKS / "git-pre-commit-homes.sh", layout / "hooks" / "git-pre-commit-homes.sh")
     shutil.copy2(LIB, layout / "deploy" / "lib-instance-path.sh")
     return layout / "hooks" / "git-pre-commit-pii.sh"
 
