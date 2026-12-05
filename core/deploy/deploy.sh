@@ -8195,7 +8195,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
 _pc_report() {
   local _m="$1" _rc="$2" _out="$3"
   local _l="" _denom="" _ndenom=0 _resid=0 _hits=0 _why="" _core="" _detail=""
-  local _orgs="" _heads="" _entries=""
+  local _orgs="" _heads="" _entries="" _unassigned=""
   local _see=" — see docs/organizations.md § Protection"
   local _re_blank='^[[:space:]]*$'
   local _re_input='^INPUT-FAILURE class=[a-z-]+$'
@@ -8223,7 +8223,7 @@ _pc_report() {
         fi
       done <<<"$_out"
       if [[ $_ndenom -eq 1 && "$_denom" =~ $_re_denom ]]; then
-        _orgs="${BASH_REMATCH[1]}"; _heads="${BASH_REMATCH[2]}"; _entries="${BASH_REMATCH[4]}"
+        _orgs="${BASH_REMATCH[1]}"; _heads="${BASH_REMATCH[2]}"; _entries="${BASH_REMATCH[4]}"; _unassigned="${BASH_REMATCH[6]}"
       fi
       if [[ $_ndenom -ne 1 ]]; then
         _why="no DENOM row with its seven fields in order, or more than one"
@@ -8246,7 +8246,7 @@ _pc_report() {
         return 0
       fi
       if [[ "$_rc" -eq 0 ]]; then
-        log "  OK:    protection-coverage — ${_heads} head(s), ${_entries} entr(ies); list current"
+        log "  OK:    protection-coverage — ${_heads} head(s), ${_entries} entr(ies), ${_unassigned} roster-unassigned; list current"
         return 0
       fi
       # Pass 2 routes each finding row, rebuilt from the matched fields alone.
@@ -22643,8 +22643,9 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   # and what the log may not carry. Every record and value is synthetic.
   #
   # PC-1 MISSING (a closed client with protection: [] beside a current list); PC-2 STALE
-  # (generate, then add one record entry); PC-3 the clean OK after regenerating; PC-4 zero
-  # records, withheld; PC-5 the readings a verdict cannot rest on; PC-8 the real generator's
+  # (generate, then add one record entry); PC-3 the clean OK after regenerating; PC-3b the OK
+  # line names the roster-unassigned count the DENOM row holds; PC-4 zero records, withheld;
+  # PC-5 the readings a verdict cannot rest on; PC-8 the real generator's
   # input failure; PC-9 the warn arm; PC-10 a mode the tail does not know. PC-6 and PC-7 run
   # last, over every line the tail logged: no organization id, record file name or value,
   # and the probe's own control.
@@ -22711,13 +22712,27 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     if [[ "$(_dp_count "$_pct/pc2.out" 'FAIL:  protection-coverage — the needle list is stale against the Organization records (differs; regenerating would add 1')" != "1" || "$((ISSUES - _pc_i0))" -ne 1 || "$(_dp_count "$_pct/pc2.out" 'OK:')" != "0" ]]; then _dp_fail "PC-2 under enforce the STALE row must print one FAIL line and raise one issue, with no OK line (got +$((ISSUES - _pc_i0)))"; fi
 
     # PC-3 — the clean reading: --apply again, then --check. Exit 0; the OK line counting one
-    # head and two entries; no FAIL line; ISSUES unchanged.
+    # head, two entries and no roster-unassigned name (the sandbox has no roster); no FAIL
+    # line; ISSUES unchanged.
     _pc_gen "$_pct/ws" --apply
     _pc_arc="$_pc_rc"
     _pc_gen "$_pct/ws" --check
     _pc_i0="$ISSUES"
     _pc_report enforce "$_pc_rc" "$_pc_out" > "$_pct/pc3.out" 2>&1
-    if [[ "$_pc_arc" -ne 0 || "$_pc_rc" -ne 0 || "$(_dp_count "$_pct/pc3.out" 'OK:    protection-coverage — 1 head(s), 2 entr(ies); list current')" != "1" || "$(_dp_count "$_pct/pc3.out" 'FAIL:')" != "0" || "$ISSUES" -ne "$_pc_i0" ]]; then _dp_fail "PC-3 a regenerated list must exit 0 and print the clean OK line with no FAIL line and no issue (apply rc $_pc_arc, check rc $_pc_rc)"; fi
+    if [[ "$_pc_arc" -ne 0 || "$_pc_rc" -ne 0 || "$(_dp_count "$_pct/pc3.out" 'OK:    protection-coverage — 1 head(s), 2 entr(ies), 0 roster-unassigned; list current')" != "1" || "$(_dp_count "$_pct/pc3.out" 'FAIL:')" != "0" || "$ISSUES" -ne "$_pc_i0" ]]; then _dp_fail "PC-3 a regenerated list must exit 0 and print the clean OK line with no FAIL line and no issue (apply rc $_pc_arc, check rc $_pc_rc)"; fi
+
+    # PC-3b — the OK line names the roster-unassigned count its DENOM row holds: a clean DENOM
+    # at exit 0 carrying roster-unassigned=2 prints one OK line naming 2. CONTROL: the same row
+    # carrying 0, and carrying 12, prints an OK line naming its own value that never reads 2.
+    # Each case asserts its own value as well as the absent 2, so a zero count is a reading and
+    # not a dead probe, and the 2 pin keeps its comma and semicolon, so 12 cannot satisfy it as
+    # a substring.
+    for _pc_case in 2 0 12; do
+      _pc_i0="$ISSUES"
+      _pc_report enforce 0 $'DENOM\torganizations=1\theads=1\temployer-or-client-heads=1\tentries=1\tneutral=0\troster-unassigned='"${_pc_case}"$'\tlist=generated' > "$_pct/pc3b-${_pc_case}.out" 2>&1
+      if [[ "$_pc_case" == "2" ]]; then _pc_f=1; else _pc_f=0; fi
+      if [[ "$(_dp_count "$_pct/pc3b-${_pc_case}.out" "OK:    protection-coverage — 1 head(s), 1 entr(ies), ${_pc_case} roster-unassigned; list current")" != "1" || "$(_dp_count "$_pct/pc3b-${_pc_case}.out" ', 2 roster-unassigned;')" != "$_pc_f" || "$(_dp_count "$_pct/pc3b-${_pc_case}.out" 'FAIL:')" != "0" || "$ISSUES" -ne "$_pc_i0" ]]; then _dp_fail "PC-3b a clean DENOM row carrying roster-unassigned=${_pc_case} must print one OK line naming ${_pc_case}, reading 2 only when the row holds 2, with no FAIL line and no issue"; fi
+    done
 
     # PC-4 — ZERO RECORDS IS WITHHELD: a sandbox with no _config/ and no instance folder.
     # Exit 0 with the DENOM row alone; one NOT-EVAL line; no OK line; ISSUES unchanged; and the
@@ -22936,7 +22951,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   echo "  release-context close gates validated (group DG): DG-1 one unrefreshed Tier-A artifact + one unresolved declaration write exactly two warn-log rows, one under each gate id / DG-2 the refreshed control writes none and verdicts CLEAN / DG-3 enforce writes no row / DG-4 an empty population is NA and an engine failure NOT-EVALUATED, never CLEAN / DG-5 exit 0 has exactly two producers, both CLEAN / DG-6 no arm moves ISSUES / DG-7 a failed population read, a PR with no milestone, an unresolved repository and an unreconciled count each withhold G-CL8 as NOT-EVALUATED, and the reconciled control returns the milestone less status: deferred plus the keyword closes / DG-8 a graded count short of the population withholds the gate even beside a finding / DG-9 a declared obligation at 0% conformance with no owner writes exactly one g-cl10 row naming it / DG-10 the identical record naming an open non-member owner that names the population writes none and verdicts CLEAN / DG-11 a g-cl10 subject missing from the grade withholds the gate / DG-12 a plan renamed after <head> is found by its milestone: frontmatter, and a slug no plan declares withholds the obligation / DG-13 an unowned Outcome limb writes one row whose detail opens limbs:" >&2
   echo "  close-out anchor consistency validated (group CO, Check 82): CO-1 a seeded post-declaration divergence writes one WARN line naming the version and the split, and one warn-log row / CO-2 the seed removed, with a pre-declaration divergence still in the input, prints the clean OK line and writes none / CO-3 enforce prints one FAIL line and raises one issue / CO-4 a surface not compared is one NOT-EVAL line and a DEGRADED OK / CO-5 an unresolved scope reads status=not-run / CO-6 every unreadable verdict fails closed with one issue and no OK line / CO-7 the deadline warns at review and fails at escalation / CO-8 the mode is exclusive" >&2
   echo "  enumeration ↔ population drift validated (group ED, Check 83): ED-0 the hoisted _ed_report / _ed_deadline are defined / ED-1 a list naming 2 of 3 members writes one WARN line naming the missing member and one warn-log row / ED-2 the same items under subset-of print the clean OK line and write none / ED-3 enforce prints one FAIL line and raises one issue / ED-4 an unbound marker is a finding: one WARN line and one warn-log row / ED-5 exit 1 naming nothing fails closed / ED-6 no DENOM record fails closed / ED-7 exit 0 beside a finding, an unknown row class, a DENOM count its rows contradict, an exit outside 0/1/3, exit 3 and an unknown mode each fail closed with one issue and no OK line / ED-8 a missing or failing CONTROL row fails closed once / ED-9 zero markers withholds the OK line and a degraded scope annotates it / ED-10 the deadline warns at review and fails at escalation" >&2
-  echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
+  echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-3b the OK line names the DENOM row's roster-unassigned count (2), and a row carrying 0 or 12 never reads 2 / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
   echo "  tracker organization policy validated (group TO, Check 85): TO-0 the hoisted _c85_compute_verdict and the resolver are present / TO-1 a jira tracker bound to an organization allowing only github-issues is one connector-not-allowed row / TO-2 no policy is one no-policy row per run and one connector-unchecked row per connector / TO-3 a policy without allowed_connector_ids is one allowed-ids-absent row, never allowing / TO-4 an empty list flags every bound connector / TO-5 CONTROL an allowed, bound connector gives no row and POP 1/1/2 / TO-6 unbound, neutral and an unknown id at two organizations each give their own row / TO-7 a superseded binding with a closed head gives binding-superseded and head-closed / TO-8 a record the reader cannot open beside a second candidate is one count-disagreement row, the well-formed CONTROL none / TO-9 a trailing comment, the prefix sibling in both orders and owner/app before owner/app-docs read as the filing guard reads them / TO-10 no row carries an organization id / TO-11 TO-10's probe counts the id in the records / every arm returns 0 and leaves ISSUES unchanged" >&2
   echo "  version-freeness claimed-set column pinning validated (#3724 AC-N, group VF):" >&2
   echo "    VF-1 DEPLOYED row extracted / VF-2 VERIFIED row excluded / VF-3 State is NOT the Tag column / VF-4 column-order shift survived (name-pinned, not ordinal) / VF-5 malformed header reported on stderr / VF-6 malformed header returns non-zero + VF-6b well-formed returns 0 (control) / VF-7 the CALLER fails closed to UNDECIDABLE(partial-by-failure) + VF-7b FREE control + VF-7c gate surface (DT-2: loud failure is observable, not merely emitted)" >&2
