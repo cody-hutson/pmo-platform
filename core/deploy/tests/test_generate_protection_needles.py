@@ -291,6 +291,11 @@ def build_layouts():
     shutil.copy2(HOOKS / "block-scope-segregation.sh", FG_HOOKS / "block-scope-segregation.sh")
     shutil.copy2(HOOKS / "lib" / "dep-resolve.sh", FG_HOOKS / "lib" / "dep-resolve.sh")
     shutil.copy2(HOOKS / "lib" / "hosted-body.sh", FG_HOOKS / "lib" / "hosted-body.sh")
+    # The filing guard sources its tracker parser and fails closed under enforce without it,
+    # and calls the organization resolver, which loads its two siblings from its own directory.
+    shutil.copy2(HOOKS / "lib" / "tracker-config.sh", FG_HOOKS / "lib" / "tracker-config.sh")
+    for name in ("resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py"):
+        shutil.copy2(DEPLOY / "tools" / name, FG_HOOKS / "lib" / name)
     shutil.copy2(PATH_LEAK, FG_HOOKS / "path-leak-patterns.sh")
     shutil.copy2(LIB, FG_HOOKS / "lib-instance-path.sh")
     (FG_HOOKS / ".scope-segregation-mode").write_text("enforce", encoding="utf-8")
