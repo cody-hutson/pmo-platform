@@ -40,7 +40,19 @@ tool's promises exists to catch, beside a control that shows the arm can pass:
     qf02_portfolio_key_neutral, qf02_portfolio_keys_conflicting), a project's own
     unresolved key (qf02_project_key_unresolved), a Person's
     (qf02_person_key_unresolved) and a shared page's
-    (qf02_shared_page_key_unresolved).
+    (qf02_shared_page_key_unresolved);
+  * --migrate-protection moves a flat list's entries into protection through the
+    migration harness and never writes the list (the pm1_ arms): each line takes its
+    D-7 class (pm1_preview_classes); the moved bytes land, verify and roll back byte
+    for byte, and the list is left untouched (pm1_apply_moves_bytes,
+    pm1_verify_and_rollback, pm1_list_untouched); unowned lines stay and are named by
+    number (pm1_unowned_kept_named); a --map row moves a line, a bad row is refused by
+    its map line, and a map inside the repository is refused (pm1_map_assigns,
+    pm1_map_refusals, pm1_map_in_repo_refused); a head left with no entry is a finding
+    (pm1_missing_head_finding); the digest pins the list (pm1_digest_pins_list);
+    filtered lines are listed for deletion by hand (pm1_filtered_rows_listed); and no
+    mode prints an organization id, a record path or a value, an unreadable input
+    included (pm1_preview_redacted).
 
 Every tree is a temp copy outside the checkout; the suite adds no fixture file.
 Stdlib-only; Python 3.9 floor. No self-test flag and no top-level placement, both
