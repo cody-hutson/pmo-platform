@@ -234,6 +234,20 @@ the narrower project file is the safer home.
 
 **SESSION_STATE.md trim rule.** `SESSION_STATE.md` is `single-record-overwrite` — bounded to the *current* handoff. It is refreshed (overwritten) at session-end per the Session-End Checklist, **never accreted**. This binds to the existing CLAUDE.md staleness signal ("if `Last Updated` is older than 2 business days, flag and recommend a full-state refresh"): a stale SESSION_STATE is **refreshed in place, not appended to** — prior-session state is not retained in-file (the durable record is git history plus the project artifacts the handoff points at, mirroring the cross-surface contract's "metadata + pointers only" posture for the sibling SWAP_HANDOFF). No new trigger is invented — this reuses the 2-business-day staleness flag already in CLAUDE.md and the Session-End Checklist already in SESSION_STATE.md.
 
+## 9. Scheduled Tasks per Organization
+
+**This section is ADDITIVE — §1–§8 are unchanged.** It lists each scheduled task by the class it takes under `core/standards/agent-handoff-framework.md` § 12 (Dimension 11 — Per-Organization Fan-Out): what it reads, what it does at two or more organizations, and the state it keeps per organization. At zero or one organization every task below runs exactly as before.
+
+| task | how it is registered | reads organization data | at two or more organizations | per-organization state |
+|---|---|---|---|---|
+| `weekly-status-rollup` scheduled run | a scheduled task the operator registers, per the skill's § Generation Schedule | yes: every active project's roll-up and the Portfolio records | class 3: one run per active organization, each producing the roll-ups § Generation Schedule gives that organization | none kept between runs |
+| `ambient-intake-sweep` | an automation registry row; entry point `core/standards/c2-intake-sweep-path-a.md` | yes: inbox files once placed, transcripts and the trackers the intake steps write | class 3: a dispatcher plus one pass per active organization (C2 § 11) | the run-log, keyed per organization (C2 § 11); the inbox and its cursor stay organization-neutral |
+| `external-sync-path-b` | an automation registry row; entry point `core/standards/c3-external-sync-path-b.md` | yes: each project's tracked external keys | class 3: a dispatcher plus one pass per active organization (C3 § 12) | the snapshot and the run-log, keyed per organization (C3 § 12) |
+| scheduled `health-check timeline` and `generated-cleanup` | a scheduled task that names one project | one project's records | class 2: one run, no fan-out; the project decides (health-check resolves by its project, generated-cleanup makes no resolver call) | none |
+| the registry's `security-scan`, `-sentinel` and `platform-health-` rows | automation registry rows | no | class 1: unchanged; no resolver call | none |
+
+A scheduled task added later classifies itself against `core/standards/agent-handoff-framework.md` § 12 in its own entry point and adds a row here.
+
 ---
 
 *First-pass inventory complete. Incremental-fill posture: the templatization harness keeps this live going forward; `[ASSUMPTION – CONFIRM]` rows drain as entity field schemas land. The roster, decision tree, and column schema are FROZEN transcriptions of Stage-5 spec — changes require the Inter-Stage Feedback Protocol.*
