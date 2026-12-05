@@ -1321,7 +1321,7 @@ else
   schema_migrate
   backup_instance_dir
   scaffold_roster
-  # After both scaffolds, so the files they create are already members. Not a member of
+  # After the roster scaffold, so the file it creates is already a member. Not a member of
   # surfaces_only_flow — see apply_leak_risk_modes's header.
   apply_leak_risk_modes
   # Not a member of surfaces_only_flow — that flow omits scaffold_roster for the

@@ -3849,7 +3849,7 @@ fresh_install() {
   configure_hook_activation
   install_composition_surface_files
   scaffold_localized_roster
-  # After both scaffolds, so the files they create are already members.
+  # After the roster scaffold, so the file it creates is already a member.
   apply_leak_risk_modes
   # Call site 1 of 2. The twin is in rebootstrap() — see that call site's note.
   scaffold_operations_tiers

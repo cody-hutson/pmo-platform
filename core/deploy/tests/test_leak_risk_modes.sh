@@ -547,10 +547,10 @@ extract_fns() {
     awk -v h="${fn}() {" 'index($0, h) == 1 { p = 1 } p { print } p && /^}/ { p = 0 }' "${f}"
   done
 }
-# run_site <label> <script> <ws> — run that script's two scaffold copies into an empty
-# sandbox root and read the two files they create.
+# run_site <label> <script> <ws> — run that script's roster scaffold into an empty
+# sandbox root and read the file it creates.
 run_site() {
-  local lbl="$1" script="$2" ws="$3" snip="${SBX}/snip-$1.sh" c
+  local lbl="$1" script="$2" ws="$3" snip="${SBX}/snip-$1.sh"
   mkdir -p "${ws}"
   case "${lbl}" in
     install)   extract_fns "${script}" scaffold_roster > "${snip}" ;;
@@ -572,7 +572,6 @@ run_site() {
       update)  scaffold_roster ;;
     esac
   ) >/dev/null 2>&1
-  c="$(pmo_instance_path_for "${ws}")"
   SITE_S09="$(pmo_people_roster_for "${ws}")"
 }
 # mutate_site <script> <copy> — drop the umask wrapper from every scaffold copy.
