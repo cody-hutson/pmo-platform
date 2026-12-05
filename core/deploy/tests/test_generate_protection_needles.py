@@ -12,9 +12,21 @@ fixture.
              the CI block (fixture secret), the filing guard, the Check 25 pipeline and the
              intake-desk pipeline.
   P-D        drift guard: the reader text the parity limbs reproduce is still there.
+  R-1..R-11  the people roster: sed parity with the old extractor, the field forms, the six
+             owner rules (rule 4 the owner_org_hint), a duplicate Person, the operator,
+             tokens, the five-character floor, departed entries, roster-unassigned, no
+             roster row under --check, and no identifier or value in any mode.
+  X-1..X-6   the exemption file beside the list: whole value, ASCII case, absent, carried
+             lines and organization values never filtered, PMO_LOCALIZED_NEEDLES, and
+             the path resolver's leak-risk rung.
+  Z-1, Z-2   zero Organization records with and without a roster.
+  S-1        a roster edit makes the list stale.
+  H-1        AC-3 through the commit hook, with an exempted common word.
+  U-1        a list whose line 2 predates the roster is upgraded without a backup.
 
 Hermetic. Fixtures are synthetic (Example Client / example-client, Organization A /
-organization-a, Person A, example.org) and live in a temporary folder outside every git
+organization-a, Person A / person-a-001, Person B / person-b-001, Sample, example.org)
+and live in a temporary folder outside every git
 work tree. Every child process gets an environment built from nothing: HOME and
 CLAUDE_WORKSPACE_ROOT point into the sandbox, the PMO_* variables and CLAUDE_HOOK_BYPASS
 are absent, and git reads no global or system configuration. The hooks run as copies in
@@ -49,7 +61,7 @@ PY = sys.executable
 LIST_NAME = "localized-context-needles.txt"
 MARKER = "# protection-list: generated v1"
 GENERATED_COMMENTS = (
-    "# Generated from Organization records by core/deploy/generate-protection-needles.py.",
+    "# Generated from Organization records and the people roster by core/deploy/generate-protection-needles.py.",
     "# Do not add entries by hand: a hand-added line is kept, moved to the neutral block.",
 )
 NEUTRAL_HDR = "# protection: organization=neutral confidence=high"
@@ -163,11 +175,11 @@ def entry(kind, value, confidence):
     return {"kind": kind, "value": value, "confidence": confidence}
 
 
-def org_record(oid, name, relationship, protection, state="active"):
+def org_record(oid, name, relationship, protection, state="active", operator="person-a"):
     """A § 3.20 record rendered by add-organization's own renderer."""
     org = {"organization_id": oid, "organization_name": name, "relationship": relationship,
            "protection": protection}
-    text = ADD_ORG.render_organization(org, "person-a", DATE).decode("utf-8")
+    text = ADD_ORG.render_organization(org, operator, DATE).decode("utf-8")
     if state != "active":
         text = text.replace("lifecycle_state: active\n", f"lifecycle_state: {state}\n", 1)
     return text
@@ -291,12 +303,13 @@ def arm_g0():
     under = str(SBX) + os.sep
     gen_mod = load("_pn_suite_generator", GEN)
     saved = {k: os.environ.get(k) for k in ("CLAUDE_WORKSPACE_ROOT", "PMO_INSTANCE_PATH",
-                                            "PMO_LOCALIZED_NEEDLES")}
+                                            "PMO_LOCALIZED_NEEDLES", "PMO_PEOPLE_ROSTER")}
     try:
         os.environ["CLAUDE_WORKSPACE_ROOT"] = str(SBX)
         os.environ.pop("PMO_INSTANCE_PATH", None)
         os.environ.pop("PMO_LOCALIZED_NEEDLES", None)
-        lp, ops = gen_mod.resolve_paths(None)
+        os.environ.pop("PMO_PEOPLE_ROSTER", None)
+        lp, ops, roster = gen_mod.resolve_paths(None)
     finally:
         for k, v in saved.items():
             if v is None:
@@ -308,11 +321,14 @@ def arm_g0():
     anchored = out.strip()
     not_in_tree = not gen_mod.inside_git_work_tree(SBX)
     ok = (not_in_tree and str(lp).startswith(under) and str(ops).startswith(under)
-          and rc == 0 and anchored.startswith(under) and anchored == str(lp))
-    report("G-0 the sandbox is outside every git work tree; the generator's list path and "
-           "operations root, and the commit hook's anchored needle path, are under it and agree",
+          and str(roster).startswith(under) and rc == 0 and anchored.startswith(under)
+          and anchored == str(lp))
+    report("G-0 the sandbox is outside every git work tree; the generator's list path, "
+           "operations root and roster path, and the commit hook's anchored needle path, are "
+           "under it and agree",
            ok, f"in-tree={not not_in_tree} list-under={str(lp).startswith(under)} "
-               f"ops-under={str(ops).startswith(under)} anchor-rc={rc} "
+               f"ops-under={str(ops).startswith(under)} "
+               f"roster-under={str(roster).startswith(under)} anchor-rc={rc} "
                f"anchor-under={anchored.startswith(under)} agree={anchored == str(lp)}")
     return ok
 
@@ -814,6 +830,638 @@ def arm_pd():
 
 
 # --------------------------------------------------------------------------- #
+# R, X, Z, S, H and U arms: the people roster (W3). Fixtures are synthetic: persons
+# person-a-001 ("Person A") and person-b-001 ("Person B"); H-1 uses "Sample".
+# --------------------------------------------------------------------------- #
+
+ROSTER_NAME = "people-roster.yaml"
+EXEMPT_NAME = LIST_NAME + ".exempt"
+PA_ID, PA_NAME = "person-a-001", "Person A"
+PB_ID, PB_NAME = "person-b-001", "Person B"
+ROSTER_CORPUS = []    # (arm, stdout + stderr) of the R-3 and Z-1 runs R-11 covers
+ROSTER_VALUES = {PA_NAME, PB_NAME}
+PRIOR_LINE2 = "# Generated from Organization records by core/deploy/generate-protection-needles.py."
+
+# The extractor's pipeline before W3, as a literal (extract-roster-needles.sh's
+# extract_names), with the system tools named: R-1's reference for byte parity.
+_OLD_EXTRACT_SH = r'''
+/usr/bin/grep -E '^[[:space:]]*(preferred_name|name_spelling):' "$1" \
+  | /usr/bin/sed -E 's/.*value:[[:space:]]*"?([^"}]*)"?.*/\1/' \
+  | /usr/bin/sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+  | /usr/bin/grep -vE '^(unknown|\[[A-Z0-9_]+\])$' \
+  | /usr/bin/grep -vE '^[[:space:]]*$' || true
+'''
+
+
+def name_line(field, value):
+    return f'    {field}: {{ value: "{value}", source: operator, last_verified: "{DATE}" }}'
+
+
+def person(pid, *lines):
+    return [f"  - person_id: {pid}", *lines]
+
+
+def write_roster(ws, *entries):
+    path = ws / "pmo-instance" / ROSTER_NAME
+    path.write_text("\n".join(["people:", *(line for e in entries for line in e)]) + "\n",
+                    encoding="utf-8")
+    return path
+
+
+def write_person(ws, pid, name, key=None, fname=None):
+    folder = ws / "projects" / "_pmo" / "people"
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = ["---", "entity_type: Person", f"person_id: {pid}", f'full_name: "{name}"']
+    if key is not None:
+        lines.append(f"owner_org_id: {key}")
+    lines += ["lifecycle_state: active", "---", f"# {name}", ""]
+    (folder / (fname or f"{pid}.md")).write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_exempt(ws, text, folder=None):
+    path = (folder if folder is not None else ws / "pmo-instance") / EXEMPT_NAME
+    path.write_text(text, encoding="utf-8")
+
+
+def employer_a(operator="person-a"):
+    return EMPLOYER_FILE, org_record(EMPLOYER_ID, EMPLOYER_NAME, "employer",
+                                     [entry("name", EMPLOYER_NAME, "high")], operator=operator)
+
+
+def client_c(operator="person-a", extra=()):
+    return CLIENT_FILE, org_record(CLIENT_ID, CLIENT_NAME, "client",
+                                   [entry("name", CLIENT_NAME, "high"),
+                                    entry("domain", CLIENT_DOMAIN, "fuzzy"), *extra],
+                                   operator=operator)
+
+
+def two_heads(operator_a="person-a", operator_c="person-a"):
+    return [employer_a(operator_a), client_c(operator_c)]
+
+
+def read_list(ws):
+    return list_path(ws).read_text(encoding="utf-8") if list_path(ws).exists() else ""
+
+
+def placed_under(text, value):
+    """The headers whose block holds value."""
+    return [h for h in headers(text) if value in block_of(text, h)]
+
+
+def out_rows(out):
+    return [line.strip() for line in out.split("\n") if line.strip()]
+
+
+def _gen_module():
+    mod = load("_pn_suite_generator_roster", GEN)
+    mod._load_dependencies()
+    return mod
+
+
+def arm_r1():
+    """D-2 quoted inline map: byte parity with the old sed pipeline, before any filter."""
+    corpus = [
+        "people:",
+        '  preferred_name: { value: "Person A Zero", source: operator }',
+        f"  - person_id: {PA_ID}",
+        name_line("preferred_name", PA_NAME),
+        '    name_spelling:     { value: "  Person A  ", source: operator }',
+        '    preferred_name: { value:"Person A Two" }',
+        '\tname_spelling:\t{ value:   "Person A Tab" , source: operator }',
+        '    preferred_name: { value: "unknown", source: operator }',
+        '    name_spelling: { value: "[PERSON_NAME]", source: operator }',
+        '    preferred_name: { value: "", source: operator }',
+        '    name_spelling: { value: "Person}B", source: operator }',
+        '    preferred_name: { value: "Persón Ünï", source: operator }',
+        f"  - person_id: {PB_ID}",
+        "    name_spelling: { value: \"Person-B O'Hara\", source: operator }",
+        '    preferred_name: { value: "[lower_token]", source: operator }',
+        name_line("preferred_name", PB_NAME),
+        name_line("name_spelling", PB_NAME),
+        '    # preferred_name: { value: "Commented Out" }',
+        '    preferred_names: { value: "Not A Field" }',
+    ]
+    path = TMP / "r1-roster.yaml"
+    path.write_text("\n".join(corpus) + "\n", encoding="utf-8")
+    rc, out, err = run(["/bin/bash", "-c", _OLD_EXTRACT_SH, "old", path], SBX, env_for(SBX))
+    old = [line for line in out.split("\n") if line]
+    mod = _gen_module()
+    entries = mod.read_roster(path)
+    new = [v for e in entries for v, _n in e["names"]]
+    forms = [n for e in entries for n in e["forms"]]
+    ok = (rc == 0 and err == "" and old == new and not forms and len(new) >= 10
+          and "Person" in new and "Persón Ünï" in new and new.count(PB_NAME) == 2)
+    report("R-1 sed parity: over a quoted inline-map corpus (padding, no space after value:, tabs, "
+           "a brace, non-ASCII, an apostrophe, skips, a duplicate) the generator's reader yields "
+           "the old pipeline's values in order, with no FORM row", ok,
+           f"old-exit={rc} old={old} new={new} forms={forms}")
+    # Sensitivity: an unquoted inline map, where the old pipeline's reading is the PV-8 defect.
+    path2 = TMP / "r1-roster-unquoted.yaml"
+    path2.write_text("people:\n" + f"  - person_id: {PB_ID}\n"
+                     f'    preferred_name: {{ value: {PB_NAME}, source: operator, last_verified: "{DATE}" }}\n',
+                     encoding="utf-8")
+    rc2, out2, _e2 = run(["/bin/bash", "-c", _OLD_EXTRACT_SH, "old", path2], SBX, env_for(SBX))
+    old2 = [line for line in out2.split("\n") if line]
+    entries2 = mod.read_roster(path2)
+    new2 = [v for e in entries2 for v, _n in e["names"]]
+    report("R-1 sensitivity: on an unquoted inline map the two readers differ (the old one keeps "
+           "the rest of the map), so the parity above is a live comparison",
+           rc2 == 0 and old2 != new2 and new2 == [PB_NAME] and entries2[0]["forms"] == [3],
+           f"old={old2} new={new2}")
+
+
+def arm_r2():
+    """D-2 forms: unquoted inline map and plain scalar read with FORM; any other form exit 3."""
+    ws = make_ws("r2", [employer_a()])
+    write_roster(ws, person(PA_ID, f'    preferred_name: {{ value: {PA_NAME}, source: operator, '
+                                   f'last_verified: "{DATE}" }}'),
+                 person(PB_ID, f"    name_spelling: {PB_NAME}"))
+    rc_p, out_p, _e = gen(ws)
+    rc, out, _e2 = gen(ws, "--apply")
+    text = read_list(ws)
+    ok = (rc_p == 0 and rc == 0 and "FORM line 3" in out_rows(out_p) and "FORM line 5" in out_rows(out_p)
+          and block_of(text, hdr(EMPLOYER_ID, "high")) == sorted([EMPLOYER_NAME, PA_NAME, PB_NAME]))
+    report("R-2 forms: an unquoted inline map and a plain scalar are read to the value and each "
+           "reported FORM line <n>", ok, f"exit={rc_p}/{rc}; rows={out_rows(out_p)}")
+    bad = (
+        ("single-quoted inline map", f"    preferred_name: {{ value: '{PA_NAME}', source: operator }}",
+         "preferred_name"),
+        ("single-quoted scalar", f"    preferred_name: '{PA_NAME}'", "preferred_name"),
+        ("double-quoted scalar", f'    preferred_name: "{PA_NAME}"', "preferred_name"),
+        ("flow sequence", f"    preferred_name: [{PA_NAME}]", "preferred_name"),
+        ("block scalar", "    preferred_name: |", "preferred_name"),
+        ("nothing after the colon", "    preferred_name:", "preferred_name"),
+        ("a value the text rule refuses", '    preferred_name: { value: "Person #A", source: operator }',
+         "preferred_name"),
+        ("a single-quoted hint", f"    owner_org_hint: '{EMPLOYER_ID}'", "owner_org_hint"),
+    )
+    for i, (what, line, field) in enumerate(bad):
+        ws3 = make_ws(f"r2-bad-{i}", [employer_a()])
+        write_roster(ws3, person(PA_ID, line))
+        results = {mode: gen(ws3, *([] if mode == "preview" else [mode]))
+                   for mode in ("preview", "--apply", "--check")}
+        good = True
+        detail = []
+        for mode, (rc3, out3, err3) in results.items():
+            want_err = "" if mode == "--check" else f"the roster's line 3 ({field})"
+            fine = (rc3 == 3 and out3 == "INPUT-FAILURE class=roster\n"
+                    and (err3 == "" if mode == "--check" else want_err in err3)
+                    and PA_NAME not in out3 + err3 and EMPLOYER_ID not in out3 + err3
+                    and "Person" not in out3 + err3)
+            good = good and fine
+            detail.append(f"{mode}: exit={rc3} out={out3!r} err={err3!r}")
+        good = good and not list_path(ws3).exists()
+        report(f"R-2 {what}: exit 3 in every mode, INPUT-FAILURE class=roster; preview and --apply "
+               f"name the line and field on stderr, never the value; nothing written", good,
+               "; ".join(detail))
+
+
+def _r3_case(name, records, entries, persons=(), config=True):
+    ws = make_ws(name, records, config=config)
+    for args in persons:
+        write_person(ws, *args)
+    write_roster(ws, *entries)
+    rc_p, out_p, err_p = gen(ws)
+    rc_a, out_a, err_a = gen(ws, "--apply")
+    rc_c, out_c, err_c = gen(ws, "--check")
+    for mode, o, e in (("preview", out_p, err_p), ("apply", out_a, err_a), ("check", out_c, err_c)):
+        ROSTER_CORPUS.append((f"{name} {mode}", o + e))
+    return ws, rc_p, out_rows(out_p), rc_a, read_list(ws), rc_c, rows(out_c)
+
+
+def arm_r3():
+    """D-3's six rules, rule 4 as amended (W3-PR2), first match wins."""
+    pa, pb = name_line("preferred_name", PA_NAME), name_line("preferred_name", PB_NAME)
+    hint = lambda v: name_line("owner_org_hint", v)  # noqa: E731
+    neutral = NEUTRAL_HDR
+    a_hi, c_hi = hdr(EMPLOYER_ID, "high"), hdr(CLIENT_ID, "high")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
+        "r3-rule1", two_heads(operator_a=PA_ID), [person(PA_ID, pa), person(PB_ID, pb)])
+    report("R-3 rule 1: a chain head's operator Person is excluded (SKIP operator), filtered as "
+           "operator", rc_a == 0 and placed_under(text, PA_NAME) == []
+           and f"SKIP operator person_id={PA_ID}" in prows
+           and any(r.startswith("roster: ") and "1 operator" in r for r in prows), f"rows={prows}")
+
+    ws, rc_p, prows, rc_a, text, rc_c, crows = _r3_case(
+        "r3-rule2", [], [person(PA_ID, pa)], persons=[(PA_ID, PA_NAME, EMPLOYER_ID)])
+    report("R-3 rule 2: zero chain heads place the name in neutral before any key is read (no "
+           "INVALID-KEY); --check reads organizations=0, roster-unassigned=0",
+           rc_a == 0 and placed_under(text, PA_NAME) == [neutral]
+           and not any("INVALID-KEY" in r for r in prows) and rc_c == 0 and len(crows) == 1
+           and crows[0].startswith("DENOM\torganizations=0\t") and "\troster-unassigned=0\t" in crows[0],
+           f"rows={prows} check={crows}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
+        "r3-rule3", two_heads(), [person(PA_ID, pa), person(PB_ID, pb)],
+        persons=[(PA_ID, PA_NAME, EMPLOYER_ID), (PB_ID, PB_NAME, CLIENT_ID)])
+    report("R-3 rule 3: a Person record's owner_org_id places each name under its head",
+           rc_a == 0 and placed_under(text, PA_NAME) == [a_hi] and placed_under(text, PB_NAME) == [c_hi]
+           and not any(r.split()[0] in ("INVALID-KEY", "UNASSIGNED", "CONFLICT") for r in prows),
+           f"rows={prows}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
+        "r3-rule3-invalid", two_heads(), [person(PA_ID, pa), person(PB_ID, pb)],
+        persons=[(PA_ID, PA_NAME, "neutral"), (PB_ID, PB_NAME, "org-zzz")])
+    report("R-3 rule 3: a neutral Person key and an unresolved one each give neutral and "
+           "INVALID-KEY", rc_a == 0 and placed_under(text, PA_NAME) == [neutral]
+           and placed_under(text, PB_NAME) == [neutral] and f"INVALID-KEY person_id={PA_ID}" in prows
+           and f"INVALID-KEY person_id={PB_ID}" in prows, f"rows={prows}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
+        "r3-rule4-i", two_heads(), [person(PA_ID, pa, hint(CLIENT_ID))])
+    report("R-3 rule 4 (i): no Person record, hint example-client: that head's block",
+           rc_a == 0 and placed_under(text, PA_NAME) == [c_hi] and not any("CONFLICT" in r for r in prows),
+           f"rows={prows}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
+        "r3-rule4-ii", two_heads(), [person(PA_ID, pa, hint(CLIENT_ID))],
+        persons=[(PA_ID, PA_NAME, EMPLOYER_ID)])
+    report("R-3 rule 4 (ii): a Person record keyed organization-a and a hint naming example-client: "
+           "organization-a's block and CONFLICT (the record wins)",
+           rc_a == 0 and placed_under(text, PA_NAME) == [a_hi] and f"CONFLICT person_id={PA_ID}" in prows,
+           f"rows={prows}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
+        "r3-rule4-iii", two_heads(), [person(PA_ID, pa, hint(EMPLOYER_ID))],
+        persons=[(PA_ID, PA_NAME, None)])
+    report("R-3 rule 4 (iii): two heads, a Person record with no key and a hint organization-a: "
+           "neutral, UNASSIGNED and CONFLICT (the hint is not read)",
+           rc_a == 0 and placed_under(text, PA_NAME) == [neutral]
+           and f"UNASSIGNED person_id={PA_ID}" in prows and f"CONFLICT person_id={PA_ID}" in prows,
+           f"rows={prows}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
+        "r3-rule4-iv", two_heads(), [person(PA_ID, pa, hint("neutral"))])
+    report("R-3 rule 4 (iv): no Person record, hint neutral: neutral and INVALID-KEY",
+           rc_a == 0 and placed_under(text, PA_NAME) == [neutral] and f"INVALID-KEY person_id={PA_ID}" in prows,
+           f"rows={prows}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
+        "r3-rule4-v-two", two_heads(), [person(PA_ID, pa, hint("unknown"))])
+    ok_two = (rc_a == 0 and placed_under(text, PA_NAME) == [neutral]
+              and f"UNASSIGNED person_id={PA_ID}" in prows and not any("INVALID-KEY" in r for r in prows))
+    ws, rc_p, prows1, rc_a1, text1, _rc_c, _cr = _r3_case(
+        "r3-rule4-v-one", [employer_a()], [person(PA_ID, pa, hint("unknown"))])
+    report("R-3 rule 4 (v): hint unknown is no hint: rule 6 at two heads (neutral, UNASSIGNED), "
+           "rule 5 at one (that head)", ok_two and rc_a1 == 0 and placed_under(text1, PA_NAME) == [a_hi],
+           f"two={prows} one={prows1}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case("r3-rule5", [employer_a()], [person(PA_ID, pa)])
+    report("R-3 rule 5: no key and one chain head: that head",
+           rc_a == 0 and placed_under(text, PA_NAME) == [a_hi] and not any("UNASSIGNED" in r for r in prows),
+           f"rows={prows}")
+
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case("r3-rule6", two_heads(), [person(PA_ID, pa)])
+    report("R-3 rule 6: no key and two chain heads: neutral and UNASSIGNED",
+           rc_a == 0 and placed_under(text, PA_NAME) == [neutral] and f"UNASSIGNED person_id={PA_ID}" in prows,
+           f"rows={prows}")
+
+
+def arm_r4():
+    pa = name_line("preferred_name", PA_NAME)
+    ws = make_ws("r4", two_heads())
+    write_person(ws, PA_ID, PA_NAME, EMPLOYER_ID, fname="person-a-first.md")
+    write_person(ws, PA_ID, PA_NAME, CLIENT_ID, fname="person-a-second.md")
+    write_roster(ws, person(PA_ID, pa))
+    rc, out, err = gen(ws, "--apply")
+    ws2 = make_ws("r4-control", two_heads())
+    write_person(ws2, PA_ID, PA_NAME, EMPLOYER_ID)
+    write_roster(ws2, person(PA_ID, pa))
+    rc2, _out2, _err2 = gen(ws2, "--apply")
+    report("R-4 two Person records carrying one person_id: --apply exit 3 (INPUT-FAILURE, no id or "
+           "path), nothing written; control: one record, exit 0",
+           rc == 3 and out == "INPUT-FAILURE class=discovery\n" and PA_ID not in out + err
+           and not list_path(ws).exists() and rc2 == 0, f"exit={rc} out={out!r} err={err!r}; control={rc2}")
+
+
+def arm_r5():
+    ws = make_ws("r5", two_heads(operator_c=PB_ID))
+    write_person(ws, PB_ID, PB_NAME, EMPLOYER_ID)
+    write_roster(ws, person(PB_ID, name_line("preferred_name", PB_NAME),
+                            name_line("name_spelling", "Person B Long Form")),
+                 person(PA_ID, name_line("preferred_name", PA_NAME)))
+    rc_p, out_p, _e = gen(ws)
+    rc, _out, _e2 = gen(ws, "--apply")
+    text = read_list(ws)
+    prows = out_rows(out_p)
+    ok = (rc == 0 and placed_under(text, PB_NAME) == [] and placed_under(text, "Person B Long Form") == []
+          and f"SKIP operator person_id={PB_ID}" in prows
+          and any(r.startswith("roster: ") and "2 operator" in r for r in prows)
+          and placed_under(text, PA_NAME) == [NEUTRAL_HDR])
+    report("R-5 the operator Person of any chain head is excluded, both names, before its own "
+           "Person key is read; another person is unaffected", ok, f"exit={rc}; rows={prows}")
+
+
+def arm_r6():
+    ws = make_ws("r6", [employer_a()])
+    write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME), name_line("name_spelling", "PersonA")),
+                 person(PB_ID, name_line("preferred_name", "Person B Two")))
+    rc, _out, _e = gen(ws, "--apply")
+    text = read_list(ws)
+    ok = (rc == 0 and placed_under(text, PA_NAME) == [hdr(EMPLOYER_ID, "high")]
+          and placed_under(text, "Person B Two") == [hdr(EMPLOYER_ID, "high")]
+          and placed_under(text, "PersonA") == [hdr(EMPLOYER_ID, "fuzzy")])
+    report("R-6 tokens: two or more whitespace tokens are high, one token fuzzy", ok,
+           f"exit={rc}; headers={headers(text)}")
+
+
+def arm_r7():
+    roster = (person(PA_ID, name_line("preferred_name", "Abcde"), name_line("name_spelling", "Abcd")),)
+    ws = make_ws("r7", [employer_a()])
+    write_roster(ws, *roster)
+    rc_p, out_p, _e = gen(ws)
+    rc, _out, _e2 = gen(ws, "--apply")
+    text = read_list(ws)
+    prows = out_rows(out_p)
+    ok = (rc == 0 and placed_under(text, "Abcde") == [hdr(EMPLOYER_ID, "fuzzy")]
+          and "Abcd" not in text.split("\n")
+          and any(r.startswith("roster: ") and "1 under five characters" in r for r in prows))
+    ws2 = make_ws("r7-carried", [employer_a()], list_text="Abcd\n")
+    write_roster(ws2, *roster)
+    rc2, _out2, _e3 = gen(ws2, "--apply")
+    text2 = read_list(ws2)
+    report("R-7 floor: a new roster value under five characters is not added (Abcde is); carried "
+           "control: the same four characters already in the list stay, in neutral",
+           ok and rc2 == 0 and placed_under(text2, "Abcd") == [NEUTRAL_HDR],
+           f"exit={rc}/{rc2}; rows={prows}; carried={placed_under(text2, 'Abcd')}")
+
+
+def arm_r8():
+    ws = make_ws("r8", [employer_a()])
+    write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME), "    status: departed"))
+    rc, _out, _e = gen(ws, "--apply")
+    report("R-8 a departed entry is kept: its name is still written",
+           rc == 0 and placed_under(read_list(ws), PA_NAME) == [hdr(EMPLOYER_ID, "high")], f"exit={rc}")
+
+
+def _denom_field(check_rows, field):
+    for row in check_rows:
+        if row.startswith("DENOM\t"):
+            for cell in row.split("\t")[1:]:
+                key, _eq, value = cell.partition("=")
+                if key == field:
+                    return value
+    return None
+
+
+def arm_r9():
+    """W3-PR1 (e): roster-unassigned counts the distinct roster values left in neutral."""
+    ws = make_ws("r9", two_heads())
+    write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME)),
+                 person(PB_ID, name_line("preferred_name", PB_NAME), name_line("owner_org_hint", "neutral")))
+    rc_a, _out_a, _e = gen(ws, "--apply")
+    rc_c, out_c, _e2 = gen(ws, "--check")
+    crows = rows(out_c)
+    ok = (rc_a == 0 and rc_c == 0 and len(crows) == 1 and _denom_field(crows, "roster-unassigned") == "2")
+    write_person(ws, PA_ID, PA_NAME, EMPLOYER_ID)
+    _rc, out_k, _e3 = gen(ws, "--check")
+    report("R-9 two heads, one person with no record and no hint, one with hint neutral: --apply then "
+           "--check exit 0, roster-unassigned=2, no MISSING or STALE row; control: a Person record "
+           "keyed organization-a for the first gives roster-unassigned=1",
+           ok and _denom_field(rows(out_k), "roster-unassigned") == "1",
+           f"apply={rc_a} check={rc_c} rows={crows}; control={rows(out_k)[:1]}")
+
+
+def arm_r10():
+    """W3-FM2: --check prints no roster row; preview does."""
+    ws = make_ws("r10", two_heads())
+    write_person(ws, PB_ID, PB_NAME, EMPLOYER_ID)
+    write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME)),
+                 person(PB_ID, f"    preferred_name: {PB_NAME}", name_line("owner_org_hint", CLIENT_ID)))
+    rc_c, out_c, err_c = gen(ws, "--check")
+    _rc, out_p, _e = gen(ws)
+    prows = out_rows(out_p)
+    ok = (rc_c == 1 and PA_ID not in out_c + err_c and PB_ID not in out_c + err_c
+          and all(r.split("\t")[0] in ("DENOM", "MISSING", "STALE") for r in rows(out_c)))
+    control = (f"UNASSIGNED person_id={PA_ID}" in prows and f"CONFLICT person_id={PB_ID}" in prows
+               and "FORM line 5" in prows)
+    report("R-10 --check over one UNASSIGNED, one CONFLICT and one FORM case names no person_id and "
+           "prints only DENOM, MISSING and STALE rows; control: the preview prints all three rows",
+           ok and control, f"check-exit={rc_c} check={rows(out_c)} preview={prows}")
+
+
+def arm_x1():
+    ws = make_ws("x1", [employer_a()])
+    write_exempt(ws, "SAMPLE PERSON\n# a comment\n\nélan sample\n")
+    write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Person"),
+                            name_line("name_spelling", "Sample Person Two")),
+                 person(PB_ID, name_line("preferred_name", "Élan Sample")))
+    _rc, out_p, _e = gen(ws)
+    rc, _out, _e2 = gen(ws, "--apply")
+    text = read_list(ws)
+    prows = out_rows(out_p)
+    ok = (rc == 0 and "Sample Person" not in text.split("\n")
+          and placed_under(text, "Sample Person Two") == [hdr(EMPLOYER_ID, "high")]
+          and placed_under(text, "Élan Sample") == [hdr(EMPLOYER_ID, "high")]
+          and any(r.startswith("roster: ") and "1 exempt" in r for r in prows))
+    report("X-1 the exemption matches the whole value, ignoring ASCII case only: SAMPLE PERSON exempts "
+           "Sample Person, not Sample Person Two, and a non-ASCII letter's case is not folded", ok,
+           f"exit={rc}; rows={prows}; headers={headers(text)}")
+
+
+def arm_x2():
+    ws = make_ws("x2", [employer_a()])
+    write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Person")))
+    _rc, out_p, _e = gen(ws)
+    rc, _out, _e2 = gen(ws, "--apply")
+    absent = _gen_module().read_exempt(TMP / "x2-absent.exempt")
+    ok = (rc == 0 and absent == set() and not (ws / "pmo-instance" / EXEMPT_NAME).exists()
+          and placed_under(read_list(ws), "Sample Person") == [hdr(EMPLOYER_ID, "high")]
+          and any(r.startswith("roster: ") and "0 exempt" in r for r in out_rows(out_p)))
+    report("X-2 an absent exemption file is the empty set: nothing is exempted", ok,
+           f"exit={rc}; read_exempt(absent)={absent}")
+
+
+def arm_x3():
+    ws = make_ws("x3", [employer_a()], list_text="Sample Person\n")
+    write_exempt(ws, "Sample Person\n")
+    write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Person")))
+    _rc, out_p, _e = gen(ws)
+    rc, _out, _e2 = gen(ws, "--apply")
+    ok = (rc == 0 and placed_under(read_list(ws), "Sample Person") == [NEUTRAL_HDR]
+          and any(r.startswith("roster: ") and "1 exempt" in r for r in out_rows(out_p)))
+    report("X-3 a line already in the list is kept though the exemption file holds it (it stays in "
+           "neutral); only the roster value is filtered", ok, f"exit={rc}")
+
+
+def arm_x4():
+    ws = make_ws("x4", two_heads())
+    write_exempt(ws, f"{CLIENT_NAME}\n{EMPLOYER_NAME}\n{CLIENT_DOMAIN}\n")
+    rc, _out, _e = gen(ws, "--apply")
+    text = read_list(ws)
+    ok = (rc == 0 and placed_under(text, CLIENT_NAME) == [hdr(CLIENT_ID, "high")]
+          and placed_under(text, EMPLOYER_NAME) == [hdr(EMPLOYER_ID, "high")]
+          and placed_under(text, CLIENT_DOMAIN) == [hdr(CLIENT_ID, "fuzzy")])
+    report("X-4 an Organization's own protection values are never filtered by the exemption file", ok,
+           f"exit={rc}; headers={headers(text)}")
+
+
+def arm_x5():
+    ws = make_ws("x5", [employer_a()])
+    alt = ws / "alt"
+    alt.mkdir()
+    alt_list = alt / "needles.txt"
+    (alt / "needles.txt.exempt").write_text("Sample Person\n", encoding="utf-8")
+    write_exempt(ws, "Sample Person Two\n")
+    write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Person"),
+                            name_line("name_spelling", "Sample Person Two")))
+    rc, out, _e = run([PY, GEN, "--apply"], SBX, env_for(ws, PMO_LOCALIZED_NEEDLES=alt_list))
+    text = alt_list.read_text(encoding="utf-8") if alt_list.exists() else ""
+    ok = (rc == 0 and "Sample Person" not in text.split("\n")
+          and placed_under(text, "Sample Person Two") == [hdr(EMPLOYER_ID, "high")]
+          and not list_path(ws).exists())
+    report("X-5 the exemption file follows PMO_LOCALIZED_NEEDLES: the one beside the relocated list "
+           "applies, the one at the default place does not", ok, f"exit={rc}; out: {flat(out)}")
+
+
+def arm_x6():
+    resolver = DEPLOY / "tools" / "resolve-path-organization.py"
+    ws = make_ws("x6", [employer_a()])
+    write_exempt(ws, "Sample\n")
+    target = ws / "pmo-instance" / EXEMPT_NAME
+    rc, out, err = run([PY, resolver, target, "--root", ws / "projects", "--workspace-root", ws],
+                       SBX, env_for(ws))
+    rc2, _out2, _err2 = run([PY, resolver, ws / "pmo-instance" / "notes.txt", "--root", ws / "projects",
+                             "--workspace-root", ws], SBX, env_for(ws))
+    ok = (rc == 20 and EXEMPT_NAME not in out + err and str(ws) not in out + err
+          and rc2 != 20 and rc2 in (0, 10))
+    report("X-6 W2's resolver answers leak-risk (rung L, exit 20) for the exemption file, without "
+           "printing its path; control: another file in the instance folder is not leak-risk", ok,
+           f"exit={rc} out={out!r}; control-exit={rc2}")
+
+
+def arm_z1():
+    ws = make_ws("z1", [])
+    write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME)),
+                 person(PB_ID, name_line("preferred_name", PB_NAME)))
+    rc_p, out_p, err_p = gen(ws)
+    rc_a, out_a, err_a = gen(ws, "--apply")
+    rc_c, out_c, err_c = gen(ws, "--check")
+    for mode, o, e in (("preview", out_p, err_p), ("apply", out_a, err_a), ("check", out_c, err_c)):
+        ROSTER_CORPUS.append((f"z1 {mode}", o + e))
+    text = read_list(ws)
+    lines = text.split("\n")
+    crows = rows(out_c)
+    ok = (rc_p == 0 and rc_a == 0 and lines[:3] == [MARKER, *GENERATED_COMMENTS]
+          and headers(text) == [NEUTRAL_HDR] and block_of(text, NEUTRAL_HDR) == [PA_NAME, PB_NAME]
+          and rc_c == 0 and len(crows) == 1 and crows[0].startswith("DENOM\torganizations=0\t")
+          and _denom_field(crows, "roster-unassigned") == "0" and _denom_field(crows, "list") == "generated")
+    report("Z-1 zero Organization records and a roster with two names: --apply exit 0 writes the "
+           "marker, line 2 and a neutral block holding both; --check reads organizations=0", ok,
+           f"exit={rc_p}/{rc_a}/{rc_c}; headers={headers(text)}; check={crows}")
+
+
+def arm_z2():
+    ws = make_ws("z2", [])
+    rc, out, _e = gen(ws, "--apply")
+    report("Z-2 zero Organization records and no roster: --apply exit 0, NOTE, nothing written (G-12 "
+           "unchanged; Z-1 is the control)",
+           rc == 0 and "no Organization records" in out and not list_path(ws).exists(), f"exit={rc}; out={out!r}")
+
+
+def arm_s1():
+    ws = make_ws("s1", [employer_a()])
+    write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME)))
+    gen(ws, "--apply")
+    rc1, out1, _e = gen(ws, "--check")
+    write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME)),
+                 person(PB_ID, name_line("preferred_name", PB_NAME)))
+    rc2, out2, _e2 = gen(ws, "--check")
+    stale = [r for r in rows(out2) if r.startswith("STALE\t")]
+    report("S-1 a roster edit after a write: --check reads current before it, and STALE (differs, "
+           "would-add=1) after it, exit 1",
+           rc1 == 0 and len(rows(out1)) == 1 and rc2 == 1
+           and stale == ["STALE\treason=differs\twould-add=1\twould-demote=0\twould-move=0"],
+           f"before={rows(out1)} after={rows(out2)}")
+
+
+def arm_r11():
+    words = (*FORBIDDEN, *ROSTER_VALUES)
+    hits = [(arm, word) for arm, text in ROSTER_CORPUS for word in words if word in text]
+    arms = sorted({arm.rsplit(" ", 1)[0] for arm, _t in ROSTER_CORPUS})
+    roster = (SBX / "g" / "z1" / "pmo-instance" / ROSTER_NAME).read_text(encoding="utf-8")
+    control = PA_NAME in roster and PB_NAME in roster
+    report(f"R-11 preview, --apply and --check over the R-3 and Z-1 fixtures ({len(ROSTER_CORPUS)} runs, "
+           f"stdout and stderr) carry no organization id, record file name, protection value or roster "
+           f"value; control: the Z-1 roster file holds the values",
+           not hits and control and "z1" in arms and sum(1 for a in arms if a.startswith("r3-")) >= 10,
+           f"hits={hits[:6]} arms={arms}")
+
+
+def _h1_hook(ws):
+    layout = ws / "hooks-layout" / "core"
+    (layout / "hooks").mkdir(parents=True)
+    (layout / "deploy").mkdir(parents=True)
+    shutil.copy2(HOOKS / "git-pre-commit-pii.sh", layout / "hooks" / "git-pre-commit-pii.sh")
+    shutil.copy2(LIB, layout / "deploy" / "lib-instance-path.sh")
+    return layout / "hooks" / "git-pre-commit-pii.sh"
+
+
+def _h1_commit(hook, ws, body, tag):
+    repo = SBX / "h1-repos" / tag          # a git repository outside the workspace
+    new_repo(repo)
+    (repo / "note.txt").write_text(body + "\n", encoding="utf-8")
+    git(repo, "add", "note.txt")
+    rc, _o, _e = run(["/bin/bash", "-p", hook], repo, env_for(ws))
+    return rc
+
+
+def arm_h1():
+    """AC-3: a roster name blocks at the commit hook unless exempted; synthetic names (W3-H1)."""
+    alias = "Alias Of Example"
+    def fixture(name, exempt):
+        ws = make_ws(name, [employer_a(), client_c(extra=[entry("alias", alias, "high")])])
+        write_person(ws, PA_ID, PA_NAME, EMPLOYER_ID)
+        write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Placeholder"),
+                                name_line("name_spelling", "Sample")))
+        if exempt:
+            write_exempt(ws, "Sample\n")
+        rc, _out, _e = gen(ws, "--apply")
+        return ws, rc, read_list(ws), _h1_hook(ws)
+    ws, rc, text, hook = fixture("h1", True)
+    cws, crc, ctext, chook = fixture("h1-control", False)
+    listed = ("Sample" not in text.split("\n")
+              and placed_under(text, "Sample Placeholder") == [hdr(EMPLOYER_ID, "high")]
+              and placed_under(text, alias) == [hdr(CLIENT_ID, "high")]
+              and placed_under(ctext, "Sample") == [hdr(EMPLOYER_ID, "fuzzy")])
+    verdicts = {
+        "a sample discussion, exempted": _h1_commit(hook, ws, "a sample discussion", "exempt-word"),
+        "Sample Placeholder": _h1_commit(hook, ws, "Sample Placeholder", "full-name"),
+        "the alias": _h1_commit(hook, ws, alias, "alias"),
+        "a sample discussion, not exempted": _h1_commit(chook, cws, "a sample discussion", "control"),
+    }
+    want = {"a sample discussion, exempted": 0, "Sample Placeholder": 1, "the alias": 1,
+            "a sample discussion, not exempted": 1}
+    report("H-1 AC-3 through the commit hook, from a repository outside the workspace: the exempted "
+           "word passes (exit 0), the two-token name and the alias block (exit 1); control: without "
+           "the exemption the word blocks", rc == 0 and crc == 0 and listed and verdicts == want,
+           f"apply={rc}/{crc} listed={listed} verdicts={verdicts}")
+
+
+def arm_u1():
+    """DEV (W3): a list header line 2 written before the roster joined is still a generated line."""
+    def fixture(name, line2):
+        ws = make_ws(name, [employer_a()])
+        gen(ws, "--apply")
+        lines = read_list(ws).split("\n")
+        lines[1] = line2
+        list_path(ws).write_text("\n".join(lines), encoding="utf-8")
+        return ws
+    ws = fixture("u1", PRIOR_LINE2)
+    rc_c, out_c, _e = gen(ws, "--check")
+    rc_a, out_a, _e2 = gen(ws, "--apply")
+    new_lines = read_list(ws).split("\n")
+    ws2 = fixture("u1-control", "# a hand note")
+    rc2, _out2, _e3 = gen(ws2, "--apply")
+    report("U-1 a list whose line 2 is the pre-roster generated line: --check reads current (exit 0), "
+           "--apply rewrites line 2 and makes no backup; control: a hand comment in its place is "
+           "backed up", rc_c == 0 and len(rows(out_c)) == 1 and rc_a == 0
+           and new_lines[1] == GENERATED_COMMENTS[0] and not backups(ws) and "the backup: not needed" in out_a
+           and rc2 == 0 and len(backups(ws2)) == 1, f"check={rows(out_c)} apply={rc_a} out: {flat(out_a)}")
+
+
+# --------------------------------------------------------------------------- #
 
 def main():
     try:
@@ -843,6 +1491,28 @@ def main():
         arm_c6()
         arm_parity()
         arm_pd()
+        arm_r1()
+        arm_r2()
+        arm_r3()
+        arm_r4()
+        arm_r5()
+        arm_r6()
+        arm_r7()
+        arm_r8()
+        arm_r9()
+        arm_r10()
+        arm_x1()
+        arm_x2()
+        arm_x3()
+        arm_x4()
+        arm_x5()
+        arm_x6()
+        arm_z1()
+        arm_z2()
+        arm_s1()
+        arm_r11()
+        arm_h1()
+        arm_u1()
     except SuiteError as exc:
         report("fixture", False, str(exc))
     finally:

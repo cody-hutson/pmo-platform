@@ -481,6 +481,17 @@ def _index(root: Path) -> list:
     return out
 
 
+def persons_by_id(root: Path, index: Optional[list] = None) -> dict:
+    """{person_id: [rel, ...]} for every record the harness's eligible() classes Person,
+    in walk order; two rels under one id is a V-PER-02 defect the caller reports. Shared
+    with generate-protection-needles.py, which reads roster owners through it."""
+    out = {}
+    for rel, cls, scalars, _status in (index if index is not None else _index(root)):
+        if cls == "Person" and _scalar(scalars, "person_id"):
+            out.setdefault(_scalar(scalars, "person_id"), []).append(rel)
+    return out
+
+
 def _own_key(scalars: dict) -> Optional[str]:
     """A record's owner key as read: the raw value, or None when absent or empty."""
     H = harness()
@@ -507,10 +518,7 @@ class _Tree:
             raise Refusal(f"the Organization records cannot be planned on: {exc}")
         self.index = _index(root)
         self.by_rel = {rel: (cls, scalars, status) for rel, cls, scalars, status in self.index}
-        self.persons = {}
-        for rel, cls, scalars, _status in self.index:
-            if cls == "Person" and _scalar(scalars, "person_id"):
-                self.persons.setdefault(_scalar(scalars, "person_id"), []).append(rel)
+        self.persons = persons_by_id(root, self.index)
         self.consulted = {}
 
     def consult(self, rel: str) -> None:
