@@ -17,7 +17,8 @@ arm can pass:
     (same_path_owned_over_unkeyed_chain), and an unreadable chain reported over
     owned_paths (same_path_unreadable_chain_over_owned); and the project chain against a
     key the record carries, in its file or in the payload, as a conflict
-    (chain_vs_carried_key);
+    (chain_vs_carried_key), where a project's own PROJECT.md key is a chain input, not a
+    carried key (project_record_key_is_chain_input);
   * every class and code, and unassigned never neutral at two or more organizations, at
     the frontmatter rung (classes) and at the project-chain rung (unkeyed_project_chain);
     each organization's handoff file and knowledge home, overlaps, chain heads and a
@@ -257,7 +258,8 @@ def conflict_owned_vs_chain(tmp: Path) -> list:
 # arms put two adjacent rungs on ONE path, so the rung that must win is the one asserted.
 # Each pairs the contested path with a control on the same tree showing the losing rung
 # does apply there. Where the two rungs name different heads, neither wins: the chain
-# against a key the record carries is a conflict (chain_vs_carried_key).
+# against a key the record carries is a conflict (chain_vs_carried_key). A project's own
+# PROJECT.md key feeds the chain, so it is not such a key (project_record_key_is_chain_input).
 
 @arm
 def same_path_leak_risk_over_owned(tmp: Path) -> list:
@@ -352,6 +354,35 @@ def chain_vs_carried_key(tmp: Path) -> list:
     write(root, person, rec(entity_type="Person", person_id="person-a-001"))
     check(p, ws, root, root / person, 0, "resolved", "org-b", "project-chain",
           label="control: no key")
+    return p
+
+
+@arm
+def project_record_key_is_chain_input(tmp: Path) -> list:
+    """A project's own PROJECT.md key is an input to the project chain, not a key the record
+    carries. proj-b's portfolio is keyed org-b and no folder is owned: its PROJECT.md keyed
+    org-a resolves to org-b at rung project-chain, and so does a payload keyed org-a written
+    to it. Controls keep the carried-key check alive in the same project: a Person keyed
+    org-a is still unreadable conflicting (14), and a plain file resolves to org-b."""
+    p = []
+    ws, root = sandbox(tmp)
+    prj = root / "proj-b/PROJECT.md"
+    write(root, "proj-b/PROJECT.md", project("proj-b", "port-b", key="org-a"))
+    check(p, ws, root, prj, 0, "resolved", "org-b", "project-chain",
+          label="PROJECT.md keyed org-a under a portfolio keyed org-b")
+    write(root, "proj-b/PROJECT.md", project("proj-b", "port-b"))
+    payload = write(tmp, "pay-prj.md", project("proj-b", "port-b", key="org-a"))
+    check(p, ws, root, prj, 0, "resolved", "org-b", "project-chain", "-",
+          "--payload", payload, label="payload keyed org-a for the project's PROJECT.md")
+    write(root, "proj-b/PROJECT.md", project("proj-b", "port-b", key="org-a"))
+    person = "proj-b/people/p.md"
+    write(root, person, rec(entity_type="Person", person_id="person-a-003",
+                            owner_org_id="org-a"))
+    check(p, ws, root, root / person, 14, "unreadable", "-", "project-chain+frontmatter",
+          "conflicting", label="control: a Person keyed org-a in that project")
+    plain = write(root, "proj-b/notes/n.md", "# notes\n")
+    check(p, ws, root, plain, 0, "resolved", "org-b", "project-chain",
+          label="control: a plain file in that project")
     return p
 
 

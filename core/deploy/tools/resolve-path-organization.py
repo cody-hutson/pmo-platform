@@ -577,6 +577,9 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
                                count, notices, orgs)
             if r1 is not None:
                 return _r1_against_keys(cp, r1, dest_scalars, pay, count, notices, orgs, heads)
+            if _prj is not None and _same(_normalize(_prj), dest, ci):
+                # The project's own key is an input to the chain, not a key a record carries.
+                return _answer("resolved", None, head, "project-chain", count, notices, orgs)
             return _r1_against_keys(cp, head, dest_scalars, pay, count, notices, orgs, heads,
                                     rung="project-chain",
                                     conflict_rung="project-chain+frontmatter")
