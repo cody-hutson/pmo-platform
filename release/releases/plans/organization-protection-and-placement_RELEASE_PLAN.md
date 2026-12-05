@@ -912,7 +912,7 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
 ### W4b — rebase onto main (#9286, #9287)
 
 - **Base:** the branch at `695d4c077`; `origin/main` at `15d2dcc79`, PR #9259's merge; merge base `192c0b844`. `git merge origin/main` (no rebase, squash or force-push) conflicted in exactly the seven files the hub named, and in no other.
-- **Commits** (each signed, one trailer): `51bec70ec` the merge (parents `695d4c077` and `15d2dcc79`); `2b25035ab` the generator suite's hook layouts carry the in-repo home guard (DEV-65); `d7dbc7e47` W1-R10 item 1; `386874ffd` W3-PX; and this plan commit.
+- **Commits** (each signed, one trailer): `51bec70ec` the merge (parents `695d4c077` and `15d2dcc79`); `2b25035ab` the generator suite's hook layouts carry the in-repo home guard (DEV-65); `d7dbc7e47` W1-R10 item 1; `386874ffd` W3-PX; `dedf5050a` this section and DEV-64 to DEV-69; and the commit that corrects this section's W4 entry, which had said the merge changed no W4 file.
 - **Conflict resolution:**
   - `install.sh`, `update.sh`, `docs/scripts/setup-workspace.sh`: the branch's retirement of the needle seeders wins, #9259's umask-077 copy form included; every other line #9259 added stays, its leak-risk policy calls with it. Each roster seeder's comment reads `# Created at the leak-risk policy (0600).` `update.sh`'s usage line reads "Skips: roster scaffold, the leak-risk mode" followed by #9259's remainder unchanged. Its surfaces-only header was combined the same way: the branch's "It does NOT scaffold the roster," then #9259's text from "run the leak-risk mode pass" on, unchanged. In the full update sequence, #9259's `apply_leak_risk_modes` call and its comment stay, and the next comment takes the branch's form, since #9259's names the retired seeder. Against the pre-merge head, each of the three files differs only by #9259's lines.
   - `core/deploy/extract-roster-needles.sh`: the branch's whole file; the merged file is byte-equal to the pre-merge head, so no #9259 line survives.
@@ -944,7 +944,7 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
   - **W4:**
     - The counts are unchanged.
     - Path-leak 52/52, scope-segregation 48/48 and ghsa-g9g6 68/68.
-    - ghsa-xxjm reads 33/37 from the source tree. Its four failing arms are the four W4 recorded, which need the path-leak primitive beside the hooks. In a sandbox layout built by `setup-ci-layout.sh --sandbox`, the suite's run was refused by BLOCK-DESTRUCTIVE-022. The CI job "Hook test harness (macOS)" and "(Linux)" in `install-tests.yml` runs it. The merge changed no W4 file.
+    - ghsa-xxjm reads 33/37 from the source tree. Its four failing arms are the four W4 recorded, which need the path-leak primitive beside the hooks. In a sandbox layout built by `setup-ci-layout.sh --sandbox`, the suite's run was refused by BLOCK-DESTRUCTIVE-022. The CI job "Hook test harness (macOS)" and "(Linux)" in `install-tests.yml` runs it. Of the 23 paths W4 changed (`git diff --name-only 07ab96438 695d4c077`), the merge changed 3: the controls register, its generated hook-rule view and `docs/scripts/setup-workspace.sh`. It changed none of W4's hooks, hook libraries, hook suites or the layout helper; the only hook-tree files it changed are the git-hook PII and home-guard files and their suites.
 - **Other suites:**
   - The PII hook suites: commit 12/12, env-inputs 38/38, push 59/59, home guard 40/40.
   - `test_validate_install.sh` 72/72, and `test_tree_walk_skips_homes.sh` 29/29.
@@ -956,4 +956,4 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
 - **Version:** `git ls-remote --tags origin 'v*'` reads 250 tags. `v6.05` peels to `15d2dcc79`, and `v6.06` is absent. `claim-version.sh --sha 386874ffd --bump minor --dry-run` reads "would claim v6.06" (DEV-69). `claim-version.sh --verify-stamp` exits 0.
 - **Plan verifier** at `386874ffd`, before this section: exit 3; 13 PASS, 1 FAIL, 21 SKIP, 2 UNRUNNABLE, 0 ERROR over 37 records, over the range `15d2dcc79..386874ffd`. The one FAIL is FCM-9, W5's (DEV-61).
 - **Close-keyword check:** the commit arm exits 0 before every push.
-- **Post-push mergeability:** MERGEABLE, and BLOCKED by the draft state and required contexts, at each pushed head (CLEAR): `2b25035`, `d7dbc7e` and `386874f`. The branch is no longer DIRTY (DEV-63).
+- **Post-push mergeability:** MERGEABLE, and BLOCKED by the draft state and required contexts, at each pushed head (CLEAR): `2b25035`, `d7dbc7e`, `386874f` and `dedf505`. The branch is no longer DIRTY (DEV-63).
