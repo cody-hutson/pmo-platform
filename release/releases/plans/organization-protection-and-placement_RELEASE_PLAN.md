@@ -1,0 +1,744 @@
+---
+title: Release Plan — organization-protection-and-placement (each organization's names reach the leak list from its own record, and one resolver places any path)
+type: release-plan
+plan_type: release
+status: ACTIVE
+release: versioned (bump-class minor; the rule-computed next-free at Engineering Commit 0 is v6.05 — the Stage-4 provisional v6.04 was claimed by a sibling release's merge before Commit 0; the concrete number binds at the Stage-12 atomic claim)
+milestone: organization-protection-and-placement
+release_class: cross-cutting
+reversibility: MODERATE / Confidence MEDIUM — five cards on one branch, one pull request and one merge; a revert of the merge commit restores the tree (CHEAP). Instance state is not git-only — the generated needle list, migrated records, the exemption file, live tracker bindings and the CI secret copy are restored by operator acts (MODERATE per § Delivery Strategy · Rollback Strategy; risk R18 rates the worst case EXPENSIVE / MEDIUM). A claimed version tag is retained and recorded, never deleted.
+---
+# Release Plan — `organization-protection-and-placement`
+
+**Milestone:** `organization-protection-and-placement` (milestone 459), a slice of the organization-boundary epic (#9279). Five cards: **#9286** (protection generated from Organization records, W1), **#9288** (the per-path organization resolver, W2), **#9287** (existing needle lists and the roster tagged per organization, W3), **#8332** (the hosted-body hooks read quoted `--body-file` and `--input` bodies, W4) and **#9289** (trackers bind to an organization; connectors are policy-checked at config time, W5).
+
+**Where the inputs live.** The Stage-4 planning sub-task **#9417** carries the approved plan (comment 7418691808). The Stage-5 designs: #9423 (7423824619, #9286), #9424 (7423053121, #9288), #9425 (7424972592, #9287), #9426 (7423313396, #8332) and #9427 (7424758032, #9289). The Phase A6.5 adversarial reviews: #9470 (7425614330, #9286), #9471 (7426154616, #9288), #9472 (7426129904, #8332), #9473 (7425585743, #9289) and #9474 (7425515180, #9287). The reconciliation addendum is on #9423 (7428403780 to 7428416358, parts 1–6), and its routings are recorded at 7428719305. The Stage-6 sub-tasks: #9428 (W1), #9429 (W2), #9430 (W3), #9431 (W4) and #9432 (W5).
+
+**Version identity:** **versioned** — bump-class **`minor`**. The concrete number binds only at the Stage-12 atomic claim (ADR-092): the branch and this file stay slug-primary while in flight, and the Header `**Version**` cell carries the double-brace release-version placeholder, which this file reproduces in that cell only. The rule-computed next-free at Engineering Commit 0 is **`v6.05`**; the Stage-4 provisional `v6.04` was claimed by a sibling's merge in between (§ Commit-0 Version Re-Verify Record).
+
+**Topology:** D-C **SINGLE** — one release branch, `release/organization-protection-and-placement`, cut from `origin/main` at `e31cdd9ea`; one pull request opened in **draft**; one merge into `main`.
+
+**Concurrency posture:** **P0 fully serial**: Commit 0, then W1 (#9286) → W2 (#9288) → W3 (#9287) → W4 (#8332) → W5 (#9289), one Stage-6 Engineering spoke per wave, each starting from the previous wave's pushed head. Force-push, `--force-with-lease` included, is not used on the shared branch.
+
+**Release class:** `cross-cutting` (multiplier 1.3); Stage 9 review depth **Deep**.
+
+> **Provenance and precedence.** This file transcribes the Stage-4 Release Planning output on #9417 (7418691808) and is amended, in order, by: the readiness (Mode R) decisions and the plan-approval record (7417618312, 7418046212, 7421741602); the five Stage-5 designs; the Stage-5 size decision (7424868253); the five Phase A6.5 reviews; the Collective Review Decision Recorded (7426284474); and the reconciliation addendum (7428403780 to 7428416358) with its routing record (7428719305). Where they differ, the later source wins. Stage 6 builds each card from its design **as amended by the addendum**, and the addendum's § 10 block for a wave is that wave's change list.
+
+---
+
+## Header
+
+| Field | Value |
+|-------|-------|
+| **Version** | {{RELEASE_VERSION}} |
+| **Bump Class** | minor — the recorded D-Version determination: new deploy tools, new hook behaviour and protocol text; no new skill and no new governance file, per the Bump-Class Selection Guide. The Stage-4 conditional major floor (an intake-desk routing-logic change) did not fire: Stage 5 settled #9289's intake-desk row as a descriptive edit (fact 3), and whether a descriptive skill edit carries a version floor is a Stage-9 item (§ Stage 9 briefing lines, line 4; routing DR-11). The rule-computed next-free re-verified at Engineering Commit 0 is `v6.05`; the Stage-12 atomic claim decides it. |
+| **Date Created** | 2026-12-04 (Friday) — the Stage-4 plan; Engineering Commit 0 on 2026-12-05 (Saturday, UTC) |
+| **Release Manager** | Agent-assisted (release-hub; one Stage-6 Engineering spoke per wave) |
+| **Status** | Executing — Stage 6 Engineering (Commit 0, then W1 to W5); the draft PR goes to Stage 7 after W5 |
+| **Branch** | `release/organization-protection-and-placement` |
+| **PR** | opened in **draft** at Stage 6 by the W1 Engineering spoke, after the Commit-0 push |
+| **Milestone** | `organization-protection-and-placement` (milestone 459) |
+
+**Date variable.** `${AUDIT_DATE_UTC}` = **`2026-12-05`** (Saturday), resolved once at Engineering Commit 0 with `date -u +%Y-%m-%d` (at 2026-12-05T01:02:56Z), per the date-variable convention: it resolves at the first Stage-6 commit and Engineering propagates the one value across every artifact in the release. Every wave uses this value wherever its design needs the date.
+
+## Commit-0 Version Re-Verify Record
+
+### Version half (steps 1–3, pre-write)
+
+1. `git fetch --tags origin` and `git fetch origin main` at Commit 0 (2026-12-05T01:02:56Z, Saturday): `origin/main` = `e31cdd9ea`, equal to the release base. `git ls-remote --tags origin 'v*'` returned 496 lines. The highest version tag is `v6.04` (the tag and its peeled line, 2 refs); `refs/tags/v6.05` is absent (0 refs), and no `v7*` tag exists (0 refs). Control on the same read: `v6.04` → 2 refs.
+2. Recomputed next-free for bump-class `minor` through the version-claim adapter (`release/tools/claim-version.sh --sha e31cdd9ea --bump minor --dry-run`): **`v6.05`** (rc 0). Control, `--bump major`: `v7.00` (rc 0). The adapter's answer and the `ls-remote` read agree.
+3. **Which version was planned.** The Stage-4 provisional was `v6.04` (D-Version, read at `818257e27`). That slot was claimed before Commit 0: PR #9258 (`worktree-sessions-reach-in-repo-homes`, one of the three Stage-4 roster siblings) merged at `e31cdd9ea` and claimed `v6.04`. The step-3 HALT this rung prescribes for a taken version hands to an operator-side re-render of D-Version; the hub made that re-render in the Stage-6 brief before this spoke ran (it names `v6.05` as the next free minor and the tag arm as the one that binds). `v6.05` is not in the claimed set and equals the recomputed next-free: **PROCEED**. The tag arm binds; no ledger row was read as evidence of freeness. Two Stage-4 roster siblings remain in flight, and each declares `minor`, so each recomputes the same `v6.05` slot (§ In-Flight Release Roster); the Stage-12 atomic claim arbitrates (risk R12).
+
+### Manifest half (step 3b, post-write and pre-commit)
+
+`release/tools/claim-version.sh --verify-stamp organization-protection-and-placement` — run after this file was written and before its commit; the result is recorded in the Engineering Commit 0 message and in § Verification Evidence.
+
+### Commit-0 Survival Set
+
+| # | Element | Where in this file |
+|---|---|---|
+| 1 | `domain_practice` label | § Release Class declaration (unchanged from Stage 4, dated 2026-12-04) |
+| 2 | File Change Matrix (machine-readable) | § File Change Matrix — placeholders promoted and resolved conditionals settled at Commit 0; the #9289 block replaced per the addendum § 6 |
+| 3 | Cross-Issue Acceptance Criteria | § Cross-Issue Acceptance Criteria (CIAC-1 to CIAC-5; CIAC-1 and CIAC-2 methods re-based per the addendum § 6) |
+| 4 | Verification Plan | § Verification Plan (18 rows; four tails replaced per the addendum § 7) |
+| 5 | the release-version stamp manifest | § Header, the **Version** cell; no `--stamp-file` artifacts |
+| 6 | Stage Applicability Matrix | § Stage Applicability Matrix (the 12 Execute cell replaced per the addendum § 6) |
+| 7 | Release Class declaration | § Release Class declaration |
+| 8 | Implementation Sequence | § Implementation Sequence |
+| 9 | Baseline pin | Stage 4 `818257e27` (§ Baseline SHA); the addendum re-baselined every design to `e31cdd9ea`, and the branch is cut there (`e31cdd9ea..origin/main` is empty at Commit 0) |
+
+## Summary (30 seconds)
+
+- **Five cards, one branch, one PR, serial (P0).** W1 #9286 adds the one generator of the localized-context needle list, built from each Organization record's `protection`; adds Check 84 (`protection-coverage`, committed `enforce` with a per-workspace override); and retires the create-once needle seeders. W2 #9288 adds the per-path organization resolver and the composer's strict mode and `project_portfolio(...)`. W3 #9287 tags existing lists and the roster per organization through `--migrate-protection`, and stops the roster extractor appending. W4 #8332 adds the hosted-body hook library, so both filing hooks read quoted and variable `--body-file` and `gh api --input` bodies. W5 #9289 binds each tracker to an organization, adds the cross-organization filing scan, and adds Check 85 (`tracker-organization-policy`, advisory).
+- **Size:** #9286 XL (18 surfaces), #9288 L (8), #9287 L (14; 15 with the migration-harness fix under D-REC-DR4, and 16 — XL — if the shared conditional fires, which the hub records at W3), #8332 L (15, at the ceiling) and #9289 XL (25). The bundle reads 56 raw / 72.8 effective at Commit 0, inside the Override re-recorded at Stage 5 (52–56 / 67.6–72.8).
+- **Version:** bump-class minor; the rule-computed next-free at Commit 0 is `v6.05`, binding at the Stage-12 claim.
+- **Baseline:** Stage 4 read `818257e27`; the addendum re-baselined every design to `e31cdd9ea` (PR #9258 merged, no seam moved), where the branch is cut.
+- **Not built at W1:** design Change 20 (`core/deploy/tests/test_leak_risk_modes.sh`), because PR #9259 is open at `2d1d2c723` (DR-13).
+
+## Phase A0 — Triage→Design Re-Review
+
+**G-PL5 Mode R cache-read: HIT.**
+- **Source:** rows adopted from the readiness briefing on this sub-task: comment id `7417606648` (the `#issuecomment-7417606648` anchor on #9417), author association `OWNER`. It is the only `<!-- mode-r-briefing` marker-bearing comment, carrying `schema_version: v1.0` and `part: 1/1`, with `emitted_at: 2026-12-04T16:28:09Z`. `rows_source: mode-r-cache`.
+
+| Operand | Recorded | Recomputed (2026-12-04T16:36:17Z) | Result |
+|---|---|---|---|
+| L1+L2 `card_set_fingerprint` | `cfbd603d…086def1f` | `cfbd603d…086def1f` | equal |
+| L3a `milestone_updated_at` | `2026-12-04T16:32:56Z` | `2026-12-04T16:32:56Z` | equal |
+| L3b `milestone_description_sha256` | `3a427566…2e0eb0de` | `3a427566…2e0eb0de` | equal |
+| L4 `main_head_sha` | `818257e27c7b…` | `818257e27c7b…` | equal |
+| L5 age | `16:28:09Z` | 8 minutes at the read | inside the 7-day window |
+
+The briefing comment was posted at 16:33:36Z, after the 16:32:56Z milestone write, so its recorded L3a operand post-dates its own `emitted_at` without contradiction.
+
+- **Re-checked before posting (17:08:24Z):** the five card `updatedAt` values, the milestone `updated_at` and `origin/main` are all unchanged. The sub-task gained one comment (D-NEW-1). That comment is outside the card set, which excludes the sub-task by recipe.
+- **MISS guards, none fired:** 5 non-sub-task members; no member title matches `^Stage [0-9]`; 5 six-column tables, 34 rows, 0 empty D1/D2/D3 cells; part-set complete.
+- **Adopted table:** the briefing's § (b) per-card tables, in the § 1 six-column form, by reference. #9286: 9 rows (7 C2, 2 C1). #9287: 7 (2 C2, 5 C1). #9288: 6 (6 C1). #9289: 6 (2 C2, 4 C1). #8332: 6 (1 C2, 5 C1). Total 34 rows: 22 C1, 12 C2, **0 C3** (probe P2). The C2 deltas are the carried dispositions 1–6 and 8. They are listed under Card Adjustments, not re-classified here.
+- **PT-2 freshness sub-step:** not cache-eligible. With 0 C3 rows there is no PT-2 citation to re-stamp. `Checked at: 2026-12-04T16:36:17Z (re-review timestamp)` stands for the operand read.
+
+**Header fields authored at A0 (the cache supplies rows only):**
+
+All five: `stage` 4 · `spoke_author` Stage-4 planning spoke · `re_review_date` 2026-12-04 (Friday) · `effort_tier` complex.
+
+| Card | `issue_body_revision` | `triage_decision_date` | size |
+|---|---|---|---|
+| #9286 | 2026-12-04T15:46:03Z | 2026-11-29 (Sunday) | XL |
+| #9287 | 2026-12-04T15:45:52Z | 2026-11-29 (Sunday) | L |
+| #9288 | 2026-12-04T15:45:54Z | 2026-11-29 (Sunday) | L |
+| #9289 | 2026-12-04T15:52:13Z | 2026-11-29 (Sunday) | L (XL by search at the tool home) |
+| #8332 | 2026-12-04T15:46:04Z | 2026-10-24 (Saturday) | L |
+
+`issue_number` and `release_milestone` (the pre-claim slug) complete the eight fields.
+
+**Ticket-architecture reconciliation (unconditional):** governing surfaces changed after the 2026-11-29 filing:
+- ADR-245 (2026-11-30);
+- `core/schemas/entity-field-schemas.md` and `core/deploy/tools/compose-portfolio.py` (2026-12-02);
+- `core/deploy/tools/add-organization.py` (2026-12-03).
+
+All five bodies were revised on 2026-12-04, and the briefing's D2 column verified their anchors at `818257e27`. Reconciled. `core/deploy/deploy.sh` last changed 2026-11-28; #8332's Environment cites `main@818257e27`. Architecture evaluative-lens (advisory): the release introduces three components (the generator, the resolver and the hook library). Each extends an existing seam: the needle-list resolver, the composer's § 8 helper set, and the hook-library directory. No lens finding.
+
+**A0.5 / G-PL1 — PASS.** About 24 AC-cited references checked at `818257e27`: `entity-field-schemas.md` 149–151, 525, § 3.20 at 767 (779/780/781, V-ORG-10 at 796); `def organization_heads` (`compose-portfolio.py` 950); Check 25 (`deploy.sh` 12098–12300); intake-desk's declared-names scan (`SKILL.md` 176); `people-coverage-graph.md` 77 and 101; `depersonalization-spec.md` 83; `gh-api-convention.md` 143; `block-scope-segregation.sh` 445; `block-gh-path-leak.sh` 242; taxonomy § 2b at 67. 0 CURRENCY-MISMATCH (probe P3).
+
+**A0.6 / G-PL2 — PASS on 5 of 5** (G1-02 actionable Value/Severity; G1-04 files named, open rows are Stage-5 pins; G1-05a verify-first form on four cards, pattern (d) with declared methods on #8332). No crisping gate.
+
+**A0.7 / G-PL3 — SKIP.** No release branch exists yet. The base is `origin/main` = `818257e27` = HEAD, so `git log 818257e27..origin/main --name-status --find-renames` is empty (probe P4). Nothing to re-home.
+
+**A0.8 / G-PL4** — pinned `818257e27`. Every card is admit-still-valid.
+
+| Card | Lane | Re-run | Verdict |
+|---|---|---|---|
+| #9286 | drift-class (`project:governance-hygiene`) | The retiring seeding identifiers are still in 6 files (3 seeders, the v2.26 plan record, 2 process-catalog pages). There is no protection generator under `core/deploy/`; the near-miss `extract-roster-needles.sh` is classified apart | admit-still-valid |
+| #9287 | drift-class | The extractor still appends: `>>` count 1, at line 62. The roster template carries 0 owner/organization keys (control: `person_id` 2) | admit-still-valid |
+| #9288 | general | No per-path resolver under `core/deploy/tools/`. The near-miss `resolve-automation-binding.sh` is classified apart (control: `add-organization.py` present) | admit-still-valid |
+| #9289 | drift-class | The `[trackers.<id>]` fields (`id`/`identifier`/`scope`, template lines 313–360) carry no organization binding. The taxonomy's line 67 still reads "no content refusal" | admit-still-valid |
+| #8332 | general (has runnable check) | `--input`: 0 in both hooks (control `--body-file`: 3 in each) | admit-still-valid |
+
+**Drift-lane finding:** #9286, #9287 and #9289 (drift-class by the `project:governance-hygiene` label) carry no machine-runnable completion command; this plan used the absence predicates above. The escape is disallowed, so **the hub or operator should confirm a runnable completion condition for each** before Stage 6.
+
+**Parallelization-Map currency check — Tier 1 [ADJUST].** The map (2026-11-29) predates #8332's fold-in (2026-12-04) and lacks the downstream hard-edge rows, the PR #9259 Tier-S row and PR #9258. No new edge changes cross-milestone sequencing (all are this-blocks-other), so Tier 1; amendments under Card Adjustments.
+
+**A0 currency-decision confidence gate:** the HIT is corroborated by G-PL4 on all five cards, and A0.5, A0.6 and the map re-derivation agree (no composition delta). Nameable gap: stale map date, missing rows. Weakest label `[INFERRED]` (#8332's quoted-operand miss, inherited; its `--input` limb re-measured). Signal corroborated and grounded → A7 outcome **amend**, an in-window `[BUNDLE AMENDMENT]` of the map (CHEAP / HIGH), no pause.
+
+## Dependency Graph
+
+Native edges, read live (probe P5), one per line:
+
+```
+in-bundle:   #9286 → #9287 · #9286 → #9289 · #9288 → #9289 · #8332 → #9289
+upstream:    #9281 → #9286 · #9284 → #9287 · #9281 → #9288 · #9282 → #9288   (all closed)
+downstream:  #9286 → #9290, #9291 · #9288 → #9290, #9291, #9292   (cross-organization-writes-are-caught)
+             #9289 → #9290                                       (cross-organization-writes-are-caught)
+             #9288 → #9297, #9298, #9299                         (context-surfaces-scope-by-organization)
+```
+
+- **In-bundle (4):** #9286 → #9287, #9286 → #9289, #9288 → #9289, #8332 → #9289. These match the milestone's Release Class rationale and the body "Blocked by" lines.
+- **Closed upstream (4):** #9281 → #9286, #9284 → #9287, #9281 → #9288, #9282 → #9288. Totalled with the in-bundle edges this gives 8, matching G3-07.
+- **Downstream (10 edges, 6 issues, 2 milestones):** all point from this milestone into later ones, so they constrain nothing here. They are absent from the Parallelization Map (Tier 1).
+- **Acyclic.** Topological layers: {#9286, #9288, #8332} → #9287 → #9289. #9287 needs only #9286. #9289 needs all three roots.
+- **Unstated premise (Stage 5):** #9289's body never says how it uses #9288's resolver. It names #9288 only in its "Blocked by" lines. Stage 5 should state which filing-guard input the resolver supplies (for example, the payload's organization) before #9289's design locks.
+
+## Implementation Sequence
+
+P0, fully serial. One Engineering spoke per wave on the single release branch.
+
+| Wave | Card | Why here | Depends on (in bundle) | Integrates with |
+|---|---|---|---|---|
+| Commit 0 | plan file | Version re-verify, both halves; FCM placeholders promoted to the Stage-5 pinned paths | — | — |
+| W1 | #9286 generated protection | Root. It creates the generator #9287 edits and the list #9289 reads. It is XL, so leading surfaces its Stage-7 findings earliest | — | #9287, #9289, #8332 (`setup-workspace.sh`, `deploy.sh`) |
+| W2 | #9288 per-path resolver | Root. The milestone's step 2; independent of W1 except on shared registration surfaces | — | #9289 |
+| W3 | #9287 existing needles and roster | Edits W1's generator and test; the migration mode is an operator act after deploy | #9286 | #9286 |
+| W4 | #8332 hosted-body extraction | The operator's D-Q2: lands before #9289's scan, in the same PR | — | #9289 (the same hook and test) |
+| W5 | #9289 tracker binding and connector policy | Integrates all three upstreams | #9286, #9288, #8332 | all |
+
+The milestone's "#9288 parallel with #9286" becomes adjacency (W1, W2) under P0. Each wave re-reads the shared registration surfaces at its own head.
+
+**Amended at Stage 5, Collective Review and the reconcile (the addendum's § 10 blocks).** Each wave's change list is its § 10 block; where a block and its design differ, the block wins.
+- **Commit 0** writes this file, runs the Commit-0 version re-verify (steps 1–3b), and settles the File Change Matrix's placeholder and resolved conditional rows (FCM rule 5).
+- **W1 (#9286)** builds design Changes 1–19 and 21 as amended by W1-Q1a to W1-Q1f (Check 84 at committed `enforce` with the `protection-coverage.mode` override; the `_pc_report` verdict tail; self-test group PC, PC-0 to PC-10; the A7 `json_escape_detail` pin, 12 → 13), W1-A1 (the id-free `INPUT-FAILURE class=` token; organizations named by ordinal; the DENOM row), W1-A3 (the sandboxed hook layout and arm G-0), W1-A4 (`neutral` keeps `confidence=high` as a fail-safe default), W1-A6 (a backup only on information loss) and W1-A7 (§ Protection and the Tier-A table). Commit slices: this plan; the generator and its tests; `deploy.sh`; the seeder retirement; docs, standards and rules; the catalog pages. **Not built:** design Change 20, because PR #9259 is open at Commit 0; W1-R10's rebase actions apply only if it merges first.
+- **W2 (#9288)** builds design Changes 1–8 as amended by W2-S1 (`project_portfolio(...)` and strict mode on the composer), W2-A1 to W2-A9 and W2-X1.
+- **W3 (#9287)** builds design Changes 1–13 as amended by W3-D6, W3-PR1, W3-PR2, W3-FM2 to W3-FM4, W3-X1, W3-X2, W3-EX and W3-H1, plus the migration harness's preview fix under operator decision D-REC-DR4 (its design text is the addendum supplement posted before W3). Change 14 (`core/governance/OPERATIONS.md`) is operator-applied (Tier 0); no spoke edits it.
+- **W4 (#8332)** builds the design matrix's rows 1–15 as amended by W4-PR1 to W4-PR4, W4-FM1, W4-FM2 and W4-CD2, with Option A for D1, which goes to the Stage 9 briefing for ratification.
+- **W5 (#9289)** builds the design matrix's rows 1–25 at home (a) as amended by W5-Q2, W5-CD1 to W5-CD3, W5-FM4, W5-FM6 to W5-FM10 and W5-C8332. Rows 23–25 hold under D-REC-DR2 and D-CR-Q2.
+- **Phase C1 Change Description** (`RELEASE_PROTOCOL.md` § Change Description Protocol) is authored by the final Engineering wave (W5), once every card has landed and before the PR is marked ready at Stage 9.
+
+### Agent-Editability Read (Stage 4)
+
+**Derivation** — controls read at commit `818257e27`:
+- **Tier-0 floor:** `core/hooks/block-autonomy-ceiling.sh` — every `case` block whose arms invoke `always_block "BLOCK-AUTONOMY-001"`. **2 blocks observed**: the anchored block, from line 856, and the membership block, from line 901.
+  - Anchored block arms (verbatim): `"${PRIMARY_ROOT}/CLAUDE.md"` · `"${PRIMARY_ROOT}/projects/CLAUDE.md"` · `"${PRIMARY_ROOT}/pmo-platform/CLAUDE.md"` · `"${PRIMARY_ROOT}/pmo-platform/"*"/CLAUDE.md"` · `"${PRIMARY_ROOT}/pmo-platform/OPERATIONS.md"` · `"${PRIMARY_ROOT}/pmo-platform/"*"/OPERATIONS.md"` · `"${PRIMARY_ROOT}/pmo-platform/RELEASE_PROTOCOL.md"` · `"${PRIMARY_ROOT}/pmo-platform/"*"/RELEASE_PROTOCOL.md"` · `"${PRIMARY_ROOT}/.claude/settings.json"` · `"${PRIMARY_ROOT}/.claude/hooks/"*` · `"${PRIMARY_ROOT}/.claude/rules/"*`.
+  - Membership block arm (verbatim): `*/CLAUDE.md|*/OPERATIONS.md|*/RELEASE_PROTOCOL.md`.
+  - Projected onto the tracked index: `*/OPERATIONS.md` (2 tracked: `core/governance/OPERATIONS.md`, `operations/OPERATIONS.md`) and `*/RELEASE_PROTOCOL.md` (1). The other arms match no tracked path.
+- **Sanctioned-session gate:** `core/hooks/block-skill-direct-edit.sh`.
+  - `SKILL_SCOPE_RE` = `'(^|/)(operations|release|core|pmo-platform)/skills/[^/]+/(SKILL\.md|references?/.+\.md)$'`.
+  - Arming key = `^skill_discipline_migrated_v10_2:[[:space:]]*true[[:space:]]*$`.
+  - Exemption list (`pmo_skill_editor_exemption_list_for`): **undetermined**, not read; moot, since conjunct 2 is false for the only scope-regex path.
+
+| Card | Write-set path | Tier-0 ∩ | Skill-gate ∩ | Path class | Card class | Execution path |
+|---|---|---|---|---|---|---|
+| #9287 | `core/governance/OPERATIONS.md` (CONDITIONAL:EXTRACTOR-STOPS-FEEDING) | `*/OPERATIONS.md` | — | tier-0-floored | tier-0-floored (conditional) | `operator-executed` for this one row — split it out or hand it to the operator; never the bypass variable |
+| #9287 | the other 13 rows | none | none | unconstrained | | ordinary Engineering spoke |
+| #9289 | `operations/skills/intake-desk/SKILL.md` (CONDITIONAL:ROUTING-READS-BINDING) | none | conjunct 1 true; **conjunct 2 false** (arming key count 0; control: 52 skills carry it) | unconstrained | unconstrained | ordinary Engineering spoke. Governance still requires the pmo-skill-editor discipline, the package rebuild (Check 7) and Check 10 |
+| #9286, #9288, #8332, #9289 | every other add/edit row | none | none | unconstrained | unconstrained | ordinary Engineering spoke |
+
+Placeholder add rows take the class of their pinned directory. `core/deploy/`, `core/deploy/tools/`, `core/hooks/lib/` and `core/deploy/tests/` match neither control.
+
+## Stage Applicability Matrix
+
+**Per-stage applicability:** every card is functional (hooks, deploy tools, a deploy check, config).
+
+| Stage | #9286 | #9287 | #9288 | #9289 | #8332 |
+|---|---|---|---|---|---|
+| 5 Solutioning | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 6 Engineering | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 7 Dev Testing | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 8 QA | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 9 Plan Review | release-level | | | | |
+| 10–11 | compressed (git-native): sub-tasks created and closed with the Skip Closure Format | | | | |
+| 12 Execute | release-level; after deploy the operator runs, in order: the migration (`add-organization.py --migrate-protection`: preview, `--apply --plan`, `--verify`), the generator (`generate-protection-needles.py --apply`), `deploy.sh --check`, then the `PII_NEEDLES` re-sync from the regenerated list. The `protection-coverage.mode` override is the operator's lever only; no release step sets it to turn a check green | | | | |
+| 13 Close | release-level; 30-day outcome window | | | | |
+
+**Stage 5 activation (T1–T6):**
+
+| Issue | T1 | T2 | T3 | T4 | T5 | T6 | Verdict | Rationale |
+|---|---|---|---|---|---|---|---|---|
+| #9286 | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ | ACTIVATE | T1 generator; T3 single writer, tag grammar; T4 backup form, fuzzy narrowing; T6 3 open + 4 conditional rows |
+| #9287 | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ | ACTIVATE | T1 exemption `.example`; T3 migration, owner derivation; T4 exemption home; T6 2 conditional rows |
+| #9288 | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ | ACTIVATE | T1 resolver, exit codes; T3 resolution order; T4 load-by-path vs helpers; T6 2 open rows |
+| #9289 | ✓ | ✓ (cond) | ✓ | ✓ | ✗ | ✓ | ACTIVATE | T1 config-time check; T2 intake-desk routing if it reads the binding; T3 binding key; T4 check home (disp 7); T6 3 open rows |
+| #8332 | ✓ | ✗ | ✓ | ✓ | ✗ | ✓ | ACTIVATE | T1 hook library; T3 shared-shape contract; T4 operand parsing; T6 the module-apis line |
+
+**Release-level: ACTIVATE.** T5 is ✗ everywhere: each card touches fewer than 3 governance-class files. `core/rules/bypass-mode-readiness*.md` is not a mirror-set member (probe P8); the only governance file is `core/governance/OPERATIONS.md` (conditional).
+
+**T3 riders, all five cards:**
+- **Abstraction-altitude:** name the seam or justify point-wise with a cited search. Seams: the needle-list resolver (#9286, #9287); the composer's § 8 helpers (#9288); `[trackers.<id>]` (#9289); `core/hooks/lib/` (#8332).
+- **Structural-premise review:** retained or changed because of evidence. In scope: the retained list file name and resolver (#9286 pin); the extended `[trackers.<id>]` table; the reused hook-library pattern.
+
+## File Change Matrix
+
+All literal paths exist at `818257e27`: 43 of 43 (probe P6). Ten `<…>` placeholder paths are new files whose names Stage 5 pins. They were carried as path-pinned conditionals, and Commit 0 promotes each to its literal path (FCM rules 5 and 6). A placeholder left in the committed plan reads `placeholder-unresolvable`.
+
+**Promoted at Engineering Commit 0 (FCM rule 5).** Every path-pinned placeholder now carries the path its Stage-5 design pinned, and every conditional whose condition resolved at Stage 5 or the reconcile is either promoted with its now-concrete path or removed with a `NOT DELIVERED` row in § Deviation Log (DEV-6). The blocks for #9288, #9287 and #8332 are the Stage-5 refined matrices as the addendum's § 10 change tables list them; the #9286 block adds the json-escape pin row (addendum § 6, P-FCM) and the two design files the Stage-4 matrix carried as read-only or absent (`core/hooks/git-pre-commit-pii.sh`, strings only; `core/standards/gate-efficacy-standard.md`); the #9289 block is the addendum's replacement block, home (a), whose last three rows hold under operator decision D-REC-DR2 and Collective Review decision D-CR-Q2. Two conditionals stay open: `COUNT-BASELINE-SHIFTS` (resolves at the commit that moves the baseline, R14) and `MERGE-ORDER-9259-FIRST` (PR #9259 open at `2d1d2c723` at Commit 0; DR-13).
+
+```
+# ── Commit 0 ──
+release/releases/plans/organization-protection-and-placement_RELEASE_PLAN.md  add  # this file; renamed under plans/v6/ (or plans/v7/) at the Stage-12 claim
+# ── #9286 generated protection (W1) ──
+core/deploy/generate-protection-needles.py  add  # the one writer of the needle list (pinned at Stage 5: lives in core/deploy/, no tools-README row, no self-test manifest row)
+core/deploy/tests/test_generate_protection_needles.py  add  # run by release-tooling-smoke.yml; carries the coverage arms and the six-reader consumer-parity fixture
+core/deploy/tests/test_warn_log_json_escape.sh  edit  # the A7 json_escape_detail pin, 12 → 13 (Check 84's inlined warn branch)
+core/deploy/deploy.sh  edit  # the fail-closed coverage check (Check 84) and its self-test group PC
+core/rules/bypass-mode-readiness/_cross-cutting.md  edit  # the coverage check registered
+core/rules/bypass-mode-readiness.md  edit  # generated index, rebuilt from the fragments
+docs/organizations.md  edit  # protection entries and coverage
+.github/workflows/release-tooling-smoke.yml  edit  # one step: the generator test
+core/config/allowlists/script-execution-allowlist.txt  edit  # companion rows for the generator and its test
+install.sh  edit  # seeding retires; the generator is the only writer
+update.sh  edit  # seeding retires
+docs/scripts/setup-workspace.sh  edit  # seeding retires
+core/config/localized-context-needles.txt.example  edit  # header states the generated model
+core/deploy/tests/test_instance_path_roundtrip.sh  edit  # scaffold-and-preserve assertions change with one writer
+docs/UPDATE.md  edit  # § 3.5 create-once needle scaffold
+core/standards/depersonalization-spec.md  edit  # § 1.4 second paragraph: records are the source
+core/hooks/git-pre-commit-pii.sh  edit  # two remediation strings only (design Change 16)
+core/standards/gate-efficacy-standard.md  edit  # the Check 84 register row (design Change 17)
+core/process-catalog/engineering-harness/bootstrap-workspace.md  edit  # page finding: the scaffold-instance-seeds row no longer names the needle file (promoted from SEEDING-IDENTIFIERS-RETIRE)
+core/process-catalog/engineering-harness/regenerate-composition-surfaces.md  edit  # page finding: the scaffold-create-once-seeds row (promoted from SEEDING-IDENTIFIERS-RETIRE)
+CONDITIONAL:COUNT-BASELINE-SHIFTS core/deploy/allowlists/count-structure-baseline.txt  EDIT  # disposition 4; v6.02 DEV-8/DEV-9 precedent
+CONDITIONAL:MERGE-ORDER-9259-FIRST core/deploy/tests/test_leak_risk_modes.sh  EDIT  # design Change 20 (W1-R10, W3-PX); fires only if PR #9259 merges first, and it was open at 2d1d2c723 at Commit 0
+# ── #9288 per-path resolver (W2) ──
+core/deploy/tools/resolve-path-organization.py  add  # the per-path organization resolver (pinned at Stage 5)
+core/deploy/tools/tests/test_resolve_path_organization.py  add
+core/deploy/tools/compose-portfolio.py  edit  # project_portfolio(...) and strict mode, W2-S1 (promoted from RESOLVER-LOADS-BINDING-API)
+docs/module-apis.md  edit  # the resolver's interface
+.github/workflows/release-tooling-smoke.yml  edit  # one step
+core/config/allowlists/script-execution-allowlist.txt  edit  # companion rows for the resolver
+core/deploy/tools/README.md  edit  # one inventory row
+core/deploy/allowlists/selftest-coverage-manifest.txt  edit  # the resolver's --self-test (promoted from RESOLVER-HAS-SELF-TEST)
+# ── #9287 existing needles and roster (W3, after #9286) ──
+core/deploy/extract-roster-needles.sh  edit  # stops appending; header states the hook's real behaviour
+operations/templates/people-roster-template.yaml  edit  # the optional owner hint per entry
+docs/organizations.md  edit  # aliases and exemptions
+core/disciplines/people-coverage-graph.md  edit  # TE-1 and § 3.3
+core/deploy/tools/add-organization.py  edit  # migration mode (operator pin): --migrate-protection
+core/deploy/tools/tests/test_add_organization.py  edit
+core/deploy/tools/README.md  edit  # disposition 5: the add-organization row's mode list
+core/deploy/generate-protection-needles.py  edit  # exemption filter and roster join; the file #9286 adds
+core/deploy/tests/test_generate_protection_needles.py  edit
+core/config/localized-context-needles.txt.exempt.example  add  # the exemption file's format (promoted from EXEMPTION-HOME-INSTANCE)
+core/standards/instance-data-placement-standard.md  edit  # register row S-08 (promoted from EXEMPTION-HOME-INSTANCE)
+.gitignore  edit  # promoted from EXEMPTION-HOME-INSTANCE
+core/disciplines/project-entity-model.md  edit  # line 218 names the one writer (promoted from EXTRACTOR-STOPS-FEEDING)
+core/deploy/tools/migration-harness.py  edit  # operator decision D-REC-DR4: the --migrate-protection preview names no organization id and no moved value
+core/governance/OPERATIONS.md  edit  # Tier-0 floored: operator-applied, design Change 14 (promoted from EXTRACTOR-STOPS-FEEDING); no spoke edits it
+# ── #8332 hosted-body extraction (W4, before #9289) ──
+core/hooks/block-gh-path-leak.sh  edit  # quoted, variable and --input bodies; judge content, not location
+core/hooks/block-scope-segregation.sh  edit  # the same extraction
+core/hooks/tests/block-gh-path-leak.test.sh  edit  # one arm per posting form
+core/hooks/tests/block-scope-segregation.test.sh  edit  # one arm per posting form
+core/hooks/lib/memory-ref-patterns.sh  add  # the memory-entry shape library (pinned at Stage 5)
+core/hooks/lib/hosted-body.sh  add  # the hosted-body extraction library (Stage-5 design matrix, row 6)
+.github/workflows/operator-memory-ref.yml  edit  # sources the library in place of its inline pattern
+core/deploy/deploy.sh  edit  # disposition 6: co-deployed-lib manifest
+core/hooks/tests/setup-ci-layout.sh  edit  # disposition 6
+docs/scripts/setup-workspace.sh  edit  # disposition 6
+core/standards/gh-api-convention.md  edit  # § 2.2 posting forms the hooks read
+docs/module-apis.md  edit  # line 183 (promoted from HOOK-DESCRIPTION-STALE)
+core/hooks/tests/ghsa-g9g6-primitive-fail-closed.test.sh  edit  # fault-injection and canary arms (W4-PR1)
+core/process-catalog/definitions/controls-register.tsv  edit  # C-061 (rule ID reused, W4-PR2)
+core/process-catalog/views/controls-hook-rule.md  edit  # regenerated
+# ── #9289 tracker binding and connector policy (W5, last) ──
+core/config/operator.toml.template  edit  # [trackers.<id>] organization binding; platform clause names the connector-id set
+core/hooks/block-scope-segregation.sh  edit  # cross-organization scan; exact-first resolution; hoisted extraction
+core/hooks/tests/block-scope-segregation.test.sh  edit  # planted-filing fixture; tagged arms (CIAC-1, CIAC-2)
+core/rules/bypass-mode-readiness/block-scope-segregation.md  edit
+core/rules/bypass-mode-readiness.md  edit  # regenerated
+core/standards/public-repo-vs-operator-instance-taxonomy.md  edit  # § 2b private row
+core/deploy/deploy.sh  edit  # Check 85 tracker-organization-policy; publish row for the parser library
+operations/skills/intake-desk/SKILL.md  edit  # fact 3
+docs/module-apis.md  edit  # line 186
+core/deploy/tests/test_check36_drift_classes.sh  edit
+core/disciplines/knowledge-architecture.md  edit
+release/references/how-to/memory-corpus-drift-audit.md  edit  # lines 31 and 137
+core/deploy/tools/README.md  edit  # resolver Used-by cell
+core/process-catalog/definitions/controls-register.tsv  edit  # three hook-rule rows, one deploy-check row, the C-067 statement
+core/process-catalog/views/controls-hook-rule.md  edit  # regenerated
+core/standards/gate-efficacy-standard.md  edit
+docs/scripts/setup-workspace.sh  edit  # co-deploy block; resolver --self-test at install and refresh
+core/hooks/tests/setup-ci-layout.sh  edit
+core/config/allowlists/scope-segregation-allowlist.txt  edit
+docs/platform-config-reference.md  edit
+core/process-catalog/views/controls-deploy-check.md  edit  # regenerated
+core/process-catalog/views/controls-overview.md  edit  # regenerated
+core/hooks/lib/tracker-config.sh  add  # the one tracker-config parser and exact-first destination resolver
+core/schemas/entity-field-schemas.md  edit  # § 3.20 policy row: the connector-id set
+core/standards/depersonalization-spec.md  edit  # § 1.4 first paragraph
+```
+
+**Root-level rows:** `install.sh`, `update.sh` and the conditional `.gitignore` carry no directory segment, so the fcm-delivery family reports them as `unknown` (its documented SKIP disclosure). Their delivery is confirmed by the Stage-7 diff read.
+
+**New-executable companion obligation:**
+- **Generator, resolver and the #9289 tool option:** each carries its `script-execution-allowlist.txt` row in the same card. CI wiring is a `release-tooling-smoke.yml` step running its test. The deploy-check option runs inside `deploy.sh --check`.
+- **#8332's sourced hook library:** precedent is 0 of 5 existing `core/hooks/lib/*.sh` libraries carrying an allowlist row (control: `extract-roster-needles.sh` carries 4; probe P9). Stage 5 confirms whether the obligation's `source <path>` form binds a hook-sourced library. CI wiring: the `hook-tests` job in `.github/workflows/install-tests.yml`, through `setup-ci-layout.sh` (disposition 6), and `operator-memory-ref.yml`.
+
+**Size recount by search:** surfaces per `bundle-composition-doctrine.md` § Step 5. Each card is counted at its largest open option. Units are stated because the published G3-12 P3 regex is a broken probe.
+
+| Card | At Stage 4 | After Stage 5 and the reconcile | Class |
+|---|---|---|---|
+| organization-protection generator | 20 | 18: the design's 17 plus the json-escape pin test (D-CR-Q1), and 1 conditional (the leak-risk test, under the merge-order rule); the two catalog pages are page findings | XL (unchanged) |
+| existing needles and roster | 14 | 14, plus 1 conditional (the same leak-risk test, already in the generator card's list) | L |
+| per-path resolver | 8 | 8 | L |
+| tracker binding and connector policy | 16 / 12 | 25 at the deploy-check home: the design's 22 plus the parser library, the schema § 3.20 row and the depersonalization spec § 1.4 | XL (unchanged since the Stage 5 size decision) |
+| hosted-body extraction | 10–11 | 15, by enumeration of the design's matrix | L, at the 15-surface ceiling |
+
+Bundle: 56 raw / 72.8 effective, inside the re-recorded Override (52–56 / 67.6–72.8). No class moved.
+
+### Read-only inputs
+
+```
+core/schemas/entity-field-schemas.md  READ  # § 3.0d owner_org_id; § 3.20 owned_paths, protection; W5 edits only the § 3.20 policy row (see the tracker-binding block)
+core/ADRs/ADR-245-organization-boundary.md  READ  # Proposed; items 8, 9 and 10
+core/hooks/git-pre-commit-pii.sh  READ  # AC-2 reader: commit; W1 edits only its two remediation strings (see the #9286 block)
+.github/workflows/pii-push-scan.yml  READ  # AC-2 reader: CI job
+```
+
+### Release-wide explicit non-scope
+
+```
+release/releases/plans/v2/v2.26_RELEASE_PLAN.md  NOT EDITED  # terminal record naming a retiring identifier; not rewritten
+core/deploy/deploy.sh Check 25 needle pass  NOT EDITED  # logic, case handling, the config-resolved operator exclusion and the collision test stay with the needle-pass card; this release rewords only the one WARN string that names the deleted seeder (Collective Review Q3)
+```
+
+## Contention Map
+
+**Within the bundle:** 15 shared paths over 53 distinct paths (13 literal + 2 placeholder; probe P7).
+
+| Path | Cards | Kind | Resolution |
+|---|---|---|---|
+| `.github/workflows/release-tooling-smoke.yml` | #9286, #9288, #9289 (tool home) | append (one step each) | serial waves; each re-reads at its head |
+| `core/config/allowlists/script-execution-allowlist.txt` | #9286, #9288, #9289 (tool home) | append (rows plus count narrative) | serial; the count narrative is re-derived last |
+| `core/deploy/tools/README.md` | #9287, #9288, #9289 (tool home) | row edits | serial |
+| `core/deploy/allowlists/selftest-coverage-manifest.txt` | #9288 (cond), #9289 (tool home) | one line each via `--emit-manifest` | serial |
+| `core/deploy/deploy.sh` | #9286 (check), #8332 (lib manifest), #9289 (deploy-check home) | disjoint regions | serial |
+| `core/deploy/generate-protection-needles.py` and `core/deploy/tests/test_generate_protection_needles.py` | #9286 adds, #9287 edits | creator → editor | dependency order W1 → W3 |
+| `core/hooks/block-scope-segregation.sh` and its test | #8332, #9289 | the same extraction path feeds the scan | operator D-Q2: W4 before W5 |
+| `core/rules/bypass-mode-readiness/block-scope-segregation.md`, `core/standards/public-repo-vs-operator-instance-taxonomy.md` | #9286 (cond), #9289 | wording | #9289 rewrites last; #9286's conditional row only if still stale |
+| `core/rules/bypass-mode-readiness.md` | #9286, #9289 | generated index | regenerate once after the last fragment edit |
+| `docs/module-apis.md` | #9288, #8332 (cond), #9289 (cond) | separate lines (183, 186, a new resolver row) | serial |
+| `docs/organizations.md` | #9286, #9287 | separate sections | serial |
+| `docs/scripts/setup-workspace.sh` | #9286 (seeding), #8332 (lib registration) | separate regions | serial |
+
+## Cross-PR Overlap Audit
+
+3 open `release/*` PRs, all CONFLICTING; #8467 has no PR. Classes per ADR-005. With no diff yet, this side is the **predicted edit site** (the line each card must change at `818257e27`), tested against each PR's hunk ranges.
+
+| Sibling | Shared paths (∩ this FCM) | `overlap_class` (predicted) | Note |
+|---|---|---|---|
+| PR #9259 `in-repo-home-is-guarded` (53 files, head `d879ebfbd`) | `script-execution-allowlist.txt`, `extract-roster-needles.sh`, `bootstrap-workspace.md`, `regenerate-composition-surfaces.md`, `instance-data-placement-standard.md`, `setup-workspace.sh`, `install.sh`, `update.sh` (8) | **line-range-overlap**: `update.sh` identifier lines 1291/1293 fall inside its hunk 1290–1295; `setup-workspace.sh` 3829 inside 3828–3833 and 3871 inside 3870–3875; `bootstrap-workspace.md` 86 inside 83–91; `regenerate-composition-surfaces.md` 78 inside 69–86. Append-pattern on the allowlist (its hunk is at 774) | Tier-S: 5 of the 6 files that name the retiring identifiers are in its edit set. It also edits the AC-2 readers `git-pre-commit-pii.sh` and `pii-push-scan.yml` and adds a leak-risk modes library, so #9286's note on hand-set modes applies |
+| PR #9260 `one-resolver-and-release-tool-routing` (draft, 25 files, head `776d44242`) | `operator-toml-schema.json`, `operator.toml.template`, `deploy.sh`, `lib-instance-path.sh`, `instance-data-placement-standard.md`, `platform-config-reference.md` (6) | **line-range-overlap**: `operator.toml.template` +23 lines at 310 — the `[trackers.<id>]` block (314+) that #9289 extends; `lib-instance-path.sh` hunks at 21–28 (the consumer list) and 215–262 (`pmo_localized_needles`, line 219). Its `deploy.sh` hunks (2832–2875, 10497–10551) miss Check 25 (12098–12300) | It also edits the AC-2 reader `git-pre-commit-pii.sh` |
+| PR #9258 `worktree-sessions-reach-in-repo-homes` (29 files, head `e14cf51cb`) | `.gitignore`, `operator.toml.template` (line 188), `lib-instance-path.sh` (472–511), `bypass-mode-readiness.md`, `bypass-mode-readiness/_cross-cutting.md` (line 136), `depersonalization-spec.md` (line 184), `instance-data-placement-standard.md` (7) | append-pattern / single-region; no predicted site inside its hunks | **Absent from the Parallelization Map** (Tier 1) |
+| #8467 `needle-pass-refuses-an-empty-needle-file` (issue, no PR) | Check 25's needle-pass lines in `deploy.sh` | not measurable (no diff) | Already in the map. This release does not edit Check 25 (non-scope row) |
+
+#9259 and #9260 each add a different `ADR-244`: a sibling collision outside this scope. Any ADR this release needs numbers from `renumber-adr.py --detect`.
+
+### Baseline SHA
+
+`818257e27c7b28be8b57d73850987806a9a9d44f` (`origin/main`, 2026-12-04T16:36:17Z; unchanged at 17:08:24Z).
+
+### In-Flight Release Roster
+
+**Measured at:** `818257e27` · `2026-12-04T16:38:00Z` (heads and draft state re-read 17:13:56Z, unchanged) · **Population:** n=3 siblings (open `release/*` PRs, drafts included, plus remote `release/*` heads without a PR, minus this release, which has no head yet).
+
+| Slug | PR | Head SHA | Bump-class | Carried label | Recomputed next-free | EDITSET ∩ FCM |
+|---|---|---|---|---|---|---|
+| `in-repo-home-is-guarded` | `#9259` | `d879ebfbd` | `minor` | `v5.15` | `v6.04` | 8 paths (above) |
+| `one-resolver-and-release-tool-routing` | `#9260` | `776d44242` | `minor` | `v5.15` | `v6.04` | 6 paths (above) |
+| `worktree-sessions-reach-in-repo-homes` | `#9258` | `e14cf51cb` | `minor` | `v5.15` | `v6.04` | 7 paths (above) |
+
+All four releases, this one included, compute the same `Δversion` slot: a Tier-S serialization point at the atomic claim (verdict: Stage 9 A6.6). A sibling milestone with no `release/*` head is outside the population.
+
+**Structural blast radius:** no file mover in this FCM. The rename-cascade surface is the two retiring seeding identifiers (`scaffold_localized_needles`, `scaffold_needles`) in 6 files; PR #9259 edits 5. **Tier-S edge with `in-repo-home-is-guarded`:** one merges, the other re-baselines; the sibling-merge trigger re-runs at Stage 9 entry (`git log 818257e27..origin/main --name-status --find-renames`).
+
+**Re-measured at Engineering Commit 0** (`e31cdd9ea`, 2026-12-05T01:02:56Z). The Stage-4 roster above is the pinned measurement and is not rewritten. Since it was taken: PR #9258 (`worktree-sessions-reach-in-repo-homes`) merged at `e31cdd9ea` and claimed `v6.04`, so it has left the in-flight population. PR #9259 (`in-repo-home-is-guarded`) is open at `2d1d2c723`, not merged; the addendum (part 1, § 2) re-read it there and counts 13 files this release edits, the 8 above plus the leak-risk test, the three controls-catalog files and `core/standards/gate-efficacy-standard.md`. PR #9260 (`one-resolver-and-release-tool-routing`) is open, draft, at `776d44242`. Both remaining siblings carried `minor` in the Stage-4 roster (not re-read here), and `minor` recomputed from `e31cdd9ea` gives `v6.05`, this release's slot: the Tier-S serialization point at the atomic claim stands, now three releases deep (verdict: Stage 9 A6.6).
+
+## Integration Register (`<issue>/INT-n`, reconciled at Collective Review)
+
+Transcribed once from the reconciliation addendum, part 1, § 3 (comment 7428403780 on #9423), unchanged.
+
+One row per shared surface. **Owner** is the card and wave that builds the assertion; **Graded on** is the card whose Stage 8 reads it. Ids are `<issue>/INT-n`; the CIAC ids are the plan's and keep their names. Every INT id the five designs and the five reviews use appears in the rename table that follows.
+
+| Id | Shared surface | Assertion | Owner · wave | Verification | Graded on |
+|---|---|---|---|---|---|
+| **9286/INT-1** | schema § 3.20 `protection` (vs closed upstream) | The generator reads the ProtectionEntry shape and cardinality through the shipped constants, never a copy | #9286 · W1 | the design's INT-1 method, unchanged | #9286 |
+| **9286/INT-2** | `lifecycle_state` and the chain-head rule (vs closed upstream) | Closed and archived organizations contribute entries; heads come only from the composer's `organization_heads` | #9286 · W1 | generator lifecycle arm (#9286 AC-4) | #9286 |
+| **9286/INT-3** (new) | D-CR-X1: generator output | No organization id, record path or protection value in any generator output: `--check` prints the id-free `INPUT-FAILURE class=` token on exit 3 (arm C-5); preview and `--apply` name organizations by ordinal (arm C-6) | #9286 · W1 | arms C-5 and C-6 (W1-A1), each with its control | #9286 |
+| **9286/INT-4** (new) | **the protection header grammar and its one parser** | The grammar is `# protection: organization=<id> confidence=<high\|fuzzy>` on a whole line, written only by the generator. Its one definition is the generator's `HEADER_RE` (`^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high\|fuzzy)$`). The six readers (commit hook, push guard, CI job, filing guard, Check 25 needle pass, intake-desk scan) drop every line matching `^[[:space:]]*(#\|$)`, so a header is never a needle. Two W5 readers also parse headers: the filing guard, into `(org, conf, value)` triples, and the guard and Check 85, to count distinct header organizations (W5-CD2). Each uses a pattern equal to `HEADER_RE`; none defines its own. A value with no header above it reads `neutral`. #9287's header line 2 is a comment line, not a `# protection:` header, so the grammar is unchanged | #9286 · W1 (writer); #9289 · W5 (header parser) | (a) the W1 consumer-parity fixture, including its header-inert arm P-4 (a body holding only a header-shaped string → 0 of 6) and its case-variant arm; (b) the W5-CD2 count-disagreement fixture, in the hook suite and the Check 85 self-test; (c) static, at the W5 head: `/usr/bin/grep -c -F 'organization=([a-z0-9][a-z0-9-]*) confidence=(high\|fuzzy)'` ≥ 1 in both `core/deploy/generate-protection-needles.py` and `core/hooks/block-scope-segregation.sh` | #9286 (AC-2); #9289 (AC-2) |
+| **9288/INT-1** | `owned_paths` (vs closed upstream) | The resolver accepts exactly what `add-organization.py` writes and refuses (exit 2) exactly the V-ORG-07 shapes it refuses | #9288 · W2 | the design's INT-1 arms | #9288 |
+| **9288/INT-2** | owner-key dispositions | Every unreadable reason is the composer's `owner_key_disposition` / `portfolio_owner_keys` value verbatim; codes 1, 2, 3 and any code outside {0, 10–15, 20} are errors, never a class | #9288 · W2 | the design's INT-2 arms; the `docs/module-apis.md` row | #9288 |
+| **9288/INT-3** | tools README row for `resolve-path-organization.py` | When the filing guard and Check 85 call the resolver, that row's `Used by` cell names them, in the same change | #9289 · W5 | Stage 8 read of the README row at the W5 head | #9288 |
+| **9288/INT-4** | the needle-list leak-risk class | The resolver's `needles` member resolves through `pmo_localized_needles` (or #9260's `needles` member if it merged first), with no second accessor. Its backup predicate admits the generator's backup names, and agrees with `_lib_leak_risk_is_backup_name` wherever that library exists (W2-A9) | #9288 · W2 | W2-A9 parity arm (a named SKIP line where the library is absent) | #9288 |
+| **9288/INT-5** | organization-id comparison | A tag-header organization, a tracker binding and a resolver answer are each normalized through `resolve_org_value()` before comparison | #9288 · W2 (rule); #9289 · W5 (the guard's use) | the design's INT-5 arms, plus W5's bound-tracker arms | #9288; #9289 |
+| **9288/INT-6** | shared registration files (smoke step, allowlist groups, README rows, manifest rows) | W1, W2 and W5 rows coexist; the allowlist count narrative and the `_frontmatter.py` consumer count are re-derived at each wave head | #9288 · W2, re-run at W5 | the design's INT-6 grep | #9288 |
+| **9288/INT-7** (new) | D-CR-X1: resolver output | stderr carries only `RESOLVER-ERROR class=<…>`; JSON `notices` carry class strings only; `--self-test` prints arm names only. stdout's `organization_id` field is the single exception: it is the answer, read into a variable by each caller and never echoed (routed in § D&R) | #9288 · W2 | W2-X1 arm over the exit-2, exit-3 and notice fixtures; control: a resolved arm's stdout carries `org-a` | #9288 |
+| **9288/INT-8** (new) | **the resolver's interface** (CLI, exit codes, strict mode, `project_portfolio(...)`, payload from stdin) | CLI: `--workspace-root`, `--root`, `--org <value>`, `--payload <file>\|-`, `--json`, `--self-test`. `--payload -` reads stdin and writes nothing to disk. Exit codes: 0 resolved · 10 neutral · 11 unassigned · 12 polluted · 13 unresolved · 14 conflicting · 15 neutral binding · 20 leak-risk; 2 usage or configuration · 3 path unresolvable. The resolver calls `project_organization(..., portfolio_id=project_portfolio(dest, root, records), strict=True)`. `project_organization()`'s positional signature is unchanged; the composer's own call stays non-strict. `project_portfolio()` equals the composer's `eff(key)` and add-organization's `portfolio_of()` at 0, 1 and 2 active portfolios | #9288 · W2 | W2-S1 arms (strict A–D; the six § 7.2 equality cells; the composer non-strict control); W2-A2 and W2-A4 arms | #9288 |
+| **9287/INT-1** | `read_records` / `build` and the list grammar | Roster entries join the same tagged set; the grammar is unchanged except header line 2; W1's carry-forward invariant holds | #9287 · W3 | generator arms R-1 to R-11 (W3) | #9287 |
+| **9287/INT-2** | W1's zero-record clause | D-6 amends W1 D-5: at zero records, `--apply` writes the marker, header line 2 and one `neutral` roster block; G-12 passes; `--check` is unchanged (`DENOM organizations=0 … roster-unassigned=0`, read as NOT-EVALUATED) | #9287 · W3 | W3-D6 arms Z-1, Z-2; W1's G-12 | #9287 |
+| **9287/INT-3** | the exemption file's path | `localized-context-needles.txt.exempt` derives from `pmo_localized_needles`, with no new accessor (CIAC-4 untouched) | #9287 · W3 | the design's INT-3 method | #9287 |
+| **9287/INT-4** | migration writes (vs closed upstream) | `add-organization.py --migrate-protection` writes one `org-field` Change per receiving head, each admitted by the harness's org-field gate; `--verify` and `--rollback` round-trip | #9287 · W3 | `test_add_organization.py` `pm1_` arms | #9287 |
+| **9287/INT-5** | rung L | `.exempt` resolves to exit 20 through rung L's shared predicate | #9287 · W3 (on W2's rung) | a resolver arm on the `.exempt` name (W2-A9's name set carries it) | #9287 |
+| **9287/INT-7** (new) | D-CR-X1: migration and generator report lines | The `--migrate-protection` report and the generator's DENOM and roster lines carry counts and classes, no organization id and no value. The harness's Change preview, which prints protected values, is the named conflict routed in § D&R | #9287 · W3 | W3-X1 assertions (one in `pm1_preview_classes`, arm R-11) | #9287 |
+| **8332/INT-1** | `core/hooks/lib/hosted-body.sh` and both hooks | **Exactly one** `hosted_body_extract` call per hook (tightened from ≥ 1). In the filing guard that call sits above the private early exit (W5-FM6), and the cross scan reads `HB_TEXT` from it. `--body-file[[:space:]]` regex extraction goes 1 → 0 per hook | #8332 · W4 (library, one call); #9289 · W5 (the hoist) | `/usr/bin/grep -c -F 'hosted_body_extract'` = 1 per hook, in W4's and W5's completion commands | #8332; #9289 |
+| **8332/INT-3** | scope-seg STEP 3 order | On the public branch the SEG-004 readable-content scan runs before the SEG-002 unread check. On the bound private branch (W5) SEG-005 and SEG-006 run on readable content first; an unreadable extraction then gives SEG-002 | #8332 · W4; amended by #9289 · W5 | Stage 8 read of the STEP 3 diff; the W5-C8332 arms | #8332; #9289 |
+| **8332/INT-4** | `setup-workspace.sh` co-deploy | The co-deploy blocks append after platform membership, disjoint from W1's regions | #8332 · W4 | `bash core/deploy/tests/test_refresh_hooks.sh` (Case 10) | #8332 |
+| **8332/INT-5** | `deploy.sh` publish rows | Publish rows append; Check 79 Arm A closure holds | #8332 · W4, re-run at W5 | `./deploy.sh --check` Check 79 has no FAIL | #8332 |
+| **9289/INT-5** | the guard and Check 85 × the resolver | Both call the resolver through 9288/INT-8's CLI (`--org` for a tracker binding), read `organization_id` into a variable, and branch on its exit code; neither re-derives a chain head | #9289 · W5 | W5's bound-tracker arms; the Check 85 self-test | #9289 |
+| **9289/INT-9** | numbering | Check 85 is next-free after Check 84. Self-test group names and the four controls-register ids are re-derived at Commit 0 and at the W5 head | #9289 · W5 | Stage 8 read; `deploy.sh --check` | #9289 |
+| **9289/INT-10** (new) | D-CR-X1: filing guard and Check 85 output | Over every SEG-005, SEG-006 and SEG-007 arm, the unmapped SEG-006 arms and the parity arms, the hook's stderr, warn log and block log contain neither `org-a` nor `org-b`; Check 85 names trackers by ordinal and connector id only | #9289 · W5 | W5-FM9 assertion; control: the sandbox's tagged list contains `org-b` | #9289 |
+| **9289/INT-11** (new) | **the one tracker-config parser and the exact-first resolver** | `core/hooks/lib/tracker-config.sh` is the only parser of `[trackers.<id>]`. The hook and Check 85 both source it; neither keeps its own awk. Destination resolution is exact → normalized-exact → segment-bounded containment, longest match wins | #9289 · W5 | W5-CD1 parity arms (inline comment; prefix sibling; public/private sibling) run in both the hook suite and the Check 85 self-test over the same fixture strings | #9289 |
+| **CIAC-1** | `block-scope-segregation.test.sh` × `--body-file` forms | as in the plan, with the method re-based (§ 6 P-CIAC): tagged PASS lines per form and destination class, with the static count kept as a floor | #8332 · W4 (public arms); #9289 · W5 (private arms) | § 6 P-CIAC | release (Stage 9 QC3.5) |
+| **CIAC-2** | `block-scope-segregation.test.sh` × `gh api … --input` | as in the plan, with the method re-based (§ 6 P-CIAC) | #8332 · W4; #9289 · W5 | § 6 P-CIAC | release |
+| **CIAC-3** | `extract-roster-needles.sh` | one writer: the extractor appends to no file | #9287 · W3 | plan method, unchanged | release |
+| **CIAC-4** | `block-scope-segregation.sh` | the cross scan reads the list through `pmo_localized_needles`, adding no accessor | #9289 · W5 | plan method, unchanged (re-bind at Commit 0 if #9260 merged) | release |
+| **CIAC-5** | the tag grammar | headers carry organization and confidence; high blocks at another organization's destination; fuzzy warns | #9286 · W1; #9287 · W3; #9289 · W5 | declared, deferred to #9286 AC-2, #9287 AC-1 and #9289 AC-2 (unchanged); 9286/INT-4 names the parser | release |
+
+**Renames (old → new).** Each design's INT ids are local to its design; the register keys them by issue.
+
+| Design or review | Old id | New id |
+|---|---|---|
+| #9286 design | INT-1, INT-2 | 9286/INT-1, 9286/INT-2 |
+| #9288 design | INT-1 … INT-6 | 9288/INT-1 … 9288/INT-6 |
+| #9287 design | INT-1 … INT-5 | 9287/INT-1 … 9287/INT-5 |
+| #9287 design | INT-6 (roster confidences consumed as high blocks, fuzzy warns) | **CIAC-5** (the same assertion; no separate row) |
+| #8332 design | INT-1 | 8332/INT-1, tightened to `= 1` |
+| #8332 design | INT-2 | **CIAC-1 and CIAC-2** (no separate row) |
+| #8332 design | INT-3, INT-4, INT-5 | 8332/INT-3, 8332/INT-4, 8332/INT-5 |
+| #9289 design | INT-1, INT-2 | **CIAC-1, CIAC-2** |
+| #9289 design | INT-3 | **CIAC-4** |
+| #9289 design | INT-4 | **CIAC-5** |
+| #9289 design | INT-5, INT-9 | 9289/INT-5, 9289/INT-9 |
+| #9289 design | INT-6 | **9288/INT-3** (the same README assertion) |
+| #9289 design | INT-7 | **9288/INT-5** (the same normalization assertion) |
+| #9289 design | INT-8 | **8332/INT-1** (the extraction seam, `= 1`) |
+| #9286 review (7425614330) | "INT-4" | refers to #9288's INT-4 → **9288/INT-4** |
+| #9288 review (7426154616) | "INT-3" | refers to its own design's INT-3 → **9288/INT-3** |
+| #8332 review (7426129904) | "INT-1 to INT-3"; "#9289's INT-8" | **8332/INT-1 … 8332/INT-3**; **8332/INT-1** |
+| #9289 review (7425585743) | "#9289 INT-8"; "#8332's INT-1" | **8332/INT-1** (both) |
+| new | — | 9286/INT-3, 9286/INT-4, 9288/INT-7, 9288/INT-8, 9287/INT-7, 9289/INT-10, 9289/INT-11 |
+
+No `8332/INT-2`, `9287/INT-6` or `9289/INT-1` to `INT-4`, `INT-6` to `INT-8` row exists. Their assertions live in the CIAC rows and the rows named above.
+
+**D-CR-X1 output assertions, one per producing card:** 9286/INT-3 (generator), 9288/INT-7 (resolver), 9287/INT-7 (migration and roster report), 9289/INT-10 (filing guard and Check 85). #8332's library prints nothing that names an organization: the hooks gain organization awareness only at W5, so 9289/INT-10 covers both hooks' W5 output.
+
+## Risk Register
+
+| # | Risk | Owner | Mitigation | Reversibility / Confidence |
+|---|---|---|---|---|
+| R1 | **Rollout order:** the generator run on unmigrated records would shrink the live guard, and the coverage check reads red until #9287's migration (an operator act after deploy) runs | Stage 5; Stage 12 hub | Disposition 1 (stop without writing; keep unowned entries; refuse a backup in a git work tree). Runbook: deploy → migration → generator `--apply` → `deploy.sh --check` (Check 84 at its committed `enforce`) → `PII_NEEDLES` re-sync. The `protection-coverage.mode` override is the operator's lever only and is never set to turn the check green. Every entry that blocks today keeps blocking | MODERATE / MEDIUM |
+| R2 | `PII_NEEDLES` is a second copy the coverage check cannot read back | operator (Tier 0: CI secret write) | Disposition 2: re-sync at Stage 12; Stage 7/8 grades the CI limb against a fixture secret | CHEAP / HIGH |
+| R3 | #9289 reaches XL (16) at the tool home → bundle 72.8 effective | hub → operator (Tier 2) | Resolved at Stage 5: the check home is the advisory deploy-check step (provisional Check 85); the card is XL (16 points) and the size Override is re-recorded at 52–56 raw / 67.6–72.8 effective. The reconcile recount leaves every class unchanged | CHEAP / HIGH |
+| R4 | Line-range overlap with PR #9259 (`update.sh`, `setup-workspace.sh`, both process-catalog pages); Tier-S | hub (Stage 9 A6.5/A6.6) | The later merge re-baselines. If #9259 lands first, its leak-risk permission policy replaces #9286's hand-set modes | MODERATE / HIGH |
+| R5 | PR #9260 edits the `[trackers.<id>]` block (+23 lines), the `pmo_localized_needles` region, the consumer list, the schema and the config reference | hub | If #9260 merges first, re-baseline #9289's template and schema edits; CIAC-4 re-binds to its `needles` member | MODERATE / MEDIUM |
+| R6 | #8467 shares Check 25's needle-pass lines | hub | This release edits one Check 25 string: the WARN line that names the seeder this release deletes (Collective Review decision Q3). Check 25's needle-pass logic, its case handling, the operator exclusion resolved from config and the collision test stay with the card this row names, and a seam notice on that card records the split. | CHEAP / HIGH |
+| R7 | Check 25 is case-sensitive while the hooks are not | Stage 5 (#9286) | The consumer-parity fixture's case-variant arm expects the divergence; changing Check 25's case handling is out of scope | CHEAP / HIGH |
+| R8 | A fuzzy or short entry in the generated union false-blocks every commit | operator at Stage 5 (D-Q3) | Non-regression clause; any narrowing is a separate operator decision | MODERATE / MEDIUM |
+| R9 | ADR-245 stays Proposed | hub (D-ADR-245) | No card relies on Accepted; hold recorded | CHEAP / HIGH |
+| R10 | M5 seam: #9288 composes `compose-portfolio.py` § 8 (`organization_heads`); `readers-select-by-organization` (#9293) consumes the same core | Stage 5 (#9288) | Whichever reaches Stage 5 first designs the seam; the other composes it. AC-1 forbids a second chain-head rule | MODERATE / MEDIUM |
+| R11 | #7184 is a second open hole in the filing gate (the MCP filing pattern's server segment), outside this milestone | hub (Stage 13 residual) | Recorded as residual risk; not in scope | CHEAP / HIGH |
+| R12 | Version slot: three siblings compute `v6.04`; `lineage()` can read a fresh sibling tag as ORPHAN (#9354) | Stage 12 hub | Phase B3: compare the `claim-version.sh --dry-run` answer with `git ls-remote --tags origin` before the claim; on disagreement HALT, and do not hand-type | MODERATE / MEDIUM |
+| R13 | `core/governance/OPERATIONS.md` (#9287, conditional) is Tier-0 floored | operator | If the condition fires: split the row, operator-executed | CHEAP / HIGH |
+| R14 | `count-structure-baseline.txt` can change outside the FCM (v6.02 DEV-8/DEV-9) | Stage 6 | Conditional row; promote at the commit that moves it | CHEAP / HIGH |
+| R15 | The workspace allowlist rows for `add-organization.py` and `migration-harness.py` are operator-instance | Stage 6 | Re-read the live file before any limb runs either tool (D-Allowlist) | CHEAP / HIGH |
+| R16 | Hook-library allowlist companion: 0 of 5 precedent | Stage 5 (#8332) | Confirm whether the obligation binds; add the row if it does | CHEAP / MEDIUM |
+| R17 | #9289's use of #9288's resolver is unstated in its body | Stage 5 (#9289) | Name the resolver's role before the design locks | CHEAP / MEDIUM |
+| R18 | **Rollback is not git-only:** the generated list, migrated records, exemption list, live tracker bindings and CI secret are instance state | Stage 12 / operator | Rollback Strategy | EXPENSIVE / MEDIUM |
+
+## Cross-Issue Acceptance Criteria
+
+**Cross-Issue Acceptance Criteria**
+- [ ] **CIAC-1 (#8332 × #9289 on `core/hooks/tests/block-scope-segregation.test.sh`):** the filing guard's planted-filing fixture posts through every `--body-file` form #8332's extraction reads (quoted and variable-bearing), on both a private and a public destination. *Method:* declared, verification deferred to the `core/hooks/tests/block-scope-segregation.test.sh` arms tagged `[form:body-file-quoted]` and `[form:body-file-var]`: in one run of the suite, each form has at least one PASS line tagged `[dest:private]` and one tagged `[dest:public]`, 4 or more in all. *Graded at Stage 9 QC3.5 on the merged PR.* Floor, kept as a control: `grep -c -F "body-file" core/hooks/tests/block-scope-segregation.test.sh` at least 4. Baseline 0 tagged PASS lines at `e31cdd9ea`.
+- [ ] **CIAC-2 (#8332 × #9289 on `core/hooks/tests/block-scope-segregation.test.sh`):** the same fixture posts through `gh api … --input <file>` on both destination classes, a form neither hook extracts today. *Method:* declared, verification deferred to the `core/hooks/tests/block-scope-segregation.test.sh` arms tagged `[form:gh-api-input]`: in one run of the suite, at least one PASS line tagged `[dest:private]` and one tagged `[dest:public]`. *Graded at Stage 9 QC3.5 on the merged PR.* Floor, kept as a control: `grep -c -F "gh api" core/hooks/tests/block-scope-segregation.test.sh` at least 2. Baseline 0 tagged PASS lines at `e31cdd9ea`.
+- [ ] **CIAC-3 (#9286 × #9287 on `core/deploy/extract-roster-needles.sh`):** one writer. The roster extractor no longer appends to any file, so roster names reach the tagged list only through the generator. *Method:* `grep -c -F ">>" core/deploy/extract-roster-needles.sh` expect 0. *Graded at Stage 9 QC3.5 on the merged PR.* Control (same instrument, same target): `grep -c -F "roster" core/deploy/extract-roster-needles.sh` returned 15 at `818257e27`, and the subject returned 1 there (line 62).
+- [ ] **CIAC-4 (#9286 × #9289 on `core/hooks/block-scope-segregation.sh`):** the filing guard's per-organization cross scan reads the generated list through the existing accessor and adds none. *Method:* `grep -c -F "pmo_localized_needles" core/hooks/block-scope-segregation.sh` at least 1. *Graded at Stage 9 QC3.5 on the merged PR.* Baseline 3. Re-bind to PR #9260's leak-risk `needles` member at Commit 0 if #9260 has merged.
+- [ ] **CIAC-5 (#9286 × #9287 × #9289 on the tag grammar):** the generated list's whole-line `#` tag headers carry the organization and the confidence that #9287's migration writes and #9289's tiering reads: high confidence blocks at another organization's destination, fuzzy warns. *Method:* declared, verification deferred to #9286 AC-2, #9287 AC-1 and #9289 AC-2. *Graded at Stage 9 QC3.5 on the merged PR.*
+
+Lint record at Engineering Commit 0 (`bash release/tools/verify-release-plan.sh --ciac-lint` on this file, rc 0): `CIAC-LINT-SUMMARY	declared=5	parsed=5	clean=2	declared-deferral=3	flagged=0` — CIAC-1 and CIAC-2 read `DECLARED` after the § 6 re-base; the Stage-4 read was clean=4, declared-deferral=1.
+
+## Tier-A Activated Design Artifacts
+
+| Artifact path | Flow class | Trigger | Activation tier | G-CL6 obligation |
+|---|---|---|---|---|
+| `docs/organizations.md` § Protection, the data-flow table | Data flow | the needle list's output format (the tag grammar) changes and two or more consumers read it. W1 writes the table: one writer (`core/deploy/generate-protection-needles.py`) → the needle list → six readers (commit hook, push guard, CI job, tracker-filing guard, Check 25 needle pass, intake-desk scan), and the CI copy `PII_NEEDLES`, re-synced by the operator. W3 appends three producer rows: the people roster, the `.exempt` file, and the flat list through `--migrate-protection` | A NEW (W1; W3 extends it in the same release) | at Stage 13, confirm the writer, the six readers, the CI copy and the three producer rows match what shipped |
+| `core/standards/gh-api-convention.md` § 2.2, the hosted-body posting-forms table | Data flow | the posting-form contract has two producers (the gh CLI forms and the `gh api` payload) and two consumers (the path-leak hook and the filing guard). W4 embeds the table, with a "not reached" row for the declared residuals | A NEW (W4; embedded in an existing standard) | at Stage 13, confirm the forms and the "not reached" row match `core/hooks/lib/hosted-body.sh` |
+
+## Verification Plan
+
+18 ACs, read at the A0 body revisions. Dispositions 1–3 amend #9286 AC-1 to AC-4 in place (count unchanged); re-read those rows once the hub applies them. The reconciliation addendum (§ 7) replaces four rows' tails — #9289 AC-2, #9287 AC-2, #8332 AC-3 and #9286 AC-3 — and changes no criterion's text; the generator-test placeholder in #9286 AC-1 is promoted to its pinned path at Commit 0.
+
+### Per-Issue Verification
+
+`ac_baseline: { #9286: 4, #9287: 4, #9288: 3, #9289: 3, #8332: 4, read_at: 818257e27 }`
+
+| Issue | AC | Verification Method | Expected Result |
+|---|---|---|---|
+| #9286 | AC-1 | declared, verification deferred to the generator test (`core/deploy/tests/test_generate_protection_needles.py`, pinned at Stage 5): built-from-`protection` and single-writer arms, plus the disposition-1 arms (unmigrated stop, refused backup, unowned entry kept) | all arms PASS in `release-tooling-smoke.yml` |
+| #9286 | AC-2 | declared, verification deferred to the consumer-parity fixture over the six readers (commit hook, push guard, CI job, tracker-filing guard, Check 25 needle pass, intake-desk declared-names scan) with synthetic needles and its case-variant arm; the CI limb runs against a fixture secret | the planted needle blocks at all six. The case variant is flagged by five and not by Check 25 · control: the unplanted fixture → 0 findings at all six |
+| #9286 | AC-3 | declared, verification deferred to the generator test's AC-3 fixtures (built in-test: an organization with no entry, active, closed and archived; a list one write stale) and the deploy.sh self-test group PC (PC-0 to PC-10, over the real generator: the committed-`enforce` tail, and PC-9's `warn` tail) | the generator's `--check` exits non-zero on both fixtures, whatever the mode; Check 84 at the committed `enforce` prints a FAIL row and adds to ISSUES; under `warn` (PC-9) it prints one WARN line and one warn-log row and leaves ISSUES unchanged · control: a covered, fresh fixture exits 0 and Check 84 prints PASS |
+| #9286 | AC-4 | declared, verification deferred to the generator test's lifecycle arm (closed and, per disposition 3, archived organizations) | their entries are present after regeneration; control: an active organization's entries present |
+| #9287 | AC-1 | declared, verification deferred to `core/deploy/tools/tests/test_add_organization.py` migration-mode arms (dry-run, apply, verify on a fixture; unowned entry reported and kept) | PASS in the existing `release-tooling-smoke.yml` step |
+| #9287 | AC-2 | `grep -c -F ">>" core/deploy/extract-roster-needles.sh` expect 0 [READER-GRADED — the generator test's roster arms: an entry whose person_id has a Person record takes that record's key, and its owner_org_hint is not used (a differing hint is reported as CONFLICT; an unkeyed record gives neutral) (R-3 ii, iii); an entry with no Person record and a valid owner_org_hint takes the hint (R-3 i); a hint of neutral or of an unknown id is not used (R-3 iv, v); entries the generator cannot attribute are counted as roster-unassigned and written to the neutral block (R-9); the roster template documents the hint as an operator hint that never satisfies schema § 3.0d] | 0 (baseline 1) · control: `grep -c -F "roster" core/deploy/extract-roster-needles.sh` → 15 at baseline, non-zero after |
+| #9287 | AC-3 | declared, verification deferred to the guard fixture (synthetic names): a common-word name with an exemption, and a paired must-flag name | common-word → 0 findings · control: the must-flag name → blocks |
+| #9287 | AC-4 | declared, verification deferred to the Stage-8 read of the extractor's header and `core/disciplines/people-coverage-graph.md` § 3.3 | both state: a needle hit blocks once installed; the mode dial governs only a missing or empty list |
+| #9288 | AC-1 | declared, verification deferred to the resolver test's order arms and conflict arm; and a read that the resolver defines no chain-head function and calls `lib-instance-path.sh` for nothing organizational | PASS; `def organization_heads` stays at 1 in `compose-portfolio.py` |
+| #9288 | AC-2 | declared, verification deferred to the resolver test's exit-code arms: resolved, neutral, unkeyed, and unreadable (polluted, unresolved, conflicting); unkeyed at two or more organizations | distinct codes; unkeyed at two or more is unassigned, never neutral |
+| #9288 | AC-3 | declared, verification deferred to the resolver test's fixture classes, including an organization's handoff and knowledge home and the leak-risk homes as a class, built in-test | every class arm PASS; no fixture file committed for the resolver |
+| #9289 | AC-1 | declared, verification deferred to the template read and the filing-guard arm with a bound tracker | the binding is present in the template; the bound tracker routes; unbound with two or more active organizations fails closed (Stage-5 confirm) |
+| #9289 | AC-2 | declared, verification deferred to `core/hooks/tests/block-scope-segregation.test.sh`: the planted-filing arms (3 posting forms × private and public, tagged per CIAC-1 and CIAC-2); the tiering arms on org-a's bound private destination at two organizations, run under `enforce` and under `warn`; the public twins of the tiering arms; the shared-needle arm | private, an org-b high entry: exit 2 (SEG-005) under both modes; private, an org-b fuzzy entry: exit 2 (SEG-006) under `enforce`, exit 0 with one warn-log row under `warn`; public twins: exit 2 (SEG-004) for both entries; shared needle → 0 cross findings · control: the same needle in one organization's set only → a finding |
+| #9289 | AC-3 | declared, verification deferred to the config-time check's test (home pinned at Stage 5) | disallowed connector → warning; an organization with no `policy` → one warning per run plus each connector unchecked; exit never blocks |
+| #8332 | AC-1 | declared, verification deferred to both hook suites, one arm per posting form (quoted `--body-file`, variable operand, `gh api --input`), run by the `hook-tests` job | each form → a finding in each hook |
+| #8332 | AC-2 | declared, verification deferred to the `block-gh-path-leak.test.sh` arm: a clean body file under a home path | 0 findings · control: the same arm with a home path inside the body → finding |
+| #8332 | AC-3 | declared, verification deferred to the existing unquoted literal `--body-file` arm of `core/hooks/tests/block-gh-path-leak.test.sh`, byte-unchanged, and the whole suite passing in the hook-tests job; floor: `grep -c -F "body-file" core/hooks/tests/block-gh-path-leak.test.sh` at least 11 | the arm passes unchanged and the suite reports `FAIL: 0`; the floor reads at least 11 (baseline 11; at least 15 after W4) |
+| #8332 | AC-4 | `grep -c -F "core/hooks/lib/" .github/workflows/operator-memory-ref.yml` at least 1 [READER-GRADED — the path-leak hook flags a synthetic pasted memory-index line, through the same library] | 1 or more (baseline 0; control `core/` → 1) |
+
+**Pre-change verifier run** (`verify-release-plan.sh --format=md`, at `818257e27`): 18 per-issue rows parsed; 16 declared-deferred SKIP. The 5 FAILs are the expected baseline RED (#9287 AC-2, #8332 AC-4, CIAC-1, CIAC-2, CIAC-3); CIAC-4 PASS; #8332 AC-3 reads partial-execution (grep limb PASS at 11, reader limb by design).
+
+**Commit-0 verifier run** (`verify-release-plan.sh --format=md --stage4-comment <the Stage-4 comment>` on this file, at `e31cdd9ea` before the Commit-0 commit): 18 per-issue rows parsed; 5 PASS / 12 FAIL / 20 SKIP / 0 UNRUNNABLE / 0 ERROR over 37 records. The FAILs are the expected pre-build state: #9287 AC-2, #8332 AC-4 and CIAC-3 (the Stage-4 baseline RED), and 9 FCM ADD rows not yet delivered on an empty range. CIAC-1 and CIAC-2 now read declared-deferred; CIAC-4 PASS; the provenance family (coverage, presence, grammar, and the delta against the Stage-4 comment) PASS. FCM coverage: declared=92, interpreted=89, uninterpreted=3 (the root-level `install.sh`, `update.sh` and `.gitignore`, the documented SKIP disclosure), 0 pathless.
+
+**Release-level verification:** `bash core/deploy/deploy.sh --check` — the hook-registry index is fresh after both fragment edits, Check 9 mirror parity holds, and Check 7 package digests hold if intake-desk is edited.
+
+## Delivery Strategy
+
+- **Topology:** D-C **SINGLE** (hub-injected): branch `release/organization-protection-and-placement` cut at Commit 0; one PR, draft from Stage 6.
+- **Issue References:** the PR body's Issue References block alone carries the closing keyword for #9286, #9287, #9288, #9289 and #8332; everywhere else (body prose, commits, this plan) a card is only referenced. Any card the merge leaves open: "mark #N as closed at Stage 13".
+- **Posture:** P0, five serial waves. No force-push of any form on the shared branch, so `origin/main` is merged in (never rebased) at Stage 9 entry if a roster sibling has merged.
+- **Merge:** plain merge at Stage 12 after the Stage 9 GO, never `--admin`.
+
+## Rollback Strategy
+
+- **Code (all five cards):** revert the merge commit. The release tag stays as the claim record (tag retention). CHEAP.
+- **Instance state (operator acts):** restore the needle list from its 0600 backup (#9286); roll back migrated records with the migration harness's verify-and-rollback, not git (#9287); remove any live `[trackers.<id>]` binding (#9289); re-sync `PII_NEEDLES` to the pre-release list. MODERATE.
+
+## Quota Budget
+
+**Verdict:** WARN [ASSUMPTION – CONFIRM] — usage-window basis **UNSTATED**, so the conservative default applies; no draw percentage is synthesized (`quota-budget-protocol.md` § 6.1)
+**Parallel-eligible spokes per parallel stage (from the A2 Stage Applicability Matrix):** Stage 5: 5 · Stage 7: 5 · Stage 8: 5
+**Per-spoke cost estimate:** size-bucket ordinal band (heuristic): #9286 XL → highest; four L → moderate to high
+**Assumed/stated remaining usage-window envelope:** unstated at hub start → conservative default
+**Estimated cumulative draw % (worst parallel batch):** not synthesized (basis UNSTATED). The worst batch is any of Stage 5, 7 or 8: 1 highest-band and 4 moderate-to-high spokes
+**Routing:** WARN → window-aware launch timing plus a split batch. Recommend sub-waves of at most 2 (the Checkpoint B `W_max` under an UNSTATED basis), leading with #9286 alone
+**Note:** Checkpoint B re-validates at every `Agent`-tool launch — wave or singleton, every stage (runtime, load-bearing) — with PROCEED/SERIALIZE/DEFER/REDUCE-scope for a wave and PROCEED/DEFER for a singleton; STAGGER is a secondary rate-limit-only defense, not a usage-window mitigation. Checkpoint B also gates on a **second axis** the fields above deliberately do not carry — the host-API quota (`core`/`graphql` pools), read at runtime and combined DEFER-dominant per `quota-budget-protocol.md` § 4.3b. Checkpoint A stays usage-window-only: a plan-time pool reading has no predictive value at Engineering time (§ 3.1). Bands + cumulative-draw budget + the host-API floor are `[CALIBRATE-AFTER-3]` MEDIUM.
+
+## Release Class declaration
+
+**Proposed: `cross-cutting`** (multiplier 1.3).
+- **Trigger (c):** four in-bundle compositional edges, at or above the threshold of three.
+- **Trigger (b):** novel also fires (D-RB, D-SZ, D-Q3 and the Stage-5 pins); cross-cutting wins on precedence.
+- **Posture:** engagement density **Tight** · Stage 9 review depth **Deep** · Stage 5 activation bias **ALL** · Stage 13 outcome window **30 days**.
+- Matches the milestone's `Class: cross-cutting` → **no class change**. The hub-injected `novel` (1.15) default is contradicted (T2-2); sizing uses 1.3.
+
+domain_practice: { source: N/A — pipeline-internal release, date: 2026-12-04, domain: security }
+
+**Domain classification rationale:** Form X (all internal platform artifacts). The dominant surface is leak-protection controls on a trust boundary: the two filing and leak hooks, the protection-list generator feeding six readers, the fail-closed coverage check and the cross-organization filing scan. Guide: `core/standards/domain-best-practices/security.md`. Secondary: `software` (new tools and tests), `data` (organization-record resolution, roster ownership).
+
+## Operator Decisions (D-Gate Block, Stage 4)
+
+### D-ReleaseClass: Which Release Class does this release run under?
+**Gate input:** this plan's classification (above) and the milestone's declared class.
+**Pre-decided (if applicable):** the milestone description declares `Class: cross-cutting` (Stage 3).
+**Gate decision:** (A) cross-cutting [RECOMMENDED] · (B) novel · (C) another class with rationale.
+**Blocks:** Stage 9 review depth; Stage 13 outcome window.
+**Upstream compatibility:** N/A — this D-decision does not modify skill-authoring surface. Upstream compatibility check does not apply.
+**Reversibility / Confidence:** CHEAP / HIGH
+
+### D-C: Branch topology
+**Pre-decided (if applicable):** SINGLE, as injected by the hub (one milestone branch, one PR). **Upstream compatibility:** N/A — this D-decision does not modify skill-authoring surface. **Reversibility / Confidence:** CHEAP / HIGH
+
+### D-Concurrency Posture: What Stage-6 parallelism posture?
+**Gate input:** 15 shared paths, 5 of them three-way; SINGLE topology; five waves; #9289 integrates three upstreams; #8332 → #9289 ordering is an operator decision.
+**Gate decision:** (A) P0 fully serial [RECOMMENDED] · (B) a non-serial posture for the #9286 and #9288 pair only.
+**Blocks:** Stage 6 dispatch.
+**Upstream compatibility:** N/A — this D-decision does not modify skill-authoring surface. Upstream compatibility check does not apply.
+**Reversibility / Confidence:** CHEAP / HIGH
+
+### D-Version (recorded determination — not a question)
+- **Authoritative read:** `git ls-remote --tags origin 'refs/tags/v*'` returned 494 lines. The highest tag is `v6.03` (Release published 2026-12-04T14:26:09Z, not draft). `v6.04` and `v7*` are absent (control: `v6.03` → 2 lines, tag plus peeled). The spoke is read-only, so it made no local fetch.
+- **Bump-class:** **minor** — protocol text, new deploy tools and hook behaviour; no new skill, no new governance file. Precedent: v6.02 and v6.03 were minor.
+- **Allocator:** `release/tools/claim-version.sh --sha 818257e27 --bump minor --dry-run` → **v6.04** (rc 0). The `--bump major` control → v7.00.
+- **Conditional floor:** if Stage 5 settles the intake-desk row of #9289 by altering its routing logic (skill processing logic), the bump-class becomes major and the floor becomes **v7.00**. Re-render this line at Commit 0.
+- **Re-verification rungs:** Engineering Commit 0 (both halves; `--verify-stamp organization-protection-and-placement` after the plan file is written); Stage 9 A6.6; the Stage-12 atomic claim.
+- **Contention:** the three siblings recompute v6.04 (roster). Carry #9354's `lineage()` ORPHAN reading as a Stage-12 risk (R12).
+
+**D-NEW-1** was rendered by the operator at 16:50Z, option (A): #8332 is appended to the `Override (G3-12 P3)` line. The hub applies it after this comment. It is recorded, not re-opened.
+
+**Re-rendered at Commit 0 (D-Version):** the provisional `v6.04` above was claimed by PR #9258's merge; the rule-computed next-free is now `v6.05` (§ Commit-0 Version Re-Verify Record). The conditional major floor did not fire (§ Header, Bump Class).
+
+## Operator Decisions and hub determinations — rendered
+
+Each operator answer is quoted verbatim from its Decision Recorded comment. Hub determinations were made under the operator's kickoff authorization: "Stop for me only at Stage 9 GO and Stage 12 Execute; drive everything else to done."
+
+### Readiness (Mode R) and Stage 4 — on #9417 (7417618312, 7418046212, 7421741602)
+
+| ID | Question | Answer, quoted | What it binds |
+|---|---|---|---|
+| D-RB | The search recount puts the bundle above the G3-15 ceiling | "Keep whole, honest size" — a choice-delta: the hub had recommended a split by capability | All cards stay in this milestone; an `Override (G3-15)` line sits in the milestone Deviation log |
+| D-SZ.1 | #9286 reads XL by search even with its pins | "Relabel, one pin (Recommended)" | #9286 is one XL card (16 points), kept as one under G3-09; #9287's migration producer is pinned as a mode on the add-organization tool, so it stays L; #8332 is `size:L` |
+| D-SZ.2 | #9286, #9287, #9288 and #9289 each list five or more Affected Files (G3-12 P3) | "Keep each as one card (Recommended)" | Each card's files are the delivery limbs of one capability; an `Override (G3-12 P3)` line |
+| D-NEW-1 | Whether #8332 joins the kept-as-one Override | "Same as the others (Recommended)" | #8332 is appended to the `Override (G3-12 P3)` line |
+| D-1a | #9286's size pin | "Pin it at L (Recommended)" | Three design pins in #9286's body; the size claim was later superseded by D-SZ.1, and the pins stand |
+| D-PV | All cards cite only corpus evidence | "Yes, observed in my deployment" | The operator confirmed the need is observed in their own deployment; nothing else about it is public |
+| D-Q2 | #8332's hosted-body extraction defect sits under #9289's filing-guard scan | "Fold #8332 into M3 (Recommended)" | #8332 joins this milestone and lands in the same PR as #9289, its extraction fix first (W4 before W5); #9289's planted-filing fixture covers a quoted and a variable `--body-file` and `--input`, each on a private and a public destination |
+| D-Q3 | The tag grammar and Check 25's place among the readers were unstated | "Write the rules now (Recommended)" | Whole-line `#` header tags; a consumer-parity fixture over all six readers with a case-variant arm; non-regression (every entry that blocks at commit today keeps blocking); narrowing fuzzy entries is a separate operator decision; the generated list is a leak-risk surface |
+| T2-1 | #9289's check home | "Let Stage 5 decide" — a choice-delta: the plan and the hub had recommended pinning the deploy-check home | Stage 5 picks the home; settled by S5-SIZE below |
+| D-Plan | The Stage-4 plan | Approved for execution, recorded under the kickoff authorization | This file |
+
+**Hub determinations at this gate:** D-ADR-245 (ADR-245 stays `Proposed`; no card relies on it being Accepted); D-Allowlist (the live workspace script-execution allowlist carries rows for `add-organization.py` and `migration-harness.py`; Stage 6 re-reads it before any limb runs either tool); D-Class (cross-cutting, 1.3, as the milestone declares; the planning brief's "novel" line was corrected); D-Version (`v6.04` recorded at Stage 4, re-rendered to `v6.05` at Commit 0); D-Adjust (the plan's Card Adjustments applied in one read-modify-write pass per card before Stage 5, each read back); D-T0 (T0-1 and T0-2 logged as operator acts); D-Probe (the G3-12 P3 file-count regex is a broken probe, carried to Stage 13).
+
+### Stage 5 size — on #9427 (7424868253)
+
+| ID | Question | Answer, quoted | What it binds |
+|---|---|---|---|
+| S5-SIZE | By search #9289 touches 22 tracked files at home (a), above the XL threshold; the bundle moves to 56 raw / 72.8 effective, outside the recorded G3-15 Override | "Keep whole, XL (Recommended)" | #9289 is `size:XL`; the milestone reads 52–56 raw / 67.6–72.8 effective, with the G3-15 Override re-recorded at Stage 5 and #9289 added to the G3-09 line; #9289's AC1 assumption reads "two or more organizations exist (chain heads in any lifecycle state, schema § 3.0d)" |
+
+**Hub determinations at this gate:** #9289's check home is home (a), an advisory step in the existing deploy check (provisional Check 85, `tracker-organization-policy`); #8332's D1 is built as Option A at Stage 6 and carried to the Stage 9 briefing for ratification (Option B would add an ADR and take #8332 to XL, so it would go back to the operator first).
+
+### Collective Review — on #9417 (7426284474)
+
+**Scope-lock (operator):** the five cards as planned, amended by the decisions below, with no membership change. The Stage-5 size Override stands at 52–56 raw / 67.6–72.8 effective; a size-class move or a split trigger goes back to the operator before Stage 6. The designs were written against `818257e27`; the reconcile re-baselined every design to `e31cdd9ea`.
+
+| ID | Question | Answer, quoted | What it binds |
+|---|---|---|---|
+| D-CR-Q1 | Check 84's posture in `deploy.sh --check` | "Enforce, with override (Recommended)" | Check 84 ships committed `enforce` and reads a per-workspace `protection-coverage.mode` override (the Check 47 committed-posture precedent). The generator's exit code, which carries AC-3, is unchanged. The override is the operator's lever only: the hub never sets it to turn a check green |
+| D-CR-Q2 | What `allowed_connector_ids` names | "All connectors, check trackers (Recommended)" | Schema § 3.20 defines one connector-id set: the tracker `platform` values as they are, plus the non-tracker connectors (Confluence, Drive, SharePoint, Smartsheet). Check 85 checks the tracker-bound connectors in this release; checking the others is a Stage 9 follow-up candidate |
+| D-CR-Q3 | How much of #8467's recorded fix scope this release carries | "Keep what designs took (Recommended)" | #9287 keeps the 5-character floor, the skipped-value report and the operator exclusion through the Person record. #8467 keeps the exclusion resolved from operator config and the collision test. The one Check 25 WARN-string reword in #9286 Change 3(d) stays, because the string names a seeder this release deletes. Risk R6 and the non-scope row are amended (§ Risk Register; § Release-wide explicit non-scope) |
+
+**Hub determinations (in-card, applied through the addendum):**
+
+| ID | Card | What it binds |
+|---|---|---|
+| D-CR-9286 | #9286 | An id-free `INPUT-FAILURE class=` token on the exit-3 path, with arms C-5 and PC-8. The parity fixture sandboxes the hook's install layout, and G-0 asserts the anchored path. The `neutral` block keeps `confidence=high`, restated as a fail-safe default. A backup only when a write would lose information, and pruning documented. Check 84's mode switch per D-CR-Q1 |
+| D-CR-9288 | #9288 | The published helper gains a strict mode: a polluted `portfolio_id` reads as polluted (exit 12), never falling through to the project's own key. A `portfolio_id` naming no record has a stated, arm-pinned answer. A project with no key takes the one active portfolio (contract § 7.2) through a `project_portfolio(...)` helper; `project_organization()`'s signature is unchanged. Step 6 derives from a declared class table. `--org` validates at every organization count. One backup predicate. The payload is read from stdin |
+| D-CR-9287 | #9287 | At zero Organization records `--apply` still writes the roster names into a `neutral` block (D-6, amending #9286 D-5). A `roster-unassigned=<u>` count joins the DENOM row and is surfaced by TE-1. The roster-level owner key becomes a roster-native owner hint that never satisfies schema § 3.0d; a Person record's key always wins. The tracked example exemption file carries a synthetic placeholder line |
+| D-CR-9289 | #9289 | A count disagreement reads as count-unknown. One tracker-config parser and an exact-first destination resolver, shared by the hook and Check 85. Containment overlaps are demoted to shared. The every-organization scan runs on the unmapped branch, with the field union named as a residual. No organization id in reasons or in Check 85 output. The single extraction call is hoisted above the private exit. The deployed resolver's `--self-test` runs at install and refresh. Connector ids per D-CR-Q2 |
+| D-CR-8332 | #8332 | The library's error model under `set -e` cannot skip the hook's fail-closed trap. Source identity is kept from extraction to the verdict, so a here-document cannot mark unread operands as read. Both carry into #9289's SEG-002, SEG-005 and SEG-006 arms. The card stays L |
+| D-CR-X1 | all | No organization id in any command output, warn-log row or reason string, with an output assertion in each producing card (9286/INT-3, 9288/INT-7, 9287/INT-7, 9289/INT-10) |
+| D-CR-X2 | all | The reconcile checks the 5-character floor against the settled non-regression rule (entries in the list today keep blocking; a new name under 5 characters is not added) and states it in the docs |
+
+### Reconciliation addendum routings — on #9423 (7428719305)
+
+| ID | Question | Answer, quoted | What it binds |
+|---|---|---|---|
+| D-REC-DR2 | Add the two files #9289's design did not list: the shared tracker-config parser library and the field-list line in `core/standards/depersonalization-spec.md` § 1.4 | "Add both (Recommended)" | `core/hooks/lib/tracker-config.sh` and the § 1.4 line join W5's change list; #9289 reads 25 surfaces, still XL; the bundle stays 56 raw |
+| D-REC-DR4 | The protection migration's dry-run preview prints organization ids, against D-CR-X1 | First answered "Accept, follow-up (Recommended)", then replaced by the operator's direct instruction: "Instead of follow up fix in this hub" — a choice-delta: the hub had recommended the residual | Option (B): the fix lands in this release. The migration harness (`core/deploy/tools/migration-harness.py`) joins #9287's change list, and the preview `--migrate-protection` prints names no organization id and no moved value; the design text comes from an addendum supplement posted before W3; no follow-up is filed. #9287 reads 15 (the L ceiling); with the shared conditional it would read 16 (XL), and the bundle 64 raw / 83.2 effective. The hub re-reads #9287's count at W3 and records the class and the Override there |
+
+**Covered by the Collective Review answers (no new question):** DR-1 — #9286 gains `core/deploy/tests/test_warn_log_json_escape.sh`; D-CR-Q1's option stated the A7 pin moving 12 → 13, and the hub read the pin as 12 at `e31cdd9ea`; #9286 reads 18 surfaces, still XL. DR-2's schema row — D-CR-Q2's option stated that #9289 grows by one schema row.
+
+**Hub confirmations (readings of hub determinations; no scope change):** DR-3 — D-CR-X1 covers diagnostics (stderr, reason strings, notices, warn-log rows, reports), not the resolver's machine answer on stdout, which callers read into a variable. DR-5 — the every-organization scan runs where trackers are configured and two or more organizations exist; an install with no tracker configured is unchanged. DR-6 — #9287 AC-2's text is unchanged; its operative clause binds where a Person record exists, and the § Verification Plan row grades both halves and the precedence. DR-7 — one backup rule with two implementations, pinned byte-for-byte by a parity arm (W2-A9). DR-8, DR-12, DR-13 and DR-14 are accepted as the addendum states them; DR-13 keeps `MERGE-ORDER-9259-FIRST` conditional.
+
+### Stage-4 Recommendations — disposition at Commit 0
+
+The Stage-4 plan's Card Adjustments 1 to 12 (carried dispositions 1–8, the milestone Parallelization-Map amendments 9a to 9g, and the conditional Affected-Files lines 10 to 12) were applied by the hub before Stage 5 (D-Adjust), each read back. T2-1 was answered "Let Stage 5 decide" and settled by S5-SIZE; T2-2 was corrected (D-Class). T0-1 (`core/governance/OPERATIONS.md`, operator-applied) and T0-2 (the `PII_NEEDLES` re-sync at Stage 12) are logged operator acts. The drift-lane completion conditions are the designs' completion commands; W1's is run and recorded in § Verification Evidence.
+
+## Stage 9 briefing lines (the addendum's § 11)
+
+The record's "Recorded for the Stage 9 briefing" items, restated against the reconciled text.
+
+1. **#8332 D1, Option A, for ratification.** Option A (the unread-operand posture: an operand the library cannot read gives the path-leak hook a mode-coupled `INPUT-NOT-EVALUATED`, and gives the scope-segregation hook SEG-002 after the readable content is scanned; under the shipped `warn` defaults both only report) is built at W4 as designed, with W4-PR1's error model and W4-FM1's source identity.
+   - **Cost note (#9472 CD-1, review 7426129904):** the review's counter-design is not adopted. Its cost argument goes to the operator here, as the record directs.
+   - **Reach note (#9473 FM-6, review 7425585743):** under W5-FM6 the one extraction call is hoisted above the private exit, so Option A's fail-closed posture also reaches the bound private branch at two or more organizations (SEG-002 there). Installs with one organization or none take today's exits.
+2. **The operator edit of `core/governance/OPERATIONS.md`** (#9425 Change 14). Tier 0: the operator applies the design's exact text; no W-spoke edits the file (W3 block, Change 14 row; plan R13).
+3. **Follow-up candidates** (filed only if they pass the Stage 9 filing threshold):
+   - **#9425 F-8, Person names as a protection source:** Person `full_name` / `aliases[]` would widen the list's population. `follow-up: privacy · feature`.
+   - **The non-tracker connector check (D-CR-Q2):** Check 85 checks tracker-bound connector ids in this release; `confluence`, `gdrive`, `sharepoint` and `smartsheet` are in the § 3.20 set (W5-Q2) but no check reads them. `follow-up: privacy · feature` [RECOMMENDED tag; the record names none].
+   - **#9472's gate-family gaps:** the hosted-body hooks do not cover `gh issue|pr edit` or `gh release create --notes`. `follow-up: privacy · feature`.
+   - **D10, the declared hook-reader residuals (the #8332 design's D10, which it tags `follow-up: security`):** a word producing `gh` by expansion; here-document misattribution when several invocations share one command; env vars other than `HOME`; `$'…'` operands; stdin from a non-here-document producer (reported unread); nesting deeper than 3; quoted program text whose operands cannot be resolved. W4-PR4 records them in the hook headers and in § 2.2's "not reached" row. `follow-up: security`. [INFERRED: the record's bare "D10" is read as #8332's D10, because it follows #9472's item and is the only D10 carrying a `security` tag.]
+4. **Carried design items the hub settles at Stage 9:**
+   - **#9289 F-6 / D8, the intake-desk version floor:** fact 3 is a descriptive edit in a `pmo-skill-editor` session (FCM row 8). Whether a descriptive-class skill edit carries a version floor is the hub's call.
+   - **#9289 F-7, Stage 13 residuals:** the MCP server segment (plan R11); the filing-time block for a closed organization (write guard outside this milestone); SEG-007's `list-untagged` arm relying on Check 84; and, added by W5-CD3, the MCP field union the unmapped scan reads (`commentBody`, `fields.description`). `follow-up: security`, per the design.
+   - **#9287 F-4 and F-9, accepted residuals:** the filing guard's own identity handling; backups not ignore-covered (W1's work-tree refusal mitigates).
+   - **#9286 R-6 and R-8, observations:** the resolver header (not edited; it conflicts with #9260's hunk) and fuzzy narrowing (a separate operator decision).
+   - **#8332 F-6:** titles are not scanned by the path-leak hook. `follow-up: privacy · feature`.
+5. **Stage 12 runbook (plan P-S12):** after deploy, the operator runs the migration, the generator `--apply`, `deploy.sh --check`, then the `PII_NEEDLES` re-sync. Check 84 ships at committed `enforce`; the `protection-coverage.mode` override is the operator's lever only.
+
+## Deviation Log
+
+| # | Deviation | Basis | Disposition |
+|---|---|---|---|
+| DEV-1 | The five design sub-tasks (#9423 to #9427) and the five Phase A6.5 review sub-tasks (#9470 to #9474) were closed as consumed at Collective Review, before the reconciliation addendum was posted; the addendum was then posted on the closed #9423 | Collective Review record, "What follows" item 1 | Recorded. The addendum (parts 1–6) and its routing record are the binding text for Stage 6; the closed sub-tasks stay the design and review of record |
+| DEV-2 | Phase A6.5 adversarial review ran as five separate sub-tasks, #9470 to #9474, one per card, between the designs and Collective Review | the Collective Review record, "What was weighed" | Recorded. Its findings reach Stage 6 only through the Collective Review decisions and the addendum's § 10 blocks |
+| DEV-3 | `origin/main` moved `818257e27` → `e31cdd9ea` (PR #9258 merged) after Stage 4; the designs were written against `818257e27` | the addendum, part 1, § 2 | The addendum re-baselined every design to `e31cdd9ea` (no seam, resolver, register row or check moved); this branch is cut at `e31cdd9ea` |
+| DEV-4 | The Stage-4 provisional version `v6.04` was claimed by PR #9258's merge before Commit 0 | § Commit-0 Version Re-Verify Record | The hub re-rendered D-Version in the Stage-6 brief; the rule-computed next-free `v6.05` is recorded; the tag arm binds |
+| DEV-5 | PR #9259 is open at head `2d1d2c723` at W1 start, so #9286's design Change 20 (`core/deploy/tests/test_leak_risk_modes.sh`) is not built | DR-13; W1-R10 | The row stays `CONDITIONAL:MERGE-ORDER-9259-FIRST`; if #9259 merges first, W1-R10's and W3-PX's rebase actions apply at the wave that meets it |
+| DEV-6 | File Change Matrix conditional rows whose conditions resolved at Stage 5 or the reconcile are removed from the matrix at Commit 0, each `NOT DELIVERED`: `COVERAGE-TEST-SEPARATE` (the coverage arms live in the generator test, design Change 2); `DECLARED-WORDING-STALE` twice (#9286 edits neither file; W5 edits both unconditionally in the #9289 block); `GENERATOR-SOURCES-RESOLVER-LIB` (`core/deploy/lib-instance-path.sh`: the generator does source the library, and design R-6 leaves its header comment unedited because it overlaps PR #9260's hunk at lines 21–28); `CHECK-HOME-TOOL`, `CHECK-HOME-DEPLOY` and `BINDING-SHIPS-LIVE-KEY` (home (a), per the addendum's § 6 replacement of the #9289 block) | FCM rules 5 and 7 | Recorded here so each removed declaration has its record |
+| DEV-7 | Placeholders promoted and Stage-5 refined matrices adopted at Commit 0: the generator, its test, the resolver, its test, the two hook libraries (`core/hooks/lib/memory-ref-patterns.sh`, `core/hooks/lib/hosted-body.sh`) and the exemption example are literal `add` rows; resolved conditionals are promoted to `edit` rows; #9286 gains `core/hooks/git-pre-commit-pii.sh` (strings only; also kept as a read-only AC-2 reader) and `core/standards/gate-efficacy-standard.md`; #8332 gains the second library, `core/hooks/tests/ghsa-g9g6-primitive-fail-closed.test.sh` and the two controls-catalog files | FCM rules 5 and 6; the addendum's § 10 change tables | Recorded |
+| DEV-8 | The migration harness (`core/deploy/tools/migration-harness.py`) joins #9287's change list from Commit 0 | operator decision D-REC-DR4 | Its preview fix is built at W3 from the addendum supplement; the size consequence is recorded by the hub at W3 |
+| DEV-9 | CIAC-1 and CIAC-2 change from count probes to declared methods over tagged PASS lines, with the counts kept as floors | the addendum § 6 (P-CIAC); a piped command would read `not-runnable` | The CIAC lint reads both `DECLARED` (§ Verification Evidence, Commit 0) |
+
+## Verification Evidence
+
+### Commit 0
+
+- **Version half (steps 1–3):** PROCEED on `v6.05` — § Commit-0 Version Re-Verify Record.
+- **Manifest half (step 3b):** `release/tools/claim-version.sh --verify-stamp organization-protection-and-placement` → `verify-stamp OK` (rc 0), plan-only manifest, 0 `--stamp-file` targets; run after this file was written and again after this section was added, before the commit.
+- **Version token:** the double-brace placeholder occurs exactly once in this file (`grep -c -F`), in the Header **Version** cell.
+- **CIAC lint:** flagged=0 (§ Cross-Issue Acceptance Criteria).
+- **Plan verifier:** the Commit-0 run in § Verification Plan.
+- **Links:** this file carries no markdown link (a count of the link-opening sequence reads 0), so the plan-depth rule has nothing to grade; `check-release-links.py --plan-depth-lint` reported 0 depth-sensitive links.
+- **File Change Matrix paths:** every unconditional `add` path is absent at `e31cdd9ea` except this file (written by this commit); every `edit` path is present except the two the W1 `add` rows create before W3 edits them (a script read of the matrix fences).
+
