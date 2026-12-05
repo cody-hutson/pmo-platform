@@ -224,7 +224,7 @@ if [ "${CLAUDE_HOOK_BYPASS:-}" = "1" ]; then
   if [ -n "$JQ" ]; then
     btool="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r '.tool_name // empty' 2>/dev/null || echo unknown)"
     # shellcheck disable=SC2016
-    "$JQ" -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg tool "$btool" \
+    "$JQ" -c -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg tool "$btool" \
       '{ts:$ts, hook:$hook, tool:$tool, action:"bypass"}' >> "$BYPASS_LOG" 2>/dev/null || true
   else
     "$PRINTF" '{"ts":"%s","hook":"%s","action":"bypass","note":"jq-unresolved"}\n' "$ts" "$HOOK_NAME" >> "$BYPASS_LOG" 2>/dev/null || true
@@ -292,7 +292,7 @@ log_warn() {
   local rule_id="$1"; local reason="$2"; local evidence_digest="$3"
   local ts; ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
   # shellcheck disable=SC2016
-  "$JQ" -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "$rule_id" \
+  "$JQ" -c -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "$rule_id" \
     --arg tool "$TOOL_NAME" --arg reason "$reason" --arg evidence_digest "$evidence_digest" \
     '{ts:$ts, hook:$hook, rule:$rule, tool:$tool, reason:$reason, evidence_digest:$evidence_digest}' \
     >> "$WARN_LOG" 2>/dev/null || true
@@ -305,7 +305,7 @@ log_block() {
   local ts; ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
   local evidence_digest; evidence_digest="$(digest "$evidence")"
   # shellcheck disable=SC2016
-  "$JQ" -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "$rule_id" \
+  "$JQ" -c -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "$rule_id" \
     --arg tool "$TOOL_NAME" --arg evidence_digest "$evidence_digest" \
     '{ts:$ts, hook:$hook, rule:$rule, tool:$tool, evidence_digest:$evidence_digest}' \
     >> "$BLOCK_LOG" 2>/dev/null || true
