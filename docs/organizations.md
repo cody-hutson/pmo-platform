@@ -65,6 +65,48 @@ The portfolio composer serves the organization that owns the portfolio it compos
 
 With zero or one organization nothing changes. With two or more, a portfolio or project whose owner the platform cannot place is left out of the output and listed for you, and the run continues. The one state that stops a run is two or more organizations, with shared records present, whose shared records — people, systems, vendors, portfolios and shared pages — carry no owner key at all: data from before your organizations existed. The run then names the add-organization tool, which creates the Organization records and keys your shared records. The [portfolio write-back contract](../core/standards/portfolio-writeback-contract.md) states the composer's rule in its organization-tier section (§ 8).
 
+## Protection
+
+Each employer or client organization's record carries `protection`: the names, domains and aliases that would identify it, each rated `high` or `fuzzy`. An employer or client needs at least one entry; your own organization (`self`) may have none. The entity schema defines the field and that rule (§ 3.20, V-ORG-08).
+
+The scanners that keep these names out of what you commit and publish do not read your records. They read one generated file, the needle list, whose source is the records. `core/deploy/generate-protection-needles.py` is the list's only writer: install and update never create or change it, and the only hand edit the list takes is deleting a line, as described below. The instance-path library sets where the list lives, and `PMO_LOCALIZED_NEEDLES` points it elsewhere.
+
+**What the list holds.** Entries sit under whole-line headers, one block per organization and confidence:
+
+```text
+# protection: organization=example-client confidence=high
+Example Client
+example.org
+```
+
+A header is always a line of its own, and nothing follows a needle on its line: every reader treats the whole line, a trailing `# …` included, as the needle. The last block is always `neutral`. It holds the entries no record owns: a line carried over from an older, hand-filled list, an entry a record has dropped, or a line someone added by hand. It is tagged `high` as a fail-safe, so a reader that rates entries by confidence still blocks on every one of them; `neutral` means "no organization", as it does for the owner key (§ 3.0d).
+
+**Nothing is dropped.** The generator never removes an entry. When a record stops listing one, the entry moves to the `neutral` block on the next write. Removing an entry for good takes two steps: take it out of the record and regenerate, then delete its line from the `neutral` block by hand.
+
+**Backups.** The generator backs the list up only when a write would lose information: the first time it replaces a list it did not write, or when the old list holds a line it did not write, such as a comment you added, that the new list will not carry. The backup sits beside the list as `localized-context-needles.txt.bak.<time>`, readable and writable only by you (mode 0600). Backups are yours to delete: each holds no entry the live list lacks, only the lines it was made to keep. The generator refuses to write while the list's folder is inside a git work tree, where a backup could be committed; move the list with `PMO_LOCALIZED_NEEDLES` or `PMO_INSTANCE_PATH` first.
+
+**What it prints.** No mode prints an organization's id, a record's path or an entry's value. The preview and `--apply` name an organization by its position in id order, with its relationship and lifecycle state; `--check` prints only counts, a staleness reason, and an organization's relationship and lifecycle state. Even so, keep the output out of public places. To find the record behind a finding, open your records: the generator does not name it.
+
+**Check 84.** `deploy.sh --check` runs the generator's `--check` as Check 84 (`protection-coverage`). It fails when an employer or client organization, active, closed or archived, carries no protection entry, and when the list is stale against the records: absent, not generated, or holding a different set of entries than the records produce. With no Organization records it reads NOT-EVALUATED: nothing was compared, which is not a clean result. Check 84 ships enforcing, so a finding fails the check. A `protection-coverage.mode` file holding `warn` or `off`, in your operator-instance folder, is your override for this workspace; it is never committed.
+
+**Runbook.**
+
+1. Check that every employer and client organization carries `protection`; Example Client's record, for example, lists `Example Client` as a `name` and `example.org` as a `domain`, both `high`. A new organization takes its entries from its spec ([Runbooks](#runbooks)); an existing record changes only through the migration harness ([Changing live data safely](#changing-live-data-safely)).
+2. Preview: `python3 core/deploy/generate-protection-needles.py`. It writes nothing. It lists each organization's entry counts, what `--apply` would change, whether it would make a backup, and anything it would refuse.
+3. Apply: `python3 core/deploy/generate-protection-needles.py --apply`. It refuses, writing nothing, while an employer or client organization has no entry, when the list is a symbolic link, or when the list's folder is inside a git work tree.
+4. Check: run `deploy.sh --check` and read its Check 84 line.
+5. If a CI job scans for these names, update its `PII_NEEDLES` secret from the generated list. Check 84 cannot read that copy, so nothing tells you when it falls behind.
+
+**Where the data flows.** The list has one writer and six readers: the commit hook, the push guard, the CI job, the tracker-filing guard, Check 25's needle pass and the intake-desk scan.
+
+| Producer | Artifact | Consumer | Crossing (STRIDE) | Control and fail mode |
+|---|---|---|---|---|
+| records (`protection`) | — | generator | Tampering: a hand-edited record | the value check add-organization uses (`_text_problem`); exit 3 with an id-free class token |
+| generator | list (0600) | 6 readers | Disclosure: a list in git; an id in output | work-tree refusal; gitignore; no organization id, path or value in any generator output |
+| generator | backup (0600), only on information loss | operator | Disclosure: a backup in a repo | the same refusal; `O_EXCL\|O_NOFOLLOW` |
+| operator | `PII_NEEDLES` | CI job | Drift: an unsynced copy | re-synced by the operator after each regeneration (runbook step 5); a named residual, since no check can read it |
+| records ↔ list | — | Check 84 | Denial: missing entry, stale list | FAIL at the committed `enforce` (the operator may dial `warn`); zero records NOT-EVAL |
+
 ## Changing live data safely
 
 Your organization data changes through one tool, the migration harness (`core/deploy/tools/migration-harness.py`). It is the only writer of an owner key, and of an Organization record after the record is created; the lifecycle matrix names it as that writer (`core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8, and § 6.20). It also creates the records the add-organization tool asks it to create, your Organization record and your own Person record in each organization, and when you take on a second organization it moves an initiative's sponsor to free text (row CW-9). You run it yourself; an update never does (UPDATE.md § 3.7). Applying and rolling back are yours to run: an agent session working on the platform never runs `--apply` or `--rollback … --apply` on your projects folder (`core/rules/operations-bridge.md`, rules 1 and 2).
@@ -118,11 +160,11 @@ To try a runbook first, copy `core/deploy/tools/tests/fixtures/portfolio-compose
 4. Preview again, check the list is empty, and apply with `--apply --plan <digest>`. The portfolio composer's stop clears once any shared record carries a key, and the run always keys your own Person record.
 5. If you leave a record out, the run keys the rest and lists it. Add it to `keys` and run again. Records already keyed are left alone, except that keying a Portfolio record clears the keys its projects carry, in the same act. When you add a Portfolio record, remove its projects from `keys`.
 
-The tool records `protection` on the Organization. It does not build the protection list a scan reads; that list is generated from these records.
+The tool records `protection` on the Organization. It does not build the protection list a scan reads; that list is [generated from these records](#protection).
 
 ## What the boundary does today
 
-The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)); apart from it, the composer and the migration harness, no surface, write guard or check enforces the rules on this page. The migration harness applies the keying rules to the writes it makes, and refuses a key change that would move a record between organizations; nothing stops a hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
+The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection`, and Check 84 fails when an employer or client organization has no entry or the list is stale ([Protection](#protection)). Apart from these, the composer and the migration harness, no surface, write guard or check enforces the rules on this page. The migration harness applies the keying rules to the writes it makes, and refuses a key change that would move a record between organizations; nothing stops a hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
 
 ## Related
 

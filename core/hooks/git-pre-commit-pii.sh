@@ -449,9 +449,9 @@ elif [[ "$needle_mode" != "off" ]]; then
       else
         echo "The operator-instance dir exists ($_shown_instance) but the coworker/org"
         echo "needle surface is empty, so the PII guard's organizational-identity tier"
-        echo "is silently disabled. Fill it (one needle per line) from the template:"
-        echo "   core/config/localized-context-needles.txt.example"
-        echo "or run install.sh / update.sh to scaffold it."
+        echo "is silently disabled. Generate it from your Organization records:"
+        echo "   python3 core/deploy/generate-protection-needles.py --apply"
+        echo "(docs/organizations.md § Protection)."
       fi
       echo ""
       echo "Bypass for an intentional commit: CLAUDE_HOOK_BYPASS=1 git commit ..."
@@ -469,7 +469,7 @@ elif [[ "$needle_mode" != "off" ]]; then
       echo "[git-pre-commit-pii] NOTE: no operator-instance dir at $_shown_instance;"
       echo "  organizational-identity (coworker/org) PII scanning is inactive."
       echo "  Generic PII patterns (home paths, phone, personal email) still enforced."
-      echo "  Run install.sh / update.sh to scaffold the localized-context needle file."
+      echo "  Generate the localized-context needle file from your Organization records (docs/organizations.md § Protection)."
     } >&2
   fi
 fi
