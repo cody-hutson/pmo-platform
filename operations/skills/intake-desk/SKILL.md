@@ -291,9 +291,14 @@ not to ship, but each bounds what the clamp actually guarantees:
    create branch.
 
 3. **§ Body abstraction has no mechanical backstop on a default install either.**
-   `core/hooks/block-scope-segregation.sh` scans content only for a destination
-   declared `scope: public`; on a deployment with no `[trackers.*]` declared it lets
-   the create through unscanned. Where it does scan, it catches only the names the
+   `core/hooks/block-scope-segregation.sh` scans content at a destination declared
+   `scope: public`. When two or more organizations exist it also scans a
+   `scope: private` destination bound to an organization, for another
+   organization's entries, and an unmapped destination, or a private one whose
+   organization cannot be placed, for every organization's entries; with one
+   organization or none, a private destination is not scanned.
+   On a deployment with no `[trackers.*]` declared it lets the create through
+   unscanned. Where it does scan, it catches only the names the
    operator declared in the needle file. `core/hooks/block-gh-path-leak.sh` matches
    path classes, not names, and the coverage conditions in fact 2 bound it. A file
    name or a person name is not a lexical class, so the abstraction rule is a
