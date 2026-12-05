@@ -282,7 +282,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.01 | fs-boundary-judges-every-listed-verb-operand | #8547 | #9257 | `4e555029fca1bcf88e321a0b066f70f0a40e38c5` | `v6.01` | VERIFIED | 2026-11-30 |
 | v6.02 | organization-boundary-founded | #9280, #9281, #9282 | #9331 | `c3ae8aa2aa9fc2bf88df02a2b61771ce2e10a22a` | `v6.02` | VERIFIED | 2026-12-01 |
 | v6.03 | organization-data-adopts-safely | #9283, #9284, #9285 | #9385 | `d4d3a5ff0307664ac0a111af2237613be4bd4b4e` | `v6.03` | VERIFIED | 2026-12-04 |
-| v6.04 | worktree-sessions-reach-in-repo-homes | #8019, #7503, #7929 | #9258 | `e31cdd9ea6668e7834be7938a88be00819511883` | `v6.04` | DEPLOYED | 2026-12-04 |
+| v6.04 | worktree-sessions-reach-in-repo-homes | #8019, #7503, #7929 | #9258 | `e31cdd9ea6668e7834be7938a88be00819511883` | `v6.04` | VERIFIED | 2026-12-04 |
 
 #### Deployment Log v6.04
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One hook-bundle refresh is outside this deploy and is owed (item 4). Paths are repository-relative.
@@ -336,7 +336,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** 85h56m — (T_GO=2026-12-01T07:46:26Z; T_DEPLOY=2026-12-04T21:43:16Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.04` read with this row in place.
+**Velocity:** planned 10 pts / delivered 10 pts (1.00); files-changed 29; allocation 6/4/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** PARTIAL — the merge, the version claim, the plan stamp and the release-stamped deploy of one skill, its package and the rules mirror are complete and read back; the hook-bundle refresh of the destructive-operation guard is owed (item 4).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 19/19 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.04
+
+**Synthesized at:** 2026-12-05T10:05:32Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.04`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-05T08:52:20Z`
+
+**Surprise:** a harness guard refuses a subagent file-tool write of a report file, which no Stage-5 probe met, so the audit mechanism changed at Stage 8
+**Would-change:** probe a write path at Stage 5 with a report-shaped file from a subagent
+**Watch-for:** spoke output the hub has not yet written
 
 #### Deployment Log v6.03
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One composition-surface propagation is outside this deploy and is owed (item 4). Paths are repository-relative.
