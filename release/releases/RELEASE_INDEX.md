@@ -7,6 +7,7 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v6.05 | in-repo-home-is-guarded | 2026-12-05 | — | #9259 | [notes/v6.05_RELEASE_NOTES.md](notes/v6.05_RELEASE_NOTES.md) |
 | v6.04 | worktree-sessions-reach-in-repo-homes | 2026-12-04 | — | #9258 | [notes/v6.04_RELEASE_NOTES.md](notes/v6.04_RELEASE_NOTES.md) |
 | v6.01 | fs-boundary-judges-every-listed-verb-operand | 2026-11-30 | — | #9257 | [notes/v6.01_RELEASE_NOTES.md](notes/v6.01_RELEASE_NOTES.md) |
 | v6.03 | organization-data-adopts-safely | 2026-12-04 | — | #9385 | [notes/v6.03_RELEASE_NOTES.md](notes/v6.03_RELEASE_NOTES.md) |
