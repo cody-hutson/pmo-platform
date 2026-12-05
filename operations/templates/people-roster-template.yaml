@@ -26,6 +26,8 @@
 
 people:
   - person_id: person-id-001              # stable identity; resolves to Person.person_id (entity-model §3.10 dedup anchor)
+    # owner_org_hint: optional operator hint naming the organization this person belongs to, read only for a roster entry with no Person record for this person_id. It never satisfies entity-field-schemas § 3.0d; a Person record always wins. Its value is an organization id (never neutral), checked like owner_org_id; `unknown` means no hint. Needed only with two or more Organization records.
+    owner_org_hint:    { value: "unknown", source: operator, last_verified: "YYYY-MM-DD" }
     # --- core layer ---
     preferred_name:    { value: "[PREFERRED_NAME]", source: operator, last_verified: "YYYY-MM-DD" }
     name_spelling:     { value: "[PERSON_NAME]",     source: operator, last_verified: "YYYY-MM-DD" }
