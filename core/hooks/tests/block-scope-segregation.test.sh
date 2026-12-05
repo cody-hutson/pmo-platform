@@ -34,6 +34,7 @@ HDIR="${CLAUDE}/hooks"
 mkdir -p "${HDIR}/lib" "${SB}/.config/pmo-platform"
 cp "${SRC_HOOK_DIR}/block-scope-segregation.sh" "${HDIR}/block-scope-segregation.sh"
 cp "${SRC_HOOK_DIR}/lib/dep-resolve.sh"          "${HDIR}/lib/dep-resolve.sh"
+cp "${SRC_HOOK_DIR}/lib/hosted-body.sh"          "${HDIR}/lib/hosted-body.sh"
 # Resolve the shared deps the SAME way the hook does — co-located (deployed / CI
 # layout) FIRST, then the source layout (core/deploy/...) — so this test is hermetic
 # under both `test-runner.sh` (source tree) and `setup-ci-layout.sh` (deployed sandbox).
@@ -157,6 +158,65 @@ echo "===== NO DOUBLE-FIRE (neighbor-hook orthogonality) ====="
 # clean exit-0 no-op here — this hook adds ONLY the scope-segregation axis.
 run "non-filing rm → allow (no scope axis)" "$(p_bash 'rm -rf /tmp/whatever')" enforce 0
 run "gh issue VIEW (read, not filing) → allow" "$(p_bash 'gh issue view 123')" enforce 0
+
+# ==========================================================================
+# The hosted-body reader (#8332): the body a command posts, in the quoted, variable and
+# --input forms, to the mapped scope:public destination. Every fixture is assembled at run
+# time — the needle from parts, so no added line carries a needle literal; the home-shaped
+# directory from parts, so no added line carries a home path. Each arm that posts through a
+# --body-file form or gh api --input carries [dest:public] and its [form:…] tag; the
+# private-destination twins are added under the same names by the release's next wave.
+# ==========================================================================
+echo "===== HOSTED-BODY READER (#8332): quoted, variable and --input bodies → PUBLIC ====="
+NDL="Acme""Corp"
+NLINE="${NDL} cutover blocker"
+HSEG="ho""me/alice"
+MARK="<!-- repo-integrity: allow-""memory-ref -->"
+PUB="--repo owner/public-repo"
+WORK="${SB}/work"
+mkdir -p "${WORK}/with space" "${WORK}/${HSEG}"
+printf '%s\n' "$NLINE" > "${WORK}/with space/needle.md"
+printf '%s\n' "$NLINE" > "${WORK}/needle.md"
+printf '%s\n' "$NLINE" > "${WORK}/raw_input.txt"
+printf 'generic status update\n' > "${WORK}/${HSEG}/clean.md"
+"$JQ" -n --arg b "$NLINE" '{body:$b}' > "${WORK}/in_needle.json"
+"$JQ" -n '{body:"generic status update"}' > "${WORK}/in_clean.json"
+printf '\342\200\234quoted\342\200\235 \342\200\224 %s\n' "$NLINE" > "${WORK}/emdash.md"
+printf '"quoted" - %s\n' "$NLINE" > "${WORK}/ascii.md"
+INCOMPLETE_BLOCK='BLOCK-SCOPE-SEG-002\] BLOCKED: content extraction was INCOMPLETE'
+INCOMPLETE_WARN='BLOCK-SCOPE-SEG-002\] WARN .would-block.*INCOMPLETE'
+
+run "[dest:public] [form:body-file-quoted] quoted --body-file with a space, needle → SEG-004 (warn: always-block)" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${WORK}/with space/needle.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-var] F=…; --body-file \"\$F\", needle → SEG-004" \
+  "$(p_bash "F=${WORK}/needle.md; gh issue comment 1 ${PUB} --body-file \"\$F\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-var] unresolvable F=\$(mktemp); --body-file \"\$F\" enforce → SEG-002" \
+  "$(p_bash "F=\$(mktemp); gh issue comment 1 ${PUB} --body-file \"\$F\"")" enforce 2 "$INCOMPLETE_BLOCK"
+run "[dest:public] [form:body-file-var] unresolvable F=\$(mktemp); --body-file \"\$F\" warn → would-block (exit 0)" \
+  "$(p_bash "F=\$(mktemp); gh issue comment 1 ${PUB} --body-file \"\$F\"")" warn 0 "$INCOMPLETE_WARN"
+run "[dest:public] [form:body-file-quoted] clean file under a home-shaped directory → allow (the operand path is not content)" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${WORK}/${HSEG}/clean.md\"")" enforce 0
+run "[dest:public] [form:gh-api-input] gh api …/comments --input JSON carrying a needle → SEG-004" \
+  "$(p_bash "gh api repos/owner/public-repo/issues/1/comments --input ${WORK}/in_needle.json")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:gh-api-input] gh api …/comments --input a raw (non-JSON) file carrying a needle → SEG-004" \
+  "$(p_bash "gh api repos/owner/public-repo/issues/1/comments --input ${WORK}/raw_input.txt")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:gh-api-input] gh api …/comments --input clean JSON → allow" \
+  "$(p_bash "gh api repos/owner/public-repo/issues/1/comments --input ${WORK}/in_clean.json")" enforce 0
+# AT-2: the needle scan of readable text runs before the unread check.
+run "[dest:public] [form:body-file-var] AT-2: a needle in a readable file is SEG-004 even beside an unread operand (warn)" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file ${WORK}/needle.md && F=\$(mktemp) && gh issue comment 2 ${PUB} --body-file \"\$F\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+# FM-1: source identity is kept to the verdict.
+run "[dest:public] [form:body-file-var] FM-1: an unrelated python here-document does not mark --body-file \"\$F\" read → SEG-002" \
+  "$(p_bash "python3 - <<'PY'"$'\n'"print(1)"$'\n'"PY"$'\n'"gh issue comment 1 ${PUB} --body-file \"\$F\"")" enforce 2 "$INCOMPLETE_BLOCK"
+run "[dest:public] [form:body-file-var] FM-1: cat > \"\$P\" here-document attributed to --body-file \"\$P\" and scanned → SEG-004" \
+  "$(p_bash "P=${WORK}/fm1_attr.md; cat > \"\$P\" <<'EOF'"$'\n'"${NLINE}"$'\n'"EOF"$'\n'"gh issue comment 1 ${PUB} --body-file \"\$P\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-quoted] FM-1: a marker in a here-document does not excuse a needle in the operand file → SEG-004" \
+  "$(p_bash "cat <<'EOF' >/dev/null"$'\n'"${MARK}"$'\n'"EOF"$'\n'"gh issue comment 1 ${PUB} --body-file \"${WORK}/needle.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+# PR-3: the reader is byte-faithful on UTF-8 beside a quote character.
+run "[dest:public] [form:body-file-quoted] PR-3: a UTF-8 em dash beside quote characters, needle → SEG-004" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${WORK}/emdash.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-quoted] PR-3: the ASCII twin, needle → SEG-004" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${WORK}/ascii.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
 
 # ==========================================================================
 # Missing-jq / missing-primitive fail-closed regressions (own sandbox copy).

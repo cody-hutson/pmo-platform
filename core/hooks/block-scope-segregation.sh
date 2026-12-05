@@ -31,9 +31,25 @@
 #         empty-extraction). The allowlist + CLAUDE_HOOK_BYPASS remain the escapes.
 #   CD-3  Fail-closed content-extraction. On the mapped-public branch, an empty /
 #         unparseable content extraction fails closed (would-block in warn, block
-#         in enforce) — UNLIKE block-gh-path-leak.sh's fail-open-on-empty (:170).
+#         in enforce) — UNLIKE block-gh-path-leak.sh, which allows an empty body.
 #         On the MCP surface (Jira ADF description, Smartsheet cell values, Linear
 #         description) empty-extraction is the common case, not the edge case.
+#
+# WHAT IT READS (#8332): on the Bash surface, the title and body the command posts,
+#   through the shared reader lib/hosted-body.sh — inline --title / --body, --body-file
+#   and -F body=@ files (quoted, variable or bare), a `gh api --input` JSON payload, a
+#   here-document fed to the gh invocation, and the body of a $( … ) — never the command
+#   string itself, so an operand PATH is not scanned as content. The reader's closed
+#   resolution grammar is stated in its header. On a mapped scope:public destination the
+#   readable text is scanned first, so a needle there is always blocked (SEG-004); then an
+#   operand the reader could not read (a path built at run time, a file the same command
+#   writes, an absent file, stdin it cannot see), a failed canary or an unusable reader is
+#   CD-3's incomplete extraction (SEG-002). A scope:private destination exits before this
+#   read, unchanged. The MCP surface reads its content fields, unchanged.
+#
+# NOT REACHED: a nested operand the reader cannot read (tagged nested-unread, never
+#   reported); nesting deeper than 3; gh run inside a script the command runs. gh project
+#   item-* IS read here (the path-leak guard's gate does not admit that family).
 #
 # DETECTOR REUSE (honors the AC#3 "reuse the existing PII surface" mandate — no
 #   new detector). Inline-reuse variant (DD-4 fallback — avoids regressing the
@@ -444,21 +460,55 @@ fi
 # ==========================================================================
 # STEP 3 — CONTENT SCAN (mapped scope:public destination only)
 # ==========================================================================
-# Extract the authored content (title + body + comment). Bash: inline + referenced
-# --body-file / -F body=@ files (the block-gh-path-leak.sh extraction model). MCP:
-# the content-bearing fields.
+# Extract the authored content (title + body + comment). Bash: through the shared reader
+# lib/hosted-body.sh (#8332), fields body,title. MCP: the content-bearing fields.
+# NE_WHAT is set when the Bash read was incomplete — an operand the reader could not read,
+# a failed canary, or an unusable reader. It is reported as SEG-002 only AFTER the needle
+# scan below (AT-2: the order is load-bearing, so a needle in readable text is always
+# blocked even when a sibling operand is unread).
 CONTENT=""
+NE_WHAT=""
+HB_STATUS=not-evaluated; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""
 case "$TOOL_NAME" in
   Bash)
-    # (1) referenced body files
-    for bf in $("$PRINTF" '%s' "$COMMAND" | "$GREP" -oE -- '(--body-file[[:space:]]+|(-F|--field)[[:space:]]+body=@)[^[:space:];&|]+' | "$GREP" -oE '[^[:space:]@]+$' || true); do
-      if [ -f "$bf" ] && [ -r "$bf" ]; then
-        CONTENT="${CONTENT}"$'\n'"$("$CAT" "$bf" 2>/dev/null || true)"
+    # Reader gate (DD-5; ADR-078 D6/D7). Missing, syntactically broken (bash -n), or
+    # sourcing cleanly yet defining nothing → SEG-002, not SEG-003 (SEG-003 names the PII
+    # primitive only). Sourced here, on the mapped-public branch, so an absent reader never
+    # blocks unrelated Bash. The API is verified (command -v), never mere file existence,
+    # and through the canary entry point, so this source names the extractor only at its
+    # one call below.
+    readonly HOSTED_BODY_LIB="${HOOK_DIR}/lib/hosted-body.sh"
+    _hb_lib_ok=0
+    if [ -f "$HOSTED_BODY_LIB" ] && "${BASH:-/bin/bash}" -n "$HOSTED_BODY_LIB" 2>/dev/null; then
+      # shellcheck source=/dev/null
+      . "$HOSTED_BODY_LIB" 2>/dev/null || true
+      command -v hosted_body_canary >/dev/null 2>&1 && _hb_lib_ok=1
+    fi
+    if [ "$_hb_lib_ok" -ne 1 ]; then
+      log_error "PRIMITIVE-MISSING-OR-INVALID: $HOSTED_BODY_LIB did not provide the hosted-body reader"
+      NE_WHAT="the hosted-body reader lib/hosted-body.sh is absent, unparseable or defines nothing"
+    else
+      # The canary runs first: a reader that parses and sources yet reads nothing (a broken
+      # awk, a stale or tampered lib) must fail closed rather than report an empty body. The
+      # extractor is then called once, as a plain statement — never a condition, never with
+      # `|| …`, never in a command substitution — so a fault inside it can only surface
+      # through HB_STATUS.
+      hosted_body_canary "$JQ"
+      if [ "$HB_STATUS" = "ok" ] && [ "$HB_TEXT" = "hb-canary-7f3a" ]; then
+        hosted_body_extract "$COMMAND" "$CWD" "$JQ" body,title
+        CONTENT="$HB_TEXT"
+        if [ -n "$HB_UNREAD" ]; then
+          _first="${HB_UNREAD%%$'\n'*}"
+          _op="${_first#*$'\t'}"
+          NE_WHAT="the body operand '${_op:0:120}' could not be read (${_first%%$'\t'*})"
+        elif [ "$HB_STATUS" != "ok" ]; then
+          NE_WHAT="the body could not be read (${HB_FORMS//$'\n'/, })"
+        fi
+      else
+        HB_STATUS=not-evaluated; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""
+        NE_WHAT="the hosted-body reader failed its canary, so nothing it reports can be trusted"
       fi
-    done
-    # (2) inline --title / --body / -b / -f body= text
-    INLINE="$("$PRINTF" '%s' "$COMMAND" | "$GREP" -oE -- '(--title|--body|-b|-t|-f[[:space:]]+(body|title)=)[[:space:]]*[^|;&]+' || true)"
-    CONTENT="${CONTENT}"$'\n'"${INLINE}"
+    fi
     ;;
   mcp__*)
     CONTENT="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r '
@@ -473,10 +523,12 @@ esac
 CONTENT_STRIPPED="$("$PRINTF" '%s' "$CONTENT" | "$TR" -d '[:space:]' || true)"
 
 # CD-3 — fail-closed content-extraction on the mapped-public branch. UNLIKE
-# block-gh-path-leak.sh:170 (`[ -z "$BODY" ] && exit 0` — fail-open), an empty /
+# block-gh-path-leak.sh (an empty body is allowed there), an empty /
 # unparseable extraction here is treated as would-block(warn)/block(enforce): we
 # reached a KNOWN public destination and could not verify the content is clean.
-if [ -z "$CONTENT_STRIPPED" ]; then
+# An incomplete Bash read (NE_WHAT) is reported after the needle scan instead, with
+# its own reason, so the empty half here covers a read that was complete and empty.
+if [ -z "$CONTENT_STRIPPED" ] && [ -z "$NE_WHAT" ]; then
   apply_block "BLOCK-SCOPE-SEG-002" \
     "content extraction was EMPTY / unparseable for a filing to a scope:public destination ('${DEST_ID}') — cannot verify the content carries no private markers (fail-closed; the MCP surface commonly yields empty extraction). Tool: ${TOOL_NAME}." \
     "file via an extractable form (inline --body / --body-file for gh; a recognized content field for MCP), add an exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
@@ -561,6 +613,18 @@ if [ -n "$HIT_LINE" ]; then
     "private/PII-marked content (${HIT_CLASS}) bound for a scope:public destination ('${DEST_ID}') — public and private work must not cross-contaminate. Tool: ${TOOL_NAME}." \
     "route to a scope:private destination, remove the private marker, add a verified false-positive exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "$EVIDENCE"
+fi
+
+# CD-3, the incomplete half (#8332 DD-4, Option A; ADR-091 CD-3). No needle in the text
+# the reader did see, but the read was incomplete: an operand it could not read, a failed
+# canary, or an unusable reader. On a KNOWN public destination that is not a clean result,
+# so it fails closed as an empty extraction does: would-block in warn, block in enforce.
+# It runs after the needle scan, so a needle the reader did see is always blocked (AT-2).
+if [ -n "$NE_WHAT" ]; then
+  apply_block "BLOCK-SCOPE-SEG-002" \
+    "content extraction was INCOMPLETE for a filing to a scope:public destination ('${DEST_ID}'): ${NE_WHAT} — cannot verify the content carries no private markers (fail-closed). Tool: ${TOOL_NAME}." \
+    "make the body readable before the call (give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it), reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "${DEST_ID}:${TOOL_NAME}:incomplete-extraction"
 fi
 
 # Needle-clean content to a public destination → allow.
