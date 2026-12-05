@@ -270,8 +270,8 @@ log_case() {
   local ok=1
   [ "$rc" = 0 ] || ok=0
   [ -n "$row" ] || ok=0
-  /usr/bin/printf '%s' "$row" | /usr/bin/grep -qF "$jpat" || ok=0
-  /usr/bin/printf '%s' "$err" | /usr/bin/grep -qE "$spat" || ok=0
+  /usr/bin/grep -qF -- "$jpat" <<<"$row" || ok=0
+  /usr/bin/grep -qE -- "$spat" <<<"$err" || ok=0
   if [ "$ok" = 1 ]; then /usr/bin/printf 'PASS: %s\n' "$name"; PASS=$((PASS+1));
   else /usr/bin/printf 'FAIL: %s (exit=%s)\n  row: %s\n  stderr: %s\n' "$name" "$rc" "$row" "$err"; FAIL=$((FAIL+1)); fi
 }
