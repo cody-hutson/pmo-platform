@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v6.01 (2026-12-04) — The filesystem guard now checks file paths at six more places in a command
+
 ### v6.03 (2026-12-04) — An install can adopt a second organization in one verified run
 
 ### v6.02 (2026-12-01) — Each shared record can now name the organization that owns it

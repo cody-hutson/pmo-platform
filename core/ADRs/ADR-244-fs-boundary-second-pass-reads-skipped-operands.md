@@ -1,6 +1,6 @@
 ---
 title: ADR-244 — The filesystem-boundary guard reads, in a second add-only pass, the operands its token walk does not hand over
-status: Proposed
+status: Accepted — operator-ratified at the fs-boundary-judges-every-listed-verb-operand Stage 13 Close ratification beat (Phase A13), 2026-12-04; never inferred from milestone closure
 date: 2026-11-28
 release: fs-boundary-judges-every-listed-verb-operand
 deciders: "Workspace owner (Stage-4 plan gate; Stage-5 design sign-off; Collective Review scope lock; Stage-13 ratification); design chosen at Stage 5 Solutioning against a scored candidate matrix and revised after an independent adversarial review"
@@ -17,7 +17,7 @@ source_observations:
 
 ## Status
 
-**Proposed** — authored at Stage 6 Engineering from the Stage 5 design (revision 1). Ratification is recorded in this frontmatter's `status:` field and is never inferred from milestone closure.
+**Accepted** — operator-ratified at the `fs-boundary-judges-every-listed-verb-operand` Stage 13 Close ratification beat (Phase A13), 2026-12-04, as one record of a decision rendered per record; Gate 13 row G-CL9 reads it on `main`. Authored at Stage 6 Engineering from the Stage 5 design (revision 1) as `Proposed`. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
 **Numbering provenance — `242 → 244`.** Held **ADR-242** branch-local; renumbered to **ADR-244** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 242. In-release citations that read "ADR-242" denote this record.
 
