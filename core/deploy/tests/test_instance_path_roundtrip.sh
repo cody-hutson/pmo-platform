@@ -192,14 +192,34 @@ fi
 # Bash matching, not grep: a grep that rejects its pattern exits non-zero, and an
 # absence check would read that as a clean zero. The control proves the probe
 # recognises the retired step's own line.
+#
+# The probe is keyed to the retired step's own wording and never to the list's
+# file name. The step's first statement printed its "needle scaffold" header line
+# unconditionally, so that wording catches the step on every path it could take.
+# The file name is not the step's: the leak-risk mode pass in update.sh tightens
+# the planted list to the policy mode and prints a LEAK-RISK-MODE: line naming it.
+# That line is the policy at work, so the three negative controls below copy its
+# plain, dry-run and warning shapes from core/deploy/lib-leak-risk-modes.sh, and
+# none of them may match.
 names_needle_scaffold() {
-  [[ "$1" == *"needle scaffold"* || "$1" == *localized-context-needles* ]]
+  [[ "$1" == *"needle scaffold"* ]]
 }
 if names_needle_scaffold "Phase 2.5b: localized-context needle scaffold (create-once; never regenerated)"; then
   report "control: the probe recognises the retired needle-scaffold line" 1
 else
   report "control: the probe recognises the retired needle-scaffold line" 0
 fi
+for mode_line in \
+  "LEAK-RISK-MODE: S-08 ${NEEDLE_FILE} 644 -> 600" \
+  "[dry-run] LEAK-RISK-MODE: S-08 ${NEEDLE_FILE} 644 -> 600" \
+  "WARN-LEAK-RISK-MODE: S-08 ${NEEDLE_FILE} reads 644; could not set 600 (continuing)"
+do
+  if names_needle_scaffold "${mode_line}"; then
+    report "control: a leak-risk mode line naming the list is not a needle-scaffold line" 0 "${mode_line}"
+  else
+    report "control: a leak-risk mode line naming the list is not a needle-scaffold line (${mode_line%% S-08 *})" 1
+  fi
+done
 scaffold_lines=""
 while IFS= read -r line; do
   names_needle_scaffold "${line}" && scaffold_lines="${scaffold_lines}${line}|"
