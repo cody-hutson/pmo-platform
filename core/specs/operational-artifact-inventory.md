@@ -248,6 +248,59 @@ the narrower project file is the safer home.
 
 A scheduled task added later classifies itself against `core/standards/agent-handoff-framework.md` § 12 in its own entry point and adds a row here.
 
+## 10. Shared-Record Read Sites
+
+**This section is ADDITIVE — §1–§9 and the AC Build-Checklist are unchanged by it.** It lists every platform surface that reads shared records (`core/standards/portfolio-writeback-contract.md` § 8.4): the Portfolio records; the Person, System and Vendor records; the non-entity shared pages under `_pmo/`. For each surface it records how the read happens and where the per-run rule (contract § 8.6) it follows is written down. At zero or one organization no row below changes what a run reads.
+
+**How the list was found.** The search below runs from the repository root over every skill, deploy and hook file, leaving out evals, tests and fixtures:
+
+```python
+import re,subprocess
+pop=[p for p in subprocess.run(["git","ls-tree","-r","--name-only","HEAD","--","operations/skills","core/skills","release/skills","core/deploy","core/hooks"],capture_output=True,text=True,check=True).stdout.split("\n") if p and not any(x in p for x in ("/evals/","/tests/","fixtures/")) and p.endswith((".md",".py",".sh",".yaml"))]
+pat=re.compile(r"people[- ]roster|person_id|vendor_id|system_id|person record|system record|vendor record|entity_type|_pmo/|people layer|people-coverage|owner_org_id|shared record|portfolio record|served portfolio|portfolio scoping|portfolio-writeback-contract",re.I)
+hits=[p for p in pop if pat.search(open(p,encoding="utf-8",errors="replace").read())]
+print(len(pop),len(hits)); print("\n".join(hits))
+```
+
+- **Counts when this section was written:** 373 files searched, 24 hits. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 24.
+- **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
+- **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
+- A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.
+
+| Surface | Shared records it reads | Read | Edit scope | Where its rule lives | Basis |
+|---|---|---|---|---|---|
+| ppm-agent | Person (escalation owner); the project's Portfolio record | direct | in scope | the skill's "Which organization this run serves" block | search hit |
+| comms-writer | Person (named person, owner, Strategic Initiative sponsor) | direct | in scope | the skill's "Which organization this run serves" block | search hit |
+| delivery-engine | Person (Mode D coverage query) | direct | in scope | the skill's "Which organization this run serves" block | search hit |
+| tracker-manager | Person (RAID owner, Decision maker) | direct | in scope | the skill's "Which organization this run serves" block | search hit |
+| project-initiator | Portfolio; Person and `_pmo/` pages (people linking) | direct | in scope | the skill's "Which organization this run serves" block | search hit |
+| health-check (and its `references/mode-intents.md`, `references/rollup-mode.md`) | Portfolio | direct | in scope | the skill's "Which organization this run serves" block | search hit |
+| daily-status | Portfolio; the ambient-sweep run-logs, keyed per organization | direct | in scope | the skill's "Which organization this run serves" block, and `references/ambient-sweep-digest.md` § 1 | search hit |
+| weekly-status-rollup (and its `references/metric-registry.md`, `references/roll-up-input-coverage-checklist.md`) | Portfolio; Person (`owner_person_id`) | direct | in scope: one sentence for its Person reads | its own SKILL.md: § Organization-Level Roll-Up step 1, and the Person-read sentence after the S6 per-leg table | search hit |
+| the organization-level roll-up | Organization; Portfolio; the served organization's projects | direct | listed; owners: weekly-status-rollup § Organization-Level Roll-Up and the portfolio composer | contract § 8.3, § 8.5 and § 8.6 | listed by design |
+| the scheduled fan-out | none itself; each run it starts reads as its skill does | through a composed skill | listed; owner: `core/standards/agent-handoff-framework.md` § 12, with `core/standards/c2-intake-sweep-path-a.md` § 11 and `core/standards/c3-external-sync-path-b.md` § 12 | contract § 8.6 and framework § 12 | listed by design |
+| `core/deploy/tools/compose-portfolio.py` | Portfolio; Person (the § 8.4 walk only) | direct | listed | contract § 8 | search hit |
+| `core/deploy/tools/resolve-run-organization.py` | Organization; Portfolio; Project (entity-field schema § 3.0d) | direct | listed; it implements the rule | contract § 8.6 | search hit |
+| `core/deploy/tools/add-organization.py` | Person; Organization | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
+| `core/deploy/tools/migration-harness.py` | every keyed record | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
+| `core/deploy/extract-roster-needles.sh` | Person (the roster), every organization | direct | listed; a protection read, exempt by ADR-245 Decision item 11 | none | search hit |
+| pmo-portfolio-manager | Portfolio; Person | through a composed skill (ppm-agent, weekly-status-rollup) | listed | the composed skills' blocks | composition |
+| pmo-program-manager | Person; Portfolio | through a composed skill (ppm-agent, delivery-engine) | listed | the composed skills' blocks | composition |
+| change-management | Vendor | declared, no read site | listed | none | entity model § 6, Vendor row |
+| pmo-technical-analyst | System | declared, no read site | listed | none | entity model § 6, System row |
+| every other operations skill (file-router creates Person records) | Person; Organization ("all PMO skills") | declared, no read site | listed | none | entity model § 6, Person and Organization rows |
+
+**Near-misses.** Each of these hits was read, and none reads a shared record:
+
+- `core/deploy/deploy.sh`: the skills mirror map; the configuration reader's portfolio rung, which counts composed `PORTFOLIO.md` files rather than records; and a layout check.
+- `core/deploy/lib-instance-path.sh`: resolves the roster's path and reads no record.
+- `core/hooks/block-external-seam-shape.sh`: its match is the phrase "the destination system records".
+- `core/deploy/tools/stamp-node-frontmatter.py`: guards that exclude `_pmo/` pages.
+- `core/deploy/tools/README.md`: tool documentation.
+- `release/skills/build-reviewer/references/dimension-packs/pmo-platform-dimensions.md` and `release/skills/pmo-skill-refiner/references/pmo-platform-context.md`: they describe the Layer-2 read rules and read nothing themselves.
+
+**The declared rows.** The same search over `operations/skills/change-management/` (15 files) and `operations/skills/pmo-technical-analyst/` (4 files) returns 0 hits, so neither skill has a read site today, although the entity model § 6 names each as a reader. Control: the same search over `operations/skills/ppm-agent/` returns 1 hit. A declared skill that gains a read site moves to an in-scope row and carries the "Which organization this run serves" block.
+
 ---
 
 *First-pass inventory complete. Incremental-fill posture: the templatization harness keeps this live going forward; `[ASSUMPTION – CONFIRM]` rows drain as entity field schemas land. The roster, decision tree, and column schema are FROZEN transcriptions of Stage-5 spec — changes require the Inter-Stage Feedback Protocol.*
