@@ -3016,6 +3016,64 @@ install_hooks() {
     info "INSTALLED: memory-ref-patterns.sh (memory-reference shape)"
   fi
 
+  # Co-deploy the tracker parser and the organization resolver into .claude/hooks/lib/ (#9289).
+  # block-scope-segregation.sh sources tracker-config.sh to read the [trackers.<id>] blocks and
+  # resolve a filing's destination; deploy.sh Check 85 reads the same file through the same
+  # parser. A MISSING parser fails toward the rule: under enforce the filing guard refuses every
+  # filing verb (LIB-MISSING). The guard calls resolve-path-organization.py at a private
+  # destination when Organization records exist; the resolver loads compose-portfolio.py and
+  # _frontmatter.py from its own directory, so all three land side by side. A MISSING resolver
+  # at two or more organizations is SEG-007 resolver-unavailable. Sourced or called helpers, not
+  # registered hooks. Reached by every flow (fresh / rebootstrap / the refresh-hooks path).
+  local trackercfg_src="${SOURCE_REPO}/core/hooks/lib/tracker-config.sh"
+  local trackercfg_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/tracker-config.sh"
+  if [ ! -r "${trackercfg_src}" ]; then
+    warn "tracker-config.sh not found at ${trackercfg_src}; block-scope-segregation will report its missing-library posture on every filing verb"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy tracker-config.sh → ${trackercfg_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${trackercfg_dst}"
+    cp "${trackercfg_src}" "${trackercfg_dst}"
+    info "INSTALLED: tracker-config.sh (shared tracker parser)"
+  fi
+  local orgresolver_src="${SOURCE_REPO}/core/deploy/tools/resolve-path-organization.py"
+  local orgresolver_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/resolve-path-organization.py"
+  if [ ! -r "${orgresolver_src}" ]; then
+    warn "resolve-path-organization.py not found at ${orgresolver_src}; block-scope-segregation will refuse a private filing as resolver-unavailable when two or more organizations exist"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy resolve-path-organization.py → ${orgresolver_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgresolver_dst}"
+    cp "${orgresolver_src}" "${orgresolver_dst}"
+    info "INSTALLED: resolve-path-organization.py (organization resolver)"
+  fi
+  local orgcomposer_src="${SOURCE_REPO}/core/deploy/tools/compose-portfolio.py"
+  local orgcomposer_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/compose-portfolio.py"
+  if [ ! -r "${orgcomposer_src}" ]; then
+    warn "compose-portfolio.py not found at ${orgcomposer_src}; the organization resolver cannot load its record reader"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy compose-portfolio.py → ${orgcomposer_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgcomposer_dst}"
+    cp "${orgcomposer_src}" "${orgcomposer_dst}"
+    info "INSTALLED: compose-portfolio.py (organization record reader, for the resolver)"
+  fi
+  local orgfrontmatter_src="${SOURCE_REPO}/core/deploy/tools/_frontmatter.py"
+  local orgfrontmatter_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/_frontmatter.py"
+  if [ ! -r "${orgfrontmatter_src}" ]; then
+    warn "_frontmatter.py not found at ${orgfrontmatter_src}; the organization resolver cannot load its frontmatter reader"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy _frontmatter.py → ${orgfrontmatter_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgfrontmatter_dst}"
+    cp "${orgfrontmatter_src}" "${orgfrontmatter_dst}"
+    info "INSTALLED: _frontmatter.py (shared frontmatter reader, for the resolver)"
+  fi
+
   # Surface the enforcement point rather than performing it (#4436). The hooks installed
   # above are loaded ONLY by sessions whose project root resolves to the workspace root —
   # a session rooted in the repo or a worktree resolves no settings file with a hooks key

@@ -5653,6 +5653,10 @@ hook_publish_set() {
     "core/hooks/lib/platform-membership.sh|||lib/platform-membership.sh|||co-deployed-lib|||exact"
     "core/hooks/lib/hosted-body.sh|||lib/hosted-body.sh|||co-deployed-lib|||exact"
     "core/hooks/lib/memory-ref-patterns.sh|||lib/memory-ref-patterns.sh|||co-deployed-lib|||exact"
+    "core/hooks/lib/tracker-config.sh|||lib/tracker-config.sh|||co-deployed-lib|||exact"
+    "core/deploy/tools/resolve-path-organization.py|||lib/resolve-path-organization.py|||co-deployed-lib|||exact"
+    "core/deploy/tools/compose-portfolio.py|||lib/compose-portfolio.py|||co-deployed-lib|||exact"
+    "core/deploy/tools/_frontmatter.py|||lib/_frontmatter.py|||co-deployed-lib|||exact"
     "core/hooks/.mode.template|||.mode|||mode-template|||presence"
     "core/hooks/deploy-check.mode.template|||deploy-check.mode|||mode-template|||presence"
     "core/hooks/.gh-path-leak-mode.template|||.gh-path-leak-mode|||mode-template|||presence"
@@ -8277,6 +8281,220 @@ _pc_report() {
       ISSUES=$((ISSUES + 1))
       ;;
   esac
+  return 0
+}
+
+# ─── _c85_compute_verdict — Check 85's pure emitter (TOP-LEVEL) ──────────────────────────
+#
+# HOISTED TO TOP LEVEL for flag_not_evaluated's reason: a definition inside cmd_check() is
+# registered only when execution reaches it, and --self-test group TO drives THIS body,
+# never a copy. Check 85 is `tracker-organization-policy`. It reads the operator config's
+# [trackers.<id>] blocks through core/hooks/lib/tracker-config.sh — the parser the filing
+# guard reads them with, so the two consumers always read one file one way — resolves each
+# tracker's `organization` binding with resolve-path-organization.py --org, and reads the
+# bound chain head's `policy` through compose-portfolio.py, loaded by path from the
+# resolver's own directory.
+#
+# _c85_compute_verdict <operator-toml> <operations-root> <workspace-root> <resolver> <needle-list>
+# Echoes TAB-separated rows and nothing else; the caller renders them:
+#   POP <trackers> <bound> <organizations>   first, whenever the population was read
+#   ADV <reason> <detail>                     one advisory finding
+#   NE  <reason> <detail>                     something that was not evaluated
+# No POP row means nothing was evaluated. The reasons are a closed set. ADV:
+# connector-not-allowed, allowed-ids-absent, policy-unreadable, no-policy (once per
+# organization per run), connector-unchecked, binding-unresolvable, binding-neutral,
+# binding-superseded, head-closed, head-archived, unbound, count-disagreement. NE:
+# parser-unavailable, resolver-unavailable, records-unreadable. A tracker's connector id is
+# its `platform` value (schema § 3.20). A detail names a tracker by its 1-based ordinal in
+# config order and its connector id, and an organization by its relationship and lifecycle
+# state — never an organization id, a record file, an identifier or a protection value. A
+# policy with no `allowed_connector_ids` is never read as allowing, and an empty list
+# allows nothing. The count disagreement is the filing guard's: the record-candidate count
+# or the tagged list's distinct organization count is 2 or more while the records count at
+# most one, so the count is unknown, not one. It never touches ISSUES, the warn log or the
+# console, and it always returns 0.
+_c85_compute_verdict() {
+  local _toml="$1" _ops="$2" _ws="$3" _res="$4" _nl="$5" _rows=""
+  if ! declare -F tracker_config_emit >/dev/null; then
+    # shellcheck source=../hooks/lib/tracker-config.sh disable=SC1090,SC1091
+    . "$(dirname "${BASH_SOURCE[0]}")/../hooks/lib/tracker-config.sh" 2>/dev/null || true
+  fi
+  if ! declare -F tracker_config_emit >/dev/null; then
+    printf 'NE\tparser-unavailable\tthe tracker parser core/hooks/lib/tracker-config.sh could not be loaded, so no tracker was read\n'
+    return 0
+  fi
+  if [[ ! -f "$_res" || ! -x /usr/bin/python3 ]]; then
+    printf 'NE\tresolver-unavailable\tthe organization resolver or /usr/bin/python3 is missing, so no binding was evaluated\n'
+    return 0
+  fi
+  _rows="$(tracker_config_emit "$_toml")"
+  _C85_TRACKERS="$_rows" /usr/bin/python3 -E -s - "$_ops" "$_ws" "$_res" "$_nl" <<'PY' 2>/dev/null || printf 'NE\tresolver-unavailable\tthe policy reader failed, so the population was not evaluated\n'
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ops, ws, resolver, needles = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+HDR = re.compile(r"^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high|fuzzy)$")
+CAND = re.compile(r"entity_type:.*organi[sz]ation", re.I)
+
+
+def tok(value):
+    return value if SLUG.match(value or "") else "unknown"
+
+
+trackers = []
+for line in os.environ.get("_C85_TRACKERS", "").splitlines():
+    if line.strip():
+        trackers.append((line.split("\t") + [""] * 5)[:5])
+
+try:
+    spec = importlib.util.spec_from_file_location(
+        "_c85_compose_portfolio", Path(resolver).resolve().parent / "compose-portfolio.py")
+    cp = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = cp
+    spec.loader.exec_module(cp)
+except Exception:
+    print("NE\tresolver-unavailable\tthe organization record reader could not be loaded, so no binding was evaluated")
+    sys.exit(0)
+try:
+    orgs = cp.discover_organization_records(ops) if ops.is_dir() else {}
+    heads = cp.organization_heads(orgs)
+except Exception:
+    print("NE\trecords-unreadable\tthe Organization records under the operations root could not be read as one set, so no binding was evaluated")
+    sys.exit(0)
+count = len(set(heads.values()))
+
+
+def candidates():
+    cfg = ops / "_config"
+    if not cfg.exists():
+        return 0
+    try:
+        files = list(cfg.glob("*.md")) + [p for d in sorted(cfg.iterdir())
+                                         if d.is_dir() and not d.name.startswith(".")
+                                         for p in d.glob("*.md")]
+        n = 0
+        for p in files:
+            if p.is_file() and not p.name.startswith(".") and \
+                    CAND.search(p.read_text(encoding="utf-8", errors="replace")):
+                n += 1
+        return n
+    except OSError:
+        return None
+
+
+def tagged():
+    try:
+        lines = Path(needles).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return 0
+    return len({m.group(1) for m in map(HDR.match, lines) if m and m.group(1) != "neutral"})
+
+
+def resolve(value):
+    try:
+        run = subprocess.run([sys.executable, "-E", "-s", resolver, "--org", value, "--root",
+                              str(ops), "--workspace-root", ws, "--json"],
+                             capture_output=True, text=True, timeout=120)
+    except Exception:
+        return None
+    if not run.stdout.strip():
+        return (run.returncode, None)
+    try:
+        return (run.returncode, json.loads(run.stdout))
+    except ValueError:
+        return None
+
+
+def describe(head):
+    rel = "unknown"
+    try:
+        scalars, status = cp.read_frontmatter(ops / orgs[head][0])
+        if status == "ok":
+            rel = (scalars.get("relationship") or "").strip()
+    except Exception:
+        pass
+    return f"organization (relationship {tok(rel)}, lifecycle {tok(orgs[head][1])})"
+
+
+def policy(head):
+    try:
+        fields = cp.parse_structured_fields(cp._frontmatter_body(ops / orgs[head][0]), ("policy",))
+    except Exception:
+        return ("unreadable", None)
+    if "policy" not in fields:
+        return ("absent", None)
+    return ("present", fields["policy"])
+
+
+rows, bound, told = [], 0, set()
+cands, tags = candidates(), tagged()
+if count <= 1 and (cands is None or cands >= 2 or tags >= 2):
+    rows.append("ADV\tcount-disagreement\trecord candidates=%s tagged organizations=%d resolver "
+                "organizations=%d: the organization count is unknown, not %d; read the "
+                "Organization records and the protection list" % (
+                    "unknown" if cands is None else cands, tags, count, count))
+for i, (_tid, plat, _ident, _scope, org) in enumerate(trackers, 1):
+    conn = tok(plat) if plat else "unset"
+    who = f"tracker {i} (connector {conn})"
+    if not org:
+        if count >= 2:
+            rows.append(f"ADV\tunbound\t{who} is bound to no organization while {count} "
+                        f"organizations exist; set its organization key to its chain head")
+        continue
+    bound += 1
+    res = resolve(org)
+    if res is None or (res[1] is None and (res[0] not in (2, 3) or ops.is_dir())):
+        rows.append(f"NE\tresolver-unavailable\t{who}: the organization resolver did not "
+                    f"answer, so its binding was not evaluated")
+        continue
+    rc, ans = res
+    ans = ans or {}
+    head = ans.get("organization_id")
+    if rc == 0 and ans.get("class") == "resolved" and head in orgs:
+        what = describe(head)
+        if org != head:
+            rows.append(f"ADV\tbinding-superseded\t{who} is bound to a superseded record of its "
+                        f"{what}; rebind it to the chain head")
+        state = orgs[head][1]
+        if state in ("closed", "archived"):
+            rows.append(f"ADV\thead-{state}\t{who} is bound to an {what} that is {state}")
+        kind, pol = policy(head)
+        if kind == "absent":
+            if head not in told:
+                told.add(head)
+                rows.append(f"ADV\tno-policy\tan {what} has no policy, so the connectors bound "
+                            f"to it are unchecked; nothing is blocked")
+            rows.append(f"ADV\tconnector-unchecked\t{who}: its {what} has no policy, so this "
+                        f"connector is unchecked")
+        elif kind == "unreadable" or not isinstance(pol, dict):
+            rows.append(f"ADV\tpolicy-unreadable\t{who}: its {what} carries a policy that is not "
+                        f"a mapping, which is never read as allowing")
+        elif "allowed_connector_ids" not in pol:
+            rows.append(f"ADV\tallowed-ids-absent\t{who}: its {what}'s policy has no "
+                        f"allowed_connector_ids, which is never read as allowing")
+        elif not isinstance(pol["allowed_connector_ids"], list):
+            rows.append(f"ADV\tpolicy-unreadable\t{who}: its {what}'s allowed_connector_ids is "
+                        f"not a list, which is never read as allowing")
+        elif conn not in [str(v).strip() for v in pol["allowed_connector_ids"]]:
+            empty = "" if pol["allowed_connector_ids"] else " (the list is empty, so it allows nothing)"
+            rows.append(f"ADV\tconnector-not-allowed\t{who} is not in its {what}'s "
+                        f"allowed_connector_ids{empty}")
+    elif ans.get("reason") == "neutral" or ans.get("class") == "neutral":
+        rows.append(f"ADV\tbinding-neutral\t{who} is bound to neutral, which names no "
+                    f"organization; bind it to its organization's chain head")
+    else:
+        rows.append(f"ADV\tbinding-unresolvable\t{who} names a value no Organization record "
+                    f"carries as its id; bind it to its organization's chain head")
+print(f"POP\t{len(trackers)}\t{bound}\t{count}")
+for row in rows:
+    print(row)
+PY
   return 0
 }
 
@@ -13890,8 +14108,9 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
   #         advisory would re-create the noise problem, and silence would hide the
   #         coverage bound.
   #       unsanctioned-tracker-key (operator config) — [trackers.<id>] carries a
-  #         CLOSED schema {id, platform, identifier, scope} (operator.toml.template),
-  #         plus [trackers].default_id. Any OTHER key in that subtable is the
+  #         CLOSED schema {id, platform, identifier, scope, organization}
+  #         (operator.toml.template), plus [trackers].default_id. `organization` is the
+  #         tracker's Organization binding, which Check 85 reads. Any OTHER key in that subtable is the
   #         relocated referent cache ADR-109 Alternative C predicted and rejected
   #         ("storing conventions is storing a cache; the drift class survives
   #         intact, merely relocated from a memory file to a configuration file").
@@ -14140,7 +14359,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
         while read -r c36_ln c36_sec c36_key; do
           [[ -n "$c36_key" ]] || continue
           flag_warn_or_issue "memory-corpus-tie-drift" \
-            "external-target-referent-stored (unsanctioned-tracker-key): operator.toml [${c36_sec}] carries key \"${c36_key}\" at line ${c36_ln}, outside the closed {id, platform, identifier, scope} schema (a stored target convention is a relocated referent cache — ADR-109 Alternative C; read live per knowledge-architecture.md §7.1)"
+            "external-target-referent-stored (unsanctioned-tracker-key): operator.toml [${c36_sec}] carries key \"${c36_key}\" at line ${c36_ln}, outside the closed {id, platform, identifier, scope, organization} schema (a stored target convention is a relocated referent cache — ADR-109 Alternative C; read live per knowledge-architecture.md §7.1)"
           c36_findings=$((c36_findings + 1))
         done < <(/usr/bin/awk '
           /^[ \t]*#/ { next }
@@ -14154,7 +14373,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
               key = substr($0, RSTART, RLENGTH)
               sub(/[ \t]*=$/, "", key); gsub(/^[ \t]+/, "", key)
               if (sec == "trackers") { if (key != "default_id") print NR " " sec " " key }
-              else if (key != "id" && key != "platform" && key != "identifier" && key != "scope")
+              else if (key != "id" && key != "platform" && key != "identifier" && key != "scope" && key != "organization")
                 print NR " " sec " " key
             }
           }
@@ -18744,6 +18963,74 @@ print((datetime.datetime.utcnow().date()-a).days)' "$GATE_ROLLOUT_ARMED" 2>/dev/
     fi
   fi
 
+  # ─── Check 85: Tracker organization policy (bound trackers -> their organization's policy) ──
+  # Check 85 — Tracker organization policy (advisory; deploy-time-only — every emit is id-non-gating)
+  # gate-efficacy: posture=advisory  enforcement=deploy-time-only
+  #   invariant: every tracker the operator config binds to an organization names that
+  #              organization's chain head, and its connector id (its `platform` value) is
+  #              in the head's policy.allowed_connector_ids; when two or more organizations
+  #              exist, every tracker is bound
+  #   falsification: bind a jira tracker to an organization whose allowed_connector_ids lists
+  #                  only github-issues -> one connector-not-allowed ADVISORY row (deploy.sh
+  #                  --self-test group TO, TO-1)
+  # No population: line. The members are the operator config's [trackers.<id>] blocks and the
+  # Organization records under an untracked operator root, which the file-root grammar cannot
+  # express (core/standards/gate-efficacy-standard.md, audit limits item 6). The POP row is the
+  # denominator: every evaluated run states trackers, bound trackers and organizations.
+  # Advisory by construction: every finding goes through flag_advisory_only ... "id-non-gating"
+  # and every unread input through flag_not_evaluated, so no emit under this id can move the
+  # exit code. No operator config (CI, a fresh checkout) is NOT-EVALUATED. A workspace's
+  # tracker-organization-policy.mode=off is the operator's lever alone; it is never committed.
+  # Reports carry counts, reason codes, a tracker's ordinal and connector id, and an
+  # organization's relationship and lifecycle state — never an organization id.
+  # Primitive: _c85_compute_verdict at top level (core/hooks/lib/tracker-config.sh, then
+  # core/deploy/tools/resolve-path-organization.py --org and compose-portfolio.py), driven
+  # by --self-test group TO.
+  if [[ "$DEPLOY_CHECK_MODE" != "off" ]]; then
+    local to_mode; to_mode="$(resolve_check_mode "tracker-organization-policy" "warn")"
+    if [[ "$to_mode" != "off" ]]; then
+      log "Check 85: tracker organization policy (bound trackers -> their organization's allowed connectors; advisory; mode=${to_mode})"
+      local to_toml to_ws to_ops to_out to_line to_cls to_rest to_why to_pop="" to_adv=0 to_ne=0
+      to_toml="${PMO_PLATFORM_CONFIG_ROOT:-$HOME/.config/pmo-platform}/operator.toml"
+      if [[ ! -r "$to_toml" ]]; then
+        flag_not_evaluated "tracker-organization-policy" "status=not-run — no operator config is readable here (CI, or a fresh checkout), so no tracker was examined; the clean token is withheld; this is not a clean result"
+      else
+        to_ws="${CLAUDE_WORKSPACE_ROOT:-$HOME/Claude}"
+        to_ops="$(pmo_operations_path_for "$to_ws")"
+        to_out="$(_c85_compute_verdict "$to_toml" "$to_ops" "$to_ws" "core/deploy/tools/resolve-path-organization.py" "$(pmo_localized_needles)")"
+        while IFS= read -r to_line; do
+          [[ -n "$to_line" ]] || continue
+          to_cls="${to_line%%$'\t'*}"
+          to_rest="${to_line#*$'\t'}"
+          case "$to_cls" in
+            POP)
+              to_pop="trackers=${to_rest%%$'\t'*}"; to_rest="${to_rest#*$'\t'}"
+              to_pop="${to_pop} bound=${to_rest%%$'\t'*} organizations=${to_rest#*$'\t'}" ;;
+            ADV)
+              to_adv=$((to_adv + 1))
+              flag_advisory_only "tracker-organization-policy" "${to_rest%%$'\t'*}: ${to_rest#*$'\t'} — see docs/platform-config-reference.md § Tracker organization binding" "id-non-gating" ;;
+            NE)
+              to_ne=$((to_ne + 1))
+              to_why="${to_rest%%$'\t'*}: ${to_rest#*$'\t'}"
+              flag_not_evaluated "tracker-organization-policy" "status=degraded — ${to_why}; this is not a clean result" ;;
+            *)
+              to_ne=$((to_ne + 1))
+              flag_not_evaluated "tracker-organization-policy" "status=degraded — the emitter printed a row outside its POP/ADV/NE classes; this is not a clean result" ;;
+          esac
+        done <<< "$to_out"
+        if [[ -z "$to_pop" ]]; then
+          [[ "$to_ne" -gt 0 ]] || flag_not_evaluated "tracker-organization-policy" "status=not-run — the emitter stated no population, so nothing was examined; the clean token is withheld; this is not a clean result"
+        elif [[ "$to_adv" -eq 0 && "$to_ne" -eq 0 ]]; then
+          log "  OK:    tracker-organization-policy — 0 findings (${to_pop})"
+        else
+          log "  INFO:  tracker-organization-policy — ${to_adv} advisory finding(s), ${to_ne} not evaluated (${to_pop})"
+        fi
+      fi
+    else
+      log "Check 85: tracker organization policy — skipped (tracker-organization-policy.mode=off, the operator's override)"
+    fi
+  fi
+
   # Summary
   if [[ $ISSUES -eq 0 ]]; then
     log "All checks passed."
@@ -22508,6 +22795,138 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     /bin/rm -rf "$_pct"
   fi
 
+  # ─── Assertion group TO — tracker organization policy (Check 85) ──────────────────────
+  #
+  # Offline and sandbox-only: a scratch workspace with two synthetic Organization records
+  # (org-a and org-b), a scratch operator config per arm, no gh, no network and no operator
+  # file. Drives the REAL hoisted _c85_compute_verdict — the body Check 85 runs — over the
+  # REAL tracker parser (core/hooks/lib/tracker-config.sh) and the REAL resolver. This group
+  # owns the rows: the policy readings (AC-3), the binding readings, the count disagreement
+  # (W5-CD2), the parser parity fixtures the filing guard's suite also carries (9289/INT-11),
+  # and what the output may not carry (9289/INT-10). Every record and value is synthetic.
+  #
+  # WHAT THIS GROUP CANNOT SEE: Check 85's inline lines in cmd_check — its dial read, the
+  # no-operator-config NOT-EVAL and the row rendering through flag_advisory_only — reached
+  # only by a --check run.
+  echo "self-test: starting assertion group TO (tracker organization policy, Check 85)" >&2
+  local _tor; _tor="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tools/resolve-path-organization.py"
+  if ! declare -F _c85_compute_verdict >/dev/null || [[ ! -f "$_tor" || ! -x /usr/bin/python3 ]]; then
+    _dp_fail "TO-0 the hoisted _c85_compute_verdict is not defined, or the resolver or /usr/bin/python3 is missing — every TO arm drives them"
+  else
+    local _tot; _tot="$(/usr/bin/mktemp -d -t trackerorgpolicy-selftest.XXXXXX)"
+    local ISSUES=0
+    local _to_i0 _to_rc _to_a _to_b _to_lit _to_n _to_row
+    local _to_ws="$_tot/ws" _to_cfg="$_tot/ws/projects/_config" _to_nl="$_tot/needles.txt"
+    local _to_oa="org""-a" _to_ob="org""-b"
+    /bin/mkdir -p "$_to_cfg"
+    : > "$_to_nl"
+
+    # _to_rec <file> <id> <relationship> <state> [line]...: a synthetic Organization record in
+    # the shape core/deploy/tools/add-organization.py renders; extra lines go before the fence.
+    _to_rec() {
+      local _f="$1" _id="$2" _rel="$3" _st="$4"; shift 4
+      printf '%s\n' '---' "id: ${_id}" 'entity_type: Organization' "lifecycle_state: ${_st}" \
+        "organization_id: ${_id}" "relationship: ${_rel}" 'protection: []' "$@" '---' \
+        > "$_to_cfg/${_f}.md"
+    }
+    # _to_toml <tracker-block-lines>...: the arm's operator config.
+    _to_toml() { printf '%s\n' '[identity]' 'operator_name = "Suite Operator"' "$@" > "$_tot/operator.toml"; }
+    # _to_run: the real emitter over the arm's config; output to $_tot/out, exit in _to_rc.
+    _to_run() {
+      _to_i0="$ISSUES"; _to_rc=0
+      _c85_compute_verdict "$_tot/operator.toml" "$_to_ws/projects" "$_to_ws" "$_tor" "$_to_nl" > "$_tot/out" 2>&1 || _to_rc=$?
+      /bin/cat "$_tot/out" >> "$_tot/all.out"
+    }
+    # _to_ok <arm>: the exit and ISSUES are unchanged in every arm (an advisory emitter cannot gate).
+    _to_ok() { if [[ "$_to_rc" -ne 0 || "$ISSUES" -ne "$_to_i0" ]]; then _dp_fail "$1 the emitter must return 0 and leave ISSUES unchanged (rc $_to_rc, +$((ISSUES - _to_i0)))"; fi; }
+
+    _to_rec rec-a "$_to_oa" employer active 'policy:' '  allowed_connector_ids: ["github-issues"]'
+    _to_rec rec-b "$_to_ob" client active
+
+    # TO-1 — a disallowed connector: a jira tracker bound to org-a, whose list names only
+    # github-issues. Exactly one connector-not-allowed row, and the POP row.
+    _to_toml '[trackers.t1]' 'platform = "jira"' 'identifier = "PROJ"' 'scope = "private"' "organization = \"${_to_oa}\""
+    _to_run; _to_ok "TO-1"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tconnector-not-allowed\ttracker 1 (connector jira)')" != "1" || "$(_dp_count "$_tot/out" $'ADV\t')" != "1" || "$(_dp_count "$_tot/out" $'POP\t1\t1\t2')" != "1" ]]; then _dp_fail "TO-1 a jira tracker bound to an organization allowing only github-issues must give exactly one connector-not-allowed row and POP 1/1/2"; fi
+
+    # TO-2 — no policy: two trackers bound to org-b, which carries none. One no-policy row for
+    # the run, and one connector-unchecked row per connector.
+    _to_toml '[trackers.t1]' 'platform = "jira"' 'identifier = "PROJ"' 'scope = "private"' "organization = \"${_to_ob}\"" \
+      '[trackers.t2]' 'platform = "linear"' 'identifier = "TEAM"' 'scope = "private"' "organization = \"${_to_ob}\""
+    _to_run; _to_ok "TO-2"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tno-policy\t')" != "1" || "$(_dp_count "$_tot/out" $'ADV\tconnector-unchecked\t')" != "2" || "$(_dp_count "$_tot/out" 'connector-not-allowed')" != "0" ]]; then _dp_fail "TO-2 an organization with no policy must give one no-policy row per run and one connector-unchecked row per connector"; fi
+
+    # TO-3 — a policy with no allowed_connector_ids is never read as allowing.
+    _to_rec rec-b "$_to_ob" client active 'policy:' '  retention_days: 30'
+    _to_toml '[trackers.t1]' 'platform = "jira"' 'identifier = "PROJ"' 'scope = "private"' "organization = \"${_to_ob}\""
+    _to_run; _to_ok "TO-3"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tallowed-ids-absent\ttracker 1 (connector jira)')" != "1" || "$(_dp_count "$_tot/out" $'ADV\t')" != "1" ]]; then _dp_fail "TO-3 a policy without allowed_connector_ids must give one allowed-ids-absent row (never allowing)"; fi
+
+    # TO-4 — an empty list allows nothing: every bound connector is flagged.
+    _to_rec rec-b "$_to_ob" client active 'policy:' '  allowed_connector_ids: []'
+    _to_toml '[trackers.t1]' 'platform = "jira"' 'identifier = "PROJ"' 'scope = "private"' "organization = \"${_to_ob}\"" \
+      '[trackers.t2]' 'platform = "github-issues"' 'identifier = "owner/private-repo"' 'scope = "private"' "organization = \"${_to_ob}\""
+    _to_run; _to_ok "TO-4"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tconnector-not-allowed\t')" != "2" || "$(_dp_count "$_tot/out" 'allows nothing')" != "2" ]]; then _dp_fail "TO-4 an empty allowed_connector_ids must flag every bound connector"; fi
+
+    # TO-5 — CONTROL: an allowed connector, every tracker bound. No ADV row, the POP row.
+    _to_toml '[trackers.t1]' 'platform = "github-issues"' 'identifier = "owner/private-repo"' 'scope = "private"' "organization = \"${_to_oa}\""
+    _to_run; _to_ok "TO-5"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\t')" != "0" || "$(_dp_count "$_tot/out" $'NE\t')" != "0" || "$(_dp_count "$_tot/out" $'POP\t1\t1\t2')" != "1" ]]; then _dp_fail "TO-5 CONTROL an allowed, bound connector must give no ADV or NE row and POP 1/1/2"; fi
+
+    # TO-6 — the binding readings at two organizations: unbound, neutral, an unknown id.
+    _to_toml '[trackers.t1]' 'platform = "jira"' 'identifier = "PROJ"' 'scope = "private"' \
+      '[trackers.t2]' 'platform = "jira"' 'identifier = "PROJ2"' 'scope = "private"' 'organization = "neutral"' \
+      '[trackers.t3]' 'platform = "jira"' 'identifier = "PROJ3"' 'scope = "private"' 'organization = "org-ghost"'
+    _to_run; _to_ok "TO-6"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tunbound\ttracker 1')" != "1" || "$(_dp_count "$_tot/out" $'ADV\tbinding-neutral\ttracker 2')" != "1" || "$(_dp_count "$_tot/out" $'ADV\tbinding-unresolvable\ttracker 3')" != "1" || "$(_dp_count "$_tot/out" $'POP\t3\t2\t2')" != "1" ]]; then _dp_fail "TO-6 an unbound, a neutral and an unknown binding at two organizations must each give their own row"; fi
+
+    # TO-7 — a superseded binding and a closed head: org-a is superseded by a closed org-a2.
+    _to_rec rec-a2 "${_to_oa}2" employer closed "supersedes: ${_to_oa}" 'policy:' '  allowed_connector_ids: ["github-issues"]'
+    _to_toml '[trackers.t1]' 'platform = "github-issues"' 'identifier = "owner/private-repo"' 'scope = "private"' "organization = \"${_to_oa}\""
+    _to_run; _to_ok "TO-7"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tbinding-superseded\ttracker 1')" != "1" || "$(_dp_count "$_tot/out" $'ADV\thead-closed\ttracker 1')" != "1" || "$(_dp_count "$_tot/out" 'connector-not-allowed')" != "0" ]]; then _dp_fail "TO-7 a binding to a superseded record whose head is closed must give one binding-superseded and one head-closed row, and read the head's policy"; fi
+    /bin/rm -f "$_to_cfg/rec-a2.md"
+
+    # TO-8 — the count disagreement (W5-CD2): org-b's record opens with a blank line, so the
+    # record reader sees one organization while two files are candidates. One row naming the
+    # three counts; the CONTROL (both records well formed) gives none.
+    printf '\n' > "$_tot/blank"; /bin/cat "$_to_cfg/rec-b.md" >> "$_tot/blank"; /bin/cp "$_tot/blank" "$_to_cfg/rec-b.md"
+    _to_toml '[trackers.t1]' 'platform = "github-issues"' 'identifier = "owner/private-repo"' 'scope = "private"' "organization = \"${_to_oa}\""
+    _to_run; _to_ok "TO-8"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tcount-disagreement\trecord candidates=2 tagged organizations=0 resolver organizations=1')" != "1" ]]; then _dp_fail "TO-8 a record the reader cannot open beside a second candidate must give one count-disagreement row naming the three counts"; fi
+    _to_rec rec-b "$_to_ob" client active
+    _to_run
+    if [[ "$(_dp_count "$_tot/out" 'count-disagreement')" != "0" ]]; then _dp_fail "TO-8 CONTROL two well-formed records must give no count-disagreement row"; fi
+
+    # TO-9 — parser parity with the filing guard (9289/INT-11), over the guard suite's strings:
+    # a trailing comment on organization and scope; the prefix sibling in both file orders; a
+    # private owner/app listed before a public owner/app-docs.
+    _to_toml '[trackers.t1]' 'platform = "github-issues"' 'identifier = "owner/private-repo"' 'scope = "private"   # employer tracker' "organization = \"${_to_oa}\"   # employer"
+    _to_run; _to_ok "TO-9"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\t')" != "0" || "$(_dp_count "$_tot/out" $'POP\t1\t1\t2')" != "1" || "$(tracker_config_emit "$_tot/operator.toml" | /usr/bin/cut -f4,5)" != "private"$'\t'"${_to_oa}" ]]; then _dp_fail "TO-9 a trailing comment must not reach the bound organization or the scope"; fi
+    _to_toml '[trackers.r]' 'platform = "github-issues"' 'identifier = "owner/repo"' 'scope = "private"' "organization = \"${_to_oa}\"" \
+      '[trackers.rb]' 'platform = "github-issues"' 'identifier = "owner/repo-b"' 'scope = "private"' "organization = \"${_to_ob}\""
+    _to_a="$(tracker_resolve_dest "owner/repo-b" "$_tot/operator.toml" | /usr/bin/cut -f5)"
+    _to_toml '[trackers.rb]' 'platform = "github-issues"' 'identifier = "owner/repo-b"' 'scope = "private"' "organization = \"${_to_ob}\"" \
+      '[trackers.r]' 'platform = "github-issues"' 'identifier = "owner/repo"' 'scope = "private"' "organization = \"${_to_oa}\""
+    _to_b="$(tracker_resolve_dest "owner/repo" "$_tot/operator.toml" | /usr/bin/cut -f5)"
+    if [[ "$_to_a" != "$_to_ob" || "$_to_b" != "$_to_oa" ]]; then _dp_fail "TO-9 each prefix sibling must resolve to its own tracker in both file orders"; fi
+    _to_toml '[trackers.app]' 'platform = "github-issues"' 'identifier = "owner/app"' 'scope = "private"' \
+      '[trackers.docs]' 'platform = "github-issues"' 'identifier = "owner/app-docs"' 'scope = "public"'
+    if [[ "$(tracker_resolve_dest "owner/app-docs" "$_tot/operator.toml" | /usr/bin/cut -f4)" != "public" ]]; then _dp_fail "TO-9 a private owner/app listed first must not capture owner/app-docs"; fi
+
+    # TO-10 — LEAK (9289/INT-10): every row the emitter printed in TO-1 to TO-9 carries neither
+    # organization id. TO-11 — CONTROL: the same probe counts the id in the sandbox's records.
+    for _to_lit in "$_to_oa" "$_to_ob"; do
+      if [[ "$(_dp_count "$_tot/all.out" "$_to_lit")" != "0" ]]; then _dp_fail "TO-10 the emitter's rows must carry no organization id: found one"; fi
+    done
+    _to_n="$(_dp_count "$_tot/all.out" $'\t')"
+    if [[ "$(_dp_count "$_to_cfg/rec-b.md" "$_to_ob")" -lt 1 || "$_to_n" -lt 15 ]]; then _dp_fail "TO-11 CONTROL the TO-10 probe must count the id in the records, over at least 15 emitted rows (read $_to_n)"; fi
+
+    /bin/rm -rf "$_tot"
+  fi
+
   if [[ "$failures" -gt 0 ]]; then
     echo "self-test: FAIL ($failures failure(s))" >&2
     return 1
@@ -22517,6 +22936,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   echo "  close-out anchor consistency validated (group CO, Check 82): CO-1 a seeded post-declaration divergence writes one WARN line naming the version and the split, and one warn-log row / CO-2 the seed removed, with a pre-declaration divergence still in the input, prints the clean OK line and writes none / CO-3 enforce prints one FAIL line and raises one issue / CO-4 a surface not compared is one NOT-EVAL line and a DEGRADED OK / CO-5 an unresolved scope reads status=not-run / CO-6 every unreadable verdict fails closed with one issue and no OK line / CO-7 the deadline warns at review and fails at escalation / CO-8 the mode is exclusive" >&2
   echo "  enumeration ↔ population drift validated (group ED, Check 83): ED-0 the hoisted _ed_report / _ed_deadline are defined / ED-1 a list naming 2 of 3 members writes one WARN line naming the missing member and one warn-log row / ED-2 the same items under subset-of print the clean OK line and write none / ED-3 enforce prints one FAIL line and raises one issue / ED-4 an unbound marker is a finding: one WARN line and one warn-log row / ED-5 exit 1 naming nothing fails closed / ED-6 no DENOM record fails closed / ED-7 exit 0 beside a finding, an unknown row class, a DENOM count its rows contradict, an exit outside 0/1/3, exit 3 and an unknown mode each fail closed with one issue and no OK line / ED-8 a missing or failing CONTROL row fails closed once / ED-9 zero markers withholds the OK line and a degraded scope annotates it / ED-10 the deadline warns at review and fails at escalation" >&2
   echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
+  echo "  tracker organization policy validated (group TO, Check 85): TO-0 the hoisted _c85_compute_verdict and the resolver are present / TO-1 a jira tracker bound to an organization allowing only github-issues is one connector-not-allowed row / TO-2 no policy is one no-policy row per run and one connector-unchecked row per connector / TO-3 a policy without allowed_connector_ids is one allowed-ids-absent row, never allowing / TO-4 an empty list flags every bound connector / TO-5 CONTROL an allowed, bound connector gives no row and POP 1/1/2 / TO-6 unbound, neutral and an unknown id at two organizations each give their own row / TO-7 a superseded binding with a closed head gives binding-superseded and head-closed / TO-8 a record the reader cannot open beside a second candidate is one count-disagreement row, the well-formed CONTROL none / TO-9 a trailing comment, the prefix sibling in both orders and owner/app before owner/app-docs read as the filing guard reads them / TO-10 no row carries an organization id / TO-11 TO-10's probe counts the id in the records / every arm returns 0 and leaves ISSUES unchanged" >&2
   echo "  version-freeness claimed-set column pinning validated (#3724 AC-N, group VF):" >&2
   echo "    VF-1 DEPLOYED row extracted / VF-2 VERIFIED row excluded / VF-3 State is NOT the Tag column / VF-4 column-order shift survived (name-pinned, not ordinal) / VF-5 malformed header reported on stderr / VF-6 malformed header returns non-zero + VF-6b well-formed returns 0 (control) / VF-7 the CALLER fails closed to UNDECIDABLE(partial-by-failure) + VF-7b FREE control + VF-7c gate surface (DT-2: loud failure is observable, not merely emitted)" >&2
   echo "  close-completeness invariant validated (#1290 AC5; mis-arm group #4176):" >&2

@@ -694,6 +694,41 @@ else
   log "setup-ci-layout: WARNING memory-reference shape missing at ${MEMORYREF_SRC}"
 fi
 
+# 1f''') Co-locate the tracker parser and the organization resolver at .claude/hooks/lib/,
+#        mirroring the deployed posture (setup-workspace.sh co-deploys all four there, #9289).
+#        block-scope-segregation.sh sources tracker-config.sh and calls the resolver, which
+#        loads compose-portfolio.py and _frontmatter.py from its own directory. WITHOUT the
+#        parser the CI sandbox would test the guard's missing-library posture (LIB-MISSING on
+#        every filing verb under enforce) instead of the rules. Same CI-fidelity class.
+TRACKERCFG_SRC="${HOOKS_SRC}/lib/tracker-config.sh"
+if [ -f "${TRACKERCFG_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/tracker-config.sh" "core/hooks/lib/tracker-config.sh"
+  log "setup-ci-layout: co-located tracker parser -> ${HOOKS_DST}/lib/tracker-config.sh"
+else
+  log "setup-ci-layout: WARNING tracker parser missing at ${TRACKERCFG_SRC}"
+fi
+ORGRESOLVER_SRC="${REPO_ROOT}/core/deploy/tools/resolve-path-organization.py"
+if [ -f "${ORGRESOLVER_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/resolve-path-organization.py" "core/deploy/tools/resolve-path-organization.py"
+  log "setup-ci-layout: co-located organization resolver -> ${HOOKS_DST}/lib/resolve-path-organization.py"
+else
+  log "setup-ci-layout: WARNING organization resolver missing at ${ORGRESOLVER_SRC}"
+fi
+ORGCOMPOSER_SRC="${REPO_ROOT}/core/deploy/tools/compose-portfolio.py"
+if [ -f "${ORGCOMPOSER_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/compose-portfolio.py" "core/deploy/tools/compose-portfolio.py"
+  log "setup-ci-layout: co-located organization record reader -> ${HOOKS_DST}/lib/compose-portfolio.py"
+else
+  log "setup-ci-layout: WARNING organization record reader missing at ${ORGCOMPOSER_SRC}"
+fi
+ORGFRONTMATTER_SRC="${REPO_ROOT}/core/deploy/tools/_frontmatter.py"
+if [ -f "${ORGFRONTMATTER_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/_frontmatter.py" "core/deploy/tools/_frontmatter.py"
+  log "setup-ci-layout: co-located frontmatter reader -> ${HOOKS_DST}/lib/_frontmatter.py"
+else
+  log "setup-ci-layout: WARNING frontmatter reader missing at ${ORGFRONTMATTER_SRC}"
+fi
+
 # 1g) Mirror the bypass-mode readiness rules corpus at .claude/rules/ — in an explicit
 #     sandbox only. NO HOOK READS EITHER PATH AT RUNTIME, so this cannot move a single
 #     verdict. The copy exists for the doc-tie arms (NOEXEC-DOC-* in

@@ -43,8 +43,9 @@
 #   Class 6 arm-2 FLAG  : a [trackers.<id>] subtable carrying a key outside the
 #                         closed schema (ADR-109 Alternative C's relocated cache) -> emit
 #   Class 6 arm-2 CLEAN : a [trackers.<id>] carrying ONLY {id, platform, identifier,
-#                         scope}. The sanctioned `identifier` address must NOT flag —
-#                         it is ON the whitelist, a positive structural exemption   -> silent
+#                         scope, organization}. The sanctioned `identifier` address and
+#                         the `organization` binding must NOT flag — both are ON the
+#                         whitelist, a positive structural exemption                -> silent
 
 set -uo pipefail
 
@@ -175,9 +176,10 @@ c36_declared_value_stored() {
 }
 
 # Class 6 arm 2: does operator.toml $1 carry a key in a [trackers.<id>] subtable
-# outside the closed {id, platform, identifier, scope} schema? (the deploy.sh
-# Arm-2 predicate). The sanctioned `identifier` is ON the whitelist, so it cannot
-# flag — a positive structural exemption, not a heuristic carve-out.
+# outside the closed {id, platform, identifier, scope, organization} schema? (the
+# deploy.sh Arm-2 predicate). The sanctioned `identifier` and the `organization`
+# binding are ON the whitelist, so neither can flag — a positive structural
+# exemption, not a heuristic carve-out.
 c36_unsanctioned_tracker_key() {
   /usr/bin/awk '
     /^[ \t]*#/ { next }
@@ -191,7 +193,7 @@ c36_unsanctioned_tracker_key() {
         key = substr($0, RSTART, RLENGTH)
         sub(/[ \t]*=$/, "", key); gsub(/^[ \t]+/, "", key)
         if (sec == "trackers") { if (key != "default_id") print NR " " sec " " key }
-        else if (key != "id" && key != "platform" && key != "identifier" && key != "scope")
+        else if (key != "id" && key != "platform" && key != "identifier" && key != "scope" && key != "organization")
           print NR " " sec " " key
       }
     }
@@ -292,6 +294,19 @@ point_scale = "S=1, M=3, L=5"
 size_band   = "18-25"
 TOMLFLAG
 
+# The organization binding Check 85 reads is ON the whitelist: a tracker carrying it,
+# with a trailing comment, stays silent. Its control carries a near-miss key that is
+# not on the whitelist, so the silent verdict is a reading of the exact key.
+cat > "${TMP}/operator_clean_org.toml" <<'TOMLORG'
+[trackers.work]
+id           = "work"
+platform     = "jira"
+identifier   = "PROJ"
+scope        = "private"
+organization = "org-a"   # the tracker's organization binding
+TOMLORG
+/usr/bin/sed 's/^organization /organization_id /' "${TMP}/operator_clean_org.toml" > "${TMP}/operator_org_nearmiss.toml"
+
 # CONTROL for the arm-1 CLEAN cases. A CLEAN verdict is evidence only if the
 # instrument was live on that exact file shape; otherwise "no declaration found"
 # and "declaration held" are indistinguishable. This is the reconciled note with
@@ -391,7 +406,11 @@ assert_emits FLAG     "$(c36_declared_value_stored "${MEM}/c6_control_reconciled
 assert_emits FLAG     "$(c36_unsanctioned_tracker_key "${TMP}/operator_flag.toml")" \
   "arm 2: [trackers.work] carries point_scale + size_band outside the closed schema -> FLAG"
 assert_emits NOTINPOP "$(c36_unsanctioned_tracker_key "${TMP}/operator_clean.toml")" \
-  "arm 2: [trackers.personal] carries only {id, platform, identifier, scope} -> silent (the sanctioned identifier must NOT flag)"
+  "arm 2: [trackers.personal] carries only schema keys, no organization -> silent (the sanctioned identifier must NOT flag)"
+assert_emits NOTINPOP "$(c36_unsanctioned_tracker_key "${TMP}/operator_clean_org.toml")" \
+  "arm 2: [trackers.work] carries the organization binding with a trailing comment -> silent (the binding is on the whitelist)"
+assert_emits FLAG     "$(c36_unsanctioned_tracker_key "${TMP}/operator_org_nearmiss.toml")" \
+  "arm 2 CONTROL (must trip): the same tracker with organization_id, a key not on the whitelist -> FLAG"
 
 echo ""
 echo "── Invariant: the synthetic run did not touch the live store ─────────────"
