@@ -8,12 +8,19 @@ exit codes and stdout included, on APFS in the required macOS job. Each arm plan
 failure one of the resolver's promises exists to catch, beside a control that shows the
 arm can pass:
 
-  * rung order, owned_paths > project chain > destination frontmatter > payload
-    frontmatter > neutral (order), and the owned_paths-versus-chain conflict
-    (conflict_owned_vs_chain);
-  * every class and code, unassigned never neutral at two or more organizations
-    (classes); each organization's handoff file and knowledge home, overlaps, chain heads
-    and a closed organization (organization_homes); fewer than two organizations (inert);
+  * each rung deciding on a path no earlier rung claims: owned_paths, project chain,
+    destination frontmatter, payload frontmatter, neutral (order); and the owned_paths-
+    versus-chain conflict (conflict_owned_vs_chain);
+  * same-path precedence, two adjacent rungs on one path: leak-risk over owned_paths
+    (same_path_leak_risk_over_owned) and over the project chain
+    (same_path_leak_risk_over_chain), owned_paths over an unkeyed chain
+    (same_path_owned_over_unkeyed_chain), and an unreadable chain reported over
+    owned_paths (same_path_unreadable_chain_over_owned). No arm pins the project chain
+    against a key the destination itself carries;
+  * every class and code, and unassigned never neutral at two or more organizations, at
+    the frontmatter rung (classes) and at the project-chain rung (unkeyed_project_chain);
+    each organization's handoff file and knowledge home, overlaps, chain heads and a
+    closed organization (organization_homes); fewer than two organizations (inert);
   * the leak-risk homes as a class, by path only, with no path in any output, a failing
     instance-path library as exit 3, and the needle path anchored to --workspace-root
     (leak_risk, leak_risk_library_failure, leak_risk_follows_workspace_root);
@@ -245,6 +252,79 @@ def conflict_owned_vs_chain(tmp: Path) -> list:
     return p
 
 
+# Same-path precedence. The order arm gives each rung a path no earlier rung claims; these
+# arms put two adjacent rungs on ONE path, so the rung that must win is the one asserted.
+# Each pairs the contested path with a control on the same tree showing the losing rung
+# does apply there. No arm pins the project chain against a key the destination itself
+# carries: the suite asserts no answer for that pair.
+
+@arm
+def same_path_leak_risk_over_owned(tmp: Path) -> list:
+    """The needle list inside a folder org-a owns is leak-risk (20), not org-a's. Control:
+    another file in that folder resolves to org-a at rung owned-paths."""
+    p = []
+    ws, root = sandbox(tmp)
+    write(root, "_config/org-a.md", org("org-a", owned=("work/org-a", "inst")))
+    rc, out, err = run(ws, root, ws / "inst" / "needles.txt")
+    expect(p, rc == 20 and tsv(out) == ["leak-risk", "needles", "-", "-", "leak-risk"],
+           f"needle list in an owned folder: {rc} {out!r}")
+    expect(p, str(ws / "inst") not in out + err, "needle list in an owned folder: path printed")
+    check(p, ws, root, ws / "inst" / "notes.md", 0, "resolved", "org-a", "owned-paths",
+          label="control: the folder is owned")
+    return p
+
+
+@arm
+def same_path_leak_risk_over_chain(tmp: Path) -> list:
+    """The needle list inside proj-b, whose chain names org-b, is leak-risk (20), not org-b's.
+    Control: another file in proj-b resolves to org-b at rung project-chain."""
+    p = []
+    ws, root = sandbox(tmp)
+    env = env_for(ws, PMO_LOCALIZED_NEEDLES=str(root / "proj-b" / "needles.txt"))
+    rc, out, err = run(ws, root, root / "proj-b" / "needles.txt", env=env)
+    expect(p, rc == 20 and tsv(out) == ["leak-risk", "needles", "-", "-", "leak-risk"],
+           f"needle list in a project: {rc} {out!r}")
+    expect(p, str(root / "proj-b") not in out + err, "needle list in a project: path printed")
+    rc, out, err = run(ws, root, root / "proj-b" / "x.md", env=env)
+    expect(p, rc == 0 and tsv(out) == ["resolved", "-", "org-b", "active", "project-chain"],
+           f"control: the project's chain names org-b: {rc} {out!r} {err.strip()!r}")
+    return p
+
+
+@arm
+def same_path_owned_over_unkeyed_chain(tmp: Path) -> list:
+    """An unkeyed project inside a folder org-a owns resolves to org-a at rung owned-paths,
+    not unassigned. Control: the same unkeyed project outside every owned folder is
+    unassigned (11) at rung project-chain, so its chain is the unkeyed one."""
+    p = []
+    ws, root = sandbox(tmp)
+    write(root, "_config/org-a.md", org("org-a", owned=("work/org-a", "projects/home-a")))
+    write(root, "home-a/proj-u/PROJECT.md", project("proj-u"))
+    write(root, "proj-u/PROJECT.md", project("proj-u"))
+    check(p, ws, root, root / "home-a/proj-u/x.md", 0, "resolved", "org-a", "owned-paths",
+          label="unkeyed project in an owned folder")
+    check(p, ws, root, root / "proj-u/x.md", 11, "unassigned", "-", "project-chain",
+          label="control: the same project outside it")
+    return p
+
+
+@arm
+def same_path_unreadable_chain_over_owned(tmp: Path) -> list:
+    """A project inside a folder org-a owns whose portfolio_id is polluted is unreadable
+    polluted (12) at rung project-chain, reported over owned_paths. Control: the same project
+    with a clean portfolio_id resolves to org-a at rung owned-paths."""
+    p = []
+    ws, root = sandbox(tmp)
+    write(root, "_config/org-a.md", org("org-a", owned=("work/org-a", "projects/home-a")))
+    write(root, "home-a/proj-p/PROJECT.md", project("proj-p", "port-a # moved"))
+    check(p, ws, root, root / "home-a/proj-p/x.md", 12, "unreadable", "-", "project-chain",
+          "polluted", label="polluted project in an owned folder")
+    write(root, "home-a/proj-p/PROJECT.md", project("proj-p", "port-a"))
+    check(p, ws, root, root / "home-a/proj-p/x.md", 0, "resolved", "org-a", "owned-paths",
+          label="control: the chain reads")
+    return p
+
+
 @arm
 def classes(tmp: Path) -> list:
     """One fixture per class and code; unkeyed at two organizations is unassigned."""
@@ -285,6 +365,28 @@ def classes(tmp: Path) -> list:
     ws1, root1 = sandbox(tmp / "one", orgs=("org-a",))
     write(root1, "_pmo/people/unkeyed.md", rec(entity_type="Person", person_id="person-a-001"))
     check(p, ws1, root1, root1 / "_pmo/people/unkeyed.md", 0, "resolved", "org-a", "inert",
+          label="control: one organization")
+    return p
+
+
+@arm
+def unkeyed_project_chain(tmp: Path) -> list:
+    """Unassigned, never neutral, at the project-chain rung: a project outside every owned
+    folder that names no portfolio, beside two active portfolios, at two organizations is
+    unassigned (11) at rung project-chain, in TSV and in --json. Control: the same tree at
+    one organization resolves to it, rung inert."""
+    p = []
+    ws, root = sandbox(tmp)
+    write(root, "proj-u/PROJECT.md", project("proj-u"))
+    check(p, ws, root, root / "proj-u/x.md", 11, "unassigned", "-", "project-chain")
+    rc, out, _e = run(ws, root, root / "proj-u/x.md", "--json")
+    data = json.loads(out) if rc == 11 else {}
+    expect(p, data.get("class") == "unassigned" and data.get("rung") == "project-chain"
+           and data.get("organization_id") is None and data.get("organization_count") == 2,
+           f"unkeyed project --json: {rc} {out!r}")
+    ws1, root1 = sandbox(tmp / "one", orgs=("org-a",))
+    write(root1, "proj-u/PROJECT.md", project("proj-u"))
+    check(p, ws1, root1, root1 / "proj-u/x.md", 0, "resolved", "org-a", "inert",
           label="control: one organization")
     return p
 

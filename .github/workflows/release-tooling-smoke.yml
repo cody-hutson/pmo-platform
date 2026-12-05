@@ -1132,7 +1132,7 @@ jobs:
         #
         # What rots without it: the resolver is the one answer to "which organization owns
         # this path" for the protection guards. Each arm plants the failure one promise
-        # exists to catch (rung order, the owned_paths-versus-chain conflict, never-neutral
+        # exists to catch (same-path rung order, the owned_paths-versus-chain conflict, never-neutral
         # unassigned, leak-risk by path only, symlink and case-variant spellings) beside a
         # control. Not redundant with --self-test, which tests the rungs as functions on the
         # Ubuntu runner: this suite runs the command, exit codes included, on APFS.
