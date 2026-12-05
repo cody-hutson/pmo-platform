@@ -279,7 +279,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v5.14 | script-guard-refuses-only-what-executes | #8490, #8548, #8326, #8493, #8327 | #9093 | `d8814512bf4612d330ef23132316d9b536fef312` | `v5.14` | VERIFIED | 2026-11-22 |
 | v5.15 | issue-body-is-the-scope-of-record | #7970 | #9201 | `7499df9f74d5089d46f358956efb43104ef5787e` | `v5.15` | VERIFIED | 2026-11-28 |
 | v6.00 | rollups-select-projects-by-portfolio | #8478 | #9246 | `f4ff76ff88e452c6f5f4096a698d9e60b3ffe586` | `v6.00` | VERIFIED | 2026-11-28 |
-| v6.01 | fs-boundary-judges-every-listed-verb-operand | #8547 | #9257 | `4e555029fca1bcf88e321a0b066f70f0a40e38c5` | `v6.01` | DEPLOYED | 2026-11-30 |
+| v6.01 | fs-boundary-judges-every-listed-verb-operand | #8547 | #9257 | `4e555029fca1bcf88e321a0b066f70f0a40e38c5` | `v6.01` | VERIFIED | 2026-11-30 |
 | v6.02 | organization-boundary-founded | #9280, #9281, #9282 | #9331 | `c3ae8aa2aa9fc2bf88df02a2b61771ce2e10a22a` | `v6.02` | VERIFIED | 2026-12-01 |
 | v6.03 | organization-data-adopts-safely | #9283, #9284, #9285 | #9385 | `d4d3a5ff0307664ac0a111af2237613be4bd4b4e` | `v6.03` | VERIFIED | 2026-12-04 |
 
@@ -463,7 +463,21 @@ The day of the week is computed from the date.
 
 The day of the week is computed from the date.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v6.01, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written))
+**Velocity:** planned 8 pts / delivered 8 pts (1.00); files-changed 8; allocation 0/8/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** PARTIAL — the merge, the version claim, the plan stamp and the release-stamped rules-mirror deploy are complete and read back; the hook-bundle refresh that brings the deployed guard to the merged version is owed operator-side (item 4) and is read by Check 79.
+**Outcome:** PARTIAL
+**Outcome rationale:** QC4-06 PARTIALLY-ATTAINED: inside a process-substitution body, a case statement whose subject holds a quoted blank still admits an out-of-root operand, the AC-4 remainder the operator deferred at the Stage 9 GO with #9419 as its successor; the deployed guard byte-equals the merged source, read 2026-12-04.
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 18/18 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.01
+
+**Synthesized at:** 2026-12-04T19:20:24Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.01`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-04T19:09:14Z`
+
+**Surprise:** bash 5 left the guard completion check inert on Linux only, so no macOS gate could show it
+**Would-change:** run a hook completion check on bash 5 before the GREEN slices
+**Watch-for:** a security fix whose deployed guard still equals the pre-release source at close
 
 #### Deployment Log v6.00
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of seven skills, their seven packages and the rules mirror are complete.** Each was read back. Two items are outside this deploy and are owed operator-side (item 4). Paths are repository-relative.
