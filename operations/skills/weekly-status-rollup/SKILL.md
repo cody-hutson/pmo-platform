@@ -198,6 +198,8 @@ the composer stays deterministic and no S6 row is agent-synthesized.
 | **Source-Tier** | `Project` | `Portfolio` | `Portfolio` |
 | **Projects-Affected** | the sourcing project | `{from}` + `{to}` projects | `projects_affected[]` |
 
+With two or more organizations, each `owner_person_id` → Person read in this skill — the Owner column above and the S5 owner in Section 6 item 3 — reads only Person records of the served organization: in a portfolio-level run, the organization `portfolio-writeback-contract.md` § 8.3 derives from the served portfolio (the composer's `Organization:` report line), and in an organization-level run, the answer of § Organization-Level Roll-Up step 1; with zero or one organization nothing is filtered.
+
 `Source-Tier` is the escalation-ladder tier defined by the S6 shell (Team → Project → Program →
 Program-Critical/Sponsor → Portfolio), seeded by each entity's storage tier: a project-scoped RAID
 roll-up starts at `Project` (escalating per its severity), a portfolio-tier dependency/conflict at
