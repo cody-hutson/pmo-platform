@@ -64,8 +64,12 @@ SRC_ALLOWLIST="${HOOK_DIR}/../reference-durability-allowlist.txt"
 SRC_SS="${HOOK_DIR}/block-scope-segregation.sh"
 SRC_HB="${HOOK_DIR}/lib/hosted-body.sh"
 SRC_MR="${HOOK_DIR}/lib/memory-ref-patterns.sh"
+# The tracker parser the scope-segregation hook sources to read its [trackers.<id>] blocks.
+# The hook loads it from its own lib/ with no source-repo fallback, so a layout without it
+# fails closed with LIB-MISSING on every filing verb, before any rule a case names.
+SRC_TC="${HOOK_DIR}/lib/tracker-config.sh"
 
-for req in "$SRC_FRAG" "$SRC_GHPL" "$SRC_DEPLIB" "$SRC_AWK" "$SRC_PATTERNS" "$SRC_PRIM" "$SRC_ALLOWLIST" "$SRC_SS" "$SRC_HB" "$SRC_MR"; do
+for req in "$SRC_FRAG" "$SRC_GHPL" "$SRC_DEPLIB" "$SRC_AWK" "$SRC_PATTERNS" "$SRC_PRIM" "$SRC_ALLOWLIST" "$SRC_SS" "$SRC_HB" "$SRC_MR" "$SRC_TC"; do
   if [ ! -f "$req" ]; then
     echo "FAIL: required source missing: $req" >&2
     echo "Total: 1  PASS: 0  FAIL: 1"
@@ -121,6 +125,7 @@ build_layout() {
     0)     rm -f "$d/../reference-durability-allowlist.txt" ;;
   esac
   cp "$SRC_FRAG" "$SRC_GHPL" "$SRC_SS" "$d/"
+  cp "$SRC_TC" "$d/lib/tracker-config.sh"
   case "$hb" in
     1)        cp "$SRC_HB" "$d/lib/hosted-body.sh" ;;
     awkfalse) /usr/bin/sed 's#^_HB_AWK=/usr/bin/awk$#_HB_AWK=/usr/bin/false#' "$SRC_HB" > "$d/lib/hosted-body.sh" ;;
@@ -198,10 +203,12 @@ assert() {
 
 # assert_ss <desc> <expected_exit> <layout_dir> <json> [stderr_ere] — assert for
 # block-scope-segregation. Its HOME is the suite's own sandbox home, whose operator.toml maps
-# owner/public-repo as scope:public, so a filing there reaches the content scan.
+# owner/public-repo as scope:public, so a filing there reaches the content scan. The tracker
+# parser reads PMO_PLATFORM_CONFIG_ROOT ahead of HOME, so the root is pinned to the same
+# directory: an inherited root would otherwise point the hook at another operator.toml.
 assert_ss() {
   local desc="$1" exp="$2" d="$3" json="$4" must="${5:-}" rc ok=1
-  printf '%s' "$json" | env HOME="$SSHOME" /bin/bash "$d/block-scope-segregation.sh" >/dev/null 2>"$d/_err"; rc=$?
+  printf '%s' "$json" | env HOME="$SSHOME" PMO_PLATFORM_CONFIG_ROOT="$SSHOME/.config/pmo-platform" /bin/bash "$d/block-scope-segregation.sh" >/dev/null 2>"$d/_err"; rc=$?
   [ "$rc" = "$exp" ] || ok=0
   if [ -n "$must" ] && ! /usr/bin/grep -qE -- "$must" "$d/_err"; then ok=0; fi
   if [ "$ok" = 1 ]; then
