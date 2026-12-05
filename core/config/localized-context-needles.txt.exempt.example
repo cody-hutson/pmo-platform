@@ -1,0 +1,6 @@
+# localized-context-needles.txt.exempt — operator-instance; never committed.
+# Copy beside your localized-context-needles.txt, named without ".example".
+# One value per line. A roster name equal to a line here (ignoring ASCII case)
+# is not written to the needle list. It filters roster names only: never an
+# Organization's protection entry, and never a line already in the list.
+# [EXEMPT_VALUE]
