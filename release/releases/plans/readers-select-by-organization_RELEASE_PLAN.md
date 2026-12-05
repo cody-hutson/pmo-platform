@@ -757,6 +757,12 @@ Lint record, from `bash release/tools/verify-release-plan.sh --ciac-lint` on thi
 | DEV-35 | 6 (W3) | **A spoke handed no organization records its stop in the unkeyed run-log.** Collective Review keys a spoke stop to that organization's run-log; a spoke given no organization has no key, so its error record goes where a dispatcher stop goes. Arm `ac2_control_spoke_without_organization` | Collective Review § 4 (#9296 AC-4: each stop appends one record) |
 | DEV-36 | 6 (W3) | **`docs/organizations.md` says a stop is recorded.** The design's paragraph for "Which organization a run serves" gains one sentence: a sweep that keeps a run-log records the stop there, so it reads as an error rather than as a run that never happened | Collective Review § 4 (#9296 AC-4), which wins over the design |
 | DEV-37 | 6 (W3) | **The placement read set is written down (F-5).** c2 § 11 states that file-router's step-3 placement reads every active `PROJECT.md`'s people, ticket-key, systems and terminology sections across organizations, because a file has no organization until it is placed, and that no per-organization inbox exists to remove that read. The read is wider than identity fields, so it is a candidate privacy follow-up for the hub; W3 files nothing | design F-5; the brief's follow-up rule |
+| DEV-38 | 6 (W4) | **Four blocks sit at a section's end, not at the design's anchor.** In delivery-engine, tracker-manager, health-check and project-initiator the design's anchor falls inside a list or between a heading and its body, so the block goes at the end of that section: after Mode D's Output paragraph, at the end of § Lifecycle-State Field Write, at the end of § Inputs and at the end of § Operating Principles. delivery-engine's Mode D bullet and tracker-manager's Owner resolution paragraph each gain one sentence pointing to the block | the charter's surgical-edits guardrail; the design's own placement intent (before the first shared-record read) |
+| DEV-39 | 6 (W4) | **The shared block follows § 8.6's table where the design's draft was shorter.** Step 1 passes `--org` and `--project` in one call when both apply, so a skill that writes into a project has the two judged together; step 2 is the cannot-run rule (count § 8.1's candidates; stop at two or more and hand over the resolver command); step 3 reads `inert` as one organization, because zero organizations exits 10; step 5 lists all five owner-key dispositions other than `ok` as unreadable, where the draft said "no owner key"; and the zero-or-one sentence closes the block | contract § 8.6 and § 8.1; Collective Review R-1 and R-4 |
+| DEV-40 | 6 (W4) | **health-check reports in its run header.** The skill has no `Portfolio:` header line, so its `Organization:` line goes in the run header (§ The run header) and never in the five output sections or a file under `08-Generated/_health-check/` | the skill's own output contract |
+| DEV-41 | 6 (W4) | **The daily-status keyed-run-log table has one row the design did not list.** An absent keyed file with a stale latest record in the unkeyed run-log renders MISSED, because the digest's state 4 renders MISSED whenever no run is newer than the cadence window | `operations/skills/daily-status/references/ambient-sweep-digest.md` § 3, state 4 |
+| DEV-42 | 6 (W4) | **Inventory § 10 is written from the landed waves.** weekly-status-rollup is an in-scope row (HD-9294-F4); the organization-level roll-up and the scheduled fan-out name the owners W2 and W3 landed; health-check's two references sit in its row rather than among the near-misses; the two organization tools cite the lifecycle matrix rows CW-7 and CW-8; and `deploy.sh`'s near-misses are described without line numbers, which move | design D-9 and F-4; the charter's parameterize-over-hardcode guardrail |
+| DEV-43 | 6 (W4) | **`check-selftest-coverage.py` needs a mode.** The brief's bare invocation exits 2 with a usage message, so W4 ran `--reconcile` and `--self-test`, the two modes W3 recorded | the tool's own argument parser |
 
 ## Verification Evidence
 
@@ -826,3 +832,68 @@ Read on `149a942cb`, the W3 head before this file's commit, which changes only t
 - **`verify-release-plan.sh --format=md`:** exit 3. Its two FAILs are #9294 AC-3 and AC-4, rows for W4, whose wave has not run. Every #9296 row is declared-deferred, or reader-graded with limb 1 PASS.
 - **`deploy.sh --check`:** exit 1 with two FAIL lines, `release-body-drift` (published Release bodies) and `count-structure` (six sites, none a W3 path). No check line names a W3 file.
 - **Baseline at W3 close:** `e31cdd9ea..origin/main` holds 7 commits over 7 files, and none of those files is a path this release changes, so no merge of `main` was needed.
+
+### W4 — the readers select by organization
+
+Read on `422608ca7`, the W4 head before this file's commit, which changes only this file. The check-and-mutant table is on the hub's Stage-6 sub-task for the card.
+
+- **Phase A1, re-run on this file's final text:** `claim-version.sh --verify-stamp` OK (a plan-only manifest); `verify-release-plan.sh --ciac-lint` reads 10 declared, 3 clean, 7 declared-deferral, 0 flagged.
+- **Eight skill sessions:** one `pmo-skill-editor` Targeted edit per skill, each with its registry impact read, a coherence pass and the GR and XC regression checks, committed with its audit-trail trailer and its package. The eight skills are ppm-agent, delivery-engine, comms-writer, tracker-manager, project-initiator, health-check, daily-status and weekly-status-rollup.
+- **Text checks, each armed red on a planted copy:** the § 8.6 heading reads 1 (INT-1); "Exit 33 is a stop." reads once in each of the eight skills (CIAC-9); the locator sentence reads once in each of the eight skills and in framework § 12 (CIAC-10); each of the eight cites § 8.6 by heading text; the resolver filename reads once in weekly-status-rollup (AC-12); the block heading reads once, and the five non-`ok` dispositions are listed, in each of the seven; `operator-local` reads 1 in `docs/organizations.md` (AC-3) and `ADR-245` 1 in `people-coverage-graph.md` (AC-4), each with baseline 0. Each of the nine mutants turned its own check RED and no other.
+- **Inventory § 10:** the stated search reads 373 files and 24 hits on this head, ppm-agent a hit and the skill registry not; it reproduces the design's 372 / 23 at `e31cdd9ea`, the difference being the resolver W1 added. The declared-row probe reads 0 for change-management (15 files) and pmo-technical-analyst (4 files), with the ppm-agent control at 1.
+- **Scope:** `operations/skills` changes are exactly the nine files the design names (seven skills, weekly-status-rollup and the daily-status digest). No fixture path changed (control: 378 tracked fixture paths). No line W4 added carries a stamp token.
+- **Suites:** the resolver `--self-test` OK and its suite 59 of 59; the composer `--self-test` rc 0 with `organization-byte-identity` and `single-portfolio-unchanged` on the OK line; the fan-out suite 14 arms, 21 of 21 mutants RED.
+- **Ownership collision:** COLLISIONS 0, RENDERINGS_EXEMPT 5, unchanged by § 10's six-column table.
+- **Package rule:** each skill's package was rebuilt in its own commit; the roster template's `--skills-for-paths` returned comms-writer and ppm-agent, both rebuilt again; the inventory, `people-coverage-graph.md` and `docs/organizations.md` returned no skill. The design's bare all-skills `build-skill-packages.sh` was not run; Check 7's freshness read stands in for it.
+- **Process catalog:** `anchors resolve --check` reads 486 current, moved 0, gone 0, nothing rewritten.
+- **`check-selftest-coverage.py`:** `--reconcile` CLEAN; `--self-test` 63 of 63 (DEV-43).
+- **`verify-release-plan.sh --format=md`, re-run on this file's final text:** exit 0, 12 PASS / 0 FAIL. #9294 AC-3, AC-4 and AC-12 pass limb 1; their reader-graded limbs and the declared-deferred rows are Stage 8's.
+- **`deploy.sh --check`** (run on `422608ca7`, before this file's edits): exit 1 with two FAIL lines, `release-body-drift` (published Release bodies) and `count-structure` (six sites, none a W4 path), the two W3 recorded. Check 6 reads the eight skills OK, Check 7 all 55 rostered packages content-fresh, and Check 14 no broken cross-reference in scope. The DRIFT lines for the eight skills and the roster template name the installed and user-local copies, which `deploy.sh --deploy` syncs after merge; no FAIL or WARN line names a W4 file.
+- **Baseline at W4 close:** `e31cdd9ea..origin/main` holds 7 commits over 7 files, and none of those files is a path this release changes (R3), so no merge of `main` was needed.
+
+## Change Description
+
+Authored by the final Engineering wave per `RELEASE_PROTOCOL.md` § Change Description Protocol, for the whole release: Commit 0, W1, W2, W3 and W4. Distinct from the user-facing release note authored at Stage 13 Close.
+
+### Outcome
+
+With two or more organizations, every platform surface that reads shared records now serves one organization per run and reads only that organization's records. A read-only resolver answers which organization a run serves, by the order ADR-245 sets, and the composer and the resolver read records through the same functions, so they cannot disagree. Seven skills call it once per run, act on its exit code, leave out any record whose owner key is not readable as one of the served organization's, and name the organization in the run summary, never in what a stakeholder receives; weekly-status-rollup takes the served organization from the composer in a portfolio-level run and from the resolver in an organization-level run. The composer adds an organization-level roll-up across every portfolio one organization owns. Scheduled tasks that read organization data fan out to one run per active organization, each keeping its own run-log, and daily-status reads those per-organization run-logs. The operational-artifact inventory lists every shared-record read site, with the search that finds them. With zero or one organization, every surface runs exactly as before.
+
+### Issues resolved
+
+| # | Outcome (one line) | Status |
+|---|---|---|
+| #9293 | The per-run resolver `core/deploy/tools/resolve-run-organization.py` (ten-field answer; exits 0, 10–15, 30–33), contract § 8.6 "The per-run rule for surfaces other than the composer", its citations and registration sites, and the composer's named helpers plus one anchor-rung binding function, with no composer behaviour change; 18 self-test arms and a 59-arm suite | DONE |
+| #9295 | The composer's organization-level roll-up (`--organization`), contract §§ 4, 5, 8.3 and 8.5 and the § 7.6 diagram, weekly-status-rollup's § Organization-Level Roll-Up, the organization-level roll-up decision record, and one named-gap row in the gate-coverage register; two new composer self-test arms, single-portfolio output byte-identical | DONE |
+| #9296 | Per-organization fan-out: `core/standards/agent-handoff-framework.md` § 12 classifies every scheduled task, c2 § 11 and c3 § 12 key their run-logs (and c3 its snapshot) per organization, inventory § 9 lists the tasks, and a 14-arm fan-out suite whose 21 mutants each go RED | DONE |
+| #9294 | Inventory § 10, the shared-record read sites (373 files searched, 24 hits, both arms); the "Which organization this run serves" block in ppm-agent, delivery-engine, comms-writer, tracker-manager, project-initiator, health-check and daily-status; weekly-status-rollup's Person reads; daily-status Inputs 7 and 8 with the digest's keyed-run-log rule; the roster template's reading contract; `people-coverage-graph.md` § 2.2; `docs/organizations.md`; eight packages rebuilt | DONE |
+
+### Key decisions
+
+- **D-CR:** Collective Review approved all four cards; each card's design of record is its Stage-5 design as amended by that record.
+- **D-7:** the roll-up is re-scoped to an organization-level output beside the per-portfolio roll-ups, never replacing them.
+- **HD-9294-F1 and HD-9294-F4:** `core/standards/template-storage.md` and its four package rebuilds leave the write set; weekly-status-rollup joins #9294 as the eighth skill for its Person reads.
+- **HD-9296-F1:** the daily-status reader moves from #9296 to #9294 W4.
+- **HD-9295-Sched:** #9296 consumes #9295's scheduled answer unchanged.
+- **R-1 to R-5:** the locator and the cannot-run rule; one closed organization reads as a union of portfolio runs; § 7.2 stays unscoped by organization (residual R20); a disagreement between a named organization and the project's fails closed with exit 33; the no-Portfolio-record refusal is kept and worded by cause.
+- **HD-R16 and D-Version:** bump class major, provisional `v7.00`, binding at the Stage-12 claim; minor is the operator's override at Stage 9.
+
+### Reversibility
+
+**MODERATE — HIGH confidence.** Revert the release PR's merge commit: the resolver, its suite and the fan-out suite are new files; the contract, framework, c2, c3, inventory and docs sections are additive; the eight skills' text and packages return with the revert and the packages regenerate from the reverted source; the organization-level roll-up decision record is superseded, never deleted; a claimed version tag is retained and recorded. W1's answer shape becomes harder to change once eight skills bind it (R19).
+
+### Downstream impact
+
+- **Enables:** context-surfaces-scope-by-organization and organizations-close-cleanly, through #9293's outbound edges.
+- **Affected surfaces:** `core/standards/portfolio-writeback-contract.md` §§ 4, 5, 7.6, 8.3, 8.5 and 8.6; `core/deploy/tools/compose-portfolio.py`; the resolver and the two suites; `core/standards/agent-handoff-framework.md` § 12; `core/standards/c2-intake-sweep-path-a.md` § 11; `core/standards/c3-external-sync-path-b.md` § 12; `core/specs/operational-artifact-inventory.md` §§ 9 and 10; `docs/organizations.md`; `docs/module-apis.md`; `core/README.md`; `core/disciplines/people-coverage-graph.md`; `operations/templates/people-roster-template.yaml`; the eight skills and their packages.
+- **Stage 7:** the resolver, composer and fan-out suites on the final head; the inventory search re-run against § 10's counts.
+- **Stage 8:** #9294 AC-2 and AC-5 to AC-11 are read per surface (R13: instruction text, no runtime guard); the reader-graded limbs of #9293 AC-4, #9294 AC-3, AC-4 and AC-12, and #9296 AC-1 and AC-8.
+- **Stage 9:** the bump class and its minor override; R20's cross-organization path; new Person records landing unkeyed at two or more organizations (HD-9294-F7).
+- **Stage 12:** the version binds at the atomic claim. The eight skills' frontmatter reads `version: v7.00`, the provisional number: if the claim binds another number, those eight stamps and their packages are corrected before merge. The organization-level roll-up decision record's number is re-checked by `renumber-adr.py --detect`, and the one ADR token in contract § 8.3 resolves at the stamp.
+- **Carried:** the placement read set as a privacy follow-up candidate (DEV-37); the gate-efficacy inconsistency (HD-Drift); the A6.5 playbook gap (HD-A65-Followup); V-PRJ-12 against § 7.2 (HD-A65-VPRJ).
+
+### Cross-references
+
+- Release plan: this file, top section
+- Milestone: `readers-select-by-organization`
+- User-facing release notes: the version-keyed note under `release/releases/notes/`, authored at Stage 13 Close per `release/references/standards/release-notes-standard.md`
