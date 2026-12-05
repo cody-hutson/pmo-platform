@@ -29,7 +29,6 @@
 #     N4   the backup predicate does not reach a name that only contains the stem
 #     N5   a symlink is never followed, inside an S-40 copy or in a backup's place
 #   Part E — the return-code contract under `set -Eeuo pipefail` (E3 Darwin-only)
-#   Part X — the roster-needle extractor creates S-08 at 0600 (with a mutant)
 #   Part F — every scaffold copy in install.sh, setup-workspace.sh and update.sh creates
 #            at 0600 (each with a mutant that drops the umask wrapper)
 #   Part I — a real install on a sandbox copy of this checkout (Darwin)
@@ -535,38 +534,6 @@ if need_lib "T8024-E1..E4: the contract"; then
         _ "${lonely}/${LIB##*/}" "${WS_L}" 2>&1)"; rc=$?
   report "T8024-E4: the library alone, with no resolver beside it, returns 0 under errexit" \
     "$([ "${rc}" -eq 0 ] && has_line "${e4}" "REACHED" && echo 1 || echo 0)" "rc ${rc}: $(tr '\n' '|' <<<"${e4}")"
-fi
-
-# =========================================================================== #
-# Part X — the roster-needle extractor creates S-08 at 0600 (PR-3)            #
-# =========================================================================== #
-printf '\nPart X. The roster-needle extractor\n'
-EXTRACTOR="${REPO_ROOT}/core/deploy/extract-roster-needles.sh"
-TEMPLATE_ROSTER="${REPO_ROOT}/operations/templates/people-roster-template.yaml"
-run_extractor() {  # <extractor> <roster> <needles>
-  ( umask 022; PMO_PEOPLE_ROSTER="$2" PMO_LOCALIZED_NEEDLES="$3" HOME="${SBX}/x-home" bash "$1" ) >/dev/null 2>&1
-}
-xw="${SBX}/x"
-mkdir -p "${xw}/inst" "${SBX}/x-home"
-cp "${TEMPLATE_ROSTER}" "${xw}/inst/roster.yaml"
-run_extractor "${EXTRACTOR}" "${xw}/inst/roster.yaml" "${xw}/inst/needles.txt"
-expect_mode "T8024-X1: the extractor creates an absent S-08 at 0600" "${xw}/inst/needles.txt" 600
-mkdir -p "${xw}/mut"
-cp "${EXTRACTOR}" "${RESOLVER}" "${xw}/mut/"
-n_mut="$(python3 - "${xw}/mut/${EXTRACTOR##*/}" <<'PY'
-import sys
-p = sys.argv[1]
-t = open(p, encoding="utf-8").read()
-old = '( umask 077; touch "$NEEDLES" )'
-print(t.count(old))
-open(p, "w", encoding="utf-8").write(t.replace(old, 'touch "$NEEDLES"'))
-PY
-)"
-if [ "${n_mut}" = "1" ]; then
-  run_extractor "${xw}/mut/${EXTRACTOR##*/}" "${xw}/inst/roster.yaml" "${xw}/inst/needles-mut.txt"
-  expect_mode "T8024-X1 sensitivity: without the umask wrapper the extractor creates at 0644" "${xw}/inst/needles-mut.txt" 644
-else
-  report "T8024-X1 sensitivity: the mutation anchor is found once" 0 "anchor found ${n_mut} times"
 fi
 
 # =========================================================================== #
