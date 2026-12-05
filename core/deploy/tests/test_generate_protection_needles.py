@@ -289,6 +289,7 @@ def build_layouts():
     (FG / ".config" / "pmo-platform").mkdir(parents=True)
     shutil.copy2(HOOKS / "block-scope-segregation.sh", FG_HOOKS / "block-scope-segregation.sh")
     shutil.copy2(HOOKS / "lib" / "dep-resolve.sh", FG_HOOKS / "lib" / "dep-resolve.sh")
+    shutil.copy2(HOOKS / "lib" / "hosted-body.sh", FG_HOOKS / "lib" / "hosted-body.sh")
     shutil.copy2(PATH_LEAK, FG_HOOKS / "path-leak-patterns.sh")
     shutil.copy2(LIB, FG_HOOKS / "lib-instance-path.sh")
     (FG_HOOKS / ".scope-segregation-mode").write_text("enforce", encoding="utf-8")
