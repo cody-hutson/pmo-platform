@@ -71,14 +71,38 @@ RUN ORDER.
   An organization already on disk whose record names the spec's operator Person
   is in place: re-running the same spec plans nothing that is already done.
 
+--migrate-protection (D-7). Moves an existing flat needle list's entries into their
+owning Organization's `protection` through the migration harness. It never writes the
+list, the roster or a Person key: generate-protection-needles.py (loaded by path)
+resolves both files, --workspace-root anchoring them as it anchors the generator, and
+re-creates the list afterwards. Each entry line, numbered as it stands in the file, takes
+the first class that matches: owned (byte-equal to a value in some Organization's
+protection) · roster (byte-equal to a value the generator places) · filtered (equal, by
+ASCII case, to a roster value the generator's filters drop; listed for deletion by hand)
+· refused (the value rule) · matched (equal, by ASCII case, to exactly one chain head's
+organization_name, giving kind name and confidence high, or to an entry under exactly one
+head, giving that entry's kind and confidence) · ambiguous (two or more heads) · unowned.
+--map FILE, JSON {"map_version": 1, "lines": {"<n>": {organization, kind, confidence}}},
+refused inside the platform repository before it is read, moves a matched, ambiguous or
+unowned line as mapped. Each receiving head gets one org-field Change that sets its whole
+protection block: its own entries, then the moved ones. The migration prints
+organizations by ordinal and no value, in every mode: a receiving head is
+`organization <k>`, its 1-based position among the chain heads sorted by
+organization_id, in the report and in the harness's redacted preview, apply, verify and
+rollback (the run's intent records the choice). A refusal names a map line and a fault;
+the mode's own errors print an OS message or a class name. Exit 1 while an unowned or
+ambiguous line remains, or while an employer or client head would have no entry.
+
 EXIT: 0 clean or nothing to do · 1 findings (a harness stop; records left with
 no organization or an owner key that cannot be read, at preview or after a
 verified apply; a failed verify) ·
-2 refused before anything is written (usage, root, spec) · 3 the harness gate
+2 refused before anything is written (usage, root, spec, map, or a read the migration
+needs) · 3 the harness gate
 (no or stale digest, a held lock, an interrupted run).
 
 OPERATOR ACTS. --apply and --rollback ... --apply are operator acts on a live
-projects folder. --verify and --rollback pass through to the harness.
+projects folder, and so is --migrate-protection --apply. --verify and --rollback pass
+through to the harness.
 
 Stdlib only; Python 3.9 floor. Frontmatter is read only through _frontmatter.py.
 """
@@ -139,9 +163,9 @@ class Refusal(Exception):
 _LOADED = {}
 
 
-def _load(name: str, filename: str):
+def _load(name: str, filename: str, folder: Path = TOOLS_DIR):
     if name not in _LOADED:
-        path = TOOLS_DIR / filename
+        path = folder / filename
         spec = importlib.util.spec_from_file_location(name, path)
         if spec is None or spec.loader is None:
             raise Refusal(f"cannot load {filename}")
@@ -172,6 +196,14 @@ def composer():
 
 def walker():
     return _load("_add_organization_stamp_node", "stamp-node-frontmatter.py")
+
+
+def generator():
+    """generate-protection-needles.py, loaded lazily and only by --migrate-protection. Its
+    exceptions are caught through this module object: two by-path copies carry distinct
+    classes."""
+    return _load("_add_organization_generator", "generate-protection-needles.py",
+                 TOOLS_DIR.parent)
 
 
 # --------------------------------------------------------------------------- #
@@ -415,6 +447,18 @@ def render_person(person: dict, created_date: str) -> bytes:
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
+def _render_protection(protection) -> list:
+    """The protection block's entry lines, indented as V1's flat reader and the harness's
+    org-field Change take them: one `  - kind:`, `    value: "..."`, `    confidence:`
+    triple per entry, in the given order. render_organization and --migrate-protection
+    both write through it."""
+    lines = []
+    for entry in protection:
+        lines += [f"  - kind: {entry['kind']}", f"    value: {_q(entry['value'])}",
+                  f"    confidence: {entry['confidence']}"]
+    return lines
+
+
 def render_organization(org: dict, person_id: str, created_date: str) -> bytes:
     oid = org["organization_id"]
     lines = ["---", f"id: {oid}", "entity_type: Organization", "lifecycle_state: active",
@@ -430,9 +474,7 @@ def render_organization(org: dict, person_id: str, created_date: str) -> bytes:
     protection = org.get("protection") or []
     if protection:
         lines.append("protection:")
-        for entry in protection:
-            lines += [f"  - kind: {entry['kind']}", f"    value: {_q(entry['value'])}",
-                      f"    confidence: {entry['confidence']}"]
+        lines += _render_protection(protection)
     else:
         lines.append("protection: []")
     policy = org.get("policy") or {}
@@ -873,6 +915,365 @@ def render_report(run: Run, applying: bool = False) -> str:
 
 
 # --------------------------------------------------------------------------- #
+# --migrate-protection: a flat list's entries into their owners' protection (D-7).
+# --------------------------------------------------------------------------- #
+
+MIGRATE_ACT = "move flat-list entries into protection"
+MIGRATE_REASON = "flat-list entries move into protection"
+MIGRATE_STOP_LINE = ("the plan was refused and nothing was written; its stop text is withheld "
+                     "because it can name a record or a value: preview again, and report a stop "
+                     "that remains together with the plan digest")
+MAP_VERSION = 1
+MAP_ROW_KEYS = ("organization", "kind", "confidence")
+MAPPABLE = ("matched", "ambiguous", "unowned")
+LEFT_NEUTRAL = ("ambiguous", "unowned")
+_LINE_KEY_RE = re.compile(r"^[1-9][0-9]*$")
+_SCOPE_CLASSES = (("supersession cycle", "a supersession cycle"),
+                  ("supersession fork", "a supersession fork"),
+                  ("two or more records carry organization_id", "a duplicate organization_id"))
+
+
+class _ModeRead(Exception):
+    """The OS refused a read the migration needs: printed as the OS's message and what was
+    being read (the flat list, the map or a record), never a path."""
+
+    def __init__(self, what: str, exc: OSError):
+        super().__init__(what)
+        self.what = what
+        self.exc = exc
+
+
+def _read_bytes(what: str, path: Path) -> bytes:
+    try:
+        return Path(path).read_bytes()
+    except OSError as exc:
+        raise _ModeRead(what, exc)
+
+
+def _os_text(exc: OSError) -> str:
+    return os.strerror(exc.errno) if isinstance(exc.errno, int) else type(exc).__name__
+
+
+def _encodes(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _records_refusal(text: str) -> Refusal:
+    """A composer refusal of the Organization records, by its class only: its own text
+    names records."""
+    cls = next((c for needle, c in _SCOPE_CLASSES if needle in text),
+               "a malformed Organization record")
+    return Refusal(f"the Organization records cannot be migrated into: {cls} (the composer's "
+                   f"text is withheld because it names records)")
+
+
+def _entry_ok(entry) -> bool:
+    return (isinstance(entry, dict) and set(entry) == {"kind", "value", "confidence"}
+            and entry["kind"] in PROTECTION_KINDS and entry["confidence"] in CONFIDENCES
+            and not _text_problem("value", entry["value"]))
+
+
+def flat_list_entries(data: bytes, comment_or_blank) -> list:
+    """[(line number, line)] for each line the readers keep: physical 1-based numbers, split
+    on '\\n' only, with comment_or_blank (the generator's own pattern) deciding what is not
+    an entry. Bytes that are not UTF-8 survive as surrogate escapes; classify_line() refuses
+    such a line."""
+    lines = data.decode("utf-8", errors="surrogateescape").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [(n, line) for n, line in enumerate(lines, 1) if not comment_or_blank.match(line)]
+
+
+def classify_line(line: str, *, owned, placed, filtered, names: dict, entries: list,
+                  fold) -> tuple:
+    """(class, head, kind, confidence) for one entry line, by D-7's first match: owned ·
+    roster · filtered · refused · matched · ambiguous · unowned. head, kind and confidence
+    are set for matched only. `names` is {head: organization_name}; `entries` is [(head,
+    kind, value, confidence)] over every record, each in file order; `fold` is the
+    generator's ASCII case fold, used for every case-insensitive comparison."""
+    if line in owned:
+        return ("owned", None, None, None)
+    if line in placed:
+        return ("roster", None, None, None)
+    folded = fold(line)
+    if any(fold(v) == folded for v in filtered):
+        return ("filtered", None, None, None)
+    if _text_problem("value", line) or not _encodes(line):
+        return ("refused", None, None, None)
+    hits = {}
+    for head in sorted(names):
+        if fold(names[head]) == folded:
+            hits[head] = ("name", "high")
+    for head, kind, value, confidence in entries:
+        if head not in hits and fold(value) == folded:
+            hits[head] = (kind, confidence)
+    if len(hits) == 1:
+        head, (kind, confidence) = next(iter(hits.items()))
+        return ("matched", head, kind, confidence)
+    return ("ambiguous" if hits else "unowned", None, None, None)
+
+
+def load_map(path) -> dict:
+    """{line number: {organization, kind, confidence}} from a --map file. The location test
+    runs first: a map inside the platform repository or one of its worktrees is refused
+    before it is read. A refusal names a map line and a fault, never what the map says."""
+    path = Path(path).expanduser()
+    if harness().in_platform_repository(path):
+        raise Refusal("--map is inside the platform repository or one of its worktrees: a map "
+                      "names your organizations, so keep it outside every repository")
+    data = _read_bytes("the map", path)
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except ValueError:
+        raise Refusal("--map is not UTF-8 JSON")
+    if not isinstance(doc, dict) or set(doc) != {"map_version", "lines"}:
+        raise Refusal("--map must be a JSON object with exactly map_version and lines")
+    if type(doc["map_version"]) is not int or doc["map_version"] != MAP_VERSION:
+        raise Refusal(f"--map map_version must be {MAP_VERSION}")
+    if not isinstance(doc["lines"], dict):
+        raise Refusal("--map lines must be an object keyed by line number")
+    rows, problems = {}, []
+    for key, row in doc["lines"].items():
+        if not _LINE_KEY_RE.match(key):
+            problems.append("a --map lines key is not a line number (its text is withheld)")
+            continue
+        if (not isinstance(row, dict) or set(row) != set(MAP_ROW_KEYS)
+                or not all(isinstance(row[k], str) for k in MAP_ROW_KEYS)):
+            problems.append(f"--map row for line {key}: it must carry exactly organization, "
+                            f"kind and confidence, each as text")
+            continue
+        rows[int(key)] = row
+    if problems:
+        raise Refusal("the map is refused: " + "; ".join(problems))
+    return rows
+
+
+def map_problems(rows: dict, classes: dict, head_of: dict) -> list:
+    """The refusals of --map rows against the classified list. Each names its map line and
+    a fault, never an organization id or a value."""
+    out = []
+    for n in sorted(rows):
+        row, where = rows[n], f"--map row for line {n}"
+        if n not in classes:
+            out.append(f"{where}: that line holds no entry")
+            continue
+        if classes[n][0] not in MAPPABLE:
+            out.append(f"{where}: a line classed {classes[n][0]} cannot be mapped (only "
+                       f"{', '.join(MAPPABLE)} lines can)")
+            continue
+        if row["organization"] not in head_of:
+            out.append(f"{where}: its organization names no Organization record")
+        if row["kind"] not in PROTECTION_KINDS:
+            out.append(f"{where}: its kind is not one of {', '.join(PROTECTION_KINDS)}")
+        if row["confidence"] not in CONFIDENCES:
+            out.append(f"{where}: its confidence is not one of {', '.join(CONFIDENCES)}")
+    return out
+
+
+def migration_records(root: Path) -> dict:
+    """What the migration reads from the Organization records, through the composer:
+    {orgs, head_of, names: {head: organization_name}, relationship: {head: relationship},
+    protection: {organization_id: [entry, ...] in file order}, consulted: {rel: sha256}}.
+    A composer refusal is reported by its class only; an OS refusal as a read of a record."""
+    CP = composer()
+    notices = []
+    try:
+        orgs = CP.discover_organization_records(root, notices=notices)
+        head_of = CP.organization_heads(orgs) if orgs else {}
+    except CP.PortfolioScopeError as exc:
+        raise _records_refusal(str(exc))
+    except OSError as exc:
+        raise _ModeRead("a record", exc)
+    if notices:
+        raise _records_refusal("")
+    rec = {"orgs": orgs, "head_of": head_of, "names": {}, "relationship": {},
+           "protection": {}, "consulted": {}}
+    for oid in sorted(orgs):
+        rel = orgs[oid][0]
+        path = root / rel
+        try:
+            rec["consulted"][rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+            scalars, status = read_frontmatter(path)
+            fields = CP.parse_structured_fields(CP._frontmatter_body(path), ("protection",))
+        except OSError as exc:
+            raise _ModeRead("a record", exc)
+        entries = fields.get("protection", [])
+        if status != "ok" or not isinstance(entries, list) or not all(map(_entry_ok, entries)):
+            raise _records_refusal("")
+        rec["protection"][oid] = [{"kind": e["kind"], "value": e["value"],
+                                   "confidence": e["confidence"]} for e in entries]
+        if head_of[oid] == oid:
+            rec["names"][oid] = _scalar(scalars, "organization_name")
+            rec["relationship"][oid] = _scalar(scalars, "relationship")
+    return rec
+
+
+class MigrateRun:
+    def __init__(self):
+        self.plan = None
+        self.labels = {}          # {head record path: "organization <k>"}
+        self.ordinal = {}         # {head: k}
+        self.lines = []           # [(line number, class, receiving head or None)]
+        self.receiving = []       # heads that gain an entry
+        self.missing = []         # ordinals of employer or client heads left with no entry
+
+    @property
+    def left(self) -> list:
+        return [n for n, cls, _h in self.lines if cls in LEFT_NEUTRAL]
+
+    @property
+    def findings(self) -> bool:
+        return bool(self.left or self.missing)
+
+
+def build_migration(root: Path, workspace_root, map_path) -> MigrateRun:
+    """The admitted harness Plan that moves the flat list's matched and mapped lines into
+    their heads' protection, with its report. Writes nothing. Raises Refusal or _ModeRead;
+    the generator's own exceptions pass through to the caller."""
+    H, G = harness(), generator()
+    rows = load_map(map_path) if map_path else {}
+    rec = migration_records(root)
+    inputs = G.migration_inputs(workspace_root, root)
+    lines = flat_list_entries(_read_bytes("the flat list", inputs["list_path"]), G.COMMENT_OR_BLANK)
+    head_of, protection = rec["head_of"], rec["protection"]
+    owned = {e["value"] for oid in protection for e in protection[oid]}
+    entries = [(head_of[oid], e["kind"], e["value"], e["confidence"])
+               for oid in sorted(protection) for e in protection[oid]]
+    classes = {n: classify_line(line, owned=owned, placed=inputs["placed"],
+                                filtered=inputs["filtered"], names=rec["names"],
+                                entries=entries, fold=G.ascii_fold) for n, line in lines}
+    problems = map_problems(rows, classes, head_of)
+    if problems:
+        raise Refusal("the map is refused: " + "; ".join(problems))
+    for n, row in rows.items():
+        classes[n] = ("mapped", head_of[row["organization"]], row["kind"], row["confidence"])
+    run = MigrateRun()
+    heads = sorted(set(head_of.values()))
+    run.ordinal = {h: k for k, h in enumerate(heads, 1)}
+    run.labels = {rec["orgs"][h][0]: f"organization {k}" for h, k in run.ordinal.items()}
+    value_of, appended = dict(lines), {}
+    for n in sorted(classes):
+        cls, head, kind, confidence = classes[n]
+        run.lines.append((n, cls, head))
+        if cls in ("matched", "mapped"):
+            entry = {"kind": kind, "value": value_of[n], "confidence": confidence}
+            if entry not in protection[head] + appended.get(head, []):
+                appended.setdefault(head, []).append(entry)
+    run.receiving = sorted(appended)
+    changes = tuple(H.Change(rec["orgs"][h][0], "set", "protection",
+                             tuple(_render_protection(protection[h] + appended[h])),
+                             "org-field", MIGRATE_REASON) for h in run.receiving)
+    for h in heads:
+        held = sum(len(protection[o]) for o in protection if head_of[o] == h)
+        if rec["relationship"].get(h) in EMPLOYER_OR_CLIENT and not held + len(appended.get(h, [])):
+            run.missing.append(run.ordinal[h])
+    plan = H.Plan(root, H.CREATE_PRODUCER, (H.Act(MIGRATE_ACT, changes),) if changes else (), (),
+                  tuple(sorted(rec["consulted"].items())), ())
+    run.plan = H.admit(plan)
+    return run
+
+
+def render_migration_report(run: MigrateRun, applying: bool = False) -> str:
+    """The migration's own report: line numbers, classes and ordinals, never an organization
+    id, a record path or a value (D-CR-X1)."""
+    out = [f"{PROG} --migrate-protection — "
+           f"{'the plan this run applies' if applying else 'preview (writes nothing)'}",
+           f"organizations: {len(run.ordinal)}, each named by ordinal (organization <k> is the "
+           f"k-th chain head in organization_id order); no organization id, record path or "
+           f"value is printed",
+           f"flat list: {len(run.lines)} entry line(s); this mode never writes it (the "
+           f"generator re-creates it)"]
+    for n, cls, head in run.lines:
+        out.append(f"line {n}: {cls} → organization {run.ordinal[head]}" if head is not None
+                   else f"line {n}: {cls}")
+
+    def numbers(want) -> str:
+        return ", ".join(f"line {n}" for n, cls, _h in run.lines if cls in want)
+
+    moved = numbers(("matched", "mapped"))
+    out.append(f"moving into {len(run.receiving)} organization(s): {moved}" if moved
+               else "nothing to move: no line is matched or mapped")
+    if numbers(("filtered",)):
+        out.append(f"delete by hand (filtered; the generator keeps each in the neutral block "
+                   f"until you do): {numbers(('filtered',))}")
+    if numbers(("refused",)):
+        out.append(f"refused by the value rule (kept in the neutral block): "
+                   f"{numbers(('refused',))}")
+    if run.left:
+        out.append(f"left in the neutral block (unowned or ambiguous; a --map row moves one): "
+                   f"{numbers(LEFT_NEUTRAL)}")
+    for k in run.missing:
+        out.append(f"organization {k}: an employer or client with no protection entry after "
+                   f"this plan; give it one (a --map row, or by hand) before the generator can "
+                   f"write the list")
+    return "\n".join(out)
+
+
+def migrate_main(args, usage) -> int:
+    """--migrate-protection: the report and the redacted preview, then on --apply --plan the
+    redacted apply. Its own errors print an OS message or a class name, exit 2."""
+    def stopped(text: str) -> int:
+        print(f"--migrate-protection stopped: {text}", file=sys.stderr)
+        return EXIT_USAGE
+
+    G = None
+    try:
+        H = harness()
+        root = Path(args.root).expanduser()
+        if not root.is_dir():
+            return usage("--root is not a folder")
+        refusal = H.validate_root(root, "org-field")
+        if refusal:
+            return usage(refusal)
+        G = generator()
+        run = build_migration(root.resolve(), args.workspace_root, args.map)
+        print(render_migration_report(run, applying=args.apply))
+        print(H.preview(run.plan, redact=True, labels=run.labels))
+        if run.plan.stops:
+            print(MIGRATE_STOP_LINE)
+            return EXIT_FINDINGS
+        if not args.apply:
+            return EXIT_FINDINGS if run.findings else EXIT_CLEAN
+        if not args.plan:
+            print("apply refused: --apply needs --plan <digest> from a preview")
+            return EXIT_GATE
+        try:
+            res = H.apply(run.plan, plan_digest=args.plan, redact=True, labels=run.labels)
+        except H.RunInterrupted as exc:
+            print(f"run {exc.run_id} was interrupted (its text is withheld). The lock is left in "
+                  f"place: confirm no run is in progress, delete {CONFIG_DIR}/{H.LOCK_NAME}, then "
+                  f"run --rollback {exc.run_id}.", file=sys.stderr)
+            return EXIT_FINDINGS
+        print("\n".join(res["lines"]))
+        if res["exit"] != EXIT_CLEAN:
+            return res["exit"]
+        if run.findings and res["verified"]:
+            if run.left:
+                print(f"{len(run.left)} line(s) stay in the neutral block; map each with --map "
+                      f"and run again, or leave it there")
+            if run.missing:
+                print(f"{len(run.missing)} employer or client organization(s) still have no "
+                      f"protection entry")
+            return EXIT_FINDINGS
+        return EXIT_CLEAN
+    except Refusal as exc:
+        return usage(str(exc))
+    except _ModeRead as exc:
+        return stopped(f"{_os_text(exc.exc)} reading {exc.what}")
+    except Exception as exc:     # a generator failure carries a class token; all else its class
+        if G is not None and isinstance(exc, G.InputFailure):
+            detail = f" ({exc.detail})" if exc.detail else ""
+            return stopped(f"INPUT-FAILURE class={exc.cls}{detail}")
+        if G is not None and isinstance(exc, G.Refusal):
+            return usage(str(exc))       # the generator's refusals name no id, path or value
+        return stopped(f"{type(exc).__name__} (its text is withheld)")
+
+
+# --------------------------------------------------------------------------- #
 # CLI.
 # --------------------------------------------------------------------------- #
 
@@ -891,6 +1292,7 @@ def _created_date(value: Optional[str]) -> str:
 def main(argv=None) -> int:
     """One action per run; the preview is the default:
       --root PATH --spec FILE [--created-date YYYY-MM-DD] [--apply --plan DIGEST]
+      --root PATH --migrate-protection [--map FILE] [--workspace-root WS] [--apply --plan DIGEST]
       --root PATH --verify RUN_ID
       --root PATH --rollback RUN_ID [--apply --plan DIGEST]
       --self-test"""
@@ -901,12 +1303,20 @@ def main(argv=None) -> int:
     parser.add_argument("--root", help="the projects folder (no default)")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--spec", metavar="FILE")
+    action.add_argument("--migrate-protection", action="store_true",
+                        help="move an existing flat needle list's entries into their owning "
+                             "Organization's protection, through the migration harness")
     action.add_argument("--verify", metavar="RUN_ID")
     action.add_argument("--rollback", metavar="RUN_ID")
     action.add_argument("--self-test", action="store_true")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--plan", metavar="DIGEST")
     parser.add_argument("--created-date", metavar="YYYY-MM-DD")
+    parser.add_argument("--map", metavar="FILE",
+                        help="with --migrate-protection: a map_version 1 line map (JSON)")
+    parser.add_argument("--workspace-root", metavar="WS",
+                        help="with --migrate-protection: anchor the list and the roster to WS, "
+                             "as the generator does")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -918,14 +1328,21 @@ def main(argv=None) -> int:
 
     if args.self_test:
         return _self_test()
-    if not (args.spec or args.verify or args.rollback):
-        return usage("one of --spec, --verify, --rollback or --self-test is required")
+    if not (args.spec or args.migrate_protection or args.verify or args.rollback):
+        return usage("one of --spec, --migrate-protection, --verify, --rollback or --self-test "
+                     "is required")
     if not args.root:
         return usage("--root is required and has no default")
     if args.plan is not None and not args.apply:
         return usage("--plan is given only with --apply")
     if args.plan is not None and not _DIGEST_RE.match(args.plan):
         return usage("--plan takes the 64-hex digest a preview printed")
+    if (args.map or args.workspace_root) and not args.migrate_protection:
+        return usage("--map and --workspace-root are given only with --migrate-protection")
+    if args.migrate_protection:
+        if args.created_date:
+            return usage("--created-date is given only with --spec")
+        return migrate_main(args, usage)
     try:
         H = harness()
         if args.verify or args.rollback:
@@ -1270,6 +1687,71 @@ def _self_test() -> int:
         finally:
             H.API_VERSION = real
         expect(p, harness() is H, "control: the version-1 harness was refused")
+        return p
+
+    @arm("migrate-protection-classes")
+    def _(tmp):
+        """Pure functions only: no path is resolved and no roster, list or record is read."""
+        p = []
+        G = generator()
+        fold = G.ascii_fold
+        block = _render_protection([{"kind": "domain", "value": "first-domain.example",
+                                     "confidence": "fuzzy"}])
+        org = render_organization({"organization_id": "organization-a",
+                                   "organization_name": "Organization A",
+                                   "relationship": "employer",
+                                   "protection": [{"kind": "domain",
+                                                   "value": "first-domain.example",
+                                                   "confidence": "fuzzy"}]},
+                                  "person-a-001", "2026-07-01").decode("utf-8")
+        expect(p, "protection:\n" + "\n".join(block) + "\n" in org
+               and all(line[:1] == " " for line in block),
+               f"render_organization does not write the indented _render_protection block: {block}")
+        names = {"example-client": "Example Client", "organization-a": "Organization A"}
+        entries = [("example-client", "domain", "second-domain.example", "fuzzy"),
+                   ("organization-a", "alias", "Shared Alias", "fuzzy"),
+                   ("example-client", "alias", "shared alias", "high")]
+        kw = dict(owned={"second-domain.example"}, placed={"Person A"}, filtered={"Abcd"},
+                  names=names, entries=entries, fold=fold)
+        cases = (("second-domain.example", ("owned", None)), ("Person A", ("roster", None)),
+                 ("ABCD", ("filtered", None)), ("Padded ", ("refused", None)),
+                 ("a\udcff", ("refused", None)), ("organization a", ("matched", "organization-a")),
+                 ("SECOND-DOMAIN.EXAMPLE", ("matched", "example-client")),
+                 ("SHARED ALIAS", ("ambiguous", None)), ("sample-alias.example", ("unowned", None)))
+        for line, want in cases:
+            got = classify_line(line, **kw)
+            expect(p, got[:2] == want, f"{line!r}: {got[:2]}, not {want}")
+        expect(p, classify_line("organization a", **kw)[2:] == ("name", "high")
+               and classify_line("SECOND-DOMAIN.EXAMPLE", **kw)[2:] == ("domain", "fuzzy"),
+               "a name match is not kind name / high, or an entry match not the entry's own")
+        first = dict(kw, owned={"Person A"}, filtered={"person a"})
+        expect(p, classify_line("Person A", **first)[0] == "owned",
+               "first match: owned does not win over roster and filtered")
+        found = flat_list_entries(b"# comment\nOne\n\n  # indented comment\nTwo\n", G.COMMENT_OR_BLANK)
+        expect(p, found == [(2, "One"), (5, "Two")], f"physical line numbers: {found}")
+        head_of = {"example-client": "example-client", "organization-a": "organization-a"}
+        classes = {1: ("owned", None, None, None), 2: ("unowned", None, None, None)}
+        rows = {1: {"organization": "organization-a", "kind": "name", "confidence": "high"},
+                2: {"organization": "unknown-organization", "kind": "name", "confidence": "high"},
+                3: {"organization": "organization-a", "kind": "name", "confidence": "high"}}
+        got = map_problems(rows, classes, head_of)
+        expect(p, len(got) == 3 and all(f"line {n}" in got[n - 1] for n in (1, 2, 3))
+               and not any("organization-a" in g or "unknown-organization" in g for g in got),
+               f"map refusals do not name their line, or name an organization: {got}")
+        expect(p, not map_problems({2: rows[1]}, classes, head_of),
+               "control: a row mapping an unowned line to a head is refused")
+        run = MigrateRun()
+        run.ordinal = {"example-client": 1, "organization-a": 2}
+        run.lines = [(1, "matched", "organization-a"), (2, "mapped", "example-client"),
+                     (3, "filtered", None), (4, "unowned", None)]
+        run.receiving, run.missing = ["example-client", "organization-a"], [1]
+        report = render_migration_report(run)
+        expect(p, "line 1: matched → organization 2" in report and "line 3" in report,
+               f"control: the report lacks its lines: {report}")
+        expect(p, not any(t in report for t in ("organization-a", "example-client",
+                                                "Organization A", "Example Client")),
+               f"the report names an organization: {report}")
+        expect(p, run.findings, "an unowned line and a missing head are not findings")
         return p
 
     failed = 0

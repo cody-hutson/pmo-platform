@@ -23,6 +23,8 @@ fixture.
   S-1        a roster edit makes the list stale.
   H-1        AC-3 through the commit hook, with an exempted common word.
   U-1        a list whose line 2 predates the roster is upgraded without a backup.
+  M-1        add-organization.py --migrate-protection, then the generator: a moved line is
+             placed in its organization's block and an unowned one stays in neutral.
 
 Hermetic. Fixtures are synthetic (Example Client / example-client, Organization A /
 organization-a, Person A / person-a-001, Person B / person-b-001, Sample, example.org)
@@ -1461,6 +1463,34 @@ def arm_u1():
            and rc2 == 0 and len(backups(ws2)) == 1, f"check={rows(out_c)} apply={rc_a} out: {flat(out_a)}")
 
 
+def arm_m1():
+    """M-1: add-organization.py --migrate-protection, then the generator. A flat-list line
+    matched to an organization's name moves into its record, so the generator places it in
+    that organization's block; an unowned line stays in neutral."""
+    flat_list = "organization a\nsample-alias.example\n"
+    ws = make_ws("m1", two_heads(), list_text=flat_list)
+    root = ws / "projects"
+    migrate = [PY, ADD_ORG_PATH, "--root", root, "--migrate-protection", "--workspace-root", ws]
+    rc_p, out_p, err_p = run(migrate, SBX, env_for(ws))
+    m = re.search(r"^plan digest: ([0-9a-f]{64})$", out_p, re.MULTILINE)
+    rc_a, out_a, err_a = run([*migrate, "--apply", "--plan", m.group(1) if m else "0" * 64],
+                             SBX, env_for(ws))
+    rc_g, out_g, err_g = gen(ws, "--apply")
+    text = read_list(ws)
+    control = make_ws("m1-control", two_heads(), list_text=flat_list)
+    rc_c, _out_c, _err_c = gen(control, "--apply")
+    report("M-1 migrate then generate: the matched line moves into its record and the generator "
+           "places it in that organization's block, the unowned line stays in neutral (the "
+           "migration exits 1 for it); control: generating without the migration leaves the "
+           "line in neutral",
+           rc_p == 1 and m and rc_a == 1 and rc_g == 0
+           and placed_under(text, "organization a") == [hdr(EMPLOYER_ID, "high")]
+           and placed_under(text, "sample-alias.example") == [NEUTRAL_HDR]
+           and rc_c == 0 and placed_under(read_list(control), "organization a") == [NEUTRAL_HDR],
+           f"migrate={rc_p}/{rc_a} gen={rc_g} {flat(err_p + err_a + err_g, 300)} "
+           f"headers={headers(text)}")
+
+
 # --------------------------------------------------------------------------- #
 
 def main():
@@ -1513,6 +1543,7 @@ def main():
         arm_r11()
         arm_h1()
         arm_u1()
+        arm_m1()
     except SuiteError as exc:
         report("fixture", False, str(exc))
     finally:

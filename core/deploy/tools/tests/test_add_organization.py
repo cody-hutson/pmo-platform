@@ -1171,6 +1171,505 @@ def qf02_shared_page_key_unresolved(tmp: Path) -> list:
     return p
 
 
+# --------------------------------------------------------------------------- #
+# --migrate-protection (pm1_*). Every run gets an environment built from nothing (no
+# PMO_* variable, HOME and CLAUDE_WORKSPACE_ROOT inside the arm) and an explicit
+# --workspace-root, so the flat list, the roster and the instance folder all resolve
+# inside the arm's temp workspace. Records are written as render_organization writes
+# them, with indented protection entries. Organization <k> is the k-th id in sorted order.
+# --------------------------------------------------------------------------- #
+
+GENERATOR = TOOLS_DIR.parent / "generate-protection-needles.py"
+PM1_LIST = "localized-context-needles.txt"
+PM1_ROSTER = "people-roster.yaml"
+PM1_A, PM1_A_NAME, PM1_A_FILE = "organization-a", "Organization A", "_config/organization-a.md"
+PM1_C, PM1_C_NAME, PM1_C_FILE = "example-client", "Example Client", "_config/example-client.md"
+PM1_ORD = {oid: k for k, oid in enumerate(sorted((PM1_A, PM1_C)), 1)}
+PM1_OPERATOR = "person-a-001"
+PM1_STOPPED = "--migrate-protection stopped: "
+PM1_HEADER = "migration harness — preview"
+
+
+def pm1_record(oid: str, name: str, relationship: str, protection) -> str:
+    """An Organization record in render_organization's shape; protection is [(kind, value,
+    confidence)], rendered as indented entries, or `protection: []` when empty."""
+    lines = ["---", f"id: {oid}", "entity_type: Organization", "lifecycle_state: active",
+             "content_lifecycle_pattern: Living", "owning_agent: migration harness",
+             "created_date: 2026-07-01", f"organization_id: {oid}", f'organization_name: "{name}"',
+             f"relationship: {relationship}", f"operator_person_id: {PM1_OPERATOR}"]
+    if protection:
+        lines.append("protection:")
+        for kind, value, confidence in protection:
+            lines += [f"  - kind: {kind}", f'    value: "{value}"', f"    confidence: {confidence}"]
+    else:
+        lines.append("protection: []")
+    lines += ["---", f"# Organization record — {oid}", ""]
+    return "\n".join(lines)
+
+
+def pm1_two(a_entries=(("name", PM1_A_NAME, "high"),),
+            c_entries=(("domain", "second-domain.example", "fuzzy"),)) -> dict:
+    return {PM1_A_FILE: pm1_record(PM1_A, PM1_A_NAME, "employer", list(a_entries)),
+            PM1_C_FILE: pm1_record(PM1_C, PM1_C_NAME, "client", list(c_entries))}
+
+
+def pm1_roster(*persons) -> str:
+    """persons: (person_id, [(field, value)]), in the roster template's quoted-map form."""
+    lines = ["people:"]
+    for pid, fields in persons:
+        lines.append(f"  - person_id: {pid}")
+        lines += [f'    {field}: {{ value: "{value}", source: operator, '
+                  f'last_verified: "2026-07-01" }}' for field, value in fields]
+    return "\n".join(lines) + "\n"
+
+
+def pm1_ws(tmp: Path, records: dict, list_lines, roster=None) -> tuple:
+    """(ws, root): <ws>/projects with the records, <ws>/pmo-instance with the flat list
+    and, when given, the roster."""
+    ws = tmp / "ws"
+    root = ws / "projects"
+    (root / "_config").mkdir(parents=True)
+    for rel, text in records.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+    inst = ws / "pmo-instance"
+    inst.mkdir()
+    (inst / PM1_LIST).write_text("".join(f"{line}\n" for line in list_lines), encoding="utf-8")
+    if roster is not None:
+        (inst / PM1_ROSTER).write_text(roster, encoding="utf-8")
+    return ws.resolve(), root.resolve()
+
+
+def pm1_env(ws: Path) -> dict:
+    return {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(ws),
+            "CLAUDE_WORKSPACE_ROOT": str(ws), "LANG": "en_US.UTF-8", "TMPDIR": str(ws.parent),
+            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def pm1_run(ws: Path, root: Path, *args, migrate=True) -> tuple:
+    """(exit, stdout, stderr) of the tool under pm1_env(); --migrate-protection and
+    --workspace-root are added unless migrate=False (the --verify and --rollback
+    pass-throughs)."""
+    extra = ["--migrate-protection", "--workspace-root", str(ws)] if migrate else []
+    proc = subprocess.run([sys.executable, str(TOOL), "--root", str(root), *extra, *args],
+                          capture_output=True, text=True, env=pm1_env(ws), cwd=str(ws),
+                          timeout=300)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def pm1_apply(ws: Path, root: Path, *args) -> tuple:
+    """(preview exit, preview output, apply exit, apply output, run id); outputs are
+    stdout + stderr."""
+    rc, out, err = pm1_run(ws, root, *args)
+    m = DIGEST.search(out)
+    if not m:
+        return rc, out + err, None, "", None
+    arc, aout, aerr = pm1_run(ws, root, *args, "--apply", "--plan", m.group(1))
+    rid = RUN_ID.search(aout)
+    return rc, out + err, arc, aout + aerr, rid.group(1) if rid else None
+
+
+def pm1_entries(root: Path, rel: str) -> list:
+    """[(kind, value, confidence)] of a record's protection block, by this suite's own
+    reading of the indented entry shape."""
+    front = (root / rel).read_text(encoding="utf-8").split("\n---\n", 1)[0]
+    out, on, cur = [], False, {}
+    for line in front.split("\n"):
+        if line.startswith("protection:"):
+            on = True
+            continue
+        if on and line[:1] not in (" ", "-"):
+            on = False
+        m = re.match(r'^\s*-?\s*(kind|value|confidence): "?(.*?)"?$', line) if on else None
+        if m:
+            cur[m.group(1)] = m.group(2)
+            if m.group(1) == "confidence":
+                out.append((cur.get("kind"), cur.get("value"), cur.get("confidence")))
+                cur = {}
+    return out
+
+
+def pm1_values(root: Path, rel: str) -> list:
+    return [value for _k, value, _c in pm1_entries(root, rel)]
+
+
+def pm1_report(out: str) -> str:
+    """The mode's own report: what precedes the harness preview's first line."""
+    return out.split(PM1_HEADER, 1)[0]
+
+
+def pm1_map(base: Path, rows: dict, version=1, name="map.json") -> Path:
+    path = base / name
+    path.write_text(json.dumps({"map_version": version, "lines": rows}, indent=1), encoding="utf-8")
+    return path
+
+
+def pm1_row(oid: str, kind: str = "alias", confidence: str = "fuzzy") -> dict:
+    return {"organization": oid, "kind": kind, "confidence": confidence}
+
+
+def pm1_shas(root: Path) -> dict:
+    return {rel: hashlib.sha256((root / rel).read_bytes()).hexdigest()
+            for rel in (PM1_A_FILE, PM1_C_FILE)}
+
+
+# The classes fixture: one line per D-7 class, numbered as it stands in the file.
+PM1_CLASS_LIST = ["# a hand comment, not an entry",    # 1
+                  PM1_A_NAME,                          # 2 owned
+                  "Person B",                          # 3 roster (two heads, no key: neutral)
+                  "abcd",                              # 4 filtered (the floor, by ASCII case)
+                  "Padded Sample ",                    # 5 refused (padded)
+                  "organization a",                    # 6 matched by name
+                  "SECOND-DOMAIN.EXAMPLE",             # 7 matched by an entry
+                  "Shared Alias",                      # 8 ambiguous
+                  "sample-alias.example"]              # 9 unowned
+PM1_CLASS_WANT = {2: "owned", 3: "roster", 4: "filtered", 5: "refused",
+                  6: f"matched → organization {PM1_ORD[PM1_A]}",
+                  7: f"matched → organization {PM1_ORD[PM1_C]}", 8: "ambiguous", 9: "unowned"}
+
+
+def pm1_classes_ws(tmp: Path) -> tuple:
+    records = pm1_two(a_entries=(("name", PM1_A_NAME, "high"), ("alias", "shared alias", "fuzzy")),
+                      c_entries=(("domain", "second-domain.example", "fuzzy"),
+                                 ("alias", "SHARED ALIAS", "high")))
+    roster = pm1_roster(("person-b-001", [("preferred_name", "Person B"),
+                                          ("name_spelling", "Abcd")]))
+    return pm1_ws(tmp, records, PM1_CLASS_LIST, roster)
+
+
+@arm
+def pm1_preview_classes(tmp: Path) -> list:
+    """Each D-7 class, first match winning, reported as `line <n>: <class>` by physical line
+    number; a matched line names its receiving head by ordinal only, and the report names no
+    organization id and no list value (W3-X1). Unowned and ambiguous lines give exit 1."""
+    p = []
+    ws, root = pm1_classes_ws(tmp)
+    before = tree_hash(root)
+    rc, out, err = pm1_run(ws, root)
+    expect(p, rc == 1, f"a preview with unowned and ambiguous lines exits {rc}, not 1: {err[-300:]}")
+    lines = out.splitlines()
+    for n, want in PM1_CLASS_WANT.items():
+        expect(p, f"line {n}: {want}" in lines, f"line {n} is not reported as {want!r}")
+    expect(p, not any(x.startswith("line 1:") for x in lines), "the comment line is classed")
+    report = pm1_report(out)
+    expect(p, f"line 6: matched → organization {PM1_ORD[PM1_A]}" in report.splitlines(),
+           f"control: the report does not name the matched line by ordinal: {report[-400:]}")
+    named = [t for t in (PM1_A, PM1_C, *[v for v in PM1_CLASS_LIST[1:]]) if t in report]
+    expect(p, not named, f"the report names {named}")
+    expect(p, tree_hash(root) == before, "a preview changed the tree")
+    return p
+
+
+@arm
+def pm1_apply_moves_bytes(tmp: Path) -> list:
+    """--apply --plan moves each matched line's own bytes into its head's protection: a name
+    match as kind name / high, an entry match with that entry's kind and confidence, after
+    the head's own entries."""
+    p = []
+    ws, root = pm1_ws(tmp, pm1_two(), ["organization a", "SECOND-DOMAIN.EXAMPLE"])
+    expect(p, "organization a" not in pm1_values(root, PM1_A_FILE)
+           and "SECOND-DOMAIN.EXAMPLE" not in pm1_values(root, PM1_C_FILE),
+           "control: a record holds a moved value before the apply")
+    rc, out, arc, aout, rid = pm1_apply(ws, root)
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {out[-300:]} {aout[-300:]}")
+    expect(p, pm1_entries(root, PM1_A_FILE) == [("name", PM1_A_NAME, "high"),
+                                                 ("name", "organization a", "high")],
+           f"{PM1_A_FILE}: {pm1_entries(root, PM1_A_FILE)}")
+    expect(p, pm1_entries(root, PM1_C_FILE) == [("domain", "second-domain.example", "fuzzy"),
+                                                 ("domain", "SECOND-DOMAIN.EXAMPLE", "fuzzy")],
+           f"{PM1_C_FILE}: {pm1_entries(root, PM1_C_FILE)}")
+    expect(p, any(e.get("producer") == PRODUCER for e in journal(root)),
+           "the journal does not record the tool as the producer")
+    return p
+
+
+@arm
+def pm1_verify_and_rollback(tmp: Path) -> list:
+    """The run verifies through the --verify pass-through, and --rollback puts both records
+    back byte for byte."""
+    p = []
+    ws, root = pm1_ws(tmp, pm1_two(), ["organization a", "SECOND-DOMAIN.EXAMPLE"])
+    before = pm1_shas(root)
+    rc, out, arc, aout, rid = pm1_apply(ws, root)
+    expect(p, arc == 0 and rid and pm1_shas(root) != before,
+           f"control: the apply changed nothing ({arc}): {aout[-300:]}")
+    if not rid:
+        return p
+    vrc, vout, verr = pm1_run(ws, root, "--verify", rid, migrate=False)
+    expect(p, vrc == 0 and "planned 2 = touched 2" in vout, f"--verify {vrc}: {vout[-300:]} {verr[-200:]}")
+    brc, bout, berr = pm1_run(ws, root, "--rollback", rid, migrate=False)
+    m = DIGEST.search(bout)
+    expect(p, brc == 0 and m, f"--rollback preview {brc}: {bout[-300:]}")
+    if m:
+        rrc, rout, rerr = pm1_run(ws, root, "--rollback", rid, "--apply", "--plan", m.group(1),
+                                  migrate=False)
+        expect(p, rrc == 0, f"--rollback --apply {rrc}: {rout[-300:]} {rerr[-200:]}")
+    expect(p, pm1_shas(root) == before, "the rollback does not restore both records' bytes")
+    return p
+
+
+@arm
+def pm1_list_untouched(tmp: Path) -> list:
+    """The mode never writes the flat list: its bytes are the same after the preview and the
+    apply, and no backup or other file appears beside it."""
+    p = []
+    ws, root = pm1_ws(tmp, pm1_two(), ["organization a", "sample-alias.example"])
+    lst = ws / "pmo-instance" / PM1_LIST
+    data, names = lst.read_bytes(), sorted(x.name for x in lst.parent.iterdir())
+    records = pm1_shas(root)
+    rc, out, arc, aout, rid = pm1_apply(ws, root)
+    expect(p, rid and pm1_shas(root) != records, f"control: nothing was applied ({arc}): {aout[-300:]}")
+    expect(p, lst.read_bytes() == data, "the flat list's bytes changed")
+    expect(p, sorted(x.name for x in lst.parent.iterdir()) == names,
+           f"a file appeared beside the list: {sorted(x.name for x in lst.parent.iterdir())}")
+    return p
+
+
+@arm
+def pm1_unowned_kept_named(tmp: Path) -> list:
+    """An unowned line is reported by its line number, stays in the list and in no record,
+    and keeps the exit at 1 at preview and after a verified apply."""
+    p = []
+    ws, root = pm1_ws(tmp, pm1_two(), ["sample-alias.example", "organization a"])
+    rc, out, arc, aout, rid = pm1_apply(ws, root)
+    expect(p, rc == 1 and arc == 1 and rid, f"preview {rc}, apply {arc}: {aout[-300:]}")
+    expect(p, "line 1: unowned" in out.splitlines()
+           and any(x.startswith("left in the neutral block") and x.endswith(": line 1")
+                   for x in out.splitlines()),
+           f"the unowned line is not named by its number: {pm1_report(out)[-400:]}")
+    expect(p, "1 line(s) stay in the neutral block" in aout, f"the apply does not report it: {aout[-300:]}")
+    expect(p, "sample-alias.example" not in pm1_values(root, PM1_A_FILE) + pm1_values(root, PM1_C_FILE),
+           "the unowned value was moved")
+    expect(p, "sample-alias.example\n" in (ws / "pmo-instance" / PM1_LIST).read_text(encoding="utf-8"),
+           "the unowned line left the list")
+    expect(p, "organization a" in pm1_values(root, PM1_A_FILE),
+           "control: the matched line in the same run did not move")
+    return p
+
+
+@arm
+def pm1_map_assigns(tmp: Path) -> list:
+    """A --map row moves an unowned and an ambiguous line as mapped, with the row's kind and
+    confidence, and reports each as `mapped → organization <k>`."""
+    p = []
+    records = pm1_two(a_entries=(("name", PM1_A_NAME, "high"), ("alias", "shared alias", "fuzzy")),
+                      c_entries=(("domain", "second-domain.example", "fuzzy"),
+                                 ("alias", "SHARED ALIAS", "high")))
+    ws, root = pm1_ws(tmp, records, ["sample-alias.example", "Shared Alias"])
+    rc, out, _e = pm1_run(ws, root)
+    expect(p, rc == 1 and "line 1: unowned" in out and "line 2: ambiguous" in out,
+           f"control: without the map the lines are not unowned and ambiguous: {out[-300:]}")
+    mp = pm1_map(tmp, {"1": pm1_row(PM1_C, "alias", "high"), "2": pm1_row(PM1_A, "alias", "fuzzy")})
+    rc, out, arc, aout, rid = pm1_apply(ws, root, "--map", str(mp))
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {out[-300:]} {aout[-300:]}")
+    expect(p, f"line 1: mapped → organization {PM1_ORD[PM1_C]}" in out.splitlines()
+           and f"line 2: mapped → organization {PM1_ORD[PM1_A]}" in out.splitlines(),
+           f"the mapped lines are not reported by ordinal: {pm1_report(out)[-400:]}")
+    expect(p, ("alias", "sample-alias.example", "high") in pm1_entries(root, PM1_C_FILE)
+           and ("alias", "Shared Alias", "fuzzy") in pm1_entries(root, PM1_A_FILE),
+           f"the mapped entries: {pm1_entries(root, PM1_A_FILE)} {pm1_entries(root, PM1_C_FILE)}")
+    return p
+
+
+@arm
+def pm1_map_refusals(tmp: Path) -> list:
+    """A map row for a line classed other than matched, ambiguous or unowned, for a line
+    with no entry, with a kind, confidence or organization out of range, or a map of another
+    version, is refused (exit 2) naming its map line, and nothing is written. A row naming
+    `unknown-organization` is refused without the output naming it (W3-X1)."""
+    p = []
+    ws, root = pm1_ws(tmp, pm1_two(), ["# a comment", PM1_A_NAME, "sample-alias.example"])
+    before = tree_hash(root)
+    cases = (({"2": pm1_row(PM1_A)}, "line 2: a line classed owned cannot be mapped"),
+             ({"1": pm1_row(PM1_A)}, "line 1: that line holds no entry"),
+             ({"9": pm1_row(PM1_A)}, "line 9: that line holds no entry"),
+             ({"3": pm1_row(PM1_A, "nickname")}, "line 3: its kind is not one of"),
+             ({"3": pm1_row(PM1_A, "alias", "certain")}, "line 3: its confidence is not one of"),
+             ({"3": {"organization": PM1_A}}, "line 3: it must carry exactly"),
+             ({"x3": pm1_row(PM1_A)}, "is not a line number"))
+    for i, (rows, want) in enumerate(cases):
+        rc, out, err = pm1_run(ws, root, "--map", str(pm1_map(tmp, rows, name=f"m{i}.json")))
+        expect(p, rc == 2 and want in err, f"{rows}: exit {rc}, wanted {want!r}: {err[-300:]}")
+    rc, out, err = pm1_run(ws, root, "--map", str(pm1_map(tmp, {"3": pm1_row(PM1_A)}, version=2,
+                                                          name="v2.json")))
+    expect(p, rc == 2 and "map_version must be 1" in err, f"map_version 2: exit {rc}: {err[-300:]}")
+    unknown = pm1_map(tmp, {"3": pm1_row("unknown-organization")}, name="unknown.json")
+    rc, out, err = pm1_run(ws, root, "--map", str(unknown))
+    expect(p, rc == 2 and "--map row for line 3: its organization names no Organization record" in err,
+           f"an unknown organization: exit {rc}: {err[-300:]}")
+    expect(p, "unknown-organization" not in out + err, "the refusal names the unknown organization")
+    expect(p, "unknown-organization" in unknown.read_text(encoding="utf-8"),
+           "control: the map file does not carry the unknown organization")
+    expect(p, tree_hash(root) == before, "a refused map changed the tree")
+    rc, out, err = pm1_run(ws, root, "--map", str(pm1_map(tmp, {"3": pm1_row(PM1_A)}, name="ok.json")))
+    expect(p, rc == 0, f"control: a valid map is refused: exit {rc}: {err[-300:]}")
+    return p
+
+
+@arm
+def pm1_map_in_repo_refused(tmp: Path) -> list:
+    """A --map inside the platform repository is refused before it is read; the same rows
+    at a temp path are accepted."""
+    p = []
+    ws, root = pm1_ws(tmp, pm1_two(), ["sample-alias.example"])
+    before = tree_hash(root)
+    rc, out, err = pm1_run(ws, root, "--map", str(Path(__file__).resolve()))
+    expect(p, rc == 2 and "--map is inside the platform repository" in err,
+           f"a map in the checkout: exit {rc}: {err[-300:]}")
+    expect(p, tree_hash(root) == before, "a refused map changed the tree")
+    rc, out, err = pm1_run(ws, root, "--map", str(pm1_map(tmp, {"1": pm1_row(PM1_C)})))
+    expect(p, rc == 0, f"control: a temp map is refused: exit {rc}: {err[-300:]}")
+    return p
+
+
+@arm
+def pm1_missing_head_finding(tmp: Path) -> list:
+    """A client head with no protection entry after the plan is reported by ordinal and
+    keeps the exit at 1; a map row that gives it an entry clears the finding."""
+    p = []
+    ws, root = pm1_ws(tmp, pm1_two(c_entries=()), ["sample-alias.example"])
+    k = PM1_ORD[PM1_C]
+    rc, out, err = pm1_run(ws, root)
+    want = f"organization {k}: an employer or client with no protection entry after this plan"
+    expect(p, rc == 1 and any(x.startswith(want) for x in out.splitlines()),
+           f"the empty client head is not reported (exit {rc}): {pm1_report(out)[-400:]}")
+    rc, out, arc, aout, rid = pm1_apply(ws, root, "--map", str(pm1_map(tmp, {"1": pm1_row(PM1_C)})))
+    expect(p, rc == 0 and arc == 0 and not any(x.startswith(want) for x in out.splitlines()),
+           f"control: a mapped entry does not clear the finding ({rc}, {arc}): {out[-300:]}")
+    expect(p, pm1_values(root, PM1_C_FILE) == ["sample-alias.example"],
+           f"{PM1_C_FILE}: {pm1_entries(root, PM1_C_FILE)}")
+    return p
+
+
+@arm
+def pm1_digest_pins_list(tmp: Path) -> list:
+    """A list edit that changes a moved value between the preview and the apply makes
+    --apply --plan <old digest> refused (exit 3); a fresh preview's digest applies."""
+    p = []
+    ws, root = pm1_ws(tmp, pm1_two(), ["organization a"])
+    before = tree_hash(root)
+    rc, out, _e = pm1_run(ws, root)
+    m = DIGEST.search(out)
+    expect(p, rc == 0 and m, f"preview {rc}: {out[-300:]}")
+    if not m:
+        return p
+    (ws / "pmo-instance" / PM1_LIST).write_text("ORGANIZATION A\n", encoding="utf-8")
+    arc, aout, aerr = pm1_run(ws, root, "--apply", "--plan", m.group(1))
+    expect(p, arc == 3 and "digest does not match" in aout + aerr, f"a stale digest: exit {arc}: {aout[-300:]}")
+    expect(p, tree_hash(root) == before, "a stale digest wrote")
+    rc, out, arc, aout, rid = pm1_apply(ws, root)
+    expect(p, arc == 0 and "ORGANIZATION A" in pm1_values(root, PM1_A_FILE),
+           f"control: a fresh digest does not apply ({arc}): {aout[-300:]}")
+    return p
+
+
+@arm
+def pm1_filtered_rows_listed(tmp: Path) -> list:
+    """A line byte-equal to a four-character roster value and one byte-equal to a value of
+    the operator Person are classed filtered, listed for deletion by line number, moved
+    nowhere, and kept in the neutral block by the generator that runs after the migration."""
+    p = []
+    roster = pm1_roster((PM1_OPERATOR, [("preferred_name", "Person A")]),
+                        ("person-b-001", [("preferred_name", "Person B"), ("name_spelling", "Abcd")]))
+    ws, root = pm1_ws(tmp, pm1_two(), ["Abcd", "Person A", "organization a"], roster)
+    rc, out, arc, aout, rid = pm1_apply(ws, root)
+    expect(p, rc == 0 and arc == 0 and rid, f"preview {rc}, apply {arc}: {out[-300:]} {aout[-300:]}")
+    lines = out.splitlines()
+    expect(p, "line 1: filtered" in lines and "line 2: filtered" in lines,
+           f"the two lines are not filtered: {pm1_report(out)[-400:]}")
+    expect(p, any(x.startswith("delete by hand") and x.endswith(": line 1, line 2") for x in lines),
+           f"the filtered lines are not listed for deletion: {pm1_report(out)[-400:]}")
+    moved = pm1_values(root, PM1_A_FILE) + pm1_values(root, PM1_C_FILE)
+    expect(p, "Abcd" not in moved and "Person A" not in moved and "organization a" in moved,
+           f"moved: {moved}")
+    proc = subprocess.run([sys.executable, str(GENERATOR), "--apply", "--workspace-root", str(ws)],
+                          capture_output=True, text=True, env=pm1_env(ws), cwd=str(ws), timeout=300)
+    text = (ws / "pmo-instance" / PM1_LIST).read_text(encoding="utf-8")
+    neutral = text.split("# protection: organization=neutral confidence=high\n", 1)
+    expect(p, proc.returncode == 0 and len(neutral) == 2
+           and {"Abcd", "Person A"} <= set(neutral[1].split("\n")),
+           f"the generator does not keep both in neutral ({proc.returncode}): {proc.stderr[-200:]}")
+    return p
+
+
+PM1_EIGHT = (PM1_A, PM1_C, PM1_A_NAME, PM1_C_NAME, "sample-alias.example",
+             "first-domain.example", "second-domain.example", "_config/")
+_PM1_PER_HEAD = re.compile(r"^  organization [12]  set protection: [1-9][0-9]* line\(s\) withheld",
+                           re.MULTILINE)
+
+
+@arm
+def pm1_preview_redacted(tmp: Path) -> list:
+    """The migration's output is redacted in every mode (W3-DR4, D-CR-X1): the preview, the
+    apply, and --verify and --rollback for its run name no organization id, value or record
+    path, and print each head as `organization <k>`. An OS refusal of the map or the flat list
+    prints the fixed stopped line, exit 2, and names nothing either."""
+    p = []
+    records = pm1_two(a_entries=(("domain", "first-domain.example", "fuzzy"),))
+    ws, root = pm1_ws(tmp, records, [PM1_A_NAME, "sample-alias.example"])
+    mp = pm1_map(tmp, {"2": pm1_row(PM1_C)})
+
+    def clean(name: str, text: str) -> None:
+        named = [t for t in PM1_EIGHT if t in text]
+        expect(p, not named and "Traceback" not in text, f"{name} names {named}: {text[-300:]}")
+
+    before = pm1_shas(root)
+    expect(p, PM1_A_NAME not in pm1_values(root, PM1_A_FILE)
+           and "sample-alias.example" not in pm1_values(root, PM1_C_FILE),
+           "control: a block holds a moved value before the apply")
+    rc, out, err = pm1_run(ws, root, "--map", str(mp))
+    clean("the preview", out + err)
+    expect(p, rc == 0 and len(set(_PM1_PER_HEAD.findall(out))) == 2
+           and re.search(r"^plan digest: [0-9a-f]{64}$", out, re.MULTILINE),
+           f"the preview lacks its per-head or digest line (exit {rc}): {out[-400:]}")
+    m = DIGEST.search(out)
+    if not m:
+        return p
+    arc, aout, aerr = pm1_run(ws, root, "--map", str(mp), "--apply", "--plan", m.group(1))
+    clean("--apply --plan", aout + aerr)
+    rid = RUN_ID.search(aout)
+    expect(p, arc == 0 and rid, f"--apply --plan exits {arc}: {aout[-300:]}")
+    expect(p, PM1_A_NAME in pm1_values(root, PM1_A_FILE)
+           and "sample-alias.example" in pm1_values(root, PM1_C_FILE),
+           "control: after the apply the blocks do not hold the moved values")
+    if not rid:
+        return p
+    rb = None
+    for name, args in (("--verify", ("--verify", rid.group(1))),
+                       ("--rollback", ("--rollback", rid.group(1)))):
+        xrc, xout, xerr = pm1_run(ws, root, *args, migrate=False)
+        clean(name, xout + xerr)
+        expect(p, xrc == 0, f"{name} exits {xrc}: {xout[-300:]}")
+        if name == "--rollback":
+            for k in (1, 2):
+                expect(p, f"  organization {k}  restore from its copy" in xout.splitlines(),
+                       f"the rollback preview lacks organization {k}: {xout[-400:]}")
+            rb = DIGEST.search(xout)
+    if rb:
+        xrc, xout, xerr = pm1_run(ws, root, "--rollback", rid.group(1), "--apply", "--plan",
+                                  rb.group(1), migrate=False)
+        clean("--rollback --apply --plan", xout + xerr)
+        expect(p, xrc == 0, f"--rollback --apply exits {xrc}: {xout[-300:]}")
+    expect(p, pm1_shas(root) == before, "control: after the rollback the blocks are not as before")
+    # The hub's pair: an unreadable map, and separately an unreadable flat list.
+    for what, path in (("the map", mp), ("the flat list", ws / "pmo-instance" / PM1_LIST)):
+        mode = stat.S_IMODE(path.stat().st_mode)
+        os.chmod(path, 0)
+        try:
+            bites = unreadable(path)
+            src, sout, serr = pm1_run(ws, root, "--map", str(mp))
+        finally:
+            os.chmod(path, mode)
+        expect(p, bites, f"the mode-000 plant on {what} does not bite here (root?)")
+        expect(p, src == 2 and f"{PM1_STOPPED}Permission denied reading {what}" in serr.splitlines(),
+               f"an unreadable {what}: exit {src}: {serr[-300:]}")
+        clean(f"an unreadable {what}", sout + serr)
+        crc, cout, cerr = pm1_run(ws, root, "--map", str(mp))
+        expect(p, crc == 0, f"control: with {what} readable the preview exits {crc}: {cerr[-300:]}")
+    return p
+
+
 def main() -> int:
     failed = 0
     for fn in ARMS:
