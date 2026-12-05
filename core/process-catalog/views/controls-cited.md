@@ -13,7 +13,7 @@ For each control in the register, the pages that cite it and where: on an activi
 
 | Universe | Controls cited |
 |---|---|
-| Engineering harness | 125 |
+| Engineering harness | 126 |
 
 ## Engineering harness
 
@@ -35,7 +35,7 @@ For each control in the register, the pages that cite it and where: on an activi
 | C-110 | code-off | [verify-session-setup](../engineering-harness/verify-session-setup.md) ([verify-session-config](../engineering-harness/verify-session-config.md)) |
 | C-111 | code-off | [observe-platform](../engineering-harness/observe-platform.md) ([run-session-retro](../engineering-harness/run-session-retro.md)) · [run-session-retro](../engineering-harness/run-session-retro.md) ([trigger-session-retro](../engineering-harness/trigger-session-retro.md)) · [trigger-session-retro](../engineering-harness/trigger-session-retro.md) (register-stop-hook) |
 
-### deploy-check — 83 controls
+### deploy-check — 84 controls
 
 | Control | Class | Cited by: page (steps, or the Applies-to entries) |
 |---|---|---|
@@ -122,6 +122,7 @@ For each control in the register, the pages that cite it and where: on an activi
 | C-199 | code-enforce (map-closure arm) / code-warn (byte-parity arm) | [update-platform](../engineering-harness/update-platform.md) ([refresh-hook-bundle](../engineering-harness/refresh-hook-bundle.md)) · [check-control-layer-registries](../engineering-harness/check-control-layer-registries.md) (verify-hook-tier-publish-parity) |
 | C-200 | code-warn | [run-platform-health-check](../engineering-harness/run-platform-health-check.md) ([run-check-suite](../engineering-harness/run-check-suite.md)) · [run-check-suite](../engineering-harness/run-check-suite.md) (every activity) · [check-corpus-conventions](../engineering-harness/check-corpus-conventions.md) (verify-pack-content-completeness) |
 | C-201 | code-enforce | [check-public-surface-hygiene](../engineering-harness/check-public-surface-hygiene.md) (verify-tool-exec-mode) |
+| C-461 | code-warn | [check-workspace-config-surfaces](../engineering-harness/check-workspace-config-surfaces.md) (verify-tracker-organization-policy) |
 
 ### ci-job — 22 controls
 

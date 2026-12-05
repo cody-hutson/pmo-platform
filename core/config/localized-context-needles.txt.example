@@ -13,47 +13,48 @@
 #   operator-instance file.
 #
 # How it is used:
-#   This is the .example TEMPLATE (tracked, public-safe, ZERO real names).
-#   install.sh / update.sh / setup-workspace.sh copy it to the operator-instance
-#   dir as `localized-context-needles.txt` ONLY IF that file does not yet exist
-#   (create-once — your real list is never overwritten on update). The resolved
-#   path is owned by core/deploy/lib-instance-path.sh (pmo_localized_needles);
-#   default <instance-dir>/localized-context-needles.txt, override via
-#   PMO_LOCALIZED_NEEDLES.
+#   This is the .example TEMPLATE (tracked, public-safe, ZERO real names). It is
+#   never copied. The real list is written only by
+#   core/deploy/generate-protection-needles.py, from each Organization record's
+#   `protection` (docs/organizations.md § Protection); install and update never
+#   write it. The resolved path is owned by core/deploy/lib-instance-path.sh
+#   (pmo_localized_needles); default <instance-dir>/localized-context-needles.txt,
+#   override via PMO_LOCALIZED_NEEDLES.
 #
 # Format:
 #   - One needle per line.
 #   - Lines beginning with `#` are comments; blank lines are ignored.
-#   - Matching is FIXED-STRING (grep -F), case-insensitive — no regex, no escaping.
+#   - Matching is FIXED-STRING (grep -F) — no regex, no escaping.
+#   - Each block opens with a whole-line header,
+#     `# protection: organization=<id> confidence=<high|fuzzy>`. Never put text
+#     after a needle on its line: a reader keeps a trailing `# ...` as part of it.
+#   - The readers match case-insensitively, except deploy.sh Check 25, which is
+#     case-sensitive.
+#   - An entry no record owns sits in the `neutral` block, which is written last.
 #   - Keep each needle specific enough to avoid false positives on common words.
 #
 # Fail-closed note:
-#   While this file holds ONLY commented placeholder rows (as shipped), it counts
-#   as "unfilled". If your operator-instance dir exists but this file is missing
-#   or unfilled, the pre-commit guard fails closed (once its .mode is flipped to
-#   enforce) so the organizational-identity tier can never silently no-op. Replace
-#   the placeholder rows below with your real needles to activate scanning.
+#   This template holds ONLY commented rows, so as a list it would count as
+#   "unfilled". If your operator-instance dir exists but the list is missing or
+#   unfilled, the pre-commit guard fails closed (once its .mode is flipped to
+#   enforce) so the organizational-identity tier can never silently no-op.
+#   Generate the list from your Organization records to activate scanning.
 #
-# Replace the example rows below (delete the leading `# ` and edit) — do NOT
-# commit real names to the repo; this file is gitignored at the instance dir.
+# The rows below illustrate the generated form. Every line is commented, so this
+# file holds no needle. Do NOT commit real names to the repo; the real list is
+# gitignored in the instance dir.
 
-# --- Coworker / collaborator names (one per line) ---
-# Jane Q. Example
-# John Doe
-
-# --- Employer / organization name(s) ---
-# Example Corporation
-# ExampleCorp
-
-# --- Organization email / web domain(s) ---
-# examplecorp.com
+# --- The generated form (illustration) ---
+# Client, project-code and internal-system names enter the list as `protection`
+# entries (kind `name` or `alias`) on the owning organization's record; the
+# scope-segregation guardrail (core/hooks/block-scope-segregation.sh) reads them
+# when filing to a scope:public tracker.
+#
+# # protection-list: generated v1
+# # Generated from Organization records by core/deploy/generate-protection-needles.py.
+# # Do not add entries by hand: a hand-added line is kept, moved to the neutral block.
+# # protection: organization=organization-a confidence=high
+# Organization A
 # example.org
-
-# --- Client / project-code / internal-system names (private-project content, #384 CD-4) ---
-# Names that identify a private engagement and must never reach a scope:public
-# tracker destination. Consumed by the scope-segregation guardrail
-# (core/hooks/block-scope-segregation.sh) when filing to a scope:public tracker.
-# One needle per line; keep each specific enough to avoid false positives.
-# Acme Cutover
-# PROJ-1234
-# internal-billing-system
+# # protection: organization=neutral confidence=high
+# Person A

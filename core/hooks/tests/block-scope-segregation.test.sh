@@ -34,6 +34,7 @@ HDIR="${CLAUDE}/hooks"
 mkdir -p "${HDIR}/lib" "${SB}/.config/pmo-platform"
 cp "${SRC_HOOK_DIR}/block-scope-segregation.sh" "${HDIR}/block-scope-segregation.sh"
 cp "${SRC_HOOK_DIR}/lib/dep-resolve.sh"          "${HDIR}/lib/dep-resolve.sh"
+cp "${SRC_HOOK_DIR}/lib/hosted-body.sh"          "${HDIR}/lib/hosted-body.sh"
 # Resolve the shared deps the SAME way the hook does — co-located (deployed / CI
 # layout) FIRST, then the source layout (core/deploy/...) — so this test is hermetic
 # under both `test-runner.sh` (source tree) and `setup-ci-layout.sh` (deployed sandbox).
@@ -43,6 +44,14 @@ cp "$PLP_SRC" "${HDIR}/path-leak-patterns.sh"
 NLP_SRC="${SRC_HOOK_DIR}/lib-instance-path.sh"
 [ -f "$NLP_SRC" ] || NLP_SRC="${REPO_ROOT}/core/deploy/lib-instance-path.sh"
 cp "$NLP_SRC" "${HDIR}/lib-instance-path.sh"
+# The tracker parser (#9289), and the path→organization resolver with its two Python
+# siblings, co-deployed into lib/ — the deployed copies first, then the source tree.
+cp "${SRC_HOOK_DIR}/lib/tracker-config.sh" "${HDIR}/lib/tracker-config.sh"
+for _py in resolve-path-organization.py compose-portfolio.py _frontmatter.py; do
+  _py_src="${SRC_HOOK_DIR}/lib/${_py}"
+  [ -f "$_py_src" ] || _py_src="${REPO_ROOT}/core/deploy/tools/${_py}"
+  cp "$_py_src" "${HDIR}/lib/${_py}"
+done
 HOOK="${HDIR}/block-scope-segregation.sh"
 MODE_FILE="${HDIR}/.scope-segregation-mode"
 ALLOWLIST="${CLAUDE}/scope-segregation-allowlist.txt"
@@ -89,11 +98,17 @@ p_bash() { "$JQ" -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
 p_mcp()  { "$JQ" -n --arg t "$1" --argjson ti "$2" '{tool_name:$t,tool_input:$ti}'; }
 
 # run <name> <payload> <mode> <expected_exit> [stderr_pattern] [extra_env]
+# The workspace root and the config root are pinned into the sandbox, so no arm can read a
+# real Organization record or a real operator config. CUR_NEEDLES selects the list; when
+# ACCUM_ERR names a file, each arm's stderr is appended to it.
+CUR_NEEDLES="$NEEDLES"
+ACCUM_ERR=""
 run() {
   local name="$1" payload="$2" mode="$3" exp="$4" pat="${5:-}" xenv="${6:-}"
   set_mode "$mode"
   local rc=0
-  printf '%s' "$payload" | env HOME="$SB" PMO_LOCALIZED_NEEDLES="$NEEDLES" $xenv /bin/bash "$HOOK" >/dev/null 2>"${SB}/err" || rc=$?
+  printf '%s' "$payload" | env HOME="$SB" CLAUDE_WORKSPACE_ROOT="${SB}/Claude" PMO_PLATFORM_CONFIG_ROOT="${SB}/.config/pmo-platform" PMO_LOCALIZED_NEEDLES="$CUR_NEEDLES" $xenv /bin/bash "$HOOK" >/dev/null 2>"${SB}/err" || rc=$?
+  [ -n "$ACCUM_ERR" ] && /bin/cat "${SB}/err" >> "$ACCUM_ERR"
   local err; err="$(/bin/cat "${SB}/err")"
   local ok=1
   [ "$rc" != "$exp" ] && ok=0
@@ -157,6 +172,359 @@ echo "===== NO DOUBLE-FIRE (neighbor-hook orthogonality) ====="
 # clean exit-0 no-op here — this hook adds ONLY the scope-segregation axis.
 run "non-filing rm → allow (no scope axis)" "$(p_bash 'rm -rf /tmp/whatever')" enforce 0
 run "gh issue VIEW (read, not filing) → allow" "$(p_bash 'gh issue view 123')" enforce 0
+
+# ==========================================================================
+# The hosted-body reader (#8332): the body a command posts, in the quoted, variable and
+# --input forms, to the mapped scope:public destination. Every fixture is assembled at run
+# time — the needle from parts, so no added line carries a needle literal; the home-shaped
+# directory from parts, so no added line carries a home path. Each arm that posts through a
+# --body-file form or gh api --input carries [dest:public] and its [form:…] tag; the
+# private-destination twins are in the ORGANIZATIONS section below (#9289).
+# ==========================================================================
+echo "===== HOSTED-BODY READER (#8332): quoted, variable and --input bodies → PUBLIC ====="
+NDL="Acme""Corp"
+NLINE="${NDL} cutover blocker"
+HSEG="ho""me/alice"
+MARK="<!-- repo-integrity: allow-""memory-ref -->"
+PUB="--repo owner/public-repo"
+WORK="${SB}/work"
+mkdir -p "${WORK}/with space" "${WORK}/${HSEG}"
+printf '%s\n' "$NLINE" > "${WORK}/with space/needle.md"
+printf '%s\n' "$NLINE" > "${WORK}/needle.md"
+printf '%s\n' "$NLINE" > "${WORK}/raw_input.txt"
+printf 'generic status update\n' > "${WORK}/${HSEG}/clean.md"
+"$JQ" -n --arg b "$NLINE" '{body:$b}' > "${WORK}/in_needle.json"
+"$JQ" -n '{body:"generic status update"}' > "${WORK}/in_clean.json"
+printf '\342\200\234quoted\342\200\235 \342\200\224 %s\n' "$NLINE" > "${WORK}/emdash.md"
+printf '"quoted" - %s\n' "$NLINE" > "${WORK}/ascii.md"
+INCOMPLETE_BLOCK='BLOCK-SCOPE-SEG-002\] BLOCKED: content extraction was INCOMPLETE'
+INCOMPLETE_WARN='BLOCK-SCOPE-SEG-002\] WARN .would-block.*INCOMPLETE'
+
+run "[dest:public] [form:body-file-quoted] quoted --body-file with a space, needle → SEG-004 (warn: always-block)" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${WORK}/with space/needle.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-var] F=…; --body-file \"\$F\", needle → SEG-004" \
+  "$(p_bash "F=${WORK}/needle.md; gh issue comment 1 ${PUB} --body-file \"\$F\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-var] unresolvable F=\$(mktemp); --body-file \"\$F\" enforce → SEG-002" \
+  "$(p_bash "F=\$(mktemp); gh issue comment 1 ${PUB} --body-file \"\$F\"")" enforce 2 "$INCOMPLETE_BLOCK"
+run "[dest:public] [form:body-file-var] unresolvable F=\$(mktemp); --body-file \"\$F\" warn → would-block (exit 0)" \
+  "$(p_bash "F=\$(mktemp); gh issue comment 1 ${PUB} --body-file \"\$F\"")" warn 0 "$INCOMPLETE_WARN"
+run "[dest:public] [form:body-file-quoted] clean file under a home-shaped directory → allow (the operand path is not content)" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${WORK}/${HSEG}/clean.md\"")" enforce 0
+run "[dest:public] [form:gh-api-input] gh api …/comments --input JSON carrying a needle → SEG-004" \
+  "$(p_bash "gh api repos/owner/public-repo/issues/1/comments --input ${WORK}/in_needle.json")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:gh-api-input] gh api …/comments --input a raw (non-JSON) file carrying a needle → SEG-004" \
+  "$(p_bash "gh api repos/owner/public-repo/issues/1/comments --input ${WORK}/raw_input.txt")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:gh-api-input] gh api …/comments --input clean JSON → allow" \
+  "$(p_bash "gh api repos/owner/public-repo/issues/1/comments --input ${WORK}/in_clean.json")" enforce 0
+# AT-2: the needle scan of readable text runs before the unread check.
+run "[dest:public] [form:body-file-var] AT-2: a needle in a readable file is SEG-004 even beside an unread operand (warn)" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file ${WORK}/needle.md && F=\$(mktemp) && gh issue comment 2 ${PUB} --body-file \"\$F\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+# FM-1: source identity is kept to the verdict.
+run "[dest:public] [form:body-file-var] FM-1: an unrelated python here-document does not mark --body-file \"\$F\" read → SEG-002" \
+  "$(p_bash "python3 - <<'PY'"$'\n'"print(1)"$'\n'"PY"$'\n'"gh issue comment 1 ${PUB} --body-file \"\$F\"")" enforce 2 "$INCOMPLETE_BLOCK"
+run "[dest:public] [form:body-file-var] FM-1: cat > \"\$P\" here-document attributed to --body-file \"\$P\" and scanned → SEG-004" \
+  "$(p_bash "P=${WORK}/fm1_attr.md; cat > \"\$P\" <<'EOF'"$'\n'"${NLINE}"$'\n'"EOF"$'\n'"gh issue comment 1 ${PUB} --body-file \"\$P\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-quoted] FM-1: a marker in a here-document does not excuse a needle in the operand file → SEG-004" \
+  "$(p_bash "cat <<'EOF' >/dev/null"$'\n'"${MARK}"$'\n'"EOF"$'\n'"gh issue comment 1 ${PUB} --body-file \"${WORK}/needle.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+# PR-3: the reader is byte-faithful on UTF-8 beside a quote character.
+run "[dest:public] [form:body-file-quoted] PR-3: a UTF-8 em dash beside quote characters, needle → SEG-004" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${WORK}/emdash.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-quoted] PR-3: the ASCII twin, needle → SEG-004" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${WORK}/ascii.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+
+# ==========================================================================
+# Organizations (#9289): the private branch's organization scan, the unplaceable and
+# unmapped branches, the shared tracker parser and the hoisted read. Every fixture is
+# synthetic: organizations org-a and org-b; entries assembled at run time from parts, so no
+# added line carries a needle-shaped literal. Destinations: owner/private-repo (bound to
+# org-a, private) and owner/public-repo (public). Each arm that posts through a --body-file
+# form or gh api --input carries [dest:…] and its [form:…] tag.
+# ==========================================================================
+echo "===== ORGANIZATIONS (#9289): the private-branch organization scan ====="
+ORGDIR="${SB}/Claude/projects/_config"
+TAGGED="${SB}/tagged.txt"
+TAGGED_ONE="${SB}/tagged-one.txt"
+TAGGED_FM4="${SB}/tagged-fm4.txt"
+E_HIGH="Example"" Client"
+E_FUZZY="Organization"" B Ltd"
+E_SHARED="Shared""Name"
+E_LEGACY="Legacy""Name"
+E_OWN="OrgA"" Own Entry"
+E_GROUP="${E_HIGH} Group"
+E_BONLY="OrgB"" Only Entry"
+OA="org""-a"; OB="org""-b"; OG="org""-ghost"
+# A phone-shaped CD-2 fixture, assembled at runtime so the added line carries no phone shape.
+PH="555-123""-4567"
+{ printf '# protection-list: generated v1\n%s\n' "$E_LEGACY"
+  printf '# protection: organization=%s confidence=high\n%s\n%s\n' "$OA" "$E_OWN" "$E_SHARED"
+  printf '# protection: organization=%s confidence=high\n%s\n%s\n' "$OB" "$E_HIGH" "$E_SHARED"
+  printf '# protection: organization=%s confidence=fuzzy\n%s\n' "$OB" "$E_FUZZY"; } > "$TAGGED"
+printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_HIGH" > "$TAGGED_ONE"
+{ printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_GROUP"
+  printf '# protection: organization=%s confidence=high\n%s\n%s\n' "$OB" "$E_HIGH" "$E_BONLY"; } > "$TAGGED_FM4"
+
+# seed_org ID [blank|bom] — one synthetic Organization record; a defect form breaks its
+# frontmatter so the resolver cannot read it while the fast path still counts it.
+seed_org() {
+  mkdir -p "$ORGDIR"
+  { case "${2:-}" in blank) printf '\n' ;; bom) printf '\357\273\277' ;; esac
+    printf -- '---\nentity_type: Organization\norganization_id: %s\nlifecycle_state: active\norganization_name: "Organization %s"\n---\n# %s\n' "$1" "$1" "$1"
+  } > "${ORGDIR}/organization-$1.md"
+}
+clear_orgs() { /bin/rm -rf "${SB}/Claude/projects"; mkdir -p "${SB}/Claude"; }
+# seed_org_trackers [BINDING-LINE] — the private tracker (bound by the given line, which
+# carries an inline comment as the CD-1 parity fixture does) and the public one.
+seed_org_trackers() {
+  { printf '[identity]\noperator_name = "Test Operator"\n'
+    printf '[trackers.mine]\nplatform = "github-issues"\nidentifier = "owner/private-repo"\nscope = "private"   # employer tracker\n'
+    [ -n "${1:-}" ] && printf '%s\n' "$1"
+    printf '[trackers.pub]\nplatform = "github-issues"\nidentifier = "owner/public-repo"\nscope = "public"\n'; } > "$OPTOML"
+}
+BIND_A="organization = \"${OA}\"   # employer"
+
+ORGW="${SB}/orgwork"
+mkdir -p "$ORGW"
+printf '%s kickoff\n' "$E_HIGH" > "${ORGW}/b-high.md"
+printf '%s invoice\n' "$E_FUZZY" > "${ORGW}/b-fuzzy.md"
+printf '%s notes\n' "$E_OWN" > "${ORGW}/a-own.md"
+printf '%s sync\n' "$E_SHARED" > "${ORGW}/shared.md"
+printf '%s sync\n' "$E_LEGACY" > "${ORGW}/legacy.md"
+printf 'generic status update\n' > "${ORGW}/clean.md"
+printf 'Kickoff notes for %s\n' "$E_GROUP" > "${ORGW}/group.md"
+printf '%s review\n' "$E_BONLY" > "${ORGW}/b-only.md"
+"$JQ" -n --arg b "${E_HIGH} kickoff" '{body:$b}' > "${ORGW}/in-b-high.json"
+PRIV="--repo owner/private-repo"
+SEG5='BLOCK-SCOPE-SEG-005\] BLOCKED \(always-enforce; another organization'
+SEG6_BLOCK='BLOCK-SCOPE-SEG-006\] BLOCKED'
+SEG6_WARN='BLOCK-SCOPE-SEG-006\] WARN .would-block'
+SEG7_BLOCK='BLOCK-SCOPE-SEG-007\] BLOCKED'
+SEG7_WARN='BLOCK-SCOPE-SEG-007\] WARN .would-block'
+SEG2_PRIV='BLOCK-SCOPE-SEG-002\] BLOCKED: content extraction was .* bound scope:private'
+
+# Every organization arm's stderr is kept, so the D-CR-X1 assertion below reads all of it.
+ORG_ERR_ALL="${SB}/org-stderr.all"
+: > "$ORG_ERR_ALL"
+: > "${HDIR}/scope-segregation-warn-log.jsonl"
+: > "${HDIR}/block-log.jsonl"
+ACCUM_ERR="$ORG_ERR_ALL"
+CUR_NEEDLES="$TAGGED"
+clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"
+
+run "[dest:private] [form:body-file-quoted] bound org-a, org-b high via quoted --body-file → SEG-005 (warn: always-block)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" warn 2 "$SEG5"
+run "[dest:private] [form:body-file-quoted] bound org-a, org-b high via quoted --body-file → SEG-005 (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" enforce 2 "$SEG5"
+run "[dest:private] [form:body-file-var] bound org-a, org-b high via F=…; --body-file \"\$F\" → SEG-005 (warn)" \
+  "$(p_bash "F=${ORGW}/b-high.md; gh issue comment 1 ${PRIV} --body-file \"\$F\"")" warn 2 "$SEG5"
+run "[dest:private] [form:body-file-var] bound org-a, org-b high via F=…; --body-file \"\$F\" → SEG-005 (enforce)" \
+  "$(p_bash "F=${ORGW}/b-high.md; gh issue comment 1 ${PRIV} --body-file \"\$F\"")" enforce 2 "$SEG5"
+run "[dest:private] [form:gh-api-input] bound org-a, org-b high via gh api --input → SEG-005 (warn)" \
+  "$(p_bash "gh api repos/owner/private-repo/issues/1/comments --input ${ORGW}/in-b-high.json")" warn 2 "$SEG5"
+run "[dest:private] [form:gh-api-input] bound org-a, org-b high via gh api --input → SEG-005 (enforce)" \
+  "$(p_bash "gh api repos/owner/private-repo/issues/1/comments --input ${ORGW}/in-b-high.json")" enforce 2 "$SEG5"
+run "[dest:private] [form:body-file-quoted] bound org-a, org-b fuzzy → SEG-006 (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-fuzzy.md\"")" enforce 2 "$SEG6_BLOCK"
+run "[dest:private] [form:body-file-quoted] bound org-a, org-b fuzzy → SEG-006 would-block (warn)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-fuzzy.md\"")" warn 0 "$SEG6_WARN"
+run "[dest:private] [form:body-file-quoted] bound org-a, org-a's own entry → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/a-own.md\"")" enforce 0
+run "[dest:private] [form:body-file-quoted] bound org-a, a value both organizations list (shared) → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/shared.md\"")" enforce 0
+run "[dest:private] [form:body-file-quoted] bound org-a, an untagged (neutral) entry → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/legacy.md\"")" enforce 0
+run "[dest:private] bound org-a, inline org-b high entry, a read --body → SEG-005" \
+  "$(p_bash "gh issue create ${PRIV} --title T --body \"${E_HIGH} kickoff\"")" warn 2 "$SEG5"
+run "[dest:private] MCP createIssue to the bound private repo carrying org-b's high entry → SEG-005" \
+  "$(p_mcp 'mcp__gh__createIssue' "$("$JQ" -n --arg b "${E_HIGH} kickoff" '{repo:"owner/private-repo",title:"T",body:$b}')")" warn 2 "$SEG5"
+run "[dest:private] [form:body-file-var] unreadable F=\$(mktemp) on the bound private branch → SEG-002 (enforce)" \
+  "$(p_bash "F=\$(mktemp); gh issue comment 1 ${PRIV} --body-file \"\$F\"")" enforce 2 "$SEG2_PRIV"
+run "[dest:private] [form:body-file-var] unreadable F=\$(mktemp) on the bound private branch → SEG-002 would-block (warn)" \
+  "$(p_bash "F=\$(mktemp); gh issue comment 1 ${PRIV} --body-file \"\$F\"")" warn 0 'BLOCK-SCOPE-SEG-002\] WARN .would-block'
+run "[dest:private] bound org-a, needle-clean read → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 0
+
+echo "===== ORGANIZATIONS: unbound or unplaceable at two organizations → SEG-006, then SEG-007 ====="
+seed_org_trackers ""
+run "[dest:private] unbound tracker at 2 organizations, clean → SEG-007 binding-absent (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "${SEG7_BLOCK}.*binding-absent"
+run "[dest:private] unbound tracker at 2 organizations, clean → SEG-007 would-block (warn)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" warn 0 "${SEG7_WARN}.*binding-absent"
+run "[dest:private] unbound tracker at 2 organizations, org-b high → SEG-006 first (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" enforce 2 "$SEG6_BLOCK"
+seed_org_trackers 'organization = "neutral"'
+run "[dest:private] binding names neutral → SEG-007 binding-neutral" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "${SEG7_BLOCK}.*binding-neutral"
+seed_org_trackers "organization = \"${OG}\""
+run "[dest:private] binding names an unknown organization → SEG-007 binding-unresolvable" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "${SEG7_BLOCK}.*binding-unresolvable"
+seed_org_trackers "$BIND_A"
+CUR_NEEDLES="$NEEDLES"
+run "[dest:private] bound org-a, the list carries no organization tags → SEG-007 list-untagged" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "${SEG7_BLOCK}.*list-untagged"
+CUR_NEEDLES="$TAGGED"
+mv "${HDIR}/lib/resolve-path-organization.py" "${SB}/resolver.parked"
+run "[dest:private] resolver removed while records exist → SEG-007 resolver-unavailable (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "${SEG7_BLOCK}.*resolver-unavailable"
+run "[dest:private] resolver removed while records exist → SEG-007 would-block (warn)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" warn 0 "${SEG7_WARN}.*resolver-unavailable"
+mv "${SB}/resolver.parked" "${HDIR}/lib/resolve-path-organization.py"
+
+echo "===== ORGANIZATIONS: one organization, and a count disagreement (CD-2) ====="
+clear_orgs; seed_org "$OA"
+CUR_NEEDLES="$TAGGED_ONE"
+run "[dest:private] one organization only, PII in the body → allow" \
+  "$(p_bash "gh issue create ${PRIV} --title T --body \"${E_HIGH} call ${PH}\"")" enforce 0
+CUR_NEEDLES="$TAGGED"
+clear_orgs; seed_org "$OA"; seed_org "$OB" blank
+run "[dest:private] org-b record behind a leading blank line, clean → SEG-007 count-disagreement (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+run "[dest:private] org-b record behind a leading blank line, clean → SEG-007 would-block (warn)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" warn 0 "${SEG7_WARN}.*count-disagreement"
+clear_orgs; seed_org "$OA"; seed_org "$OB" bom
+run "[dest:private] org-b record behind a UTF-8 BOM, clean → SEG-007 count-disagreement" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+clear_orgs; seed_org "$OA"; seed_org "$OB"
+run "[dest:private] control: both records well formed, org-b high → SEG-005" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" enforce 2 "$SEG5"
+
+echo "===== ORGANIZATIONS: shared values and containment overlaps (FM-4) ====="
+CUR_NEEDLES="$TAGGED_FM4"
+run "[dest:private] [form:body-file-quoted] FM-4: org-a's longer entry contains org-b's → shared → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/group.md\"")" enforce 0
+run "[dest:private] [form:body-file-quoted] FM-4 control: an org-b-only entry with no overlap → SEG-005" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-only.md\"")" enforce 2 "$SEG5"
+run "[dest:public] [form:body-file-quoted] FM-4 public twin: the overlapping line still blocks at a public destination → SEG-004" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/group.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+CUR_NEEDLES="$TAGGED"
+
+echo "===== ORGANIZATIONS: public twins (a tagged list still blocks at a public destination) ====="
+run "[dest:public] [form:body-file-quoted] tagged list, org-b high via quoted --body-file → SEG-004" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/b-high.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-var] tagged list, org-b high via F=…; --body-file \"\$F\" → SEG-004" \
+  "$(p_bash "F=${ORGW}/b-high.md; gh issue comment 1 ${PUB} --body-file \"\$F\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:gh-api-input] tagged list, org-b high via gh api --input → SEG-004" \
+  "$(p_bash "gh api repos/owner/public-repo/issues/1/comments --input ${ORGW}/in-b-high.json")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-quoted] tagged list, org-b fuzzy → SEG-004 (non-regression)" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/b-fuzzy.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:public] [form:body-file-quoted] tagged list, a shared value → SEG-004 (non-regression)" \
+  "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/shared.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+
+echo "===== ORGANIZATIONS: the unmapped branch's every-organization scan (CD-3) ====="
+run "[dest:unmapped] MCP comment verb (cloudId, issueIdOrKey, commentBody) carrying org-b's entry → SEG-006 (enforce)" \
+  "$(p_mcp 'mcp__jira__addCommentToJiraIssue' "$("$JQ" -n --arg b "${E_HIGH} kickoff" '{cloudId:"cloud-x",issueIdOrKey:"PROJ-1",commentBody:$b}')")" enforce 2 "$SEG6_BLOCK"
+run "[dest:unmapped] MCP comment verb carrying org-b's entry → SEG-006 would-block (warn)" \
+  "$(p_mcp 'mcp__jira__addCommentToJiraIssue' "$("$JQ" -n --arg b "${E_HIGH} kickoff" '{cloudId:"cloud-x",issueIdOrKey:"PROJ-1",commentBody:$b}')")" warn 0 "$SEG6_WARN"
+run "[dest:unmapped] MCP edit verb (fields.description) carrying org-b's entry → SEG-006" \
+  "$(p_mcp 'mcp__jira__editJiraIssue' "$("$JQ" -n --arg b "${E_HIGH} kickoff" '{cloudId:"cloud-x",issueIdOrKey:"PROJ-1",fields:{description:$b}}')")" enforce 2 "$SEG6_BLOCK"
+run "[dest:unmapped] control: the same comment with no entry → SEG-001" \
+  "$(p_mcp 'mcp__jira__addCommentToJiraIssue' '{"cloudId":"cloud-x","issueIdOrKey":"PROJ-1","commentBody":"generic status update"}')" enforce 2 "BLOCK-SCOPE-SEG-001"
+
+echo "===== ORGANIZATIONS: the shared tracker parser (CD-1 parity) ====="
+# Inline comments are read by every arm above: the binding and the scope lines carry one.
+seed_prefix_trackers() { # first second — owner/repo (org-a) and owner/repo-b (org-b), in the given order
+  { printf '[identity]\noperator_name = "Test Operator"\n'
+    for _t in "$@"; do
+      case "$_t" in
+        a) printf '[trackers.ta]\nplatform = "github-issues"\nidentifier = "owner/repo"\nscope = "private"\norganization = "%s"\n' "$OA" ;;
+        b) printf '[trackers.tb]\nplatform = "github-issues"\nidentifier = "owner/repo-b"\nscope = "private"\norganization = "%s"\n' "$OB" ;;
+      esac
+    done; } > "$OPTOML"
+}
+for _order in "a b" "b a"; do
+  # shellcheck disable=SC2086
+  seed_prefix_trackers $_order
+  run "[dest:private] parity (order ${_order}): owner/repo resolves to its own tracker, org-b high → SEG-005" \
+    "$(p_bash "gh issue comment 1 --repo owner/repo --body-file \"${ORGW}/b-high.md\"")" enforce 2 "$SEG5"
+  run "[dest:private] parity (order ${_order}): owner/repo-b resolves to its own tracker, org-b's entry → allow" \
+    "$(p_bash "gh issue comment 1 --repo owner/repo-b --body-file \"${ORGW}/b-high.md\"")" enforce 0
+done
+clear_orgs
+{ printf '[trackers.app]\nplatform = "github-issues"\nidentifier = "owner/app"\nscope = "private"\n'
+  printf '[trackers.docs]\nplatform = "github-issues"\nidentifier = "owner/app-docs"\nscope = "public"\n'; } > "$OPTOML"
+run "[dest:public] parity: a private owner/app listed first does not capture owner/app-docs → SEG-004" \
+  "$(p_bash "gh issue create --repo owner/app-docs --title T --body \"call ${PH}\"")" enforce 2 "BLOCK-SCOPE-SEG-004"
+run "[dest:private] parity: owner/app itself still resolves private → allow" \
+  "$(p_bash "gh issue create --repo owner/app --title T --body \"call ${PH}\"")" enforce 0
+seed_org "$OA"; seed_org "$OB"
+seed_org_trackers "$BIND_A"
+
+echo "===== ORGANIZATIONS: the hoisted read's error model and source identity (W5-C8332) ====="
+cp "${HDIR}/lib/hosted-body.sh" "${SB}/hosted-body.real"
+cp "${SB}/hosted-body.real" "${HDIR}/lib/hosted-body.sh"
+printf 'hosted_body_extract() { HB_STATUS=ok; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""; return 0; }\n' >> "${HDIR}/lib/hosted-body.sh"
+run "[dest:private] [form:body-file-quoted] a reader that reports ok with empty text fails its canary → SEG-002 (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "$SEG2_PRIV"
+run "[dest:private] [form:body-file-quoted] a reader that reports ok with empty text fails its canary → SEG-002 would-block (warn)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" warn 0 'BLOCK-SCOPE-SEG-002\] WARN .would-block'
+/usr/bin/sed -e 's#^_HB_AWK=/usr/bin/awk#_HB_AWK=/usr/bin/false#' "${SB}/hosted-body.real" > "${HDIR}/lib/hosted-body.sh"
+run "[dest:private] [form:body-file-quoted] a reader whose awk is /usr/bin/false → SEG-002" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")" enforce 2 "$SEG2_PRIV"
+cp "${SB}/hosted-body.real" "${HDIR}/lib/hosted-body.sh"
+run "[dest:private] [form:body-file-var] an unrelated python here-document does not mark --body-file \"\$F\" read → SEG-002" \
+  "$(p_bash "python3 - <<'PY'"$'\n'"print(1)"$'\n'"PY"$'\n'"gh issue comment 1 ${PRIV} --body-file \"\$F\"")" enforce 2 "$SEG2_PRIV"
+run "[dest:private] [form:body-file-var] cat > \"\$P\" here-document with org-b high, posted by --body-file \"\$P\" → SEG-005" \
+  "$(p_bash "P=${ORGW}/c8332-high.md; cat > \"\$P\" <<'EOF'"$'\n'"${E_HIGH} kickoff"$'\n'"EOF"$'\n'"gh issue comment 1 ${PRIV} --body-file \"\$P\"")" warn 2 "$SEG5"
+run "[dest:private] [form:body-file-var] cat > \"\$P\" here-document with org-b fuzzy, posted by --body-file \"\$P\" → SEG-006" \
+  "$(p_bash "P=${ORGW}/c8332-fuzzy.md; cat > \"\$P\" <<'EOF'"$'\n'"${E_FUZZY} invoice"$'\n'"EOF"$'\n'"gh issue comment 1 ${PRIV} --body-file \"\$P\"")" enforce 2 "$SEG6_BLOCK"
+
+echo "===== ORGANIZATIONS: the workspace root's three tiers (FM-10) ====="
+FMW="${SB}/Claude/.claude/hooks"
+mkdir -p "${FMW}" "${SB}/fm10-home"
+cp -R "${HDIR}/." "${FMW}/"
+cp "$ALLOWLIST" "${SB}/Claude/.claude/scope-segregation-allowlist.txt"
+# run_fm10 <name> <payload> <expected_exit> [pattern] — CLAUDE_WORKSPACE_ROOT unset, HOME
+# a folder with no Claude/, the hook deployed under ${SB}/Claude/.claude/hooks/.
+run_fm10() {
+  local rc=0 err ok=1
+  printf 'enforce' > "${FMW}/.scope-segregation-mode"
+  env -u CLAUDE_WORKSPACE_ROOT HOME="${SB}/fm10-home" PMO_PLATFORM_CONFIG_ROOT="${SB}/.config/pmo-platform" \
+    PMO_LOCALIZED_NEEDLES="$TAGGED" /bin/bash "${FMW}/block-scope-segregation.sh" <<< "$2" >/dev/null 2>"${SB}/err" || rc=$?
+  err="$(/bin/cat "${SB}/err")"
+  /bin/cat "${SB}/err" >> "$ORG_ERR_ALL"
+  [ "$rc" != "$3" ] && ok=0
+  if [ -n "${4:-}" ] && ! /usr/bin/grep -qE "$4" <<< "$err"; then ok=0; fi
+  if [ "$ok" = 1 ]; then printf 'PASS: %s\n' "$1"; PASS=$((PASS+1));
+  else printf 'FAIL: %s (exp_exit=%s got=%s)\n  stderr: %s\n' "$1" "$3" "$rc" "$err"; FAIL=$((FAIL+1)); fi
+}
+run_fm10 "[dest:private] FM-10: root from the deployed hook's folder, records there, org-b high → SEG-005" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" 2 "$SEG5"
+clear_orgs
+run_fm10 "[dest:private] FM-10 control: the same filing with no records → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" 0
+seed_org "$OA"; seed_org "$OB"
+
+echo "===== ORGANIZATIONS: no organization id in any output (D-CR-X1, 9289/INT-10) ====="
+ACCUM_ERR=""
+# assert_absent <name> <file> <id> — PASS when the file does not carry the id.
+assert_absent() {
+  if /usr/bin/grep -qF "$3" "$2" 2>/dev/null; then
+    printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL+1))
+  else
+    printf 'PASS: %s\n' "$1"; PASS=$((PASS+1))
+  fi
+}
+for _id in "$OA" "$OB"; do
+  assert_absent "INT-10: the organization arms' stderr names no organization id (${_id:0:4}…)" "$ORG_ERR_ALL" "$_id"
+  assert_absent "INT-10: the warn log names no organization id (${_id:0:4}…)" "${HDIR}/scope-segregation-warn-log.jsonl" "$_id"
+  assert_absent "INT-10: the block log names no organization id (${_id:0:4}…)" "${HDIR}/block-log.jsonl" "$_id"
+done
+if /usr/bin/grep -qF "$OB" "$TAGGED" && [ -s "$ORG_ERR_ALL" ] && [ -s "${HDIR}/block-log.jsonl" ]; then
+  printf 'PASS: INT-10 sensitivity: the tagged list does carry the id, and the outputs read are non-empty\n'; PASS=$((PASS+1))
+else
+  printf 'FAIL: INT-10 sensitivity: the control read found nothing\n'; FAIL=$((FAIL+1))
+fi
+
+echo "===== ORGANIZATIONS: a missing tracker parser is mode-coupled ====="
+mv "${HDIR}/lib/tracker-config.sh" "${SB}/tracker-config.parked"
+run "missing tracker parser enforce → fail CLOSED (exit 2)" \
+  "$(p_bash 'gh issue create --repo owner/public-repo --title T --body clean')" enforce 2 "LIB-MISSING\] BLOCKED \(fail-closed\): tracker parser"
+run "missing tracker parser warn → degrade (exit 0)" \
+  "$(p_bash 'gh issue create --repo owner/public-repo --title T --body clean')" warn 0 "LIB-MISSING.*degraded"
+run "missing tracker parser: a non-filing command is untouched" "$(p_bash 'ls -la /tmp')" enforce 0
+mv "${SB}/tracker-config.parked" "${HDIR}/lib/tracker-config.sh"
+clear_orgs
+CUR_NEEDLES="$NEEDLES"
+seed_trackers
 
 # ==========================================================================
 # Missing-jq / missing-primitive fail-closed regressions (own sandbox copy).

@@ -89,6 +89,28 @@ Each field resolves an `<OPERATOR_INSTANCE_*_PATH>` token to an operator-local, 
 
 Other `[paths]` fields (`operator_instance_hub_state_path`, `…_evals_results_path`, etc.) follow the same override-or-default resolution; see the depersonalization-spec §4 vocabulary table for the complete set.
 
+### Tracker organization binding
+
+Each `[trackers.<id>]` block may carry an `organization` key beside `platform`, `identifier` and `scope`:
+
+```toml
+[trackers.work]
+platform     = "jira"
+identifier   = "PROJ"
+scope        = "private"
+organization = "org-a"   # the Organization record this tracker belongs to
+```
+
+| Field | What it sets | Allowed values | Default |
+|---|---|---|---|
+| `organization` | the Organization record this tracker belongs to ([`docs/organizations.md`](organizations.md)) | an `organization_id` that names a chain head | absent: the tracker is unbound |
+
+- **When it matters.** With one Organization record or none, the binding changes nothing. With two or more, the scope-segregation filing guard refuses another organization's high-confidence protection entries bound for this tracker's `scope: private` destination, and fails closed (under enforce) when the destination's organization cannot be placed: an unbound tracker, a value no record carries as its id, or `neutral`.
+- **The connector check.** A tracker's connector id is its `platform` value. `deploy.sh --check` Check 85 (`tracker-organization-policy`) reports, as advisory findings that never move the exit code, a bound tracker whose connector id is not in its organization head's `policy.allowed_connector_ids`, a binding to a superseded, closed or archived record, and an unbound tracker when two or more organizations exist. `allowed_connector_ids` draws from one connector-id set, defined at [`core/schemas/entity-field-schemas.md`](../core/schemas/entity-field-schemas.md) § 3.20 (the `policy` row): the tracker `platform` values (`github-issues`, `github-projects`, `jira`, `linear`, `asana`, `azure-boards`) and the non-tracker connectors `confluence`, `gdrive`, `sharepoint` and `smartsheet`. Check 85 checks tracker-bound connector ids only; the four non-tracker connectors are not checked. A policy with no `allowed_connector_ids` never reads as allowing, and an empty list allows nothing.
+- **A trailing comment is allowed.** An unquoted `# …` after a value on a tracker line is a comment, so `organization = "org-a"   # employer` binds `org-a`.
+- **Where the file is read from.** The filing guard and Check 85 read one file through one parser: `${PMO_PLATFORM_CONFIG_ROOT}/operator.toml` when `PMO_PLATFORM_CONFIG_ROOT` is set, else `~/.config/pmo-platform/operator.toml`. A config root that holds no `operator.toml` reads as no trackers configured.
+- **Keep it out of tracked files.** An organization id can name a real company. The value lives only in this gitignored file, and neither the filing guard nor Check 85 prints it: Check 85 names a tracker by its position and connector id, and an organization by its relationship and lifecycle state.
+
 ## 4. platform-config.toml fields (platform behavior)
 
 > Canonical: [`core/schemas/platform-config-schema.md`](../core/schemas/platform-config-schema.md) + the field comments in [`core/config/platform-config.toml.template`](../core/config/platform-config.toml.template).

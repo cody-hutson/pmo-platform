@@ -1202,7 +1202,7 @@ core/deploy/tests/test_deploy_path_literals.sh
 # blocks graduation, and its remedy is a sanctioned form for that logic, not a row.
 # The `.pl`, `.pm`, `.rb`, `.js`, `.mjs` and `.cjs` domains hold no row yet.
 #
-# TWELVE GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
+# SIXTEEN GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
 # rowed when this section first met a mainline that added it: a pipeline
 # specification mandates that tool, and with this section holding `.py` rows Arm F
 # of release/tools/check-selftest-coverage.py grades an unrowed mandated tool as
@@ -1226,8 +1226,17 @@ core/deploy/tests/test_deploy_path_literals.sh
 # core/deploy/tools/tests/test_add_organization.py were rowed by the release that
 # added them: the add-organization tool, which an operator runs on live records, and
 # the suite that runs it end to end. Rowing them at birth keeps both runnable once
-# this arm reads `enforce`. These twelve are the groups below that did not come from
-# the drain.
+# this arm reads `enforce`. core/deploy/generate-protection-needles.py and
+# core/deploy/tests/test_generate_protection_needles.py were rowed by the release that
+# added them: the one writer of the localized-context needle list, which an operator
+# runs on live records and Check 84 runs at deploy time, and the suite that runs it end
+# to end. Rowing them at birth keeps both runnable once this arm reads `enforce`.
+# core/deploy/tools/resolve-path-organization.py and
+# core/deploy/tools/tests/test_resolve_path_organization.py were rowed by the release
+# that added them: the per-path organization resolver, which the protection guards and
+# an operator run, and the suite that runs it end to end. Rowing them at birth keeps
+# both runnable once this arm reads `enforce`. These sixteen are the groups below that
+# did not come from the drain.
 #
 # WHAT A ROW CHANGES. A row stops the drain recording that tool, so the next reading
 # measures what remains. It also opens one shape the walk does not see past: with no
@@ -1243,6 +1252,10 @@ core/deploy/tests/test_deploy_path_literals.sh
 # either — rows are what make `enforce` survivable, not what satisfies the check.
 # That is the mechanism working, not a fault to route around.
 
+[PMO_PLATFORM_ROOT]/core/deploy/generate-protection-needles.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/generate-protection-needles.py
+./core/deploy/generate-protection-needles.py
+core/deploy/generate-protection-needles.py
 [PMO_PLATFORM_ROOT]/core/deploy/tests/test_compose.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_compose.py
 ./core/deploy/tests/test_compose.py
@@ -1251,6 +1264,10 @@ core/deploy/tests/test_compose.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_gate_efficacy_declarations.py
 ./core/deploy/tests/test_gate_efficacy_declarations.py
 core/deploy/tests/test_gate_efficacy_declarations.py
+[PMO_PLATFORM_ROOT]/core/deploy/tests/test_generate_protection_needles.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_generate_protection_needles.py
+./core/deploy/tests/test_generate_protection_needles.py
+core/deploy/tests/test_generate_protection_needles.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/_frontmatter.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/_frontmatter.py
 ./core/deploy/tools/_frontmatter.py
@@ -1355,6 +1372,10 @@ core/deploy/tools/reconcile-gate-posture.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/repair-warn-log-escapes.py
 ./core/deploy/tools/repair-warn-log-escapes.py
 core/deploy/tools/repair-warn-log-escapes.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/resolve-path-organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/resolve-path-organization.py
+./core/deploy/tools/resolve-path-organization.py
+core/deploy/tools/resolve-path-organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/stamp-node-frontmatter.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/stamp-node-frontmatter.py
 ./core/deploy/tools/stamp-node-frontmatter.py
@@ -1367,6 +1388,10 @@ core/deploy/tools/tests/test_add_organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_migration_harness.py
 ./core/deploy/tools/tests/test_migration_harness.py
 core/deploy/tools/tests/test_migration_harness.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_resolve_path_organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_resolve_path_organization.py
+./core/deploy/tools/tests/test_resolve_path_organization.py
+core/deploy/tools/tests/test_resolve_path_organization.py
 [PMO_PLATFORM_ROOT]/release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
 ./release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py

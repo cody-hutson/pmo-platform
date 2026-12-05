@@ -180,10 +180,10 @@ Canary (not part of Public API, source-only): [`pmo-skill-refiner-selftest-canar
 - [`block-external-seam-shape.sh`](../core/hooks/block-external-seam-shape.sh) — refuse register-shaped agent content on an external-seam comment write.
 - [`block-fragile-refs.sh`](../core/hooks/block-fragile-refs.sh) — flag fragile references in content written to durable-corpus files.
 - [`block-fs-boundary.sh`](../core/hooks/block-fs-boundary.sh) — block file ops outside the workspace boundary.
-- [`block-gh-path-leak.sh`](../core/hooks/block-gh-path-leak.sh) — catch operator-local path leaks in gh issue and pull-request bodies.
+- [`block-gh-path-leak.sh`](../core/hooks/block-gh-path-leak.sh) — catch operator-local path leaks and operator auto-memory entry references in gh issue and pull-request bodies.
 - [`block-mcp-writes.sh`](../core/hooks/block-mcp-writes.sh) — block MCP write tools without allowlist entry.
 - [`block-rm-prefer-trash.sh`](../core/hooks/block-rm-prefer-trash.sh) — redirect workspace deletions to Trash.
-- [`block-scope-segregation.sh`](../core/hooks/block-scope-segregation.sh) — refuse private-marked content filed to a public work-tracker destination.
+- [`block-scope-segregation.sh`](../core/hooks/block-scope-segregation.sh) — refuse private-marked content filed to a public work-tracker destination, and, when two or more organizations exist, another organization's protected content filed to an organization's private destination.
 - [`block-shell-injection.sh`](../core/hooks/block-shell-injection.sh) — block shell-injection patterns in slash-command arguments.
 - [`block-skill-direct-edit.sh`](../core/hooks/block-skill-direct-edit.sh) — gate skill-edit invocations through `pmo-skill-editor`.
 
@@ -229,6 +229,7 @@ Canary (not part of Public API, source-only): [`pmo-skill-refiner-selftest-canar
 
 - [`deploy.sh`](../core/deploy/deploy.sh) — platform deployment script.
 - [`tools/`](../core/deploy/tools/) — deploy-time check helpers (check-doc-links.py, check-version-anchors.py, cross-module-audit.sh, generate_release_index.py, lint_release_corpus.py).
+  - [`resolve-path-organization.py`](../core/deploy/tools/resolve-path-organization.py) — the per-path organization resolver: `<path> --root <projects-root> --workspace-root <workspace-root> [--payload <file>|-] [--json]`, or `--org <value>` in place of the path. Prints `class, reason, organization_id, lifecycle_state, rung`. Exit 0 resolved · 10 neutral · 11 unassigned · 12–15 unreadable (polluted · unresolved · conflicting · neutral) · 20 leak-risk · 2 usage or configuration error · 3 path-unresolvable; any other code is an error, never a class. On an inert answer (fewer than two organizations) the `organization_count` and `rung` fields, not the exit code, tell it apart from a resolved or neutral answer. A malformed Portfolio record makes every answer that needs the project chain or a frontmatter key exit 2 until it is repaired. `lib-instance-path.sh` is located as `TOOLS.parent`, which holds in the repo and in the deployed `.claude/hooks/lib/` layout. Core-internal; in-process callers load `resolve_path` / `resolve_org_value` by path. stderr carries a class token only; no field but `organization_id` names an organization.
 
 **ADRs** ([`core/ADRs/`](../core/ADRs/)):
 

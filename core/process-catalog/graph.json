@@ -419,7 +419,7 @@
   },
   "counts": {
     "edges_by_type": {
-      "depicts": 215,
+      "depicts": 217,
       "precedes": 32,
       "sub-flow-of": 209,
       "triggered-by": 89
@@ -624,6 +624,9 @@
       "run-scheduled-audit",
       "resolve-routine-binding"
     ],
+    "core/deploy/tools/resolve-path-organization.py": [
+      "check-workspace-config-surfaces"
+    ],
     "core/governance/OPERATIONS.md": [
       "observe-platform",
       "run-platform-health-audit"
@@ -638,6 +641,9 @@
     "core/hooks/git-post-merge-deploy.sh": [
       "deploy-merged-changes",
       "trigger-post-merge-deploy"
+    ],
+    "core/hooks/lib/tracker-config.sh": [
+      "check-workspace-config-surfaces"
     ],
     "core/hooks/notify-version-skew.sh": [
       "verify-session-setup",
@@ -1942,6 +1948,16 @@
     {
       "from": "check-workspace-config-surfaces",
       "to": "core/deploy/tools/check-rules-budget.py",
+      "type": "depicts"
+    },
+    {
+      "from": "check-workspace-config-surfaces",
+      "to": "core/hooks/lib/tracker-config.sh",
+      "type": "depicts"
+    },
+    {
+      "from": "check-workspace-config-surfaces",
+      "to": "core/deploy/tools/resolve-path-organization.py",
       "type": "depicts"
     },
     {
@@ -4748,7 +4764,7 @@
       "path": "core/process-catalog/engineering-harness/check-workspace-config-surfaces.md",
       "published": true,
       "status": "ACTIVE",
-      "title": "Check workspace, config and operator-instance surfaces (Checks 4, 8, 9, 11, 30, 33, 36, 40, 70, 77, 78)",
+      "title": "Check workspace, config and operator-instance surfaces (Checks 4, 8, 9, 11, 30, 33, 36, 40, 70, 77, 78, 85)",
       "universe": "engineering-harness"
     },
     {
