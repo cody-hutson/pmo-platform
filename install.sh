@@ -152,7 +152,8 @@ scaffold_roster() {
     return 0
   fi
   mkdir -p "$(dirname "${roster_file}")"
-  cp "${template}" "${roster_file}"
+  # Created at the leak-risk policy (0600).
+  ( umask 077; cp "${template}" "${roster_file}" )
   info "Scaffolded people-roster → ${roster_file}"
 }
 
