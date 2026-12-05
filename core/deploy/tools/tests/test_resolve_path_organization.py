@@ -15,8 +15,9 @@ arm can pass:
     (same_path_leak_risk_over_owned) and over the project chain
     (same_path_leak_risk_over_chain), owned_paths over an unkeyed chain
     (same_path_owned_over_unkeyed_chain), and an unreadable chain reported over
-    owned_paths (same_path_unreadable_chain_over_owned). No arm pins the project chain
-    against a key the destination itself carries;
+    owned_paths (same_path_unreadable_chain_over_owned); and the project chain against a
+    key the record carries, in its file or in the payload, as a conflict
+    (chain_vs_carried_key);
   * every class and code, and unassigned never neutral at two or more organizations, at
     the frontmatter rung (classes) and at the project-chain rung (unkeyed_project_chain);
     each organization's handoff file and knowledge home, overlaps, chain heads and a
@@ -255,8 +256,8 @@ def conflict_owned_vs_chain(tmp: Path) -> list:
 # Same-path precedence. The order arm gives each rung a path no earlier rung claims; these
 # arms put two adjacent rungs on ONE path, so the rung that must win is the one asserted.
 # Each pairs the contested path with a control on the same tree showing the losing rung
-# does apply there. No arm pins the project chain against a key the destination itself
-# carries: the suite asserts no answer for that pair.
+# does apply there. Where the two rungs name different heads, neither wins: the chain
+# against a key the record carries is a conflict (chain_vs_carried_key).
 
 @arm
 def same_path_leak_risk_over_owned(tmp: Path) -> list:
@@ -322,6 +323,35 @@ def same_path_unreadable_chain_over_owned(tmp: Path) -> list:
     write(root, "home-a/proj-p/PROJECT.md", project("proj-p", "port-a"))
     check(p, ws, root, root / "home-a/proj-p/x.md", 0, "resolved", "org-a", "owned-paths",
           label="control: the chain reads")
+    return p
+
+
+@arm
+def chain_vs_carried_key(tmp: Path) -> list:
+    """A key the record carries never yields silently to the project chain. Inside proj-b,
+    whose chain names org-b, with no owned folder: a Person keyed org-a is unreadable
+    conflicting (14) at rung project-chain+frontmatter, and so is a new file whose payload
+    is keyed org-a. Controls: the same Person keyed org-b, and with no key, resolve to org-b
+    at rung project-chain."""
+    p = []
+    ws, root = sandbox(tmp)
+    person = "proj-b/people/p.md"
+    write(root, person, rec(entity_type="Person", person_id="person-a-001",
+                            owner_org_id="org-a"))
+    check(p, ws, root, root / person, 14, "unreadable", "-", "project-chain+frontmatter",
+          "conflicting", label="record keyed org-a in an org-b project")
+    payload = write(tmp, "pay-a.md", rec(entity_type="Person", person_id="person-a-002",
+                                         owner_org_id="org-a"))
+    check(p, ws, root, root / "proj-b/people/new.md", 14, "unreadable", "-",
+          "project-chain+frontmatter", "conflicting", "--payload", payload,
+          label="payload keyed org-a in an org-b project")
+    write(root, person, rec(entity_type="Person", person_id="person-a-001",
+                            owner_org_id="org-b"))
+    check(p, ws, root, root / person, 0, "resolved", "org-b", "project-chain",
+          label="control: keyed org-b")
+    write(root, person, rec(entity_type="Person", person_id="person-a-001"))
+    check(p, ws, root, root / person, 0, "resolved", "org-b", "project-chain",
+          label="control: no key")
     return p
 
 

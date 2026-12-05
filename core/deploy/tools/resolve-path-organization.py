@@ -577,7 +577,9 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
                                count, notices, orgs)
             if r1 is not None:
                 return _r1_against_keys(cp, r1, dest_scalars, pay, count, notices, orgs, heads)
-            return _answer("resolved", None, head, "project-chain", count, notices, orgs)
+            return _r1_against_keys(cp, head, dest_scalars, pay, count, notices, orgs, heads,
+                                    rung="project-chain",
+                                    conflict_rung="project-chain+frontmatter")
         if disp == "unkeyed":
             if r1 is not None:
                 return _r1_against_keys(cp, r1, dest_scalars, pay, count, notices, orgs, heads)
@@ -594,14 +596,18 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
     return _answer(cls, reason, head, rung, count, notices, orgs)
 
 
-def _r1_against_keys(cp, r1, dest_scalars, pay, count, notices, orgs, heads) -> Resolution:
-    """R1 decided; a carried owner key that names another head is a conflict (D-4 on R3)."""
+def _r1_against_keys(cp, r1, dest_scalars, pay, count, notices, orgs, heads, *,
+                     rung="owned-paths",
+                     conflict_rung="owned-paths+frontmatter") -> Resolution:
+    """`rung` decided head `r1`: R1 by default, or R2's chain head. A carried owner key, in
+    the destination or the payload, that names another head is a conflict at
+    `conflict_rung` (D-4 on R3, for owned_paths and for the chain alike)."""
     for scalars in (dest_scalars, pay[0] if pay is not None else {}):
         disp, head = cp.owner_key_disposition(scalars.get(OWNER_KEY), orgs, heads)
         if disp == "ok" and head != r1:
-            return _answer("unreadable", "conflicting", None, "owned-paths+frontmatter",
+            return _answer("unreadable", "conflicting", None, conflict_rung,
                            count, notices, orgs)
-    return _answer("resolved", None, r1, "owned-paths", count, notices, orgs)
+    return _answer("resolved", None, r1, rung, count, notices, orgs)
 
 
 def resolve_org_value(value, *, root) -> Resolution:
