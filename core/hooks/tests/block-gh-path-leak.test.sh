@@ -163,6 +163,123 @@ excl_case "exclusive: shared .mode=off + dedicated ABSENT -> in-script warn, NOT
 excl_case "sensitivity: dedicated PRESENT at enforce -> blocks (the dedicated file IS read)" \
   off enforce 2 0 "BLOCK-GH-PATH-001"
 
+# --- HOSTED-BODY READER (#8332): the forms the hook now reads, the unread verdict, the
+# memory class, source-scoped override, and the world-before-the-command rules.
+# Every leak, home path, memory entry name and override marker below is ASSEMBLED AT RUN
+# TIME from parts, so this file never carries one whole: the PII pre-commit guard reads
+# added lines, and a whole marker here would exempt this entire file from the PR-time
+# memory gate. ---
+UH="/Us""ers"
+LEAKLINE="see ${UH}/realuser/Claude/notes.md for the detail"
+HSEG="ho""me/alice"
+MEMNAME="feed""back_read_before_edit.md"
+MEMLINE="- [Read before edit](${MEMNAME}) — the rule"
+MARK="<!-- repo-integrity: allow-""memory-ref -->"
+NE_BLOCK="INPUT-NOT-EVALUATED\\] BLOCKED \\(fail-closed\\)"
+NE_WARN="INPUT-NOT-EVALUATED\\] WARN \\(degraded"
+/bin/mkdir -p "${WORK}/with space" "${WORK}/${HSEG}"
+/usr/bin/printf '%s\n' "$LEAKLINE" > "${WORK}/with space/leak.md"
+/usr/bin/printf 'All set — see roadmaps/skill-matrix.md.\n' > "${WORK}/${HSEG}/clean.md"
+/usr/bin/printf '%s\n' "$LEAKLINE" > "${WORK}/${HSEG}/leak.md"
+"$JQ" -n --arg b "$LEAKLINE" '{body:$b}' > "${WORK}/in_leak.json"
+"$JQ" -n '{body:"nothing to see"}' > "${WORK}/in_clean.json"
+/usr/bin/printf '{"body":' > "${WORK}/in_bad.json"
+/usr/bin/printf 'Index:\n%s\n' "$MEMLINE" > "${WORK}/mem.md"
+/usr/bin/printf '%s\nIndex:\n%s\n' "$MARK" "$MEMLINE" > "${WORK}/mem_over.md"
+/usr/bin/printf 'a feed''back_loop is a single-segment word\n' > "${WORK}/mem_single.md"
+/usr/bin/printf 'stale but clean\n' > "${WORK}/stale.md"
+/usr/bin/printf '“quoted” — %s\n' "$LEAKLINE" > "${WORK}/emdash.md"
+/usr/bin/printf '"quoted" - %s\n' "$LEAKLINE" > "${WORK}/ascii.md"
+
+set_mode enforce
+test_case "reader: quoted --body-file leak BLOCKED [form:body-file-quoted]" \
+  "gh issue comment 1 --body-file \"${WORK}/leak_machine.md\"" 2 "BLOCK-GH-PATH-001"
+test_case "reader: quoted --body-file path holding a space BLOCKED [form:body-file-quoted]" \
+  "gh issue comment 1 --body-file \"${WORK}/with space/leak.md\"" 2 "BLOCK-GH-PATH-001"
+test_case "reader: --body-file \"\$F\" with F literally assigned BLOCKED [form:body-file-var]" \
+  "F=${WORK}/leak_machine.md; gh issue comment 1 --body-file \"\$F\"" 2 "BLOCK-GH-PATH-001"
+test_case "reader: --body-file=PATH leak BLOCKED" \
+  "gh pr comment 2 --body-file=${WORK}/leak_machine.md" 2 "BLOCK-GH-PATH-001"
+test_case "reader: gh api --input JSON body leak BLOCKED [form:gh-api-input]" \
+  "gh api repos/o/r/issues/1/comments --input ${WORK}/in_leak.json" 2 "BLOCK-GH-PATH-001"
+test_case "reader: gh api --input clean JSON ALLOWED [form:gh-api-input]" \
+  "gh api repos/o/r/issues/1/comments --input ${WORK}/in_clean.json" 0
+test_case "reader: --body-file - fed by its own here-document BLOCKED" \
+  "gh issue comment 1 --body-file - <<'EOF'"$'\n'"${LEAKLINE}"$'\n'"EOF" 2 "BLOCK-GH-PATH-001"
+test_case "reader: --body \"\$(cat FILE)\" reads the file BLOCKED" \
+  "gh issue comment 1 --body \"\$(cat ${WORK}/leak_machine.md)\"" 2 "BLOCK-GH-PATH-001"
+test_case "reader: quoted program text (bash -c) is scanned BLOCKED" \
+  "bash -c 'gh issue comment 1 --body-file ${WORK}/leak_machine.md'" 2 "BLOCK-GH-PATH-001"
+test_case "reader: unresolvable --body-file \"\$F\" (F from mktemp) enforce -> INPUT-NOT-EVALUATED" \
+  "F=\$(mktemp); gh issue comment 1 --body-file \"\$F\"" 2 "$NE_BLOCK"
+# AC-2: the operand PATH is never scanned as body text, so a clean file in a
+# home-shaped directory passes, and its leak twin is caught by content alone.
+test_case "reader: clean --body-file under a home-shaped dir ALLOWED (path is not body)" \
+  "gh issue comment 1 --body-file ${WORK}/${HSEG}/clean.md" 0
+test_case "reader: leak twin under the same home-shaped dir BLOCKED" \
+  "gh issue comment 1 --body-file ${WORK}/${HSEG}/leak.md" 2 "BLOCK-GH-PATH-001"
+# Memory class: one rule ID, its own reason.
+test_case "memory: auto-memory index line in a --body-file BLOCKED" \
+  "gh issue comment 1 --body-file ${WORK}/mem.md" 2 "operator auto-memory entry reference"
+test_case "memory: same line in a source that declares allow-memory-ref ALLOWED" \
+  "gh issue comment 1 --body-file ${WORK}/mem_over.md" 0
+test_case "memory: single-segment token is not a reference ALLOWED" \
+  "gh issue comment 1 --body-file ${WORK}/mem_single.md" 0
+# FM-1: source identity is kept to the verdict.
+test_case "FM-1: unrelated python here-document does not mark --body-file \"\$F\" read" \
+  "python3 - <<'PY'"$'\n'"print(1)"$'\n'"PY"$'\n'"gh issue comment 1 --body-file \"\$F\"" 2 "$NE_BLOCK"
+test_case "FM-1: cat > \"\$P\" here-document attributed to --body-file \"\$P\" and scanned BLOCKED" \
+  "P=${WORK}/fm1_attr.md; cat > \"\$P\" <<'EOF'"$'\n'"${LEAKLINE}"$'\n'"EOF"$'\n'"gh issue comment 1 --body-file \"\$P\"" 2 "BLOCK-GH-PATH-001"
+test_case "FM-1: attributed clean here-document to a not-yet-existing --body-file ALLOWED" \
+  "P=${WORK}/fm1_attr_clean.md; cat > \"\$P\" <<'EOF'"$'\n'"nothing here"$'\n'"EOF"$'\n'"gh issue comment 1 --body-file \"\$P\"" 0
+test_case "FM-1: a marker in a here-document does not excuse the operand file's index line" \
+  "cat <<'EOF' >/dev/null"$'\n'"${MARK}"$'\n'"EOF"$'\n'"gh issue comment 1 --body-file ${WORK}/mem.md" 2 "operator auto-memory entry reference"
+# FM-2: the hook sees the world before the command runs.
+test_case "FM-2: --body-file the same command writes is unread, never the stale clean file" \
+  "printf 'x' > ${WORK}/stale.md && gh issue comment 1 --body-file ${WORK}/stale.md" 2 "$NE_BLOCK"
+test_case "FM-2: --body-file \"\${TMPDIR:-/tmp}/x.md\" with TMPDIR unassigned is unread" \
+  "gh issue comment 1 --body-file \"\${TMPDIR:-/tmp}/x.md\"" 2 "$NE_BLOCK"
+test_case "FM-2: relative --body-file after a non-literal cd is unread" \
+  "cd \"\$D\" && gh issue comment 1 --body-file rel.md" 2 "$NE_BLOCK"
+# PR-3: a UTF-8 em dash beside a quote character reads like its ASCII twin.
+test_case "PR-3: em dash + quote body file BLOCKED like its ASCII twin" \
+  "gh issue comment 1 --body-file ${WORK}/emdash.md" 2 "BLOCK-GH-PATH-001"
+test_case "PR-3: ASCII twin BLOCKED" \
+  "gh issue comment 1 --body-file ${WORK}/ascii.md" 2 "BLOCK-GH-PATH-001"
+# PR-1: a malformed --input payload is not a clean result.
+test_case "PR-1: malformed --input JSON enforce -> INPUT-NOT-EVALUATED" \
+  "gh api repos/o/r/issues/1/comments --input ${WORK}/in_bad.json" 2 "$NE_BLOCK"
+
+set_mode warn
+test_case "reader: unresolvable --body-file under warn degrades with a notice (exit 0)" \
+  "F=\$(mktemp); gh issue comment 1 --body-file \"\$F\"" 0 "$NE_WARN.*literal path"
+
+# CD-2: each warn-log row names its class, and each notice its class's own escape.
+# log_case <name> <cmd> <json-pattern-on-the-new-row> <stderr-pattern>
+# The log is a stream of JSON objects (the builders do not pass -c), so rows are counted
+# and read as objects with jq -s, never as text lines.
+log_case() {
+  local name="$1" cmd="$2" jpat="$3" spat="$4" before=0 after=0 row="" rc=0
+  [ -f "$WARN_LOG" ] && before="$("$JQ" -s 'length' "$WARN_LOG" 2>/dev/null || echo 0)"
+  local payload; payload="$("$JQ" -n --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}')"
+  local tmp; tmp="$(/usr/bin/mktemp)"
+  /usr/bin/printf '%s' "$payload" | /bin/bash "$HOOK" 2>"$tmp" >/dev/null || rc="$?"
+  local err; err="$(/bin/cat "$tmp")"; /bin/rm -f "$tmp"
+  [ -f "$WARN_LOG" ] && after="$("$JQ" -s 'length' "$WARN_LOG" 2>/dev/null || echo 0)"
+  [ "$after" -gt "$before" ] && row="$("$JQ" -s -c '.[-1]' "$WARN_LOG" 2>/dev/null)"
+  local ok=1
+  [ "$rc" = 0 ] || ok=0
+  [ -n "$row" ] || ok=0
+  /usr/bin/printf '%s' "$row" | /usr/bin/grep -qF "$jpat" || ok=0
+  /usr/bin/printf '%s' "$err" | /usr/bin/grep -qE "$spat" || ok=0
+  if [ "$ok" = 1 ]; then /usr/bin/printf 'PASS: %s\n' "$name"; PASS=$((PASS+1));
+  else /usr/bin/printf 'FAIL: %s (exit=%s)\n  row: %s\n  stderr: %s\n' "$name" "$rc" "$row" "$err"; FAIL=$((FAIL+1)); fi
+}
+log_case "CD-2: memory hit under warn logs class memory and names allow-memory-ref" \
+  "gh issue comment 1 --body-file ${WORK}/mem.md" '"class":"memory"' "allow-memory-ref"
+log_case "CD-2: path hit under warn logs class path and names path-leak: allow" \
+  "gh issue comment 1 --body-file ${WORK}/leak_machine.md" '"class":"path"' "path-leak: allow"
+
 # --- MISSING JQ regression (GHSA-9cjm-v22x-4x33) ---
 # jq resolution now lives in the shared helper lib/dep-resolve.sh, so to simulate a
 # missing jq we sandbox BOTH files into a temp dir: the hook + a COPY of the helper
