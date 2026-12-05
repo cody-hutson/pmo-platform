@@ -6,9 +6,10 @@
 # which is a sibling of the repository — out-of-tree placement is the PRIMARY
 # protection: a repository commit cannot reach a path outside the repo tree. Two
 # further layers back it up: the `.gitignore` `**/people-roster.yaml` rule catches a
-# stray in-tree copy, and core/deploy/extract-roster-needles.sh feeds the roster
-# names into the PII pre-commit needle list so a commit containing a roster name is
-# blocked (when the hook is installed in enforce mode). Only this de-identified
+# stray in-tree copy, and core/deploy/generate-protection-needles.py writes the
+# roster names into the PII pre-commit needle list, so a commit containing one is
+# blocked wherever that hook is installed (its mode dial governs only a missing or
+# empty list). Only this de-identified
 # template ships.
 #
 # ## Reading contract (honored by convention — no runtime enforcement on a read)
