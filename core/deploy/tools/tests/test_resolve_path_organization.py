@@ -18,8 +18,8 @@ arm can pass:
     owned_paths (same_path_unreadable_chain_over_owned); and the project chain against a
     key the record carries, in its file or in the payload, as a conflict
     (chain_vs_carried_key), where a project's own PROJECT.md key is a chain input, not a
-    carried key, inside and outside an owned folder (project_record_key_is_chain_input,
-    project_record_key_is_chain_input_owned);
+    carried key, inside and outside an owned folder (own_project_record_key_is_chain_input,
+    own_project_record_key_is_chain_input_owned);
   * every class and code, and unassigned never neutral at two or more organizations, at
     the frontmatter rung (classes) and at the project-chain rung (unkeyed_project_chain);
     each organization's handoff file and knowledge home, overlaps, chain heads and a
@@ -260,7 +260,7 @@ def conflict_owned_vs_chain(tmp: Path) -> list:
 # Each pairs the contested path with a control on the same tree showing the losing rung
 # does apply there. Where the two rungs name different heads, neither wins: the chain
 # against a key the record carries is a conflict (chain_vs_carried_key). A project's own
-# PROJECT.md key feeds the chain, so it is not such a key (project_record_key_is_chain_input).
+# PROJECT.md key feeds the chain, so it is not such a key (own_project_record_key_is_chain_input).
 
 @arm
 def same_path_leak_risk_over_owned(tmp: Path) -> list:
@@ -359,7 +359,7 @@ def chain_vs_carried_key(tmp: Path) -> list:
 
 
 @arm
-def project_record_key_is_chain_input(tmp: Path) -> list:
+def own_project_record_key_is_chain_input(tmp: Path) -> list:
     """A project's own PROJECT.md key is an input to the project chain, not a key the record
     carries. proj-b's portfolio is keyed org-b and no folder is owned: its PROJECT.md keyed
     org-a resolves to org-b at rung project-chain, and so does a payload keyed org-a written
@@ -388,7 +388,7 @@ def project_record_key_is_chain_input(tmp: Path) -> list:
 
 
 @arm
-def project_record_key_is_chain_input_owned(tmp: Path) -> list:
+def own_project_record_key_is_chain_input_owned(tmp: Path) -> list:
     """The same on the owned-folder branch: proj-h sits in a folder org-a owns and its
     portfolio is keyed org-a, so the chain agrees with owned_paths. Its PROJECT.md keyed
     org-b resolves to org-a at rung owned-paths, and so does a payload keyed org-b written to
