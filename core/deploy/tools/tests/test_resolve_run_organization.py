@@ -824,11 +824,22 @@ def struct_composer_delegates(tmp: Path) -> list:
     p = []
     src = COMPOSER.read_text(encoding="utf-8")
     tree_ = ast.parse(src)
-    defs = {n.name: ast.get_source_segment(src, n) or "" for n in tree_.body
-            if isinstance(n, ast.FunctionDef)}
-    expect(p, src.count("shared_n =") == 1 and "shared_n =" in defs.get("organization_stop", ""),
+    fns = {n.name: n for n in tree_.body if isinstance(n, ast.FunctionDef)}
+    stop_src = ast.get_source_segment(src, fns["organization_stop"]) if "organization_stop" in fns else ""
+    expect(p, src.count("shared_n =") == 1 and "shared_n =" in (stop_src or ""),
            f"shared_n = occurs {src.count('shared_n =')} time(s), not once inside organization_stop")
-    expect(p, "organization_stop(" in defs.get("compose", ""), "compose() does not call organization_stop(")
+
+    def calls_stop(fn) -> bool:
+        # A call to the module-level name itself: compose()'s own closure is named
+        # `_organization_stop`, so a substring test would pass with the delegation gone.
+        return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                   and n.func.id == "organization_stop" for n in ast.walk(fn))
+
+    expect(p, "compose" in fns and calls_stop(fns["compose"]),
+           "compose() does not call the module-level organization_stop()")
+    control = ast.parse("def compose():\n    def _organization_stop():\n        return None\n"
+                        "    return _organization_stop()\n").body[0]
+    expect(p, not calls_stop(control), "sensitivity: the closure's own name reads as the delegation")
     return p
 
 
