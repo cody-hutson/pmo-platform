@@ -22389,7 +22389,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     # _pc_gen <workspace> <--check|--apply>: the real generator over the sandbox; sets _pc_out / _pc_rc.
     _pc_gen() {
       _pc_rc=0
-      _pc_out="$(/usr/bin/env -u PMO_LOCALIZED_NEEDLES -u PMO_INSTANCE_PATH CLAUDE_WORKSPACE_ROOT="$1" /usr/bin/python3 "$_pcg" "$2" --workspace-root "$1" 2>&1)" || _pc_rc=$?
+      _pc_out="$(/usr/bin/env -u PMO_LOCALIZED_NEEDLES -u PMO_INSTANCE_PATH -u PMO_PEOPLE_ROSTER CLAUDE_WORKSPACE_ROOT="$1" /usr/bin/python3 "$_pcg" "$2" --workspace-root "$1" 2>&1)" || _pc_rc=$?
     }
 
     # PC-1 — MISSING: a closed client whose protection is [] beside a current list (the
