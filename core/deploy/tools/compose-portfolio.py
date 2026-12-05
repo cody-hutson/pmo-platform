@@ -101,8 +101,10 @@ projects of any other organization, with no organization, or whose deciding key 
 unreadable are excluded, masked and reported. A run stops (exit 2) only on un-migrated
 organization data: two or more organizations and no shared record carrying an owner key.
 The module-level functions discover_organization_records, organization_heads,
-portfolio_owner_keys, owner_key_disposition and shared_record_class are a binding API:
-the migration harness and the add-organization tool load them by path.
+discover_portfolio_records, portfolio_owner_keys, owner_key_disposition,
+shared_record_class, project_organization, discover_shared_records, organization_stop
+and effective_portfolio are a binding API: the migration harness, the add-organization
+tool and the per-run organization resolver load them by path.
 
 Stdlib-only, Python 3.9 (`/usr/bin/python3`). Imports the shared `_frontmatter.py`
 reader (F1 consistency); the structured-field block parse is composer-local.
@@ -835,7 +837,7 @@ def discover_portfolio_records(root: Path) -> list:
 
 # --------------------------------------------------------------------------- #
 # Contract §8 Organization tier — module-level, names and return shapes BINDING:
-# the migration harness and the add-organization tool load these by path.
+# the migration harness, the add-organization tool and the per-run organization resolver load these by path.
 # --------------------------------------------------------------------------- #
 
 def _carries_owner_key(scalars: dict) -> bool:
@@ -1033,6 +1035,76 @@ def shared_record_class(rel: str, scalars: dict, status: str):
                                   for k in ("entity_type", "project_id", "page_type")):
         return "shared-page"
     return None
+
+
+def project_organization(path: Path, root: Path, pkeys: dict, orgs: dict, heads: dict, *,
+                         portfolio_id=None) -> tuple:
+    """`(disposition, head or None, project_md or None)` for the project a path sits in
+    (§ 3.0d row 1): its Portfolio's key via portfolio_id (the override, else its PROJECT.md's),
+    a conflict taken from `portfolio_owner_keys`; else its own key. A directory path starts
+    the lookup at itself. project_md None = the path is in no project under root."""
+    prj = _own_project_record(path / "PROJECT.md" if path.is_dir() else path, root)
+    pid = portfolio_id or (_project_portfolio(prj)[0] if prj else None)
+    raw, conflicting = pkeys.get(pid, (None, False)) if pid else (None, False)
+    if conflicting:
+        return "conflicting", None, prj
+    if raw is not None:
+        return (*owner_key_disposition(raw, orgs, heads), prj)
+    return (*owner_key_disposition(_project_owner_key(prj), orgs, heads), prj)
+
+
+def discover_shared_records(root: Path) -> tuple:
+    """Contract §8.4 — `(shared, drift)`: the Person, System and Vendor records and the
+    non-entity shared pages, as `discover_rollups(shared=…)` collects them in its one walk,
+    `[(rel, class, carries_key)]`; and the walk's rollup near-miss message, or None. The
+    near-miss raise follows the walk, so the list is complete either way; the drift is the
+    composer's to halt on, and a caller that only needs the list reports it."""
+    shared: list = []
+    try:
+        discover_rollups(root, shared=shared)
+    except ContractDrift as exc:
+        return shared, str(exc)
+    return shared, None
+
+
+def organization_stop(org_count: int, records: list, shared: list, pkeys: dict):
+    """§8.4 — the un-migrated-state message, or None: two or more organizations, at least
+    one shared record, and none carrying `owner_org_id` (an unreadable key counts as
+    carried; a project's own does not). The composer raises it; the per-run organization
+    resolver reports it."""
+    if org_count < 2:
+        return None
+    shared_n = len(records) + len(shared)
+    carried = (any(raw is not None or c for raw, c in pkeys.values())
+               or any(has_key for _, _, has_key in shared))
+    if shared_n and not carried:
+        return (f"organization tier — un-migrated organization data: {org_count} organizations, "
+                f"{shared_n} shared record(s), and no shared record carries {OWNER_KEY_FIELD}; "
+                f"run the add-organization tool, which creates the Organization records and "
+                f"keys the shared records")
+    return None
+
+
+def effective_portfolio(path: Path, root: Path, records: list) -> tuple:
+    """Contract §7.1 and §7.2 — `(portfolio_id or None, polluted)`: the portfolio the
+    project a path sits in belongs to, read from that project's PROJECT.md. Its own
+    `portfolio_id` when present; when absent, the one active portfolio when exactly one
+    is active (`records` is `discover_portfolio_records`' return), else None; a present
+    value that fails the slug test is polluted, and then the portfolio is None. A
+    directory path starts the lookup at itself, as `project_organization` does; a path
+    in no project under root gives `(None, False)`. Pass the id to
+    `project_organization(..., portfolio_id=…)` so the project's organization is its
+    effective portfolio's, the rule the composer's membership applies."""
+    prj = _own_project_record(path / "PROJECT.md" if path.is_dir() else path, root)
+    if prj is None:
+        return None, False
+    key, _rid, polluted = _project_portfolio(prj)
+    if polluted:
+        return None, True
+    if key is not None:
+        return key, False
+    active = sorted({pid for _, pid, st in records if st == "active"})
+    return (active[0] if len(active) == 1 else None), False
 
 
 def _project_owner_key(project_md) -> object:
@@ -1546,16 +1618,9 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
     composed, unassigned, unreadable, other = [], [], [], 0
     for p in members:
         project_id, rkey = by_path[p]
-        prj = _own_project_record(p, root)
-        prj_key = _project_portfolio(prj)[0] if prj else None
-        pid = portfolio if portfolio is not None else (rkey or prj_key)
-        raw, conflicting = pkeys.get(pid, (None, False)) if pid else (None, False)
-        if conflicting:
-            disp, head = "conflicting", None
-        elif raw is not None:
-            disp, head = owner_key_disposition(raw, orgs, heads)
-        else:
-            disp, head = owner_key_disposition(_project_owner_key(prj), orgs, heads)
+        disp, head, _prj = project_organization(
+            p, root, pkeys, orgs, heads,
+            portfolio_id=portfolio if portfolio is not None else rkey)
         if disp == "unkeyed":
             unassigned.append(project_id)
         elif disp != "ok":
@@ -1604,19 +1669,10 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None) 
     pkeys = portfolio_owner_keys(root, records) if org_count >= 2 else {}
 
     def _organization_stop():
-        """§8.4: two or more organizations, at least one shared record, and none carrying
-        `owner_org_id` (an unreadable key counts as carried; a project's own does not)."""
-        if org_count < 2:
-            return
-        shared_n = len(records) + len(shared)
-        carried = (any(raw is not None or c for raw, c in pkeys.values())
-                   or any(has_key for _, _, has_key in shared))
-        if shared_n and not carried:
-            raise PortfolioScopeError(
-                f"organization tier — un-migrated organization data: {org_count} organizations, "
-                f"{shared_n} shared record(s), and no shared record carries {OWNER_KEY_FIELD}; "
-                f"run the add-organization tool, which creates the Organization records and "
-                f"keys the shared records")
+        """§8.4 — `organization_stop`'s message; the composer halts on it."""
+        msg = organization_stop(org_count, records, shared, pkeys)
+        if msg:
+            raise PortfolioScopeError(msg)
 
     if portfolio is None:
         if active:
