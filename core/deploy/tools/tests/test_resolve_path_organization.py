@@ -393,7 +393,10 @@ def own_project_record_key_is_chain_input_owned(tmp: Path) -> list:
     portfolio is keyed org-a, so the chain agrees with owned_paths. Its PROJECT.md keyed
     org-b resolves to org-a at rung owned-paths, and so does a payload keyed org-b written to
     it. Controls keep the owned_paths carried-key check alive in the same project: a Person
-    keyed org-b is still unreadable conflicting (14), and a plain file resolves to org-a."""
+    keyed org-b is still unreadable conflicting (14), and a plain file resolves to org-a.
+    The exemption never reaches a disagreement: proj-d's own PROJECT.md, in the same owned
+    folder under a portfolio keyed org-b, is unreadable conflicting at
+    owned-paths+project-chain (14), as conflict_owned_vs_chain asserts for a notes file."""
     p = []
     ws, root = sandbox(tmp)
     write(root, "_config/org-a.md", org("org-a", owned=("work/org-a", "projects/home-a")))
@@ -414,6 +417,10 @@ def own_project_record_key_is_chain_input_owned(tmp: Path) -> list:
     plain = write(root, "home-a/proj-h/notes/n.md", "# notes\n")
     check(p, ws, root, plain, 0, "resolved", "org-a", "owned-paths",
           label="control: a plain file in that owned project")
+    write(root, "home-a/proj-d/PROJECT.md", project("proj-d", "port-b", key="org-b"))
+    check(p, ws, root, root / "home-a/proj-d/PROJECT.md", 14, "unreadable", "-",
+          "owned-paths+project-chain", "conflicting",
+          label="owned folder org-a, chain org-b: proj-d's own PROJECT.md")
     return p
 
 
