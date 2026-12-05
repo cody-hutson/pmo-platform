@@ -3023,8 +3023,10 @@ install_hooks() {
   # filing verb (LIB-MISSING). The guard calls resolve-path-organization.py at a private
   # destination when Organization records exist; the resolver loads compose-portfolio.py and
   # _frontmatter.py from its own directory, so all three land side by side. A MISSING resolver
-  # at two or more organizations is SEG-007 resolver-unavailable. Sourced or called helpers, not
-  # registered hooks. Reached by every flow (fresh / rebootstrap / the refresh-hooks path).
+  # at two or more organizations is SEG-007 resolver-unavailable. The schema lands beside them
+  # too: the resolver's --self-test reads its ownership table, and every flow runs that
+  # self-test after this function (assert_resolver_self_test). Sourced, called or read
+  # helpers, not registered hooks. Reached by every flow (fresh / rebootstrap / refresh-hooks).
   local trackercfg_src="${SOURCE_REPO}/core/hooks/lib/tracker-config.sh"
   local trackercfg_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/tracker-config.sh"
   if [ ! -r "${trackercfg_src}" ]; then
@@ -3072,6 +3074,18 @@ install_hooks() {
     record_write_rollback "${orgfrontmatter_dst}"
     cp "${orgfrontmatter_src}" "${orgfrontmatter_dst}"
     info "INSTALLED: _frontmatter.py (shared frontmatter reader, for the resolver)"
+  fi
+  local orgschema_src="${SOURCE_REPO}/core/schemas/entity-field-schemas.md"
+  local orgschema_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/entity-field-schemas.md"
+  if [ ! -r "${orgschema_src}" ]; then
+    warn "entity-field-schemas.md not found at ${orgschema_src}; the organization resolver's self-test will fail its ownership-table arm"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy entity-field-schemas.md → ${orgschema_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgschema_dst}"
+    cp "${orgschema_src}" "${orgschema_dst}"
+    info "INSTALLED: entity-field-schemas.md (the schema the resolver's self-test reads)"
   fi
 
   # Surface the enforcement point rather than performing it (#4436). The hooks installed
@@ -3904,6 +3918,7 @@ fresh_install() {
   # the platform did NOT write on the guard's no-write arms (S-4 / SKIP-*).
   scaffold_settings_local
   install_hooks
+  assert_resolver_self_test
   configure_hook_activation
   install_composition_surface_files
   scaffold_localized_roster
@@ -3947,6 +3962,7 @@ rebootstrap() {
   # no snapshot -- it runs only when there is no existing bundle to capture.
   capture_durable_hook_snapshot
   install_hooks
+  assert_resolver_self_test
   configure_hook_activation
   install_composition_surface_files
   scaffold_localized_roster
@@ -4024,6 +4040,45 @@ assert_hook_lib_closure() {
     exit 74
   fi
   info "Hook-library closure: PASS (${present} required librar(y/ies) present under ${hooks_dir}/lib/)"
+}
+
+# --- Section 22a3: Organization resolver self-test post-condition ---
+# The closure above derives its set from the `${HOOK_DIR}/lib/<name>` references in the
+# deployed hooks, so it sees the resolver but not what the resolver loads: compose-portfolio.py
+# and _frontmatter.py, imported from its own directory, and the schema beside it that its
+# ownership-table arm reads. Running the DEPLOYED resolver's own --self-test exercises all
+# three where the filing guard calls it.
+#
+# A missing deployed resolver FAILS, never skips. The guard would then refuse every private
+# filing as resolver-unavailable at two or more organizations, and a post-condition that
+# passes over nothing measured is a failed probe read as a clean result.
+#
+# Every flow calls it before its success mark (fresh install, re-bootstrap, refresh-hooks), so
+# a failure exits 74 with INSTALL_COMPLETE=0 and the EXIT trap rolls the run back, as the
+# closure assertion does.
+assert_resolver_self_test() {
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] organization resolver self-test not run (nothing was deployed)"
+    return 0
+  fi
+  local lib_dir="${WORKSPACE_ROOT}/.claude/hooks/lib"
+  local out rc=0
+  if [ ! -r "${lib_dir}/resolve-path-organization.py" ]; then
+    err "Organization resolver self-test: no deployed resolver at ${lib_dir}/"
+    err "  The filing guard calls it at a private destination when two or more organizations"
+    err "  exist, so its absence is a failure, not a skip. Refusing to complete; rolling back."
+    exit 74
+  fi
+  out="$(python3 "${lib_dir}/resolve-path-organization.py" --self-test 2>&1)" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    err "Organization resolver self-test FAILED (exit ${rc}) in ${lib_dir}/:"
+    err "  ${out//$'\n'/; }"
+    err "  The resolver, compose-portfolio.py, _frontmatter.py and entity-field-schemas.md are"
+    err "  co-deployed side by side; a FAIL names the arm that could not pass there."
+    err "  Refusing to complete; rolling back."
+    exit 74
+  fi
+  info "Organization resolver self-test: PASS (${out})"
 }
 
 # --- Section 22b: Refresh-hooks flow (#3430) ---
@@ -4148,6 +4203,9 @@ refresh_hooks_flow() {
   # currency asks whether every deployed hook IS the merged version. Both abort before the
   # success mark, so a failure rolls back rather than shipping a half-current bundle.
   assert_hook_bundle_current
+  # The resolver's imports and its schema are invisible to the closure set; its own
+  # --self-test, run where it was deployed, is the post-condition that reaches them.
+  assert_resolver_self_test
   # Mark success so the EXIT-trap cleanup does NOT roll back the refreshed bundle. If
   # install_hooks or either post-condition aborts, this is not reached and the pre-write
   # bytes are restored, as intended.

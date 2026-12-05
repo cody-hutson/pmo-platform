@@ -5657,6 +5657,7 @@ hook_publish_set() {
     "core/deploy/tools/resolve-path-organization.py|||lib/resolve-path-organization.py|||co-deployed-lib|||exact"
     "core/deploy/tools/compose-portfolio.py|||lib/compose-portfolio.py|||co-deployed-lib|||exact"
     "core/deploy/tools/_frontmatter.py|||lib/_frontmatter.py|||co-deployed-lib|||exact"
+    "core/schemas/entity-field-schemas.md|||lib/entity-field-schemas.md|||co-deployed-lib|||exact"
     "core/hooks/.mode.template|||.mode|||mode-template|||presence"
     "core/hooks/deploy-check.mode.template|||deploy-check.mode|||mode-template|||presence"
     "core/hooks/.gh-path-leak-mode.template|||.gh-path-leak-mode|||mode-template|||presence"

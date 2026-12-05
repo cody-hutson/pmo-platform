@@ -695,7 +695,8 @@ else
 fi
 
 # 1f''') Co-locate the tracker parser and the organization resolver at .claude/hooks/lib/,
-#        mirroring the deployed posture (setup-workspace.sh co-deploys all four there, #9289).
+#        mirroring the deployed posture (setup-workspace.sh co-deploys all four there, and the
+#        resolver's schema beside them, #9289).
 #        block-scope-segregation.sh sources tracker-config.sh and calls the resolver, which
 #        loads compose-portfolio.py and _frontmatter.py from its own directory. WITHOUT the
 #        parser the CI sandbox would test the guard's missing-library posture (LIB-MISSING on
@@ -727,6 +728,15 @@ if [ -f "${ORGFRONTMATTER_SRC}" ]; then
   log "setup-ci-layout: co-located frontmatter reader -> ${HOOKS_DST}/lib/_frontmatter.py"
 else
   log "setup-ci-layout: WARNING frontmatter reader missing at ${ORGFRONTMATTER_SRC}"
+fi
+# The schema the resolver's --self-test reads (its ownership table). Out of the repository the
+# resolver finds it beside itself, so the install co-deploys it into lib/ and so does this layout.
+ORGSCHEMA_SRC="${REPO_ROOT}/core/schemas/entity-field-schemas.md"
+if [ -f "${ORGSCHEMA_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/entity-field-schemas.md" "core/schemas/entity-field-schemas.md"
+  log "setup-ci-layout: co-located resolver schema -> ${HOOKS_DST}/lib/entity-field-schemas.md"
+else
+  log "setup-ci-layout: WARNING resolver schema missing at ${ORGSCHEMA_SRC}"
 fi
 
 # 1g) Mirror the bypass-mode readiness rules corpus at .claude/rules/ — in an explicit

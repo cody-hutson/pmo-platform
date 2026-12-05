@@ -31,7 +31,10 @@ arm can pass:
     only when needed (malformed_portfolio_lazy);
   * one backup rule in two implementations (backup_parity: runs when
     core/deploy/lib-leak-risk-modes.sh exists, else prints a named SKIP, never a PASS);
-  * stderr and JSON notices carry class tokens only (output_class_tokens_only).
+  * stderr and JSON notices carry class tokens only (output_class_tokens_only);
+  * the self-test in the deployed layout: no schema in either place fails ownership-table,
+    the schema beside the resolver passes, and a repository-shaped copy is read first
+    (deployed_layout_self_test).
 
 Every tree is a temp dir outside the checkout; the suite adds no fixture file. Synthetic
 values only. Every subprocess runs with PMO_*, CLAUDE_WORKSPACE_ROOT and CLAUDECODE removed
@@ -864,6 +867,54 @@ def output_class_tokens_only(tmp: Path) -> list:
         expect(p, not hit, f"exit {rc}: stderr or notices name {hit}: {text!r}")
     rc, out, _e = run(ws, root, ws / "work/org-a/x.md")
     expect(p, rc == 0 and "org-a" in out, f"control: resolved stdout {rc} {out!r}")
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# The self-test in the deployed layout.
+# --------------------------------------------------------------------------- #
+
+SCHEMA = REPO / "core" / "schemas" / "entity-field-schemas.md"
+INSTANCE_LIB = REPO / "core" / "deploy" / "lib-instance-path.sh"
+
+
+@arm
+def deployed_layout_self_test(tmp: Path) -> list:
+    """--self-test on a copy laid out as the install lays it out: the resolver,
+    compose-portfolio.py and _frontmatter.py in .claude/hooks/lib/, lib-instance-path.sh one
+    level up. No schema in either place: only ownership-table FAILs (the control). The
+    schema beside the resolver: every arm passes. A broken copy at the repository-shaped
+    path as well: that copy is read first, and ownership-table FAILs again."""
+    p = []
+    hooks = tmp / "ws" / ".claude" / "hooks"
+    lib = hooks / "lib"
+    lib.mkdir(parents=True)
+    for src in (RESOLVER, COMPOSER, TOOLS_DIR / "_frontmatter.py"):
+        shutil.copy2(src, lib / src.name)
+    shutil.copy2(INSTANCE_LIB, hooks / INSTANCE_LIB.name)
+    deployed = lib / RESOLVER.name
+    env = env_for(tmp / "ws")
+
+    def fails(out: str) -> list:
+        return [line for line in out.splitlines() if line.startswith("FAIL")]
+
+    rc, out, err = run(tmp, None, "--self-test", env=env, tool=deployed)
+    expect(p, rc == 1 and fails(out) == ["FAIL ownership-table"],
+           f"no schema: exit {rc}, failures {fails(out)}, want 1 and only ownership-table "
+           f"({err.strip()[-200:]})")
+    text = SCHEMA.read_text(encoding="utf-8")
+    (lib / SCHEMA.name).write_text(text, encoding="utf-8")
+    rc, out, err = run(tmp, None, "--self-test", env=env, tool=deployed)
+    expect(p, rc == 0 and "self-test OK" in out and not fails(out),
+           f"schema beside the resolver: exit {rc}, failures {fails(out)} ({err.strip()[-200:]})")
+    anchor = "| 20 | Organization |"
+    planted = text.replace(anchor, "| 20 | Planted Entity |", 1)
+    expect(p, planted != text, f"the planted copy changed nothing: no {anchor!r} in the schema")
+    write(tmp / "ws" / ".claude", "schemas/" + SCHEMA.name, planted)
+    rc, out, err = run(tmp, None, "--self-test", env=env, tool=deployed)
+    expect(p, rc == 1 and fails(out) == ["FAIL ownership-table"],
+           f"repository-shaped copy first: exit {rc}, failures {fails(out)}, want 1 and only "
+           f"ownership-table")
     return p
 
 

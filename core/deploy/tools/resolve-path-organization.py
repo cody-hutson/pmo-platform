@@ -111,7 +111,19 @@ OWNERSHIP_CLASSES = {
     "Organization": "the partition",
 }
 INHERITED_REFERENCE = ("Cross-Project Dependency", "Cross-Project Resource Conflict")
-SCHEMA_PATH = TOOLS.parent.parent / "schemas" / "entity-field-schemas.md"
+# The schema the ownership-table self-test arm reads. In the repository it is core/schemas/,
+# two levels above this file. The install co-deploys a copy beside this file in
+# .claude/hooks/lib/, where that repository path does not exist, and runs --self-test there.
+SCHEMA_NAME = "entity-field-schemas.md"
+
+
+def schema_path(tools: Path = TOOLS):
+    """The schema for the ownership-table arm: the repository copy first, then the copy beside
+    the resolver. None when neither exists, which FAILs that arm; it is never a SKIP."""
+    for candidate in (tools.parent.parent / "schemas" / SCHEMA_NAME, tools / SCHEMA_NAME):
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 class ResolverConfigError(Exception):
@@ -845,10 +857,11 @@ def schema_table_parity(schema_text: str) -> list:
                   if OWNERSHIP_CLASSES.get(e) != rows.get(e))
 
 
-def _st_ownership_table() -> bool:
-    if not SCHEMA_PATH.is_file():
+def _st_ownership_table(tools: Path = TOOLS) -> bool:
+    path = schema_path(tools)
+    if path is None:
         return False
-    text = SCHEMA_PATH.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
     anchor = "| 20 | Organization |"
     planted = text.replace(anchor, "| 21 | Planted Entity | keyed | x | never |\n" + anchor, 1)
     return not schema_table_parity(text) and planted != text and bool(
