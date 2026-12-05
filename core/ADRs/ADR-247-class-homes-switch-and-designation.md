@@ -1,5 +1,5 @@
 ---
-title: "ADR-244 — One resolver per class, behind a per-repository switch read through the config root, with a repository's main checkout designated by name"
+title: "ADR-247 — One resolver per class, behind a per-repository switch read through the config root, with a repository's main checkout designated by name"
 status: Proposed — authored at Stage 6 for the one-resolver-and-release-tool-routing release; ratified at its Stage 13 close
 date: 2026-11-28
 release: one-resolver-and-release-tool-routing
@@ -12,7 +12,7 @@ source_observations:
   - "The shell idioms local x=\"$(…)\" and \"$(…)/leaf\" swallow a resolver's failure status, and two deploy-time readers of the event-log path used them."
 ---
 
-# ADR-244 — One resolver per class, behind a per-repository switch read through the config root, with a repository's main checkout designated by name
+# ADR-247 — One resolver per class, behind a per-repository switch read through the config root, with a repository's main checkout designated by name
 
 ## Status
 
@@ -23,6 +23,8 @@ Proposed. Authored at Stage 6 of the `one-resolver-and-release-tool-routing` rel
 This decision is extended or reversed only by a successor ADR, never by an in-place edit of this record.
 
 **Numbering provenance — `243 → 244`.** Held **ADR-243** branch-local; renumbered to **ADR-244** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 243. In-release citations that read "ADR-243" denote this record.
+
+**Numbering provenance — `244 → 247`.** Held **ADR-244** branch-local; renumbered to **ADR-247** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 244. In-release citations that read "ADR-244" denote this record.
 
 ## Context
 
