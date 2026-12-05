@@ -88,7 +88,7 @@ The deterministic composer renders these `PORTFOLIO.md` sections from the §2 fi
 - **One staleness mechanism.** §3 is the sole freshness apparatus: one `last_published` field, one `[STALE]` marker, one anchor. Threshold values parameterize it; they do not fork it.
 - **One cross-project risk surface.** S6 is a single aggregated section. S5 (per-project) and S6 (cross-project) are distinct scopes of one risk model — composed, never duplicated. `cross_project_conflicts[]` makes S6/S8 render deterministically from fields.
 - **Staging-only.** Every section is composed content staged via `weekly-status-rollup` Section 6's human-in-the-loop checkpoint (§1 boundary). No producer writes `projects/`.
-- **One served portfolio per output.** Every section is composed from the served portfolio's member rollups only (§7); the section schema is identical for every portfolio, and the composed body never names the portfolio it serves.
+- **One served portfolio per output.** Every section is composed from the served portfolio's member rollups only (§7); the section schema is identical for every portfolio, and the composed body never names the portfolio it serves. The one exception is the organization-level roll-up (§8.3): composed from the member rollups of every portfolio one organization owns, each selected as that portfolio's own run selects it, under the same section schema; its body names no portfolio and no organization, and it passes the same Section-6 checkpoint into `08-Generated/` rather than to the `PORTFOLIO.md` writer.
 
 ### §4.1 S2 Health-Indicator dimension → metric mapping (governed)
 
@@ -114,7 +114,7 @@ Two mappings are deliberately **not 1:1** and both are stated rather than smooth
 
 **Emit (ppm-agent).** `ppm-agent` maintains the Project entity, runs the daily processing cycle, and is the emitter for entity-lifecycle transitions. On its scheduled cadence it emits / refreshes the per-project rollup entity per this contract — **READING** each source entity (§2) and staging its value into the rollup field, never re-deriving an authoritative value the source entity owns. The emission rides the existing `TRACKER_UPDATE` carrier (`../../operations/skills/ppm-agent/SKILL.md` § 8.7 / § 8.8) — no new mechanism. The evidence gate binds unchanged: a source value that is `[ASSUMPTION – CONFIRM]` is surfaced as a "Decisions needed" line, not emitted.
 
-**Consume (weekly-status-rollup).** `weekly-status-rollup` Section 6 CONSUMES the per-project rollup entity and composes the `PORTFOLIO.md` sections (§4) from the contract fields rather than re-deriving each field. In production the deterministic composer is invoked with `--as-of=today` (§3) and, on an install that holds an active Portfolio record, `--portfolio <served portfolio_id>` (§7), honors the `[STALE]` marker, and stages the result for the Cowork writer at the Section-6 human checkpoint.
+**Consume (weekly-status-rollup).** `weekly-status-rollup` Section 6 CONSUMES the per-project rollup entity and composes the `PORTFOLIO.md` sections (§4) from the contract fields rather than re-deriving each field. In production the deterministic composer is invoked with `--as-of=today` (§3) and, on an install that holds an active Portfolio record, `--portfolio <served portfolio_id>` (§7), honors the `[STALE]` marker, and stages the result for the Cowork writer at the Section-6 human checkpoint. For the organization-level roll-up it is invoked with `--organization <served organization_id>` in place of `--portfolio` (§8.3).
 
 ## §6 Cutover & provenance
 
@@ -190,6 +190,9 @@ flowchart LR
     ppm --> rollup[/"Project rollup — project_id, portfolio_id and the seven fields"/]
     recs[/"Portfolio records — entity_type Portfolio, under the projects config folder"/] --> resolve{"Resolve the served portfolio — the calling surface, per §7.3"}
     resolve -->|"--portfolio S"| comp["compose-portfolio.py — read records, select per §7.2, cross-check PROJECT.md, render"]
+    orgres{"Resolve the served organization — the calling surface, per §8.6"} -->|"--organization O — the organization-level run, §8.3"| comp
+    orgs --> orgres
+    stage -->|"organization-level roll-up, approved"| orgout[/"08-Generated in a member project — never a PORTFOLIO.md"/]
     recs --> comp
     orgs[/"Organization records — entity_type Organization, under the projects config folder"/] --> comp
     comp -.->|"exit 2: un-migrated organization data — names the add-organization tool"| stage
@@ -207,7 +210,7 @@ flowchart LR
     classDef external fill:#E2E3E5,stroke:#6C757D,color:#383D41;
     class ppm,comp,hc,direct automated;
     class stage human;
-    class resolve gate;
+    class resolve,orgres gate;
     class writer external;
 ```
 
@@ -250,7 +253,7 @@ With zero or one organization the tier is inert: no key is read, no project is e
 
 ### §8.3 Two or more organizations — the served organization
 
-The composer takes no organization flag. A portfolio belongs to exactly one organization, so the served portfolio decides the served organization, **O**:
+A portfolio-level run takes no organization flag. A portfolio belongs to exactly one organization, so the served portfolio decides the served organization, **O**:
 
 | Run | O |
 |---|---|
@@ -270,6 +273,15 @@ A project's organization is that of its Portfolio record, in any state; when tha
 
 An excluded project's identifiers render `[OTHER PORTFOLIO]`, as §7.4 sets for another portfolio's projects. **Nothing stops for a record**: an unassigned project, an unassigned Portfolio record and an unreadable key are each excluded and reported, and the run continues.
 
+**The organization-level run.** `--organization O` composes one organization-level roll-up: a distinct organization-tier output beside the per-portfolio roll-ups. It is not a run of a portfolio-level surface (§7.3) — it serves no portfolio and is never combined with `--portfolio` — so each portfolio roll-up still serves exactly one portfolio. The decision record is {{ADR:organization-level-rollup}}.
+
+- **Owned portfolios.** With two or more organizations, the active Portfolio records whose owner key resolves to O's chain head. An active record that is unkeyed, unreadable or conflicting is owned by no organization: it is listed, and its projects enter no organization-level roll-up. With zero or one organization the tier is inert (§8.2): every active portfolio is owned, and no owner key and no lifecycle state is read.
+- **Members.** The union of the owned portfolios' member sets, each selected exactly as that portfolio's own run selects it (§7.2 and the table above). A project unassigned to any portfolio enters no organization-level roll-up, even when its own owner key names O. This is the coordination rule: the organization roll-up's subject rows are its portfolios' subject rows and nothing else.
+- **Masking.** A member's reference to a discovered rollup outside the union renders `[OTHER PORTFOLIO]` (§7.4). A reference between two of O's own portfolios is not masked.
+- **Refusals (exit 2, no body).** `--organization` with `--portfolio`; a root holding no active Portfolio record, so narrowing the root cannot change membership — worded by cause: at a root whose config folder holds Organization records the refusal names the missing Portfolio records and the remedy, to create them, each keyed to its organization; the un-migrated layout of §7.5; the one stop (§8.4); a value that is empty, not a slug, `neutral`, or carried by no Organization record. With two or more organizations a closed or archived O composes nothing; with zero or one no lifecycle state is read, so a lone closed organization composes every active portfolio's members. Field drift in a member halts the run (exit 1); drift elsewhere is counted, never named.
+- **Output.** §4's sections under the heading `Organization Dashboard`, naming no organization and no portfolio. It has no composed-file home (§7.5 is unchanged) and is never a `PORTFOLIO.md`: the calling surface presents it at its Section-6 checkpoint and stages it in `08-Generated/` under one of its member projects, and never under a project outside the members. An anchored run stages under its anchor and stops when the anchor is not a member; when the request also names an organization, the surface passes both to the resolver in one call and stops on exit 33 (§8.6). Any other run stages under the member with the lowest `project_id`, read from each member's `PROJECT.md`. When a shared home for cross-project roll-ups is defined, whichever of the two lands second keys that home by `organization_id`.
+- **Report line.** §8.5.
+
 ### §8.4 The one stop
 
 A run stops — exit 2, no body — when the install has two or more organizations, at least one shared record in any state, and no shared record carrying `owner_org_id`: the un-migrated organization state. The shared records are the records § 3.0d keys directly: the Portfolio records, read where §7.1 reads them; and the Person, System and Vendor records and the non-entity shared pages, found by the composer's existing corpus walk. A non-entity shared page is a page under `_pmo/` that meets the four conditions `core/schemas/frontmatter-schema.md` § Organization ownership sets: it carries no `entity_type`, it carries no `project_id`, it is not a generated navigation page, and it is not an installer-seeded `README.md`. A key that is present but unreadable counts as carried, and a project's own key does not count. The message names the remedy: run the add-organization tool, which creates the Organization records and keys the shared records. An install with two or more organizations and no shared record does not stop. The stop is tested after the configuration errors of §7 and §8.1 and after join-key drift (§7.4), and before selection.
@@ -281,6 +293,12 @@ With two or more organizations the composer appends to its §7.4 report line:
 `; Organization: <O> (<N> organizations) — unassigned Portfolio record(s): <portfolio_id list or none>; unassigned project(s): <project id list or none>; owner key unreadable: <id (reason) list or none>; excluded, another organization: <count>`
 
 `<O>` is `none`, an `organization_id`, or an `organization_id` followed by ` [closed]` or ` [archived]`. An unscoped run prints the line whenever the segment is present. With zero or one organization the segment is absent. The segment is never in the composed body.
+
+The organization-level run (§8.3) prints its own line in place of the portfolio line, at every organization count:
+
+`compose-portfolio: Organization: <O> (<N> organizations) — portfolios: <portfolio_id (member count) list or none>; <M> member rollup(s); unassigned: <project ids or none>; unresolved portfolio_id: <…>; names an inactive Portfolio record: <…>; held for re-emission (rollup key disagrees with its PROJECT.md): <…>; PROJECT.md portfolio_id polluted (remove the inline comment): <…>; unassigned Portfolio record(s): <portfolio_id list or none>; owner key unreadable: <portfolio_id or project id (reason) list or none>; excluded, another organization: <count>; contract drift outside the served organization: <count>`
+
+`<O>` takes the forms above; with zero or one organization it is the bare `organization_id`, because no lifecycle state is read. `<M>` is the number of rollups the body composes, and equals the sum of the portfolio counts. With two or more organizations each listed project is placed by its own organization: the served organization, or none, is named as above; another organization's is added to `excluded, another organization` and never named; an unreadable key is listed under `owner key unreadable` with its reason. The line is never in the composed body.
 
 ### §8.6 The per-run rule for surfaces other than the composer
 
