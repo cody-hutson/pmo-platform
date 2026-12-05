@@ -39,6 +39,38 @@ Both run-logs are append-only JSONL; the digest reads the **latest record per fi
 last line) and labels each heartbeat row by the record's `sweep` value. The two files are
 distinct so the two sweeps' records never interleave; the digest reads both.
 
+### At two or more organizations: the keyed run-log and the dispatcher record
+
+At zero or one organization everything above applies unchanged. At two or more — the
+`organization_count` in the run's resolver answer (SKILL.md § Which organization this run
+serves), whether or not every organization is active — each sweep keeps one run-log per
+organization, `<run-log directory>/<organization_id>/<run-log file name>`, where the directory
+and the file name are those its token above resolves to
+(`core/standards/c2-intake-sweep-path-a.md` § 11; `core/standards/c3-external-sync-path-b.md`
+§ 12). The unkeyed file at the token path then receives only error records: a dispatcher stop,
+or a pass handed no organization. Per sweep, the digest reads two records:
+
+- **The keyed record** — the latest line of the served organization's run-log. § 3's four
+  states and § 6's rules apply to it exactly as they apply to the unkeyed file at one
+  organization. A fresh `status: error` record renders RAN-ERROR.
+- **The dispatcher record** — the latest line of the unkeyed run-log, read only for a failure.
+  When it is fresh (within § 3's cadence window) and `status: error`, it renders a RAN-ERROR row
+  labelled as the dispatcher's, with its `errors[]` verbatim, beside the keyed row. A stale
+  record, or one whose status is not `error`, renders nothing. Its errors name a step and a
+  resolver exit, never another organization.
+
+The served organization's run-log does not exist until its first pass appends to it, so an
+absent keyed file is read against the unkeyed one before § 6's absent-file rule applies:
+
+| Served organization's run-log | Unkeyed run-log's latest record | Render |
+|---|---|---|
+| absent | fresh, `status: error` | ❌ RAN-ERROR — the dispatcher's error, verbatim; never "not configured" |
+| absent | stale | ⛔ MISSED — the sweep was installed and has not fired within its cadence |
+| absent | fresh, any other status | "ambient sweep: no runs recorded yet for this organization" |
+| absent | none (file present, zero records) | "ambient sweep: no runs recorded yet." |
+| absent | none (file absent) | "ambient sweep: not configured" |
+| present | any | the keyed row by § 3 and § 6, plus the dispatcher row above when it applies |
+
 ---
 
 ## 2. Heartbeat field-mapping (per sweep)

@@ -163,6 +163,7 @@ ADR-244 (`organization-boundary`) → **ADR-245** by `release/tools/renumber-adr
 ADR-242 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
 ADR-244 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-245** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 ADR-245 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-246** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 245; the record's Status section carries the provenance note.
+ADR-246 (`organization-level-rollup`) → **ADR-247** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 246; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
@@ -297,6 +298,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Decision:** Supersedes ADR-058 in part (Decision item 2 one-representation clause) and extends ADR-179 and ADR-243. A new Organization record above Portfolio owns the shared records: Person, System, Vendor, Portfolio and the non-entity shared pages carry `owner_org_id`, and records and pages anchored to a project inherit their owner through `project_id` and never carry a copy. With two or more organizations an unkeyed record is unassigned, not neutral; foreign keys resolve inside their record's organization, and level 0 is the one sanctioned crossing.
 **Reversibility:** MODERATE for the model; CHEAP per tool run; IRREVERSIBLE for disposal once the Trash is emptied.
 **File:** [ADR-245-organization-boundary.md](ADR-245-organization-boundary.md)
+
+### ADR-247 — An organization-level roll-up is a distinct run over the portfolios one organization owns
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `readers-select-by-organization` release).
+**Decision:** Extends ADR-243 one output upward and builds on ADR-245. The composer's `--organization` run composes one organization-level roll-up from the union of the member sets of the portfolios the organization owns, each selected as that portfolio's own run selects it, so it agrees with them by construction; it masks only references outside that union, halts on member field drift, has no composed-file home, and is operator-facing. Below two organizations no owner key and no lifecycle state is read.
+**Reversibility:** MODERATE — additive; removing the flag, the skill section and the contract block restores the prior state.
+**File:** [ADR-247-organization-level-rollup.md](ADR-247-organization-level-rollup.md)
 
 ## Automation-governance ADRs
 

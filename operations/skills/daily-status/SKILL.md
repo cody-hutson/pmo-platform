@@ -2,7 +2,7 @@
 name: daily-status
 description: >
   Generates Teams-ready AM and PM daily status updates from carry-forward trackers and recent transcripts. Uses the project's Daily Status Update Framework. Triggers: "generate the AM update", "daily status", "morning update", "afternoon update", "PM update", "EOD update", "prep the daily connect", "I just came out of testing — status post."
-version: v6.00
+version: v7.00
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -67,11 +67,17 @@ Before generating any status update, read these files in order:
    Read **only when rendering the Ambient Sweep Digest** (see `## Ambient Sweep Digest`).
    Append-only JSONL; read the latest record (last line). Absent → the sweep is "not
    configured" (not a failure). Producer schema: `core/standards/c2-intake-sweep-path-a.md`.
+   With two or more organizations (the resolver answer's `organization_count`, § Which
+   organization this run serves), read the served organization's keyed run-log and the latest
+   dispatcher record in the unkeyed one, as `references/ambient-sweep-digest.md` § 1 sets: a
+   fresh failed record in either renders RAN-ERROR, and an absent keyed file is not by itself
+   "not configured".
 8. **Ambient external-sync run-log** — `<OPERATOR_INSTANCE_EXTERNAL_SYNC_RUNLOG_PATH>`
    (default `${CLAUDE_WORKSPACE_ROOT}/pmo-instance/external-sync/run-log.jsonl`).
    Read **only when rendering the Ambient Sweep Digest**. Append-only JSONL; read the latest
    record (last line). Absent → "not configured." Producer schema:
-   `core/standards/c3-external-sync-path-b.md`.
+   `core/standards/c3-external-sync-path-b.md`. With two or more organizations, read it as
+   item 7 reads its run-log.
 
 **Read-side aggregation contract (tracked layer only).** Carry-forward and prior-state
 aggregation reads come **from the maintained tracked (Domain-B) layer** — the `DEC-###` /
@@ -282,7 +288,9 @@ read.
 
 - **Run-log file absent** → render "ambient sweep: not configured" (the sweep was never
   installed). Do NOT error, do NOT block the update — a sweep never set up is not a missed
-  run.
+  run. With two or more organizations an absent keyed file is first read against the
+  dispatcher record (`references/ambient-sweep-digest.md` § 1): a fresh dispatcher error renders
+  RAN-ERROR, never "not configured".
 - **Run-log present but empty** (zero records) → "ambient sweep: no runs recorded yet."
 - **Run-log present, latest record stale** → ⛔ MISSED row (the anti-silent-failure surface).
 - **Malformed / unparseable latest record** → "ambient sweep: run-log unreadable — check
@@ -700,3 +708,16 @@ When multiple projects are active in the served portfolio — `portfolio-writeba
 - A batch request ("generate all daily updates") covers the served portfolio's member projects only; outputs for two portfolios are never presented together in one review.
 - The review opens with the line `Portfolio: <served portfolio_id, or unscoped> — unassigned: <project ids or none>; unresolved portfolio_id: <project ids or none>`, so an excluded project is never dropped silently.
 - The run never reads another portfolio's composed file. It stops, naming the move, while `projects/_config/PORTFOLIO.md` still exists beside an active Portfolio record.
+
+### Which organization this run serves
+
+This skill reads shared records — the Portfolio records, when § Multi-Project Support selects the served portfolio's projects. Before its first such read, a run settles the one organization it serves by the per-run rule in `core/standards/portfolio-writeback-contract.md` § 8.6, "The per-run rule for surfaces other than the composer", and never works the answer out itself.
+
+1. **One resolver call per run.** This skill finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and runs `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder>` from that checkout, adding `--project <absolute path of the active project>` when the run is anchored on a project and `--org <organization_id>` when the request names an organization; a batch request with no active project passes neither unless an organization is named. When both apply, pass both in this one call — this skill writes into the active project, so the named organization and the project's are judged together, never in two calls; otherwise pass at most one. A request names an organization only when it gives an `organization_id`, or the exact name of an Organization record, which is passed as that record's `organization_id`; a client, vendor or other party company the request mentions is never passed as `--org`. When the resolver can run, always call it.
+2. **When the resolver cannot run** — none of the three locations holds it, or it cannot be started — count the Organization-record candidates as contract § 8.1 defines them: the records whose `entity_type` is `Organization`, plus every record whose type key is a near-miss of it. At most one candidate: the run proceeds unchanged. Two or more, or a count this skill cannot read: stop before the first shared-record read and hand the operator the resolver command to run, in the workspace charter's Hook-Blocked → User-Side Handoff shape. Near-miss keys count and an unreadable count stops, because an undercount is the unsafe direction.
+3. **Act on the exit code** as § 8.6's table states. Exit 0 serves the `organization_id` it names; at rung `inert` (one organization) the run changes nothing. Exit 10 changes nothing. Exit 30: an interactive run asks the operator which organization to serve, listing `active_organizations`; a scheduled run never asks — it stops, produces no output, and says so in its run summary (`core/standards/agent-handoff-framework.md` § 12). Exit 33 is a stop. It means the named organization and the active project's organization differ: relay both ids from `reason` and write nothing. Any other exit stops the run before its first shared-record read and reports the resolver's reason. A stop is never read as "no organization named", and the run never falls back to another organization.
+4. **Callers and dispatchers.** When a skill that composes this one passes its served organization with that answer's `chain` and `portfolios`, use them and resolve nothing. A spoke a scheduled dispatcher starts is handed `inputs.organization_id`: it makes step 1's call with `--org <organization_id>` and continues only on exit 0 naming that organization (`core/standards/agent-handoff-framework.md` § 12).
+5. **Read only the served organization's records.** With two or more organizations, membership comes from the answer, never from prose: a Person, System or Vendor record belongs when its own `owner_org_id` names an organization in `chain`, and a Portfolio record when it is in `portfolios` (`core/schemas/entity-field-schemas.md` § 3.0d). A record whose own owner key takes any disposition under contract § 8.1 other than `ok` — `unkeyed`, `polluted`, `neutral`, `unresolved` or `conflicting` — is unreadable: leave it out and list it in the run summary, never read it. The one exception is a non-entity shared page under `_pmo/` keyed `neutral`, which belongs to no organization and is read. When the request names a portfolio, stop unless `portfolios` holds it. One human known in two organizations is two Person records; never join them. A batch request covers only the served portfolio's member projects, and the served portfolio must be in `portfolios`: a project of another organization, an unassigned one or one whose deciding key is unreadable is not processed, and is listed to the operator as contract § 8.3's table lists it. The ambient-sweep run-logs are read per organization (Inputs 7 and 8).
+6. **Report off the stakeholder surface.** State `Organization: <organization_id or none> (<organization_count> organizations)` beside the review's opening `Portfolio:` line, never in the Teams-ready status message. At zero or one organization, omit the line.
+
+With zero or one organization none of these checks runs and nothing is filtered: the run is the run it is without Organization records.
