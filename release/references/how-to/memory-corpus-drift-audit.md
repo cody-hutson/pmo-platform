@@ -28,7 +28,7 @@ Re-versioning renumbers issues. An eviction-pointer that cited a given issue num
 | **untied-encodeable** | a memory the §1 Q1 classifier marks K1-encodeable, but carrying no issue tie and no corpus pointer | memory body matches encodeable signatures (discipline / reference / methodology / gate / CI) with no `#N` tie and no corpus-path pointer ⇒ flag for operator routing |
 | **dangling-wikilink-to-evicted-memory** | a surviving memory body links a `[[target]]` whose `<target>.md` no longer exists — left dangling by an EVICT that did not RE-POINT (downstream gap) | for each `[[target]]` wikilink → if `$MEM/<target>.md` is absent ⇒ flag (re-point to its corpus home or drop, per the RE-POINT phase of [§ Encode-and-evict lifecycle](../../../core/disciplines/knowledge-architecture.md)). Local-only (no `gh`); warn-only routing signal, never a FAIL |
 | **ledger-pointer-to-closed-issue** | a `MEMORY.md` ledger ("Temporary enhancement pointers") row ties a `#N` that is CLOSED yet the memory was not absorbed/evicted — the partial-absorption residue (upstream gap) | scan the ledger section; for each row's resolving `#N` tie where `gh issue view N --json state` == `CLOSED` ⇒ flag (re-home to a live issue per Phase B-OPS5). Disambiguated from `deployed-but-not-evicted` by file-section (ledger row vs standalone topic file) |
-| **external-target-referent-stored** | a surface of this install holds a resolved target-side referent as a value instead of reading it live, in breach of [§ External-target scope](../../../core/disciplines/knowledge-architecture.md) | **declaration-scoped, never content-scoped** — a stored target referent and an operator-side practice statement are not lexically distinguishable, so the check holds an artifact to its own declaration rather than judging content. **Arm 1 (memory store):** the file must carry a live-read declaration (`ADR-109`, else a closed fallback phrase set); the declaration's own parenthetical names the referent **kinds**, and each kind is probed for a value-bearing occurrence outside the declaration window ⇒ flag. A declaring file with no extractable kind list is not evaluated (tallied only). **Arm 2 (operator config):** any key in a `[trackers.<id>]` subtable outside `{id, platform, identifier, scope}` ⇒ flag; the sanctioned `identifier` is *on* the whitelist and cannot flag. Local-only (no `gh`), read-only on both roots |
+| **external-target-referent-stored** | a surface of this install holds a resolved target-side referent as a value instead of reading it live, in breach of [§ External-target scope](../../../core/disciplines/knowledge-architecture.md) | **declaration-scoped, never content-scoped** — a stored target referent and an operator-side practice statement are not lexically distinguishable, so the check holds an artifact to its own declaration rather than judging content. **Arm 1 (memory store):** the file must carry a live-read declaration (`ADR-109`, else a closed fallback phrase set); the declaration's own parenthetical names the referent **kinds**, and each kind is probed for a value-bearing occurrence outside the declaration window ⇒ flag. A declaring file with no extractable kind list is not evaluated (tallied only). **Arm 2 (operator config):** any key in a `[trackers.<id>]` subtable outside `{id, platform, identifier, scope, organization}` ⇒ flag; the sanctioned `identifier` and the `organization` binding are *on* the whitelist and cannot flag. Local-only (no `gh`), read-only on both roots |
 
 ### 3a. Per-class commands
 
@@ -127,14 +127,15 @@ done
 
 # Arm 2 — operator config. Any key in a [trackers.<id>] subtable outside the
 # closed schema is a relocated referent cache (ADR-109 Alternative C). The
-# sanctioned `identifier` is ON the whitelist and therefore cannot flag.
+# sanctioned `identifier` and the `organization` binding are ON the whitelist and
+# therefore cannot flag.
 awk '
   /^[ \t]*#/ { next }
   /^[ \t]*\[trackers\.[^]]+\][ \t]*$/ { sec=$0; sub(/^[ \t]*\[/,"",sec); sub(/\][ \t]*$/,"",sec); next }
   /^[ \t]*\[/ { sec=""; next }
   sec != "" && match($0, /^[ \t]*[A-Za-z0-9_.-]+[ \t]*=/) {
     key=substr($0,RSTART,RLENGTH); sub(/[ \t]*=$/,"",key); gsub(/^[ \t]+/,"",key)
-    if (key!="id" && key!="platform" && key!="identifier" && key!="scope")
+    if (key!="id" && key!="platform" && key!="identifier" && key!="scope" && key!="organization")
       print "external-target-referent-stored: [" sec "] key \"" key "\" at line " NR " is outside the closed schema"
   }
 ' "${PMO_PLATFORM_CONFIG_ROOT:-$HOME/.config/pmo-platform}/operator.toml"

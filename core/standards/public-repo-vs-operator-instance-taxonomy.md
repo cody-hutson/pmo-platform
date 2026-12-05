@@ -64,7 +64,7 @@ The three classes above (§1) classify a **repo ARTIFACT** by whether it ships i
 | Scope value | Meaning | Guardrail behavior |
 |---|---|---|
 | `public` | The filing destination is world-visible (e.g., a public GitHub repo's issues). | Content filed here is scanned; private/PII-marked content is **refused** by the scope-segregation guardrail. |
-| `private` | The filing destination is access-controlled (e.g., a private Jira project / Linear team). | PII is permitted; no content refusal. |
+| `private` | The filing destination is access-controlled (e.g., a private Jira project / Linear team). | The operator's own PII is permitted. When two or more Organization records exist, the guardrail still scans the content for another organization's protection entries: a high-confidence entry is **refused**, and a fuzzy one follows the guardrail's mode. A destination whose organization cannot be placed is refused under enforce. With one organization or none, nothing is refused. |
 
 **Do not conflate scope with the §1 classes.** A tracker's `scope` says nothing about whether a *file* is git-tracked — it says whether a *destination* is world-visible. The two axes compose freely: an OPERATOR-INSTANCE artifact (the operator's `operator.toml`) declares a `scope: public` destination; a spoke may file to a `scope: private` destination without any of it touching the public repo. `scope` is a **new semantic registered here**, not a `[OPERATOR_*]` depersonalization token (the `[trackers.*]` field VALUES live only in the gitignored `operator.toml` and are read at runtime — same status as `[adapters].ticketing` — so they need no token; see [`depersonalization-spec.md`](depersonalization-spec.md) §1.3).
 

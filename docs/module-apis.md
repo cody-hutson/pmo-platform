@@ -183,7 +183,7 @@ Canary (not part of Public API, source-only): [`pmo-skill-refiner-selftest-canar
 - [`block-gh-path-leak.sh`](../core/hooks/block-gh-path-leak.sh) — catch operator-local path leaks and operator auto-memory entry references in gh issue and pull-request bodies.
 - [`block-mcp-writes.sh`](../core/hooks/block-mcp-writes.sh) — block MCP write tools without allowlist entry.
 - [`block-rm-prefer-trash.sh`](../core/hooks/block-rm-prefer-trash.sh) — redirect workspace deletions to Trash.
-- [`block-scope-segregation.sh`](../core/hooks/block-scope-segregation.sh) — refuse private-marked content filed to a public work-tracker destination.
+- [`block-scope-segregation.sh`](../core/hooks/block-scope-segregation.sh) — refuse private-marked content filed to a public work-tracker destination, and, when two or more organizations exist, another organization's protected content filed to an organization's private destination.
 - [`block-shell-injection.sh`](../core/hooks/block-shell-injection.sh) — block shell-injection patterns in slash-command arguments.
 - [`block-skill-direct-edit.sh`](../core/hooks/block-skill-direct-edit.sh) — gate skill-edit invocations through `pmo-skill-editor`.
 
