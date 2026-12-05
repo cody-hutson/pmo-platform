@@ -1,0 +1,143 @@
+# shellcheck shell=bash
+# tracker-config.sh — the one reader of the operator config's [trackers.<id>] blocks, so
+# every consumer parses the same file the same way.
+#
+# SOURCED, never executed. No shebang: this file defines functions only.
+#
+# Sourced by:
+#   core/hooks/block-scope-segregation.sh  — the filing guard: destination → tracker row
+#   core/deploy/deploy.sh                  — Check 85, tracker-organization-policy
+#
+# THE CONTRACT
+#   tracker_config_path
+#     Prints ${PMO_PLATFORM_CONFIG_ROOT:-$HOME/.config/pmo-platform}/operator.toml. Both
+#     consumers take the config path from here, so they always read the same file.
+#
+#   tracker_config_emit [FILE]
+#     Prints one tab-separated row per [trackers.<id>] block, in file order:
+#       id  platform  identifier  scope  organization
+#     read section-aware: a key counts only inside its own [trackers.<id>] block. A key the
+#     block does not carry prints as an empty field, so split a row with cut or awk -F'\t',
+#     never with `read` (a tab is IFS whitespace, and adjacent tabs would collapse).
+#     FILE defaults to tracker_config_path. An unreadable or absent file prints nothing.
+#
+#   tracker_resolve_dest DEST [FILE]
+#     Prints the row (the emit format) whose identifier matches DEST, or nothing. Three
+#     passes run over every tracker, and the first pass with a match decides:
+#       1. exact: the identifier equals DEST;
+#       2. normalized-exact: equal after a URL scheme (https://), a host prefix (a first
+#          segment holding a dot) and a trailing .git are removed from both sides;
+#       3. segment-bounded containment: the identifier occurs in DEST bounded by `/` or by
+#          the string ends on both sides (raw, or both sides normalized); the longest
+#          identifier wins, and a tie goes to the tracker listed first.
+#     A tracker with an empty identifier never matches. So `owner/repo` never captures a
+#     filing to `owner/repo-b`, and a private `owner/app` listed first never captures a
+#     filing to `owner/app-docs`.
+#
+# VALUES. A value is a TOML basic string ("…"), a literal string ('…') or a bare word.
+#   An unquoted trailing `# …` is a comment and is stripped before the value is unquoted,
+#   so `organization = "org-a"   # note` reads org-a; a `#` inside the quotes is kept.
+#   Escape sequences inside a basic string are not interpreted.
+#
+# PRIVACY. This file prints only what the config holds, and only to its caller. An
+#   organization value can name a real company, so neither consumer echoes that field: the
+#   filing guard reads it into a variable, and Check 85 reports counts and ordinals.
+#
+# Every awk call runs under LC_ALL=C, through the absolute path below. Bash 3.2 compatible.
+
+_TC_AWK=/usr/bin/awk
+
+# The awk program both readers share. MODE=emit prints each row as its block closes;
+# MODE=resolve collects the rows and prints the one DEST matches. DEST is read from the
+# environment (never -v, which would expand backslash escapes in it).
+# shellcheck disable=SC2016
+_TC_PROG='
+function val(s,   q, r, i) {
+  sub(/^[^=]*=[ \t]*/, "", s)
+  q = substr(s, 1, 1)
+  if (q == "\"" || q == "\047") {
+    r = substr(s, 2)
+    i = index(r, q)
+    return (i > 0) ? substr(r, 1, i - 1) : r
+  }
+  sub(/[ \t]*#.*$/, "", s)
+  sub(/[ \t]+$/, "", s)
+  return s
+}
+function norm(s) {
+  sub(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//, "", s)
+  if (s ~ /^[^\/]*\.[^\/]*\//) sub(/^[^\/]*\//, "", s)
+  sub(/\.git$/, "", s)
+  return s
+}
+function bounded(hay, ndl,   off, p, b, a) {
+  if (ndl == "" || length(ndl) > length(hay)) return 0
+  off = 0
+  while ((p = index(substr(hay, off + 1), ndl)) > 0) {
+    p += off
+    b = (p == 1) ? "/" : substr(hay, p - 1, 1)
+    a = (p + length(ndl) > length(hay)) ? "/" : substr(hay, p + length(ndl), 1)
+    if (b == "/" && a == "/") return 1
+    off = p
+  }
+  return 0
+}
+function close_block() {
+  if (!intr) return
+  n++
+  R_ID[n] = tid; R_PL[n] = pl; R_IDENT[n] = ident; R_SC[n] = sc; R_ORG[n] = org
+  if (MODE == "emit") printf "%s\t%s\t%s\t%s\t%s\n", tid, pl, ident, sc, org
+}
+function row(i) { return R_ID[i] "\t" R_PL[i] "\t" R_IDENT[i] "\t" R_SC[i] "\t" R_ORG[i] }
+BEGIN { n = 0; intr = 0 }
+/^[ \t]*\[/ {
+  close_block()
+  intr = 0; tid = ""; pl = ""; ident = ""; sc = ""; org = ""
+  if ($0 ~ /^[ \t]*\[trackers\.[^]]+\]/) {
+    intr = 1
+    tid = $0
+    sub(/^[ \t]*\[trackers\./, "", tid); sub(/\].*$/, "", tid); gsub(/["\047]/, "", tid)
+  }
+  next
+}
+intr && /^[ \t]*platform[ \t]*=/     { pl = val($0); next }
+intr && /^[ \t]*identifier[ \t]*=/   { ident = val($0); next }
+intr && /^[ \t]*scope[ \t]*=/        { sc = val($0); next }
+intr && /^[ \t]*organization[ \t]*=/ { org = val($0); next }
+END {
+  close_block()
+  if (MODE != "resolve") exit 0
+  d = ENVIRON["_TC_DEST"]
+  if (d == "") exit 0
+  for (i = 1; i <= n; i++) if (R_IDENT[i] != "" && R_IDENT[i] == d) { print row(i); exit 0 }
+  nd = norm(d)
+  for (i = 1; i <= n; i++) if (R_IDENT[i] != "" && norm(R_IDENT[i]) == nd) { print row(i); exit 0 }
+  best = 0
+  for (i = 1; i <= n; i++) {
+    if (R_IDENT[i] == "") continue
+    if (bounded(d, R_IDENT[i]) || bounded(nd, norm(R_IDENT[i]))) {
+      if (best == 0 || length(R_IDENT[i]) > length(R_IDENT[best])) best = i
+    }
+  }
+  if (best > 0) print row(best)
+}
+'
+
+tracker_config_path() {
+  printf '%s/operator.toml\n' "${PMO_PLATFORM_CONFIG_ROOT:-$HOME/.config/pmo-platform}"
+}
+
+tracker_config_emit() {
+  local f="${1:-}"
+  [ -n "$f" ] || f="$(tracker_config_path)"
+  [ -r "$f" ] || return 0
+  LC_ALL=C "$_TC_AWK" -v MODE=emit "$_TC_PROG" "$f" 2>/dev/null || return 0
+}
+
+tracker_resolve_dest() {
+  local d="${1:-}" f="${2:-}"
+  [ -n "$d" ] || return 0
+  [ -n "$f" ] || f="$(tracker_config_path)"
+  [ -r "$f" ] || return 0
+  _TC_DEST="$d" LC_ALL=C "$_TC_AWK" -v MODE=resolve "$_TC_PROG" "$f" 2>/dev/null || return 0
+}
