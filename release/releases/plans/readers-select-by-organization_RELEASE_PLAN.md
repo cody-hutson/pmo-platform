@@ -29,7 +29,7 @@ Where each record lives:
 **Version identity:** **versioned**, bump-class **`minor`**, the operator's override at Stage 9 (DEV-49). The recorded determination was **`major`**: HD-R16 by the #9294 and #9295 Stage-5 hub records, carried by the Collective Review record (§ 5).
 - **When the number binds.** Only at the Stage-12 atomic claim (ADR-092). Until then the branch and this file stay slug-primary. The Header `**Version**` cell carries the double-brace release-version placeholder, and this file reproduces it in that cell only.
 - **Next-free at composition** (`e31cdd9ea`): **`v7.00`**.
-- **Minor override.** Minor is the operator's override at Stage 9, per the v6.00 precedent. It would compute **`v6.05`** today, the slot both in-flight minor siblings also compute.
+- **Minor override.** Minor was the operator's override at Stage 9, per the v6.00 precedent, and the operator took it (DEV-49). At composition it computed `v6.05`; on `15d2dcc79` it computes **`v6.06`**, the slot both in-flight minor siblings (#9480 and #9260) also compute (R10).
 - **Stage-4 determination (history).** Stage 4 recorded minor, provisional v6.04. `worktree-sessions-reach-in-repo-homes` claimed v6.04 on 2026-12-04.
 
 **Topology:** D-C **SINGLE**.
@@ -358,9 +358,9 @@ The Stage-4 row for `packages/comms-writer.skill` and `packages/ppm-agent.skill`
 ### Structural blast radius and cross-milestone contention
 
 - **Mover axis:** this release declares no rename, relocate or delete, and no sibling has an R or D row. **No mover-axis Tier-S edge.**
-- **Version axis:** `SURFACE(R)` = {`Δversion/7.0.0`}, and both siblings intend `Δversion/6.5.0`, so there are **0 version-axis serialization points**.
-  - If the operator overrides this release to minor at Stage 9, all three intend `v6.05`, giving 3 serialization points that the Stage-12 claim settles (R10).
-  - The milestone's Parallelization Map Tier-S row was updated by the hub after Collective Review: it records that v6.04 was claimed on 2026-12-04 and that this release moved to major (provisional v7.00) while the other two siblings stay minor. The map's other rows are unchanged (Collective Review § 5).
+- **Version axis:** `SURFACE(R)` = {`Δversion/6.6.0`} since the operator's minor override at Stage 9 (DEV-49), and both in-flight siblings (#9480 and #9260) intend `Δversion/6.6.0`, so there are **3 version-axis serialization points**, which the Stage-12 claim settles (R10).
+  - At composition this release was major (`Δversion/7.0.0`), and the axis read 0 serialization points; the minor override is what put the three in one slot.
+  - The milestone's Parallelization Map Tier-S row was updated by the hub after Collective Review: it records that v6.04 was claimed on 2026-12-04 and that this release moved to major (provisional v7.00) while the other two siblings stay minor. The map's other rows are unchanged (Collective Review § 5). After the operator's minor override at Stage 9, the hub updated that row again: this release is minor, provisional v6.06, and shares the version slot with the minor siblings (DEV-50).
 - **Across milestones.** These are the Stage-4 rows, re-read against the closed conditionals. The population was 276 open bundled issues outside this milestone; 22 cards carry no Affected Files section and are INDETERMINATE (D-Indeterminate).
 
 | Other milestone | Direction | Edge type | Body confirmation |
@@ -369,7 +369,7 @@ The Stage-4 row for `packages/comms-writer.skill` and `packages/ppm-agent.skill`
 | organizations-close-cleanly | this-blocks-other | **hard** | #9293 blocks #9301 |
 | governance-surfaces-agree | — | none now | the Stage-4 conditional row (#9295 / #6624 on `core/disciplines/memory-architecture.md`) closed with #9295's conditional lines |
 | milestone #459 (organization protection and placement) | bidirectional | file-contention | #9288 / #9293 on `docs/module-apis.md` and the composer's binding list (INT-8); #9287 / #9294 on the roster template and `core/disciplines/people-coverage-graph.md`; registration sites; `docs/organizations.md` (R3). After the Collective Review record posted, the hub sent #459's hub one notice naming the new binding function and the appended answer columns |
-| in-flight siblings (#9259, #9260) | bidirectional | structural-blast-radius (version slot), only under a minor override | each recomputes `v6.05` at `e31cdd9ea` |
+| in-flight siblings (#9480, #9260) | bidirectional | structural-blast-radius (version slot), active since the operator's minor override at Stage 9 (DEV-49) | each computes `v6.06` at `15d2dcc79`; #9259 landed as `v6.05` |
 
 - **Package-sidecar class:** when two releases edit the same skill or an injected canonical, both change its `.skill.sha256`. Whichever merges second rebuilds (Check 7). This applies to every package row in the matrix.
 
@@ -385,7 +385,7 @@ A file that several cards edit appears under each of them. Every `add` path carr
 
 ```
 # ── Commit 0 ──
-release/releases/plans/readers-select-by-organization_RELEASE_PLAN.md   add    # this file; renamed under plans/v7/ at the Stage-12 claim
+release/releases/plans/readers-select-by-organization_RELEASE_PLAN.md   add    # this file; renamed under plans/v6/ at the Stage-12 claim
 # ── #9293 (W1) ──
 core/deploy/tools/resolve-run-organization.py                            add    # mode 100755; read-only per-run resolver
 core/deploy/tools/tests/test_resolve_run_organization.py                 add    # mode 100755; every variant tree built in-test from temp copies
@@ -769,6 +769,7 @@ Lint record, from `bash release/tools/verify-release-plan.sh --ciac-lint` on thi
 | DEV-47 | 8 (hub, after fix cycle 2) | **The #9293 AC-5 expected-result cell states both parity outcomes.** DEV-46 left that cell saying both runs give `org-a`, which holds for `parity_one_active_keyless` and `parity_one_active_own_key` but not for `parity_one_active_polluted_key`, where the resolver exits 12 `polluted` and the composer holds `proj-a` out. The hub restated the cell per arm, so the method and expected cells agree; the arms themselves are unchanged. `check-ac-binding.py --fetch` reads the same output before and after | the fix-cycle 2 Engineering spoke's unresolved item; the resolver suite's three AC-5 arms; `core/disciplines/reconcile-dont-annotate.md` |
 | DEV-48 | 8 (hub, fix cycle 3 after the Stage 8 Pass 2 QA return, Tier 1) | **Inventory § 10's scheduled fan-out row names weekly-status-rollup § Generation Schedule as an entry point.** Stage 8 Pass 2 graded INT-14 PARTIAL (QF-02, Minor): the row named framework § 12, c2 § 11 and c3 § 12, but not the third entry point INT-14 lists. The hub added it as an [ADJUST] and labelled the three as entry points, as INT-14 words them. The inventory is outside § 10's own search, so the stated counts stay 375 / 25. A Dev Testing full re-review and Stage 8 Pass 3 verify it | the operator's Stage 9 decision D-S9GO (#9465): fix now, with QA iteration 3 authorized past Stage 8 Phase D's escalation point |
 | DEV-49 | 9 (operator decision D-S9VER) | **The bump class is minor.** The plan had recorded major (HD-R16; `RELEASE_PROTOCOL.md` line 245) and named minor as the operator's override at this gate (the v6.00 precedent); the operator took it. Next-free minor on `15d2dcc79` is `v6.06`. The eight skills' `version:` stamps move from `v7.00` to `v6.06`, and their packages are rebuilt, before the Stage 7 re-review, so the reviewers verify the stamps that ship; AI-004 re-stamps them at Stage 12 if the claim binds another number. #9480 and #9260 are minor too, so R10 now reads CONTENTION-BOTH. ADR-247's Consequences sentence names the class the rule gives a new skill output, which stays true, so it is not edited | the operator's Stage 9 decision D-S9VER (#9465 comment 7440853830) |
+| DEV-50 | 7 (hub, fix cycle after Stage 7 Pass 4) | **Branch freshness, and the version record DEV-49 left stale.** Pass 4 F-09 (Blocker, S7-I04): `main` moved 3 commits after Pass 3, carrying the v6.05 Stage 12 bookkeeping. The hub merged `origin/main`, which brings `RELEASE_LOG.md` and the v6.05 plan rename and touches none of this release's files. Pass 4 F-10 (Minor): DEV-49's sweep searched `v7.00`, `major`, `bump class` and `R16`, and missed five current-state forms: `Δversion/7.0.0` with its serialization count, "all three intend `v6.05`", "would compute `v6.05` today", the siblings' contention row and `plans/v7/`. The hub reconciled them to minor and `v6.06` (a probe over those forms read 6 before and 2 after; both survivors are history sentences, each followed by the current state). The milestone's Tier-S row, the Stage 12 and Stage 13 sub-task bodies and the action ledger were updated to match. The eight skill stamps in DEV-49 were moved by the hub as a mechanical frontmatter edit, which Pass 4 verified (stamps, packages, checksums), not in the pmo-skill-editor session AI-004 named | Stage 7 Pass 4 (#9458 comment 7441488686); the operator's Stage 9 decisions D-S9GO and D-S9VER (#9465) |
 
 ## Verification Evidence
 
