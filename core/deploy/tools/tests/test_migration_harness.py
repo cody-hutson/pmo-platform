@@ -30,7 +30,10 @@ that shows the arm can pass:
   * a rollback acts only on what it reads under its lock: a run that lands between
     its preview check and its lock makes it refuse (exit 3), and a record edited
     mid-rollback, whether it is to be restored or only set aside, stops it there,
-    kept (qa02_rollback_rechecks_under_lock).
+    kept (qa02_rollback_rechecks_under_lock);
+  * a run applied redacted, as the add-organization migration applies it, prints
+    redacted in --verify and --rollback too: its record by its label, never its
+    path, an organization id or a value (dr4b_run_id_modes_redacted).
 
 The CLI keys and clears owner keys only. Creates and initiative-sponsor acts reach
 the engine through its API, as the add-organization tool's do, so those arms build
@@ -803,6 +806,61 @@ def qa02_rollback_rechecks_under_lock(tmp: Path, a: Arm):
         off = [k for k, v in before.items() if after.get(k) != v]
         a.check(res["exit"] == 0 and not off and not (root / LOCK).exists(),
                 f"(c) control {label}: exit {res['exit']}, not at before state {off}: {res['lines']}")
+
+
+@arm
+def dr4b_run_id_modes_redacted(tmp: Path, a: Arm):
+    """A run applied with redact=True, as the add-organization migration applies it,
+    prints redacted in the run-id modes too: --verify, the --rollback preview and
+    --rollback --apply name its record by its label, on success, after a later edit and
+    on a read the OS refuses, and print no organization id, record path or value.
+    Control: the same commands over a run applied without it name the record."""
+    org = "_config/organization-a.md"
+    block = ("- kind: name", "  value: Organization A", "  confidence: high",
+             "- kind: domain", "  value: sample-domain.example", "  confidence: fuzzy")
+    secret = ("organization-a", "Organization A", "sample-domain.example")
+
+    def outputs(name, redact):
+        root = build(tmp / name, extra={org: _org("organization-a", "active", "employer",
+                                                  "Organization A")})
+        sha = hashlib.sha256((root / org).read_bytes()).hexdigest()
+        act = H.Act("move flat-list entries into protection", (H.Change(
+            org, "set", "protection", block, "org-field", "flat-list entries move into protection"),))
+        plan = H.admit(H.Plan(root, "add-organization.py", (act,), (), ((org, sha),)))
+        kw = {"redact": True, "labels": {org: "organization 1"}} if redact else {}
+        res = H.apply(plan, plan_digest=H.digest(plan), **kw)
+        rid = res["run_id"]
+        a.check(res["exit"] == 0 and rid, f"{name}: apply: {res['lines']}")
+        seen = [run(root, "--verify", rid)]
+        kept = (root / org).read_bytes()
+        (root / org).write_bytes(kept + b"a later edit\n")
+        seen += [run(root, "--verify", rid), rollback_cli(root, rid)]
+        (root / org).write_bytes(kept)
+        mode = stat.S_IMODE((root / org).stat().st_mode)
+        os.chmod(root / org, 0)
+        try:
+            bites = unreadable(root / org)
+            if bites:
+                seen += [run(root, "--verify", rid), run(root, "--rollback", rid)]
+        finally:
+            os.chmod(root / org, mode)
+        a.check(bites, f"{name}: the mode-000 plant does not bite here (root?); nothing is graded")
+        seen.append(rollback_cli(root, rid))
+        return [rc for rc, _out in seen], "\n".join(out for _rc, out in seen)
+
+    red_codes, red = outputs("redacted", True)
+    plain_codes, plain = outputs("plain", False)
+    want = [0, 1, 1, 1, 1, 0]
+    a.check(red_codes == want and plain_codes == want,
+            f"exit codes: redacted {red_codes}, plain {plain_codes}, want {want}")
+    a.check(org in plain, "control: the plain run's output does not name its record")
+    a.check(not [s for s in secret if s in red],
+            f"the redacted output carries {[s for s in secret if s in red]}")
+    for line in ("V1: organization 1: ", "  organization 1  FOREIGN EDIT",
+                 "organization 1: changed since the run (a foreign edit)",
+                 "stopped: Permission denied: organization 1.", "  organization 1  restore from its copy",
+                 "rolled back: 1 restored"):
+        a.check(line in red, f"the redacted output lacks {line!r}")
 
 
 def main() -> int:
