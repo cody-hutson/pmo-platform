@@ -235,7 +235,7 @@ run "[dest:public] [form:body-file-quoted] PR-3: the ASCII twin, needle → SEG-
 # ==========================================================================
 # Organizations (#9289): the private branch's organization scan, the unplaceable and
 # unmapped branches, the shared tracker parser and the hoisted read. Every fixture is
-# synthetic: organizations org-a and org-b; entries assembled at run time from parts, so no
+# synthetic: organizations org-a and org-b (and org-c in the F-02 arms); entries assembled at run time from parts, so no
 # added line carries a needle-shaped literal. Destinations: owner/private-repo (bound to
 # org-a, private) and owner/public-repo (public). Each arm that posts through a --body-file
 # form or gh api --input carries [dest:…] and its [form:…] tag.
@@ -424,6 +424,44 @@ run "[dest:public] [form:body-file-quoted] FM-4 public twin: the overlapping lin
   "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/group.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
 CUR_NEEDLES="$TAGGED"
 
+echo "===== ORGANIZATIONS: a value two other organizations share (F-02) ====="
+# org_scan_set drops another organization's entry on either of two rules: the value is listed
+# under two or more organizations, or it overlaps one of the head's own entries. The FM-4 arms
+# above pin the overlap rule. These pin the two-organization rule alone: the value is listed
+# under org-b and org-c, never under the head, and overlaps none of org-a's entries. The two
+# lists differ only in whether org-c lists it.
+OC="org""-c"
+E_PAIR="Paired"" Value"
+E_CONLY="OrgC"" Only Entry"
+TAGGED_BC="${SB}/tagged-bc.txt"
+TAGGED_B1="${SB}/tagged-b1.txt"
+{ printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_OWN"
+  printf '# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_PAIR"
+  printf '# protection: organization=%s confidence=high\n%s\n%s\n' "$OC" "$E_CONLY" "$E_PAIR"; } > "$TAGGED_BC"
+{ printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_OWN"
+  printf '# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_PAIR"
+  printf '# protection: organization=%s confidence=high\n%s\n' "$OC" "$E_CONLY"; } > "$TAGGED_B1"
+printf '%s review\n' "$E_PAIR" > "${ORGW}/pair.md"
+seed_org "$OC"
+CUR_NEEDLES="$TAGGED_BC"
+run "[dest:private] [form:body-file-quoted] F-02: bound org-a, a value org-b and org-c both list (not the head) → shared → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/pair.md\"")" enforce 0
+CUR_NEEDLES="$TAGGED_B1"
+run "[dest:private] [form:body-file-quoted] F-02 control: the same value listed under org-b only → SEG-005" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/pair.md\"")" enforce 2 "$SEG5"
+seed_org_trackers ""
+CUR_NEEDLES="$TAGGED_BC"
+run "[dest:private] [form:body-file-quoted] F-02 unplaceable twin: unbound tracker, the value org-b and org-c list → SEG-007 binding-absent (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/pair.md\"")" enforce 2 "${SEG7_BLOCK}.*binding-absent"
+if /usr/bin/grep -qF 'BLOCK-SCOPE-SEG-006' "${SB}/err"; then
+  printf 'FAIL: F-02 unplaceable twin: its stderr carries no SEG-006\n'; FAIL=$((FAIL+1))
+else
+  printf 'PASS: F-02 unplaceable twin: its stderr carries no SEG-006\n'; PASS=$((PASS+1))
+fi
+clear_orgs; seed_org "$OA"; seed_org "$OB"
+seed_org_trackers "$BIND_A"
+CUR_NEEDLES="$TAGGED"
+
 echo "===== ORGANIZATIONS: public twins (a tagged list still blocks at a public destination) ====="
 run "[dest:public] [form:body-file-quoted] tagged list, org-b high via quoted --body-file → SEG-004" \
   "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/b-high.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
@@ -530,7 +568,7 @@ assert_absent() {
     printf 'PASS: %s\n' "$1"; PASS=$((PASS+1))
   fi
 }
-for _id in "$OA" "$OB"; do
+for _id in "$OA" "$OB" "$OC"; do
   assert_absent "INT-10: the organization arms' stderr names no organization id (${_id:0:4}…)" "$ORG_ERR_ALL" "$_id"
   assert_absent "INT-10: the warn log names no organization id (${_id:0:4}…)" "${HDIR}/scope-segregation-warn-log.jsonl" "$_id"
   assert_absent "INT-10: the block log names no organization id (${_id:0:4}…)" "${HDIR}/block-log.jsonl" "$_id"
