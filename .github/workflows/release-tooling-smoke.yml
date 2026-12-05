@@ -1126,6 +1126,11 @@ jobs:
         # Hermetic, stdlib-only (Python 3.9 floor).
         run: python3 core/deploy/tools/tests/test_add_organization.py
 
+      - name: Protection generator — end to end on sandbox records
+        # The generator's refusals, carry-forward and coverage verdicts, and the
+        # six-reader parity fixture. Hermetic, stdlib-only, synthetic names only.
+        run: python3 core/deploy/tests/test_generate_protection_needles.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22
