@@ -1140,6 +1140,19 @@ jobs:
         # floor).
         run: python3 core/deploy/tools/tests/test_resolve_run_organization.py
 
+      - name: Organization fan-out — one run per organization on the two-organization fixture
+        # Invokes core/deploy/tools/tests/test_organization_fan_out.py: a reference dispatcher
+        # resolves once, starts one run per active organization, and each run composes only
+        # its own organization's portfolios — read-only on the committed two-organization
+        # fixture, every variant tree a temp copy.
+        # What rots without it: the scheduled fan-out's call shape (neither flag at the
+        # dispatcher, exactly --org per run, nothing but an error record on a stop), the
+        # equality of the handoff framework's dispatcher table with the dispatcher's map,
+        # and the unchanged run at zero or one organization. Each arm has a planted mutant
+        # that must turn it red. Hermetic, stdlib-only (Python 3.9 floor). Arm D only
+        # annotates an unwired suite.
+        run: python3 core/deploy/tools/tests/test_organization_fan_out.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22
