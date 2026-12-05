@@ -2,7 +2,7 @@
 name: ppm-agent
 description: >
   The strategic brain of the PMO — reads any project artifact and pushes every actionable item toward resolution. Use when uploading transcripts, asking about project status, needing decisions framed, or requesting risk assessment. Triggers: "review this", "what's the state of [project]", "process this transcript", "triage this", "what needs my attention", "what actions came out of this", "what needs to surface."
-version: v6.00
+version: v7.00
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -151,6 +151,19 @@ cross-referencing, not exhaustive pre-loading.
 
 When processing multiple artifacts in the same session, tracker data from the mandatory
 reads persists in context — do not re-read files already loaded in the current session.
+
+### Which organization this run serves
+
+This skill reads shared records — Person records, when Section 6 resolves an escalation owner through the people graph on `person_id`, and the Portfolio record of the project's portfolio, when a status request reads its composed file. Before its first such read, a run settles the one organization it serves by the per-run rule in `core/standards/portfolio-writeback-contract.md` § 8.6, "The per-run rule for surfaces other than the composer", and never works the answer out itself.
+
+1. **One resolver call per run.** This skill finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and runs `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder>` from that checkout, adding `--project <absolute path of the active project>` when the run is anchored on a project and `--org <organization_id>` when the request names an organization. When both apply, pass both in this one call — this skill writes into the active project, so the named organization and the project's are judged together, never in two calls; otherwise pass at most one. A request names an organization only when it gives an `organization_id`, or the exact name of an Organization record, which is passed as that record's `organization_id`; a client, vendor or other party company the request mentions is never passed as `--org`. When the resolver can run, always call it.
+2. **When the resolver cannot run** — none of the three locations holds it, or it cannot be started — count the Organization-record candidates as contract § 8.1 defines them: the records whose `entity_type` is `Organization`, plus every record whose type key is a near-miss of it. At most one candidate: the run proceeds unchanged. Two or more, or a count this skill cannot read: stop before the first shared-record read and hand the operator the resolver command to run, in the workspace charter's Hook-Blocked → User-Side Handoff shape. Near-miss keys count and an unreadable count stops, because an undercount is the unsafe direction.
+3. **Act on the exit code** as § 8.6's table states. Exit 0 serves the `organization_id` it names; at rung `inert` (one organization) the run changes nothing. Exit 10 changes nothing. Exit 30: an interactive run asks the operator which organization to serve, listing `active_organizations`; a scheduled run never asks — it stops, produces no output, and says so in its run summary (`core/standards/agent-handoff-framework.md` § 12). Exit 33 is a stop. It means the named organization and the active project's organization differ: relay both ids from `reason` and write nothing. Any other exit stops the run before its first shared-record read and reports the resolver's reason. A stop is never read as "no organization named", and the run never falls back to another organization.
+4. **Callers and dispatchers.** When a skill that composes this one passes its served organization with that answer's `chain` and `portfolios`, use them and resolve nothing. A spoke a scheduled dispatcher starts is handed `inputs.organization_id`: it makes step 1's call with `--org <organization_id>` and continues only on exit 0 naming that organization (`core/standards/agent-handoff-framework.md` § 12).
+5. **Read only the served organization's records.** With two or more organizations, membership comes from the answer, never from prose: a Person, System or Vendor record belongs when its own `owner_org_id` names an organization in `chain`, and a Portfolio record when it is in `portfolios` (`core/schemas/entity-field-schemas.md` § 3.0d). A record whose own owner key takes any disposition under contract § 8.1 other than `ok` — `unkeyed`, `polluted`, `neutral`, `unresolved` or `conflicting` — is unreadable: leave it out and list it in the run summary, never read it. The one exception is a non-entity shared page under `_pmo/` keyed `neutral`, which belongs to no organization and is read. When the request names a portfolio, stop unless `portfolios` holds it. One human known in two organizations is two Person records; never join them.
+6. **Report off the stakeholder surface.** State `Organization: <organization_id or none> (<organization_count> organizations)` in the answer's opening lines, beside the `Portfolio:` line when the answer opens with one, never in any `[COMMS]` payload or other text drafted for a stakeholder. At zero or one organization, omit the line.
+
+With zero or one organization none of these checks runs and nothing is filtered: the run is the run it is without Organization records.
 
 ### Cross-reference output
 
