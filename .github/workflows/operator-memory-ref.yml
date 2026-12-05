@@ -50,12 +50,30 @@ jobs:
         run: |
           set -euo pipefail
 
-          OVERRIDE='<!--[[:space:]]*repo-integrity:[[:space:]]*allow-memory-ref[[:space:]]*-->'
-          # Memory-file names matched with OR without a .md extension (catches backtick
-          # code-spans like `feedback_x_y` and prose like "feedback_x_y memory:", not just
-          # markdown links). The 2+-segment shape (prefix_word_word) avoids single-word
-          # false positives such as "feedback_loop".
-          MEM_RE='OPERATOR_INSTANCE_MEMORY|\.claude/memory|/memory/[a-z]|(^|[[:space:]`"'"'"'[(/])(feedback|project|reference|temp_pointer)_[a-z]+_[a-z_]+|observations\.md'
+          # The shape is declared ONCE, in core/hooks/lib/memory-ref-patterns.sh, and read by
+          # this gate and by the PreToolUse gh-body guard (core/hooks/block-gh-path-leak.sh), so
+          # the PR-time gate and the authoring-time guard cannot disagree on it. Each constant's
+          # rationale lives beside its declaration in that file and is not restated here.
+          PATTERNS_LIB='core/hooks/lib/memory-ref-patterns.sh'
+          if [ ! -r "$PATTERNS_LIB" ] || ! bash -n "$PATTERNS_LIB" 2>/dev/null; then
+            echo "::error::operator-memory-ref: shape constants ${PATTERNS_LIB} missing or unparseable"
+            exit 1
+          fi
+          # shellcheck source=core/hooks/lib/memory-ref-patterns.sh
+          . "$PATTERNS_LIB"
+          # Fail LOUD if any constant is unset. A present-but-empty or truncated lib parses
+          # cleanly and sources to nothing, and an unset pattern is an EMPTY ERE that matches
+          # every line — so an unguarded source would not weaken this scan, it would invert it
+          # and fail every PR. Existence is not usability; check the values.
+          for _c in MEMORY_REF_OVERRIDE_RE MEMORY_REF_RE MEMORY_REF_EXCLUDE_RE; do
+            eval "_v=\${${_c}:-}"
+            if [ -z "$_v" ]; then
+              echo "::error::operator-memory-ref: ${_c} unset after sourcing ${PATTERNS_LIB}"
+              exit 1
+            fi
+          done
+          OVERRIDE="$MEMORY_REF_OVERRIDE_RE"
+          MEM_RE="$MEMORY_REF_RE"
 
           mapfile -t CHANGED < <(git diff --name-only "$BASE_SHA"..."$HEAD_SHA" -- '*.md' '*.sh' '*.py' 2>/dev/null || true)
 
@@ -76,7 +94,7 @@ jobs:
                   /^-/ { next }
                 ' || true)"
             [ -z "$ADDED" ] && continue
-            HITS="$(printf '%s\n' "$ADDED" | grep -E "$MEM_RE" | grep -viE 'user_notes|generate_review\.py' || true)"
+            HITS="$(printf '%s\n' "$ADDED" | grep -E "$MEM_RE" | grep -viE "$MEMORY_REF_EXCLUDE_RE" || true)"
             [ -z "$HITS" ] && continue
             while IFS= read -r h; do
               [ -z "$h" ] && continue

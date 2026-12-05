@@ -2985,6 +2985,37 @@ install_hooks() {
     info "INSTALLED: platform-membership.sh (shared repository-membership helper)"
   fi
 
+  # Co-deploy the hosted-body reader and the memory-reference shape into .claude/hooks/lib/ (#8332).
+  # block-gh-path-leak.sh sources both, and block-scope-segregation.sh sources the reader, to read
+  # the body a gh command posts. A MISSING copy fails toward the rule, not away from it: path-leak
+  # reports PRIMITIVE-MISSING (enforce blocks every gh write it gates) and scope-seg blocks a mapped
+  # public write with SEG-002. Sourced libs, not registered hooks, so the hook-registry checks
+  # correctly ignore them. Reached by every flow (fresh / rebootstrap / the refresh-hooks path).
+  local hostedbody_src="${SOURCE_REPO}/core/hooks/lib/hosted-body.sh"
+  local hostedbody_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/hosted-body.sh"
+  if [ ! -r "${hostedbody_src}" ]; then
+    warn "hosted-body.sh not found at ${hostedbody_src}; block-gh-path-leak and block-scope-segregation will report their missing-library posture on every gh body write"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy hosted-body.sh → ${hostedbody_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${hostedbody_dst}"
+    cp "${hostedbody_src}" "${hostedbody_dst}"
+    info "INSTALLED: hosted-body.sh (shared hosted-body reader)"
+  fi
+  local memoryref_src="${SOURCE_REPO}/core/hooks/lib/memory-ref-patterns.sh"
+  local memoryref_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/memory-ref-patterns.sh"
+  if [ ! -r "${memoryref_src}" ]; then
+    warn "memory-ref-patterns.sh not found at ${memoryref_src}; block-gh-path-leak will report its missing-library posture on every gh body write"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy memory-ref-patterns.sh → ${memoryref_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${memoryref_dst}"
+    cp "${memoryref_src}" "${memoryref_dst}"
+    info "INSTALLED: memory-ref-patterns.sh (memory-reference shape)"
+  fi
+
   # Surface the enforcement point rather than performing it (#4436). The hooks installed
   # above are loaded ONLY by sessions whose project root resolves to the workspace root —
   # a session rooted in the repo or a worktree resolves no settings file with a hooks key

@@ -673,6 +673,27 @@ else
   log "setup-ci-layout: WARNING repository-membership helper missing at ${MEMBERSHIPLIB_SRC}"
 fi
 
+# 1f'') Co-locate the hosted-body reader and the memory-reference shape at .claude/hooks/lib/,
+#       mirroring the deployed posture (setup-workspace.sh co-deploys both there, #8332).
+#       block-gh-path-leak.sh sources both and block-scope-segregation.sh sources the reader to
+#       read the body a gh command posts. WITHOUT them the CI sandbox would test the
+#       missing-library posture (path-leak PRIMITIVE-MISSING; scope-seg SEG-002 on every mapped
+#       public write) instead of the rules. Same CI-fidelity class as the co-locations above.
+HOSTEDBODY_SRC="${HOOKS_SRC}/lib/hosted-body.sh"
+if [ -f "${HOSTEDBODY_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/hosted-body.sh" "core/hooks/lib/hosted-body.sh"
+  log "setup-ci-layout: co-located hosted-body reader -> ${HOOKS_DST}/lib/hosted-body.sh"
+else
+  log "setup-ci-layout: WARNING hosted-body reader missing at ${HOSTEDBODY_SRC}"
+fi
+MEMORYREF_SRC="${HOOKS_SRC}/lib/memory-ref-patterns.sh"
+if [ -f "${MEMORYREF_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/memory-ref-patterns.sh" "core/hooks/lib/memory-ref-patterns.sh"
+  log "setup-ci-layout: co-located memory-reference shape -> ${HOOKS_DST}/lib/memory-ref-patterns.sh"
+else
+  log "setup-ci-layout: WARNING memory-reference shape missing at ${MEMORYREF_SRC}"
+fi
+
 # 1g) Mirror the bypass-mode readiness rules corpus at .claude/rules/ — in an explicit
 #     sandbox only. NO HOOK READS EITHER PATH AT RUNTIME, so this cannot move a single
 #     verdict. The copy exists for the doc-tie arms (NOEXEC-DOC-* in

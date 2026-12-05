@@ -5651,6 +5651,8 @@ hook_publish_set() {
     "core/hooks/lib/master-enable.sh|||lib/master-enable.sh|||co-deployed-lib|||exact"
     "core/hooks/lib/scope-guard.sh|||lib/scope-guard.sh|||co-deployed-lib|||exact"
     "core/hooks/lib/platform-membership.sh|||lib/platform-membership.sh|||co-deployed-lib|||exact"
+    "core/hooks/lib/hosted-body.sh|||lib/hosted-body.sh|||co-deployed-lib|||exact"
+    "core/hooks/lib/memory-ref-patterns.sh|||lib/memory-ref-patterns.sh|||co-deployed-lib|||exact"
     "core/hooks/.mode.template|||.mode|||mode-template|||presence"
     "core/hooks/deploy-check.mode.template|||deploy-check.mode|||mode-template|||presence"
     "core/hooks/.gh-path-leak-mode.template|||.gh-path-leak-mode|||mode-template|||presence"
@@ -18275,7 +18277,7 @@ print((datetime.datetime.utcnow().date()-a).days)' "$GATE_ROLLOUT_ARMED" 2>/dev/
   #
   # THE GAP THIS CLOSES IS NOT "NO PUBLISHER" — that framing is half wrong and the
   # untrue half changes the design. A hook publisher exists and is hardened:
-  # setup-workspace.sh install_hooks() with a --refresh-hooks flow, eight co-deploy
+  # setup-workspace.sh install_hooks() with a --refresh-hooks flow, its co-deploy
   # special cases, checksum-aware operator-edit preservation, a durable pre-write
   # snapshot, replayable rollback ops, a hook-library closure assertion, its own
   # regression suite and its own CI job — and update.sh delegates to it. What did not
