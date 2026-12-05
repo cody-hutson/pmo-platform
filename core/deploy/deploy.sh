@@ -8152,6 +8152,132 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
   return 0
 }
 
+# ─── _pc_report — Check 84's verdict tail (TOP-LEVEL) ────────────────────────────────────
+#
+# HOISTED TO TOP LEVEL for flag_not_evaluated's reason: a definition inside cmd_check() is
+# registered only when execution reaches it, and --self-test group PC drives THIS body,
+# never a copy. Check 84 is `protection-coverage`. Its primitive is
+# core/deploy/generate-protection-needles.py --check, whose stdout carries three row classes
+# and nothing else: one DENOM row (seven tab-separated name=value fields, in order), then a
+# MISSING or STALE row per finding. An input failure prints exactly one line,
+# INPUT-FAILURE class=<class>, and exits 3. No row names an organization, a record file or a
+# protection value, and this tail echoes nothing it has not matched against that grammar.
+#
+# _pc_report <mode> <rc> <out>
+#   <mode>  enforce | warn, as a LITERAL. Check 84 dispatches it from its own dial with a
+#           `case`, so the dial variable is never passed as an argument — that keeps every
+#           reference to the dial inside the closed vocabulary WE-K grades
+#           (core/deploy/tests/test_advisory_emitter_contract.sh).
+#   <rc>    the generator's exit: 0 clean · 1 at least one finding · 3 an input failure. Any
+#           other exit is outside its contract.
+#   <out>   the generator's stdout and stderr, captured together.
+# A MISSING or STALE row is a finding: under enforce a FAIL line and one issue per row; under
+# warn a WARN line and one row per finding appended to the shared warn log under the check
+# id, never an issue. Every line ends with the pointer to docs/organizations.md § Protection
+# and carries only counts, a relationship and a lifecycle state. Every reading this tail
+# cannot vouch for — no DENOM row, a DENOM row short of its seven fields, a row outside the
+# three classes or their value sets, exit 1 naming nothing, exit 0 beside a finding row, a
+# finding beside a zero-record DENOM, exit 3, an exit outside 0/1/3, a mode it does not
+# know — fails closed on every mode with ONE issue, routes no row and echoes nothing, and
+# the OK line is withheld: a verdict that cannot be read is not a pass. Zero Organization
+# records is a withheld verdict (NOT-EVALUATED), never a clean one.
+#
+# The warn branch is written inline because flag_warn_or_issue is defined inside cmd_check
+# and does not exist for the --self-test runner. It is the only direct warn-log write here,
+# in the printf-direct shape core/deploy/tests/test_warn_log_json_escape.sh reverses.
+_pc_report() {
+  local _m="$1" _rc="$2" _out="$3"
+  local _l="" _denom="" _ndenom=0 _resid=0 _hits=0 _why="" _core="" _detail=""
+  local _orgs="" _heads="" _entries=""
+  local _see=" — see docs/organizations.md § Protection"
+  local _re_blank='^[[:space:]]*$'
+  local _re_input='^INPUT-FAILURE class=[a-z-]+$'
+  local _re_denom=$'^DENOM\torganizations=([0-9]+)\theads=([0-9]+)\temployer-or-client-heads=([0-9]+)\tentries=([0-9]+)\tneutral=([0-9]+)\troster-unassigned=([0-9]+)\tlist=(generated|legacy|absent)$'
+  local _re_missing=$'^MISSING\trelationship=(employer|client)\tstate=(active|closed|archived)$'
+  local _re_stale=$'^STALE\treason=(list-absent|legacy-list|differs)\twould-add=([0-9]+)\twould-demote=([0-9]+)\twould-move=([0-9]+)$'
+  if [[ "$_m" != "enforce" && "$_m" != "warn" ]]; then
+    log "  FAIL:  protection-coverage — the verdict tail was handed mode '${_m}', which it does not know; findings cannot be routed, so the check fails closed"
+    ISSUES=$((ISSUES + 1))
+    return 0
+  fi
+  case "$_rc" in
+    0|1)
+      # Pass 1 reads every line before anything is routed: an unreadable reading routes nothing.
+      while IFS= read -r _l || [[ -n "$_l" ]]; do
+        if [[ "$_l" =~ $_re_blank ]]; then
+          continue
+        elif [[ "$_l" =~ $_re_denom ]]; then
+          _ndenom=$((_ndenom + 1))
+          _denom="$_l"
+        elif [[ "$_l" =~ $_re_missing || "$_l" =~ $_re_stale ]]; then
+          _hits=$((_hits + 1))
+        else
+          _resid=$((_resid + 1))
+        fi
+      done <<<"$_out"
+      if [[ $_ndenom -eq 1 && "$_denom" =~ $_re_denom ]]; then
+        _orgs="${BASH_REMATCH[1]}"; _heads="${BASH_REMATCH[2]}"; _entries="${BASH_REMATCH[4]}"
+      fi
+      if [[ $_ndenom -ne 1 ]]; then
+        _why="no DENOM row with its seven fields in order, or more than one"
+      elif [[ $_resid -gt 0 ]]; then
+        _why="${_resid} row(s) outside the DENOM/MISSING/STALE grammar"
+      elif [[ "$_rc" -eq 1 && $_hits -eq 0 ]]; then
+        _why="exit 1 named no finding"
+      elif [[ "$_rc" -eq 0 && $_hits -gt 0 ]]; then
+        _why="exit 0 beside ${_hits} finding row(s), so the exit contract is broken"
+      elif [[ "$_orgs" -eq 0 && $_hits -gt 0 ]]; then
+        _why="${_hits} finding row(s) beside a zero-record DENOM"
+      fi
+      if [[ -n "$_why" ]]; then
+        log "  FAIL:  protection-coverage — the generator's output is unreadable (${_why}); no row is routed or echoed, because an unread verdict is never an absence"
+        ISSUES=$((ISSUES + 1))
+        return 0
+      fi
+      if [[ "$_rc" -eq 0 && "$_orgs" -eq 0 ]]; then
+        flag_not_evaluated "protection-coverage" "no Organization records; nothing was compared — not a clean result"
+        return 0
+      fi
+      if [[ "$_rc" -eq 0 ]]; then
+        log "  OK:    protection-coverage — ${_heads} head(s), ${_entries} entr(ies); list current"
+        return 0
+      fi
+      # Pass 2 routes each finding row, rebuilt from the matched fields alone.
+      while IFS= read -r _l || [[ -n "$_l" ]]; do
+        if [[ "$_l" =~ $_re_missing ]]; then
+          _core="one ${BASH_REMATCH[1]} organization, lifecycle state ${BASH_REMATCH[2]}, carries no protection entry; add protection to its record, then regenerate the list"
+        elif [[ "$_l" =~ $_re_stale ]]; then
+          _core="the needle list is stale against the Organization records (${BASH_REMATCH[1]}; regenerating would add ${BASH_REMATCH[2]}, demote ${BASH_REMATCH[3]}, move ${BASH_REMATCH[4]}); run core/deploy/generate-protection-needles.py --apply"
+        else
+          continue
+        fi
+        if [[ "$_m" == "enforce" ]]; then
+          log "  FAIL:  protection-coverage — ${_core}${_see}"
+          ISSUES=$((ISSUES + 1))
+        else
+          log "  WARN:  protection-coverage — ${_core} (warn-mode: this workspace's protection-coverage.mode override; the committed posture is enforce)${_see}"
+          _detail="${_core}${_see}"
+          json_escape_detail "$_detail"
+          printf '{"ts":"%s","check":"%s","detail":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "protection-coverage" "$JSON_ESCAPED" >> "${WARN_LOG:-$(warn_log_path)}" 2>/dev/null || true
+        fi
+      done <<<"$_out"
+      ;;
+    3)
+      if [[ "$_out" =~ $_re_input ]]; then
+        log "  FAIL:  protection-coverage — input failure (exit 3): ${_out}; a broken input is never a clean zero${_see}"
+      else
+        log "  FAIL:  protection-coverage — input failure (exit 3): output withheld (not the INPUT-FAILURE form)${_see}"
+      fi
+      ISSUES=$((ISSUES + 1))
+      ;;
+    *)
+      log "  FAIL:  protection-coverage — exit ${_rc} outside the 0/1/3 contract, so the verdict is unreadable; output withheld${_see}"
+      ISSUES=$((ISSUES + 1))
+      ;;
+  esac
+  return 0
+}
+
 # ─── Check 16 population body — _c16_* (TOP-LEVEL) ───────────────────────────
 #
 # HOISTED TO TOP LEVEL DELIBERATELY; the placement is load-bearing, not stylistic,
@@ -12159,7 +12285,7 @@ sys.stdout.write("".join(out) + "|")
     # legitimately has no needle file yet, and the pre-commit hook is the
     # fail-closed enforcement surface for that gap.
     if [[ ! -r "$c23_needles" ]]; then
-      log "  WARN:  Check 25 — localized-context needle file unresolved ($c23_needles); DC1 operator/coworker-needle pass skipped (generic-PII patterns still enforced). Scaffold it via install.sh/update.sh from core/config/localized-context-needles.txt.example"
+      log "  WARN:  Check 25 — localized-context needle file unresolved ($c23_needles); DC1 operator/coworker-needle pass skipped (generic-PII patterns still enforced). Generate it from the Organization records with core/deploy/generate-protection-needles.py --apply (docs/organizations.md § Protection)"
     fi
     # Operator project keys (e.g. tracker/Jira keys) load at runtime from the
     # gitignored project-keys file via the DC3 key pass below. The tracked DC3
@@ -18570,6 +18696,52 @@ print((datetime.datetime.utcnow().date()-a).days)' "$GATE_ROLLOUT_ARMED" 2>/dev/
     fi
   fi
 
+  # ─── Check 84: Protection coverage (Organization records -> the localized-context needle list) ──
+  # Check 84 — Protection coverage (advisory; deploy-time-only — committed enforce, per-workspace override)
+  # gate-efficacy: posture=advisory  enforcement=deploy-time-only
+  #   invariant: every employer or client Organization chain head, in any lifecycle state,
+  #              carries at least one protection entry, and the localized-context needle list
+  #              holds exactly the (organization, confidence, entry) set the generator writes
+  #   falsification: remove a client record's protection entries, or add one entry without
+  #                  regenerating -> a MISSING or STALE row and a FAIL line (deploy.sh
+  #                  --self-test group PC, PC-1 and PC-2)
+  # No population: line. The members are Organization records the composer's discovery finds
+  # under an untracked operator root, a one-level glob the file-root grammar cannot express
+  # (core/standards/gate-efficacy-standard.md, audit limits item 6); the primitive's DENOM
+  # row is the denominator.
+  # Committed posture: enforce, the Check 47 committed-posture precedent. A workspace's
+  # protection-coverage.mode (warn|off), resolved by resolve_check_mode, is the operator's
+  # lever alone: it is never committed, and no release step sets it to make this check pass.
+  # The generator's own exit code does not depend on it. Generator missing or python3 not
+  # executable: FAIL on every mode (a repo or host defect).
+  # The dial is tested with `!= "off"` and handed to the tail through a `case` as a literal,
+  # never as an argument, so every reference to it stays inside the closed vocabulary WE-K
+  # grades (core/deploy/tests/test_advisory_emitter_contract.sh). A value the resolver can
+  # not return reaches the tail as an unknown mode and fails closed.
+  # Primitive: core/deploy/generate-protection-needles.py --check. Verdict tail: _pc_report at
+  # top level, driven by --self-test group PC over the real generator.
+  if [[ "$DEPLOY_CHECK_MODE" != "off" ]]; then
+    local pc_mode; pc_mode="$(resolve_check_mode "protection-coverage" "enforce")"
+    if [[ "$pc_mode" != "off" ]]; then
+      log "Check 84: protection coverage (records -> needle list; mode=${pc_mode})"
+      local pc_gen="core/deploy/generate-protection-needles.py" pc_out pc_rc=0
+      if [[ ! -f "$pc_gen" ]]; then
+        log "  FAIL:  protection-coverage — generator missing: $pc_gen (a repo defect)"; ISSUES=$((ISSUES + 1))
+      elif [[ ! -x /usr/bin/python3 ]]; then
+        log "  FAIL:  protection-coverage — /usr/bin/python3 not executable, so coverage is NOT-EVALUATED — this is not a clean result"; ISSUES=$((ISSUES + 1))
+      else
+        pc_out="$(/usr/bin/python3 "$pc_gen" --check 2>&1)" || pc_rc=$?
+        case "$pc_mode" in
+          enforce) _pc_report enforce "$pc_rc" "$pc_out" ;;
+          warn) _pc_report warn "$pc_rc" "$pc_out" ;;
+          *) _pc_report unrecognised "$pc_rc" "$pc_out" ;;
+        esac
+      fi
+    else
+      log "Check 84: protection coverage — skipped (protection-coverage.mode=off, the operator's override)"
+    fi
+  fi
+
   # Summary
   if [[ $ISSUES -eq 0 ]]; then
     log "All checks passed."
@@ -22169,6 +22341,171 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     /bin/rm -rf "$_edt"
   fi
 
+  # ─── Assertion group PC — protection coverage (Check 84) ──────────────────────
+  #
+  # Offline and sandbox-only: a scratch workspace, a scratch WARN_LOG, no gh, no network and
+  # no operator file. Drives the REAL generator (core/deploy/generate-protection-needles.py,
+  # with PMO_LOCALIZED_NEEDLES and PMO_INSTANCE_PATH unset and --workspace-root pointed at
+  # the sandbox, so its records and its list are the sandbox's) and the REAL hoisted
+  # _pc_report — the body Check 84 runs. The generator's grammar, refusals, carry-forward and
+  # leak arms are core/deploy/tests/test_generate_protection_needles.py's; this group owns
+  # the EMIT path: the finding line, the mode, the withheld verdict, the fail-closed readings
+  # and what the log may not carry. Every record and value is synthetic.
+  #
+  # PC-1 MISSING (a closed client with protection: [] beside a current list); PC-2 STALE
+  # (generate, then add one record entry); PC-3 the clean OK after regenerating; PC-4 zero
+  # records, withheld; PC-5 the readings a verdict cannot rest on; PC-8 the real generator's
+  # input failure; PC-9 the warn arm; PC-10 a mode the tail does not know. PC-6 and PC-7 run
+  # last, over every line the tail logged: no organization id, record file name or value,
+  # and the probe's own control.
+  #
+  # WHAT THIS GROUP CANNOT SEE: Check 84's inline lines in cmd_check — its dial read, its case
+  # dispatch, its generator-missing and python-missing branches — reached only by a --check
+  # run, which records them.
+  echo "self-test: starting assertion group PC (protection coverage, Check 84)" >&2
+  local _pcg; _pcg="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/generate-protection-needles.py"
+  if ! declare -F _pc_report >/dev/null || [[ ! -f "$_pcg" || ! -x /usr/bin/python3 ]]; then
+    _dp_fail "PC-0 the hoisted _pc_report is not defined, or the generator or /usr/bin/python3 is missing — every PC arm drives them"
+  else
+    local _pct; _pct="$(/usr/bin/mktemp -d -t protectioncoverage-selftest.XXXXXX)"
+    local WARN_LOG="$_pct/warn.jsonl"
+    local ISSUES=0
+    local _pc_out _pc_rc _pc_arc _pc_i0 _pc_w0 _pc_case _pc_n _pc_f _pc_lit
+    local _pc_list="$_pct/ws/pmo-instance/localized-context-needles.txt"
+    /bin/mkdir -p "$_pct/ws/projects/_config" "$_pct/ws/pmo-instance" "$_pct/zero" "$_pct/g8/projects/_config"
+
+    # _pc_rec <workspace> <lifecycle-state> <protection line>...: the synthetic client record,
+    # in the shape core/deploy/tools/add-organization.py renders.
+    _pc_rec() {
+      local _w="$1" _st="$2"; shift 2
+      printf '%s\n' '---' 'id: example-client' 'entity_type: Organization' "lifecycle_state: ${_st}" \
+        'content_lifecycle_pattern: Living' 'owning_agent: migration harness' 'created_date: 2026-01-01' \
+        'organization_id: example-client' 'organization_name: "Example Client"' 'relationship: client' \
+        'operator_person_id: person-a' "$@" '---' '# Organization record — example-client' \
+        > "$_w/projects/_config/client-record.md"
+    }
+    # _pc_gen <workspace> <--check|--apply>: the real generator over the sandbox; sets _pc_out / _pc_rc.
+    _pc_gen() {
+      _pc_rc=0
+      _pc_out="$(/usr/bin/env -u PMO_LOCALIZED_NEEDLES -u PMO_INSTANCE_PATH CLAUDE_WORKSPACE_ROOT="$1" /usr/bin/python3 "$_pcg" "$2" --workspace-root "$1" 2>&1)" || _pc_rc=$?
+    }
+
+    # PC-1 — MISSING: a closed client whose protection is [] beside a current list (the
+    # generator's own zero-entry output). Exit 1 with one MISSING row and no STALE row; under
+    # enforce ONE FAIL line naming the relationship and state, ISSUES +1, and no OK line.
+    _pc_rec "$_pct/ws" closed 'protection: []'
+    printf '%s\n' '# protection-list: generated v1' \
+      '# Generated from Organization records by core/deploy/generate-protection-needles.py.' \
+      '# Do not add entries by hand: a hand-added line is kept, moved to the neutral block.' \
+      '# protection: organization=neutral confidence=high' > "$_pc_list"
+    _pc_gen "$_pct/ws" --check
+    printf '%s\n' "$_pc_out" > "$_pct/pc1.tsv"
+    _pc_i0="$ISSUES"
+    _pc_report enforce "$_pc_rc" "$_pc_out" > "$_pct/pc1.out" 2>&1
+    if [[ "$_pc_rc" -ne 1 || "$(_dp_count "$_pct/pc1.tsv" $'MISSING\trelationship=client\tstate=closed')" != "1" || "$(_dp_count "$_pct/pc1.tsv" 'STALE')" != "0" ]]; then _dp_fail "PC-1 a closed client with no entry beside a current list must exit 1 with one MISSING row and no STALE row (rc $_pc_rc)"; fi
+    if [[ "$(_dp_count "$_pct/pc1.out" 'FAIL:  protection-coverage — one client organization, lifecycle state closed, carries no protection entry')" != "1" || "$((ISSUES - _pc_i0))" -ne 1 || "$(_dp_count "$_pct/pc1.out" 'OK:')" != "0" ]]; then _dp_fail "PC-1 under enforce the MISSING row must print one FAIL line naming the relationship and state and raise one issue, with no OK line (got +$((ISSUES - _pc_i0)))"; fi
+
+    # PC-2 — STALE: one entry, --apply (exit 0, the list generated), then a second entry added
+    # to the record without regenerating. Exit 1 with one STALE row naming one add; under
+    # enforce ONE FAIL line, ISSUES +1, and no OK line.
+    _pc_rec "$_pct/ws" active 'protection:' '  - kind: name' '    value: "Example Client"' '    confidence: high'
+    _pc_gen "$_pct/ws" --apply
+    _pc_arc="$_pc_rc"
+    _pc_rec "$_pct/ws" active 'protection:' '  - kind: name' '    value: "Example Client"' '    confidence: high' \
+      '  - kind: domain' '    value: "example.org"' '    confidence: fuzzy'
+    _pc_gen "$_pct/ws" --check
+    printf '%s\n' "$_pc_out" > "$_pct/pc2.tsv"
+    _pc_i0="$ISSUES"
+    _pc_report enforce "$_pc_rc" "$_pc_out" > "$_pct/pc2.out" 2>&1
+    if [[ "$_pc_arc" -ne 0 || "$_pc_rc" -ne 1 || "$(_dp_count "$_pct/pc2.tsv" $'STALE\treason=differs\twould-add=1\twould-demote=0\twould-move=0')" != "1" || "$(_dp_count "$_pct/pc2.tsv" 'MISSING')" != "0" ]]; then _dp_fail "PC-2 --apply must exit 0, and one record entry added after it must exit 1 with exactly one STALE row naming one add (apply rc $_pc_arc, check rc $_pc_rc)"; fi
+    if [[ "$(_dp_count "$_pct/pc2.out" 'FAIL:  protection-coverage — the needle list is stale against the Organization records (differs; regenerating would add 1')" != "1" || "$((ISSUES - _pc_i0))" -ne 1 || "$(_dp_count "$_pct/pc2.out" 'OK:')" != "0" ]]; then _dp_fail "PC-2 under enforce the STALE row must print one FAIL line and raise one issue, with no OK line (got +$((ISSUES - _pc_i0)))"; fi
+
+    # PC-3 — the clean reading: --apply again, then --check. Exit 0; the OK line counting one
+    # head and two entries; no FAIL line; ISSUES unchanged.
+    _pc_gen "$_pct/ws" --apply
+    _pc_arc="$_pc_rc"
+    _pc_gen "$_pct/ws" --check
+    _pc_i0="$ISSUES"
+    _pc_report enforce "$_pc_rc" "$_pc_out" > "$_pct/pc3.out" 2>&1
+    if [[ "$_pc_arc" -ne 0 || "$_pc_rc" -ne 0 || "$(_dp_count "$_pct/pc3.out" 'OK:    protection-coverage — 1 head(s), 2 entr(ies); list current')" != "1" || "$(_dp_count "$_pct/pc3.out" 'FAIL:')" != "0" || "$ISSUES" -ne "$_pc_i0" ]]; then _dp_fail "PC-3 a regenerated list must exit 0 and print the clean OK line with no FAIL line and no issue (apply rc $_pc_arc, check rc $_pc_rc)"; fi
+
+    # PC-4 — ZERO RECORDS IS WITHHELD: a sandbox with no _config/ and no instance folder.
+    # Exit 0 with the DENOM row alone; one NOT-EVAL line; no OK line; ISSUES unchanged; and the
+    # generator creates no instance folder.
+    _pc_gen "$_pct/zero" --check
+    _pc_i0="$ISSUES"
+    _pc_report enforce "$_pc_rc" "$_pc_out" > "$_pct/pc4.out" 2>&1
+    if [[ "$_pc_rc" -ne 0 || "$(_dp_count "$_pct/pc4.out" 'NOT-EVAL: protection-coverage')" != "1" || "$(_dp_count "$_pct/pc4.out" 'OK:')" != "0" || "$ISSUES" -ne "$_pc_i0" || -e "$_pct/zero/pmo-instance" ]]; then _dp_fail "PC-4 zero records must read NOT-EVALUATED with no OK line, no issue and no instance folder created (rc $_pc_rc)"; fi
+
+    # Synthetic readings for PC-5, PC-9 and PC-10: rows the generator could print, assembled so
+    # that each PC-5 case carries exactly one reading the tail must not vouch for.
+    local _pc_d1=$'DENOM\torganizations=1\theads=1\temployer-or-client-heads=1\tentries=1\tneutral=0\troster-unassigned=0\tlist=generated'
+    local _pc_dr=$'DENOM\torganizations=1\theads=1\temployer-or-client-heads=1\tentries=1\tneutral=0\tlist=generated'
+    local _pc_st=$'STALE\treason=differs\twould-add=1\twould-demote=0\twould-move=0'
+    local _pc_mi=$'MISSING\trelationship=client\tstate=closed'
+
+    # PC-5 — every unreadable reading fails closed: exit 1 naming nothing; exit 0 beside a
+    # STALE row; no DENOM row; a DENOM row without roster-unassigned; a row of another class; a
+    # MISSING row carrying an extra field (here an id, which must not reach the log); exit 3 not
+    # in the INPUT-FAILURE form; and an exit outside 0/1/3. Each, under enforce, raises exactly
+    # one issue, prints exactly one FAIL line and no OK line, and echoes none of its input.
+    _pc_n=0
+    for _pc_case in "1|${_pc_d1}" \
+                    "0|${_pc_d1}"$'\n'"${_pc_st}" \
+                    "1|${_pc_mi}" \
+                    "0|${_pc_dr}" \
+                    "0|${_pc_d1}"$'\n'$'BOGUS\tx' \
+                    "1|${_pc_d1}"$'\n'"${_pc_mi}"$'\torganization=example-client' \
+                    "3|boom" \
+                    "7|boom"; do
+      _pc_n=$((_pc_n + 1))
+      _pc_i0="$ISSUES"
+      _pc_report enforce "${_pc_case%%|*}" "${_pc_case#*|}" > "$_pct/pc5-$_pc_n.out" 2>&1
+      if [[ "$((ISSUES - _pc_i0))" -ne 1 || "$(_dp_count "$_pct/pc5-$_pc_n.out" 'FAIL:')" != "1" || "$(_dp_count "$_pct/pc5-$_pc_n.out" 'OK:')" != "0" || "$(_dp_count "$_pct/pc5-$_pc_n.out" 'boom')" != "0" || "$(_dp_count "$_pct/pc5-$_pc_n.out" 'BOGUS')" != "0" ]]; then _dp_fail "PC-5 case $_pc_n (exit ${_pc_case%%|*}) must fail closed with exactly one issue and one FAIL line, no OK line and none of its input echoed (got +$((ISSUES - _pc_i0)))"; fi
+    done
+
+    # PC-8 — the real generator's input failure (the suite's G-8 fixture: one defective
+    # candidate under _config/, lifecycle_state outside the enum). Exit 3; one FAIL line
+    # carrying the class token alone; ISSUES +1. PC-6 then reads this line too.
+    _pc_rec "$_pct/g8" bogus 'protection:' '  - kind: name' '    value: "Example Client"' '    confidence: high'
+    _pc_gen "$_pct/g8" --check
+    _pc_i0="$ISSUES"
+    _pc_report enforce "$_pc_rc" "$_pc_out" > "$_pct/pc8.out" 2>&1
+    if [[ "$_pc_rc" -ne 3 || "$(_dp_count "$_pct/pc8.out" 'input failure (exit 3): INPUT-FAILURE class=discovery;')" != "1" || "$((ISSUES - _pc_i0))" -ne 1 ]]; then _dp_fail "PC-8 a defective candidate must exit 3 and log one FAIL line carrying INPUT-FAILURE class=discovery alone, with one issue (rc $_pc_rc, got +$((ISSUES - _pc_i0)))"; fi
+
+    # PC-9 — the WARN arm: a DENOM row and one STALE row at exit 1 under warn. One WARN line, no
+    # FAIL line, ISSUES unchanged, and exactly one warn-log row under the check id whose detail
+    # carries the pointer and no id or value.
+    _pc_i0="$ISSUES"; _pc_w0="$(_dp_count "$WARN_LOG" '"check":"protection-coverage","detail"')"
+    _pc_report warn 1 "${_pc_d1}"$'\n'"${_pc_st}" > "$_pct/pc9.out" 2>&1
+    if [[ "$(_dp_count "$_pct/pc9.out" 'WARN:  protection-coverage — the needle list is stale')" != "1" || "$(_dp_count "$_pct/pc9.out" 'FAIL:')" != "0" || "$ISSUES" -ne "$_pc_i0" ]]; then _dp_fail "PC-9 under warn the STALE row must print one WARN line, no FAIL line, and raise no issue"; fi
+    if [[ "$(_dp_count "$WARN_LOG" '"check":"protection-coverage","detail"')" != "$((_pc_w0 + 1))" || "$(_dp_line "$WARN_LOG" '"check":"protection-coverage","detail"')" != *'docs/organizations.md'* ]]; then _dp_fail "PC-9 the warn-mode finding must write exactly one warn-log row under protection-coverage carrying the docs pointer (W1)"; fi
+
+    # PC-10 — a mode the tail does not know: a clean DENOM at exit 0 under 'bogus'. One FAIL
+    # line, ISSUES +1, and the OK line withheld.
+    _pc_i0="$ISSUES"
+    _pc_report bogus 0 "${_pc_d1}" > "$_pct/pc10.out" 2>&1
+    if [[ "$((ISSUES - _pc_i0))" -ne 1 || "$(_dp_count "$_pct/pc10.out" 'does not know')" != "1" || "$(_dp_count "$_pct/pc10.out" 'OK:')" != "0" ]]; then _dp_fail "PC-10 a mode the tail does not know must fail closed with one issue and no OK line (got +$((ISSUES - _pc_i0)))"; fi
+
+    # PC-6 — LEAK: every line the tail logged in PC-1 to PC-10, and the warn log, carries no
+    # organization id, record file name or protection value — including PC-5 case 6, whose
+    # input carried the id.
+    /bin/cat "$_pct"/pc*.out "$WARN_LOG" > "$_pct/log.all" 2>/dev/null || true
+    for _pc_lit in 'example-client' 'Example Client' 'example.org' 'client-record'; do
+      if [[ "$(_dp_count "$_pct/log.all" "$_pc_lit")" != "0" ]]; then _dp_fail "PC-6 the tail's log must carry no organization id, record file name or value: found '$_pc_lit'"; fi
+    done
+    # PC-7 — CONTROL for PC-6: the same probe over a copy carrying one injected id counts exactly
+    # one more than over the log itself, and the log is not empty, so PC-6's zero is a reading
+    # rather than a broken probe. Measured as a delta, so the control does not lean on PC-6.
+    /bin/cp "$_pct/log.all" "$_pct/log.ctl"
+    printf '%s\n' "  FAIL:  protection-coverage — injected example-client" >> "$_pct/log.ctl"
+    _pc_f="$(_dp_count "$_pct/log.all" 'protection-coverage')"
+    _pc_n="$(_dp_count "$_pct/log.all" 'example-client')"
+    if [[ "$(_dp_count "$_pct/log.ctl" 'example-client')" != "$((_pc_n + 1))" || "$_pc_f" -lt 15 ]]; then _dp_fail "PC-7 CONTROL the PC-6 probe must count an injected id, over a log of at least 15 protection-coverage lines (read $_pc_f)"; fi
+
+    /bin/rm -rf "$_pct"
+  fi
+
   if [[ "$failures" -gt 0 ]]; then
     echo "self-test: FAIL ($failures failure(s))" >&2
     return 1
@@ -22177,6 +22514,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   echo "  release-context close gates validated (group DG): DG-1 one unrefreshed Tier-A artifact + one unresolved declaration write exactly two warn-log rows, one under each gate id / DG-2 the refreshed control writes none and verdicts CLEAN / DG-3 enforce writes no row / DG-4 an empty population is NA and an engine failure NOT-EVALUATED, never CLEAN / DG-5 exit 0 has exactly two producers, both CLEAN / DG-6 no arm moves ISSUES / DG-7 a failed population read, a PR with no milestone, an unresolved repository and an unreconciled count each withhold G-CL8 as NOT-EVALUATED, and the reconciled control returns the milestone less status: deferred plus the keyword closes / DG-8 a graded count short of the population withholds the gate even beside a finding / DG-9 a declared obligation at 0% conformance with no owner writes exactly one g-cl10 row naming it / DG-10 the identical record naming an open non-member owner that names the population writes none and verdicts CLEAN / DG-11 a g-cl10 subject missing from the grade withholds the gate / DG-12 a plan renamed after <head> is found by its milestone: frontmatter, and a slug no plan declares withholds the obligation / DG-13 an unowned Outcome limb writes one row whose detail opens limbs:" >&2
   echo "  close-out anchor consistency validated (group CO, Check 82): CO-1 a seeded post-declaration divergence writes one WARN line naming the version and the split, and one warn-log row / CO-2 the seed removed, with a pre-declaration divergence still in the input, prints the clean OK line and writes none / CO-3 enforce prints one FAIL line and raises one issue / CO-4 a surface not compared is one NOT-EVAL line and a DEGRADED OK / CO-5 an unresolved scope reads status=not-run / CO-6 every unreadable verdict fails closed with one issue and no OK line / CO-7 the deadline warns at review and fails at escalation / CO-8 the mode is exclusive" >&2
   echo "  enumeration ↔ population drift validated (group ED, Check 83): ED-0 the hoisted _ed_report / _ed_deadline are defined / ED-1 a list naming 2 of 3 members writes one WARN line naming the missing member and one warn-log row / ED-2 the same items under subset-of print the clean OK line and write none / ED-3 enforce prints one FAIL line and raises one issue / ED-4 an unbound marker is a finding: one WARN line and one warn-log row / ED-5 exit 1 naming nothing fails closed / ED-6 no DENOM record fails closed / ED-7 exit 0 beside a finding, an unknown row class, a DENOM count its rows contradict, an exit outside 0/1/3, exit 3 and an unknown mode each fail closed with one issue and no OK line / ED-8 a missing or failing CONTROL row fails closed once / ED-9 zero markers withholds the OK line and a degraded scope annotates it / ED-10 the deadline warns at review and fails at escalation" >&2
+  echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
   echo "  version-freeness claimed-set column pinning validated (#3724 AC-N, group VF):" >&2
   echo "    VF-1 DEPLOYED row extracted / VF-2 VERIFIED row excluded / VF-3 State is NOT the Tag column / VF-4 column-order shift survived (name-pinned, not ordinal) / VF-5 malformed header reported on stderr / VF-6 malformed header returns non-zero + VF-6b well-formed returns 0 (control) / VF-7 the CALLER fails closed to UNDECIDABLE(partial-by-failure) + VF-7b FREE control + VF-7c gate surface (DT-2: loud failure is observable, not merely emitted)" >&2
   echo "  close-completeness invariant validated (#1290 AC5; mis-arm group #4176):" >&2
