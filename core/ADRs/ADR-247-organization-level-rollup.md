@@ -1,5 +1,5 @@
 ---
-title: ADR-246 — An organization-level roll-up is a distinct run over the portfolios one organization owns
+title: ADR-247 — An organization-level roll-up is a distinct run over the portfolios one organization owns
 status: Proposed
 date: 2026-12-04
 release: readers-select-by-organization
@@ -11,13 +11,15 @@ source_observations:
 supersedes: none
 ---
 
-# ADR-246 — An organization-level roll-up is a distinct run over the portfolios one organization owns
+# ADR-247 — An organization-level roll-up is a distinct run over the portfolios one organization owns
 
 ## Status
 
 **Proposed.** Ratification is the workspace owner's, and it is recorded in this file's frontmatter `status:` field, where it must be verified. This record does not depend on the organization-boundary record (ADR-245) being ratified first: it applies that record's rules as the portfolio write-back contract already states them.
 
 **Numbering provenance.** Claimed as **246** against an anchor of **245** on `origin/main`, read from `release/tools/renumber-adr.py --detect` at authoring. A branch claim is detection-only and never binds, and at authoring a sibling branch held the same slot. The number is re-claimed at Stage 12; should the mainline claim it first, the renumbering tool moves this record at merge time and appends one provenance note per hop. Citations from other branch-authored artifacts use the slug token, which resolves at the claim.
+
+**Numbering provenance — `246 → 247`.** Held **ADR-246** branch-local; renumbered to **ADR-247** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 246. In-release citations that read "ADR-246" denote this record.
 
 ## Context
 
