@@ -73,7 +73,7 @@ generated_by: build-process-catalog.py
 | C-058 | A Bash file-write verb (cp/mv/tee/dd) whose resolved source or target is outside the allowed roots is refused | code-off | hook | `core/hooks/block-fs-boundary.sh` | — |
 | C-059 | A Bash operand refused by the guard cascade (xargs stdin sentinel, quoted structural construct, $(...)/backtick surface, literal .. traversal / no cwd / no normalizer) is refused | code-off | hook | `core/hooks/block-fs-boundary.sh` | — |
 | C-060 | An expansion-bearing operand with no decidable literal prefix is ADMITTED and recorded — advisory, never blocks at any mode | code-off | hook | `core/hooks/block-fs-boundary.sh` | — |
-| C-061 | A gh issue/PR/comment text (Bash) that carries an operator-local filesystem path needle is refused (public-surface path leak) | code-warn | hook | `core/hooks/block-gh-path-leak.sh` | — |
+| C-061 | A gh issue/PR/comment text (Bash) that carries an operator-local filesystem path needle or an operator auto-memory entry reference is refused (public-surface path leak) | code-warn | hook | `core/hooks/block-gh-path-leak.sh` | — |
 | C-062 | An MCP tool whose name matches the write-verb pattern and is not in .claude/mcp-write-allowlist.txt is refused | code-off | hook | `core/hooks/block-mcp-writes.sh` | — |
 | C-063 | rm/rmdir/unlink with a resolved path OUTSIDE the workspace root, or unresolvable under strict policy, is refused | code-enforce | hook | `core/hooks/block-rm-prefer-trash.sh` | — |
 | C-064 | rm/rmdir/unlink with a resolved path INSIDE the workspace root is refused and redirected to a Trash command | code-enforce | hook | `core/hooks/block-rm-prefer-trash.sh` | — |
