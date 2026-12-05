@@ -1,6 +1,6 @@
 ---
 title: Controls — hook-rule
-purpose: The 88 controls whose mechanism kind is hook-rule, from the controls register
+purpose: The 91 controls whose mechanism kind is hook-rule, from the controls register
 type: reference
 status: ACTIVE
 reversibility: CHEAP / Confidence HIGH
@@ -9,7 +9,7 @@ generated_by: build-process-catalog.py
 
 # Controls — hook-rule
 
-88 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
+91 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
 
 | Control | Statement | Enforcement class | Surface | Source path | Cited by |
 |---|---|---|---|---|---|
@@ -79,7 +79,7 @@ generated_by: build-process-catalog.py
 | C-064 | rm/rmdir/unlink with a resolved path INSIDE the workspace root is refused and redirected to a Trash command | code-enforce | hook | `core/hooks/block-rm-prefer-trash.sh` | — |
 | C-065 | trash / osascript Trash-verb with a resolved path outside the workspace root (other than a single auto-memory entry) is refused | code-enforce | hook | `core/hooks/block-rm-prefer-trash.sh` | — |
 | C-066 | A tracker filing to an UNMAPPED destination while [trackers.*] are configured is refused (fail-closed routing default) | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |
-| C-067 | A filing to a scope:public destination whose authored content extracted empty/unparseable is refused (fail-closed) | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |
+| C-067 | A filing whose authored content extracted empty or unparseable, or whose content operand was left unread, is refused (fail-closed) at a scope:public destination, and at a bound scope:private destination when two or more organizations exist | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |
 | C-068 | A filing to a scope:public destination when the shared PII primitive is unavailable is refused (fail-closed) | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |
 | C-069 | Private/PII-marked content (home path / phone / personal email / localized needle) bound for a scope:public destination is refused — always-block, mode-independent | code-enforce | hook | `core/hooks/block-scope-segregation.sh` | — |
 | C-070 | A rendered Bash command with a script-execution token followed by a chain metachar (; \| && \|\|) leading into a command verb (curl/wget/nc/ssh/eval/python/node/...) is refused | code-warn | hook | `core/hooks/block-shell-injection.sh` | — |
@@ -101,3 +101,6 @@ generated_by: build-process-catalog.py
 | C-453 | A git push whose new commits or annotated tags carry a literal home-directory path, phone number, or personal-email pattern (accepted homes excepted), in an added line, a commit or tag object, or a needle-file hit, is refused: the commit-time guard runs over every commit the push would publish, including the commits merge, cherry-pick, revert, rebase, stash and commit-tree make without pre-commit | code-enforce | hook | `core/hooks/git-pre-push-pii.sh` | — |
 | C-455 | A Bash git clone, init, commit or push, or gh repo clone, from an operations-workspace cwd is refused — Tier-0 floor | code-enforce | hook | `core/hooks/block-autonomy-ceiling.sh` | — |
 | C-456 | A git commit whose index holds a tracked path under a registered in-repo git-ignored home other than that home's own README.md is refused, a forced add included, whatever the PII guard's mode dial reads and whether or not CLAUDE_HOOK_BYPASS is set; at push the same guard reads every commit the push would publish, including the commits merge, cherry-pick, revert, rebase and commit-tree make without pre-commit, unless the push runs under the bypass | code-enforce | hook | `core/hooks/git-pre-commit-homes.sh` | — |
+| C-458 | Another organization's high-confidence protection entry bound for an organization's bound scope:private destination is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-scope-segregation.sh` | — |
+| C-459 | Another organization's fuzzy protection entry bound for an organization's bound scope:private destination, or any organization's entry bound for a destination whose organization cannot be placed, is refused when two or more organizations exist | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |
+| C-460 | A filing whose destination's organization cannot be placed (an unbound, unresolvable or neutral binding, an unavailable resolver, an untagged protection list, or a count disagreement) is refused (fail-closed) when two or more organizations exist | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |
