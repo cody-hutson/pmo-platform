@@ -1128,8 +1128,8 @@ jobs:
 
       - name: Per-run organization resolver — end to end on fixture copies
         # Invokes core/deploy/tools/tests/test_resolve_run_organization.py, which runs the
-        # per-run organization resolver, and the composer beside it, on temp copies of the
-        # composer fixtures.
+        # per-run organization resolver (core/deploy/tools/resolve-run-organization.py),
+        # and the composer beside it, on temp copies of the composer fixtures.
         #
         # What rots without it: every surface other than the composer asks this resolver
         # which organization its run serves (contract § 8.6). Each arm plants a rung, a
