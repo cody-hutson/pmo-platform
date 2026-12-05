@@ -322,10 +322,37 @@ run "[dest:private] [form:gh-api-input] bound org-a, org-b high via gh api --inp
   "$(p_bash "gh api repos/owner/private-repo/issues/1/comments --input ${ORGW}/in-b-high.json")" warn 2 "$SEG5"
 run "[dest:private] [form:gh-api-input] bound org-a, org-b high via gh api --input → SEG-005 (enforce)" \
   "$(p_bash "gh api repos/owner/private-repo/issues/1/comments --input ${ORGW}/in-b-high.json")" enforce 2 "$SEG5"
+# The warn log around the SEG-006 pair: rows counted as JSON objects (jq -s), lines with wc -l.
+# A warn-mode block writes exactly one row, on one line; its enforce twin writes none.
+WLOG="${HDIR}/scope-segregation-warn-log.jsonl"
+wl_rows()  { "$JQ" -s length "$WLOG" 2>/dev/null || printf 'unreadable'; }
+wl_lines() { local _n; _n="$(/usr/bin/wc -l < "$WLOG")"; printf '%s' "$((_n))"; }
+# assert_cond <name> <1|0> <detail> — PASS when the second argument is 1.
+assert_cond() {
+  if [ "$2" = 1 ]; then printf 'PASS: %s\n' "$1"; PASS=$((PASS+1));
+  else printf 'FAIL: %s (%s)\n' "$1" "$3"; FAIL=$((FAIL+1)); fi
+}
+_wr0="$(wl_rows)"
 run "[dest:private] [form:body-file-quoted] bound org-a, org-b fuzzy → SEG-006 (enforce)" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-fuzzy.md\"")" enforce 2 "$SEG6_BLOCK"
+_wr1="$(wl_rows)"; _wl1="$(wl_lines)"
 run "[dest:private] [form:body-file-quoted] bound org-a, org-b fuzzy → SEG-006 would-block (warn)" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-fuzzy.md\"")" warn 0 "$SEG6_WARN"
+_wr2="$(wl_rows)"; _wl2="$(wl_lines)"
+_wrule="$("$JQ" -s -r 'last.rule // "none"' "$WLOG" 2>/dev/null || printf 'unreadable')"
+_ok=0
+case "${_wr1}${_wr2}${_wl1}${_wl2}" in
+  ''|*[!0-9]*) ;;
+  *) [ $((_wr2 - _wr1)) -eq 1 ] && [ $((_wl2 - _wl1)) -eq 1 ] && [ "$_wrule" = "BLOCK-SCOPE-SEG-006" ] && _ok=1 ;;
+esac
+assert_cond "F-01: the SEG-006 warn arm adds exactly one warn-log row, on one line, with rule SEG-006" \
+  "$_ok" "rows ${_wr1}→${_wr2}, lines ${_wl1}→${_wl2}, rule ${_wrule}"
+_ok=0
+case "${_wr0}${_wr1}" in
+  ''|*[!0-9]*) ;;
+  *) [ "$_wr0" -eq "$_wr1" ] && _ok=1 ;;
+esac
+assert_cond "F-01: the SEG-006 enforce twin adds no warn-log row" "$_ok" "rows ${_wr0}→${_wr1}"
 run "[dest:private] [form:body-file-quoted] bound org-a, org-a's own entry → allow" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/a-own.md\"")" enforce 0
 run "[dest:private] [form:body-file-quoted] bound org-a, a value both organizations list (shared) → allow" \
