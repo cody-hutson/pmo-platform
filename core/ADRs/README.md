@@ -163,6 +163,8 @@ ADR-244 (`organization-boundary`) → **ADR-245** by `release/tools/renumber-adr
 ADR-242 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
 ADR-244 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-245** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 ADR-245 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-246** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 245; the record's Status section carries the provenance note.
+ADR-243 (`class-homes-switch-and-designation`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 243; the record's Status section carries the provenance note.
+ADR-244 (`class-homes-switch-and-designation`) → **ADR-247** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
@@ -389,6 +391,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Decision:** Every kind of data the platform keeps out of git is homed by its risk class. Working state lives in the repository it belongs to — release and run state in a git-ignored `/local-state/` at the root of its main checkout, beside the in-repo `/analysis/` and `/roadmaps/` homes — and install-scoped working state such as usage telemetry lives in the user's XDG state home. Leak-risk content lives outside every repository and workspace, in the user's XDG data home. Operator PMO content stays in `projects/`, and tool-owned surfaces are unchanged. A worktree session may write the main checkout only inside those three enumerated in-repo homes, through a static hook predicate held in parity with the placement standard's register. One resolver per class sits behind a switch that keeps today's homes until each repository's cutover, and no platform folder remains at the workspace root once the cleanup wave retires today's container.
 **Reversibility:** EXPENSIVE (MEDIUM confidence) — nothing moves in the release that ships it; once ratified it changes only by supersession, and each cutover that executes it carries its own rehearsal.
 **File:** [ADR-231-non-tracked-data-homed-by-risk-class.md](ADR-231-non-tracked-data-homed-by-risk-class.md)
+
+### ADR-247 — One resolver per class, behind a per-repository switch read through the config root, with a repository's main checkout designated by name
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `one-resolver-and-release-tool-routing` release; ratified at its Stage 13 close). Composes with ADR-231 and supersedes nothing.
+**Decision:** Each class resolves through one function in `core/deploy/lib-instance-path.sh`, behind `operator.toml [adapters] governed_homes`, which lists repository names, ships empty, and is read through the config root. With the switch empty every function returns today's path by today's rungs; once a repository is listed, its working state resolves under its designated main checkout's `/local-state/`, its run-scoped members require the repository to be named, family-wide relocations are refused rather than dropped, and per-user results are refused inside any git work tree and in a config-root sandbox with no XDG base. A run's class is an argument; its record is positive and fail-closed.
+**Reversibility:** CHEAP while no repository is listed; MODERATE once later waves build against the contract.
+**File:** [ADR-247-class-homes-switch-and-designation.md](ADR-247-class-homes-switch-and-designation.md)
 
 ## Release-ops / capacity ADRs
 

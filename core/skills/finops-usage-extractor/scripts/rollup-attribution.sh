@@ -21,13 +21,13 @@
 # Store path resolution (no hardcoded operator path; same as extract-usage.sh):
 #   env STORE > env FINOPS_STORE_PATH > operator.toml [paths].operator_instance_finops_store_path
 #   > default ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/finops
-# Hub-state (Surface C) resolution:
-#   env FINOPS_HUB_STATE_DIR > operator.toml [paths].operator_instance_hub_state_path
-#   > default ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/hub-state
-# Pipeline event-log (Surface B) resolution:
-#   env FINOPS_PIPELINE_EVENT_LOG
-#   > operator.toml [paths].operator_instance_evals_results_path + /pipeline-event-log.md
-#   > default ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/evals/results/pipeline-event-log.md
+# Hub-state (Surface C): env FINOPS_HUB_STATE_DIR, else core/deploy/lib-instance-path.sh
+#   pmo_working_state_path_for <workspace-root> release-runs. Switch off: operator.toml [paths].
+#   operator_instance_hub_state_path > ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/hub-state; PMO_INSTANCE_PATH ignored.
+# Event log (Surface B): env FINOPS_PIPELINE_EVENT_LOG, else the same resolver's event-log member
+#   + /pipeline-event-log.md. Switch off: operator.toml [paths].operator_instance_evals_results_path
+#   > ${CLAUDE_WORKSPACE_ROOT}/pmo-instance/evals/results (+ /pipeline-event-log.md).
+# Both defaults need the platform checkout: PMO_SRC_ROOT > this script's checkout > <workspace-root>/<pmo_platform_repo_name, default pmo-platform>.
 #
 # Usage:
 #   bash rollup-attribution.sh [--emit] [--resolve-prs] [--self-test]
@@ -42,8 +42,8 @@
 #                    (ground-truth oracle + conservation + coverage + idempotence);
 #                    no operator-store or network access.
 #
-# Exit codes: 0 ok · 2 usage error · 3 store unreadable · 4 store-not-git-ignored
-#             (fail-closed public-repo exfil guard) · 5 missing dependency (jq/git).
+# Exit codes: 0 ok · 2 usage error, or no checkout / a refused path for a hub-state or event-log default
+#             · 3 store unreadable · 4 store-not-git-ignored (fail-closed public-repo exfil guard) · 5 missing dependency (jq/git).
 
 set -uo pipefail
 
@@ -90,20 +90,20 @@ resolve_store() {
   printf '%s' "$store"
 }
 
-# ── Hub-state (Surface C) dir resolution. ──
+# ── Hub-state (Surface C) dir: FINOPS_HUB_STATE_DIR, else the resolver's release-runs member. ──
 resolve_hub_state_dir() {
   local d="${FINOPS_HUB_STATE_DIR:-}"
-  [ -z "$d" ] && d="$(toml_val operator_instance_hub_state_path)"
-  d="${d:-$(workspace_root)/pmo-instance/hub-state}"
+  # PMO_INSTANCE_PATH is scoped OUT for this call: this tool has never honored it for hub state.
+  [ -n "$d" ] || { load_instance_resolver || return 2; d="$( unset PMO_INSTANCE_PATH; pmo_working_state_path_for "$(workspace_root)" release-runs --repo "$_rl_src" )" || return 2; }
   printf '%s' "$d"
 }
 
-# ── Pipeline event-log (Surface B) path resolution. ──
+# ── Pipeline event-log (Surface B): FINOPS_PIPELINE_EVENT_LOG, else the resolver's event-log member. ──
 resolve_event_log() {
-  local f="${FINOPS_PIPELINE_EVENT_LOG:-}"
+  local f="${FINOPS_PIPELINE_EVENT_LOG:-}" er
   if [ -z "$f" ]; then
-    local er; er="$(toml_val operator_instance_evals_results_path)"
-    er="${er:-$(workspace_root)/pmo-instance/evals/results}"
+    load_instance_resolver || return 2
+    er="$(pmo_working_state_path_for "$(workspace_root)" event-log --repo "$_rl_src")" || return 2
     f="$er/pipeline-event-log.md"
   fi
   printf '%s' "$f"
@@ -131,6 +131,33 @@ guard_store_git_ignored() {
     fi
   fi
   return 0
+}
+
+# ── The path resolver's checkout: PMO_SRC_ROOT, else the checkout this script sits in, else
+#    <workspace-root>/<pmo_platform_repo_name, default pmo-platform> — the
+#    rank-command-templates.sh chain, each rung file-checked. Every call runs the discovery
+#    and sets _rl_src to the checkout whose library it found (the --repo both run-scoped calls
+#    name); it sources that library only when the class resolvers are not yet defined, and a
+#    library that predates them is refused (a deployed copy can be newer than the checkout
+#    it finds). LAZY: reached only from a hub-state or event-log DEFAULT, so --self-test
+#    (every do_emit sets both overrides) and a copy run outside any checkout never need it.
+#    Fails closed (2). ──
+_rl_src=""
+load_instance_resolver() {
+  local c here
+  here="$(cd "$SCRIPT_DIR/../../../.." 2>/dev/null && pwd)" || here=""
+  for c in "${PMO_SRC_ROOT:-}" "$here" "$(workspace_root)/$(_n="$(toml_val pmo_platform_repo_name)"; printf '%s' "${_n:-pmo-platform}")"; do
+    { [ -n "$c" ] && [ -r "$c/core/deploy/lib-instance-path.sh" ]; } || continue
+    _rl_src="$c"
+    if ! declare -F pmo_working_state_path_for >/dev/null 2>&1; then
+      . "$c/core/deploy/lib-instance-path.sh" ""
+    fi
+    declare -F pmo_working_state_path_for >/dev/null 2>&1 && return 0
+    printf 'FATAL (exit 2): the path resolver in %s predates the class resolvers; update that checkout or set PMO_SRC_ROOT to a current one\n' "$c" >&2
+    return 2
+  done
+  printf 'FATAL (exit 2): no platform checkout holds core/deploy/lib-instance-path.sh for the hub-state and event-log defaults; run from the checkout, set PMO_SRC_ROOT, keep it at <workspace-root>/<pmo_platform_repo_name, default pmo-platform>, or set FINOPS_HUB_STATE_DIR and FINOPS_PIPELINE_EVENT_LOG\n' >&2
+  return 2
 }
 
 NOW_UTC() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -517,8 +544,8 @@ do_emit() {
     exit 3
   fi
   local hub_dir log wt_map ev_list overlap_map
-  hub_dir="$(resolve_hub_state_dir)"
-  log="$(resolve_event_log)"
+  hub_dir="$(resolve_hub_state_dir)" || exit 2
+  log="$(resolve_event_log)" || exit 2
   wt_map="$(build_worktree_milestone_map "$hub_dir")"
   ev_list="$(build_issue_event_list "$log")"
   overlap_map="$(build_count_once_overlap_map "$store_file")"
