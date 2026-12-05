@@ -308,8 +308,8 @@ core/process-catalog/definitions/controls-register.tsv  edit  # C-061 (rule ID r
 core/process-catalog/views/controls-hook-rule.md  edit  # regenerated
 # ── #9289 tracker binding and connector policy (W5, last) ──
 core/config/operator.toml.template  edit  # [trackers.<id>] organization binding; platform clause names the connector-id set
-core/hooks/block-scope-segregation.sh  edit  # cross-organization scan; exact-first resolution; hoisted extraction
-core/hooks/tests/block-scope-segregation.test.sh  edit  # planted-filing fixture; tagged arms (CIAC-1, CIAC-2)
+core/hooks/block-scope-segregation.sh  edit  # cross-organization scan; exact-first resolution; hoisted extraction; one JSON row per line in its three logs (F4, F-03)
+core/hooks/tests/block-scope-segregation.test.sh  edit  # planted-filing fixture; tagged arms (CIAC-1, CIAC-2); the warn-log row and two-organization drop arms (F4, F-01 and F-02)
 core/rules/bypass-mode-readiness/block-scope-segregation.md  edit
 core/rules/bypass-mode-readiness.md  edit  # regenerated
 core/standards/public-repo-vs-operator-instance-taxonomy.md  edit  # § 2b private row
@@ -335,9 +335,18 @@ core/standards/depersonalization-spec.md  edit  # § 1.4 first paragraph
 core/hooks/tests/ghsa-xxjm-long-input-matchers.test.sh  edit  # SC-2 (W5b): the operator.toml fixture also at the root the suite passes as PMO_PLATFORM_CONFIG_ROOT
 core/deploy/tests/test_refresh_hooks.sh  edit  # SC-3 (W5b): the source mirror carries the resolver set and the schema
 core/process-catalog/definitions/pack.json  edit  # SC-4 (W5b): highest_minted_id C-461
+core/process-catalog/engineering-harness/check-workspace-config-surfaces.md  edit  # PF-1, the catalog page that runs Check 85 (e34dfe7dc; recorded at F4, F-05)
+core/process-catalog/graph.json  edit  # regenerated (e34dfe7dc; recorded at F4, F-05)
+core/process-catalog/views/controls-cited.md  edit  # regenerated (e34dfe7dc; recorded at F4, F-05)
+core/process-catalog/views/data-flow.md  edit  # regenerated (e34dfe7dc; recorded at F4, F-05)
+core/process-catalog/views/jobs.md  edit  # regenerated (e34dfe7dc; recorded at F4, F-05)
+core/process-catalog/views/structure.md  edit  # regenerated (e34dfe7dc; recorded at F4, F-05)
+core/deploy/tests/test_install_end_to_end.sh  edit  # F4, F-04: the resolver self-test's PASS line on the install and re-bootstrap logs
 ```
 
 **W5b (the operator's answers of 2026-12-05, DEV-79).** Rows 26 to 28 above join #9289 by the operator's answer on SC-1 to SC-4. FM-8 adds no row: the schema's publish row, the co-deploy block, the CI layout entry and the install-time self-test land in rows 7, 17 and 18 (`deploy.sh`, `setup-workspace.sh`, `setup-ci-layout.sh`), with the resolver's sibling lookup and its suite arm in #9288's two rows and the `Used by` cell in row 13 (D-S6-W5-3). SC-1 edits `ghsa-g9g6-primitive-fail-closed.test.sh`, already #8332's row.
+
+**F4 (the hub's D-S7-9289-2).** Rows 29 to 35 join #9289 at Stage 7. Rows 29 to 34 are the six files `e34dfe7dc` changed that no block named (#9437's F-05): the PF-1 page, `graph.json` and four views. Row 35 is the install suite F-04 edits. F-03 and F-01/F-02 edit files rows 2 and 3 already name (§ Verification Evidence, F4).
 
 **Root-level rows:** `install.sh`, `update.sh` and the conditional `.gitignore` carry no directory segment, so the fcm-delivery family reports them as `unknown` (its documented SKIP disclosure). Their delivery is confirmed by the Stage-7 diff read.
 
@@ -1153,7 +1162,7 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
 ### F4 (Stage 7 iteration 2, fix wave)
 
 - **Route:** #9434 Pass 2 at `7a81af7dd` (7446825951) raised two findings, F-07 and F-08. The hub's routing (7446872481): D-S7-9288-P2-1 takes the strict reading of the exemption row, under which the row claims a case no arm pins, so F-07 is fixed now; D-S7-9288-P2-2 accepts F-08 and widens DEV-85 in the same change rather than at Stage 9; D-S7-F4-1 opens this wave from head `7a81af7dd` with `origin/main` at `e7856689e`, the merge base, so no merge was made. The wave builds, verifies and commits, and holds the push.
-- **Commits** (each signed, one trailer): `b3c641122`, the check (`fix(dt)` with [ADJUST], #9288); and the plan commit that adds this section, widens DEV-85 and names the check in the exemption row.
+- **Commits** (each signed, one trailer): `b3c641122`, the check (`fix(dt)` with [ADJUST], #9288); and `2b53e9c5b`, the plan commit that adds this section, widens DEV-85 and names the check in the exemption row.
 - **The check (F-07).** Pass 2's mutant D4X skips the D-4 owned-versus-chain conflict when the destination is the project's own PROJECT.md, and it survived the suite: `conflict_owned_vs_chain` pins the disagreement for a notes file only, and both exemption arms test trees where the folder and the chain agree, so code order alone held the case. F4 adds one check to `own_project_record_key_is_chain_input_owned`, with no new arm, so the suite stays at 33: proj-d's own PROJECT.md, keyed org-b under port-b (keyed org-b), inside the folder org-a owns, answers 14, `unreadable`, no organization, rung `owned-paths+project-chain`, `conflicting`, the fields `conflict_owned_vs_chain` asserts. Every existing check is kept, and the arm's docstring names the case.
 - **Mutation proof.** One run on a fresh copy in the run directory, with the suite as committed at `7a81af7dd` as the before suite (byte-equal to that revision's file; control: the new suite differs). Each mutant ran against the before suite, the new suite and `--self-test`, and the copy was written back byte-equal before the next. The worktree's resolver was never written, and `--self-test` passes (rc 0) under every mutant.
 
@@ -1177,7 +1186,37 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
   - In the CI layout, rebuilt by `setup-ci-layout.sh` with its co-located resolver byte-identical, `block-scope-segregation.test.sh` reads 113/113 and `block-gh-path-leak.test.sh` reads 52/52.
   - Gate replica, by § F3's split method, over `e7856689e` to the tree with the check and this file's edits in place: TOTAL=0 over 60 files, 8 carrying the override marker. Control: the same replica over `e7856689e...781d5ac34` reads TOTAL=10. Since the gate's pattern is the memory-entry name shape, the zero also shows that F4 adds no identifier of that shape.
   - The commit arm of the close-keyword check reads CLEAN. `path-leak-patterns.sh --scan-file` exits 0 on the suite's added lines and on this file (control: a planted home-folder path exits 1), and `check-doc-links.py --require-targets` reads 0 findings on this file (control: a planted broken link is reported).
-- **Push held for sub-wave B (D-S7-F4-1).** The two F4 commits are on the local release branch, 2 ahead of the remote one at `7a81af7dd`, and go out in one push with any Tier 1 fix sub-wave B raises. CI at `7a81af7dd` keeps running and reports on the code F4 leaves unchanged. Push read-back: PUSH-PENDING.
+- **Sub-wave B: #9289's Pass 1 findings.** #9437's output at `7a81af7dd` (7447144218) passes #9289 with four Minor findings (F-01, F-02, F-04, F-05) and two Informational ones (F-03, F-06). The hub's routing (7447165836): D-S7-9289-1 accepts the PASS; D-S7-9289-2 fixes the four Minor findings in this wave; D-S7-9289-3 fixes F-03 now rather than deferring it, as the output recommended, because the guard is in this release's diff and the change is one flag per writer; F-06 is accepted. The sub-wave starts from `2b53e9c5b`. A fetch read the remote release branch at `7a81af7dd` and `origin/main` at `e7856689e`, so no merge was made.
+- **Commits** (each `fix(dt)` with [ADJUST], #9289, signed, one trailer):
+  - `22d915c27` (F-03): the guard's three JSON writers (bypass, warn and block) gain jq's `-c`, so each row is one line in its `.jsonl` log, as the no-jq fallback already writes. The fallback is unchanged. Three lines change in place and the file stays at 989 lines.
+  - `79d96125d` (F-01): around the SEG-006 pair, the suite counts the warn log's rows with `jq -s length` and its lines with `wc -l`. The warn arm must add exactly one row, on one line, whose `rule` is `BLOCK-SCOPE-SEG-006`; the enforce twin must add none. Two assertions, 113 → 115.
+  - `8a3d023b8` (F-02): a synthetic third organization, org-c, and a value org-b and org-c list but the head does not. Bound org-a, the value is shared and allowed. The control, the same value under org-b only, gives SEG-005. The unplaceable twin, an unbound tracker under `enforce`, gives SEG-007 `binding-absent`, and a check that its stderr carries no SEG-006. The arms restore the org-a and org-b records, the binding and the tagged list afterwards, and the INT-10 loop also covers org-c. 115 → 122.
+  - `974c8dac7` (F-04): `test_install_end_to_end.sh` asserts, with `grep -qF`, the line the installer's `assert_resolver_self_test` prints, `Organization resolver self-test: PASS`. One check runs on the fresh-install log after its exit arm, one on the re-bootstrap log after its routing arm. The string is copied byte-for-byte from `setup-workspace.sh`, where it occurs once; a one-letter-case variant occurs 0 times. 71 → 73.
+- **F-05.** The #9289 File Change Matrix block gains rows 29 to 35: the six files `e34dfe7dc` changed (the PF-1 page, `graph.json` and four views) and the install suite F-04 edits. The hook and guard-suite rows carry the F-03, F-01 and F-02 changes in their comments. The card's recorded surface count (28, XL, in DEV-79 and § Key decisions) is not re-recorded here; that is the hub's call.
+- **Pin search, before the F-03 commit.** Nothing pins the hook's bytes, so no pin or generator changed.
+  - Digest: the hook's sha256, before and after F-03, matched no tracked file. Control: a stored package digest from `packages/*.skill.sha256` matched its file.
+  - Name: 56 lines name the hook, 10 in `core/deploy`, 37 in `core/hooks` and 9 in the installer under `docs/scripts`. They copy it, register it, list it in a set or cite it in prose; none holds its digest or size. The workflows name it on 0 lines. Control: a sibling hook's name is found in one workflow.
+  - Line anchors: 7 lines cite the hook by line number. F-03 changes three lines in place and adds none, so each anchor still points at the line it pointed at.
+- **Mutation proof.** Each mutant changes one site of the F-03 hook, asserted by a site count of 1. Mutants were not run from run-directory copies, the method the hub named: BLOCK-DESTRUCTIVE-022 refuses a test suite run from the run directory. Each mutant was instead copied into the worktree's CI layout, the git-ignored `.claude/hooks/` that `setup-ci-layout.sh` builds, not the live hook folder. The suite ran by its allowlisted CI-layout path, and the pristine copy was written back and `cmp`-checked after each run. The tracked hook was never written.
+
+| Mutant | Before suite (`2b53e9c5b`, 113) | New suite (`8a3d023b8`, 122) | Failing arms |
+|---|---|---|---|
+| Baseline | 113/113 | 122/122 | none |
+| M1, F-03 reverted on the warn writer (no `-c`) | SURVIVED | **KILLED** | F-01's warn-row assertion: rows 0 → 1, lines 0 → 8 |
+| M2, the warn writer's call in `apply_block` replaced by a no-op | SURVIVED | **KILLED** | F-01's warn-row assertion: rows 0 → 0, rule none |
+| M3, the two-organization drop (`cnt[K[i]] >= 2`) removed | SURVIVED | **KILLED** | the F-02 allow arm (exit 2, where 0 is wanted); the unplaceable twin (SEG-006 where SEG-007 `binding-absent` is wanted) and its no-SEG-006 check |
+| M4, the head-overlap drop removed | KILLED | KILLED | the FM-4 arm, in both suites |
+
+- **F-04's proof.** The suite ran locally and was not refused: 73 passed, 0 failed, with both new PASS lines. The hub allowed a static proof only if the suite was refused, so this is a deviation: no dynamic mutant was run. Its only site is the tracked installer, and the hub limited mutants to run-directory copies, which BLOCK-DESTRUCTIVE-022 refuses for this suite too. Static sensitivity: each assertion is a fixed-string match on the captured log, so removing either `assert_resolver_self_test` call removes the line it matches. The install regression in CI at the pushed head re-runs the suite.
+- **Checks** (sub-wave B, at `974c8dac7`, each with its control):
+  - Guard suite, 113 → 122, all PASS, in the CI layout and from the source tree. Control: the before suite, 113, lets M1 to M3 survive.
+  - `block-gh-path-leak.test.sh` 52/52; `ghsa-g9g6-primitive-fail-closed.test.sh` 68/68 in the CI layout and from the source tree; `ghsa-xxjm-long-input-matchers.test.sh` 37/37 in the CI layout; `test_refresh_hooks.sh` 85 passed, 0 failed, 0 skipped.
+  - Resolver suite 33/33, and `--self-test` OK over 12 arms. Sub-wave B changes no resolver file.
+  - `test_install_end_to_end.sh` 73/73.
+  - Gate replica, by § F3's split method, over `e7856689e` to the tree with this file's edits in place: TOTAL=0 over 61 files, 8 carrying the override marker. Control: `e7856689e...781d5ac34` reads TOTAL=10.
+  - The commit arm of the close-keyword check reads CLEAN. On this file, `path-leak-patterns.sh --scan-file` exits 0 (control: a planted home-folder path exits 1), and `check-doc-links.py --require-targets` reads 0 findings (control: a planted broken link is reported).
+- **Residuals and follow-ups.** No test pins the `-c` on the block and bypass writers: F-01 counts warn-log lines only. The 13 other hooks under `core/hooks/` carry 39 `"$JQ" -n` writers. Each was read whole: each appends to its bypass, warn or block log and carries no `-c`, so their rows span several lines too. Control: the same search finds the guard's 3 writers at `2b53e9c5b` and none after F-03, and a sibling writer that carries `-c` is set apart. Fixing those hooks is outside this milestone and goes to the hub as a follow-up.
+- **Push held (D-S7-F4-1).** F4's six commits and this plan commit are on the local release branch, 7 ahead of the remote one at `7a81af7dd`, and go out in one push once #9436's output is read. CI at `7a81af7dd` keeps running and reports on the code F4 leaves unchanged. Push read-back: PUSH-PENDING.
 
 ## Change Description
 
