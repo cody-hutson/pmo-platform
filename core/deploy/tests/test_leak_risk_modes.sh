@@ -586,9 +586,9 @@ run_site() {
   local lbl="$1" script="$2" ws="$3" snip="${SBX}/snip-$1.sh" c
   mkdir -p "${ws}"
   case "${lbl}" in
-    install)   extract_fns "${script}" scaffold_needles scaffold_roster > "${snip}" ;;
-    setup)     extract_fns "${script}" scaffold_localized_needles scaffold_localized_roster > "${snip}" ;;
-    update)    extract_fns "${script}" resolve_instance_dir scaffold_needles scaffold_roster > "${snip}" ;;
+    install)   extract_fns "${script}" scaffold_roster > "${snip}" ;;
+    setup)     extract_fns "${script}" scaffold_localized_roster > "${snip}" ;;
+    update)    extract_fns "${script}" resolve_instance_dir scaffold_roster > "${snip}" ;;
   esac
   (
     umask 022
@@ -600,13 +600,12 @@ run_site() {
     # shellcheck disable=SC1090
     . "${snip}"
     case "${lbl}" in
-      install) scaffold_needles "${ws}"; scaffold_roster "${ws}" ;;
-      setup)   scaffold_localized_needles; scaffold_localized_roster ;;
-      update)  scaffold_needles; scaffold_roster ;;
+      install) scaffold_roster "${ws}" ;;
+      setup)   scaffold_localized_roster ;;
+      update)  scaffold_roster ;;
     esac
   ) >/dev/null 2>&1
   c="$(pmo_instance_path_for "${ws}")"
-  SITE_S08="$(PMO_INSTANCE_PATH="${c}" pmo_localized_needles)"
   SITE_S09="$(pmo_people_roster_for "${ws}")"
 }
 # mutate_site <script> <copy> — drop the umask wrapper from every scaffold copy.
@@ -627,14 +626,13 @@ for site in install setup update; do
     update)  script="${REPO_ROOT}/update.sh" ;;
   esac
   run_site "${site}" "${script}" "${SBX}/f-${site}"
-  expect_mode "T8024-F${fid}: ${site} scaffolds S-08 at 0600" "${SITE_S08}" 600
   expect_mode "T8024-F${fid}: ${site} scaffolds S-09 at 0600" "${SITE_S09}" 600
   n="$(mutate_site "${script}" "${SBX}/mut-${site}.sh")"
-  if [ "${n}" = "2" ]; then
+  if [ "${n}" = "1" ]; then
     run_site "${site}" "${SBX}/mut-${site}.sh" "${SBX}/fm-${site}"
-    expect_mode "T8024-F${fid} sensitivity: without the wrapper ${site} creates S-08 at 0644" "${SITE_S08}" 644
+    expect_mode "T8024-F${fid} sensitivity: without the wrapper ${site} creates S-09 at 0644" "${SITE_S09}" 644
   else
-    report "T8024-F${fid} sensitivity: the mutation anchor is found twice in ${site}" 0 "anchor found ${n} times"
+    report "T8024-F${fid} sensitivity: the mutation anchor is found once in ${site}" 0 "anchor found ${n} times"
   fi
   fid=$((fid + 1))
 done
