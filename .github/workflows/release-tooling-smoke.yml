@@ -1126,6 +1126,20 @@ jobs:
         # Hermetic, stdlib-only (Python 3.9 floor).
         run: python3 core/deploy/tools/tests/test_add_organization.py
 
+      - name: Per-run organization resolver — end to end on fixture copies
+        # Invokes core/deploy/tools/tests/test_resolve_run_organization.py, which runs the
+        # per-run organization resolver, and the composer beside it, on temp copies of the
+        # composer fixtures.
+        #
+        # What rots without it: every surface other than the composer asks this resolver
+        # which organization its run serves (contract § 8.6). Each arm plants a rung, a
+        # stop, the check order, the exit-33 mismatch or an answer column, beside a
+        # control, and the parity arms hold its answer equal to the composer's. Not
+        # redundant with --self-test, which tests resolve_run() as a function: this suite
+        # runs the command line, exit codes included. Hermetic, stdlib-only (Python 3.9
+        # floor).
+        run: python3 core/deploy/tools/tests/test_resolve_run_organization.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22
