@@ -12,23 +12,23 @@ consumers: the G8 entity-lifecycle-automation layer; entity-field-lifecycle-matr
 **Owner:** `core/standards/entity-lifecycle-protocol-shared-portfolio.md`
 **Introduced:** v2.20 `13-field-lifecycle-and-cmdb-automation` — initiative project-data-architecture (the L3 G8 entity-lifecycle-automation layer)
 **Establishing issue:** the shared+portfolio entity-lifecycle transition protocol work item.
-**Architectural basis:** the Two-Axis Entity Lifecycle ADR (RATIFIED). This protocol transcribes (does **NOT** redesign) the FROZEN Axis-1 machines in `core/disciplines/project-entity-model.md §4` (entities 10–17). State sets are **verbatim**; any change requires reopening the establishing issue via a Tier-2 SCOPE CHANGE.
+**Architectural basis:** the Two-Axis Entity Lifecycle ADR (RATIFIED). This protocol transcribes (does **NOT** redesign) the FROZEN Axis-1 machines in `core/disciplines/project-entity-model.md §4` (entities 10–17 and 20). State sets are **verbatim**; any change requires reopening the establishing issue via a Tier-2 SCOPE CHANGE.
 **Co-lock:** the project-scoped tier (entities 1–9 + 18) is the format-identical companion `core/standards/entity-lifecycle-protocol.md` (its own establishing work item). Both docs use the identical 5-column transition-table format defined in §2 — this doc is **co-located in `core/standards/`** with the project-scoped protocol per the operator directive.
 
 ---
 
 ## §1 Purpose & Boundary
 
-This protocol is the tier-(b) companion to the project-scoped protocol: it states, **per shared + portfolio entity, who triggers which Axis-1 transition on what evidence with what side-effect, and what is forbidden.** It wires the **8 already-FROZEN Axis-1 machines** (`project-entity-model.md §4`, roster entities 10–17) into a per-entity transition protocol.
+This protocol is the tier-(b) companion to the project-scoped protocol: it states, **per shared + portfolio entity, who triggers which Axis-1 transition on what evidence with what side-effect, and what is forbidden.** It wires the **9 already-FROZEN Axis-1 machines** (`project-entity-model.md §4`, roster entities 10–17 and 20) into a per-entity transition protocol.
 
-**Scope — 8 shared + portfolio entities**, partitioned by `storage_tier` so no entity straddles the project-scoped (10 entities) / shared+portfolio (8 entities) boundary:
+**Scope — 9 shared + portfolio entities**, partitioned by `storage_tier` so no entity straddles the project-scoped (10 entities) / shared+portfolio (9 entities) boundary:
 
-- **Cross-project-shared** (`storage_tier: cross-project-shared → _pmo/`): Person (entity 10), System (entity 11), Vendor (entity 12).
-- **Portfolio-level** (`storage_tier: portfolio-level → projects/_config/`): Portfolio (entity 13), Program (entity 14), Cross-Project Dependency (entity 15), Cross-Project Resource Conflict (entity 16), Strategic Initiative (entity 17).
+- **Cross-project-shared** (3 entities; `storage_tier: cross-project-shared → _pmo/`): Person (entity 10), System (entity 11), Vendor (entity 12).
+- **Portfolio-level** (6 entities; `storage_tier: portfolio-level → projects/_config/`): Portfolio (entity 13), Program (entity 14), Cross-Project Dependency (entity 15), Cross-Project Resource Conflict (entity 16), Strategic Initiative (entity 17), Organization (entity 20).
 
-**This is transcription, not design.** Every state set is copied verbatim from `project-entity-model.md §4` Axis-1 lines (entities 10–17); every triggering agent from §6 the owning-agent matrix (the *Maintains* column fires lifecycle transitions; the *Creates* agent fires only the create-entry transition); every side-effect cites only frozen §5.1 chains.
+**This is transcription, not design.** Every state set is copied verbatim from `project-entity-model.md §4` Axis-1 lines (entities 10–17 and 20); every triggering agent from §6 the owning-agent matrix (the *Maintains* column fires lifecycle transitions; the *Creates* agent fires only the create-entry transition); every side-effect cites only frozen §5.1 chains.
 
-**Cross-references:** `project-entity-model.md` §4 (Axis-1 machines entities 10–17) / §5.1 (directed chains) / §6 (owning-agent matrix); `lifecycle-states-canonical.md` §2 (the `<Object>-<State>` convention) / §3 (the registration target).
+**Cross-references:** `project-entity-model.md` §4 (Axis-1 machines entities 10–17 and 20) / §5.1 (directed chains) / §6 (owning-agent matrix); `lifecycle-states-canonical.md` §2 (the `<Object>-<State>` convention) / §3 (the registration target).
 
 ## §2 The shared 5-column transition-table FORMAT (canonical)
 
@@ -50,19 +50,23 @@ Each entity gets one Axis-1 transition table. **Each row = one directed transiti
 
 ---
 
-## §3 The 8 shared + portfolio Axis-1 transition tables
+## §3 The 9 shared + portfolio Axis-1 transition tables
 
-States are **VERBATIM** from `project-entity-model.md §4` (entities 10–17). Triggering agent = the §6 *Maintains* column (intermediate transitions) / *Creates* column (the create-entry row). Side-effects cite only frozen §5.1 chains.
+States are **VERBATIM** from `project-entity-model.md §4` (entities 10–17 and 20). Triggering agent = the §6 *Maintains* column (intermediate transitions) / *Creates* column (the create-entry row). Side-effects cite only frozen §5.1 chains.
 
 ### §3.1 Person (entity 10)
 
-Axis-1 (verbatim §4): `active → inactive` · creates `project-initiator` / `file-router` · maintains `ppm-agent` · Axis-2: Living (B)
+Axis-1 (verbatim §4): `active → inactive` · creates `project-initiator` / `file-router` / add-organization tool (the operator's own Person in each organization only) · maintains `ppm-agent` · Axis-2: Living (B)
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the Axis-1 creator list, kept verbatim with the entity model: the add-organization tool creates one Person in each organization: the operator's own (ADR-245 Decision item 5 — one operator Person per organization, never linked; operator identity stays in the workspace-owner parameter). It writes that Person unkeyed, then the Organization record whose `operator_person_id` names it, and the migration harness then keys the Person: the bootstrap order stated in `core/schemas/entity-field-schemas.md` § 4 (its coverage-assertion note), to which ADR-245's Consequences defer. Every other Person is created as before. Authorization: this milestone's Stage 9 GO.
 
 | From → To | Triggering agent | Qualifying evidence | Side-effects | Marker |
 |---|---|---|---|---|
-| (none) → `active` | project-initiator / file-router (create) | Person record created in `_pmo/` (new global identity); `full_name` / `person_id` / `primary_role` supplied (§4 entity 10) | — (identity entity; no outbound frozen §5.1 chain) | valid |
+| (none) → `active` | project-initiator / file-router (create); add-organization tool (the operator's own Person in each organization only; create, in § 3.9's order) | Person record created in `_pmo/` (new global identity); `full_name` / `person_id` / `primary_role` supplied (§4 entity 10) | — (identity entity; its one outbound frozen §5.1 chain, 23 `BELONGS_TO` Organization, is carried by the owner key, which the migration harness writes — never this transition) | valid |
 | `active` → `inactive` | ppm-agent | Evidence the person is no longer an active participant across all projects (departure / role-end) | **Referential-integrity FLAG, not cascade:** inbound `ASSIGNED_TO` (§5.1 chain 10 RAID Item→Person, chain 11 Decision→Person) and `RELATES_TO` (chain 12 Resource→Person, chain 14 Cross-Project Resource Conflict→Person) dependents are flagged for each dependent's maintainer; deactivation does NOT auto-mutate dependents | valid |
 | `inactive` → `active` | ppm-agent | Evidence of re-activation (person returns to an active role) | inbound dependents re-validate against the re-activated identity | valid |
+
+> **Amended per [SCOPE CHANGE — RESOLVED via ADR-245] (organization-data-adopts-safely, Tier-2):** the create row's triggering agent: the add-organization tool creates one Person in each organization: the operator's own (ADR-245 Decision item 5 — one operator Person per organization, never linked; operator identity stays in the workspace-owner parameter). It writes that Person unkeyed, then the Organization record whose `operator_person_id` names it, and the migration harness then keys the Person: the bootstrap order stated in `core/schemas/entity-field-schemas.md` § 4 (its coverage-assertion note), to which ADR-245's Consequences defer. Every other Person is created as before. Authorization: this milestone's Stage 9 GO.
 
 **Forbidden transitions (entity 10):**
 
@@ -111,7 +115,7 @@ Axis-1 (verbatim §4): `active → archived` · creates `weekly-status-rollup` �
 
 | From → To | Triggering agent | Qualifying evidence | Side-effects | Marker |
 |---|---|---|---|---|
-| (none) → `active` | weekly-status-rollup (create) | Portfolio record created in `projects/_config/` (top-level grouping); `portfolio_name` / `portfolio_id` / `portfolio_owner` supplied (§4 entity 13) | — (Portfolio is the root; it is the TARGET of §5.1 chain 1 Project→Portfolio `BELONGS_TO` and chain 15 Program→Portfolio `BELONGS_TO`, never a source) | valid |
+| (none) → `active` | weekly-status-rollup (create) | Portfolio record created in `projects/_config/` (top-level grouping); `portfolio_name` / `portfolio_id` / `portfolio_owner` supplied (§4 entity 13) | — (Portfolio is the root; it is the TARGET of §5.1 chain 1 Project→Portfolio `BELONGS_TO` and chain 15 Program→Portfolio `BELONGS_TO`; its one outbound edge is chain 22 `BELONGS_TO` Organization, written through the migration harness) | valid |
 | `active` → `archived` | weekly-status-rollup | Evidence the portfolio is wound down (all member programs / projects closed/archived) | **Pre-condition FLAG, not cascade:** inbound `BELONGS_TO` members (chain 1 Projects, chain 15 Programs) should be terminal first; archiving raises an integrity flag if any active member `BELONGS_TO` this portfolio | valid |
 
 **Forbidden transitions (entity 13):**
@@ -189,22 +193,42 @@ Axis-1 (verbatim §4): `proposed → active → completed | cancelled` · create
 | `proposed` → `completed` / `proposed` → `cancelled` | — | — | — | `[INVALID-TRANSITION]` (`proposed` may only advance to `active` — a proposed-then-dropped initiative is a create-time concern) |
 | any transition OUT of `completed` / `cancelled` | — | — | — | `[INVALID-TRANSITION]` (both terminal) |
 
+### §3.9 Organization (entity 20)
+
+Axis-1 (verbatim §4): `active → closed → archived` · reopen `closed → active` · creates add-organization tool · maintains migration harness · Axis-2: Living (B)
+
+| From → To | Triggering agent | Qualifying evidence | Side-effects | Marker |
+|---|---|---|---|---|
+| (none) → `active` | add-organization tool (create) | the tool's verified run writes the operator's Person record unkeyed, then this record in `projects/_config/` with `organization_name` / `organization_id` / `relationship` / `operator_person_id` (resolving to that Person) / `protection` (at least one entry for an `employer` or `client`) (§4 entity 20), then the migration harness keys the Person to it | — (Organization is the partition root: the TARGET of §5.1 chain 22 Portfolio→Organization and chain 23 Person→Organization `BELONGS_TO`; its own outbound edge is chain 24 `SUPERSEDES` only) | valid |
+| `active` → `closed` | migration harness | the operator's close instruction through the lifecycle tool; `end_date` set | **Pre-condition FLAG, not cascade:** inbound chain 22/23 members keep their owner key; nothing is re-keyed (moving work between organizations is two acts through the migration harness) | valid |
+| `closed` → `archived` | migration harness | the operator's archive instruction through the lifecycle tool | — ; `protection` stays in the union | valid |
+| `closed` → `active` | migration harness | the operator's reopen instruction through the lifecycle tool | — ; inbound edges unchanged | valid |
+
+**Forbidden transitions (entity 20):**
+
+| From → To | Triggering agent | Qualifying evidence | Side-effects | Marker |
+|---|---|---|---|---|
+| `active` → `archived` | — | — | — | `[INVALID-TRANSITION]` (must pass through `closed`) |
+| `archived` → any | — | — | — | `[INVALID-TRANSITION]` (terminal) |
+
 ---
 
 ## §4 Cross-entity cascade chains — frozen §5.1 edges only
 
-Side-effects reference **ONLY** frozen `project-entity-model.md §5.1` chains. Of the 8 entities, only entities 13–16 are sources or intra-tier targets of frozen chains; Person / System / Vendor (entities 10–12) have **no outbound §5.1 chain** (identity / reference entities — targets of inbound chains 10/11/12/14 only).
+Side-effects reference **ONLY** frozen `project-entity-model.md §5.1` chains. Of the 9 entities, entities 13–16 and 20 are sources or intra-tier targets of frozen chains; Person / System / Vendor (entities 10–12) carry one outbound edge class — `BELONGS_TO` Organization (chain 23 for Person; the same edge for System and Vendor, not enumerated as a frozen chain) — which no transition after create clears.
 
 - **Chain 13 — Cross-Project Dependency `DEPENDS_ON` Milestone** (`many:many`): the §3.6 transitions clear / flag this edge as the dependency resolves.
 - **Chain 14 — Cross-Project Resource Conflict `RELATES_TO` Person** (`many:1`): the §3.7 transitions surface / clear this edge.
 - **Chain 15 — Program `BELONGS_TO` Portfolio** (`many:1`): the program's own outbound edge; persists through `closing`/`closed` for historical record (§3.5).
 - **Chain 16 — Strategic Initiative `GENERATES` Program** (`1:many`): an `active` initiative MAY generate `Program-active` records (§3.8 → §3.5 create-entry).
+- **Chains 22–24 — Portfolio / Person `BELONGS_TO` Organization; Organization `SUPERSEDES` Organization**: the owner edge (chains 22 and 23) is written by the migration harness, never by a transition, and no transition after create clears it (§3.1, §3.4, §3.9).
 
 **Non-cascade discipline (to pre-empt phantom cascades in the downstream skill-integration work):**
 
 - **Identity entities (entities 10/11/12)** emit a **referential-integrity FLAG** on inbound dependents (chains 10/11/12/14), never an auto-cascade. Deactivating a Person does not auto-mutate its ASSIGNED_TO / RELATES_TO dependents.
 - **`StrategicInitiative-cancelled` does NOT auto-cancel generated Programs** — each generated Program (chain 16) follows its own entity-14 machine independently.
 - **`Portfolio-archived` does NOT auto-archive members** — it raises a pre-condition integrity flag if any active member `BELONGS_TO` it.
+- **`Organization-closed` / `Organization-archived` do NOT re-key or close members** — inbound owner keys persist; protection stays in the union.
 
 No cross-entity edge outside §5.1 is asserted.
 
@@ -214,9 +238,9 @@ No cross-entity edge outside §5.1 is asserted.
 
 The registration of the entity Axis-1 state-machine family into `core/standards/lifecycle-states-canonical.md §3` is the downstream **operator-gated G8 / G10 governance touch** (Autonomy Tier 0). It is **declared here, NOT executed.**
 
-- `lifecycle-states-canonical.md §3` today registers exactly 3 machines (§3.1 Context, §3.2 Artifact, §3.3 Domain-C); the entity Axis-1 family (this doc's 8 + the project-scoped doc's 10) is **unregistered**.
+- `lifecycle-states-canonical.md §3` today registers exactly 3 machines (§3.1 Context, §3.2 Artifact, §3.3 Domain-C); the entity Axis-1 family (this doc's 9 + the project-scoped doc's 10) is **unregistered**.
 - `project-entity-model.md §2` (Out of scope) already names this exact deferral ("Registration of the entity Axis-1 state-machine family into `standards/lifecycle-states-canonical.md §3` → G8 / G10").
-- The 8 tables above ARE the registration-ready input §3 will eventually consume (one `<Entity>-<state>` machine block per entity, mirroring the §3.1/§3.2/§3.3 sub-section shape).
+- The 9 tables above ARE the registration-ready input §3 will eventually consume (one `<Entity>-<state>` machine block per entity, mirroring the §3.1/§3.2/§3.3 sub-section shape).
 - **Forward-binding now (prose only):** this protocol uses the object-typed `<Entity>-<state>` convention (`lifecycle-states-canonical.md §2.1`) for cross-machine prose — e.g. `Program-closed`, `Portfolio-archived`, `StrategicInitiative-active` — without writing the §3 registration row.
 
 **This protocol writes ZERO changes to `core/standards/lifecycle-states-canonical.md`.**
@@ -226,9 +250,9 @@ The registration of the entity Axis-1 state-machine family into `core/standards/
 ## §6 Acceptance (grep-AC)
 
 - `test -f core/standards/entity-lifecycle-protocol-shared-portfolio.md` — exists.
-- For each of the 8 entities (entities 10–17): its verbatim §4 Axis-1 state set appears, and a transition table with ≥2 valid rows (incl. the create-entry) is present.
+- For each of the 9 entities (entities 10–17 and 20): its verbatim §4 Axis-1 state set appears, and a transition table with ≥2 valid rows (incl. the create-entry) is present.
 - State-set fidelity: every state token used appears in the corresponding `project-entity-model.md §4` Axis-1 line — zero new/aliased tokens.
-- `grep -c "\[INVALID-TRANSITION\]" core/standards/entity-lifecycle-protocol-shared-portfolio.md` ≥ 8 (≥1 forbidden row per entity).
-- Side-effects cite only §5.1 chains 13/14/15/16; identity entities (entities 10/11/12) carry referential-integrity flags, not outbound cascades.
+- `grep -c "\[INVALID-TRANSITION\]" core/standards/entity-lifecycle-protocol-shared-portfolio.md` ≥ 9 (≥1 forbidden row per entity).
+- Side-effects cite only §5.1 chains 13/14/15/16/22/23/24; identity entities (entities 10/11/12) carry referential-integrity flags, not outbound cascades.
 - `git diff` shows **zero** changes to `core/standards/lifecycle-states-canonical.md` (the §3 registration is FLAGGED, not executed).
 - **Format-identity check:** the §2 5-column table header in this doc === the header in `core/standards/entity-lifecycle-protocol.md` (byte-identical column set).

@@ -54,17 +54,17 @@ Forms that are silently inert — do not write any of these:
 
 ### Reconciliation register
 
-**Adopted marker set — 1 of the 19 entities in § 6.**
+**Adopted marker set — 1 of the 20 entities in § 6.**
 
 | Entity | § 6 Maintainer | Declared at |
 |---|---|---|
 | Milestone | delivery-engine | Skill 2 — Modes row (G), whose Output Focus cell reads "Update to shared RAID/decision/milestone log" |
 
-**Unreconciled — 18 of 19, recorded as findings rather than passes.** A § 6 entity with no corresponding declared output here is a *surface-coverage finding*, not a defect in either surface: this file is a response-structure schema, not an entity-write ledger, and ADR-044 § Consequences deliberately binds no skill to an ownership document. Two causes:
+**Unreconciled — 19 of 20, recorded as findings rather than passes.** A § 6 entity with no corresponding declared output here is a *surface-coverage finding*, not a defect in either surface: this file is a response-structure schema, not an entity-write ledger, and ADR-044 § Consequences deliberately binds no skill to an ownership document. Two causes:
 
 | Cause | Entities | n |
 |---|---|---|
-| **A — the § 6 Maintainer has no section in this file.** Not reachable by marker adoption; closing it means adding an output contract for the skill. | `Decision`, `RAID Item` (tracker-manager) · `Portfolio`, `Program`, `Strategic Initiative` (weekly-status-rollup) · `Finding` (pmo-qa-lead) | 6 |
+| **A — the § 6 Maintainer has no section in this file.** Not reachable by marker adoption; closing it means adding an output contract for the skill. | `Decision`, `RAID Item` (tracker-manager) · `Portfolio`, `Program`, `Strategic Initiative` (weekly-status-rollup) · `Finding` (pmo-qa-lead) · `Organization` (migration harness — a tool, not a skill, so no output contract can close it) | 7 |
 | **B — the § 6 Maintainer has a section, but no declared output both names the entity and declares a post-create-commit write.** Every touching row is a read-time projection or a routed producer, consistent with this file's own reversibility classification of the corresponding sections as reports. | `Project`, `Workstream`, `Plan`, `Meeting`, `Artifact`, `Person`, `System`, `Vendor`, `Cross-Project Dependency` (ppm-agent) · `Resource`, `Cross-Project Resource Conflict`, `Work Item` (delivery-engine) | 12 |
 
 Re-derive this register rather than trusting the counts: partition the § 6 entity set by whether its Maintainer resolves to a skill token in some skill section of this file (cause A versus cause B), then by whether that section carries a marker for the entity. Regression coverage for the two invariants lives in `core/deploy/tests/test_check54_ownership_collision_teeth.sh`.

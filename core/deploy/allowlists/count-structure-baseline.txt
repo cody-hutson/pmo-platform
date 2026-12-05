@@ -47,12 +47,16 @@
 #                                            without reading the site.
 #
 # REGENERATE: core/deploy/tools/check-count-structure.py --no-baseline --emit-baseline
-# ENTRIES: 72
+# ENTRIES: 71
 core/ADRs/ADR-007-core-module-boundary.md	bd98e343435b2a93	pre-existing:list
 core/ADRs/ADR-019-specialists-compose-not-absorb.md	325abb18917758b1	pre-existing:list
 core/ADRs/ADR-033-methodology-conditional-skill-activation.md	7987600fda105ed3	pre-existing:table
 core/ADRs/ADR-068-domain-fan-out-sibling-vs-extend.md	2514ed6369146885	pre-existing:list
 core/ADRs/ADR-101-finops-store-frozen-kind-versioning-exemption.md	cfcede59439c1d23	pre-existing:list
+# over-match, read at the site: "For item 5's open choice" names Decision item NUMBER 5 of the founding
+# organization-boundary record, an identifier numeral. The four bullets beneath it are the four rejected
+# alternatives for that one open choice. The probe reads the 5 as a count of the list; nothing here counts.
+core/ADRs/ADR-245-organization-boundary.md	72f2ea887df358a6	over-match:item-5-is-a-decision-number-not-a-count
 core/artifact-workflow-protocol.md	0c53daff33101cea	pre-existing:table
 core/disciplines/applicability-framework.md	10bf38915768be0c	pre-existing:table
 core/disciplines/applicability-framework.md	7066fb2d5953ae63	pre-existing:list
@@ -85,7 +89,6 @@ core/standards/c2-intake-sweep-path-a.md	74d0b9662b95ca41	pre-existing:list
 # release edited this preamble (dedicated-artifact homes now include a catalog page), which re-keyed the
 # pre-existing:list row it replaces.
 core/standards/design-artifact-standard.md	891e106a431f5fcb	over-match:2-counts-the-two-frontmatter-fields-not-the-four-bullets-fields-plus-placement-plus-validation
-core/standards/entity-lifecycle-protocol-shared-portfolio.md	cf90762262abd3e2	pre-existing:list
 core/standards/failure-mode-standard.md	8b7a8f73ec477705	pre-existing:list
 # over-match, read at the site: "the closed two-value set `no-commitments` / `emit-skipped`" is the
 # cardinality of the attested-cause enum, and the probe binds "two" to the enum value no-commitments as

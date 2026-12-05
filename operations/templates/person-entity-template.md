@@ -9,9 +9,12 @@ content_lifecycle_pattern: Living        # Axis-2 → frontmatter-schema §Cat-2
 owning_agent: ppm-agent
 created_date: {{CREATION_DATE}}          # ISO YYYY-MM-DD, ≤ today (V-PER-06)
 full_name: {{FULL_NAME}}
-person_id: {{PERSON_ID}}                 # the cross-entity dedup anchor (resolution target for X-01/X-04/X-12/X-15/X-18/X-20/X-21/X-23/X-27/X-30..X-33)
+# person_id is the cross-entity dedup anchor, the target of every X-row that resolves to Person.person_id (entity-field-schemas.md §4)
+person_id: {{PERSON_ID}}
 primary_role: {{PRIMARY_ROLE}}
 email: {{EMAIL}}                         # optional — RFC-ish format (V-PER-04); omit if unknown
+# owner key → Organization.organization_id (entity-field-schemas.md §3.0d) — written by the migration harness only, never by hand or by a creator skill; never neutral
+owner_org_id:
 aliases: []                              # optional rename-safety convention (people-coverage-graph.md §2.3) — append prior names on rename; NEVER edit person_id, NEVER delete
 ---
 # {{FULL_NAME}}

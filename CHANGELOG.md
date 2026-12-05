@@ -21,6 +21,36 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.01] - 2026-12-04
+
+The filesystem guard now checks a file command's path at six more places in a command line, where an out-of-workspace path went unseen.
+
+[Full notes](release/releases/notes/v6.01_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.01)
+
+## [v6.03] - 2026-12-04
+
+An install can key its records to a second organization in one verified run, and the portfolio composer serves one organization.
+
+[Full notes](release/releases/notes/v6.03_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.03)
+
+## [v6.02] - 2026-12-01
+
+Shared records can now name the organization that owns them, an Organization record exists, and one-organization installs see no change.
+
+[Full notes](release/releases/notes/v6.02_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.02)
+
+## [v6.00] - 2026-11-30
+
+Portfolio-level reports now cover one portfolio each: a project shows up only in the portfolio it names, and each portfolio has its own folder.
+
+[Full notes](release/releases/notes/v6.00_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.00)
+
+## [v5.15] - 2026-11-28
+
+A card's body now holds its current scope: the parts that say what it asks for are edited in place, and what was observed is never rewritten.
+
+[Full notes](release/releases/notes/v5.15_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v5.15)
+
 ## [v5.14] - 2026-11-22
 
 The script guard lets harmless text and here-documents through, names its option check's cause, and refuses commands it cannot finish.

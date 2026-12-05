@@ -19,11 +19,11 @@ canonical_path: operations/templates/system-entity-template.md
 owner: [OPERATOR_NAME]
 review_status: DRAFT
 created: 2026-06-30
-updated: 2026-08-03
+updated: 2026-11-30
 generated_by: release-pipeline v4.06
 reviewer: N/A
 canon: PMBOK 7 §Project Work Performance Domain
 canon_compat: none
-version: "v4.06"
+version: "v6.02"
 supersedes: N/A
 superseded_by: N/A

@@ -744,7 +744,7 @@ core/deploy/tests/test_check73_bundle_metrics_discrimination.sh
 # (test_check54_ownership_collision_teeth.sh) — new in-tree bash CLI. Drives the
 # ADR-044 I3 and I1 invariants against COPIES of the live corpus rather than the
 # toy fixtures the primitive's own --self-test carries, because the self-test can
-# only show the predicate compiles, never that it fires on the real 19-entity
+# only show the predicate compiles, never that it fires on the real
 # owning-agent matrix. Carries specificity arms (unmutated corpus exits 0), a
 # vacuity guard that re-reads section 6 so a stale ownership assumption fails
 # before the sensitivity arm can pass for the wrong reason, a mutation guard that
@@ -773,6 +773,32 @@ core/deploy/tests/test_check54_ownership_collision_teeth.sh
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_warn_log_json_escape.sh
 ./core/deploy/tests/test_warn_log_json_escape.sh
 core/deploy/tests/test_warn_log_json_escape.sh
+
+# In-repo homes tree-walk regression (test_tree_walk_skips_homes.sh) — new in-tree
+# bash CLI. Builds a fixture from the git index, plants files in every registered
+# in-repo home, and asserts the repository's root walkers report the same findings
+# on it as on the clean fixture, with a mutant sensitivity arm per walker and a
+# root-walk census. Run by the Stage 6 spoke, by Stage 7 Dev Testing, and by the
+# install regression suite; all four invocation forms so BLOCK-DESTRUCTIVE-022 does
+# not block the agent-side path. (CI runs no Claude hooks, so this entry is for the
+# agent-side path, not the workflow.)
+[PMO_PLATFORM_ROOT]/core/deploy/tests/test_tree_walk_skips_homes.sh
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_tree_walk_skips_homes.sh
+./core/deploy/tests/test_tree_walk_skips_homes.sh
+core/deploy/tests/test_tree_walk_skips_homes.sh
+
+# Leak-risk permission-policy regression (test_leak_risk_modes.sh) — new in-tree bash
+# CLI. Asserts the installer and a full update set mode 0600 on every leak-risk file and
+# 0700 on every leak-risk folder the placement standard's Leak-risk rows name, that
+# --surfaces-only runs no such pass, and that working state keeps its mode; runs a real
+# install and real updates on a sandbox copy of the checkout. Run by the Stage 6 spoke,
+# by Stage 7 Dev Testing, and by the install regression suite; all four invocation forms
+# so BLOCK-DESTRUCTIVE-022 does not block the agent-side path. (CI runs no Claude hooks,
+# so this entry is for the agent-side path, not the workflow.)
+[PMO_PLATFORM_ROOT]/core/deploy/tests/test_leak_risk_modes.sh
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_leak_risk_modes.sh
+./core/deploy/tests/test_leak_risk_modes.sh
+core/deploy/tests/test_leak_risk_modes.sh
 
 # Targeted composition-surface refresh regression (test_refresh_surfaces.sh) — new
 # in-tree bash CLI. Asserts that `deploy.sh --deploy` CANNOT heal a regressed
@@ -1176,7 +1202,7 @@ core/deploy/tests/test_deploy_path_literals.sh
 # blocks graduation, and its remedy is a sanctioned form for that logic, not a row.
 # The `.pl`, `.pm`, `.rb`, `.js`, `.mjs` and `.cjs` domains hold no row yet.
 #
-# EIGHT GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
+# TWELVE GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
 # rowed when this section first met a mainline that added it: a pipeline
 # specification mandates that tool, and with this section holding `.py` rows Arm F
 # of release/tools/check-selftest-coverage.py grades an unrowed mandated tool as
@@ -1192,7 +1218,15 @@ core/deploy/tests/test_deploy_path_literals.sh
 # release that added them: the process catalog's generator, its validator and its
 # element inventory, the library those three load, and the publication gate run
 # before a push of catalog text. Rowing them at birth keeps all five runnable once
-# this arm reads `enforce`. These eight are the groups below that did not come from
+# this arm reads `enforce`. core/deploy/tools/migration-harness.py and
+# core/deploy/tools/tests/test_migration_harness.py were rowed by the release that
+# added them: the migration harness, which an operator runs on live records, and the
+# suite that runs it end to end. Rowing them at birth keeps both runnable once this
+# arm reads `enforce`. core/deploy/tools/add-organization.py and
+# core/deploy/tools/tests/test_add_organization.py were rowed by the release that
+# added them: the add-organization tool, which an operator runs on live records, and
+# the suite that runs it end to end. Rowing them at birth keeps both runnable once
+# this arm reads `enforce`. These twelve are the groups below that did not come from
 # the drain.
 #
 # WHAT A ROW CHANGES. A row stops the drain recording that tool, so the next reading
@@ -1225,6 +1259,10 @@ core/deploy/tools/_frontmatter.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/_process_catalog.py
 ./core/deploy/tools/_process_catalog.py
 core/deploy/tools/_process_catalog.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/add-organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/add-organization.py
+./core/deploy/tools/add-organization.py
+core/deploy/tools/add-organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/backfill-relationship-edges.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/backfill-relationship-edges.py
 ./core/deploy/tools/backfill-relationship-edges.py
@@ -1305,6 +1343,10 @@ core/deploy/tools/generate_release_index.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/lint_release_corpus.py
 ./core/deploy/tools/lint_release_corpus.py
 core/deploy/tools/lint_release_corpus.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/migration-harness.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/migration-harness.py
+./core/deploy/tools/migration-harness.py
+core/deploy/tools/migration-harness.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/reconcile-gate-posture.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/reconcile-gate-posture.py
 ./core/deploy/tools/reconcile-gate-posture.py
@@ -1317,6 +1359,14 @@ core/deploy/tools/repair-warn-log-escapes.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/stamp-node-frontmatter.py
 ./core/deploy/tools/stamp-node-frontmatter.py
 core/deploy/tools/stamp-node-frontmatter.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_add_organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_add_organization.py
+./core/deploy/tools/tests/test_add_organization.py
+core/deploy/tools/tests/test_add_organization.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_migration_harness.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_migration_harness.py
+./core/deploy/tools/tests/test_migration_harness.py
+core/deploy/tools/tests/test_migration_harness.py
 [PMO_PLATFORM_ROOT]/release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
 ./release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
