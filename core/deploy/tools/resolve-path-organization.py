@@ -23,7 +23,10 @@ ORDER (first rung that applies decides):
   R4  neutral.
 A carried key is never silently overridden: two rungs naming different heads are
 `unreadable: conflicting` (14), and a payload whose key differs from the
-destination's, or drops it, is `unreadable: payload-key-differs` (14).
+destination's, or drops it, is `unreadable: payload-key-differs` (14). A
+project's own PROJECT.md key is an input to R2, not a carried key: where R2
+names a head and R1 is absent or names the same one, that record answers with
+the head, and neither its frontmatter nor a payload for it is checked.
 
 EXIT (any other code, 1 included, is an error, never a class):
   0 resolved · 10 neutral · 11 unassigned · 12 unreadable polluted ·
