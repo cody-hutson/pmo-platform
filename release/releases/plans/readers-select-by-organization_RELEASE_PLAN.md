@@ -734,6 +734,16 @@ Lint record, from `bash release/tools/verify-release-plan.sh --ciac-lint` on thi
 | DEV-12 | 6 (Commit 0) | The Collective Review record calls #9259's changes to `core/ADRs/README.md`, the allowlist and `core/standards/gate-efficacy-standard.md` append-only. At `2d1d2c723`, #9259's gate-efficacy diff changes one existing line (the `@@ -318,7` hunk) beside three appends, so that file's overlap is recorded as single-pr, LOW, not append-pattern | the cross-PR audit at `e31cdd9ea` (§ Contention Map) |
 | DEV-13 | 6 (Commit 0) | Three stamps carry text the Collective Review adjustments made stale. #9454 says "the 11 W4 packages" and still names daily-status and health-check as conditional. #9455 carries persisted-home conditional instructions. #9456 (unchanged at Collective Review) names registry-row binding, fixture-script rows and the scheduler-adapter conditional. Their path classes and execution paths agree with § Agent-Editability Read; this file's counts (8 packages) and the Collective Review record govern | Collective Review § 5 |
 | DEV-14 | — | The `domain_practice` label is carried unchanged from Stage 4 | the Stage-4 plan (D-Gates) |
+| DEV-15 | 6 (W1) | **Both flags.** Contract § 8.6 step 5 says a stop on either rung decides, and does not say which rung's stop is read first when both stop. W1 reads the named rung's stop first, then the anchor rung's, and compares chain heads only when neither stops. Equal heads exit 0 with rung `named`, so an `--org` naming a superseded organization agrees with its head. Arms `ac6_order_rung_stop_before_mismatch` and `ac6_agree_by_chain_head` | W1 (Stage 6 B3 minor adjustment) |
+| DEV-16 | 6 (W1) | **`--org` at zero or one organization.** The resolver is inert there and judges only `--org`: an id that no Organization record carries exits 13 `unresolved`. The design had judged it by disposition. Arm `ac2_inert_named_judged` is added; the design's arm list did not carry it | Collective Review § 3 (the check order) |
+| DEV-17 | 6 (W1) | **The empty-field rule.** In the TSV answer a field that is empty or does not apply reads `-`. In JSON a field that does not apply is `null` and an empty list is `[]`. `chain` and `portfolios` are filled only at exit 0 on a rung other than `inert`; `unowned` is filled on every answer at two or more organizations | W1; contract § 8.6 (The answer) |
+| DEV-18 | 6 (W1) | **A polluted anchor.** When the composer's `effective_portfolio` reports the anchor project's `portfolio_id` as polluted, the resolver exits 12 `polluted` with a notice on standard error, rather than resolving through the polluted value. Arm `ac1_stop_anchor_polluted` | W1; contract § 8.6 (Exit codes, 12) |
+| DEV-19 | 6 (W1) | **AC-5's polluted-key variant is built two ways:** `parity_one_active_own_key` (the review's P-A3) and `parity_one_active_polluted_key` (a polluted `portfolio_id`), beside the control `parity_explicit_key_kept` | Collective Review § 4 (AC-5) |
+| DEV-20 | 6 (W1) | **The key-conflict arm plants two ACTIVE records.** `ac1_stop_anchor_conflicting` adds a second active record of the same Portfolio naming a different organization. An archived second record is a § 7 conflicting-states configuration error (exit 2), not a key conflict | Collective Review (FM-2) |
+| DEV-21 | 6 (W1) | **One path check is dropped.** The resolver does not separately test that `--project` sits under `--root`, because the in-a-project test already refuses any path outside it (arms `err_anchor_outside_root`, `err_project_config_dir`). The existence check has its own arm, `err_project_missing_file` | W1 (Stage 6 B3 minor adjustment) |
+| DEV-22 | 6 (W1) | **A structural arm is hardened.** The armed-red-then-revert run showed `struct_composer_delegates` passing with the delegation removed, because it matched a substring the composer's own closure also carries. It now finds a call to the module-level `organization_stop` inside `compose()`, with a control showing the closure's name alone does not satisfy it | W1 (the mutation run) |
+| DEV-23 | 6 (W1) | **No numeric fragment in the `docs/module-apis.md` link.** The link targets the contract file, and its text names the path, § 8.6 and the heading. The issue-reference gate reads a fragment that starts with the section's digits as an issue number. W4's skill citations of § 8.6 take the same form | W1 (the issue-reference gate's control arm) |
+| DEV-24 | 6 (W1) | **The A2 container.** The predicate selects the sub-issue container for W1: six units, across several files. W1 records its units as checklist rows with landing commits, in the release PR body and on the hub's per-card Stage-6 sub-task, and creates no per-unit sub-issue. Under P0 one spoke built all six serially on one branch, and none carries a native dependency edge | W1, for the hub's Stage 9 read |
 
 ## Verification Evidence
 
@@ -743,3 +753,18 @@ Lint record, from `bash release/tools/verify-release-plan.sh --ciac-lint` on thi
 - **Manifest half:** `claim-version.sh --verify-stamp readers-select-by-organization` runs after this file is placed and before its commit; its verdict line is recorded in the Engineering Commit 0 message.
 - **ADR number:** `release/tools/renumber-adr.py --detect` at composition: anchor 245, next-free **246**, one branch-only claim of 246 that detection does not bind: #9259's ADR file at `2d1d2c723` (R11). Commit 0 re-runs it.
 - **Baseline:** `e31cdd9ea..origin/main` is empty at composition; the branch is at `e31cdd9ea`.
+
+### W1 — the per-run resolver
+
+Read on the W1 head; the commit that adds this subsection changes only this file. The 59-row arm and mutant table is on the hub's Stage-6 sub-task for the card.
+
+- **Phase A1:** `claim-version.sh --verify-stamp` OK (a plan-only manifest); `verify-release-plan.sh --ciac-lint` reads 10 declared, 3 clean, 7 declared-deferral, 0 flagged.
+- **Resolver `--self-test`:** 18 arms OK.
+- **Suite** (`core/deploy/tools/tests/test_resolve_run_organization.py`): 59 of 59 arms pass.
+- **Armed red, then reverted:** each of the 59 arms fails under its planted mutant while an unrelated arm passes. After each mutant the bytes are restored, porcelain is empty, and the working tree equals `HEAD^{tree}`.
+- **Composer `--self-test`:** rc 0, with `organization-byte-identity` and `single-portfolio-unchanged` on the OK line (CIAC-3).
+- **`check-selftest-coverage.py --reconcile`:** CLEAN; every tool is documented.
+- **CIAC-4:** 0 fixture paths changed; the control over `core/deploy/tools/` reads 4.
+- **AC-4 limb 1:** the grep reads 1 (baseline 0). Limb 2 is reader-graded.
+- **Package rule:** `build-skill-packages.sh --skills-for-paths` returns no skill for W1's ten paths; the control path returns one.
+- **Baseline at W1 close:** `e31cdd9ea..origin/main` is still empty, so no milestone-459 text in a shared file is on `main`, and the composer extraction is carried as written.
