@@ -108,7 +108,7 @@ A header is always a line of its own, and nothing follows a needle on its line: 
 | records ↔ list | — | Check 84 | Denial: missing entry, stale list | FAIL at the committed `enforce` (the operator may dial `warn`); zero records NOT-EVAL |
 | people roster | — | generator `read_roster` | Disclosure: a name in a report | reports by `person_id` and class counts; exit 3 names line and field, never the value |
 | `.exempt` file | — | generator filter | Elevation: an exemption silences a real name | whole-value match; roster values only; never an organization value or a carried line; counted |
-| flat list | — | `--migrate-protection`, then harness `org-field`, then records | Tampering: a list edit between preview and apply. Disclosure: a value, an organization id or a record path in the migration's output | the digest covers the moved values; `--verify`/`--rollback`; the run is redacted in every mode (organizations by ordinal; no value, path or stop text), and the choice is recorded in its intent; `--map` refused in a repository |
+| flat list | — | `--migrate-protection`, then harness `org-field`, then records | Tampering: a list edit between preview and apply. Disclosure: a value, an organization id or a record path in the migration's output | the digest covers the moved values; `--verify`/`--rollback`; the run is redacted in every mode (organizations by ordinal; no value, path or stop text), and the choice is recorded in its intent; `--map` refused inside the platform repository (keep it outside every repository) |
 
 ### People on the roster
 
