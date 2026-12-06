@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.05] - 2026-12-05
+
+Private working folders refuse every commit, and your PII scan lists, roster and their backups become readable only by you.
+
+[Full notes](release/releases/notes/v6.05_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.05)
+
 ## [v6.04] - 2026-12-05
 
 Worktree sessions can now write the main checkout's working-state home, beside its analysis and roadmap homes; other writes stay refused.
