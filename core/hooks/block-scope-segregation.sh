@@ -562,8 +562,8 @@ line_matches_needles() {
   [ "$_lm_rc" != 1 ]
 }
 
-# scan_content_for SET — print the first non-allowlisted CONTENT line that carries one of
-# SET's needles, or nothing. The line is evidence only: callers digest it, never print it.
+# scan_content_for SET — print the first non-allowlisted CONTENT line that carries one of SET's
+# needles, or nothing, by the builtin: no argv cap. Evidence only: callers digest it, never print it.
 scan_content_for() {
   local _sc_line
   [ -n "$1" ] || return 0
@@ -571,7 +571,7 @@ scan_content_for() {
     [ -z "$_sc_line" ] && continue
     line_is_allowlisted "$_sc_line" && continue
     if line_matches_needles "$_sc_line" "$1"; then
-      "$PRINTF" '%s' "$_sc_line"
+      builtin printf '%s' "$_sc_line"
       return 0
     fi
   done <<EOF
