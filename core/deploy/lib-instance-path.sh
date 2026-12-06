@@ -13,7 +13,7 @@
 # (pmo_leak_risk_path[_for]) — with the per-repository switch they sit behind
 # (operator.toml [adapters] governed_homes, which ships off), the run-class argument
 # release runs take, and the designated-main-checkout rule. The class-resolver
-# contract is recorded in {{ADR:class-homes-switch-and-designation}} and stated in
+# contract is recorded in ADR-248 and stated in
 # full at the head of the class-resolver section at the end of this file.
 #
 # Design rationale (applies existing ADRs — NO standalone ADR):
@@ -588,7 +588,7 @@ pmo_analysis_path_for() {
 # --- Class resolvers (ADR-231 D5) ---------------------------------------------
 #
 # One resolver per served class, behind one per-repository switch, recorded in
-# {{ADR:class-homes-switch-and-designation}}. This block is the contract the
+# ADR-248. This block is the contract the
 # release tools and the later waves bind to.
 #
 #   pmo_working_state_path_for <root> <member> [--repo <checkout>] [--run-class working-state|leak-risk] [--home today|governed]
