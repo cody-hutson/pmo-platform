@@ -448,6 +448,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Reversibility:** CHEAP as shipped (additive + inert; revert changes no session behaviour because none changed on the way in) / MODERATE at activation (two reversible operator edits, but it registers workspace-wide the first hook able to re-enter the agent loop).
 **File:** [ADR-087-stop-hook-agent-loop-re-entry-class.md](ADR-087-stop-hook-agent-loop-re-entry-class.md)
 
+### ADR-246 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `in-repo-home-is-guarded` release; ratified at its Stage 13 close).
+**Decision:** The PII pre-commit guard runs the home guard's staged read ahead of its `CLAUDE_HOOK_BYPASS` exit, so a forced add of a file under a registered in-repo home is refused at commit whether or not the bypass is set, and a missing home guard refuses the commit too. The push-time read sits after the bypass exit and honours it; the pull-request gate keeps a bypass-published file off `main`. The escape hatch is git's own hook-skip flag on commit, which agents are refused. It is the only check in either PII git hook that the bypass does not skip.
+**Reversibility:** CHEAP · Confidence MEDIUM — moving the staged call back below the bypass exit restores the uniform convention in one edit to the PII pre-commit hook, with the suite's bypass arms re-pointed in the same change.
+**File:** [ADR-246-commit-time-home-guard-runs-under-hook-bypass.md](ADR-246-commit-time-home-guard-runs-under-hook-bypass.md)
+
 ## Foundational ADRs in core (migrated from pmo-platform/governance/adr/)
 
 ### ADR-003 — Operating Model Composition
