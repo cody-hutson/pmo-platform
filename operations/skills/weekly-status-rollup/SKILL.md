@@ -1,8 +1,8 @@
 ---
 name: weekly-status-rollup
 description: >
-  Generates a weekly executive status roll-up across all active projects. Covers project health, key risks, decisions made/pending, and upcoming milestones. Writes back updated health indicators to PORTFOLIO.md. Triggers: "generate the weekly roll-up", "weekly status", "SteerCo prep deck", "executive status", "cross-project health summary", "refresh the health indicators".
-version: v6.03
+  Generates a weekly executive status roll-up across all active projects. Covers project health, key risks, decisions made/pending, and upcoming milestones. Writes back updated health indicators to PORTFOLIO.md. Triggers: "generate the weekly roll-up", "weekly status", "SteerCo prep deck", "executive status", "cross-project health summary", "refresh the health indicators", "organization-level roll-up".
+version: v6.06
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -21,7 +21,7 @@ After producing the summary, you write back the synthesized health data to PORTF
 keeping the portfolio dashboard current for downstream consumers (daily-status, project-
 initiator, visualizations).
 
-**Which `PORTFOLIO.md`.** Each run serves one portfolio, chosen by `portfolio-writeback-contract.md` § Portfolio scoping, which places a project by its `portfolio_id`: with no active Portfolio record the run is unscoped and covers every active project, as before — unless the projects name two or more portfolios, when it stops and names the Portfolio records to create; with one active portfolio, a project that names it or names none belongs to it; with two or more active portfolios, a project belongs to the portfolio its `portfolio_id` names, and a project that names none is unassigned — listed, never rolled up. In this skill `PORTFOLIO.md` means the served portfolio's composed file — `projects/_config/<portfolio_id>/PORTFOLIO.md`, or `projects/_config/PORTFOLIO.md` on an install with no active Portfolio record — and every mention below reads that way. A run never reads or writes another portfolio's file, and it stops, naming the move, while `projects/_config/PORTFOLIO.md` still exists beside an active Portfolio record.
+**Which `PORTFOLIO.md`.** Each portfolio-level run serves one portfolio, chosen by `portfolio-writeback-contract.md` § Portfolio scoping, which places a project by its `portfolio_id`: with no active Portfolio record the run is unscoped and covers every active project, as before — unless the projects name two or more portfolios, when it stops and names the Portfolio records to create; with one active portfolio, a project that names it or names none belongs to it; with two or more active portfolios, a project belongs to the portfolio its `portfolio_id` names, and a project that names none is unassigned — listed, never rolled up. In this skill `PORTFOLIO.md` means the served portfolio's composed file — `projects/_config/<portfolio_id>/PORTFOLIO.md`, or `projects/_config/PORTFOLIO.md` on an install with no active Portfolio record — and every mention below reads that way. A run never reads or writes another portfolio's file, and it stops, naming the move, while `projects/_config/PORTFOLIO.md` still exists beside an active Portfolio record. The organization-level roll-up is a separate run that serves one organization and writes no `PORTFOLIO.md` (§ Organization-Level Roll-Up).
 
 You are not summarizing transcripts or analyzing artifacts — that was done during the week
 by the PPM Agent and daily status workflow. You are rolling up the results.
@@ -197,6 +197,8 @@ the composer stays deterministic and no S6 row is agent-synthesized.
 | **Mitigation** | RAID `action_plan` | resolution path (satisfy / waive / escalate) | reallocation / sequencing plan |
 | **Source-Tier** | `Project` | `Portfolio` | `Portfolio` |
 | **Projects-Affected** | the sourcing project | `{from}` + `{to}` projects | `projects_affected[]` |
+
+With two or more organizations, each `owner_person_id` → Person read in this skill — the Owner column above and the S5 owner in Section 6 item 3 — reads only Person records of the served organization: in a portfolio-level run, the organization `portfolio-writeback-contract.md` § 8.3 derives from the served portfolio (the composer's `Organization:` report line), and in an organization-level run, the answer of § Organization-Level Roll-Up step 1; with zero or one organization nothing is filtered.
 
 `Source-Tier` is the escalation-ladder tier defined by the S6 shell (Team → Project → Program →
 Program-Critical/Sponsor → Portfolio), seeded by each entity's storage tier: a project-scoped RAID
@@ -426,6 +428,8 @@ Approve these changes to PORTFOLIO.md? (Or provide corrections)
 Wait for user confirmation before writing. If running as a scheduled task, produce the
 summary and changes as a draft — flag for approval at next interaction.
 
+**The organization-level roll-up passes this checkpoint in its own form** (§ Organization-Level Roll-Up): present `📊 Organization Roll-Up: [N] member rollups across [K] portfolios — staged under [project_id]`, then the composer's standard-error line verbatim, then ask `Stage the organization-level roll-up? (Or provide corrections)`. Nothing goes to PORTFOLIO.md.
+
 ### Section 7: Portfolio Governance
 
 Sections 1–6 surface and write back portfolio **state**. Section 7 applies portfolio
@@ -587,6 +591,17 @@ and carries a reversibility tier paired with a confidence level (per § Reversib
 a health-color transition shared with leadership is EXPENSIVE/IRREVERSIBLE per the skill's existing
 tier table; an internal pre-confirmation flag is CHEAP. A NO-FLAG / INDETERMINATE record that drives
 no transition is a factual record and does not require a tier.
+
+## Organization-Level Roll-Up
+
+One composed dashboard across every portfolio one organization owns — a distinct organization-tier output for the operator, beside the per-portfolio roll-ups, which it never replaces. It is not a portfolio-level run and writes no `PORTFOLIO.md` (`portfolio-writeback-contract.md` § Two or more organizations — the served organization).
+
+1. **Which organization.** This skill finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and runs it per `portfolio-writeback-contract.md` § 8.6 "The per-run rule for surfaces other than the composer": `python3 core/deploy/tools/resolve-run-organization.py --root <projects root>`, adding `--org <organization_id>` when the request names an organization and `--project <absolute path of the anchor project>` when the run is anchored on a project. When the request names an organization and the run is anchored, pass both in this one call; otherwise pass at most one. When the resolver can run, always call it. When it cannot run — none of the three locations holds it, or it cannot be started — stop, relay that command to the operator, and produce no organization-level roll-up. A caller that composes this skill passes its served organization; use it and resolve nothing. Exit 0 → serve that `organization_id`. Exit 30 → an interactive run asks which, listing `active_organizations`; a scheduled run never asks and follows § Generation Schedule. Exit 10 → there is no organization: say so and produce no organization-level roll-up. Exit 33 is a stop. It means the named organization and the anchor project's organization differ: relay both ids from `reason` and stage nothing. Any other exit → stop and relay the resolver's reason; never serve another organization in its place.
+2. **Compose.** Run the deterministic composer from the same checkout at the projects root with `--as-of=today --organization <served organization_id>`, never with `--portfolio`. Exit 1 is contract drift and halts this run: field drift in a member, or join-key drift anywhere, which halts every run. Exit 2 is a refusal named on standard error — relay it and stop.
+3. **Checkpoint.** Present the Section-6 checkpoint in its organization-level form, with the composer's standard-error line verbatim. The organization is named there and in the run summary only — never in the staged file.
+4. **Stage.** On approval, save the composed body to `08-Generated/[Project]_Weekly-Status-Roll-Up_Organization_[DATE].md` under one member project — a project in the composed body's Section 1 table. An anchored run stages under its anchor project; if the anchor is not a member, stop and say so — never stage under another project in its place. Any other run stages under the member with the lowest `project_id`, read from each member's `PROJECT.md`, never from its folder name. Nothing is staged outside the members; with no member, stage nothing and say so.
+
+The staged file is the composed dashboard only; Sections 1–5's executive narrative stays with the per-portfolio roll-ups. A reference to a project outside the organization's portfolios renders `[OTHER PORTFOLIO]`; a reference between its own portfolios is shown as it is.
 
 ## Output Formatting
 
@@ -913,6 +928,8 @@ structural conformance and content quality.
 
 Typically generated:
 - **Friday 5:00 PM CT:** Automated weekly roll-up via scheduled task. Produces executive summary and draft portfolio write-back. User reviews and approves at next interaction.
+- **Organization-level roll-up:** with two or more organizations, each organization's scheduled run produces its per-portfolio roll-ups as above plus one organization-level roll-up when that organization owns two or more active portfolios; with zero or one organization the scheduled run is unchanged. On demand, any install with an Organization record can request one (§ Organization-Level Roll-Up).
+- **Which organization each scheduled run serves:** the scheduled task resolves once with no organization named (`core/standards/portfolio-writeback-contract.md` § 8.6 "The per-run rule for surfaces other than the composer"). At zero or one organization it runs once, exactly as above. At two or more active organizations it starts one run per active organization, each naming it, per `core/standards/agent-handoff-framework.md` § 12; each run produces the roll-ups the bullets above give that organization. Each run takes the portfolios its organization owns, and so whether it owns two or more, from `portfolios` in its own resolver answer, never from a portfolio record's owner key. Any other resolver answer produces no roll-up and is reported. A scheduled run never asks which organization, and never rolls up two organizations in one run.
 - **On demand:** Before any SteerCo, executive review, or stakeholder meeting.
 
 The user may request the roll-up at any time — generate based on available data through

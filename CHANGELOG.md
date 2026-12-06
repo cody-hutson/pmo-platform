@@ -21,6 +21,24 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.06] - 2026-12-06
+
+With two or more organizations, each skill, roll-up and scheduled run serves one organization and reads only its records.
+
+[Full notes](release/releases/notes/v6.06_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.06)
+
+## [v6.05] - 2026-12-05
+
+Private working folders refuse every commit, and your PII scan lists, roster and their backups become readable only by you.
+
+[Full notes](release/releases/notes/v6.05_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.05)
+
+## [v6.04] - 2026-12-05
+
+Worktree sessions can now write the main checkout's working-state home, beside its analysis and roadmap homes; other writes stay refused.
+
+[Full notes](release/releases/notes/v6.04_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.04)
+
 ## [v6.01] - 2026-12-04
 
 The filesystem guard now checks a file command's path at six more places in a command line, where an out-of-workspace path went unseen.

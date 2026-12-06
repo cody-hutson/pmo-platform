@@ -1,6 +1,6 @@
 ---
 title: ADR-246 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
-status: Proposed
+status: Accepted — operator-ratified at the in-repo-home-is-guarded Stage 13 Close ratification beat (Phase A13), 2026-12-05; never inferred from milestone closure
 date: 2026-11-28
 release: in-repo-home-is-guarded
 deciders: "Workspace owner (Collective Review scope lock, option C of the bypass decision); the guard's host and predicate chosen at Stage 5 Solutioning, and the option named by the adversarial design review"
@@ -16,7 +16,7 @@ source_observations:
 
 ## Status
 
-**Proposed** — authored at Stage 6 Engineering for the `in-repo-home-is-guarded` release, carrying the option the workspace owner chose at that release's Collective Review scope lock. Ratification is recorded in this file's frontmatter `status:` field at the release's Stage 13 Close, which is where it must be verified, and is never inferred from milestone closure.
+**Accepted** — operator-ratified at the `in-repo-home-is-guarded` Stage 13 Close ratification beat (Phase A13), 2026-12-05, as one record of a decision rendered per record; Gate 13 row G-CL9 reads it on `main`. Authored at Stage 6 Engineering for that release as `Proposed`, carrying the option the workspace owner chose at its Collective Review scope lock. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
 **Numbering provenance.** Claimed as **242** against an anchor of **241** on `origin/main`, read from `release/tools/renumber-adr.py --detect` at this record's authoring commit, which reported 242 as the next free number and also as a branch-only claim of sibling releases in flight. A branch claim is detection-only and never binds, and the ADR-number integrity gate refuses a gap, so the record takes the binding oracle's number; whichever claimant merges later is moved by the renumbering tool at merge time, which appends one provenance note per hop and rewrites this release's in-branch citations.
 

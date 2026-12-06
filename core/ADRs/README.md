@@ -163,6 +163,7 @@ ADR-244 (`organization-boundary`) → **ADR-245** by `release/tools/renumber-adr
 ADR-242 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 242; the record's Status section carries the provenance note.
 ADR-244 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-245** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 ADR-245 (`commit-time-home-guard-runs-under-hook-bypass`) → **ADR-246** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 245; the record's Status section carries the provenance note.
+ADR-246 (`organization-level-rollup`) → **ADR-247** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 246; the record's Status section carries the provenance note.
 ADR-243 (`class-homes-switch-and-designation`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 243; the record's Status section carries the provenance note.
 ADR-244 (`class-homes-switch-and-designation`) → **ADR-247** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 
@@ -299,6 +300,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Decision:** Supersedes ADR-058 in part (Decision item 2 one-representation clause) and extends ADR-179 and ADR-243. A new Organization record above Portfolio owns the shared records: Person, System, Vendor, Portfolio and the non-entity shared pages carry `owner_org_id`, and records and pages anchored to a project inherit their owner through `project_id` and never carry a copy. With two or more organizations an unkeyed record is unassigned, not neutral; foreign keys resolve inside their record's organization, and level 0 is the one sanctioned crossing.
 **Reversibility:** MODERATE for the model; CHEAP per tool run; IRREVERSIBLE for disposal once the Trash is emptied.
 **File:** [ADR-245-organization-boundary.md](ADR-245-organization-boundary.md)
+
+### ADR-247 — An organization-level roll-up is a distinct run over the portfolios one organization owns
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `readers-select-by-organization` release).
+**Decision:** Extends ADR-243 one output upward and builds on ADR-245. The composer's `--organization` run composes one organization-level roll-up from the union of the member sets of the portfolios the organization owns, each selected as that portfolio's own run selects it, so it agrees with them by construction; it masks only references outside that union, halts on member field drift, has no composed-file home, and is operator-facing. Below two organizations no owner key and no lifecycle state is read.
+**Reversibility:** MODERATE — additive; removing the flag, the skill section and the contract block restores the prior state.
+**File:** [ADR-247-organization-level-rollup.md](ADR-247-organization-level-rollup.md)
 
 ## Automation-governance ADRs
 
@@ -456,6 +464,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Decision:** Agent-loop re-entry via a `Stop` hook returning `{"decision":"block"}` is adopted as a **second hook shape**, distinct from the `PreToolUse` *gate* shape every prior hook uses — a gate constrains a pending action, a re-entrant hook consumes agent turns. `SessionEnd` is rejected for this purpose (cleanup-only; cannot re-enter the loop). Admitted under four standing obligations: (1) `Stop` + `decision:block` is the sanctioned re-entry mechanism; (2) a once-per-session idempotence sentinel is **mandatory** and MUST be written *before* the block decision, because `Stop` fires per assistant turn and the re-entered work's own final turn would otherwise loop; (3) fail-open on every path — a hook that can restart the agent must never wedge a session; (4) **ship-inert activation boundary (D2(a))** — the script and its settings-template registration ship, the activation does not, and no live settings file is modified by the release. Governs the hook *class*, not what any instance does with the turn it takes.
 **Reversibility:** CHEAP as shipped (additive + inert; revert changes no session behaviour because none changed on the way in) / MODERATE at activation (two reversible operator edits, but it registers workspace-wide the first hook able to re-enter the agent loop).
 **File:** [ADR-087-stop-hook-agent-loop-re-entry-class.md](ADR-087-stop-hook-agent-loop-re-entry-class.md)
+
+### ADR-246 — The commit-time in-repo home guard runs whether or not CLAUDE_HOOK_BYPASS is set; its push-time read honours the bypass
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `in-repo-home-is-guarded` release; ratified at its Stage 13 close).
+**Decision:** The PII pre-commit guard runs the home guard's staged read ahead of its `CLAUDE_HOOK_BYPASS` exit, so a forced add of a file under a registered in-repo home is refused at commit whether or not the bypass is set, and a missing home guard refuses the commit too. The push-time read sits after the bypass exit and honours it; the pull-request gate keeps a bypass-published file off `main`. The escape hatch is git's own hook-skip flag on commit, which agents are refused. It is the only check in either PII git hook that the bypass does not skip.
+**Reversibility:** CHEAP · Confidence MEDIUM — moving the staged call back below the bypass exit restores the uniform convention in one edit to the PII pre-commit hook, with the suite's bypass arms re-pointed in the same change.
+**File:** [ADR-246-commit-time-home-guard-runs-under-hook-bypass.md](ADR-246-commit-time-home-guard-runs-under-hook-bypass.md)
 
 ## Foundational ADRs in core (migrated from pmo-platform/governance/adr/)
 

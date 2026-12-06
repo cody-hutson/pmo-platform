@@ -101,8 +101,20 @@ projects of any other organization, with no organization, or whose deciding key 
 unreadable are excluded, masked and reported. A run stops (exit 2) only on un-migrated
 organization data: two or more organizations and no shared record carrying an owner key.
 The module-level functions discover_organization_records, organization_heads,
-portfolio_owner_keys, owner_key_disposition and shared_record_class are a binding API:
-the migration harness and the add-organization tool load them by path.
+discover_portfolio_records, portfolio_owner_keys, owner_key_disposition,
+shared_record_class, project_organization, discover_shared_records, organization_stop
+and effective_portfolio are a binding API: the migration harness, the add-organization
+tool and the per-run organization resolver load them by path.
+
+ORGANIZATION-LEVEL RUN (contract §8.3). With --organization O the composer composes one
+organization-level roll-up: the union of the member sets of every active portfolio whose
+record's owner key resolves to O's chain head (at zero or one organization, every active
+portfolio), each selected exactly as that portfolio's own --portfolio run selects it, so
+the organization roll-up agrees with the portfolio roll-ups beneath it. It masks only
+references to rollups outside that union, halts on field drift in a member, composes
+nothing for a closed or archived O when there are two or more organizations (below two
+no lifecycle state is read), and is never a PORTFOLIO.md. A caller resolves O; the
+composer composes it and never loads the per-run organization resolver.
 
 Stdlib-only, Python 3.9 (`/usr/bin/python3`). Imports the shared `_frontmatter.py`
 reader (F1 consistency); the structured-field block parse is composer-local.
@@ -115,6 +127,8 @@ CLI:
                      default is stdout
   --portfolio ID     serve this portfolio_id only (contract §7 Portfolio scoping);
                      required at a root whose _config/ holds an active Portfolio record
+  --organization ID  compose the organization-level roll-up for this organization_id: every
+                     portfolio it owns (contract §8.3); never with --portfolio
   --self-test        run the committed-fixture assertions and exit
 
 Exit codes (fail-loud family contract; #1771-F1 separates [STALE] from drift):
@@ -124,7 +138,8 @@ Exit codes (fail-loud family contract; #1771-F1 separates [STALE] from drift):
   1  contract drift ONLY — a rollup field whose value TYPE violates the contract
                   (or a missing required field); the composer HALTS, emits no body.
                   Join-key drift (project_id / portfolio_id) halts EVERY run; field
-                  drift halts a scoped run only when it sits in a member rollup
+                  drift halts a scoped run only when it sits in a member rollup; an
+                  organization-level run halts on field drift in any member
   2  usage or configuration error — bad / missing flags, an --out path under
                   projects/, or a §7 configuration error: --portfolio at a root holding
                   no active Portfolio record, an id naming no active record, an unnamed
@@ -133,7 +148,11 @@ Exit codes (fail-loud family contract; #1771-F1 separates [STALE] from drift):
                   conflicting states, a reserved portfolio_id, or a root with no active record
                   whose rollups name two or more portfolios; or a §8 error — a malformed
                   Organization record among two or more (a lone one is reported and not
-                  read), or un-migrated organization data (the one organization-tier stop)
+                  read), or un-migrated organization data (the one organization-tier stop);
+                  or an organization-level refusal — --organization with --portfolio, at a
+                  root holding no active Portfolio record, beside an unmigrated layout,
+                  under the one stop, or naming a value that is empty, not a slug, neutral,
+                  or no Organization record
   3  path-unresolvable — --root does not resolve, or --out's parent does not exist
 """
 from __future__ import annotations
@@ -835,7 +854,7 @@ def discover_portfolio_records(root: Path) -> list:
 
 # --------------------------------------------------------------------------- #
 # Contract §8 Organization tier — module-level, names and return shapes BINDING:
-# the migration harness and the add-organization tool load these by path.
+# the migration harness, the add-organization tool and the per-run organization resolver load these by path.
 # --------------------------------------------------------------------------- #
 
 def _carries_owner_key(scalars: dict) -> bool:
@@ -1033,6 +1052,76 @@ def shared_record_class(rel: str, scalars: dict, status: str):
                                   for k in ("entity_type", "project_id", "page_type")):
         return "shared-page"
     return None
+
+
+def project_organization(path: Path, root: Path, pkeys: dict, orgs: dict, heads: dict, *,
+                         portfolio_id=None) -> tuple:
+    """`(disposition, head or None, project_md or None)` for the project a path sits in
+    (§ 3.0d row 1): its Portfolio's key via portfolio_id (the override, else its PROJECT.md's),
+    a conflict taken from `portfolio_owner_keys`; else its own key. A directory path starts
+    the lookup at itself. project_md None = the path is in no project under root."""
+    prj = _own_project_record(path / "PROJECT.md" if path.is_dir() else path, root)
+    pid = portfolio_id or (_project_portfolio(prj)[0] if prj else None)
+    raw, conflicting = pkeys.get(pid, (None, False)) if pid else (None, False)
+    if conflicting:
+        return "conflicting", None, prj
+    if raw is not None:
+        return (*owner_key_disposition(raw, orgs, heads), prj)
+    return (*owner_key_disposition(_project_owner_key(prj), orgs, heads), prj)
+
+
+def discover_shared_records(root: Path) -> tuple:
+    """Contract §8.4 — `(shared, drift)`: the Person, System and Vendor records and the
+    non-entity shared pages, as `discover_rollups(shared=…)` collects them in its one walk,
+    `[(rel, class, carries_key)]`; and the walk's rollup near-miss message, or None. The
+    near-miss raise follows the walk, so the list is complete either way; the drift is the
+    composer's to halt on, and a caller that only needs the list reports it."""
+    shared: list = []
+    try:
+        discover_rollups(root, shared=shared)
+    except ContractDrift as exc:
+        return shared, str(exc)
+    return shared, None
+
+
+def organization_stop(org_count: int, records: list, shared: list, pkeys: dict):
+    """§8.4 — the un-migrated-state message, or None: two or more organizations, at least
+    one shared record, and none carrying `owner_org_id` (an unreadable key counts as
+    carried; a project's own does not). The composer raises it; the per-run organization
+    resolver reports it."""
+    if org_count < 2:
+        return None
+    shared_n = len(records) + len(shared)
+    carried = (any(raw is not None or c for raw, c in pkeys.values())
+               or any(has_key for _, _, has_key in shared))
+    if shared_n and not carried:
+        return (f"organization tier — un-migrated organization data: {org_count} organizations, "
+                f"{shared_n} shared record(s), and no shared record carries {OWNER_KEY_FIELD}; "
+                f"run the add-organization tool, which creates the Organization records and "
+                f"keys the shared records")
+    return None
+
+
+def effective_portfolio(path: Path, root: Path, records: list) -> tuple:
+    """Contract §7.1 and §7.2 — `(portfolio_id or None, polluted)`: the portfolio the
+    project a path sits in belongs to, read from that project's PROJECT.md. Its own
+    `portfolio_id` when present; when absent, the one active portfolio when exactly one
+    is active (`records` is `discover_portfolio_records`' return), else None; a present
+    value that fails the slug test is polluted, and then the portfolio is None. A
+    directory path starts the lookup at itself, as `project_organization` does; a path
+    in no project under root gives `(None, False)`. Pass the id to
+    `project_organization(..., portfolio_id=…)` so the project's organization is its
+    effective portfolio's, the rule the composer's membership applies."""
+    prj = _own_project_record(path / "PROJECT.md" if path.is_dir() else path, root)
+    if prj is None:
+        return None, False
+    key, _rid, polluted = _project_portfolio(prj)
+    if polluted:
+        return None, True
+    if key is not None:
+        return key, False
+    active = sorted({pid for _, pid, st in records if st == "active"})
+    return (active[0] if len(active) == 1 else None), False
 
 
 def _project_owner_key(project_md) -> object:
@@ -1546,16 +1635,9 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
     composed, unassigned, unreadable, other = [], [], [], 0
     for p in members:
         project_id, rkey = by_path[p]
-        prj = _own_project_record(p, root)
-        prj_key = _project_portfolio(prj)[0] if prj else None
-        pid = portfolio if portfolio is not None else (rkey or prj_key)
-        raw, conflicting = pkeys.get(pid, (None, False)) if pid else (None, False)
-        if conflicting:
-            disp, head = "conflicting", None
-        elif raw is not None:
-            disp, head = owner_key_disposition(raw, orgs, heads)
-        else:
-            disp, head = owner_key_disposition(_project_owner_key(prj), orgs, heads)
+        disp, head, _prj = project_organization(
+            p, root, pkeys, orgs, heads,
+            portfolio_id=portfolio if portfolio is not None else rkey)
         if disp == "unkeyed":
             unassigned.append(project_id)
         elif disp != "ok":
@@ -1574,7 +1656,102 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
         "org_unreadable": sorted(unreadable), "org_other": other}
 
 
-def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None) -> str:
+# The report lists an organization-level run names, each a set-union over its portfolio runs.
+ORG_NAMED_LISTS = ("unassigned", "unresolved", "inactive", "held", "polluted")
+
+
+def _no_record_refusal(organization, orgs: dict) -> str:
+    """The organization-level refusal at a root holding no active Portfolio record, worded
+    by its cause (contract §8.3): a projects root whose config folder holds Organization
+    records but no Portfolio record is told to create them; any other root (a narrowed
+    root, or one holding no record of either kind) is told where the run composes."""
+    if orgs:
+        return (f"--organization {organization}: this root's {CONFIG_DIRNAME}/ holds "
+                f"Organization records but no active Portfolio record, so no portfolio is "
+                f"owned — create the Portfolio records, one per portfolio, each keyed to its "
+                f"organization by {OWNER_KEY_FIELD} (contract §8.3)")
+    return (f"--organization {organization}: this root's {CONFIG_DIRNAME}/ holds no active "
+            f"Portfolio record and no Organization record — an organization-level run "
+            f"composes at the projects root (contract §8.3)")
+
+
+def _organization_level_select(root, paths, served, records, keyed, orgs, heads, pkeys,
+                               org_count) -> tuple:
+    """Contract §8.3, the organization-level run. Returns (members, report, redact,
+    alias, keep_ids, keep). The members are the union of the owned portfolios' member
+    sets, each selected exactly as that portfolio's own run selects it; with two or more
+    organizations an owned portfolio is an active record whose owner key resolves to
+    `served`, and below two the tier is inert (§8.2): every active portfolio is owned and
+    no owner key or lifecycle state is read. Masks are rebuilt from the union, so a
+    reference between two of the organization's own portfolios is shown."""
+    active = sorted({pid for _, pid, st in records if st == "active"})
+    owned, other_ports, unassigned_ports, unreadable = [], [], [], []
+    if org_count >= 2:
+        for s in active:
+            raw, conflicting = pkeys.get(s, (None, False))
+            disp, head = (("conflicting", None) if conflicting
+                          else owner_key_disposition(raw, orgs, heads))
+            if disp == "ok":
+                (owned if head == served else other_ports).append(s)
+            elif disp == "unkeyed":
+                unassigned_ports.append(s)
+            else:
+                unreadable.append(f"{s} ({disp})")
+    else:
+        owned = list(active)
+    served_state = orgs[served][1] if org_count >= 2 else None
+    composes = served_state in (None, "active")     # a closed or archived O composes nothing
+    members, portfolios = [], []
+    lists = {k: set() for k in ORG_NAMED_LISTS}
+    for s in owned:
+        m, sel, *_ = select_rollups(root, paths, s, records)
+        if org_count >= 2:
+            m, _ = _organization_select(root, paths, m, s, keyed, orgs, heads, pkeys)
+        m = m if composes else []
+        portfolios.append((s, len(m)))
+        members.extend(m)
+        for k in ORG_NAMED_LISTS:
+            lists[k].update(sel[k])
+    other = sum(len(select_rollups(root, paths, s, records)[0]) for s in other_ports)
+    # Each listed project is placed by its own organization (§8.5): the served one or
+    # none is named; another organization's is counted, never named; an unreadable key
+    # is listed with its disposition. Below two organizations every name is listed.
+    by_id = {}
+    for p, (_rel, pid, _key, _d) in zip(paths, keyed):
+        by_id.setdefault(pid, p)
+    named = {k: [] for k in ORG_NAMED_LISTS}
+    excluded = set()
+    for k in ORG_NAMED_LISTS:
+        for pid in sorted(lists[k]):
+            if org_count >= 2 and pid in by_id:
+                disp, head, _prj = project_organization(by_id[pid], root, pkeys, orgs, heads)
+                if disp == "ok" and head != served:
+                    excluded.add(pid)
+                    continue
+                if disp not in ("ok", "unkeyed"):
+                    unreadable.append(f"{pid} ({disp})")
+                    continue
+            named[k].append(pid)
+    member_set = set(members)
+    drift_outside = 0
+    for p in paths:                                    # outside the union: count, never name
+        if p in member_set:
+            continue
+        try:
+            read_rollup(p, root)
+        except ContractDrift:
+            drift_outside += 1
+    report = {"organization": True, "org_served": served, "org_state": served_state,
+              "org_count": len(set(heads.values())), "org_portfolios": portfolios,
+              "members": len(members), "org_unassigned_records": sorted(unassigned_ports),
+              "org_unreadable": sorted(set(unreadable)), "org_other": other + len(excluded),
+              "drift_outside": drift_outside}
+    report.update(named)
+    return (members, report, *_mask_sets(root, paths, member_set))
+
+
+def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
+            organization=None) -> str:
     """Read every rollup under `root`, validate against the contract (raises
     ContractDrift on any type violation), select the served portfolio's member
     rollups (contract §7 — `portfolio` None = unscoped, legal only at a root whose
@@ -1582,7 +1759,9 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None) 
     apply the organization tier when the install has two or more organizations (contract
     §8), and render the section registry. Returns the composed markdown (LF newlines,
     single trailing newline). `report`, when a dict, receives the §7 and §8 counts;
-    `notices`, when a list, receives each one-candidate Organization-record defect (§8.1)."""
+    `notices`, when a list, receives each one-candidate Organization-record defect (§8.1).
+    `organization`, when given, composes the organization-level roll-up for that
+    organization_id instead (contract §8.3; never with `portfolio`)."""
     shared: list = []
     paths = discover_rollups(root, shared=shared)
     records = discover_portfolio_records(root)
@@ -1604,21 +1783,31 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None) 
     pkeys = portfolio_owner_keys(root, records) if org_count >= 2 else {}
 
     def _organization_stop():
-        """§8.4: two or more organizations, at least one shared record, and none carrying
-        `owner_org_id` (an unreadable key counts as carried; a project's own does not)."""
-        if org_count < 2:
-            return
-        shared_n = len(records) + len(shared)
-        carried = (any(raw is not None or c for raw, c in pkeys.values())
-                   or any(has_key for _, _, has_key in shared))
-        if shared_n and not carried:
-            raise PortfolioScopeError(
-                f"organization tier — un-migrated organization data: {org_count} organizations, "
-                f"{shared_n} shared record(s), and no shared record carries {OWNER_KEY_FIELD}; "
-                f"run the add-organization tool, which creates the Organization records and "
-                f"keys the shared records")
+        """§8.4 — `organization_stop`'s message; the composer halts on it."""
+        msg = organization_stop(org_count, records, shared, pkeys)
+        if msg:
+            raise PortfolioScopeError(msg)
 
-    if portfolio is None:
+    if organization is not None:                           # §8.3 — the organization-level run
+        if portfolio is not None:
+            raise PortfolioScopeError("--organization and --portfolio are exclusive — an "
+                                      "organization-level run names no portfolio (contract §8.3)")
+        if not active:
+            raise PortfolioScopeError(_no_record_refusal(organization, orgs))
+        if (root / CONFIG_DIRNAME / ROOT_COMPOSED_NAME).exists():
+            raise PortfolioScopeError(
+                f"unmigrated layout — {CONFIG_DIRNAME}/{ROOT_COMPOSED_NAME} exists beside active "
+                f"Portfolio records; move it to {CONFIG_DIRNAME}/<portfolio_id>/{ROOT_COMPOSED_NAME} "
+                f"(contract §7) before composing")
+        _organization_stop()
+        disp, head = owner_key_disposition(organization, orgs, heads)
+        if disp != "ok":
+            raise PortfolioScopeError(f"--organization {organization} is {disp}: it names no "
+                                      "Organization record under this root (contract §8.3)")
+        members, org_rep, redact, alias, keep_ids, keep = _organization_level_select(
+            root, paths, head, records, keyed, orgs, heads, pkeys, org_count)
+        rep_.update(org_rep)
+    elif portfolio is None:
         if active:
             raise PortfolioScopeError(
                 f"this root's {CONFIG_DIRNAME}/ holds {len(active)} active Portfolio record(s) "
@@ -1655,7 +1844,7 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None) 
                 read_rollup(p, root)
             except ContractDrift:
                 rep_["drift_outside"] += 1
-    if org_count >= 2:                                     # §8.3 on the portfolio tier's output
+    if org_count >= 2 and organization is None:            # §8.3 on the portfolio tier's output
         members, org_rep = _organization_select(root, paths, members, portfolio, keyed,
                                                 orgs, heads, pkeys)
         rep_.update(org_rep)
@@ -1675,6 +1864,15 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None) 
         "rollup entities (`core/standards/portfolio-writeback-contract.md` §4). "
         "Staged for the Cowork `PORTFOLIO.md` writer via `weekly-status-rollup` "
         "Section 6 — never written into `projects/` by this tool._",
+        "",
+    ] if organization is None else [
+        "# Organization Dashboard",
+        "",
+        "_Composed deterministically by `compose-portfolio.py` from the per-project rollup "
+        "entities of every portfolio one organization owns "
+        "(`core/standards/portfolio-writeback-contract.md` §4, §8.3). Staged by "
+        "`weekly-status-rollup` as the organization-level roll-up, through its Section-6 "
+        "checkpoint — never a `PORTFOLIO.md`, and never written into `projects/` by this tool._",
         "",
     ]
     for section in SECTION_REGISTRY:
@@ -1831,7 +2029,7 @@ def run_self_test() -> int:
                      prints the active set, and labels an archived-only unscoped run "no
                      active Portfolio record". CONTROL: the committed zero-record
                      fixture's line stays empty.
-      The eight organization arms are contract §8's implementing check; each extra case
+      The ten organization arms are contract §8's implementing check; each extra case
       is an in-test temp copy of the two-organization fixture, which stays at 10 files.
       (organization-records) §8.1 — each defect planted among two or more candidates
                      (near-miss type; a composed PORTFOLIO.md carrying one; a `neutral`
@@ -1866,6 +2064,21 @@ def run_self_test() -> int:
                      unreadable Portfolio key decides over the project's own key.
       (organization-report-line) §8.5 — the segment matches its regex at two
                      organizations, scoped and unscoped; at one the line is the pin.
+      (organization-rollup) §8.3 AC-1 — on a tree where org-a owns two portfolios,
+                     --organization org-a composes exactly their two members, names no
+                     other organization's record and no organization or portfolio in
+                     the body, shows a reference between its own portfolios that each
+                     portfolio run masks, equals the union of the portfolio runs, and
+                     prints the organization line. CONTROLS: the leak check sees proj-b
+                     in port-b's body; org-b's roll-up is proj-b.
+      (organization-rollup-guards) the refusals (with --portfolio, a narrowed root,
+                     an unknown or neutral id, a non-slug, an unmigrated layout), the
+                     §8.4 stop, member drift halting only the organization that owns
+                     it, a closed organization at two composing nothing, one active or
+                     one closed organization composing the union of the portfolio runs
+                     (AC-4), zero organizations refused, the chain head, the
+                     other-organization split of the line's names (AC-5), and the
+                     no-Portfolio-record refusal naming its cause and remedy (AC-6).
     """
     import contextlib
     import io
@@ -2916,6 +3129,208 @@ def run_self_test() -> int:
         if _lh != _sp_pin[1] or "Organization:" in portfolio_report_line(_rp):
             failures.append("(organization-report-line) at one organization the line moved")
 
+        # (organization-rollup) §8.3 — AC-1: one organization-level roll-up across every
+        # portfolio the served organization owns. Tree T adds port-c (org-a's second
+        # portfolio) and proj-u (portfolio-unassigned, keyed to org-a), every file in-test.
+        def _swap(text, pairs):
+            for _old, _new in pairs:
+                if _old not in text:
+                    failures.append(f"(organization-rollup) tree T: anchor {_old!r} absent")
+                text = text.replace(_old, _new)
+            return text
+
+        def _o2(rel):
+            return (o2_root / rel).read_text(encoding="utf-8")
+
+        def _try_org(r, o, rep=None):
+            try:
+                return compose(r, as_of, None, rep, organization=o), None
+            except (ContractDrift, PortfolioScopeError) as _e:
+                return None, f"{type(_e).__name__}: {_e}"
+
+        def _org_error(r, o):
+            """The PortfolioScopeError text an organization-level run raises, or None."""
+            try:
+                compose(r, as_of, None, organization=o)
+            except PortfolioScopeError as _e:
+                return str(_e)
+            return None
+
+        def _org_argv(r, o):
+            return ["--root", str(r), *_OK1, "--organization", o]
+
+        PC = "_config/port-c/portfolio-record.md"
+        CR2, UP2 = "proj-c/04-PMO-Operations/proj-c_Rollup.md", "proj-u/PROJECT.md"
+        _T = _variant("org-rollup", o2_root, [
+            (PC, None, _swap(_o2(PA), [("\nid: port-a\n", "\nid: port-c\n"),
+                                       ("portfolio_id: port-a\n", "portfolio_id: port-c\n")])),
+            ("_config/port-c/PORTFOLIO.md", None, _o2("_config/port-a/PORTFOLIO.md")),
+            ("proj-c/PROJECT.md", None, _swap(_o2(AP2), [
+                ("\nid: proj-a\n", "\nid: proj-c\n"), ("project_id: proj-a\n", "project_id: proj-c\n"),
+                ("portfolio_id: port-a\n", "portfolio_id: port-c\n")])),
+            (CR2, None, _swap(_o2(AR2), [
+                ("id: proj-a-rollup\n", "id: proj-c-rollup\n"),
+                ("project_id: proj-a\n", "project_id: proj-c\n"),
+                ("portfolio_id: port-a\n", "portfolio_id: port-c\n"),
+                ("  - from: proj-a\n    to: shared-identity-service\n", "  - from: proj-c\n    to: proj-a\n"),
+                ("  - from: proj-a\n    to: b-delivery\n", "  - from: proj-c\n    to: b-delivery\n"),
+                ("[proj-a, proj-b]", "[proj-c, proj-b]")])),
+            (UP2, None, _swap(_o2(AP2), [
+                ("\nid: proj-a\n", "\nid: proj-u\n"), ("project_id: proj-a\n", "project_id: proj-u\n"),
+                ("portfolio_id: port-a\n", KA)])),
+            ("proj-u/04-PMO-Operations/proj-u_Rollup.md", None, _swap(_o2(AR2), [
+                ("id: proj-a-rollup\n", "id: proj-u-rollup\n"),
+                ("project_id: proj-a\n", "project_id: proj-u\n"),
+                ("portfolio_id: port-a\n", ""), ("from: proj-a\n", "from: proj-u\n")]))])
+        _LEAK = ("proj-b", "b-delivery", "proj-u", "org-a", "org-b", "port-a", "port-b", "port-c")
+
+        def _leaks(body):
+            return [t for t in _LEAK if t in (body or "")]
+
+        _rp = {}
+        _bt, _err = _try_org(_T, "org-a", _rp)
+        _pa_b, _pc_b = compose(_T, as_of, "port-a"), compose(_T, as_of, "port-c")
+        if _err or _s1_ids(_bt) != ["proj-a", "proj-c"]:
+            failures.append(f"(organization-rollup) org-a composed S1 "
+                            f"{_s1_ids(_bt) if _bt else None}, expected exactly its two "
+                            f"portfolios' members [proj-a, proj-c]: {_err}")
+        else:
+            if _leaks(_bt) or OTHER_PORTFOLIO_REF not in _bt:
+                failures.append(f"(organization-rollup) the org-a body names {_leaks(_bt)}, or "
+                                f"renders no {OTHER_PORTFOLIO_REF} marker")
+            if ("| proj-c | proj-a | satisfied | proj-c |" not in _bt
+                    or f"| proj-c | {OTHER_PORTFOLIO_REF} | satisfied | proj-c |" not in _pc_b):
+                failures.append("(organization-rollup) a reference between two of org-a's own "
+                                "portfolios is masked in the organization body, or shown in "
+                                "port-c's own body")
+            if (set(_s1_ids(_bt)) != set(_s1_ids(_pa_b)) | set(_s1_ids(_pc_b))
+                    or _rp.get("members") != 2
+                    or _rp.get("members") != sum(n for _, n in _rp.get("org_portfolios") or [])):
+                failures.append(f"(organization-rollup) parity: the organization roll-up is not "
+                                f"the union of its portfolio roll-ups: {_rp.get('org_portfolios')} "
+                                f"members {_rp.get('members')}")
+            if (not _bt.startswith("# Organization Dashboard\n")
+                    or not _pa_b.startswith("# Portfolio Dashboard\n")):
+                failures.append("(organization-rollup) the organization body's H1 is not "
+                                "'Organization Dashboard', or the portfolio body's H1 moved")
+        _rc, _out, _errout = _main_capture(_org_argv(_T, "org-a"))
+        if _rc != 0 or not _errout.startswith(
+                "compose-portfolio: Organization: org-a (2 organizations) — portfolios: "
+                "port-a (1), port-c (1); 2 member rollup(s); unassigned: proj-u;"):
+            failures.append(f"(organization-rollup) main() rc {_rc} or the organization line "
+                            f"moved: {_errout[:200]!r}")
+        elif "org-a" in _out:
+            failures.append("(organization-rollup) the served organization is named in the body")
+        if "proj-b" not in _leaks(compose(_T, as_of, "port-b")):
+            failures.append("(organization-rollup) CONTROL FAILED — the leak check does not see "
+                            "proj-b in port-b's own body")
+        _bb, _err = _try_org(_T, "org-b")
+        if _err or _s1_ids(_bb) != ["proj-b"]:
+            failures.append(f"(organization-rollup) CONTROL FAILED — org-b's organization roll-up "
+                            f"is not [proj-b]: {_err}")
+
+        # (organization-rollup-guards) the refusals (D5), the §8.4 stop, member drift (D6),
+        # a closed organization at two, the one- and zero-organization cases with AC-4's one
+        # closed organization, the chain head, AC-5's split, and AC-6's refusal cause.
+        _unmig = _variant("org-rollup-unmigrated", _T,
+                          [("_config/PORTFOLIO.md", None, "# Portfolio Dashboard\n")])
+        for _name, _r, _p, _o in (("with --portfolio", _T, "port-a", "org-a"),
+                                  ("a narrowed root", _T / "proj-a", None, "org-a"),
+                                  ("an organization no record carries", _T, None, "org-z"),
+                                  ("neutral", _T, None, "neutral"),
+                                  ("an unmigrated layout", _unmig, None, "org-a")):
+            try:
+                compose(_r, as_of, _p, organization=_o)
+                failures.append(f"(organization-rollup-guards) {_name}: composed, expected a refusal")
+            except PortfolioScopeError:
+                pass
+            if _quiet_main(_org_argv(_r, _o) + (["--portfolio", _p] if _p else [])) != 2:
+                failures.append(f"(organization-rollup-guards) {_name}: main() rc != 2")
+        if _quiet_main(_org_argv(_T, "Org A")) != 2:
+            failures.append("(organization-rollup-guards) a non-slug --organization was not exit 2")
+        if _org_error(_unmig, "org-a") != _scope_error(_unmig, "port-a"):
+            failures.append("(organization-rollup-guards) the unmigrated-layout refusal differs "
+                            "from the portfolio run's")
+        _strip = _variant("org-rollup-stop", _T, [(PA, KA, ""), (PB, KB, ""), (PC, KA, "")])
+        _mo = _org_error(_strip, "org-a")
+        if not _mo or "un-migrated organization data" not in _mo or _mo != _scope_error(_strip, "port-a"):
+            failures.append(f"(organization-rollup-guards) the §8.4 stop: {_mo!r}")
+        _drift = _variant("org-rollup-drift", _T, [(CR2, "status: green\n", "status: purple\n")])
+        _rpd, _rpp = {}, {}
+        _bd, _ed = _try_org(_drift, "org-b", _rpd)
+        _bp, _ep = _try_compose(_drift, "port-a", _rpp)
+        if (_quiet_main(_org_argv(_drift, "org-a")) != 1 or _ed or _rpd.get("drift_outside") != 1
+                or _ep or _rpp.get("drift_outside") != 1):
+            failures.append(f"(organization-rollup-guards) D6: member drift does not halt org-a, or "
+                            f"is not counted outside org-b / port-a: {_ed} {_ep}")
+        _cl = _variant("org-rollup-closed", _T, [(OA, "lifecycle_state: active\n",
+                                                  "lifecycle_state: closed\n")])
+        _rpc = {}
+        _bc, _err = _try_org(_cl, "org-a", _rpc)
+        if (_err or _s1_ids(_bc) != []
+                or "Organization: org-a [closed] (2 organizations)" not in organization_report_line(_rpc)):
+            failures.append(f"(organization-rollup-guards) a closed organization at two: {_err} "
+                            f"{organization_report_line(_rpc)[:120]!r}")
+        _one = _variant("org-rollup-one", _fresh("portfolio-composer-two-portfolio"),
+                        [(OA, None, _org_rec("org-a"))])
+        _one_closed = _variant("org-rollup-one-closed", _one, [(OA, "lifecycle_state: active\n",
+                                                                "lifecycle_state: closed\n")])
+        for _name, _r in (("one organization", _one), ("one closed organization (AC-4)", _one_closed)):
+            _union = (set(_s1_ids(compose(_r, as_of, "port-alpha")))
+                      | set(_s1_ids(compose(_r, as_of, "port-beta"))))
+            _rpo = {}
+            _bo, _err = _try_org(_r, "org-a", _rpo)
+            if (_err or set(_s1_ids(_bo)) != _union or len(_union) != 2
+                    or "[closed]" in organization_report_line(_rpo)):
+                failures.append(f"(organization-rollup-guards) {_name}: the organization roll-up "
+                                f"is not the union of the portfolio runs {sorted(_union)}: {_err} "
+                                f"S1 {_s1_ids(_bo) if _bo else None}")
+        if _quiet_main(_org_argv(_fresh("portfolio-composer-two-portfolio"), "org-a")) != 2:
+            failures.append("(organization-rollup-guards) zero organizations: --organization was "
+                            "not exit 2")
+        _chain = _variant("org-rollup-chain", _T, [("_config/org-a2.md", None,
+                                                    _org_rec("org-a2", extra="supersedes: org-a\n"))])
+        _rpa, _rpb = {}, {}
+        _ba, _ea = _try_org(_chain, "org-a", _rpa)
+        _bb, _eb = _try_org(_chain, "org-a2", _rpb)
+        if (_ea or _eb or _ba != _bb or _s1_ids(_ba) != ["proj-a", "proj-c"]
+                or "Organization: org-a2 (2 organizations)" not in organization_report_line(_rpa)):
+            failures.append(f"(organization-rollup-guards) the chain head: {_ea} {_eb} "
+                            f"{organization_report_line(_rpa)[:120]!r}")
+        # AC-5 — the other-organization split: each listed project is placed by its own
+        # organization. proj-u keyed to org-b is counted, never named, in org-a's line, and
+        # named in org-b's; with an unreadable key it is listed as owner key unreadable.
+        _split = _variant("org-rollup-split", _T, [(UP2, KA, KB)])
+        _rps, _rpb = {}, {}
+        _bs, _es = _try_org(_split, "org-a", _rps)
+        _ls = organization_report_line(_rps)
+        if (_es or "proj-u" in _ls or "unassigned: none;" not in _ls
+                or "excluded, another organization: 2;" not in _ls):
+            failures.append(f"(organization-rollup-guards) AC-5 other-organization split: a "
+                            f"project keyed to org-b is named in org-a's line, or not counted: "
+                            f"{_es} {_ls[:240]!r}")
+        _, _eb = _try_org(_split, "org-b", _rpb)
+        if _eb or "unassigned: proj-u;" not in organization_report_line(_rpb):
+            failures.append("(organization-rollup-guards) AC-5 CONTROL FAILED — org-b's line does "
+                            "not name its own unassigned project")
+        _unr = _variant("org-rollup-split-unreadable", _T, [(UP2, KA, "owner_org_id: org-a # x\n")])
+        _rpu = {}
+        _bu, _eu = _try_org(_unr, "org-a", _rpu)
+        _lu = organization_report_line(_rpu)
+        if _eu or "owner key unreadable: proj-u (polluted);" not in _lu or "unassigned: none;" not in _lu:
+            failures.append(f"(organization-rollup-guards) AC-5 unreadable key: {_eu} {_lu[:240]!r}")
+        # AC-6 — the no-Portfolio-record refusal names its cause: at a two-organization
+        # projects root with no Portfolio record it names the missing records and the remedy.
+        _nr = _org_error(zs, "org-a")
+        if (not _nr or "no active Portfolio record" not in _nr
+                or "create the Portfolio records" not in _nr
+                or _quiet_main(_org_argv(zs, "org-a")) != 2):
+            failures.append(f"(organization-rollup-guards) AC-6 refusal cause: {_nr!r}")
+        _nar = _org_error(_T / "proj-a", "org-a")
+        if not _nar or "create the Portfolio records" in _nar or "projects root" not in _nar:
+            failures.append(f"(organization-rollup-guards) AC-6 SPECIFICITY — a narrowed root is "
+                            f"not told where the run composes: {_nar!r}")
+
         # (guard) an --out path under projects/ is rejected.
         if not out_path_rejected(str(Path(td) / "projects" / "_config" / "PORTFOLIO.md")):
             failures.append("(guard) an --out path under projects/ was NOT rejected")
@@ -2984,7 +3399,8 @@ def run_self_test() -> int:
           "portfolio-project-key / portfolio-alias-exact / portfolio-report-line / "
           "organization-records / organization-byte-identity / organization-unassigned / "
           "organization-stop / organization-zero-shared / organization-chain-head / "
-          "organization-key-dispositions / organization-report-line)")
+          "organization-key-dispositions / organization-report-line / organization-rollup / "
+          "organization-rollup-guards)")
     return 0
 
 
@@ -3025,6 +3441,26 @@ def portfolio_report_line(r: dict) -> str:
             f"active Portfolio record(s): {nm('active')}{dup}{org}")
 
 
+def organization_report_line(r: dict) -> str:
+    """Contract §8.5 — the organization-level run's operator-side line (stderr), printed in
+    place of the portfolio line at every organization count; never in the composed body.
+    `<M>` member rollups equals the sum of the portfolio counts."""
+    nm = lambda k: ", ".join(r.get(k) or []) or "none"  # noqa: E731
+    served = r.get("org_served") or "none"
+    if r.get("org_served") and r.get("org_state") in ("closed", "archived"):
+        served = f"{served} [{r['org_state']}]"
+    ports = ", ".join(f"{s} ({n})" for s, n in r.get("org_portfolios") or []) or "none"
+    return (f"compose-portfolio: Organization: {served} ({r.get('org_count', 0)} organizations) "
+            f"— portfolios: {ports}; {r.get('members', 0)} member rollup(s); unassigned: "
+            f"{nm('unassigned')}; unresolved portfolio_id: {nm('unresolved')}; names an inactive "
+            f"Portfolio record: {nm('inactive')}; held for re-emission (rollup key disagrees "
+            f"with its PROJECT.md): {nm('held')}; PROJECT.md portfolio_id polluted (remove the "
+            f"inline comment): {nm('polluted')}; unassigned Portfolio record(s): "
+            f"{nm('org_unassigned_records')}; owner key unreadable: {nm('org_unreadable')}; "
+            f"excluded, another organization: {r.get('org_other', 0)}; contract drift outside "
+            f"the served organization: {r.get('drift_outside', 0)}")
+
+
 # --------------------------------------------------------------------------- #
 # CLI.
 # --------------------------------------------------------------------------- #
@@ -3037,6 +3473,9 @@ def main(argv=None) -> int:
     ap.add_argument("--out", metavar="PATH", help="write composed markdown here (rejects projects/); default stdout")
     ap.add_argument("--portfolio", metavar="ID",
                     help="serve this portfolio_id only (contract §7 Portfolio scoping)")
+    ap.add_argument("--organization", metavar="ID",
+                    help="compose the organization-level roll-up for this organization_id "
+                         "(contract §8.3); never with --portfolio")
     ap.add_argument("--self-test", action="store_true", help="run committed-fixture assertions and exit")
     args = ap.parse_args(argv)
 
@@ -3064,6 +3503,15 @@ def main(argv=None) -> int:
         print(f"compose-portfolio: --portfolio {args.portfolio!r} is not a portfolio_id slug",
               file=sys.stderr)
         return 2
+    if args.organization is not None:
+        if args.portfolio is not None:
+            print("compose-portfolio: --organization and --portfolio are exclusive",
+                  file=sys.stderr)
+            return 2
+        if not OWNER_KEY_RE.match(args.organization) or args.organization == NEUTRAL_OWNER:
+            print(f"compose-portfolio: --organization {args.organization!r} is not an "
+                  f"organization_id slug", file=sys.stderr)
+            return 2
 
     if args.out and out_path_rejected(args.out):
         print(f"compose-portfolio: --out rejected — path resolves under projects/ "
@@ -3079,7 +3527,8 @@ def main(argv=None) -> int:
                   f"tier is inert): {n}", file=sys.stderr)
 
     try:
-        markdown = compose(root, as_of, args.portfolio, report, notices)
+        markdown = compose(root, as_of, args.portfolio, report, notices,
+                           organization=args.organization)
     except ContractDrift as exc:
         _notices()
         print(f"compose-portfolio: contract drift — {exc}", file=sys.stderr)
@@ -3089,7 +3538,8 @@ def main(argv=None) -> int:
         print(f"compose-portfolio: portfolio scoping — {exc}", file=sys.stderr)
         return 2
     _notices()
-    line = portfolio_report_line(report)
+    line = (organization_report_line(report) if args.organization is not None
+            else portfolio_report_line(report))
     if line:
         print(line, file=sys.stderr)
 
