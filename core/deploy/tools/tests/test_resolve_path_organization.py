@@ -299,7 +299,11 @@ def same_path_leak_risk_over_chain(tmp: Path) -> list:
 def same_path_owned_over_unkeyed_chain(tmp: Path) -> list:
     """An unkeyed project inside a folder org-a owns resolves to org-a at rung owned-paths,
     not unassigned. Control: the same unkeyed project outside every owned folder is
-    unassigned (11) at rung project-chain, so its chain is the unkeyed one."""
+    unassigned (11) at rung project-chain, so its chain is the unkeyed one. The owner still
+    meets a carried key there, on both halves: a Person keyed org-b in proj-u is unreadable
+    conflicting at owned-paths+frontmatter (14), and so is a new file whose payload is keyed
+    org-b. Controls: a Person keyed org-a, and the same new file with a payload keyed org-a,
+    resolve to org-a at owned-paths."""
     p = []
     ws, root = sandbox(tmp)
     write(root, "_config/org-a.md", org("org-a", owned=("work/org-a", "projects/home-a")))
@@ -309,6 +313,25 @@ def same_path_owned_over_unkeyed_chain(tmp: Path) -> list:
           label="unkeyed project in an owned folder")
     check(p, ws, root, root / "proj-u/x.md", 11, "unassigned", "-", "project-chain",
           label="control: the same project outside it")
+    write(root, "home-a/proj-u/people/b.md", rec(entity_type="Person", person_id="person-b-006",
+                                                 owner_org_id="org-b"))
+    check(p, ws, root, root / "home-a/proj-u/people/b.md", 14, "unreadable", "-",
+          "owned-paths+frontmatter", "conflicting",
+          label="a Person keyed org-b in the unkeyed project in an owned folder")
+    write(root, "home-a/proj-u/people/a.md", rec(entity_type="Person", person_id="person-a-006",
+                                                 owner_org_id="org-a"))
+    check(p, ws, root, root / "home-a/proj-u/people/a.md", 0, "resolved", "org-a",
+          "owned-paths", label="control: a Person keyed org-a there")
+    new = root / "home-a/proj-u/people/new.md"
+    pay_b = write(tmp, "pay-u-b.md", rec(entity_type="Person", person_id="person-b-007",
+                                         owner_org_id="org-b"))
+    check(p, ws, root, new, 14, "unreadable", "-", "owned-paths+frontmatter", "conflicting",
+          "--payload", pay_b, label="a new file in the unkeyed project, payload keyed org-b")
+    pay_a = write(tmp, "pay-u-a.md", rec(entity_type="Person", person_id="person-a-007",
+                                         owner_org_id="org-a"))
+    check(p, ws, root, new, 0, "resolved", "org-a", "owned-paths", "-", "--payload", pay_a,
+          label="control: the same new file, payload keyed org-a")
+    expect(p, not new.exists(), "the new file was written to disk; it must stay a payload only")
     return p
 
 
@@ -504,7 +527,9 @@ def unkeyed_project_chain(tmp: Path) -> list:
 
 @arm
 def organization_homes(tmp: Path) -> list:
-    """Each organization's handoff file and knowledge home, overlaps, chain heads, closed."""
+    """Each organization's handoff file and knowledge home, overlaps, chain heads, closed.
+    A carried key is compared by its chain head (W2-A6): a Person keyed org-a under org-a's
+    path, once org-c supersedes org-a, resolves to org-c; control: keyed org-b there is 14."""
     p = []
     ws, root = sandbox(tmp)
     for oid in ("org-a", "org-b"):
@@ -521,6 +546,13 @@ def organization_homes(tmp: Path) -> list:
           label="overlap inside one chain")
     check(p, ws, root, ws / "work/org-a/x.md", 0, "resolved", "org-c", "owned-paths",
           label="superseded organization's path")
+    write(ws, "work/org-a/people/old.md", rec(entity_type="Person", owner_org_id="org-a"))
+    check(p, ws, root, ws / "work/org-a/people/old.md", 0, "resolved", "org-c", "owned-paths",
+          label="a key naming the superseded organization is compared by its head")
+    write(ws, "work/org-a/people/b.md", rec(entity_type="Person", owner_org_id="org-b"))
+    check(p, ws, root, ws / "work/org-a/people/b.md", 14, "unreadable", "-",
+          "owned-paths+frontmatter", "conflicting",
+          label="control: a key naming another head there")
     write(root, "_config/org-b.md", org("org-b", state="closed", owned=("work/org-b",)))
     fields = check(p, ws, root, ws / "work/org-b/x.md", 0, "resolved", "org-b", "owned-paths",
                    label="closed organization")
@@ -984,7 +1016,10 @@ def payload_rule(tmp: Path) -> list:
 def owned_path_vs_carried_key(tmp: Path) -> list:
     """A Person keyed org-b under org-a's owned_paths: 14. Control: keyed org-a: 0. W2-A6
     compares the payload's key as well: a new file there whose payload is keyed org-b is 14
-    at owned-paths+frontmatter, and the same file with a payload keyed org-a is 0."""
+    at owned-paths+frontmatter, and the same file with a payload keyed org-a is 0. Both keys
+    are compared: a destination keyed org-b with a payload keyed org-a is 14, and so is a
+    destination keyed org-a with a payload keyed org-b; control: both keyed org-a is 0. Only a
+    readable key has a head (DEV-24): a polluted key and an unresolved key resolve to org-a."""
     p = []
     ws, root = sandbox(tmp)
     write(ws, "work/org-a/people/b.md", rec(entity_type="Person", owner_org_id="org-b"))
@@ -1001,6 +1036,20 @@ def owned_path_vs_carried_key(tmp: Path) -> list:
     check(p, ws, root, new, 0, "resolved", "org-a", "owned-paths", "-", "--payload", pay_a,
           label="control: the same new file, payload keyed org-a")
     expect(p, not new.exists(), "the new file was written to disk; it must stay a payload only")
+    check(p, ws, root, ws / "work/org-a/people/b.md", 14, "unreadable", "-",
+          "owned-paths+frontmatter", "conflicting", "--payload", pay_a,
+          label="both keys: the destination keyed org-b, the payload keyed org-a")
+    check(p, ws, root, ws / "work/org-a/people/a.md", 14, "unreadable", "-",
+          "owned-paths+frontmatter", "conflicting", "--payload", pay_b,
+          label="both keys: the destination keyed org-a, the payload keyed org-b")
+    check(p, ws, root, ws / "work/org-a/people/a.md", 0, "resolved", "org-a", "owned-paths",
+          "-", "--payload", pay_a, label="control: both keys org-a")
+    write(ws, "work/org-a/people/pol.md", rec(entity_type="Person", owner_org_id="org-b # note"))
+    check(p, ws, root, ws / "work/org-a/people/pol.md", 0, "resolved", "org-a", "owned-paths",
+          label="a polluted key under org-a's owned_paths has no head")
+    write(ws, "work/org-a/people/unr.md", rec(entity_type="Person", owner_org_id="org-z"))
+    check(p, ws, root, ws / "work/org-a/people/unr.md", 0, "resolved", "org-a", "owned-paths",
+          label="an unresolved key under org-a's owned_paths has no head")
     return p
 
 
