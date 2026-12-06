@@ -48,7 +48,7 @@ The view is computed on demand by a consumer from the three sources below. Each 
 
 ### 2.2 `person_id` is the spine
 
-Every edge and every join in the view resolves through `person_id` — the deduplication anchor that the cross-entity consistency rules across the entity model resolve against. This is why a parallel or unwired people overlay is rejected by construction: an overlay that does not dedup against `person_id` re-introduces the misspelling-and-duplicate problem the functional-graph work exists to eliminate. The view leans on the single anchor so one person is never represented twice.
+Every edge and every join in the view resolves through `person_id` — the deduplication anchor that the cross-entity consistency rules across the entity model resolve against. This is why a parallel or unwired people overlay is rejected by construction: an overlay that does not dedup against `person_id` re-introduces the misspelling-and-duplicate problem the functional-graph work exists to eliminate. The view leans on the single anchor so one person is never represented twice within one organization. Across organizations the rule inverts: one human known in two organizations is two Person records, never linked, and no join crosses them (`core/ADRs/ADR-245-organization-boundary.md`, Decision item 5). With two or more organizations, a run's view joins only the Person records of the organization it serves (`core/standards/portfolio-writeback-contract.md` § 8.6).
 
 ### 2.3 Alias tracking & rename-safety
 

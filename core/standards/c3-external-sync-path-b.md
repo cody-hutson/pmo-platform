@@ -5,7 +5,7 @@ type: standard
 status: ACTIVE
 automation_id: [external-sync-path-b]
 consumers: "core/automations/registry.md (the `external-sync-path-b` row that declares this routine; the operator's [adapters].scheduler resolves how it fires); OPERATIONS.md Daily Processing Cycle step-9 External Sync (the step this sweep extends with a scheduler + snapshot + Evidence-Gate close path); the configured ticketing/KB/Smartsheet MCP adapters (read-polled)"
-composes_with: [depersonalization-spec.md, ../disciplines/context-lifecycle-model.md, ../specs/autonomy-tiers.md, ../governance/OPERATIONS.md]
+composes_with: [depersonalization-spec.md, agent-handoff-framework.md, ../disciplines/context-lifecycle-model.md, ../specs/autonomy-tiers.md, ../governance/OPERATIONS.md]
 reversibility: MODERATE (spec + 2 path fields + 2 token rows + consumer registration) / Confidence HIGH — git revert restores prior state; the operator-instance snapshot/run-log are runtime artifacts whose post-revert absence is harmless (cold-start re-seeds); no external-system state is ever mutated, so there is no external rollback surface.
 ---
 
@@ -69,7 +69,12 @@ blocking on a config-schema change.
   live external data (Jira keys, statuses) which must not enter the public repo (self-containment /
   no-PII discipline); same `.gitignored` `pmo-instance/` tree the hub-state and inbox
   tokens already use. (The roadmaps token is deliberately NOT in that set — it resolves
-  to the shipped in-repo roadmaps home, not to the operator-instance tree.)
+  to the shipped in-repo roadmaps home, not to the operator-instance tree.) At two or more
+  organizations the snapshot is keyed per organization (§ 12):
+  `<snapshot directory>/<organization_id>/<snapshot file name>`. The partition sits inside the data
+  this token names, which `core/standards/instance-data-placement-standard.md` row S-13 classes as
+  Operator PMO content, with governed home `${CLAUDE_WORKSPACE_ROOT}/projects/` for any content it
+  gains; until that row's cutover the token resolves to `external-sync/` in today's container.
 - **Lifecycle:** overwritten last-write-wins at the END of each successful sweep, AFTER the diff
   is computed, so the next run diffs against the most recent observed state. A first run with no
   prior snapshot is a **cold-start**: no diff, snapshot seeded, run-record notes
@@ -90,11 +95,11 @@ as its `evidence` field, shaped to the Evidence-Gate `Example Evidence` idiom, e
 `"Jira PROJ-123: In Progress → Done [observed 2026-06-19 via Atlassian MCP]"`.
 
 ## 5. The run-record (failure-visibility producer contract)
-Every sweep run — success, error, or empty — appends ONE run-record so a silent no-op is
-impossible.
+Every sweep run — success, error, or empty — appends ONE run-record (at two or more organizations,
+one per organization pass, § 12) so a silent no-op is impossible.
 
 ```
-Sync run-record (one per scheduled sweep):
+Sync run-record (one per scheduled sweep, per organization at two or more):
   run_id: <ISO-8601 UTC start>
   sweep: "external-sync-path-b"                  # the discriminator the C4 digest reads (REQUIRED — first-class field)
   status: ok | partial | error                   # partial = >=1 adapter failed, >=1 succeeded
@@ -118,12 +123,17 @@ Sync run-record (one per scheduled sweep):
   `${CLAUDE_WORKSPACE_ROOT}/pmo-instance/external-sync/run-log.jsonl` (append-only JSONL;
   gitignored; same instance tree as the snapshot). Override:
   `operator.toml [paths].operator_instance_external_sync_runlog_path` (empty → default;
-  non-empty → verbatim).
+  non-empty → verbatim). At two or more organizations each organization's run-log is keyed per
+  § 12: `<run-log directory>/<organization_id>/<run-log file name>`. The partition sits inside the
+  data this token names, which `core/standards/instance-data-placement-standard.md` row S-13 classes
+  as Operator PMO content, with governed home `${CLAUDE_WORKSPACE_ROOT}/projects/` for any content
+  it gains; until that row's cutover the token resolves to `external-sync/` in today's container.
 - **The `empty` flag is the anti-silent-failure seam:** it distinguishes "sweep ran and found
   nothing" from "sweep did not run" (absence of a fresh `run_id`) — the distinction the C4
   heartbeat requires to tell RAN-EMPTY from MISSED.
 - **Consumer:** the C4 sweep-digest/heartbeat reads the latest run-record per sweep (last-run /
-  counts / failures) and rolls `proposals_held` into its "actions proposed but held" digest block.
+  counts / failures; per organization at two or more, § 12) and rolls `proposals_held` into its
+  "actions proposed but held" digest block.
   C3 is the **producer**; C4 is the **consumer** — the field set above is the frozen C3↔C4 contract.
 
 ## 6. Evidence-Gate close-proposal (external-Done → *proposed* close)
@@ -282,11 +292,48 @@ out of C3 scope — recorded so the boundary is not silently crossed.
   it runs at Stage 12 deploy and is a deregistration target at rollback.
 
 ## 11. Per-adapter resilience (why one fan-out sweep, not N per-adapter sweeps)
-C3 is ONE sweep that fans out to all configured adapters — it produces the single run-record the
-C4 heartbeat binds to; per-adapter sweeps would fragment that contract. Per-adapter resilience
+C3 is ONE sweep per organization pass that fans out to all configured adapters — each pass produces
+the single run-record the C4 heartbeat binds to (one per organization's run-log at two or more
+organizations, § 12); per-adapter sweeps would fragment that contract. Per-adapter resilience
 lives INSIDE the one sweep: one unreachable adapter degrades to a `partial` run-record row
 (`reachable: false`), never aborts the whole sweep; the reachable adapters still produce drift +
 proposals. This is what makes the single-sweep shape safe.
+
+## 12. Per-organization runs
+C3 is a class-3 task under `core/standards/agent-handoff-framework.md` § 12 (Dimension 11 —
+Per-Organization Fan-Out), which applies `core/standards/portfolio-writeback-contract.md` § 8.6
+"The per-run rule for surfaces other than the composer". **At zero or one organization, § 1–§ 11
+apply unchanged.** At two or more organizations one fire is a dispatcher plus one pass per active
+organization, each pass started by the framework's dispatcher and handed its organization.
+
+- **Which projects a pass polls.** The dispatcher resolves each tracked project with one
+  `--project <absolute path>` call, never `--org` and never both, and hands each pass the projects
+  whose answer names its organization. A pass polls only those projects' tracked keys.
+- **A project that resolves to no organization** (its answer is anything but exit `0`) is polled by
+  no pass. The dispatcher reports that count once in its run summary, never the project.
+- **Adapter configuration stays install-level.** Every pass polls through the same configured
+  adapters, and § 11's per-adapter resilience holds unchanged inside each pass.
+- **Evidence-Gate close proposals** stay within the pass's own projects. Each error string names the
+  adapter and the failure, never the record.
+- **Keyed state.** The snapshot and the run-log are keyed per organization:
+  `<snapshot directory>/<organization_id>/<snapshot file name>` and
+  `<run-log directory>/<organization_id>/<run-log file name>`, where each directory and file name
+  is the one its § 3 or § 5 token resolves to. Each pass appends one run-record, in the § 5 field
+  set, to its own organization's run-log.
+- **Cold start.** Each organization's first pass is a § 3 cold start: no diff, its snapshot seeded.
+  The unkeyed snapshot is neither read nor written while two or more organizations exist. Drift that
+  occurred between the last unkeyed run and an organization's first keyed pass is not proposed;
+  manual step 9 still pulls statuses.
+- **A stop.** Every stop appends one content-free error record in the § 5 field set:
+  `status: error`, every count zero, `empty: false`, and one `errors` entry naming the step and the
+  resolver exit. A dispatcher stop appends it to the unkeyed run-log at the § 5 token path; a pass's
+  stop appends it to that organization's run-log; a pass handed no organization appends it to the
+  unkeyed run-log. The C4 reader then shows the failure as an error, not as a missed run.
+- **The partition.** The key is the answer's `organization_count`, not exit `30`: an install with two
+  organizations and one active still partitions, so a later re-activation does not merge histories.
+  Each `<organization_id>/` subfolder is a partition inside the data its § 3 or § 5 token names
+  (those Location bullets give the data's class and governed home), not a registered home of its
+  own; the write that first lands in it creates it.
 
 ## Framework Reference
 This spec consumes the Context Lifecycle Model (`core/disciplines/context-lifecycle-model.md`):

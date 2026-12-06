@@ -1,12 +1,12 @@
 ---
 title: Agent Handoff Framework
-purpose: K1 codified-knowledge standard defining the platform-level contracts for agent-to-agent handoffs — sync vs async processing, the 9-field handoff manifest schema, the 3-layer confirmation loop, the 5-state disposition state machine, the tier-cascade ordering rule, and the 4-class QA integration taxonomy
+purpose: K1 codified-knowledge standard defining the platform-level contracts for agent-to-agent handoffs — sync vs async processing, the 9-field handoff manifest schema, the 3-layer confirmation loop, the 5-state disposition state machine, the tier-cascade ordering rule, and the 4-class QA integration taxonomy, and the per-organization fan-out rule for unattended work
 type: standard
 status: ACTIVE
 source: ""
 parallel_to: "OPERATIONS.md § Skill Chaining Protocol (C1–C7 + 4-skill allowlist — auto-invocation policy this framework composes with), handoff-coordinator-spec.md (5-phase stage-level orchestration this composes with), stage-io-contracts.md (per-stage-boundary contracts this cites without redefining), ppm-agent SKILL.md § Section 10 (existing 5-field manifest this extends additively to 9 fields), Mode Selection Protocol at OPERATIONS.md (chained=true arg this composes with), gate-criteria-spec.md (gate criteria this cites at L2 confirmation), template-protocol.md + template-taxonomy.md (template lifecycle this cites at disposition state machine T2)"
 reversibility: MODERATE / HIGH confidence (framework doc is per-commit `git revert`able; downstream skills do not yet bind against it per PULL-IN model; reversion impact bounded to citation-graph repair)
-consumers: "PULL-IN model — adoption is opportunistic per downstream skill revision occasion, not gated. Declared consumers (Dimension 8 blast-radius surface): file-router, ppm-agent, tracker-manager, comms-writer, artifact-generator, delivery-engine, pipeline stage handoff schemas (Stage 7→8 per the per-stage handoff contracts; Stage 5→6 per the planning-to-engineering handoff schema). No consumer updates in this release."
+consumers: "PULL-IN model — adoption is opportunistic per downstream skill revision occasion, not gated. Declared consumers (Dimension 8 blast-radius surface): file-router, ppm-agent, tracker-manager, comms-writer, artifact-generator, delivery-engine, pipeline stage handoff schemas (Stage 7→8 per the per-stage handoff contracts; Stage 5→6 per the planning-to-engineering handoff schema). The founding release made no consumer updates. Dimension 11 consumers: c2-intake-sweep-path-a.md § 11, c3-external-sync-path-b.md § 12, weekly-status-rollup § Generation Schedule."
 version: ""
 ---
 <!-- reference-durability: allow-link -->
@@ -268,7 +268,56 @@ The mechanism layer (sibling Stage 5 sub-task) ships the Agent-tool orchestratio
 
 **Operational consequence.** CLAUDE.md § Universal Preferences "Cascade approval" bullet and OPERATIONS.md § Skill Chaining Protocol both cross-reference this file as the implementation spec their policy rules bind against. The citation graph closure matches existing precedent (cf. how `hub-spoke-bridge.md` Operating Principle cross-references `decision-discipline.md`).
 
-## 12. Cross-References
+## 12. Dimension 11 — Per-Organization Fan-Out
+
+**Rule.** Work that runs with no operator present serves one organization per run, by `core/standards/portfolio-writeback-contract.md` § 8.6 "The per-run rule for surfaces other than the composer". That covers a scheduled task, and an orchestrating agent that starts others. The work learns its organization from one call to the per-run organization resolver, `core/deploy/tools/resolve-run-organization.py`, and never asks: a run with no operator present has no one to ask. No task carries an organization in its registration. A registered organization is stored state, and it goes stale silently when an organization is added or closed; the fan-out below reads the live organization set at every fire.
+
+**Task classes.** First match wins.
+
+| Class | Test (observable) | Members today | At two or more organizations |
+|---|---|---|---|
+| 1. Reads no organization data | the entry point reads nothing in the operations workspace | the automation registry's `security-scan`, `-sentinel` and `platform-health-` rows | unchanged; no resolver call |
+| 2. Anchored on one project | the registration names one project | a scheduled `health-check timeline --scope '<project>'`; a scheduled `generated-cleanup`, which scans one project's generated surface | one run, no fan-out; the project decides. A skill that reads shared records resolves with `--project <absolute path>` through its own "Which organization this run serves" block; a skill that reads none makes no resolver call |
+| 3. Reads organization data with no anchor | it reads across projects or portfolios | the weekly-status-rollup scheduled run; `ambient-intake-sweep` (C2); `external-sync-path-b` (C3) | **fan out**: one run per active organization, through the dispatcher below |
+
+**The dispatcher** is the run the scheduler starts. It finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and calls it **once, with neither flag**: `resolve-run-organization.py --root <projects root>`. A registration names no organization, so there is nothing to pass. When the resolver runs, the dispatcher reads no record: everything it acts on and reports comes from the answer. The answer decides the action:
+
+<!-- The fan-out test parses this table and holds it equal to its reference dispatcher's map. Keep each exit code and each rung in its own backticks, and lead each action with its backticked action token. -->
+
+| Resolver answer | Dispatcher action |
+|---|---|
+| exit `10`; exit `0` at rung `inert` | `unchanged` — one run, exactly as before this rule: no organization passed on, no output changed |
+| exit `0` at rung `only-active` | `serve-one` — one spoke for the one active organization (two or more organizations, one of them active), handed that organization as below |
+| exit `30` | `fan-out` — one spoke per `active_organizations` entry, each started in a fresh context and handed that organization |
+| exit `11`, `12`, `13`, `14`, `15`, `31`, `32`, `33`, `2`, `3` | `stop` — no spoke and no output; the exit and its reason go in the run summary, and one error record is appended to the task's unkeyed run-log |
+| the resolver cannot run | `count` — the cannot-run rule below decides between one unchanged run and a stop |
+
+- **The flags.** The dispatcher never passes `--org` and `--project` together, and never passes `--org` at zero or one organization. Exit `33` cannot reach it, because it passes neither flag; the table lists it so that every exit the contract defines has a row.
+- **Unowned portfolios.** At two or more organizations every answer carries `unowned`: the active Portfolio records whose owner key is absent or unreadable, each with its disposition. The dispatcher reports that list in its run summary on every fire, whatever its action, so a portfolio no organization owns is reported, never silently dropped.
+- **When the resolver cannot run** — none of the three locations holds it, or it cannot be started — the dispatcher counts the Organization-record candidates as contract § 8.1 defines them: the records whose `entity_type` is `Organization`, plus every record whose type key is a near-miss of it. This is the only branch that reads a record, and it reads only each record's type key. At most one candidate: one unchanged run. Two or more, or a count it cannot read: it stops, appends the error record, and its run summary hands the operator the resolver command. An undercount is the unsafe direction, so near-miss keys count and an unreadable count stops.
+
+**The spoke.** A spoke's organization travels as `inputs.organization_id` in its Dimension 2 manifest (§ 3). That is an existing field's payload, so the manifest gains no field.
+
+- Its first act is `resolve-run-organization.py --root <projects root> --org <organization_id>`; for a skill, that call is the skill's own "Which organization this run serves" block. It continues only on exit `0` naming the same organization. On any other answer it stops, produces no output, and appends one error record to that organization's run-log.
+- Its portfolio set is the `portfolios` field of its own `--org` answer. It never works out ownership itself, from an owner key or from a project's key.
+- It reads and writes only that organization's records and the organization-neutral ones.
+- It returns a summary of counts and outcomes, never record content.
+- One spoke's stop does not stop its siblings.
+- Where a task places or polls items one at a time (C2's inbox files, C3's tracked projects), the dispatcher resolves each item with `--project <absolute path>`, never `--org` and never both, and hands each spoke its own items in `inputs`. A fire then costs N + 1 + M resolver calls: one at the dispatcher, one per spoke and one per item.
+
+**Unscoped work is reported, never guessed.** A spoke or task that reaches the resolver with no organization at two or more active organizations gets exit `30`. It stops, produces no output, and says so in its run summary. It never serves the first listed organization, or any other. A run never serves two organizations in one context: if the runtime cannot start a fresh context per organization, the dispatcher stops and reports. It never runs the organizations one after another in one context.
+
+**The error record.** A task that keeps a run-log appends one content-free record on every stop, in that run-log's frozen field set: `status: error`, every count zero, `empty: false`, and one `errors` entry that names the step and the resolver exit, never record content. A dispatcher stop appends to the task's unkeyed run-log, and a spoke stop to its organization's run-log; a spoke handed no organization has no organization's run-log, so its record goes to the unkeyed one. The run-log's reader then shows the failure as an error rather than as a missed run. A task with no run-log reports the stop in its run summary only.
+
+**Per-organization state.** A task that keeps state between runs states in its own entry point how that state is partitioned by organization: C2 in [`c2-intake-sweep-path-a.md`](c2-intake-sweep-path-a.md) § 11, C3 in [`c3-external-sync-path-b.md`](c3-external-sync-path-b.md) § 12. This section does not restate either rule.
+
+**Composition.** The dispatcher-to-spoke hop is not a skill chain: it sets no `cascade_depth`, counts no breadth, and engages no C7 allowlist row. C1–C7 apply unchanged inside each spoke. The dispatcher is async (Dimension 1: it runs unattended), and each hop is an Agent-tool invocation, sync by construction (Dimension 9).
+
+**Consumers.** C2 ([`c2-intake-sweep-path-a.md`](c2-intake-sweep-path-a.md) § 11), C3 ([`c3-external-sync-path-b.md`](c3-external-sync-path-b.md) § 12) and the weekly-status-rollup scheduled run ([`weekly-status-rollup SKILL.md`](../../operations/skills/weekly-status-rollup/SKILL.md) § Generation Schedule). A scheduled task added later classifies itself against the class table above in its own entry point, and adds a row to [`operational-artifact-inventory.md`](../specs/operational-artifact-inventory.md) § 9.
+
+**What gates it.** `core/deploy/tools/tests/test_organization_fan_out.py` runs a reference dispatcher and spoke against the composer's two-organization fixture, and holds the dispatcher table above equal to that dispatcher's own map. It gates the call shape a correct dispatcher makes. Nothing in the repository observes that a live scheduled agent follows this section.
+
+## 13. Cross-References
 
 **Composes with (this framework's load-bearing parents):**
 
@@ -296,8 +345,9 @@ The mechanism layer (sibling Stage 5 sub-task) ships the Agent-tool orchestratio
 - [`duplicate-source-discipline.md`](duplicate-source-discipline.md) — register-or-remove rule applied to Dimension 7.
 - [`autonomous-execution-model.md`](../disciplines/autonomous-execution-model.md) — Tier 1 self-repair semantics cited at error_handling `retry`.
 
-## 13. Version History
+## 14. Version History
 
 | Version | Date | Change | Reference |
 |---|---|---|---|
 |  | 2026-05-24 | Initial authoring | Stage 5 + Stage 6 sub-tasks |
+|  | 2026-12-04 | Dimension 11 (per-organization fan-out) added; Cross-References and Version History renumbered | readers-select-by-organization |

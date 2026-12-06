@@ -5,7 +5,7 @@ type: standard
 status: ACTIVE
 automation_id: [ambient-intake-sweep]
 consumers: "core/automations/registry.md (the `ambient-intake-sweep` row that declares this routine; the operator's [adapters].scheduler resolves how it fires); OPERATIONS.md Daily Processing Cycle (the intake steps this sweep drives over the C1 inbox); c1-ambient-inbox-cursor.md (the cursor this sweep reads + advances)"
-composes_with: [depersonalization-spec.md, c1-ambient-inbox-cursor.md, ../disciplines/context-lifecycle-model.md, ../specs/autonomy-tiers.md, ../governance/OPERATIONS.md]
+composes_with: [depersonalization-spec.md, c1-ambient-inbox-cursor.md, agent-handoff-framework.md, ../disciplines/context-lifecycle-model.md, ../specs/autonomy-tiers.md, ../governance/OPERATIONS.md]
 reversibility: MODERATE (spec + 1 path field + 1 token row + a scheduled-task registration + a consumer registration) / Confidence HIGH — git revert restores the tracked surface; the scheduled-task registration rolls back by deregistration (non-git install-root state); the runtime cursor + run-log are gitignored, so their post-revert absence is harmless (a re-scan re-seeds). The one MODERATE commitment is binding to the C1 cursor identity scheme (changing it post-ship orphans cursor entries).
 ---
 
@@ -125,14 +125,14 @@ reference-durability gate does not read them as issue refs.)
 **(4) Consumer registration via `## Framework Reference`** — see the section at the end of this spec.
 
 ## 5. The run-record (failure-visibility producer contract — field-aligned to the C3 sweep)
-Every sweep run — success, error, or empty — appends ONE run-record so a silent no-op is impossible.
+Every sweep run — success, error, or empty — appends ONE run-record (at two or more organizations, one per organization pass, § 11) so a silent no-op is impossible.
 The C4 sweep-digest/heartbeat reads **last-run / processed / skipped / error counts / failures +
-held-proposals** per sweep, and must distinguish "ran and found nothing" from "did not run". The
+held-proposals** per sweep (per organization at two or more, § 11), and must distinguish "ran and found nothing" from "did not run". The
 C3 Path-B sweep already froze this run-record as the producer/consumer contract; **C2 adopts the
 identical field set** (with the Path-A discriminator) so C4 parses ONE schema across both sweeps.
 
 ```
-Intake-sweep run-record (one per scheduled sweep — JSONL append; field-aligned to the C3 sweep run-record):
+Intake-sweep run-record (one per scheduled sweep, per organization at two or more — JSONL append; field-aligned to the C3 sweep run-record):
   run_id: <ISO-8601 UTC start>
   sweep: "intake-path-a"                          # the discriminator the C4 digest reads (REQUIRED — first-class field; the C3 sweep emits "external-sync-path-b")
   status: ok | partial | error                    # partial = some steps/files failed, some succeeded
@@ -169,7 +169,12 @@ Intake-sweep run-record (one per scheduled sweep — JSONL append; field-aligned
   `${CLAUDE_WORKSPACE_ROOT}/pmo-instance/ambient-intake/run-log.jsonl` (append-only JSONL;
   gitignored). Override: `operator.toml [paths].operator_instance_intake_sweep_runlog_path`
   (empty → default; non-empty → verbatim). Same schema as the C3 sweep's run-log, a **distinct file**
-  so the two sweeps' run-records do not interleave (C4 reads both files).
+  so the two sweeps' run-records do not interleave (C4 reads both files). At two or more
+  organizations each organization's run-log is keyed per § 11:
+  `<run-log directory>/<organization_id>/<run-log file name>`. The partition sits inside the data
+  this token names, which `core/standards/instance-data-placement-standard.md` row S-12 classes as
+  Operator PMO content, with governed home `${CLAUDE_WORKSPACE_ROOT}/projects/` for any content it
+  gains; until that row's cutover the token resolves to `ambient-intake/` in today's container.
 - **Producer / consumer freeze:** C2 is the **producer**; the C4 sweep-digest/heartbeat is the
   **consumer** — do not change the field set after C2 ships without re-touching C4 (the C3↔C4 freeze,
   extended to C2↔C4).
@@ -312,6 +317,56 @@ The sweep declares its Autonomy Tier per `core/specs/autonomy-tiers.md`:
 - This composes the **per-action** classification (autonomy-tiers: classification is per-action, not
   per-skill) with the dial: the *skill* is a Tier-3 scheduled actor, but it *emits* Tier-1 drafts,
   Tier-2 in-scope writes, and never Tier-0 — the clamp is the per-action arbiter.
+
+## 11. Per-organization runs
+C2 is a class-3 task under `core/standards/agent-handoff-framework.md` § 12 (Dimension 11 —
+Per-Organization Fan-Out), which applies `core/standards/portfolio-writeback-contract.md` § 8.6
+"The per-run rule for surfaces other than the composer". **At zero or one organization, § 1–§ 10
+apply unchanged.** At two or more organizations one fire is a dispatcher plus one pass per active
+organization, each pass started by the framework's dispatcher and handed its organization. The
+steps split this way:
+
+| Step | Who | Why |
+|---|---|---|
+| 1 intake: enumerate the inbox, read the cursor and write it | the dispatcher | the inbox is organization-neutral until a file is placed |
+| 3 classification (placement) | one fresh context per new file, which writes nothing and returns only the destination project | the file has no organization until it is placed |
+| the placed file's organization | the dispatcher: one `--project <absolute path of the destination>` call per placed file, never `--org` and never both | a file's organization is the resolver's answer, never the sweep's own |
+| the move into the destination, then 2 (that organization's `PENDING` transcripts), 4, 5 and 6 | the destination organization's pass, handed its files in `inputs` | each is a write into, or a read of, one organization's records |
+| 15 orphan detection | each organization's pass, over its own projects; findings go in that organization's run-record | one context never holds two organizations' file names |
+| the `projects/Transcripts/` `UNASSIGNED` staging | the dispatcher, as a count only | a staged file has no organization yet |
+
+- **The placement context's read set.** Placement is file-router's step-3 classification. Its
+  project identification reads every active `PROJECT.md`: the Key People table, the ticket-key
+  patterns, the Systems Involved section and the Technical Domain terminology. That read crosses
+  organizations, because a file has no organization until it is placed. The context writes nothing
+  and returns only the destination, so the move is the destination organization's first write. A
+  per-organization inbox, where files arrive already placed, would remove the cross-organization
+  read; nothing in this standard provides one.
+- **A file that resolves to no organization** (its destination's answer is anything but exit `0`)
+  stays `Context-Captured`, unmoved. Its count goes into every organization's run-record as one
+  `skipped_detail` entry: `{reason: "not placed (no organization): N"}`.
+- **The cursor.** Each pass returns its cursor upserts in its summary, and the dispatcher writes
+  them. § 3's rule that C2 is the cursor's sole hard consumer and its writer therefore holds.
+- **Organization-neutral escalations.** A stall on content that has no organization — mechanism 12
+  on an unrouted inbox file, mechanism 5 on an `UNASSIGNED` staged transcript — is copied into every
+  organization's `escalations[]` as a count, in the § 4 string form with the count appended:
+  `"Stall at Context-Captured — mechanism 12 escalation pending: N organization-neutral file(s)"`.
+  The copy names no file.
+- **One run-record per organization pass,** in the § 5 field set, appended to that organization's
+  run-log: `<run-log directory>/<organization_id>/<run-log file name>`, where the directory and the
+  file name are those the § 5 token resolves to. Each error string names the step and the failure,
+  never content.
+- **A stop.** Every stop appends one content-free error record in the § 5 field set:
+  `status: error`, every count zero, `empty: false`, and one `errors` entry naming the step and the
+  resolver exit. A dispatcher stop appends it to the unkeyed run-log at the § 5 token path; a pass's
+  stop appends it to that organization's run-log; a pass handed no organization appends it to the
+  unkeyed run-log. The C4 reader then shows the failure as an error, not as a missed run.
+- **The partition.** The key is the answer's `organization_count`, not exit `30`: an install with two
+  organizations and one active still partitions, so a later re-activation does not merge histories.
+  The `<organization_id>/` subfolder is a partition inside the data the § 5 token names (§ 5
+  Location gives that data's class and governed home), not a registered home of its own; the record
+  append that first writes into it creates it. The C1 inbox and its cursor are organization-neutral
+  and are not partitioned.
 
 ## Framework Reference
 This spec consumes the Context Lifecycle Model (`core/disciplines/context-lifecycle-model.md`): it
