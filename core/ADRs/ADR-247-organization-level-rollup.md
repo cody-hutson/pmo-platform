@@ -1,6 +1,6 @@
 ---
 title: ADR-247 — An organization-level roll-up is a distinct run over the portfolios one organization owns
-status: Proposed
+status: Accepted — operator-ratified at the readers-select-by-organization Stage 13 Close ratification beat (Phase A13), 2026-12-06; never inferred from milestone closure
 date: 2026-12-04
 release: readers-select-by-organization
 deciders: "Workspace owner (re-scoped the card to an organization-level roll-up on 2026-12-04); design resolutions at Stage 5 Solutioning and Collective Review; authored at Stage 6 Engineering"
@@ -15,7 +15,7 @@ supersedes: none
 
 ## Status
 
-**Proposed.** Ratification is the workspace owner's, and it is recorded in this file's frontmatter `status:` field, where it must be verified. This record does not depend on the organization-boundary record (ADR-245) being ratified first: it applies that record's rules as the portfolio write-back contract already states them.
+**Accepted** — operator-ratified at the `readers-select-by-organization` Stage 13 Close ratification beat (Phase A13), 2026-12-06, as one record of a decision rendered per record; Gate 13 row G-CL9 reads it on `main`. Authored at Stage 6 Engineering for that release as `Proposed`. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure. This record does not depend on the organization-boundary record (ADR-245) being ratified first: it applies that record's rules as the portfolio write-back contract already states them.
 
 **Numbering provenance.** Claimed as **246** against an anchor of **245** on `origin/main`, read from `release/tools/renumber-adr.py --detect` at authoring. A branch claim is detection-only and never binds, and at authoring a sibling branch held the same slot. The number is re-claimed at Stage 12; should the mainline claim it first, the renumbering tool moves this record at merge time and appends one provenance note per hop. Citations from other branch-authored artifacts use the slug token, which resolves at the claim.
 
