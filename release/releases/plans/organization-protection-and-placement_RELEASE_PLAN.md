@@ -1413,8 +1413,58 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
   - `check-known-failures.py`, run as CI runs it against the Linux list, reads RED on 5 rows. Each is a Linux-only defect row that passes on macOS: the two BSD `date` rows, the uutils `printf` row and the two per-argument-limit rows. No failure is unlisted, the 16 timing rows are tolerated, and its self-test reads 15/15.
   - On the added lines, the path-leak scan exits 0 (control 1) and the memory-reference scan finds 0 (control 1). `check-doc-links.py` reports 0 findings, `verify-release-plan` reads 0 FAIL, and the commit arm of the close-keyword check reads CLEAN over F5's commits.
 - **CI.** The Linux hook harness, red at `4374f8167`, is the sensitivity arm for both changes. It is read at the merged head that follows this push (Push, below).
-- **Push.** One push without force carries F5's three commits on top of the remote release branch at `4374f8167`, a fast-forward. This plan commit is the pushed head. The remote read-back is in F5's output.
+- **Push.** One push without force carries F5's three commits on top of the remote release branch at `4374f8167`, a fast-forward. This plan commit, `b2308419a`, was the pushed head at F5; the plan commit of the main merge after F5 is the new pushed head (§ Main merge after F5). The remote read-back is in F5's output.
   - During the wave `main` moved to `fadbd3f15`, another milestone's release, and the pull request reads CONFLICTING at `4374f8167`, on paths outside F5's diff. The hub routes the main merge to a separate spoke after this push, so none was made here. Pull-request CI does not run while the pull request is conflicted, so the Linux harness is read at the merged head.
+
+### Main merge after F5 (Stage 7, S7-I04)
+
+- **Route:** the hub routed the main merge to its own spoke after F5's push. The spoke started from the remote release branch at `b2308419a`, F5's plan commit. `origin/main` read `fadbd3f15`, PR #9481's merge, tagged `v6.06`: the readers-select-by-organization release, 52 commits and 50 files past `0778adaa5`, the `main` F4 merged, none of them under `core/hooks/`. `main` had not moved when the merge was made.
+- **The merge is `d53daaea1`:** `git merge --no-ff origin/main`, made by the ort strategy, signed, with one trailer. It stopped on 10 paths, and each was resolved by reading both sides' hunks and both sides' commits to the file since `0778adaa5`, keeping both intents. `git show --remerge-diff` shows no change outside these paths.
+
+| Path | Resolution |
+|---|---|
+| `.github/workflows/release-tooling-smoke.yml` | both sides' new `closeout-smoke` steps: this release's two (per-path resolver, protection generator), then main's two (per-run resolver, fan-out). The file parses as YAML |
+| `core/config/allowlists/script-execution-allowlist.txt` | the union of both sides' row groups in the file's own order; the prose keeps both sides' paragraphs, and the count reads nineteen: twelve at `0778adaa5`, four from this release (sixteen at `b2308419a`) and three from main (fifteen at `fadbd3f15`) |
+| `core/deploy/allowlists/selftest-coverage-manifest.txt` | the union, `resolve-path-organization.py` then `resolve-run-organization.py`; Arm B reconciles at 95 paths, 94 on main |
+| `core/deploy/tools/README.md` | the per-path resolver row; the add-organization row in this release's form, with its `--migrate-protection` mode (main left that row as it was); then main's per-run resolver row |
+| `core/deploy/tools/compose-portfolio.py` | four hunks, below |
+| `docs/organizations.md` | main's three paragraphs stay in "Which organization a run serves", ahead of this release's `## Protection` section. "What the boundary does today" keeps both sides' sentences: main's roll-up and scheduled-task sentences and this release's generator and Check 84 sentences |
+| `packages/comms-writer.skill` and its `.sha256` | rebuilt, below |
+| `packages/ppm-agent.skill` and its `.sha256` | rebuilt, below |
+
+- **The composer, hunk by hunk.**
+  - The module docstring's binding-API sentence names both sides' functions (`project_portfolio` from this release; `discover_shared_records`, `organization_stop` and `effective_portfolio` from main) and both resolvers. Main's ORGANIZATION-LEVEL RUN paragraph follows it unchanged.
+  - The binding-API section comment names the migration harness, the add-organization tool and both resolvers.
+  - `project_organization` takes this release's signature and body. With `strict=False` it computes main's body exactly, and main's two callers, `_organization_level_select` and `resolve-run-organization.py`, call it without `strict`.
+  - Main's three new functions and this release's `project_portfolio` are all kept, each body verbatim. `project_portfolio` and `effective_portfolio` state one § 7.2 rule in two return shapes, and each has a caller that loads it by path. Folding them into one is a change of its own, not a merge resolution (carried below).
+  - The structural pins both suites read still hold: `shared_n =` occurs once, inside `organization_stop`; `compose()`'s inner `_organization_stop` calls the module-level function; `_organization_select` calls `project_organization(` and keeps no copy of the project rule.
+- **Packages.** `build-skill-packages.sh --skills-for-paths` over each side's changed paths names `comms-writer` and `ppm-agent` as the only skills both sides feed: this release feeds those two and `intake-desk`, main those two and six others. Both feed them through the people-roster template, which both sides edited. No skill source conflicted. `build-skill-packages.sh comms-writer ppm-agent` rebuilt the two packages, and their content hashes (`e6f51539…`, `1b046d13…`) differ from both parents'. In each package, the roster template and `SKILL.md` are byte-equal to the merged sources. `deploy.sh --check` Check 7 reads all 55 rostered skill packages content-fresh.
+- **Suites on the merged tree.**
+  - Composer: `--self-test` OK, and `test_compose.py` (pytest) 93 passed.
+  - Resolvers: `test_resolve_path_organization.py` 33/33 with 0 skipped, and `test_resolve_run_organization.py` 61/61. Both resolvers' `--self-test` read OK.
+  - `test_organization_fan_out.py`: 14 arms, 21/21 mutants red, 0 failures.
+  - `test_add_organization.py` 33/33. `test_migration_harness.py` 18/18, and the corpus-walker parity check reads OK.
+  - `test_generate_protection_needles.py` 78/78, and `test_refresh_surfaces.sh` 68 passed, 0 failed, 1 skipped.
+- **Self-test coverage.** Both files above are read by `check-selftest-coverage.py`: the manifest by Arm B and the allowlist by Arm F. A `git grep -F` for each file's name over `*.py`, `*.sh` and the workflows found the other readers: the destructive-command hook, `test_compose.py`, `test_refresh_surfaces.sh`, `composition-surface-manifest.sh` and `allowlist-add.sh` read the allowlist; the smoke workflow and `automated-closeout.sh` read the manifest.
+  - `--reconcile` reads CLEAN: Arm B 95 paths, Arm E 59/59, Arm F 12/12 over 593 rows. Main reads CLEAN with Arm B 94, Arm E 58/58 and Arm F 12/12 over 577 rows. Its Arm C and Arm D warnings, one tool each, are the same on both trees.
+  - Every file the new allowlist rows name exists.
+  - `--self-test` 63/63. Arm A's macOS partition reads 6/6. Its Ubuntu partition, run on macOS, reads 88 of 89: `cleanup-orphan-state.sh --self-test` hit the 300-second per-tool cap. That script is the same blob at `0778adaa5`, `fadbd3f15`, `b2308419a` and the merge, and main's Ubuntu run of the same arm at `fadbd3f15` reads it OK and the arm 88/88 (run 47612125365). It is read again by CI at the pushed head.
+- **`deploy.sh --check --warn`, the merge against main.** Both runs exit 0, with 9 issues on the merge and 4 on main.
+  - The two FAIL lines are identical on both: release-body drift (13 findings over 129 releases) and count-structure.
+  - Seven DRIFT lines are new, and each is an installed copy that predates the merged sources and that the Stage 12 deploy replaces: Check 2's installed `comms-writer` and `ppm-agent` packages, Check 12's `intake-desk` user-local mirror and Check 13's four roster-template copies. Main's two (Check 1 and Check 2, the installed `intake-desk`) are gone on the merge.
+  - One warn-mode finding is new: Check 14 reads three broken line anchors in the process catalog. `install-platform.md` cites `install.sh` L241, and `update-platform.md` and `refresh-hook-bundle.md` cite `update.sh` L1417; each is past the end of a file this release's seeder retirement shortened (§ W4b). Check 14's scan reads the same three at `b2308419a` and none on main.
+  - Checks 19 and 71 read live counters that moved between the two runs, and their findings are the same.
+- **Process catalog.** `anchors resolve --check` fails on 487 citations, 281 current, 206 moved and 0 gone, the same counts as at `b2308419a`. The 206 moved citations sit at the same sites as at `b2308419a`, and only line numbers differ, where the merge took main's. Main reads 486 citations, all current, after its own Stage 12 rewrite. The moved citations are this release's, left for its Stage 12 (DEV-15), and the merge adds none.
+- **Inventory § 10** (`core/specs/operational-artifact-inventory.md`, a section main added). Its stated search reads 375 files and 25 hits on main's tree, the counts the section records, and 380 and 28 on the merge. The three new hits are this release's own surfaces, present at `b2308419a`: `core/deploy/generate-protection-needles.py`, `core/deploy/tools/resolve-path-organization.py` and `core/hooks/block-scope-segregation.sh`. The section asks a later run to give each new hit a row or a near-miss reason, and no suite reads its counts. Carried to the hub, not edited here.
+- **Hook harness: not run locally.** `BLOCK-DESTRUCTIVE-022` refused running the CI layout's runner by a variable-bearing path. The step stopped there and was not retried in another form. A direct run of `block-destructive.test.sh` outside the layout is not evidence, because the layout's allowlists and mode file are missing. That run was stopped, and its leftovers were removed. The required hook harness jobs read at the pushed head.
+- **Branch freshness (S7-I04).** `git merge-base HEAD origin/main` is `fadbd3f15`, `origin/main`'s tip, and `assert_branch_fresh.py --base origin/main --head HEAD --no-fetch` reads PASS with 0 commits unreachable. Control: at `b2308419a` the merge base is `0778adaa5`, and the same assertion reads FAIL with 52 commits.
+- **Plan verifier.** `verify-release-plan.sh` reads exit 0: 14 PASS, 0 FAIL, 21 SKIP, 2 UNRUNNABLE and 0 ERROR over 37 records, at the merge and again with this section in place.
+- **Close-keyword check:** the commit arm reads CLEAN over `origin/main..HEAD`, exit 0.
+- **Carried to the hub.**
+  - Inventory § 10's three new hits (above).
+  - `project_portfolio` and `effective_portfolio`: one rule in two functions.
+  - The roster template now carries main's sentence that, with two or more organizations, a run reads only the entries whose `person_id` names a Person record of the served organization. Beside it sits this release's `owner_org_hint`, which the protection generator reads for an entry with no Person record. The two texts address different readers, a run's read and the generator's, and were not changed. Whether main's sentence should name the hint is the hub's call.
+- **Push.** One push without force carries the merge and this plan commit on top of the remote release branch at `b2308419a`, and, through the merge, `main`'s 52 commits. This plan commit is the new pushed head. A commit cannot name its own hash, so the remote read-back is in this spoke's output.
 
 ## Change Description
 
