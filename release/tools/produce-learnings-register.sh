@@ -55,10 +55,10 @@
 #   --apply (existing)  stdout = "preserved"            ; stderr = "PRESERVED: <path> …"
 #   --print-path        stdout = the resolved target path
 #
-# Path resolution goes ONLY through the shipped resolver
-# core/deploy/lib-instance-path.sh :: pmo_instance_path() (ADR-032 / ADR-017); the
-# version-less branch goes ONLY through the version-grammar SSOT. No instance-path
-# literal is inlined anywhere in this file — self-test T10 asserts exactly that.
+# Path resolution goes ONLY through the shipped resolver core/deploy/lib-instance-path.sh
+# :: pmo_working_state_path, member registers (ADR-231 D5; with the class-home switch off
+# its arm is $(pmo_instance_path)/releases/registers); the version-less branch goes ONLY
+# through the version-grammar SSOT. No instance-path literal is inlined here — T10 asserts it.
 #
 # Cutover: Phase A7.2 applies to releases entering Stage 13 strictly AFTER this
 # tool's introducing-release merge SHA; the introducing release is exempt. This
@@ -67,7 +67,7 @@
 # Exit codes:
 #   0 = success (includes: rendered to stdout; written; PRESERVED-existing;
 #       instance absent under a non---apply mode; N/A triple)
-#   1 = invalid args / template missing / lib-instance-path.sh missing
+#   1 = invalid args / template missing / lib-instance-path.sh missing or refusing the register path
 #   2 = malformed source (the template is missing a required anchor, or a triple
 #       payload cannot be parsed) — source-integrity violation; escalate
 
@@ -89,10 +89,6 @@ INSTANCE_LIB="$REPO_ROOT/core/deploy/lib-instance-path.sh"
 VERSION_LIB="$REPO_ROOT/release/tools/version-grammar.sh"
 TEMPLATE="$REPO_ROOT/release/references/templates/release-learnings-register-template.md"
 SYNTH_TOOL="$SCRIPT_DIR/synthesize-release-learnings.sh"
-
-# The kind-per-subdir leaf under the instance release-corpus root. Third sibling of
-# ADR-032's `{plans,notes}` bootstrap.
-REGISTER_SUBDIR="releases/registers"
 
 # The synthesizer's OWN no-learning sentinel (synthesize-release-learnings.sh). Kept
 # byte-identical so a reader cannot tell a degraded render from a genuine N/A triple.
@@ -168,9 +164,13 @@ source "$VERSION_LIB" ""
 # contract names a copied-inline regex a divergence defect).
 is_version_less() { ! version_canonical "$VERSION"; }
 
+# The register directory is the resolver's `registers` member (the no-argument form),
+# with this checkout named as --repo. Captured, then checked: the function returns 1
+# on a refusal, and each caller below checks that status at its own assignment —
+# `exit` inside $(…) would end only the subshell.
 resolve_target_path() {
   local dir
-  dir="$(pmo_instance_path)/$REGISTER_SUBDIR"
+  dir="$(pmo_working_state_path registers --repo "$REPO_ROOT")" || return 1
   if is_version_less; then dir="$dir/_unversioned"; fi
   printf '%s/%s_RELEASE_LEARNINGS_REGISTER.md\n' "$dir" "$VERSION"
 }
@@ -442,6 +442,10 @@ if [[ "$SELF_TEST" == "true" ]]; then
   SELF="${BASH_SOURCE[0]}"
   TMP="$(/usr/bin/mktemp -d)"
   trap '/bin/rm -rf "$TMP"' EXIT
+  # An EMPTY config root for the T7-T9 invocations: the class-home switch reads off
+  # there whatever the live operator config lists, so those arms can never resolve a
+  # governed home (a live designated checkout's local-state/registers/) and write it.
+  /bin/mkdir -p "$TMP/empty-cfg"
 
   T_PASS=0
   T_FAIL=0
@@ -695,7 +699,7 @@ print(bad)' "$RENDER_PIPE")" "0"
   # ── T7 — --print-path resolves without touching the instance root ───────
   ABSENT="$TMP/absent-instance"
   set +e
-  T7_OUT="$(PMO_INSTANCE_PATH="$ABSENT" /bin/bash "$SELF" v0.00 --print-path 2>/dev/null)"
+  T7_OUT="$(PMO_PLATFORM_CONFIG_ROOT="$TMP/empty-cfg" PMO_INSTANCE_PATH="$ABSENT" /bin/bash "$SELF" v0.00 --print-path 2>/dev/null)"
   T7_RC=$?
   set -e
   _eq "T7a --print-path exits 0 against an absent instance" "$T7_RC" "0"
@@ -705,12 +709,12 @@ print(bad)' "$RENDER_PIPE")" "0"
 
   # ── T8 — a version-less key routes under _unversioned/ ──────────────────
   set +e
-  T8_OUT="$(PMO_INSTANCE_PATH="$ABSENT" /bin/bash "$SELF" not-a-version --print-path 2>/dev/null)"
+  T8_OUT="$(PMO_PLATFORM_CONFIG_ROOT="$TMP/empty-cfg" PMO_INSTANCE_PATH="$ABSENT" /bin/bash "$SELF" not-a-version --print-path 2>/dev/null)"
   set -e
   _eq "T8a version-less key routes under _unversioned/" \
       "$T8_OUT" "$ABSENT/releases/registers/_unversioned/not-a-version_RELEASE_LEARNINGS_REGISTER.md"
   set +e
-  T8_CANON="$(PMO_INSTANCE_PATH="$ABSENT" /bin/bash "$SELF" v1.02.3 --print-path 2>/dev/null)"
+  T8_CANON="$(PMO_PLATFORM_CONFIG_ROOT="$TMP/empty-cfg" PMO_INSTANCE_PATH="$ABSENT" /bin/bash "$SELF" v1.02.3 --print-path 2>/dev/null)"
   set -e
   _eq "T8b a canonical three-component key does NOT route under _unversioned/" \
       "$T8_CANON" "$ABSENT/releases/registers/v1.02.3_RELEASE_LEARNINGS_REGISTER.md"
@@ -718,7 +722,7 @@ print(bad)' "$RENDER_PIPE")" "0"
   # ── T9 — --apply writes, PRESERVES on re-run, overwrites only on --force ─
   INST="$TMP/inst"
   set +e
-  T9_OUT1="$(PMO_INSTANCE_PATH="$INST" /bin/bash "$SELF" v0.00 --triple-file "$FX_A" --close-date 2026-01-15 --apply 2>/dev/null)"
+  T9_OUT1="$(PMO_PLATFORM_CONFIG_ROOT="$TMP/empty-cfg" PMO_INSTANCE_PATH="$INST" /bin/bash "$SELF" v0.00 --triple-file "$FX_A" --close-date 2026-01-15 --apply 2>/dev/null)"
   T9_RC1=$?
   set -e
   T9_TARGET="$INST/releases/registers/v0.00_RELEASE_LEARNINGS_REGISTER.md"
@@ -728,7 +732,7 @@ print(bad)' "$RENDER_PIPE")" "0"
   /bin/cp "$T9_TARGET" "$TMP/first-write.md"
 
   set +e
-  T9_OUT2="$(PMO_INSTANCE_PATH="$INST" /bin/bash "$SELF" v0.00 --triple-file "$FX_A" --close-date 2099-12-31 --apply 2>"$TMP/t9.err")"
+  T9_OUT2="$(PMO_PLATFORM_CONFIG_ROOT="$TMP/empty-cfg" PMO_INSTANCE_PATH="$INST" /bin/bash "$SELF" v0.00 --triple-file "$FX_A" --close-date 2099-12-31 --apply 2>"$TMP/t9.err")"
   T9_RC2=$?
   set -e
   _eq "T9d re-run over an existing register exits 0 (a resumed close stays alive)" "$T9_RC2" "0"
@@ -738,7 +742,7 @@ print(bad)' "$RENDER_PIPE")" "0"
   if /usr/bin/cmp -s "$T9_TARGET" "$TMP/first-write.md"; then _ok "T9g re-run left the authored register byte-identical"; else _bad "T9g re-run clobbered the register"; fi
 
   set +e
-  PMO_INSTANCE_PATH="$INST" /bin/bash "$SELF" v0.00 --triple-file "$FX_A" --close-date 2099-12-31 --apply --force >/dev/null 2>&1
+  PMO_PLATFORM_CONFIG_ROOT="$TMP/empty-cfg" PMO_INSTANCE_PATH="$INST" /bin/bash "$SELF" v0.00 --triple-file "$FX_A" --close-date 2099-12-31 --apply --force >/dev/null 2>&1
   T9_RC3=$?
   set -e
   _eq "T9h --force exits 0" "$T9_RC3" "0"
@@ -875,7 +879,7 @@ fi
 # template. Deliberately the first exit after validation: a fresh clone or a CI
 # runner must be able to ask for the path with zero filesystem effect.
 if [[ "$PRINT_PATH" == "true" ]]; then
-  resolve_target_path
+  resolve_target_path || die "register path unresolvable — core/deploy/lib-instance-path.sh refused member registers"
   exit 0
 fi
 
@@ -897,7 +901,7 @@ resolve_triple
 RENDERED="$RENDER_TMP/register.md"
 render_register "$RENDERED" || die "template render failed — a required anchor is missing or the template is unreadable" 2
 
-TARGET="$(resolve_target_path)"
+TARGET="$(resolve_target_path)" || die "register path unresolvable — core/deploy/lib-instance-path.sh refused member registers"
 
 # ─── Emit ────────────────────────────────────────────────────────────────────
 
