@@ -283,7 +283,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.02 | organization-boundary-founded | #9280, #9281, #9282 | #9331 | `c3ae8aa2aa9fc2bf88df02a2b61771ce2e10a22a` | `v6.02` | VERIFIED | 2026-12-01 |
 | v6.03 | organization-data-adopts-safely | #9283, #9284, #9285 | #9385 | `d4d3a5ff0307664ac0a111af2237613be4bd4b4e` | `v6.03` | VERIFIED | 2026-12-04 |
 | v6.04 | worktree-sessions-reach-in-repo-homes | #8019, #7503, #7929 | #9258 | `e31cdd9ea6668e7834be7938a88be00819511883` | `v6.04` | VERIFIED | 2026-12-04 |
-| v6.05 | in-repo-home-is-guarded | #8022, #8023, #8024 | #9259 | `15d2dcc790f36db9ceb9cc66854c0fa2b2d8cd55` | `v6.05` | DEPLOYED | 2026-12-05 |
+| v6.05 | in-repo-home-is-guarded | #8022, #8023, #8024 | #9259 | `15d2dcc790f36db9ceb9cc66854c0fa2b2d8cd55` | `v6.05` | VERIFIED | 2026-12-05 |
 
 #### Deployment Log v6.05
 **Files deployed:** **The merge, the version claim with its plan stamp, the registration of the release's new required check, the release-stamped deploy of one skill, its package and the rules mirror, and the plan's full-update activation are complete.** Each was read back. Nothing is owed by this deploy; one operator-side confirmation is named in item 4. Paths are repository-relative.
@@ -345,7 +345,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** 127h22m — (T_GO=2026-11-30T01:11:23Z; T_DEPLOY=2026-12-05T08:34:21Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.05` read with this row in place.
+**Velocity:** planned 10 pts / delivered 10 pts (1.00); files-changed 53; allocation 0/10/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the required-check registration, the version claim, the plan stamp, the release-stamped deploy of one skill, its package and the rules mirror, and both manifest rows through the full update are complete and read back; the operator-side `validate-install` A11 run is a confirmation of a predicate already read (item 4).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 19/19 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.05
+
+**Synthesized at:** 2026-12-05T20:36:47Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.05`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-05T16:16:23Z`
+
+**Surprise:** the Stage-12 deploy carries no hooks, allowlist or leak-risk pass, so both manifest rows needed a full update
+**Would-change:** at Stage 4 name each manifest row carrier and check its verification runs under the agent guard
+**Watch-for:** a macOS job timing out on a slow runner with no test failing
 
 #### Deployment Log v6.04
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One hook-bundle refresh is outside this deploy and is owed (item 4). Paths are repository-relative.
