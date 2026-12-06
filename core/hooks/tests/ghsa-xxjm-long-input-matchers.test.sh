@@ -28,7 +28,7 @@
 # plus one warn-mode arm pinning the degrade posture (ADR-078 D2, mode-coupled), two body-file
 # arms: one needle-bearing line past the pipe's capacity, read from a file rather than the command,
 # and a private-branch arm: the same line, another organization's entry, at a bound private
-# destination, under enforce and under warn.
+# destination. That arm runs once under enforce and once under warn, so it adds two named results.
 #
 # WHY THE NO-TEMP ARMS USE THE LONG FORM. bash 3.2 backs every here-string with a temp file; bash
 # 5.1 and later back one smaller than the pipe buffer with a pipe and fall back to a temp file
