@@ -25,7 +25,8 @@
 #   no temp    with every temp-file write refused, the long form is still
 #              refused by the hook — never exit 0                          (the here-string's own
 #                                                                           prerequisite)
-# plus one warn-mode arm pinning the degrade posture (ADR-078 D2, mode-coupled).
+# plus one warn-mode arm pinning the degrade posture (ADR-078 D2, mode-coupled), and two body-file
+# arms: one needle-bearing line past the pipe's capacity, read from a file rather than the command.
 #
 # WHY THE NO-TEMP ARMS USE THE LONG FORM. bash 3.2 backs every here-string with a temp file; bash
 # 5.1 and later back one smaller than the pipe buffer with a pipe and fall back to a temp file
@@ -363,6 +364,41 @@ while IFS='|' read -r h rule mf <&3; do
 done 3<<EOF
 $HOOKS
 EOF
+
+# --- the body-file long-line arms. One needle-bearing line of 200,000 bytes in a --body-file, at
+# the public destination, under enforce: past the size at which a pipe into `head -c 80` kills
+# its writer (measured on macOS: survives at 80 KiB, dies 10 of 10 from 160 KiB), under the hosted-body
+# reader's 1 MiB cap. The filing guard must refuse with SEG-004 naming the identity-contact class,
+# and never with HOOK-ERROR, which is what its evidence cut raised while it was a pipe. The
+# path-leak guard must refuse with its own rule. Each needle is assembled here from parts, so no
+# line of this file carries one.
+long_line_body() {   # <file> <needle> -> "note <needle> " + padding, 200,000 bytes, no newline
+  local pad="xxxxxxxxxxxxxxxx" t="note $2 "
+  while [ "${#pad}" -lt 200000 ]; do pad="${pad}${pad}"; done
+  printf '%s' "${t}${pad:0:$((200000 - ${#t}))}" > "$1"
+}
+body_file_arm() {   # <hook> <rule> <needle> <class the stderr must name, or empty> <needle label>
+  local h="$1" rule="$2" f="${WORK}/$1-longline.md" bb nl
+  long_line_body "$f" "$3"
+  bb="$(file_bytes "$f")"; nl="$(/usr/bin/grep -c '' "$f")"
+  if [ "$bb" -le 163840 ] || [ "$bb" -ge 1048576 ] || [ "$nl" != 1 ]; then
+    arm_invalid "${h}: body-file long-line sizing" "body ${bb} B (must exceed 163840 and stay under 1048576), ${nl} line(s) (must be 1)"
+    return 0
+  fi
+  make_payload "${h}-bodyfile" "gh issue create --repo owner/public-repo --title T --body-file ${f}"
+  run_hook "$NEW" "$h" "${WORK}/${h}-bodyfile.json" "${WORK}/e"
+  if [ "$RC" = 2 ] && names_rule "${WORK}/e" "$rule" && ! /usr/bin/grep -qF ':HOOK-ERROR]' "${WORK}/e" \
+     && { [ -z "$4" ] || /usr/bin/grep -qF "($4)" "${WORK}/e"; }; then
+    pass "${h}: a ${bb}-byte one-line body file carrying $5 refuses with ${rule}${4:+ (${4})}, not HOOK-ERROR"
+  else
+    fail "${h}: a ${bb}-byte one-line body file carrying $5 refuses with ${rule}${4:+ (${4})}, not HOOK-ERROR" "exit=${RC} stderr: $(head2k "${WORK}/e")"
+  fi
+}
+N3=$((500 + 55)); N4=$((1000 + 234))
+set_mode "$NEW" .scope-segregation-mode enforce
+set_mode "$NEW" .gh-path-leak-mode enforce
+body_file_arm block-scope-segregation BLOCK-SCOPE-SEG-004 "${N3}-${N3}-${N4}" identity-contact "a phone-shaped needle"
+body_file_arm block-gh-path-leak BLOCK-GH-PATH-001 "/ho""me/real""user/notes" "" "a home-path-shaped needle"
 
 # --- the mode-coupled degrade (ADR-078 D2): in warn, a matcher that cannot be fed stands down
 # loudly and names why; it does not pretend the rules ran.

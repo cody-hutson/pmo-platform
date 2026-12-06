@@ -953,7 +953,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     HIT_LINE="$line"; HIT_CLASS="operator-path"; break
   fi
   # (b) phone / personal-email (inline generic patterns)
-  if "$PRINTF" '%s' "$line" | "$GREP" -qE "${RE_PHONE}|${RE_PMAIL}"; then
+  if "$GREP" -qE -- "${RE_PHONE}|${RE_PMAIL}" <<< "$line"; then
     HIT_LINE="$line"; HIT_CLASS="identity-contact"; break
   fi
   # (c) coworker / org / client-project localized needles (fixed-string, case-insens.)
@@ -965,7 +965,7 @@ $CONTENT
 EOF
 
 if [ -n "$HIT_LINE" ]; then
-  EVIDENCE="$("$PRINTF" '%s' "$HIT_LINE" | "$SED" 's/^[[:space:]]*//' | "$HEAD" -c 80)"
+  EVIDENCE="$(evidence_of "$HIT_LINE")"
   # CD-2 — high-confidence identity/private needle → scope:public : ALWAYS block.
   always_block "BLOCK-SCOPE-SEG-004" \
     "private/PII-marked content (${HIT_CLASS}) bound for a scope:public destination ('${DEST_ID}') — public and private work must not cross-contaminate. Tool: ${TOOL_NAME}." \
