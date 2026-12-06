@@ -1303,7 +1303,7 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
 - **F-14.** The exemption row credits `97b8d5d53` to F4's #9288 Pass 3 fixes, as this section lists it. DEV-85 carried the same attribution and is reworded to match. At `d705014ce` the plan named sub-wave C on 7 lines, those two among them. Besides this bullet, 4 lines still name it, and each refers to sub-wave C's own work or the plan commit it shares.
 - **Plan commit:** the commit that adds this block, rewords the exemption row and DEV-85 (F-14), and annotates the File Change Matrix's suite row.
 - **The fixed list (D-S7-9288-P4-3).**
-  - **The call sites.** `git grep -nF "_r1_against_keys"` on the resolver lists the definition at line 613 and calls at lines 561, 586, 589 and 594. The file-list form of the same search finds no other file in the tree naming it. A walk of the resolver's syntax tree finds the same four calls and no other reference to the name. Control: the same walk finds 9 calls to `owner_key_disposition`, and the file-list search finds that name in 7 files. Pass 3's sweep (D-S7-9288-P3-2) checked one other site, line 561; line 594 is the one it missed (F-11).
+  - **The call sites.** `git grep -nF "_r1_against_keys"` on the resolver lists the definition at line 613 and calls at lines 561, 586, 589 and 594. The file-list form of the same search (`git grep -lF`) finds two files at this commit: the resolver, and this plan, whose fixed list names the helper. No code file besides the resolver names it. At `03b4a6496`, before this block existed, it found the resolver alone (D-S7-9288-P5-2, Pass 5's Informational 1). A walk of the resolver's syntax tree finds the same four calls and no other reference to the name. Control: the same walk finds 9 calls to `owner_key_disposition`, and the file-list search finds that name in 7 files. Pass 3's sweep (D-S7-9288-P3-2) checked one other site, line 561; line 594 is the one it missed (F-11).
   - **A half is dropped** at one call by passing no payload (`None` for `pay`) or an empty destination (`{}` for `dest_scalars`). Each cell names the mutant and the check that kills it, verbatim from the suite's failure output.
 
 | Site | Branch | Destination half: mutant · arm: check | Payload half: mutant · arm: check |
@@ -1351,16 +1351,32 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
 
 - **A6F reads 31 on the new suite**: the new both-keys check and S3 fail beside the first check, in two arms.
 - **Checks** (#9288, at `03b4a6496`): resolver suite 33/33; `--self-test` OK over 12 arms. Control: the mutant table above.
-- **Closing checks** (F4 at the local head, each with its control):
-  - Gate replica, by § F3's split method, over `e7856689e` to the tree with this file's edits in place: TOTAL=0 over 61 files, 8 carrying the override marker. Control: `e7856689e...781d5ac34` reads TOTAL=10.
-  - The memory-entry shape pattern matches 0 of the 24 lines the Pass 3 suite commit adds, 0 of the 52 lines the Pass 4 suite commit adds, 0 of the 41 lines sub-wave C's code commits add and 0 of the lines the Pass 4 plan commit adds. Control: a planted line of that shape matches.
+- **#9288 Pass 5.** #9434's Pass 5 at `c7672f07a` (7449680458), graded against the fixed list, reads PASS: all six items hold.
+  - Each of the 9 site-and-half mutants, UX among them, and H1 to H4 fails the `c7672f07a` suite through exactly the checks the fixed-list table names, and through no other.
+  - Each of the seven new kills survives the `d705014ce` suite, and the 13-mutant regression set stays KILLED.
+  - F-11, F-12 and F-13 are closed and verified. F-14 is outside the list and is not re-graded.
+  - Three Informational notes set no verdict.
+- **The hub's routing (7449695537):**
+  - D-S7-9288-P5-1 accepts the PASS. #9288's Dev Testing loop is complete after five passes, the fourth and fifth authorized by the operator, with 3, 1, 1, 3 and 0 open actionable findings per pass. #9434 stays open until four things: the push; the hub's byte-identity check of the resolver, the suite and this section between `c7672f07a` and the pushed head; the final-head CI; and #9436's final-head delta pass (D-S7-F4-8).
+  - D-S7-9288-P5-2 fixes Informational 1 at this push-time plan commit: the call-site sentence in the fixed list above now states what the search finds at this commit.
+  - D-S7-9288-P5-3 covers Informational 3: Dev Testing ran no hook harness at any F4 head. The required Hook test harness jobs (macOS and Linux) and #9436's pass, both at the final head, cover it.
+  - D-S7-F4-12 sends the push now. The regression run's gating step at `7a81af7dd` has a verdict, F4's fixes are built and verified by the hub (D-S7-9288-P4-4), and Pass 5 has passed.
+- **CI at `7a81af7dd`** (the hub's read): the Install/onboarding/update regression suite (macOS) passed in job 145845635069, both gating steps and both precision probes. It is that required job's first full pass at any head of this release, and that head is not the final head.
+- **Main merge (D-S7-F4-12; S7-I04).**
+  - `git ls-remote` read the remote release branch at `7a81af7dd` and `main` at `0778adaa5`, the seven commits of the v6.05 Stage 13 close-out past `e7856689e`.
+  - Those commits touch 9 files, none of them among the 80 the release diff touches: `comm -12` over the two sorted lists is empty. Its control, the release list against itself, gives 80.
+  - The merge is `1a3c1885e`: `--no-ff`, made by the ort strategy with no conflict, signed, with one trailer. It leaves the resolver, the suite and this file byte-identical; control: it changes `.version`.
+- **Pre-push checks** (F4 at the local head, over the whole branch with `main` merged and this file's edits in place, each with its control):
+  - Gate replica, by § F3's split method, over `e7856689e` to the tree: TOTAL=0 over 69 files, 10 carrying the override marker, the merged close-out's files included. Over `0778adaa5`, the merge base after the merge: TOTAL=0 over 61 files, 8 carrying the marker. Control: `e7856689e...781d5ac34` reads TOTAL=10.
+  - The memory-entry shape pattern matches 0 of the 24 lines the Pass 3 suite commit adds, 0 of the 52 lines the Pass 4 suite commit adds, 0 of the 41 lines sub-wave C's code commits add, and 0 of the lines the Pass 4 plan commit and this plan commit add. Control: a planted line of that shape matches.
+  - On this file, a name scan reads 0. A home-path scan finds one line, a placeholder path with a `<name>` segment describing an earlier control, present since before F4, and no real path. Control: a planted name and a planted home path each match.
   - `path-leak-patterns.sh --scan-file` exits 0 on the code commits' added lines and on this file (control: a planted home-folder path exits 1), and `check-doc-links.py --require-targets` reads 0 findings on this file (control: a planted broken link is reported).
-  - The commit arm of the close-keyword check reads CLEAN.
+  - `verify-release-plan.sh` reads 0 FAIL, and the commit arm of the close-keyword check reads CLEAN.
 - **Carried to the Stage 9 briefing (the hub, 7447783008 and 7448008747).** Three items, each with a Stage 13 follow-up recommended and nothing filed now:
   - **The 13 other hooks' multi-line JSON writers.** The 13 other hooks under `core/hooks/` carry 39 `"$JQ" -n` writers. Each was read whole: each appends to its bypass, warn or block log and carries no `-c`, so their rows span several lines too. Control: the same search finds the guard's 3 writers at `2b53e9c5b` and none after F-03, and a sibling writer that carries `-c` is set apart. Fixing those hooks is outside this milestone.
   - **The unpinned `-c` on the guard's block and bypass writers.** No test pins it: F-01 counts warn-log lines only.
   - **Invalid JSON from `verify-release-plan.sh --format=json`** (#8332's F-04, D-S7-8332-4). A plan cell that carries a `"` lands unescaped; in this plan it is the #9287 AC-2 expected cell. The table format is unaffected, and the tool is outside this release's diff.
-- **Push held (D-S7-F4-6, 7447942036).** F4's fourteen commits, the plan commit that records #9288's Pass 4 fixes included, are on the local release branch, 14 ahead of the remote one at `7a81af7dd`. The push goes out once the regression run's first gating step at `7a81af7dd` and both targeted re-reviews have reported, and after #9288's Pass 5 at the new local head has graded the fixed list (D-S7-9288-P4-3). CI at `7a81af7dd` keeps running and reports on the code F4 leaves unchanged. Push read-back: PUSH-PENDING.
+- **Push (D-S7-F4-12; held until then by D-S7-F4-6, 7447942036).** One push without force carries F4's sixteen commits on top of the remote release branch at `7a81af7dd`: the fourteen built and graded, the main merge `1a3c1885e`, and this plan commit. Through the merge it also carries `main`'s seven close-out commits, 23 commits in all. This plan commit is the pushed head. A commit cannot name its own hash, so the remote read-back, `git ls-remote` against the local head, is in F4's output comment on #9434, with a pointer on #9437.
 
 ## Change Description
 
