@@ -534,7 +534,7 @@ case "$TOOL_NAME" in
     ;;
 esac
 
-CONTENT_STRIPPED="$("$PRINTF" '%s' "$CONTENT" | "$TR" -d '[:space:]' || true)"
+CONTENT_STRIPPED="$("$TR" -d '[:space:]' <<< "$CONTENT" || true)"
 
 # --- Allowlist exemption (fixed-string, whole-line): a known-safe content line the
 # operator has registered as a false-positive escape. ---
