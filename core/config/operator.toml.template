@@ -328,13 +328,25 @@ corpus_home = "tracked"
 #
 # Fields (per destination):
 #   id         — stable identifier (matches the subtable key trackers.<id>).
-#   platform   — github-issues | github-projects | jira | linear | asana | azure-boards
+#   platform   — github-issues | github-projects | jira | linear | asana | azure-boards;
+#                this value is also the tracker's connector id, checked against its
+#                organization's `policy.allowed_connector_ids`.
 #   identifier — the destination's concrete address (operator-instance value):
 #                repo "owner/name" (github) | project key (jira) | board/team id.
 #   scope      — public | private  (destination sensitivity). A `scope: public`
 #                destination is content-scanned by the scope-segregation guardrail
 #                (core/hooks/block-scope-segregation.sh); private/PII-marked content
-#                filed to it is refused. `scope: private` permits PII.
+#                filed to it is refused. `scope: private` permits the operator's own
+#                PII; when the tracker binds an organization and two or more
+#                organizations exist, another organization's entries are still checked.
+#   organization — the organization_id of the Organization record this tracker belongs
+#                to (docs/organizations.md). Optional with one organization or none.
+#                With two or more, the guardrail refuses another organization's
+#                entries at this tracker, and treats an unbound private tracker as one
+#                whose organization cannot be placed. deploy.sh --check (Check 85)
+#                reports the binding against the organization's policy. Keep it in
+#                this gitignored file only: an organization id can name a real company.
+#                A trailing `# comment` on any tracker line is allowed.
 #
 # FAIL-CLOSED ROUTING (CD-1): once ANY [trackers.*] is declared, a private-scope
 # project with an unset PROJECT.md `work_tracker:` MUST NOT fall through to a
@@ -347,6 +359,7 @@ corpus_home = "tracked"
 # platform   = "jira"
 # identifier = "PROJ"          # your private Jira project key
 # scope      = "private"
+# organization = "org-a"       # the Organization record this tracker belongs to
 #
 # [trackers.personal]
 # id         = "personal"

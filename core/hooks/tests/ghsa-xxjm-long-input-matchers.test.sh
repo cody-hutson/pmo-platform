@@ -25,7 +25,10 @@
 #   no temp    with every temp-file write refused, the long form is still
 #              refused by the hook — never exit 0                          (the here-string's own
 #                                                                           prerequisite)
-# plus one warn-mode arm pinning the degrade posture (ADR-078 D2, mode-coupled).
+# plus one warn-mode arm pinning the degrade posture (ADR-078 D2, mode-coupled), two body-file
+# arms: one needle-bearing line past the pipe's capacity, read from a file rather than the command,
+# and a private-branch arm: the same line, another organization's entry, at a bound private
+# destination. That arm runs once under enforce and once under warn, so it adds two named results.
 #
 # WHY THE NO-TEMP ARMS USE THE LONG FORM. bash 3.2 backs every here-string with a temp file; bash
 # 5.1 and later back one smaller than the pipe buffer with a pipe and fall back to a temp file
@@ -164,6 +167,9 @@ build_layout() {   # <dest>
     'platform = "jira"' 'identifier = "PROJ"' 'scope = "private"' '[trackers.personal]' 'id = "personal"' \
     'platform = "github-issues"' 'identifier = "owner/public-repo"' 'scope = "public"' \
     > "$1/.config/pmo-platform/operator.toml"
+  # The same fixture at the root run_hook passes as PMO_PLATFORM_CONFIG_ROOT. The tracker parser
+  # reads that root ahead of HOME, so without this copy it finds no trackers and the hook allows.
+  /bin/cp "$1/.config/pmo-platform/operator.toml" "$1/.cfg/operator.toml" || return 1
   /usr/bin/printf 'AcmeCorp\nAcme Cutover\n' > "$1/needles.txt"
   /usr/bin/printf '# test allowlist\n# ---\n\n' > "$1/.claude/scope-segregation-allowlist.txt"
   return 0
@@ -360,6 +366,100 @@ while IFS='|' read -r h rule mf <&3; do
 done 3<<EOF
 $HOOKS
 EOF
+
+# --- the body-file long-line arms. One needle-bearing line of 200,000 bytes in a --body-file, at
+# the public destination, under enforce: past the size at which a pipe into `head -c 80` kills
+# its writer (measured on macOS: survives at 80 KiB, dies 10 of 10 from 160 KiB), under the hosted-body
+# reader's 1 MiB cap. The filing guard must refuse with SEG-004 naming the identity-contact class,
+# and never with HOOK-ERROR, which is what its evidence cut raised while it was a pipe. The
+# path-leak guard must refuse with its own rule. Each needle is assembled here from parts, so no
+# line of this file carries one.
+long_line_body() {   # <file> <needle> -> "note <needle> " + padding, 200,000 bytes, no newline
+  local pad="xxxxxxxxxxxxxxxx" t="note $2 "
+  while [ "${#pad}" -lt 200000 ]; do pad="${pad}${pad}"; done
+  printf '%s' "${t}${pad:0:$((200000 - ${#t}))}" > "$1"
+}
+body_file_arm() {   # <hook> <rule> <needle> <class the stderr must name, or empty> <needle label>
+  local h="$1" rule="$2" f="${WORK}/$1-longline.md" bb nl
+  long_line_body "$f" "$3"
+  bb="$(file_bytes "$f")"; nl="$(/usr/bin/grep -c '' "$f")"
+  if [ "$bb" -le 163840 ] || [ "$bb" -ge 1048576 ] || [ "$nl" != 1 ]; then
+    arm_invalid "${h}: body-file long-line sizing" "body ${bb} B (must exceed 163840 and stay under 1048576), ${nl} line(s) (must be 1)"
+    return 0
+  fi
+  make_payload "${h}-bodyfile" "gh issue create --repo owner/public-repo --title T --body-file ${f}"
+  run_hook "$NEW" "$h" "${WORK}/${h}-bodyfile.json" "${WORK}/e"
+  if [ "$RC" = 2 ] && names_rule "${WORK}/e" "$rule" && ! /usr/bin/grep -qF ':HOOK-ERROR]' "${WORK}/e" \
+     && { [ -z "$4" ] || /usr/bin/grep -qF "($4)" "${WORK}/e"; }; then
+    pass "${h}: a ${bb}-byte one-line body file carrying $5 refuses with ${rule}${4:+ (${4})}, not HOOK-ERROR"
+  else
+    fail "${h}: a ${bb}-byte one-line body file carrying $5 refuses with ${rule}${4:+ (${4})}, not HOOK-ERROR" "exit=${RC} stderr: $(head2k "${WORK}/e")"
+  fi
+}
+N3=$((500 + 55)); N4=$((1000 + 234))
+set_mode "$NEW" .scope-segregation-mode enforce
+set_mode "$NEW" .gh-path-leak-mode enforce
+body_file_arm block-scope-segregation BLOCK-SCOPE-SEG-004 "${N3}-${N3}-${N4}" identity-contact "a phone-shaped needle"
+body_file_arm block-gh-path-leak BLOCK-GH-PATH-001 "/ho""me/real""user/notes" "" "a home-path-shaped needle"
+
+# --- the private-branch long-line arm. The same 200,000-byte one-line body, carrying another
+# organization's synthetic entry, posted by --body-file to a scope:private destination bound to
+# org-a, with org-a and org-b on record. The filing guard's organization scan must refuse with
+# SEG-005, which is always enforced, under enforce and under warn, and never with HOOK-ERROR. The
+# scan returned its matched line by handing it to printf as one argument, which fails on Linux
+# above the per-argument cap (MAX_ARG_STRLEN); macOS has no such cap, so CI's Linux job is this
+# arm's sensitivity arm. The fixtures are block-scope-segregation.test.sh's SEG-005 ones, in a
+# layout copy of their own, with the workspace root pinned to that copy so the guard reads only
+# its Organization records. Ids and entries are assembled here from parts.
+X5_A="org""-a"; X5_B="org""-b"
+X5_OWN="OrgA"" Own Entry"; X5_HIGH="Example"" Client"
+PRIV="${WORK}/priv"
+priv_layout() {   # build_layout, plus two Organization records, a bound private tracker and the tagged list
+  local o
+  build_layout "$PRIV" || return 1
+  /bin/mkdir -p "${PRIV}/projects/_config" || return 1
+  for o in "$X5_A" "$X5_B"; do
+    /usr/bin/printf -- '---\nentity_type: Organization\norganization_id: %s\nlifecycle_state: active\norganization_name: "Organization %s"\n---\n# %s\n' \
+      "$o" "$o" "$o" > "${PRIV}/projects/_config/organization-${o}.md" || return 1
+  done
+  { /usr/bin/printf '[identity]\noperator_name = "Test Operator"\n'
+    /usr/bin/printf '[trackers.mine]\nplatform = "github-issues"\nidentifier = "owner/private-repo"\nscope = "private"\norganization = "%s"\n' "$X5_A"
+    /usr/bin/printf '[trackers.pub]\nplatform = "github-issues"\nidentifier = "owner/public-repo"\nscope = "public"\n'
+  } > "${PRIV}/.cfg/operator.toml" || return 1
+  /bin/cp "${PRIV}/.cfg/operator.toml" "${PRIV}/.config/pmo-platform/operator.toml" || return 1
+  { /usr/bin/printf '# protection: organization=%s confidence=high\n%s\n' "$X5_A" "$X5_OWN"
+    /usr/bin/printf '# protection: organization=%s confidence=high\n%s\n' "$X5_B" "$X5_HIGH"
+  } > "${PRIV}/needles.txt"
+}
+run_hook_ws() {   # run_hook, with the workspace root pinned to the layout copy
+  local L="$1" h="$2" p="$3" e="$4"
+  RC=0
+  env CLAUDE_WORKSPACE_ROOT="$L" PMO_SCOPE_GUARD_ROOT=/ PMO_PLATFORM_CONFIG_ROOT="${L}/.cfg" LC_ALL="$LOC" \
+      HOME="$(hook_home "$L" "$h")" PMO_LOCALIZED_NEEDLES="$(hook_needles "$L" "$h")" \
+      /bin/bash "${L}/.claude/hooks/${h}.sh" < "$p" > /dev/null 2> "$e" || RC=$?
+}
+if ! priv_layout; then
+  arm_invalid "block-scope-segregation: private-branch long-line fixtures" "could not build the organization layout copy under ${PRIV}"
+else
+  x5_f="${WORK}/priv-longline.md"
+  long_line_body "$x5_f" "$X5_HIGH"
+  x5_bb="$(file_bytes "$x5_f")"; x5_nl="$(/usr/bin/grep -c '' "$x5_f")"
+  if [ "$x5_bb" -le 131072 ] || [ "$x5_bb" -ge 1048576 ] || [ "$x5_nl" != 1 ]; then
+    arm_invalid "block-scope-segregation: private-branch long-line sizing" "body ${x5_bb} B (must exceed 131072 and stay under 1048576), ${x5_nl} line(s) (must be 1)"
+  else
+    make_payload priv-bodyfile "gh issue comment 1 --repo owner/private-repo --body-file ${x5_f}"
+    for x5_m in enforce warn; do
+      x5_name="block-scope-segregation (${x5_m}): a ${x5_bb}-byte one-line body file carrying another organization's entry, at a bound private destination, refuses with BLOCK-SCOPE-SEG-005, not HOOK-ERROR"
+      set_mode "$PRIV" .scope-segregation-mode "$x5_m"
+      run_hook_ws "$PRIV" block-scope-segregation "${WORK}/priv-bodyfile.json" "${WORK}/e"
+      if [ "$RC" = 2 ] && names_rule "${WORK}/e" BLOCK-SCOPE-SEG-005 && ! /usr/bin/grep -qF ':HOOK-ERROR]' "${WORK}/e"; then
+        pass "$x5_name"
+      else
+        fail "$x5_name" "exit=${RC} stderr: $(head2k "${WORK}/e")"
+      fi
+    done
+  fi
+fi
 
 # --- the mode-coupled degrade (ADR-078 D2): in warn, a matcher that cannot be fed stands down
 # loudly and names why; it does not pretend the rules ran.

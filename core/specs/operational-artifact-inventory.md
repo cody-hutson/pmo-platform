@@ -262,7 +262,7 @@ hits=[p for p in pop if pat.search(open(p,encoding="utf-8",errors="replace").rea
 print(len(pop),len(hits)); print("\n".join(hits))
 ```
 
-- **Counts when this section was written:** 375 files searched, 25 hits. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 25.
+- **Counts at the last reconciliation:** 380 files searched, 28 hits; when this section was written they were 375 and 25. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 28.
 - **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
 - **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
 - A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.
@@ -281,9 +281,11 @@ print(len(pop),len(hits)); print("\n".join(hits))
 | the scheduled fan-out | none itself; each run it starts reads as its skill does | through a composed skill | listed; owner: `core/standards/agent-handoff-framework.md` § 12, with entry points `core/standards/c2-intake-sweep-path-a.md` § 11, `core/standards/c3-external-sync-path-b.md` § 12 and `operations/skills/weekly-status-rollup/SKILL.md` § Generation Schedule | contract § 8.6 and framework § 12 | listed by design |
 | `core/deploy/tools/compose-portfolio.py` | Portfolio; Person (the § 8.4 walk only) | direct | listed | contract § 8 | search hit |
 | `core/deploy/tools/resolve-run-organization.py` | Organization; Portfolio; Project (entity-field schema § 3.0d) | direct | listed; it implements the rule | contract § 8.6 | search hit |
+| `core/deploy/tools/resolve-path-organization.py` | Organization (`owned_paths`, chain heads); Portfolio and Project (the project chain); the owner key in the destination's and the payload's frontmatter, Person, System, Vendor and `_pmo/` pages included (entity-field schema § 3.0d) | direct, through the composer's binding API | listed; it implements the per-payload rule | ADR-245 Decision item 7, and entity-field schema § 3.0d | search hit |
 | `core/deploy/tools/add-organization.py` | Person; Organization | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
 | `core/deploy/tools/migration-harness.py` | every keyed record | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
-| `core/deploy/extract-roster-needles.sh` | Person (the roster), every organization | direct | listed; a protection read, exempt by ADR-245 Decision item 11 | none | search hit |
+| `core/deploy/generate-protection-needles.py` | Person (the roster's names and hints, and each Person record's `owner_org_id`), every organization; Organization (`protection`) | direct | listed; a protection read, exempt by ADR-245 Decision item 11 | none | search hit |
+| `core/deploy/extract-roster-needles.sh` | none itself: it checks that the roster exists, then runs the generator's `--apply` | through the generator | listed; a protection read, exempt by ADR-245 Decision item 11 | none | search hit |
 | pmo-portfolio-manager | Portfolio; Person | through a composed skill (ppm-agent, weekly-status-rollup) | listed | the composed skills' blocks | composition |
 | pmo-program-manager | Person; Portfolio | through a composed skill (ppm-agent, delivery-engine) | listed | the composed skills' blocks | composition |
 | change-management | Vendor | declared, no read site | listed | none | entity model § 6, Vendor row |
@@ -292,10 +294,11 @@ print(len(pop),len(hits)); print("\n".join(hits))
 
 **Near-misses.** Each of these hits was read, and none reads a shared record:
 
-- `core/deploy/deploy.sh`: the skills mirror map; the configuration reader's portfolio rung, which counts composed `PORTFOLIO.md` files rather than records; and a layout check.
+- `core/deploy/deploy.sh`: the skills mirror map; the configuration reader's portfolio rung, which counts composed `PORTFOLIO.md` files rather than records; a layout check; Check 85's count of Organization records; and the synthetic Organization records that the Check 84 and Check 85 self-tests write. It reads no shared record itself: Check 84 runs the protection generator, and the generator's row covers that read.
 - `core/deploy/lib-instance-path.sh`: resolves the roster's path and reads no record.
 - `core/deploy/lib-leak-risk-modes.sh`: its match is the phrase "people roster" in its list of leak-risk files. It resolves the roster's path only to read and set the file's mode, and never reads the file's contents.
 - `core/hooks/block-external-seam-shape.sh`: its match is the phrase "the destination system records".
+- `core/hooks/block-scope-segregation.sh`: its match is its count of Organization records (an `entity_type:` line under `_config/`). It also reads the generated needle list, and resolves a tracker's organization binding to its chain head through the per-path resolver's `--org`, which reads Organization records only.
 - `core/deploy/tools/stamp-node-frontmatter.py`: guards that exclude `_pmo/` pages.
 - `core/deploy/tools/README.md`: tool documentation.
 - `release/skills/build-reviewer/references/dimension-packs/pmo-platform-dimensions.md` and `release/skills/pmo-skill-refiner/references/pmo-platform-context.md`: they describe the Layer-2 read rules and read nothing themselves.
