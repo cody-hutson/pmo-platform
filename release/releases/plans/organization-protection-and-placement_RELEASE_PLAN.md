@@ -292,7 +292,7 @@ core/deploy/tools/tests/test_migration_harness.py  edit  # CLI arm for a redacte
 core/governance/OPERATIONS.md  edit  # Tier-0 floored: operator-applied, design Change 14 (promoted from EXTRACTOR-STOPS-FEEDING); no spoke edits it
 # ── #8332 hosted-body extraction (W4, before #9289) ──
 core/hooks/block-gh-path-leak.sh  edit  # quoted, variable and --input bodies; judge content, not location
-core/hooks/block-scope-segregation.sh  edit  # the same extraction; the scan loop's match and the SEG-004 evidence cut without a pipe (F4, F-02)
+core/hooks/block-scope-segregation.sh  edit  # the same extraction; the scan loop's match and the SEG-004 evidence cut without a pipe (F4, F-02); line 537, the body's whitespace strip from a here-string (F5)
 core/hooks/tests/block-gh-path-leak.test.sh  edit  # one arm per posting form
 core/hooks/tests/block-scope-segregation.test.sh  edit  # one arm per posting form
 core/hooks/lib/memory-ref-patterns.sh  add  # the memory-entry shape library (pinned at Stage 5)
@@ -308,7 +308,7 @@ core/process-catalog/definitions/controls-register.tsv  edit  # C-061 (rule ID r
 core/process-catalog/views/controls-hook-rule.md  edit  # regenerated
 # ── #9289 tracker binding and connector policy (W5, last) ──
 core/config/operator.toml.template  edit  # [trackers.<id>] organization binding; platform clause names the connector-id set
-core/hooks/block-scope-segregation.sh  edit  # cross-organization scan; exact-first resolution; hoisted extraction; one JSON row per line in its three logs (F4, F-03)
+core/hooks/block-scope-segregation.sh  edit  # cross-organization scan; exact-first resolution; hoisted extraction; one JSON row per line in its three logs (F4, F-03); line 574, the scan's matched line by the builtin printf (F5)
 core/hooks/tests/block-scope-segregation.test.sh  edit  # planted-filing fixture; tagged arms (CIAC-1, CIAC-2); the warn-log row and two-organization drop arms (F4, F-01 and F-02)
 core/rules/bypass-mode-readiness/block-scope-segregation.md  edit
 core/rules/bypass-mode-readiness.md  edit  # regenerated
@@ -332,7 +332,7 @@ core/process-catalog/views/controls-overview.md  edit  # regenerated
 core/hooks/lib/tracker-config.sh  add  # the one tracker-config parser and exact-first destination resolver
 core/schemas/entity-field-schemas.md  edit  # § 3.20 policy row: the connector-id set
 core/standards/depersonalization-spec.md  edit  # § 1.4 first paragraph
-core/hooks/tests/ghsa-xxjm-long-input-matchers.test.sh  edit  # SC-2 (W5b): the operator.toml fixture also at the root the suite passes as PMO_PLATFORM_CONFIG_ROOT; two long-line body-file arms (F4, #8332's F-02)
+core/hooks/tests/ghsa-xxjm-long-input-matchers.test.sh  edit  # SC-2 (W5b): the operator.toml fixture also at the root the suite passes as PMO_PLATFORM_CONFIG_ROOT; two long-line body-file arms (F4, #8332's F-02); the private-branch long-line arm, under enforce and warn (F5)
 core/deploy/tests/test_refresh_hooks.sh  edit  # SC-3 (W5b): the source mirror carries the resolver set and the schema
 core/process-catalog/definitions/pack.json  edit  # SC-4 (W5b): highest_minted_id C-461
 core/process-catalog/engineering-harness/check-workspace-config-surfaces.md  edit  # PF-1, the catalog page that runs Check 85 (e34dfe7dc; recorded at F4, F-05)
@@ -1376,7 +1376,45 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
   - **The 13 other hooks' multi-line JSON writers.** The 13 other hooks under `core/hooks/` carry 39 `"$JQ" -n` writers. Each was read whole: each appends to its bypass, warn or block log and carries no `-c`, so their rows span several lines too. Control: the same search finds the guard's 3 writers at `2b53e9c5b` and none after F-03, and a sibling writer that carries `-c` is set apart. Fixing those hooks is outside this milestone.
   - **The unpinned `-c` on the guard's block and bypass writers.** No test pins it: F-01 counts warn-log lines only.
   - **Invalid JSON from `verify-release-plan.sh --format=json`** (#8332's F-04, D-S7-8332-4). A plan cell that carries a `"` lands unescaped; in this plan it is the #9287 AC-2 expected cell. The table format is unaffected, and the tool is outside this release's diff.
-- **Push (D-S7-F4-12; held until then by D-S7-F4-6, 7447942036).** One push without force carries F4's sixteen commits on top of the remote release branch at `7a81af7dd`: the fourteen built and graded, the main merge `1a3c1885e`, and this plan commit. Through the merge it also carries `main`'s seven close-out commits, 23 commits in all. This plan commit is the pushed head. A commit cannot name its own hash, so the remote read-back, `git ls-remote` against the local head, is in F4's output comment on #9434, with a pointer on #9437.
+- **Push (D-S7-F4-12; held until then by D-S7-F4-6, 7447942036).** One push without force carries F4's sixteen commits on top of the remote release branch at `7a81af7dd`: the fourteen built and graded, the main merge `1a3c1885e`, and this plan commit. Through the merge it also carries `main`'s seven close-out commits, 23 commits in all. This plan commit, `4374f8167`, was the pushed head at F4; F5's plan commit is the new pushed head (§ F5). A commit cannot name its own hash, so the remote read-back, `git ls-remote` against the local head, is in F4's output comment on #9434, with a pointer on #9437.
+
+### F5 (Stage 7 iteration 2, second fix wave)
+
+- **Route:** D-S7-8332-5 (7451403008, on #9436). The Linux hook harness was red at `4374f8167` (job 145916414167), and its one unlisted failure was this release's body-file arm for the filing guard. The decision: line 537 feeds `tr` from a here-string, the form line 956 uses. The wave started from `4374f8167`, the remote release branch, with `origin/main` at `0778adaa5`, which F4 had already merged, so no merge was made. Before its first commit the wave found a second site of the same kind, in #9289's new code, and held. D-S7-8332-6 (7451659929, on #9437) widened F5 to that site, line 574, in the same push, with one new arm.
+- **Commits** (each signed, one trailer): `1b2c3e77e`, line 537 (`fix(scope-guard)` with [ADJUST], #8332); `54c9d5fce`, line 574 and its arm (`fix(scope-guard)` with [ADJUST], #9289); and this plan commit.
+- **Line 537 (#8332).** The guard built the body's whitespace-stripped copy by handing the whole extracted body to `printf` as one argument. Linux caps the size of one argument, so on a large body that step produced nothing and the guard misread the body. The body now reaches `tr` from a here-string, which has no argument cap.
+  - The output is identical: the here-string adds one trailing newline, which is whitespace, and `tr` removes it.
+  - Old and new forms are byte-equal on 22 of 22 runs: 11 inputs under C and under en_US.UTF-8, among them empty, whitespace-only, multi-line and non-ASCII text, an invalid byte and a 200,000-byte line. Empty stays empty, so lines 870 and 912 branch as before. Control: a here-string without `tr` differs by the one newline.
+  - The edit is in place, and the file stays at 989 lines.
+- **Line 574 (#9289).** The organization scan, `scan_content_for`, returned its matched line by handing it to `printf` as one argument: the same kind of defect. It now writes the line with the bash builtin `printf`, which `block-egress.sh` already uses. There is no external program, no argument cap and no temp file.
+  - Its four callers, at lines 813, 817, 853 and 861, read it through the same command substitution as before, so they read the same bytes. Old and new forms, each called the way those callers call it, are byte-equal on 18 of 18 runs: 9 inputs under the two locales, among them backslashes, percent signs, a leading dash, a carriage return, an invalid byte and a 200,000-byte line.
+  - Controls: a `%b` variant differs on the backslash line. Under 900 KB of environment padding on macOS, the old form returns 0 bytes of a 200,020-byte line and the new form returns all of it.
+  - A variable return was considered and not used. It would change all four callers and move the function's body out of its command substitution into the main shell, where `set -e` and the ERR trap would treat its here-document differently (inferred, not run).
+  - The function's comment, lines 565 and 566, now names the builtin. The file stays at 989 lines.
+- **The here-string prerequisite.** On the Bash branch, the filing-verb gate's here-string (line 389) and its check (line 390), which calls `filing_gate_not_evaluated` (lines 359 to 368), run before the filing exit at line 405. So every Bash filing passes them before it reaches line 537 or line 574.
+  - The MCP branch (lines 395 to 403) marks a filing with no here-string. An MCP filing therefore reaches line 537, and line 574 through lines 847, 853, 861 and 888, without that check. This is reported to the hub, and F5 does not widen to it.
+  - At line 537, a here-string bash cannot create leaves the stripped copy empty, which is the guard's empty-extraction posture, SEG-002. Line 574 now creates no here-string.
+- **The new arm.** `ghsa-xxjm-long-input-matchers.test.sh` gains the private-branch long-line arm, which runs under enforce and under warn.
+  - The body file holds one 200,000-byte line carrying org-b's synthetic entry. The arm first checks that the file is over 131,072 bytes, under 1 MiB and one line, and reports itself invalid otherwise.
+  - It posts the file by `--body-file` to a scope:private destination bound to org-a, with both organizations on record.
+  - Each run must exit 2 naming SEG-005, with no `HOOK-ERROR`.
+  - The fixtures are the guard suite's SEG-005 ones, in a layout copy of the arm's own, with the workspace root pinned to that copy. The suite goes from 39 to 41.
+- **Local sensitivity (a macOS emulation).** macOS has no per-argument cap, so the arm passes there with or without line 574's fix. 900 KB of environment padding brings macOS's combined limit of 1 MiB within reach of a 200,000-byte argument. Each guard copy below was placed in the worktree's CI layout by the copy-and-restore method D-S7-F4-3 accepted, and the tracked guard was never written. Under padding, block-shell-injection's sensitivity form fails in every run, an artifact of the padding itself, and its old-shape arm then does not run, so 40 arms run.
+
+| Guard copy | Unpadded | Padded |
+|---|---|---|
+| Both lines fixed (`54c9d5fce`) | 41/41 | 39/40: both new runs and both body-file arms PASS |
+| Line 537 fixed, line 574 reverted | 41/41 | 37/40: both new runs **FAIL**, each at line 574 with `Argument list too long` |
+
+- **The public body-file arm under the same padding.** At `4374f8167` it fails at line 537, with SEG-002 where SEG-004 is wanted. With line 537 fixed it passes.
+- **Checks.**
+  - The guard suite reads 122/122 before (at `4374f8167`) and after. The long-input suite reads 39/39 before and 41/41 after. Both ran in the worktree's CI layout.
+  - The full hook harness, 31 suites, reads PASS=6886 and FAIL=0, runner exit 0.
+  - `check-known-failures.py`, run as CI runs it against the Linux list, reads RED on 5 rows. Each is a Linux-only defect row that passes on macOS: the two BSD `date` rows, the uutils `printf` row and the two per-argument-limit rows. No failure is unlisted, the 16 timing rows are tolerated, and its self-test reads 15/15.
+  - On the added lines, the path-leak scan exits 0 (control 1) and the memory-reference scan finds 0 (control 1). `check-doc-links.py` reports 0 findings, `verify-release-plan` reads 0 FAIL, and the commit arm of the close-keyword check reads CLEAN over F5's commits.
+- **CI.** The Linux hook harness, red at `4374f8167`, is the sensitivity arm for both changes. It is read at the merged head that follows this push (Push, below).
+- **Push.** One push without force carries F5's three commits on top of the remote release branch at `4374f8167`, a fast-forward. This plan commit is the pushed head. The remote read-back is in F5's output.
+  - During the wave `main` moved to `fadbd3f15`, another milestone's release, and the pull request reads CONFLICTING at `4374f8167`, on paths outside F5's diff. The hub routes the main merge to a separate spoke after this push, so none was made here. Pull-request CI does not run while the pull request is conflicted, so the Linux harness is read at the merged head.
 
 ## Change Description
 
