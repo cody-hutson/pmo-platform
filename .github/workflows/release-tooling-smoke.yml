@@ -1144,6 +1144,33 @@ jobs:
         # six-reader parity fixture. Hermetic, stdlib-only, synthetic names only.
         run: python3 core/deploy/tests/test_generate_protection_needles.py
 
+      - name: Per-run organization resolver — end to end on fixture copies
+        # Invokes core/deploy/tools/tests/test_resolve_run_organization.py, which runs the
+        # per-run organization resolver (core/deploy/tools/resolve-run-organization.py),
+        # and the composer beside it, on temp copies of the composer fixtures.
+        #
+        # What rots without it: every surface other than the composer asks this resolver
+        # which organization its run serves (contract § 8.6). Each arm plants a rung, a
+        # stop, the check order, the exit-33 mismatch or an answer column, beside a
+        # control, and the parity arms hold its answer equal to the composer's. Not
+        # redundant with --self-test, which tests resolve_run() as a function: this suite
+        # runs the command line, exit codes included. Hermetic, stdlib-only (Python 3.9
+        # floor).
+        run: python3 core/deploy/tools/tests/test_resolve_run_organization.py
+
+      - name: Organization fan-out — one run per organization on the two-organization fixture
+        # Invokes core/deploy/tools/tests/test_organization_fan_out.py: a reference dispatcher
+        # resolves once, starts one run per active organization, and each run composes only
+        # its own organization's portfolios — read-only on the committed two-organization
+        # fixture, every variant tree a temp copy.
+        # What rots without it: the scheduled fan-out's call shape (neither flag at the
+        # dispatcher, exactly --org per run, nothing but an error record on a stop), the
+        # equality of the handoff framework's dispatcher table with the dispatcher's map,
+        # and the unchanged run at zero or one organization. Each arm has a planted mutant
+        # that must turn it red. Hermetic, stdlib-only (Python 3.9 floor). Arm D only
+        # annotates an unwired suite.
+        run: python3 core/deploy/tools/tests/test_organization_fan_out.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22

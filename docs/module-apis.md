@@ -155,12 +155,13 @@ Canary (not part of Public API, source-only): [`pmo-skill-refiner-selftest-canar
 | [`eval-writer`](../core/skills/eval-writer/) | invocation | Authors rigorous eval suites for AI agents, skills, LLM systems. |
 | [`pmo-skill-router`](../core/skills/pmo-skill-router/) | invocation | Capstone suite router — classifies a role-shaped request against [`core/skills/registry.md`](../core/skills/registry.md) and routes it to the correct role-Specialist. |
 
-### Scripts (2 cross-module CLIs)
+### Scripts (3 cross-module CLIs)
 
 | Script | Contract | Consumer |
 |---|---|---|
 | [`extract-usage.sh`](../core/skills/finops-usage-extractor/scripts/extract-usage.sh) | CLI: env `STORE` (the store directory) and `FINOPS_SOURCE_ROOT` (the transcript root), `--rebuild`; writes `$STORE/usage.jsonl` per the usage-store schema. | The release module's per-release cost row (`compute-release-velocity.sh --cost-row`), over a scratch store it owns. |
 | [`convert-usage.sh`](../core/skills/finops-usage-extractor/scripts/convert-usage.sh) | CLI: `--convert` reads a JSON array of store `tokens` objects on stdin and writes weekly-point pairs as JSON on stdout; `--params` prints the resolved `[cost_unit]` values; exit 3 = an unresolved value. | The per-release cost row and the command-template ranking — the release cost unit's one conversion. |
+| [`resolve-run-organization.py`](../core/deploy/tools/resolve-run-organization.py) | CLI: `--root` (no default), `--org <organization_id>`, `--project <path>` (a relative path joins `--root`), `--json`; prints one ten-field answer line and exits by class — 0 resolved, 10 neutral, 11 unassigned, 12–15 unreadable, 30 choose, 31 inactive, 32 no-active, 33 mismatch, 2 usage or configuration or the one stop, 3 path. The rule it applies is [`core/standards/portfolio-writeback-contract.md` § 8.6 "The per-run rule for surfaces other than the composer"](../core/standards/portfolio-writeback-contract.md). | Every surface other than the composer that reads shared records — the operations module's skills, scheduled tasks and operator-local tools — to learn which organization its run serves. |
 
 ### Public references
 

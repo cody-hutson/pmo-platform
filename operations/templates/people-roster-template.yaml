@@ -21,6 +21,10 @@
 # rating. If a value is not known it is `unknown` — represent it as `unknown`,
 # never guess. Provenance-bearing fields carry `{value, source, last_verified}`;
 # an `operator` source wins over an `agent-inferred` one.
+# With two or more organizations, read only the entries whose `person_id` names a
+# Person record of the organization the run serves
+# (core/standards/portfolio-writeback-contract.md § 8.6). One human known in two
+# organizations is two entries, never linked.
 #
 # Fill placeholders ([PREFERRED_NAME], person-id-001, …) only in your operator-
 # instance copy — never in this committed template.

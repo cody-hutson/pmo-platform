@@ -1202,7 +1202,7 @@ core/deploy/tests/test_deploy_path_literals.sh
 # blocks graduation, and its remedy is a sanctioned form for that logic, not a row.
 # The `.pl`, `.pm`, `.rb`, `.js`, `.mjs` and `.cjs` domains hold no row yet.
 #
-# SIXTEEN GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
+# NINETEEN GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
 # rowed when this section first met a mainline that added it: a pipeline
 # specification mandates that tool, and with this section holding `.py` rows Arm F
 # of release/tools/check-selftest-coverage.py grades an unrowed mandated tool as
@@ -1235,8 +1235,16 @@ core/deploy/tests/test_deploy_path_literals.sh
 # core/deploy/tools/tests/test_resolve_path_organization.py were rowed by the release
 # that added them: the per-path organization resolver, which the protection guards and
 # an operator run, and the suite that runs it end to end. Rowing them at birth keeps
-# both runnable once this arm reads `enforce`. These sixteen are the groups below that
-# did not come from the drain.
+# both runnable once this arm reads `enforce`.
+# core/deploy/tools/resolve-run-organization.py and
+# core/deploy/tools/tests/test_resolve_run_organization.py were rowed by the release
+# that added them: the per-run organization resolver, which skills and scheduled tasks
+# run on live records, and the suite that runs it end to end. Rowing them at birth
+# keeps both runnable once this arm reads `enforce`.
+# core/deploy/tools/tests/test_organization_fan_out.py was rowed by the release that
+# added it: the suite that checks a scheduled task's per-organization fan-out on the
+# two-organization fixture. Rowing it at birth keeps it runnable once this arm reads
+# `enforce`. These nineteen are the groups below that did not come from the drain.
 #
 # WHAT A ROW CHANGES. A row stops the drain recording that tool, so the next reading
 # measures what remains. It also opens one shape the walk does not see past: with no
@@ -1376,6 +1384,10 @@ core/deploy/tools/repair-warn-log-escapes.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/resolve-path-organization.py
 ./core/deploy/tools/resolve-path-organization.py
 core/deploy/tools/resolve-path-organization.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/resolve-run-organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/resolve-run-organization.py
+./core/deploy/tools/resolve-run-organization.py
+core/deploy/tools/resolve-run-organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/stamp-node-frontmatter.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/stamp-node-frontmatter.py
 ./core/deploy/tools/stamp-node-frontmatter.py
@@ -1388,10 +1400,18 @@ core/deploy/tools/tests/test_add_organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_migration_harness.py
 ./core/deploy/tools/tests/test_migration_harness.py
 core/deploy/tools/tests/test_migration_harness.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_organization_fan_out.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_organization_fan_out.py
+./core/deploy/tools/tests/test_organization_fan_out.py
+core/deploy/tools/tests/test_organization_fan_out.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_resolve_path_organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_resolve_path_organization.py
 ./core/deploy/tools/tests/test_resolve_path_organization.py
 core/deploy/tools/tests/test_resolve_path_organization.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_resolve_run_organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_resolve_run_organization.py
+./core/deploy/tools/tests/test_resolve_run_organization.py
+core/deploy/tools/tests/test_resolve_run_organization.py
 [PMO_PLATFORM_ROOT]/release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
 ./release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
