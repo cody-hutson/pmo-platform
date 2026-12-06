@@ -394,7 +394,9 @@ def own_project_record_key_is_chain_input_owned(tmp: Path) -> list:
     org-b resolves to org-a at rung owned-paths, and so does a payload keyed org-b written to
     it. Controls keep the owned_paths carried-key check alive in the same project: a Person
     keyed org-b is still unreadable conflicting (14), and a plain file resolves to org-a.
-    The exemption never reaches a disagreement: proj-d's own PROJECT.md, in the same owned
+    Its payload half too: a new file there whose payload is keyed org-b is unreadable
+    conflicting at owned-paths+frontmatter (14), and the same file with a payload keyed org-a
+    resolves to org-a at owned-paths. The exemption never reaches a disagreement: proj-d's own PROJECT.md, in the same owned
     folder under a portfolio keyed org-b, is unreadable conflicting at
     owned-paths+project-chain (14), as conflict_owned_vs_chain asserts for a notes file."""
     p = []
@@ -417,6 +419,16 @@ def own_project_record_key_is_chain_input_owned(tmp: Path) -> list:
     plain = write(root, "home-a/proj-h/notes/n.md", "# notes\n")
     check(p, ws, root, plain, 0, "resolved", "org-a", "owned-paths",
           label="control: a plain file in that owned project")
+    new = root / "home-a/proj-h/people/new.md"
+    pay_b = write(tmp, "pay-h-b.md", rec(entity_type="Person", person_id="person-b-005",
+                                         owner_org_id="org-b"))
+    check(p, ws, root, new, 14, "unreadable", "-", "owned-paths+frontmatter", "conflicting",
+          "--payload", pay_b, label="a new file in that owned project, payload keyed org-b")
+    pay_a = write(tmp, "pay-h-a.md", rec(entity_type="Person", person_id="person-a-005",
+                                         owner_org_id="org-a"))
+    check(p, ws, root, new, 0, "resolved", "org-a", "owned-paths", "-", "--payload", pay_a,
+          label="control: the same new file, payload keyed org-a")
+    expect(p, not new.exists(), "the new file was written to disk; it must stay a payload only")
     write(root, "home-a/proj-d/PROJECT.md", project("proj-d", "port-b", key="org-b"))
     check(p, ws, root, root / "home-a/proj-d/PROJECT.md", 14, "unreadable", "-",
           "owned-paths+project-chain", "conflicting",
@@ -970,7 +982,9 @@ def payload_rule(tmp: Path) -> list:
 
 @arm
 def owned_path_vs_carried_key(tmp: Path) -> list:
-    """A Person keyed org-b under org-a's owned_paths: 14. Control: keyed org-a: 0."""
+    """A Person keyed org-b under org-a's owned_paths: 14. Control: keyed org-a: 0. W2-A6
+    compares the payload's key as well: a new file there whose payload is keyed org-b is 14
+    at owned-paths+frontmatter, and the same file with a payload keyed org-a is 0."""
     p = []
     ws, root = sandbox(tmp)
     write(ws, "work/org-a/people/b.md", rec(entity_type="Person", owner_org_id="org-b"))
@@ -979,6 +993,14 @@ def owned_path_vs_carried_key(tmp: Path) -> list:
     write(ws, "work/org-a/people/a.md", rec(entity_type="Person", owner_org_id="org-a"))
     check(p, ws, root, ws / "work/org-a/people/a.md", 0, "resolved", "org-a", "owned-paths",
           label="control")
+    new = ws / "work/org-a/people/new.md"
+    pay_b = write(tmp, "pay-o-b.md", rec(entity_type="Person", owner_org_id="org-b"))
+    check(p, ws, root, new, 14, "unreadable", "-", "owned-paths+frontmatter", "conflicting",
+          "--payload", pay_b, label="a new file under org-a's owned_paths, payload keyed org-b")
+    pay_a = write(tmp, "pay-o-a.md", rec(entity_type="Person", owner_org_id="org-a"))
+    check(p, ws, root, new, 0, "resolved", "org-a", "owned-paths", "-", "--payload", pay_a,
+          label="control: the same new file, payload keyed org-a")
+    expect(p, not new.exists(), "the new file was written to disk; it must stay a payload only")
     return p
 
 
