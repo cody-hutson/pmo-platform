@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.06] - 2026-12-06
+
+With two or more organizations, each skill, roll-up and scheduled run serves one organization and reads only its records.
+
+[Full notes](release/releases/notes/v6.06_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.06)
+
 ## [v6.05] - 2026-12-05
 
 Private working folders refuse every commit, and your PII scan lists, roster and their backups become readable only by you.

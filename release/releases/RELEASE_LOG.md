@@ -284,7 +284,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.03 | organization-data-adopts-safely | #9283, #9284, #9285 | #9385 | `d4d3a5ff0307664ac0a111af2237613be4bd4b4e` | `v6.03` | VERIFIED | 2026-12-04 |
 | v6.04 | worktree-sessions-reach-in-repo-homes | #8019, #7503, #7929 | #9258 | `e31cdd9ea6668e7834be7938a88be00819511883` | `v6.04` | VERIFIED | 2026-12-04 |
 | v6.05 | in-repo-home-is-guarded | #8022, #8023, #8024 | #9259 | `15d2dcc790f36db9ceb9cc66854c0fa2b2d8cd55` | `v6.05` | VERIFIED | 2026-12-05 |
-| v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | DEPLOYED | 2026-12-06 |
+| v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | VERIFIED | 2026-12-06 |
 
 #### Deployment Log v6.06
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of eight skills, their packages and the rules mirror are complete.** Each was read back. One operator-side step is outside this deploy and is owed (item 3). Paths are repository-relative.
@@ -337,7 +337,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** 11h5m — (T_GO=2026-12-05T18:14:50Z; T_DEPLOY=2026-12-06T05:20:35Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.06` read with this row in place.
+**Velocity:** planned 32 pts / delivered 32 pts (1.00); files-changed 50; allocation 32/0/0 pts (feature/debt/protocol-slack); class cross-cutting; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, and the release-stamped deploy of eight skills, their packages and the rules mirror are complete and read back; the operator's `./update.sh --surfaces-only` (item 3) is owed outside this deploy.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 24/24 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.06
+
+**Synthesized at:** 2026-12-06T16:34:01Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.06`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-06T16:07:02Z`
+
+**Surprise:** a census-probed obligation read a Stage 7 walkthrough record no pass produced, so it closed unmeasured
+**Would-change:** bind a walkthrough run on the two-organization fixture into the Verification Plan at Stage 4
+**Watch-for:** tokens in files a release does not touch survive the stamp check
 
 #### Deployment Log v6.05
 **Files deployed:** **The merge, the version claim with its plan stamp, the registration of the release's new required check, the release-stamped deploy of one skill, its package and the rules mirror, and the plan's full-update activation are complete.** Each was read back. Nothing is owed by this deploy; one operator-side confirmation is named in item 4. Paths are repository-relative.

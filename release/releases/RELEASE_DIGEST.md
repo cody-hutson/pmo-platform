@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v6.06 (2026-12-06) — Skills, roll-ups and scheduled tasks serve one organization per run
+
 ### v6.05 (2026-12-05) — Private folders refuse commits, and your private files are readable only by you
 
 ### v6.04 (2026-12-05) — Worktree sessions can now save working state in the main checkout
