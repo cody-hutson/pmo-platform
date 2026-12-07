@@ -1,6 +1,6 @@
 ---
 title: "ADR-248 — One resolver per class, behind a per-repository switch read through the config root, with a repository's main checkout designated by name"
-status: Proposed — authored at Stage 6 for the one-resolver-and-release-tool-routing release; ratified at its Stage 13 close
+status: Accepted — operator-ratified at the one-resolver-and-release-tool-routing Stage 13 Close ratification beat (Phase A13), 2026-12-07; never inferred from milestone closure
 date: 2026-11-28
 release: one-resolver-and-release-tool-routing
 deciders: "Workspace owner (Collective Review rulings) + Stage 5 Solutioning spoke (design) + independent adversarial design review + Stage 6 Engineering spoke (authorship)"
@@ -16,7 +16,7 @@ source_observations:
 
 ## Status
 
-Proposed. Authored at Stage 6 of the `one-resolver-and-release-tool-routing` release from its Stage 5 design as the Collective Review ruled it. Ratification is the operator's, at that release's Stage 13 close; it is never inferred from milestone closure.
+**Accepted** — operator-ratified at the `one-resolver-and-release-tool-routing` Stage 13 Close ratification beat (Phase A13), 2026-12-07, as one record of a decision rendered per record; Gate 13 row G-CL9 reads it on `main`. Authored at Stage 6 of that release as `Proposed`, from its Stage 5 design as the Collective Review ruled it. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
 **Numbering provenance.** This record was authored at the next-free number computed from the mainline anchor. An ADR number is allocated at authorship but claimed at merge; should the mainline claim this number first, the renumbering tool moves this record at merge time and appends one provenance note here per hop.
 
