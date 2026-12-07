@@ -193,16 +193,16 @@
 #   ENV:
 #     HUB_STATE_PATH           Override the hub-state root the Procedure 7a gate
 #                              reads. Composite precedence, highest first:
-#                                1. $HUB_STATE_PATH  (this variable)
+#                                1. $HUB_STATE_PATH  (this variable, held here)
+#                                2-4. core/deploy/lib-instance-path.sh's
+#                                   pmo_working_state_path_for, member
+#                                   release-runs, handed ${WORKSPACE_ROOT} and this
+#                                   checkout as --repo. With the class-home switch
+#                                   off its arm is, in order:
 #                                2. operator.toml    operator_instance_hub_state_path
-#                                3. $PMO_INSTANCE_PATH — inherited, because the
-#                                   default is now resolved through
-#                                   core/deploy/lib-instance-path.sh's
-#                                   pmo_instance_path_for() rather than spelled
-#                                   inline, and that accessor honors it
-#                                4. the ${WORKSPACE_ROOT}-rooted canonical default
-#                                   (that same accessor's fallback), with a
-#                                   `hub-state` leaf appended
+#                                3. $PMO_INSTANCE_PATH
+#                                4. the ${WORKSPACE_ROOT}-rooted canonical default,
+#                                   with a `hub-state` leaf appended
 #                              Rung 3 sits BELOW rung 2 deliberately, and that is
 #                              worth stating because it INVERTS the resolver's own
 #                              PMO_INSTANCE_PATH-is-highest convention for this one
@@ -211,6 +211,12 @@
 #                              relocation. Rung 3 is new as of the resolver
 #                              convergence; before it, a PMO_INSTANCE_PATH-relocated
 #                              instance left hub-state behind at the old root.
+#                              This default is resolved at load, before argument
+#                              parsing, so a resolver refusal also stops --help,
+#                              --self-test and --check-paths. The --check-paths
+#                              precision probe in release-tooling-smoke.yml reads
+#                              any non-zero exit as a detection. With the switch
+#                              empty, as in CI, this call cannot refuse.
 #   META:
 #     --self-test              Validate internal logic (offline); exit 0 on success
 #     --check-paths            Resolve the four corpus paths (offline); exit 0 if all
@@ -356,7 +362,7 @@ if [[ -z "$WORKSPACE_ROOT" ]]; then
   _operator_toml="${HOME}/.config/pmo-platform/operator.toml"
   if [[ -r "$_operator_toml" ]]; then
     # SIGPIPE-REWRITE + `|| true`, identical in form AND in reason to the
-    # HUB_STATE_PATH read further down — see that block for the full rationale,
+    # HUB_STATE_PATH block further down — see that block for the full rationale,
     # which was PROVEN by breaking this script and is not restated here.
     #
     # Both halves are load-bearing, and this site had neither. `claude_workspace_root`
@@ -384,8 +390,10 @@ WORKSPACE_ROOT="${WORKSPACE_ROOT:-${HOME}/Claude}"
 # function and this tool follows automatically, rather than needing a coordinated
 # edit here.
 #
-# Sourced AFTER WORKSPACE_ROOT is fully resolved, because both call sites pass it
-# to pmo_instance_path_for() and that accessor keeps the base its caller hands it.
+# Sourced AFTER WORKSPACE_ROOT is fully resolved, because both call sites hand it
+# to the resolver — CORPUS_INSTANCE_ROOT to pmo_instance_path_for(), the
+# HUB_STATE_PATH default to pmo_working_state_path_for() — and each keeps the
+# base its caller hands it.
 #
 # The EMPTY POSITIONAL is deliberate, and is copied from
 # release/tools/produce-learnings-register.sh along with its reason: a sourced file
@@ -438,7 +446,7 @@ source "$INSTANCE_LIB" ""
 REPO_SLUG="${REPO_SLUG:-}"
 if [[ -z "$REPO_SLUG" ]] && [[ -r "${HOME}/.config/pmo-platform/operator.toml" ]]; then
   # SIGPIPE-REWRITE + `|| true` — the same two-part fold the claude_workspace_root
-  # read above and the HUB_STATE_PATH read below already carry, applied here to the
+  # read above and the HUB_STATE_PATH block below already carry, applied here to the
   # last two unguarded key reads in this file. See either of those blocks for the
   # full rationale, which was PROVEN by breaking this script and is not restated.
   #
@@ -459,7 +467,7 @@ if [[ -z "$REPO_SLUG" ]] && [[ -r "${HOME}/.config/pmo-platform/operator.toml" ]
   # ADDED-LINES delta and lists `head` among the short-circuiting readers it
   # matches, so appending `|| true` alone would leave a matched idiom sitting on a
   # CHANGED line, while the folded form's `awk` — which reads to EOF and carries no
-  # `exit` — is not matched; (2) uniformity: with all four key reads in one shape,
+  # `exit` — is not matched; (2) uniformity: with all three key reads in one shape,
   # the group TK self-test arm below keys on ONE predicate instead of a disjunction,
   # and a future non-conforming line has fewer shapes it can take and still pass.
   _gh=$(/usr/bin/grep -m1 -E '^operator_github' "${HOME}/.config/pmo-platform/operator.toml" 2>/dev/null | /usr/bin/awk -F= '{gsub(/[" ]/,"",$2); print $2}' || true)
@@ -565,32 +573,27 @@ AI_EVENT_WRITER="$SCRIPT_DIR/append-pipeline-event.sh"
 AI_EVENT_READER="$SCRIPT_DIR/query-pipeline-event.sh"
 
 # Hub-state root holding this release's AI-NNN action-item ledger. OPERATOR-INSTANCE
-# content (<OPERATOR_INSTANCE_HUB_STATE_PATH>), never in the repo tree. Resolution is
-# the same env-override → operator.toml → canonical-default form WORKSPACE_ROOT and
-# REPO_SLUG already use above, and the append-pipeline-event.sh sibling uses for its
-# own operator-instance path. The env tier is load-bearing, not incidental: it is
-# what lets the self-test point the resolver at a sandbox instead of the operator's
-# live ledger.
+# content (<OPERATOR_INSTANCE_HUB_STATE_PATH>), never in the repo tree. The env tier,
+# $HUB_STATE_PATH, is held HERE, and it is load-bearing, not incidental: it is what
+# lets the self-test point the gate at a sandbox instead of the operator's live
+# ledger.
 #
-# FOUR tiers now, not three, and the fourth is INHERITED rather than written here:
-# the canonical default is resolved through pmo_instance_path_for(), which honors
-# PMO_INSTANCE_PATH. So the composite precedence is
+# Every rung below it is core/deploy/lib-instance-path.sh's release-runs member, on
+# the _for form handed ${WORKSPACE_ROOT}, with this checkout named as --repo. With
+# the class-home switch off that arm is exactly this tool's four-tier ladder:
 #   $HUB_STATE_PATH → operator.toml operator_instance_hub_state_path
 #                   → $PMO_INSTANCE_PATH → the ${WORKSPACE_ROOT}-rooted default
 # and PMO_INSTANCE_PATH sits BELOW the operator.toml key — the inverse of the
 # resolver's own PMO_INSTANCE_PATH-is-highest convention, for this one surface.
 # That relation is defensible (a key naming THIS directory beats a coarse
-# whole-instance relocation) but it is new, so it is stated rather than inferred;
-# the ENV banner at the top of this file states the same ladder.
+# whole-instance relocation), so it is stated rather than inferred; the ENV banner
+# at the top of this file states the same ladder.
 #
-# BEHAVIOUR DELTA, stated rather than smuggled: on an instance relocated by
-# PMO_INSTANCE_PATH, hub-state now follows the instance root where before it
-# stayed behind at the ${WORKSPACE_ROOT}-rooted location. Measured: 1 of 4
-# configurations moves, and it moves toward canonical semantics — hub-state IS
-# operator-instance content, and the omission was an omission (the tier list this
-# very comment used to give did not mention PMO_INSTANCE_PATH at all), not a
-# decision. The env tier still wins, and --self-test reassigns HUB_STATE_PATH at
-# runtime, so no self-test or fixture verdict moves.
+# Captured, then checked. A resolver refusal (exit 2 or 3, with its one stderr line)
+# stops this tool with exit 2, its entry-gate code, instead of composing a
+# root-anchored path. The default is resolved at load, before argument parsing, so
+# a refusal also stops --help, --self-test and --check-paths; with the switch empty
+# this call cannot refuse.
 #
 # THE `|| true` IS LOAD-BEARING AND WAS PROVEN SO BY BREAKING THIS SCRIPT. The key
 # is optional — most operator.toml files do not carry it — and this file runs under
@@ -601,17 +604,13 @@ AI_EVENT_READER="$SCRIPT_DIR/query-pipeline-event.sh"
 # of an optional config key — the same shape as the defect this phase exists to fix,
 # so it is guarded here and the reason is written down. The sibling writer
 # append-pipeline-event.sh carries the identical guard for the identical reason.
+# This block's own toml read now lives in the resolver's _pmo_instance_toml_key,
+# which carries the same tolerance.
 HUB_STATE_PATH="${HUB_STATE_PATH:-}"
-if [[ -z "$HUB_STATE_PATH" ]] && [[ -r "${HOME}/.config/pmo-platform/operator.toml" ]]; then
-  # SIGPIPE-REWRITE. Was: `grep -E … file | head -1 | awk …`. `grep` reads the file
-  # directly, so it is the leftmost producer and the `| head -1` folds into `-m1`
-  # with no upstream producer left to signal; the downstream `awk` reads to EOF and
-  # short-circuits nothing. Same first-matching-line semantics, and the `|| true`
-  # below still spans the whole substitution for the load-bearing reason above.
-  _hs=$(/usr/bin/grep -m1 -E '^operator_instance_hub_state_path' "${HOME}/.config/pmo-platform/operator.toml" 2>/dev/null | /usr/bin/awk -F= '{gsub(/[" ]/,"",$2); print $2}' || true)
-  [[ -n "$_hs" ]] && HUB_STATE_PATH="$_hs"
+if [[ -z "$HUB_STATE_PATH" ]]; then
+  HUB_STATE_PATH="$(pmo_working_state_path_for "$WORKSPACE_ROOT" release-runs --repo "$REPO_ROOT")" \
+    || { echo "ERROR: hub-state root unresolvable — core/deploy/lib-instance-path.sh refused member release-runs (its line is above)" >&2; exit 2; }
 fi
-HUB_STATE_PATH="${HUB_STATE_PATH:-$(pmo_instance_path_for "$WORKSPACE_ROOT")/hub-state}"
 # Close-class telemetry producer for the Phase 6.8 `**Close-Class-Telemetry:**`
 # field. Same form factor and same non-registration rationale as COMPUTE_VELOCITY
 # above — a TOOL dependency guarded inline by its consuming phase, not a fifth
@@ -20733,14 +20732,14 @@ EOF
   # of the command substitution, and the `set -euo pipefail` at the top of this file
   # aborts at LOAD time — before argument parsing, on EVERY invocation including
   # --self-test and --check-paths — with exit 1 and no output at all. Two of the
-  # four sites in this file shipped that way.
+  # four sites this file held when the guard shipped were written that way.
   #
   # WHOLE-FILE, and that is load-bearing rather than incidental. The subjects live
   # in the load-time preamble ABOVE this function AND in the arg-parse region below
   # its closing brace. A region-scoped parse (`sed -n '1,/^self_test() {/p'`) stops
   # at this function's opening line and is blind to ~170 lines of production code
   # including check_paths() — itself a path-resolution function, i.e. exactly the
-  # kind of code this class of defect lives in. Four sites sit above that cut, so
+  # kind of code this class of defect lives in. Three sites sit above that cut, so
   # any anti-vacuity floor is satisfied and a region-scoped arm reads healthy while
   # blind. Same reason AI-F4 above reads "${BASH_SOURCE[0]}" whole.
   #
@@ -20757,7 +20756,7 @@ EOF
   # (TK-1) ANTI-VACUITY FLOOR, then the invariant. The floor is what stops a renamed
   #        variable or a reformatted call site from emptying the population and
   #        reporting clean.
-  _st_arm TK TK-1; if [[ "${_tk_pop:-0}" -lt 4 ]]; then
+  _st_arm TK TK-1; if [[ "${_tk_pop:-0}" -lt 3 ]]; then
     echo "FAIL: TK-1 anti-vacuity — the key-read parse found only ${_tk_pop:-0} site(s) in this file; the tolerance invariant would be vacuous"; failures=$((failures+1))
   fi
   if [[ "${_tk_pop:-0}" -ne "${_tk_tol:-0}" ]]; then
@@ -20981,7 +20980,7 @@ EOF
   echo "  corpus append-ledger merge-immunity validated (#3108 AC1 — union two-branch append CLEAN + both rows kept / non-union control CONFLICTS / state-column union CORRUPTS → LOG+REVERSIONS exclusion)" >&2
   _st_claim m "  phase_assert_output_set validated (#5288, group m — 11 arms; this line ENUMERATES the group's arms and is not by itself evidence they ran — the group-execution and per-arm witness gates above are, and it FAILs the run naming this group when its arms leave no witness): m1 THE SEAM — the required-if cutoff is READ out of core/deploy/deploy.sh rather than copied, asserted against a SECOND INDEPENDENT extractor over the same file (awk, not the shipped sed) with an anti-vacuity floor on the oracle, plus a SENSITIVITY arm on an ARMED fixture that a hardcoded default fails, and two SPECIFICITY arms (no assignment / two assignments) that must both resolve UNREADABLE and never a silent default / m2 AN UNEVALUABLE PREDICATE BLOCKS: every manifest member PRESENT and the only fault is that the membership test could not run — the phase FAILs, returns 3, and reports INDETERMINATE, with a same-fixture one-variable CONTROL proving a readable seam PASSes (every PASS-expecting fixture either carries all three members or pins the cutoff explicitly, so no arm depends on whether the committed seam is armed), so the block is attributable to the seam and not to a gate that always fails / m3 AC-3 a required member's absence blocks and NAMES itself, both members driven, with the present twin as the paired positive / m4 AC-5 membership vs outcome: the SAME absent telemetry field blocks under an ARMED cutover and resolves a REPORTED N-A under a dormant one, one variable apart / m5 THE MARKER IS EVIDENCE, NEVER AN EXEMPTION — differential over one fixture where the only change is that a real **Not-produced:** marker is recorded: the verdict must NOT move, with a SENSITIVITY arm proving the marker is genuinely present (else the arm passes vacuously), an assert that the gate REPORTED reading it (an invisible marker would prove nothing), and a converse SPECIFICITY arm where the member is supplied and the same marker is inert / m6 EMIT ON ABSENCE at the real producer site: a non-executable synthesizer still SKIPs but now records the absence as corpus bytes at its DECLARED anchor, the line immediately after **Result:**, with a working-producer control proving the marker tracks the capability condition and does not fire every run / m7 MODE: --dry-run returns 0 and marks WARN naming the condition that FAILS at --apply, anti-vacuity: the same fixture at --apply returns 3 and FAILs / m8 THE CLASSIFIER IS TOTAL AND FAILS CLOSED: an UNRECORDED producing phase (get_phase's not-found sentinel returns at exit 0, so it is a value and not an error) classifies INDETERMINATE and surfaces, with a PASS-record control proving real discrimination, and the ambiguous SKIPPED result shown to be resolved by the TREE — the identical result string classifies would-present over a present member and would-absent over an absent one, so the classifier is not row-pattern-matching detail prose / m9 the hand-maintained usage()/--help phase roster carries the 9.56 row, with the shipped 9.55 row as its interpretability control / m10 READ-ONLY by content hash across a PASSing run, with an anti-vacuity arm proving the same instrument DOES move on a known write / m11 EXACTLY ONE guarded top-level dispatch line, positioned AFTER assert_derived_surfaces and BEFORE commit_chore_pr (so the stamp cannot commit ahead of the assert), with vacuity floors on all three needles and a fabricated-name specificity control"
   echo "  phase_pattern_scan wiring validated (#3121 — default ON (source-parsed, not live-global) / --no-pattern-scan suppresses with the honest reason / --with-pattern-scan still accepted / NO /dev/null discard / phase detail carries the PARSED counts with a moved-control anti-vacuity arm / captured body reaches the close-out report, and the section is ABSENT when nothing was captured)" >&2
-  _st_claim TK "  operator.toml key-read tolerance validated (#5649, group TK — 4 arms; this line ENUMERATES the group's arms and is not by itself evidence they ran — the group-execution and per-arm witness gates above are, and it FAILs the run naming this group when its arms leave no witness): TK-1 the CLASS invariant over a WHOLE-FILE parse — every key read tolerates an ABSENT optional key, with an anti-vacuity floor of 4 and the offending line numbers named on failure; the whole-file scan is load-bearing rather than stylistic, because the arg-parse region and check_paths() sit 170 lines BELOW self_test()'s closing brace and a region-scoped parse reads healthy while blind to them / TK-2 CAPABILITY TO FAIL in both directions on a constructed call site: the tolerance filter must NOT count an unguarded specimen as tolerant, and the population parse MUST recognise the specimen at all, so neither an everything-matches nor a nothing-matches filter can satisfy TK-1 / TK-3 the head-pipe reintroduction guard, paired with a specimen the filter must match — the folded grep -m1 form is what keeps this class out of the repo-integrity sigpipe-idiom job, which scans the added-lines delta / TK-3b THE FIXTURE-EXCLUSION PROOF: a specimen held in a single-quoted assignment is asserted INVISIBLE to TK-1's parse, so 'fixtures excluded by construction' is a measurement rather than a claim and this group cannot inflate its own population / TK-4 THE BEHAVIOURAL DIFFERENTIAL, the only arm that fails on the unpatched file: the PRODUCTION line is EXTRACTED from this file rather than retyped and run against a hermetic operator.toml that EXISTS and omits the key, with the tolerance-stripped twin over the SAME fixture asserted to still abort — run in a SEPARATE bash process because '( set -e … ) || rc=\$?' provably does not observe a set -e abort on bash 3.2, which is why the nearby AI-F subshell harness is safe only for its explicit-exit subject"
+  _st_claim TK "  operator.toml key-read tolerance validated (#5649, group TK — 4 arms; this line ENUMERATES the group's arms and is not by itself evidence they ran — the group-execution and per-arm witness gates above are, and it FAILs the run naming this group when its arms leave no witness): TK-1 the CLASS invariant over a WHOLE-FILE parse — every key read tolerates an ABSENT optional key, with an anti-vacuity floor of 3 and the offending line numbers named on failure; the whole-file scan is load-bearing rather than stylistic, because the arg-parse region and check_paths() sit 170 lines BELOW self_test()'s closing brace and a region-scoped parse reads healthy while blind to them / TK-2 CAPABILITY TO FAIL in both directions on a constructed call site: the tolerance filter must NOT count an unguarded specimen as tolerant, and the population parse MUST recognise the specimen at all, so neither an everything-matches nor a nothing-matches filter can satisfy TK-1 / TK-3 the head-pipe reintroduction guard, paired with a specimen the filter must match — the folded grep -m1 form is what keeps this class out of the repo-integrity sigpipe-idiom job, which scans the added-lines delta / TK-3b THE FIXTURE-EXCLUSION PROOF: a specimen held in a single-quoted assignment is asserted INVISIBLE to TK-1's parse, so 'fixtures excluded by construction' is a measurement rather than a claim and this group cannot inflate its own population / TK-4 THE BEHAVIOURAL DIFFERENTIAL, the only arm that fails on the unpatched file: the PRODUCTION line is EXTRACTED from this file rather than retyped and run against a hermetic operator.toml that EXISTS and omits the key, with the tolerance-stripped twin over the SAME fixture asserted to still abort — run in a SEPARATE bash process because '( set -e … ) || rc=\$?' provably does not observe a set -e abort on bash 3.2, which is why the nearby AI-F subshell harness is safe only for its explicit-exit subject"
   exit 0
 }
 
