@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.07] - 2026-12-07
+
+Release tools now find their working files through one shared lookup, with a switch for moving those files that ships off.
+
+[Full notes](release/releases/notes/v6.07_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.07)
+
 ## [v6.06] - 2026-12-06
 
 With two or more organizations, each skill, roll-up and scheduled run serves one organization and reads only its records.

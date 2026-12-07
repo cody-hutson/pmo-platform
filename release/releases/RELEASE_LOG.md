@@ -285,7 +285,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.04 | worktree-sessions-reach-in-repo-homes | #8019, #7503, #7929 | #9258 | `e31cdd9ea6668e7834be7938a88be00819511883` | `v6.04` | VERIFIED | 2026-12-04 |
 | v6.05 | in-repo-home-is-guarded | #8022, #8023, #8024 | #9259 | `15d2dcc790f36db9ceb9cc66854c0fa2b2d8cd55` | `v6.05` | VERIFIED | 2026-12-05 |
 | v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | VERIFIED | 2026-12-06 |
-| v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | DEPLOYED | 2026-12-07 |
+| v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | VERIFIED | 2026-12-07 |
 
 #### Deployment Log v6.07
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One operator-side step outside this deploy, the hook-bundle refresh, ran afterwards and was read back (item 3). Paths are repository-relative.
@@ -360,7 +360,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** 34h40m — (T_GO=2026-12-05T16:01:13Z; T_DEPLOY=2026-12-07T02:41:39Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.07` read with this row in place.
+**Velocity:** planned 16 pts / delivered 16 pts (1.00); files-changed 25; allocation 0/16/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete and read back, and so is the operator's hook-bundle refresh (item 3).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 12/12 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.07
+
+**Synthesized at:** 2026-12-07T15:15:28Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.07`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-07T14:52:59Z`
+
+**Surprise:** sibling ordering set the pace - ADR renumbered 3 times and merge waited on 3 sibling closes, GO to deploy 34h40m
+**Would-change:** register the plan-named restamps as claim stamp files at Stage 4
+**Watch-for:** hub-written commits carrying the harness default co-author line, which no check reads
 
 #### Deployment Log v6.06
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of eight skills, their packages and the rules mirror are complete.** Each was read back. One operator-side step is outside this deploy and is owed (item 3). Paths are repository-relative.
