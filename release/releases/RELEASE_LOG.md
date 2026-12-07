@@ -288,7 +288,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | DEPLOYED | 2026-12-07 |
 
 #### Deployment Log v6.07
-**Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One operator-side step is outside this deploy and is owed (item 3). Paths are repository-relative.
+**Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One operator-side step outside this deploy, the hook-bundle refresh, ran afterwards and was read back (item 3). Paths are repository-relative.
 
 - **(1) The merge.** It carries the release's 25 changed paths to `main` (2 added, 23 modified), measured at the merge commit `ebd4f86a` against its first parent `01b25e48`:
   - the per-class resolver `core/deploy/lib-instance-path.sh` with its test, and `core/deploy/deploy.sh`;
@@ -314,10 +314,11 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - The deployed package is byte-identical to the merged source.
   - The nine rules-mirror members are byte-identical to `core/rules/`, 9 of 9.
   - Control: the skill's `SKILL.md`, compared against another skill's installed copy, differs.
-- **(3) Owed, operator-side: the hook-bundle refresh.**
+- **(3) Operator-side, run after the deploy: the hook-bundle refresh.**
   - The merge edits `core/hooks/git-pre-commit-pii.sh`. The workspace's deployed hook bundle carries a copy of that hook, which `deploy.sh --deploy` does not refresh, and after B4 that copy still equals the pre-merge source.
   - The disposition is the default, propagate. The targeted route is operator-side, because the script has no script-execution-allowlist row: the operator runs `docs/scripts/setup-workspace.sh --refresh-hooks` from the platform checkout, with `--workspace-root` and `--source-repo` naming the workspace and the checkout.
-  - Until it runs, the deployed copy predates this release.
+  - The operator ran it at 03:31 UTC. It refreshed this one hook (`a74201d6` → `6ed0feb3`, the first eight hex digits of each SHA-256), left the other 25 unchanged, and its own bundle-currency check passed for all 26.
+  - Read-back: the deployed copy is byte-identical to the merge commit's. Control: against the pre-merge source it differs at line 58, the citation the Stage-12 stamp resolved.
   - This repository's own `pre-commit` git hook is a symlink into the checkout's `core/hooks/`, so commits here already run the merged version.
 - **Nothing else is owed.**
   - The merge changes no `harness/` path and no composition surface: 0 of the 21 manifest paths. Its one configuration change, `governed_homes`, ships `opt-in`, so setup and reconcile write nothing.
@@ -354,11 +355,12 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 - the merge at `02:37:23Z`;
 - the Phase B1.1 and B1.2 reads, then the claim, with the tag and the stamp commit;
 - the version-binding row at `02:40:49Z`;
-- the stamped deploy's rows at `02:41:39Z`.
+- the stamped deploy's rows at `02:41:39Z`;
+- the operator's hook-bundle refresh at `03:31Z`.
 
 The day of the week is computed from the date.
 **Cycle-Time:** 34h40m — (T_GO=2026-12-05T16:01:13Z; T_DEPLOY=2026-12-07T02:41:39Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.07` read with this row in place.
-**Result:** SUCCESS — the merge, the version claim, the plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete and read back. The operator's hook-bundle refresh (item 3) is owed outside this deploy.
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete and read back, and so is the operator's hook-bundle refresh (item 3).
 
 #### Deployment Log v6.06
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of eight skills, their packages and the rules mirror are complete.** Each was read back. One operator-side step is outside this deploy and is owed (item 3). Paths are repository-relative.
