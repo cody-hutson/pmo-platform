@@ -53,7 +53,9 @@ None of these is redefined here.
 
 <!-- design-artifact: flow-class=concept-model; name=composition-phase-set; depicts=core/disciplines/composition-method.md -->
 
-The eleven phases fall into four groups, in order: the **inductive entry** (Phase 1), the **discovery front-end** (Phases 2–7), the **grouping deliberation** (Phase 8) and the **execution rigor** (Phases 9–11). Which phases run depends on the resolved position:
+The eleven phases fall into four groups, in order: the **inductive entry** (Phase 1), the **discovery front-end** (Phases 2–7), the **grouping deliberation** (Phase 8) and the **execution rigor** (Phases 9–11).
+
+Which phases run depends on the resolved position:
 
 | Position (ADR-233 D4) | Phases run |
 |---|---|
