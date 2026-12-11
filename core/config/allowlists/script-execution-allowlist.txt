@@ -1202,7 +1202,7 @@ core/deploy/tests/test_deploy_path_literals.sh
 # blocks graduation, and its remedy is a sanctioned form for that logic, not a row.
 # The `.pl`, `.pm`, `.rb`, `.js`, `.mjs` and `.cjs` domains hold no row yet.
 #
-# NINETEEN GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
+# TWENTY-ONE GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
 # rowed when this section first met a mainline that added it: a pipeline
 # specification mandates that tool, and with this section holding `.py` rows Arm F
 # of release/tools/check-selftest-coverage.py grades an unrowed mandated tool as
@@ -1244,7 +1244,14 @@ core/deploy/tests/test_deploy_path_literals.sh
 # core/deploy/tools/tests/test_organization_fan_out.py was rowed by the release that
 # added it: the suite that checks a scheduled task's per-organization fan-out on the
 # two-organization fixture. Rowing it at birth keeps it runnable once this arm reads
-# `enforce`. These nineteen are the groups below that did not come from the drain.
+# `enforce`.
+# core/deploy/tools/check-enumeration-drift.py was rowed by the release that added it:
+# the enumeration-drift primitive, which Check 83 runs at deploy time. Rowing it at
+# birth keeps it runnable once this arm reads `enforce`.
+# core/deploy/tools/check-workflow-concurrency.py was rowed by the release that added
+# it: the workflow concurrency checker, which the repository-integrity workflow runs at
+# pull-request time. Rowing it at birth keeps it runnable once this arm reads
+# `enforce`. These twenty-one are the groups below that did not come from the drain.
 #
 # WHAT A ROW CHANGES. A row stops the drain recording that tool, so the next reading
 # measures what remains. It also opens one shape the walk does not see past: with no
