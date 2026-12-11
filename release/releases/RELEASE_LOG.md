@@ -284,6 +284,162 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.03 | organization-data-adopts-safely | #9283, #9284, #9285 | #9385 | `d4d3a5ff0307664ac0a111af2237613be4bd4b4e` | `v6.03` | VERIFIED | 2026-12-04 |
 | v6.04 | worktree-sessions-reach-in-repo-homes | #8019, #7503, #7929 | #9258 | `e31cdd9ea6668e7834be7938a88be00819511883` | `v6.04` | VERIFIED | 2026-12-04 |
 | v6.05 | in-repo-home-is-guarded | #8022, #8023, #8024 | #9259 | `15d2dcc790f36db9ceb9cc66854c0fa2b2d8cd55` | `v6.05` | VERIFIED | 2026-12-05 |
+| v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | VERIFIED | 2026-12-06 |
+| v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | VERIFIED | 2026-12-07 |
+
+#### Deployment Log v6.07
+**Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One operator-side step outside this deploy, the hook-bundle refresh, ran afterwards and was read back (item 3). Paths are repository-relative.
+
+- **(1) The merge.** It carries the release's 25 changed paths to `main` (2 added, 23 modified), measured at the merge commit `ebd4f86a` against its first parent `01b25e48`:
+  - the per-class resolver `core/deploy/lib-instance-path.sh` with its test, and `core/deploy/deploy.sh`;
+  - the class-homes switch `governed_homes`, in `core/config/operator.toml.template` and `core/config/operator-toml-schema.json`;
+  - the decision record ADR-248 (added) and the ADR index; `core/schemas/platform-config-schema.md`, `core/standards/instance-data-placement-standard.md` and `docs/platform-config-reference.md`;
+  - the commit-time PII hook `core/hooks/git-pre-commit-pii.sh` with its environment-inputs test;
+  - eight release tools under `release/tools/`, routed through the resolver: `append-pipeline-event.sh`, `automated-closeout.sh`, `check-event-record-integrity.sh`, `compute-cycle-time.sh`, `compute-dora-metrics.sh`, `produce-learnings-register.sh`, `query-pipeline-event.sh` and `synthesize-release-learnings.sh`;
+  - the usage skill `finops-usage-extractor` (its `SKILL.md` and its roll-up script), with its `.skill` package and sidecar rebuilt in the release PR; and this release's plan (added).
+- **(2) Phase B4 ran once.** It ran from the Stage-12 session worktree, detached at `origin/main`, which was the merge commit (`merge-base --is-ancestor` exit 0).
+  - **Command:** `bash core/deploy/deploy.sh --deploy --release one-resolver-and-release-tool-routing finops-usage-extractor`. It exited 0 and printed no deployment-failures line.
+  - **B4.5 record:**
+    - **Join key:** `one-resolver-and-release-tool-routing`. It was derived from the PR's head ref, asserted non-empty, and read back with 67 rows under it after the version-binding row.
+    - **Targets:** one, `finops-usage-extractor`. The B4.3 derivation read 4 of the merge's paths under a skill root or `packages/`, giving 1 candidate, which is a member of the 55-name roster. There was no non-member.
+    - **Deploy mode:** the run printed no `Deploy mode: user-local only` line, so both halves ran: the Cowork install and the user-local mirror for the skill, plus its package.
+    - **Summary line:** `Deployed: 0 skills, 1 packages, 0 harness artifacts, 9 rules-mirror files`.
+      - The skills field counts only skills whose deployed content changed on disk. The primary checkout's fast-forward to the merge had already run the post-merge hook's unstamped redeploy, so the skill's content was current when B4 ran.
+      - B4 still wrote the skill's row, as a stamped deploy does for every target it is given.
+    - **Rules mirror:** re-laid at `<deploy-root>/.claude/rules/`, with 9 files written. The hook-registry index was regenerated from `core/rules/bypass-mode-readiness.md`, which is not a mirror member.
+  - **Rows written:** under the slug, the run wrote 3 `deployment-status` rows at 02:41:39Z, each with outcome `resolved`: one `deploy-rules-mirror`, one `deploy-skill` and one `deploy-package`. The slug's row count read 70 afterwards.
+- **(2a) Read-back (Phase C2).**
+  - Every source file of the skill is byte-identical at the user-local mirror, 51 of 51, with no extra file there.
+  - `SKILL.md` is byte-identical at the Cowork install.
+  - The deployed package is byte-identical to the merged source.
+  - The nine rules-mirror members are byte-identical to `core/rules/`, 9 of 9.
+  - Control: the skill's `SKILL.md`, compared against another skill's installed copy, differs.
+- **(3) Operator-side, run after the deploy: the hook-bundle refresh.**
+  - The merge edits `core/hooks/git-pre-commit-pii.sh`. The workspace's deployed hook bundle carries a copy of that hook, which `deploy.sh --deploy` does not refresh, and after B4 that copy still equals the pre-merge source.
+  - The disposition is the default, propagate. The targeted route is operator-side, because the script has no script-execution-allowlist row: the operator runs `docs/scripts/setup-workspace.sh --refresh-hooks` from the platform checkout, with `--workspace-root` and `--source-repo` naming the workspace and the checkout.
+  - The operator ran it at 03:31 UTC. It refreshed this one hook (`a74201d6` → `6ed0feb3`, the first eight hex digits of each SHA-256), left the other 25 unchanged, and its own bundle-currency check passed for all 26.
+  - Read-back: the deployed copy is byte-identical to the merge commit's. Control: against the pre-merge source it differs at line 58, the citation the Stage-12 stamp resolved.
+  - This repository's own `pre-commit` git hook is a symlink into the checkout's `core/hooks/`, so commits here already run the merged version.
+- **Nothing else is owed.**
+  - The merge changes no `harness/` path and no composition surface: 0 of the 21 manifest paths. Its one configuration change, `governed_homes`, ships `opt-in`, so setup and reconcile write nothing.
+  - The package was rebuilt in the release PR.
+  - The two version restamps that the plan's Delivery Strategy names land in this Stage-12 chore PR, with the package pair rebuilt for the restamped `version:`. The installed copy takes them at the next redeploy.
+
+**Mechanism:** a git merge commit and the atomic version claim; then the release-stamped deploy (S-2 direct copy) of one skill to the Cowork install and the user-local mirror, its package and the rules mirror.
+- **The merge.** PR #9260 merged to `main` at `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` (parents `01b25e48` / `84496e78`).
+  - It used `gh pr merge --merge --match-head-commit`, pinned to the tested head `84496e78`, with no `--admin`, no `--auto`, no `--delete-branch`, no squash and no force-push.
+  - It verified as `MERGED` with a non-null merge commit, and the host reads the merge commit `verified=true, reason=valid`. The merge commit's tree is byte-identical to the tested head's.
+  - The repository's `delete_branch_on_merge` setting removed the release branch from the remote.
+  - The PR body's Issue References block carried the closing references for the two cards, which read `CLOSED/COMPLETED` after the merge.
+- **The pre-merge state, on head `84496e78`.**
+  - **A.4:** the plan's Delivery Strategy declares a plain merge.
+  - **A.5:** at the final read, the branch was 0 commits behind `main` (`01b25e48`). The Stage-12 sync recorded in the plan's DEV-33 had merged `main` earlier, after v6.04, v6.05 and v6.06. Its one conflict, in the ADR index's Renumber log, kept `main`'s line first and then this release's; the operator's Execute approval names that resolution.
+  - **A.5.6:** the dry run read `v6.07`, and origin held tags through `v6.06`, so `version-freeness = FREE`.
+  - **A.5.7:** `renumber-adr.py --detect` read this release's ADR-248 as `BINDS` against anchor 247. `--stamp --check` read 0 residual tokens over 24 in-scope files.
+  - **A.5.8:** the citation and generated-output checks exited 0, so `process-catalog repair = not needed`.
+  - **A.6 and A.7:** `MERGEABLE` / `CLEAN`, `isDraft=false`. At the head, 25 of 25 required checks and 67 of 67 check runs (65 names) read `success`.
+- **Phase B1.1:** one open pull request on `main`, #9480, a draft. It still read `MERGEABLE` after this merge, so no open pull request was left unmergeable.
+- **Phase B1.2:** the three process-catalog runs on the merge commit completed `success`, and the three commands exited 0 on a tree at the merge commit, so `repair owed at B5: no`.
+- **The version claim.** `claim-version.sh` claimed **`v6.07`** for bump class `minor` by atomic ref-CAS, with no collision. That equals the dry run taken before the merge.
+  - `--stamp-slug`, derived from the PR's head ref, was passed explicitly. `--stamp-branch` named this branch, which was cut at the merge commit before the claim.
+  - Two other plans carried the release-version placeholder in the homes the tool's derivation scans, one at the plans root and one under `_unversioned/`. The tool's own derivation would therefore have declined.
+  - The tag object `8f530efc` is signed and annotated and peels to the merge commit on `origin`. `git tag -v` reads a good signature, and the host reads the tag `verified=true, reason=valid`. The message is the tool's default, `v6.07 — release SHA = merge ebd4f86a5b3c`.
+  - **Re-version ledger input:** none. The claimed sequence is `v6.07`, with no colliding sibling. Before the claim, the plan's advisory version moved from `v6.06` to `v6.07` under the operator's Stage-12 merge order, which merged v6.06 first.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `19457272` (signed; the host reads it `verified=true, reason=valid`) renamed the plan to `release/releases/plans/v6/v6.07_RELEASE_PLAN.md` and resolved its one placeholder.
+- **The version-binding row (B3.1)** was appended at 02:40:49Z, carrying `d:version-claim; claimed:v6.07; prov:v6.07`, and read back as a one-row increase. The event-record integrity cutover was already bound, so B3.2 was a no-op (`--assert-bound` exit 0).
+- **The restamps (this chore PR).** `core/config/operator-toml-schema.json`'s `governed_homes` `since` moves from `5.15` to `6.07`, the bare form its sibling fields use. `core/skills/finops-usage-extractor/SKILL.md`'s `version:` moves from `v5.15` to `v6.07`, and `build-skill-packages.sh finops-usage-extractor` rebuilt the package and its sidecar, whose packaged `SKILL.md` reads `v6.07`.
+- **Phase B5.5, the GitHub Release, is deferred.** No `v6.07` release note exists yet, so Surface 1 defers to the Stage-13 backstop.
+
+**Timestamp:** 2026-12-07 02:37 UTC (Monday). The `Date` cell is the merge event: the merge's `mergedAt`, `2026-12-07T02:37:23Z`. Sequence:
+- the pre-merge reads (A.5.1, A.5.7, A.5.8);
+- the merge at `02:37:23Z`;
+- the Phase B1.1 and B1.2 reads, then the claim, with the tag and the stamp commit;
+- the version-binding row at `02:40:49Z`;
+- the stamped deploy's rows at `02:41:39Z`;
+- the operator's hook-bundle refresh at `03:31Z`.
+
+The day of the week is computed from the date.
+**Cycle-Time:** 34h40m — (T_GO=2026-12-05T16:01:13Z; T_DEPLOY=2026-12-07T02:41:39Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.07` read with this row in place.
+**Velocity:** planned 16 pts / delivered 16 pts (1.00); files-changed 25; allocation 0/16/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete and read back, and so is the operator's hook-bundle refresh (item 3).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 12/12 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.07
+
+**Synthesized at:** 2026-12-07T15:15:28Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.07`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-07T14:52:59Z`
+
+**Surprise:** sibling ordering set the pace - ADR renumbered 3 times and merge waited on 3 sibling closes, GO to deploy 34h40m
+**Would-change:** register the plan-named restamps as claim stamp files at Stage 4
+**Watch-for:** hub-written commits carrying the harness default co-author line, which no check reads
+
+#### Deployment Log v6.06
+**Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of eight skills, their packages and the rules mirror are complete.** Each was read back. One operator-side step is outside this deploy and is owed (item 3). Paths are repository-relative.
+
+- **(1) The merge.** It carries the release's 50 changed paths to `main` (5 added, 45 modified), measured at the merge commit `fadbd3f1` against its first parent `0778adaa`:
+  - the per-run organization resolver `core/deploy/tools/resolve-run-organization.py` (added) with its test, and the per-organization fan-out test (added); the composer `core/deploy/tools/compose-portfolio.py` and the tools README;
+  - the decision record ADR-247 (added) and the ADR index; `core/README.md`; the portfolio write-back contract, the agent-handoff framework, the gate-efficacy standard, the two intake-sweep standards, the operational-artifact inventory and the people-coverage graph;
+  - `docs/module-apis.md` and `docs/organizations.md`; the people-roster template;
+  - the eight operations skills (comms-writer, daily-status with its ambient-sweep digest reference, delivery-engine, health-check, ppm-agent, project-initiator, tracker-manager and weekly-status-rollup), each with its `.skill` package and sidecar, rebuilt in the release PR;
+  - the script-execution allowlist, the self-test coverage manifest and the release-tooling smoke workflow;
+  - three engineering-harness process-catalog pages; and this release's plan (added).
+- **(2) Phase B4 ran once.** It ran from the Stage-12 session worktree detached at `origin/main`, which was the merge commit (`merge-base --is-ancestor` exit 0).
+  - **Command:** `bash core/deploy/deploy.sh --deploy --release readers-select-by-organization comms-writer daily-status delivery-engine health-check ppm-agent project-initiator tracker-manager weekly-status-rollup`. It exited 0 and printed no deployment-failures line.
+  - **B4.5 record:**
+    - **Join key:** `readers-select-by-organization`, derived from the PR's head ref, asserted non-empty and read back with 127 rows under it after the version-binding row.
+    - **Targets:** eight — the skills above. The B4.3 derivation read 25 of the merge's paths under a skill root or `packages/`, giving 8 candidates, every one a member of the 55-name roster; there was no non-member.
+    - **Deploy mode:** the run printed no `Deploy mode: user-local only` line, so both halves ran: the Cowork install and the user-local mirror for each skill, and its package.
+    - **Summary line:** `Deployed: 8 skills, 8 packages, 0 harness artifacts, 9 rules-mirror files`.
+    - **Rules mirror:** re-laid at `<deploy-root>/.claude/rules/`, 9 files written; the hook-registry index was regenerated from `core/rules/bypass-mode-readiness.md`, which is not a mirror member.
+  - **Rows written:** under the slug, the run wrote 17 `deployment-status` rows at 05:20:32Z–05:20:35Z, every one with outcome `resolved`: one `deploy-rules-mirror`, eight `deploy-skill` and eight `deploy-package`. The slug's row count read 144 afterwards.
+- **(2a) Read-back (Phase C2).** For each of the eight skills, every source file is byte-identical at the user-local mirror (76 of 76 files across the eight), `SKILL.md` is byte-identical at the Cowork install (8 of 8), and the deployed package is byte-identical to source (8 of 8). The nine rules-mirror members are byte-identical to `core/rules/` (9 of 9). Control: a source file compared against a different skill's installed copy differs.
+- **(3) Owed, operator-side: the Operational Deployment Manifest.** The merge changes `core/config/allowlists/script-execution-allowlist.txt`, a composition surface of the hook tier, which `deploy.sh --deploy` does not carry. The plan names the carrier, and so does the operator's Stage-12 Execute decision (step 6): the operator runs `./update.sh --surfaces-only` from the platform root, which regenerates the deployed hook-tier allowlist so it rows the new resolver and its fan-out test. Until it runs, the deployed allowlist predates this release.
+- **Nothing else is owed.** The merge changes no `core/hooks/**` path and no `harness/` path, and no other composition surface; the eight packages were rebuilt in the release PR, so no `.skill` rebuild is owed.
+
+**Mechanism:** a git merge commit and the atomic version claim; the release-stamped deploy (S-2 direct copy) of eight skills to the Cowork install and the user-local mirror, their packages and the rules mirror.
+- **The merge.** PR #9481 merged to `main` at `fadbd3f15786a42c91e61642d79553e800773a82` (parents `0778adaa` / `5733e3fd`) by `gh pr merge --merge --match-head-commit`, pinned to the tested head `5733e3fd`, with no `--admin`, no `--auto`, no `--delete-branch`, no squash and no force-push. It verified as `MERGED` with a non-null merge commit, and the host reads the merge commit `verified=true, reason=valid`. The repository's `delete_branch_on_merge` setting removed the release branch from the remote. The PR body's Issue References block carried the closing references for the four cards, which read `CLOSED/COMPLETED` after the merge.
+- **The pre-merge state, on head `5733e3fd`.**
+  - **A.4:** the plan declares no strategy, so the default plain merge applies.
+  - **A.5:** 0 commits behind `main` (`0778adaa`); no sync was needed.
+  - **A.5.6:** the dry run read `v6.06`, and origin held tags `v6.00` to `v6.05`, so `version-freeness = FREE`.
+  - **A.5.7:** the release adds ADR-247, which `renumber-adr.py --detect` read as `BINDS` against anchor 246; `--stamp --check` read 0 residual tokens.
+  - **A.5.8:** the citation and generated-output checks exited 0, so `process-catalog repair = not needed`.
+  - **A.6 and A.7:** `MERGEABLE` / `CLEAN`, `isDraft=false`. At the head, 25 of 25 required checks and 66 of 66 check runs (64 names) read `success`.
+- **Phase B1.1** exited 1: 2 open pull requests on `main`, both newly unmergeable at this merge — #9480 (10 conflicted paths) and #9260 (1, the ADR index). Both are other releases' branches, and each one's own hub routes the base merge.
+- **Phase B1.2.** The three process-catalog runs on the merge commit completed `success`, and the three commands exited 0 on a tree at the merge commit, so `repair owed at B5: no`.
+- **The version claim.** `claim-version.sh` claimed **`v6.06`** for bump class `minor` by atomic ref-CAS, with no collision. That equals the dry run taken before the merge.
+  - `--stamp-slug`, derived from the PR's head ref, was passed explicitly, with `--stamp-branch` naming this branch, which was cut at the merge commit before the claim. Two files in the plans home carried the release-version placeholder at the merge commit, so the tool's own derivation would have declined.
+  - The tag object `0da36ebd` is signed and annotated and peels to the merge commit on `origin`; `git verify-tag` reads a good signature, and the host reads the tag `verified=true, reason=valid`. The message is the tool's default, `v6.06 — release SHA = merge fadbd3f15786`.
+  - **Re-version ledger input:** none — claimed sequence `v6.06`, no colliding sibling.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `4374869f` (signed; the host reads it `verified=true, reason=valid`) renamed the plan to `release/releases/plans/v6/v6.06_RELEASE_PLAN.md` and resolved its one placeholder.
+- **The version-binding row (B3.1)** was appended at 05:19:24Z, carrying `d:version-claim; claimed:v6.06; prov:v6.06`, and read back as a one-row increase. The event-record integrity cutover was already bound, so B3.2 was a no-op (`--assert-bound` exit 0).
+- **Phase B5.5, the GitHub Release, is deferred.** No `v6.06` release note exists yet, so Surface 1 defers to the Stage-13 backstop.
+
+**Timestamp:** 2026-12-06 05:14 UTC (Sunday). The `Date` cell is the merge event: the merge's `mergedAt`, `2026-12-06T05:14:45Z`. Sequence:
+- the pre-merge roster read at 05:14:32Z;
+- the merge at `05:14:45Z`;
+- the Phase B1.1 and B1.2 reads, then the claim, with the tag and the stamp commit;
+- the version-binding row at `05:19:24Z`;
+- the stamped deploy's rows at `05:20:32Z`–`05:20:35Z`.
+
+The day of the week is computed from the date.
+**Cycle-Time:** 11h5m — (T_GO=2026-12-05T18:14:50Z; T_DEPLOY=2026-12-06T05:20:35Z; mechanism: compute-cycle-time.sh). The value is the tool's own, from `compute-cycle-time.sh --version v6.06` read with this row in place.
+**Velocity:** planned 32 pts / delivered 32 pts (1.00); files-changed 50; allocation 32/0/0 pts (feature/debt/protocol-slack); class cross-cutting; mechanism: compute-release-velocity.sh
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, and the release-stamped deploy of eight skills, their packages and the rules mirror are complete and read back; the operator's `./update.sh --surfaces-only` (item 3) is owed outside this deploy.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 24/24 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.06
+
+**Synthesized at:** 2026-12-06T16:34:01Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.06`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-06T16:07:02Z`
+
+**Surprise:** a census-probed obligation read a Stage 7 walkthrough record no pass produced, so it closed unmeasured
+**Would-change:** bind a walkthrough run on the two-organization fixture into the Verification Plan at Stage 4
+**Watch-for:** tokens in files a release does not touch survive the stamp check
 
 #### Deployment Log v6.05
 **Files deployed:** **The merge, the version claim with its plan stamp, the registration of the release's new required check, the release-stamped deploy of one skill, its package and the rules mirror, and the plan's full-update activation are complete.** Each was read back. Nothing is owed by this deploy; one operator-side confirmation is named in item 4. Paths are repository-relative.

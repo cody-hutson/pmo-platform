@@ -72,7 +72,10 @@ INSTANCE_LIB="$REPO_ROOT/core/deploy/lib-instance-path.sh"
 # shellcheck source=/dev/null
 source "$INSTANCE_LIB" ""
 
-EVALS_RESULTS_PATH="$(pmo_evals_results_path)"
+# Captured, then checked, with this checkout named as --repo: a refusal stops the
+# writer (exit 2, its I/O-failure code) rather than composing a root-anchored log path.
+EVALS_RESULTS_PATH="$(pmo_evals_results_path --repo "$REPO_ROOT")" \
+  || { echo "ERROR: event-log directory unresolvable — core/deploy/lib-instance-path.sh refused member event-log" >&2; exit 2; }
 
 LOG_FILE="$EVALS_RESULTS_PATH/pipeline-event-log.md"
 WRITE_LOG="$EVALS_RESULTS_PATH/pipeline-event-log-write.log"

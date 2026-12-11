@@ -12,7 +12,7 @@ description: >
   "attribute token spend", "report token spend", "finops report", "spend by work item", "token
   spend trend", "where did the tokens go", "estimate token cost", "how many tokens will this
   take", "finops estimate", "token budget for this work item", "estimate vs actual token spend".
-version: v5.09
+version: v6.07
 license: BUSL-1.1
 delivery_approach: advisory
 ---
@@ -54,7 +54,7 @@ Roll-up + attribution (run after extraction):
 bash core/skills/finops-usage-extractor/scripts/rollup-attribution.sh [--emit] [--resolve-prs] [--self-test]
 ```
 
-- **`--emit` (DEFAULT):** resolve every `session` to its work item and write the `rollup` + `coverage` records into the store (strip any prior ones, append fresh, preserve the store's `meta.schema_version` — never re-stamped; it names the counting unit). **LOCAL-ONLY** — no network, no `gh`. A store predating v1.2.0 (session records carrying `cwd`, not `worktree`) is **refused with exit 3** naming the rebuild command, rather than silently rolled up into an empty result. Idempotent over an unchanged store (byte-identical body modulo the `rolled_up_utc` metadata); session/subagent lines untouched.
+- **`--emit` (DEFAULT):** resolve every `session` to its work item and write the `rollup` + `coverage` records into the store (strip any prior ones, append fresh, preserve the store's `meta.schema_version` — never re-stamped; it names the counting unit). **LOCAL-ONLY** — no network, no `gh`. A store predating v1.2.0 (session records carrying `cwd`, not `worktree`) is **refused with exit 3** naming the rebuild command, rather than silently rolled up into an empty result. Idempotent over an unchanged store (byte-identical body modulo the `rolled_up_utc` metadata); session/subagent lines untouched. When `FINOPS_HUB_STATE_DIR` or `FINOPS_PIPELINE_EVENT_LOG` is unset, that default comes from the platform's path resolver, so the roll-up then needs the platform checkout — `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/<pmo_platform_repo_name, default pmo-platform>`; a copy that finds none of the three exits **2**.
 - **`--resolve-prs` (OPT-IN):** additionally resolve `fix/*` / `feat/*` branches via a read-only `gh` PR→closing-issue query (network; non-reproducible). Absent → those sessions degrade to `unattributed`. Every resulting row is stamped `attribution_tier: pr-resolved` + `reproducible: false`.
 - **`--self-test`:** run the ground-truth labeled-fixture attribution check (CIAC-1 primary), the conservation identity (secondary), coverage + health, multi-branch bucketing, idempotence, and the pre-v1.2.0 store-shape preflight (a legacy `cwd`-carrying store must be refused with exit 3) against the synthetic `test-fixtures/rollup/` set — no operator-store or network access.
 
@@ -176,7 +176,7 @@ The reporting phase writes **nothing at all** — it reads the resolved store an
 | Code | Meaning |
 |---|---|
 | `0` | OK — extraction completed (or `--self-test` passed) |
-| `2` | Usage error (unknown flag / bad invocation) |
+| `2` | Usage error (unknown flag / bad invocation); or, for the roll-up, no platform checkout holds the path resolver while a hub-state or event-log default is needed, or the resolver refused that path |
 | `3` | Source or store unreadable — the session-data root is missing/unreadable; **or** the store is unparseable and the render aborted (never a clean exit behind empty stdout); **or** the roll-up has not run; **or** a `--delta` target carries no rollup row; **or** a `--rebuild` at a counting-unit boundary could not preserve the prior store (left unchanged) |
 | `4` | Store-not-git-ignored — the resolved store is inside a git repo but not ignored there; the write is refused (fail-closed public-repo exfil guard) |
 | `5` | Missing dependency (`jq` or `git` not on PATH) |
