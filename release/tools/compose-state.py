@@ -615,10 +615,22 @@ def _verify_once(prop: Proposal, host, namespaces, child, snapshot, filed) -> Tu
     queue: List[Dict] = []
     cache: Dict[int, Dict] = {}
 
+    groups: Dict[Tuple[str, object], Dict] = {}
+
     def issue(n: int) -> Dict:
         if n not in cache:
             cache[n] = host.issue(repo, n)
         return cache[n]
+
+    def group(kind: str, key) -> Dict:
+        """One child-set read per grouping per attempt, however many members it has."""
+        if (kind, key) not in groups:
+            if kind == "native":
+                native, label_only = child.child_set(key, [{"number": x} for x in host.sub_issues(repo, key)], [])
+            else:
+                native, label_only = child.child_set(0, [], [{"number": x} for x in host.label_issues(repo, key)])
+            groups[(kind, key)] = child.union(native, label_only)
+        return groups[(kind, key)]
 
     for d in prop.drafts:
         n = _resolve(str(d["file"]), filed)
@@ -657,8 +669,7 @@ def _verify_once(prop: Proposal, host, namespaces, child, snapshot, filed) -> Tu
             if target is None or have != target:
                 findings.append("member %d parent is %s, not %s" % (n, have, target))
                 continue
-            native, label_only = child.child_set(target, [{"number": x} for x in host.sub_issues(repo, target)], [])
-            if n not in child.union(native, label_only):
+            if n not in group("native", target):
                 findings.append("member %d is not in %d's sub-issue read" % (n, target))
         else:
             label = m["target"]
@@ -673,8 +684,7 @@ def _verify_once(prop: Proposal, host, namespaces, child, snapshot, filed) -> Tu
                 findings.append("member %d lacks %s" % (n, label))
             if cls == "rehome" and any(x.startswith(ns) and x != label for x in have):
                 findings.append("member %d still carries another label in %s" % (n, ns))
-            native, label_only = child.child_set(0, [], [{"number": x} for x in host.label_issues(repo, label)])
-            if n not in child.union(native, label_only):
+            if n not in group("label", label):
                 findings.append("member %d is not in the %s label read" % (n, label))
     for m in prop.members:
         if m["mechanism"] != "label":
@@ -794,6 +804,8 @@ def main(argv: Optional[Sequence[str]] = None, _namespaces: Optional[Sequence[st
         tool_error = (rollup.ToolError,) if isinstance(getattr(rollup, "ToolError", None), type) else ()
         if _namespaces is not None:
             namespaces = tuple(_namespaces)
+        if args.command == "record":  # reads no host, so it never resolves gh
+            return cmd_record(Proposal(args.proposal), args.draft, args.creating, args.url, sys.stderr)
         if args.fixture:
             with open(args.fixture, encoding="utf-8") as fh:
                 host = FixtureHost(json.load(fh))
@@ -808,8 +820,6 @@ def main(argv: Optional[Sequence[str]] = None, _namespaces: Optional[Sequence[st
             return cmd_check(prop, host, namespaces, args.resume, sys.stdout)
         if args.command == "snapshot":
             return cmd_snapshot(prop, host, sys.stderr)
-        if args.command == "record":
-            return cmd_record(prop, args.draft, args.creating, args.url, sys.stderr)
         if args.command == "verify":
             return cmd_verify(prop, host, namespaces, child, sleep)
         return cmd_restore_plan(prop, host, namespaces, sys.stdout)
@@ -927,9 +937,9 @@ def _run(argv: Sequence[str], ns: Optional[Sequence[str]] = NS, sleeps: Optional
     return rc, out.getvalue(), err.getvalue()
 
 
-def _executed(root: str, folder: str) -> None:
+def _executed(root: str, folder: str, before: Optional[Dict] = None) -> None:
     """check, snapshot and the two filing records, as Mode H steps 1 to 3 run them."""
-    pre = _fixture(root, "pre", _pre())
+    pre = _fixture(root, "pre", _pre() if before is None else before)
     rc, out, _ = _run(["check", "--proposal", folder, "--fixture", pre])
     assert rc == 0, "check did not GO: %s" % out
     assert _run(["snapshot", "--proposal", folder, "--fixture", pre])[0] == 0
@@ -1129,6 +1139,26 @@ def arm_restore_plan(root):
     assert any("--method DELETE" in x and "issues/101/sub_issue" in x and "sub_issue_id=1011" in x for x in lines)
     restored = _post(**{"101__state": "closed", "102__state": "closed", "11__parent": None, "13__labels": []})
     rc, out, _ = _run(["restore-plan", "--proposal", folder, "--fixture", _fixture(root, "restored", restored)])
+    assert rc == 0 and out == "", out
+    # Re-homed members: the prior parent is re-linked with replace_parent, and the
+    # prior grouping label is put back in place of the applied one.
+    members = [m if m[0] != "13" else m[:3] + ("yes",) + m[4:] for m in _members(rehome12="yes")]
+    moved = _write_proposal(os.path.join(root, "rehome"), members=members)
+    before = _pre()
+    before["issues"]["13"]["labels"] = ["theme:beta"]
+    _executed(root, moved, before)
+    after = _post(**{"12__parent": 101})
+    rc, out, _ = _run(["restore-plan", "--proposal", moved, "--fixture", _fixture(root, "moved", after)])
+    lines = out.splitlines()
+    assert rc == 0 and len(lines) == 6, lines
+    assert any("--method POST" in x and "issues/99/sub_issues" in x and "sub_issue_id=1012" in x
+               and x.endswith("-F replace_parent=true") for x in lines), lines
+    assert any(x.startswith("gh issue edit 13 ") and "--add-label theme:beta" in x for x in lines), lines
+    assert any(x.startswith("gh issue edit 13 ") and "--remove-label " + GROUP_LABEL in x for x in lines), lines
+    back = dict(restored)
+    back["issues"] = dict(restored["issues"], **{"12": _issue(parent=99, number=12),
+                                                 "13": _issue(labels=["theme:beta"], number=13)})
+    rc, out, _ = _run(["restore-plan", "--proposal", moved, "--fixture", _fixture(root, "back", back)])
     assert rc == 0 and out == "", out
 
 
