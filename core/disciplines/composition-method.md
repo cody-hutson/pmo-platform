@@ -73,7 +73,7 @@ At the milestone position the method stops here and routes. On the no-kind path 
 
 ### Phase 2 — Current state
 
-- **Input:** the framing record and the candidate set, with the open and recently closed work around it.
+- **Input:** the framing record and the candidate set, with the open and recently closed work around it. At the coordination position no framing record exists yet, since Phase 1 runs later for each grouping, so the requested container and the position the host resolved stand in for it.
 - **Output:** a current-state record: how the work the set touches is done today, who owns each part, and which systems and artifacts it moves through.
 - **Exit gate:** every candidate maps to at least one element of the current state, or is marked as touching none.
 - **Optional when:** [RECOMMENDED] the position is a grouping of work items and every candidate has already passed pipeline triage, so the candidates themselves state the current state they change.
@@ -144,15 +144,17 @@ The proposal pins the repository it is for and carries its own approval-state fi
 ### Phase 10 — Execute
 
 - **Input:** the approved composition proposal, named explicitly by the operator who invokes the execute step.
-- **Output:** the release executor's composition execute step, in the six steps ADR-233 D3 fixes: validate the input, snapshot once, file each approved card body verbatim with the labels its readers select on, wire membership, read both back, and record a verdict.
+- **Output:** the filed cards, each carrying its approved body verbatim and the labels its readers select on; the wired membership; and the proposal's evidence folder, holding the snapshot, the filed record and the verdict.
 - **Exit gate:** the read-back matches the approved proposal; a halted run resumes without re-filing a card it already filed; and any recovery follows the Recovery section of the executor's shared approved-handoff filing reference.
+
+The release executor's composition execute step produces them in the six steps ADR-233 D3 fixes: validate the input, snapshot once, file each approved card body verbatim with the labels its readers select on, wire membership, read both back, and record a verdict.
 
 Membership is a native parent where the position resolved a grouping kind, or a grouping label from a registered namespace where it resolved none. A label that does not exist is created deliberately with its approved colour before it is applied. A member that already has another parent or another label in the namespace is not moved unless its approved membership row says to re-home it; otherwise it goes to the disposition queue. Recovery is an operator-approved procedure: filed cards are closed as not planned, never deleted.
 
 ### Phase 11 — Validation verdict and disposition queue
 
 - **Input:** the snapshot taken before any write and the read-back taken after the last one.
-- **Output:** a validation verdict (pass, or mismatch with each finding) and a disposition queue listing every candidate or member not applied, each with its reason.
+- **Output:** a validation verdict (pass, or mismatch with each finding) and a disposition queue listing each member the execute step held rather than moved, each with its reason; the candidates Phase 8 excluded stay in the proposal's excluded candidates.
 - **Exit gate:** the operator receives both, and nothing in the disposition queue is closed, deferred or moved without the operator's decision.
 
 The verdict checks linking by the expected parent or label, never by the presence of any parent: a member parented somewhere else passes a has-a-parent check while being in the wrong grouping.
@@ -205,9 +207,9 @@ A synthetic candidate set of nine items, A to I, offered at the grouping positio
 | A, B, C | coheres into grouping 1 | all three deliver one capability (importing a record type) and share one dependency edge | — |
 | D, E, F, G | coheres into grouping 2 | all four change one reporting surface; E and G depend on D | — |
 | H | excluded | a duplicate of B, which already covers its acceptance criteria | pipeline-triage, for duplicate and subsumption |
-| I | excluded | it did not cohere: it serves no requirement either grouping traces to, and grouping it with either would make that grouping a container for unrelated work | the disposition queue, for the operator's decision |
+| I | excluded | it did not cohere: it serves no requirement either grouping traces to, and grouping it with either would make that grouping a container for unrelated work | the operator, for a decision on whether it belongs elsewhere |
 
-Nine candidates became two groupings of three and four. Two candidates were excluded, each with its reason. The proposal carries both grouping cards' literal drafts, the membership of each and the two exclusions; nothing is filed until the operator approves it.
+Nine candidates became two groupings of three and four. Two candidates were excluded, each with its reason. The proposal carries both grouping cards' literal drafts, the membership of each and the two exclusions, which stay in its excluded candidates; nothing is filed until the operator approves it. The disposition queue is the execute step's, for members it holds rather than moves, so neither exclusion enters it.
 
 ## See also
 
