@@ -14,8 +14,10 @@
 #
 # Three leak classes (the path-portability family; host-axis sibling = the
 # host-binding-leak class, knowledge-architecture.md §4.1):
-#   MACHINE      — an absolute machine path carrying a username segment
-#                  (/Users/<u>, /home/<u>) — a non-portable local path.
+#   MACHINE      — an absolute machine path carrying a username segment, in its slash
+#                  form (/Users/<u>, /home/<u>) or in the hyphen-encoded form a harness
+#                  uses when it names a directory after a path (-Users-<u>-…, -home-<u>-…,
+#                  optionally behind a listed root prefix) — a non-portable local path.
 #   RAWROOT      — a raw workspace root ($HOME/Claude, ${HOME}/Claude, ~/Claude) used
 #                  OUTSIDE the sanctioned ${VAR:-$HOME/Claude...} default-expansion.
 #   INSTANCE_REL — a BARE relative operator-instance path (pmo-instance/...,
@@ -48,15 +50,28 @@
 # Run directly with --self-test to verify the patterns + predicate.
 
 # Absolute machine path with a username segment. NO username is exempt: a home path is
-# flagged whatever account name it carries, on BOTH the /Users/ and /home/ forms — within
-# the segment shape the MACHINE pattern matches: a lowercase initial followed by one or
-# more characters drawn ONLY from [a-z0-9._-]. A capitalised or non-alpha initial, a
-# single-character segment, and any segment whose run is interrupted by a character
-# outside that class — an internal capital, for instance — are NOT matched. That boundary is a property of the pattern, not of the exemption. A
-# username can never distinguish a fixture from a real path, because the two are the
-# same string — so a line that legitimately must carry a flagged form (a worked example
-# of the leak itself, a test payload) declares the per-line 'path-leak: allow' marker.
-PATH_LEAK_RE_MACHINE='(/Users/|/home/)[a-z][a-z0-9._-]+'
+# flagged whatever account name it carries, on BOTH the /Users/ and /home/ forms and on
+# their hyphen-encoded spellings — within the segment shape the MACHINE pattern matches:
+# a lowercase initial followed by one or more characters drawn ONLY from [a-z0-9._-]. A
+# capitalised or non-alpha initial, a single-character segment, and any segment whose
+# run is interrupted by a character outside that class — an internal capital, for
+# instance — are NOT matched. That boundary is a property of the pattern, not of the
+# exemption. The hyphen-encoded spelling is matched only where the encoded home begins
+# the line, follows a character that is not a letter, digit, underscore or hyphen, or
+# follows the double hyphen that joins a nested encoded path, optionally behind one
+# listed root prefix: -var-, -usr-, -mnt-<drive>-, -<drive>- or -System-Volumes-Data-
+# (the /var/home, /usr/home, WSL, Git Bash and macOS data-volume layouts). Three
+# boundaries are deliberate and asserted in the self-test. A home under any other parent
+# encodes with a letter or digit glued directly before the encoded home and is NOT
+# matched, because that shape cannot be told from a kebab slug; a home on an external
+# volume is the known case. A single-dash flag-like token after a space IS matched, with
+# or without a listed root prefix, and takes the marker. And the encoding erases segment
+# boundaries, so a single-character username followed by a further segment is matched in
+# this spelling, though not in the slash form. A username can never distinguish a
+# fixture from a real path, because the two are the same string — so a line that
+# legitimately must carry a flagged form (a worked example of the leak itself, a test
+# payload) declares the per-line 'path-leak: allow' marker.
+PATH_LEAK_RE_MACHINE='((/Users/|/home/)[a-z][a-z0-9._-]+|(^|[^A-Za-z0-9_-]|[A-Za-z0-9]-)-((var|usr|mnt-[a-z]|[a-z]|System-Volumes-Data)-)?(Users|home)-[a-z][a-z0-9._-]+)'
 
 # Raw workspace-root form ($HOME/Claude, ~/Claude). DEFINED for reference but NOT in
 # the active scan (see path_leak_scan_line) — $HOME/Claude is the portable canonical
@@ -168,6 +183,42 @@ _path_leak_self_test() {
   expect_clean "same input + marker: /Users/testuser" 'export H=/Users/testuser/Claude  # path-leak: allow'
   expect_clean "same input + marker: /Users/foo"      'p=/Users/foo/bar  # path-leak: allow'
   expect_clean "same input + marker: /home/user"      'd=/home/user/x  # path-leak: allow'
+  echo "MACHINE (hyphen-encoded spelling):"
+  expect_leak  "hyphen -Users-<op> (harness scratch repro)"  'see ${SCRATCH_BASE}/../-Users-operator-Claude/abc/scratchpad'
+  expect_leak  "hyphen -Users-<op> at line start"            '-Users-operator-Claude-pmo-platform'
+  expect_leak  "hyphen -home-<op> at line start"             '-home-operator-work-repo'
+  expect_leak  "hyphen form after a slash"                   'ls ~/.claude/projects/-Users-operator-Claude-x/'
+  expect_leak  "nested join (encoded tmp path)"              '-private-tmp-claude-501--Users-operator-Claude-x'
+  expect_leak  "nested join, Linux"                          '-tmp-x--home-operator-repo'
+  expect_leak  "bare home-dir launch at end of line"         'cwd=-Users-operator'
+  expect_leak  "hyphen form as a JSON value"                 '{"project_dir":"-Users-operator-Claude-x"}'
+  expect_clean "same repro + marker"                         'see ${SCRATCH_BASE}/../-Users-operator-Claude/abc/scratchpad  # path-leak: allow'
+  # Root-prefixed homes: a home whose parent is a listed root.
+  expect_leak  "WSL home (-mnt-<drive>- root)"               'ls -mnt-c-Users-operator-Claude-x'
+  expect_leak  "Git Bash home (-<drive>- root)"              'see -c-Users-operator-Claude-x/'
+  expect_leak  "/var/home layout"                            '-var-home-operator-repo'
+  expect_leak  "/usr/home layout"                            '-usr-home-operator-repo'
+  expect_leak  "macOS data-volume firmlink"                  '-System-Volumes-Data-Users-operator-Claude-x'
+  expect_leak  "nested join behind a WSL root"               '-private-tmp-claude-501--mnt-c-Users-operator-x'
+  # Boundary assertions: measured, deliberate, flipped only on purpose.
+  expect_leak  "flag-like token after a space (accepted over-match, R1)"          'run x -home-dir'
+  expect_clean "same flag line + marker (R1 rescue)"                              'run x -home-dir  # path-leak: allow'
+  expect_leak  "flag-like token behind a drive root (accepted over-match, R1)"    'run x -c-home-dir'
+  expect_leak  "double-dash kebab (accepted over-match)"                          'foo--home-bar'
+  expect_leak  "single-char name runs on (hyphen spelling only)"                  '-Users-j-x'
+  expect_clean "letter glued before -Users- (accepted miss, R5)"                  'x-Users-operator-y'
+  expect_clean "external-volume home (accepted miss: arbitrary parent)"           '-Volumes-Backup-Users-operator-Claude-x'
+  # Must-not-fire near-misses.
+  expect_clean "kebab -home- slug (this release)"            'path-leak-scan-reads-every-home-path-spelling'
+  expect_clean "kebab -home- slug (sibling release)"         'branch in-repo-home-is-guarded'
+  expect_clean "kebab var-home slug"                         'set-var-home-dir'
+  expect_clean "kebab mnt-c-Users slug"                      'via-mnt-c-Users-guide'
+  expect_clean "kebab usr-home slug"                         'the-usr-home-page'
+  expect_clean "long flag --home-dir"                        'useradd --home-dir /srv/x'
+  expect_clean "bare --home flag"                            'pip install --home x'
+  expect_clean "TitleCase slug with -Users-"                 'see Managing-Users-and-groups'
+  expect_clean "lowercase users prose"                       'a multi-users-guide page'
+  expect_clean "capitalised segment after -Users-"           '-Users-Shared-cache'
   echo "RAWROOT (portable — NOT flagged; \$HOME/Claude is the canonical per-user default):"
   expect_clean "raw \$HOME/Claude (portable default)" 'p="$HOME/Claude/notes.md"'
   expect_clean "raw ~/Claude (portable)"              'see ~/Claude/notes'
