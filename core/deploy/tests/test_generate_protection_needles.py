@@ -3,7 +3,9 @@
 fixture.
 
   G-0        the sandbox, the generator's resolved paths and the commit hook's anchored
-             needle path agree, all under the sandbox. Every other arm waits on it.
+             needle path agree, all under the sandbox; the suite's copy of that anchored
+             read clears and assigns what the hook's own function does (parity, with a
+             mutation control). Every other arm waits on it.
   G-1..G-15  the writer: the list's shape, the backup predicate, the refusals and the
              input failures (exit 0 / 2 / 3), closed and archived organizations, carried
              entries, zero records and a missing instance folder.
@@ -268,14 +270,90 @@ CHECK_CORPUS = []     # (arm, stdout + stderr) of the --check runs C-4 covers
 # G-0.
 # --------------------------------------------------------------------------- #
 
+# The commit hook's anchored read (_pii_anchored in core/hooks/git-pre-commit-pii.sh),
+# copied: the same anchor geometry, the same cleared inputs and the same assignments. G-0's
+# parity limb reads the hook's function and fails when this copy stops matching it.
 _ANCHOR_SH = r'''
 set -u
 hook_dir="$(cd "$1" && pwd -P)" || exit 9
 case "$hook_dir" in */core/hooks) ;; *) exit 9 ;; esac
 anchor_ws="$(cd "${hook_dir}/../../.." 2>/dev/null && pwd -P)" || exit 9
 . "$2" >/dev/null 2>&1 || exit 9
-( unset PMO_INSTANCE_PATH PMO_LOCALIZED_NEEDLES; CLAUDE_WORKSPACE_ROOT="$anchor_ws"; pmo_localized_needles )
+( unset PMO_INSTANCE_PATH PMO_LOCALIZED_NEEDLES PMO_PLATFORM_CONFIG_ROOT XDG_DATA_HOME PMO_SRC_ROOT; CLAUDE_WORKSPACE_ROOT="$anchor_ws"; HOME=/var/empty; pmo_localized_needles )
 '''
+
+HOOK_SRC = HOOKS / "git-pre-commit-pii.sh"
+_ANCHOR_FN_RE = re.compile(r"^_pii_anchored\(\) \{\n(.*?)^\}", re.MULTILINE | re.DOTALL)
+_ANCHOR_SUB_RE = re.compile(r"^\( unset .*\)$", re.MULTILINE)
+_ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+
+
+def anchored_shape(text):
+    """-> (the names an anchored read unsets, {name: value} it assigns), from one bash text:
+    the hook's function body or the copy's subshell. Backslash continuations are joined,
+    then the text splits into simple commands on ';' and line breaks, each with a leading
+    '(' and a trailing ')' dropped. An `unset` command gives its operands; a command made
+    only of NAME=value words gives those assignments; any other command (the resolver call)
+    gives nothing."""
+    unset, assigns = set(), {}
+    for command in re.split(r"[;\n]", text.replace("\\\n", " ")):
+        command = command.strip()
+        command = command[1:] if command.startswith("(") else command
+        command = command[:-1] if command.endswith(")") else command
+        words = command.split()
+        if not words:
+            continue
+        if words[0] == "unset":
+            unset.update(w for w in words[1:] if not w.startswith("-"))
+        elif all(_ASSIGN_RE.match(w) for w in words):
+            assigns.update(_ASSIGN_RE.match(w).groups() for w in words)
+    return unset, assigns
+
+
+def anchor_parity(hook_text, mirror_text):
+    """-> (ok, detail). Fails closed: the hook's function, a non-empty unset list in it and
+    its HOME pin must each be found, and so must the copy's subshell, before the two are
+    compared, so two parses that both came back empty never compare equal."""
+    fn = _ANCHOR_FN_RE.search(hook_text)
+    if not fn:
+        return False, "the hook has no '_pii_anchored() {' ... '}' function"
+    hook_unset, hook_assigns = anchored_shape(fn.group(1))
+    if not hook_unset or "HOME" not in hook_assigns:
+        return False, (f"the hook's function did not parse: unset={sorted(hook_unset)} "
+                       f"assigns={hook_assigns}")
+    sub = _ANCHOR_SUB_RE.search(mirror_text)
+    if not sub:
+        return False, "the copy has no '( unset ... )' subshell"
+    copy_unset, copy_assigns = anchored_shape(sub.group(0))
+    ok = hook_unset == copy_unset and hook_assigns == copy_assigns
+    return ok, (f"hook unset={sorted(hook_unset)} assigns={hook_assigns}; "
+                f"copy unset={sorted(copy_unset)} assigns={copy_assigns}")
+
+
+def anchor_parity_mutants(hook_text):
+    """-> [(what, mutated hook text)] or None: the hook with one unset name dropped (the name
+    is taken from the parsed list, so the mutant follows the hook), with HOME re-pinned, and
+    with the function renamed. None when the function does not parse or a mutation did not
+    take."""
+    fn = _ANCHOR_FN_RE.search(hook_text)
+    if not fn:
+        return None
+    body = fn.group(1)
+    unset, assigns = anchored_shape(body)
+    if not unset or "HOME" not in assigns:
+        return None
+    victim = sorted(unset)[-1]
+    dropped = re.sub(r"(\bunset\b[^;\n]*?)\s+" + re.escape(victim) + r"\b", r"\1", body, count=1)
+    pin = "HOME=" + assigns["HOME"]
+    repinned = body.replace(pin, pin + "-mutant", 1)
+    if anchored_shape(dropped)[0] != unset - {victim} or anchored_shape(repinned)[1] == assigns:
+        return None
+
+    def swap(new_body):
+        return hook_text[:fn.start(1)] + new_body + hook_text[fn.end(1):]
+
+    return [(f"{victim} not cleared", swap(dropped)), ("HOME re-pinned", swap(repinned)),
+            ("function renamed", hook_text.replace("_pii_anchored() {", "_pii_anchored_x() {", 1))]
 
 
 def build_layouts():
@@ -339,7 +417,25 @@ def arm_g0():
                f"ops-under={str(ops).startswith(under)} "
                f"roster-under={str(roster).startswith(under)} anchor-rc={rc} "
                f"anchor-under={anchored.startswith(under)} agree={anchored == str(lp)}")
-    return ok
+    try:
+        hook_text = HOOK_SRC.read_text(encoding="utf-8")
+    except OSError as exc:
+        hook_text = ""
+        parity, parity_detail = False, f"the hook could not be read: {exc}"
+    else:
+        parity, parity_detail = anchor_parity(hook_text, _ANCHOR_SH)
+    report("G-0 parity: the suite's copy of the commit hook's anchored read clears the same "
+           "inputs and makes the same assignments, HOME's pin included, as the hook's "
+           "_pii_anchored function", parity, parity_detail)
+    mutants = anchor_parity_mutants(hook_text)
+    caught = {} if mutants is None else {what: not anchor_parity(text, _ANCHOR_SH)[0]
+                                         for what, text in mutants}
+    control = bool(caught) and all(caught.values())
+    report("G-0 parity control: the comparison reports a mismatch for the hook's function with "
+           "one cleared input dropped, with HOME re-pinned and with the function renamed",
+           control, "the hook's function did not parse, or a mutation did not take"
+           if mutants is None else "; ".join(f"{k} caught={v}" for k, v in caught.items()))
+    return ok and parity and control
 
 
 # --------------------------------------------------------------------------- #
