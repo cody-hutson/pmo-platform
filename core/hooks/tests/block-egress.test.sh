@@ -3066,8 +3066,8 @@ e007_sp_arm "AC-E007-SP-L1: GH api -X POST <unlisted> — a letter-case variant 
   "GH api -X POST ${E007_W_NO}" "$E007_W_S" 2 1 0 "$E007_SP_NF" 0 0 0
 e007_sp_arm "AC-E007-SP-A1: \$'\\x67h' api -X POST <unlisted> — an ANSI-C-quoted verb with a hex escape — is refused on day one, and not reached without ANSI-C decoding" \
   "\$'\\x67h' api -X POST ${E007_W_NO}" "$E007_W_S" 2 1 0 "$E007_SP_NC" 0 0 0
-e007_sp_arm "AC-E007-SP-A6: gh api -X \$'POST' <unlisted> — an ANSI-C-quoted method value — is refused on day one (a declared tightening), and read as a read without ANSI-C decoding" \
-  "gh api -X \$'POST' ${E007_W_NO}" "$E007_W_S" 2 1 0 "$E007_SP_NC" 0 0 0
+e007_sp_arm "AC-E007-SP-A6: gh api -X \$'POST' <unlisted> — an ANSI-C-quoted method value — is refused on day one (a declared tightening), and without ANSI-C decoding only recorded, its method undeterminable" \
+  "gh api -X \$'POST' ${E007_W_NO}" "$E007_W_S" 2 1 0 "$E007_SP_NC" 0 0 1
 _sp_why=""
 e007_w_run "$E007_W_S" "gh api -X POST \$'${E007_W_OK}'"
 { [ "$E007_D_EXIT" = 0 ] && [ "$E007_D_BLK" = 0 ] && [ "$E007_D_WRN" = 0 ]; } || _sp_why="${_sp_why} [s] exit=${E007_D_EXIT} refusals+${E007_D_BLK} rows+${E007_D_WRN}, want 0 +0 +0;"
