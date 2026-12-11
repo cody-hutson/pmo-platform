@@ -2,7 +2,7 @@
 title: Release Plan — path-leak-scan-reads-every-home-path-spelling (the path-leak scanner reads the hyphen-encoded home-path spelling)
 type: release-plan
 plan_type: release
-status: EXECUTING
+status: ACTIVE
 release: versioned (bump-class patch on the latest shipped release at the claim; the concrete number binds only at the Stage-12 atomic claim)
 milestone: path-leak-scan-reads-every-home-path-spelling
 release_class: hotfix
