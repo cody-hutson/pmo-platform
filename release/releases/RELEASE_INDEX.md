@@ -7,6 +7,7 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v6.07.1 | path-leak-scan-reads-every-home-path-spelling | 2026-12-11 | — | #9613 | [notes/v6.07.1_RELEASE_NOTES.md](notes/v6.07.1_RELEASE_NOTES.md) |
 | v6.07 | one-resolver-and-release-tool-routing | 2026-12-07 | — | #9260 | [notes/v6.07_RELEASE_NOTES.md](notes/v6.07_RELEASE_NOTES.md) |
 | v6.06 | readers-select-by-organization | 2026-12-06 | — | #9481 | [notes/v6.06_RELEASE_NOTES.md](notes/v6.06_RELEASE_NOTES.md) |
 | v6.05 | in-repo-home-is-guarded | 2026-12-05 | — | #9259 | [notes/v6.05_RELEASE_NOTES.md](notes/v6.05_RELEASE_NOTES.md) |

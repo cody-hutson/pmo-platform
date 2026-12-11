@@ -286,7 +286,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.05 | in-repo-home-is-guarded | #8022, #8023, #8024 | #9259 | `15d2dcc790f36db9ceb9cc66854c0fa2b2d8cd55` | `v6.05` | VERIFIED | 2026-12-05 |
 | v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | VERIFIED | 2026-12-06 |
 | v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | VERIFIED | 2026-12-07 |
-| v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | DEPLOYED | 2026-12-11 |
+| v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | VERIFIED | 2026-12-11 |
 
 #### Deployment Log v6.07.1
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy are complete and read back.** The release-stamped deploy, held from the Stage-12 executor's run, was run by the hub with no targets (item 3). One operator-side step outside this deploy, the hook-bundle refresh named by the plan's Operational Deployment Manifest, ran after the merge and was read back (item 2). Paths are repository-relative.
@@ -345,7 +345,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v6.07.1, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written)). The value is the tool's own, from `compute-cycle-time.sh --version v6.07.1` read with the stamped deploy's row in place.
+**Velocity:** planned 2 pts / delivered 2 pts (1.00); files-changed 5; allocation 0/2/0 pts (feature/debt/protocol-slack); class hotfix; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp and the release-stamped deploy are complete and read back, and so is the operator's hook-bundle refresh (item 2).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 8/8 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.07.1
+
+**Synthesized at:** 2026-12-11T21:42:50Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.07.1`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-11T20:52:29Z`
+
+**Surprise:** the plan's hook-refresh row named a route no script-execution allowlist row admits, so Stage 12 could not run it and the deployed scanner stayed pre-merge until operator refresh
+**Would-change:** mark that row operator-side at Stage 4
+**Watch-for:** a merge-first close leaving a criterion open
 
 #### Deployment Log v6.07
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One operator-side step outside this deploy, the hook-bundle refresh, ran afterwards and was read back (item 3). Paths are repository-relative.
