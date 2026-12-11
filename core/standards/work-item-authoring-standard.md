@@ -68,7 +68,7 @@ A depth test needs an altitude to test against. **No declared key expresses a ki
 
 - `methodology_projection.general_level` reads `Work Item` for every declared kind — it records that a kind projects onto the Work-Item level of the general hierarchy, which every kind does; it does not separate them.
 - `base` and `axis1_state_machine` are likewise constant across the shipped kinds, the first by grammar (it is a `const`) and the second by authoring choice.
-- `relationships.required_edges[]` and `methodology_projection.level_role` have **zero** instances in the shipped manifests. Both are declarable and neither is declared.
+- `relationships.required_edges[]` has **zero** instances in the shipped manifests, and `methodology_projection.level_role` has **one**: the Scrum `epic`, which declares `grouping`. It separates that one grouping kind from the kinds it groups; the other three kinds omit the field and read `execution` by default, so it says nothing that separates them, and it still gives no kind an altitude of its own.
 - `relationships.allowed_types[]` varies, but not reliably by altitude: two kinds at visibly different altitudes declare byte-identical sets.
 - The one signal that varies with every kind is `methodology_projection.projects_as` — and that is a **name**. Reading altitude off a name is exactly what a methodology-neutral standard may not do.
 
@@ -161,4 +161,4 @@ This standard's rules derive from the following, each cited and none restated:
 
 ## 8. Measurement stamp
 
-The measured claims in § 3 were taken against the tracked tree at `e8665feb` on 2026-09-11, over the shipped pack manifests enumerated by `core/packs/*/pack.toml`, with a control arm on a declared key that is genuinely present so a zero reads as a measured absence rather than as a dead probe. The per-dimension census those manifests currently yield is **not** recorded here, for the reason § 2.3 gives; it lives in the release record that measured it, and § 2.2 is what lets a reader reproduce it.
+The measured claims in § 3 were taken on 2026-12-11 against the tracked tree at `6e8ddaa1` with the Scrum pack's grouping declaration applied — the one change to the shipped manifests made by the commit that carries this stamp — over the shipped pack manifests enumerated by `core/packs/*/pack.toml`, with a control arm on a declared key that is genuinely present so a zero reads as a measured absence rather than as a dead probe. The per-dimension census those manifests currently yield is **not** recorded here, for the reason § 2.3 gives; it lives in the release record that measured it, and § 2.2 is what lets a reader reproduce it.
