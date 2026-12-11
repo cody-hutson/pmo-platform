@@ -73,7 +73,7 @@ Rationale (the Stage-4 Mode-B classification under D-ReleaseClass, carried uncha
 
 - **Scope:** one card, #6389, carrying ADR-233 D10's full edit set: the core composition method with its recovered assets (D10.1), one composition mode on the release planner (D10.2), one execute mode on the release executor (D10.3), and the Scrum grouping declaration (D10.4) as the precondition. Release Class **novel**, bump `major`. One branch, one PR (D-C SINGLE), serial Engineering (P0) in two waves.
 - **The design** (Stage 5 as amended by Revision 1): the method is `core/disciplines/composition-method.md`, eleven phases in four groups, each with an input, an output and an exit gate. One stdlib tool, `release/tools/compose-state.py`, is the execute step's mechanism: it seals, checks, snapshots, records, verifies and prints a restore plan, and never writes the tracker. The planner hosts Mode E (Composition, proposal only); the executor hosts Mode H (Composition Execute), whose filing procedure lives in one shared executor reference Pattern Review Execute can adopt later.
-- **Eighteen card paths**, plus this plan and four package files. Acceptance criteria moved from 8 to 11 at Stage 5 (§ Verification Plan, AC baseline).
+- **Eighteen card paths** and one reference-cascade path, plus this plan and four package files. Acceptance criteria moved from 8 to 11 at Stage 5 (§ Verification Plan, AC baseline).
 - **Cross-release:** the in-flight organization release (#9480) shares the script-execution allowlist's narrated count and the selftest coverage manifest; whichever merges second recounts and regenerates. The bundle-doctrine milestone shares the planner's `SKILL.md`, package and `version:` line with no ordering.
 
 ## Phase A0 — Triage→Design Re-Review (transcribed)
@@ -102,7 +102,7 @@ Amended by the Stage-5 design and Revision 1 (§ Deviation Log DEV-3, DEV-4). Ea
 |---|---|---|---|
 | **S0 — Commit 0** | 1 | This file, after the Commit-0 version re-verify and the stamp-manifest assertion | `--verify-stamp` exits 0; the plan verifier and its CIAC lint run |
 | **S1 — Scrum grouping declaration (D10.4)** | 1 | **One commit:** `core/packs/scrum/pack.toml` (`epic` gains `level_role = "grouping"`; `pack_version` `0.2.0` → `0.3.0`); `core/deploy/tools/check-work-hierarchy.py` (the shipped-corpus LVL self-test arm moves to one grouping kind and three execution kinds, with its label and comment; the `LEVEL_ROLES` comment reconciled); `core/schemas/work-item-type-schema.md` (the `level_role` row's clause, DS-7); `core/standards/work-item-authoring-standard.md` (§ 3 restated; § 8 stamp re-measured). One commit because the arm reads the live pack root, so the pack line alone turns the self-test RED | `--validate-packs` → `grouping=1 execution=3`, rc 0; `--self-test` rc 0 |
-| **S2 — the method and its tool (D10.1)** | 1 | `core/disciplines/composition-method.md` (new); `core/disciplines/README.md` (index row); `core/specs/terminology-glossary.md` (two terms; total 31 → 33); `release/tools/compose-state.py` (new, mode 100755, stdlib, sixteen self-test arms); `release/tools/_epic_child_set.py` (docstring: a third by-path consumer); `core/specs/label-taxonomy.md` (the chain-head child-set consumer cell); `core/config/allowlists/script-execution-allowlist.txt` (four rows, one narrated sentence, the count words); then `core/deploy/allowlists/selftest-coverage-manifest.txt`, regenerated **last** by its tool | `compose-state.py --self-test` all arms PASS; `check-selftest-coverage.py --reconcile` passes; doc links resolve |
+| **S2 — the method and its tool (D10.1)** | 1 | `core/disciplines/composition-method.md` (new); `core/disciplines/README.md` (index row); `core/specs/terminology-glossary.md` (two terms; total 31 → 33); `release/tools/compose-state.py` (new, mode 100755, stdlib, eighteen self-test arms); `release/tools/_epic_child_set.py` (docstring: a third by-path consumer); `core/deploy/allowlists/skip-tool-exec-mode-check.txt` (the child-set module's exemption reason names its third reader); `core/specs/label-taxonomy.md` (the chain-head child-set consumer cell); `core/config/allowlists/script-execution-allowlist.txt` (four rows, one narrated sentence, the count words); then `core/deploy/allowlists/selftest-coverage-manifest.txt`, regenerated **last** by its tool | `compose-state.py --self-test` all arms PASS; `check-selftest-coverage.py --reconcile` passes; doc links resolve |
 | **S3 — release planner Mode E (D10.2)** | 2 | Under pmo-skill-editor Mode A (sanctioned session): `release/skills/release-planner/SKILL.md` and `release/skills/release-planner/references/composition-mode.md` (new) | Check 67 shows no ESCALATE pair; Checks 6 and 10 pass |
 | **S4 — release executor Mode H (D10.3)** | 2 | Under pmo-skill-editor Mode A: `release/skills/release-executor/SKILL.md`, `references/composition-execute.md` (new), `references/approved-handoff-filing.md` (new); `core/disciplines/operating-model.md` (write scopes and the restated principle) | Mode G's section byte-stable; read-back and verdict vocabulary reader-reviewed |
 | **S5 — package rebuilds** | 2 | `bash core/deploy/tools/build-skill-packages.sh release-planner release-executor` (both `.skill` files and their `.sha256` sidecars) | package freshness content-fresh for both |
@@ -172,7 +172,7 @@ The Stage-4 roster (n=1, #9480 at head `827044d8`) is superseded by this Commit-
 
 ## File Change Matrix
 
-One path per line, `<path>  <VERB>`. The final matrix of Stage-5 Revision 1 (§ Deviation Log DEV-3): 18 card paths, this plan and 4 package files; no CONDITIONAL row survives Stage 5.
+One path per line, `<path>  <VERB>`. The final matrix of Stage-5 Revision 1 (§ Deviation Log DEV-3): 18 card paths, this plan and 4 package files; no CONDITIONAL row survives Stage 5. Stage 6 adds one reference-cascade path in S2, `core/deploy/allowlists/skip-tool-exec-mode-check.txt` (§ Deviation Log DEV-7), which is not a card path.
 
 ```
 # ── S0 — release record ──
@@ -190,6 +190,7 @@ release/tools/compose-state.py  ADD
 release/tools/_epic_child_set.py  EDIT
 core/specs/label-taxonomy.md  EDIT
 core/config/allowlists/script-execution-allowlist.txt  EDIT
+core/deploy/allowlists/skip-tool-exec-mode-check.txt  EDIT
 core/deploy/allowlists/selftest-coverage-manifest.txt  EDIT
 # ── S3 — release planner Mode E (D10.2) ──
 release/skills/release-planner/SKILL.md  EDIT
@@ -256,7 +257,7 @@ The Stage-5 design table, with Revision 1's change: the composition-proposal art
 ## Design (Stage 5, as amended by Revision 1)
 
 - **DS-1 — the execute surface.** A new executor **Mode H — Composition Execute**: a body stub plus `references/composition-execute.md`. Mode G is byte-stable; no `OPERATIONS.md` edit. CHEAP / HIGH.
-- **DS-2 — one tool.** `release/tools/compose-state.py`, stdlib Python, loading by path the chain-head rollup's `resolve_repo`, `_epic_child_set.child_set` and the label-parity check's `REGISTERED_NAMESPACES`. It never writes the tracker: it reads it, writes only the proposal's `evidence/` files, and prints the restore commands Mode H runs on operator approval. Subcommands `seal`, `check`, `snapshot`, `record`, `verify`, `restore-plan`, plus `--fixture` (replaces every host read) and `--self-test` (sixteen named arms with neutral fixture values). CHEAP / HIGH.
+- **DS-2 — one tool.** `release/tools/compose-state.py`, stdlib Python, loading by path the chain-head rollup's `resolve_repo`, `_epic_child_set.child_set` and the label-parity check's `REGISTERED_NAMESPACES`. It never writes the tracker: it reads it, writes only the proposal's `evidence/` files, and prints the restore commands Mode H runs on operator approval. Subcommands `seal`, `check`, `snapshot`, `record`, `verify`, `restore-plan`, plus `--fixture` (replaces every host read) and `--self-test` (eighteen named arms with neutral fixture values). CHEAP / HIGH.
 - **DS-3 — asset dispositions.** Eight families: design map, grooming prompt, validation queries, snapshot script and validation script **recovered by abstraction**; triage prompt and card exemplars **superseded** by the intake desk and pipeline triage (the triage prompt's bulk overwrite loop is not recovered); host gotcha index recovered as verified facts (Revision 1). Each recovered row records the commit it was verified against live state at.
 - **DS-4 — the proposal.** One dated folder in the git-ignored analysis workspace (working state; the workspace's sunset rule), with `SUMMARY.md`, `issue-drafts/` and `evidence/`; a `proposal_state` field (`draft` → `checked` → `approved` → `executed`, or `partial`) apart from the workspace's staleness `status`; a pinned `repo:`; per-draft SHA-256 binding.
 - **DS-5 — selection.** The host caps options at four per question, so both skills use a two-level selection asked on every invocation.
@@ -316,7 +317,7 @@ Lint record (G4-06), from `release/tools/verify-release-plan.sh --ciac-lint` on 
 **Behavioral runners** (Stage 7 runs these; the verifier names a non-allowlisted tool unrunnable):
 
 1. `python3 core/deploy/tools/check-work-hierarchy.py --self-test` (last line `self-test: n/n passed`), `--validate-packs` (`grouping=1 execution=3`, no finding) and `--validate-pack-content` (unchanged).
-2. `python3 release/tools/compose-state.py --self-test` → a `PASS <arm>` line for each of the sixteen named arms, last line `SELF-TEST: n/n PASS`.
+2. `python3 release/tools/compose-state.py --self-test` → a `PASS <arm>` line for each of the eighteen named arms, last line `SELF-TEST: n/n PASS`.
 3. `python3 release/tools/check-selftest-coverage.py --reconcile` and its two arms in CI `selftest-discovery`.
 4. `python3 core/deploy/tools/check-doc-links.py --require-targets` over the new and edited documents (V19).
 5. `bash core/deploy/deploy.sh --check` at HEAD and at the merge base (V15: Checks 35 and 67 OK; no new FAIL); package freshness (V14).
@@ -403,6 +404,7 @@ The Stage-5 design (#9593) resolved DS-1…DS-7; the independent adversarial rev
 | DEV-4 | 5 | **Implementation Sequence.** Stage 4's S6 (generated-file regeneration) folded into S2 (the manifest, regenerated last); S6 becomes full verification; Engineering runs in two waves (S0–S2, S3–S6) | Stage-5 design; hub brief |
 | DEV-5 | 6 | **Baseline window.** The branch is cut at `a48af038f`, not the Stage-4 pin `fb8f9fe37`; the 5-path window is disjoint from this matrix (§ Commit-0 Version Re-Verify Record, step 1). Stage-5 line numbers are re-read before each edit, never used as addresses | Stage-6 spoke, recorded |
 | DEV-6 | 6 | **Stage-6 spec steps handled with reason.** The A1–A2 operator checkpoint is discharged by the operator's plan approval and the hub's Stage-6 brief. The A2 decomposition predicate selects the sub-issue container for multi-file work; the brief carries no sub-issue instruction, so this wave tracks its slices as the PR-body checklist and creates no issues — raised to the hub for its call. Deployed-copy sync is the Stage-12 release-stamped deploy. This release adds no record under `release/ADRs/`, so the ADR index needs no action | Stage-6 spoke; raised to the hub |
+| DEV-7 | 6 (Stage 7 fix cycle 1, Tier 1) | **Stage-7 pass-1 findings F-01 to F-06, fixed on this branch.** F-01: `check --resume` read member classes before rewriting `evidence/filed.json` and never through it, so a member the halted run had wired did not read `already`; it now reads them after the rewrite and through the record, while a check without `--resume` is unchanged. The tool's self-test arms 16 → 18 (`resume-wired-already`, `resume-unwired-links`), committed RED at the Wave-2 head before the fix; `resume-creating-found`'s fixture gains the issue its search finds, because a resumed check now reads that issue. F-02 to F-04: in the method, the disposition queue lists members the execute step held while Phase 8's exclusions stay in the proposal's excluded candidates; Phase 2's Input names the requested container and its position at the coordination position; Phase 10's Output names the filed cards, the wired membership and the evidence folder. F-05: `core/deploy/allowlists/skip-tool-exec-mode-check.txt`, a reason-text edit in S2 naming `compose-state.py` as the child-set module's third reader, accepted by the hub at Wave 1, now has its File Change Matrix row. F-06: § Change Description → Issues resolved status. The executor's step 6 and every skill file are unchanged | Stage-7 pass-1 report, Tier 1; the hub's determination; Stage-6 fix-cycle spoke |
 
 ## Verification Evidence
 
@@ -411,7 +413,7 @@ The Stage-5 design (#9593) resolved DS-1…DS-7; the independent adversarial rev
 - **Stamp manifest (step 3b):** `release/tools/claim-version.sh --verify-stamp epics-compose-by-a-codified-method` — its verdict line is quoted in the Commit 0 message.
 - **Plan verifier, Commit-0 families:** `release/tools/verify-release-plan.sh` on this file, and `--ciac-lint` on this file; their summary lines are quoted in the Commit 0 message. At Commit 0 every per-issue row reads its pre-fix state (the method document, the tool and the skill edits do not exist yet); the row set is the binding, not the count.
 
-The Stage-6 verification of S1–S6 — the validator self-test and pack verdicts, the tool's sixteen arms, the selftest-coverage reconcile, the V-blocks, the doc-link check and the `deploy.sh --check` classification — is carried in the release PR body's `### Verification Evidence` section and in the Stage-6 output comments on #9594.
+The Stage-6 verification of S1–S6 — the validator self-test and pack verdicts, the tool's eighteen arms, the selftest-coverage reconcile, the V-blocks, the doc-link check and the `deploy.sh --check` classification — is carried in the release PR body's `### Verification Evidence` section and in the Stage-6 output comments on #9594.
 
 ## Change Description
 
@@ -425,7 +427,7 @@ Composing epics from a candidate set gets one entry point and one written method
 
 | # | Outcome (one line) | Status |
 |---|---|---|
-| #6389 | The composition method, its recovered assets and tool, the planner's composition mode, the executor's execute mode and the Scrum grouping declaration (ADR-233 D10.1–D10.4), with eleven acceptance criteria | IN PROGRESS — Wave 1 (S0–S2) on this branch; Wave 2 (S3–S6) pending |
+| #6389 | The composition method, its recovered assets and tool, the planner's composition mode, the executor's execute mode and the Scrum grouping declaration (ADR-233 D10.1–D10.4), with eleven acceptance criteria | DONE (Stage 6) — both waves (S0–S6) and the Stage-7 fix cycle are on this branch; the acceptance criteria are graded at Stages 7 and 8 |
 
 ### Key decisions
 
