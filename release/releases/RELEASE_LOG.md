@@ -289,7 +289,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | DEPLOYED | 2026-12-11 |
 
 #### Deployment Log v6.07.1
-**Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy are complete and read back.** The release-stamped deploy, held from the Stage-12 executor's run, was run by the hub with no targets (item 3). One operator-side step outside this deploy, the hook-bundle refresh named by the plan's Operational Deployment Manifest, ran afterwards and was read back (item 2). Paths are repository-relative.
+**Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy are complete and read back.** The release-stamped deploy, held from the Stage-12 executor's run, was run by the hub with no targets (item 3). One operator-side step outside this deploy, the hook-bundle refresh named by the plan's Operational Deployment Manifest, ran after the merge and was read back (item 2). Paths are repository-relative.
 
 - **(1) The merge.** It carries the release's 5 changed paths to `main` (2 added, 3 modified), measured at the merge commit `a48af038` against its first parent `fb8f9fe3`:
   - the shared path-leak primitive `core/deploy/tools/path-leak-patterns.sh`, whose machine-path class now reads the hyphen-encoded home-path spelling;
@@ -303,7 +303,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - The disposition is the default, propagate. The Stage-12 executor invoked the manifest's command once, as a `--dry-run`, by its repository-relative path. `--source-repo` named its checkout at the merge commit and `--workspace-root` named the workspace.
   - The script-execution guard refused it because the script has no allowlist row. That missing row is why the stage spec makes this targeted route operator-side. It was not re-attempted by any other route.
   - The same guard refused executing the deployed copy, a `--scan-file` read. So the deployed copy's `--self-test` is not evaluated here; its bytes were read by hash instead.
-  - **Done:** the operator ran `docs/scripts/setup-workspace.sh --refresh-hooks` with `--workspace-root` and `--source-repo` naming the workspace and a platform checkout at or after the merge commit. It took a durable snapshot first, declined nothing, and its own bundle-currency read passed.
+  - **Done:** the operator ran the targeted refresh, `docs/scripts/setup-workspace.sh --refresh-hooks`, the route the Stage-12 handoff named. It took a durable snapshot first, declined nothing, and its own bundle-currency read passed.
   - Read-back: the deployed copy's SHA-256 equals the merged source's (`bd91adf1`), and `deploy.sh --check` Check 79 reports 35 of 35 mapped pairs matching with 0 drift (34 and 1 before). The deployed copy's `--self-test` was not run by an agent, whose script-execution guard refuses it; it holds by byte identity with a source whose self-test reads `SELF-TEST PASS (60 cases)`. The deployed filing hooks now read the hyphen-encoded class.
 - **(3) Phase B4, the release-stamped deploy, was run by the hub.**
   - The B4.3 derivation reads 0 of the merge's paths under a skill root or `packages/`; the same derivation on the v6.07 merge reads 4, the control. So the target set is empty, and the command is `bash core/deploy/deploy.sh --deploy --release path-leak-scan-reads-every-home-path-spelling --no-targets`.
