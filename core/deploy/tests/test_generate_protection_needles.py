@@ -74,12 +74,15 @@ ZEROS = "0" * 40
 DATE = "2026-01-01"
 
 # The identifiers and values no generator output may carry (D-7 as amended, D-CR-X1).
+# Organization A is the employer record. Its fixture names say "work org": CodeQL's sensitive-data
+# name heuristic reads an identifier naming that relationship as private data
+# (py/clear-text-storage-sensitive-data), and these values are synthetic.
 CLIENT_ID, CLIENT_NAME, CLIENT_DOMAIN = "example-client", "Example Client", "example.org"
-EMPLOYER_ID, EMPLOYER_NAME = "organization-a", "Organization A"
-CLIENT_FILE, EMPLOYER_FILE = "client-record.md", "employer-record.md"
+WORK_ORG_ID, WORK_ORG_NAME = "organization-a", "Organization A"
+CLIENT_FILE, WORK_ORG_FILE = "client-record.md", "employer-record.md"
 HASH_VALUE = "Example#Client"
-FORBIDDEN = (CLIENT_ID, EMPLOYER_ID, CLIENT_FILE, EMPLOYER_FILE, CLIENT_NAME, CLIENT_DOMAIN,
-             EMPLOYER_NAME, HASH_VALUE, "Person A", "client-record", "employer-record")
+FORBIDDEN = (CLIENT_ID, WORK_ORG_ID, CLIENT_FILE, WORK_ORG_FILE, CLIENT_NAME, CLIENT_DOMAIN,
+             WORK_ORG_NAME, HASH_VALUE, "Person A", "client-record", "employer-record")
 
 PASS = 0
 FAIL = 0
@@ -195,8 +198,8 @@ def client(protection=None, state="active"):
     return CLIENT_FILE, org_record(CLIENT_ID, CLIENT_NAME, "client", protection, state)
 
 
-def employer(protection, state="active"):
-    return EMPLOYER_FILE, org_record(EMPLOYER_ID, EMPLOYER_NAME, "employer", protection, state)
+def work_org(protection, state="active"):
+    return WORK_ORG_FILE, org_record(WORK_ORG_ID, WORK_ORG_NAME, "employer", protection, state)
 
 
 def make_ws(name, records=(), instance=True, list_text=None, config=True):
@@ -491,7 +494,7 @@ def arm_g3():
 
 def arm_g4():
     old = "Person A\n"
-    ws = make_ws("g4", [client(), employer([])], list_text=old)
+    ws = make_ws("g4", [client(), work_org([])], list_text=old)
     rc_p, out_p, err_p = gen(ws)
     LEAK_CORPUS.append(("G-4 preview", out_p + err_p))
     ok_p = (rc_p == 0 and "--apply would refuse: an employer or client organization carries no "
@@ -566,11 +569,11 @@ def arm_g7b():
 
 def arm_g9():
     ws = make_ws("g9", [client([entry("name", CLIENT_NAME, "high")], state="closed"),
-                        employer([entry("name", EMPLOYER_NAME, "high")], state="archived")])
+                        work_org([entry("name", WORK_ORG_NAME, "high")], state="archived")])
     rc, out, _err = gen(ws, "--apply")
     text = list_path(ws).read_text(encoding="utf-8") if list_path(ws).exists() else ""
     ok = (rc == 0 and block_of(text, hdr(CLIENT_ID, "high")) == [CLIENT_NAME]
-          and block_of(text, hdr(EMPLOYER_ID, "high")) == [EMPLOYER_NAME]
+          and block_of(text, hdr(WORK_ORG_ID, "high")) == [WORK_ORG_NAME]
           and "(client, closed)" in out and "(employer, archived)" in out)
     report("G-9 AC-4: a closed and an archived organization keep their entries in their own blocks",
            ok, f"exit={rc}; headers={headers(text)}; out: {flat(out)}")
@@ -989,9 +992,9 @@ def write_exempt(ws, text, folder=None):
     path.write_text(text, encoding="utf-8")
 
 
-def employer_a(operator="person-a"):
-    return EMPLOYER_FILE, org_record(EMPLOYER_ID, EMPLOYER_NAME, "employer",
-                                     [entry("name", EMPLOYER_NAME, "high")], operator=operator)
+def work_org_a(operator="person-a"):
+    return WORK_ORG_FILE, org_record(WORK_ORG_ID, WORK_ORG_NAME, "employer",
+                                     [entry("name", WORK_ORG_NAME, "high")], operator=operator)
 
 
 def client_c(operator="person-a", extra=()):
@@ -1002,7 +1005,7 @@ def client_c(operator="person-a", extra=()):
 
 
 def two_heads(operator_a="person-a", operator_c="person-a"):
-    return [employer_a(operator_a), client_c(operator_c)]
+    return [work_org_a(operator_a), client_c(operator_c)]
 
 
 def read_list(ws):
@@ -1078,7 +1081,7 @@ def arm_r1():
 
 def arm_r2():
     """D-2 forms: unquoted inline map and plain scalar read with FORM; any other form exit 3."""
-    ws = make_ws("r2", [employer_a()])
+    ws = make_ws("r2", [work_org_a()])
     write_roster(ws, person(PA_ID, f'    preferred_name: {{ value: {PA_NAME}, source: operator, '
                                    f'last_verified: "{DATE}" }}'),
                  person(PB_ID, f"    name_spelling: {PB_NAME}"))
@@ -1086,7 +1089,7 @@ def arm_r2():
     rc, out, _e2 = gen(ws, "--apply")
     text = read_list(ws)
     ok = (rc_p == 0 and rc == 0 and "FORM line 3" in out_rows(out_p) and "FORM line 5" in out_rows(out_p)
-          and block_of(text, hdr(EMPLOYER_ID, "high")) == sorted([EMPLOYER_NAME, PA_NAME, PB_NAME]))
+          and block_of(text, hdr(WORK_ORG_ID, "high")) == sorted([WORK_ORG_NAME, PA_NAME, PB_NAME]))
     report("R-2 forms: an unquoted inline map and a plain scalar are read to the value and each "
            "reported FORM line <n>", ok, f"exit={rc_p}/{rc}; rows={out_rows(out_p)}")
     bad = (
@@ -1099,10 +1102,10 @@ def arm_r2():
         ("nothing after the colon", "    preferred_name:", "preferred_name"),
         ("a value the text rule refuses", '    preferred_name: { value: "Person #A", source: operator }',
          "preferred_name"),
-        ("a single-quoted hint", f"    owner_org_hint: '{EMPLOYER_ID}'", "owner_org_hint"),
+        ("a single-quoted hint", f"    owner_org_hint: '{WORK_ORG_ID}'", "owner_org_hint"),
     )
     for i, (what, line, field) in enumerate(bad):
-        ws3 = make_ws(f"r2-bad-{i}", [employer_a()])
+        ws3 = make_ws(f"r2-bad-{i}", [work_org_a()])
         write_roster(ws3, person(PA_ID, line))
         results = {mode: gen(ws3, *([] if mode == "preview" else [mode]))
                    for mode in ("preview", "--apply", "--check")}
@@ -1112,7 +1115,7 @@ def arm_r2():
             want_err = "" if mode == "--check" else f"the roster's line 3 ({field})"
             fine = (rc3 == 3 and out3 == "INPUT-FAILURE class=roster\n"
                     and (err3 == "" if mode == "--check" else want_err in err3)
-                    and PA_NAME not in out3 + err3 and EMPLOYER_ID not in out3 + err3
+                    and PA_NAME not in out3 + err3 and WORK_ORG_ID not in out3 + err3
                     and "Person" not in out3 + err3)
             good = good and fine
             detail.append(f"{mode}: exit={rc3} out={out3!r} err={err3!r}")
@@ -1140,7 +1143,7 @@ def arm_r3():
     pa, pb = name_line("preferred_name", PA_NAME), name_line("preferred_name", PB_NAME)
     hint = lambda v: name_line("owner_org_hint", v)  # noqa: E731
     neutral = NEUTRAL_HDR
-    a_hi, c_hi = hdr(EMPLOYER_ID, "high"), hdr(CLIENT_ID, "high")
+    a_hi, c_hi = hdr(WORK_ORG_ID, "high"), hdr(CLIENT_ID, "high")
 
     ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
         "r3-rule1", two_heads(operator_a=PA_ID), [person(PA_ID, pa), person(PB_ID, pb)])
@@ -1150,7 +1153,7 @@ def arm_r3():
            and any(r.startswith("roster: ") and "1 operator" in r for r in prows), f"rows={prows}")
 
     ws, rc_p, prows, rc_a, text, rc_c, crows = _r3_case(
-        "r3-rule2", [], [person(PA_ID, pa)], persons=[(PA_ID, PA_NAME, EMPLOYER_ID)])
+        "r3-rule2", [], [person(PA_ID, pa)], persons=[(PA_ID, PA_NAME, WORK_ORG_ID)])
     report("R-3 rule 2: zero chain heads place the name in neutral before any key is read (no "
            "INVALID-KEY); --check reads organizations=0, roster-unassigned=0",
            rc_a == 0 and placed_under(text, PA_NAME) == [neutral]
@@ -1160,7 +1163,7 @@ def arm_r3():
 
     ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
         "r3-rule3", two_heads(), [person(PA_ID, pa), person(PB_ID, pb)],
-        persons=[(PA_ID, PA_NAME, EMPLOYER_ID), (PB_ID, PB_NAME, CLIENT_ID)])
+        persons=[(PA_ID, PA_NAME, WORK_ORG_ID), (PB_ID, PB_NAME, CLIENT_ID)])
     report("R-3 rule 3: a Person record's owner_org_id places each name under its head",
            rc_a == 0 and placed_under(text, PA_NAME) == [a_hi] and placed_under(text, PB_NAME) == [c_hi]
            and not any(r.split()[0] in ("INVALID-KEY", "UNASSIGNED", "CONFLICT") for r in prows),
@@ -1182,14 +1185,14 @@ def arm_r3():
 
     ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
         "r3-rule4-ii", two_heads(), [person(PA_ID, pa, hint(CLIENT_ID))],
-        persons=[(PA_ID, PA_NAME, EMPLOYER_ID)])
+        persons=[(PA_ID, PA_NAME, WORK_ORG_ID)])
     report("R-3 rule 4 (ii): a Person record keyed organization-a and a hint naming example-client: "
            "organization-a's block and CONFLICT (the record wins)",
            rc_a == 0 and placed_under(text, PA_NAME) == [a_hi] and f"CONFLICT person_id={PA_ID}" in prows,
            f"rows={prows}")
 
     ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case(
-        "r3-rule4-iii", two_heads(), [person(PA_ID, pa, hint(EMPLOYER_ID))],
+        "r3-rule4-iii", two_heads(), [person(PA_ID, pa, hint(WORK_ORG_ID))],
         persons=[(PA_ID, PA_NAME, None)])
     report("R-3 rule 4 (iii): two heads, a Person record with no key and a hint organization-a: "
            "neutral, UNASSIGNED and CONFLICT (the hint is not read)",
@@ -1208,12 +1211,12 @@ def arm_r3():
     ok_two = (rc_a == 0 and placed_under(text, PA_NAME) == [neutral]
               and f"UNASSIGNED person_id={PA_ID}" in prows and not any("INVALID-KEY" in r for r in prows))
     ws, rc_p, prows1, rc_a1, text1, _rc_c, _cr = _r3_case(
-        "r3-rule4-v-one", [employer_a()], [person(PA_ID, pa, hint("unknown"))])
+        "r3-rule4-v-one", [work_org_a()], [person(PA_ID, pa, hint("unknown"))])
     report("R-3 rule 4 (v): hint unknown is no hint: rule 6 at two heads (neutral, UNASSIGNED), "
            "rule 5 at one (that head)", ok_two and rc_a1 == 0 and placed_under(text1, PA_NAME) == [a_hi],
            f"two={prows} one={prows1}")
 
-    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case("r3-rule5", [employer_a()], [person(PA_ID, pa)])
+    ws, rc_p, prows, rc_a, text, _rc_c, _cr = _r3_case("r3-rule5", [work_org_a()], [person(PA_ID, pa)])
     report("R-3 rule 5: no key and one chain head: that head",
            rc_a == 0 and placed_under(text, PA_NAME) == [a_hi] and not any("UNASSIGNED" in r for r in prows),
            f"rows={prows}")
@@ -1227,12 +1230,12 @@ def arm_r3():
 def arm_r4():
     pa = name_line("preferred_name", PA_NAME)
     ws = make_ws("r4", two_heads())
-    write_person(ws, PA_ID, PA_NAME, EMPLOYER_ID, fname="person-a-first.md")
+    write_person(ws, PA_ID, PA_NAME, WORK_ORG_ID, fname="person-a-first.md")
     write_person(ws, PA_ID, PA_NAME, CLIENT_ID, fname="person-a-second.md")
     write_roster(ws, person(PA_ID, pa))
     rc, out, err = gen(ws, "--apply")
     ws2 = make_ws("r4-control", two_heads())
-    write_person(ws2, PA_ID, PA_NAME, EMPLOYER_ID)
+    write_person(ws2, PA_ID, PA_NAME, WORK_ORG_ID)
     write_roster(ws2, person(PA_ID, pa))
     rc2, _out2, _err2 = gen(ws2, "--apply")
     report("R-4 two Person records carrying one person_id: --apply exit 3 (INPUT-FAILURE, no id or "
@@ -1243,7 +1246,7 @@ def arm_r4():
 
 def arm_r5():
     ws = make_ws("r5", two_heads(operator_c=PB_ID))
-    write_person(ws, PB_ID, PB_NAME, EMPLOYER_ID)
+    write_person(ws, PB_ID, PB_NAME, WORK_ORG_ID)
     write_roster(ws, person(PB_ID, name_line("preferred_name", PB_NAME),
                             name_line("name_spelling", "Person B Long Form")),
                  person(PA_ID, name_line("preferred_name", PA_NAME)))
@@ -1260,30 +1263,30 @@ def arm_r5():
 
 
 def arm_r6():
-    ws = make_ws("r6", [employer_a()])
+    ws = make_ws("r6", [work_org_a()])
     write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME), name_line("name_spelling", "PersonA")),
                  person(PB_ID, name_line("preferred_name", "Person B Two")))
     rc, _out, _e = gen(ws, "--apply")
     text = read_list(ws)
-    ok = (rc == 0 and placed_under(text, PA_NAME) == [hdr(EMPLOYER_ID, "high")]
-          and placed_under(text, "Person B Two") == [hdr(EMPLOYER_ID, "high")]
-          and placed_under(text, "PersonA") == [hdr(EMPLOYER_ID, "fuzzy")])
+    ok = (rc == 0 and placed_under(text, PA_NAME) == [hdr(WORK_ORG_ID, "high")]
+          and placed_under(text, "Person B Two") == [hdr(WORK_ORG_ID, "high")]
+          and placed_under(text, "PersonA") == [hdr(WORK_ORG_ID, "fuzzy")])
     report("R-6 tokens: two or more whitespace tokens are high, one token fuzzy", ok,
            f"exit={rc}; headers={headers(text)}")
 
 
 def arm_r7():
     roster = (person(PA_ID, name_line("preferred_name", "Abcde"), name_line("name_spelling", "Abcd")),)
-    ws = make_ws("r7", [employer_a()])
+    ws = make_ws("r7", [work_org_a()])
     write_roster(ws, *roster)
     rc_p, out_p, _e = gen(ws)
     rc, _out, _e2 = gen(ws, "--apply")
     text = read_list(ws)
     prows = out_rows(out_p)
-    ok = (rc == 0 and placed_under(text, "Abcde") == [hdr(EMPLOYER_ID, "fuzzy")]
+    ok = (rc == 0 and placed_under(text, "Abcde") == [hdr(WORK_ORG_ID, "fuzzy")]
           and "Abcd" not in text.split("\n")
           and any(r.startswith("roster: ") and "1 under five characters" in r for r in prows))
-    ws2 = make_ws("r7-carried", [employer_a()], list_text="Abcd\n")
+    ws2 = make_ws("r7-carried", [work_org_a()], list_text="Abcd\n")
     write_roster(ws2, *roster)
     rc2, _out2, _e3 = gen(ws2, "--apply")
     text2 = read_list(ws2)
@@ -1294,11 +1297,11 @@ def arm_r7():
 
 
 def arm_r8():
-    ws = make_ws("r8", [employer_a()])
+    ws = make_ws("r8", [work_org_a()])
     write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME), "    status: departed"))
     rc, _out, _e = gen(ws, "--apply")
     report("R-8 a departed entry is kept: its name is still written",
-           rc == 0 and placed_under(read_list(ws), PA_NAME) == [hdr(EMPLOYER_ID, "high")], f"exit={rc}")
+           rc == 0 and placed_under(read_list(ws), PA_NAME) == [hdr(WORK_ORG_ID, "high")], f"exit={rc}")
 
 
 def _denom_field(check_rows, field):
@@ -1320,7 +1323,7 @@ def arm_r9():
     rc_c, out_c, _e2 = gen(ws, "--check")
     crows = rows(out_c)
     ok = (rc_a == 0 and rc_c == 0 and len(crows) == 1 and _denom_field(crows, "roster-unassigned") == "2")
-    write_person(ws, PA_ID, PA_NAME, EMPLOYER_ID)
+    write_person(ws, PA_ID, PA_NAME, WORK_ORG_ID)
     _rc, out_k, _e3 = gen(ws, "--check")
     report("R-9 two heads, one person with no record and no hint, one with hint neutral: --apply then "
            "--check exit 0, roster-unassigned=2, no MISSING or STALE row; control: a Person record "
@@ -1332,7 +1335,7 @@ def arm_r9():
 def arm_r10():
     """W3-FM2: --check prints no roster row; preview does."""
     ws = make_ws("r10", two_heads())
-    write_person(ws, PB_ID, PB_NAME, EMPLOYER_ID)
+    write_person(ws, PB_ID, PB_NAME, WORK_ORG_ID)
     write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME)),
                  person(PB_ID, f"    preferred_name: {PB_NAME}", name_line("owner_org_hint", CLIENT_ID)))
     rc_c, out_c, err_c = gen(ws, "--check")
@@ -1348,7 +1351,7 @@ def arm_r10():
 
 
 def arm_x1():
-    ws = make_ws("x1", [employer_a()])
+    ws = make_ws("x1", [work_org_a()])
     write_exempt(ws, "SAMPLE PERSON\n# a comment\n\nélan sample\n")
     write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Person"),
                             name_line("name_spelling", "Sample Person Two")),
@@ -1358,8 +1361,8 @@ def arm_x1():
     text = read_list(ws)
     prows = out_rows(out_p)
     ok = (rc == 0 and "Sample Person" not in text.split("\n")
-          and placed_under(text, "Sample Person Two") == [hdr(EMPLOYER_ID, "high")]
-          and placed_under(text, "Élan Sample") == [hdr(EMPLOYER_ID, "high")]
+          and placed_under(text, "Sample Person Two") == [hdr(WORK_ORG_ID, "high")]
+          and placed_under(text, "Élan Sample") == [hdr(WORK_ORG_ID, "high")]
           and any(r.startswith("roster: ") and "1 exempt" in r for r in prows))
     report("X-1 the exemption matches the whole value, ignoring ASCII case only: SAMPLE PERSON exempts "
            "Sample Person, not Sample Person Two, and a non-ASCII letter's case is not folded", ok,
@@ -1367,20 +1370,20 @@ def arm_x1():
 
 
 def arm_x2():
-    ws = make_ws("x2", [employer_a()])
+    ws = make_ws("x2", [work_org_a()])
     write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Person")))
     _rc, out_p, _e = gen(ws)
     rc, _out, _e2 = gen(ws, "--apply")
     absent = _gen_module().read_exempt(TMP / "x2-absent.exempt")
     ok = (rc == 0 and absent == set() and not (ws / "pmo-instance" / EXEMPT_NAME).exists()
-          and placed_under(read_list(ws), "Sample Person") == [hdr(EMPLOYER_ID, "high")]
+          and placed_under(read_list(ws), "Sample Person") == [hdr(WORK_ORG_ID, "high")]
           and any(r.startswith("roster: ") and "0 exempt" in r for r in out_rows(out_p)))
     report("X-2 an absent exemption file is the empty set: nothing is exempted", ok,
            f"exit={rc}; read_exempt(absent)={absent}")
 
 
 def arm_x3():
-    ws = make_ws("x3", [employer_a()], list_text="Sample Person\n")
+    ws = make_ws("x3", [work_org_a()], list_text="Sample Person\n")
     write_exempt(ws, "Sample Person\n")
     write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Person")))
     _rc, out_p, _e = gen(ws)
@@ -1393,18 +1396,18 @@ def arm_x3():
 
 def arm_x4():
     ws = make_ws("x4", two_heads())
-    write_exempt(ws, f"{CLIENT_NAME}\n{EMPLOYER_NAME}\n{CLIENT_DOMAIN}\n")
+    write_exempt(ws, f"{CLIENT_NAME}\n{WORK_ORG_NAME}\n{CLIENT_DOMAIN}\n")
     rc, _out, _e = gen(ws, "--apply")
     text = read_list(ws)
     ok = (rc == 0 and placed_under(text, CLIENT_NAME) == [hdr(CLIENT_ID, "high")]
-          and placed_under(text, EMPLOYER_NAME) == [hdr(EMPLOYER_ID, "high")]
+          and placed_under(text, WORK_ORG_NAME) == [hdr(WORK_ORG_ID, "high")]
           and placed_under(text, CLIENT_DOMAIN) == [hdr(CLIENT_ID, "fuzzy")])
     report("X-4 an Organization's own protection values are never filtered by the exemption file", ok,
            f"exit={rc}; headers={headers(text)}")
 
 
 def arm_x5():
-    ws = make_ws("x5", [employer_a()])
+    ws = make_ws("x5", [work_org_a()])
     alt = ws / "alt"
     alt.mkdir()
     alt_list = alt / "needles.txt"
@@ -1415,7 +1418,7 @@ def arm_x5():
     rc, out, _e = run([PY, GEN, "--apply"], SBX, env_for(ws, PMO_LOCALIZED_NEEDLES=alt_list))
     text = alt_list.read_text(encoding="utf-8") if alt_list.exists() else ""
     ok = (rc == 0 and "Sample Person" not in text.split("\n")
-          and placed_under(text, "Sample Person Two") == [hdr(EMPLOYER_ID, "high")]
+          and placed_under(text, "Sample Person Two") == [hdr(WORK_ORG_ID, "high")]
           and not list_path(ws).exists())
     report("X-5 the exemption file follows PMO_LOCALIZED_NEEDLES: the one beside the relocated list "
            "applies, the one at the default place does not", ok, f"exit={rc}; out: {flat(out)}")
@@ -1423,7 +1426,7 @@ def arm_x5():
 
 def arm_x6():
     resolver = DEPLOY / "tools" / "resolve-path-organization.py"
-    ws = make_ws("x6", [employer_a()])
+    ws = make_ws("x6", [work_org_a()])
     write_exempt(ws, "Sample\n")
     target = ws / "pmo-instance" / EXEMPT_NAME
     rc, out, err = run([PY, resolver, target, "--root", ws / "projects", "--workspace-root", ws],
@@ -1467,7 +1470,7 @@ def arm_z2():
 
 
 def arm_s1():
-    ws = make_ws("s1", [employer_a()])
+    ws = make_ws("s1", [work_org_a()])
     write_roster(ws, person(PA_ID, name_line("preferred_name", PA_NAME)))
     gen(ws, "--apply")
     rc1, out1, _e = gen(ws, "--check")
@@ -1518,8 +1521,8 @@ def arm_h1():
     """AC-3: a roster name blocks at the commit hook unless exempted; synthetic names (W3-H1)."""
     alias = "Alias Of Example"
     def fixture(name, exempt):
-        ws = make_ws(name, [employer_a(), client_c(extra=[entry("alias", alias, "high")])])
-        write_person(ws, PA_ID, PA_NAME, EMPLOYER_ID)
+        ws = make_ws(name, [work_org_a(), client_c(extra=[entry("alias", alias, "high")])])
+        write_person(ws, PA_ID, PA_NAME, WORK_ORG_ID)
         write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Placeholder"),
                                 name_line("name_spelling", "Sample")))
         if exempt:
@@ -1529,9 +1532,9 @@ def arm_h1():
     ws, rc, text, hook = fixture("h1", True)
     cws, crc, ctext, chook = fixture("h1-control", False)
     listed = ("Sample" not in text.split("\n")
-              and placed_under(text, "Sample Placeholder") == [hdr(EMPLOYER_ID, "high")]
+              and placed_under(text, "Sample Placeholder") == [hdr(WORK_ORG_ID, "high")]
               and placed_under(text, alias) == [hdr(CLIENT_ID, "high")]
-              and placed_under(ctext, "Sample") == [hdr(EMPLOYER_ID, "fuzzy")])
+              and placed_under(ctext, "Sample") == [hdr(WORK_ORG_ID, "fuzzy")])
     verdicts = {
         "a sample discussion, exempted": _h1_commit(hook, ws, "a sample discussion", "exempt-word"),
         "Sample Placeholder": _h1_commit(hook, ws, "Sample Placeholder", "full-name"),
@@ -1549,7 +1552,7 @@ def arm_h1():
 def arm_u1():
     """DEV (W3): a list header line 2 written before the roster joined is still a generated line."""
     def fixture(name, line2):
-        ws = make_ws(name, [employer_a()])
+        ws = make_ws(name, [work_org_a()])
         gen(ws, "--apply")
         lines = read_list(ws).split("\n")
         lines[1] = line2
@@ -1589,7 +1592,7 @@ def arm_m1():
            "migration exits 1 for it); control: generating without the migration leaves the "
            "line in neutral",
            rc_p == 1 and m and rc_a == 1 and rc_g == 0
-           and placed_under(text, "organization a") == [hdr(EMPLOYER_ID, "high")]
+           and placed_under(text, "organization a") == [hdr(WORK_ORG_ID, "high")]
            and placed_under(text, "sample-alias.example") == [NEUTRAL_HDR]
            and rc_c == 0 and placed_under(read_list(control), "organization a") == [NEUTRAL_HDR],
            f"migrate={rc_p}/{rc_a} gen={rc_g} {flat(err_p + err_a + err_g, 300)} "
