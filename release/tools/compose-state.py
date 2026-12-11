@@ -56,8 +56,10 @@ parent / no label in the namespace) · already (already the target) · queue
 --resume it reads them after rewriting evidence/filed.json and through it: a
 draft member or draft native target recorded filed resolves to its number, so a
 member the halted run already wired reads already, and a filed draft not yet
-wired reads new. A resumed check's class can therefore differ from the class
-verify recomputes from the snapshot, which still reads every draft as new.
+wired reads new. A draft row's sub_issue_id stays null, as on a first run: the
+new class reads the filed card's id itself. A resumed check's class can therefore
+differ from the class verify recomputes from the snapshot, which still reads
+every draft as new.
 
 Python 3.9, stdlib only.
 
@@ -546,8 +548,10 @@ def cmd_check(prop: Proposal, host, namespaces: Sequence[str], resume: bool, out
             n = _resolve(m["member"], resolved or {})
             prior = _prior(host, repo or current, n) if n is not None else None
             cls = classify(m, prior, namespaces, resolved) if m["mechanism"] in ("native", "label") else "invalid"
+            # A draft row prints no id, resolved or not: step 4 reads a new card's id itself.
+            sub_id = (prior or {}).get("id") if _number(m["member"]) is not None else None
             rows.append({"member": m["member"], "mechanism": m["mechanism"], "target": m["target"],
-                         "class": cls, "sub_issue_id": (prior or {}).get("id")})
+                         "class": cls, "sub_issue_id": sub_id})
         return rows
 
     # Without --resume the classes are read here, before the filing record is read,
@@ -1105,7 +1109,8 @@ def arm_resume_wired_already(root):
     assert _classes(out) == {"issue-drafts/002-member.md": "already", "11": "already",
                              "12": "queue", "13": "apply"}, out
     rows = {r["member"]: r for r in json.loads(out)["members"]}
-    assert rows["issue-drafts/002-member.md"]["sub_issue_id"] == 1102, out
+    # Its class was read from 102's live state; its id stays null, as the executor reference states.
+    assert rows["issue-drafts/002-member.md"]["sub_issue_id"] is None and rows["11"]["sub_issue_id"] == 1011, out
     # A draft recorded creating, which this resume finds, resolves before any class is computed.
     found = os.path.join(root, "found")
     folder = _write_proposal(found, front={"proposal_state": "partial"})
