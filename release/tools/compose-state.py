@@ -52,7 +52,12 @@ Prior-state classes (check prints them; verify and restore-plan recompute them
 from the snapshot): new (a draft, filed in this run) · link / apply (no prior
 parent / no label in the namespace) · already (already the target) · queue
 (another parent, or another label in the namespace, with re-home no) · rehome
-(the same, with re-home yes).
+(the same, with re-home yes). check reads them from live state. Under check
+--resume it reads them after rewriting evidence/filed.json and through it: a
+draft member or draft native target recorded filed resolves to its number, so a
+member the halted run already wired reads already, and a filed draft not yet
+wired reads new. A resumed check's class can therefore differ from the class
+verify recomputes from the snapshot, which still reads every draft as new.
 
 Python 3.9, stdlib only.
 
@@ -417,24 +422,37 @@ class FixtureHost:
 
 # ---- Prior state ------------------------------------------------------------------
 
-def classify(row: Dict[str, str], prior: Optional[Dict], namespaces: Sequence[str]) -> str:
-    """new · link · apply · already · queue · rehome (see the module docstring)."""
-    if _number(row["member"]) is None:
+def classify(row: Dict[str, str], prior: Optional[Dict], namespaces: Sequence[str],
+             filed: Optional[Dict] = None) -> str:
+    """new · link · apply · already · queue · rehome (see the module docstring).
+
+    filed is passed by check --resume only: a draft member, or a draft native target,
+    that it records as filed resolves to that number through _resolve, and prior is
+    then the filed card's live state. A filed draft reads already when it is wired,
+    and new otherwise: it has no prior state of its own to queue or re-home, and new
+    is the class whose step-4 call takes its number from evidence/filed.json. Without
+    filed a draft never resolves, so the classes are those of a first run."""
+    draft = _number(row["member"]) is None
+    if _resolve(row["member"], filed or {}) is None:
         return "new"
     rehome = row["re-home"] == "yes"
     if row["mechanism"] == "native":
         parent = (prior or {}).get("parent")
-        target = _number(row["target"])
-        if parent is None:
-            return "link"
+        target = _resolve(row["target"], filed or {})
         if target is not None and parent == target:
             return "already"
+        if draft:
+            return "new"
+        if parent is None:
+            return "link"
         return "rehome" if rehome else "queue"
     label = row["target"]
     ns = namespace_of(label, namespaces)
     labels = (prior or {}).get("labels") or []
     if label in labels:
         return "already"
+    if draft:
+        return "new"
     if ns and any(x.startswith(ns) and x != label for x in labels):
         return "rehome" if rehome else "queue"
     return "apply"
@@ -522,13 +540,20 @@ def cmd_check(prop: Proposal, host, namespaces: Sequence[str], resume: bool, out
                 continue
             halts.append("draft %s label %r does not exist and this proposal does not create it"
                          % (d["file"], lb))
-    rows = []
-    for m in prop.members:
-        n = _number(m["member"])
-        prior = _prior(host, repo or current, n) if n is not None else None
-        cls = classify(m, prior, namespaces) if m["mechanism"] in ("native", "label") else "invalid"
-        rows.append({"member": m["member"], "mechanism": m["mechanism"], "target": m["target"],
-                     "class": cls, "sub_issue_id": (prior or {}).get("id")})
+    def member_rows(resolved: Optional[Dict]) -> List[Dict]:
+        rows = []
+        for m in prop.members:
+            n = _resolve(m["member"], resolved or {})
+            prior = _prior(host, repo or current, n) if n is not None else None
+            cls = classify(m, prior, namespaces, resolved) if m["mechanism"] in ("native", "label") else "invalid"
+            rows.append({"member": m["member"], "mechanism": m["mechanism"], "target": m["target"],
+                         "class": cls, "sub_issue_id": (prior or {}).get("id")})
+        return rows
+
+    # Without --resume the classes are read here, before the filing record is read,
+    # and no draft resolves. Under --resume they are read after the record is
+    # rewritten below, and through it, so a member the halted run wired reads already.
+    rows = None if resume else member_rows(None)
     filed = prop.read_evidence("filed.json", {})
     resumed: Dict[str, str] = {}
     if filed and not resume:
@@ -553,6 +578,8 @@ def cmd_check(prop: Proposal, host, namespaces: Sequence[str], resume: bool, out
                 del filed[f]
                 resumed[f] = "not found: treated as not filed"
         prop.write_evidence("filed.json", filed)
+    if rows is None:
+        rows = member_rows(filed)
     decision = "HALT" if halts else "GO"
     json.dump({"decision": decision, "halts": halts, "members": rows, "resume": resumed},
               out, indent=2, sort_keys=True)
@@ -1035,6 +1062,8 @@ def arm_resume_creating_found(root):
     assert _run(["record", "--proposal", folder, "--draft", "issue-drafts/002-member.md", "--creating"])[0] == 0
     assert _run(["record", "--proposal", folder, "--draft", "issue-drafts/001-group.md", "--creating"])[0] == 0
     pre = _pre()
+    # The issue the search finds is readable too: under --resume, check reads a found draft's live state.
+    pre["issues"]["102"] = _issue("Member new", "Member body.\nSecond line.", ["lbl-a"], number=102)
     pre["search"] = [{"number": 102, "title": "Member new", "body": "Member body.\nSecond line.",
                       "url": "https://github.com/%s/issues/102" % REPO},
                      {"number": 150, "title": "Group one", "body": "A different body.",
