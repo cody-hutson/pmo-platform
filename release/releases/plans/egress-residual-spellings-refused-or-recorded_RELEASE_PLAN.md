@@ -20,6 +20,8 @@ reversibility: MODERATE / Confidence HIGH — one card on one branch, one pull r
 |---|---|---|---|
 | DEV-1 | 4 | #8650's acceptance criteria were refined in place (criterion count unchanged at 3) to carry the milestone-readiness re-review's C2 deltas; its Environment anchor and corpus line were refreshed. | Operator, D-Crisp (A), Stage 4 plan gate |
 | DEV-2 | 4 | The milestone reached Stage 4 without its four Stage-3 outputs; they were added to the milestone description under a `[BUNDLE AMENDMENT]` entry after the plan gate (action item AI-001). | Operator, plan approval |
+| DEV-3 | 5 | Root cause (b) was split from #8650 to a new card, #9625 (`size:M`), at the size gate. It carries #8650's former first criterion and is ordered first on the same branch and PR. #8650's body was edited to its two remaining criteria. | Operator, the conditional split pre-approved at the Stage 4 plan gate |
+| DEV-4 | 5 | A card was added, #9630 (`size:M`), for the open class the adversarial review found: a write whose command name or subcommand is built from a variable at run time. It is built on the same branch and PR, after #9625 and after #8650's brace steps. Its residual, R-CD-NOTEXT, goes to Stage 9 GO. | Operator, Collective Review scope lock, option (B) |
 
 ## Approved Stage 4 plan (verbatim)
 
