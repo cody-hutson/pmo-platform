@@ -251,18 +251,22 @@ in a brief an orchestrator emits to a spawned session — uses one of four forms
 
 Three forms are prohibited, and they are exactly the classes the shared detection primitive
 `core/deploy/tools/path-leak-patterns.sh` flags: an absolute machine path carrying a
-username segment; a bare relative operator-instance path with no rooting prefix; and any
-form the primitive's exemption predicate does not clear. The permitted list is derived as
+username segment, in its slash form or in the hyphen-encoded form a harness uses when it
+names a directory after a path; a bare relative operator-instance path with no rooting
+prefix; and any form the primitive's exemption predicate does not clear. The permitted list is derived as
 the set-complement of the detector's active classes, so a form on one list is off the other
 **for every class the detector knows about**.
 
 **Where that derivation does not reach, stated rather than glossed.** A path form the
 detector does not model is on neither list — it is not permitted by P1–P4 and it is not
-flagged. The known instance is a harness-supplied ephemeral scratch directory, whose parent
-on a default install carries the operator's username in a path-mangled segment the machine
-pattern does not match. Publish such a directory **by its relative name only** — the
-variable name plus the unique directory, never the resolved absolute path. Treat any other
-unmodelled form the same way: reduce it to a relative name, or abstract it.
+flagged. The known instance is a hyphen-encoded home whose parent is neither a filesystem
+root nor one of the root prefixes the detector lists: the encoding glues a letter or digit
+directly before the encoded home, a shape the detector cannot tell apart from an ordinary
+hyphenated word. A home on an external volume is that case. A harness-supplied ephemeral
+scratch directory is still published **by its relative name only** — the variable name plus
+the unique directory, never the resolved absolute path — because its parent can carry the
+operator's username. Treat any other unmodelled form the same way: reduce it to a relative
+name, or abstract it.
 
 A line that legitimately must carry a flagged form — a worked example of the leak itself —
 declares the per-line `path-leak: allow` marker the primitive already honors.
@@ -270,10 +274,11 @@ declares the per-line `path-leak: allow` marker the primitive already honors.
 That marker is the **only** way to exempt a home-path-shaped string, and the username in the
 path buys nothing: a home path is flagged whatever account name it carries — `user`, `alice`,
 `testuser` and any other plausible-looking fixture name are detected exactly like a real
-operator's, on both the `/Users/` and `/home/` forms. A username can never distinguish a
-fixture from a real path, because the two are the same string. So a test fixture, a rendered
-brief, or a `gh` body that must embed a home path carries the marker on that line; there is no
-file-scope escape on the runtime surfaces, and the deploy check's path-portability allowlist is
-reserved for files that *define* the detection, never extended for fixture convenience.
+operator's, on the `/Users/` and `/home/` forms and on their hyphen-encoded spellings. A
+username can never distinguish a fixture from a real path, because the two are the same
+string. So a test fixture, a rendered brief, or a `gh` body that must embed a home path
+carries the marker on that line; there is no file-scope escape on the runtime surfaces, and
+the deploy check's path-portability allowlist is reserved for files that *define* the
+detection, never extended for fixture convenience.
 
-**One boundary, stated so the claim above is not over-read.** "Whatever account name it carries" holds within the segment shape the detector matches — a lowercase initial followed by one or more characters drawn **only** from `[a-z0-9._-]`. A capitalised or non-alpha initial, a single-character segment, and any segment whose run is interrupted by a character outside that class (an internal capital, for instance) are not matched. That is a property of the pattern rather than of the exemption, and it predates the removal of the username allowlist.
+**One boundary, stated so the claim above is not over-read.** "Whatever account name it carries" holds within the segment shape the detector matches — a lowercase initial followed by one or more characters drawn **only** from `[a-z0-9._-]`. A capitalised or non-alpha initial, a single-character segment, and any segment whose run is interrupted by a character outside that class (an internal capital, for instance) are not matched. That is a property of the pattern rather than of the exemption, and it predates the removal of the username allowlist. In the hyphen-encoded spelling the encoding erases the segment boundary, so the matched run continues into the next encoded segment: a single-character username followed by a further segment is matched there, though not in the slash form. That spelling is matched only where the encoded home begins a line, follows a character that is not a letter, digit, underscore or hyphen, or follows the double hyphen that joins a nested encoded path, optionally behind one listed root prefix (the `/var/home`, `/usr/home`, WSL, Git Bash and macOS data-volume layouts); a home under any other parent, such as an external volume, is not matched. A single-dash flag-like token after a space is matched too, and carries the per-line marker when it must stay.
