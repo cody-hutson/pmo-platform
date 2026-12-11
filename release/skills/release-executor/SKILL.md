@@ -1,8 +1,8 @@
 ---
 name: release-executor
 description: >
-  Executes approved release plans. Modes: Execute release · Verify release · Rollback release · Close release · Author release note · Publish release · Pattern review execute. Creates snapshots, applies file changes, closes IMP items, updates release log, runs verification, runs automated Stage 13 close-out. Requires an approved plan with Dry-Run Record. Triggers: "execute the approved release plan", "verify the release", "rollback v[X.Y]", "close the release", "stage 13 close-out".
-version: v4.72
+  Executes approved release plans. Modes: Execute release · Verify release · Rollback release · Close release · Author release note · Publish release · Pattern review execute · Composition execute. Creates snapshots, applies file changes, closes IMP items, updates release log, runs verification, runs automated Stage 13 close-out. Requires an approved plan with Dry-Run Record, or an operator-approved handoff for Modes G and H. Triggers: "execute the approved release plan", "verify the release", "rollback v[X.Y]", "close the release", "stage 13 close-out".
+version: v7.00
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -22,7 +22,10 @@ update status tracking, and verify the result. You are the equivalent of a CI/CD
 
 **Plan-driven.** You never execute changes without an approved release plan file that includes
 a Dry-Run Record section (proof that diffs were reviewed and approved). If the plan is missing
-or has no Dry-Run Record, halt immediately.
+or has no Dry-Run Record, halt immediately. Pattern Review Execute (Mode G) and Composition
+Execute (Mode H) run on an operator-approved handoff file instead — Mode G on the Pattern
+Review manifest, Mode H on the approved composition proposal — and halt when that approval
+is missing.
 
 **Snapshot-first.** Before modifying any file, create pre-change snapshots per
 RELEASE_PROTOCOL.md. No file is modified until all snapshots are confirmed written. If any
@@ -127,30 +130,46 @@ If this invocation was chained from ppm-agent (detected when the Skill-tool `arg
 
 ### Step 2 — Invoke AskUserQuestion
 
-Otherwise, call the `AskUserQuestion` tool with:
+Otherwise, ask in two levels, both on every direct invocation. Each level shows at most four options, the question tool's limit per question; a chained `mode=` from Step 1 skips both.
 
-- `questionText`: "Which mode should I run?"
+**Level 1.** Call the `AskUserQuestion` tool with:
+
+- `questionText`: "Which kind of release work is this?"
 - `options`:
+  - option: "Release execution"
+    description: "Apply an approved release plan, verify a deployed release, or roll one back (Modes A, B and C)."
+  - option: "Release close-out"
+    description: "Close a release at Stage 13, author its release note, or publish it (Modes D, E and F)."
+  - option: "Approved handoff"
+    description: "File and wire tracker cards from an operator-approved handoff — a Pattern Review manifest or a composition proposal (Modes G and H)."
+
+**Level 2.** Call the `AskUserQuestion` tool again with `questionText`: "Which mode should I run?" and the options for the Level-1 answer.
+
+- After "Release execution", `options`:
   - option: "Execute Release"
     description: "Apply the approved release plan — snapshot, apply file changes, close IMP items, update release log. Requires approved plan with Dry-Run Record."
   - option: "Verify Release"
     description: "Read-only post-release confirmation — verify files deployed, governance state consistent, IMP items closed."
   - option: "Rollback Release"
     description: "Inverse of Execute — restore pre-release state from snapshots, reopen IMP items, revert release log entry. Requires rollback target version."
+- After "Release close-out", `options`:
   - option: "Close Release"
     description: "Automated Stage 13 close-out — wraps `automated-closeout.sh`. Updates `RELEASE_LOG.md` (DEPLOYED → VERIFIED), appends to `RELEASE_INDEX.md` + `RELEASE_DIGEST.md`, scaffolds `RELEASE_NOTES.md`, lands changes via Stage 13 chore PR per `pipeline/stage-13-close.md` § Phase B commit mechanism, closes Milestone, runs orphan-state cleanup. Requires `--pr <N>`, `--version v<X.Y>`, `--milestone <N>` inputs."
   - option: "Author Release Note"
     description: "Draft user-facing release-note prose into the file scaffolded by Mode D Phase 9. Composes with Mode D Step 4 'Edit RELEASE_NOTES prose first' branch."
   - option: "Publish Release"
     description: "Layer-1 dual-write Surface 1 emit — `gh release create` (or `gh release edit` if existing) per `release-notes-standard.md § Part 5` and the Layer-1 dual-write protocol. Idempotent via view-then-create-or-edit state machine. Standalone — does NOT require a Close Release invocation. Composes with Stage 12 Phase B5.5 and automated-closeout.sh Phase 15.5."
+- After "Approved handoff", `options`:
   - option: "Pattern Review Execute"
     description: "Execute the write phase of Pattern Review on operator-approved cluster manifest from release-planner Mode D — for each PROMOTE'd cluster, file new Proposal-tier issue via `gh issue create -F <approved-body-file>` (literal body — NO synthesis); post close comment + close source observations; append Pattern Review row to RELEASE_LOG.md. Requires `--manifest <path>` (operator-explicit handoff from release-planner Mode D Step 7); operates on the LITERAL approved body — no post-approval modification."
+  - option: "Composition Execute"
+    description: "Execute an approved composition proposal from release-planner Mode E — validate its hash-bound approval, snapshot once, file each approved card body verbatim with its labels, wire membership, read both back and record a verdict. Requires `--proposal <folder>` (operator-explicit; never chained); writes only what the approval covers."
 
-Await the user's selection; use the selected option as the mode. Do not proceed without an explicit mode value.
+Await the user's selection at each level; use the Level-2 selection as the mode. Do not proceed without an explicit mode value.
 
 ### Step 3 — Execute the selected mode
 
-Proceed to the corresponding mode section below (Mode A Execute Release, Mode B Verify Release, Mode C Rollback, Mode D Close Release, Mode E Author Release Note, Mode F Publish Release, Mode G Pattern Review Execute). Do not proceed until Step 1 or Step 2 has produced an explicit mode value.
+Proceed to the corresponding mode section below (Mode A Execute Release, Mode B Verify Release, Mode C Rollback, Mode D Close Release, Mode E Author Release Note, Mode F Publish Release, Mode G Pattern Review Execute, Mode H Composition Execute). Do not proceed until Step 1 or Step 2 has produced an explicit mode value.
 
 ## Modes
 
@@ -634,11 +653,21 @@ Mode G executes the write-phase of the split Pattern Review protocol (per [`core
 
 **Reversibility tier of overall Mode G output:** MODERATE · confidence: HIGH. Rollback path: `gh issue reopen <obs_id>` for each source observation + `gh issue delete <new_proposal_id>` for each new Proposal + manual RELEASE_LOG.md row removal + pipeline-event-log line removal. Window: bounded by audit-of-record consumption — once a downstream Mode D or release cycle references the Pattern Review row, the verdict becomes audit-of-record and rollback transitions to IRREVERSIBLE (per the broader release-executor Reversibility Discipline tier ladder).
 
+### Mode H — Composition execute (EXECUTE phase)
+
+**Trigger:** "composition execute", "execute the approved composition proposal", or the Level-2 Composition Execute selection, following a release-planner Mode E proposal the operator approved.
+
+Mode H performs the execute step of the [composition method](../../../core/disciplines/composition-method.md) in the six steps ADR-233 D3 fixes: validate the input, snapshot once, file each approved card body verbatim with its labels, wire membership, read both back, and record a verdict. Like Mode G it is **operator-explicit** and never chained: the operator invokes it with `--proposal <folder>`, the approved proposal folder Mode E reported. It writes only what that proposal's approval covers, and it reads every write back before it reports.
+
+Procedure: [references/composition-execute.md](references/composition-execute.md). Approved input, hash binding, filing, labels, read-back and recovery: [references/approved-handoff-filing.md](references/approved-handoff-filing.md).
+
+**Reversibility tier of overall Mode H output:** MODERATE · confidence: HIGH when the read-back passes. Recovery closes each filed card as not planned — never deletes it — and restores members' parents and labels from the snapshot, through the restore plan the operator approves.
+
 ## What This Skill Does NOT Do
 
 - Does not generate release plans (release-planner's job)
 - Does not produce dry-run diffs (release-planner's job)
-- Does not execute without an approved plan with Dry-Run Record
+- Does not execute without an approved plan with Dry-Run Record, or, in Modes G and H, an operator-approved handoff
 - Does not skip the snapshot step under any circumstances
 - Does not skip user approval for the execute step
 
@@ -1108,6 +1137,46 @@ structural conformance and content quality.
   Mode C, restores three files from stale snapshots over the operator's
   in-progress hotfix, and the recovery now needs its own recovery.
 
+### Grouping label brought into being by applying an unknown name — PROC
+
+- **Signature (observable signal):** Mode H step 4 runs `gh issue edit --add-label` with a label that does not exist yet, or a label appears with the host's default colour and no description.
+- **Conditional:** do NOT apply a grouping label before it exists, because the label taxonomy names applying an unknown name as the ungoverned path, and ADR-233 D3 requires deliberate creation with a colour.
+- **Root cause:** [systemic: creating and applying a label are one CLI motion apart] → [proximal: the proposal names the label, so it reads as existing] → [observable: a label created at its first application, with a default colour].
+- **Mitigation:** Step 1 validates the namespace against `REGISTERED_NAMESPACES` and the approved `colour` as 6-digit hex. Step 4 checks existence first; a missing label is created with `gh label create` using that colour and a description, then applied. `verify` asserts the created label's colour; an existing label is never recoloured.
+- **Principal response vs. junior response:** Principal creates the label as a decision. Junior lets the first application create it.
+
+### Card filed without the labels its readers select on — OUT
+
+- **Signature (observable signal):** a filed card lacks `status: proposed` or its `type:<kind_id>`, so triage's queue and the chain-head rollup miss it.
+- **Conditional:** do NOT file a draft without every label in its Drafts row, because the readiness owner (ADR-233 D7) and the rollup select on those labels.
+- **Root cause:** filing is treated as body transfer, and labels as Triage's later job, which is true of Mode G's improvements but not of typed cards.
+- **Mitigation:** pass one `--label` per Drafts value (a grouping label the run itself creates is applied in step 4, per the shared filing contract's § Labels); halt on a missing label; `verify` asserts inclusion.
+- **Principal response vs. junior response:** a principal files what downstream readers query for; a junior files the body and leaves classification to someone else.
+
+### Member re-homed without an approved re-home flag — PROC
+
+- **Signature (observable signal):** a member's parent or grouping label changes on a Membership row whose `re-home` is `no`.
+- **Conditional:** do NOT replace a member's existing parent or grouping label when its approved row does not say `re-home: yes`, because ADR-233 leaves re-homing to the operator.
+- **Root cause:** the collision rule is written for one mechanism and assumed for the other.
+- **Mitigation:** classify each member's prior state in `check`; queue the conflicting ones; pass `replace_parent` only on flagged rows; `verify` asserts no unflagged change.
+- **Principal response vs. junior response:** a principal gives every prior state a disposition per mechanism; a junior handles the collision case they first thought of.
+
+### Re-entry that re-files and re-snapshots — PROC
+
+- **Signature (observable signal):** a second run on a proposal with a non-empty `filed.json` creates duplicate cards, or overwrites `snapshot.json`.
+- **Conditional:** do NOT re-run Mode H on a partially executed proposal without `--resume`, because duplicates reach a public tracker and recovery loses its baseline.
+- **Root cause:** the six steps are designed as a happy path with no re-entry contract.
+- **Mitigation:** write-ahead `record`; `check` refuses a non-empty `filed.json` without `--resume`; snapshot once; recover only through an approved `restore-plan`.
+- **Principal response vs. junior response:** a principal designs what each failing step leaves behind and what the next run does with it; a junior reruns from the top.
+
+### Filing bytes the approval does not cover — INPUT
+
+- **Signature (observable signal):** `check` reports a hash mismatch and the run continues, or `verify` compares against the live draft file.
+- **Conditional:** do NOT file a draft whose current hash differs from its `approved_sha256`, because the approval covers those bytes only.
+- **Root cause:** the approval fields are self-attested and the draft files stay editable for the proposal's lifetime.
+- **Mitigation:** halt on any mismatch in `check`; `verify` compares the filed body with `approved_sha256`; route the edited draft back through the intake check and a new approval.
+- **Principal response vs. junior response:** a principal verifies that the approval covers these bytes; a junior verifies that an approval exists.
+
 ## Reference Files
 
 Read these on first use:
@@ -1116,3 +1185,5 @@ Read these on first use:
 - `references/rollback-protocol.md` — Failure recovery procedures
 - `references/progressive-rollout.md` — Executor realization of the progressive-rollout convention (`core/standards/progressive-rollout-convention.md`): the executor's `rollout-cycle` dispatch (shadow / warn / enforce), outcome-log, and gate-ladder seam for governance rules and the quality-gate ladder
 - `references/close-out-checklist.md` — Stage-13 close-out checklist Mode D follows (audit → milestone → log → branch → evidence → carry-forward)
+- `references/composition-execute.md` — Mode H (Composition execute): the six-step procedure, the call for each prior-state class, resume and recovery
+- `references/approved-handoff-filing.md` — the shared approved-handoff filing contract: approved input, hash binding, file verbatim, labels, read-back, recovery
