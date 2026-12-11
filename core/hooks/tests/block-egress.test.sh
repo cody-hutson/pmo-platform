@@ -3693,7 +3693,7 @@ _l_fbr="$(/bin/cat "${E007_L_R}/fb.c" "${E007_L_R}/fb.q" "${E007_L_R}/fb.r")gh a
 _l_fbu="$(e007_l_fill 300 '' 'echo a;echo b|cat&echo c;' '')\\gh api -X POST ${E007_W_NO} 'x"
 _l_why=""
 _l_tools="$(/usr/bin/grep -c -F '/nonexistent/' "${E007_L_NT}/mut.sh")" || true
-[ "$_l_tools" = 9 ] || _l_why="${_l_why} the copy repoints ${_l_tools} pass lines, want 9;"
+[ "$_l_tools" = 10 ] || _l_why="${_l_why} the copy repoints ${_l_tools} pass lines, want 10;"
 for _l_c in "w:2:1:${_l_fbw}" "r:0:0:${_l_fbr}" "u:2:1:${_l_fbu}"; do
   _l_tag="${_l_c%%:*}"; _l_rest="${_l_c#*:}"
   _l_wx="${_l_rest%%:*}"; _l_rest="${_l_rest#*:}"
@@ -3752,7 +3752,7 @@ e007_utf8_texts() {
 }
 E007_Y_R="${E007_W_BASE}/y"
 /bin/mkdir -p "${E007_Y_R}/in"
-E007_Y_FUNCS="egress_long egress_cat egress_trailing_backslash_odd egress_comment_open_at_end egress_neutralize_into egress_neutralize_long egress_comment_neutralize egress_span_neutralize egress_ansic_span egress_ansic_decode egress_ansic_decode_long egress_split_bs egress_split_at egress_keep_line egress_base_gh egress_respell_word egress_brace_words egress_unescape_rv egress_unescape_long egress_fold_rv egress_mark_free_text egress_join_state egress_join_continuations egress_join_lines"
+E007_Y_FUNCS="egress_long egress_cat egress_trailing_backslash_odd egress_comment_open_at_end egress_neutralize_into egress_neutralize_long egress_comment_neutralize egress_span_neutralize egress_ansic_span egress_ansic_decode egress_ansic_decode_long egress_split_bs egress_split_at egress_keep_line egress_base_gh egress_respell_word egress_brace_words egress_pattern_rv egress_unescape_rv egress_unescape_long egress_fold_rv egress_mark_free_text egress_join_state egress_join_continuations egress_join_lines"
 # e007_y_lift <src> <out> — the walk, the join and every function they call; EGRESS_LINEAR_MIN is
 # left to the caller. Returns 1 unless every function is found.
 e007_y_lift() {
@@ -3910,7 +3910,7 @@ fi
 # a long escaped-word command, both in UTF-8.
 E007_Z_R="${E007_W_BASE}/z"
 /bin/mkdir -p "${E007_Z_R}/in"
-E007_Z_FUNCS="egress_long egress_cat egress_split_bs egress_split_at egress_ansic_decode egress_ansic_decode_long egress_unescape_rv egress_unescape_long egress_brace_words egress_fold_rv egress_respell_word egress_base_gh egress_keep_line"
+E007_Z_FUNCS="egress_long egress_cat egress_split_bs egress_split_at egress_ansic_decode egress_ansic_decode_long egress_unescape_rv egress_unescape_long egress_brace_words egress_fold_rv egress_pattern_rv egress_respell_word egress_base_gh egress_keep_line"
 # e007_z_lift <src> <out> — the decode, the normalization, the keep rule and every function they call.
 e007_z_lift() {
   F="$E007_Z_FUNCS" /usr/bin/awk '
@@ -4271,7 +4271,7 @@ for nm in sys.argv[3:]:
     out += L[i:j + 1]
 open(sys.argv[2], "wb").write(b"\n".join(out) + b"\n")' "$@"
 }
-E007_N_FUNCS="egress_long egress_cat egress_split_bs egress_split_at egress_brace_words egress_unescape_rv egress_unescape_long egress_fold_rv egress_respell_word egress_norm_at egress_is_redirection egress_restore_quoted_ops egress_short_flags egress_base_gh"
+E007_N_FUNCS="egress_long egress_cat egress_split_bs egress_split_at egress_brace_words egress_unescape_rv egress_unescape_long egress_fold_rv egress_pattern_rv egress_respell_word egress_norm_at egress_is_redirection egress_restore_quoted_ops egress_short_flags egress_base_gh"
 # The dense set: words (w-*) and token lists (l-*), from a fixed generator.
 /usr/bin/python3 -c 'import os, random, sys
 d = sys.argv[1]; R = random.Random(8635); n = 0
