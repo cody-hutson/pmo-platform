@@ -1157,9 +1157,10 @@ egress_old_reachable_gh_api() {
 # helpers do not perform (zsh's `=cmd`, a pathname pattern, a nested, sequence, escape-bearing or
 # all-empty brace group, a brace group whose expansion is past the brace step's bound, an ANSI-C
 # escape outside the decoded set), a redirection written against
-# the word before it, a method value that is itself escaped or brace-expanded, a continuation that
-# leaves a prefix command's option argument or operand at the head of a line that also holds the
-# verb, and arguments that arrive on standard input.
+# the word before it, a method value that is itself escaped or brace-expanded, and a continuation
+# that leaves a prefix command's option argument or operand at the head of a line that also holds
+# the verb. Arguments that arrive on standard input are not resolved either, and are not left
+# unrecorded: the walk records such a call as a possible write (cause method-undeterminable).
 
 readonly EGRESS_UC='ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 readonly EGRESS_LC='abcdefghijklmnopqrstuvwxyz'
@@ -1575,6 +1576,32 @@ egress_protect_redirect_ops() {
     s="${s//>|/>${EGRESS_SENT}}"
   fi
   EGRESS_PRO="$s"
+  return 0
+}
+
+# One option word of a list-builder prefix, at index $1 of egress_toks: an option that puts it in
+# replace mode — GNU's -I, -i and --replace, BSD's -I and -J — sets egress_lbrep and the replace
+# string egress_lbstr (the option's value, attached or the next word; {} where the option takes
+# none). A clustered option is not read, so a replace mode written inside a cluster is missed, and
+# the call is read as appending, the stricter reading.
+egress_lb_option() {
+  local o="${egress_toks[$1]}"
+  case "$o" in
+    -I|-J) egress_lbrep=1; egress_lbstr="${egress_toks[$(( $1 + 1 ))]:-}" ;;
+    -I?*|-J?*|-i?*) egress_lbrep=1; egress_lbstr="${o:2}" ;;
+    -i|--replace) egress_lbrep=1; egress_lbstr='{}' ;;
+    --replace=*) egress_lbrep=1; egress_lbstr="${o#--replace=}" ;;
+  esac
+  return 0
+}
+
+# The operand walk's note on one positional operand, egress_tok: counts it (egress_npos), and notes
+# an expansion-led one (egress_u3) and the list-builder's replace string standing as one
+# (egress_rpos), for the method-undeterminable triggers below the walk.
+egress_operand_note() {
+  egress_npos=$(( egress_npos + 1 ))
+  case "$egress_tok" in '$'*) egress_u3=1 ;; esac
+  if [ "$egress_lbrep" -eq 1 ] && [ -n "$egress_lbstr" ] && [ "$egress_tok" = "$egress_lbstr" ]; then egress_rpos=1; fi
   return 0
 }
 
@@ -2082,13 +2109,16 @@ egress_007_unparseable_features() {
   return 0
 }
 
-# Deny (or shadow-log) one -007 verdict. FOUR causes, each carrying its OWN
+# Deny (or shadow-log) one -007 verdict. FIVE causes, each carrying its OWN
 # remediation string.
 #
 # `unresolvable` must NOT offer an allowlist entry. No entry can ever match a path
 # whose authority is unresolved, so sending the operator to edit an allowlist that
 # already permits the call is the exact defect this rule was filed about,
 # reappearing in a new guise. It says: spell the owner and repository out.
+#
+# `method-undeterminable` must not offer one either: the write is only possible, because its
+# method or its operands arrive at run time, so the remediation is to spell them in the command.
 egress_007_verdict() {
   local cause="$1"
   local path="$2"
@@ -2128,6 +2158,10 @@ egress_007_verdict() {
     no-path)
       reason="gh api write denied: no API path operand found after 'gh api'."
       override="supply the API path operand, or set CLAUDE_HOOK_BYPASS=1"
+      ;;
+    method-undeterminable)
+      reason="gh api call denied as a possible write (path: ${path}): its method or its operands are supplied at run time, so the hook cannot read the method from the command."
+      override="the method is supplied at run time; spell the method and path in the command. Or set CLAUDE_HOOK_BYPASS=1"
       ;;
     *)
       reason="gh api write to non-allowlisted path denied (path: ${path})."
@@ -2408,6 +2442,13 @@ case "$TOOL_NAME" in
         egress_direct=1
         egress_hnorm=0
         egress_cfold=0
+        # A list-builder prefix (xargs) appends standard input's words to the command it runs, so a
+        # verb reached through one may carry a method and a path the command does not show. Both
+        # locators note passing one (egress_lb), and whether it runs in replace mode (egress_lbrep),
+        # where standard input fills only the replace string (egress_lbstr) instead of being appended.
+        egress_lb=0
+        egress_lbrep=0
+        egress_lbstr=""
         while [ "$egress_hidx" -lt "${#egress_toks[@]}" ]; do
           egress_raw="${egress_toks[$egress_hidx]}"
           case "$egress_raw" in
@@ -2443,11 +2484,12 @@ case "$TOOL_NAME" in
               ;;
             time|command|builtin|exec|nohup|env|sudo|xargs|timeout|nice|stdbuf)
               egress_pfxseen=1
+              case "${egress_raw##*/}" in xargs) egress_lb=1 ;; esac  # undeterminable: list-builder
               egress_hidx=$(( egress_hidx + 1 ))
               egress_optat="$egress_hidx"
               while [ "$egress_hidx" -lt "${#egress_toks[@]}" ]; do
                 case "${egress_toks[$egress_hidx]}" in
-                  -*) egress_hidx=$(( egress_hidx + 1 )) ;;
+                  -*) [ "$egress_lb" -eq 0 ] || egress_lb_option "$egress_hidx"; egress_hidx=$(( egress_hidx + 1 )) ;;
                   *) break ;;
                 esac
               done
@@ -2517,6 +2559,10 @@ case "$TOOL_NAME" in
               fi
               break
             fi
+            case "${egress_toks[$egress_sidx]}" in
+              xargs|*/xargs) egress_lb=1 ;;  # undeterminable: list-builder
+              -*) [ "$egress_lb" -eq 0 ] || egress_lb_option "$egress_sidx" ;;
+            esac
             egress_sidx=$(( egress_sidx + 1 ))
           done
         fi
@@ -2581,10 +2627,14 @@ case "$TOOL_NAME" in
         egress_implicit=0
         egress_path=""
         egress_ddash=0
+        egress_u3=0
+        egress_npos=0
+        egress_rpos=0
         while [ "$egress_idx" -lt "${#egress_toks[@]}" ]; do
           egress_tok="${egress_toks[$egress_idx]}"
           if [ "$egress_ddash" -eq 1 ]; then
             if [ -z "$egress_path" ]; then egress_path="$egress_tok"; fi
+            egress_operand_note
             egress_idx=$(( egress_idx + 1 ))
             continue
           fi
@@ -2622,6 +2672,7 @@ case "$TOOL_NAME" in
               ;;
             *)
               if [ -z "$egress_path" ]; then egress_path="$egress_tok"; fi
+              egress_operand_note
               egress_idx=$(( egress_idx + 1 ))
               ;;
           esac
@@ -2636,7 +2687,47 @@ case "$TOOL_NAME" in
         if [ "$egress_implicit" -eq 1 ] && [ "$egress_write" -eq 0 ] && [ "$egress_explicit" -eq 0 ]; then
           egress_write=1
         fi
-        [ "$egress_write" -eq 1 ] || continue
+        # ---- Write possible, method undeterminable ----
+        #
+        # A segment with no determined write is not always a read: its method or its operands can
+        # arrive at run time, where the hook cannot read them. Three triggers say so, and each
+        # records the call as a possible write under the cause `method-undeterminable`, apart from
+        # every determined write, so the graduation work can read the two populations apart:
+        #   U1 — the verb was reached through a list-builder prefix not in replace mode, which
+        #        appends standard input's words, and gh takes the last method it is given, so U1
+        #        fires even where a read method is visible;
+        #   U2 — the method value is not a literal: it carries an expansion, a command substitution
+        #        or the list-builder's replace string;
+        #   U3 — a positional operand is expansion-led, or is the replace string beside another
+        #        positional operand.
+        # A determined write keeps its own cause: the triggers are read only when there is none.
+        # The scanner drops quote characters before the walk reads a word, so a quoted single
+        # expansion-led operand — a read — records too; that over-record is the declared quoting
+        # limit. A visible literal path the rule's scope allowlists is allowed with no row, as the
+        # determined-write spelling of the same call is. The record is always a widening, on the
+        # single phase constant: recorded at shadow and warn, refused at enforce.
+        if [ "$egress_write" -eq 0 ]; then
+          egress_mu=0
+          if [ "$egress_lb" -eq 1 ] && [ "$egress_lbrep" -eq 0 ]; then egress_mu=1; fi  # undeterminable: U1
+          if [ "$egress_explicit" -eq 1 ]; then
+            case "$egress_method" in *'$'*|*'`'*|*"${EGRESS_SENT}"*) egress_mu=1 ;; esac  # undeterminable: U2
+            if [ "$egress_lbrep" -eq 1 ] && [ -n "$egress_lbstr" ]; then
+              case "$egress_method" in *"$egress_lbstr"*) egress_mu=1 ;; esac
+            fi
+          fi
+          if [ "$egress_u3" -eq 1 ] || { [ "$egress_rpos" -eq 1 ] && [ "$egress_npos" -ge 2 ]; }; then egress_mu=1; fi  # undeterminable: U3
+          [ "$egress_mu" -eq 1 ] || continue
+          if [ -z "$egress_path" ]; then
+            egress_mu_path="unknown"
+          elif egress_norm_path="$(egress_classify_api_path "$egress_path")"; then
+            if is_allowlisted "$egress_norm_path" "$EGRESS_ALLOWLIST" gh-api-path; then continue; fi
+            egress_mu_path="$egress_norm_path"
+          else
+            egress_mu_path="$egress_path"
+          fi
+          egress_007_verdict "method-undeterminable" "$egress_mu_path" 1 "" "$egress_pos"
+          continue
+        fi
 
         # ---- Rollout classification ----
         #

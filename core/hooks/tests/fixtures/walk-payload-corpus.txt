@@ -1289,7 +1289,7 @@ EG141|block-egress|eg-respelled-look|-|?|W|2>/dev/null env -u X gh api -X POST @
 EG142|block-egress|eg-respelled|EG100|?|B|\gh api -X POST @NO@
 EG143|block-egress|eg-respelled|EG100|?|B|{gh,api} -X POST @NO@
 EG144|block-egress|eg-respelled|EG100|?|B|$'gh' api -X POST @NO@
-EG145|block-egress|open-eg-unreached|-|?|a|echo -X POST @NO@ | xargs gh api
+EG145|block-egress|eg-unreached|-|?|W|echo -X POST @NO@ | xargs gh api
 EG146|block-egress|open-eg-unreached|-|?|a|watch gh api -X POST @NO@
 EG147|block-egress|open-eg-unreached|-|?|a|bash -c 'gh api -X POST @NO@'
 EG148|block-egress|open-eg-unreached|-|?|a|env -S "gh api -X POST @NO@"
@@ -2334,3 +2334,12 @@ LT05|block-destructive|looks-like-text|-|o|a|"`@D@/ok.sh`"
 TK10|block-destructive|tick-quote|-|o|a|"`@D@/ok.sh` x"
 TK11|block-destructive|tick-quote|-|-|W|"`@D@/ok.sh" "`"
 TK12|block-destructive|tick-quote|-|o|W|"`@D@/ok.sh`".sh
+# --- seed 10: the method-undeterminable determination — a write whose method or operands arrive at run time (5 rows) ---
+# A list-builder fed from a file or run in replace mode, and a while-read loop: recorded at the shipped
+# phase under the cause method-undeterminable (W). The replace-mode row with one replace-string operand
+# and no method is a read, and stays allowed (a).
+EG392|block-egress|eg-undet|-|?|W|xargs gh api < args.txt
+EG393|block-egress|eg-undet|-|?|W|echo POST | xargs -I{} gh api -X {} @NO@
+EG394|block-egress|eg-undet|-|?|a|echo @NO@ | xargs -I{} gh api {}
+EG395|block-egress|eg-undet|-|?|W|while read -r m p; do gh api -X "$m" "$p"; done < args.txt
+EG396|block-egress|eg-undet|-|?|W|gh api -X "$M" @NO@

