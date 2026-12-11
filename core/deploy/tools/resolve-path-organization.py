@@ -10,7 +10,9 @@ ORDER (first rung that applies decides):
   L   leak-risk, by path only: the generated needle list, the people roster, or a
       backup of either (a name in the primary's folder that, with at most one
       leading dot removed, is the primary's name or starts with it followed by a
-      dot). Contents are never opened. Applies at every organization count.
+      dot). Contents are never opened. Applies at every organization count. The
+      workspace's own list and roster, anchored to --workspace-root, are always
+      members, whatever the environment points the accessor at (the anchored floor).
   -   fewer than two organizations (counted by supersession-chain head, every
       lifecycle state): inert. One organization: every path resolves to it;
       none: every path is neutral. organization_count and rung `inert` tell an
@@ -242,14 +244,26 @@ if [ -z "${PMO_INSTANCE_PATH:-}" ]; then
   export PMO_INSTANCE_PATH
 fi
 printf '%s\n%s\n' "$(pmo_localized_needles)" "$(pmo_people_roster_for "$ws")"
+# The anchored floor: the same two reads rooted at the workspace with every input that could
+# move them cleared and HOME pinned, as the commit hook's anchored read does.
+( unset PMO_INSTANCE_PATH PMO_LOCALIZED_NEEDLES PMO_PEOPLE_ROSTER PMO_PLATFORM_CONFIG_ROOT XDG_DATA_HOME PMO_SRC_ROOT
+  CLAUDE_WORKSPACE_ROOT="$ws"; HOME=/var/empty
+  PMO_INSTANCE_PATH="$(pmo_instance_path_for "$ws")" || exit 9
+  export PMO_INSTANCE_PATH
+  printf '%s\n%s\n' "$(pmo_localized_needles)" "$(pmo_people_roster_for "$ws")" ) || exit 9
 '''
 
 
 def _leak_risk_paths(ws: Path) -> dict:
-    """{"needles": path, "roster": path} from the instance-path library, in ONE bash call.
-    The instance folder is anchored to --workspace-root unless PMO_INSTANCE_PATH is set;
-    an explicit PMO_LOCALIZED_NEEDLES or PMO_PEOPLE_ROSTER still wins. A missing library,
-    a failing or timed-out call, or an empty line is exit 3: the rung is never skipped."""
+    """{"needles": paths, "roster": paths} from the instance-path library, in ONE bash call;
+    each member's paths are the environment's read, then the anchored floor's, once each.
+    The environment's read anchors the instance folder to --workspace-root unless
+    PMO_INSTANCE_PATH is set, and honors an explicit PMO_LOCALIZED_NEEDLES or
+    PMO_PEOPLE_ROSTER. The floor repeats the read rooted at --workspace-root with every
+    override cleared and HOME pinned, so the workspace's own list and roster are always
+    members: an override adds a path to the rung and never removes the anchored one. A
+    missing library, a failing or timed-out call, or an empty line is exit 3: the rung is
+    never skipped."""
     lib = TOOLS.parent / "lib-instance-path.sh"
     if not lib.is_file():
         raise ResolverPathError("leak-risk-lib")
@@ -260,9 +274,10 @@ def _leak_risk_paths(ws: Path) -> dict:
     except (OSError, subprocess.SubprocessError):
         raise ResolverPathError("leak-risk-lib")
     lines = proc.stdout.split("\n")
-    if proc.returncode != 0 or len(lines) < 2 or not lines[0] or not lines[1]:
+    if proc.returncode != 0 or len(lines) < 4 or not all(lines[:4]):
         raise ResolverPathError("leak-risk-lib")
-    return {"needles": Path(lines[0]), "roster": Path(lines[1])}
+    return {member: tuple(dict.fromkeys((Path(lines[i]), Path(lines[i + 2]))))
+            for i, member in enumerate(("needles", "roster"))}
 
 
 def _is_backup_name(name: str, base: str) -> bool:
@@ -275,13 +290,17 @@ def _is_backup_name(name: str, base: str) -> bool:
 
 
 def _leak_risk_member(dest: Path, paths: dict, ci: bool):
-    """needles | needles-backup | roster | roster-backup | None."""
+    """needles | needles-backup | roster | roster-backup | None. A member's value is one
+    path or a sequence of them; the primary itself is matched before any backup."""
     for member in ("needles", "roster"):
-        primary = _normalize(paths[member])
-        if _same(dest, primary, ci):
+        found = paths[member]
+        primaries = [_normalize(p) for p in
+                     ((found,) if isinstance(found, (str, os.PathLike)) else found)]
+        if any(_same(dest, primary, ci) for primary in primaries):
             return member
-        if (_same(dest.parent, primary.parent, ci)
-                and _is_backup_name(_fold(dest.name, ci), _fold(primary.name, ci))):
+        if any(_same(dest.parent, primary.parent, ci)
+               and _is_backup_name(_fold(dest.name, ci), _fold(primary.name, ci))
+               for primary in primaries):
             return member + "-backup"
     return None
 
@@ -516,7 +535,8 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
                  leak_risk=None) -> Resolution:
     """The organization that owns `destination`. `payload` is a file holding the content to
     be written there, or `payload_text` that content itself (the CLI's `--payload -`).
-    `leak_risk` is an optional precomputed {"needles": path, "roster": path}, else the
+    `leak_risk` is an optional precomputed {"needles": path or paths, "roster": path or
+    paths} (pass _leak_risk_paths' own answer to keep the anchored floor), else the
     instance-path library is asked. Raises ResolverConfigError (2) or ResolverPathError (3)."""
     root, ws = _roots(root, workspace_root)
     ci = _case_insensitive(ws)
@@ -829,11 +849,13 @@ def _st_library_call(ws: Path) -> bool:
         os.environ["PMO_PEOPLE_ROSTER"] = str(ws / "r.yaml")
         os.environ.pop("PMO_INSTANCE_PATH", None)
         got = _leak_risk_paths(ws)
-        explicit = got == {"needles": ws / "n.txt", "roster": ws / "r.yaml"}
+        explicit = got["needles"][0] == ws / "n.txt" and got["roster"][0] == ws / "r.yaml"
         os.environ.pop("PMO_LOCALIZED_NEEDLES")
         os.environ.pop("PMO_PEOPLE_ROSTER")
         anchored = _leak_risk_paths(ws)
-        return explicit and all(_contains(ws, p, False) for p in anchored.values())
+        floor = all(set(anchored[m]) <= set(got[m]) for m in anchored)   # kept under overrides
+        return explicit and floor and all(_contains(ws, p, False)
+                                          for paths in anchored.values() for p in paths)
     finally:
         for k, v in keep.items():
             if v is None:

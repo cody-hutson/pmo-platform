@@ -26,7 +26,10 @@ arm can pass:
     closed organization (organization_homes); fewer than two organizations (inert);
   * the leak-risk homes as a class, by path only, with no path in any output, a failing
     instance-path library as exit 3, and the needle path anchored to --workspace-root
-    (leak_risk, leak_risk_library_failure, leak_risk_follows_workspace_root);
+    (leak_risk, leak_risk_library_failure, leak_risk_follows_workspace_root); the anchored
+    floor, under which the workspace's own list and roster stay leak-risk whatever the
+    environment points the accessor at (leak_risk_anchored_floor), held to the commit hook's
+    anchored read (leak_risk_floor_parity);
   * symlinked and case-variant spellings (normalization); --org (org_value); usage,
     configuration and path errors (errors);
   * the composer seam: no second chain-head rule and no copied project rule
@@ -685,6 +688,72 @@ def leak_risk_follows_workspace_root(tmp: Path) -> list:
     rc, out, err = run(ws, None, ws / "x.md", "--root", outside, "--workspace-root", ws)
     expect(p, rc == 2 and err.strip() == "RESOLVER-ERROR class=usage",
            f"--root outside --workspace-root: {rc} {err!r}")
+    return p
+
+
+@arm
+def leak_risk_anchored_floor(tmp: Path) -> list:
+    """The anchored floor: the workspace's own needle list and roster, and a backup of the
+    list, are leak-risk (20) whatever the caller's environment points the accessor at. An
+    override adds a path to the rung and never removes the anchored one. The suite's default
+    environment carries both overrides, pointed at the sandbox's inst/ folder. Controls: the
+    override's own path still reads leak-risk, and a neighbouring file reads neutral."""
+    p = []
+    ws, root = sandbox(tmp)
+    home = ws / "pmo-instance"
+    want = {"localized-context-needles.txt": "needles",
+            "localized-context-needles.txt.bak.20260101T000000Z": "needles-backup",
+            "people-roster.yaml": "roster"}
+    for name, member in want.items():
+        rc, out, err = run(ws, root, home / name)
+        expect(p, rc == 20 and tsv(out) == ["leak-risk", member, "-", "-", "leak-risk"],
+               f"the workspace's own {member}: {rc} {out!r}")
+        expect(p, str(home) not in out + err, f"the workspace's own {member}: a path is printed")
+    rc, out, _e = run(ws, root, ws / "inst" / "needles.txt")
+    expect(p, rc == 20 and tsv(out)[1] == "needles", f"control: the override's path: {rc} {out!r}")
+    rc, out, _e = run(ws, root, home / "notes.md")
+    expect(p, rc == 10, f"control: a neighbouring file: {rc} {out!r}")
+    return p
+
+
+HOOK = REPO / "core" / "hooks" / "git-pre-commit-pii.sh"
+_HOOK_FN_RE = re.compile(r"^_pii_anchored\(\) \{\n(.*?)^\}", re.MULTILINE | re.DOTALL)
+_UNSET_RE = re.compile(r"\(\s*unset\s+([A-Za-z_][A-Za-z0-9_ ]*)$", re.MULTILINE)
+_HOME_RE = re.compile(r"\bHOME=([^;\s)]+)")
+
+
+def _floor_shape(text: str) -> tuple:
+    """(the names the first `( unset ...` subshell in `text` clears, the HOME pin after it),
+    or (set(), None) when there is no such subshell."""
+    m = _UNSET_RE.search(text)
+    if not m:
+        return set(), None
+    pin = _HOME_RE.search(text, m.end())
+    return set(m.group(1).split()), (pin.group(1) if pin else None)
+
+
+@arm
+def leak_risk_floor_parity(tmp: Path) -> list:
+    """The rung's anchored read clears every input the commit hook's anchored read
+    (_pii_anchored) clears, and pins HOME as the hook does, so the two floors cannot drift
+    apart. Fails closed when either read is not found. Control: a copy of the rung's read
+    with one of the hook's names dropped is caught."""
+    p = []
+    fn = _HOOK_FN_RE.search(HOOK.read_text(encoding="utf-8"))
+    hook_unset, hook_home = _floor_shape(fn.group(1)) if fn else (set(), None)
+    expect(p, bool(hook_unset) and hook_home is not None,
+           f"the hook's _pii_anchored did not parse: {sorted(hook_unset)} {hook_home!r}")
+    src = load("_test_resolver_floor", RESOLVER)._LEAK_RISK_SH
+    mine, home = _floor_shape(src)
+    expect(p, bool(mine) and hook_unset <= mine and home == hook_home,
+           f"the rung's read clears {sorted(mine)} with HOME {home!r}; the hook's clears "
+           f"{sorted(hook_unset)} with HOME {hook_home!r}")
+    if hook_unset and mine:
+        victim = sorted(hook_unset)[0]
+        mutant = re.sub(r"(\(\s*unset\b[^\n]*?)\s+" + re.escape(victim) + r"\b", r"\1", src,
+                        count=1)
+        expect(p, mutant != src and not hook_unset <= _floor_shape(mutant)[0],
+               f"control: the read with {victim} dropped is not caught")
     return p
 
 
