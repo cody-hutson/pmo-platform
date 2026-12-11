@@ -286,6 +286,64 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.05 | in-repo-home-is-guarded | #8022, #8023, #8024 | #9259 | `15d2dcc790f36db9ceb9cc66854c0fa2b2d8cd55` | `v6.05` | VERIFIED | 2026-12-05 |
 | v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | VERIFIED | 2026-12-06 |
 | v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | VERIFIED | 2026-12-07 |
+| v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | DEPLOYED | 2026-12-11 |
+
+#### Deployment Log v6.07.1
+**Files deployed:** **The merge and the version claim with its plan stamp are complete and read back. Two steps are not: the hook-bundle refresh named by the plan's Operational Deployment Manifest is owed operator-side (item 2), and the release-stamped deploy is held for the hub (item 3).** Paths are repository-relative.
+
+- **(1) The merge.** It carries the release's 5 changed paths to `main` (2 added, 3 modified), measured at the merge commit `a48af038` against its first parent `fb8f9fe3`:
+  - the shared path-leak primitive `core/deploy/tools/path-leak-patterns.sh`, whose machine-path class now reads the hyphen-encoded home-path spelling;
+  - the new end-to-end suite `core/hooks/tests/path-leak-hyphen-spelling.test.sh`, which is test-only (the hook install path excludes `tests/`, so it is never deployed);
+  - `core/standards/analysis-workspace-standard.md` and `core/deploy/tools/README.md`;
+  - this release's plan (added).
+- **(2) The hook-bundle refresh (plan risk R2) is owed, operator-side.**
+  - The deployed filing hooks source the copy of the primitive that sits beside them in the workspace's deployed hook bundle. `deploy.sh --deploy` does not refresh that bundle.
+  - After the merge, that copy is still byte-identical to the pre-merge source (SHA-256 prefix `1e3e9606`) and differs from the merged source (`bd91adf1`).
+  - Check 79 read before the refresh, from a tree byte-identical to the merge commit's, reports `path-leak-patterns.sh` as STALE, a stale platform copy one source commit behind: 34 of 35 mapped pairs match and 1 drifts.
+  - The disposition is the default, propagate. The Stage-12 executor invoked the manifest's command once, as a `--dry-run`, by its repository-relative path. `--source-repo` named its checkout at the merge commit and `--workspace-root` named the workspace.
+  - The script-execution guard refused it because the script has no allowlist row. That missing row is why the stage spec makes this targeted route operator-side. It was not re-attempted by any other route.
+  - The same guard refused executing the deployed copy, a `--scan-file` read. So the deployed copy's `--self-test` is not evaluated here; its bytes were read by hash instead.
+  - **Owed:** the operator runs `docs/scripts/setup-workspace.sh --refresh-hooks` with `--workspace-root` and `--source-repo` naming the workspace and a platform checkout at or after the merge commit. Two reads then close the step: `deploy.sh --check` Check 79 reports no drift on `path-leak-patterns.sh`, and the deployed copy's `--self-test` reads `SELF-TEST PASS (60 cases)`. Until then the deployed filing hooks read the slash-only class.
+- **(3) Phase B4, the release-stamped deploy, is held for the hub.**
+  - The B4.3 derivation reads 0 of the merge's paths under a skill root or `packages/`; the same derivation on the v6.07 merge reads 4, the control. So the target set is empty, and the command is `bash core/deploy/deploy.sh --deploy --release path-leak-scan-reads-every-home-path-spelling --no-targets`.
+  - It writes permanent `deployment-status` rows and was outside the Stage-12 authorization this executor held, so it did not run. Phase C2's row read is not PASS until it does.
+- **Nothing else is owed by this merge.** It changes no skill, no package, no `harness/` path and no composition surface.
+
+**Mechanism:** a git merge commit and the atomic version claim with its plan stamp.
+- **The merge.** PR #9613 merged to `main` at `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` (parents `fb8f9fe3` / `39555e41`).
+  - It used `gh pr merge --merge --match-head-commit`, pinned to the tested head `39555e41`, with no `--admin`, no `--auto`, no `--delete-branch`, no squash and no force-push.
+  - It verified as `MERGED` with a non-null merge commit, and the host reads the merge commit `verified=true, reason=valid`. The merge commit's tree (`7f751a0c`) is byte-identical to the tested head's.
+  - The repository's `delete_branch_on_merge` setting removed the release branch from the remote.
+  - The PR body's Issue References block carried the closing reference for the card, which reads `CLOSED/COMPLETED` after the merge.
+- **The pre-merge state, on head `39555e41`.**
+  - **Stage 9 condition (b):** read immediately before the merge, 64 of 64 checks read `pass`, with 0 pending and 0 failing. Condition (a), the merge-second INT-1 bundle, binds whichever release merges second. The organization release is still an open draft, so this release merged first.
+  - **A.4:** the plan's Delivery Strategy declares a plain merge, and the repository allows merge commits.
+  - **A.5:** the branch was 0 commits behind `main` (`fb8f9fe3`), with 0 commits since the Stage-9 baseline, so the GO is current.
+  - **A.5.6:** the dry run read `v6.07.1` (control: `--bump minor` reads `v6.08`), and origin held no `v6.07.1` tag, so `version-freeness = FREE`.
+  - **A.5.7:** not applicable; the release adds no ADR.
+  - **A.5.8:** the citation, generated-output and page-validation checks exited 0, so `process-catalog repair = not needed`. The staleness report exited 1, which decides nothing. The plan declares no publication hold, and the release adds nothing under the catalog root.
+  - **A.6, A.7 and B0:** `MERGEABLE` / `CLEAN` and `isDraft=false`, and no pull request is based on the release branch.
+- **Phase B1.1:** one open pull request on `main`, #9480, a draft. After the backoff it read `MERGEABLE`. The sweep exited 0 with `state=none-new`, so no open pull request was left unmergeable.
+- **Phase B1.2:** the three process-catalog runs on the merge commit completed `success`, and the three commands exited 0 on a tree identical to the merge commit's, so `repair owed at B5: no`.
+- **The version claim.** `claim-version.sh` claimed **`v6.07.1`** for bump class `patch` on `v6.07` by atomic ref-CAS, with no collision. That equals both dry runs.
+  - `--stamp-slug`, derived from the PR's head ref, was passed explicitly. `--stamp-branch` named this branch, which was cut at the merge commit before the claim.
+  - The tag object `b8673de4` is signed and annotated, and peels to the merge commit on `origin`. `git tag -v` reads a good signature, and the host reads the tag `verified=true, reason=valid`. The message is the tool's default, `v6.07.1 — release SHA = merge a48af038f100`.
+  - **Re-version ledger input:** none. The claimed sequence is `v6.07.1`, with no colliding sibling.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `c65257d8` (signed; the host reads it `verified=true, reason=valid`) renamed the plan to `release/releases/plans/v6/v6.07.1_RELEASE_PLAN.md` and resolved its one placeholder.
+- **The version-binding row (B3.1)** is held for the hub with its payload; this executor did not append it. The event-record integrity cutover was already bound, so B3.2 was a no-op.
+- **Functional read at the merge tree.** The repository copy of the primitive reads `SELF-TEST PASS (60 cases)`, and its `--scan-file` exits 1 on both finops fixtures, `usage.jsonl` and `usage-no-rollup.jsonl`. That is the plan's Success Indicator, which records exit 0 for both at the base.
+- **Phase B5.5, the GitHub Release, is deferred.** No `v6.07.1` release note exists on the merged tree (control: the `v6.07` note is present), so Surface 1 defers to the Stage-13 backstop.
+
+**Timestamp:** 2026-12-11 15:13 UTC (Friday). The `Date` cell is the merge event, the merge's `mergedAt`: `2026-12-11T15:13:57Z`. The sequence was:
+- the pre-merge reads;
+- the merge at `15:13:57Z`;
+- the Phase B1.1 and B1.2 reads;
+- the claim, with the tag and the stamp commit;
+- the refused hook-refresh attempt.
+
+The day of the week is computed from the date.
+**Cycle-Time:** N/A (no deployment-status event for v6.07.1)
+**Result:** PARTIAL — the merge, the version claim and the plan stamp are complete and read back. The hook-bundle refresh (item 2) is owed operator-side, and the release-stamped deploy (item 3) is held for the hub.
 
 #### Deployment Log v6.07
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One operator-side step outside this deploy, the hook-bundle refresh, ran afterwards and was read back (item 3). Paths are repository-relative.
