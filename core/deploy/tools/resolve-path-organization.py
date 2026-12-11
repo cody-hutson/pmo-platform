@@ -244,39 +244,42 @@ if [ -z "${PMO_INSTANCE_PATH:-}" ]; then
   export PMO_INSTANCE_PATH
 fi
 printf '%s\n%s\n' "$(pmo_localized_needles)" "$(pmo_people_roster_for "$ws")"
-# The anchored floor: the same two reads rooted at the workspace with every input that could
-# move them cleared and HOME pinned, as the commit hook's anchored read does.
-( unset PMO_INSTANCE_PATH PMO_LOCALIZED_NEEDLES PMO_PEOPLE_ROSTER PMO_PLATFORM_CONFIG_ROOT XDG_DATA_HOME PMO_SRC_ROOT
-  CLAUDE_WORKSPACE_ROOT="$ws"; HOME=/var/empty
-  PMO_INSTANCE_PATH="$(pmo_instance_path_for "$ws")" || exit 9
-  export PMO_INSTANCE_PATH
-  printf '%s\n%s\n' "$(pmo_localized_needles)" "$(pmo_people_roster_for "$ws")" ) || exit 9
 '''
 
 
+def _floor_env(ws: Path) -> dict:
+    """The anchored floor's call environment, built here and never inherited from the caller:
+    the workspace root is --workspace-root, HOME is pinned as the commit hook's anchored read
+    pins it, and PATH is fixed. No input the environment's read honors is in it."""
+    return {"PATH": "/usr/bin:/bin", "HOME": "/var/empty", "CLAUDE_WORKSPACE_ROOT": str(ws)}
+
+
 def _leak_risk_paths(ws: Path) -> dict:
-    """{"needles": paths, "roster": paths} from the instance-path library, in ONE bash call;
-    each member's paths are the environment's read, then the anchored floor's, once each.
-    The environment's read anchors the instance folder to --workspace-root unless
-    PMO_INSTANCE_PATH is set, and honors an explicit PMO_LOCALIZED_NEEDLES or
-    PMO_PEOPLE_ROSTER. The floor repeats the read rooted at --workspace-root with every
-    override cleared and HOME pinned, so the workspace's own list and roster are always
-    members: an override adds a path to the rung and never removes the anchored one. A
-    missing library, a failing or timed-out call, or an empty line is exit 3: the rung is
-    never skipped."""
+    """{"needles": paths, "roster": paths} from the instance-path library, in two calls of
+    one script; each member's paths are the environment's read, then the anchored floor's,
+    once each. The environment's read inherits the caller's environment: it anchors the
+    instance folder to --workspace-root unless PMO_INSTANCE_PATH is set, and honors an
+    explicit PMO_LOCALIZED_NEEDLES or PMO_PEOPLE_ROSTER. The floor's read is a call of its
+    own in _floor_env's environment, so its answer is the workspace's own list and roster
+    whatever the caller's environment holds: an override adds a path to the rung and never
+    removes the anchored one. A missing library, a failing or timed-out call, or an answer
+    that is not exactly two non-empty lines is exit 3: the rung is never skipped."""
     lib = TOOLS.parent / "lib-instance-path.sh"
     if not lib.is_file():
         raise ResolverPathError("leak-risk-lib")
-    try:
-        proc = subprocess.run(["/bin/bash", "-c", _LEAK_RISK_SH, "resolve", str(lib), str(ws)],
-                              capture_output=True, text=True, errors="surrogateescape",
-                              timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        raise ResolverPathError("leak-risk-lib")
-    lines = proc.stdout.split("\n")
-    if proc.returncode != 0 or len(lines) < 4 or not all(lines[:4]):
-        raise ResolverPathError("leak-risk-lib")
-    return {member: tuple(dict.fromkeys((Path(lines[i]), Path(lines[i + 2]))))
+    answers = []
+    for env in (None, _floor_env(ws)):           # None: the caller's environment
+        try:
+            proc = subprocess.run(["/bin/bash", "-c", _LEAK_RISK_SH, "resolve", str(lib),
+                                   str(ws)], capture_output=True, text=True,
+                                  errors="surrogateescape", timeout=60, env=env)
+        except (OSError, subprocess.SubprocessError):
+            raise ResolverPathError("leak-risk-lib")
+        lines = proc.stdout.split("\n")
+        if proc.returncode != 0 or len(lines) != 3 or lines[2] or not (lines[0] and lines[1]):
+            raise ResolverPathError("leak-risk-lib")
+        answers.append(lines[:2])
+    return {member: tuple(dict.fromkeys(Path(answer[i]) for answer in answers))
             for i, member in enumerate(("needles", "roster"))}
 
 

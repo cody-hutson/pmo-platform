@@ -29,7 +29,9 @@ arm can pass:
     (leak_risk, leak_risk_library_failure, leak_risk_follows_workspace_root); the anchored
     floor, under which the workspace's own list and roster stay leak-risk whatever the
     environment points the accessor at (leak_risk_anchored_floor), held to the commit hook's
-    anchored read (leak_risk_floor_parity);
+    anchored read (leak_risk_floor_parity), read in its own call that inherits nothing from
+    the caller, with a library answer of any other shape than two lines as exit 3
+    (leak_risk_floor_independent);
   * symlinked and case-variant spellings (normalization); --org (org_value); usage,
     configuration and path errors (errors);
   * the composer seam: no second chain-head rule and no copied project rule
@@ -732,28 +734,102 @@ def _floor_shape(text: str) -> tuple:
     return set(m.group(1).split()), (pin.group(1) if pin else None)
 
 
+def _floor_problems(env, hook_unset: set, hook_home, ws: Path) -> list:
+    """What keeps the floor's call environment from matching the hook's anchored read: an
+    input the hook clears is present, HOME is pinned elsewhere, or the workspace root is not
+    --workspace-root."""
+    if not isinstance(env, dict):
+        return [f"the floor's environment is a {type(env).__name__}, not a dict"]
+    out = []
+    if hook_unset & set(env):
+        out.append(f"it carries {sorted(hook_unset & set(env))}")
+    if env.get("HOME") != hook_home:
+        out.append(f"HOME {env.get('HOME')!r}, the hook's {hook_home!r}")
+    if env.get("CLAUDE_WORKSPACE_ROOT") != str(ws):
+        out.append("its workspace root is not --workspace-root")
+    return out
+
+
 @arm
 def leak_risk_floor_parity(tmp: Path) -> list:
-    """The rung's anchored read clears every input the commit hook's anchored read
-    (_pii_anchored) clears, and pins HOME as the hook does, so the two floors cannot drift
-    apart. Fails closed when either read is not found. Control: a copy of the rung's read
-    with one of the hook's names dropped is caught."""
+    """The floor's library call runs in an environment the resolver builds itself. With every
+    input the commit hook's anchored read (_pii_anchored) clears set in the caller's
+    environment, none of them is in it, HOME is pinned as the hook pins it, and its workspace
+    root is --workspace-root, so the two floors cannot drift apart. Fails closed when either
+    side is not found. Controls: a floor environment carrying one of the hook's names, or
+    with HOME re-pinned, is caught."""
     p = []
     fn = _HOOK_FN_RE.search(HOOK.read_text(encoding="utf-8"))
     hook_unset, hook_home = _floor_shape(fn.group(1)) if fn else (set(), None)
     expect(p, bool(hook_unset) and hook_home is not None,
            f"the hook's _pii_anchored did not parse: {sorted(hook_unset)} {hook_home!r}")
-    src = load("_test_resolver_floor", RESOLVER)._LEAK_RISK_SH
-    mine, home = _floor_shape(src)
-    expect(p, bool(mine) and hook_unset <= mine and home == hook_home,
-           f"the rung's read clears {sorted(mine)} with HOME {home!r}; the hook's clears "
-           f"{sorted(hook_unset)} with HOME {hook_home!r}")
-    if hook_unset and mine:
+    floor_env = getattr(load("_test_resolver_floor", RESOLVER), "_floor_env", None)
+    expect(p, callable(floor_env), "the resolver defines no _floor_env")
+    if not (hook_unset and hook_home and callable(floor_env)):
+        return p
+    saved = {n: os.environ.get(n) for n in hook_unset}
+    try:
+        for n in hook_unset:
+            os.environ[n] = str(tmp / "planted")
+        env = floor_env(tmp)
+    finally:
+        for n, v in saved.items():
+            if v is None:
+                os.environ.pop(n, None)
+            else:
+                os.environ[n] = v
+    found = _floor_problems(env, hook_unset, hook_home, tmp)
+    expect(p, not found, f"the floor's environment: {found}")
+    if isinstance(env, dict):
         victim = sorted(hook_unset)[0]
-        mutant = re.sub(r"(\(\s*unset\b[^\n]*?)\s+" + re.escape(victim) + r"\b", r"\1", src,
-                        count=1)
-        expect(p, mutant != src and not hook_unset <= _floor_shape(mutant)[0],
-               f"control: the read with {victim} dropped is not caught")
+        for label, mutant in ((f"{victim} carried", dict(env, **{victim: "x"})),
+                              ("HOME re-pinned", dict(env, HOME=hook_home + "-mutant"))):
+            expect(p, bool(_floor_problems(mutant, hook_unset, hook_home, tmp)),
+                   f"control: {label} is not caught")
+    return p
+
+
+@arm
+def leak_risk_floor_independent(tmp: Path) -> list:
+    """The floor's library call is its own and inherits nothing from the caller: a copy of
+    the resolver beside a stub library whose instance folder follows a variable only the stub
+    reads. With that variable set in the caller's environment, the workspace's own list and
+    roster still read leak-risk (20). Control: the environment's read does follow the
+    variable. Separately, a library answer that is not exactly two non-empty lines is exit 3,
+    and a well-formed stub with nothing set resolves (the control)."""
+    p = []
+    ws, root = sandbox(tmp)
+    tools = tmp / "copy" / "tools"
+    tools.mkdir(parents=True)
+    for name in ("resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py"):
+        shutil.copy2(TOOLS_DIR / name, tools / name)
+    tool = tools / "resolve-path-organization.py"
+    lib = tmp / "copy" / "lib-instance-path.sh"
+    reads = ("pmo_instance_path_for() { printf '%s\\n' \"${STUB_BASE:-$1}/i\"; }\n"
+             "pmo_localized_needles() { printf '%s\\n' \"$PMO_INSTANCE_PATH/n.txt\"; }\n")
+    bare = env_for(ws, PMO_LOCALIZED_NEEDLES=None, PMO_PEOPLE_ROSTER=None)
+
+    # The floor inherits nothing.
+    lib.write_text(reads + "pmo_people_roster_for() { printf '%s\\n' "
+                           "\"$(pmo_instance_path_for \"$1\")/r.yaml\"; }\n")
+    other = (tmp / "other").resolve()
+    other.mkdir()
+    moved = dict(bare, STUB_BASE=str(other))
+    for name, member in (("n.txt", "needles"), ("r.yaml", "roster")):
+        rc, out, _e = run(ws, root, ws / "i" / name, tool=tool, env=moved)
+        expect(p, rc == 20 and tsv(out)[1:2] == [member],
+               f"the workspace's own {member}, the caller's variable set: {rc} {out!r}")
+    rc, out, _e = run(ws, root, other / "i" / "n.txt", tool=tool, env=moved)
+    expect(p, rc == 20, f"control: the environment's read follows the variable: {rc} {out!r}")
+
+    # The library's answer is exactly two non-empty lines.
+    rc, out, _e = run(ws, root, ws / "README.md", tool=tool, env=bare)
+    expect(p, rc == 10, f"control: a well-formed stub resolves: {rc} {out!r}")
+    lib.write_text(reads + "pmo_people_roster_for() { printf '%s\\n%s\\n' "
+                           "\"$1/i/r.yaml\" \"$1/i/r2.yaml\"; }\n")
+    rc, out, err = run(ws, root, ws / "README.md", tool=tool, env=bare)
+    expect(p, rc == 3 and out == "" and err.strip() == "RESOLVER-ERROR class=leak-risk-lib",
+           f"a library answer of three lines: {rc} {out!r} {err!r}")
     return p
 
 
