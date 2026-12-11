@@ -2647,7 +2647,7 @@ case "$TOOL_NAME" in
               ;;
             time|command|builtin|exec|nohup|env|sudo|xargs|timeout|nice|stdbuf)
               egress_pfxseen=1
-              case "${egress_raw##*/}" in xargs) egress_lb=1 ;; esac  # undeterminable: list-builder
+              case "$egress_raw" in xargs|*/xargs) egress_lb=1 ;; esac  # undeterminable: list-builder
               egress_hidx=$(( egress_hidx + 1 ))
               egress_optat="$egress_hidx"
               while [ "$egress_hidx" -lt "${#egress_toks[@]}" ]; do
