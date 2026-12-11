@@ -1474,6 +1474,57 @@ The record's "Recorded for the Stage 9 briefing" items, restated against the rec
   - **`docs/module-apis.md`.** It lists both resolvers under the deploy tools, with the per-run one's contract in the Scripts table.
   - **File Change Matrix.** The inventory is #9289's row 36, and the two docs' existing rows (#9286's and #9288's) are annotated (§ File Change Matrix, S7-I04).
 
+### Third main merge (Stage 7, S7-I04)
+
+- **Route:** the hub routed a third main merge to its own spoke. The spoke started from the remote release branch at `827044d89`, the D-S7-MM2-2 reconciliation commit above, read by `git ls-remote`. `origin/main` read `fb8f9fe37`, PR #9590's merge: 65 commits and 34 files past `fadbd3f15`, in five merged pull requests.
+  - The v6.06 Stage 12 and Stage 13 corpus updates (#9583, #9586).
+  - The v6.07 release `one-resolver-and-release-tool-routing` (#9260, merge `ebd4f86a5`, tagged `v6.07`). It adds the class-home switch `governed_homes`, the class resolvers in `core/deploy/lib-instance-path.sh` and ADR-248.
+  - Its Stage 12 and Stage 13 corpus updates (#9587, #9590).
+- **The merge is `51b8ba23b`:** `git merge --no-ff origin/main`, made by the ort strategy with no conflict, signed, with one trailer, parents `827044d89` and `fb8f9fe37`. `git show --remerge-diff` is empty: the commit is the automatic merge, and nothing was resolved by hand. Control: its diff against `827044d89` names main's 34 files, and against `fb8f9fe37` this release's 81.
+- **Files changed on both sides.** `comm -12` over the two sorted file lists since `fadbd3f15` (main 34, this release 81) names five files. Each was read in both sides' diffs from `fadbd3f15`. Every pair of hunks is disjoint, and each merged file keeps both intents.
+
+| Path | Main | This release | Merged file |
+|---|---|---|---|
+| `core/config/operator.toml.template` | the `governed_homes` key under `[adapters]`, and the selector comment that names it beside `corpus_home` | the tracker fields: `platform` as the connector id, the `scope: private` sentence, the `organization` field and its example line | both; `governed_homes` occurs once. A TOML parse was not run: this host's `python3` (3.9) has no `tomllib` |
+| `core/deploy/deploy.sh` | the `UNRESOLVED` arm of the decision-emission verdict and of Check 19, both now calling `pmo_evals_results_path --repo "$PWD"`; 12 lines in, 12 out | Checks 84 and 85 with their helpers and self-test groups, the co-deployed libraries in the hook publish set, `organization` in Check 36's closed tracker schema, and Check 25's remediation text | both; `bash -n` is clean. Main adds no check number, so 84 and 85 stay this release's and the highest. Main's edit moves no line |
+| `core/hooks/git-pre-commit-pii.sh` | the anchored read also clears the class resolvers' inputs (`PMO_PLATFORM_CONFIG_ROOT`, `XDG_DATA_HOME`, `PMO_SRC_ROOT`) and pins `HOME`; the header cites ADR-246 | the empty-list and no-instance messages point to the generator's `--apply` and `docs/organizations.md` § Protection | both; `bash -n` is clean |
+| `core/standards/instance-data-placement-standard.md` | rows S-01, S-04 and S-19, the `embargoed/<repository>/` tree line, and the cutover paragraph naming the class resolvers and the switch | row S-08 names the exemption list beside the needle list | both; 49 register rows, as on main |
+| `docs/platform-config-reference.md` | the `governed_homes` row and the placement-selector paragraph under `[adapters]` | the `### Tracker organization binding` section after `[paths]` | both, each once |
+
+- **The resolver main rewrote.** `core/deploy/lib-instance-path.sh` changed on main only. The functions this release calls keep today's behaviour:
+  - `pmo_localized_needles`, `pmo_people_roster` and `pmo_people_roster_for` now delegate to today's forms, which take no switch refusal.
+  - `pmo_instance_path_for` and `pmo_operations_path_for` are unchanged.
+- **ADR numbering.** `renumber-adr.py --detect` reads anchor 248 on `origin/main` and next free 249. It records no claim, because this release adds no ADR.
+- **Packages.** `deploy.sh --check-package-freshness` reads all 55 rostered skill packages content-fresh. Main rebuilt `finops-usage-extractor` from its own sources. No skill source changed on both sides, so nothing was rebuilt.
+- **Suites on the merged tree.**
+  - Composer: `--self-test` OK, and `test_compose.py` (pytest) 93 passed.
+  - Resolvers: `test_resolve_path_organization.py` 33/33 with 0 skipped, and `test_resolve_run_organization.py` 61/61. Both resolvers' `--self-test` read OK.
+  - Main's resolver suite, `test_lib_instance_path.sh`, 562 passed and 0 failed. `test_generate_protection_needles.py` 78/78, G-0 included.
+  - `test_organization_fan_out.py`: 14 arms, 21/21 mutants red, 0 failures. `test_add_organization.py` 33/33 and `test_migration_harness.py` 18/18. `test_refresh_surfaces.sh` 68 passed, 0 failed, 1 skipped.
+  - `deploy.sh --check-required-subset`: all 4 load-bearing checks pass.
+- **Hook harness.** It ran in the worktree's CI layout: `setup-ci-layout.sh`, then the layout's `test-runner.sh`. 31 suites read PASS=6894 and FAIL=0, runner exit 0.
+  - The suites this brief names: `block-scope-segregation` 122/122 and `ghsa-xxjm-long-input-matchers` 41/41, as at F5.
+  - The PII suites: `git-pre-commit-pii` 12/12, main's `git-pre-commit-pii-env-inputs` 46/46, `git-pre-push-pii` 59/59 and `git-pre-commit-homes` 40/40.
+- **Self-test coverage.** `--reconcile` reads CLEAN on both trees.
+
+| Tree | Arm B paths | Arm E | Arm F | Runner partition |
+|---|---|---|---|---|
+| The merge | 95 | 59/59 | 12/12 over 593 rows | ubuntu 89, macos 6 |
+| Main | 94 | 58/58 | 12/12 over 577 rows | ubuntu 88, macos 6 |
+
+The Arm C warning names the same two tools on both trees, `test_lib_instance_path.sh` and `git-pre-commit-homes.test.sh`. The Arm D warning names the same one suite on both.
+- **`deploy.sh --check --warn`, the merge against main.** Both runs exit 0, with 9 issues on the merge and 4 on main.
+  - The two FAIL lines are byte-identical on both: release-body drift (13 findings over 131 releases) and count-structure.
+  - The DRIFT lines are the installed copies the earlier merge recorded, and the Stage 12 deploy replaces them. The merge has seven: Check 2's installed `comms-writer` and `ppm-agent` packages, Check 12's `intake-desk` user-local mirror and Check 13's four roster-template copies. Main has two, both the installed `intake-desk`.
+  - Check 14 reads the same three broken line anchors as at `b2308419a` (main reads none).
+- **Process catalog.** `anchors resolve --check` reads 487 citations: 281 current, 206 moved and 0 gone. These are the counts recorded after the second merge, so the merge moves no citation.
+- **Inventory § 10.** The stated search reads 380 files and 28 hits on the merge, the counts the section records, and its hit list is identical to the one at `827044d89`. Main reads 375 and 25. Main's 65 commits add no hit, so the section needs no edit. The sensitivity arm, `operations/skills/ppm-agent/SKILL.md`, is a hit; the specificity arm, `core/skills/registry.md`, is not.
+- **Branch freshness (S7-I04).** `assert_branch_fresh.py --base origin/main --head HEAD --no-fetch` reads PASS with 0 commits unreachable. Control: at `827044d89` it reads FAIL with 65.
+- **Plan verifier.** `verify-release-plan.sh` reads exit 0: 14 PASS, 0 FAIL, 21 SKIP, 2 UNRUNNABLE and 0 ERROR over 37 records, over the range `fb8f9fe37..51b8ba23b`. It reads the same at the merge and again with this section in place.
+- **Close-keyword check:** the commit arm reads CLEAN over `origin/main..HEAD`, exit 0.
+- **Carried to the hub.** The generator suite's G-0 arm mirrors the commit hook's anchored read in `_ANCHOR_SH` (`core/deploy/tests/test_generate_protection_needles.py`, line 277). That mirror still clears only `PMO_INSTANCE_PATH` and `PMO_LOCALIZED_NEEDLES`. Main's `_pii_anchored` now also clears the three class-resolver inputs and pins `HOME`. G-0 passes, because `pmo_localized_needles` now resolves through today's form, which reads none of them. The mirror is not edited in the merge.
+- **Push.** One push without force carries the merge and this plan commit on top of the remote release branch at `827044d89`, and, through the merge, `main`'s 65 commits. This plan commit is the pushed head after the third merge. The remote read-back is in this spoke's output.
+
 ## Change Description
 
 ### Outcome
