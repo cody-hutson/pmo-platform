@@ -1046,6 +1046,65 @@ def arm_resume_creating_found(root):
     assert filed == {"issue-drafts/002-member.md": dict(filed["issue-drafts/002-member.md"], state="filed", number=102)}, filed
 
 
+LABEL_MEMBERS = [("issue-drafts/002-member.md", "label", GROUP_LABEL, "no", "a1b2c3"),
+                 ("13", "label", GROUP_LABEL, "no", "a1b2c3")]
+
+
+def _halted(root: str, members=None) -> str:
+    """Mode H steps 1 to 3 filed both drafts (101, 102), then the run halted inside
+    step 4, so the proposal reads proposal_state: partial."""
+    folder = _write_proposal(root, members=members)
+    _executed(root, folder)
+    path = os.path.join(folder, "SUMMARY.md")
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text.replace("proposal_state: approved", "proposal_state: partial", 1))
+    return folder
+
+
+def _resume_check(root: str, folder: str, name: str, live: Dict) -> str:
+    rc, out, _ = _run(["check", "--proposal", folder, "--fixture", _fixture(root, name, live), "--resume"])
+    assert rc == 0, out
+    return out
+
+
+def arm_resume_wired_already(root):
+    # A halt inside step 4, after 102 and 11 were linked to 101 and before 13 was labelled.
+    live = _post(**{"13__labels": []})
+    out = _resume_check(root, _halted(root), "wired", live)
+    assert _classes(out) == {"issue-drafts/002-member.md": "already", "11": "already",
+                             "12": "queue", "13": "apply"}, out
+    rows = {r["member"]: r for r in json.loads(out)["members"]}
+    assert rows["issue-drafts/002-member.md"]["sub_issue_id"] == 1102, out
+    # A draft recorded creating, which this resume finds, resolves before any class is computed.
+    found = os.path.join(root, "found")
+    folder = _write_proposal(found, front={"proposal_state": "partial"})
+    url = "https://github.com/%s/issues/101" % REPO
+    assert _run(["record", "--proposal", folder, "--draft", "issue-drafts/001-group.md", "--url", url])[0] == 0
+    assert _run(["record", "--proposal", folder, "--draft", "issue-drafts/002-member.md", "--creating"])[0] == 0
+    hit = {"number": 102, "title": "Member new", "body": "Member body.\nSecond line.",
+           "url": "https://github.com/%s/issues/102" % REPO}
+    out = _resume_check(found, folder, "found", dict(live, search=[hit]))
+    assert json.loads(out)["resume"]["issue-drafts/002-member.md"].startswith("found"), out
+    assert _classes(out)["issue-drafts/002-member.md"] == "already" and _classes(out)["11"] == "already", out
+    # A draft member on a label row.
+    labelled = _halted(os.path.join(root, "label"), members=LABEL_MEMBERS)
+    out = _resume_check(root, labelled, "labelled", _post(**{"102__labels": ["lbl-a", GROUP_LABEL]}))
+    assert _classes(out) == {"issue-drafts/002-member.md": "already", "13": "already"}, out
+
+
+def arm_resume_unwired_links(root):
+    # A halt inside step 4 before any call: a filed draft still gets its call, never already or queue.
+    live = _post(**{"102__parent": None, "11__parent": None, "13__labels": []})
+    out = _resume_check(root, _halted(root), "unwired", live)
+    assert _classes(out) == {"issue-drafts/002-member.md": "new", "11": "link",
+                             "12": "queue", "13": "apply"}, out
+    labelled = _halted(os.path.join(root, "label"), members=LABEL_MEMBERS)
+    out = _resume_check(root, labelled, "unlabelled", _post(**{"13__labels": []}))
+    assert _classes(out) == {"issue-drafts/002-member.md": "new", "13": "apply"}, out
+
+
 def arm_snapshot_write_once(root):
     folder = _write_proposal(root)
     pre = _fixture(root, "pre", _pre())
@@ -1166,6 +1225,7 @@ ARMS = [("load-contracts", arm_load_contracts), ("labels-asserted", arm_labels_a
         ("labels-missing", arm_labels_missing), ("non-epic-kind", arm_non_epic_kind),
         ("rehome-unflagged-queued", arm_rehome_unflagged_queued), ("rehome-flagged", arm_rehome_flagged),
         ("resume-skips-filed", arm_resume_skips_filed), ("resume-creating-found", arm_resume_creating_found),
+        ("resume-wired-already", arm_resume_wired_already), ("resume-unwired-links", arm_resume_unwired_links),
         ("snapshot-write-once", arm_snapshot_write_once), ("hash-bound", arm_hash_bound),
         ("hash-edited-draft", arm_hash_edited_draft), ("hash-edited-table", arm_hash_edited_table),
         ("repo-mismatch", arm_repo_mismatch), ("colour-asserted", arm_colour_asserted),
