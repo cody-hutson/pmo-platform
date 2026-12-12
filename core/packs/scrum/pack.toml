@@ -5,7 +5,7 @@
 
 [meta]
 pack_id = "scrum"
-pack_version = "0.2.0"
+pack_version = "0.3.0"
 schema_version = 1              # MANIFEST meta key — NOT the meta-schema grammar version
 applies_to = "Scrum"            # byte-identical archetype join key (§1.1)
 role = "archetype"              # widened §1.1; default when omitted — stated for clarity
@@ -22,6 +22,7 @@ axis1_state_machine = "inherit"                 # §1.2 — inherit the entity-l
 archetype = "Scrum"
 general_level = "Work Item"
 projects_as = "Epic"
+level_role = "grouping"
 level_name_ref = "derive"                       # anchor into the work-organization-mapping-framework Layer-2 Scrum row
 [kinds.fields]
 core = "inherit"                                # §1.2 Core 7, never re-listed
