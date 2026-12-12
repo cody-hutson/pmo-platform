@@ -287,6 +287,76 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | VERIFIED | 2026-12-06 |
 | v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | VERIFIED | 2026-12-07 |
 | v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | VERIFIED | 2026-12-11 |
+| v6.08 | organization-protection-and-placement | #9286, #9287, #9288, #9289, #8332 | #9480 | `12d890c3e7a5e0299b7689ab56989dcf0a5f6db7` | `v6.08` | DEPLOYED | 2026-12-12 |
+
+#### Deployment Log v6.08
+**Files deployed:** **The merge, the version claim with its plan stamp and the release-stamped deploy are complete and read back. Five steps are owed after this record, four of them operator-side (item 3), and the version-binding row is held for the hub.** Paths are repository-relative.
+
+- **(1) The merge.** It carries the release's 111 changed paths to `main` (12 added, 99 modified), measured at the merge commit `12d890c3` against its first parent `cbea4f27`:
+  - two new deploy tools with their suites, `core/deploy/generate-protection-needles.py` and `core/deploy/tools/resolve-path-organization.py`;
+  - three new hook libraries, `core/hooks/lib/hosted-body.sh`, `core/hooks/lib/memory-ref-patterns.sh` and `core/hooks/lib/tracker-config.sh`, and three modified hooks, `block-gh-path-leak.sh`, `block-scope-segregation.sh` and `git-pre-commit-pii.sh`, with their suites;
+  - two allowlists under `core/config/allowlists/` (script execution and scope segregation), the needle-list examples (one added) and `core/config/operator.toml.template`;
+  - 36 pages under `core/process-catalog/`, and further edits under `core/deploy/`, `core/standards/`, `core/disciplines/`, `core/rules/`, `core/governance/`, `core/schemas/` and `core/specs/`;
+  - the release tools under `release/tools/` (3 modified, 3 test fixtures added), one how-to under `release/references/`, and two workflows under `.github/workflows/`;
+  - `docs/organizations.md`, `docs/UPDATE.md`, `docs/module-apis.md`, `docs/platform-config-reference.md`, `docs/scripts/setup-workspace.sh`, `install.sh`, `update.sh` and `.gitignore`;
+  - the intake-desk skill source (fact 3) and its package, and the comms-writer and ppm-agent packages, rebuilt because the injected `operations/templates/people-roster-template.yaml` changed;
+  - this release's plan (added).
+- **(2) Phase B4, the release-stamped deploy.**
+  - Run from this executor's worktree detached at `origin/main` (`12d890c3`), which contains the merge commit. The B4.2 join key is the PR head ref without its prefix, `organization-protection-and-placement`; it is non-empty and its event-log count reads 240.
+  - The B4.3 derivation reads 7 of the merge's paths under a skill root or `packages/`. They name 3 candidates, all 3 on the deploy roster of 55 and 0 outside it, so the targets are `comms-writer`, `intake-desk` and `ppm-agent`.
+  - `bash core/deploy/deploy.sh --deploy --release organization-protection-and-placement comms-writer intake-desk ppm-agent` exited 0. Its summary reads 2 skills changed on disk, 3 packages and 9 rules-mirror files. The skills figure counts deployed content that actually changed; all 3 targets were attempted and deployed.
+  - Phase C2's stamped-row read for the slug is 7 `deployment-status` rows, all `outcome=resolved`, between `08:53:58Z` and `08:53:59Z`: 1 `deploy-rules-mirror`, 3 `deploy-skill` (the three targets) and 3 `deploy-package` (the same three).
+  - `--refresh-hooks` and `--surfaces-only` were not run. They are item 3's operator steps.
+- **(3) Owed after this record, none of them run by this executor.**
+  - **The hook bundle.** `deploy.sh --deploy` does not carry the hook bundle. The three modified hooks and the three new hook libraries reach the deployed bundle only through the operator's refresh, `docs/scripts/setup-workspace.sh --refresh-hooks`. Check 79 after the deploy reads `MATCH=32 DRIFT=3 NOT-DEPLOYED=7`: the three modified hooks are stale platform copies, 1, 6 and 3 source commits behind, and 7 declared library pairs are absent from the deployed tree, the three new hook libraries among them. Its byte-parity arm is advisory.
+  - **The allowlist and composition-surface carriers.** The two modified allowlists and the composition surfaces are not carried by `deploy.sh --deploy` either. They are the operator's step, by `update.sh --surfaces-only`.
+  - **The protection list.** The operator moves an existing list into the Organization records and writes the generated list, following `docs/organizations.md` § Migrating an existing list and § Protection: `add-organization.py --migrate-protection` previewed, applied with `--apply --plan <digest>` and verified with `--verify <run-id>`, then `generate-protection-needles.py` previewed and applied. Check 84 ships at enforce. After the deploy it reads `NOT-EVAL: protection-coverage — no Organization records; nothing was compared`, a withheld verdict and not a clean one, until the migration writes the records. Its mode is not overridden to make it pass.
+  - **The `PII_NEEDLES` secret (AI-005).** After the generator, the operator re-uploads the generated list as the repository's `PII_NEEDLES` Actions secret, so the CI push scan reads the same entries as the local hooks.
+  - **An intake-desk re-deploy.** Phase B4 deployed intake-desk with `version: v5.14`. DEV-76 changes its source and package on this branch, so once this record merges, `bash core/deploy/deploy.sh --deploy intake-desk` brings the deployed copy level with `main`.
+- **(4) `deploy.sh --check` after the deploy,** run from the same detached tree: exit 1, `8 issue(s) found.` They are 2 `FAIL` lines and 6 `DRIFT` lines, and none of them is on a path this merge changed:
+  - `FAIL:  release-body-drift — 14 §5.1 body-drift finding(s) across 130 compared logged release(s) (of 132 enumerated)`, published Release bodies of earlier releases;
+  - `FAIL:  count-structure`, a stated count that does not reconcile at six sites: `SECURITY.md` (two), an ADR under `core/ADRs/`, a reference under `core/references/reference/` (two) and `release/references/standards/release-notes-standard.md`;
+  - 6 `DRIFT` lines: the installed `release-executor` and `release-planner` skills, their `references/` and their packages differ from the repository.
+  - Check 7 reads all 55 rostered packages content-fresh, and Check 85 reads 0 findings.
+
+**Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
+- **The merge.** PR #9480 merged to `main` at `12d890c3e7a5e0299b7689ab56989dcf0a5f6db7` (parents `cbea4f27` / `0c793ed4`).
+  - It used `gh pr merge --merge --match-head-commit`, pinned to the tested head `0c793ed4`, with no `--admin`, no `--auto`, no `--delete-branch`, no squash and no force-push.
+  - It verified as `MERGED` with a non-null merge commit, and the host reads the merge commit `verified=true, reason=valid`. The merge commit's tree (`31d592b9`) is byte-identical to the tested head's.
+  - The repository's `delete_branch_on_merge` setting removed the release branch from the remote.
+  - The PR body's Issue References block carried the closing references for the five member cards, which read `CLOSED/COMPLETED` after the merge.
+- **The pre-merge state, on head `0c793ed4`,** read immediately before the merge:
+  - 65 of 65 check runs read `completed/success`, with 0 pending and 0 failing, and the commit carries no legacy status contexts.
+  - `isDraft=false`, `MERGEABLE` / `CLEAN`, and `main` read `cbea4f27` on the remote, the base the go was pinned to.
+  - **A.5.6:** the dry run at the merge commit read `v6.08`, and origin's 253 `v*` tags held no `v6.08` (newest `v6.07.1`), so `version-freeness = FREE`.
+  - **A.5.8:** `process-catalog repair = not needed`. The catalog gates read green on the head, the plan declares no publication hold, and the release adds no file under the catalog root (it modifies 36 pages there).
+- **Phase B1.1:** two open pull requests on `main`, #9672 and #9624. After the first backoff both read `CONFLICTING` / `DIRTY`. The sweep exited 1, a finding:
+  - `dark-branch sweep: base=main mode=push before=cbea4f2 after=12d890c status=fetched open=2 clear=0 newly-dark=2 still-dark=0 dark-unattributed=0 clear-disagrees=0 clear-unchecked=0 census-dark=0 not-evaluated=0`
+  - `FINDING newly-dark #9672 head=2ca321c conflicted-paths=3 (0 before this push): core/process-catalog/engineering-harness/flip-gate-to-enforce.md, core/process-catalog/engineering-harness/graduate-gate-modes.md, core/process-catalog/engineering-harness/review-warn-log-drains.md`
+  - `FINDING newly-dark #9624 head=a31b090 conflicted-paths=1 (0 before this push): core/config/allowlists/script-execution-allowlist.txt`
+  - `state=newly-dark`
+  - The remedy for each is a merge of `main` into its branch, and the owner is that release's hub: #9672 is `release/egress-residual-spellings-refused-or-recorded`, and #9624 is `release/epics-compose-by-a-codified-method`.
+- **Phase B1.2:** the three process-catalog runs on the merge commit completed `success`. The three commands exited 0 on a tree identical to the merge commit's: 48 pages, 0 differing generated files, 487 of 487 citations current, and 0 page-validation errors (7 warnings). So `repair owed at B5: no`.
+- **The version claim.** `claim-version.sh` claimed **`v6.08`** for bump class `minor` by atomic ref-CAS, with no collision. That equals the dry run.
+  - `--stamp-slug` was passed explicitly as the release slug, which equals the PR's head ref without its `release/` prefix. `--stamp-branch` named this branch, which was cut at the merge commit before the claim.
+  - The tag object `84ab7b93` is signed and annotated, and peels to the merge commit on `origin`. `git tag -v` reads a good signature, and the host reads the tag `verified=true, reason=valid`. The message is the tool's default, `v6.08 — release SHA = merge 12d890c3e7a5`.
+  - **Re-version ledger input:** the plan's last recorded next-free reading was `v6.06` (DEV-69). `v6.06` and `v6.07` were since claimed by sibling releases, so the sequence is provisional `v6.06`, claimed `v6.08`. The claim itself met no collision.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `50a058e7` (signed; the host reads it `verified=true, reason=valid`) renamed the plan to `release/releases/plans/v6/v6.08_RELEASE_PLAN.md` and resolved its one placeholder.
+- **The version-binding row (B3.1)** is held for the hub with its payload; this executor did not append it. The event-record integrity cutover was already bound, so B3.2 was a no-op.
+- **The intake-desk `version:` field (DEV-76)** binds to `v6.08` in its own commit on this branch, with its package and content-hash sidecar rebuilt in that commit.
+- **Phase B5.5, the GitHub Release, is deferred.** No `v6.08` release note exists on the merged tree (control: the `v6.07` and `v6.07.1` notes are present), so Surface 1 defers to the Stage-13 backstop.
+
+**Timestamp:** 2026-12-12 08:48 UTC (Saturday). The `Date` cell is the merge event, the merge's `mergedAt`: `2026-12-12T08:48:37Z`. The sequence was:
+- the pre-merge reads;
+- the merge at `08:48:37Z`;
+- the Phase B1.1 and B1.2 reads;
+- the claim at `08:53:19Z`, with the tag and the stamp commit;
+- the release-stamped deploy, whose rows read `08:53:58Z` to `08:53:59Z`, and then `deploy.sh --check`;
+- the DEV-76 commit and this record.
+
+The day of the week is computed from the date.
+**Cycle-Time:** N/A (no gate-outcome/plan-review-go event for v6.08). The value is the tool's own, from `compute-cycle-time.sh --version v6.08` read with the stamped deploy's rows and this row in place: the deploy anchor resolves, and the GO anchor finds no Stage-9 operator row in the event log, where the Stage-9 GO was recorded outside it.
+**Result:** PARTIAL — the merge, the version claim, the plan stamp and the release-stamped deploy are complete and read back. The five steps of item 3 are owed, four of them operator-side, and the version-binding row is held for the hub.
 
 #### Deployment Log v6.07.1
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy are complete and read back.** The release-stamped deploy, held from the Stage-12 executor's run, was run by the hub with no targets (item 3). One operator-side step outside this deploy, the hook-bundle refresh named by the plan's Operational Deployment Manifest, ran after the merge and was read back (item 2). Paths are repository-relative.
