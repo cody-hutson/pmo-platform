@@ -59,7 +59,7 @@ One `key: value` per line between the first two lines that read `---`.
 |---|---|
 | `file` | the draft's path relative to the folder, normally `issue-drafts/NNN-kebab-name.md` |
 | `title` | the card's title, filed as written; it may not contain a pipe character |
-| `labels` | comma-separated; every label the card is filed with — at least one, and each one existing at approval or created by a Membership label row |
+| `labels` | comma-separated; every label the card is filed with — at least one, and each one existing at approval or created by a Membership label row; a created label also needs a label row for it whose `member` is this draft, since Mode H applies a created label only to the members its rows name |
 | `intake_check` | `pass YYYY-MM-DD`, or `fail` with the failing test; only a value that begins with `pass` is executed |
 | `intake_sha256` | the draft's hash recorded at its intake pass |
 | `approved_sha256` | the draft's hash recorded at approval; Mode H files only these bytes |
