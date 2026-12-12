@@ -657,8 +657,10 @@ case "$(observed_of "$J_OPS" FCM-1)" in
 esac
 
 # --- A13: a row the recogniser CANNOT read is disclosed, never discarded. ---
-# The durable half of the same defect. `ops-runbook.md` carries no directory
-# segment, so no enum entry recognises it; it must surface in `uninterpreted`
+# The durable half of the same defect. `required_status_checks (branch protection)`
+# is a non-file target: no enum entry recognises it, and it is not shaped like a
+# repository-root file either (that row was `ops-runbook.md` until root files were
+# read by position and shape, which A15 covers); it must surface in `uninterpreted`
 # instead of leaving the denominator. Paired with its specificity control below,
 # because a count that the all-recognised fixture also produces is a broken
 # harness rather than a finding.
@@ -700,6 +702,83 @@ case "$(observed_of "$J_HOME" FCM-COVERAGE)" in
     ok "A14 a matrix of home README rows reports uninterpreted=0 (no row left the denominator)" ;;
   *) bad "A14 expected uninterpreted=0, got '$(observed_of "$J_HOME" FCM-COVERAGE)'" ;;
 esac
+
+# --- A15: a repository-root file named in a matrix row is interpreted. ---
+# A root file carries no directory segment, so the first-segment recogniser read
+# its row as uninterpreted (fence) or pathless (table), and a release that edits
+# install.sh, update.sh or .gitignore could not reach FCM-COVERAGE PASS. The root
+# names in the fixture are synthetic and absent from the tree (except the dotfile,
+# declared EDIT), so each delivery verdict is decided by the diff seam alone.
+DIFF_ROOT="$REPO_ROOT/$FIXD/fcm-diff-root-level.tsv"
+fcm_run "$VERIFY" fcm-root-level.md "$DIFF_ROOT"; J_ROOT="$FCM_JSON"; RC_ROOT="$FCM_RC"
+ROOT_OBS=""
+for _rid in FCM-1 FCM-2 FCM-3 FCM-4 FCM-5 FCM-6; do
+  ROOT_OBS="$ROOT_OBS | $_rid=$(observed_of "$J_ROOT" "$_rid")/$(verdict_of "$J_ROOT" "$_rid")"
+done
+case "$(observed_of "$J_ROOT" FCM-COVERAGE)" in
+  *"declared=7 interpreted=7 obligations=5 excluded=0 conditional=1 uninterpreted=0 pathless=0"*)
+    ok "A15 ROOT-LEVEL ROWS — all 7 rows interpreted (a script, an extensionless dotfile EDIT, the verb-first, CONDITIONAL and table forms); uninterpreted=0 pathless=0" ;;
+  *) bad "A15 expected declared=7 interpreted=7 ... uninterpreted=0 pathless=0, got '$(observed_of "$J_ROOT" FCM-COVERAGE)'" ;;
+esac
+[ "$(verdict_of "$J_ROOT" FCM-COVERAGE)" = PASS ] \
+  && ok "A15 a fully-read matrix of root rows reaches coverage PASS" \
+  || bad "A15 expected coverage PASS, got '$(verdict_of "$J_ROOT" FCM-COVERAGE)'"
+case "$ROOT_OBS" in
+  *"=declared-add-delivered:fcm-root-probe-delivered.sh (fence-path-first)/PASS"*)
+    ok "A15 DELIVERED — a root ADD the diff adds reads declared-add-delivered" ;;
+  *) bad "A15 expected the delivered root ADD to PASS, got '$ROOT_OBS'" ;;
+esac
+case "$ROOT_OBS" in
+  *"=declared-add-not-delivered:fcm-root-probe-missing.sh "*"/FAIL"*)
+    ok "A15 MUST-FLAG — a root ADD the diff does not add FAILs declared-add-not-delivered" ;;
+  *) bad "A15 expected the undelivered root ADD to FAIL, got '$ROOT_OBS'" ;;
+esac
+[ "$RC_ROOT" -eq 3 ] && ok "A15 the undelivered root ADD reaches the exit predicate (exit 3)" \
+  || bad "A15 expected exit 3, got $RC_ROOT"
+case "$ROOT_OBS" in
+  *"=deviation-recorded:fcm-root-probe-recorded.sh/PASS"*)
+    ok "A15 a root ADD named on its own in a NOT DELIVERED row reads deviation-recorded" ;;
+  *) bad "A15 expected deviation-recorded for fcm-root-probe-recorded.sh, got '$ROOT_OBS'" ;;
+esac
+case "$ROOT_OBS" in
+  *"=declared-add-delivered:fcm-root-probe-verbfirst.md (fence-verb-first)/PASS"*)
+    ok "A15 VERB-FIRST — the token after a leading verb is the declared root path" ;;
+  *) bad "A15 expected the verb-first root ADD to PASS, got '$ROOT_OBS'" ;;
+esac
+case "$ROOT_OBS" in
+  *"=conditional-unrecorded:fcm-root-probe-cond.sh "*"/SKIP"*)
+    ok "A15 CONDITIONAL — the token after a CONDITIONAL marker is the declared root path" ;;
+  *) bad "A15 expected conditional-unrecorded for fcm-root-probe-cond.sh, got '$ROOT_OBS'" ;;
+esac
+case "$ROOT_OBS" in
+  *"=declared-add-delivered:fcm-root-probe-table.md (table)/PASS"*)
+    ok "A15 TABLE — a root file in the path cell of a marked row is graded, not pathless" ;;
+  *) bad "A15 expected the table root ADD to PASS, got '$ROOT_OBS'" ;;
+esac
+
+# --- A16: the specificity control. Prose that names a root file is not a path. ---
+# The recogniser reads a root name only at the declared-path position and only in
+# a file shape. A sentence naming install.sh after its first word, a non-file
+# target and an abbreviation that carries dots must all stay uninterpreted, while
+# the one real root row beside them is graded (the recogniser is live here).
+fcm_run "$VERIFY" fcm-root-prose-control.md "$DIFF_ROOT"; J_RPC="$FCM_JSON"; RC_RPC="$FCM_RC"
+case "$(observed_of "$J_RPC" FCM-COVERAGE)" in
+  *"declared=4 interpreted=1 "*"uninterpreted=3 pathless=0"*)
+    ok "A16 PROSE CONTROL — 3 prose rows stay uninterpreted beside 1 interpreted root row" ;;
+  *) bad "A16 expected declared=4 interpreted=1 uninterpreted=3, got '$(observed_of "$J_RPC" FCM-COVERAGE)'" ;;
+esac
+[ "$(verdict_of "$J_RPC" FCM-COVERAGE)" = SKIP ] \
+  && ok "A16 prose rows keep coverage NON-PASS (they are disclosed, not read as paths)" \
+  || bad "A16 expected coverage SKIP, got '$(verdict_of "$J_RPC" FCM-COVERAGE)'"
+case "$(observed_of "$J_RPC" FCM-1)" in
+  "declared-add-delivered:fcm-root-probe-delivered.sh (fence-path-first)")
+    ok "A16 CONTROL — the real root row in the same fixture is graded (the recogniser is not stuck-off)" ;;
+  *) bad "A16 expected the real root row graded, got '$(observed_of "$J_RPC" FCM-1)'" ;;
+esac
+[ -z "$(observed_of "$J_RPC" FCM-2)" ] \
+  && ok "A16 no prose row produced an obligation record" \
+  || bad "A16 a prose row produced an obligation: '$(observed_of "$J_RPC" FCM-2)'"
+[ "$RC_RPC" -eq 0 ] && ok "A16 the control run exits 0" || bad "A16 expected exit 0, got $RC_RPC"
 
 # ---------------------------------------------------------------------------
 # G6-M — MUTATION ARMS. Each removes ONE observing step and asserts an arm moves.
@@ -823,7 +902,8 @@ esac
 # NON-DISCRIMINATING INVARIANT — kept deliberately, and labelled so no reader
 # mistakes it for the arm doing the work. This comment previously read "THE ARM
 # THAT MATTERS", and that was false: fcm-operations-module.md's third row
-# (`ops-runbook.md`) carries no directory segment, so coverage is pinned non-PASS
+# (`required_status_checks (branch protection)`) is a non-file target that neither
+# the enum nor the root-level shape reads, so coverage is pinned non-PASS
 # by the FIXTURE regardless of the enum — A13 above asserts exactly that SKIP on
 # the UNMUTATED tool, which is the same measurement this arm makes. It therefore
 # holds identically with and without the mutation and cannot fail here, so it
@@ -858,6 +938,45 @@ case "$(observed_of "$J_M15" FCM-1)" in
     ok "M15 CONTROL — the mutant still grades the recognised rows (the mutation removed the drop, not the run)" ;;
   *) bad "M15 NOT GRADEABLE — mutant emitted no operations/ row: '$(observed_of "$J_M15" FCM-1)'" ;;
 esac
+
+# MR1 NEUTERS THE ROOT-LEVEL RECOGNISER (rootname returns nothing, so neither the
+# fence arm nor the table arm reads a root name). A15 must move: every fenced root
+# row falls back to uninterpreted and the table row to pathless, which is the
+# state a release editing a root file was stuck in before the recogniser existed.
+MR1="$(mutate mr1-no-root-level 's/function rootname\(t\) \{/function rootname(t) { return ""/')"
+if cmp -s "$VERIFY" "$MR1"; then
+  bad "MR1 NOT APPLIED — the mutant is byte-identical to the tool (the sed matched nothing)"
+else
+  mutant_differs "MR1 root-level recogniser neutered" \
+        "$MR1" fcm-root-level.md "$DIFF_ROOT" FCM-1 "declared-add-delivered:fcm-root-probe-delivered.sh"
+  fcm_run "$MR1" fcm-root-level.md "$DIFF_ROOT"; J_MR1="$FCM_JSON"
+  case "$(observed_of "$J_MR1" FCM-COVERAGE)" in
+    *"declared=7 interpreted=0 "*"uninterpreted=6 pathless=1"*)
+      ok "MR1 COUNT — without the recogniser the 7 root rows read 6 uninterpreted + 1 pathless (A15 reads 0 + 0)" ;;
+    *) bad "MR1 expected declared=7 interpreted=0 uninterpreted=6 pathless=1, got '$(observed_of "$J_MR1" FCM-COVERAGE)'" ;;
+  esac
+fi
+
+# MR2 REVERTS THE DEVIATION-LOG BOUND to the substring match every other path uses.
+# The fixture names `tools/fcm-root-probe-missing.sh`, a nested file sharing the
+# undelivered root ADD's basename, in a NOT DELIVERED row. Under a substring match
+# that row converts the root FAIL into deviation-recorded; A15's FAIL must move.
+MR2="$(mutate mr2-devlog-substring 's/if fcm_devlog_names_root "\$path" "\$devlog"; then/if grep -Fq -- "$path" <<<"$devlog"; then/')"
+if cmp -s "$VERIFY" "$MR2"; then
+  bad "MR2 NOT APPLIED — the mutant is byte-identical to the tool (the sed matched nothing)"
+else
+  fcm_run "$MR2" fcm-root-level.md "$DIFF_ROOT"; J_MR2="$FCM_JSON"
+  case "$(observed_of "$J_MR2" FCM-2)" in
+    "deviation-recorded:fcm-root-probe-missing.sh")
+      ok "MR2 SUBSTRING DEMO — with the bound reverted a nested file's NOT DELIVERED row passes the undelivered root ADD" ;;
+    *) bad "MR2 SURVIVED — FCM-2 did not move to deviation-recorded: '$(observed_of "$J_MR2" FCM-2)'" ;;
+  esac
+  case "$(observed_of "$J_MR2" FCM-3)" in
+    "deviation-recorded:fcm-root-probe-recorded.sh")
+      ok "MR2 CONTROL — the mutant still grades the rest of the matrix (the root row named on its own still records)" ;;
+    *) bad "MR2 NOT GRADEABLE — FCM-3 read '$(observed_of "$J_MR2" FCM-3)'" ;;
+  esac
+fi
 
 # ===========================================================================
 # G6 — #6257: THE POST-MERGE RANGE, ITS ATTRIBUTION, AND TREE PRESENCE

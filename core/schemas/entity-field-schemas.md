@@ -778,7 +778,7 @@ Field schema for the `Organization` entity (`project-entity-model.md` §4 entity
 | `end_date` | date | ⚪ | 1 | — | — | set at `→closed` |
 | `owned_paths` | string | ⚪ | 0..* | — | — | workspace-relative folders this organization declares as its home |
 | `protection` | object (ProtectionEntry) | ⚪ | 0..* | — | — | at least one entry when `relationship` is `employer` or `client`; zero or more for `self` (V-ORG-08). ProtectionEntry = `{kind ∈ {name, domain, alias}, value, confidence ∈ {high, fuzzy}}`; the source of the organization's protection needles |
-| `policy` | object | ⚪ | 1 | — | — | `{allowed_connector_ids[], model_classes[], retention_days, export_rule}`; behavior when absent is owned by the connector-policy consumer `[ASSUMPTION – CONFIRM]`; `export_rule` value domain deferred to the export tool |
+| `policy` | object | ⚪ | 1 | — | — | `{allowed_connector_ids[], model_classes[], retention_days, export_rule}`; behavior when absent is owned by the connector-policy consumer `[ASSUMPTION – CONFIRM]`; `export_rule` value domain deferred to the export tool. `allowed_connector_ids` members are connector ids from one set: the tracker `platform` values (`github-issues`, `github-projects`, `jira`, `linear`, `asana`, `azure-boards`) and the non-tracker connectors `confluence`, `gdrive`, `sharepoint` and `smartsheet`. A tracker's connector id is its `platform` value. The config-time policy check examines only connectors bound through a tracker; V-ORG-09 does not check membership, and a value outside the set matches no connector, so it allows nothing. |
 
 **V-rules** (inherits V-CORE-01..07; Axis-1 `active → closed → archived` · reopen `closed → active`):
 

@@ -29,7 +29,6 @@
 #     N4   the backup predicate does not reach a name that only contains the stem
 #     N5   a symlink is never followed, inside an S-40 copy or in a backup's place
 #   Part E — the return-code contract under `set -Eeuo pipefail` (E3 Darwin-only)
-#   Part X — the roster-needle extractor creates S-08 at 0600 (with a mutant)
 #   Part F — every scaffold copy in install.sh, setup-workspace.sh and update.sh creates
 #            at 0600 (each with a mutant that drops the umask wrapper)
 #   Part I — a real install on a sandbox copy of this checkout (Darwin)
@@ -538,38 +537,6 @@ if need_lib "T8024-E1..E4: the contract"; then
 fi
 
 # =========================================================================== #
-# Part X — the roster-needle extractor creates S-08 at 0600 (PR-3)            #
-# =========================================================================== #
-printf '\nPart X. The roster-needle extractor\n'
-EXTRACTOR="${REPO_ROOT}/core/deploy/extract-roster-needles.sh"
-TEMPLATE_ROSTER="${REPO_ROOT}/operations/templates/people-roster-template.yaml"
-run_extractor() {  # <extractor> <roster> <needles>
-  ( umask 022; PMO_PEOPLE_ROSTER="$2" PMO_LOCALIZED_NEEDLES="$3" HOME="${SBX}/x-home" bash "$1" ) >/dev/null 2>&1
-}
-xw="${SBX}/x"
-mkdir -p "${xw}/inst" "${SBX}/x-home"
-cp "${TEMPLATE_ROSTER}" "${xw}/inst/roster.yaml"
-run_extractor "${EXTRACTOR}" "${xw}/inst/roster.yaml" "${xw}/inst/needles.txt"
-expect_mode "T8024-X1: the extractor creates an absent S-08 at 0600" "${xw}/inst/needles.txt" 600
-mkdir -p "${xw}/mut"
-cp "${EXTRACTOR}" "${RESOLVER}" "${xw}/mut/"
-n_mut="$(python3 - "${xw}/mut/${EXTRACTOR##*/}" <<'PY'
-import sys
-p = sys.argv[1]
-t = open(p, encoding="utf-8").read()
-old = '( umask 077; touch "$NEEDLES" )'
-print(t.count(old))
-open(p, "w", encoding="utf-8").write(t.replace(old, 'touch "$NEEDLES"'))
-PY
-)"
-if [ "${n_mut}" = "1" ]; then
-  run_extractor "${xw}/mut/${EXTRACTOR##*/}" "${xw}/inst/roster.yaml" "${xw}/inst/needles-mut.txt"
-  expect_mode "T8024-X1 sensitivity: without the umask wrapper the extractor creates at 0644" "${xw}/inst/needles-mut.txt" 644
-else
-  report "T8024-X1 sensitivity: the mutation anchor is found once" 0 "anchor found ${n_mut} times"
-fi
-
-# =========================================================================== #
 # Part F — every scaffold copy creates at 0600                                #
 # =========================================================================== #
 printf '\nPart F. Scaffold creation sites\n'
@@ -580,15 +547,15 @@ extract_fns() {
     awk -v h="${fn}() {" 'index($0, h) == 1 { p = 1 } p { print } p && /^}/ { p = 0 }' "${f}"
   done
 }
-# run_site <label> <script> <ws> — run that script's two scaffold copies into an empty
-# sandbox root and read the two files they create.
+# run_site <label> <script> <ws> — run that script's roster scaffold into an empty
+# sandbox root and read the file it creates.
 run_site() {
-  local lbl="$1" script="$2" ws="$3" snip="${SBX}/snip-$1.sh" c
+  local lbl="$1" script="$2" ws="$3" snip="${SBX}/snip-$1.sh"
   mkdir -p "${ws}"
   case "${lbl}" in
-    install)   extract_fns "${script}" scaffold_needles scaffold_roster > "${snip}" ;;
-    setup)     extract_fns "${script}" scaffold_localized_needles scaffold_localized_roster > "${snip}" ;;
-    update)    extract_fns "${script}" resolve_instance_dir scaffold_needles scaffold_roster > "${snip}" ;;
+    install)   extract_fns "${script}" scaffold_roster > "${snip}" ;;
+    setup)     extract_fns "${script}" scaffold_localized_roster > "${snip}" ;;
+    update)    extract_fns "${script}" resolve_instance_dir scaffold_roster > "${snip}" ;;
   esac
   (
     umask 022
@@ -600,13 +567,11 @@ run_site() {
     # shellcheck disable=SC1090
     . "${snip}"
     case "${lbl}" in
-      install) scaffold_needles "${ws}"; scaffold_roster "${ws}" ;;
-      setup)   scaffold_localized_needles; scaffold_localized_roster ;;
-      update)  scaffold_needles; scaffold_roster ;;
+      install) scaffold_roster "${ws}" ;;
+      setup)   scaffold_localized_roster ;;
+      update)  scaffold_roster ;;
     esac
   ) >/dev/null 2>&1
-  c="$(pmo_instance_path_for "${ws}")"
-  SITE_S08="$(PMO_INSTANCE_PATH="${c}" pmo_localized_needles)"
   SITE_S09="$(pmo_people_roster_for "${ws}")"
 }
 # mutate_site <script> <copy> — drop the umask wrapper from every scaffold copy.
@@ -627,14 +592,13 @@ for site in install setup update; do
     update)  script="${REPO_ROOT}/update.sh" ;;
   esac
   run_site "${site}" "${script}" "${SBX}/f-${site}"
-  expect_mode "T8024-F${fid}: ${site} scaffolds S-08 at 0600" "${SITE_S08}" 600
   expect_mode "T8024-F${fid}: ${site} scaffolds S-09 at 0600" "${SITE_S09}" 600
   n="$(mutate_site "${script}" "${SBX}/mut-${site}.sh")"
-  if [ "${n}" = "2" ]; then
+  if [ "${n}" = "1" ]; then
     run_site "${site}" "${SBX}/mut-${site}.sh" "${SBX}/fm-${site}"
-    expect_mode "T8024-F${fid} sensitivity: without the wrapper ${site} creates S-08 at 0644" "${SITE_S08}" 644
+    expect_mode "T8024-F${fid} sensitivity: without the wrapper ${site} creates S-09 at 0644" "${SITE_S09}" 644
   else
-    report "T8024-F${fid} sensitivity: the mutation anchor is found twice in ${site}" 0 "anchor found ${n} times"
+    report "T8024-F${fid} sensitivity: the mutation anchor is found once in ${site}" 0 "anchor found ${n} times"
   fi
   fid=$((fid + 1))
 done

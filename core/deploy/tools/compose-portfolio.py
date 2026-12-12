@@ -102,9 +102,10 @@ unreadable are excluded, masked and reported. A run stops (exit 2) only on un-mi
 organization data: two or more organizations and no shared record carrying an owner key.
 The module-level functions discover_organization_records, organization_heads,
 discover_portfolio_records, portfolio_owner_keys, owner_key_disposition,
-shared_record_class, project_organization, discover_shared_records, organization_stop
-and effective_portfolio are a binding API: the migration harness, the add-organization
-tool and the per-run organization resolver load them by path.
+shared_record_class, project_organization, project_portfolio,
+discover_shared_records, organization_stop and effective_portfolio are a binding API:
+the migration harness, the add-organization tool, the per-path organization resolver
+and the per-run organization resolver load them by path.
 
 ORGANIZATION-LEVEL RUN (contract §8.3). With --organization O the composer composes one
 organization-level roll-up: the union of the member sets of every active portfolio whose
@@ -854,7 +855,8 @@ def discover_portfolio_records(root: Path) -> list:
 
 # --------------------------------------------------------------------------- #
 # Contract §8 Organization tier — module-level, names and return shapes BINDING:
-# the migration harness, the add-organization tool and the per-run organization resolver load these by path.
+# the migration harness, the add-organization tool, the per-path organization
+# resolver and the per-run organization resolver load these by path.
 # --------------------------------------------------------------------------- #
 
 def _carries_owner_key(scalars: dict) -> bool:
@@ -1055,13 +1057,23 @@ def shared_record_class(rel: str, scalars: dict, status: str):
 
 
 def project_organization(path: Path, root: Path, pkeys: dict, orgs: dict, heads: dict, *,
-                         portfolio_id=None) -> tuple:
+                         portfolio_id=None, strict=False) -> tuple:
     """`(disposition, head or None, project_md or None)` for the project a path sits in
     (§ 3.0d row 1): its Portfolio's key via portfolio_id (the override, else its PROJECT.md's),
     a conflict taken from `portfolio_owner_keys`; else its own key. A directory path starts
-    the lookup at itself. project_md None = the path is in no project under root."""
+    the lookup at itself. project_md None = the path is in no project under root.
+    strict=True is for callers with no membership pass in front of them (contract § 7.1):
+    a polluted PROJECT.md `portfolio_id` returns ("polluted", None, prj), checked before
+    any portfolio_id override; a portfolio id that names no Portfolio record returns
+    ("unresolved", None, prj). The composer's own call stays non-strict: select_rollups()
+    has already held polluted projects out."""
     prj = _own_project_record(path / "PROJECT.md" if path.is_dir() else path, root)
-    pid = portfolio_id or (_project_portfolio(prj)[0] if prj else None)
+    own_key, _rid, polluted = _project_portfolio(prj) if prj else (None, None, False)
+    if strict and polluted:
+        return "polluted", None, prj
+    pid = portfolio_id or own_key
+    if strict and pid is not None and pid not in pkeys:
+        return "unresolved", None, prj
     raw, conflicting = pkeys.get(pid, (None, False)) if pid else (None, False)
     if conflicting:
         return "conflicting", None, prj
@@ -1122,6 +1134,25 @@ def effective_portfolio(path: Path, root: Path, records: list) -> tuple:
         return key, False
     active = sorted({pid for _, pid, st in records if st == "active"})
     return (active[0] if len(active) == 1 else None), False
+
+
+def project_portfolio(path: Path, root: Path, records: list):
+    """The effective portfolio of the project a path sits in (contract § 7.2): the
+    PROJECT.md's own `portfolio_id` when it carries one; with none, the one active
+    portfolio when exactly one is active; else None. None also for a path in no project
+    under root and for a polluted key (strict callers read pollution through
+    project_organization(..., strict=True)). `records` is discover_portfolio_records(root).
+    The same rule as select_rollups()'s eff(key) and add-organization's portfolio_of()."""
+    prj = _own_project_record(path / "PROJECT.md" if path.is_dir() else path, root)
+    if prj is None:
+        return None
+    key, _rid, polluted = _project_portfolio(prj)
+    if polluted:
+        return None
+    if key is not None:
+        return key
+    active = sorted({pid for _r, pid, st in records if st == "active"})
+    return active[0] if len(active) == 1 else None
 
 
 def _project_owner_key(project_md) -> object:

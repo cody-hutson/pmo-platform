@@ -1,7 +1,9 @@
-# Scope-Segregation Allowlist — core/hooks/block-scope-segregation.sh BLOCK-SCOPE-SEG-004
+# Scope-Segregation Allowlist — core/hooks/block-scope-segregation.sh BLOCK-SCOPE-SEG-004/005/006
 #
 # Known-safe content strings that the scope-segregation guardrail must NOT treat
-# as a private/PII marker when filing to a scope:public destination. This is the
+# as a private/PII marker when filing to a scope:public destination, nor as another
+# organization's entry when two or more organizations exist (the organization scan at
+# a private or unplaceable destination). This is the
 # false-positive escape: a content LINE that contains any entry below (fixed-string
 # substring, case-sensitive) is exempted from the needle scan.
 #

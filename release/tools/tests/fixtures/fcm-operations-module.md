@@ -13,9 +13,13 @@ were dropped for that one missing word.
 
 **(2) A row the recogniser cannot read is DISCLOSED, not discarded.** Adding a
 word to an enum fixes today's blind spot; it does not stop the next one. The
-`ops-runbook.md` row below carries no directory segment at all, so no plausible
-enum entry recognises it. It must therefore appear in `uninterpreted` — a
-non-PASS the reader can act on — rather than vanishing into a confident PASS.
+`required_status_checks (branch protection)` row below names a non-file target:
+no enum entry recognises it, and it is not a repository-root file name either,
+so the root-level recogniser does not read it. It must therefore appear in
+`uninterpreted` — a non-PASS the reader can act on — rather than vanishing into
+a confident PASS. (This row used to be a root-level file, `ops-runbook.md`. A
+root file is now read by position and shape, so it no longer serves as the row
+nothing can read; `fcm-root-level.md` covers it.)
 
 The specificity control for property (2) is `fcm-conformant.md`, whose rows are
 all recognised and which must report `uninterpreted=0`. A non-zero count that its
@@ -26,7 +30,7 @@ control also produced would be a broken harness, not a finding.
 ```
 operations/templates/portfolio-frameworks/pmi/portfolio-charter-template.md  ADD
 operations/skills/comms-writer/SKILL.md                                      EDIT
-ops-runbook.md                                                               ADD
+required_status_checks (branch protection)                                   ADD
 ```
 
 ## Deviation Log

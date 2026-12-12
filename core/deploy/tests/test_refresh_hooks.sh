@@ -522,6 +522,15 @@ mk_src_mirror() {
   cp "${REPO_ROOT}/core/hooks/".*.template "${dst}/core/hooks/" 2>/dev/null || true
   cp "${REPO_ROOT}/core/hooks/"*.template "${dst}/core/hooks/" 2>/dev/null || true
   cp "${REPO_ROOT}/core/deploy/tools/path-leak-patterns.sh" "${dst}/core/deploy/tools/" 2>/dev/null || true
+  # The organization resolver set the refresh co-deploys into lib/ and then self-tests there:
+  # the resolver, the two Python files it loads, and the schema its ownership-table arm reads.
+  # Not optional, so no error is suppressed: without them the refresh exits 74 and the
+  # control arm below reports the mirror unusable.
+  mkdir -p "${dst}/core/schemas"
+  cp "${REPO_ROOT}/core/deploy/tools/resolve-path-organization.py" \
+     "${REPO_ROOT}/core/deploy/tools/compose-portfolio.py" \
+     "${REPO_ROOT}/core/deploy/tools/_frontmatter.py" "${dst}/core/deploy/tools/"
+  cp "${REPO_ROOT}/core/schemas/entity-field-schemas.md" "${dst}/core/schemas/"
   cp "${REPO_ROOT}/core/deploy/lib-instance-path.sh" "${dst}/core/deploy/" 2>/dev/null || true
   cp "${REPO_ROOT}/.version" "${dst}/" 2>/dev/null || true
 }
@@ -646,6 +655,45 @@ if [ "${created}" = "yes" ] && [ "${rc}" -eq 74 ] && [ "${left}" = "no" ]; then
 else
   report "9d: rollback REMOVES a library this refresh created (rm-file limb)" 0 \
     "created=${created} exit=${rc} still-present=${left} — created=no would make the absence vacuous; still-present=yes means the creation was never undone"
+fi
+
+# 9e — the organization resolver's self-test fails the refresh, and only on its own cause.
+#
+# The refresh co-deploys the resolver, its two Python files and the schema into lib/, then runs
+# the deployed resolver's --self-test. The plant is a mirror without the schema. The co-deploy
+# only warns about it, and the closure post-condition passes, since no hook names the schema in
+# lib/. The self-test then FAILs its ownership-table arm, and the refresh must exit 74 with the
+# self-test's own refusal and that FAIL line, then roll back the resolver it created. Exit 74
+# alone names no guard (see 9a).
+#
+# CONTROL: the same refresh from the full mirror exits 0 and prints the self-test's PASS line.
+# Without it, 9e could pass on a flow that fails for another reason, and 9-control could pass
+# on a flow that never calls the self-test.
+SRC_NOSCHEMA="${SBX}/src-noschema"; mk_src_mirror "${SRC_NOSCHEMA}"
+rm -f "${SRC_NOSCHEMA}/core/schemas/entity-field-schemas.md"        # <-- the planted failure
+WS="${SBX}/ws6e-control"; deploy_ws "${WS}"
+rc=0
+OUT="$(bash "${SETUP}" --refresh-hooks --workspace-root "${WS}" --source-repo "${SRC_GOOD}" --config-root "${CFGROOT}" 2>&1)" || rc=$?
+pass_seen=no; grep -qF 'Organization resolver self-test: PASS' <<<"${OUT}" && pass_seen=yes
+if [ "${rc}" -eq 0 ] && [ "${pass_seen}" = "yes" ]; then
+  report "9e-control: the full mirror refreshes and the resolver self-test reports PASS" 1
+else
+  report "9e-control: the full mirror refreshes and the resolver self-test reports PASS" 0 \
+    "exit ${rc}, self-test PASS line seen=${pass_seen} — without it the plant below proves nothing"
+fi
+WS="${SBX}/ws6e"; deploy_ws "${WS}"
+rc=0
+OUT="$(bash "${SETUP}" --refresh-hooks --workspace-root "${WS}" --source-repo "${SRC_NOSCHEMA}" --config-root "${CFGROOT}" 2>&1)" || rc=$?
+refusal_seen=no; grep -qF 'Organization resolver self-test FAILED' <<<"${OUT}" && refusal_seen=yes
+arm_seen=no; grep -qF 'FAIL ownership-table' <<<"${OUT}" && arm_seen=yes
+created=no; grep -qF 'INSTALLED: resolve-path-organization.py' <<<"${OUT}" && created=yes
+left=no; [ -f "${WS}/.claude/hooks/lib/resolve-path-organization.py" ] && left=yes
+if [ "${rc}" -eq 74 ] && [ "${refusal_seen}" = "yes" ] && [ "${arm_seen}" = "yes" ] \
+   && [ "${created}" = "yes" ] && [ "${left}" = "no" ]; then
+  report "9e: a deployed resolver whose self-test FAILs aborts the refresh (exit 74 + its refusal) and rolls back" 1
+else
+  report "9e: a deployed resolver whose self-test FAILs aborts the refresh (exit 74 + its refusal) and rolls back" 0 \
+    "exit=${rc} refusal=${refusal_seen} ownership-table=${arm_seen} created=${created} still-present=${left}"
 fi
 
 printf '\nCase 10: hook-library closure post-condition (PLANTED FAILURE + specificity)\n'

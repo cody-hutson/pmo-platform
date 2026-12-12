@@ -170,6 +170,14 @@ readonly CLI_VERSION="0.3.0"
 # names a coherent range. The fcm-delivery and scope families read the ONE range
 # (fcm_resolve_diff), so both move together. Rows move between EXISTING verdicts: the
 # counters becoming correct, by the precedents above.
+# NO BUMP IS OWED for reading a repository-root file in a File Change Matrix row
+# (ROOT-LEVEL FILES in parse_fcm_declarations), or for matching a slash-free declared
+# path against the Deviation Log as a whole token rather than a substring
+# (fcm_devlog_names_root). A root-level row that read `fence-unrecognized-path` or
+# `table-pathless` now takes the source_form a row with a directory segment takes, so
+# no record field, family value, source_form value or verdict value is added; rows move
+# from `uninterpreted` / `pathless` into the interpreted count, and a root ADD is graded
+# like any other ADD. The counters becoming correct, by the precedents above.
 readonly SCHEMA_VERSION="5"
 
 # ---------------------------------------------------------------------------
@@ -3402,6 +3410,49 @@ parse_fcm_declarations() {
       sub(/\*\*$/, "", t); sub(/[.,;:]+$/, "", t); sub(/`+$/, "", t)
       return t
     }
+    # ROOT-LEVEL FILES. pathof() recognises a path by its first directory segment
+    # and finds it ANYWHERE in the row; that segment is the only thing separating
+    # a path from prose in such a scan, so pathof() is NOT widened. A file at the
+    # repository root carries no segment at all (install.sh, update.sh,
+    # .gitignore, CHANGELOG.md), and a row declaring one read as uninterpreted in
+    # a fence and as pathless in a table however it was marked: a release that
+    # edits a root file could not reach FCM-COVERAGE PASS.
+    #
+    # A root-level name is recognised by POSITION and SHAPE, never by a scan:
+    #   POSITION  in a fence, the first token of the row, or the token after a
+    #             leading verb marker or a CONDITIONAL:<token> marker (rootlead);
+    #             in a table, the whole path cell. A root-shaped token found later
+    #             in the row is annotation and is never read as the declared path.
+    #   SHAPE     one literal token carrying no slash, glob or placeholder that
+    #             is either name.ext with a letter-led extension (a leading dot is
+    #             allowed, so .gitleaks.toml qualifies) or one of the extensionless
+    #             dotfiles the repository root tracks. An extensionless name such
+    #             as LICENSE stays unrecognised: alone it cannot be told from a
+    #             prose word, and it costs a visible SKIP, not a silent one.
+    # It is consulted ONLY where pathof() found nothing, so no row interpreted
+    # before this arm existed can move. Backticks are no guard here: the row is
+    # stripped of them before any test, and a fenced row carries none.
+    #
+    # RESIDUAL, stated rather than hidden: shape cannot tell a root file from a
+    # basename written as shorthand for a nested one. Such a row now reads as a
+    # root path; an ADD of it is graded against the root and FAILs visibly.
+    function rootname(t) {
+      sub(/^\*\*/, "", t); sub(/\*\*$/, "", t); sub(/[,;:]+$/, "", t)
+      if (t ~ /\//) return ""
+      if (index(t, "*") || index(t, "?") || index(t, "[") || index(t, "<") || index(t, "{")) return ""
+      if (t ~ /NNN|XXX|X\.Y/) return ""
+      if (t ~ /^\.?[A-Za-z0-9_][A-Za-z0-9_.-]*\.[A-Za-z][A-Za-z0-9]*$/) return t
+      if (t == ".gitignore" || t == ".gitattributes" || t == ".version") return t
+      return ""
+    }
+    function rootlead(s,   n, a, i) {
+      n = split(s, a, /[ \t]+/)
+      i = 1
+      if (i < n && a[i] ~ /^CONDITIONAL:/) i++
+      if (i < n && toupper(a[i]) ~ /^(ADD|EDIT|NEW|MODIFY|DELETE|REMOVE|READ|CREATE|RENAME)$/) i++
+      if (i > n) return ""
+      return rootname(a[i])
+    }
     # A declared path is a COMPARISON KEY only — never interpolated into a command.
     # A row carrying a traversal, an absolute root or a shell metacharacter is
     # reported as malformed rather than normalized into something runnable.
@@ -3576,6 +3627,7 @@ parse_fcm_declarations() {
       # the v4.16 shape, whose `Path` column carries `label grammar` / `ADR-124`.
       p = (col_path > 0 && col_path <= n) ? pathof(trim(cell[col_path])) : ""
       if (p == "") p = pathof(s)
+      if (p == "" && col_path > 0 && col_path <= n) p = rootname(trim(cell[col_path]))
       if (p == "") { printf "%s\t%s\t%s\t%s\t%s\n", "(none)", "pathless", "uncond", "table-pathless", s; next }
       cond = (isconditional(s, p) || label ~ /conditional/) ? "cond" : "uncond"
       if (labelexcludes(label)) iv = "excluded"
@@ -3608,13 +3660,16 @@ parse_fcm_declarations() {
     # this arm has already survived the blank, fence-marker, label and comment
     # tests above, so the control flow has ALREADY decided it is a candidate
     # declaration. Measured over the 189-plan corpus after the enum fix above, the
-    # residual is 54 rows across 37 plans, and 52 of the 54 are real declarations
-    # the recogniser cannot read — repository-root files carrying no directory
+    # residual was 54 rows across 37 plans, and 52 of the 54 were real declarations
+    # the recogniser could not read — repository-root files carrying no directory
     # segment at all (CHANGELOG.md, install.sh, CLAUDE.md, .gitignore, .version),
     # bare directory rows like `roadmaps/`, and non-file targets such as
-    # `required_status_checks (branch protection)`. Two are annotation prose. A
-    # disclosure counter that is 96 percent real declarations is worth its noise;
-    # a silent drop of the same rows is not.
+    # `required_status_checks (branch protection)`. Two were annotation prose. The
+    # root files are now read by rootlead() at the head of this arm, by position
+    # and shape (see ROOT-LEVEL FILES above); bare directory rows, non-file
+    # targets, extensionless root files and prose still arrive here. A disclosure
+    # counter that is mostly real declarations is worth its noise; a silent drop
+    # of the same rows is not.
     #
     # The KEY is the raw row, not a shared sentinel. A single sentinel would let
     # the same-path reconciliation upstream collapse every unrecognised row as soon
@@ -3623,6 +3678,7 @@ parse_fcm_declarations() {
     # reason: either would reclassify these rows back into `interpreted`.
     infence {
       p = pathof(s)
+      if (p == "") p = rootlead(s)
       if (p == "") {
         key = s; gsub(/\t/, " ", key)
         printf "%s\t%s\t%s\t%s\t%s\n", key, "unknown", "uncond", "fence-unrecognized-path", s
@@ -3920,6 +3976,30 @@ fcm_present_any() {
   awk -F'\t' -v want="$declared" '$2 == want { f=1 } END { exit !f }' "$FCM_ANY_FILE"
 }
 
+# Deviation-Log naming for a ROOT-LEVEL (slash-free) declared path. The Deviation
+# Log is matched as a substring for every other path, and for a path carrying a
+# directory that is sound: its own segments anchor it. A root name carries none,
+# so a substring match lets a NOT DELIVERED row about a nested file convert the
+# root ADD it merely shares a basename with -- `tools/install.sh` would record
+# `install.sh`, and an undelivered root file would read deviation-recorded. Here
+# the name counts only as a whole path token: not preceded by a name character or
+# a slash, and not followed by one (a trailing sentence period is allowed).
+fcm_devlog_names_root() {
+  local declared="$1" devlog="$2"
+  awk -v want="$declared" '
+    {
+      s = $0; L = length(want); off = 0
+      while ((i = index(s, want)) > 0) {
+        pre  = (off + i > 1) ? substr($0, off + i - 1, 1) : ""
+        post = substr(s, i + L, 2)
+        if (pre !~ /[A-Za-z0-9_.\/-]/ && post !~ /^([A-Za-z0-9_\/-]|\.[A-Za-z0-9])/) { f = 1; exit }
+        off += i; s = substr(s, i + 1)
+      }
+    }
+    END { exit !f }
+  ' <<<"$devlog"
+}
+
 # Tree presence, DISTINCT from fcm_present_any's diff membership: is <path> a FILE in
 # the tree the range was graded against? That tree is FCM_TREE_REF -- the RESOLVED
 # head, not HEAD: a plan renamed after its merge is absent at HEAD and present at its
@@ -4066,7 +4146,12 @@ handle_fcm_delivery() {
     # The empty-haystack caveat does not bite: a row whose path cell is empty is
     # emitted upstream as `(none)`/`pathless` and filtered by the `add` test above, so
     # `$path` is never the empty needle here and needs no `[ -n … ]` guard.
-    if grep -Fq -- "$path" <<<"$devlog" 2>/dev/null; then recorded=1; fi
+    # A root-level (slash-free) path is matched as a whole token, not a substring:
+    # see fcm_devlog_names_root.
+    case "$path" in
+      */*) if grep -Fq -- "$path" <<<"$devlog" 2>/dev/null; then recorded=1; fi ;;
+      *)   if fcm_devlog_names_root "$path" "$devlog"; then recorded=1; fi ;;
+    esac
     if [ "$hits" = "UNRESOLVABLE" ]; then
       emit_fcm "FCM-$n" "resolvable declared path" "$VERDICT_ERROR" \
         "placeholder-unresolvable:$path (no literal directory prefix or wholly-wildcard basename)"
