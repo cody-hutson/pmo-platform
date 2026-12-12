@@ -1156,10 +1156,11 @@ egress_old_reachable_gh_api() {
 # Resolved since the rule's first respelling release, each by a step below: the command word's
 # equals and pattern spellings, zsh's attached groups, nested, sequence, escape-bearing and all-empty
 # brace groups and groups past the old size bound, ANSI-C escapes outside the decoded set read as
-# zsh reads them, a redirection written against the word before it, and a method value or flag word
-# the shell escapes or brace-expands. Not resolved, and declared rather than implied: a command word
-# or subcommand that carries a parameter expansion, and a continuation that leaves a prefix
-# command's option argument or operand at the head of a line that also holds the verb. Arguments
+# zsh reads them, a redirection written against the word before it, a method value or flag word the
+# shell escapes or brace-expands, and a continuation that leaves a prefix command's option argument
+# or operand at the head of a line that also holds the verb (the keep rule, egress_keep_line). Not
+# resolved, and declared rather than implied: a command word or subcommand that carries a parameter
+# expansion. Arguments
 # that arrive on standard input are not resolved either, and are not left unrecorded: the walk
 # records such a call as a possible write (cause method-undeterminable).
 
@@ -1906,6 +1907,14 @@ egress_base_gh() {
 # command start — and a join would turn it into a prefix position. A line that opens with api, or
 # with a dash-led word, cannot resolve alone, so joining it takes nothing from it. The join passes
 # the line's mark-free twin, so the mark removal below finds nothing to remove.
+#
+# The first word is the first one after any leading redirections — each read by the redirection-word
+# test, with its target when written apart, and the two both-streams operators that test protects —
+# and the line is kept only when that word, normalized, is a command start: an assignment word, a
+# reserved word, a prefix word or the verb. Any other first word — an option's value left at the head
+# of the line by a continuation inside a prefix's option run — is joined to the line before it, so
+# the write behind the prefix is read where the shell runs it. A line of only redirections is joined;
+# a first word that normalizes to nothing, or to an empty word, keeps the rule it had before.
 egress_keep_line() {
   local l="${1//${EGRESS_RSP}/}" i=0 n w2 first
   case "$l" in *[![:space:]]*) ;; *) return 1 ;; esac
@@ -1914,10 +1923,28 @@ egress_keep_line() {
   EGRESS_KW=( $l )
   set +f
   n="${#EGRESS_KW[@]}"
-  first="${EGRESS_KW[0]}"
+  while [ "$i" -lt "$n" ]; do
+    case "${EGRESS_KW[$i]}" in
+      '&>'|'&>>') i=$(( i + 2 )); continue ;;
+      '&>'*) i=$(( i + 1 )); continue ;;
+    esac
+    if egress_is_redirection "${EGRESS_KW[$i]}"; then i=$(( i + 1 + EGRESS_RDR_OP )); continue; fi
+    break
+  done
+  first="${EGRESS_KW[$i]:-}"  # respell: keep-first
+  [ -n "$first" ] || return 1
+  i=0
   case "$first" in
     api) return 1 ;;
     -*) case "$first" in */*) ;; *) return 1 ;; esac ;;
+  esac
+  egress_respell_word "$first" abc
+  case "${EGRESS_RV[0]:-}" in
+    ''|[A-Za-z_]*=*) ;;
+    gh|*/gh|do|*/do|then|*/then|else|*/else|elif|*/elif|if|*/if|while|*/while|until|*/until|'!'|*/'!'|'{'|*/'{'|'}'|*/'}'|'{}'|*/'{}') ;;
+    time|*/time|command|*/command|builtin|*/builtin|exec|*/exec|nohup|*/nohup|env|*/env|sudo|*/sudo) ;;
+    xargs|*/xargs|timeout|*/timeout|nice|*/nice|stdbuf|*/stdbuf) ;;
+    *) return 1 ;;  # respell: keep-start
   esac
   while [ "$i" -lt "$n" ]; do
     egress_respell_word "${EGRESS_KW[$i]}" abc

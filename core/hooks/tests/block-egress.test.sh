@@ -2353,6 +2353,8 @@ E007_W_X_NOR9='s/^\( *\)if egress_old_reachable_gh_api "\$COMMAND" || egress_old
 E007_W_X_LOWCAP='s|^readonly EGRESS_007_PARSE_CAP=1048576$|readonly EGRESS_007_PARSE_CAP=16|'
 E007_W_X_NOSHORT='/  # respell: short-flags$/d'
 E007_W_X_NOQOPS='/  # respell: quoted-ops$/d'
+E007_W_X_KEEPSTART='/  # respell: keep-start$/d'
+E007_W_X_KEEPFIRST='s|^\( *\)first="\${EGRESS_KW\[\$i\]:-}"  # respell: keep-first$|\1first="${EGRESS_KW[0]:-}"|'
 E007_SP_FP="${E007_W_BASE}/fp";   e007_w_copy "$E007_SP_FP" "$E007_W_X_FASTPRE"
 E007_SP_FR="${E007_W_BASE}/fr";   e007_w_copy "$E007_SP_FR" "$E007_W_X_FASTRAW"
 E007_SP_NC="${E007_W_BASE}/nc";   e007_w_copy "$E007_SP_NC" "$E007_W_X_NOANSIC"
@@ -2370,6 +2372,8 @@ E007_SP_RC="${E007_W_BASE}/rc";   e007_w_copy "$E007_SP_RC" "$E007_W_X_RPCOUNT"
 E007_SP_NU="${E007_W_BASE}/nu";   e007_w_copy "$E007_SP_NU" "$E007_W_X_NOR9"
 E007_SP_LC="${E007_W_BASE}/lc";   e007_w_copy "$E007_SP_LC" "$E007_W_X_LOWCAP"
 E007_SP_NS="${E007_W_BASE}/ns";   e007_w_copy "$E007_SP_NS" "$E007_W_X_NOSHORT"
+E007_SP_KS="${E007_W_BASE}/ks";   e007_w_copy "$E007_SP_KS" "$E007_W_X_KEEPSTART"
+E007_SP_KF="${E007_W_BASE}/kf";   e007_w_copy "$E007_SP_KF" "$E007_W_X_KEEPFIRST"
 E007_SP_NQ="${E007_W_BASE}/nq";   e007_w_copy "$E007_SP_NQ" "$E007_W_X_NOQOPS"
 
 # e007_w_shape <name> <dir> <out> <in> — a copy's shape against the source hook: exactly <out>
@@ -2959,6 +2963,8 @@ e007_w_shape "AC-E007-SP0-AX: the copy whose ANSI-C span ends at the first unesc
 e007_w_shape "AC-E007-SP0-NJ: the copy without the continuation join differs in one line taken out, parses, and still denies -001" "$E007_SP_NJ" 1 0
 e007_w_shape "AC-E007-SP0-NJE: NJE differs in two lines out and one in (no join, phase forced), parses, and still denies -001" "$E007_SP_NJE" 2 1
 e007_w_shape "AC-E007-SP0-JA: the copy that joins every continuation differs in one line, parses, and still denies -001" "$E007_SP_JA" 1 1
+e007_w_shape "AC-E007-SP0-KS: the copy whose keep test keeps a line on any first word differs in one line taken out, parses, and still denies -001" "$E007_SP_KS" 1 0
+e007_w_shape "AC-E007-SP0-KF: the copy whose keep test reads the first word as written, before any redirection, differs in one line, parses, and still denies -001" "$E007_SP_KF" 1 1
 e007_w_shape "AC-E007-SP0-NR: the copy without the redirection repair differs in two lines taken out, parses, and still denies -001" "$E007_SP_NR" 2 0
 e007_w_shape "AC-E007-SP0-NRE: NRE differs in three lines out and one in (no redirection repair, phase forced), parses, and still denies -001" "$E007_SP_NRE" 3 1
 e007_w_shape "AC-E007-SP0-AG: the copy without the &> protection differs in one line taken out, parses, and still denies -001" "$E007_SP_AG" 1 0
@@ -3052,8 +3058,41 @@ e007_sp_arm "AC-E007-SP-G3: gh api <unlisted> # c \\⏎-X POST — a backslash i
   "gh api ${E007_W_NO} # c \\${E007_SP_NL}-X POST" "$E007_W_S" 0 0 0
 e007_sp_arm "AC-E007-SP-G4: gh api <unlisted> \\\\⏎-X POST — an even backslash run — is no continuation, so the read stays a read (SP-C2 is its contrast)" \
   "gh api ${E007_W_NO} \\\\${E007_SP_NL}-X POST" "$E007_W_S" 0 0 0
-e007_sp_arm "AC-E007-SP-G5: nice -n \\⏎5 gh api -X POST <unlisted> — the option's argument opening the next line — is kept apart and not reached even with the phase forced (a declared residual, pinned); joined regardless, it is recorded" \
-  "nice -n \\${E007_SP_NL}5 ${E007_SP_PLAIN}" "$E007_W_E" 0 0 0 "$E007_SP_JA" 0 0 1
+e007_sp_rowarm "AC-E007-SP-G5: nice -n \\⏎5 gh api -X POST <unlisted> — the option's argument opening the next line — is joined, as the shell joins it, and the write behind the prefix is recorded at the shipped phase and refused at enforce, as the copy that joins every continuation records it; the copy whose keep test keeps a line on any first word keeps it apart and allows it" \
+  "nice -n \\${E007_SP_NL}5 ${E007_SP_PLAIN}" "shadow|not-allowlisted|${E007_W_NO}|look-ahead" "$E007_W_E" 2 1 0 "$E007_SP_JA" 0 0 1 "$E007_SP_KS" 0 0 0
+
+# -- K3: the keep test's first word, read after any leading redirections --
+#
+# A continued line holding the verb pair is kept apart only when its first word — the first after any
+# leading redirections — is a command start. An option's value at the head of the line, a continuation
+# inside a prefix's option run, is joined (bash, zsh), so the write behind the prefix is recorded; the copy
+# whose keep test keeps a line on any first word (KS) allows it. A redirection-led line keeps the verdict it
+# had, behind an executing line 1 and a non-executing one, in each operator family, where the copy whose keep
+# test reads the first word as written (KF) joins it and reads it lower.
+for _k3 in "nice^nice -n^5" "timeout^timeout -s^KILL 5" "env^env -u^X" "sudo^sudo -u^root"; do
+  _k3_k="${_k3%%^*}"; _k3_r="${_k3#*^}"; _k3_p="${_k3_r%%^*}"; _k3_v="${_k3_r#*^}"
+  e007_sp_rowarm "AC-E007-K3-OPTRUN-${_k3_k}: ${_k3_p} \\⏎<value> gh api -X POST <unlisted> — the option's value opening the continued line — is joined (bash, zsh): recorded at the shipped phase and refused at enforce, where KS allows it" \
+    "${_k3_p} \\${E007_SP_NL}${_k3_v} ${E007_SP_PLAIN}" "shadow|not-allowlisted|${E007_W_NO}|look-ahead" "$E007_W_E" 2 1 0 "$E007_SP_KS" 0 0 0
+done
+for _k3 in "devnull^>/dev/null^output to the null device" "dupfd^2>&1^descriptor duplication" "two^>/dev/null 2>&1^two redirections"; do
+  _k3_k="${_k3%%^*}"; _k3_r="${_k3#*^}"; _k3_d="${_k3_r#*^}"; _k3_r="${_k3_r%%^*}"
+  e007_sp_rowarm "AC-E007-K3-RDR-OPTRUN-${_k3_k}: nice -n \\⏎<${_k3_d}> 5 gh api -X POST <unlisted> — a redirection-led continuation of the option run — is joined (bash, zsh): recorded at the shipped phase and refused at enforce, where KS allows it" \
+    "nice -n \\${E007_SP_NL}${_k3_r} 5 ${E007_SP_PLAIN}" "shadow|not-allowlisted|${E007_W_NO}|look-ahead" "$E007_W_E" 2 1 0 "$E007_SP_KS" 0 0 0
+done
+e007_sp_arm "AC-E007-K3-OPTRUN-NEAR: echo -n \\⏎5 gh api -X POST <unlisted> — a value opening a line continued from a command that is no prefix — runs no gh, and stays allowed with no row on every copy" \
+  "echo -n \\${E007_SP_NL}5 ${E007_SP_PLAIN}" "$E007_W_S" 0 0 0 "$E007_W_E" 0 0 0 "$E007_SP_KS" 0 0 0
+for _k3 in "out^>/dev/null^output to the null device" "outfile^>f^output" "append^>>f^append" "clobber^>|f^clobber" "in^<f^input" \
+  "herestring^<<<w^here-string" "both^&>f^both-streams" "bothappend^&>>f^both-streams append" "dupout^>&2^output duplication" \
+  "dupfd^2>&1^descriptor duplication" "fdout^2>f^descriptor-prefixed output" "dupin^<&0^input duplication" "readwrite^<>f^read-write" \
+  "named^{fd}>f^named descriptor" "spaced^> f^spaced output" "spacedfd^2> f^spaced descriptor-prefixed output" \
+  "two^>/dev/null 2>&1^two redirections, output then duplication" "two2^2>/dev/null >f^two redirections, descriptor-prefixed then output" \
+  "two3^<f >g^two redirections, input then output"; do
+  _k3_k="${_k3%%^*}"; _k3_r="${_k3#*^}"; _k3_d="${_k3_r#*^}"; _k3_r="${_k3_r%%^*}"
+  e007_sp_arm "AC-E007-K3-RDR-${_k3_k}-EXEC: env \\⏎<${_k3_d}> gh api -X POST <unlisted> — a redirection-led continued line behind an executing line 1 — is kept apart and refused on day one, as before this release, where KF joins it and only records it" \
+    "env \\${E007_SP_NL}${_k3_r} ${E007_SP_PLAIN}" "$E007_W_S" 2 1 0 "$E007_W_E" 2 1 0 "$E007_SP_KF" 0 0 1
+  e007_sp_arm "AC-E007-K3-RDR-${_k3_k}-NOEXEC: echo x \\⏎<${_k3_d}> gh api -X POST <unlisted> — the same line behind a non-executing line 1 — is kept apart and refused on day one, as before this release, where KF joins it and allows it" \
+    "echo x \\${E007_SP_NL}${_k3_r} ${E007_SP_PLAIN}" "$E007_W_S" 2 1 0 "$E007_W_E" 2 1 0 "$E007_SP_KF" 0 0 0
+done
 
 # ---- The command-word normalization: escape, brace, case, and the two quote forms ----
 e007_sp_arm "AC-E007-SP-E1: \\gh api -X POST <unlisted> — an escaped verb — is refused on day one, and not reached without the escape step" \
