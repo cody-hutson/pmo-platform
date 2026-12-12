@@ -6,11 +6,11 @@ status: ACTIVE
 release: versioned (WV-1, bump-class minor; the rule-computed next-free at the pin fb8f9fe3 is v6.08, display-only; the concrete number binds only at the Stage-12 atomic claim)
 milestone: egress-residual-spellings-refused-or-recorded
 release_class: novel
-reversibility: MODERATE / Confidence HIGH — one card on one branch, one pull request and one merge; the hook, its suite, its corpus and the readiness fragment are edited in place and the generated registry regenerates from the reverted fragment, so a revert of the merge commit restores the tree. A Stage-5 decision record, if one lands, is marked Superseded rather than reverted. A claimed version tag is retained and recorded, never deleted.
+reversibility: MODERATE / Confidence HIGH — three cards (#8650, plus #9625 and #9630 from the Stage 5 split) on one branch, one pull request and one merge; the hook, its suite, its corpus and the readiness fragment are edited in place and the generated registry regenerates from the reverted fragment, so a revert of the merge commit restores the tree. A Stage-5 decision record, if one lands, is marked Superseded rather than reverted. A claimed version tag is retained and recorded, never deleted.
 ---
 # Release Plan — `egress-residual-spellings-refused-or-recorded`
 
-**Milestone:** `egress-residual-spellings-refused-or-recorded` (#456). One card: **#8650**, BLOCK-EGRESS-007 admits the residual spellings an earlier egress batch left open, with no record.
+**Milestone:** `egress-residual-spellings-refused-or-recorded` (#456). Three cards since the Stage 5 split (DEV-3, DEV-4): **#8650**, BLOCK-EGRESS-007 admits the residual spellings an earlier egress batch left open, with no record; **#9625**, BLOCK-EGRESS-007 records nothing when a write's method or operands are supplied at run time; **#9630**, BLOCK-EGRESS-007 records nothing when a write's command name or subcommand is built from a variable at run time. The Stage 4 plan below was approved for #8650 alone and is kept verbatim apart from the rows re-bound at Stage 7.
 
 **Approval.** The operator approved this plan, its Release Outcome Statement and all five recommendations at the Stage 4 plan gate on 2026-12-11 (Friday): Release Class `novel`; D-Crisp (A), the acceptance-criteria deltas landed on the card body; keep the card whole, with the conditional split of root cause (b); D-HookDeploy (A), propagate with a SHA-256 check. The plan of record is the Stage 4 comment on planning sub-task #9611; the decision record is the Decision Recorded comment on the same sub-task.
 
@@ -440,10 +440,13 @@ This is a pinned measurement with no verdict. Stage 9 Phase A6.6 re-measures it.
 
 **Cross-Issue Acceptance Criteria**
 
-None. The population was enumerated:
+None. The population was enumerated, and re-enumerated at Stage 7 after the Stage 5 split (DEV-3, DEV-4); the Stage 4 text enumerated {#8650} and 0 pairs:
 
-- **In-scope cards:** {#8650}. Sub-task #9611 is excluded by its Stage-title pattern.
-- **Card pairs:** 0, so no criterion spans two cards.
+- **In-scope cards:** {#8650, #9625, #9630}. The stage sub-tasks are excluded by their Stage-title pattern.
+- **Card pairs:** 3 — {#8650, #9625}, {#8650, #9630}, {#9625, #9630} — each weighed:
+  - Every pair shares one integrated limb: the corpus differential on the merged hook. Each card's own zero-movement criterion already grades it (#8650 AC-2, #9625 AC-3, #9630 AC-2). How the second and third read while #8650's declared precision rows (DEV-7) sit in the same suite is a Stage 9 GO item, so no CIAC is declared here that would settle it ahead of the operator.
+  - The residual criteria (#8650 AC-1, #9630 AC-3) each name their own residuals and successors; none needs another card's result to be graded.
+  - #9625's and #9630's classes are disjoint (run-time method or operands versus run-time command name or subcommand), so no criterion of one is met or broken by the other's change alone.
 
 The integrated-release limbs a CIAC would carry are graded by the per-issue rows and by the release-level checks below.
 
