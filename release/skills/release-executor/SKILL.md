@@ -1150,7 +1150,7 @@ structural conformance and content quality.
 - **Signature (observable signal):** a filed card lacks `status: proposed` or its `type:<kind_id>`, so triage's queue and the chain-head rollup miss it.
 - **Conditional:** do NOT file a draft without every label in its Drafts row, because the readiness owner (ADR-233 D7) and the rollup select on those labels.
 - **Root cause:** filing is treated as body transfer, and labels as Triage's later job, which is true of Mode G's improvements but not of typed cards.
-- **Mitigation:** pass one `--label` per Drafts value (a grouping label the run itself creates is applied in step 4, per the shared filing contract's § Labels); halt on a missing label; `verify` asserts inclusion.
+- **Mitigation:** pass one `--label` per Drafts value (a grouping label the run itself creates is applied in step 4, per the shared filing contract's § Labels); halt on a missing label; `check` also halts in step 1 when a draft carries a label the proposal creates and no label row for that label names the draft; `verify` asserts inclusion.
 - **Principal response vs. junior response:** a principal files what downstream readers query for; a junior files the body and leaves classification to someone else.
 
 ### Member re-homed without an approved re-home flag — PROC
