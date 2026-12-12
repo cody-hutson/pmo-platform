@@ -13121,7 +13121,7 @@ lc_copy_arm "LATCH-CAUSE-M6: with the live test removed from both readers that r
 #   t0 / t2   the deadline at 0 / 2 seconds          off    the ceiling and the gate off
 #   trace     each check also appends its tag        site   only the route loop's check refuses
 #   strip     every # M-CEIL- line deleted (no ceiling at all, for the cost control)
-#   sens      the check sleeps 50 ms per call (the cost control's sensitivity)
+#   sens      the check burns CPU on each call (the cost control's sensitivity)
 #   v-*       an enclosure-reaching phase at enforce with the view's small-budget edits
 # No arm prints a size beside a time: each prints a ratio to its budget, as the lin_* arms do.
 CEIL_LIMIT="${CEIL_LIMIT_DS:-200}"   # tenths: the watchdog a refusal must beat
@@ -13146,7 +13146,9 @@ F="$CE_TRACE" /usr/bin/awk 'BEGIN { f = ENVIRON["F"] } / # M-CEIL-TEST$/ { print
 /usr/bin/awk '/ # M-CEIL-TEST$/ { print "  if [ \"$1\" = route ]; then script_ceil_refuse time \"$1\"; fi" } { print }' \
   "$HOOK" > "${CE_HOOKS}/block-destructive-site.sh"
 /usr/bin/grep -v -- '# M-CEIL-' "$HOOK" > "${CE_HOOKS}/block-destructive-strip.sh"
-/usr/bin/awk '/ # M-CEIL-TEST$/ { print "  /bin/sleep 0.05" } { print }' "$HOOK" > "${CE_HOOKS}/block-destructive-sens.sh"
+CE_SENS_BURN="${CE_SENS_BURN:-8000}"   # arithmetic steps the sensitivity copy's check burns per call
+N="$CE_SENS_BURN" /usr/bin/awk 'BEGIN { n = ENVIRON["N"] + 0 } / # M-CEIL-TEST$/ { print "  for (( _ce_burn = 0; _ce_burn < " n "; _ce_burn++ )); do :; done" } { print }' \
+  "$HOOK" > "${CE_HOOKS}/block-destructive-sens.sh"
 /usr/bin/sed -e 's/^readonly DESTRUCTIVE_022_ENCL_PHASE=.*/readonly DESTRUCTIVE_022_ENCL_PHASE="enforce"   # shadow | warn | enforce/' \
   -e 's/^readonly SCRIPT_ENCL_POS_MAX=512$/readonly SCRIPT_ENCL_POS_MAX=4/' "$HOOK" > "${CE_HOOKS}/block-destructive-v-pos.sh"
 /usr/bin/sed -e 's/^readonly DESTRUCTIVE_022_ENCL_PHASE=.*/readonly DESTRUCTIVE_022_ENCL_PHASE="enforce"   # shadow | warn | enforce/' \
@@ -13647,35 +13649,95 @@ done
 ce_report "CEIL-LIN-FB: with the pass's awk missing the quote counts fall back to the substitutions and the verdicts are the shipped hook's" "$ce_why"
 
 # CEIL-CTL — ordinary commands pay nothing measurable, and no verdict moves.
+#   The cost read is CPU time: user and system time of each hook run and of every process it waits
+# for, from getrusage(RUSAGE_CHILDREN), the unit the rm-prefer-trash suite's HDATA-COST arm moved to
+# because a wall-clock ratio follows a shared runner's load. A ratio of medians on its failing side
+# is read once more — over the bound for cost-1 to cost-3, within it for the sensitivity arm — and
+# the failing verdict holds only when both readings are on that side; a side that read no CPU time
+# is "unmeasured" and fails either way. A green run takes one reading per arm. What the unit cannot
+# see: a change that adds wall time and no CPU (a sleep, a lock wait, a blocking read) passes the
+# cost arms; the CEIL budget arms, which stay on the wall clock, are the backstop. One MEASURED line
+# carries the largest reading a cost arm took and the smallest the sensitivity arm took, each over the
+# bound, so a green run that needed a second reading shows it.
 /usr/bin/printf '%s' 'git commit -m "fix: a short subject"' > "${CE_ROOT}/cost-1.cmd"
 /usr/bin/printf '%s' "${CE_BODY_HEAD}A short body with one line."$'\n'"${CE_BODY_TAIL}" > "${CE_ROOT}/cost-2.cmd"
 /usr/bin/printf '%s' 'git status && ls -la | head -5; echo done' > "${CE_ROOT}/cost-3.cmd"
-# ce_med <copy> <command file> <runs> -> the median of the runs' wall times, in milliseconds
-ce_ms() { /usr/bin/perl -MTime::HiRes=time -e 'printf "%d", time() * 1000'; }
-ce_cost() { # <copy A> <copy B> <command file> <runs> -> "medianA medianB", runs interleaved
-  local i=0 t0 t1 a="" b="" pay="${CE_ROOT}/cost.json"
+CE_COST_BOUND="${CE_COST_BOUND:-1.10}"
+# The timer: <runs> interleaved runs of two copies on one payload, each run's CPU seconds read before
+# it starts and after the blocking wait reaps it; prints the two medians.
+CE_COST_PY='import os, resource, subprocess, sys
+a, b, pay, runs = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+env = dict(os.environ)
+for k in ("PMO_SCOPE_GUARD_ROOT", "CLAUDE_WORKSPACE_ROOT"):
+    env.pop(k, None)
+data = open(pay, "rb").read()
+def cpu():
+    r = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return r.ru_utime + r.ru_stime
+def one(h):
+    t0 = cpu()
+    subprocess.run(["/bin/bash", h], input=data, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return cpu() - t0
+A, B = [], []
+for _ in range(runs):
+    A.append(one(a)); B.append(one(b))
+A.sort(); B.sort()
+print("%.6f %.6f" % (A[(runs - 1) // 2], B[(runs - 1) // 2]))'
+# ce_reading <copy A> <copy B> <command file> <runs> -> CE_RD: A's median CPU time over B's, or
+#   "unmeasured" when a side read none.
+ce_reading() {
+  local pay="${CE_ROOT}/cost.json" out ma mb
   bash_payload "$(/bin/cat "$3")" "$CE_ROOT" > "$pay"
-  while [ "$i" -lt "$4" ]; do
-    t0="$(ce_ms)"; ( unset PMO_SCOPE_GUARD_ROOT CLAUDE_WORKSPACE_ROOT; /bin/bash "${CE_HOOKS}/$1" < "$pay" > /dev/null 2>&1 ) || true; t1="$(ce_ms)"; a="${a}$(( t1 - t0 ))"$'\n'
-    t0="$(ce_ms)"; ( unset PMO_SCOPE_GUARD_ROOT CLAUDE_WORKSPACE_ROOT; /bin/bash "${CE_HOOKS}/$2" < "$pay" > /dev/null 2>&1 ) || true; t1="$(ce_ms)"; b="${b}$(( t1 - t0 ))"$'\n'
-    i=$(( i + 1 ))
-  done
-  /usr/bin/printf '%s %s' "$(/usr/bin/printf '%s' "$a" | /usr/bin/sort -n | /usr/bin/awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }')" \
-    "$(/usr/bin/printf '%s' "$b" | /usr/bin/sort -n | /usr/bin/awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }')"
+  out="$(/usr/bin/python3 -c "$CE_COST_PY" "${CE_HOOKS}/$1" "${CE_HOOKS}/$2" "$pay" "$4" 2>/dev/null)" || out="0 0"
+  ma="${out% *}"; mb="${out#* }"
+  if /usr/bin/awk -v a="$ma" -v b="$mb" 'BEGIN { exit !(a > 0 && b > 0) }'; then CE_RD="$(/usr/bin/awk -v a="$ma" -v b="$mb" 'BEGIN { printf "%.6f", a / b }')"
+  else CE_RD=unmeasured; fi
 }
+# ce_cost <arm|ctl> <copy A> <copy B> <command file> <runs> — the reading rule in the note above. Sets
+#   CE_OVER (1 when the ratio is at or over the bound), CE_OK (1 when it is under), CE_R (each reading
+#   at two places, or "unmeasured") and CE_EFF (the worse reading taken, for MEASURED: the greater of
+#   two for an arm, the lesser for the sensitivity arm).
+ce_cost() {
+  local r1 r2
+  CE_OK=0; CE_OVER=0
+  ce_reading "$2" "$3" "$4" "$5"; r1="$CE_RD"
+  if [ "$r1" = unmeasured ]; then CE_R=unmeasured; CE_EFF=unmeasured; return 0; fi
+  CE_R="$(/usr/bin/awk -v r="$r1" 'BEGIN { printf "%.2f", r }')"; CE_EFF="$r1"
+  if /usr/bin/awk -v r="$r1" -v b="$CE_COST_BOUND" 'BEGIN { exit !(r >= b) }'; then
+    if [ "$1" = ctl ]; then CE_OVER=1; return 0; fi
+  elif [ "$1" = arm ]; then CE_OK=1; return 0; fi
+  ce_reading "$2" "$3" "$4" "$5"; r2="$CE_RD"
+  if [ "$r2" = unmeasured ]; then CE_R="${CE_R} then unmeasured"; CE_EFF=unmeasured; return 0; fi
+  CE_R="${CE_R} then $(/usr/bin/awk -v r="$r2" 'BEGIN { printf "%.2f", r }')"
+  if /usr/bin/awk -v r="$r2" -v b="$CE_COST_BOUND" 'BEGIN { exit !(r >= b) }'; then CE_OVER=1; else CE_OK=1; fi
+  CE_EFF="$(/usr/bin/awk -v a="$r1" -v c="$r2" -v s="$1" 'BEGIN { printf "%.6f", ((s == "arm") == (a > c)) ? a : c }')"
+}
+# ce_fold <running> <arm|ctl> — the running MEASURED value with CE_EFF over the bound folded in: the
+#   largest for the cost arms, the smallest for the sensitivity arm; an unmeasured reading outranks
+#   any ratio.
+ce_fold() {
+  /usr/bin/awk -v cur="$1" -v s="$2" -v e="$CE_EFF" -v b="$CE_COST_BOUND" 'BEGIN {
+    if (e != "unmeasured") e = sprintf("%.6f", e / b)
+    if (cur == "" || e == "unmeasured") { print e; exit }
+    if (cur == "unmeasured") { print cur; exit }
+    if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }'
+}
+ce_say() { case "$1" in "") /usr/bin/printf 'none' ;; unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
+ce_m_arm=""; ce_m_ctl=""
 for ce_k in 1 2 3; do
-  read -r ce_ma ce_mb <<<"$(ce_cost block-destructive.sh block-destructive-strip.sh "${CE_ROOT}/cost-${ce_k}.cmd" 40)"
-  ce_r="$(/usr/bin/awk -v a="$ce_ma" -v b="$ce_mb" 'BEGIN { printf "%.3f", (b > 0 ? a / b : 0) }')"
+  ce_cost arm block-destructive.sh block-destructive-strip.sh "${CE_ROOT}/cost-${ce_k}.cmd" 40
+  ce_m_arm="$(ce_fold "$ce_m_arm" arm)"
   ce_why=""
-  /usr/bin/awk -v r="$ce_r" 'BEGIN { exit !(r < 1.10) }' || ce_why=" ratio-of-medians=${ce_r}"
-  ce_report "CEIL-CTL-cost-${ce_k}: an ordinary command costs the shipped hook under 1.10 times the copy with no ceiling (ratio of medians ${ce_r}, 40 interleaved runs)" "$ce_why"
+  [ "$CE_OK" = 1 ] || ce_why=" measured CPU-time ratio ${CE_R}, bound ${CE_COST_BOUND}"
+  ce_report "CEIL-CTL-cost-${ce_k}: an ordinary command costs the shipped hook under ${CE_COST_BOUND} times the copy with no ceiling (CPU-time ratio ${CE_R}, 40 interleaved runs)" "$ce_why"
 done
 ce_why=""
 ce_live block-destructive-sens.sh 1 || ce_why="${ce_why} the-sensitivity-copy-edit-did-not-apply"
-read -r ce_ma ce_mb <<<"$(ce_cost block-destructive-sens.sh block-destructive-strip.sh "${CE_ROOT}/cost-3.cmd" 5)"
-ce_r="$(/usr/bin/awk -v a="$ce_ma" -v b="$ce_mb" 'BEGIN { printf "%.3f", (b > 0 ? a / b : 0) }')"
-/usr/bin/awk -v r="$ce_r" 'BEGIN { exit !(r >= 1.10) }' || ce_why="${ce_why} ratio-of-medians=${ce_r}(wanted-over-1.10)"
-ce_report "CEIL-CTL-cost-sens: the same measure reads over its bound on a copy whose check sleeps 50 ms (ratio ${ce_r})" "$ce_why"
+ce_cost ctl block-destructive-sens.sh block-destructive-strip.sh "${CE_ROOT}/cost-3.cmd" 5
+ce_m_ctl="$(ce_fold "$ce_m_ctl" ctl)"
+[ "$CE_OVER" = 1 ] || ce_why="${ce_why} measured CPU-time ratio ${CE_R}, bound ${CE_COST_BOUND} (wanted at or over)"
+ce_report "CEIL-CTL-cost-sens: the same measure reads over its bound on a copy whose check burns CPU (CPU-time ratio ${CE_R})" "$ce_why"
+/usr/bin/printf 'MEASURED: CEIL-CTL-cost: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(ce_say "$ce_m_arm")" "$(ce_say "$ce_m_ctl")"
 ce_mv=0; ce_i=0
 while [ "$ce_i" -lt "$wc_n" ]; do
   [ "${WC_OBS[$ce_i]:-}" = "${WC_REC[$ce_i]}" ] || ce_mv=$(( ce_mv + 1 ))

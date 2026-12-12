@@ -2628,7 +2628,19 @@ fi
 # it, and the canonicalizer's own growth cancels out of it. COST-160 holds two 160 KB refusals
 # inside the suite's budget: the padded verb word, and a here-document file write whose body lines
 # carry an apostrophe, ending in an out-of-root operand after a redirection that carries an
-# ampersand. Both reuse the AC-FSB-X watchdog (fsbx_timed), and no time is printed beside a size.
+# ampersand. COST-160 reuses the AC-FSB-X watchdog (fsbx_timed), and no time is printed beside a size.
+#   COST-RATIO reads CPU time: user and system time of each run and of every process it waits for,
+# from getrusage(RUSAGE_CHILDREN), the unit the rm-prefer-trash suite's HDATA-COST arm moved to
+# because a wall-clock ratio follows a shared runner's load; only its watchdog, at the same budget,
+# reads the wall clock. A growth over the bound is read once more, and the arm fails on it only when
+# both readings are over; a run the watchdog stopped, a run that is not a refusal, and a run that
+# read no CPU time ("unmeasured") each fail it at once. A green run takes one reading. What the unit
+# cannot see: a change that adds wall time and no CPU (a sleep, a lock wait, a blocking read) passes
+# COST-RATIO; COST-160, on the wall clock, is the backstop. One MEASURED line carries the larger
+# reading taken over the bound, so a green run that needed a second reading shows it. COST-RATIO has
+# no standing control: its sensitivity is a recorded mutation, a copy whose second pass runs again a
+# number of times that grows with the square of the command's size past 40 KB (none at 40 KB, four at
+# 80 KB), which reads over.
 FSBX_BASE="$FSBP_BASE"
 FSBP_P2OFF="$(fsbp_copy p2offcost 's/^readonly FSB_PASS2=1  # M-FSB-PASS2$/readonly FSB_PASS2=0  # M-FSB-PASS2/')"
 fsbp_p2off_n="$(/usr/bin/diff "$HOOK" "${FSBP_P2OFF}/block-fs-boundary.sh" 2>/dev/null | /usr/bin/awk '/^[<>]/ { n++ } END { printf "%d", n + 0 }')"
@@ -2646,48 +2658,99 @@ fsbp_hdoc() {
     while (length(s) + length(u) + length(t) <= n) s = s u
     printf "%s%s", s, t }' > "$2"
 }
-# fsbp_med3 <a> <b> <c> -> the median of three tenths values
-fsbp_med3() {
-  if [ "$1" -gt "$2" ]; then set -- "$2" "$1" "$3"; fi
-  if [ "$2" -gt "$3" ]; then set -- "$1" "$3" "$2"; fi
-  if [ "$1" -gt "$2" ]; then set -- "$2" "$1" "$3"; fi
-  /usr/bin/printf '%s' "$2"
+# The timer: <runs> interleaved runs of the shipped copy and the copy whose second pass is off on one
+# payload, each run's CPU seconds read before it starts and after the blocking wait reaps it, under a
+# timer watchdog that stops the run and its process group at the limit. Prints each copy's median
+# (-1 when a run of that copy was stopped) and the number of the shipped copy's runs that were not a
+# refusal.
+FSBP_PY='import os, resource, signal, subprocess, sys, threading
+s_dir, o_dir, loc, pay, runs, limit = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]), float(sys.argv[6])
+data = open(pay, "rb").read()
+env = dict(os.environ, LC_ALL=loc)
+def cpu():
+    r = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return r.ru_utime + r.ru_stime
+def one(d):
+    stopped = []
+    t0 = cpu()
+    p = subprocess.Popen(["/bin/bash", os.path.join(d, "block-fs-boundary.sh")], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    def stop():
+        stopped.append(1)
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    dog = threading.Timer(limit, stop)
+    dog.start()
+    try:
+        p.communicate(data)
+    except BrokenPipeError:
+        p.wait()
+    dog.cancel()
+    return (None if stopped else cpu() - t0, p.returncode)
+S, O = [], []
+for _ in range(runs):
+    S.append(one(s_dir)); O.append(one(o_dir))
+def med(v):
+    if any(x[0] is None for x in v):
+        return -1.0
+    t = sorted(x[0] for x in v)
+    return t[(len(t) - 1) // 2]
+print("%.6f %.6f %d" % (med(S), med(O), sum(1 for x in S if x[1] != 2)))'
+# fsbp_reading — one reading: FSBP_Q is the multiple's growth from 40 to 80 KB; a stopped run, a run
+#   that is not a refusal and a side that read no CPU time each land in fsbp_why instead.
+fsbp_reading() {
+  local kb out ms mo bad m40s=0 m40o=0 m80s=0 m80o=0 pay="${FSBP_BASE}/cost.json"
+  FSBP_Q=""
+  for kb in 40 80; do
+    bash_payload "$(/bin/cat "${FSBP_BASE}/qpad-${kb}.cmd")" "$FSBP_BASE" > "$pay"
+    out="$(/usr/bin/python3 -c "$FSBP_PY" "$FSBP_S1" "$FSBP_P2OFF" C "$pay" 3 "$(( FSBX_LIMIT / 10 ))" 2>/dev/null)" || out="0 0 0"
+    ms="${out%% *}"; out="${out#* }"; mo="${out%% *}"; bad="${out#* }"
+    [ "$ms" != -1.000000 ] || fsbp_why="${fsbp_why} the shipped hook was stopped at the budget at ${kb} KB;"
+    [ "$bad" = 0 ] || fsbp_why="${fsbp_why} the shipped hook did not refuse the padded verb word at ${kb} KB in ${bad} of 3 runs;"
+    [ "$mo" != -1.000000 ] || fsbp_why="${fsbp_why} the copy whose second pass is off was stopped at the budget at ${kb} KB;"
+    if [ "$kb" = 40 ]; then m40s="$ms"; m40o="$mo"; else m80s="$ms"; m80o="$mo"; fi
+  done
+  [ -z "$fsbp_why" ] || return 0
+  if /usr/bin/awk -v a="$m40s" -v b="$m40o" -v c="$m80s" -v d="$m80o" 'BEGIN { exit !(a > 0 && b > 0 && c > 0 && d > 0) }'; then
+    FSBP_Q="$(/usr/bin/awk -v a="$m40s" -v b="$m40o" -v c="$m80s" -v d="$m80o" 'BEGIN { printf "%.6f", (c / d) / (a / b) }')"
+  else
+    fsbp_why="${fsbp_why} a run read no CPU time (unmeasured);"
+  fi
 }
+FSBP_BOUND=1.50
 fsbp_why=""
-fsbp_m40s=0; fsbp_m40o=0; fsbp_m80s=0; fsbp_m80o=0
+fsbp_qs=""; fsbp_eff=""
 if [ "$fsbp_p2off_n" != 2 ]; then
   fsbp_why=" the copy whose second pass is off could not be built (it differs from the shipped hook in ${fsbp_p2off_n} lines, want 2), so there is no multiple to bound;"
 else
-  for fsbp_kb in 40 80; do
-    fsbp_qpad $(( fsbp_kb * 1024 )) "${FSBP_BASE}/qpad-${fsbp_kb}.cmd"
-    fsbp_s1=0; fsbp_s2=0; fsbp_s3=0; fsbp_o1=0; fsbp_o2=0; fsbp_o3=0
-    for fsbp_k in 1 2 3; do
-      fsbx_timed "$FSBP_S1" C "${FSBP_BASE}/qpad-${fsbp_kb}.cmd" "$FSBX_LIMIT"
-      if [ "$FSBX_DS" = -1 ]; then fsbp_why="${fsbp_why} the shipped hook was stopped at the budget at ${fsbp_kb} KB;"; fi
-      if [ "$FSBX_EXIT" != 2 ]; then fsbp_why="${fsbp_why} the shipped hook did not refuse the padded verb word at ${fsbp_kb} KB (exit ${FSBX_EXIT});"; fi
-      case "$fsbp_k" in 1) fsbp_s1="$FSBX_DS" ;; 2) fsbp_s2="$FSBX_DS" ;; 3) fsbp_s3="$FSBX_DS" ;; esac
-      fsbx_timed "$FSBP_P2OFF" C "${FSBP_BASE}/qpad-${fsbp_kb}.cmd" "$FSBX_LIMIT"
-      if [ "$FSBX_DS" = -1 ]; then fsbp_why="${fsbp_why} the copy whose second pass is off was stopped at the budget at ${fsbp_kb} KB;"; fi
-      case "$fsbp_k" in 1) fsbp_o1="$FSBX_DS" ;; 2) fsbp_o2="$FSBX_DS" ;; 3) fsbp_o3="$FSBX_DS" ;; esac
-    done
-    if [ "$fsbp_kb" = 40 ]; then
-      fsbp_m40s="$(fsbp_med3 "$fsbp_s1" "$fsbp_s2" "$fsbp_s3")"; fsbp_m40o="$(fsbp_med3 "$fsbp_o1" "$fsbp_o2" "$fsbp_o3")"
-    else
-      fsbp_m80s="$(fsbp_med3 "$fsbp_s1" "$fsbp_s2" "$fsbp_s3")"; fsbp_m80o="$(fsbp_med3 "$fsbp_o1" "$fsbp_o2" "$fsbp_o3")"
+  for fsbp_kb in 40 80; do fsbp_qpad $(( fsbp_kb * 1024 )) "${FSBP_BASE}/qpad-${fsbp_kb}.cmd"; done
+  fsbp_reading
+  if [ -z "$fsbp_why" ]; then
+    fsbp_qs="$(/usr/bin/awk -v q="$FSBP_Q" 'BEGIN { printf "%.2f", q }')"; fsbp_eff="$FSBP_Q"; fsbp_worst="$FSBP_Q"
+    if ! /usr/bin/awk -v q="$FSBP_Q" -v b="$FSBP_BOUND" 'BEGIN { exit !(q <= b) }'; then
+      fsbp_q1="$FSBP_Q"
+      fsbp_reading
+      if [ -z "$fsbp_why" ]; then
+        fsbp_qs="${fsbp_qs} then $(/usr/bin/awk -v q="$FSBP_Q" 'BEGIN { printf "%.2f", q }')"
+        fsbp_eff="$(/usr/bin/awk -v a="$fsbp_q1" -v c="$FSBP_Q" 'BEGIN { printf "%.6f", (a < c) ? a : c }')"
+        fsbp_worst="$(/usr/bin/awk -v a="$fsbp_q1" -v c="$FSBP_Q" 'BEGIN { printf "%.6f", (a > c) ? a : c }')"
+      fi
     fi
-  done
+  fi
 fi
 if [ -z "$fsbp_why" ]; then
-  fsbp_q="$(/usr/bin/awk -v a="$fsbp_m40s" -v b="$fsbp_m40o" -v c="$fsbp_m80s" -v d="$fsbp_m80o" 'BEGIN {
-    if (b < 1) b = 1; if (d < 1) d = 1; r40 = a / b; r80 = c / d; if (r40 <= 0) r40 = 1; printf "%.2f", r80 / r40 }')"
-  if /usr/bin/awk -v q="$fsbp_q" 'BEGIN { exit (q <= 1.5 ? 0 : 1) }'; then
-    /usr/bin/printf 'PASS: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word grows by %s from 40 to 80 KB (bound 1.50), and every run is a refusal\n' "$fsbp_q"; PASS=$((PASS + 1))
+  if /usr/bin/awk -v q="$fsbp_eff" -v b="$FSBP_BOUND" 'BEGIN { exit !(q <= b) }'; then
+    /usr/bin/printf 'PASS: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word grows by %s from 40 to 80 KB (bound 1.50), and every run is a refusal\n' "$fsbp_qs"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass grows by %s from 40 to 80 KB, past the bound 1.50 — a multiple that grows with size\n' "$fsbp_q"; FAIL=$((FAIL + 1))
+    /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass grows by %s from 40 to 80 KB, past the bound 1.50 — a multiple that grows with size\n' "$fsbp_qs"; FAIL=$((FAIL + 1))
   fi
+  fsbp_m="$(/usr/bin/awk -v q="$fsbp_worst" -v b="$FSBP_BOUND" 'BEGIN { printf "%.2f", q / b }')"
 else
   /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word cannot be bounded —%s\n' "$fsbp_why"; FAIL=$((FAIL + 1))
+  case "$fsbp_why" in *"stopped at the budget"*) fsbp_m=stopped ;; *) fsbp_m=unmeasured ;; esac
 fi
+/usr/bin/printf 'MEASURED: FSB-P2-COST-RATIO: largest arm reading %s of its bound, smallest control reading none of its bound\n' "$fsbp_m"
 fsbp_qpad $(( 160 * 1024 )) "${FSBP_BASE}/qpad-160.cmd"
 fsbp_hdoc $(( 160 * 1024 )) "${FSBP_BASE}/hdoc-160.cmd"
 for fsbp_shape in qpad hdoc; do

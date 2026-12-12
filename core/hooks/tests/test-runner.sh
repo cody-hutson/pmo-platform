@@ -89,6 +89,12 @@ for test_file in *.test.sh; do
   # runner. Forward the lines so the claim and the behaviour agree.
   /usr/bin/grep -E '^RESIDUAL' <<<"$output" || true
 
+  # MEASURED pass-through, by the same mechanism. A timing family's ratio arms print one
+  # MEASURED line per run — its readings as fractions of their bounds, no seconds and no
+  # sizes — and a green run discards every PASS line, so without this the margin a family
+  # holds at the authoritative runner is never seen until the run that crosses it.
+  /usr/bin/grep -E '^MEASURED:' <<<"$output" || true
+
   # FAIL pass-through, for the same reason and by the same mechanism. A summary line
   # reports HOW MANY assertions failed and never WHICH, so an ordinary red run at the
   # authoritative runner said "FAIL: 3" and discarded the three messages naming the

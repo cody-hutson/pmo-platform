@@ -3801,8 +3801,19 @@ fi
 # each keeps the shape within E007_N_BOUND times its twin (NB's within its own bound, E007_NB_BOUND), inside
 # the budget, and both allowed. Its CTL arm is the instrument's sensitivity: the copy with the code before
 # is beyond the block's bound on the step's shape.
+# The cost read is CPU time: user and system time of the hook and of every process it waits for, from
+# getrusage(RUSAGE_CHILDREN), the unit the rm-prefer-trash suite's HDATA-COST arm moved to because a
+# wall-clock ratio follows a shared runner's load. Only the watchdog reads the wall clock. A reading on an
+# arm's failing side is taken once more — over the bound for a ratio arm, within it for a CTL — and the
+# failing verdict holds only when both readings are on that side; a run the watchdog stopped is final and
+# counts as over; a side that read no CPU time is "unmeasured" and fails either way; a refusal fails a
+# ratio arm and a CTL alike. A green run takes one reading per arm. What the unit cannot see: a change
+# that adds wall time and no CPU (a sleep, a lock wait, a blocking read) passes the ratio arms; the budget
+# arms on E007_T_LIMIT, which stay on the wall clock, are the backstop.
 # A passing line prints the verdict and the bound, a failing one the measured ratio and the bound; no
-# line prints a time.
+# line prints a time. One MEASURED line per bound, after the last block, carries the largest reading a
+# ratio arm took and the smallest a CTL took, each over its own bound, so a green run that needed a second
+# reading shows it.
 E007_N_R="${E007_W_BASE}/n"
 /bin/mkdir -p "${E007_N_R}/in"
 E007_N_BOUND="${E007_N_BOUND:-2.0}"
@@ -3815,19 +3826,23 @@ E007_N_BOUND="${E007_N_BOUND:-2.0}"
 # and the NB control, the code before pass 8, still runs to the watchdog, far beyond it.
 E007_NB_BOUND="${E007_NB_BOUND:-3.0}"
 E007_N_K=0
-# The timer: the least of <reps> interleaved runs of the hook on a shape and on its twin, each read by a
-# blocking wait under a timer watchdog that stops the run and its process group at the limit. Prints the
-# shape's and the twin's least run and the largest exit status, or -1 three times when a run was stopped.
-E007_N_PY='import json, os, signal, subprocess, sys, threading, time
+# The timer: the least of <reps> interleaved runs of the hook on a shape and on its twin, each run's CPU
+# seconds read before it starts and after the blocking wait reaps it, under a timer watchdog that stops the
+# run and its process group at the limit. Prints the shape's and the twin's least run and the largest exit
+# status, or -1 three times when a run was stopped.
+E007_N_PY='import json, os, resource, signal, subprocess, sys, threading
 root, loc, reps, limit, shape, twin = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), sys.argv[5], sys.argv[6]
 hook = os.path.join(root, ".claude", "hooks", "block-egress.sh")
 env = dict(os.environ, LC_ALL=loc, PMO_SCOPE_GUARD_ROOT=root, PMO_PLATFORM_CONFIG_ROOT=os.path.join(root, ".cfg"))
 def payload(p):
     with open(p, encoding="utf-8") as fh:
         return json.dumps({"tool_name": "Bash", "tool_input": {"command": fh.read()}, "cwd": root}).encode()
+def cpu():
+    r = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return r.ru_utime + r.ru_stime
 def one(data):
     stopped = []
-    t0 = time.time()
+    t0 = cpu()
     r = subprocess.Popen(["/bin/bash", hook], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=True)
     def stop():
         stopped.append(1)
@@ -3839,7 +3854,7 @@ def one(data):
     dog.start()
     r.communicate(data)
     dog.cancel()
-    return None if stopped else (time.time() - t0, r.returncode)
+    return None if stopped else (cpu() - t0, r.returncode)
 s, w = payload(shape), payload(twin)
 S, W = [], []
 for _ in range(reps):
@@ -3847,25 +3862,63 @@ for _ in range(reps):
 if None in S or None in W:
     print("-1 -1 -1")
 else:
-    print("%.4f %.4f %d" % (min(x[0] for x in S), min(x[0] for x in W), max(x[1] for x in S + W)))'
-# e007_n_ratio <sandbox> <locale> <reps> <shape-file> <twin-file> [<bound>] — E007_N_OK is 1 when both run
-# inside the budget and are allowed and the shape costs at most <bound> (E007_N_BOUND when none is given)
-# times its twin; E007_N_OVER is 1 when the watchdog stopped a run, or both were allowed and the shape costs
-# more than that; E007_N_RATIO is the shape's cost over its twin's, or "stopped".
-e007_n_ratio() {
-  local out s w x b="${6:-$E007_N_BOUND}"
+    print("%.6f %.6f %d" % (min(x[0] for x in S), min(x[0] for x in W), max(x[1] for x in S + W)))'
+# e007_n_reading <sandbox> <locale> <reps> <shape-file> <twin-file> — one reading: E007_N_RD is the shape's
+# CPU time over its twin's, or "stopped" or "unmeasured", and E007_N_RX the largest exit status.
+e007_n_reading() {
+  local out s w
   /usr/bin/printf '%s' enforce > "$1/.claude/hooks/.mode"
   out="$(/usr/bin/python3 -c "$E007_N_PY" "$1" "$2" "$3" "$(( E007_T_LIMIT / 10 ))" "$4" "$5" 2>/dev/null)" || out="-1 -1 -1"
-  s="${out%% *}"; out="${out#* }"; w="${out%% *}"; x="${out#* }"
-  E007_N_OK=0; E007_N_OVER=0; E007_N_RATIO=stopped
-  if [ "$s" = -1 ]; then E007_N_OVER=1; return 0; fi
-  E007_N_RATIO="$(/usr/bin/awk -v s="$s" -v w="$w" 'BEGIN { printf "%.2f", (w > 0 ? s / w : 0) }')"
-  if /usr/bin/awk -v s="$s" -v w="$w" -v b="$b" 'BEGIN { exit !(w > 0 && s <= b * w) }'; then
-    [ "$x" != 0 ] || E007_N_OK=1
-  else
-    [ "$x" != 0 ] || E007_N_OVER=1
-  fi
+  s="${out%% *}"; out="${out#* }"; w="${out%% *}"; E007_N_RX="${out#* }"
+  if [ "$s" = -1 ]; then E007_N_RD=stopped
+  elif /usr/bin/awk -v s="$s" -v w="$w" 'BEGIN { exit !(s > 0 && w > 0) }'; then E007_N_RD="$(/usr/bin/awk -v s="$s" -v w="$w" 'BEGIN { printf "%.6f", s / w }')"
+  else E007_N_RD=unmeasured; fi
 }
+# e007_n_ratio <sandbox> <locale> <reps> <shape-file> <twin-file> [<bound>] [<arm|ctl>] — the reading rule in
+# the note above, for a ratio arm (the default) or a CTL. E007_N_OK is 1 when both run inside the budget and
+# are allowed and the shape costs at most <bound> (E007_N_BOUND when none is given) times its twin;
+# E007_N_OVER is 1 when the watchdog stopped a run, or both were allowed and the shape costs more than that;
+# E007_N_RATIO is each reading at two places, or a word; E007_N_EFF is the worse reading taken, for MEASURED
+# (the greater of two for an arm, the lesser for a CTL).
+e007_n_ratio() {
+  local r1 r2 b="${6:-$E007_N_BOUND}" side="${7:-arm}"
+  E007_N_OK=0; E007_N_OVER=0
+  e007_n_reading "$1" "$2" "$3" "$4" "$5"; r1="$E007_N_RD"
+  case "$r1" in stopped) E007_N_OVER=1; E007_N_RATIO=stopped; E007_N_EFF=stopped; return 0 ;; unmeasured) E007_N_RATIO=unmeasured; E007_N_EFF=unmeasured; return 0 ;; esac
+  E007_N_RATIO="$(/usr/bin/awk -v r="$r1" 'BEGIN { printf "%.2f", r }')"; E007_N_EFF="$r1"
+  [ "$E007_N_RX" = 0 ] || return 0
+  if /usr/bin/awk -v r="$r1" -v b="$b" 'BEGIN { exit !(r > b) }'; then
+    if [ "$side" = ctl ]; then E007_N_OVER=1; return 0; fi
+  elif [ "$side" = arm ]; then E007_N_OK=1; return 0; fi
+  e007_n_reading "$1" "$2" "$3" "$4" "$5"; r2="$E007_N_RD"
+  case "$r2" in
+    stopped) E007_N_RATIO="${E007_N_RATIO} then stopped"; E007_N_OVER=1; [ "$side" = ctl ] || E007_N_EFF=stopped; return 0 ;;
+    unmeasured) E007_N_RATIO="${E007_N_RATIO} then unmeasured"; E007_N_EFF=unmeasured; return 0 ;;
+  esac
+  E007_N_RATIO="${E007_N_RATIO} then $(/usr/bin/awk -v r="$r2" 'BEGIN { printf "%.2f", r }')"
+  E007_N_EFF="$(/usr/bin/awk -v a="$r1" -v c="$r2" -v s="$side" 'BEGIN { printf "%.6f", ((s == "arm") == (a > c)) ? a : c }')"
+  [ "$E007_N_RX" = 0 ] || return 0
+  if /usr/bin/awk -v r="$r2" -v b="$b" 'BEGIN { exit !(r > b) }'; then E007_N_OVER=1; else E007_N_OK=1; fi
+}
+# e007_n_fold <arm|ctl> <arm label> <bound> — fold E007_N_EFF over <bound> into its bound's MEASURED values
+# (NB's own bound, or E007_N_BOUND): the largest for ratio arms (a stopped or unmeasured arm outranks any
+# ratio), the smallest for CTLs (an unmeasured CTL outranks any ratio, a stopped one ranks below every ratio).
+E007_NM_ARM_NB=""; E007_NM_CTL_NB=""; E007_NM_ARM_N=""; E007_NM_CTL_N=""
+e007_n_fold() {
+  local cur v
+  case "$2" in AC-E007-NB*) v="$1_NB" ;; *) v="$1_N" ;; esac
+  case "$v" in arm_NB) cur="$E007_NM_ARM_NB" ;; ctl_NB) cur="$E007_NM_CTL_NB" ;; arm_N) cur="$E007_NM_ARM_N" ;; *) cur="$E007_NM_CTL_N" ;; esac
+  cur="$(/usr/bin/awk -v cur="$cur" -v s="$1" -v e="$E007_N_EFF" -v b="$3" 'BEGIN {
+    if (e != "stopped" && e != "unmeasured") e = sprintf("%.6f", e / b)
+    if (cur == "") { print e; exit }
+    if (s == "arm") { k["stopped"] = 3; k["unmeasured"] = 2 } else { k["unmeasured"] = 3; k["stopped"] = 0 }
+    rc = (cur in k) ? k[cur] : 1; re = (e in k) ? k[e] : 1
+    if (re != rc) { print (re > rc) ? e : cur; exit }
+    if (rc != 1) { print cur; exit }
+    if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }')"
+  case "$v" in arm_NB) E007_NM_ARM_NB="$cur" ;; ctl_NB) E007_NM_CTL_NB="$cur" ;; arm_N) E007_NM_ARM_N="$cur" ;; *) E007_NM_CTL_N="$cur" ;; esac
+}
+e007_n_say() { case "$1" in "") /usr/bin/printf 'none' ;; stopped|unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
 # e007_n_cmd <bytes> <head> <unit> <tail> <file> — the head, as many whole units as fit, then the tail,
 # built by doubling.
 e007_n_cmd() {
@@ -3885,11 +3938,12 @@ e007_n_timed() {
     for loc in en_US.UTF-8 C; do
       E007_N_K=$(( E007_N_K + 1 ))
       e007_n_ratio "$E007_W_S" "$loc" 3 "${E007_N_R}/$3-${kb}.cmd" "${E007_N_R}/$3-${kb}.twin" "$b"
+      e007_n_fold arm "$2" "$b"
       if [ "$E007_N_OK" = 1 ]; then
         e007_d_pass "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed"
       else
-        e007_d_fail "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed — measured ratio ${E007_N_RATIO}, bound ${b}" \
-          "\"stopped\" is the watchdog ending a run at the budget; a ratio within the bound fails only on a refusal"
+        e007_d_fail "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed — measured CPU-time ratio ${E007_N_RATIO}, bound ${b}" \
+          "\"stopped\" is the watchdog ending a run at the budget; \"unmeasured\" is a run that read no CPU time; a ratio within the bound fails only on a refusal"
       fi
     done
   done
@@ -3898,11 +3952,12 @@ e007_n_timed() {
 # beyond <bound> (E007_N_BOUND when none is given) on the shape: the instrument sees the step's cost.
 e007_n_ctl() {
   local b="${7:-$E007_N_BOUND}"
-  e007_n_ratio "$2" "$5" 2 "${E007_N_R}/$3-$4.cmd" "${E007_N_R}/$3-$4.twin" "$b"
+  e007_n_ratio "$2" "$5" 2 "${E007_N_R}/$3-$4.cmd" "${E007_N_R}/$3-$4.twin" "$b" ctl
+  e007_n_fold ctl "$1" "$b"
   if [ "$E007_N_OVER" = 1 ]; then
     e007_d_pass "$1: the copy with $6 as before is beyond ${b} times its neutral twin on the $3 shape at $4 KB in $5 — the instrument sees its cost"
   else
-    e007_d_fail "$1: the copy with $6 as before is beyond the bound on the $3 shape (BROKEN PROBE) — measured ratio ${E007_N_RATIO}, bound ${b}" \
+    e007_d_fail "$1: the copy with $6 as before is beyond the bound on the $3 shape (BROKEN PROBE) — measured CPU-time ratio ${E007_N_RATIO}, bound ${b}" \
       "a copy within the bound cannot show the timed arms measure anything"
   fi
 }
@@ -4737,11 +4792,12 @@ e007_ng_timed() {
     for loc in en_US.UTF-8 C; do
       E007_N_K=$(( E007_N_K + 1 ))
       e007_n_ratio "$E007_W_S" "$loc" 3 "${E007_N_R}/$3-${kb}.cmd" "${E007_N_R}/$3-${kb}.twin"
+      e007_n_fold arm "$2" "$E007_N_BOUND"
       if [ "$E007_N_OK" = 1 ]; then
         e007_d_pass "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${E007_N_BOUND} times its neutral twin, inside the budget, and both are allowed"
       else
-        e007_d_fail "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${E007_N_BOUND} times its neutral twin, inside the budget, and both are allowed — measured ratio ${E007_N_RATIO}, bound ${E007_N_BOUND}" \
-          "\"stopped\" is the watchdog ending a run at the budget; a ratio within the bound fails only on a refusal"
+        e007_d_fail "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${E007_N_BOUND} times its neutral twin, inside the budget, and both are allowed — measured CPU-time ratio ${E007_N_RATIO}, bound ${E007_N_BOUND}" \
+          "\"stopped\" is the watchdog ending a run at the budget; \"unmeasured\" is a run that read no CPU time; a ratio within the bound fails only on a refusal"
       fi
     done
   done
@@ -4749,6 +4805,9 @@ e007_ng_timed() {
 e007_ng_timed "a brace group whose words share a long prefix" "AC-E007-NG" bracepre pre
 e007_ng_timed "a brace group whose words share a long suffix" "AC-E007-NG" bracesuf post
 e007_n_ctl "AC-E007-NG-CTL" "$E007_NG_NB" bracepre 10 en_US.UTF-8 "the brace step without its bound"
+# The AC-E007-N* blocks' readings, one line per bound: each over its own bound, ratios only.
+/usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_CTL_NB")"
+/usr/bin/printf 'MEASURED: AC-E007-N: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_N")" "$(e007_n_say "$E007_NM_CTL_N")"
 
 # ---- AC-CPH-E* (#8314, DT pass 7): the hook clears the canonicalizer's long shapes inside the budget ----
 #

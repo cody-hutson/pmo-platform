@@ -28,7 +28,8 @@ for failures that are each fixed under their own work item, never a permanent ex
 and the job becomes a required check once the list holds no rows.
 
 Lines the runner forwards as `RESIDUAL` are reported as not evaluated on this runner. They
-never count as a pass.
+never count as a pass. A `RESIDUAL` line may also carry a measured margin, such as a
+watchdog ratio a passing control kept; it is reported the same way and is not a verdict.
 """
 import argparse
 import os

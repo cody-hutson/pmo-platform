@@ -2033,9 +2033,20 @@ case "${TRSC_BASE##*/}" in rmt-cph.*) /bin/rm -rf "$TRSC_BASE" ;; esac
 # command word and on a separator-dense command at 10, 20, 40 and 80 KB in en_US.UTF-8 and C, each
 # inside the budget and allowed. R-U and R-C time the hook against the canonicalizer's default
 # view alone on the 80 KB long word, the least of three interleaved runs of each: the hook costs at
-# most CPV_BOUND times the one run. CTL is the instrument's sensitivity: the copy with the second
-# run exceeds the bound on the same command in UTF-8.
+# most CPV_BOUND times the one run. CTL is the instrument's sensitivity: a copy with CPV_CTL_RUNS
+# more runs exceeds the bound on the same command in UTF-8.
+#   The cost read is CPU time, the unit HDATA-COST below uses and for the reason its note gives: user
+#   and system time of the run and of every process it waits for, from getrusage(RUSAGE_CHILDREN).
+#   Only the watchdog reads the wall clock. A reading on an arm's failing side is taken once more —
+#   over the bound for R, within it for CTL — and the failing verdict holds only when both readings
+#   are on that side; a run the watchdog stopped is final and counts as over; a side that read no CPU
+#   time is "unmeasured" and fails either way. A green run takes one reading per arm.
+#   What the unit cannot see: a change that adds wall time and no CPU (a sleep, a lock wait, a
+#   blocking read) passes R. The budget arms T1 to T16, which stay on the wall clock, are the backstop.
+#   One MEASURED line per run carries the largest reading R took and the smallest CTL took, each over
+#   the bound, so a green run that needed a second reading shows it.
 CPV_BOUND="${CPV_BOUND:-1.75}"
+CPV_CTL_RUNS="${CPV_CTL_RUNS:-1}"   # extra canonicalizer runs in CTL's copy
 CPV_LIMIT="${CPV_LIMIT_S:-60}"   # seconds a timed run may take before the watchdog stops it
 CPV_BASE="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/rmt-cpv.XXXXXX" 2>/dev/null)" || CPV_BASE=""
 CPV_ONE='COMMAND_CMDPOS="$("$PRINTF" '"'%s'"' "$COMMAND" | /usr/bin/awk -f "$CMDPOS_AWK" 2>/dev/null || "$PRINTF" '"'%s'"' "$COMMAND")"
@@ -2055,8 +2066,8 @@ fi
 if [ -z "$CPV_BASE" ]; then
   /usr/bin/printf 'FAIL: AC-CPV the arms could not create a sandbox, so they did not run\n'; FAIL=$((FAIL + 1))
 else
-  /bin/mkdir -p "${CPV_BASE}/one/lib" "${CPV_BASE}/two/lib"
-  for cpv_d in one two; do
+  /bin/mkdir -p "${CPV_BASE}/one/lib" "${CPV_BASE}/two/lib" "${CPV_BASE}/ctl/lib"
+  for cpv_d in one two ctl; do
     /bin/cp "${HOOK_DIR}/lib/"*.sh "${CPV_BASE}/${cpv_d}/lib/" 2>/dev/null || true
     /bin/cp "${HOOK_DIR}/lib/command-position.awk" "${CPV_BASE}/${cpv_d}/lib/"
   done
@@ -2068,6 +2079,17 @@ else
      && /bin/bash -n "${CPV_BASE}/two/block-rm-prefer-trash.sh" 2>/dev/null \
      && ! /usr/bin/cmp -s "$HOOK" "${CPV_BASE}/two/block-rm-prefer-trash.sh"; then
     cpv_live=1
+  fi
+  # CTL's copy: the same splice with CPV_CTL_RUNS identical runs after the first.
+  cpv_ctl_t="$CPV_ONE"; cpv_i=0
+  while [ "$cpv_i" -lt "$CPV_CTL_RUNS" ] 2>/dev/null; do cpv_ctl_t="${cpv_ctl_t}${CPV_ONE}"; cpv_i=$((cpv_i + 1)); done
+  cpv_ctl_live=0
+  if [ "$CPV_CTL_RUNS" -ge 1 ] 2>/dev/null && F="$CPV_ONE" T="$cpv_ctl_t" LC_ALL=C /usr/bin/awk 'BEGIN { f = ENVIRON["F"]; t = ENVIRON["T"] } { s = s $0 "\n" }
+       END { i = index(s, f); if (i == 0 || index(substr(s, i + 1), f) > 0) exit 1
+             printf "%s", substr(s, 1, i - 1) t substr(s, i + length(f)) }' "$HOOK" > "${CPV_BASE}/ctl/block-rm-prefer-trash.sh" \
+     && /bin/bash -n "${CPV_BASE}/ctl/block-rm-prefer-trash.sh" 2>/dev/null \
+     && ! /usr/bin/cmp -s "$HOOK" "${CPV_BASE}/ctl/block-rm-prefer-trash.sh"; then
+    cpv_ctl_live=1
   fi
   # EQ — the same exit code and message through both copies.
   cpv_why=""; cpv_k=0
@@ -2134,16 +2156,20 @@ CPV_EOF
     done
   done
   # R and CTL — the hook against one run of the canonicalizer's default view, on the 80 KB long word.
-  CPV_PY='import json, os, signal, subprocess, sys, threading, time
+  CPV_PY='import json, os, resource, signal, subprocess, sys, threading
 hook, awk, loc, reps, limit, cmdf = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), float(sys.argv[5]), sys.argv[6]
 cmd = open(cmdf, "rb").read().decode("utf-8", "surrogateescape")
 pay = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": os.environ.get("HOME", "/") + "/Claude/.claude/worktrees/planning"}).encode()
 env = dict(os.environ, LC_ALL=loc)
+def cpu():
+    r = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return r.ru_utime + r.ru_stime
 def one(argv, stdin):
-    # A blocking wait reads the run exactly; a wait with a timeout polls at steps that grow to
-    # a twentieth of a second. The watchdog is a timer instead.
+    # CPU seconds of the run and of every process it waits for, read before it starts and after the
+    # blocking wait reaps it; one run at a time, so the difference is this run alone. The watchdog is
+    # the one wall-clock reading: a timer that stops the run and its process group at the limit.
     stopped = []
-    t0 = time.time()
+    t0 = cpu()
     p = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     def stop():
         stopped.append(1)
@@ -2159,36 +2185,77 @@ def one(argv, stdin):
         pass
     p.wait()
     dog.cancel()
-    return None if stopped else time.time() - t0
+    return None if stopped else cpu() - t0
 h, c = [], []
 for _ in range(reps):
     h.append(one(["/bin/bash", hook], pay)); c.append(one(["/usr/bin/awk", "-f", awk, cmdf], b""))
-print("-1 -1" if None in h or None in c else "%.3f %.3f" % (min(h), min(c)))'
-  cpv_ratio() { # <hook> <locale> -> CPV_H, CPV_C (seconds; -1 when stopped) and CPV_OK
-    local out
+print("-1 -1" if None in h or None in c else "%.6f %.6f" % (min(h), min(c)))'
+  # cpv_reading <hook> <locale> -> CPV_R: one reading, the hook's CPU time over the one run's, or
+  #   "stopped" (the watchdog ended a run) or "unmeasured" (a side read no CPU time).
+  cpv_reading() {
+    local out h c
     out="$(/usr/bin/python3 -c "$CPV_PY" "$1" "${HOOK_DIR}/lib/command-position.awk" "$2" 3 "$CPV_LIMIT" "${CPV_BASE}/word-80.cmd" 2>/dev/null)" || out="-1 -1"
-    CPV_H="${out% *}"; CPV_C="${out#* }"
-    CPV_OK=0; CPV_RATIO=stopped
-    [ "$CPV_H" = -1 ] || CPV_RATIO="$(/usr/bin/awk -v h="$CPV_H" -v c="$CPV_C" 'BEGIN { printf "%.2f", (c > 0 ? h / c : 0) }')"
-    if [ "$CPV_H" != -1 ] && /usr/bin/awk -v h="$CPV_H" -v c="$CPV_C" -v b="$CPV_BOUND" 'BEGIN { exit !(c > 0 && h <= b * c) }'; then CPV_OK=1; fi
+    h="${out% *}"; c="${out#* }"
+    if [ "$h" = -1 ]; then CPV_R=stopped
+    elif /usr/bin/awk -v h="$h" -v c="$c" 'BEGIN { exit !(h > 0 && c > 0) }'; then CPV_R="$(/usr/bin/awk -v h="$h" -v c="$c" 'BEGIN { printf "%.6f", h / c }')"
+    else CPV_R=unmeasured; fi
   }
+  # cpv_verdict <arm|ctl> <hook> <locale> — the reading rule above. Sets CPV_OK (within the bound),
+  #   CPV_OVER (over it), CPV_RATIO (each reading at two places, or a word) and CPV_EFF (the worse reading
+  #   taken, for MEASURED: the greater of two for an arm, the lesser for a control).
+  cpv_verdict() {
+    local r1 r2
+    CPV_OK=0; CPV_OVER=0
+    cpv_reading "$2" "$3"; r1="$CPV_R"
+    case "$r1" in stopped) CPV_OVER=1; CPV_RATIO=stopped; CPV_EFF=stopped; return 0 ;; unmeasured) CPV_RATIO=unmeasured; CPV_EFF=unmeasured; return 0 ;; esac
+    CPV_RATIO="$(/usr/bin/awk -v r="$r1" 'BEGIN { printf "%.2f", r }')"; CPV_EFF="$r1"
+    if /usr/bin/awk -v r="$r1" -v b="$CPV_BOUND" 'BEGIN { exit !(r > b) }'; then
+      if [ "$1" = ctl ]; then CPV_OVER=1; return 0; fi
+    elif [ "$1" = arm ]; then CPV_OK=1; return 0; fi
+    cpv_reading "$2" "$3"; r2="$CPV_R"
+    case "$r2" in
+      stopped) CPV_RATIO="${CPV_RATIO} then stopped"; CPV_OVER=1; [ "$1" = ctl ] || CPV_EFF=stopped; return 0 ;;
+      unmeasured) CPV_RATIO="${CPV_RATIO} then unmeasured"; CPV_EFF=unmeasured; return 0 ;;
+    esac
+    CPV_RATIO="${CPV_RATIO} then $(/usr/bin/awk -v r="$r2" 'BEGIN { printf "%.2f", r }')"
+    if /usr/bin/awk -v r="$r2" -v b="$CPV_BOUND" 'BEGIN { exit !(r > b) }'; then CPV_OVER=1; else CPV_OK=1; fi
+    CPV_EFF="$(/usr/bin/awk -v a="$r1" -v c="$r2" -v s="$1" 'BEGIN { printf "%.6f", ((s == "arm") == (a > c)) ? a : c }')"
+  }
+  # cpv_fold <running> <arm|ctl> <reading> -> the running value with this reading over the bound folded
+  #   in: the largest for arms (a stopped or unmeasured arm outranks any ratio), the smallest for
+  #   controls (an unmeasured control outranks any ratio, a stopped one ranks below every ratio).
+  cpv_fold() {
+    /usr/bin/awk -v cur="$1" -v s="$2" -v e="$3" -v b="$CPV_BOUND" 'BEGIN {
+      if (e != "stopped" && e != "unmeasured") e = sprintf("%.6f", e / b)
+      if (cur == "") { print e; exit }
+      if (s == "arm") { k["stopped"] = 3; k["unmeasured"] = 2 } else { k["unmeasured"] = 3; k["stopped"] = 0 }
+      rc = (cur in k) ? k[cur] : 1; re = (e in k) ? k[e] : 1
+      if (re != rc) { print (re > rc) ? e : cur; exit }
+      if (rc != 1) { print cur; exit }
+      if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }'
+  }
+  cpv_say() { case "$1" in "") /usr/bin/printf 'none' ;; stopped|unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
+  cpv_m_arm=""; cpv_m_ctl=""
   for cpv_loc in en_US.UTF-8 C; do
-    cpv_ratio "$HOOK" "$cpv_loc"
+    cpv_verdict arm "$HOOK" "$cpv_loc"
+    cpv_m_arm="$(cpv_fold "$cpv_m_arm" arm "$CPV_EFF")"
     cpv_tag="U"; [ "$cpv_loc" = C ] && cpv_tag="C"
     if [ "$CPV_OK" = 1 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-CPV-R-${cpv_tag}: on the 80 KB long word in ${cpv_loc} the hook costs within ${CPV_BOUND} times one run of the canonicalizer"; PASS=$((PASS + 1))
     else
-      /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-R-${cpv_tag}: on the 80 KB long word in ${cpv_loc} the hook costs at most ${CPV_BOUND} times one run of the canonicalizer — measured ratio ${CPV_RATIO}, bound ${CPV_BOUND}" \
-        "\"stopped\" is the watchdog ending a run"; FAIL=$((FAIL + 1))
+      /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-R-${cpv_tag}: on the 80 KB long word in ${cpv_loc} the hook costs at most ${CPV_BOUND} times one run of the canonicalizer — measured CPU-time ratio ${CPV_RATIO}, bound ${CPV_BOUND}" \
+        "\"stopped\" is the watchdog ending a run; \"unmeasured\" is a run that read no CPU time; a second reading is taken only when the first is over"; FAIL=$((FAIL + 1))
     fi
   done
-  cpv_ratio "${CPV_BASE}/two/block-rm-prefer-trash.sh" en_US.UTF-8
-  if [ "$cpv_live" = 1 ] && [ "$CPV_H" != -1 ] && [ "$CPV_OK" = 0 ]; then
-    /usr/bin/printf 'PASS: %s\n' "AC-CPV-CTL: the copy with a second run costs beyond ${CPV_BOUND} times one run of the canonicalizer on the 80 KB long word in UTF-8 — the instrument sees the second run"; PASS=$((PASS + 1))
+  cpv_verdict ctl "${CPV_BASE}/ctl/block-rm-prefer-trash.sh" en_US.UTF-8
+  cpv_m_ctl="$(cpv_fold "$cpv_m_ctl" ctl "$CPV_EFF")"
+  if [ "$cpv_ctl_live" = 1 ] && [ "$CPV_OVER" = 1 ]; then
+    /usr/bin/printf 'PASS: %s\n' "AC-CPV-CTL: the copy with ${CPV_CTL_RUNS} more run(s) costs beyond ${CPV_BOUND} times one run of the canonicalizer on the 80 KB long word in UTF-8 — the instrument sees ${CPV_CTL_RUNS} more run(s)"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-CTL: the copy with two runs exceeds the bound (BROKEN PROBE) — measured ratio ${CPV_RATIO}, bound ${CPV_BOUND}" \
-      "copy live=${cpv_live}"; FAIL=$((FAIL + 1))
+    /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-CTL: the copy with ${CPV_CTL_RUNS} more run(s) exceeds the bound (BROKEN PROBE) — measured CPU-time ratio ${CPV_RATIO}, bound ${CPV_BOUND}" \
+      "copy live=${cpv_ctl_live}"; FAIL=$((FAIL + 1))
   fi
+  /usr/bin/printf 'MEASURED: AC-CPV-R: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpv_say "$cpv_m_arm")" "$(cpv_say "$cpv_m_ctl")"
   case "${CPV_BASE##*/}" in rmt-cpv.*) /bin/rm -rf "$CPV_BASE" ;; esac
 fi
 
