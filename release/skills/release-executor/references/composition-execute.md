@@ -16,7 +16,7 @@ The proposal folder lives in the main checkout's analysis workspace, and Mode H 
 
 ## Step 1 — reading `check`
 
-`check` exits 0 with `decision: GO`, 1 with `decision: HALT` and the reasons in `halts`, or 2 when the proposal cannot be read, `gh` or the repository cannot be resolved, or a tracker read fails. Anything but GO stops the run; nothing has been written. Beyond the § Approved input conditions, `check` halts when a draft label neither exists nor is created by a Membership label row, when a draft carries a label the proposal creates and no label row for that label names the draft, and when the proposal files nothing and links nothing.
+`check` exits 0 with `decision: GO`, 1 with `decision: HALT` and the reasons in `halts`, or 2 when the proposal cannot be read, `gh` or the repository cannot be resolved, or a tracker read fails. Anything but GO stops the run; nothing has been written. Beyond the § Approved input conditions, `check` halts when a draft label neither exists nor is created by a Membership label row, when a draft carries a label the proposal creates and no label row for that label names the draft, when the label rows that create one label state different colours, and when the proposal files nothing and links nothing.
 
 For each Membership row, `check` prints `class` and `sub_issue_id`. The class is the member's prior state, and it decides step 4's call. `sub_issue_id` is the member's REST `id`, not its issue number; it is null for a draft, which has no id until step 3 files it.
 
@@ -26,7 +26,7 @@ File the drafts in Drafts-table order, one create per draft. A create that fails
 
 ## Step 4 — the call for each class
 
-First, for each label the snapshot records as absent (`labels.<name>.exists: false` in `evidence/snapshot.json`), confirm it is still absent — a resumed run may already have created it — with `gh label list --repo "<repo>" --search "<label>" --json name`, matching the name exactly. Create each one still absent once, deliberately: `gh label create "<label>" --repo "<repo>" --color <colour> --description "<one line naming the grouping>"`, with the row's approved `colour`. An existing label is never recoloured. Then make one call per Membership row:
+First, for each label the snapshot records as absent (`labels.<name>.exists: false` in `evidence/snapshot.json`), confirm it is still absent — a resumed run may already have created it — with `gh label list --repo "<repo>" --search "<label>" --json name`, matching the name exactly. Create each one still absent once, deliberately: `gh label create "<label>" --repo "<repo>" --color <colour> --description "<one line naming the grouping>"`, with the approved `colour` that every label row for it states (step 1 halts when they differ). An existing label is never recoloured. Then make one call per Membership row:
 
 | Class | Native row | Label row |
 |---|---|---|

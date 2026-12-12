@@ -1142,7 +1142,7 @@ structural conformance and content quality.
 - **Signature (observable signal):** Mode H step 4 runs `gh issue edit --add-label` with a label that does not exist yet, or a label appears with the host's default colour and no description.
 - **Conditional:** do NOT apply a grouping label before it exists, because the label taxonomy names applying an unknown name as the ungoverned path, and ADR-233 D3 requires deliberate creation with a colour.
 - **Root cause:** [systemic: creating and applying a label are one CLI motion apart] → [proximal: the proposal names the label, so it reads as existing] → [observable: a label created at its first application, with a default colour].
-- **Mitigation:** Step 1 validates the namespace against `REGISTERED_NAMESPACES` and the approved `colour` as 6-digit hex. Step 4 checks existence first; a missing label is created with `gh label create` using that colour and a description, then applied. `verify` asserts the created label's colour; an existing label is never recoloured.
+- **Mitigation:** Step 1 validates the namespace against `REGISTERED_NAMESPACES` and the approved `colour` as 6-digit hex, and halts when the label rows that create one label state different colours. Step 4 checks existence first; a missing label is created with `gh label create` using that colour and a description, then applied. `verify` asserts the created label's colour; an existing label is never recoloured.
 - **Principal response vs. junior response:** Principal creates the label as a decision. Junior lets the first application create it.
 
 ### Card filed without the labels its readers select on — OUT
