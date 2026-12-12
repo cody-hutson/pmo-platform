@@ -39,7 +39,9 @@ composition mode writes; its schema and this parse contract must agree):
       target     native: a Drafts `file` value or an existing issue number (the parent)
                  label:  the grouping label's full name
       re-home    yes | no (blank means no)
-      colour     six hex digits, no leading hash, on a label row; blank or a dash otherwise
+      colour     six hex digits, no leading hash, on a label row; blank or a dash otherwise.
+                 Every label row for a label that does not exist states the same colour
+                 (letter case aside), since the label is created once, in that colour
     Backticks around a cell value are ignored, and a number may carry a leading hash.
   DIR/issue-drafts/*.md      the literal draft bodies
   DIR/evidence/              written by this tool only: snapshot.json, filed.json, verdict.json
@@ -553,6 +555,17 @@ def cmd_check(prop: Proposal, host, namespaces: Sequence[str], resume: bool, out
                          for m in prop.members):
                 halts.append("draft %s label %r is created by this proposal and no Membership row"
                              " for it names this draft" % (d["file"], lb))
+    # A created label is created once, in one colour, and verify asserts the colour of every
+    # label row for it, so the rows that create one label must state one colour. A label that
+    # exists keeps the host's colour, which verify reads from the snapshot instead.
+    stated: Dict[str, Dict[str, str]] = {}
+    for m in prop.members:
+        if m["mechanism"] == "label" and HEX6.fullmatch(m["colour"]):
+            stated.setdefault(m["target"], {}).setdefault(m["colour"].lower(), m["colour"])
+    for lb, colours in sorted(stated.items()):
+        if len(colours) > 1 and host.label(repo or current, lb) is None:
+            halts.append("label %r is created by this proposal and its Membership label rows state"
+                         " different colours: %s" % (lb, ", ".join(repr(colours[k]) for k in sorted(colours))))
     def member_rows(resolved: Optional[Dict]) -> List[Dict]:
         rows = []
         for m in prop.members:
