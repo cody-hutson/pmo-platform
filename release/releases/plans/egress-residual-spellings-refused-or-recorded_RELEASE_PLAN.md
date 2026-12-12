@@ -22,6 +22,13 @@ reversibility: MODERATE / Confidence HIGH — one card on one branch, one pull r
 | DEV-2 | 4 | The milestone reached Stage 4 without its four Stage-3 outputs; they were added to the milestone description under a `[BUNDLE AMENDMENT]` entry after the plan gate (action item AI-001). | Operator, plan approval |
 | DEV-3 | 5 | Root cause (b) was split from #8650 to a new card, #9625 (`size:M`), at the size gate. It carries #8650's former first criterion and is ordered first on the same branch and PR. #8650's body was edited to its two remaining criteria. | Operator, the conditional split pre-approved at the Stage 4 plan gate |
 | DEV-4 | 5 | A card was added, #9630 (`size:M`), for the open class the adversarial review found: a write whose command name or subcommand is built from a variable at run time. It is built on the same branch and PR, after #9625 and after #8650's brace steps. Its residual, R-CD-NOTEXT, goes to Stage 9 GO. | Operator, Collective Review scope lock, option (B) |
+| DEV-5 | 6 | R-CD-NOTEXT is held by the run-time determination's own decline: a pair of words that both keep no literal text once their expansions are wildcards is not read as the verb and its subcommand, wherever the command reaches the walk. Built first without it, the determination recorded read-shaped lines of the repository's own tooling. The decline is narrower than the design's wording (a word that keeps any literal text is read), which is the strict direction. | Stage 6, minor adjustment (B3); the residual itself goes to Stage 9 GO |
+| DEV-6 | 6 | A residual the design did not name, R-BRACE-PAST-OPERAND: a method flag spelled inside an operand brace group whose shared prefix or suffix puts the group past the single-group bound is left as written and allowed, as decision 5 of ADR-249 leaves every such group. It is pinned by a limit arm and declared in the fragment and the ADR. | Raised to the hub for Stage 9 GO, with a successor card if accepted |
+| DEV-7 | 6 | #9630's precision criterion: one read-shaped line of the repository's own tooling moves from allowed to recorded. Its command word is a variable and its one quoted operand opens with an expansion, so #9625's declared quoting limit records it, exactly as its plain twin is recorded; the design reads operands behind a run-time verb as written. It is the only read that moves in the real-world sample, with the fast path as shipped and with it admitting every line; the look-ahead site moves none. | Raised to the hub for Stage 9 GO |
+| DEV-8 | 6 | The attached-group rewrite is stated in the fragment's cost paragraph as one of the scanner's tool passes, with its character-loop twin, rather than as a sixth no-fork step as the cascade sweep proposed; it forks one tool, and its equality arm pins it with the passes. The "five steps" sentences stay true and are preserved. | Stage 6, minor adjustment (B3) |
+| DEV-9 | 6 | Two equality arms the design did not list are regenerated with the brace step. `AC-E007-NB-EQ` put back the brace step as it was before its linear rewrite, which declined the sub-forms this release expands, so byte equality could not hold. Its EQ copy now puts back the escape step and the splice only, the splice carrying this release's rule for a group that leaves no word, and `AC-E007-NG-EQ` holds the brace step to the code before wherever that code expanded; its CTL copy is unchanged. `AC-E007-NG-EQ`'s shell oracle now skips a word that ends in an unpaired backslash, because bash's reading of such a word depends on what follows it. | Stage 6, minor adjustment (B3) |
+| DEV-10 | 6 | Two arms that predate #9630 are re-pointed because the run-time determination now reaches what they assumed nothing reached. `AC-E007-SP-A1`'s sensitivity copy takes out ANSI-C decoding and the determination together: without decoding, the undecoded verb reaches the determination as a whole-word variable, which it reads as the verb, in the strict direction, and a new arm holds that overlap. `AC-E007-K7-RUNS-NOGROUP`'s sixty words now each stand beside a plain word: standing together they also pass the determination's own bound, past which a pair behind a prefix word is read as the verb and its subcommand. That over-reading was declared for the head of a segment; it is now stated for a prefix word too, in the fragment and in ADR-249's declared movements, and pinned by a new arm with its bound-removed pair. | Stage 6, minor adjustment (B3) |
+| DEV-11 | 6 | R-CD-NOTEXT's decline holds only within the run-time determination's per-invocation bound. In one command the fast path admits, once the determination has spent its bound, a later line that opens with two whole-word variables is read as the client and its subcommand, so an expansion-led operand there is recorded as a possible write, and refused once the phase advances. Within the bound every such line is declined. The real-world sample ran one line per invocation, so it cannot reach the bound and does not measure this cost. `AC-E007-CD-RUNS-DECLINE` pins it, with its edge and its bound-removed pair, and the fragment and ADR-249 state it. | Raised to the hub for Stage 9 GO |
 
 ## Approved Stage 4 plan (verbatim)
 
@@ -735,3 +742,45 @@ Model: `opus`, resolved from `platform-config.toml [spoke_runtime].default_spoke
 CIAC lint (G4-06), run on this body: `declared=0 parsed=0 clean=0 declared-deferral=0 flagged=0`, exit 0. Control: the same lint on the previous release plan for this hook reads `declared=4 parsed=4`, so the reader is live.
 
 Post-push mergeability: n/a (no push at Stage 4)
+
+## Change Description
+
+### Outcome
+
+BLOCK-EGRESS-007 now reads every spelling of a `gh api` write that ADR-234 left unrecorded the way the shell resolves it, so each reaches the rung its plain spelling reads: refused at the head of a segment, recorded behind a prefix command. A call whose method or operands arrive only at run time is recorded under a fifth cause, `method-undeterminable`, and a command word or subcommand built from a parameter expansion is read as what it could be. ADR-249 records the decision and partially supersedes ADR-234.
+
+### Issues resolved
+
+| # | Outcome (one line) | Status |
+|---|---|---|
+| #9625 | A call whose method or operands the hook cannot see is recorded as a possible write, never allowed with no record and never refused on day one | DONE |
+| #8650 | Every residual spelling ADR-234 declared — patterns, zsh's equals and attached-group forms, every brace form, escapes, attached redirections, continued option runs, over-cap respellings, respelled method values — reaches its plain twin's rung; one operand brace form past the bound stays open as residual R-BRACE-PAST-OPERAND | PARTIAL |
+| #9630 | A command word or subcommand that carries a parameter expansion is read at the head, at the subcommand and behind a prefix; R-CD-NOTEXT stays open; one read of the repository's own tooling moves to recorded, as its plain twin is | PARTIAL |
+
+### Key decisions
+
+- **D-ReleaseClass:** `novel` — the rule gains new readings and a new cause.
+- **D-C Branch Topology / D-Concurrency Posture:** SINGLE, P0 — three cards on one branch and one PR, built in order.
+- **D-Crisp:** (A) — #8650's criteria were refined on the card before Stage 5.
+- **D-HookDeploy:** (A) — the merged hook is propagated at Stage 12 and verified by SHA-256 against its source.
+- **Collective Review, CD-1:** (B) — the whole run-time class built as #9630; its residual R-CD-NOTEXT goes to Stage 9 GO.
+- **ZG-a:** built — the gate's paren and bar alternative, measured at 0.14 percentage points of the verb-free documentation lines against the 1-point fallback threshold.
+- **W4c:** inverted — the look-ahead's run-time determination reaches a variable command word behind a prefix command's option run, and no read-shaped real-world line or near control moves for it.
+
+### Reversibility
+
+**MODERATE — MEDIUM confidence.** `git revert` of the release merge restores ADR-234's readings, effective on an instance once the hook bundle is republished; records already written under `method-undeterminable` keep their shape, and each locator, gate alternative and the decline sit on their own marked line.
+
+### Downstream impact
+
+- The egress graduation card must read the `method-undeterminable` population before the phase advances past `shadow`: two read shapes are recorded as possible writes (a quoted single operand that opens with an expansion, and a list-builder call whose appended operands are only a path).
+- Stage 9 GO decides four items: R-CD-NOTEXT, R-BRACE-PAST-OPERAND, the one moved real-world read (DEV-5 to DEV-7), and where R-CD-NOTEXT's decline ends at the determination's bound (DEV-11).
+- R-K8-LINUX: the brace step's ratio arm and the transport arm are not gated on the Linux job; the Linux cost-ratio card is their successor.
+- The deployed hook changes only at Stage 12 propagation (D-HookDeploy (A)).
+
+### Cross-references
+
+- Release plan: this file, top section.
+- Milestone: `egress-residual-spellings-refused-or-recorded`.
+- Decision record: `core/ADRs/ADR-249-egress-residual-spellings-refused-or-recorded.md`; the rule's readiness fragment: `core/rules/bypass-mode-readiness/block-egress.md`.
+- User-facing release notes: authored at Stage 13 Close per `release/references/standards/release-notes-standard.md`, at the path the Stage-12 version claim binds.
