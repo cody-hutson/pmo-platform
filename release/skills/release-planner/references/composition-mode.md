@@ -74,7 +74,7 @@ Columns are found by header name, in any order. A table with a header and no row
 | `mechanism` | `native` (a parent link) when a grouping kind resolved; `label` (a grouping label) on the no-kind path |
 | `target` | `native`: the parent, a Drafts `file` value or an existing issue number. `label`: the grouping label's full name, in a namespace the label taxonomy registers |
 | `re-home` | `yes` or `no`; blank reads as `no`. Only `yes` lets Mode H move a member that already has another parent or another label in the namespace; otherwise that member goes to the disposition queue |
-| `colour` | on a label row, six hex digits with no leading `#`: the approved colour when the proposal creates the label, or the label's current colour when it exists (Mode H never recolours a label). `-` on a native row |
+| `colour` | on a label row, six hex digits with no leading `#`: the approved colour when the proposal creates the label, the same on every label row for that label (Mode H creates it once, and step 1 halts when its rows differ), or the label's current colour when it exists (Mode H never recolours a label). `-` on a native row |
 
 Mode E proposes the [label taxonomy](../../../../core/specs/label-taxonomy.md) row's colour where the row names one, and asks the operator where the row says per-label. Backticks around a cell are ignored.
 
