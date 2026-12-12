@@ -1255,6 +1255,45 @@ def arm_restore_plan(root):
     assert rc == 0 and out == "", out
 
 
+def _carrying(draft: str, label: str) -> List[Tuple[str, str, List[str], bytes]]:
+    """_drafts(), with one more label on one draft."""
+    return [(f, t, labels + [label] if f == draft else labels, body) for f, t, labels, body in _drafts()]
+
+
+def arm_created_label_not_member(root):
+    # The grouping card's draft carries the label this proposal creates, but the only label
+    # row names member 13. Step 3 withholds the label and step 4 applies it to 13 alone, so
+    # the read-back would fail after filing: check halts before any write.
+    folder = _write_proposal(root, drafts=_carrying("issue-drafts/001-group.md", GROUP_LABEL))
+    rc, out, _ = _run(["check", "--proposal", folder, "--fixture", _fixture(root, "pre", _pre())])
+    want = ["draft issue-drafts/001-group.md label %r is created by this proposal and no "
+            "Membership row for it names this draft" % GROUP_LABEL]
+    assert rc == 1 and json.loads(out)["halts"] == want, out
+
+
+def arm_created_label_member(root):
+    # The same created label on a draft that a label row names: check goes on, and the
+    # read-back passes with the label applied by step 4.
+    folder = _write_proposal(root, drafts=_carrying("issue-drafts/002-member.md", GROUP_LABEL),
+                             members=LABEL_MEMBERS)
+    _executed(root, folder)
+    post = _post(**{"102__labels": ["lbl-a", GROUP_LABEL]})
+    rc, _, err = _run(["verify", "--proposal", folder, "--fixture", _fixture(root, "post", post)])
+    assert rc == 0, (err, _verdict(folder))
+
+
+def arm_existing_label_not_member(root):
+    # A label that exists before the run is filed at create, so a draft may carry it with no
+    # label row of its own, even when another member's row targets it.
+    folder = _write_proposal(root, drafts=_carrying("issue-drafts/001-group.md", GROUP_LABEL))
+    before = _pre()
+    before["labels"][GROUP_LABEL] = {"color": "a1b2c3"}
+    _executed(root, folder, before)
+    post = _post(**{"101__labels": ["lbl-a", "lbl-b", GROUP_LABEL]})
+    rc, _, err = _run(["verify", "--proposal", folder, "--fixture", _fixture(root, "post", post)])
+    assert rc == 0, (err, _verdict(folder))
+
+
 ARMS = [("load-contracts", arm_load_contracts), ("labels-asserted", arm_labels_asserted),
         ("labels-missing", arm_labels_missing), ("non-epic-kind", arm_non_epic_kind),
         ("rehome-unflagged-queued", arm_rehome_unflagged_queued), ("rehome-flagged", arm_rehome_flagged),
@@ -1263,7 +1302,10 @@ ARMS = [("load-contracts", arm_load_contracts), ("labels-asserted", arm_labels_a
         ("snapshot-write-once", arm_snapshot_write_once), ("hash-bound", arm_hash_bound),
         ("hash-edited-draft", arm_hash_edited_draft), ("hash-edited-table", arm_hash_edited_table),
         ("repo-mismatch", arm_repo_mismatch), ("colour-asserted", arm_colour_asserted),
-        ("retry-then-pass", arm_retry_then_pass), ("restore-plan", arm_restore_plan)]
+        ("retry-then-pass", arm_retry_then_pass), ("restore-plan", arm_restore_plan),
+        ("created-label-not-member", arm_created_label_not_member),
+        ("created-label-member", arm_created_label_member),
+        ("existing-label-not-member", arm_existing_label_not_member)]
 
 
 def self_test() -> int:
