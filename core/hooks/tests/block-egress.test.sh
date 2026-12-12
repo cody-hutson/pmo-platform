@@ -1952,7 +1952,9 @@ else
 fi
 
 E007_V_R="${E007_V_BASE}/v7d"
-e007_v_mutate "$E007_V_R" 's|"\$(egress_007_unparseable_features "\$COMMAND")"|"not-json"|'
+# The sed is anchored at the line's end: the over-cap line repeats the call before its marker comment, and
+# this copy changes the first site alone.
+e007_v_mutate "$E007_V_R" 's|"\$(egress_007_unparseable_features "\$COMMAND")"$|"not-json"|'
 e007_v_guard "AC-E007-V7d-guard: the invalid-features copy differs in one line, parses, and still enforces -001" "${E007_V_R}/mut.sh" "$E007_V_R" enforce
 /usr/bin/printf 'PREDICT: AC-E007-V7d — features that are not JSON: the deny stands; the record keeps hook_build and drops features\n'
 for _v_mode in enforce warn; do
@@ -2354,6 +2356,7 @@ E007_W_X_LOWCAP='s|^readonly EGRESS_007_PARSE_CAP=1048576$|readonly EGRESS_007_P
 E007_W_X_NOSHORT='/  # respell: short-flags$/d'
 E007_W_X_NOQOPS='/  # respell: quoted-ops$/d'
 E007_W_X_KEEPSTART='/  # respell: keep-start$/d'
+E007_W_X_NOCAP='/  # respell: over-cap$/d'
 E007_W_X_KEEPFIRST='s|^\( *\)first="\${EGRESS_KW\[\$i\]:-}"  # respell: keep-first$|\1first="${EGRESS_KW[0]:-}"|'
 E007_SP_FP="${E007_W_BASE}/fp";   e007_w_copy "$E007_SP_FP" "$E007_W_X_FASTPRE"
 E007_SP_FR="${E007_W_BASE}/fr";   e007_w_copy "$E007_SP_FR" "$E007_W_X_FASTRAW"
@@ -2371,6 +2374,7 @@ E007_SP_NF="${E007_W_BASE}/nf";   e007_w_copy "$E007_SP_NF" "$E007_W_X_NOFOLD"
 E007_SP_RC="${E007_W_BASE}/rc";   e007_w_copy "$E007_SP_RC" "$E007_W_X_RPCOUNT"
 E007_SP_NU="${E007_W_BASE}/nu";   e007_w_copy "$E007_SP_NU" "$E007_W_X_NOR9"
 E007_SP_LC="${E007_W_BASE}/lc";   e007_w_copy "$E007_SP_LC" "$E007_W_X_LOWCAP"
+E007_SP_LCN="${E007_W_BASE}/lcn"; e007_w_copy "$E007_SP_LCN" "$E007_W_X_LOWCAP" "$E007_W_X_NOCAP"
 E007_SP_NS="${E007_W_BASE}/ns";   e007_w_copy "$E007_SP_NS" "$E007_W_X_NOSHORT"
 E007_SP_KS="${E007_W_BASE}/ks";   e007_w_copy "$E007_SP_KS" "$E007_W_X_KEEPSTART"
 E007_SP_KF="${E007_W_BASE}/kf";   e007_w_copy "$E007_SP_KF" "$E007_W_X_KEEPFIRST"
@@ -2974,6 +2978,7 @@ e007_w_shape "AC-E007-SP0-NF: the copy without the case step differs in one line
 e007_w_shape "AC-E007-SP0-RC: the copy whose respelled invocations advance the first-invocation counter differs in one line taken out, parses, and still denies -001" "$E007_SP_RC" 1 0
 e007_w_shape "AC-E007-SP0-NU: the copy whose unparseable branch reads only the plain spelling differs in one line, parses, and still denies -001" "$E007_SP_NU" 1 1
 e007_w_shape "AC-E007-SP0-LC: the lowered-cap copy differs in one line, parses, and still denies -001" "$E007_SP_LC" 1 1
+e007_w_shape "AC-E007-SP0-LCN: the lowered-cap copy without the over-cap line differs in two lines out and one in, parses, and still denies -001" "$E007_SP_LCN" 2 1
 e007_w_shape "AC-E007-SP0-NS: the copy without the short-flag cluster reader differs in one line taken out, parses, and still denies -001" "$E007_SP_NS" 1 0
 e007_w_shape "AC-E007-SP0-NQ: the copy without the quoted-operator stand-ins differs in two lines taken out, parses, and still denies -001" "$E007_SP_NQ" 2 0
 
@@ -5451,15 +5456,128 @@ e007_sp_arm "AC-E007-SP-U9: an escaped verb inside a subshell, in an untokenizab
   "( \\gh api -X POST ${E007_W_NO} )${E007_SP_ESQ}" "$E007_W_S" 0 0 0
 e007_sp_arm "AC-E007-SP-U10: env -u X \\⏎ then an escaped verb on the next physical line, in an untokenizable command, is refused at that line's head; the shipped test alone admits it" \
   "env -u X \\${E007_SP_NL}\\gh api -X POST ${E007_W_NO}${E007_SP_ESQ}" "$E007_W_S" 2 1 0 "$E007_SP_NU" 0 0 0
+# -- K6: above the parse cap --
+#
+# Above the cap the second reader does not run, and the unparseable branch refuses an untokenizable command
+# that carries the fast path's signal and that the shipped test does not locate. On the lowered-cap copy: an
+# escaped verb is refused at every rung, as its plain spelling is (SP-U11); text carrying the signal and no
+# verb is refused with it (K6-NOVERB, the declared tightening); text carrying no signal, and tokenizable text,
+# stay allowed (K6-NEAR). The copy without the over-cap line (LCN) reads each as the hook before this release.
 _sp_why=""
 e007_w_run "$E007_SP_LC" "\\gh api -X POST ${E007_W_NO}${E007_SP_ESQ}"
-{ [ "$E007_D_EXIT" = 0 ] && [ "$E007_D_BLK" = 0 ] && [ "$E007_D_WRN" = 0 ]; } || _sp_why="${_sp_why} [lc respelled] exit=${E007_D_EXIT} refusals+${E007_D_BLK} rows+${E007_D_WRN}, want 0 +0 +0;"
+{ [ "$E007_D_EXIT" = 2 ] && [ "$E007_D_BLK" = 1 ] && [ "$E007_D_WRN" = 0 ]; } || _sp_why="${_sp_why} [lc respelled] exit=${E007_D_EXIT} refusals+${E007_D_BLK} rows+${E007_D_WRN}, want 2 +1 +0;"
+_sp_last="$(e007_d_last "${E007_SP_LC}/.claude/hooks/block-log.jsonl")"
+case "$_sp_last" in *'|BLOCK-EGRESS-007|path=unknown cause=unparseable') ;; *) _sp_why="${_sp_why} [lc respelled] the refusal reads ${_sp_last:-nothing}, want BLOCK-EGRESS-007 under the unparseable cause;" ;; esac
+e007_w_run "$E007_SP_LCN" "\\gh api -X POST ${E007_W_NO}${E007_SP_ESQ}"
+{ [ "$E007_D_EXIT" = 0 ] && [ "$E007_D_BLK" = 0 ] && [ "$E007_D_WRN" = 0 ]; } || _sp_why="${_sp_why} [lcn respelled] exit=${E007_D_EXIT} refusals+${E007_D_BLK} rows+${E007_D_WRN}, want 0 +0 +0;"
 e007_w_run "$E007_SP_LC" "${E007_SP_PLAIN}${E007_SP_ESQ}"
 { [ "$E007_D_EXIT" = 2 ] && [ "$E007_D_BLK" = 1 ] && /usr/bin/grep -q 'BLOCK-EGRESS-007' <<<"$E007_D_ERR"; } || _sp_why="${_sp_why} [lc plain] exit=${E007_D_EXIT} refusals+${E007_D_BLK}, want 2 +1;"
+e007_w_run "$E007_SP_LCN" "${E007_SP_PLAIN}${E007_SP_ESQ}"
+{ [ "$E007_D_EXIT" = 2 ] && [ "$E007_D_BLK" = 1 ]; } || _sp_why="${_sp_why} [lcn plain] exit=${E007_D_EXIT} refusals+${E007_D_BLK}, want 2 +1;"
 if [ -z "$_sp_why" ]; then
-  e007_d_pass "AC-E007-SP-U11: above a lowered parse cap the second reader locates nothing — an escaped verb in an untokenizable command is allowed — while the plain spelling is still refused (the declared cap residual, pinned)"
+  e007_d_pass "AC-E007-SP-U11: above a lowered parse cap an escaped verb in an untokenizable command is refused at every rung, under the unparseable cause, as its plain spelling is; the copy without the over-cap line allows it"
 else
-  e007_d_fail "AC-E007-SP-U11: above a lowered cap the respelled form is not located and the plain form is still refused" "$_sp_why"
+  e007_d_fail "AC-E007-SP-U11: above a lowered cap the respelled form is refused as the plain form is" "$_sp_why"
+fi
+e007_sp_arm "AC-E007-K6-NOVERB: above the lowered cap, untokenizable text carrying the fast path's signal (a backslash) and no verb is refused at every rung (the declared tightening), where the copy without the over-cap line, and the shipped copy below the cap, allow it" \
+  "echo hello${E007_SP_ESQ}" "$E007_SP_LC" 2 1 0 "$E007_SP_LCN" 0 0 0 "$E007_W_S" 0 0 0
+e007_sp_arm "AC-E007-K6-NEAR: above the lowered cap, untokenizable text carrying no signal stays allowed with no row on every copy — the over-cap line is no size limit" \
+  "echo \"it is open" "$E007_SP_LC" 0 0 0 "$E007_SP_LCN" 0 0 0 "$E007_W_S" 0 0 0
+e007_sp_arm "AC-E007-K6-NEAR-TOKENIZABLE: above the lowered cap, tokenizable text carrying a backslash and no verb is read by the walk and stays allowed with no row on every copy" \
+  "echo a\\b and more text here" "$E007_SP_LC" 0 0 0 "$E007_SP_LCN" 0 0 0 "$E007_W_S" 0 0 0
+
+# K6-TRANSPORT (T2): how a command over the cap reaches the hook. The hook reads its input whole from standard
+# input and hands it, as one argument, to an external printf, which cannot run with an argument past the host's
+# limit, so the hook exits 2 with its input-invalid tag before any rule runs. The arm finds that limit on the
+# host by bisecting the same printf under the environment the hook runs with — never a fixed size, as the limit
+# differs between runners — builds each input from a byte pipeline's filler, checks the whole input's byte length
+# before grading, and grades the limit plus 8 KiB (the tag, within a 5 s watchdog) and minus 8 KiB (no tag,
+# whether the hook exits first or the watchdog stops it). The escaped verb above the cap is graded too, and the
+# arm names the layer that refused it.
+E007_K6_R="${E007_W_BASE}/k6"; /bin/mkdir -p "$E007_K6_R"
+/usr/bin/head -c 8388608 /dev/zero | LC_ALL=C /usr/bin/tr '\0' 'a' > "${E007_K6_R}/fill"
+/usr/bin/printf '%s' enforce > "${E007_W_S}/.claude/hooks/.mode"
+_k6_cap="$(/usr/bin/sed -n 's/^readonly EGRESS_007_PARSE_CAP=\([0-9][0-9]*\)$/\1/p' "$E007_W_SRC")"
+_k6_out="$(/usr/bin/python3 -c 'import os, signal, subprocess, sys
+root, d, no, esq, cap = sys.argv[1], sys.argv[2], sys.argv[3].encode(), sys.argv[4].encode(), int(sys.argv[5])
+hook = os.path.join(root, ".claude", "hooks", "block-egress.sh")
+env = dict(os.environ, PMO_SCOPE_GUARD_ROOT=root, PMO_PLATFORM_CONFIG_ROOT=os.path.join(root, ".cfg"))
+fill = open(os.path.join(d, "fill"), "rb").read()
+def ok(n):
+    try:
+        return subprocess.run(["/usr/bin/printf", "%s", fill[:n]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env).returncode == 0
+    except OSError:
+        return False
+def build(name, cmd):
+    c, j = os.path.join(d, name + ".cmd"), os.path.join(d, name + ".json")
+    open(c, "wb").write(cmd)
+    with open(c, "rb") as i, open(j, "wb") as o:
+        subprocess.run(["/usr/bin/jq", "-j", "-c", "-Rs", "--arg", "cwd", root, "{tool_name: \"Bash\", tool_input: {command: .}, cwd: $cwd}"], stdin=i, stdout=o, check=True)
+    return j
+def run(j):
+    e = j + ".err"
+    with open(j, "rb") as i, open(e, "wb") as o:
+        p = subprocess.Popen(["/bin/bash", hook], stdin=i, stdout=subprocess.DEVNULL, stderr=o, env=env, start_new_session=True)
+        try:
+            rc = str(p.wait(timeout=5))
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            p.wait(); rc = "stopped"
+    err = open(e, "rb").read()
+    layer = "intake" if b"INPUT-INVALID" in err else ("rule" if b"BLOCK-EGRESS-007" in err else "none")
+    return rc, layer
+if not ok(1) or len(fill) != 8388608 or fill.strip(b"a"):
+    print("broken"); sys.exit(0)
+lo, hi = 1, len(fill)
+if ok(hi):
+    t = "none"
+else:
+    while hi - lo > 1:
+        m = (lo + hi) // 2
+        if ok(m):
+            lo = m
+        else:
+            hi = m
+    t = lo
+over = os.path.getsize(build("probe", b"echo ")) - 5
+res = [str(t)]
+if t != "none":
+    for name, size in (("above", t + 8192), ("below", t - 8192)):
+        j = build(name, b"echo " + fill[:size - over - 5])
+        got = os.path.getsize(j)
+        rc, layer = run(j)
+        res += [name, str(size), str(got), rc, layer]
+cmd = b"\\gh api -X POST " + no + b" ; echo " + fill[:cap] + esq
+rc, layer = run(build("overcap", cmd))
+res += ["overcap", str(len(cmd)), rc, layer]
+print(" ".join(res))' "$E007_W_S" "$E007_K6_R" "$E007_W_NO" "$E007_SP_ESQ" "${_k6_cap:-0}" 2>&1)" || _k6_out="broken ${_k6_out}"
+_k6_why=""
+read -r _k6_t _k6_a _k6_as _k6_ag _k6_ar _k6_al _k6_b _k6_bs _k6_bg _k6_br _k6_bl _k6_o _k6_ol _k6_or _k6_oy <<< "$_k6_out"
+echo "MEASURED: AC-E007-K6-TRANSPORT single-argument limit ${_k6_t:-?} bytes; the input above it at ${_k6_ag:-?} bytes reads layer ${_k6_al:-?}, below it at ${_k6_bg:-?} bytes ${_k6_bl:-?}"
+if [ "$_k6_t" = broken ] || [ -z "$_k6_cap" ]; then
+  _k6_why=" the probe could not run (${_k6_out:-no output}; cap ${_k6_cap:-unread});"
+elif [ "$_k6_t" = none ]; then
+  # No limit below 8 MiB: the escaped verb above the cap reaches the rule, which must refuse it.
+  read -r _k6_t _k6_o _k6_ol _k6_or _k6_oy <<< "$_k6_out"
+  { [ "$_k6_or" = 2 ] && [ "$_k6_oy" = rule ]; } || _k6_why="${_k6_why} with no argument limit below 8 MiB the escaped verb above the cap exits ${_k6_or:-?} at layer ${_k6_oy:-?}, want 2 at the rule;"
+else
+  [ "$_k6_as" = "$_k6_ag" ] && [ "$_k6_bs" = "$_k6_bg" ] \
+    || _k6_why="${_k6_why} a broken probe: the inputs are ${_k6_ag:-?} and ${_k6_bg:-?} bytes, want ${_k6_as:-?} and ${_k6_bs:-?};"
+  if [ -z "$_k6_why" ]; then
+    { [ "$_k6_ar" = 2 ] && [ "$_k6_al" = intake ]; } || _k6_why="${_k6_why} 8 KiB above the limit the hook exits ${_k6_ar:-?} at layer ${_k6_al:-?}, want 2 with the input-invalid tag;"
+    [ "$_k6_bl" != intake ] || _k6_why="${_k6_why} 8 KiB below the limit the hook carries the input-invalid tag;"
+  fi
+  { [ "$_k6_or" = 2 ] && { [ "$_k6_oy" = intake ] || [ "$_k6_oy" = rule ]; }; } \
+    || _k6_why="${_k6_why} the escaped verb above the cap exits ${_k6_or:-?} at layer ${_k6_oy:-?}, want 2;"
+  [ "${_k6_ol:-0}" -gt "$_k6_cap" ] 2>/dev/null || _k6_why="${_k6_why} the escaped verb's command is ${_k6_ol:-?} bytes, not above the cap;"
+fi
+if [ -z "$_k6_why" ]; then
+  e007_d_pass "AC-E007-K6-TRANSPORT: an input 8 KiB above the host's single-argument limit, found by bisection, is refused at intake with the input-invalid tag within the watchdog, one 8 KiB below it carries no tag, each input's byte length checked first; the escaped verb above the cap is refused (layer: ${_k6_oy:-?})"
+else
+  e007_d_fail "AC-E007-K6-TRANSPORT: the input around the host's single-argument limit, and the escaped verb above the cap" "$_k6_why"
 fi
 
 # ---- The ANSI-C terminator guard: no command crosses the scanner's parse boundary ----

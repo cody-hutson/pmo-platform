@@ -2128,7 +2128,8 @@ egress_short_flags() {
 # the mark pass, the redirection strip, the command-word normalization on the first two words — and
 # passes over no keyword, assignment or prefix word, each of which is a widening in the walk where
 # this branch has no widening rung. Above the parse cap it locates nothing; the plain spelling there
-# is still located by the shipped test.
+# is still located by the shipped test, and the branch refuses every other command above the cap that
+# reaches it, so a respelled verb there is refused as its plain spelling is.
 egress_old_reachable_respelled() {
   local cmd="$1" view v=0 piece lp
   [ "${#cmd}" -le "$EGRESS_007_PARSE_CAP" ] || return 1
@@ -2647,9 +2648,18 @@ case "$TOOL_NAME" in
       # shipped test runs first and unchanged, and the second reader looks for the same
       # invocation through the walk's own helpers, past no keyword, assignment or prefix
       # word, and only up to the parse cap for a respelled verb.
+      #
+      # Above the cap the second reader does not run, so a command that reached this
+      # branch — one carrying the fast path's signal: a case-insensitive gh pair, a
+      # backslash, or one of the gate's spellings — and that the shipped test does not
+      # locate is refused outright, with no pass over its text. The rule cannot read
+      # such a command, and refusing it keeps a respelled verb at its plain spelling's
+      # rung; over-cap text carrying the signal and no verb is refused with it, a
+      # declared tightening. Text without the signal never reaches the branch.
       if egress_old_reachable_gh_api "$COMMAND" || egress_old_reachable_respelled "$COMMAND"; then  # respell: unparseable
         # The one cause whose evidence is a constant carries the feature set instead.
         egress_007_verdict "unparseable" "unknown" 0 "$(egress_007_unparseable_features "$COMMAND")"
+      elif [ "${#COMMAND}" -gt "$EGRESS_007_PARSE_CAP" ]; then egress_007_verdict "unparseable" "unknown" 0 "$(egress_007_unparseable_features "$COMMAND")"  # respell: over-cap
       fi
     else
       # Segment on the shell's command separators, in TWO classes — the distinction
