@@ -6,7 +6,8 @@ Never writes the tracker: it reads it, writes only the proposal's evidence/ file
 and prints the restore commands Mode H runs on operator approval.
   seal --proposal DIR                 -> repo, per-draft sha256, tables sha256 (writes nothing)
   check --proposal DIR [--resume]     -> step 1: proposal_state/status, hashes, repo, namespaces, colours,
-                                         members' prior state, resume guard; exit 0 GO, 1 HALT, 2 usage
+                                         draft labels, members' prior state, resume guard;
+                                         exit 0 GO, 1 HALT, 2 usage
   snapshot --proposal DIR             -> evidence/snapshot.json, write-once (exit 2 if present)
   record --proposal DIR --draft F (--creating | --url URL) -> evidence/filed.json write-ahead
   verify --proposal DIR               -> evidence/verdict.json; bounded retry; exit 0 PASS, 1 MISMATCH, 2 usage
@@ -25,9 +26,12 @@ composition mode writes; its schema and this parse contract must agree):
     A `## Drafts` section whose first pipe table has the columns, located by
     header name and in any order: file, title, labels, intake_check,
     intake_sha256, approved_sha256. `file` is a path relative to DIR (normally
-    issue-drafts/NNN-name.md). `labels` is comma-separated. `intake_check` begins
-    with the word pass when the draft passed (a date may follow). A header with no
-    rows is a proposal that files no new item and only wires membership.
+    issue-drafts/NNN-name.md). `labels` is comma-separated; each label exists, or
+    is created by a label row, and then a label row for it names this draft as
+    its member, since a created label is applied only to the members its rows
+    name. `intake_check` begins with the word pass when the draft passed (a date
+    may follow). A header with no rows is a proposal that files no new item and
+    only wires membership.
     A `## Membership` section whose first pipe table has the columns member
     (header `member`, or one starting `draft`), mechanism, target, re-home, colour.
       member     a Drafts `file` value, or an existing issue number
@@ -538,10 +542,17 @@ def cmd_check(prop: Proposal, host, namespaces: Sequence[str], resume: bool, out
                 halts.append("label %r colour %r is not six hex digits" % (m["target"], m["colour"]))
     for d in prop.drafts:
         for lb in d["labels"]:
-            if lb in created_labels or host.label(repo or current, lb) is not None:
+            if host.label(repo or current, lb) is not None:
                 continue
-            halts.append("draft %s label %r does not exist and this proposal does not create it"
-                         % (d["file"], lb))
+            if lb not in created_labels:
+                halts.append("draft %s label %r does not exist and this proposal does not create it"
+                             % (d["file"], lb))
+            # A created label is withheld at filing and applied only to the members its
+            # label rows name, so a draft that carries it must be one of them.
+            elif not any(m["mechanism"] == "label" and m["target"] == lb and m["member"] == d["file"]
+                         for m in prop.members):
+                halts.append("draft %s label %r is created by this proposal and no Membership row"
+                             " for it names this draft" % (d["file"], lb))
     def member_rows(resolved: Optional[Dict]) -> List[Dict]:
         rows = []
         for m in prop.members:
