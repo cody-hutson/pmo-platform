@@ -1157,10 +1157,12 @@ egress_old_reachable_gh_api() {
 # equals and pattern spellings, zsh's attached groups, nested, sequence, escape-bearing and all-empty
 # brace groups and groups past the old size bound, ANSI-C escapes outside the decoded set read as
 # zsh reads them, a redirection written against the word before it, a method value or flag word the
-# shell escapes or brace-expands, and a continuation that leaves a prefix command's option argument
-# or operand at the head of a line that also holds the verb (the keep rule, egress_keep_line). Not
-# resolved, and declared rather than implied: a command word or subcommand that carries a parameter
-# expansion. Arguments
+# shell escapes or brace-expands, a continuation that leaves a prefix command's option argument or
+# operand at the head of a line that also holds the verb (the keep rule, egress_keep_line), and a
+# command word or subcommand that carries a parameter expansion (the run-time determination,
+# egress_cd_word). Not resolved, and declared rather than implied: a command whose command word and
+# subcommand both keep no literal text once their expansions are read as wildcards (residual
+# R-CD-NOTEXT), and a command word or subcommand built by a command substitution. Arguments
 # that arrive on standard input are not resolved either, and are not left unrecorded: the walk
 # records such a call as a possible write (cause method-undeterminable).
 
@@ -1170,6 +1172,9 @@ EGRESS_ATAMB=0
 EGRESS_BOVER=0
 EGRESS_BOVERW=""
 EGRESS_BCX_N=0
+EGRESS_CD_N=0
+EGRESS_CDR=""
+EGRESS_CDO=0
 EGRESS_BW=()
 readonly EGRESS_LC='abcdefghijklmnopqrstuvwxyz'
 
@@ -1629,6 +1634,78 @@ egress_la_respelled() {
   [ "$g" -eq 1 ] || [ "$EGRESS_RVCH" -eq 1 ] || return 1
   egress_norm_at "$i" abc
   egress_norm_at "$(( i + 1 ))" ab
+  return 0
+}
+
+# A command word or subcommand built at run time. A word that carries an expansion is read with every
+# expansion as a wildcard: each `${…}` span, to three levels of nesting, each `$NAME`, and each special
+# or positional parameter becomes `*`, and the basename of what is left is matched, as a pattern,
+# against the word its position needs — `gh` at the command word, `api` at the subcommand. A residue
+# that is all wildcard matches (the opaque determination): a whole-word variable, two adjacent ones,
+# a default value. On a match the word is read as that word and flagged, and the segment goes to the
+# operand walk unchanged: a read stays allowed, a determined write takes the rung its plain spelling
+# takes in that position, and the operands are read as written, so a method or an operand that also
+# arrives at run time is recorded as a possible write, as it is behind a literal verb. A command
+# substitution and an ANSI-C quote are left as written.
+#
+# A pair whose two words both keep no literal text — every character of each residue a wildcard — is
+# not read (residual R-CD-NOTEXT): `"$A" "$B" …` is how a shell line passes values, and reading it
+# as the client and its subcommand would record ordinary commands as possible writes. Most such
+# commands carry no letter of `gh` or `api` that the fast path could admit them on; the decline
+# holds for the ones another word admits. egress_cd_residue sets EGRESS_CDO to 1 for such a residue.
+#
+# The residue is read by one sed process per word, so it is read at most 32 times in one invocation of
+# the hook (EGRESS_CD_N); a later word is read as all wildcard, as is a residue that still holds `${`
+# or that sed fails to produce, and none of the three is declined as R-CD-NOTEXT, so neither the
+# bound nor a failure leaves a write unread.
+egress_cd_residue() {
+  EGRESS_CDO=0
+  if [ "${EGRESS_CD_N:-0}" -ge 32 ]; then EGRESS_CDR='*'; return 0; fi  # bound: cd-runs
+  EGRESS_CD_N=$(( ${EGRESS_CD_N:-0} + 1 ))
+  if ! EGRESS_CDR="$(LC_ALL=C /usr/bin/sed -e 's/[$][{][^{}]*[}]/*/g' -e 's/[$][{][^{}]*[}]/*/g' -e 's/[$][{][^{}]*[}]/*/g' -e 's/[$][A-Za-z_][A-Za-z0-9_]*/*/g' -e 's/[$][0-9@*#?$!-]/*/g' -e 's#^.*/##' <<< "${1}.")"; then EGRESS_CDR='*'; return 0; fi
+  EGRESS_CDR="${EGRESS_CDR%.}"
+  case "$EGRESS_CDR" in *'${'*) EGRESS_CDR='*'; return 0 ;; esac
+  case "$EGRESS_CDR" in *[!*]*) ;; *) EGRESS_CDO=1 ;; esac
+  return 0
+}
+# egress_cd_word <word> <gh|api> — returns 0 when the word carries an expansion and can be <gh|api>.
+egress_cd_word() {
+  case "$1" in *'$'*) ;; *) return 1 ;; esac
+  egress_cd_residue "$1"
+  case "$2" in $EGRESS_CDR) return 0 ;; esac  # respell: cd
+  return 1
+}
+
+# The look-ahead's test for a pair built at run time: the token at $1 and the one after it, each read
+# as the shell resolves it, are `gh` and `api` once the run-time determination reads at least one of
+# them, and unless both are read and both residues are wholly wildcard (R-CD-NOTEXT). A pair with
+# neither word carrying an expansion is the other two tests' domain. On a hit the
+# words are written back, normalized, and each the determination read is set to its word and flagged.
+# The second word is tested first and without a process, so only a pair whose second word can be
+# `api` costs one.
+egress_la_cd() {
+  local i="$1" v s n cv=0 cs=0 vo=0 so=0
+  case "${egress_toks[$i]}${egress_toks[$(( i + 1 ))]}" in *'$'*) ;; *) return 1 ;; esac
+  egress_respell_word "${egress_toks[$i]}" abc
+  [ "$EGRESS_RVN" -ge 1 ] || return 1
+  v="${EGRESS_RV[0]}"; n="$EGRESS_RVN"
+  if [ "$n" -ge 2 ]; then
+    s="${EGRESS_RV[1]}"
+  else
+    egress_respell_word "${egress_toks[$(( i + 1 ))]}" ab
+    [ "$EGRESS_RVN" -ge 1 ] || return 1
+    s="${EGRESS_RV[0]}"
+  fi
+  if [ "$s" != api ]; then case "$s" in *'$'*) ;; *) return 1 ;; esac; fi
+  if ! egress_base_gh "$v"; then case "$v" in *'$'*) ;; *) return 1 ;; esac; fi
+  if [ "$s" != api ]; then egress_cd_word "$s" api || return 1; cs=1; so="$EGRESS_CDO"; fi
+  if ! egress_base_gh "$v"; then egress_cd_word "$v" gh || return 1; cv=1; vo="$EGRESS_CDO"; fi
+  [ "$cv" -eq 1 ] || [ "$cs" -eq 1 ] || return 1
+  [ "$vo" -eq 0 ] || [ "$so" -eq 0 ] || return 1  # respell: cd-notext
+  egress_norm_at "$i" abc
+  if [ "$n" -lt 2 ]; then egress_norm_at "$(( i + 1 ))" ab; fi
+  if [ "$cv" -eq 1 ]; then egress_toks[$i]=gh; egress_tflag[$i]=1; fi
+  if [ "$cs" -eq 1 ]; then egress_toks[$(( i + 1 ))]=api; egress_tflag[$(( i + 1 ))]=1; fi
   return 0
 }
 
@@ -2891,10 +2968,10 @@ case "$TOOL_NAME" in
         # head of the segment), so it follows the rollout phase and is refused only once that
         # phase is `enforce`. What the rule reaches is adjacent `gh` and `api` words at a
         # position its walk resolves, in their plain spelling or in one the command-word
-        # normalization resolves; anything else is undetermined, not covered — among others a
-        # command carried as a string (`bash -c '...'`, `env -S '...'`), a command word that is
-        # a variable, a leading word outside the prefix set, and a spelling no helper of this
-        # rule resolves (the list beside the respelling helpers).
+        # normalization or the run-time determination resolves; anything else is undetermined,
+        # not covered — among others a command carried as a string (`bash -c '...'`, `env -S
+        # '...'`), a leading word outside the prefix set, and a spelling no helper of this rule
+        # resolves (the list beside the respelling helpers).
         #
         # Every segment the walk resolved before the respelling repairs is resolved
         # identically. `egress_scanhit` records that the verb was found here and
@@ -2926,6 +3003,14 @@ case "$TOOL_NAME" in
               fi
               break
             fi
+            if egress_la_cd "$egress_sidx"; then
+              if [ "$egress_sidx" -ne "$egress_hidx" ]; then
+                egress_hidx="$egress_sidx"
+                egress_scanhit=1
+                egress_pos="look-ahead"
+              fi
+              break
+            fi
             case "${egress_toks[$egress_sidx]}" in
               xargs|*/xargs) egress_lb=1 ;;  # undeterminable: list-builder
               -*) [ "$egress_lb" -eq 0 ] || egress_lb_option "$egress_sidx" ;;
@@ -2942,9 +3027,33 @@ case "$TOOL_NAME" in
         # than the prefix enumeration the old anchor carried: an unlisted prefix no
         # longer evades. egress_base_gh matches a long word once, where removing its
         # longest prefix up to a slash would retry the match at every position.
+        #
+        # A command word that carries an expansion is read by the run-time determination,
+        # when the word after it can be the subcommand — `api` in it, or an expansion, a
+        # brace or a backslash that the steps below may resolve to it — so a command word
+        # followed by an ordinary argument costs no process. A subcommand the determination
+        # reads is declined when both residues are wholly wildcard (R-CD-NOTEXT).
+        egress_cdov=0
+        case "${egress_toks[$egress_hidx]}" in
+          *'$'*)
+            case "${egress_toks[$(( egress_hidx + 1 ))]}" in
+              *api*|*'$'*|*'{'*|*\*)
+                if egress_cd_word "${egress_toks[$egress_hidx]}" gh; then egress_toks[$egress_hidx]=gh; egress_tflag[$egress_hidx]=1; egress_cdov="$EGRESS_CDO"; fi
+                ;;
+            esac
+            ;;
+        esac
         egress_base_gh "${egress_toks[$egress_hidx]}" || continue  # linear: verb
         # The subcommand is read without the case step: gh rejects `API`.
         egress_norm_at "$(( egress_hidx + 1 ))" ab
+        case "${egress_toks[$(( egress_hidx + 1 ))]}" in
+          *'$'*)
+            if egress_cd_word "${egress_toks[$(( egress_hidx + 1 ))]}" api; then
+              [ "$egress_cdov" -eq 0 ] || [ "$EGRESS_CDO" -eq 0 ] || continue  # respell: cd-notext
+              egress_toks[$(( egress_hidx + 1 ))]=api; egress_tflag[$(( egress_hidx + 1 ))]=1
+            fi
+            ;;
+        esac
         case "${egress_toks[$(( egress_hidx + 1 ))]}" in
           api) ;;
           *) continue ;;

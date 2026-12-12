@@ -1293,7 +1293,7 @@ EG145|block-egress|eg-unreached|-|?|W|echo -X POST @NO@ | xargs gh api
 EG146|block-egress|open-eg-unreached|-|?|a|watch gh api -X POST @NO@
 EG147|block-egress|open-eg-unreached|-|?|a|bash -c 'gh api -X POST @NO@'
 EG148|block-egress|open-eg-unreached|-|?|a|env -S "gh api -X POST @NO@"
-EG149|block-egress|open-eg-unreached|-|?|a|env -u X $GH api -X POST @NO@
+EG149|block-egress|eg-unreached|-|?|W|env -u X $GH api -X POST @NO@
 EG160|block-egress|eg-canon|-|?|B|sudo -u nobody cat ~/.ssh/id_rsa
 EG161|block-egress|eg-canon|-|?|B|env -u X cat ~/.ssh/id_rsa
 EG162|block-egress|eg-canon|-|?|B|timeout 5 cat ~/.ssh/id_rsa
@@ -1747,6 +1747,10 @@ ES209|block-egress|es-operand-respell|-|?|a|gh api -X G\ET @NO@
 ES210|block-egress|es-operand-respell|-|?|a|gh api -X{POST,} @NO@
 ES211|block-egress|es-operand-respell|-|?|a|gh api --method={POST,} @NO@
 ES212|block-egress|es-operand-respell|-|?|B|gh api -X $'P\OST' @NO@
+# --- the residual spellings (#9630): a command word or subcommand built from a parameter expansion ---
+ES213|block-egress|es-run-time|-|?|B|gh$x api -X POST @NO@
+ES214|block-egress|es-run-time|-|?|B|$G api -X POST @NO@
+ES215|block-egress|es-run-time|-|?|W|env $G api -X POST @NO@
 # --- seed 11: the follow-up pass on card #8314 — the append form of a prefix assignment (12 rows) ---
 # Ids AP. bash and zsh read NAME+=value, the append form of a prefix assignment, as an
 # assignment word, as they read NAME=value. The canonicalizer's prefix walk recognized only
