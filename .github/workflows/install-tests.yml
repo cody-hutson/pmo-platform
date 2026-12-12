@@ -1,6 +1,6 @@
 name: Install tests
 
-# gate-efficacy: posture=required  enforcement=branch-protection:"Shell harness (macOS)","Hook test harness (macOS)","Install/onboarding/update regression suite (macOS)","Cross-platform install/QA (macos-latest)","Cross-platform install/QA (ubuntu-latest)","Cross-platform install/QA (windows-latest)"  always-reports=yes
+# gate-efficacy: posture=required  enforcement=branch-protection:"Shell harness (macOS)","Hook test harness (macOS)","Install/onboarding/update regression suite (macOS)","Cross-platform install/QA (ubuntu-latest)","Cross-platform install/QA (windows-latest)"  always-reports=yes
 #   invariant: install.sh / deploy.sh / setup-workspace.sh and the security hooks
 #              behave correctly end-to-end against /tmp sandboxes — asserted
 #              behaviorally by running the test harnesses (not by file inspection).
@@ -176,14 +176,18 @@ name: Install tests
 # C8). The runner aggregates the install/onboarding/update deploy-test subset
 # PLUS the #319 hook-test floor (the same materialize-then-run contract) behind
 # one machine-greppable verdict (INSTALL-REGRESSION: <P> passed, <F> failed —
-# VERDICT <PASS|FAIL>) and exits non-zero on any failure → red CI. This is the
+# VERDICT <PASS|FAIL>) and exits non-zero on any failure → red CI. In CI the
+# floor is a partition: its verdict is the hook-tests job's, `Hook test harness
+# (macOS)`, in the same workflow run. This is the
 # named standing gate the Stage 9 Phase A5 deployment-readiness checklist
 # consumes (Automation Tier 2 — CI fires it; the operator reads the verdict at
 # GO). A precision-probe step proves the gate goes RED on a deliberately-broken
 # fixture (gate-honesty against false negatives), modeled on
-# release-tooling-smoke.yml. The job overlaps shell-tests + hook-tests by design
-# (the suite IS its own regression floor); the duplication is cheap and keeps
-# the standing verdict attributable as a single check. The test-run event
+# release-tooling-smoke.yml. The job overlaps shell-tests on the deploy members
+# by design, which keeps the standing verdict attributable as a single check.
+# It does not repeat the hook suites: both gating passes set
+# PMO_REGRESSION_HOOK_FLOOR_RELIED_ON, so the runner prints a hook-floor skip
+# line and stamps its verdict instead. The test-run event
 # emission is suppressed here (PMO_REGRESSION_EMIT=0) because CI has no
 # operator-instance event log; the CI job-exit is the authoritative gate.
 # The job then runs the same suite a second time under the runtime-suite
@@ -191,16 +195,21 @@ name: Install tests
 # pinned first), plus a probe that the suite's R-8 proof catches a write to
 # the subject it watches: the CI observer for the HOME-override half of the
 # verdict.
+# Its last step runs the QA-as-code suite (./qa.sh): the macOS run of the
+# portable surface the cross-platform job runs on its two other OSes.
 #
 # cross-platform — the #304 cross-platform install/QA regression matrix
-# (macos-latest + ubuntu-latest + windows-latest). Where the three jobs above
-# gate the macOS bash install path, this job gates the PORTABLE surface: #299's
-# QA-as-code suite (./qa.sh / python -m qa) and #303's Windows entry-points
-# (install.ps1 / update.ps1 -DryRun). The legs are deliberately TIERED, not
-# symmetric — deploy.sh is macOS-only by design and the bash suites self-skip on
+# (ubuntu-latest + windows-latest). Where the three jobs above gate the macOS
+# bash install path, this job gates the PORTABLE surface on the two other OSes:
+# #299's QA-as-code suite (./qa.sh / python -m qa) and #303's Windows
+# entry-points (install.ps1 / update.ps1 -DryRun). It has no macOS leg:
+# install-regression runs the portable surface on macOS, ./qa.sh as its own
+# step and the qa-module self-test and the non-repo-root update suite as
+# members of its runner. The legs are deliberately TIERED, not symmetric —
+# deploy.sh is macOS-only by design and the bash suites self-skip on
 # non-Darwin, so a symmetric matrix would go vacuously green. Each leg runs only
 # what genuinely exercises on that OS (see the job's own header for the per-OS
-# tier and the CIAC-2 / CIAC-3 mapping).
+# tier and #304's CIAC-2 / CIAC-3 mapping).
 #
 # Platform: shell-tests, hook-tests and install-regression are macOS-only
 # (setup-workspace.sh hard-fails on non-Darwin per its check_platform gate; the
@@ -237,8 +246,9 @@ jobs:
     runs-on: macos-latest
     # Job-level OUTER bound (the timeout note above the session-config step says why
     # it is not the bound that names a suite): three times this job's slowest observed
-    # run, rounded up to five minutes.
-    timeout-minutes: 70
+    # run, rounded up to five minutes. Today: three times 25.05 minutes (the slowest of
+    # 314 successful runs, 2026-11-12 to 2026-12-12) is 75.15, rounded up: 80.
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1081,6 +1091,13 @@ jobs:
         # suite still has no executor (a NEW one is reported, not failed). A census
         # nothing re-derives goes stale silently; this is what re-derives it.
         #
+        # AND A SIXTH: a runner step that sets PMO_REGRESSION_HOOK_FLOOR_RELIED_ON names,
+        # by its own value, exactly one job of its workflow that alone executes every
+        # core/hooks/tests/*.test.sh, under a `posture=required` declaration — so the
+        # install-regression job can leave its hook floor out only on the strength of a
+        # job that runs it. The census above keys an executor by step, not job, so it
+        # cannot see a hook harness moved out of the job relied on.
+        #
         # NOT VACUOUS BY CONSTRUCTION, and the harness runs by DEFAULT rather than behind
         # a flag — a falsification harness nothing passes a flag to runs once, at
         # implementation, and certifies nothing thereafter. Every invocation mutates
@@ -1100,9 +1117,12 @@ jobs:
         # drift-engine run in a tool and a planted run in a workflow step, a deleted, a
         # fabricated and a miscounted row, the executor pair, a step that only names the
         # runners (constructed, and drawn from the live precision probe), a fabricated
-        # zero-executor row, an empty-population NOSET and an out-of-set token, plus a
+        # zero-executor row, an empty-population NOSET and an out-of-set token, and on
+        # the partition the covering job's layout call repointed, a value naming no job
+        # and the covering job struck from its required declaration, plus a
         # specificity arm for each invariant, on the same non-empty input, that must stay
-        # clean. Arms that prove a live population exists are derived
+        # clean (on the partition, the same repointing applied to the Linux hook job).
+        # Arms that prove a live population exists are derived
         # from it at run time, never from hardcoded workflow names, so a rename cannot
         # silently empty one, and a partition too small to build an arm is a reported
         # NOSET rather than a skip; the population arms that prove the detector
@@ -1179,8 +1199,11 @@ jobs:
     # two locales under a watchdog, so that a cost growing faster than the command
     # turns this required job red. Those arms stay in this job and need this limit:
     # it is the harness's estimated run time with them, plus at least a third of
-    # headroom.
-    timeout-minutes: 110
+    # headroom. Today: the slowest of 272 successful runs (2026-11-12 to 2026-12-12)
+    # took 99.57 minutes; plus a third is 132.76, rounded up to five minutes: 135.
+    # install-regression leaves its hook floor to this job, so a run cut short here
+    # leaves that floor without a verdict.
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@v7
 
@@ -1259,7 +1282,13 @@ jobs:
     # Stage 9 Phase A5 deployment-readiness checklist reads. Distinct job (not a
     # step in shell-tests/hook-tests) so the standing verdict is attributable as
     # its own required check. Event emission is suppressed (no operator-instance
-    # log in CI); the job-exit is the authoritative gate.
+    # log in CI); the job-exit is the authoritative gate. The hook-test floor is a
+    # partition here, never a repeat: both gating passes set
+    # PMO_REGRESSION_HOOK_FLOOR_RELIED_ON to `Hook test harness (macOS)`, the job that
+    # runs the hook suites in this workflow run, so this verdict covers the deploy
+    # members and carries a [hook-floor: skipped] bracket. The second pass alone emits
+    # the check run's one `hook-floor selection` annotation; the first sets
+    # PMO_REGRESSION_HOOK_FLOOR_ANNOTATE to '0'.
     #
     # NOTE (deliberate, vs the Stage 5 spec's "add a paths: filter"): a
     # workflow-level paths: filter would scope ALL jobs in this shared file,
@@ -1274,13 +1303,16 @@ jobs:
     # program times both of them out in sequence. The limit is the sum of every step
     # budget in the job plus three times the slowest observed total of its unbounded
     # steps, rounded up to five minutes, so neither runner's own timeout, nor an
-    # observer step after it, is cut short by the job's.
-    timeout-minutes: 290
+    # observer step after it, is cut short by the job's. Today: 95 + 5 + 95 + 10 + 5 =
+    # 210 minutes of step budgets, plus three times 0.33 minutes (the slowest observed
+    # total of checkout, jq and the job's own setup over 230 successful runs,
+    # 2026-11-12 to 2026-12-12), rounded up: 215.
+    timeout-minutes: 215
     steps:
       - uses: actions/checkout@v7
 
       - name: Ensure jq
-        # Shared dependency of the install/deploy harness + the hook floor.
+        # Shared dependency of the install/deploy harness (and of the hook floor where it runs).
         run: |
           if ! command -v jq >/dev/null 2>&1; then
             brew install jq
@@ -1292,13 +1324,21 @@ jobs:
         # the hook floor), so this is a single step. Its non-zero exit on any
         # member failure fails the job → red CI. PMO_REGRESSION_EMIT=0 disables
         # the test-run event emission (CI has no operator-instance event log).
-        # Each gating run of the regression runner includes the hook-test floor, which
-        # carries the release guards-judge-every-spelling-alike's timed arms. Its budget
-        # is that run's estimated time with them, the floor scaled as the hook-test job's
-        # own estimate is, plus at least a third of headroom.
+        # PMO_REGRESSION_HOOK_FLOOR_RELIED_ON partitions the hook-test floor out: the
+        # value is the `name:` of the job that runs the hook suites in this workflow
+        # run, and the census test checks that that job credits every one of them.
+        # PMO_REGRESSION_HOOK_FLOOR_ANNOTATE='0' leaves the check run's one
+        # `hook-floor selection` annotation to the second gating pass, which runs
+        # whenever this one does (`!cancelled()`); this pass still prints the
+        # selection line and the skip line.
+        # Budget: three times the slowest observed member-only pass (30.7 minutes over
+        # 249 passes, 2026-11-23 to 2026-12-12), rounded up to five minutes. Re-derive
+        # it once a pass exceeds a third of it.
         env:
           PMO_REGRESSION_EMIT: '0'
-        timeout-minutes: 135
+          PMO_REGRESSION_HOOK_FLOOR_RELIED_ON: 'Hook test harness (macOS)'
+          PMO_REGRESSION_HOOK_FLOOR_ANNOTATE: '0'
+        timeout-minutes: 95
         run: bash core/deploy/tests/run-install-regression.sh
 
       - name: Precision probe — a broken fixture MUST fail the suite
@@ -1317,6 +1357,20 @@ jobs:
         # fixture alone must exit non-zero with itself as the only member under
         # "Failed members:", so a red result is the detection, never a crash or a
         # missing file.
+        #
+        # THE HOOK-FLOOR PARTITION ARMS (HF-*) prove the switch both gating passes set.
+        # HF-NAME: both passes name one job that exists, by its `name:`. HF-RUN and
+        # HF-EMPTY: unset or empty, the floor runs (its member header, read from the
+        # runner, prints once) and the runner says why. HF-ANNOT: the check run's report
+        # as CI renders it, on both branches, plus the one-emitter wiring. The stub floor
+        # is then made to FAIL: HF-FAILCTL (switch unset) must go red with the floor as
+        # its only failed member, which is what lets HF-SKIP (switch set, same failing
+        # floor) read green only because the floor did not run. Every arm runs the probe
+        # copy with GITHUB_ACTIONS unset and the step summary sent nowhere, except
+        # HF-ANNOT's, which point both at the probe's own; a captured run is printed
+        # with "  | " before every line, so none of its lines is read as a workflow
+        # command. Indentation alone would not do it: the runner trims leading
+        # whitespace before it looks for "::".
         env:
           PMO_REGRESSION_EMIT: '0'
         timeout-minutes: 5
@@ -1370,30 +1424,226 @@ jobs:
           PY
             chmod +x "$tmp/core/deploy/tests/run-install-regression.sh"
           }
+          # The probe copy, run with GITHUB_ACTIONS and both hook-floor switches unset and
+          # the step summary sent nowhere, so no probe run reaches this check run's
+          # annotations or its summary. Arguments are extra NAME=VALUE pairs for the run.
+          run_probe() {
+            env -u GITHUB_ACTIONS -u PMO_REGRESSION_HOOK_FLOOR_RELIED_ON \
+              -u PMO_REGRESSION_HOOK_FLOOR_ANNOTATE GITHUB_STEP_SUMMARY=/dev/null ${1+"$@"} \
+              bash "$tmp/core/deploy/tests/run-install-regression.sh" 2>&1
+          }
+          # A captured run, printed with "  | " before every line so no line of it is a
+          # workflow command: the runner trims leading whitespace before it looks for
+          # "::", so the marker must be a non-whitespace character.
+          dump() { while IFS= read -r dump_line; do printf '  | %s\n' "$dump_line"; done <<<"$1"; }
           # CONTROL — the passing fixture alone MUST run and exit 0.
           probe_runner test_passing_fixture.sh
           ctl_rc=0
-          ctl_out="$(bash "$tmp/core/deploy/tests/run-install-regression.sh" 2>&1)" || ctl_rc=$?
+          ctl_out="$(run_probe)" || ctl_rc=$?
           if [ "$ctl_rc" -ne 0 ] || ! grep -Fq -- '----- member: test_passing_fixture.sh -----' <<<"$ctl_out"; then
-            printf '%s\n' "$ctl_out"
+            dump "$ctl_out"
             echo "::error::the probe runner did not run a passing member to exit 0 (exit $ctl_rc); a red result from the subject arm below would prove nothing."
             exit 1
           fi
           # SUBJECT — the broken fixture alone MUST exit non-zero, as the only failed member.
           probe_runner test_broken_fixture.sh
           rc=0
-          out="$(bash "$tmp/core/deploy/tests/run-install-regression.sh" 2>&1)" || rc=$?
+          out="$(run_probe)" || rc=$?
           failed="$(sed -n '/^Failed members:$/,/^=/p' <<<"$out")"
           if [ "$rc" -eq 0 ]; then
             echo "::error::run-install-regression.sh returned 0 with a deliberately-broken member; the regression gate is not detecting failures."
             exit 1
           fi
           if ! grep -Fxq -- '  - test_broken_fixture.sh' <<<"$failed" || [ "$(grep -c '^  - ' <<<"$failed")" -ne 1 ]; then
-            printf '%s\n' "$out"
+            dump "$out"
             echo "::error::run-install-regression.sh exited $rc, but the broken fixture was not its only failed member; a red result not attributable to the detection proves nothing."
             exit 1
           fi
-          echo "Precision probe OK — the passing control exited 0, and the broken fixture failed the suite (exit $rc) as its only failed member."
+          echo "Precision probe: the passing control exited 0, and the broken fixture failed the suite (exit $rc) as its only failed member."
+
+          # ── The hook-floor partition arms. Each runs the passing fixture as the probe
+          # copy's only member and asserts that member ran, so every arm that must exit 0
+          # is the same control the CONTROL arm is, plus its own assertions.
+          probe_runner test_passing_fixture.sh
+          # The floor's member header, read from the runner rather than restated, so a
+          # reworded header cannot leave HF-SKIP asserting the absence of a line the runner
+          # no longer prints. An empty header would match every line: refused.
+          hf_header="$(python3 - core/deploy/tests/run-install-regression.sh <<'PY'
+          import re, sys
+          t = open(sys.argv[1], encoding="utf-8").read()
+          found = re.findall(r"^FLOOR_HEADER='([^'\n]+)'$", t, re.M)
+          if len(found) != 1 or not found[0].strip():
+              sys.exit("HF: the runner must declare its floor member header once, as "
+                       "FLOOR_HEADER='...'; found %d" % len(found))
+          print(found[0])
+          PY
+          )"
+          # HF-NAME — both gating passes name ONE existing job, by its `name:`.
+          hf_name="$(python3 - .github/workflows/install-tests.yml <<'PY'
+          import re, sys
+          t = open(sys.argv[1], encoding="utf-8").read()
+          vals = re.findall(r"^\s+PMO_REGRESSION_HOOK_FLOOR_RELIED_ON:\s*'([^']+)'\s*$", t, re.M)
+          names = re.findall(r"^    name:\s*(.+?)\s*$", t, re.M)
+          if len(vals) != 2 or len(set(vals)) != 1 or names.count(vals[0]) != 1:
+              sys.exit("HF-NAME: the two gating steps must name one existing job; got %r" % (vals,))
+          print(vals[0])
+          PY
+          )"
+          # HF-RUN — switch unset, as on every local run: the floor RUNS, once, and the
+          # runner says why.
+          ctl_rc=0
+          ctl_out="$(run_probe)" || ctl_rc=$?
+          if [ "$ctl_rc" -ne 0 ] \
+              || ! grep -Fq -- '----- member: test_passing_fixture.sh -----' <<<"$ctl_out" \
+              || [ "$(grep -cFx -- "$hf_header" <<<"$ctl_out")" -ne 1 ] \
+              || [ "$(grep -c '^hook-floor selection: verdict=run reason=switch-unset env=' <<<"$ctl_out")" -ne 1 ] \
+              || grep -q '^hook-floor skip:' <<<"$ctl_out" \
+              || grep -Fq -- '[hook-floor: skipped]' <<<"$ctl_out"; then
+            dump "$ctl_out"
+            echo "::error::HF-RUN: with PMO_REGRESSION_HOOK_FLOOR_RELIED_ON unset the runner must print the floor's member header once and 'hook-floor selection: verdict=run reason=switch-unset', print no skip line and no skip bracket, and exit 0 (exit $ctl_rc)."
+            exit 1
+          fi
+          # HF-EMPTY — the switch set but EMPTY reads as unset: the floor runs.
+          ctl_rc=0
+          ctl_out="$(run_probe PMO_REGRESSION_HOOK_FLOOR_RELIED_ON=)" || ctl_rc=$?
+          if [ "$ctl_rc" -ne 0 ] \
+              || ! grep -Fq -- '----- member: test_passing_fixture.sh -----' <<<"$ctl_out" \
+              || [ "$(grep -cFx -- "$hf_header" <<<"$ctl_out")" -ne 1 ] \
+              || [ "$(grep -c '^hook-floor selection: verdict=run reason=switch-unset env=' <<<"$ctl_out")" -ne 1 ] \
+              || grep -q '^hook-floor skip:' <<<"$ctl_out"; then
+            dump "$ctl_out"
+            echo "::error::HF-EMPTY: an empty PMO_REGRESSION_HOOK_FLOOR_RELIED_ON must run the floor, as unset does (exit $ctl_rc)."
+            exit 1
+          fi
+          # HF-ANNOT — the check run's report as CI renders it: GITHUB_ACTIONS=true and a
+          # step summary of the probe's own. Three runs, then the wiring that makes the
+          # check run carry exactly one notice.
+          hf_summary="$tmp/hf-annot-summary.md"
+          run_annot() {
+            env -u PMO_REGRESSION_HOOK_FLOOR_RELIED_ON -u PMO_REGRESSION_HOOK_FLOOR_ANNOTATE \
+              GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY="$hf_summary" ${1+"$@"} \
+              bash "$tmp/core/deploy/tests/run-install-regression.sh" 2>&1
+          }
+          hf_notice='::notice title=hook-floor selection::'
+          # (1) Skip configuration: one notice, verdict=skip … relied-on="<job>"; one summary line.
+          : > "$hf_summary"
+          ctl_rc=0
+          ctl_out="$(run_annot PMO_REGRESSION_HOOK_FLOOR_RELIED_ON="$hf_name")" || ctl_rc=$?
+          hf_line="$(grep -F -- "$hf_notice" <<<"$ctl_out" || true)"
+          hf_ok=1
+          [ "$ctl_rc" -eq 0 ] || hf_ok=0
+          grep -Fq -- '----- member: test_passing_fixture.sh -----' <<<"$ctl_out" || hf_ok=0
+          [ "$(grep -c "^${hf_notice}" <<<"$ctl_out")" -eq 1 ] || hf_ok=0
+          case "$hf_line" in
+            "${hf_notice}verdict=skip reason=covering-job-named env="*" relied-on=\"${hf_name}\"") ;;
+            *) hf_ok=0 ;;
+          esac
+          [ "$(grep -c '' "$hf_summary")" -eq 1 ] || hf_ok=0
+          grep -q '^hook-floor selection: verdict=skip reason=covering-job-named env=' "$hf_summary" || hf_ok=0
+          if [ "$hf_ok" != 1 ]; then
+            dump "$ctl_out"
+            dump "$(cat "$hf_summary")"
+            echo "::error::HF-ANNOT (skip): the runner must emit exactly one '${hf_notice}verdict=skip reason=covering-job-named env=… relied-on=\"${hf_name}\"' line and one summary line, and exit 0 (exit $ctl_rc)."
+            exit 1
+          fi
+          # (2) Switch unset: one notice, verdict=run reason=switch-unset; one summary line.
+          : > "$hf_summary"
+          ctl_rc=0
+          ctl_out="$(run_annot)" || ctl_rc=$?
+          hf_ok=1
+          [ "$ctl_rc" -eq 0 ] || hf_ok=0
+          grep -Fq -- '----- member: test_passing_fixture.sh -----' <<<"$ctl_out" || hf_ok=0
+          [ "$(grep -c "^${hf_notice}" <<<"$ctl_out")" -eq 1 ] || hf_ok=0
+          [ "$(grep -c "^${hf_notice}verdict=run reason=switch-unset env=" <<<"$ctl_out")" -eq 1 ] || hf_ok=0
+          [ "$(grep -c '' "$hf_summary")" -eq 1 ] || hf_ok=0
+          grep -q '^hook-floor selection: verdict=run reason=switch-unset env=' "$hf_summary" || hf_ok=0
+          if [ "$hf_ok" != 1 ]; then
+            dump "$ctl_out"
+            dump "$(cat "$hf_summary")"
+            echo "::error::HF-ANNOT (run): with the switch unset the runner must emit exactly one '${hf_notice}verdict=run reason=switch-unset env=…' line and one summary line, and exit 0 (exit $ctl_rc)."
+            exit 1
+          fi
+          # (3) PMO_REGRESSION_HOOK_FLOOR_ANNOTATE=0: no notice; the summary line is still written.
+          : > "$hf_summary"
+          ctl_rc=0
+          ctl_out="$(run_annot PMO_REGRESSION_HOOK_FLOOR_RELIED_ON="$hf_name" PMO_REGRESSION_HOOK_FLOOR_ANNOTATE=0)" || ctl_rc=$?
+          hf_ok=1
+          [ "$ctl_rc" -eq 0 ] || hf_ok=0
+          grep -Fq -- '----- member: test_passing_fixture.sh -----' <<<"$ctl_out" || hf_ok=0
+          [ "$(grep -c "^${hf_notice}" <<<"$ctl_out")" -eq 0 ] || hf_ok=0
+          [ "$(grep -c '^hook-floor selection: verdict=skip reason=covering-job-named env=' "$hf_summary")" -eq 1 ] || hf_ok=0
+          if [ "$hf_ok" != 1 ]; then
+            dump "$ctl_out"
+            dump "$(cat "$hf_summary")"
+            echo "::error::HF-ANNOT (suppressed): with PMO_REGRESSION_HOOK_FLOOR_ANNOTATE=0 the runner must emit no '${hf_notice}' line and still write its summary line, and exit 0 (exit $ctl_rc)."
+            exit 1
+          fi
+          # (4) The wiring: of this workflow's steps, the two that set the switch are the
+          # only steps that may set PMO_REGRESSION_HOOK_FLOOR_ANNOTATE, and exactly one of
+          # them sets it to '0', so the check run carries exactly one notice.
+          python3 - .github/workflows/install-tests.yml <<'PY'
+          import re, sys
+          t = open(sys.argv[1], encoding="utf-8").read()
+          steps = re.split(r"(?m)^      - ", t)[1:]
+          switch = [i for i, s in enumerate(steps)
+                    if re.search(r"(?m)^\s+PMO_REGRESSION_HOOK_FLOOR_RELIED_ON:\s*'[^']+'\s*$", s)]
+          quiet = [i for i, s in enumerate(steps)
+                   if re.search(r"(?m)^\s+PMO_REGRESSION_HOOK_FLOOR_ANNOTATE:", s)]
+          zero = [i for i in quiet
+                  if re.search(r"(?m)^\s+PMO_REGRESSION_HOOK_FLOOR_ANNOTATE:\s*'0'\s*$", steps[i])]
+          if len(switch) != 2 or len(quiet) != 1 or zero != quiet or quiet[0] not in switch:
+              sys.exit("HF-ANNOT (wiring): exactly one of the two steps setting "
+                       "PMO_REGRESSION_HOOK_FLOOR_RELIED_ON must set "
+                       "PMO_REGRESSION_HOOK_FLOOR_ANNOTATE: '0', and no other step may set it; "
+                       "got %d switch step(s), %d step(s) setting it, %d to '0'"
+                       % (len(switch), len(quiet), len(zero)))
+          PY
+          # The stub floor now FAILS, so the last two arms can tell a floor that ran from
+          # one that did not.
+          cat > "$tmp/core/hooks/tests/setup-ci-layout.sh" <<'STUB'
+          #!/usr/bin/env bash
+          d="$(mktemp -d)"; mkdir -p "$d/.claude/hooks/tests"
+          cat > "$d/.claude/hooks/tests/test-runner.sh" <<'INNER'
+          #!/usr/bin/env bash
+          echo "AGGREGATE: PASS=0  FAIL=1"
+          exit 1
+          INNER
+          chmod +x "$d/.claude/hooks/tests/test-runner.sh"
+          echo "$d/.claude/hooks/tests"
+          STUB
+          # HF-FAILCTL — switch unset, failing floor: the floor runs and fails the verdict,
+          # as its only failed member. Without it, HF-SKIP's green would prove nothing.
+          rc=0
+          out="$(run_probe)" || rc=$?
+          failed="$(sed -n '/^Failed members:$/,/^=/p' <<<"$out")"
+          if [ "$rc" -eq 0 ] || ! grep -Fxq -- '  - hook-test floor' <<<"$failed" \
+              || [ "$(grep -c '^  - ' <<<"$failed")" -ne 1 ]; then
+            dump "$out"
+            echo "::error::HF-FAILCTL: with the switch unset, a failing hook floor must fail the runner as its only failed member (exit $rc); HF-SKIP's green would otherwise prove nothing."
+            exit 1
+          fi
+          # HF-SKIP — the same failing floor with the switch set: it must NOT run.
+          ctl_rc=0
+          ctl_out="$(run_probe PMO_REGRESSION_HOOK_FLOOR_RELIED_ON="$hf_name")" || ctl_rc=$?
+          hf_line="$(grep '^hook-floor skip: ' <<<"$ctl_out" || true)"
+          hf_verdict="$(grep '^INSTALL-REGRESSION: ' <<<"$ctl_out" || true)"
+          hf_ok=1
+          [ "$ctl_rc" -eq 0 ] || hf_ok=0
+          grep -Fq -- '----- member: test_passing_fixture.sh -----' <<<"$ctl_out" || hf_ok=0
+          [ "$(grep -cFx -- "$hf_header" <<<"$ctl_out")" -eq 0 ] || hf_ok=0
+          [ "$(grep -c '^hook-floor skip: ' <<<"$ctl_out")" -eq 1 ] || hf_ok=0
+          grep -Fq -- "\"${hf_name}\"" <<<"$hf_line" || hf_ok=0
+          [ "$(grep -c '^hook-floor selection: verdict=skip reason=covering-job-named env=' <<<"$ctl_out")" -eq 1 ] || hf_ok=0
+          case "$hf_verdict" in
+            *' [hook-floor: skipped]') ;;
+            *) hf_ok=0 ;;
+          esac
+          if [ "$hf_ok" != 1 ]; then
+            dump "$ctl_out"
+            echo "::error::HF-SKIP: with the switch naming \"${hf_name}\" and a failing hook floor, the runner must not print the floor's member header, must print exactly one 'hook-floor skip:' line naming that job, must end its verdict with [hook-floor: skipped], and must exit 0 (exit $ctl_rc)."
+            exit 1
+          fi
+          echo "Precision probe OK — HF-NAME, HF-RUN, HF-EMPTY, HF-ANNOT, HF-FAILCTL and HF-SKIP passed: the hook floor runs when the switch is unset or empty, fails the verdict when it fails, is left out when the switch names job \"${hf_name}\", and the check run's report reads both branches."
 
       - name: Run standing install/onboarding/update regression suite under the row-5 recipe (fresh HOME) — gating
         # The HOME-override observer. The first gating step runs the suite under
@@ -1413,10 +1663,14 @@ jobs:
         # observer even when an earlier step failed, so every commit records both
         # verdicts; the steps above keep their own conditions.
         if: ${{ !cancelled() }}
-        # The budget of the first gating run above, for the same reason.
+        # The budget of the first gating run above, for the same reason. The same
+        # hook-floor partition, too; this pass leaves PMO_REGRESSION_HOOK_FLOOR_ANNOTATE
+        # unset, so its runner emits the check run's one `hook-floor selection`
+        # annotation, as its last statement before it exits.
         env:
           PMO_REGRESSION_EMIT: '0'
-        timeout-minutes: 135
+          PMO_REGRESSION_HOOK_FLOOR_RELIED_ON: 'Hook test harness (macOS)'
+        timeout-minutes: 95
         run: |
           USER_BASE="$(/usr/bin/python3 -c 'import site; print(site.USER_BASE)')"
           override_home="$(mktemp -d)"
@@ -1464,21 +1718,44 @@ jobs:
           fi
           echo "R-8 precision probe OK — the proof failed on a mid-run write and named the file."
 
+      - name: QA-as-code suite — ./qa.sh (macOS)
+        # The macOS run of #299's QA-as-code suite. The cross-platform job runs it on
+        # Linux and runs `python -m qa` on Windows; it has no macOS leg, because this
+        # job's runner already runs that leg's other two suites as members. Last, and
+        # `!cancelled()`, so it records its verdict on every run whatever the steps
+        # above did, and its own failure skips none of them. It runs under this job's
+        # python3, not a pinned setup-python: the suite and the compose.py it imports
+        # use the standard library only.
+        #
+        # Budget: the five-minute per-tool figure. Its slowest observed run on macOS
+        # took 4 s, over 351 successful executions in the 642 runs of this workflow
+        # from 2026-11-12 to 2026-12-11, so three times that is far under the figure.
+        # Re-derive the budget once a run passes a third of it (100 s). The
+        # step-timeout ratchet does not count this step, because it runs no
+        # core/deploy/tests suite, so nothing mechanical holds this budget in place.
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./qa.sh
+
   cross-platform:
     name: Cross-platform install/QA (${{ matrix.os }})
     # #304 (v3.91): the cross-platform install/QA regression matrix. The three
     # jobs above gate the macOS bash install path; THIS job gates the PORTABLE
-    # surface across macOS + Linux + Windows — #299's QA-as-code suite (./qa.sh /
+    # surface on Linux + Windows — #299's QA-as-code suite (./qa.sh /
     # python -m qa) and #303's Windows entry-points (install.ps1 / update.ps1
-    # -DryRun).
+    # -DryRun). The surface's macOS run is in install-regression, which runs
+    # ./qa.sh as a step and this job's other macOS suites as runner members,
+    # so the matrix carries no macOS leg.
     #
     # TIERED, not symmetric (the load-bearing gate-honesty decision): deploy.sh is
     # macOS-only by platform design (BSD stat -f / md5) and the bash deploy-test
     # suites self-skip on non-Darwin, so a symmetric 3-OS matrix would go
     # VACUOUSLY GREEN (a check that asserts nothing). Each leg runs ONLY what
     # genuinely exercises on that OS:
-    #   macOS   (full)     — ./qa.sh + the pytest-free qa-module self-test + the
-    #                        FULL Phase-5 non-repo-root update (#382 regression).
+    #   macOS   (full)     — not a leg here: install-regression runs ./qa.sh as a
+    #                        step, and the pytest-free qa-module self-test and the
+    #                        FULL Phase-5 non-repo-root update (#382 regression)
+    #                        as members of its runner.
     #   Linux   (portable) — ./qa.sh + the pytest-free qa-module self-test + the
     #                        DryRun/portable non-repo-root update (update.sh
     #                        --dry-run).
@@ -1490,10 +1767,12 @@ jobs:
     # deploy.sh OS-portability (#342 / #44) + orchestrate.sh phase decomposition
     # (#301) land under milestones #47 / #48.
     #
-    # CIAC-2: ./qa.sh (POSIX legs) AND install.ps1 (Windows leg) are both
-    #         exercised across the three OSes (grep-resolvable in this file).
-    # CIAC-3: the update flow runs from a NON-repo-root cwd on every OS — full
-    #         Phase-5 on macOS, DryRun/portable on Linux/Windows.
+    # #304's CIAC-2: ./qa.sh AND install.ps1 are both exercised (grep-resolvable
+    #         in this file): ./qa.sh on the Linux leg and in install-regression
+    #         on macOS, install.ps1 on the Windows leg.
+    # #304's CIAC-3: the update flow runs from a NON-repo-root cwd on every OS —
+    #         full Phase-5 on macOS (install-regression's runner member),
+    #         DryRun/portable on Linux/Windows here.
     #
     # fail-fast: false so one OS's failure never masks the others' verdicts.
     #
@@ -1502,7 +1781,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     # Job-level OUTER bound, per leg, set as a floor of its own rather than by the
     # step rule: the legs' unbounded steps include network-reaching actions (checkout,
@@ -1512,8 +1791,8 @@ jobs:
     timeout-minutes: 15
     env:
       # #303 opt-in relaxation of the two non-Darwin gates (setup-workspace.sh
-      # check_platform + validate-install.sh). A no-op on macOS (both gates only
-      # fire when uname != Darwin); it lets the Linux leg's update flow proceed.
+      # check_platform + validate-install.sh). Both gates fire only when
+      # uname != Darwin; it lets the Linux leg's update flow proceed.
       PMO_ALLOW_NON_DARWIN: '1'
     steps:
       - uses: actions/checkout@v7
@@ -1523,7 +1802,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      # --- POSIX legs (macOS + Linux): #299 QA-as-code ---
+      # --- POSIX leg (Linux): #299 QA-as-code ---
       - name: QA-as-code suite — ./qa.sh (POSIX)
         if: runner.os != 'Windows'
         run: ./qa.sh
@@ -1533,15 +1812,6 @@ jobs:
         # (no pytest needed) — the runner may not have pytest installed.
         if: runner.os != 'Windows'
         run: python3 core/deploy/tests/test_qa_module.py
-
-      # --- macOS leg: full Phase-5 non-repo-root update (#382 / CIAC-3 full) ---
-      - name: Update from a non-repo-root cwd — full Phase 5 (macOS)
-        # test_update_nonrepo_root_cwd.sh drives the real setup-workspace.sh +
-        # deploy.sh Phase 5 (Darwin-only); it sandboxes via --workspace-root /
-        # --config-root and never touches the live ~/.claude (R-8).
-        if: runner.os == 'macOS'
-        timeout-minutes: 5
-        run: bash core/deploy/tests/test_update_nonrepo_root_cwd.sh
 
       # --- Linux leg: DryRun/portable non-repo-root update (CIAC-3 portable) ---
       - name: Update from a non-repo-root cwd — DryRun/portable (Linux)
