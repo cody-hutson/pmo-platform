@@ -5472,6 +5472,15 @@ for _k8_kb in 80 256; do
   e007_sp_arm "AC-E007-K8-LIVE-READ-${_k8_kb}: the same shape spelling a read at ${_k8_kb} KB (bash) is allowed with no row on both copies" \
     "{gh,api,-iH${_k8_a}} repos/o/r" "$E007_W_S" 0 0 0 "$E007_NG_OB" 0 0 0
 done
+# The single-group bound's one reachable residual (R-BRACE-PAST-OPERAND): a group past it is left as written,
+# and at an operand position the words it would make can be method flags sharing their dash. Pinned as a
+# declared limit, beside the same group one alternative under the bound, which is expanded and refused.
+_k8_op_past="$(/usr/bin/awk 'BEGIN { s = "-{XPOST"; for (i = 0; i < 65537; i++) s = s ",i"; printf "%s}", s }')"
+_k8_op_at="$(/usr/bin/awk 'BEGIN { s = "-{XPOST"; for (i = 0; i < 65534; i++) s = s ",i"; printf "%s}", s }')"
+e007_sp_arm "AC-E007-K8-OPERAND-LIMIT: a method flag inside an operand brace group whose shared dash puts it past the single-group bound is left as written and allowed with no row (bash, zsh) — residual R-BRACE-PAST-OPERAND, pinned" \
+  "gh api ${E007_W_NO} ${_k8_op_past}" "$E007_W_S" 0 0 0 "$E007_W_E" 0 0 0
+e007_sp_arm "AC-E007-K8-OPERAND-AT: the same group one alternative under the bound is expanded and the write refused on day one (bash, zsh)" \
+  "gh api ${E007_W_NO} ${_k8_op_at}" "$E007_W_S" 2 1 0
 
 # K8-RATIO (R2): the read-shaped long group against a same-length control whose opening brace is a letter, as a
 # quotient of the two costs of the whole hook, on the shipped copy and on the old-bound copy, at 16, 64 and 256
