@@ -1305,6 +1305,59 @@ def arm_existing_label_not_member(root):
     assert rc == 0, (err, _verdict(folder))
 
 
+def _two_rows(first: str, second: str) -> List[Tuple[str, str, str, str, str]]:
+    """_members()'s native rows, then two label rows for one label: the grouping card's
+    draft and member 13, each stating its own colour."""
+    return [m for m in _members() if m[1] == "native"] + [
+        ("issue-drafts/001-group.md", "label", GROUP_LABEL, "no", first),
+        ("13", "label", GROUP_LABEL, "no", second)]
+
+
+def arm_created_label_colours_differ(root):
+    # Two label rows create one absent label in two colours. Step 4 creates it once, in one
+    # colour, and verify asserts each row's colour, so no run could pass the read-back:
+    # check halts before any write, naming the label and both colours.
+    folder = _write_proposal(root, drafts=_carrying("issue-drafts/001-group.md", GROUP_LABEL),
+                             members=_two_rows("5319e7", "0e8a16"))
+    rc, out, _ = _run(["check", "--proposal", folder, "--fixture", _fixture(root, "pre", _pre())])
+    want = ["label %r is created by this proposal and its Membership label rows state different "
+            "colours: '0e8a16', '5319e7'" % GROUP_LABEL]
+    assert rc == 1 and json.loads(out)["halts"] == want, out
+    assert not os.path.exists(os.path.join(folder, "evidence")), "check wrote evidence"
+
+
+def arm_created_label_colours_agree(root):
+    # The same two rows in one colour: check goes on and the read-back passes. A colour
+    # that differs only in letter case is the same colour, since verify compares colours
+    # without case, so it does not halt either.
+    folder = _write_proposal(root, drafts=_carrying("issue-drafts/001-group.md", GROUP_LABEL),
+                             members=_two_rows("5319e7", "5319e7"))
+    _executed(root, folder)
+    post = _post(**{"101__labels": ["lbl-a", "lbl-b", GROUP_LABEL]})
+    post["labels"][GROUP_LABEL] = {"color": "5319e7"}
+    rc, _, err = _run(["verify", "--proposal", folder, "--fixture", _fixture(root, "post", post)])
+    assert rc == 0, (err, _verdict(folder))
+    cased = _write_proposal(os.path.join(root, "cased"),
+                            drafts=_carrying("issue-drafts/001-group.md", GROUP_LABEL),
+                            members=_two_rows("5319e7", "5319E7"))
+    rc, out, _ = _run(["check", "--proposal", cased, "--fixture", _fixture(root, "pre", _pre())])
+    assert rc == 0 and json.loads(out)["decision"] == "GO", out
+
+
+def arm_existing_label_colours_differ(root):
+    # A label that exists before the run keeps the host's colour: verify asserts the colour
+    # the snapshot recorded, whatever its rows state. So two rows stating two other colours
+    # do not halt check, and the read-back passes.
+    folder = _write_proposal(root, drafts=_carrying("issue-drafts/001-group.md", GROUP_LABEL),
+                             members=_two_rows("5319e7", "0e8a16"))
+    before = _pre()
+    before["labels"][GROUP_LABEL] = {"color": "a1b2c3"}
+    _executed(root, folder, before)
+    post = _post(**{"101__labels": ["lbl-a", "lbl-b", GROUP_LABEL]})
+    rc, _, err = _run(["verify", "--proposal", folder, "--fixture", _fixture(root, "post", post)])
+    assert rc == 0, (err, _verdict(folder))
+
+
 ARMS = [("load-contracts", arm_load_contracts), ("labels-asserted", arm_labels_asserted),
         ("labels-missing", arm_labels_missing), ("non-epic-kind", arm_non_epic_kind),
         ("rehome-unflagged-queued", arm_rehome_unflagged_queued), ("rehome-flagged", arm_rehome_flagged),
@@ -1316,7 +1369,10 @@ ARMS = [("load-contracts", arm_load_contracts), ("labels-asserted", arm_labels_a
         ("retry-then-pass", arm_retry_then_pass), ("restore-plan", arm_restore_plan),
         ("created-label-not-member", arm_created_label_not_member),
         ("created-label-member", arm_created_label_member),
-        ("existing-label-not-member", arm_existing_label_not_member)]
+        ("existing-label-not-member", arm_existing_label_not_member),
+        ("created-label-colours-differ", arm_created_label_colours_differ),
+        ("created-label-colours-agree", arm_created_label_colours_agree),
+        ("existing-label-colours-differ", arm_existing_label_colours_differ)]
 
 
 def self_test() -> int:
