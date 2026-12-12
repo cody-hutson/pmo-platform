@@ -286,27 +286,28 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.05 | in-repo-home-is-guarded | #8022, #8023, #8024 | #9259 | `15d2dcc790f36db9ceb9cc66854c0fa2b2d8cd55` | `v6.05` | VERIFIED | 2026-12-05 |
 | v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | VERIFIED | 2026-12-06 |
 | v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | VERIFIED | 2026-12-07 |
-| v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | DEPLOYED | 2026-12-11 |
+| v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | VERIFIED | 2026-12-11 |
 
 #### Deployment Log v6.07.1
-**Files deployed:** **The merge and the version claim with its plan stamp are complete and read back. Two steps are not: the hook-bundle refresh named by the plan's Operational Deployment Manifest is owed operator-side (item 2), and the release-stamped deploy is held for the hub (item 3).** Paths are repository-relative.
+**Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy are complete and read back.** The release-stamped deploy, held from the Stage-12 executor's run, was run by the hub with no targets (item 3). One operator-side step outside this deploy, the hook-bundle refresh named by the plan's Operational Deployment Manifest, ran after the merge and was read back (item 2). Paths are repository-relative.
 
 - **(1) The merge.** It carries the release's 5 changed paths to `main` (2 added, 3 modified), measured at the merge commit `a48af038` against its first parent `fb8f9fe3`:
   - the shared path-leak primitive `core/deploy/tools/path-leak-patterns.sh`, whose machine-path class now reads the hyphen-encoded home-path spelling;
   - the new end-to-end suite `core/hooks/tests/path-leak-hyphen-spelling.test.sh`, which is test-only (the hook install path excludes `tests/`, so it is never deployed);
   - `core/standards/analysis-workspace-standard.md` and `core/deploy/tools/README.md`;
   - this release's plan (added).
-- **(2) The hook-bundle refresh (plan risk R2) is owed, operator-side.**
+- **(2) Operator-side, run after the merge: the hook-bundle refresh (plan risk R2).**
   - The deployed filing hooks source the copy of the primitive that sits beside them in the workspace's deployed hook bundle. `deploy.sh --deploy` does not refresh that bundle.
-  - After the merge, that copy is still byte-identical to the pre-merge source (SHA-256 prefix `1e3e9606`) and differs from the merged source (`bd91adf1`).
+  - After the merge and until the refresh, that copy stayed byte-identical to the pre-merge source (SHA-256 prefix `1e3e9606`) and differed from the merged source (`bd91adf1`).
   - Check 79 read before the refresh, from a tree byte-identical to the merge commit's, reports `path-leak-patterns.sh` as STALE, a stale platform copy one source commit behind: 34 of 35 mapped pairs match and 1 drifts.
   - The disposition is the default, propagate. The Stage-12 executor invoked the manifest's command once, as a `--dry-run`, by its repository-relative path. `--source-repo` named its checkout at the merge commit and `--workspace-root` named the workspace.
   - The script-execution guard refused it because the script has no allowlist row. That missing row is why the stage spec makes this targeted route operator-side. It was not re-attempted by any other route.
   - The same guard refused executing the deployed copy, a `--scan-file` read. So the deployed copy's `--self-test` is not evaluated here; its bytes were read by hash instead.
-  - **Owed:** the operator runs `docs/scripts/setup-workspace.sh --refresh-hooks` with `--workspace-root` and `--source-repo` naming the workspace and a platform checkout at or after the merge commit. Two reads then close the step: `deploy.sh --check` Check 79 reports no drift on `path-leak-patterns.sh`, and the deployed copy's `--self-test` reads `SELF-TEST PASS (60 cases)`. Until then the deployed filing hooks read the slash-only class.
-- **(3) Phase B4, the release-stamped deploy, is held for the hub.**
+  - **Done:** the operator ran the targeted refresh, `docs/scripts/setup-workspace.sh --refresh-hooks`, the route the Stage-12 handoff named. It took a durable snapshot first, declined nothing, and its own bundle-currency read passed.
+  - Read-back: the deployed copy's SHA-256 equals the merged source's (`bd91adf1`), and `deploy.sh --check` Check 79 reports 35 of 35 mapped pairs matching with 0 drift (34 and 1 before). The deployed copy's `--self-test` was not run by an agent, whose script-execution guard refuses it; it holds by byte identity with a source whose self-test reads `SELF-TEST PASS (60 cases)`. The deployed filing hooks now read the hyphen-encoded class.
+- **(3) Phase B4, the release-stamped deploy, was run by the hub.**
   - The B4.3 derivation reads 0 of the merge's paths under a skill root or `packages/`; the same derivation on the v6.07 merge reads 4, the control. So the target set is empty, and the command is `bash core/deploy/deploy.sh --deploy --release path-leak-scan-reads-every-home-path-spelling --no-targets`.
-  - It writes permanent `deployment-status` rows and was outside the Stage-12 authorization this executor held, so it did not run. Phase C2's row read is not PASS until it does.
+  - It writes permanent `deployment-status` rows and was outside the Stage-12 authorization the executor held, so the executor did not run it. The hub ran it: exit 0. Phase C2's stamped-row read for the slug is 1 rules-mirror row (`15:29:32Z`), 0 skill rows and 0 package rows, the no-targets shape (control: 49 rules-mirror rows across all releases).
 - **Nothing else is owed by this merge.** It changes no skill, no package, no `harness/` path and no composition surface.
 
 **Mechanism:** a git merge commit and the atomic version claim with its plan stamp.
@@ -339,11 +340,25 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 - the merge at `15:13:57Z`;
 - the Phase B1.1 and B1.2 reads;
 - the claim, with the tag and the stamp commit;
-- the refused hook-refresh attempt.
+- the refused hook-refresh attempt;
+- outside the executor's run, the hub's release-stamped deploy, whose row reads `15:29:32Z` (item 3), and the operator's hook-bundle refresh (item 2).
 
 The day of the week is computed from the date.
-**Cycle-Time:** N/A (no deployment-status event for v6.07.1)
-**Result:** PARTIAL — the merge, the version claim and the plan stamp are complete and read back. The hook-bundle refresh (item 2) is owed operator-side, and the release-stamped deploy (item 3) is held for the hub.
+**Cycle-Time:** N/A (1 deployment-status row(s) exist for v6.07.1, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written)). The value is the tool's own, from `compute-cycle-time.sh --version v6.07.1` read with the stamped deploy's row in place.
+**Velocity:** planned 2 pts / delivered 2 pts (1.00); files-changed 5; allocation 0/2/0 pts (feature/debt/protocol-slack); class hotfix; mechanism: compute-release-velocity.sh
+**Result:** SUCCESS — the merge, the version claim, the plan stamp and the release-stamped deploy are complete and read back, and so is the operator's hook-bundle refresh (item 2).
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 8/8 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.07.1
+
+**Synthesized at:** 2026-12-11T21:42:50Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.07.1`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-11T20:52:29Z`
+
+**Surprise:** the plan's hook-refresh row named a route no script-execution allowlist row admits, so Stage 12 could not run it and the deployed scanner stayed pre-merge until operator refresh
+**Would-change:** mark that row operator-side at Stage 4
+**Watch-for:** a merge-first close leaving a criterion open
 
 #### Deployment Log v6.07
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy of one skill, its package and the rules mirror are complete.** Each was read back. One operator-side step outside this deploy, the hook-bundle refresh, ran afterwards and was read back (item 3). Paths are repository-relative.

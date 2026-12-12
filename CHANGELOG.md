@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v6.07.1] - 2026-12-11
+
+The path-leak scan now flags a username written in the hyphen-encoded home-path form, as it flags the slash form.
+
+[Full notes](release/releases/notes/v6.07.1_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.07.1)
+
 ## [v6.07] - 2026-12-07
 
 Release tools now find their working files through one shared lookup, with a switch for moving those files that ships off.

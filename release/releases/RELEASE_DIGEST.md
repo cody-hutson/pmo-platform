@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v6.07.1 (2026-12-11) — The path-leak scan catches usernames in hyphen-encoded home paths
+
 ### v6.07 (2026-12-07) — Release tools find their working files through one shared lookup
 
 ### v6.06 (2026-12-06) — Skills, roll-ups and scheduled tasks serve one organization per run
