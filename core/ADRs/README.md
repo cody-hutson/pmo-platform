@@ -473,6 +473,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Reversibility:** CHEAP · Confidence MEDIUM — moving the staged call back below the bypass exit restores the uniform convention in one edit to the PII pre-commit hook, with the suite's bypass arms re-pointed in the same change.
 **File:** [ADR-246-commit-time-home-guard-runs-under-hook-bypass.md](ADR-246-commit-time-home-guard-runs-under-hook-bypass.md)
 
+### ADR-249 — BLOCK-EGRESS-007 refuses or records every residual spelling of a gh api write, and reads a command word or subcommand built at run time
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `egress-residual-spellings-refused-or-recorded` release; ratified at its Stage 13 close). Partially supersedes ADR-234.
+**Decision:** Every spelling ADR-234 declared unrecorded is refused at the head of a segment or recorded behind a prefix command, as its plain twin is. A call whose method or operands arrive at run time is recorded under the new cause `method-undeterminable`, never refused on day one. The fast-path gate admits every text a locator can resolve to the verb, each alternative with a day-one pair and a timed arm. A command word or subcommand that carries a parameter expansion is read as what it could be, at the head of a segment and behind a prefix command; a pair of words that both keep no literal text is declined (residual R-CD-NOTEXT).
+**Reversibility:** MODERATE · Confidence MEDIUM — a revert restores ADR-234's readings once the hook bundle is republished; each locator, each gate alternative and the decline sit on their own marked line, so one can be withdrawn without the others.
+**File:** [ADR-249-egress-residual-spellings-refused-or-recorded.md](ADR-249-egress-residual-spellings-refused-or-recorded.md)
+
 ## Foundational ADRs in core (migrated from pmo-platform/governance/adr/)
 
 ### ADR-003 — Operating Model Composition
