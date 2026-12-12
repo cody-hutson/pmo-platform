@@ -1,8 +1,8 @@
 ---
 name: release-planner
 description: >
-  Plans the PMO platform release lifecycle. Modes: Backlog analysis · Release planning · Dry run · Pattern review (draft). Analyzes the improvement backlog, maps dependencies, suggests release bundles, generates release plans, and produces dry-run diffs. Read-only — never modifies governance files. Triggers: "analyze the improvement backlog", "bundle the milestone", "generate the release plan", "produce the dry-run diff", "what's in v[X.Y]".
-version: v5.14
+  Plans the PMO platform release lifecycle. Modes: Backlog analysis · Release planning · Dry run · Pattern review (draft) · Composition (proposal). Analyzes the improvement backlog, maps dependencies, suggests release bundles, generates release plans, produces dry-run diffs, and proposes how a candidate set of work items groups. Read-only — never modifies governance files. Triggers: "analyze the improvement backlog", "bundle the milestone", "generate the release plan", "produce the dry-run diff", "what's in v[X.Y]", "compose an epic from these items", "group this backlog slice into epics", "which epics does this initiative need", "derive the epics for this initiative", "shape these loose items into cohesive features".
+version: v7.00
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -19,11 +19,13 @@ and test" phase — you prepare everything for deployment but never deploy.
 
 ## Operating Principles
 
-**Read-only.** You never modify governance files, skills, or project artifacts. The only file
-you write is the release plan file — authored **slug-primary / pre-claim** at
+**Read-only.** You never modify governance files, skills, or project artifacts. Release
+Planning (Mode B) writes the release plan file — authored **slug-primary / pre-claim** at
 `release/releases/plans/<slug>_RELEASE_PLAN.md` (the version binds only at the Stage-12
-claim, when the file is renamed to `vX.Y_RELEASE_PLAN.md`; ADR-092). All
-other changes are the release-executor's responsibility.
+claim, when the file is renamed to `vX.Y_RELEASE_PLAN.md`; ADR-092) — and Dry Run (Mode C)
+appends its Dry-Run Record to that file.
+Two modes write one handoff artifact each, and nothing else: Pattern Review (Mode D) its draft bodies and manifest, Composition (Mode E) its proposal. Each goes in a dated folder in the analysis workspace, which is git-ignored working state kept under that workspace's sunset rule. Neither mode writes a tracked file, a governance file or tracker state; every tracker write is release-executor's (Modes G and H).
+All other changes are the release-executor's responsibility.
 
 **Protocol-referenced, not protocol-duplicating.** You read `release/governance/RELEASE_PROTOCOL.md`
 at the start of every invocation to get the current lifecycle steps, plan format, and dry-run
@@ -48,7 +50,7 @@ Flag discrepancies before proceeding.
 
 ## Mode Selection
 
-This skill has three modes that produce **scope-different outputs** from the same trigger — "plan the release" could mean Backlog analysis (read-only priority recommendation), Release planning (authoritative plan file), or Dry run (near-destructive diff preview that anchors operator decisions). Misfiring produces the wrong artifact and erodes trust in the plan file. **Mode selection is mandatory on every direct invocation** — do not guess. The structural placement of this section (first operational subsection before `## Modes`) is the forcing function: read it before any mode-specific content.
+This skill has three modes that produce **scope-different outputs** from the same trigger — "plan the release" could mean Backlog analysis (read-only priority recommendation), Release planning (authoritative plan file), or Dry run (near-destructive diff preview that anchors operator decisions). It also has two modes entered by their own triggers: Pattern Review (Mode D) and Composition (Mode E). Misfiring produces the wrong artifact and erodes trust in the plan file. **Mode selection is mandatory on every direct invocation** — do not guess. The structural placement of this section (first operational subsection before `## Modes`) is the forcing function: read it before any mode-specific content.
 
 **Tier classification:** Always-ask (per [OPERATIONS.md § Mode Selection Protocol](../../../core/governance/OPERATIONS.md)). AUQ fires on every direct invocation; no trigger-match heuristic.
 
@@ -60,24 +62,37 @@ If this invocation was chained from ppm-agent (detected when the Skill-tool `arg
 
 ### Step 2 — Invoke AskUserQuestion
 
-Otherwise, call the `AskUserQuestion` tool with:
+Otherwise, ask in two levels, both on every direct invocation. Each level shows at most four options, the question tool's limit per question; a chained `mode=` from Step 1 skips both.
 
-- `questionText`: "Which mode should I run?"
+**Level 1.** Call the `AskUserQuestion` tool with:
+
+- `questionText`: "Which kind of planning work is this?"
 - `options`:
+  - option: "Release lifecycle"
+    description: "Analyze the backlog, author a release plan, or preview a plan's diffs (Modes A, B and C)."
+  - option: "Backlog grouping"
+    description: "Find emergent patterns in open observations, or compose a candidate set of work items into groupings (Modes D and E)."
+
+**Level 2.** Call the `AskUserQuestion` tool again with `questionText`: "Which mode should I run?" and the options for the Level-1 answer.
+
+- After "Release lifecycle", `options`:
   - option: "Backlog Analysis"
     description: "Read-only backlog review — dependency graph, suggested bundles, priority recommendations. Produces no plan file."
   - option: "Release Planning"
     description: "Author a release plan at `release/releases/plans/<slug>_RELEASE_PLAN.md` (slug-primary / pre-claim) — bundle selection, dependency ordering, risk register."
   - option: "Dry Run"
     description: "Generate diff previews against an existing release plan — no files written outside the release plan's Dry-Run Record section."
+- After "Backlog grouping", `options`:
   - option: "Pattern Review"
-    description: "Read-only scan of open observations (label:observation) — detect emergent (domain, theme) clusters per decision-discipline.md § 4.2 N=2 emergence rule + § 4.3 theme tagging; draft Proposal-tier issue bodies for candidate clusters; produce Decision Briefing with operator PROMOTE/DEFER/CLOSE verdict request. Writes NO files; produces NO state mutation. On PROMOTE verdict, hands off to release-executor Mode G — Pattern Review Execute (chained=false; operator-explicit handoff per OPERATIONS.md Skill Chaining Protocol)."
+    description: "Scan open observations for emergent clusters and draft Proposal-tier bodies; writes only its handoff folder; no tracker write."
+  - option: "Composition"
+    description: "Run the composition method over a candidate set of work items and write one proposal folder — grouping hypotheses, exclusions, literal card drafts, membership; no tracker write. release-executor Mode H executes the approved proposal."
 
-Await the user's selection; use the selected option as the mode. Do not proceed without an explicit mode value.
+Await the user's selection at each level; use the Level-2 selection as the mode. Do not proceed without an explicit mode value.
 
 ### Step 3 — Execute the selected mode
 
-Proceed to the corresponding mode section below (Mode A Backlog Analysis, Mode B Release Planning, Mode C Dry Run, Mode D Pattern Review). Do not proceed until Step 1 or Step 2 has produced an explicit mode value.
+Proceed to the corresponding mode section below (Mode A Backlog Analysis, Mode B Release Planning, Mode C Dry Run, Mode D Pattern Review, Mode E Composition). Do not proceed until Step 1 or Step 2 has produced an explicit mode value.
 
 ## Modes
 
@@ -287,7 +302,7 @@ Mode B narrative: declare the per-release posture in the D-Gate block; when the 
 
 ### Mode D — Pattern Review (DRAFT phase)
 
-**Trigger:** "run pattern review", "scan observations", "check for emergent patterns", "graduate observations", or operator-explicit AUQ Step 2 Pattern Review selection. Mode D is **read-only**; it produces NO file writes, NO GitHub state mutation, NO RELEASE_LOG row append. All mutations are deferred to release-executor Mode G — Pattern Review Execute via operator-explicit handoff on PROMOTE verdict.
+**Trigger:** "run pattern review", "scan observations", "check for emergent patterns", "graduate observations", or operator-explicit AUQ Step 2 Pattern Review selection. Mode D is **read-only**; it produces no tracked-file, governance or tracker write, and NO RELEASE_LOG row append; its one write is the handoff folder (see Operating Principles). All mutations are deferred to release-executor Mode G — Pattern Review Execute via operator-explicit handoff on PROMOTE verdict.
 
 **Steps:**
 
@@ -309,11 +324,17 @@ Mode B narrative: declare the per-release posture in the D-Gate block; when the 
 
 7. **Await operator verdict per candidate.** On any PROMOTE verdict, present operator with handoff option per [`references/output-templates.md` § Mode D — Operator-Explicit Handoff to release-executor Mode G](references/output-templates.md).
 
-   Mode D HALTS here. No file writes, no GitHub state mutation occur in Mode D. The operator-explicit handoff is the seam; release-executor Mode G executes the writes.
+   Mode D HALTS here. No tracked-file, governance or tracker write occurs in Mode D; its one write is the handoff folder (see Operating Principles). The operator-explicit handoff is the seam; release-executor Mode G executes the writes.
 
-**Output decision-class:** PROMOTE / DEFER / CLOSE verdicts are reversibility-tagged per `decision-discipline.md`. Mode D itself produces NO state mutation; the decision-class items are the verdict recommendations and the drafted Proposal bodies. Tier vocabulary applies: each cluster surfaced is MODERATE · confidence depends on theme-tag quality (HIGH when Pass-2 broadening produced a canonical mechanism; LOW when Pass-1 narrow drove emergence and Pass-2 was inferred).
+**Output decision-class:** PROMOTE / DEFER / CLOSE verdicts are reversibility-tagged per `decision-discipline.md`. Mode D itself produces NO tracker state mutation; the decision-class items are the verdict recommendations and the drafted Proposal bodies. Tier vocabulary applies: each cluster surfaced is MODERATE · confidence depends on theme-tag quality (HIGH when Pass-2 broadening produced a canonical mechanism; LOW when Pass-1 narrow drove emergence and Pass-2 was inferred).
 
 **Output format:** Decision Briefing per Step 6 inline. NEW reference template `references/pattern-review-template.md` (authored per `template-protocol.md` T1-T5; defaults to skill-internal-standalone per § Template-protocol consumption — does NOT go through P1-P5 promotion until 3 Pattern Reviews exercise it).
+
+### Mode E — Composition (PROPOSAL phase)
+
+**Trigger:** the five composition phrases in the frontmatter `description:`, or the Level-2 Composition selection.
+
+Mode E runs the [composition method](../../../core/disciplines/composition-method.md) at the position the request resolves to (ADR-233 D4) and writes one proposal folder in the analysis workspace. It changes no tracker, governance or corpus state; release-executor Mode H performs every write from the approved proposal. At the milestone position it routes to Mode A and the bundle-composition doctrine. Procedure, proposal schema, handoff flow and contract: [references/composition-mode.md](references/composition-mode.md).
 
 ## What This Skill Does NOT Do
 
@@ -322,6 +343,7 @@ Mode B narrative: declare the per-release posture in the D-Gate block; when the 
 - Does not execute file changes (release-executor's job)
 - Does not transition issues to closed status (release-executor's job)
 - Does not update RELEASE_LOG.md (release-executor's job)
+- Does not create issues, labels or sub-issue links (release-executor Modes G and H)
 - Does not act on a cross-epic ownership finding — it names the owning epic and stops. Re-parenting a card, de-bundling it from its milestone, or closing it is an operator action, never this skill's (Step 4.6e)
 
 ## Reversibility Discipline
@@ -338,6 +360,7 @@ with a **confidence level** per `core/specs/reversibility-protocol.md`.
 - Mode A (Backlog Analysis) — suggested release bundles with rationale, dependency-ordering recommendations, version-bump suggestions (major / minor / patch).
 - Mode B (Release Planning) — version number auto-determination and recommendation, bundle composition, execution sequence, cross-file impact assessment, plan structure choices.
 - Mode C (Dry Run) — diff-conflict findings, regression-risk callouts, recommendation to append Dry-Run Record to the plan.
+- Mode E (Composition) — grouping hypotheses, exclusions and the literal proposal presented for approval (the proposal folder itself is CHEAP: git-ignored, with no tracker state until Mode H runs).
 
 **Tier vocabulary (undo threshold + stakeholder impact):**
 
@@ -728,6 +751,38 @@ pmo-qa-auditor gate G7 enforces structural conformance and content quality.
   `edge_type` enum with GENERATES/BLOCKS, the CPM forward-pass relaxes over a union enum
   it cannot weight, and the schedule chain length silently becomes meaningless.
 
+### Proposal marked ready with an unchecked draft — HAND
+
+- **Signature (observable signal):** the proposal reaches `checked` or `approved` while a Drafts row's `intake_check` is empty or `fail`, its `intake_sha256` is not the draft file's hash, or a draft was summarised rather than checked; Mode H step 1 then halts.
+- **Conditional:** do NOT mark a proposal ready when any new card's literal draft lacks a recorded intake-desk triage-readiness pass, because the one approval binds the literal drafts (ADR-233 D2) and the intake desk is not on the C7 auto-cascade allowlist, so nothing invokes it for you.
+- **Root cause:** [systemic: the readiness check lives in another skill, reached only by operator-routed handoff] → [proximal: drafting is treated as the last step] → [observable: a Drafts row with no verdict or date].
+- **Mitigation:** One dated `intake_check` per draft, with the `intake_sha256` that `seal` prints: pass, or the failing test with its rewrite. The exit gate refuses `checked` while any is empty or `fail`; a failing draft is revised from the rewrite and re-checked.
+- **Principal response vs. junior response:** Principal routes every draft through the desk and records each verdict before asking for approval. Junior presents a polished summary and lets the execute step find the gap.
+
+### Position keyed on a kind name or a label literal — PROC
+
+- **Signature (observable signal):** position resolution branches on a requester word ("epic"), a `kind_id` or a label prefix; or, with no grouping kind in the selected pack, the proposal names another methodology's kind.
+- **Conditional:** do NOT resolve position from a name, or fall back to another pack's kind, because D4 resolves through the declared `level_role`, D5 requires the no-kind path to be stated, and a name-keyed branch breaks on a kind rename (ADR-033).
+- **Root cause:** [systemic: earlier grouping tooling keyed on a hard-coded label literal, as the schema's `level_role` row records] → [proximal: the requester's word matches a kind name in one pack] → [observable: a string comparison on a kind or label name, or a kind absent from the selected pack].
+- **Mitigation:** Resolve through the selected pack's kinds whose `level_role` is `grouping`. If none resolves, take D5's path and state position, methodology and the missing declaration's owner in Framing. The grouping label is a value only.
+- **Principal response vs. junior response:** Principal reads the pack's declarations and says plainly when it declares nothing. Junior hears "epic" and files epics.
+
+### Proposal written outside the main-checkout workspace, or with an implicit repository or state field — OUT
+
+- **Signature (observable signal):** a proposal or draft lands on a tracked path, in a worktree's own `analysis/`, in a temp directory or in a tracker comment; it has no `repo:` or gates approval on `status`; or Mode E creates a label, an issue or a sub-issue link.
+- **Conditional:** do NOT write anywhere but one dated folder in the main checkout's analysis workspace, leave the repository or the approval field implicit, or mutate the tracker in Mode E, because the read-only contract admits one handoff artifact (ADR-233 D2), Mode H runs later from another checkout, and the analysis workspace's staleness lifecycle owns `status`.
+- **Root cause:** [systemic: the archived method kept working files in a temp path and applied writes from the same session] → [proximal: the mode writes where its session stands and reuses a field another lifecycle owns] → [observable: a tracked change in `git status`, a new label or issue, a proposal outside the workspace, or no `repo:`].
+- **Mitigation:** Write only `SUMMARY.md` and `issue-drafts/` inside the dated folder at `<OPERATOR_INSTANCE_ANALYSIS_PATH>` (its `evidence/` is `compose-state.py`'s, written during Mode H), and report the folder; a spawned spoke returns the files as text. Take `repo:` from `seal` and gate on `proposal_state:`. The exit gate checks `git status --porcelain`. Every write routes to release-executor Mode H.
+- **Principal response vs. junior response:** Principal leaves the tracker untouched and hands over one addressed, repository-pinned folder. Junior writes where the session stands and files "just the obvious ones" while drafting.
+
+### Approval recorded without binding the approved bytes — INPUT
+
+- **Signature (observable signal):** `proposal_state: approved` with empty `approved_sha256` cells or no `approved_tables_sha256`, or an `intake_sha256` that differs from `approved_sha256`.
+- **Conditional:** do NOT record an approval when the hashes of the drafts and tables it covers are not recorded with it, because Mode H would then file bytes nobody approved.
+- **Root cause:** an approval is treated as a verdict about the proposal rather than a claim about exact bytes.
+- **Mitigation:** run `seal` at the intake pass and again at approval; record all three hashes with the date; re-check and re-approve any draft or table row edited afterwards.
+- **Principal response vs. junior response:** a principal binds the approval to the bytes; a junior records that an approval exists.
+
 ## Reference Files
 
 Read these on first use:
@@ -735,6 +790,7 @@ Read these on first use:
 - `references/dependency-analysis.md` — Dependency mapping methodology
 - `references/diff-format.md` — Dry-run diff production format
 - `references/output-templates.md` — Output-format examples for Mode A (Backlog Analysis), Mode D (Pattern Review Decision Briefing + Operator-Explicit Handoff)
+- `references/composition-mode.md` — Mode E (Composition): procedure, proposal schema, handoff flow and proposal contract
 - [`release/references/standards/bundle-composition-doctrine.md`](../../references/standards/bundle-composition-doctrine.md) — Bundle composition doctrine: 7-step vertical capability slice method + tight-merge mechanics + naming convention + size-target heuristics + 6 worked-example shapes; current default frame F1 SAFe Feature-Slicing + Vertical Slice (resolved from the live `[bundling].bundle_doctrine_frame` config field per the 5-rung resolver — see [`OPERATIONS.md § Platform-Config Resolution Protocol`](../../../core/governance/OPERATIONS.md)); Mode A consults at Step 4; Mode B persists doctrine-derived fields per § 7 (cutover applies to all bundles going forward)
 
 ## Reference docs
