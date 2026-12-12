@@ -388,7 +388,7 @@ No matrix path matches either control.
 
 #### Cross-PR Overlap Audit
 
-**Baseline SHA:** `fb8f9fe37eeaee07bd4a8be82265a5077ed402c2`. It is the A0 pin and the release branch's base, and it equals `origin/main`.
+**Baseline SHA:** `12d890c3e7a5e0299b7689ab56989dcf0a5f6db7`, re-recorded at the Stage 9 GO (GO-10) after `main` was merged into the release branch as `3359b08df`. The display version at this baseline is `v6.09`, which binds only at the Stage-12 atomic claim. The A0 pin and the release branch's original base was `fb8f9fe37eeaee07bd4a8be82265a5077ed402c2`, which equalled `origin/main` then.
 
 **In-Flight Release Roster**
 
@@ -444,7 +444,7 @@ None. The population was enumerated, and re-enumerated at Stage 7 after the Stag
 
 - **In-scope cards:** {#8650, #9625, #9630}. The stage sub-tasks are excluded by their Stage-title pattern.
 - **Card pairs:** 3 — {#8650, #9625}, {#8650, #9630}, {#9625, #9630} — each weighed:
-  - Every pair shares one integrated limb: the corpus differential on the merged hook. Each card's own zero-movement criterion already grades it (#8650 AC-2, #9625 AC-3, #9630 AC-2). How the second and third read while #8650's declared precision rows (DEV-7) sit in the same suite is a Stage 9 GO item, so no CIAC is declared here that would settle it ahead of the operator.
+  - Every pair shares one integrated limb: the corpus differential on the merged hook. Each card's own zero-movement criterion already grades it (#8650 AC-2, #9625 AC-3, #9630 AC-2). How the second and third read while #8650's declared precision rows (the `K10-PREC` arms, R-6) sit in the same suite is a Stage 9 GO item, so no CIAC is declared here that would settle it ahead of the operator.
   - The residual criteria (#8650 AC-1, #9630 AC-3) each name their own residuals and successors; none needs another card's result to be graded.
   - #9625's and #9630's classes are disjoint (run-time method or operands versus run-time command name or subcommand), so no criterion of one is met or broken by the other's change alone.
 

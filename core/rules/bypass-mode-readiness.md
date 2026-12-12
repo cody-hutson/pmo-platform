@@ -491,6 +491,8 @@ The phase is one constant in the hook; advancing or retreating it is a single ed
 - #9625 — the card that records a call whose method or operands arrive at run time as a possible write, under the cause `method-undeterminable`.
 - #9630 — the card that reads a command word or subcommand built from a parameter expansion as what it could be; its one residual is R-CD-NOTEXT.
 - #9098 — the open card for two hooks' long-input cost ratios on the Linux runner, this rule's brace-group path among them; the brace step's ratio arm is not gated on that runner (residual R-K8-LINUX).
+- #9675 — the open card for a method flag spelled inside an operand brace group past the single-group bound; the successor of residual R-BRACE-PAST-OPERAND.
+- #9676 — the open card for a command word and subcommand that both keep no literal text, and for that decline's reading past the run-time determination's per-invocation bound; the successor of residual R-CD-NOTEXT.
 - #6195 — the open card that owns BLOCK-EGRESS-007's widened-surface graduation, whose phase advance turns every recorded spelling behind a prefix command into a refusal.
 - #8660 — the open card that makes a guard hook block the tool call when it times out or fails, instead of letting it through; it is the follow-up for the constant-multiple cost class this rule accepts as a residual.
 
