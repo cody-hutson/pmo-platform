@@ -134,6 +134,15 @@ else
   report "setup-workspace.sh exits 0" 0 "exit ${install_exit}; last lines: ${tail_log}"
 fi
 
+# FM-8: the fresh-install flow runs the deployed resolver's self-test. The string is the one
+# setup-workspace.sh's assert_resolver_self_test prints, so removing that call site fails here.
+if grep -qF 'Organization resolver self-test: PASS' <<<"${install_log}"; then
+  report "fresh install runs the deployed resolver's self-test (its PASS line)" 1
+else
+  report "fresh install runs the deployed resolver's self-test (its PASS line)" 0 \
+    "no 'Organization resolver self-test: PASS' line in the install log"
+fi
+
 # --- Stage 2: post-install state assertions ---
 printf '\nStage 2: post-install state assertions\n'
 
@@ -1019,6 +1028,14 @@ else
   else
     report "the second run routed to RE-BOOTSTRAP (not fresh-install)" 0 \
       "no 'RE-BOOTSTRAP flow' line — the arms below would not be testing the re-bootstrap path"
+  fi
+
+  # FM-8: the re-bootstrap flow runs the deployed resolver's self-test too.
+  if grep -qF 'Organization resolver self-test: PASS' <<<"${reb_log}"; then
+    report "re-bootstrap runs the deployed resolver's self-test (its PASS line)" 1
+  else
+    report "re-bootstrap runs the deployed resolver's self-test (its PASS line)" 0 \
+      "no 'Organization resolver self-test: PASS' line in the re-bootstrap log"
   fi
 
   # DUPLICATE-KEY ARM

@@ -18,6 +18,14 @@
 #         a LIB-MISSING fail-closed test. This file asserts runtime behavior, not the
 #         deploy-completeness gate — the two are complementary.
 #
+# #8332 (the hosted-body reader): block-gh-path-leak reads the posted body through the
+# co-shipped lib/hosted-body.sh and scans it with lib/memory-ref-patterns.sh as well;
+# block-scope-segregation reads through the first. Both libs are copied by default, and the
+# reader's faults are injected here: its own pinned awk replaced by /usr/bin/false, a
+# malformed `gh api --input` payload, a lib that parses yet reports ok with nothing read
+# (caught by the canary), and each lib absent. Expected: path-leak exits 2 under enforce and
+# 0 under warn; scope-seg exits 2 under enforce and 0 under warn (SEG-002) — never 1.
+#
 # Self-contained: builds its own throwaway HOOK_DIR per case (never touches the shared
 # sandbox / live ~/Claude/.claude), so it runs identically in the source checkout and in
 # the setup-ci-layout.sh deployed sandbox. bash 3.2-safe.
@@ -49,7 +57,19 @@ SRC_PRIM="${HOOK_DIR}/path-leak-patterns.sh"
 SRC_ALLOWLIST="${HOOK_DIR}/../reference-durability-allowlist.txt"
 [ -f "$SRC_ALLOWLIST" ] || SRC_ALLOWLIST="${HOOK_DIR}/../config/allowlists/reference-durability-allowlist.txt"
 
-for req in "$SRC_FRAG" "$SRC_GHPL" "$SRC_DEPLIB" "$SRC_AWK" "$SRC_PATTERNS" "$SRC_PRIM" "$SRC_ALLOWLIST"; do
+# The hosted-body reader and the memory-reference shape (#8332), and the scope-segregation
+# hook that also reads through the reader. Copied by default, so every pre-existing gh case
+# reaches the rule it names instead of failing closed at the libs gate — a control that
+# blocked there would pass for a reason no case names.
+SRC_SS="${HOOK_DIR}/block-scope-segregation.sh"
+SRC_HB="${HOOK_DIR}/lib/hosted-body.sh"
+SRC_MR="${HOOK_DIR}/lib/memory-ref-patterns.sh"
+# The tracker parser the scope-segregation hook sources to read its [trackers.<id>] blocks.
+# The hook loads it from its own lib/ with no source-repo fallback, so a layout without it
+# fails closed with LIB-MISSING on every filing verb, before any rule a case names.
+SRC_TC="${HOOK_DIR}/lib/tracker-config.sh"
+
+for req in "$SRC_FRAG" "$SRC_GHPL" "$SRC_DEPLIB" "$SRC_AWK" "$SRC_PATTERNS" "$SRC_PRIM" "$SRC_ALLOWLIST" "$SRC_SS" "$SRC_HB" "$SRC_MR" "$SRC_TC"; do
   if [ ! -f "$req" ]; then
     echo "FAIL: required source missing: $req" >&2
     echo "Total: 1  PASS: 0  FAIL: 1"
@@ -77,6 +97,8 @@ fi
 # build_layout <dir> <mode> <awk:0|1|empty|trunc> <primitive:0|1|empty> <deplib: ok|stale|trunc|noop>
 #              [patterns: 1|0|empty|trunc|badsyntax|badere|nopred]   (default 1 = present and valid)
 #              [allowlist: 1|0]              (default 1 = present)
+#              [hosted-body: 1|0|awkfalse|broken]   (default 1 = present and valid)
+#              [memory-ref: 1|0]             (default 1 = present)
 # The 6th argument is the co-shipped detector-constant lib (lib/fragile-ref-patterns.sh).
 # It defaults to PRESENT so every pre-existing case keeps testing the primitive it names —
 # a case that omitted it would fail closed at the constants gate and pass for the wrong
@@ -89,15 +111,33 @@ fi
 # correct here, since every case in this suite means to exercise a MISSING PRIMITIVE
 # against an otherwise-complete runtime surface. A case that wants the allowlist absent
 # passes 0 and gets it removed.
+#
+# The 8th and 9th are the #8332 libs, present by default for the same reason as the 6th.
+# `awkfalse` swaps the reader's own pinned awk (its `_HB_AWK=` line) for /usr/bin/false;
+# `broken` appends an extractor that reports ok with nothing read, which only the canary
+# can tell from a clean empty body.
 build_layout() {
-  local d="$1" mode="$2" awk="$3" prim="$4" deplib="$5" patterns="${6:-1}" allowlist="${7:-1}"
+  local d="$1" mode="$2" awk="$3" prim="$4" deplib="$5" patterns="${6:-1}" allowlist="${7:-1}" hb="${8:-1}" mr="${9:-1}"
   rm -rf "$d"; mkdir -p "$d/lib"
   case "$allowlist" in
     1)     cp "$SRC_ALLOWLIST" "$d/../reference-durability-allowlist.txt" ;;
     empty) : > "$d/../reference-durability-allowlist.txt" ;;   # present, zero active entries
     0)     rm -f "$d/../reference-durability-allowlist.txt" ;;
   esac
-  cp "$SRC_FRAG" "$SRC_GHPL" "$d/"
+  cp "$SRC_FRAG" "$SRC_GHPL" "$SRC_SS" "$d/"
+  cp "$SRC_TC" "$d/lib/tracker-config.sh"
+  case "$hb" in
+    1)        cp "$SRC_HB" "$d/lib/hosted-body.sh" ;;
+    awkfalse) /usr/bin/sed 's#^_HB_AWK=/usr/bin/awk$#_HB_AWK=/usr/bin/false#' "$SRC_HB" > "$d/lib/hosted-body.sh" ;;
+    broken)   { /bin/cat "$SRC_HB"
+                printf '%s\n' 'hosted_body_extract() { HB_STATUS=ok; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""; return 0; }'
+              } > "$d/lib/hosted-body.sh" ;;
+    # 0 = absent
+  esac
+  case "$mr" in
+    1) cp "$SRC_MR" "$d/lib/memory-ref-patterns.sh" ;;
+    # 0 = absent
+  esac
   case "$patterns" in
     1)     cp "$SRC_PATTERNS" "$d/lib/fragile-ref-patterns.sh" ;;
     empty) : > "$d/lib/fragile-ref-patterns.sh" ;;                       # present-but-empty (constants unset)
@@ -161,6 +201,31 @@ assert() {
   fi
 }
 
+# assert_ss <desc> <expected_exit> <layout_dir> <json> [stderr_ere] — assert for
+# block-scope-segregation. Its HOME is the suite's own sandbox home, whose operator.toml maps
+# owner/public-repo as scope:public, so a filing there reaches the content scan. The tracker
+# parser reads PMO_PLATFORM_CONFIG_ROOT ahead of HOME, so the root is pinned to the same
+# directory: an inherited root would otherwise point the hook at another operator.toml.
+assert_ss() {
+  local desc="$1" exp="$2" d="$3" json="$4" must="${5:-}" rc ok=1
+  printf '%s' "$json" | env HOME="$SSHOME" PMO_PLATFORM_CONFIG_ROOT="$SSHOME/.config/pmo-platform" /bin/bash "$d/block-scope-segregation.sh" >/dev/null 2>"$d/_err"; rc=$?
+  [ "$rc" = "$exp" ] || ok=0
+  if [ -n "$must" ] && ! /usr/bin/grep -qE -- "$must" "$d/_err"; then ok=0; fi
+  if [ "$ok" = 1 ]; then
+    printf 'PASS: %s [exit %s]\n' "$desc" "$rc"; PASS=$((PASS + 1))
+  else
+    printf 'FAIL: %s [exit %s, want %s%s]\n  stderr: %s\n' "$desc" "$rc" "$exp" "${must:+ with stderr /$must/}" "$(head -1 "$d/_err")"; FAIL=$((FAIL + 1))
+  fi
+}
+
+# injected <file> <ERE> <desc> — a fault arm is only evidence when the fault is in the copy;
+# a substitution that matched nothing would test the healthy reader under a fault's name.
+injected() {
+  if /usr/bin/grep -qE -- "$2" "$1"; then return 0; fi
+  printf 'FAIL: %s [the fault was not injected: no /%s/ in the copy]\n' "$3" "$2"; FAIL=$((FAIL + 1))
+  return 1
+}
+
 frag_json() { "$JQ" -nc --arg fp "/repo/core/standards/x.md" --arg c "$1" \
   '{tool_name:"Write",tool_input:{file_path:$fp,content:$c}}'; }
 gh_json()   { "$JQ" -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
@@ -173,6 +238,18 @@ NONGH='ls -la /tmp'
 WORK="$(mktemp -d -t g9g6-fc.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 D="$WORK/hd"
+
+# #8332 fixtures. The scope-segregation payloads are derived from GHLEAK at run time, so no
+# added line carries a home-path literal; the malformed --input payload is a truncated object.
+SSHOME="$WORK/sshome"
+mkdir -p "$SSHOME/.config/pmo-platform"
+printf '%s\n' '[trackers.personal]' 'id = "personal"' 'platform = "github-issues"' \
+  'identifier = "owner/public-repo"' 'scope = "public"' > "$SSHOME/.config/pmo-platform/operator.toml"
+SSLEAK="${GHLEAK/gh issue create/gh issue create --repo owner/public-repo}"
+SSCLEAN='gh issue create --repo owner/public-repo --title x --body "generic status update"'
+GHCLEAN='gh issue create --title x --body "generic status update"'
+printf '{"body":' > "$WORK/bad-input.json"
+GH_BADIN="gh api repos/owner/public-repo/issues/1/comments --input $WORK/bad-input.json"
 
 echo "----- block-fragile-refs.sh (positional-issueref.awk) -----"
 build_layout "$D" enforce 0 1 ok;    assert "enforce+classifier-absent+fragile -> FAIL-CLOSED"      2 block-fragile-refs.sh "$D" "$(frag_json "$FRAGILE")"
@@ -272,6 +349,43 @@ build_layout "$D" enforce 1 1 trunc; assert "enforce+TRUNCATED-lib(gh hook) -> F
 build_layout "$D" enforce 1 empty ok; assert "enforce+primitive-EMPTY(present) -> FAIL-CLOSED"        2 block-gh-path-leak.sh "$D" "$(gh_json "$GHLEAK")"
 build_layout "$D" warn    1 empty ok; assert "warn+primitive-EMPTY -> DEGRADE"                        0 block-gh-path-leak.sh "$D" "$(gh_json "$GHLEAK")"
 build_layout "$D" enforce 1 0 noop;   assert "enforce+NO-OP-deny lib+primitive-absent -> FAIL-CLOSED" 2 block-gh-path-leak.sh "$D" "$(gh_json "$GHLEAK")"
+
+echo "----- hosted-body reader + memory shape (#8332): fault injection and canary -----"
+# Controls first: with both libs healthy each hook reaches its RULE, and a clean body passes.
+# Without these the fault arms below could pass with either hook simply broken.
+build_layout "$D" enforce 1 1 ok; assert    "path-leak enforce+libs-present+leak -> BLOCK via RULE (control)" 2 block-gh-path-leak.sh "$D" "$(gh_json "$GHLEAK")" 'BLOCK-GH-PATH-001'
+build_layout "$D" enforce 1 1 ok; assert    "path-leak enforce+libs-present+CLEAN -> ALLOW (control)"         0 block-gh-path-leak.sh "$D" "$(gh_json "$GHCLEAN")"
+build_layout "$D" enforce 1 1 ok; assert_ss "scope-seg enforce+libs-present+leak -> SEG-004 (control)"        2 "$D" "$(gh_json "$SSLEAK")" 'BLOCK-SCOPE-SEG-004'
+build_layout "$D" enforce 1 1 ok; assert_ss "scope-seg enforce+libs-present+CLEAN -> ALLOW (control)"         0 "$D" "$(gh_json "$SSCLEAN")"
+
+for m in enforce warn; do
+  if [ "$m" = enforce ]; then x=2; PL='INPUT-NOT-EVALUATED\] BLOCKED'; PM='PRIMITIVE-MISSING'; SS='BLOCK-SCOPE-SEG-002\] BLOCKED'
+  else                        x=0; PL='INPUT-NOT-EVALUATED\] WARN';    PM='PRIMITIVE-MISSING\] WARN'; SS='BLOCK-SCOPE-SEG-002\] WARN'; fi
+  # awk fault: the reader's own pinned awk is /usr/bin/false — it parses, sources, and reads nothing.
+  build_layout "$D" "$m" 1 1 ok 1 1 awkfalse
+  if injected "$D/lib/hosted-body.sh" '^_HB_AWK=/usr/bin/false$' "$m+reader-awk=/usr/bin/false (both hooks)"; then
+    assert    "path-leak $m+reader-awk=/usr/bin/false+leak -> INPUT-NOT-EVALUATED [exit $x, never 1]" "$x" block-gh-path-leak.sh "$D" "$(gh_json "$GHLEAK")" "$PL"
+    assert_ss "scope-seg $m+reader-awk=/usr/bin/false+leak -> SEG-002 [exit $x, never 1]"             "$x" "$D" "$(gh_json "$SSLEAK")" "$SS"
+  fi
+  # malformed --input: a truncated JSON object is scanned raw and is still not a clean result.
+  build_layout "$D" "$m" 1 1 ok
+  assert    "path-leak $m+malformed --input -> INPUT-NOT-EVALUATED [exit $x, never 1]" "$x" block-gh-path-leak.sh "$D" "$(gh_json "$GH_BADIN")" "$PL"
+  assert_ss "scope-seg $m+malformed --input -> SEG-002 [exit $x, never 1]"             "$x" "$D" "$(gh_json "$GH_BADIN")" "$SS"
+  # broken but parsing: the extractor reports ok with nothing read — only the canary sees it.
+  build_layout "$D" "$m" 1 1 ok 1 1 broken
+  if injected "$D/lib/hosted-body.sh" '^hosted_body_extract\(\) \{ HB_STATUS=ok; HB_TEXT=""' "$m+reader-reports-ok-reads-nothing (both hooks)"; then
+    assert    "path-leak $m+reader-reports-ok-reads-nothing+leak -> canary fails, INPUT-NOT-EVALUATED [exit $x]" "$x" block-gh-path-leak.sh "$D" "$(gh_json "$GHLEAK")" "$PL"
+    assert_ss "scope-seg $m+reader-reports-ok-reads-nothing+leak -> canary fails, SEG-002 [exit $x]"             "$x" "$D" "$(gh_json "$SSLEAK")" "$SS"
+  fi
+  # each lib absent.
+  build_layout "$D" "$m" 1 1 ok 1 1 0 1
+  assert    "path-leak $m+hosted-body-absent+leak -> PRIMITIVE-MISSING [exit $x]" "$x" block-gh-path-leak.sh "$D" "$(gh_json "$GHLEAK")" "$PM"
+  assert_ss "scope-seg $m+hosted-body-absent+leak -> SEG-002 [exit $x]"           "$x" "$D" "$(gh_json "$SSLEAK")" "$SS"
+  build_layout "$D" "$m" 1 1 ok 1 1 1 0
+  assert    "path-leak $m+memory-ref-absent+leak -> PRIMITIVE-MISSING [exit $x]" "$x" block-gh-path-leak.sh "$D" "$(gh_json "$GHLEAK")" "$PM"
+done
+# The memory shape is path-leak's alone: scope-seg with it absent still reaches its RULE.
+build_layout "$D" enforce 1 1 ok 1 1 1 0; assert_ss "scope-seg enforce+memory-ref-absent+leak -> SEG-004 (it does not read the memory shape)" 2 "$D" "$(gh_json "$SSLEAK")" 'BLOCK-SCOPE-SEG-004'
 
 echo ""
 echo "================================"

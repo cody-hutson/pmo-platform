@@ -1202,7 +1202,7 @@ core/deploy/tests/test_deploy_path_literals.sh
 # blocks graduation, and its remedy is a sanctioned form for that logic, not a row.
 # The `.pl`, `.pm`, `.rb`, `.js`, `.mjs` and `.cjs` domains hold no row yet.
 #
-# SIXTEEN GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
+# TWENTY-TWO GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
 # rowed when this section first met a mainline that added it: a pipeline
 # specification mandates that tool, and with this section holding `.py` rows Arm F
 # of release/tools/check-selftest-coverage.py grades an unrowed mandated tool as
@@ -1226,7 +1226,17 @@ core/deploy/tests/test_deploy_path_literals.sh
 # core/deploy/tools/tests/test_add_organization.py were rowed by the release that
 # added them: the add-organization tool, which an operator runs on live records, and
 # the suite that runs it end to end. Rowing them at birth keeps both runnable once
-# this arm reads `enforce`. core/deploy/tools/resolve-run-organization.py and
+# this arm reads `enforce`. core/deploy/generate-protection-needles.py and
+# core/deploy/tests/test_generate_protection_needles.py were rowed by the release that
+# added them: the one writer of the localized-context needle list, which an operator
+# runs on live records and Check 84 runs at deploy time, and the suite that runs it end
+# to end. Rowing them at birth keeps both runnable once this arm reads `enforce`.
+# core/deploy/tools/resolve-path-organization.py and
+# core/deploy/tools/tests/test_resolve_path_organization.py were rowed by the release
+# that added them: the per-path organization resolver, which the protection guards and
+# an operator run, and the suite that runs it end to end. Rowing them at birth keeps
+# both runnable once this arm reads `enforce`.
+# core/deploy/tools/resolve-run-organization.py and
 # core/deploy/tools/tests/test_resolve_run_organization.py were rowed by the release
 # that added them: the per-run organization resolver, which skills and scheduled tasks
 # run on live records, and the suite that runs it end to end. Rowing them at birth
@@ -1234,10 +1244,18 @@ core/deploy/tests/test_deploy_path_literals.sh
 # core/deploy/tools/tests/test_organization_fan_out.py was rowed by the release that
 # added it: the suite that checks a scheduled task's per-organization fan-out on the
 # two-organization fixture. Rowing it at birth keeps it runnable once this arm reads
-# `enforce`. release/tools/compose-state.py was rowed by the release that added it:
-# the composition execute step's state tool, which the release executor runs on an
+# `enforce`.
+# core/deploy/tools/check-enumeration-drift.py was rowed by the release that added it:
+# the enumeration-drift primitive, which Check 83 runs at deploy time. Rowing it at
+# birth keeps it runnable once this arm reads `enforce`.
+# core/deploy/tools/check-workflow-concurrency.py was rowed by the release that added
+# it: the workflow concurrency checker, which the repository-integrity workflow runs at
+# pull-request time. Rowing it at birth keeps it runnable once this arm reads
+# `enforce`.
+# release/tools/compose-state.py was rowed by the release that added it: the
+# composition execute step's state tool, which the release executor runs on an
 # approved composition proposal and whose self-test the release's verification runs.
-# Rowing it at birth keeps it runnable once this arm reads `enforce`. These sixteen
+# Rowing it at birth keeps it runnable once this arm reads `enforce`. These twenty-two
 # are the groups below that did not come from the drain.
 #
 # WHAT A ROW CHANGES. A row stops the drain recording that tool, so the next reading
@@ -1254,6 +1272,10 @@ core/deploy/tests/test_deploy_path_literals.sh
 # either — rows are what make `enforce` survivable, not what satisfies the check.
 # That is the mechanism working, not a fault to route around.
 
+[PMO_PLATFORM_ROOT]/core/deploy/generate-protection-needles.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/generate-protection-needles.py
+./core/deploy/generate-protection-needles.py
+core/deploy/generate-protection-needles.py
 [PMO_PLATFORM_ROOT]/core/deploy/tests/test_compose.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_compose.py
 ./core/deploy/tests/test_compose.py
@@ -1262,6 +1284,10 @@ core/deploy/tests/test_compose.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_gate_efficacy_declarations.py
 ./core/deploy/tests/test_gate_efficacy_declarations.py
 core/deploy/tests/test_gate_efficacy_declarations.py
+[PMO_PLATFORM_ROOT]/core/deploy/tests/test_generate_protection_needles.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_generate_protection_needles.py
+./core/deploy/tests/test_generate_protection_needles.py
+core/deploy/tests/test_generate_protection_needles.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/_frontmatter.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/_frontmatter.py
 ./core/deploy/tools/_frontmatter.py
@@ -1366,6 +1392,10 @@ core/deploy/tools/reconcile-gate-posture.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/repair-warn-log-escapes.py
 ./core/deploy/tools/repair-warn-log-escapes.py
 core/deploy/tools/repair-warn-log-escapes.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/resolve-path-organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/resolve-path-organization.py
+./core/deploy/tools/resolve-path-organization.py
+core/deploy/tools/resolve-path-organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/resolve-run-organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/resolve-run-organization.py
 ./core/deploy/tools/resolve-run-organization.py
@@ -1386,6 +1416,10 @@ core/deploy/tools/tests/test_migration_harness.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_organization_fan_out.py
 ./core/deploy/tools/tests/test_organization_fan_out.py
 core/deploy/tools/tests/test_organization_fan_out.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_resolve_path_organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_resolve_path_organization.py
+./core/deploy/tools/tests/test_resolve_path_organization.py
+core/deploy/tools/tests/test_resolve_path_organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_resolve_run_organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_resolve_run_organization.py
 ./core/deploy/tools/tests/test_resolve_run_organization.py

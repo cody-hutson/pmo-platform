@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
 # test_instance_path_roundtrip.sh — needle-file persistence across update (#1830 Part 3).
 #
-# Proves the localized-context needle file is pure operator data that update.sh
-# NEVER regenerates: fill it, run update.sh, hash it; run update.sh again, hash
-# it; assert byte-identical (sha256 stable). This is the executable form of the
+# Proves the localized-context needle file has one writer,
+# core/deploy/generate-protection-needles.py, and that neither install nor
+# update.sh writes it: install creates no list, and a planted list survives two
+# updates byte-identical (sha256 stable). This is the executable form of the
 # issue AC "running update.sh twice against a filled needle file leaves it
 # byte-identical."
 #
 # Method (modeled on test_upgrade_config_durability.sh):
 #   1. Pre-seed operator.toml under a sandbox config-root.
-#   2. Fresh sandbox install (setup-workspace.sh) with --workspace-root → the
-#      install scaffolds the needle file from the .example into the sandbox
-#      instance dir.
-#   3. Overwrite the scaffolded needle file with a FILLED operator payload
-#      (a real-needle stand-in) + record its sha256.
-#   4. Run update.sh (non-dry-run) → re-hash → assert == pre-update hash.
-#   5. Run update.sh AGAIN → re-hash → assert == original hash (idempotent).
-#   6. Assert the resolver also locates the same file (pmo_localized_needles under
-#      the sandbox roots) — proves the resolver and the scaffolder agree on the path.
+#   2. Fresh sandbox install (setup-workspace.sh) with --workspace-root → assert
+#      the install created NO needle file. Control: the roster seed landed in the
+#      same instance directory, so the absence is not a wrong path.
+#   3. Plant a FILLED list by hand (synthetic stand-in values) + record its sha256.
+#   4. Run update.sh (non-dry-run) → re-hash → assert == planted hash, and assert
+#      update printed no needle-scaffold line.
+#   5. Run update.sh AGAIN → re-hash → assert == planted hash (idempotent).
+#   6. The path under test is the resolver's (pmo_instance_path_for under the
+#      sandbox root) — the path the generator writes and the readers read.
 #
 # R-8 sandbox invariant: every install/update runs under redirected --config-root
 # + --workspace-root into a mktemp -d sandbox; the live ~/.claude is never written.
@@ -40,7 +41,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 SETUP="${REPO_ROOT}/docs/scripts/setup-workspace.sh"
 RESOLVER="${REPO_ROOT}/core/deploy/lib-instance-path.sh"
-EXAMPLE="${REPO_ROOT}/core/config/localized-context-needles.txt.example"
+
+# Hermetic: an operator's own override must never steer this sandbox at a real
+# instance directory — Stage 2 writes the planted list to the resolved path.
+unset PMO_INSTANCE_PATH PMO_LOCALIZED_NEEDLES PMO_PEOPLE_ROSTER
 
 PASS=0
 FAIL=0
@@ -74,7 +78,7 @@ manifest_dir() {
 }
 
 # --- Preflight ---
-for f in "${SETUP}" "${RESOLVER}" "${EXAMPLE}"; do
+for f in "${SETUP}" "${RESOLVER}"; do
   if [ ! -f "${f}" ]; then printf 'FAIL: required file missing: %s\n' "${f}"; exit 1; fi
 done
 
@@ -110,7 +114,7 @@ comms_platform = ""
 TOML
 chmod 600 "${SBX}/config/operator.toml"
 
-# --- Stage 1: fresh sandbox install (scaffolds the needle file) ---
+# --- Stage 1: fresh sandbox install (creates no needle file) ---
 printf '\nStage 1: fresh sandbox install (setup-workspace.sh)\n'
 install_log=$("${SETUP}" \
   --source-repo "${REPO_ROOT}" \
@@ -125,34 +129,41 @@ else
 fi
 
 # Resolve the needle path the SAME way the code does (via the resolver), keyed on
-# the sandbox workspace root. PMO_INSTANCE_PATH is unset, so this yields
-# <sbx>/ws/personal/<instance-leaf>/localized-context-needles.txt.
+# the sandbox workspace root. PMO_INSTANCE_PATH is unset above, so this yields
+# <sbx>/ws/<instance-leaf>/localized-context-needles.txt.
 # shellcheck source=/dev/null
 source "${RESOLVER}"
 NEEDLE_FILE="$(pmo_instance_path_for "${SBX}/ws")/localized-context-needles.txt"
+ROSTER_FILE="$(pmo_people_roster_for "${SBX}/ws")"
 
-if [ -f "${NEEDLE_FILE}" ]; then
-  report "install scaffolded the needle file" 1
+# Control: the install's roster seed is in the same instance directory. Without
+# it, "no needle file" could mean the probe looked in the wrong place.
+if [ -f "${ROSTER_FILE}" ] && [ "$(dirname "${ROSTER_FILE}")" = "$(dirname "${NEEDLE_FILE}")" ]; then
+  report "control: install seeded the roster beside the needle path" 1
 else
-  report "install scaffolded the needle file" 0 "expected at ${NEEDLE_FILE}"
+  report "control: install seeded the roster beside the needle path" 0 \
+    "roster=${ROSTER_FILE} needle=${NEEDLE_FILE}"
+fi
+
+# One writer: the generator. Install must not create the list. Stop here if it
+# did, rather than overwrite whatever is there in Stage 2.
+if [ ! -e "${NEEDLE_FILE}" ]; then
+  report "install does not create the needle file (one writer: the generator)" 1
+else
+  report "install does not create the needle file (one writer: the generator)" 0 \
+    "found at ${NEEDLE_FILE}"
   printf '\ntest_instance_path_roundtrip.sh: %d passed, %d failed\n' "${PASS}" "${FAIL}"
   exit 1
 fi
 
-# The scaffolded file should be byte-identical to the tracked template.
-if [ "$(sha_file "${NEEDLE_FILE}")" = "$(sha_file "${EXAMPLE}")" ]; then
-  report "scaffolded needle file matches the .example template" 1
-else
-  report "scaffolded needle file matches the .example template" 0
-fi
-
-# --- Stage 2: fill the needle file with an operator payload ---
-printf '\nStage 2: fill the needle file (operator data)\n'
+# --- Stage 2: plant a filled list by hand (synthetic stand-in values) ---
+printf '\nStage 2: plant a filled needle list (operator data)\n'
+mkdir -p "$(dirname "${NEEDLE_FILE}")"
 cat > "${NEEDLE_FILE}" <<'NEEDLES'
-# Operator-filled needles (roundtrip probe)
-Example Coworker Name
-Example Org Inc
-exampleorg.test
+# Operator-planted list (roundtrip probe)
+Person A
+Organization A
+example.org
 NEEDLES
 HASH_FILLED="$(sha_file "${NEEDLE_FILE}")"
 if [ -n "${HASH_FILLED}" ]; then
@@ -177,12 +188,46 @@ else
     "before=${HASH_FILLED} after=${HASH_AFTER_1} (update exit ${upd1_exit})"
 fi
 
-# update.sh should explicitly report it PRESERVED the operator needle file.
-if grep -q "PRESERVED (operator data, never regenerated)" <<<"${upd1_out}"; then
-  report "update reports needle file PRESERVED (never regenerated)" 1
+# update.sh no longer has a needle step, so it prints no needle-scaffold line.
+# Bash matching, not grep: a grep that rejects its pattern exits non-zero, and an
+# absence check would read that as a clean zero. The control proves the probe
+# recognises the retired step's own line.
+#
+# The probe is keyed to the retired step's own wording and never to the list's
+# file name. The step's first statement printed its "needle scaffold" header line
+# unconditionally, so that wording catches the step on every path it could take.
+# The file name is not the step's: the leak-risk mode pass in update.sh tightens
+# the planted list to the policy mode and prints a LEAK-RISK-MODE: line naming it.
+# That line is the policy at work, so the three negative controls below copy its
+# plain, dry-run and warning shapes from core/deploy/lib-leak-risk-modes.sh, and
+# none of them may match.
+names_needle_scaffold() {
+  [[ "$1" == *"needle scaffold"* ]]
+}
+if names_needle_scaffold "Phase 2.5b: localized-context needle scaffold (create-once; never regenerated)"; then
+  report "control: the probe recognises the retired needle-scaffold line" 1
 else
-  report "update reports needle file PRESERVED (never regenerated)" 0 \
-    "$(grep -m2 -i needle <<<"${upd1_out}" | tr '\n' '|')"
+  report "control: the probe recognises the retired needle-scaffold line" 0
+fi
+for mode_line in \
+  "LEAK-RISK-MODE: S-08 ${NEEDLE_FILE} 644 -> 600" \
+  "[dry-run] LEAK-RISK-MODE: S-08 ${NEEDLE_FILE} 644 -> 600" \
+  "WARN-LEAK-RISK-MODE: S-08 ${NEEDLE_FILE} reads 644; could not set 600 (continuing)"
+do
+  if names_needle_scaffold "${mode_line}"; then
+    report "control: a leak-risk mode line naming the list is not a needle-scaffold line" 0 "${mode_line}"
+  else
+    report "control: a leak-risk mode line naming the list is not a needle-scaffold line (${mode_line%% S-08 *})" 1
+  fi
+done
+scaffold_lines=""
+while IFS= read -r line; do
+  names_needle_scaffold "${line}" && scaffold_lines="${scaffold_lines}${line}|"
+done <<<"${upd1_out}"
+if [ -z "${scaffold_lines}" ]; then
+  report "update prints no needle-scaffold line" 1
+else
+  report "update prints no needle-scaffold line" 0 "${scaffold_lines}"
 fi
 
 # --- Stage 4: second update → still byte-identical (idempotent) ---

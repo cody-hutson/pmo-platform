@@ -94,6 +94,7 @@ core/deploy/tools/lint_release_corpus.py
 core/deploy/tools/migration-harness.py
 core/deploy/tools/reconcile-gate-posture.py
 core/deploy/tools/repair-warn-log-escapes.py
+core/deploy/tools/resolve-path-organization.py
 core/deploy/tools/resolve-run-organization.py
 core/deploy/tools/stamp-node-frontmatter.py
 # scope: core/deploy/tools/*.sh
