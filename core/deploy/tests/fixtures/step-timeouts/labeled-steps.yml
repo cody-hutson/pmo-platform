@@ -23,7 +23,7 @@
 # that carries a timeout passes without touching it. Raise it when the suite reports
 # the population above it, and lower it in the same change that removes a suite step
 # on purpose.
-live-population-floor: 37
+live-population-floor: 36
 jobs:
   labeled:
     steps:

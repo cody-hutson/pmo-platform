@@ -1,6 +1,6 @@
 name: Install tests
 
-# gate-efficacy: posture=required  enforcement=branch-protection:"Shell harness (macOS)","Hook test harness (macOS)","Install/onboarding/update regression suite (macOS)","Cross-platform install/QA (macos-latest)","Cross-platform install/QA (ubuntu-latest)","Cross-platform install/QA (windows-latest)"  always-reports=yes
+# gate-efficacy: posture=required  enforcement=branch-protection:"Shell harness (macOS)","Hook test harness (macOS)","Install/onboarding/update regression suite (macOS)","Cross-platform install/QA (ubuntu-latest)","Cross-platform install/QA (windows-latest)"  always-reports=yes
 #   invariant: install.sh / deploy.sh / setup-workspace.sh and the security hooks
 #              behave correctly end-to-end against /tmp sandboxes — asserted
 #              behaviorally by running the test harnesses (not by file inspection).
@@ -195,16 +195,21 @@ name: Install tests
 # pinned first), plus a probe that the suite's R-8 proof catches a write to
 # the subject it watches: the CI observer for the HOME-override half of the
 # verdict.
+# Its last step runs the QA-as-code suite (./qa.sh): the macOS run of the
+# portable surface the cross-platform job runs on its two other OSes.
 #
 # cross-platform — the #304 cross-platform install/QA regression matrix
-# (macos-latest + ubuntu-latest + windows-latest). Where the three jobs above
-# gate the macOS bash install path, this job gates the PORTABLE surface: #299's
-# QA-as-code suite (./qa.sh / python -m qa) and #303's Windows entry-points
-# (install.ps1 / update.ps1 -DryRun). The legs are deliberately TIERED, not
-# symmetric — deploy.sh is macOS-only by design and the bash suites self-skip on
+# (ubuntu-latest + windows-latest). Where the three jobs above gate the macOS
+# bash install path, this job gates the PORTABLE surface on the two other OSes:
+# #299's QA-as-code suite (./qa.sh / python -m qa) and #303's Windows
+# entry-points (install.ps1 / update.ps1 -DryRun). It has no macOS leg:
+# install-regression runs the portable surface on macOS, ./qa.sh as its own
+# step and the qa-module self-test and the non-repo-root update suite as
+# members of its runner. The legs are deliberately TIERED, not symmetric —
+# deploy.sh is macOS-only by design and the bash suites self-skip on
 # non-Darwin, so a symmetric matrix would go vacuously green. Each leg runs only
 # what genuinely exercises on that OS (see the job's own header for the per-OS
-# tier and the CIAC-2 / CIAC-3 mapping).
+# tier and #304's CIAC-2 / CIAC-3 mapping).
 #
 # Platform: shell-tests, hook-tests and install-regression are macOS-only
 # (setup-workspace.sh hard-fails on non-Darwin per its check_platform gate; the
@@ -241,8 +246,9 @@ jobs:
     runs-on: macos-latest
     # Job-level OUTER bound (the timeout note above the session-config step says why
     # it is not the bound that names a suite): three times this job's slowest observed
-    # run, rounded up to five minutes.
-    timeout-minutes: 70
+    # run, rounded up to five minutes. Today: three times 25.05 minutes (the slowest of
+    # 314 successful runs, 2026-11-12 to 2026-12-12) is 75.15, rounded up: 80.
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1193,8 +1199,11 @@ jobs:
     # two locales under a watchdog, so that a cost growing faster than the command
     # turns this required job red. Those arms stay in this job and need this limit:
     # it is the harness's estimated run time with them, plus at least a third of
-    # headroom.
-    timeout-minutes: 110
+    # headroom. Today: the slowest of 272 successful runs (2026-11-12 to 2026-12-12)
+    # took 99.57 minutes; plus a third is 132.76, rounded up to five minutes: 135.
+    # install-regression leaves its hook floor to this job, so a run cut short here
+    # leaves that floor without a verdict.
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@v7
 
@@ -1294,11 +1303,11 @@ jobs:
     # program times both of them out in sequence. The limit is the sum of every step
     # budget in the job plus three times the slowest observed total of its unbounded
     # steps, rounded up to five minutes, so neither runner's own timeout, nor an
-    # observer step after it, is cut short by the job's. Today: 95 + 5 + 95 + 10 = 205
-    # minutes of step budgets, plus three times 0.33 minutes (the slowest observed
-    # total of checkout, jq and the job's own setup over 40 successful runs,
-    # 2026-12-04 to 2026-12-12), rounded up: 210.
-    timeout-minutes: 210
+    # observer step after it, is cut short by the job's. Today: 95 + 5 + 95 + 10 + 5 =
+    # 210 minutes of step budgets, plus three times 0.33 minutes (the slowest observed
+    # total of checkout, jq and the job's own setup over 230 successful runs,
+    # 2026-11-12 to 2026-12-12), rounded up: 215.
+    timeout-minutes: 215
     steps:
       - uses: actions/checkout@v7
 
@@ -1359,7 +1368,9 @@ jobs:
         # floor) read green only because the floor did not run. Every arm runs the probe
         # copy with GITHUB_ACTIONS unset and the step summary sent nowhere, except
         # HF-ANNOT's, which point both at the probe's own; a captured run is printed
-        # indented, so none of its lines is read as a workflow command.
+        # with "  | " before every line, so none of its lines is read as a workflow
+        # command. Indentation alone would not do it: the runner trims leading
+        # whitespace before it looks for "::".
         env:
           PMO_REGRESSION_EMIT: '0'
         timeout-minutes: 5
@@ -1421,8 +1432,10 @@ jobs:
               -u PMO_REGRESSION_HOOK_FLOOR_ANNOTATE GITHUB_STEP_SUMMARY=/dev/null ${1+"$@"} \
               bash "$tmp/core/deploy/tests/run-install-regression.sh" 2>&1
           }
-          # A captured run, printed indented two spaces so no line of it is a workflow command.
-          dump() { while IFS= read -r dump_line; do printf '  %s\n' "$dump_line"; done <<<"$1"; }
+          # A captured run, printed with "  | " before every line so no line of it is a
+          # workflow command: the runner trims leading whitespace before it looks for
+          # "::", so the marker must be a non-whitespace character.
+          dump() { while IFS= read -r dump_line; do printf '  | %s\n' "$dump_line"; done <<<"$1"; }
           # CONTROL — the passing fixture alone MUST run and exit 0.
           probe_runner test_passing_fixture.sh
           ctl_rc=0
@@ -1705,21 +1718,44 @@ jobs:
           fi
           echo "R-8 precision probe OK — the proof failed on a mid-run write and named the file."
 
+      - name: QA-as-code suite — ./qa.sh (macOS)
+        # The macOS run of #299's QA-as-code suite. The cross-platform job runs it on
+        # Linux and runs `python -m qa` on Windows; it has no macOS leg, because this
+        # job's runner already runs that leg's other two suites as members. Last, and
+        # `!cancelled()`, so it records its verdict on every run whatever the steps
+        # above did, and its own failure skips none of them. It runs under this job's
+        # python3, not a pinned setup-python: the suite and the compose.py it imports
+        # use the standard library only.
+        #
+        # Budget: the five-minute per-tool figure. Its slowest observed run on macOS
+        # took 4 s, over 351 successful executions in the 642 runs of this workflow
+        # from 2026-11-12 to 2026-12-11, so three times that is far under the figure.
+        # Re-derive the budget once a run passes a third of it (100 s). The
+        # step-timeout ratchet does not count this step, because it runs no
+        # core/deploy/tests suite, so nothing mechanical holds this budget in place.
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: ./qa.sh
+
   cross-platform:
     name: Cross-platform install/QA (${{ matrix.os }})
     # #304 (v3.91): the cross-platform install/QA regression matrix. The three
     # jobs above gate the macOS bash install path; THIS job gates the PORTABLE
-    # surface across macOS + Linux + Windows — #299's QA-as-code suite (./qa.sh /
+    # surface on Linux + Windows — #299's QA-as-code suite (./qa.sh /
     # python -m qa) and #303's Windows entry-points (install.ps1 / update.ps1
-    # -DryRun).
+    # -DryRun). The surface's macOS run is in install-regression, which runs
+    # ./qa.sh as a step and this job's other macOS suites as runner members,
+    # so the matrix carries no macOS leg.
     #
     # TIERED, not symmetric (the load-bearing gate-honesty decision): deploy.sh is
     # macOS-only by platform design (BSD stat -f / md5) and the bash deploy-test
     # suites self-skip on non-Darwin, so a symmetric 3-OS matrix would go
     # VACUOUSLY GREEN (a check that asserts nothing). Each leg runs ONLY what
     # genuinely exercises on that OS:
-    #   macOS   (full)     — ./qa.sh + the pytest-free qa-module self-test + the
-    #                        FULL Phase-5 non-repo-root update (#382 regression).
+    #   macOS   (full)     — not a leg here: install-regression runs ./qa.sh as a
+    #                        step, and the pytest-free qa-module self-test and the
+    #                        FULL Phase-5 non-repo-root update (#382 regression)
+    #                        as members of its runner.
     #   Linux   (portable) — ./qa.sh + the pytest-free qa-module self-test + the
     #                        DryRun/portable non-repo-root update (update.sh
     #                        --dry-run).
@@ -1731,10 +1767,12 @@ jobs:
     # deploy.sh OS-portability (#342 / #44) + orchestrate.sh phase decomposition
     # (#301) land under milestones #47 / #48.
     #
-    # CIAC-2: ./qa.sh (POSIX legs) AND install.ps1 (Windows leg) are both
-    #         exercised across the three OSes (grep-resolvable in this file).
-    # CIAC-3: the update flow runs from a NON-repo-root cwd on every OS — full
-    #         Phase-5 on macOS, DryRun/portable on Linux/Windows.
+    # #304's CIAC-2: ./qa.sh AND install.ps1 are both exercised (grep-resolvable
+    #         in this file): ./qa.sh on the Linux leg and in install-regression
+    #         on macOS, install.ps1 on the Windows leg.
+    # #304's CIAC-3: the update flow runs from a NON-repo-root cwd on every OS —
+    #         full Phase-5 on macOS (install-regression's runner member),
+    #         DryRun/portable on Linux/Windows here.
     #
     # fail-fast: false so one OS's failure never masks the others' verdicts.
     #
@@ -1743,7 +1781,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     # Job-level OUTER bound, per leg, set as a floor of its own rather than by the
     # step rule: the legs' unbounded steps include network-reaching actions (checkout,
@@ -1753,8 +1791,8 @@ jobs:
     timeout-minutes: 15
     env:
       # #303 opt-in relaxation of the two non-Darwin gates (setup-workspace.sh
-      # check_platform + validate-install.sh). A no-op on macOS (both gates only
-      # fire when uname != Darwin); it lets the Linux leg's update flow proceed.
+      # check_platform + validate-install.sh). Both gates fire only when
+      # uname != Darwin; it lets the Linux leg's update flow proceed.
       PMO_ALLOW_NON_DARWIN: '1'
     steps:
       - uses: actions/checkout@v7
@@ -1764,7 +1802,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      # --- POSIX legs (macOS + Linux): #299 QA-as-code ---
+      # --- POSIX leg (Linux): #299 QA-as-code ---
       - name: QA-as-code suite — ./qa.sh (POSIX)
         if: runner.os != 'Windows'
         run: ./qa.sh
@@ -1774,15 +1812,6 @@ jobs:
         # (no pytest needed) — the runner may not have pytest installed.
         if: runner.os != 'Windows'
         run: python3 core/deploy/tests/test_qa_module.py
-
-      # --- macOS leg: full Phase-5 non-repo-root update (#382 / CIAC-3 full) ---
-      - name: Update from a non-repo-root cwd — full Phase 5 (macOS)
-        # test_update_nonrepo_root_cwd.sh drives the real setup-workspace.sh +
-        # deploy.sh Phase 5 (Darwin-only); it sandboxes via --workspace-root /
-        # --config-root and never touches the live ~/.claude (R-8).
-        if: runner.os == 'macOS'
-        timeout-minutes: 5
-        run: bash core/deploy/tests/test_update_nonrepo_root_cwd.sh
 
       # --- Linux leg: DryRun/portable non-repo-root update (CIAC-3 portable) ---
       - name: Update from a non-repo-root cwd — DryRun/portable (Linux)
