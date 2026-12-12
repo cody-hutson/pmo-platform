@@ -125,9 +125,15 @@ operator runs it again once the cause is corrected.
 API (load by path: importlib.util.spec_from_file_location). API_VERSION = 1.
   build_key_plan(root, organization_id, records, *, clear=False) -> Plan
   admit(plan) -> Plan            # authority table; refusals become stops
-  preview(plan) -> str           # last line: "plan digest: <64 hex>"
+  preview(plan, *, redact=False, labels=None) -> str
+                                 # last line: "plan digest: <64 hex>"; redact=True
+                                 # prints no record path, value or stop text
   digest(plan) -> str
-  apply(plan, *, plan_digest) -> dict   # run_id, verified, rolled_back, findings
+  apply(plan, *, plan_digest, redact=False, labels=None) -> dict
+                                 # run_id, verified, rolled_back, findings; redact=True
+                                 # is recorded in the run's intent, and verify,
+                                 # rollback_preview and rollback print that run
+                                 # redacted too
   verify(root, run_id) -> dict
   rollback_preview(root, run_id) -> str  # ends "plan digest: <64 hex>"
   rollback(root, run_id, *, plan_digest) -> dict  # whole-file restore from copies
@@ -1179,26 +1185,121 @@ def _is_empty(plan: Plan) -> bool:
     return not plan.creates and not any(a.changes for a in plan.acts)
 
 
-def preview(plan: Plan) -> str:
+def _record_labels(plan: Plan, labels=None) -> dict:
+    """{path: label} for every path the plan creates or changes: the caller's label
+    where `labels` gives one, otherwise "record <n>", numbered from 1 in the order the
+    preview first shows the path (creates, then each act's changes)."""
+    given = dict(labels or {})
+    out = {}
+    for rel in [rel for rel, _d in plan.creates] + [c.path for a in plan.acts for c in a.changes]:
+        if rel not in out:
+            out[rel] = given.get(rel) or f"record {sum(1 for r in out if r not in given) + 1}"
+    return out
+
+
+def _stop_label(stop: str, labels: dict) -> str:
+    """The label of the record a stop names (its text starts "<path>:" or
+    "create <path>:"), or "the plan" for a stop that names no planned record."""
+    for rel, label in labels.items():
+        if stop.startswith(f"{rel}:") or stop.startswith(f"create {rel}:"):
+            return label
+    return "the plan"
+
+
+_WITHHELD_RECORD = "a planned record"
+_WITHHELD_FILE = "a file (name withheld)"
+
+
+class _Say:
+    """How a run's lines name files. Plain (the default): as given. Redacted: a planned
+    record by its label, the lock and journal by name, any other file by a fixed token,
+    and no value or free text; a path with no label fails closed to the token."""
+
+    def __init__(self, redact=False, labels=None):
+        self.redact = bool(redact)
+        self.labels = dict(labels or {}) if self.redact else {}
+
+    def record(self, rel: str) -> str:
+        return (self.labels.get(rel) or _WITHHELD_RECORD) if self.redact else rel
+
+    def file(self, rel: str) -> str:
+        if not self.redact or rel in (f"{CONFIG_DIR}/{LOCK_NAME}", f"{CONFIG_DIR}/{JOURNAL_NAME}"):
+            return rel
+        return self.labels.get(rel) or _WITHHELD_FILE
+
+    def stop(self, stop: str) -> str:
+        if not self.redact:
+            return f"STOP: {stop}"
+        return f"STOP: {_stop_label(stop, self.labels)}: refused (its text is withheld)"
+
+    def error(self, exc: BaseException, root: Path) -> str:
+        """_error_text(); redacted, the OS's message for the errno with each file said
+        by file(), and any other error by its class name."""
+        if not self.redact:
+            return _error_text(exc, root)
+        if not isinstance(exc, OSError):
+            return f"{type(exc).__name__} (its text is withheld)"
+        names = [self.file(_shown(f, root)) for f in (exc.filename, exc.filename2) if f is not None]
+        text = os.strerror(exc.errno) if isinstance(exc.errno, int) else type(exc).__name__
+        return f"{text}: {' -> '.join(names)}" if names else text
+
+    def verdicts(self, v: dict) -> tuple:
+        """_verify_run()'s V1, V2 and V3 lines; redacted, per planned record, foreign
+        file or copy, with no path, value or reader text."""
+        if not self.redact:
+            return v["v1"], v["v2"], v["v3"]
+        counts = {}
+        for rel in v["v1_at"]:
+            counts[rel] = counts.get(rel, 0) + 1
+        return ([f"V1: {self.record(rel)}: {n} finding(s), detail withheld"
+                 for rel, n in counts.items()],
+                [f"V2: {_WITHHELD_FILE} {how} outside the plan" for how in v["v2_how"]],
+                [f"V3: the copy of {self.record(rel)} no longer matches its before-sha"
+                 for rel in v["v3_at"]])
+
+
+def _run_say(intent: dict) -> _Say:
+    """The redaction a run's intent records, if any."""
+    return _Say(intent.get("redact"), intent.get("labels"))
+
+
+def preview(plan: Plan, *, redact: bool = False, labels=None) -> str:
     """The preview: one line per change (path, block, reason), each declared create,
-    each stop, and last the plan digest. Writes nothing."""
-    out = [f"migration harness — preview (writes nothing); producer: {plan.producer}"]
+    each stop, and last the plan digest. Writes nothing.
+
+    redact=True (opt-in; the default output is unchanged) prints no record path, value
+    or stop text: a path by its label (from `labels`, else "record <n>"), a block by its
+    line count, a scalar as "(value withheld)", a create by its size, a stop by its
+    record's label or "the plan". Act names, fields, classes and reasons print as given,
+    so a redacting caller puts no id or value in them. The digest line is unchanged."""
+    say = _Say(True, _record_labels(plan, labels)) if redact else _Say()
+    out = [f"migration harness — preview (writes nothing); producer: {plan.producer}"
+           + (" (redacted: record paths, values and stop text withheld)" if redact else "")]
     for rel, data in plan.creates:
         size = len(data) if isinstance(data, bytes) else 0
+        if redact:
+            out.append(f"  create {say.record(rel)}  ({size} bytes)")
+            continue
         sha = _sha(data)[:12] if isinstance(data, bytes) else "-"
         out.append(f"  create {rel}  ({size} bytes, sha256 {sha})")
     for act in plan.acts:
         out.append(f"act: {act.name}")
         for c in act.changes:
+            where = say.record(c.path)
             if c.op == "clear":
-                out.append(f"  {c.path}  clear {c.field}  [{c.write_class}] {c.reason}")
+                out.append(f"  {where}  clear {c.field}  [{c.write_class}] {c.reason}")
+            elif redact and isinstance(c.value, tuple):
+                out.append(f"  {where}  set {c.field}: {len(c.value)} line(s) withheld  "
+                           f"[{c.write_class}] {c.reason}")
+            elif redact:
+                out.append(f"  {where}  set {c.field}: (value withheld)  [{c.write_class}] {c.reason}")
             elif isinstance(c.value, tuple):
                 out.append(f"  {c.path}  set {c.field}:  [{c.write_class}] {c.reason}")
                 out.extend(f"      {line}" for line in c.value)
             else:
                 out.append(f"  {c.path}  set {c.field}: {c.value}  [{c.write_class}] {c.reason}")
     for s in plan.stops:
-        out.append(f"STOP: {s}")
+        out.append(say.stop(s))
     if _is_empty(plan) and not plan.stops:
         out.append("nothing to change")
     out.append(f"plan digest: {digest(plan)}")
@@ -1549,7 +1650,7 @@ def _v2(root: Path, intent: dict) -> list:
     return foreign
 
 
-def _v3(root: Path, run_id: str, intent: dict, events: list) -> list:
+def _v3(root: Path, run_id: str, intent: dict, events: list, at=None) -> list:
     diags = []
     changed = _changed_paths(events)
     for f in _intent_files(intent):
@@ -1559,6 +1660,8 @@ def _v3(root: Path, run_id: str, intent: dict, events: list) -> list:
         if _sha_file(copy) != f["before_sha"]:
             diags.append(f"V3: {copy.relative_to(root).as_posix()} no longer matches the "
                          f"before-sha of {f['path']}")
+            if at is not None:
+                at.append(f["path"])
     return diags
 
 
@@ -1574,17 +1677,21 @@ def _touched(root: Path, intent: dict) -> int:
 
 
 def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
-    v1 = []
+    v1, v1_at, v3_at = [], [], []
     changed = _changed_paths(events)
     for f in _intent_files(intent):
         if f.get("edits") and f["path"] not in changed:
             v1.append(f"V1: {f['path']} was never changed by the run")
+            v1_at.append(f["path"])
             continue
-        v1.extend(_v1(root, run_id, f))
+        found = _v1(root, run_id, f)
+        v1.extend(found)
+        v1_at.extend([f["path"]] * len(found))
     foreign = _v2(root, intent)
     v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign]
-    v3 = _v3(root, run_id, intent, events)
+    v3 = _v3(root, run_id, intent, events, v3_at)
     return {"v1": v1, "v2": v2, "v3": v3, "foreign": [rel for rel, _how in foreign],
+            "v1_at": v1_at, "v2_how": [how for _rel, how in foreign], "v3_at": v3_at,
             "planned": len(_intent_files(intent)), "touched": _touched(root, intent)}
 
 
@@ -1604,7 +1711,8 @@ def verify(root, run_id) -> dict:
         res["lines"] += res["findings"]
         return res
     v = _verify_run(root, run_id, intent, events)
-    findings = v["v1"] + v["v2"] + v["v3"]
+    v1, v2, v3 = _run_say(intent).verdicts(v)
+    findings = v1 + v2 + v3
     res["findings"] = findings
     res["lines"] += findings
     if findings:
@@ -1664,8 +1772,9 @@ def rollback_preview(root, run_id) -> str:
               "set-aside": f"set aside as .<name>{SET_ASIDE_INFIX}{run_id}",
               "restore+set-aside": "restore the created bytes, then set aside",
               "foreign": "FOREIGN EDIT: the whole rollback refuses"}
+    say = _run_say(intent)
     for rel, action, _cur in actions:
-        out.append(f"  {rel}  {labels[action]}")
+        out.append(f"  {say.record(rel)}  {labels[action]}")
     restores = sum(a in ("restore", "restore+set-aside") for _r, a, _c in actions)
     asides = sum(a in ("set-aside", "restore+set-aside") for _r, a, _c in actions)
     out.append(f"{restores} restore(s), {asides} set aside")
@@ -1677,7 +1786,8 @@ _MOVED_UNDER_LOCK = ("it no longer reads what the rollback classified under its 
                      "is left as found")
 
 
-def _perform_rollback(root: Path, run_id: str, intent: dict, actions: list, producer: str) -> tuple:
+def _perform_rollback(root: Path, run_id: str, intent: dict, actions: list, producer: str,
+                      say=None) -> tuple:
     """Each write first re-reads its file: a restore expects the sha the classification
     read, and a set-aside expects that sha, or the copy's before-sha once the same step
     has restored it. A file that reads otherwise stops the rollback there."""
@@ -1699,7 +1809,8 @@ def _perform_rollback(root: Path, run_id: str, intent: dict, actions: list, prod
                 set_aside.append(rel)
                 _append(root, "set-aside", run_id, producer, path=rel, to=target)
         except OSError as exc:
-            raise _RollbackStopped(rel, _error_text(exc, root), restored, set_aside) from None
+            raise _RollbackStopped(rel, (say or _Say()).error(exc, root), restored,
+                                   set_aside) from None
     return restored, set_aside
 
 
@@ -1724,6 +1835,7 @@ def rollback(root, run_id, *, plan_digest) -> dict:
     root = Path(root).resolve()
     intent, events = _load_run(root, run_id)
     producer = intent.get("producer", PRODUCER)
+    say = _run_say(intent)
     res = {"run_id": run_id, "exit": EXIT_CLEAN, "findings": [], "lines": [],
            "restored": [], "set_aside": []}
     actions = _classify_rollback(root, run_id, intent)
@@ -1736,7 +1848,7 @@ def rollback(root, run_id, *, plan_digest) -> dict:
     foreign = [rel for rel, a, _c in actions if a == "foreign"]
     if foreign:
         res["exit"] = EXIT_FINDINGS
-        res["findings"] = [f"{rel}: changed since the run (a foreign edit); the rollback "
+        res["findings"] = [f"{say.record(rel)}: changed since the run (a foreign edit); the rollback "
                            f"refuses and changes nothing" for rel in foreign]
         res["lines"] += res["findings"]
         return res
@@ -1754,7 +1866,7 @@ def rollback(root, run_id, *, plan_digest) -> dict:
         res["exit"] = EXIT_FINDINGS
         res["findings"].append(f"rollback of run {run_id} stopped before it wrote a record: the "
                                f"lock {CONFIG_DIR}/{LOCK_NAME} could not be taken "
-                               f"({_error_text(exc, root)})")
+                               f"({say.error(exc, root)})")
         res["lines"] += res["findings"]
         return res
     try:
@@ -1767,16 +1879,17 @@ def rollback(root, run_id, *, plan_digest) -> dict:
             res["exit"] = EXIT_GATE
             res["findings"].append(
                 f"rollback refused: the tree moved since the rollback preview "
-                f"({', '.join(moved) or 'its planned files'}); preview again with --rollback "
+                f"({', '.join(say.record(r) for r in moved) or 'its planned files'}); preview "
+                f"again with --rollback "
                 f"{run_id}. Nothing was changed")
             res["lines"] += res["findings"]
             return res
-        restored, set_aside = _perform_rollback(root, run_id, intent, now, producer)
+        restored, set_aside = _perform_rollback(root, run_id, intent, now, producer, say)
         res["restored"], res["set_aside"] = restored, set_aside
         off = _at_before_state(root, intent)
         if off:
             res["exit"] = EXIT_FINDINGS
-            res["findings"] = [f"{rel} does not read its before state after the rollback"
+            res["findings"] = [f"{say.record(rel)} does not read its before state after the rollback"
                                for rel in off]
             res["lines"] += res["findings"]
         else:
@@ -1787,14 +1900,14 @@ def rollback(root, run_id, *, plan_digest) -> dict:
     except _RollbackStopped as exc:
         res["exit"] = EXIT_FINDINGS
         res["restored"], res["set_aside"] = exc.restored, exc.set_aside
-        res["findings"].append(f"rollback of run {run_id} stopped at {exc.rel}: {exc.text}. "
+        res["findings"].append(f"rollback of run {run_id} stopped at {say.record(exc.rel)}: {exc.text}. "
                                f"{len(exc.restored)} restored and {len(exc.set_aside)} set aside "
                                f"before it stopped; correct the cause, then --rollback {run_id} "
                                f"again")
         res["lines"] += res["findings"]
     except OSError as exc:
         res["exit"] = EXIT_FINDINGS
-        res["findings"].append(f"rollback of run {run_id} stopped: {_error_text(exc, root)}; "
+        res["findings"].append(f"rollback of run {run_id} stopped: {say.error(exc, root)}; "
                                f"correct the cause, then --rollback {run_id} again")
         res["lines"] += res["findings"]
     finally:
@@ -1813,9 +1926,10 @@ def _write_classes(plan: Plan) -> list:
     return sorted(classes)
 
 
-def apply(plan: Plan, *, plan_digest) -> dict:
+def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict:
     """Apply an admitted plan whose digest is `plan_digest`, then verify it. Returns
-    {run_id, verified, rolled_back, findings, exit, lines}."""
+    {run_id, verified, rolled_back, findings, exit, lines}. redact=True: as preview(),
+    and the intent records it, so verify() and the rollback print the run the same way."""
     res = {"run_id": None, "verified": False, "rolled_back": False, "findings": [],
            "exit": EXIT_CLEAN, "lines": []}
 
@@ -1827,6 +1941,7 @@ def apply(plan: Plan, *, plan_digest) -> dict:
 
     root = Path(plan.root).resolve()
     plan = dataclasses.replace(plan, root=root)
+    say = _Say(True, _record_labels(plan, labels)) if redact else _Say()
     for cls in _write_classes(plan):
         refusal = validate_root(root, cls)
         if refusal:
@@ -1834,7 +1949,7 @@ def apply(plan: Plan, *, plan_digest) -> dict:
     given = digest(plan)
     admitted = admit(plan)
     if admitted.stops:
-        return done(EXIT_FINDINGS, *[f"STOP: {s}" for s in admitted.stops])
+        return done(EXIT_FINDINGS, *[say.stop(s) for s in admitted.stops])
     if not plan_digest:
         return done(EXIT_GATE, "apply refused: --apply needs --plan <digest> from a preview")
     if plan_digest != given:
@@ -1856,7 +1971,7 @@ def apply(plan: Plan, *, plan_digest) -> dict:
     except OSError as exc:
         return done(EXIT_FINDINGS, f"run {run_id} stopped before it wrote a record: the lock "
                                    f"{CONFIG_DIR}/{LOCK_NAME} could not be taken "
-                                   f"({_error_text(exc, root)})")
+                                   f"({say.error(exc, root)})")
 
     intent_written = False
     crashed = False
@@ -1868,8 +1983,9 @@ def apply(plan: Plan, *, plan_digest) -> dict:
         moved = [rel for rel, sha in plan.consulted if _sha_file(root / rel) != sha]
         moved += [rel for rel in creates if os.path.lexists(root / rel)]
         if moved:
-            return done(EXIT_GATE, "apply refused: the tree moved since the plan was made (" +
-                        ", ".join(sorted(set(moved))) + "); preview again")
+            what = f"{len(set(moved))} record(s)" if say.redact else ", ".join(sorted(set(moved)))
+            return done(EXIT_GATE, f"apply refused: the tree moved since the plan was made "
+                                   f"({what}); preview again")
         files = []      # computed under the lock, from the bytes the re-hash just bound
         for rel in list(creates) + [r for r in edits if r not in creates]:
             before = creates[rel] if rel in creates else (root / rel).read_bytes()
@@ -1888,7 +2004,8 @@ def apply(plan: Plan, *, plan_digest) -> dict:
                                                      list(c.value) if isinstance(c.value, tuple)
                                                      else c.value, c.write_class, c.reason]
                                                     for c in a.changes]} for a in plan.acts],
-                population=population, agent_session=bool(os.environ.get("CLAUDECODE")))
+                population=population, agent_session=bool(os.environ.get("CLAUDECODE")),
+                **({"redact": True, "labels": say.labels} if say.redact else {}))
         intent_written = True
         intent, _ = _load_run(root, run_id)
 
@@ -1920,42 +2037,47 @@ def apply(plan: Plan, *, plan_digest) -> dict:
             _FAULT["before_verify"](root)
         events = _runs(root).get(run_id, [])
         v = _verify_run(root, run_id, intent, events)
+        v1, v2, v3 = say.verdicts(v)
         if v["v1"] or v["v3"]:
             actions = _classify_rollback(root, run_id, intent)
             safe = [a for a in actions if a[1] != "foreign"]
-            restored, set_aside = _perform_rollback(root, run_id, intent, safe, plan.producer)
+            restored, set_aside = _perform_rollback(root, run_id, intent, safe, plan.producer, say)
             left = [rel for rel, a, _c in actions if a == "foreign"]
             res["rolled_back"] = not left
             _append(root, "verify-failed", run_id, plan.producer, kept=False,
                     findings=v["v1"] + v["v3"], restored=restored, set_aside=set_aside, left=left)
-            msgs = v["v1"] + v["v3"] + v["v2"]
+            msgs = v1 + v3 + v2
             msgs.append(f"verify failed: the run's own files were put back ({len(restored)} "
                         f"restored, {len(set_aside)} set aside" +
-                        (f"; left as found: {', '.join(left)}" if left else "") + ")")
+                        (f"; left as found: {', '.join(say.record(r) for r in left)}" if left
+                         else "") + ")")
             return done(EXIT_FINDINGS, *msgs)
         if v["v2"]:
             _append(root, "verify-failed", run_id, plan.producer, kept=True, foreign=v["foreign"],
                     findings=v["v2"])
-            return done(EXIT_FINDINGS, *v["v2"],
+            where = (f"the files this run's verify-failed entry in {CONFIG_DIR}/{JOURNAL_NAME} "
+                     f"names" if say.redact else "the files named")
+            return done(EXIT_FINDINGS, *v2,
                         f"verify failed outside the plan: run {run_id} is kept applied; check "
-                        f"the files named and --rollback {run_id} if you need to")
+                        f"{where} and --rollback {run_id} if you need to")
         _append(root, "verified", run_id, plan.producer, planned=v["planned"], touched=v["touched"])
         res["verified"] = True
         res["lines"].append(f"run {run_id}: planned {v['planned']} = touched {v['touched']}; "
                             f"no other change")
         return res
     except _RunAbort as exc:
-        return done(EXIT_FINDINGS, f"run {run_id} stopped: {exc}; roll it back with "
-                                   f"--rollback {run_id}")
+        why = "a write found the tree other than the plan expected (its text is withheld)"
+        return done(EXIT_FINDINGS, f"run {run_id} stopped: {why if say.redact else exc}; roll "
+                                   f"it back with --rollback {run_id}")
     except _SimulatedCrash:
         crashed = intent_written
         raise
     except Exception as exc:
         if intent_written:
             crashed = True
-            raise RunInterrupted(run_id, _error_text(exc, root)) from exc
-        if isinstance(exc, OSError):
-            return done(EXIT_FINDINGS, f"run {run_id} stopped: {_error_text(exc, root)}; no "
+            raise RunInterrupted(run_id, say.error(exc, root)) from exc
+        if isinstance(exc, OSError) or say.redact:
+            return done(EXIT_FINDINGS, f"run {run_id} stopped: {say.error(exc, root)}; no "
                                        f"record was changed. If the next apply reports run "
                                        f"{run_id} as interrupted, --rollback {run_id} clears it")
         raise
@@ -2037,7 +2159,9 @@ def main(argv=None) -> int:
             refusal = validate_root(root, "owner-key")
             if refusal:
                 return usage(refusal)
+            say = _Say()
             try:
+                say = _run_say(_load_run(root, args.verify or args.rollback)[0])
                 if args.verify:
                     res = verify(root, args.verify)
                     print("\n".join(res["lines"]))
@@ -2051,13 +2175,16 @@ def main(argv=None) -> int:
                 res = rollback(root, args.rollback, plan_digest=args.plan)
                 print("\n".join(res["lines"]))
                 return res["exit"]
-            except OSError as exc:
+            except Exception as exc:
                 # A read the OS refuses: a planned record, a copy or the journal, read by
                 # verify or by the rollback's classification before any lock is taken.
                 # The rollback's restores and set-asides report their own errors from
-                # inside rollback(), under its lock, and release it.
+                # inside rollback(), under its lock, and release it. Any other error
+                # raises as before, except on a redacted run, which prints its class.
+                if isinstance(exc, UsageError) or not (isinstance(exc, OSError) or say.redact):
+                    raise
                 act, run_id = ("verify", args.verify) if args.verify else ("rollback", args.rollback)
-                print(f"{act} of run {run_id} stopped: {_error_text(exc, root)}. Correct the "
+                print(f"{act} of run {run_id} stopped: {say.error(exc, root)}. Correct the "
                       f"cause, then --{act} {run_id} again.", file=sys.stderr)
                 return EXIT_FINDINGS
 
@@ -2459,6 +2586,177 @@ def _self_test() -> int:
         expect(p, plan_for("[]").stops, "protection [] on an employer Organization was admitted")
         expect(p, not plan_for(("- kind: name", "  value: Organization A", "  confidence: high")).stops,
                "control: one protection entry was refused")
+        return p
+
+    _RA, _RC = "_config/organization-a.md", "_config/example-client.md"
+    _RWHY = "list entries move into protection"
+    _RSECRET = ("organization-a", "example-client", "Organization A", "sample-domain.example")
+
+    def _redact_case(base, second):
+        """Organization A (employer) and Example Client, and an admitted plan setting a
+        protection block on the first (its first entry kept, so V1 passes) and `second`,
+        a (field, value), on the other."""
+        root = _st_tree(base, {
+            _RA: _ORG.format(oid="organization-a", state="active", rel="employer",
+                             name="Organization A", extra=""),
+            _RC: _ORG.format(oid="example-client", state="active", rel="client",
+                             name="Example Client", extra="")})
+        view = _View(root)
+        view.consult(_RA)
+        view.consult(_RC)
+        block = ("- kind: name", "  value: Organization A", "  confidence: high",
+                 "- kind: domain", "  value: sample-domain.example", "  confidence: fuzzy")
+        return root, admit(Plan(root, "t.py", (Act("move list entries into protection", (
+            Change(_RA, "set", "protection", block, "org-field", _RWHY),
+            Change(_RC, "set", *second, "org-field", _RWHY))),), (), view.consulted_tuple()))
+
+    @arm("preview-redact")
+    def _(tmp):
+        p = []
+        _root, plan = _redact_case(tmp, ("protection", "[]"))
+        plain, red = preview(plan), preview(plan, redact=True)
+        named = preview(plan, redact=True, labels={_RA: "organization 2"})
+        secret = _RSECRET + ("_config/",)
+        expect(p, len(plan.stops) == 1, f"the fixture must carry one stop: {plan.stops}")
+        expect(p, all(s in plain for s in secret), "control: the plain preview lacks one")
+        expect(p, not [s for s in secret if s in red + named],
+               f"the redacted preview carries {[s for s in secret if s in red + named]}")
+        for line in (f"  record 1  set protection: 6 line(s) withheld  [org-field] {_RWHY}",
+                     f"  record 2  set protection: (value withheld)  [org-field] {_RWHY}",
+                     "STOP: record 2: refused (its text is withheld)"):
+            expect(p, line in red, f"the redacted preview lacks {line!r}")
+        expect(p, "  organization 2  set protection: 6 line(s) withheld" in named
+               and "  record 1  set protection: (value withheld)" in named,
+               "a caller label is not used, or the default numbering skips it")
+        last = plain.splitlines()[-1]
+        expect(p, last.startswith("plan digest: ") and red.splitlines()[-1] == last
+               == named.splitlines()[-1], "the digest line differs between the forms")
+        expect(p, preview(plan, redact=False) == plain, "redact=False is not the default output")
+        return p
+
+    @arm("run-redact")
+    def _(tmp):
+        import contextlib
+        import io
+        p = []
+
+        def raising(exc):
+            def raise_(*_args):
+                raise exc
+            return raise_
+
+        def misplaced(data, field, op, value):
+            lines = _lines(data)
+            close = _fence(lines)
+            lines[close + 1:close + 1] = _set_lines(field, value, _eol(lines))
+            return b"".join(lines)
+
+        def swapped(swap, fn):
+            saved = {k: globals()[k] for k in swap}
+            globals().update(swap)
+            try:
+                return fn()
+            finally:
+                globals().update(saved)
+
+        def every_line(redact):
+            """What a run prints: a clean run, a later edit, a rollback the OS stops, a
+            foreign file, a misplaced write, a stopped write, an interrupted run, and a
+            --verify and a pre-intent error that are not the OS's, each naming a record."""
+            kw = {"redact": True, "labels": {_RA: "organization 1"}} if redact else {}
+            out, codes = [], []
+
+            def go(name, swap=(), plant=None, fault=None):
+                root, plan = _redact_case(tmp / f"{redact}-{name}",
+                                          ("organization_name", "Sample Renamed"))
+                if plant:
+                    plant(root)
+                _FAULT["before_verify"] = fault
+                try:
+                    res = swapped(dict(swap), lambda: apply(plan, plan_digest=digest(plan), **kw))
+                except RunInterrupted as exc:
+                    out.append(f"interrupted: {exc}")
+                    codes.append("interrupted")
+                    _lock_path(root).unlink()
+                    return root, exc.run_id
+                except ValueError as exc:       # a plain run raises a pre-intent error
+                    out.append(str(exc))
+                    codes.append("raised")
+                    return root, None
+                finally:
+                    _FAULT["before_verify"] = None
+                out.extend(res["lines"])
+                codes.append(res["exit"])
+                return root, res["run_id"]
+
+            def back(root, rid, swap=()):
+                text = rollback_preview(root, rid)
+                res = swapped(dict(swap), lambda: rollback(
+                    root, rid, plan_digest=text.rsplit("plan digest: ", 1)[-1].strip()))
+                out.extend([text] + res["lines"])
+                codes.append(res["exit"])
+
+            def cli(root, rid):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                    try:
+                        codes.append(swapped({"verify": raising(ValueError(f"{_RA} is odd"))},
+                                             lambda: main(["--root", str(root), "--verify", rid])))
+                    except ValueError as exc:
+                        print(exc)
+                        codes.append("raised")
+                out.append(buf.getvalue())
+
+            def unreadable(r):
+                raise ValueError(f"{r / _RA} could not be read")
+
+            root, rid = go("clean")
+            intent = _load_run(root, rid)[0]
+            out.extend(verify(root, rid)["lines"])
+            kept = (root / _RA).read_bytes()
+            (root / _RA).write_bytes(kept + b"a later edit\n")
+            out.extend(verify(root, rid)["lines"])
+            back(root, rid)
+            (root / _RA).write_bytes(kept)
+            back(root, rid, {"_restore_from_copy": raising(PermissionError(
+                13, "Permission denied", str(root / _RA), None, str(_copy_path(root, _RA, rid))))})
+            back(root, rid)
+            cli(root, rid)
+            go("foreign", fault=lambda r: (r / "_config/organization-b.md").write_bytes(b"x\n"))
+            go("v1", {"_write_block": misplaced})
+            rid = "20260101T000000Z-abcdef"
+            back(*go("abort", {"_new_run_id": lambda: rid},
+                     lambda r: _copy_path(r, _RA, rid).write_bytes(b"planted\n")))
+            back(*go("interrupted", fault=unreadable))
+            go("pre", {"_snapshot": raising(ValueError(f"{_RA} could not be read"))})
+            return "\n".join(out), codes, intent
+
+        plain, plain_codes, plain_intent = every_line(False)
+        red, red_codes, red_intent = every_line(True)
+        expect(p, plain_codes == [0, 1, 1, 0, "raised", 1, 1, 1, 0, "interrupted", 0, "raised"]
+               and red_codes == [0, 1, 1, 0, 1, 1, 1, 1, 0, "interrupted", 0, 1],
+               f"exit codes: plain {plain_codes}, redacted {red_codes}")
+        shown = ("organization-a", "example-client", "organization-b", "Sample Renamed")
+        expect(p, all(s in plain for s in shown), "control: the plain lines lack one")
+        secret = shown + _RSECRET + ("Example Client",)
+        expect(p, not [s for s in secret if s in red],
+               f"the redacted lines carry {[s for s in secret if s in red]}")
+        for line in ("  organization 1  restore from its copy", "  record 1  restore from its copy",
+                     "organization 1: changed since the run (a foreign edit)",
+                     "stopped at organization 1: Permission denied: organization 1 -> a file "
+                     "(name withheld).", "V1: organization 1: ", "V1: record 1: ",
+                     "V2: a file (name withheld) appeared outside the plan",
+                     "(its text is withheld); roll it back", "interrupted: ValueError (its text is withheld)",
+                     "stopped: ValueError (its text is withheld). Correct the cause",
+                     "stopped: ValueError (its text is withheld); no record was changed"):
+            expect(p, line in red, f"the redacted lines lack {line!r}")
+        expect(p, _Say(True).error(OSError(13, "organization-a", "x"), tmp)
+               == "Permission denied: a file (name withheld)", "an OS error's own text prints")
+        expect(p, "redact" not in plain_intent and "labels" not in plain_intent,
+               "a plain run records a redaction in its intent")
+        expect(p, red_intent.get("redact") is True
+               and red_intent.get("labels") == {_RA: "organization 1", _RC: "record 1"},
+               f"the redacted intent records {red_intent.get('redact')!r}, {red_intent.get('labels')!r}")
         return p
 
     @arm("rollback-after-partial")

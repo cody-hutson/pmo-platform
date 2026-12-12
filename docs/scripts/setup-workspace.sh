@@ -1293,7 +1293,7 @@ resolve_all_tokens() {
 # The last three entries are the ambient-intake capability's member directories.
 # They are listed HERE, as ${WORKSPACE_ROOT}-relative literals, rather than
 # resolved through lib-instance-path.sh: this function runs before the resolver
-# is sourced (the needle and roster scaffolds source it later in the same flow),
+# is sourced (the roster scaffold sources it later in the same flow),
 # every sibling entry in this list is already a workspace-relative literal, and
 # the list-driven loop below is the one creation path that honors all three
 # guarantees an operator-data directory needs -- skip-if-exists, dry-run, and a
@@ -1487,8 +1487,8 @@ record_settings_baseline() {
 }
 
 # ADR-121 §Decision 7: create-once, empty, never regenerated. The `[ -f ]` guard IS
-# that guarantee — identical in contract to scaffold_localized_needles /
-# scaffold_localized_roster. The body is exactly `{}` and nothing else: any
+# that guarantee — identical in contract to scaffold_localized_roster. The body is
+# exactly `{}` and nothing else: any
 # commentary or default would make "has the operator customized this?" undecidable
 # (Stage-5 trap T-7).
 scaffold_settings_local() {
@@ -2985,6 +2985,109 @@ install_hooks() {
     info "INSTALLED: platform-membership.sh (shared repository-membership helper)"
   fi
 
+  # Co-deploy the hosted-body reader and the memory-reference shape into .claude/hooks/lib/ (#8332).
+  # block-gh-path-leak.sh sources both, and block-scope-segregation.sh sources the reader, to read
+  # the body a gh command posts. A MISSING copy fails toward the rule, not away from it: path-leak
+  # reports PRIMITIVE-MISSING (enforce blocks every gh write it gates) and scope-seg blocks a mapped
+  # public write with SEG-002. Sourced libs, not registered hooks, so the hook-registry checks
+  # correctly ignore them. Reached by every flow (fresh / rebootstrap / the refresh-hooks path).
+  local hostedbody_src="${SOURCE_REPO}/core/hooks/lib/hosted-body.sh"
+  local hostedbody_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/hosted-body.sh"
+  if [ ! -r "${hostedbody_src}" ]; then
+    warn "hosted-body.sh not found at ${hostedbody_src}; block-gh-path-leak and block-scope-segregation will report their missing-library posture on every gh body write"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy hosted-body.sh → ${hostedbody_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${hostedbody_dst}"
+    cp "${hostedbody_src}" "${hostedbody_dst}"
+    info "INSTALLED: hosted-body.sh (shared hosted-body reader)"
+  fi
+  local memoryref_src="${SOURCE_REPO}/core/hooks/lib/memory-ref-patterns.sh"
+  local memoryref_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/memory-ref-patterns.sh"
+  if [ ! -r "${memoryref_src}" ]; then
+    warn "memory-ref-patterns.sh not found at ${memoryref_src}; block-gh-path-leak will report its missing-library posture on every gh body write"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy memory-ref-patterns.sh → ${memoryref_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${memoryref_dst}"
+    cp "${memoryref_src}" "${memoryref_dst}"
+    info "INSTALLED: memory-ref-patterns.sh (memory-reference shape)"
+  fi
+
+  # Co-deploy the tracker parser and the organization resolver into .claude/hooks/lib/ (#9289).
+  # block-scope-segregation.sh sources tracker-config.sh to read the [trackers.<id>] blocks and
+  # resolve a filing's destination; deploy.sh Check 85 reads the same file through the same
+  # parser. A MISSING parser fails toward the rule: under enforce the filing guard refuses every
+  # filing verb (LIB-MISSING). The guard calls resolve-path-organization.py at a private
+  # destination when Organization records exist; the resolver loads compose-portfolio.py and
+  # _frontmatter.py from its own directory, so all three land side by side. A MISSING resolver
+  # at two or more organizations is SEG-007 resolver-unavailable. The schema lands beside them
+  # too: the resolver's --self-test reads its ownership table, and every flow runs that
+  # self-test after this function (assert_resolver_self_test). Sourced, called or read
+  # helpers, not registered hooks. Reached by every flow (fresh / rebootstrap / refresh-hooks).
+  local trackercfg_src="${SOURCE_REPO}/core/hooks/lib/tracker-config.sh"
+  local trackercfg_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/tracker-config.sh"
+  if [ ! -r "${trackercfg_src}" ]; then
+    warn "tracker-config.sh not found at ${trackercfg_src}; block-scope-segregation will report its missing-library posture on every filing verb"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy tracker-config.sh → ${trackercfg_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${trackercfg_dst}"
+    cp "${trackercfg_src}" "${trackercfg_dst}"
+    info "INSTALLED: tracker-config.sh (shared tracker parser)"
+  fi
+  local orgresolver_src="${SOURCE_REPO}/core/deploy/tools/resolve-path-organization.py"
+  local orgresolver_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/resolve-path-organization.py"
+  if [ ! -r "${orgresolver_src}" ]; then
+    warn "resolve-path-organization.py not found at ${orgresolver_src}; block-scope-segregation will refuse a private filing as resolver-unavailable when two or more organizations exist"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy resolve-path-organization.py → ${orgresolver_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgresolver_dst}"
+    cp "${orgresolver_src}" "${orgresolver_dst}"
+    info "INSTALLED: resolve-path-organization.py (organization resolver)"
+  fi
+  local orgcomposer_src="${SOURCE_REPO}/core/deploy/tools/compose-portfolio.py"
+  local orgcomposer_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/compose-portfolio.py"
+  if [ ! -r "${orgcomposer_src}" ]; then
+    warn "compose-portfolio.py not found at ${orgcomposer_src}; the organization resolver cannot load its record reader"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy compose-portfolio.py → ${orgcomposer_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgcomposer_dst}"
+    cp "${orgcomposer_src}" "${orgcomposer_dst}"
+    info "INSTALLED: compose-portfolio.py (organization record reader, for the resolver)"
+  fi
+  local orgfrontmatter_src="${SOURCE_REPO}/core/deploy/tools/_frontmatter.py"
+  local orgfrontmatter_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/_frontmatter.py"
+  if [ ! -r "${orgfrontmatter_src}" ]; then
+    warn "_frontmatter.py not found at ${orgfrontmatter_src}; the organization resolver cannot load its frontmatter reader"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy _frontmatter.py → ${orgfrontmatter_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgfrontmatter_dst}"
+    cp "${orgfrontmatter_src}" "${orgfrontmatter_dst}"
+    info "INSTALLED: _frontmatter.py (shared frontmatter reader, for the resolver)"
+  fi
+  local orgschema_src="${SOURCE_REPO}/core/schemas/entity-field-schemas.md"
+  local orgschema_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/entity-field-schemas.md"
+  if [ ! -r "${orgschema_src}" ]; then
+    warn "entity-field-schemas.md not found at ${orgschema_src}; the organization resolver's self-test will fail its ownership-table arm"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy entity-field-schemas.md → ${orgschema_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgschema_dst}"
+    cp "${orgschema_src}" "${orgschema_dst}"
+    info "INSTALLED: entity-field-schemas.md (the schema the resolver's self-test reads)"
+  fi
+
   # Surface the enforcement point rather than performing it (#4436). The hooks installed
   # above are loaded ONLY by sessions whose project root resolves to the workspace root —
   # a session rooted in the repo or a worktree resolves no settings file with a hooks key
@@ -3234,53 +3337,13 @@ install_composition_surface_files() {
   info "Composition-surface install pass complete (${installed_count} installed, ${preserved_count} preserved)"
 }
 
-# --- Section 15c: localized-context needle scaffold (#1830 Part 2) ---
-# Create the operator's localized-context-needles.txt from the tracked .example
-# ONLY IF it does not already exist (create-once — never clobbers operator data).
-# Resolves the target via the single resolver (pmo_localized_needles), keyed on
-# the passed WORKSPACE_ROOT so a sandboxed install lands inside the sandbox.
-scaffold_localized_needles() {
-  local lib="${SOURCE_REPO}/core/deploy/lib-instance-path.sh"
-  if [ ! -f "${lib}" ]; then
-    warn "Instance-path resolver not found at ${lib}; skipping needle scaffold"
-    return 0
-  fi
-  # shellcheck source=/dev/null
-  source "${lib}"
-  local example="${SOURCE_REPO}/core/config/localized-context-needles.txt.example"
-  if [ ! -f "${example}" ]; then
-    warn "Needle template not found at ${example}; skipping needle scaffold"
-    return 0
-  fi
-  # Key the instance base on the passed WORKSPACE_ROOT (honors PMO_INSTANCE_PATH
-  # override; falls back to <workspace-root>/<instance-leaf>, not the $HOME default
-  # — so a sandboxed --workspace-root is respected).
-  local instance_base; instance_base="$(pmo_instance_path_for "${WORKSPACE_ROOT}")"
-  local needle_file="${PMO_LOCALIZED_NEEDLES:-${instance_base}/localized-context-needles.txt}"
-  if [ -f "${needle_file}" ]; then
-    info "PRESERVED (operator-state): localized-context-needles.txt"
-    return 0
-  fi
-  if [ "${DRY_RUN}" -eq 1 ]; then
-    info "[dry-run] would scaffold needle file → ${needle_file}"
-    return 0
-  fi
-  mkdir -p "$(dirname "${needle_file}")" || { err "mkdir failed: $(dirname "${needle_file}")"; exit 73; }
-  # Created at the leak-risk policy (0600), not at the process umask. The folder is made
-  # outside the subshell: today's container holds working state too, so it is not 0700.
-  ( umask 077; cp "${example}" "${needle_file}" ) || { err "needle scaffold copy failed → ${needle_file}"; exit 74; }
-  info "INSTALLED needle template: ${needle_file}"
-  printf 'rm-file:%s\n' "${needle_file}" >> "${ROLLBACK_OPS_FILE}"
-}
-
 # --- Section 15d: people-roster scaffold (#2040) ---
 # Create the operator's people-roster.yaml from the tracked de-identified template
 # ONLY IF it does not already exist (create-once — NEVER clobbers a filled roster,
 # which is operator PII; a clobber is IRREVERSIBLE). This is the PRIMARY seed site
-# (the install.sh guard is belt-and-suspenders; update.sh preserves). Mirrors
-# scaffold_localized_needles() byte-for-byte, substituting the roster source/target
-# and resolving the path via pmo_people_roster_for (keyed on WORKSPACE_ROOT so a
-# sandboxed install lands inside the sandbox).
+# (the install.sh guard is belt-and-suspenders; update.sh preserves). It resolves
+# the path via pmo_people_roster_for (keyed on WORKSPACE_ROOT so a sandboxed
+# install lands inside the sandbox).
 scaffold_localized_roster() {
   local lib="${SOURCE_REPO}/core/deploy/lib-instance-path.sh"
   if [ ! -f "${lib}" ]; then
@@ -3308,7 +3371,7 @@ scaffold_localized_roster() {
     return 0
   fi
   mkdir -p "$(dirname "${roster_file}")" || { err "mkdir failed: $(dirname "${roster_file}")"; exit 73; }
-  # Created at the leak-risk policy (0600); see scaffold_localized_needles.
+  # Created at the leak-risk policy (0600).
   ( umask 077; cp "${template}" "${roster_file}" ) || { err "roster scaffold copy failed → ${roster_file}"; exit 74; }
   info "INSTALLED roster template: ${roster_file}"
   printf 'rm-file:%s\n' "${roster_file}" >> "${ROLLBACK_OPS_FILE}"
@@ -3345,7 +3408,7 @@ apply_leak_risk_modes() {
 # --- Section 15e: operations-tier seed scaffold (#5829) ---
 # Copy the tracked operations-tier orientation cards into the operator's operations
 # workspace, per file, ONLY IF the target does not already exist (create-once — never
-# clobbers operator data). A third sibling of scaffold_localized_needles() /
+# clobbers operator data). A sibling of the roster seeder,
 # scaffold_localized_roster(): tracked template in Layer 1, render in the git-ignored
 # Layer 2, resolved via the single accessor and keyed on the passed WORKSPACE_ROOT so a
 # sandboxed --workspace-root install lands inside its sandbox.
@@ -3360,8 +3423,8 @@ apply_leak_risk_modes() {
 # create_dir_layout runs in fresh_install AND in rebootstrap, so a single call site here
 # would leave every ALREADY-INSTALLED operator — the population re-bootstrap exists to
 # serve, and the population this capability was built for — holding nine empty
-# directories and no orientation whatsoever. The needle and roster scaffolds above are
-# already dual-sited for exactly this reason; a one-site insertion "next to" them would
+# directories and no orientation whatsoever. The roster scaffold above is
+# already dual-sited for exactly this reason; a one-site insertion "next to" it would
 # have looked correct and reached only fresh clones.
 #
 # ORIENTATION, NEVER AUTHORITY. Each seed cites the governance that owns its folder and
@@ -3855,11 +3918,11 @@ fresh_install() {
   # the platform did NOT write on the guard's no-write arms (S-4 / SKIP-*).
   scaffold_settings_local
   install_hooks
+  assert_resolver_self_test
   configure_hook_activation
   install_composition_surface_files
-  scaffold_localized_needles
   scaffold_localized_roster
-  # After both scaffolds, so the files they create are already members.
+  # After the roster scaffold, so the file it creates is already a member.
   apply_leak_risk_modes
   # Call site 1 of 2. The twin is in rebootstrap() — see that call site's note.
   scaffold_operations_tiers
@@ -3899,9 +3962,9 @@ rebootstrap() {
   # no snapshot -- it runs only when there is no existing bundle to capture.
   capture_durable_hook_snapshot
   install_hooks
+  assert_resolver_self_test
   configure_hook_activation
   install_composition_surface_files
-  scaffold_localized_needles
   scaffold_localized_roster
   # The re-bootstrap flow is the one an existing operator takes, so this is the call site
   # that reaches files an older install left at the process umask.
@@ -3977,6 +4040,45 @@ assert_hook_lib_closure() {
     exit 74
   fi
   info "Hook-library closure: PASS (${present} required librar(y/ies) present under ${hooks_dir}/lib/)"
+}
+
+# --- Section 22a3: Organization resolver self-test post-condition ---
+# The closure above derives its set from the `${HOOK_DIR}/lib/<name>` references in the
+# deployed hooks, so it sees the resolver but not what the resolver loads: compose-portfolio.py
+# and _frontmatter.py, imported from its own directory, and the schema beside it that its
+# ownership-table arm reads. Running the DEPLOYED resolver's own --self-test exercises all
+# three where the filing guard calls it.
+#
+# A missing deployed resolver FAILS, never skips. The guard would then refuse every private
+# filing as resolver-unavailable at two or more organizations, and a post-condition that
+# passes over nothing measured is a failed probe read as a clean result.
+#
+# Every flow calls it before its success mark (fresh install, re-bootstrap, refresh-hooks), so
+# a failure exits 74 with INSTALL_COMPLETE=0 and the EXIT trap rolls the run back, as the
+# closure assertion does.
+assert_resolver_self_test() {
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] organization resolver self-test not run (nothing was deployed)"
+    return 0
+  fi
+  local lib_dir="${WORKSPACE_ROOT}/.claude/hooks/lib"
+  local out rc=0
+  if [ ! -r "${lib_dir}/resolve-path-organization.py" ]; then
+    err "Organization resolver self-test: no deployed resolver at ${lib_dir}/"
+    err "  The filing guard calls it at a private destination when two or more organizations"
+    err "  exist, so its absence is a failure, not a skip. Refusing to complete; rolling back."
+    exit 74
+  fi
+  out="$(python3 "${lib_dir}/resolve-path-organization.py" --self-test 2>&1)" || rc=$?
+  if [ "${rc}" -ne 0 ]; then
+    err "Organization resolver self-test FAILED (exit ${rc}) in ${lib_dir}/:"
+    err "  ${out//$'\n'/; }"
+    err "  The resolver, compose-portfolio.py, _frontmatter.py and entity-field-schemas.md are"
+    err "  co-deployed side by side; a FAIL names the arm that could not pass there."
+    err "  Refusing to complete; rolling back."
+    exit 74
+  fi
+  info "Organization resolver self-test: PASS (${out})"
 }
 
 # --- Section 22b: Refresh-hooks flow (#3430) ---
@@ -4101,6 +4203,9 @@ refresh_hooks_flow() {
   # currency asks whether every deployed hook IS the merged version. Both abort before the
   # success mark, so a failure rolls back rather than shipping a half-current bundle.
   assert_hook_bundle_current
+  # The resolver's imports and its schema are invisible to the closure set; its own
+  # --self-test, run where it was deployed, is the post-condition that reaches them.
+  assert_resolver_self_test
   # Mark success so the EXIT-trap cleanup does NOT roll back the refreshed bundle. If
   # install_hooks or either post-condition aborts, this is not reached and the pre-write
   # bytes are restored, as intended.

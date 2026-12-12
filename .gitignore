@@ -49,6 +49,7 @@ flip-scan-needles.txt
 # personal/ + pmo-instance/ above); this defensive pattern also blocks a stray copy
 # anywhere in the tree. The .example TEMPLATE at core/config/ IS tracked (negated).
 **/localized-context-needles.txt
+**/localized-context-needles.txt.exempt
 !**/localized-context-needles.txt.example
 
 # people-roster stray-copy backstop. The filled roster is operator-instance and
