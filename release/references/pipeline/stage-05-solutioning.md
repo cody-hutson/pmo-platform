@@ -368,7 +368,7 @@ A property asserted where a criterion is *defined* is not a property of the verd
 **Scope (narrow — by design):**
 
 - **Evaluand-scope:** ONLY the evaluands this design introduces or whose verdict-relevant properties it changes, plus any evaluand the design makes a non-blocking claim about. NOT every criterion in the consuming set.
-- **Rule-scope:** ONLY the rules that actually consume those evaluands. Tracing one hop is the obligation; a full transitive audit of every downstream consumer is not.
+- **Rule-scope:** ONLY the rules that actually consume those evaluands. A one-hop trace is the obligation; a full transitive audit of every downstream consumer is not.
 
 **Boundary — design-time here, emit-time elsewhere.** What a check owes its reader at **runtime** — the vocabulary of the state it emits, absence-versus-zero on a non-measuring status, and the structurally non-escalating emitter shape — is owned by `core/disciplines/review-discipline-principles.md` Section 8 and is not restated here. This section owns the **design-time** obligation only: locate the rule that will consume the evaluand, and state what that rule then decides. The two meet at exactly one point — a design asserting the non-escalation guarantee **discharges** that assertion here, against the consuming rule, rather than against the emitter's own type field.
 
