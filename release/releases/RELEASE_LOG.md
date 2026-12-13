@@ -291,13 +291,13 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | DEPLOYED | 2026-12-13 |
 
 #### Deployment Log v7.01
-**Files deployed:** **The merge, the version claim with its plan stamp, the release-stamped deploy and the hook-bundle propagation are complete and read back.** The version-binding row is held for the hub, and this record's pull request and the GitHub Release wait for the `v7.00` record (#9681). Paths are repository-relative.
+**Files deployed:** **The merge, the version claim with its plan stamp, the release-stamped deploy and the hook-bundle propagation are complete and read back.** The version-binding row is held for the hub, and the GitHub Release is deferred to the Stage-13 backstop (Phase B5.5, under Mechanism). Paths are repository-relative.
 
 - **(1) The merge.** It carries the release's 13 changed paths to `main` (2 added, 11 modified), measured at the merge commit `81adf28b` against its first parent `94bce221`:
   - the egress hook `core/hooks/block-egress.sh`, with its suite `core/hooks/tests/block-egress.test.sh`, the walk corpus `core/hooks/tests/fixtures/walk-payload-corpus.txt` and the Linux known-failures list `core/hooks/tests/linux-known-failures.txt`, which are test-only (the hook install path excludes `tests/`);
   - the new decision record `core/ADRs/ADR-249-egress-residual-spellings-refused-or-recorded.md`, ADR-234 (which it partially supersedes) and the ADR index `core/ADRs/README.md`;
   - the readiness registry `core/rules/bypass-mode-readiness.md` and the rule's fragment `core/rules/bypass-mode-readiness/block-egress.md`;
-  - three pages under `core/process-catalog/engineering-harness/`, whose line citations follow the hook;
+  - three pages under `core/process-catalog/engineering-harness/`, whose line citations into the readiness registry follow its edits;
   - this release's plan (added).
 - **(2) Phase B4, the release-stamped deploy.**
   - The B4.3 derivation reads 0 of the merge's 13 paths under a skill root or `packages/`; the same derivation on the `v7.00` merge `94bce221` reads 9, the control. So the target set is empty, and the deploy ran with `--release` naming the slug and `--no-targets`.
@@ -331,9 +331,9 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 - **The version claim.** `claim-version.sh` claimed **`v7.01`** for bump class `minor` by atomic ref-CAS, with no collision. That equals the dry run.
   - `--stamp-slug` was derived from the merged PR's head ref.
   - The tag object `6e41651c` is signed and annotated, and peels to the merge commit on `origin`. Signature verification reports a good signature. The message is the tool's default, `v7.01 — release SHA = merge 81adf28b7fff`.
-  - **Re-version ledger input:** the plan's last recorded next-free reading was `v6.09` (Stage 9 GO-10). A sibling release then claimed `v7.00` with a `major` bump, so the sequence is provisional `v6.09`, claimed `v7.01`. The claim itself met no collision.
+  - **Re-version ledger input:** none. The claim sequence is `v7.01` alone, with no colliding claim. The plan's display value `v6.09` (Stage 9 GO-10) was never claimed: a sibling release had claimed `v7.00`, and the dry run before the merge read `v7.01`.
   - **Lineage notice:** with no published Release above the `v6` line, the adapter classifies `v7.01` as ORPHAN, and a read-only dry run after the claim reports `v7.01` as next-free again. This clears when the `v7.00` Release is published. The tag stands, and no second claim was made.
-- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `452aa9ee` (signed) renamed the plan to `release/releases/plans/v7/v7.01_RELEASE_PLAN.md` and resolved its version tokens. Two prose lines that named the placeholder rather than carrying it were resolved with the rest; this record's commit restores each to name the double-brace release-version placeholder, as the `v6` plans do.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `452aa9ee` (signed) renamed the plan to `release/releases/plans/v7/v7.01_RELEASE_PLAN.md` and resolved its two version tokens. Both were prose lines that named the placeholder rather than carrying it, because the plan's header carries no Version cell holding the token. This record restores each line to name the double-brace release-version placeholder, as the `v6` plans do.
 - **The version-binding row (B3.1)** is held for the hub. The event-record integrity cutover was already bound, so B3.2 was a no-op.
 - **Phase B5.5, the GitHub Release, is deferred.** No `v7.01` release note exists on the merged tree (control: the `v6.07.1` note is present), so Surface 1 defers to the Stage-13 backstop. The Release also waits for the `v7.00` Release to be published.
 
@@ -347,7 +347,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v7.01, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written)). The value is the tool's own, from `compute-cycle-time.sh --version v7.01` read with this row in place.
-**Result:** SUCCESS — the merge, the version claim, the plan stamp, the release-stamped deploy and the hook-bundle propagation are complete and read back. The version-binding row is held for the hub, and this record's pull request and the GitHub Release wait for the `v7.00` record (#9681).
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the release-stamped deploy and the hook-bundle propagation are complete and read back. The version-binding row is held for the hub, and the GitHub Release is deferred to the Stage-13 backstop.
 
 #### Deployment Log v6.08
 **Files deployed:** **The merge, the version claim with its plan stamp and the release-stamped deploy are complete and read back. Five steps are owed after this record, four of them operator-side (item 3), and the version-binding row is held for the hub.** Paths are repository-relative.
