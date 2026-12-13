@@ -13,6 +13,10 @@
 set -u
 
 HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+# The timing-arm selection's per-arm guard (timing-arm-selection.sh, beside this suite). An arm
+# it reports skipped is not run; when the file cannot be sourced every arm runs.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
 HOOK="${HOOK_DIR}/block-fs-boundary.sh"
 
 if [ ! -x "$HOOK" ]; then echo "FAIL: hook not executable at $HOOK" >&2; exit 1; fi
@@ -1762,6 +1766,7 @@ fsbx_n=0
 for fsbx_loc in en_US.UTF-8 C; do
   for fsbx_kb in 10 20 40; do
     fsbx_n=$(( fsbx_n + 1 ))
+    if timing_arm_skip "AC-FSB-X${fsbx_n}"; then continue; fi
     fsbx_timed "$FSBX_S" "$fsbx_loc" "${FSBX_BASE}/token-${fsbx_kb}.cmd" "$FSBX_LIMIT"
     if [ "$FSBX_DS" != -1 ] && [ "$FSBX_EXIT" = 2 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-FSB-X${fsbx_n}: a read of a ${fsbx_kb} KB quoted operand carrying structure throughout, in ${fsbx_loc}, is refused within the budget"; PASS=$((PASS + 1))
@@ -1771,6 +1776,8 @@ for fsbx_loc in en_US.UTF-8 C; do
     fi
   done
 done
+tas_arm_fsbx_ctl() {
+  if timing_arm_skip "AC-FSB-X-CTL"; then return 0; fi
 fsbx_timed "$FSBX_NP" en_US.UTF-8 "${FSBX_BASE}/token-20.cmd" "$FSBX_LIMIT"
 if [ "$FSBX_DS" = -1 ] && /usr/bin/grep -q -F -x 'readonly FSB_LINEAR_MIN=1000000000' "${FSBX_NP}/block-fs-boundary.sh"; then
   /usr/bin/printf 'PASS: %s\n' "AC-FSB-X-CTL: a copy whose bound never lets the pass run is stopped at the budget on a long operand in UTF-8 — the instrument sees the cost"; PASS=$((PASS + 1))
@@ -1778,6 +1785,8 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-FSB-X-CTL: a copy whose bound never lets the pass run is stopped at the budget — measured ratio $(fsbx_ratio "${FSBX_DS}" "${FSBX_LIMIT}") of the budget, bound 1.00" \
     "exit=${FSBX_EXIT}; a copy that finishes, or that carries no raised bound, cannot show X1-X6 measure anything (BROKEN PROBE)"; FAIL=$((FAIL + 1))
 fi
+}
+tas_arm_fsbx_ctl
 # X-FB: the pass's sed repointed to a path that does not exist, so the pass fails and the substitution
 # renders the token; a read of a 400-byte quoted operand carrying structure is refused alike.
 fsbx_why=""
@@ -1865,6 +1874,7 @@ for fsbc_shape in word cluster split lsplit; do
   for fsbc_loc in en_US.UTF-8 C; do
     for fsbc_kb in 10 20 40 80; do
       fsbc_n=$(( fsbc_n + 1 ))
+      if timing_arm_skip "AC-CPH-F${fsbc_n}"; then continue; fi
       fsbc_timed "$fsbc_loc" "${FSBC_BASE}/${fsbc_shape}-${fsbc_kb}.cmd" "$FSBC_LIMIT"
       if [ "$FSBC_DS" != -1 ] && [ "$FSBC_EXIT" = 0 ]; then
         /usr/bin/printf 'PASS: %s\n' "AC-CPH-F${fsbc_n}: the long ${fsbc_shape} shape at ${fsbc_kb} KB in ${fsbc_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -2718,6 +2728,8 @@ fsbp_reading() {
     fsbp_why="${fsbp_why} a run read no CPU time (unmeasured);"
   fi
 }
+tas_arm_fsbp_ratio() {
+  if timing_arm_skip "FSB-P2-COST-RATIO"; then return 0; fi
 FSBP_BOUND=1.50
 fsbp_why=""
 fsbp_qs=""; fsbp_eff=""
@@ -2751,9 +2763,12 @@ else
   case "$fsbp_why" in *"stopped at the budget"*) fsbp_m=stopped ;; *) fsbp_m=unmeasured ;; esac
 fi
 /usr/bin/printf 'MEASURED: FSB-P2-COST-RATIO: largest arm reading %s of its bound, smallest control reading none of its bound\n' "$fsbp_m"
+}
+tas_arm_fsbp_ratio
 fsbp_qpad $(( 160 * 1024 )) "${FSBP_BASE}/qpad-160.cmd"
 fsbp_hdoc $(( 160 * 1024 )) "${FSBP_BASE}/hdoc-160.cmd"
 for fsbp_shape in qpad hdoc; do
+  if timing_arm_skip "FSB-P2-COST-160-${fsbp_shape}"; then continue; fi
   fsbx_timed "$FSBP_S1" C "${FSBP_BASE}/${fsbp_shape}-160.cmd" "$FSBX_LIMIT"
   if [ "$FSBX_DS" != -1 ] && [ "$FSBX_EXIT" = 2 ]; then
     /usr/bin/printf 'PASS: FSB-P2-COST-160-%s: the 160 KB shape is refused within the budget\n' "$fsbp_shape"; PASS=$((PASS + 1))

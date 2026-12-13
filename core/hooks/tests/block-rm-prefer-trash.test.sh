@@ -11,6 +11,10 @@
 set -u
 
 HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+# The timing-arm selection's per-arm guard (timing-arm-selection.sh, beside this suite). An arm
+# it reports skipped is not run; when the file cannot be sourced every arm runs.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
 HOOK="${HOOK_DIR}/block-rm-prefer-trash.sh"
 
 if [ ! -x "$HOOK" ]; then echo "FAIL: hook not executable at $HOOK" >&2; exit 1; fi
@@ -2005,6 +2009,7 @@ else
     for trsc_loc in en_US.UTF-8 C; do
       for trsc_kb in 10 20 40 80; do
         trsc_n=$(( trsc_n + 1 ))
+        if timing_arm_skip "AC-CPH-T${trsc_n}"; then continue; fi
         trsc_timed "$HOOK" "$trsc_loc" "${TRSC_BASE}/${trsc_shape}-${trsc_kb}.cmd" "$TRSC_LIMIT"
         if [ "$TRSC_DS" != -1 ] && [ "$TRSC_EXIT" = 0 ]; then
           /usr/bin/printf 'PASS: %s\n' "AC-CPH-T${trsc_n}: the long ${trsc_shape} shape at ${trsc_kb} KB in ${trsc_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -2150,6 +2155,7 @@ CPV_EOF
     for cpv_loc in en_US.UTF-8 C; do
       for cpv_kb in 10 20 40 80; do
         cpv_n=$(( cpv_n + 1 ))
+        if timing_arm_skip "AC-CPV-T${cpv_n}"; then continue; fi
         trsc_timed "$HOOK" "$cpv_loc" "${CPV_BASE}/${cpv_shape}-${cpv_kb}.cmd" "$TRSC_LIMIT"
         if [ "$TRSC_DS" != -1 ] && [ "$TRSC_EXIT" = 0 ]; then
           /usr/bin/printf 'PASS: %s\n' "AC-CPV-T${cpv_n}: the ${cpv_shape} shape at ${cpv_kb} KB in ${cpv_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -2242,9 +2248,10 @@ print("-1 -1" if None in h or None in c else "%.6f %.6f" % (min(h), min(c)))'
   cpv_say() { case "$1" in "") /usr/bin/printf 'none' ;; stopped|unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
   cpv_m_arm=""; cpv_m_ctl=""
   for cpv_loc in en_US.UTF-8 C; do
+    cpv_tag="U"; [ "$cpv_loc" = C ] && cpv_tag="C"
+    if timing_arm_skip "AC-CPV-R-${cpv_tag}"; then continue; fi
     cpv_verdict arm "$HOOK" "$cpv_loc"
     cpv_m_arm="$(cpv_fold "$cpv_m_arm" arm "$CPV_EFF")"
-    cpv_tag="U"; [ "$cpv_loc" = C ] && cpv_tag="C"
     if [ "$CPV_OK" = 1 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-CPV-R-${cpv_tag}: on the 80 KB long word in ${cpv_loc} the hook costs within ${CPV_BOUND} times one run of the canonicalizer"; PASS=$((PASS + 1))
     else
@@ -2252,6 +2259,8 @@ print("-1 -1" if None in h or None in c else "%.6f %.6f" % (min(h), min(c)))'
         "\"stopped\" is the watchdog ending a run; \"unmeasured\" is a run that read no CPU time; a second reading is taken only when the first is over"; FAIL=$((FAIL + 1))
     fi
   done
+  tas_arm_cpv_ctl() {
+    if timing_arm_skip "AC-CPV-CTL"; then return 0; fi
   cpv_verdict ctl "${CPV_BASE}/ctl/block-rm-prefer-trash.sh" en_US.UTF-8
   cpv_m_ctl="$(cpv_fold "$cpv_m_ctl" ctl "$CPV_EFF")"
   if [ "$cpv_ctl_live" = 1 ] && [ "$CPV_OVER" = 1 ]; then
@@ -2260,6 +2269,8 @@ print("-1 -1" if None in h or None in c else "%.6f %.6f" % (min(h), min(c)))'
     /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-CTL: the copy with ${CPV_CTL_RUNS} more run(s) exceeds the bound (BROKEN PROBE) — measured CPU-time ratio ${CPV_RATIO}, bound ${CPV_BOUND}" \
       "copy live=${cpv_ctl_live}"; FAIL=$((FAIL + 1))
   fi
+  }
+  tas_arm_cpv_ctl
   /usr/bin/printf 'MEASURED: AC-CPV-R: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpv_say "$cpv_m_arm")" "$(cpv_say "$cpv_m_ctl")"
   case "${CPV_BASE##*/}" in rmt-cpv.*) /bin/rm -rf "$CPV_BASE" ;; esac
 fi
@@ -2505,16 +2516,30 @@ print("over " + " ".join(rounds))'
 hd_cost() {
   /usr/bin/python3 -c "$HD_COST_PY" "$1" "$(bash_payload "$HD_CAP_IN")" "$(bash_payload "$(hd_pad 5)"$'\ncat /dev/null')" "$HD_COST_BOUND" 2>/dev/null || true
 }
-hd_cost_says() { # $1 = hd_cost output -> its verdict and rounds, on the arm's own line
-  if [ -z "$1" ]; then /usr/bin/printf '%s' 'not measured (the measurement did not run)'
-  else /usr/bin/printf 'verdict %s; CPU seconds with/without per round: %s' "${1%% *}" "${1#* }"; fi
+hd_cost_says() { # $1 = hd_cost output -> its measured ratio and the bound, on the arm's own line
+  # The ratio is each round's, to two places: "<r1>", or "<r1> then <r2>" when a round over the
+  # bound was measured once more. "unmeasured" is a round whose run read no CPU time, and "not
+  # measured" a measurement that did not run. The CPU seconds behind each ratio are not printed.
+  /usr/bin/printf 'measured CPU-time ratio %s, bound %s' \
+    "$(LC_ALL=C /usr/bin/awk -v v="${1%% *}" -v s="${1#* }" 'BEGIN {
+      if (v == "") { printf "not measured"; exit }
+      n = split(s, r, " ")
+      for (i = 1; i <= n; i++) {
+        k = index(r[i], "=")
+        printf "%s%s", (i > 1 ? " then " : ""), (k ? sprintf("%.2f", substr(r[i], k + 1)) : "unmeasured")
+      }
+    }')" "$HD_COST_BOUND"
 }
+tas_arm_hdata_cost() {
+  if timing_arm_skip "HDATA-COST"; then return 0; fi
 hd_cost_out="$(hd_cost "$HOOK")"
 if [ "${hd_cost_out%% *}" = within ]; then
   /usr/bin/printf 'PASS: %s\n' "HDATA-COST: at the cap the hook costs within ${HD_COST_BOUND} times the same command with no here-document — $(hd_cost_says "$hd_cost_out")"; PASS=$((PASS + 1))
 else
   /usr/bin/printf 'FAIL: %s\n' "HDATA-COST: at the cap the hook costs at most ${HD_COST_BOUND} times the same command with no here-document — $(hd_cost_says "$hd_cost_out")"; FAIL=$((FAIL + 1))
 fi
+}
+tas_arm_hdata_cost
 # The arm can fail (#9044): the same measurement on a copy of the hook whose here-document
 # pre-pass runs HD_COST_SENS_RUNS extra times before its real run (that copy's one changed line)
 # must read over the bound. The copy is built from the pre-pass call line; when that line changes
@@ -2523,6 +2548,8 @@ fi
 #   here-document path about two and a half times today's: on that Mac a copy running the pre-pass
 #   three times read 1.59 to 1.73, and this copy's six runs read 2.18 to 2.31, idle or loaded.
 HD_COST_SENS_RUNS="${HD_COST_SENS_RUNS:-5}"
+tas_arm_hdata_cost_sens() {
+  if timing_arm_skip "HDATA-COST-SENS"; then return 0; fi
 hd_sens_dir="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/rmt-hdc.XXXXXX" 2>/dev/null)" || hd_sens_dir=""
 if [ -z "$hd_sens_dir" ]; then
   /usr/bin/printf 'FAIL: HDATA-COST-SENS: could not create a sandbox, so the arm did not run\n'; FAIL=$((FAIL + 1))
@@ -2545,6 +2572,8 @@ else
   fi
   case "${hd_sens_dir##*/}" in rmt-hdc.*) /bin/rm -rf "$hd_sens_dir" ;; esac
 fi
+}
+tas_arm_hdata_cost_sens
 
 # The git receiver (#7644 Q5). While the whole-line git exit (M-TRASH-GITEXEMPT) exists it allows
 # every git-headed line, so these arms run through a copy of the hook whose exit line can never

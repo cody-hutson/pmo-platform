@@ -74,6 +74,10 @@
 set -u
 
 HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+# The timing-arm selection's per-arm guard (timing-arm-selection.sh, beside this suite). An arm
+# it reports skipped is not run; when the file cannot be sourced every arm runs.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
 CMDPOS_AWK="${HOOK_DIR}/lib/command-position.awk"
 
 PASS=0
@@ -825,6 +829,7 @@ for cpl_shape_name in word cluster split lsplit; do
     cpl_reps=3; [ "$cpl_kb" -le 20 ] && cpl_reps=5
     for cpl_loc in en_US.UTF-8 C; do
       cpl_n=$((cpl_n + 1))
+      if timing_arm_skip "AC-CP-L${cpl_n}"; then continue; fi
       cpl_ratio "$CMDPOS_AWK" "$cpl_loc" "$cpl_reps" "${CPL_BASE}/s-${cpl_shape_name}-${cpl_kb}" "${CPL_BASE}/t-${cpl_shape_name}-${cpl_kb}"
       cpl_m_arm="$(cpl_fold "$cpl_m_arm" arm)"
       if [ "$CPL_OK" = 1 ]; then
@@ -836,6 +841,8 @@ for cpl_shape_name in word cluster split lsplit; do
   done
 done
 # L-CTL: the code before this change, on each site's shape at 40 KB in UTF-8, is beyond the bound.
+tas_arm_cpl_ctl() {
+  if timing_arm_skip "AC-CP-L-CTL"; then return 0; fi
 cpl_why=""
 if [ ! -s "$CPL_OLD" ]; then
   cpl_why=" no copy of the code before this change could be built (L-EQ names why);"
@@ -851,6 +858,8 @@ if [ -z "$cpl_why" ]; then
 else
   fail "AC-CP-L-CTL: the code before this change exceeds the bound on each site's shape (BROKEN PROBE) —${cpl_why}"
 fi
+}
+tas_arm_cpl_ctl
 /usr/bin/printf 'MEASURED: AC-CP-L: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpl_say "$cpl_m_arm")" "$(cpl_say "$cpl_m_ctl")"
 /bin/rm -rf "$CPL_BASE"
 

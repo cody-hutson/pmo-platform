@@ -20,6 +20,18 @@ name: Install tests
 #               a stopgap whose rows are each fixed under their own work item. Once it is
 #               empty, the declaration moves to posture=required and the context is
 #               registered in branch protection, in that order.
+#
+# gate-efficacy: posture=advisory  enforcement=ci-enforce:"Timing-arm proven base (pull requests only)"  always-reports=yes
+#   invariant: on a pull request, each hook harness job skips its timing arms only when the
+#              change list names no hook-layout input AND main's latest completed all-arms
+#              run of that same job succeeded; this job reads that run and hands its
+#              conclusion and attempt-specific URL to the hook jobs, which re-check both.
+#   falsification: make main's latest all-arms run of the macOS hook job fail -> this job
+#                  reports it as "failure <url>" -> the next pull request's macOS hook job
+#                  reports reason=base-unproven and runs every timing arm. Make this job's
+#                  read fail -> its outputs are empty -> reason=base-unreadable, every arm runs.
+#   graduation: report-only by design, never a required context: its one step continues on
+#               error and a missing output runs every arm, so it can only ever turn arms on.
 
 # Which suites run, and where that is recorded. The step lists below name what
 # each job invokes; they are not the suite population, so a suite this file
@@ -229,6 +241,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # A nightly all-arms run of the macOS hook job on main ({{ADR:ci-change-selection-always-reports}}
+  # clause (j)): a pull request skips its timing arms only behind a proven base, and this run
+  # keeps that base fresh when main sees no push. Every other job is held off a scheduled run.
+  schedule:
+    - cron: '17 6 * * *'
 
 permissions:
   contents: read
@@ -245,6 +262,8 @@ concurrency:
 jobs:
   shell-tests:
     name: Shell harness (macOS)
+    # Off the nightly schedule: only the macOS hook job runs there.
+    if: ${{ github.event_name != 'schedule' }}
     runs-on: macos-latest
     # Job-level OUTER bound (the timeout note above the session-config step says why
     # it is not the bound that names a suite): three times this job's slowest observed
@@ -1185,6 +1204,53 @@ jobs:
           echo "open-stdin harness exit ${rc}"
           exit "${rc}"
 
+  timing-arm-base:
+    name: Timing-arm proven base (pull requests only)
+    # The proven base the hook jobs' timing-arm selection relies on
+    # ({{ADR:ci-change-selection-always-reports}} clause (j)): main's latest completed run of
+    # each hook job that ran its harness step, as "<conclusion> <attempt-specific job URL>"
+    # ("none" when there is none). Its own job, so the token that reads Actions history never
+    # shares a job with a checkout; it runs on pull requests only, because every other event
+    # runs every arm. Its one step continues on error and its outputs are written last, so a
+    # read that fails leaves them empty and the hook jobs run every arm.
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      macos: ${{ steps.base.outcome == 'success' && steps.base.outputs.macos || '' }}
+      linux: ${{ steps.base.outcome == 'success' && steps.base.outputs.linux || '' }}
+    steps:
+      - name: Read main's latest all-arms run of each hook job
+        id: base
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          runs="$(gh api "repos/${REPO}/actions/workflows/install-tests.yml/runs?branch=main&status=completed&per_page=40" \
+            --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule") | .id')"
+          mac=""; lin=""
+          for id in ${runs}; do
+            jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name == "Hook test harness (macOS)" or .name == "Hook test harness (Linux)")
+                | select([.steps[]? | select((.name | startswith("Run hook test harness")) and .conclusion != null and .conclusion != "skipped")] | length > 0)
+                | "\(.name)\t\(.conclusion)\t\(.html_url)"')"
+            while IFS=$'\t' read -r name concl url; do
+              case "${name}" in
+                "Hook test harness (macOS)") [ -n "${mac}" ] || mac="${concl} ${url}" ;;
+                "Hook test harness (Linux)") [ -n "${lin}" ] || lin="${concl} ${url}" ;;
+              esac
+            done <<< "${jobs}"
+            if [ -n "${mac}" ] && [ -n "${lin}" ]; then break; fi
+          done
+          mac="${mac:-none}"; lin="${lin:-none}"
+          echo "macOS hook job base: ${mac}"
+          echo "Linux hook job base: ${lin}"
+          { echo "macos=${mac}"; echo "linux=${lin}"; } >> "${GITHUB_OUTPUT}"
+
   hook-tests:
     name: Hook test harness (macOS)
     # The core/hooks/tests/*.test.sh files + their test-runner.sh exercise the
@@ -1209,8 +1275,31 @@ jobs:
     # install-regression leaves its hook floor to this job, so a run cut short here
     # leaves that floor without a verdict.
     timeout-minutes: 110
+    # The timing-arm selection's proven base; the job runs whatever that job's result.
+    needs: timing-arm-base
+    if: ${{ !cancelled() }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The merge commit and its first parent, for the change list.
+          fetch-depth: 2
+
+      - name: Timing-arm selection — change list (pull requests only)
+        # The paths this pull request changes against its base (the merge commit's first
+        # parent), for the runner's timing-arm selection. Its outputs are written last, and
+        # the run step reads them only when this step succeeded, so a list that could not be
+        # taken runs every timing arm (reason=change-list-step-failed).
+        id: changed
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          list="${RUNNER_TEMP}/hook-changed-files.txt"
+          base="$(git rev-parse HEAD^1)"
+          git diff --no-renames --name-only HEAD^1 HEAD > "${list}.tmp"
+          mv "${list}.tmp" "${list}"
+          echo "change base: ${base}; changed paths: $(wc -l < "${list}" | tr -d ' ')"
+          { echo "base=${base}"; echo "list=${list}"; } >> "${GITHUB_OUTPUT}"
 
       - name: Ensure jq
         # jq is the hook dependency (bypass-mode-readiness.md Recovery § "Missing
@@ -1230,6 +1319,11 @@ jobs:
         # explicitly and its location stays what it has always been; the
         # helper's own guard enforces R-8 either way. The runner is the final
         # command, so its exit code gates the job.
+        env:
+          PMO_HOOK_CHANGED_FILES: ${{ steps.changed.outcome == 'success' && steps.changed.outputs.list || '' }}
+          PMO_HOOK_CHANGE_BASE: ${{ steps.changed.outcome == 'success' && steps.changed.outputs.base || '' }}
+          PMO_HOOK_CHANGE_STEP: ${{ steps.changed.outcome }}
+          PMO_HOOK_BASE_PROOF: ${{ needs.timing-arm-base.result == 'success' && needs.timing-arm-base.outputs.macos || '' }}
         run: |
           sandbox="$(mktemp -d -t hook-ci-layout.XXXXXX)"
           TESTS_DIR="$(bash core/hooks/tests/setup-ci-layout.sh --sandbox "${sandbox}")"
@@ -1248,8 +1342,31 @@ jobs:
     # Job-level OUTER bound. The harness's first measured Linux runs took about 36 minutes
     # on a 2-core runner; this is that plus well over a third of headroom.
     timeout-minutes: 60
+    # The timing-arm selection's proven base; off the nightly, which is the macOS job's alone.
+    needs: timing-arm-base
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The merge commit and its first parent, for the change list.
+          fetch-depth: 2
+
+      - name: Timing-arm selection — change list (pull requests only)
+        # The paths this pull request changes against its base (the merge commit's first
+        # parent), for the runner's timing-arm selection. Its outputs are written last, and
+        # the run step reads them only when this step succeeded, so a list that could not be
+        # taken runs every timing arm (reason=change-list-step-failed).
+        id: changed
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          list="${RUNNER_TEMP}/hook-changed-files.txt"
+          base="$(git rev-parse HEAD^1)"
+          git diff --no-renames --name-only HEAD^1 HEAD > "${list}.tmp"
+          mv "${list}.tmp" "${list}"
+          echo "change base: ${base}; changed paths: $(wc -l < "${list}" | tr -d ' ')"
+          { echo "base=${base}"; echo "list=${list}"; } >> "${GITHUB_OUTPUT}"
 
       - name: Ensure jq
         # The hooks resolve jq at /usr/bin/jq first (core/hooks/lib/dep-resolve.sh), which
@@ -1268,6 +1385,11 @@ jobs:
       - name: Run hook test harness against materialized deployed layout, judged against the known-failure list
         # The runner exits non-zero while listed failures remain, so its exit code is
         # printed and the checker, the last command, gates the step.
+        env:
+          PMO_HOOK_CHANGED_FILES: ${{ steps.changed.outcome == 'success' && steps.changed.outputs.list || '' }}
+          PMO_HOOK_CHANGE_BASE: ${{ steps.changed.outcome == 'success' && steps.changed.outputs.base || '' }}
+          PMO_HOOK_CHANGE_STEP: ${{ steps.changed.outcome }}
+          PMO_HOOK_BASE_PROOF: ${{ needs.timing-arm-base.result == 'success' && needs.timing-arm-base.outputs.linux || '' }}
         run: |
           sandbox="$(mktemp -d -t hook-ci-layout.XXXXXX)"
           TESTS_DIR="$(bash core/hooks/tests/setup-ci-layout.sh --sandbox "${sandbox}")"
@@ -1280,6 +1402,8 @@ jobs:
 
   install-regression:
     name: Install/onboarding/update regression suite (macOS)
+    # Off the nightly schedule: only the macOS hook job runs there.
+    if: ${{ github.event_name != 'schedule' }}
     # The standing install/onboarding/update regression suite (#706 / epic #325
     # ticket C8). run-install-regression.sh aggregates the install/onboarding/
     # update deploy-test subset PLUS the #319 hook-test floor behind one verdict
@@ -1775,6 +1899,8 @@ jobs:
 
   cross-platform:
     name: Cross-platform install/QA (${{ matrix.os }})
+    # Off the nightly schedule: only the macOS hook job runs there.
+    if: ${{ github.event_name != 'schedule' }}
     # #304 (v3.91): the cross-platform install/QA regression matrix. The three
     # jobs above gate the macOS bash install path; THIS job gates the PORTABLE
     # surface on Linux + Windows — #299's QA-as-code suite (./qa.sh /

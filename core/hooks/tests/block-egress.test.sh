@@ -6,6 +6,10 @@
 set -u
 
 HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+# The timing-arm selection's per-arm guard (timing-arm-selection.sh, beside this suite). An arm
+# it reports skipped is not run; when the file cannot be sourced every arm runs.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
 HOOK="${HOOK_DIR}/block-egress.sh"
 MODE_FILE="${HOOK_DIR}/.mode"
 
@@ -3531,6 +3535,7 @@ _t_n=0
 for _t_loc in en_US.UTF-8 C; do
   for _t_kb in 10 20 40; do
     _t_n=$(( _t_n + 1 ))
+    if timing_arm_skip "AC-E007-T${_t_n}"; then continue; fi
     e007_t_timed "$E007_W_S" "$_t_loc" "${E007_T_R}/c${_t_kb}.cmd" "$E007_T_LIMIT"
     if [ "$E007_T_DS" != -1 ] && [ "$E007_T_EXIT" = 0 ]; then
       e007_d_pass "AC-E007-T${_t_n}: a ${_t_kb} KB benign command in ${_t_loc} clears the whole hook within the budget and is allowed"
@@ -3557,6 +3562,7 @@ for _t_shape in adjacent subcommand globbrace; do
   for _t_loc in en_US.UTF-8 C; do
     for _t_kb in 10 20 40; do
       _t_n=$(( _t_n + 1 ))
+      if timing_arm_skip "AC-E007-T${_t_n}"; then continue; fi
       e007_t_timed "$E007_W_S" "$_t_loc" "${E007_T_R}/${_t_shape}${_t_kb}.cmd" "$E007_T_LIMIT"
       if [ "$E007_T_DS" != -1 ] && [ "$E007_T_EXIT" = 0 ]; then
         e007_d_pass "AC-E007-T${_t_n}: a ${_t_kb} KB benign command the gate admits on its ${_t_shape} alternative, in ${_t_loc}, clears the whole hook within the budget and is allowed"
@@ -3567,6 +3573,8 @@ for _t_shape in adjacent subcommand globbrace; do
     done
   done
 done
+tas_arm_e007_t_ctl() {
+  if timing_arm_skip "AC-E007-T-CTL"; then return 0; fi
 e007_t_timed "$E007_T_BK" en_US.UTF-8 "${E007_T_R}/c10.cmd" "$E007_T_LIMIT"
 if [ "$E007_T_DS" = -1 ] && /usr/bin/grep -q -F 'egress_fq="${COMMAND//[' "${E007_T_BK}/mut.sh"; then
   e007_d_pass "AC-E007-T-CTL: the hook with the bracket-class strip is stopped at the budget on a large command in UTF-8 — the instrument sees the cost"
@@ -3574,6 +3582,8 @@ else
   e007_d_fail "AC-E007-T-CTL: the hook with the bracket-class strip is stopped at the budget — measured ratio $(e007_t_ratio "${E007_T_DS}" "${E007_T_LIMIT}") of the budget, bound 1.00" \
     "exit=${E007_T_EXIT}; a copy that finishes, or that carries no bracket-class line, cannot show T1-T6 measure anything (BROKEN PROBE)"
 fi
+}
+tas_arm_e007_t_ctl
 
 # ---- AC-E007-X* (#8315, DT pass 3): every substitution of the scanner is a linear pass ----
 #
@@ -3709,6 +3719,7 @@ for _l_shape in dollar separator quoted redirection unparseable paren; do
   for _l_loc in en_US.UTF-8 C; do
     for _l_kb in 10 20 40; do
       _l_n=$(( _l_n + 1 ))
+      if timing_arm_skip "AC-E007-X${_l_n}"; then continue; fi
       e007_t_timed "$E007_W_S" "$_l_loc" "${E007_L_R}/${_l_shape}-${_l_kb}.cmd" "$E007_T_LIMIT"
       if [ "$E007_T_DS" != -1 ] && [ "$E007_T_EXIT" = 0 ]; then
         e007_d_pass "AC-E007-X${_l_n}: the ${_l_shape} shape at ${_l_kb} KB in ${_l_loc} clears the whole hook within the budget and is allowed"
@@ -3721,6 +3732,8 @@ for _l_shape in dollar separator quoted redirection unparseable paren; do
 done
 E007_L_X_NOPASS='s|^readonly EGRESS_LINEAR_MIN=256$|readonly EGRESS_LINEAR_MIN=1000000000|'
 E007_L_NP="${E007_W_BASE}/lnp"; e007_w_copy "$E007_L_NP" "$E007_L_X_NOPASS"
+tas_arm_e007_x_ctl() {
+  if timing_arm_skip "AC-E007-X-CTL"; then return 0; fi
 e007_t_timed "$E007_L_NP" en_US.UTF-8 "${E007_L_R}/quoted-20.cmd" "$E007_T_LIMIT"
 if [ "$E007_T_DS" = -1 ] && /usr/bin/grep -q -F -x 'readonly EGRESS_LINEAR_MIN=1000000000' "${E007_L_NP}/mut.sh"; then
   e007_d_pass "AC-E007-X-CTL: a copy whose bound never lets a pass run is stopped at the budget on a long quoted span in UTF-8 — the instrument sees the cost"
@@ -3728,6 +3741,8 @@ else
   e007_d_fail "AC-E007-X-CTL: a copy whose bound never lets a pass run is stopped at the budget — measured ratio $(e007_t_ratio "${E007_T_DS}" "${E007_T_LIMIT}") of the budget, bound 1.00" \
     "exit=${E007_T_EXIT}; a copy that finishes, or that carries no raised bound, cannot show X1-X36 measure anything (BROKEN PROBE)"
 fi
+}
+tas_arm_e007_x_ctl
 # X-FB: every pass's tool repointed to a path that does not exist, so each pass fails and leaves its
 # piece to the substitutions — and, since DT pass 4, the quote walk's awk with them, so a long text
 # is read by the walk's loop instead. Three commands that reach every pass long: a write to an unlisted
@@ -3907,6 +3922,7 @@ for _y_shape in continuation spans; do
   for _y_loc in en_US.UTF-8 C; do
     for _y_kb in 10 20 40; do
       _y_n=$(( _y_n + 1 ))
+      if timing_arm_skip "AC-E007-Y${_y_n}"; then continue; fi
       e007_t_timed "$E007_W_S" "$_y_loc" "${E007_Y_R}/${_y_shape}-${_y_kb}.cmd" "$E007_T_LIMIT"
       if [ "$E007_T_DS" != -1 ] && [ "$E007_T_EXIT" = 0 ]; then
         e007_d_pass "AC-E007-Y${_y_n}: the ${_y_shape} shape at ${_y_kb} KB in ${_y_loc} clears the whole hook within the budget and is allowed"
@@ -3921,6 +3937,8 @@ done
 # in an open comment — the test the join before this pass made at every join, on that line.
 E007_Y_X_GROWN='s|^    if \[ "\$EGRESS_JODD" -eq 1 ] && \[ "\$EGRESS_JCOPEN" -eq 0 ]; then$|    if [ "$EGRESS_JODD" -eq 1 ] \&\& egress_cat JC \&\& ! egress_comment_open_at_end "${EGRESS_J}${last}"; then|'
 E007_Y_GR="${E007_W_BASE}/ygr"; e007_w_copy "$E007_Y_GR" "$E007_L_X_NOPASS" "$E007_Y_X_GROWN"
+tas_arm_e007_y_ctl() {
+  if timing_arm_skip "AC-E007-Y-CTL"; then return 0; fi
 _y_why=""
 e007_t_timed "$E007_L_NP" en_US.UTF-8 "${E007_Y_R}/spans-10.cmd" "$E007_T_LIMIT"
 [ "$E007_T_DS" = -1 ] || _y_why="${_y_why} the walk's copy finished the 10 KB quote-span-dense command inside the budget, measured ratio $(e007_t_ratio "${E007_T_DS}" "${E007_T_LIMIT}") of it;"
@@ -3934,6 +3952,8 @@ else
   e007_d_fail "AC-E007-Y-CTL: the walk's loop and the join re-testing its grown line are each stopped at the budget" \
     "${_y_why} a copy that finishes cannot show Y1-Y12 measure anything (BROKEN PROBE)"
 fi
+}
+tas_arm_e007_y_ctl
 
 # ---- AC-E007-Z* (#8315, DT pass 5): the ANSI-C decode and the word normalization are linear ----
 #
@@ -4145,6 +4165,7 @@ for _z_shape in ansic word; do
   for _z_loc in en_US.UTF-8 C; do
     for _z_kb in 10 20 40 80; do
       _z_n=$(( _z_n + 1 ))
+      if timing_arm_skip "AC-E007-Z${_z_n}"; then continue; fi
       e007_t_timed "$E007_W_S" "$_z_loc" "${E007_Z_R}/${_z_shape}-${_z_kb}.cmd" "$E007_T_LIMIT"
       if [ "$E007_T_DS" != -1 ] && [ "$E007_T_EXIT" = 0 ]; then
         e007_d_pass "AC-E007-Z${_z_n}: the ${_z_shape} shape at ${_z_kb} KB in ${_z_loc} clears the whole hook within the budget and is allowed"
@@ -4162,6 +4183,8 @@ E007_Z_X_NOUNESC='s|^\(        if \)egress_long "\$s"\(; then egress_unescape_lo
 E007_Z_X_NOBASE='s|^\(  if \)egress_long "\$1"\(; then case .*  # linear: base\)$|\1false\2|'
 E007_Z_AC="${E007_W_BASE}/zac"; e007_w_copy "$E007_Z_AC" "$E007_Z_X_NOANSIC"
 E007_Z_WD="${E007_W_BASE}/zwd"; e007_w_copy "$E007_Z_WD" "$E007_Z_X_NOUNESC" "$E007_Z_X_NOBASE"
+tas_arm_e007_z_ctl() {
+  if timing_arm_skip "AC-E007-Z-CTL"; then return 0; fi
 _z_why=""
 e007_t_timed "$E007_Z_AC" en_US.UTF-8 "${E007_Z_R}/ansic-80.cmd" "$E007_T_LIMIT"
 [ "$E007_T_DS" = -1 ] || _z_why="${_z_why} the decode's copy finished the 80 KB ANSI-C command inside the budget, measured ratio $(e007_t_ratio "${E007_T_DS}" "${E007_T_LIMIT}") of it;"
@@ -4175,6 +4198,8 @@ else
   e007_d_fail "AC-E007-Z-CTL: the decode, and the escape step and basename test, each without its long path, are stopped at the budget" \
     "${_z_why} a copy that finishes cannot show Z1-Z16 measure anything (BROKEN PROBE)"
 fi
+}
+tas_arm_e007_z_ctl
 
 # ---- AC-E007-N* (#8315, DT pass 8): five more steps of the scanner read their text once ----
 #
@@ -4338,6 +4363,7 @@ e007_n_timed() {
     e007_n_cmd $(( kb * 1024 )) "$7" "$8" "$9" "${E007_N_R}/$3-${kb}.twin"
     for loc in en_US.UTF-8 C; do
       E007_N_K=$(( E007_N_K + 1 ))
+      if timing_arm_skip "$2${E007_N_K}"; then continue; fi
       e007_n_ratio "$E007_W_S" "$loc" 3 "${E007_N_R}/$3-${kb}.cmd" "${E007_N_R}/$3-${kb}.twin" "$b"
       e007_n_fold arm "$2" "$b"
       if [ "$E007_N_OK" = 1 ]; then
@@ -4352,6 +4378,7 @@ e007_n_timed() {
 # e007_n_ctl <arm> <copy> <shape> <kb> <locale> <what> [<bound>] — the copy with the code before its change is
 # beyond <bound> (E007_N_BOUND when none is given) on the shape: the instrument sees the step's cost.
 e007_n_ctl() {
+  if timing_arm_skip "$1"; then return 0; fi
   local b="${7:-$E007_N_BOUND}"
   e007_n_ratio "$2" "$5" 2 "${E007_N_R}/$3-$4.cmd" "${E007_N_R}/$3-$4.twin" "$b" ctl
   e007_n_fold ctl "$1" "$b"
@@ -5598,6 +5625,7 @@ e007_ng_timed() {
       "${E007_N_R}/$3-${kb}.cmd" "${E007_N_R}/$3-${kb}.twin"
     for loc in en_US.UTF-8 C; do
       E007_N_K=$(( E007_N_K + 1 ))
+      if timing_arm_skip "$2${E007_N_K}"; then continue; fi
       e007_n_ratio "$E007_W_S" "$loc" 3 "${E007_N_R}/$3-${kb}.cmd" "${E007_N_R}/$3-${kb}.twin"
       e007_n_fold arm "$2" "$E007_N_BOUND"
       if [ "$E007_N_OK" = 1 ]; then
@@ -5645,6 +5673,7 @@ for _cph_shape in word cluster split lsplit; do
   for _cph_loc in en_US.UTF-8 C; do
     for _cph_kb in 10 20 40 80; do
       _cph_n=$(( _cph_n + 1 ))
+      if timing_arm_skip "AC-CPH-E${_cph_n}"; then continue; fi
       e007_t_timed "$E007_W_S" "$_cph_loc" "${E007_CPH_R}/${_cph_shape}-${_cph_kb}.cmd" "$E007_T_LIMIT"
       if [ "$E007_T_DS" != -1 ] && [ "$E007_T_EXIT" = 0 ]; then
         e007_d_pass "AC-CPH-E${_cph_n}: the long ${_cph_shape} shape at ${_cph_kb} KB in ${_cph_loc} clears the whole hook within the budget and is allowed"

@@ -6,6 +6,10 @@
 
 # Note: no `set -e` — we expect and assert on hook failures (exit 2)
 set -u
+# The timing-arm selection's per-arm guard (timing-arm-selection.sh, beside this suite). An arm
+# it reports skipped is not run; when the file cannot be sourced every arm runs.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
 
 HOOK="$(cd "$(dirname "$0")/.." && pwd -P)/block-destructive.sh"
 if [ ! -x "$HOOK" ]; then
@@ -10951,6 +10955,7 @@ for lin_shape in dollar separator quoted redirection; do
   for lin_loc in en_US.UTF-8 C; do
     for lin_kb in 10 20 40; do
       lin_n=$(( lin_n + 1 ))
+      if timing_arm_skip "AC-022-X${lin_n}"; then continue; fi
       lin_timed "${LIN_HOOKS}/block-destructive.sh" "$lin_loc" "${LIN_ROOT}/${lin_shape}-${lin_kb}.cmd" "$LIN_LIMIT"
       if [ "$LIN_DS" != -1 ] && [ "$LIN_EXIT" = 0 ]; then
         /usr/bin/printf 'PASS: %s\n' "AC-022-X${lin_n}: the ${lin_shape} shape at ${lin_kb} KB in ${lin_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -10961,6 +10966,8 @@ for lin_shape in dollar separator quoted redirection; do
     done
   done
 done
+tas_arm_022_x_ctl() {
+  if timing_arm_skip "AC-022-X-CTL"; then return 0; fi
 lin_timed "${LIN_HOOKS}/block-destructive-nopass.sh" en_US.UTF-8 "${LIN_ROOT}/separator-40.cmd" "$LIN_LIMIT"
 if [ "$LIN_DS" = -1 ] && /usr/bin/grep -q -F -x 'readonly SCRIPT_LINEAR_MIN=1000000000' "${LIN_HOOKS}/block-destructive-nopass.sh"; then
   /usr/bin/printf 'PASS: %s\n' "AC-022-X-CTL: a copy whose bound never lets the pass run is stopped at the budget on a long separator-dense command in UTF-8 — the instrument sees the cost"; PASS=$((PASS + 1))
@@ -10968,6 +10975,8 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-X-CTL: a copy whose bound never lets the pass run is stopped at the budget — measured ratio $(lin_ratio "${LIN_DS}" "${LIN_LIMIT}") of the budget, bound 1.00" \
     "exit=${LIN_EXIT}; a copy that finishes, or that carries no raised bound, cannot show X1-X24 measure anything (BROKEN PROBE)"; FAIL=$((FAIL + 1))
 fi
+}
+tas_arm_022_x_ctl
 # X-FB: the pass's tr repointed to a path that does not exist, so the pass fails and leaves the
 # split to the substitutions. A long separator-dense command ending in an unlisted script run by an
 # interpreter (refused), and the same ending in an echo (allowed).
@@ -11013,6 +11022,7 @@ lin_n=0
 for lin_loc in en_US.UTF-8 C; do
   for lin_kb in 10 20 40; do
     lin_n=$(( lin_n + 1 ))
+    if timing_arm_skip "AC-022-Z${lin_n}"; then continue; fi
     lin_timed "${LIN_HOOKS}/block-destructive.sh" "$lin_loc" "${LIN_ROOT}/continued-${lin_kb}.cmd" "$LIN_LIMIT"
     if [ "$LIN_DS" != -1 ] && [ "$LIN_EXIT" = 0 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-022-Z${lin_n}: the continued separator shape at ${lin_kb} KB in ${lin_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -11022,6 +11032,8 @@ for lin_loc in en_US.UTF-8 C; do
     fi
   done
 done
+tas_arm_022_z_ctl() {
+  if timing_arm_skip "AC-022-Z-CTL"; then return 0; fi
 lin_timed "${LIN_HOOKS}/block-destructive-nopass.sh" en_US.UTF-8 "${LIN_ROOT}/continued-40.cmd" "$LIN_LIMIT"
 if [ "$LIN_DS" = -1 ]; then
   /usr/bin/printf 'PASS: %s\n' "AC-022-Z-CTL: the copy whose bound never lets a pass run is stopped at the budget on the long continued separator shape in UTF-8 — the instrument sees the cost"; PASS=$((PASS + 1))
@@ -11029,6 +11041,8 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-Z-CTL: the copy whose bound never lets a pass run is stopped at the budget — measured ratio $(lin_ratio "${LIN_DS}" "${LIN_LIMIT}") of the budget, bound 1.00" \
     "exit=${LIN_EXIT}; a copy that finishes cannot show Z1-Z6 measure anything (BROKEN PROBE)"; FAIL=$((FAIL + 1))
 fi
+}
+tas_arm_022_z_ctl
 # lin_zeval <locale> <bound> <block> <input> <out> — the marked block in a fresh /bin/bash, on _j.
 lin_zeval() {
   LC_ALL="$1" /bin/bash -c 'set -euo pipefail; SCRIPT_LINEAR_MIN="$1"; _jl=""
@@ -11198,6 +11212,7 @@ lin_n=0
 for lin_loc in en_US.UTF-8 C; do
   for lin_kb in 10 20 40; do
     lin_n=$(( lin_n + 1 ))
+    if timing_arm_skip "AC-022-Y${lin_n}"; then continue; fi
     lin_timed "${LIN_HOOKS}/block-destructive.sh" "$lin_loc" "${LIN_ROOT}/comment-${lin_kb}.cmd" "$LIN_LIMIT"
     if [ "$LIN_DS" != -1 ] && [ "$LIN_EXIT" = 0 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-022-Y${lin_n}: a long comment line dense with quote characters at ${lin_kb} KB in ${lin_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -11207,6 +11222,8 @@ for lin_loc in en_US.UTF-8 C; do
     fi
   done
 done
+tas_arm_022_y_ctl() {
+  if timing_arm_skip "AC-022-Y-CTL"; then return 0; fi
 lin_timed "${LIN_HOOKS}/block-destructive-nopass.sh" en_US.UTF-8 "${LIN_ROOT}/comment-20.cmd" "$LIN_LIMIT"
 if [ "$LIN_DS" = -1 ] && /usr/bin/grep -q -F -x 'readonly SCRIPT_LINEAR_MIN=1000000000' "${LIN_HOOKS}/block-destructive-nopass.sh"; then
   /usr/bin/printf 'PASS: %s\n' "AC-022-Y-CTL: a copy whose bound never lets the pass run is stopped at the budget on a long comment line in UTF-8 — the instrument sees the cost"; PASS=$((PASS + 1))
@@ -11214,6 +11231,8 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-Y-CTL: a copy whose bound never lets the pass run is stopped at the budget — measured ratio $(lin_ratio "${LIN_DS}" "${LIN_LIMIT}") of the budget, bound 1.00" \
     "exit=${LIN_EXIT}; a copy that finishes, or that carries no raised bound, cannot show Y1-Y6 measure anything (BROKEN PROBE)"; FAIL=$((FAIL + 1))
 fi
+}
+tas_arm_022_y_ctl
 # Y-FB: the pass's awk repointed to a path that does not exist, so the pass fails and the loop scans.
 # A long single-quoted argument holding an interpreter run: behind gh, a carrier, the run is a quoted
 # fragment and is suppressed (allowed); behind cat it is adjudicated and refused.
@@ -11255,6 +11274,7 @@ lin_n=0
 for lin_loc in en_US.UTF-8 C; do
   for lin_kb in 10 20 40; do
     lin_n=$(( lin_n + 1 ))
+    if timing_arm_skip "QSCAN-LIN-${lin_n}"; then continue; fi
     if [ -n "$lin_why" ]; then
       /usr/bin/printf 'FAIL: %s\n  %s\n' "QSCAN-LIN-${lin_n}: the long plain-expansion command" "$lin_why"; FAIL=$((FAIL + 1))
       continue
@@ -11300,6 +11320,7 @@ for lin_cell in word:10:en_US.UTF-8 word:20:en_US.UTF-8 word:40:en_US.UTF-8 word
   lin_shape="${lin_cell%%:*}"; lin_rest="${lin_cell#*:}"; lin_kb="${lin_rest%%:*}"; lin_loc="${lin_rest#*:}"
   lin_n=$(( lin_n + 1 ))
   lin_cph_cmd "$lin_shape" $(( lin_kb * 1024 )) "${LIN_ROOT}/cph-${lin_shape}-${lin_kb}.cmd"
+  if timing_arm_skip "AC-CPH-D${lin_n}"; then continue; fi
   lin_timed "${LIN_HOOKS}/block-destructive.sh" "$lin_loc" "${LIN_ROOT}/cph-${lin_shape}-${lin_kb}.cmd" "$LIN_LIMIT"
   if [ "$LIN_DS" != -1 ] && [ "$LIN_EXIT" = 0 ]; then
     /usr/bin/printf 'PASS: %s\n' "AC-CPH-D${lin_n}: the long ${lin_shape} shape at ${lin_kb} KB in ${lin_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -13623,6 +13644,7 @@ ce_n=0
 for ce_cell in 10:en_US.UTF-8 20:en_US.UTF-8 40:en_US.UTF-8 10:C 20:C 40:C; do
   ce_kb="${ce_cell%%:*}"; ce_loc="${ce_cell#*:}"; ce_n=$(( ce_n + 1 ))
   ce_fill $(( ce_kb * 1024 )) 'X=' 'a' "'b' true" > "${CE_ROOT}/lin-${ce_kb}.cmd"
+  if timing_arm_skip "CEIL-LIN-${ce_n}"; then continue; fi
   ce_timed block-destructive.sh "$ce_loc" "${CE_ROOT}/lin-${ce_kb}.cmd" "$LIN_LIMIT"
   ce_why=""
   /usr/bin/grep -q '# linear: quote parity$' "$HOOK" || ce_why="${ce_why} no-marked-line"
@@ -13630,11 +13652,15 @@ for ce_cell in 10:en_US.UTF-8 20:en_US.UTF-8 40:en_US.UTF-8 10:C 20:C 40:C; do
   [ "$CE_EXIT" = 0 ] || ce_why="${ce_why} exit=${CE_EXIT}"
   ce_report "CEIL-LIN-${ce_n}: one assignment word at a segment head with a quoted piece, in ${ce_loc}, is allowed inside the budget at ratio $(lin_ratio "$CE_DS" "$LIN_LIMIT")" "$ce_why"
 done
+tas_arm_ceil_lin_ctl() {
+  if timing_arm_skip "CEIL-LIN-CTL"; then return 0; fi
 ce_why=""
 /usr/bin/grep -q '# linear: quote parity$' "$HOOK" || ce_why="${ce_why} no-marked-line"
 ce_timed block-destructive-nopass.sh en_US.UTF-8 "${CE_ROOT}/lin-40.cmd" "$LIN_LIMIT"
 [ "$CE_DS" = -1 ] || ce_why="${ce_why} not-stopped(ratio-$(lin_ratio "$CE_DS" "$LIN_LIMIT"))"
 ce_report "CEIL-LIN-CTL: a copy whose bound never lets the pass run is stopped at the budget on the largest UTF-8 cell" "$ce_why"
+}
+tas_arm_ceil_lin_ctl
 ce_why=""
 /usr/bin/grep -q '# linear: quote parity$' "$HOOK" || ce_why="${ce_why} no-marked-line"
 ce_live block-destructive-noawk.sh 2 || ce_why="${ce_why} the-no-awk-copy-edit-did-not-apply"
@@ -13725,18 +13751,23 @@ ce_fold() {
 ce_say() { case "$1" in "") /usr/bin/printf 'none' ;; unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
 ce_m_arm=""; ce_m_ctl=""
 for ce_k in 1 2 3; do
+  if timing_arm_skip "CEIL-CTL-cost-${ce_k}"; then continue; fi
   ce_cost arm block-destructive.sh block-destructive-strip.sh "${CE_ROOT}/cost-${ce_k}.cmd" 40
   ce_m_arm="$(ce_fold "$ce_m_arm" arm)"
   ce_why=""
   [ "$CE_OK" = 1 ] || ce_why=" measured CPU-time ratio ${CE_R}, bound ${CE_COST_BOUND}"
   ce_report "CEIL-CTL-cost-${ce_k}: an ordinary command costs the shipped hook under ${CE_COST_BOUND} times the copy with no ceiling (CPU-time ratio ${CE_R}, 40 interleaved runs)" "$ce_why"
 done
+tas_arm_ceil_cost_sens() {
+  if timing_arm_skip "CEIL-CTL-cost-sens"; then return 0; fi
 ce_why=""
 ce_live block-destructive-sens.sh 1 || ce_why="${ce_why} the-sensitivity-copy-edit-did-not-apply"
 ce_cost ctl block-destructive-sens.sh block-destructive-strip.sh "${CE_ROOT}/cost-3.cmd" 5
 ce_m_ctl="$(ce_fold "$ce_m_ctl" ctl)"
 [ "$CE_OVER" = 1 ] || ce_why="${ce_why} measured CPU-time ratio ${CE_R}, bound ${CE_COST_BOUND} (wanted at or over)"
 ce_report "CEIL-CTL-cost-sens: the same measure reads over its bound on a copy whose check burns CPU (CPU-time ratio ${CE_R})" "$ce_why"
+}
+tas_arm_ceil_cost_sens
 /usr/bin/printf 'MEASURED: CEIL-CTL-cost: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(ce_say "$ce_m_arm")" "$(ce_say "$ce_m_ctl")"
 ce_mv=0; ce_i=0
 while [ "$ce_i" -lt "$wc_n" ]; do
