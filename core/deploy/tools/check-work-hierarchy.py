@@ -480,7 +480,7 @@ CONTAINER_LEVELS = tuple(l for l in GENERAL_LEVELS if l != WORK_ITEM_LEVEL)
 # internal to how a rollup traverses; there is no third role to discover, and
 # silently admitting one would make a traversal unanalyzable rather than
 # merely under-specified. ABSENT means `execution` — which is what keeps the
-# field additive and every shipped pack byte-identical.
+# field additive: a pack adopts it with a minor version bump, and no other pack moves.
 LEVEL_ROLES = ("execution", "grouping")
 LEVEL_ROLE_DEFAULT = "execution"
 MVP_RELATIONSHIP_TYPES = ("GENERATES", "DEPENDS_ON", "BLOCKS", "SUPERSEDES",
@@ -3723,18 +3723,19 @@ def self_test():
           rc == 1 and _pc_ids(out) == {"PACK-K09"}
           and _lv(out).get("grouping") == "2")
 
-    # The three shipped packs are untouched by all of this: no kind moves level, no
-    # kind gains level_role, and the absent-means-execution default is what makes that
-    # true rather than a coincidence.
+    # The three shipped packs: no kind moves level. Exactly one kind declares
+    # level_role — the Scrum epic, as grouping — and every other kind omits it, so
+    # the absent-means-execution default is what makes the remaining three execution
+    # kinds true rather than a coincidence.
     rc, out, _err = _pc_cli(_pc_repo, ("--validate-packs", "--pack-root",
                                        os.path.join(_pc_repo, "core", "packs")))
     _lv_ship = _lv(out)
-    check("LVL the shipped corpus is unmoved: 4 kinds at Work Item, 0 grouping, "
+    check("LVL the shipped corpus: 4 kinds at Work Item, 1 grouping, 3 execution, "
           "0 unresolved hops, no finding",
           rc == 0 and _pc_ids(out) == set()
           and _lv_ship.get("kinds_resolved") == "4"
-          and _lv_ship.get("grouping") == "0"
-          and _lv_ship.get("execution") == "4"
+          and _lv_ship.get("grouping") == "1"
+          and _lv_ship.get("execution") == "3"
           and _lv_ship.get("unresolved") == "0")
 
     check("PC coverage: every PACK-* rule id is exercised by a mutation arm",

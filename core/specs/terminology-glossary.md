@@ -233,6 +233,24 @@ Reference terms by stable `{#term-<slug>}` anchor. On first use of a canonical t
 
 **Distinguishing the four:** Work Item is the generic wrapper; Task/Sub-task are tracking-artifact names for a stage-scoped Work Item; Deliverable is the verifiable output produced BY executing a Task.
 
+### term: Candidate work-item set {#term-candidate-work-item-set}
+
+- **Definition:** The input to composition: a set of existing work items offered for grouping at a requested position — an initiative's open work, a backlog slice, or a set of loose items — before any grouping of them is decided.
+- **Real-world PMO equivalent:** The slice of backlog brought to refinement, or an initiative's scope list before its epics are cut (Scrum Product Backlog refinement; SAFe portfolio backlog intake).
+- **Platform equivalent:** The open GitHub Issues the release planner's composition mode reads — named by a query, a label or a list — together with the position the requester asks for.
+- **Authoritative file:** `core/disciplines/composition-method.md`.
+- **Consumers:** The composition method (its framing phase), the release planner's composition mode, the release executor's composition execute step.
+
+### term: Candidate grouping hypothesis {#term-candidate-grouping-hypothesis}
+
+- **Definition:** A proposed grouping drawn from a candidate work-item set: its members, the reason they cohere, and each excluded candidate with the reason it did not cohere. It stays a hypothesis until the operator approves the composition proposal that carries it.
+- **Real-world PMO equivalent:** A candidate epic or feature during backlog refinement (Scrum), or an epic hypothesis statement before its approval (SAFe Epic Hypothesis Statement).
+- **Platform equivalent:** A grouping in a composition proposal. On approval it becomes either a filed grouping card whose members are its native sub-issues, or a grouping label applied to each member.
+- **Authoritative file:** `core/disciplines/composition-method.md`.
+- **Consumers:** The composition method (its grouping-deliberation phase), the release planner's composition mode, the intake desk's readiness check of a grouping card's draft, the release executor's composition execute step.
+
+**Distinguishing the composition pair:** a candidate work-item set is what composition starts from, and a candidate grouping hypothesis is what it proposes from that set. Neither is a Work Item kind: the set names items that already exist, and a hypothesis becomes a filed item or a label only after approval.
+
 ---
 
 ## Category 6 — Scope / Time Boxes
@@ -375,7 +393,7 @@ Terms NOT used in the platform (with reason) and the canonical term that replace
 - **Authoritative-file delegation:** Glossary entries name the authoritative file but do NOT duplicate its schema. If the authoritative file changes a definition, the glossary is updated in the same commit (cross-reference integrity check QC3-03).
 - **Adding new terms:** New terms added to this glossary require a Collective Review pass or an ADR Issue — this is a governance file and falls under "No ungoverned changes."
 
-**Total terms:** **31 terms** across the seven categories (Area/Domain, Function/Role/Persona, Process/Methodology/Framework, Stage/Phase/Step, Work Breakdown, Scope/Time boxes, Process Catalog) — the per-category counts vary (some categories carry more than four terms: Category 2 also holds the four first-class actor terms Hub/Spoke/Skill/Sub-agent, Category 6 also holds the grouping terms Initiative/Roadmap, and Category 7 holds the six process-catalog terms). Authoritative count = `grep -cE '^### term:.*\{#term-' core/specs/terminology-glossary.md` (heading-scoped — prose mentions of `{#term-…}` in this file are not term entries and are correctly excluded).
+**Total terms:** **33 terms** across the seven categories (Area/Domain, Function/Role/Persona, Process/Methodology/Framework, Stage/Phase/Step, Work Breakdown, Scope/Time boxes, Process Catalog) — the per-category counts vary (some categories carry more than four terms: Category 2 also holds the four first-class actor terms Hub/Spoke/Skill/Sub-agent, Category 5 also holds the two composition terms Candidate work-item set/Candidate grouping hypothesis, Category 6 also holds the grouping terms Initiative/Roadmap, and Category 7 holds the six process-catalog terms). Authoritative count = `grep -cE '^### term:.*\{#term-' core/specs/terminology-glossary.md` (heading-scoped — prose mentions of `{#term-…}` in this file are not term entries and are correctly excluded).
 
 ## See Also
 

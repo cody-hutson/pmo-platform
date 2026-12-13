@@ -125,7 +125,7 @@ The chain heads are derived at run time, never registered: every `project:` labe
 | Producer | Data | Consumer |
 |---|---|---|
 | The repository host (REST) | labels with descriptions; open issues with parent, milestone, body and native blocked-by count; each open epic's sub-issues | the rollup's fetch layer |
-| The shared child-set rule | an epic's children: native sub-issues plus label-linked issues, the carrier excluded | the rollup and the epic rollup-close audit |
+| The shared child-set rule | an epic's children: native sub-issues plus label-linked issues, the carrier excluded | the rollup, the epic rollup-close audit, and the composition execute step's read-back |
 | The single-sourced dependency grammar | each body's directed blocked-by targets and parse status | the rollup |
 | The rollup | heads, then epics or flow containers, then open children; per-head unparented and blocked counts, each marked unmeasured when it could not be read; a versioned JSON document | the operator (Markdown) and later tools (JSON) |
 

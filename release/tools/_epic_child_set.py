@@ -9,17 +9,20 @@ open label-linked work. The carrier is excluded because the taxonomy applies the
 `epic:<slug>` label to the umbrella ticket as well as its children, so left in, an
 epic is its own perpetually-open child and can never complete.
 
-Two consumers load this module BY PATH (importlib.util.spec_from_file_location)
+Three consumers load this module BY PATH (importlib.util.spec_from_file_location)
 from their own directory, so a static-import grep under-reports the consumer set:
 
   * audit-epic-rollup-close.sh — its classify step, which decides whether every
     child of an open epic has closed;
   * compute-chain-head-rollup.py — the chain-head view, which draws an epic's
-    children and its completion count from the same set.
+    children and its completion count from the same set;
+  * compose-state.py — the composition execute step's read-back, which checks
+    that each approved member landed in its grouping's child set, read from the
+    native sub-issues or from the grouping label.
 
 The rule used to live inline in the audit, inside a single-quoted `python3 -c`
 program that no second consumer could load, so a second reader would have had to
-copy it. It lives here instead so the two readers can never disagree on what an
+copy it. It lives here instead so its readers can never disagree on what an
 epic's children are.
 
 Contract: child_set() is pure — no network, no file I/O, no clock. Rows are dicts

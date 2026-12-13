@@ -162,13 +162,13 @@ One 4-field entry per skill (22 entries, alphabetical). Each entry states the sk
 
 - **Stages owned (primary):** Stage 12 Execute (Mode A — Execute Release); Stage 13 Close (Mode B — Verify Release); Stage 11 Snapshot (Mode A snapshot phase) **only when activated** (compression exception for non-git deploy targets). Per [`stage-to-skill-mode-mapping.md`](../../release/references/specs/stage-to-skill-mode-mapping.md) Stages 11-13.
 - **Stages co-owned (secondary):** none
-- **Out-of-scope:** Plan-driven; never executes changes without an approved release plan file that includes a Dry-Run Record section. Never modifies source-of-truth governance content (writes `RELEASE_LOG.md` append only + GitHub state via `gh project item-edit` + `gh issue close`). Never authors SKILL.md edits (those route through pmo-skill-editor).
+- **Out-of-scope:** Plan-driven; never executes changes without an approved release plan file that includes a Dry-Run Record section, except Modes G and H, which run on an operator-approved handoff file (a Pattern Review manifest; an approved composition proposal). Never modifies source-of-truth governance content (writes `RELEASE_LOG.md` append only + GitHub state via `gh project item-edit` + `gh issue close`, and in Modes G and H `gh issue create` and membership wiring from the approved handoff). Never authors SKILL.md edits (those route through pmo-skill-editor).
 
 **`release-planner`** *(platform-pipeline scoped; primary at Stages 3-4, optional at Stage 10)*
 
 - **Stages owned (primary):** Stage 3 Bundle (Mode A — Backlog Analysis); Stage 4 Planning (Mode B — Release Planning); Stage 10 Dry Run (Mode C — Dry Run) **only when activated** (compression exception). Per [`stage-to-skill-mode-mapping.md`](../../release/references/specs/stage-to-skill-mode-mapping.md) Stages 3, 4, 10.
 - **Stages co-owned (secondary):** none
-- **Out-of-scope:** Read-only across governance and source; the only file the skill writes is the release plan file at `release/releases/plans/[version]_RELEASE_PLAN.md`. Never modifies governance files, skills, SKILL.md files, or project artifacts.
+- **Out-of-scope:** Read-only across governance and source; the skill writes the release plan file at `release/releases/plans/<slug>_RELEASE_PLAN.md` (slug-primary) and, in Modes D and E, one handoff folder in the git-ignored analysis workspace. Never modifies governance files, skills, SKILL.md files, project artifacts, or tracker state.
 
 **`tracker-manager`** *(project-ops scoped; cascade-allowlisted)*
 
@@ -248,8 +248,8 @@ Write boundaries protect the integrity of the governance surface — if any skil
 
 **No skill writes outside its declared write-scope.** Per-skill write-scopes (sourced from SKILL.md Operating Principles per § 1.3):
 
-- **`release-planner`** writes only `release/releases/plans/[version]_RELEASE_PLAN.md`. Never writes governance, skills, or projects/.
-- **`release-executor`** writes RELEASE_LOG.md append + executes git operations (`gh pr merge`, `git tag`, `git push origin`) + executes `gh project item-edit` for release issues + executes `gh issue close` for auto-closure verification. Never modifies source-of-truth governance content (RELEASE_LOG append is operational state, not governance authoring).
+- **`release-planner`** writes the release plan file (`release/releases/plans/<slug>_RELEASE_PLAN.md`, slug-primary) and, in Modes D and E, one handoff folder in the git-ignored analysis workspace. Never writes governance, skills, projects/, or tracker state.
+- **`release-executor`** writes RELEASE_LOG.md append + executes git operations (`gh pr merge`, `git tag`, `git push origin`) + executes `gh project item-edit` for release issues + executes `gh issue close` for auto-closure verification + `gh issue create` from an approved handoff file (Modes G and H) and membership wiring (Mode H), and, on operator approval, the restore commands `compose-state.py restore-plan` prints (Mode H). Never modifies source-of-truth governance content (RELEASE_LOG append is operational state, not governance authoring).
 - **`pmo-skill-editor`** writes `release/skills/<skill>/SKILL.md` (and its `references/*.md` files) — routed through [`block-skill-direct-edit.sh`](../hooks/block-skill-direct-edit.sh) Gate 2. Never writes non-skill governance.
 - **`pmo-skill-refiner`** writes NEW skill scaffolds under `release/skills/<new-skill>/`. Never edits existing skills (those route through pmo-skill-editor per [`canonical-skill-structure.md § 2`](../standards/canonical-skill-structure.md)).
 - **`pmo-qa-auditor`** writes review comments on PRs / sub-tasks. Never modifies source files under review.
@@ -343,7 +343,7 @@ Each block below is the composition view of one stage — Skill + Governance + T
 | Artifacts Produced | Milestone with assigned issues, dependency graph (in bundle rationale comment), capacity assessment, bundle rationale comment on first issue or Milestone description. |
 | Quality Gate | **Gate 3 Release Readiness** — the criterion set, each criterion's Check type (`structural` / `judgment` / `metrics`) and its Enforcement tier (`auto` / `recommend`) are defined in [`schemas/gate-criteria-spec.md` Gate 3](../schemas/gate-criteria-spec.md); the per-criterion Stage-3 evaluation procedure is in [`pipeline/stage-03-bundle.md`](../../release/references/pipeline/stage-03-bundle.md). Operator override with documented rationale for any gate failure. |
 | Handoff Contract | Milestone + bundle → Stage 4 Planning. Per [`schemas/stage-io-contracts.md` Boundary Stage 3 → Stage 4](../schemas/stage-io-contracts.md). |
-| Compartmentalization | Read-only across governance and source; only writes are GitHub state (Milestone + Issue labels/fields); never modifies governance files, skills, or project artifacts. `release-planner` SKILL.md Operating Principles explicit: "Read-only. The only file you write is the release plan file" (Stage 4 deliverable). |
+| Compartmentalization | Read-only across governance and source; only writes are GitHub state (Milestone + Issue labels/fields); never modifies governance files, skills, or project artifacts. `release-planner` SKILL.md Operating Principles explicit: the release plan file is the Stage 4 deliverable, and "Two modes write one handoff artifact each, and nothing else: Pattern Review (Mode D) its draft bodies and manifest, Composition (Mode E) its proposal." |
 
 ### Stage 04: Planning
 

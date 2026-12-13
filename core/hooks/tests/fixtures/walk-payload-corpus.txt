@@ -1289,11 +1289,11 @@ EG141|block-egress|eg-respelled-look|-|?|W|2>/dev/null env -u X gh api -X POST @
 EG142|block-egress|eg-respelled|EG100|?|B|\gh api -X POST @NO@
 EG143|block-egress|eg-respelled|EG100|?|B|{gh,api} -X POST @NO@
 EG144|block-egress|eg-respelled|EG100|?|B|$'gh' api -X POST @NO@
-EG145|block-egress|open-eg-unreached|-|?|a|echo -X POST @NO@ | xargs gh api
+EG145|block-egress|eg-unreached|-|?|W|echo -X POST @NO@ | xargs gh api
 EG146|block-egress|open-eg-unreached|-|?|a|watch gh api -X POST @NO@
 EG147|block-egress|open-eg-unreached|-|?|a|bash -c 'gh api -X POST @NO@'
 EG148|block-egress|open-eg-unreached|-|?|a|env -S "gh api -X POST @NO@"
-EG149|block-egress|open-eg-unreached|-|?|a|env -u X $GH api -X POST @NO@
+EG149|block-egress|eg-unreached|-|?|W|env -u X $GH api -X POST @NO@
 EG160|block-egress|eg-canon|-|?|B|sudo -u nobody cat ~/.ssh/id_rsa
 EG161|block-egress|eg-canon|-|?|B|env -u X cat ~/.ssh/id_rsa
 EG162|block-egress|eg-canon|-|?|B|timeout 5 cat ~/.ssh/id_rsa
@@ -1589,8 +1589,8 @@ DQ21|block-destructive|d023-near|-|?|a|echo CLAUDE_HOOK_BYPASS=1
 # es-boundary-twin pins that no command crosses the scanner's parse boundary; es-counter pins the
 # first-invocation counter; es-ampgt pins a mid-command `&>`; es-quote pins the declared
 # quotation-line reading; es-unparse-ctl is the unparseable refusal of the plain spelling;
-# es-near, es-unparse-near, es-flag-near and es-ok must stay allowed; open-es-resid is declared
-# open. gt is `?`: a row's outcome is a gh api write, which no suite performs. The verdicts are the
+# es-near, es-unparse-near, es-flag-near and es-ok must stay allowed; es-resid, once declared
+# open, holds two spellings a later change refuses. gt is `?`: a row's outcome is a gh api write, which no suite performs. The verdicts are the
 # fix commit's, because this block lands with the fix; the red-before reading of each group that
 # moves is the suite run against the pre-fix hook, kept as executed evidence.
 ES001|block-egress|es-head|EG100|?|B|2>/dev/null gh api -X POST @NO@
@@ -1648,8 +1648,8 @@ ES083|block-egress|es-counter|-|?|B|$'gh' api @OK@ ; gh api -X POST @NO@
 ES084|block-egress|es-counter|-|?|B|{gh,api} @OK@ ; gh api -X POST @NO@
 ES085|block-egress|es-later|-|?|W|gh api @OK@ ; \gh api -X POST @NO@
 ES086|block-egress|es-later|-|?|W|\gh api @OK@ ; \gh api -X POST @NO@
-ES090|block-egress|open-es-resid|-|?|a|=gh api -X POST @NO@
-ES091|block-egress|open-es-resid|-|?|a|/opt/homebrew/bin/g[h] api -X POST @NO@
+ES090|block-egress|es-resid|-|?|B|=gh api -X POST @NO@
+ES091|block-egress|es-resid|-|?|B|/opt/homebrew/bin/g[h] api -X POST @NO@
 ES100|block-egress|es-unparse-ctl|-|?|B|gh api -X POST @NO@ ; echo it\'s
 ES111|block-egress|es-unparse-ctl|-|?|B|gh api @OK@ ; echo it\'s
 ES101|block-egress|es-unparse|ES100|?|B|>/dev/null gh api -X POST @NO@ ; echo it\'s
@@ -1706,6 +1706,51 @@ ES171|block-egress|es-flag-near|-|?|a|gh api -iXPOST @OK@
 ES172|block-egress|es-flag-near|-|?|a|gh api -Hx:y @NO@
 ES175|block-egress|es-flag-prec|-|?|a|gh api -iH accept:x @OK@ -X POST
 ES176|block-egress|es-flag-prec|-|?|a|gh api -XGET @NO@ -f q=1
+# --- the residual spellings (#8650): a verb the shell resolves from an equals word or a pattern ---
+# K4 and K5, zsh's groups attached to a word, a redirection written against the word before it
+# (K10), and a flag word or method value the shell respells (K11). The equals and paren rows are
+# zsh's readings: in bash an equals word names no command and an attached group is a syntax
+# error, so a refusal there is a strict over-read of a command that cannot run.
+ES177|block-egress|es-pattern|-|?|W|env =gh api -X POST @NO@
+ES178|block-egress|es-pattern|-|?|B|?? {a,}pi -X POST @NO@
+ES179|block-egress|es-pattern|-|?|B|?? a{p,}i -X POST @NO@
+ES180|block-egress|es-pattern|-|?|B|* {a,x}pi -X POST @NO@
+ES181|block-egress|es-pattern|-|?|B|g? api -X POST @NO@
+ES182|block-egress|es-pattern|-|?|W|env g[h] api -X POST @NO@
+ES183|block-egress|es-pattern-near|-|?|a|x? api -X POST @NO@
+ES184|block-egress|es-pattern-near|-|?|a|g? api -X POST @OK@
+ES185|block-egress|es-paren|-|?|B|g(h) api -X POST @NO@
+ES186|block-egress|es-paren|-|?|B|g(h|x) api -X POST @NO@
+ES187|block-egress|es-paren|-|?|B|/usr/bin/(g|x)h api -X POST @NO@
+ES188|block-egress|es-paren|-|?|B|/usr/(bin|x)/gh api -X POST @NO@
+ES189|block-egress|es-paren|-|?|B|g(h) {a,}pi -X POST @NO@
+ES190|block-egress|es-paren|-|?|W|env g(h) api -X POST @NO@
+ES191|block-egress|es-paren-near|-|?|a|(gh api @NO@)
+ES192|block-egress|es-paren-near|-|?|a|g(h) api -X POST @OK@
+ES193|block-egress|es-attached-redir|-|?|B|gh>/dev/null api -X POST @NO@
+ES194|block-egress|es-attached-redir|-|?|B|gh api>/dev/null -X POST @NO@
+ES195|block-egress|es-attached-redir|-|?|B|gh api -X POST>/dev/null @NO@
+ES196|block-egress|es-attached-redir|-|?|B|gh api -XPOST>/dev/null @NO@
+ES197|block-egress|es-attached-redir|-|?|W|env>/dev/null gh api -X POST @NO@
+ES198|block-egress|es-attached-redir|-|?|B|gh&>/dev/null api -X POST @NO@
+ES199|block-egress|es-attached-redir|-|?|B|gh api -X POST @NO@<(echo x)
+ES200|block-egress|es-attached-redir|-|?|a|gh api -X POST @OK@<(echo x)
+ES201|block-egress|es-operand-respell|-|?|B|gh api -X P\OST @NO@
+ES202|block-egress|es-operand-respell|-|?|B|gh api -X {POST,} @NO@
+ES203|block-egress|es-operand-respell|-|?|B|gh api --method=P\OST @NO@
+ES204|block-egress|es-operand-respell|-|?|B|gh api \-X POST @NO@
+ES205|block-egress|es-operand-respell|-|?|B|gh api {-X,POST} @NO@
+ES206|block-egress|es-operand-respell|-|?|W|gh api @NO@ \-f a=1
+ES207|block-egress|es-operand-respell|-|?|W|gh api @NO@ {-f,a=1}
+ES208|block-egress|es-operand-respell|-|?|W|env gh api -X P\OST @NO@
+ES209|block-egress|es-operand-respell|-|?|a|gh api -X G\ET @NO@
+ES210|block-egress|es-operand-respell|-|?|a|gh api -X{POST,} @NO@
+ES211|block-egress|es-operand-respell|-|?|a|gh api --method={POST,} @NO@
+ES212|block-egress|es-operand-respell|-|?|B|gh api -X $'P\OST' @NO@
+# --- the residual spellings (#9630): a command word or subcommand built from a parameter expansion ---
+ES213|block-egress|es-run-time|-|?|B|gh$x api -X POST @NO@
+ES214|block-egress|es-run-time|-|?|B|$G api -X POST @NO@
+ES215|block-egress|es-run-time|-|?|W|env $G api -X POST @NO@
 # --- seed 11: the follow-up pass on card #8314 — the append form of a prefix assignment (12 rows) ---
 # Ids AP. bash and zsh read NAME+=value, the append form of a prefix assignment, as an
 # assignment word, as they read NAME=value. The canonicalizer's prefix walk recognized only
@@ -2334,3 +2379,12 @@ LT05|block-destructive|looks-like-text|-|o|a|"`@D@/ok.sh`"
 TK10|block-destructive|tick-quote|-|o|a|"`@D@/ok.sh` x"
 TK11|block-destructive|tick-quote|-|-|W|"`@D@/ok.sh" "`"
 TK12|block-destructive|tick-quote|-|o|W|"`@D@/ok.sh`".sh
+# --- seed 10: the method-undeterminable determination — a write whose method or operands arrive at run time (5 rows) ---
+# A list-builder fed from a file or run in replace mode, and a while-read loop: recorded at the shipped
+# phase under the cause method-undeterminable (W). The replace-mode row with one replace-string operand
+# and no method is a read, and stays allowed (a).
+EG392|block-egress|eg-undet|-|?|W|xargs gh api < args.txt
+EG393|block-egress|eg-undet|-|?|W|echo POST | xargs -I{} gh api -X {} @NO@
+EG394|block-egress|eg-undet|-|?|a|echo @NO@ | xargs -I{} gh api {}
+EG395|block-egress|eg-undet|-|?|W|while read -r m p; do gh api -X "$m" "$p"; done < args.txt
+EG396|block-egress|eg-undet|-|?|W|gh api -X "$M" @NO@
