@@ -1,5 +1,5 @@
 ---
-title: "ADR-249 — A CI change selection always reports, fails toward running, and keeps the executor census whole"
+title: "ADR-251 — A CI change selection always reports, fails toward running, and keeps the executor census whole"
 status: Proposed (ratification at the macos-ci-tests-each-tree-once Stage 13 Close, Phase A13)
 date: 2026-12-12
 release: macos-ci-tests-each-tree-once
@@ -15,13 +15,15 @@ source_observations:
   - "14 successful install-tests runs, 2026-12-07 to 2026-12-12: the hook-test floor took a median 78% of install-regression's gating passes; the 30-day audit ending 2026-11-21 found no distinct deterministic hook result from the fresh-HOME pass."
 ---
 
-# ADR-249 — A CI change selection always reports, fails toward running, and keeps the executor census whole
+# ADR-251 — A CI change selection always reports, fails toward running, and keeps the executor census whole
 
 ## Status
 
 **Proposed.** Authored at Stage 6 Engineering of the `macos-ci-tests-each-tree-once` release, from the Stage 5 consolidation of three designs as the Collective Review amended it. Ratification is that release's Stage 13 Close beat (Phase A13), which writes the terminal token in the frontmatter `status:` field and restates it here in one commit. The frontmatter field is where ratification is verified; it is never inferred from milestone closure.
 
 **Numbering provenance.** The number in this file's name, title and heading is the next free number `release/tools/renumber-adr.py --detect` reported at the release's first Engineering commit. A branch claim is detection-only: the number binds at the Stage-12 claim, which renumbers this record if the mainline claimed the number first and stamps the release's slug citations of it.
+
+**Numbering provenance — `249 → 251`.** Held **ADR-249** branch-local; renumbered to **ADR-251** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 249. In-release citations that read "ADR-249" denote this record.
 
 ## Context
 

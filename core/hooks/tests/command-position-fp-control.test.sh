@@ -557,7 +557,12 @@ fi
 # blocking read) passes L1 to L32; the canonicalizer's budget arms, which stay on the wall clock, are
 # the backstop. One MEASURED line per run carries the largest reading an L cell took and the smallest
 # L-CTL took, each over the bound, so a green run that needed a second reading shows it.
-CPL_BOUND="${CPL_BOUND:-2.0}"
+# CPL_BOUND follows the separation rule fixed before the calibration data: the bound sits at the geometric mean
+# of the L cells' largest reading and L-CTL's smallest, provided the smallest is at least 1.44 times the
+# largest (1.2 times on each side). Over ten macOS readings of the frozen code (nine local runs, five of
+# them under load, and one macos-latest harness run), the L cells read at most 1.34 and L-CTL at least
+# 3.48, a gap of 2.60, so the bound is 2.16.
+CPL_BOUND="${CPL_BOUND:-2.16}"
 CPL_LIMIT="${CPL_LIMIT_S:-20}"   # seconds a run may take before the watchdog stops it
 CPL_BASE="$(/usr/bin/mktemp -d)"
 # cpl_splice <in> <out> <old> <new> — <in> with its one occurrence of <old> replaced by <new>;

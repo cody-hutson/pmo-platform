@@ -4212,15 +4212,20 @@ fi
 # reading shows it.
 E007_N_R="${E007_W_BASE}/n"
 /bin/mkdir -p "${E007_N_R}/in"
-E007_N_BOUND="${E007_N_BOUND:-2.0}"
-# NB's own bound (DT pass 10). The long brace group's words are built and normalized on the shape and not on
-# its twin, so the shape costs a near-constant multiple of the twin that sits close to 2.0, and a run on a
-# loaded host could read it over E007_N_BOUND with no change behind it. Set from measurement on the head:
-# every NB cell in both locales over ten interleaved rounds, beside other suites running on the same host.
-# Each cell's reading moved by at most about 0.3 across the rounds, and every reading lay between about 1.5
-# and about 2.0; 3.0 leaves about half again the largest reading as headroom for slower, noisier runners,
-# and the NB control, the code before pass 8, still runs to the watchdog, far beyond it.
-E007_NB_BOUND="${E007_NB_BOUND:-3.0}"
+# E007_N_BOUND follows the separation rule fixed before the calibration data: the bound sits at the geometric
+# mean of the ratio arms' largest reading and the CTL arms' smallest, provided the smallest is at least 1.44
+# times the largest (1.2 times on each side). Over ten macOS readings of the frozen code (nine local runs,
+# five of them under load, and one macos-latest harness run), the arms read at most 1.60 and the CTL arms at
+# least 2.48, a gap of 1.55, so the bound is 1.99. That set predates the NX and NC blocks below; their
+# readings were not part of it.
+E007_N_BOUND="${E007_N_BOUND:-1.99}"
+# NB's own bound, for the ratio arms on the long brace group. Its words are built and normalized on the shape
+# and not on its twin, so the shape costs a near-constant multiple of the twin that sits close to E007_N_BOUND,
+# and the arms see that normalization growing faster than the command. NB's control, the code before pass 8,
+# ran to the watchdog in each of the same ten readings, one run each (a stopped run is final and takes no
+# second reading), so the bound follows the control-stopped rule: 1.2 times the arms' largest reading, 1.95,
+# rounded up to two places: 2.34.
+E007_NB_BOUND="${E007_NB_BOUND:-2.34}"
 E007_N_K=0
 # The timer: the least of <reps> interleaved runs of the hook on a shape and on its twin, each run's CPU
 # seconds read before it starts and after the blocking wait reaps it, under a timer watchdog that stops the

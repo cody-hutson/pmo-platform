@@ -167,6 +167,7 @@ ADR-246 (`organization-level-rollup`) → **ADR-247** by `release/tools/renumber
 ADR-243 (`class-homes-switch-and-designation`) → **ADR-244** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 243; the record's Status section carries the provenance note.
 ADR-244 (`class-homes-switch-and-designation`) → **ADR-247** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 ADR-247 (`class-homes-switch-and-designation`) → **ADR-248** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 247; the record's Status section carries the provenance note.
+ADR-249 (`ci-change-selection-always-reports`) → **ADR-251** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 249; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
@@ -424,12 +425,12 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Reversibility:** CHEAP (revert the gate's commits, then the configuration's; a cancelled run leaves no partial state).
 **File:** [ADR-241-superseded-run-cancellation-convention.md](ADR-241-superseded-run-cancellation-convention.md)
 
-### ADR-249 — A CI change selection always reports, fails toward running, and keeps the executor census whole
+### ADR-251 — A CI change selection always reports, fails toward running, and keeps the executor census whole
 
 **Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `macos-ci-tests-each-tree-once` release; ratified at its Stage 13 close).
 **Decision:** Any configuration or logic that leaves a unit of a check's work out of a run reports itself in exactly one `<kind> selection` annotation per check run, `verdict=run|skip` on both branches, written as the deciding step's last statement and gated on that step's success. It runs the unit whenever its input, its base or the run it relies on cannot be proven, and it leaves the executor census unchanged. A backward-proven selection (the identical-tree skip) relies on a passing run of the same tree and never skips on a re-run; a forward-deferred one (the timing-arm selection) skips only on a proven base and is paired with an unselected scheduled run. A selected verdict is never evidence for what it left out.
 **Reversibility:** CHEAP (unsetting a selection's variable or switch runs everything; reverting the commits removes the selections).
-**File:** [ADR-249-ci-change-selection-always-reports.md](ADR-249-ci-change-selection-always-reports.md)
+**File:** [ADR-251-ci-change-selection-always-reports.md](ADR-251-ci-change-selection-always-reports.md)
 
 ### ADR-250 — Merge-time verification without a merge queue
 

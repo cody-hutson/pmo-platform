@@ -2045,7 +2045,12 @@ case "${TRSC_BASE##*/}" in rmt-cph.*) /bin/rm -rf "$TRSC_BASE" ;; esac
 #   blocking read) passes R. The budget arms T1 to T16, which stay on the wall clock, are the backstop.
 #   One MEASURED line per run carries the largest reading R took and the smallest CTL took, each over
 #   the bound, so a green run that needed a second reading shows it.
-CPV_BOUND="${CPV_BOUND:-1.75}"
+#   CPV_BOUND follows the separation rule fixed before the calibration data: the bound sits at the
+#   geometric mean of R's largest reading and CTL's smallest, provided the smallest is at least 1.44
+#   times the largest (1.2 times on each side). Over ten macOS readings of the frozen code (nine local
+#   runs, five of them under load, and one macos-latest harness run), R read at most 1.12 and CTL at
+#   least 2.10, a gap of 1.88, so the bound is 1.53.
+CPV_BOUND="${CPV_BOUND:-1.53}"
 CPV_CTL_RUNS="${CPV_CTL_RUNS:-1}"   # extra canonicalizer runs in CTL's copy
 CPV_LIMIT="${CPV_LIMIT_S:-60}"   # seconds a timed run may take before the watchdog stops it
 CPV_BASE="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/rmt-cpv.XXXXXX" 2>/dev/null)" || CPV_BASE=""
