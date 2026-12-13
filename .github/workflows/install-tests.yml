@@ -32,6 +32,15 @@ name: Install tests
 #                  read fail -> its outputs are empty -> reason=base-unreadable, every arm runs.
 #   graduation: report-only by design, never a required context: its one step continues on
 #               error and a missing output runs every arm, so it can only ever turn arms on.
+#
+# The identical-tree skip ({{ADR:merge-time-verification-without-a-merge-queue}}, item (6)).
+# On a first-attempt push to main, Shell harness (macOS), Hook test harness (macOS) and
+# Install/onboarding/update regression suite (macOS) skip their suites when the pushed commit
+# is a merge whose tree is the tree their pull request's run of this workflow passed: proven
+# by ancestry, never by tree equality alone, and only while no account can rewrite main, all
+# read live by core/deploy/tools/check-tested-tree.py. Each job still starts, concludes and
+# carries one `identical-tree selection` annotation naming the job it relied on, so each
+# required context above still reports. A weekly scheduled run executes all three in full.
 
 # Which suites run, and where that is recorded. The step lists below name what
 # each job invokes; they are not the suite population, so a suite this file
@@ -243,9 +252,13 @@ on:
     branches: [main]
   # A nightly all-arms run of the macOS hook job on main ({{ADR:ci-change-selection-always-reports}}
   # clause (j)): a pull request skips its timing arms only behind a proven base, and this run
-  # keeps that base fresh when main sees no push. Every other job is held off a scheduled run.
+  # keeps that base fresh when main sees no push. The weekly run executes the three jobs the
+  # identical-tree skip can skip, in full, push-shaped (clause (j) of that record, the
+  # backward-proven backstop); it is told apart from the nightly by github.event.schedule.
+  # Every other job is held off both.
   schedule:
     - cron: '17 6 * * *'
+    - cron: '47 7 * * 0'
 
 permissions:
   contents: read
@@ -262,9 +275,16 @@ concurrency:
 jobs:
   shell-tests:
     name: Shell harness (macOS)
-    # Off the nightly schedule: only the macOS hook job runs there.
-    if: ${{ github.event_name != 'schedule' }}
+    # Off the nightly schedule, where only the macOS hook job runs; in full on the weekly one.
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '47 7 * * 0' }}
     runs-on: macos-latest
+    # The identity step reads the merged pull request, its head run's jobs and the protection
+    # of main. These scopes replace the workflow-level block for this job, so contents: read
+    # is restated. Only that push-only step is handed the token; the checkout does not keep it.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     # Job-level OUTER bound (the timeout note above the session-config step says why
     # it is not the bound that names a suite): three times this job's slowest observed
     # run, rounded up to five minutes, and held at 70: a slower run is a runtime
@@ -300,8 +320,24 @@ jobs:
           # compensating control for any environment that is still shallow. With
           # full history it simply stops firing; it is not weakened.
           fetch-depth: 0
+          # The identity step is the only one handed the token; nothing keeps it after checkout.
+          persist-credentials: false
+
+      - name: Identical-tree check (push to main only)
+        # Decides the identical-tree skip for this job and reports it as the check run's one
+        # `identical-tree selection` annotation, outputs first and report last. Every later
+        # step runs unless this step succeeded with verdict=skip, so a step that is skipped,
+        # fails or times out runs the suites.
+        id: tested-tree
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Shell harness (macOS)"
 
       - name: Verify prerequisites
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         run: |
           uname -s
           command -v python3
@@ -309,6 +345,7 @@ jobs:
           command -v git
 
       - name: Ensure jq
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # macos-latest images normally ship with jq, but install defensively
         # so the test harness has a known dependency baseline.
         run: |
@@ -318,6 +355,7 @@ jobs:
           jq --version
 
       - name: Ensure pytest
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # test_compose.py is a pytest module (uses the tmp_path fixture). Run it
         # under pytest, not as a bare script — `python3 test_compose.py` collects
         # nothing and exits 0, silently skipping all 25 units. Install defensively.
@@ -332,6 +370,7 @@ jobs:
           python3 -m pytest --version
 
       - name: Ensure PyYAML
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # The skill packager (release/skills/pmo-skill-refiner/scripts/package_skill.py)
         # imports scripts.quick_validate, which imports yaml — a TRANSITIVE PyYAML
         # dependency that a direct grep of the packager does not reveal. deploy.sh's
@@ -370,6 +409,7 @@ jobs:
           echo "PYTHONPATH=$(/usr/bin/python3 -m site --user-site)${PYTHONPATH:+:${PYTHONPATH}}" >> "$GITHUB_ENV"
 
       - name: Run sandbox-roots regression (test_sandbox_roots.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 5
         run: bash core/deploy/tests/test_sandbox_roots.sh
 
@@ -433,6 +473,7 @@ jobs:
       # ---------------------------------------------------------------------
 
       - name: Run session-config hook regression (test_verify_session_config.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # The SessionStart model/effort posture hook. Hermetic by construction:
         # every case stages the hook plus its libs into a private sandbox and
         # drives behaviour purely through env and stdin, so it touches no operator
@@ -441,6 +482,7 @@ jobs:
         run: bash core/deploy/tests/test_verify_session_config.sh
 
       - name: Run needle-file roundtrip regression (test_instance_path_roundtrip.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Proves the localized-context needle file is operator data that update.sh
         # never regenerates. It drives a real sandboxed install plus two updates
         # under redirected --config-root / --workspace-root and asserts the live
@@ -450,6 +492,7 @@ jobs:
         run: bash core/deploy/tests/test_instance_path_roundtrip.sh
 
       - name: Run Check-19 event-log integrity — fast arm (test_check19_event_log_integrity.sh --fast)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # DELIBERATELY THE FAST ARM, NOT THE WHOLE SUITE, and the reason is a
         # measurement rather than a preference. The full suite drives five
         # complete `deploy.sh --check` invocations; one such invocation was
@@ -475,6 +518,7 @@ jobs:
         run: bash core/deploy/tests/test_check19_event_log_integrity.sh --fast
 
       - name: Run deploy.sh required-path-literal assertion (test_deploy_path_literals.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # THE STANDING ASSERTION for the born-wrong-path class (#4217). Check 19
         # carried three path literals that never resolved, so two of its three arms
         # had never executed on any release while the check emitted a warning that
@@ -497,6 +541,7 @@ jobs:
         run: bash core/deploy/tests/test_deploy_path_literals.sh
 
       - name: Falsification probe — each newly-wired suite MUST redden the job when broken
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # GATE HONESTY for the three steps above, modeled on the "Precision probe"
         # step in the install-regression job below. Wiring a suite is only worth
         # anything if a FAILING suite actually fails the job, and that is not
@@ -667,16 +712,19 @@ jobs:
           exit "$probe_fail"
 
       - name: Run end-to-end install test (test_install_end_to_end.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 10
         run: bash core/deploy/tests/test_install_end_to_end.sh
 
       - name: Run refresh-hooks regression (test_refresh_hooks.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # #3430: setup-workspace.sh --refresh-hooks + update.sh Phase 5c — a hook/helper
         # security fix must reach an already-installed workspace, preserving operator edits.
         timeout-minutes: 15
         run: bash core/deploy/tests/test_refresh_hooks.sh
 
       - name: Run hook-wiring re-home regression (test_rehome_hook_wiring.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # #4436: setup-workspace.sh --rehome-hook-wiring merges the PreToolUse object into
         # the USER-scope settings surface so repo- and worktree-rooted sessions (and the
         # subagents they spawn) resolve the hook wiring at all. Gates the merge contract,
@@ -687,6 +735,7 @@ jobs:
         run: bash core/deploy/tests/test_rehome_hook_wiring.sh
 
       - name: Run Check-49 mode-identifier regression (test_check49_mode_identifier_unification.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # #4753: Check 49 resolved its mode under `check-convention` while emitting findings
         # under `convention-linter`, so one check answered to two independent mode knobs and
         # neither covered it whole. The fixture's value is that it DISCRIMINATES: it fails on
@@ -699,37 +748,46 @@ jobs:
         run: bash core/deploy/tests/test_check49_mode_identifier_unification.sh
 
       - name: Run composition-lib regression (test_lib_composition.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 5
         run: bash core/deploy/tests/test_lib_composition.sh
 
       - name: Run install exit-propagation test (test_install_exit_propagation.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 5
         run: bash core/deploy/tests/test_install_exit_propagation.sh
 
       - name: Run deploy-sandbox safety proof (test_deploy_sandbox.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 5
         run: bash core/deploy/tests/test_deploy_sandbox.sh
 
       - name: Run cowork-path-spaces regression (test_detect_install_path_spaces.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 5
         run: bash core/deploy/tests/test_detect_install_path_spaces.sh
 
       - name: Run compose.py units (test_compose.py)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         run: python3 -m pytest core/deploy/tests/test_compose.py -v
 
       - name: Run version-skew hook regression (test_notify_version_skew.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 5
         run: bash core/deploy/tests/test_notify_version_skew.sh
 
       - name: Run version-stamping regression (test_version_stamping.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 5
         run: bash core/deploy/tests/test_version_stamping.sh
 
       - name: Run agent-tools-conformance regression (test_agent_tools_conformance.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         timeout-minutes: 5
         run: bash core/deploy/tests/test_agent_tools_conformance.sh
 
       - name: Run Check 36 drift-classes fixture self-test (test_check36_drift_classes.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Hermetic: builds a synthetic memory store, a synthetic operator.toml and
         # a canned `gh` stub in a tmpdir, exercises the Check 36 detectors that
         # carry fixtures (Class 4 dangling-wikilink, local-only; Class 5
@@ -743,6 +801,7 @@ jobs:
         run: bash core/deploy/tests/test_check36_drift_classes.sh
 
       - name: Run package-freshness exit-code regression (test_package_freshness_exit_codes.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # #4183: the --check-package-freshness probe used to map a warn-mode STALE
         # verdict to exit 0, so a caller reading the exit status got a false PASS.
         # This test asserts the verdict -> exit contract DIRECTLY in a subprocess
@@ -755,6 +814,7 @@ jobs:
         run: bash core/deploy/tests/test_package_freshness_exit_codes.sh
 
       - name: Run template-sync resolver regression (test_resolve_canonical_source.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # #2158: the canonical-source resolver is single-sourced in
         # core/deploy/lib-template-sync-source.sh and sourced by BOTH deploy.sh and
         # build-skill-packages.sh. This test sources the real fragment, pins the
@@ -764,6 +824,7 @@ jobs:
         run: bash core/deploy/tests/test_resolve_canonical_source.sh
 
       - name: Run Check 45(b) governing_doc name-match fixture self-test (test_check45_governing_doc_name_match.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # #4177: Check 45(b) validated a design-principle-register governing_doc pin
         # by asserting only that the file existed and the pinned line was non-empty,
         # so a pin that had drifted onto a DIFFERENT principle passed silently. This
@@ -778,6 +839,7 @@ jobs:
         run: bash core/deploy/tests/test_check45_governing_doc_name_match.sh
 
       - name: Run Check 31 override-marker probe determinism test (test_check31_marker_probe_determinism.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # #3833: Check 31's two per-file override-marker probes piped the stripped
         # file body into a quiet grep under deploy.sh's `set -euo pipefail`. The grep
         # exits on its first match, the writer takes SIGPIPE, and pipefail promotes
@@ -793,6 +855,7 @@ jobs:
         run: bash core/deploy/tests/test_check31_marker_probe_determinism.sh
 
       - name: Run Check 73 bundle-metrics discrimination fixtures — G3-14 / G3-15 (test_check73_bundle_metrics_discrimination.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # #6298: G3-14 (Mode-A combined-clean parse-rate floor) and G3-15
         # (per-milestone risk-weighted size bound) shipped as prose-declared
         # predicates with NO RUNNER ON ANY SURFACE — zero executable artifacts
@@ -821,6 +884,7 @@ jobs:
         run: bash core/deploy/tests/test_check73_bundle_metrics_discrimination.sh
 
       - name: Run Check 54 ownership-collision teeth suite (test_check54_ownership_collision_teeth.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Check 54's ADR-044 I3 and I4 invariants both key on a `Maintains-entity:`
         # marker in core/schemas/per-skill-output-contracts.md, and until this
         # milestone the corpus carried zero of them — so the escalate predicate was
@@ -850,6 +914,7 @@ jobs:
         run: bash core/deploy/tests/test_check54_ownership_collision_teeth.sh
 
       - name: Run warn-log JSON-escape suite (test_warn_log_json_escape.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # deploy.sh's warn-log `detail` serialization folded a backslash and a
         # double-quote and nothing else, while RFC 8259 §7 requires every
         # U+0000–U+001F in a JSON string to be escaped. 659 rows of the live family
@@ -877,6 +942,7 @@ jobs:
         run: bash core/deploy/tests/test_warn_log_json_escape.sh
 
       - name: Run Check 22 G1-06 priority-carrier regression (test_g1_06_priority_carrier.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Check 22's G1-06 criterion used to bind one priority carrier and was
         # therefore blind to every body the intake form renders. The fix delegates
         # to the shared carrier-agnostic detector rather than authoring a fourth
@@ -894,6 +960,7 @@ jobs:
         run: bash core/deploy/tests/test_g1_06_priority_carrier.sh
 
       - name: Run Check 22 G1-01 title-floor regression (test_g1_title_floor.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Pre-existing test that had never been CI-wired. A regression net that
         # never executes cannot hold anything in place, so it is wired here
         # alongside its sibling rather than left as a file that only ever runs by
@@ -902,6 +969,7 @@ jobs:
         run: bash core/deploy/tests/test_g1_title_floor.sh
 
       - name: Run Check 22 form-family scope regression (test_g1_form_family.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Check 22 terminated every kind-form card at its intake-tier label count
         # with a verdict whose remediation told a correctly-labelled author to
         # relabel. The fix partitions the population into four form families
@@ -921,6 +989,7 @@ jobs:
         run: bash core/deploy/tests/test_g1_form_family.sh
 
       - name: Run Check 22 release-identity resolver regression (test_g1_release_resolver.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Check 22 now evaluates the milestone BEING DEPLOYED, so a resolver
         # decides the population on every run. Its load-bearing property is not
         # visible by reading the code: the milestone read must be PAGINATED,
@@ -942,6 +1011,7 @@ jobs:
         run: bash core/deploy/tests/test_g1_release_resolver.sh
 
       - name: Run Check 56 M2 advisory-class regression (test_check56_m2_advisory.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Check 56's M2 leg is documented as unable to gate. A static read of the
         # call site cannot demonstrate the ABSENCE of gating, so this test proves
         # it by running it: it extracts the real emitter bodies, the real mode
@@ -961,6 +1031,7 @@ jobs:
         run: bash core/deploy/tests/test_check56_m2_advisory.sh
 
       - name: Run advisory-emitter contract regression (test_advisory_emitter_contract.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # flag_advisory_only requires a third argument naming the SCOPE of its
         # non-gating claim — id-non-gating or arm-non-gating. THIS STEP IS WHERE
         # THAT REQUIREMENT IS LOUD. It cannot be loud in the emitter: raising
@@ -994,6 +1065,7 @@ jobs:
         run: bash core/deploy/tests/test_advisory_emitter_contract.sh
 
       - name: Run Check 16 status-label invariant fixture self-test (test-status-label-invariant.sh)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Invokes core/deploy/tools/tests/test-status-label-invariant.sh, which asserts
         # the four invariants (I1 mutex, I2 presence, I3 proposed+milestone, I4
         # orphaned bundle) across five arms:
@@ -1055,6 +1127,7 @@ jobs:
         run: bash core/deploy/tools/tests/test-status-label-invariant.sh
 
       - name: Run gate-efficacy declaration conformance ratchet (test_gate_efficacy_declarations.py)
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Asserts the biconditional that core/standards/gate-efficacy-standard.md
         # Requirement (b) states and that § Verdict-Input Closure makes load-bearing:
         # always-reports=yes <=> no on.<event>.paths, skip-semantics=absent-is-pass <=>
@@ -1187,7 +1260,7 @@ jobs:
         # and a red step above does not skip this record.
         #
         # Consumes no github.event.* input; a static invocation on workspace files only.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip') }}
         timeout-minutes: 15
         run: |
           rc=0
@@ -1262,6 +1335,13 @@ jobs:
     # FAIL) fails this step → fails the job → red CI. Distinct job (not a step)
     # so a hook failure is attributable separately from a deploy-test failure.
     runs-on: macos-latest
+    # The identity step reads the merged pull request, its head run's jobs and the protection
+    # of main. These scopes replace the workflow-level block for this job, so contents: read
+    # is restated. Only that push-only step is handed the token; the checkout does not keep it.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     # Job-level OUTER bound. Its gating step runs the hook harness, which is not a
     # core/deploy/tests suite, so this is the only bound on it. The release
     # guards-judge-every-spelling-alike adds timed arms to the harness — each hook,
@@ -1283,6 +1363,21 @@ jobs:
         with:
           # The merge commit and its first parent, for the change list.
           fetch-depth: 2
+          # The identity step is the only one handed the token; nothing keeps it after checkout.
+          persist-credentials: false
+
+      - name: Identical-tree check (push to main only)
+        # Decides the identical-tree skip for this job and reports it as the check run's one
+        # `identical-tree selection` annotation, outputs first and report last. Every later
+        # step runs unless this step succeeded with verdict=skip, so a step that is skipped,
+        # fails or times out runs the suites.
+        id: tested-tree
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook test harness (macOS)" --aggregate-line
 
       - name: Timing-arm selection — change list (pull requests only)
         # The paths this pull request changes against its base (the merge commit's first
@@ -1290,7 +1385,7 @@ jobs:
         # the run step reads them only when this step succeeded, so a list that could not be
         # taken runs every timing arm (reason=change-list-step-failed).
         id: changed
-        if: ${{ github.event_name == 'pull_request' }}
+        if: ${{ github.event_name == 'pull_request' && (github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip') }}
         continue-on-error: true
         timeout-minutes: 2
         run: |
@@ -1302,6 +1397,7 @@ jobs:
           { echo "base=${base}"; echo "list=${list}"; } >> "${GITHUB_OUTPUT}"
 
       - name: Ensure jq
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # jq is the hook dependency (bypass-mode-readiness.md Recovery § "Missing
         # jq"); install defensively so the harness has a known baseline.
         run: |
@@ -1311,6 +1407,7 @@ jobs:
           jq --version
 
       - name: Run hook test harness against materialized deployed layout — gating
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # setup-ci-layout.sh materializes hooks + token-resolved allowlists +
         # sandbox .mode + the test files under a /tmp sandbox .claude/hooks/
         # (R-8: never touches the live ~/Claude/.claude/), and prints the
@@ -1402,8 +1499,8 @@ jobs:
 
   install-regression:
     name: Install/onboarding/update regression suite (macOS)
-    # Off the nightly schedule: only the macOS hook job runs there.
-    if: ${{ github.event_name != 'schedule' }}
+    # Off the nightly schedule, where only the macOS hook job runs; in full on the weekly one.
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '47 7 * * 0' }}
     # The standing install/onboarding/update regression suite (#706 / epic #325
     # ticket C8). run-install-regression.sh aggregates the install/onboarding/
     # update deploy-test subset PLUS the #319 hook-test floor behind one verdict
@@ -1427,20 +1524,44 @@ jobs:
     # approved posture, so the suite runs unconditionally on PR/push to main like
     # its sibling jobs. The path-scoping optimization is intentionally deferred.
     runs-on: macos-latest
+    # The identity step reads the merged pull request, its head run's jobs and the protection
+    # of main. These scopes replace the workflow-level block for this job, so contents: read
+    # is restated. Only that push-only step is handed the token; the checkout does not keep it.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     # Job-level OUTER bound, sized to CONTAIN this job's steps rather than from its own
     # run time: the job runs the regression runner in two steps, so one hang in that
     # program times both of them out in sequence. The limit is the sum of every step
     # budget in the job plus three times the slowest observed total of its unbounded
     # steps, rounded up to five minutes, so neither runner's own timeout, nor an
-    # observer step after it, is cut short by the job's. Today: 95 + 5 + 95 + 10 + 5 +
-    # 5 + 5 + 5 = 225 minutes of step budgets, plus three times 0.33 minutes (the
-    # slowest observed total of checkout, jq and the job's own setup over 230
-    # successful runs, 2026-11-12 to 2026-12-12), rounded up: 230.
-    timeout-minutes: 230
+    # observer step after it, is cut short by the job's. Today: 5 (the identity step) +
+    # 95 + 5 + 95 + 10 + 5 + 5 + 5 + 5 = 230 minutes of step budgets, plus three times
+    # 0.33 minutes (the slowest observed total of checkout, jq and the job's own setup
+    # over 230 successful runs, 2026-11-12 to 2026-12-12), rounded up: 235.
+    timeout-minutes: 235
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The identity step is the only one handed the token; nothing keeps it after checkout.
+          persist-credentials: false
+
+      - name: Identical-tree check (push to main only)
+        # Decides the identical-tree skip for this job and reports it as the check run's one
+        # `identical-tree selection` annotation, outputs first and report last. Every later
+        # step runs unless this step succeeded with verdict=skip, so a step that is skipped,
+        # fails or times out runs the suites.
+        id: tested-tree
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Install/onboarding/update regression suite (macOS)"
 
       - name: Ensure jq
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Shared dependency of the install/deploy harness (and of the hook floor where it runs).
         run: |
           if ! command -v jq >/dev/null 2>&1; then
@@ -1449,6 +1570,7 @@ jobs:
           jq --version
 
       - name: Run standing install/onboarding/update regression suite — gating
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # The aggregating entrypoint owns the member list (REGRESSION_MEMBERS +
         # the hook floor), so this is a single step. Its non-zero exit on any
         # member failure fails the job → red CI. PMO_REGRESSION_EMIT=0 disables
@@ -1471,6 +1593,7 @@ jobs:
         run: bash core/deploy/tests/run-install-regression.sh
 
       - name: Precision probe — a broken fixture MUST fail the suite
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
         # Gate-honesty proof (modeled on release-tooling-smoke.yml): a deliberately
         # FAILING member must make the runner exit non-zero, and be the member it names.
         # Built in a throwaway tree; the real checkout is never mutated. If a failing
@@ -1791,7 +1914,7 @@ jobs:
         # command, so its exit code gates the step. `!cancelled()` runs this
         # observer even when an earlier step failed, so every commit records both
         # verdicts; the steps above keep their own conditions.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip') }}
         # The budget of the first gating run above, for the same reason. The same
         # hook-floor partition, too; this pass leaves PMO_REGRESSION_HOOK_FLOOR_ANNOTATE
         # unset, so its runner emits the check run's one `hook-floor selection`
@@ -1820,7 +1943,7 @@ jobs:
         # its subject as caller-set, and name the written file. A member that
         # ignores the variable, or a proof that cannot fail, leaves this step
         # red. Every path it writes is a fresh temp directory.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip') }}
         env:
           PMO_REGRESSION_EMIT: '0'
         timeout-minutes: 10
@@ -1861,7 +1984,7 @@ jobs:
         # Re-derive the budget once a run passes a third of it (100 s). The
         # step-timeout ratchet does not count this step, because it runs no
         # core/deploy/tests suite, so nothing mechanical holds this budget in place.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip') }}
         timeout-minutes: 5
         run: ./qa.sh
 
@@ -1879,21 +2002,21 @@ jobs:
         # most 1 s, so three times any of them is far under the figure. Nothing
         # mechanical holds these budgets: the step-timeout ratchet counts only steps
         # that run a core/deploy/tests shell suite.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip') }}
         timeout-minutes: 5
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: QA-as-code suite — ./qa.sh (POSIX, Python 3.12)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip') }}
         timeout-minutes: 5
         run: ./qa.sh
 
       - name: QA-module registry self-test — pytest-free (POSIX, Python 3.12)
         # test_qa_module.py self-runs its test_* functions when executed directly (no
         # pytest needed); the runner may not have pytest installed.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip') }}
         timeout-minutes: 5
         run: python3 core/deploy/tests/test_qa_module.py
 

@@ -132,8 +132,9 @@ A weekly scheduled run executes the skip set in full on `main`, push-shaped, as 
 
 - **[ASSUMPTION – CONFIRM] The precondition in item (6) is not met on the canonical repository today.** The live read on 2026-12-12 shows force pushes and deletions disabled on `main`, but `enforce_admins` is off and no branch ruleset exists, so an administrator is not bound by the rule.
   - A branch ruleset would conflict with item (1)'s premise, which reads any branch ruleset as a change of host setting.
-  - Proposed answer: the identity step reads the precondition live and runs, with a reason of its own, whenever it is unmet; whether to turn `enforce_admins` on is an operator host-setting decision.
-  - Owner: the hub, before the identical-tree skip is built. Until it is settled, item (6)'s proof does not hold on the canonical repository.
+  - Settled in part. The identity step reads the precondition live on every first-attempt push, per path: one protection rule that blocks force pushes and deletions and binds administrators, or a ruleset with no bypass actors that blocks both. It reports every fact in its `identical-tree selection` annotation, and runs with `reason=main-rewritable` when both paths read no and with `reason=precondition-unread` when either cannot be read. The operator decided to turn `enforce_admins` on at the release's Stage 12, a host-setting step outside this record.
+  - Open: whether a job token can read the protection settings at all. The protection endpoint needs administration rights a job token does not carry, and whether the GraphQL protection rule is visible to it is first observable on the first push to `main` after the merge. If neither is, every push reads `precondition-unread` and the skip never fires, `enforce_admins` notwithstanding; the remedy is then an operator decision.
+  - Owner: the hub, at the first post-merge read of an `identical-tree selection` annotation. Until it is settled, the skip does not fire on the canonical repository and every push runs its suites.
 
 ## Related ADRs
 

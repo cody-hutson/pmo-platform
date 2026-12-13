@@ -83,6 +83,7 @@ core/deploy/tools/check-process-catalog-publication.py
 core/deploy/tools/check-process-catalog.py
 core/deploy/tools/check-rules-budget.py
 core/deploy/tools/check-skill-count-imp.py
+core/deploy/tools/check-tested-tree.py
 core/deploy/tools/check-tool-exec-mode.py
 core/deploy/tools/check-version-anchors.py
 core/deploy/tools/check-work-hierarchy.py
