@@ -383,8 +383,10 @@ grab() { /usr/bin/printf '%s\n' "$RUNNER_OUT" | /usr/bin/grep "$@"; }
 
 runner "$D1" "${PRENV[@]}" "PMO_HOOK_CHANGED_FILES=${W}/disjoint" "PMO_HOOK_BASE_PROOF=$OK" "GITHUB_STEP_SUMMARY=${W}/summary1"
 check "TAS-RUNNER-SKIP: a non-hook pull request on a proven base exits 0" "$RUNNER_RC" "0"
+# Capture, then take the first line: no reader closes a pipe on a writer.
+tas_skip_lines="$(grab '^timing-arm selection: verdict=skip reason=')" || tas_skip_lines=""
 check "TAS-RUNNER-SKIP-START: the opening selection line" \
-  "$(/usr/bin/head -n 1 <<<"$(grab '^timing-arm selection: verdict=skip reason=')")" \
+  "${tas_skip_lines%%$'\n'*}" \
   "timing-arm selection: verdict=skip reason=no-hook-input-changed base=0123456789ab changed=1 matched=0"
 check "TAS-RUNNER-SKIP-LINES: one forwarded skip line per skipped arm" \
   "$(grab -c '^timing-arm skip: fake.test.sh TA-[12]: not run, ')" "2"
