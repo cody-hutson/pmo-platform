@@ -288,6 +288,66 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | VERIFIED | 2026-12-07 |
 | v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | VERIFIED | 2026-12-11 |
 | v6.08 | organization-protection-and-placement | #9286, #9287, #9288, #9289, #8332 | #9480 | `12d890c3e7a5e0299b7689ab56989dcf0a5f6db7` | `v6.08` | DEPLOYED | 2026-12-12 |
+| v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | DEPLOYED | 2026-12-13 |
+
+#### Deployment Log v7.01
+**Files deployed:** **The merge, the version claim with its plan stamp, the release-stamped deploy and the hook-bundle propagation are complete and read back.** The version-binding row is held for the hub, and this record's pull request and the GitHub Release wait for the `v7.00` record (#9681). Paths are repository-relative.
+
+- **(1) The merge.** It carries the release's 13 changed paths to `main` (2 added, 11 modified), measured at the merge commit `81adf28b` against its first parent `94bce221`:
+  - the egress hook `core/hooks/block-egress.sh`, with its suite `core/hooks/tests/block-egress.test.sh`, the walk corpus `core/hooks/tests/fixtures/walk-payload-corpus.txt` and the Linux known-failures list `core/hooks/tests/linux-known-failures.txt`, which are test-only (the hook install path excludes `tests/`);
+  - the new decision record `core/ADRs/ADR-249-egress-residual-spellings-refused-or-recorded.md`, ADR-234 (which it partially supersedes) and the ADR index `core/ADRs/README.md`;
+  - the readiness registry `core/rules/bypass-mode-readiness.md` and the rule's fragment `core/rules/bypass-mode-readiness/block-egress.md`;
+  - three pages under `core/process-catalog/engineering-harness/`, whose line citations follow the hook;
+  - this release's plan (added).
+- **(2) Phase B4, the release-stamped deploy.**
+  - The B4.3 derivation reads 0 of the merge's 13 paths under a skill root or `packages/`; the same derivation on the `v7.00` merge `94bce221` reads 9, the control. So the target set is empty, and the deploy ran with `--release` naming the slug and `--no-targets`.
+  - It reported 9 rules-mirror files written. Phase C2's stamped-row read for the slug is 1 `deploy-rules-mirror` row, 0 skill rows and 0 package rows, the no-targets shape.
+- **(3) The hook-bundle propagation (D-HookDeploy (A)).** `deploy.sh --deploy` does not carry the hook bundle. The merged hook reached the deployed bundle through the platform's full update path, `update.sh`, which refreshed `block-egress.sh` and declined nothing. Read-back: all 26 deployed hooks are byte-identical to `main`, so the deployed `block-egress.sh` equals the merged source, the Stage 12 limb of the plan's Success Indicator.
+- **(4) Phase C.**
+  - **C1:** the merge commit is on `main`, and the tag `v7.01` is on `origin`.
+  - **C2:** the deployed copies are at parity with `main`, and the stamped-row read is the expected shape (item 2).
+  - **C3:** a direct functional run of the deployed hook was refused by the session's script-path control. It was not re-attempted by any other route. The functional evidence is byte parity with the source that the merged head's CI tested.
+  - **C4:** the tree is clean. **C5:** the merge is a two-parent merge commit, so a mainline revert is available.
+- **Nothing else is owed by this merge.** It changes no skill, no package, no `harness/` path and no allowlist.
+
+**Mechanism:** a git merge commit, the atomic version claim with its plan stamp, the release-stamped deploy and the hook-bundle propagation.
+- **The merge.** PR #9672 merged to `main` at `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` (parents `94bce221` / `8a8c497f`).
+  - It used `gh pr merge --merge --match-head-commit`, pinned to the tested head `8a8c497f`, with no `--admin`, no `--auto`, no `--delete-branch`, no squash and no force-push.
+  - It verified as `MERGED` with a non-null merge commit. The merge commit's tree (`04fdc10a`) is byte-identical to the tested head's.
+  - The repository's delete-on-merge setting removed the release branch from the remote.
+  - The PR body's Issue References block carried the closing references for the three member cards, which read `CLOSED/COMPLETED` after the merge.
+- **Phase A, on the tested head `8a8c497f`.**
+  - **A1:** the Stage 9 decision is GO WITH CONDITIONS. For K2, every check run on the head completed with success, both hook-harness jobs and the Linux leg among them. The pull request was not a draft and read `MERGEABLE` / `CLEAN`.
+  - **A2 and A.4:** the plan's Delivery Strategy declares no merge strategy and no publication hold, so the default merge commit was used.
+  - **A.5.1:** the branch was 0 commits behind `main`.
+  - **A.5.6:** the dry run read `v7.01`, and the branch carries no version label, so `version-freeness = FREE`. The plan's `v6.09` was a display value only.
+  - **A.5.7:** `ADR-249 BINDS` against the mainline anchor 248, with 0 residual tokens, so `adr-number-freeness = FREE`.
+  - **A.5.8:** the citation, generated-output and page-validation checks exited 0, so `process-catalog repair = not needed`. The staleness report exited 1, which decides nothing.
+  - **A.6, A.7 and B0:** `MERGEABLE` / `CLEAN` and ready, and no pull request is based on the release branch.
+- **Phase B1.1:** the sweep exited 0, so no open pull request was left unmergeable:
+  - `dark-branch sweep: base=main mode=push before=94bce22 after=81adf28 status=fetched open=3 clear=3 newly-dark=0 still-dark=0 dark-unattributed=0 clear-disagrees=0 clear-unchecked=0 census-dark=0 not-evaluated=0`
+  - `state=none-new`
+- **Phase B1.2:** the three process-catalog gates on the merge commit completed `success`, and the three commands exited 0 on the merge-commit tree, so `repair owed at B5: no`.
+- **The version claim.** `claim-version.sh` claimed **`v7.01`** for bump class `minor` by atomic ref-CAS, with no collision. That equals the dry run.
+  - `--stamp-slug` was derived from the merged PR's head ref.
+  - The tag object `6e41651c` is signed and annotated, and peels to the merge commit on `origin`. Signature verification reports a good signature. The message is the tool's default, `v7.01 — release SHA = merge 81adf28b7fff`.
+  - **Re-version ledger input:** the plan's last recorded next-free reading was `v6.09` (Stage 9 GO-10). A sibling release then claimed `v7.00` with a `major` bump, so the sequence is provisional `v6.09`, claimed `v7.01`. The claim itself met no collision.
+  - **Lineage notice:** with no published Release above the `v6` line, the adapter classifies `v7.01` as ORPHAN, and a read-only dry run after the claim reports `v7.01` as next-free again. This clears when the `v7.00` Release is published. The tag stands, and no second claim was made.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `452aa9ee` (signed) renamed the plan to `release/releases/plans/v7/v7.01_RELEASE_PLAN.md` and resolved its version tokens. Two prose lines that named the placeholder rather than carrying it were resolved with the rest; this record's commit restores each to name the double-brace release-version placeholder, as the `v6` plans do.
+- **The version-binding row (B3.1)** is held for the hub. The event-record integrity cutover was already bound, so B3.2 was a no-op.
+- **Phase B5.5, the GitHub Release, is deferred.** No `v7.01` release note exists on the merged tree (control: the `v6.07.1` note is present), so Surface 1 defers to the Stage-13 backstop. The Release also waits for the `v7.00` Release to be published.
+
+**Timestamp:** 2026-12-13 01:08 UTC (Sunday). The `Date` cell is the merge event, the merge's `mergedAt`: `2026-12-13T01:08:14Z`. The sequence was:
+- the pre-merge reads;
+- the merge;
+- the Phase B1.1 and B1.2 reads;
+- the claim, with the tag and the stamp commit;
+- the release-stamped deploy and the hook-bundle propagation, with the Phase C reads;
+- this record.
+
+The day of the week is computed from the date.
+**Cycle-Time:** N/A (1 deployment-status row(s) exist for v7.01, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written)). The value is the tool's own, from `compute-cycle-time.sh --version v7.01` read with this row in place.
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the release-stamped deploy and the hook-bundle propagation are complete and read back. The version-binding row is held for the hub, and this record's pull request and the GitHub Release wait for the `v7.00` record (#9681).
 
 #### Deployment Log v6.08
 **Files deployed:** **The merge, the version claim with its plan stamp and the release-stamped deploy are complete and read back. Five steps are owed after this record, four of them operator-side (item 3), and the version-binding row is held for the hub.** Paths are repository-relative.
