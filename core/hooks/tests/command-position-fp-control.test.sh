@@ -835,7 +835,7 @@ for cpl_shape_name in word cluster split lsplit; do
       if [ "$CPL_OK" = 1 ]; then
         pass "AC-CP-L${cpl_n}: the long ${cpl_shape_name} shape at ${cpl_kb} KB in ${cpl_loc} costs the canonicalizer within ${CPL_BOUND} times its neutral twin"
       else
-        fail "AC-CP-L${cpl_n}: the long ${cpl_shape_name} shape at ${cpl_kb} KB in ${cpl_loc} costs the canonicalizer within ${CPL_BOUND} times its neutral twin — measured CPU-time ratio ${CPL_RATIO}, bound ${CPL_BOUND} (\"stopped\" is the watchdog ending a run; \"unmeasured\" is a run that read no CPU time)"
+        fail "AC-CP-L${cpl_n}: the long ${cpl_shape_name} shape in ${cpl_loc} costs the canonicalizer within ${CPL_BOUND} times its neutral twin — measured CPU-time ratio ${CPL_RATIO}, bound ${CPL_BOUND} (\"stopped\" is the watchdog ending a run; \"unmeasured\" is a run that read no CPU time)"
       fi
     done
   done

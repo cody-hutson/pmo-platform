@@ -2255,7 +2255,7 @@ print("-1 -1" if None in h or None in c else "%.6f %.6f" % (min(h), min(c)))'
     if [ "$CPV_OK" = 1 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-CPV-R-${cpv_tag}: on the 80 KB long word in ${cpv_loc} the hook costs within ${CPV_BOUND} times one run of the canonicalizer"; PASS=$((PASS + 1))
     else
-      /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-R-${cpv_tag}: on the 80 KB long word in ${cpv_loc} the hook costs at most ${CPV_BOUND} times one run of the canonicalizer — measured CPU-time ratio ${CPV_RATIO}, bound ${CPV_BOUND}" \
+      /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-R-${cpv_tag}: on the long word in ${cpv_loc} the hook costs at most ${CPV_BOUND} times one run of the canonicalizer — measured CPU-time ratio ${CPV_RATIO}, bound ${CPV_BOUND}" \
         "\"stopped\" is the watchdog ending a run; \"unmeasured\" is a run that read no CPU time; a second reading is taken only when the first is over"; FAIL=$((FAIL + 1))
     fi
   done

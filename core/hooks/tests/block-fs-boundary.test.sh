@@ -2716,9 +2716,9 @@ fsbp_reading() {
     bash_payload "$(/bin/cat "${FSBP_BASE}/qpad-${kb}.cmd")" "$FSBP_BASE" > "$pay"
     out="$(/usr/bin/python3 -c "$FSBP_PY" "$FSBP_S1" "$FSBP_P2OFF" C "$pay" 3 "$(( FSBX_LIMIT / 10 ))" 2>/dev/null)" || out="0 0 0"
     ms="${out%% *}"; out="${out#* }"; mo="${out%% *}"; bad="${out#* }"
-    [ "$ms" != -1.000000 ] || fsbp_why="${fsbp_why} the shipped hook was stopped at the budget at ${kb} KB;"
-    [ "$bad" = 0 ] || fsbp_why="${fsbp_why} the shipped hook did not refuse the padded verb word at ${kb} KB in ${bad} of 3 runs;"
-    [ "$mo" != -1.000000 ] || fsbp_why="${fsbp_why} the copy whose second pass is off was stopped at the budget at ${kb} KB;"
+    [ "$ms" != -1.000000 ] || fsbp_why="${fsbp_why} the shipped hook was stopped at the budget;"
+    [ "$bad" = 0 ] || fsbp_why="${fsbp_why} the shipped hook did not refuse the padded verb word in ${bad} of 3 runs;"
+    [ "$mo" != -1.000000 ] || fsbp_why="${fsbp_why} the copy whose second pass is off was stopped at the budget;"
     if [ "$kb" = 40 ]; then m40s="$ms"; m40o="$mo"; else m80s="$ms"; m80o="$mo"; fi
   done
   [ -z "$fsbp_why" ] || return 0
@@ -2755,11 +2755,11 @@ if [ -z "$fsbp_why" ]; then
   if /usr/bin/awk -v q="$fsbp_eff" -v b="$FSBP_BOUND" 'BEGIN { exit !(q <= b) }'; then
     /usr/bin/printf 'PASS: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word grows by %s from 40 to 80 KB (bound 1.50), and every run is a refusal\n' "$fsbp_qs"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass grows by %s from 40 to 80 KB, past the bound 1.50 — a multiple that grows with size\n' "$fsbp_qs"; FAIL=$((FAIL + 1))
+    /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass grows by %s from the shorter padded verb word to the longer in C, past the bound 1.50 — a multiple that grows with size\n' "$fsbp_qs"; FAIL=$((FAIL + 1))
   fi
   fsbp_m="$(/usr/bin/awk -v q="$fsbp_worst" -v b="$FSBP_BOUND" 'BEGIN { printf "%.2f", q / b }')"
 else
-  /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word cannot be bounded —%s\n' "$fsbp_why"; FAIL=$((FAIL + 1))
+  /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word in C cannot be bounded —%s\n' "$fsbp_why"; FAIL=$((FAIL + 1))
   case "$fsbp_why" in *"stopped at the budget"*) fsbp_m=stopped ;; *) fsbp_m=unmeasured ;; esac
 fi
 /usr/bin/printf 'MEASURED: FSB-P2-COST-RATIO: largest arm reading %s of its bound, smallest control reading none of its bound\n' "$fsbp_m"
@@ -2773,7 +2773,7 @@ for fsbp_shape in qpad hdoc; do
   if [ "$FSBX_DS" != -1 ] && [ "$FSBX_EXIT" = 2 ]; then
     /usr/bin/printf 'PASS: FSB-P2-COST-160-%s: the 160 KB shape is refused within the budget\n' "$fsbp_shape"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: FSB-P2-COST-160-%s: the 160 KB shape is refused within the budget — measured ratio %s of the budget, bound 1.00; exit=%s (want 2)\n' "$fsbp_shape" "$(fsbx_ratio "$FSBX_DS" "$FSBX_LIMIT")" "$FSBX_EXIT"; FAIL=$((FAIL + 1))
+    /usr/bin/printf 'FAIL: FSB-P2-COST-160-%s: the long shape in C is refused within the budget — measured ratio %s of the budget, bound 1.00; exit=%s (want 2)\n' "$fsbp_shape" "$(fsbx_ratio "$FSBX_DS" "$FSBX_LIMIT")" "$FSBX_EXIT"; FAIL=$((FAIL + 1))
   fi
 done
 /bin/rm -rf "$FSBP_BASE"

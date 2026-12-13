@@ -4369,7 +4369,7 @@ e007_n_timed() {
       if [ "$E007_N_OK" = 1 ]; then
         e007_d_pass "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed"
       else
-        e007_d_fail "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed — measured CPU-time ratio ${E007_N_RATIO}, bound ${b}" \
+        e007_d_fail "$2${E007_N_K}: $1 in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed — measured CPU-time ratio ${E007_N_RATIO}, bound ${b}" \
           "\"stopped\" is the watchdog ending a run at the budget; \"unmeasured\" is a run that read no CPU time; a ratio within the bound fails only on a refusal"
       fi
     done
@@ -5593,22 +5593,22 @@ for _k8_loc in en_US.UTF-8 C; do
       if (x[2] <= 0 || y[2] <= 0 || y[1] <= 0) { print "unmeasured"; exit }
       printf "%.3f %.3f", x[1] / x[2], (x[1] / x[2]) / (y[1] / y[2]) }')"
     case "$_k8_q" in
-      stopped|refused|unmeasured) _k8_why="${_k8_why} ${_k8_kb} KB ${_k8_q};"; continue ;;
+      stopped|refused|unmeasured) _k8_why="${_k8_why} one size read ${_k8_q};"; continue ;;
     esac
     _k8_m="${_k8_m} ${_k8_kb}KB=${_k8_q%% *}/${_k8_q#* }"
-    /usr/bin/awk -v q="${_k8_q#* }" 'BEGIN { exit !(q <= 1.25) }' || _k8_why="${_k8_why} at ${_k8_kb} KB the quotient over the old-bound copy's is ${_k8_q#* }, above 1.25;"
+    /usr/bin/awk -v q="${_k8_q#* }" 'BEGIN { exit !(q <= 1.25) }' || _k8_why="${_k8_why} at one size the quotient over the old-bound copy's is ${_k8_q#* }, above 1.25;"
     [ "$_k8_kb" != 16 ] || _k8_r16="${_k8_q%% *}"
     [ "$_k8_kb" != 256 ] || _k8_r256="${_k8_q%% *}"
   done
   if [ -n "$_k8_r16" ] && [ -n "$_k8_r256" ]; then
     /usr/bin/awk -v a="$_k8_r256" -v b="$_k8_r16" 'BEGIN { exit !(b > 0 && a / b <= 1.5) }' \
-      || _k8_why="${_k8_why} the quotient grows from ${_k8_r16} at 16 KB to ${_k8_r256} at 256 KB, above 1.5 times;"
+      || _k8_why="${_k8_why} the quotient grows from ${_k8_r16} at the shortest size to ${_k8_r256} at the longest, above 1.5 times;"
   fi
   echo "MEASURED: AC-E007-K8-RATIO ${_k8_loc} shipped quotient/over the old-bound copy's:${_k8_m:- none}"
   if [ -z "$_k8_why" ]; then
     e007_d_pass "AC-E007-K8-RATIO-${_k8_loc}: the long group costs the whole hook, over a same-length control, within 1.25 times the old-bound copy's quotient at 16, 64 and 256 KB, and its own quotient grows at most 1.5 times from 16 to 256 KB"
   else
-    e007_d_fail "AC-E007-K8-RATIO-${_k8_loc}: the long group's quotient over its control, against the old-bound copy's and across 16 to 256 KB" "$_k8_why"
+    e007_d_fail "AC-E007-K8-RATIO-${_k8_loc}: the long group's quotient over its control, against the old-bound copy's and across its three sizes" "$_k8_why"
   fi
 done
 
@@ -5631,7 +5631,7 @@ e007_ng_timed() {
       if [ "$E007_N_OK" = 1 ]; then
         e007_d_pass "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${E007_N_BOUND} times its neutral twin, inside the budget, and both are allowed"
       else
-        e007_d_fail "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${E007_N_BOUND} times its neutral twin, inside the budget, and both are allowed — measured CPU-time ratio ${E007_N_RATIO}, bound ${E007_N_BOUND}" \
+        e007_d_fail "$2${E007_N_K}: $1 in ${loc} costs the whole hook within ${E007_N_BOUND} times its neutral twin, inside the budget, and both are allowed — measured CPU-time ratio ${E007_N_RATIO}, bound ${E007_N_BOUND}" \
           "\"stopped\" is the watchdog ending a run at the budget; \"unmeasured\" is a run that read no CPU time; a ratio within the bound fails only on a refusal"
       fi
     done
