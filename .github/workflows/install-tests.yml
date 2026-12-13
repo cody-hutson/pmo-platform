@@ -1,5 +1,9 @@
 name: Install tests
 
+# automation_id: [hook-timing-arms-nightly, install-tests-weekly-full-run]
+# The two `schedule:` cadences below are governed automations with rows in
+# core/automations/registry.md; they self-fire from this file's own schedule block.
+
 # gate-efficacy: posture=required  enforcement=branch-protection:"Shell harness (macOS)","Hook test harness (macOS)","Install/onboarding/update regression suite (macOS)","Cross-platform install/QA (ubuntu-latest)","Cross-platform install/QA (windows-latest)"  always-reports=yes
 #   invariant: install.sh / deploy.sh / setup-workspace.sh and the security hooks
 #              behave correctly end-to-end against /tmp sandboxes — asserted
