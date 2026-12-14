@@ -56,6 +56,27 @@
 #   characters) and PMO_HOOK_TIMING_RELIED (the relied-on job URL, on skip).
 #   TAS_AWK names the awk the matcher runs; it exists so the selection's own suite can make the
 #   matcher fail. Nothing else sets it.
+#   PMO_HOOK_PHASE          the phase seam, set by the runner per suite run (see THE PHASE SEAM)
+#
+# THE PHASE SEAM. The runner may split a run in two. Phase 1 runs the suites in parallel lanes
+# with every timing arm deferred; phase 2, after every lane has finished, runs the suites that
+# deferred an arm one at a time, alone, with only their timing arms live. PMO_HOOK_PHASE says
+# which phase a suite is in:
+#   unset or empty  serial: every arm as the verdict says, the run before the seam existed
+#   correctness     phase 1: an arm the verdict would run is deferred (a `deferred` tally row,
+#                   no line, the arm not run); an arm the verdict skips is skipped and reported
+#                   here, exactly as in a serial run
+#   timing          phase 2: an arm the verdict would run runs and is tallied as in a serial
+#                   run; an arm the verdict skips returns silently, since phase 1 reported it.
+#                   tas_correctness_off returns 0, so each suite's correctness helpers and
+#                   inline correctness arms return before their work: nothing is graded twice
+# So under verdict=skip phase 1 defers only an arm a defect row names, and phase 2 has nothing
+# else to run. A deferred row is never counted as an evaluation: the runner checks that the
+# labels a suite deferred in phase 1 are the labels it evaluated in phase 2.
+#
+# FAMILY TIMES. A suite brackets each timing family with tas_family_begin <family> and
+# tas_family_end, which prints `ELAPSED: <suite> phase=<p> family=<family> <s>s arms=<n>`: the
+# family's wall-clock seconds in this phase and how many of its timing arms ran in it.
 #
 # A local rehearsal of a skip, over a materialized layout:
 #   printf '%s\n' core/deploy/tests/x > /tmp/changed.txt
@@ -192,31 +213,74 @@ _tas_is_defect() {
 # label (the text its PASS and FAIL lines begin with, without the colon). Returns 0 to skip the
 # arm, after printing its skip line; returns 1 to run it. The suite field is the calling script's
 # own name, never an argument. Never call it inside $(...) or a pipeline: its skip line must reach
-# the suite's own output.
+# the suite's own output. Under PMO_HOOK_PHASE it defers or stays silent as THE PHASE SEAM says.
 timing_arm_skip() {
-  local label="$1" suite="${0##*/}"
-  if [ "${PMO_HOOK_TIMING_ARMS:-run}" != skip ]; then
-    _tas_tally "$suite" "$label" run
-    return 1
+  local label="$1" suite="${0##*/}" state=run
+  if [ "${PMO_HOOK_TIMING_ARMS:-run}" = skip ]; then
+    if _tas_is_defect "$suite" "$label"; then state=excluded; else state=skip; fi
   fi
-  if _tas_is_defect "$suite" "$label"; then
-    _tas_tally "$suite" "$label" excluded
-    return 1
+  case "${PMO_HOOK_PHASE:-}:${state}" in
+    correctness:run|correctness:excluded) _tas_tally "$suite" "$label" deferred; return 0 ;;
+    timing:skip) return 0 ;;
+  esac
+  if [ "$state" = skip ]; then
+    /usr/bin/printf 'timing-arm skip: %s %s: not run, no hook input changed since %s, and every arm passed in %s\n' \
+      "$suite" "$label" "${PMO_HOOK_TIMING_BASE:-none}" "${PMO_HOOK_TIMING_RELIED:-none}"
+    _tas_tally "$suite" "$label" skip
+    return 0
   fi
-  /usr/bin/printf 'timing-arm skip: %s %s: not run, no hook input changed since %s, and every arm passed in %s\n' \
-    "$suite" "$label" "${PMO_HOOK_TIMING_BASE:-none}" "${PMO_HOOK_TIMING_RELIED:-none}"
-  _tas_tally "$suite" "$label" skip
-  return 0
+  _tas_tally "$suite" "$label" "$state"
+  _TAS_FAMILY_RAN=$(( ${_TAS_FAMILY_RAN:-0} + 1 ))
+  return 1
+}
+
+# tas_correctness_off — 0 in the timing tail (PMO_HOOK_PHASE=timing), where a suite's correctness
+# helpers and inline correctness arms return before their work, since phase 1 graded them; 1
+# otherwise. A suite that cannot source this file defines it to return 1, so all its work runs.
+tas_correctness_off() {
+  [ "${PMO_HOOK_PHASE:-}" = timing ]
+}
+
+# tas_family_begin <family> / tas_family_end — bracket one timing family; the end prints the
+# family's elapsed line (FAMILY TIMES). Families do not nest: a begin ends no earlier family.
+tas_family_begin() {
+  _TAS_FAMILY="$1"; _TAS_FAMILY_T0="$SECONDS"; _TAS_FAMILY_RAN=0
+}
+tas_family_end() {
+  [ -n "${_TAS_FAMILY:-}" ] || return 0
+  /usr/bin/printf 'ELAPSED: %s phase=%s family=%s %ss arms=%s\n' "${0##*/}" "${PMO_HOOK_PHASE:-serial}" \
+    "$_TAS_FAMILY" "$(( SECONDS - ${_TAS_FAMILY_T0:-$SECONDS} ))" "${_TAS_FAMILY_RAN:-0}"
+  _TAS_FAMILY=""
 }
 
 # timing_arm_counts <tally> <suite> <rows already read> — "<N> <n> <d>" over the rows after the
 # first <rows already read>: evaluations, skips and exclusions whose suite field is <suite>. Rows
-# with any other suite field are not counted.
+# with any other suite field are not counted, and neither are deferred rows: a deferral is not an
+# evaluation, the arm is evaluated in phase 2.
 timing_arm_counts() {
   [ -r "$1" ] || { /usr/bin/printf '0 0 0\n'; return 0; }
   /usr/bin/awk -F '\t' -v s="$2" -v from="$3" '
-    NR > from && $1 == s { N++; if ($3 == "skip") n++; else if ($3 == "excluded") d++ }
+    NR > from && $1 == s && $3 != "deferred" { N++; if ($3 == "skip") n++; else if ($3 == "excluded") d++ }
     END { printf "%d %d %d\n", N, n, d }' "$1"
+}
+
+# timing_arm_labels <tally> <suite> <state...> — the labels of <suite>'s rows in any <state>, one
+# per line, sorted. The runner compares phase 1's deferred labels with phase 2's run and excluded.
+timing_arm_labels() {
+  local t="$1" s="$2"; shift 2
+  [ -r "$t" ] || return 0
+  /usr/bin/awk -F '\t' -v s="$s" -v want=" $* " '$1 == s && index(want, " " $3 " ") { print $2 }' "$t" | LC_ALL=C /usr/bin/sort
+}
+
+# timing_arm_leaks <labels file> <suite output file> — the PASS and FAIL lines of a phase-2 run
+# whose text is not one of the labels (one per line in <labels file>), alone or followed by its
+# colon: work phase 2 graded outside its timing arms. Prints them; prints nothing when there are
+# none. The colon is required, so a line of arm TA-10 does not pass for an arm labelled TA-1.
+timing_arm_leaks() {
+  /usr/bin/awk 'FNR == NR { if ($0 != "") lab[$0] = 1; next }
+    /^(PASS|FAIL):/ { t = $0; sub(/^(PASS|FAIL):[ ]*/, "", t); ok = 0
+      for (l in lab) if (t == l || index(t, l ":") == 1) { ok = 1; break }
+      if (!ok) print }' "$1" "$2"
 }
 
 # timing_arm_consistency <verdict> <N> <n> <d> <skip lines> — 0 when the counts agree with the

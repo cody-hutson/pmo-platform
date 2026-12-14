@@ -39,7 +39,7 @@ if [ -n "$LIVE_TALLY" ] && [ -r "$LIVE_TALLY" ]; then
 fi
 unset PMO_HOOK_TIMING_ARMS PMO_HOOK_TIMING_TALLY PMO_HOOK_TIMING_DEFECTS PMO_HOOK_TIMING_BASE \
       PMO_HOOK_TIMING_RELIED PMO_HOOK_CHANGED_FILES PMO_HOOK_CHANGE_BASE PMO_HOOK_CHANGE_STEP \
-      PMO_HOOK_BASE_PROOF TAS_AWK
+      PMO_HOOK_BASE_PROOF TAS_AWK PMO_HOOK_PHASE PMO_HOOK_LANES
 # So are the CI run's own variables: an arm that needs one sets it for its fixture alone, and no
 # fixture runner or checker below writes into the real run's step summary.
 unset GITHUB_ACTIONS GITHUB_EVENT_NAME GITHUB_RUN_ATTEMPT GITHUB_STEP_SUMMARY
@@ -477,6 +477,210 @@ if [ -n "$CHECKER" ]; then
   python3 "$CHECKER" --run-log "${W}/swallow.log" --list "${D3}-root/core/hooks/tests/linux-known-failures.txt" --tests-dir "$D3" >/dev/null 2>&1
   check "TAS-RUNNER-SWALLOW-CHECKER: the Linux checker turns the runner's ERROR line RED" "$?" "1"
 fi
+
+# ── The phase seam: the guard under each phase ──
+# phase <tally> [VAR=value ...] — the guard fixture over TA-1, TA-DEF (a defect row) and TA-X.
+phase() {
+  local t="$1"; shift
+  clean "PMO_HOOK_TIMING_TALLY=${t}" "PMO_HOOK_TIMING_DEFECTS=${DEFECTS}" PMO_HOOK_TIMING_BASE=abcdef123456 \
+    "PMO_HOOK_TIMING_RELIED=${URL}" "$@" /bin/bash "${G}/fake.test.sh" "$LIB" TA-1 TA-DEF TA-X 2>&1
+}
+marks() { /usr/bin/printf '%s\n' "$1" | /usr/bin/awk '/^[RS]:/' | /usr/bin/tr '\n' ' '; }
+rows() { /usr/bin/tr '\t' '|' < "$1" | /usr/bin/tr '\n' ' '; }
+out="$(phase "${W}/p1" PMO_HOOK_TIMING_ARMS=run PMO_HOOK_PHASE=correctness)"
+check "TAS-PHASE1-DEFER: in phase 1 every arm the verdict would run is deferred, not run" "$(marks "$out")" "S:TA-1 S:TA-DEF S:TA-X "
+check "TAS-PHASE1-DEFER-TALLY: each deferral is a deferred row" "$(rows "${W}/p1")" \
+  "fake.test.sh|TA-1|deferred fake.test.sh|TA-DEF|deferred fake.test.sh|TA-X|deferred "
+check "TAS-PHASE1-DEFER-LINES: and prints no skip line" "$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^timing-arm skip: ')" "0"
+out="$(phase "${W}/p1c" PMO_HOOK_TIMING_ARMS=run)"
+check "TAS-PHASE1-DEFER-CTL: the same probe with no phase sees every arm run (control)" "$(marks "$out")" "R:TA-1 R:TA-DEF R:TA-X "
+out="$(phase "${W}/p2" PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=correctness)"
+check "TAS-PHASE1-SKIP: under skip, phase 1 skips and reports as a serial run, and defers the defect-named arm" \
+  "$(marks "$out")|$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^timing-arm skip: fake.test.sh ')|$(rows "${W}/p2")" \
+  "S:TA-1 S:TA-DEF S:TA-X |2|fake.test.sh|TA-1|skip fake.test.sh|TA-DEF|deferred fake.test.sh|TA-X|skip "
+out="$(phase "${W}/p3" PMO_HOOK_TIMING_ARMS=run PMO_HOOK_PHASE=timing)"
+check "TAS-PHASE2-RUN: in phase 2 every arm the verdict runs runs, tallied as in a serial run" \
+  "$(marks "$out")|$(rows "${W}/p3")" "R:TA-1 R:TA-DEF R:TA-X |fake.test.sh|TA-1|run fake.test.sh|TA-DEF|run fake.test.sh|TA-X|run "
+out="$(phase "${W}/p4" PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=timing)"
+check "TAS-PHASE2-SKIP: under skip, phase 2 runs only the defect-named arm and is silent about the rest" \
+  "$(marks "$out")|$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^timing-arm skip: ')|$(rows "${W}/p4")" \
+  "S:TA-1 R:TA-DEF S:TA-X |0|fake.test.sh|TA-DEF|excluded "
+coff() { clean "$@" /bin/bash -c '. "$1"; if tas_correctness_off; then echo off; else echo on; fi' tas "$LIB"; }
+check "TAS-PHASE-COFF: correctness is off in phase 2 only" \
+  "$(coff PMO_HOOK_PHASE=timing) $(coff PMO_HOOK_PHASE=correctness) $(coff) $(coff PMO_HOOK_PHASE=serial)" "off on on on"
+lines "${W}/ptally" "a.test.sh${TAB}x${TAB}deferred" "a.test.sh${TAB}y${TAB}run" "a.test.sh${TAB}z${TAB}skip" \
+  "a.test.sh${TAB}v${TAB}deferred" "b.test.sh${TAB}u${TAB}deferred"
+check "TAS-PHASE-COUNT: a deferred row is not an evaluation" "$(counts "${W}/ptally" a.test.sh 0)" "2 1 0"
+labels() { clean /bin/bash -c '. "$1" && shift && timing_arm_labels "$@"' tas "$LIB" "$@" | /usr/bin/tr '\n' ' '; }
+check "TAS-PHASE-LABELS: a suite's labels in the named states, sorted" \
+  "$(labels "${W}/ptally" a.test.sh deferred)|$(labels "${W}/ptally" a.test.sh run skip)" "v x |y z "
+lines "${W}/plab" "TA-1" "TA-2"
+lines "${W}/pout" "PASS: TA-1: fast" "FAIL: TA-2: slow" "PASS: TA-1" "PASS: C-1" "PASS: TA-10: other" "timing-arm skip: x"
+check "TAS-PHASE-LEAKS: a PASS or FAIL line of phase 2 outside its labels is a leak, an arm's own is not" \
+  "$(clean /bin/bash -c '. "$1" && timing_arm_leaks "$2" "$3"' tas "$LIB" "${W}/plab" "${W}/pout" | /usr/bin/tr '\n' ';')" \
+  "PASS: C-1;PASS: TA-10: other;"
+
+# ── The phase seam: the runner's two phases, end to end, over fake suites in three lanes ──
+# A fake layout builder copies the fixture tests dir into each lane's sandbox, as setup-ci-layout.sh
+# materializes the real one; phase.test.sh carries correctness arms (C-*) and timing arms (TA-*).
+PHASEROWS=("phase.test.sh|TA-DEF:|defect|the fixture defect" "phase.test.sh|TA-2:|timing|the fixture timing row")
+mkbuilder() { # mkbuilder <fixture dir> — its layout builder, where the runner finds it
+  { /usr/bin/printf "#!/bin/bash\nsrc='%s'\n" "$1"
+    /bin/cat <<'BUILDER'
+sb=""
+while [ $# -gt 0 ]; do case "$1" in --sandbox) sb="$2"; shift 2 ;; --repo-root) shift 2 ;; *) shift ;; esac; done
+[ -n "$sb" ] || exit 64
+if [ "${FAKE_BUILD_FAILS:-0}" = 1 ]; then echo "fake build failure" >&2; exit 1; fi
+t="${sb}/.claude/hooks/tests"
+/bin/mkdir -p "$t" && /bin/cp -R "${src}/." "${t}/" && /usr/bin/printf '%s\n' "$t"
+BUILDER
+  } > "${1}-root/core/hooks/tests/setup-ci-layout.sh"
+}
+/bin/cat > "${W}/phase.test.sh" <<'PHASE'
+#!/bin/bash
+set -u
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
+PASS=0
+FAIL=0
+ok() { PASS=$((PASS + 1)); echo "PASS: $1"; }
+correct() {
+  if tas_correctness_off; then return 0; fi
+  ok "$1"
+}
+correct C-1
+correct C-2
+tas_family_begin TA
+for a in TA-1 TA-2 TA-DEF; do
+  # FAKE_LOST models a timing arm put inside a correctness guard by mistake.
+  if [ "$a" = TA-2 ] && [ "${FAKE_LOST:-0}" = 1 ] && tas_correctness_off; then continue; fi
+  if timing_arm_skip "$a"; then continue; fi
+  if [ "$a" = TA-DEF ] && [ "${FAKE_DEFECT_FAILS:-0}" = 1 ]; then
+    FAIL=$((FAIL + 1)); echo "FAIL: $a: the fixture defect"
+  else
+    ok "$a"
+  fi
+done
+tas_family_end
+# FAKE_LEAK models a correctness arm left unguarded, so phase 2 grades it again.
+if [ "${FAKE_LEAK:-0}" = 1 ] || ! tas_correctness_off; then ok C-3; fi
+printf 'Total: %d  PASS: %d  FAIL: %d\n' $((PASS + FAIL)) "$PASS" "$FAIL"
+PHASE
+/bin/cat > "${W}/plain.test.sh" <<'PLAIN'
+#!/bin/bash
+echo "PASS: P-1"; echo "PASS: P-2"
+printf 'Total: 2  PASS: 2  FAIL: 0\n'
+PLAIN
+/bin/cat > "${W}/plain2.test.sh" <<'PLAIN2'
+#!/bin/bash
+echo "PASS: Q-1"
+printf 'Total: 1  PASS: 1  FAIL: 0\n'
+PLAIN2
+D4="${W}/run4"
+mkrun "$D4" 1 "${PHASEROWS[@]}"
+/bin/cp "${W}/phase.test.sh" "${W}/plain.test.sh" "${W}/plain2.test.sh" "$D4/"
+mkbuilder "$D4"
+# The serial order of the markers, and each suite's `= <total>  PASS  FAIL` from its ASSERTIONS line.
+markers() { /usr/bin/printf '%s\n' "$RUNNER_OUT" | /usr/bin/awk '/^----- running: / { printf "%s ", $3 }'; }
+accounts() { /usr/bin/printf '%s\n' "$RUNNER_OUT" | /usr/bin/awk '/^ASSERTIONS: / { printf "%s%s;", $2, substr($0, index($0, " = ")) }'; }
+endsel() { grab '^timing-arm selection: verdict=[a-z]* reason=[^ ]* skipped='; }
+RUNENV=("${PRENV[@]}" "PMO_HOOK_CHANGED_FILES=${W}/hook" "PMO_HOOK_BASE_PROOF=$OK")
+SKIPENV=("${PRENV[@]}" "PMO_HOOK_CHANGED_FILES=${W}/disjoint" "PMO_HOOK_BASE_PROOF=$OK")
+
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=1
+S_RC="$RUNNER_RC"; S_MARK="$(markers)"; S_ACC="$(accounts)"; S_END="$(endsel)"; S_OUT="$RUNNER_OUT"
+S_AGG="$(/usr/bin/printf '%s\n' "$RUNNER_OUT" | /usr/bin/grep '^AGGREGATE: ')"
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3
+check "TAS-LANES-ON: PMO_HOOK_LANES=3 runs three lanes, and PMO_HOOK_LANES=1 is the serial run" \
+  "$(grab -c '^hook harness lanes: 3 (cores=[0-9]*, PMO_HOOK_LANES)$') $(/usr/bin/printf '%s\n' "$S_OUT" | /usr/bin/grep -c '^hook harness lanes: 1 (cores=[0-9]*, PMO_HOOK_LANES)$')" "1 1"
+check "TAS-LANES-RC: both runs pass" "${S_RC} ${RUNNER_RC}" "0 0"
+check "TAS-LANES-PHASE1: phase 1 grades the correctness arms and defers every timing arm" \
+  "$(grab -c '^phase 1: phase.test.sh lane=[0-9] [0-9]*s exit=0 deferred=3$') $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + ')" "1 1"
+check "TAS-LANES-PHASE2: phase 2 runs the suite once more, alone, and grades only its timing arms" \
+  "$(grab -c '^phase 2: phase.test.sh runs its 3 deferred timing arm(s)$') $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=3 = 6  PASS: 6  FAIL: 0$')" "1 1"
+check "TAS-LANES-PHASE2-ONLY: a suite that deferred nothing does not run in phase 2" \
+  "$(grab -c '^phase 2: plain') $(grab -c '^ELAPSED: phase=2 [0-9]*s suites=1$')" "0 1"
+check "TAS-LANES-TOTAL: every suite's total is phase 1 plus phase 2, and equals its serial total" \
+  "$(accounts)" "$S_ACC"
+check "TAS-LANES-TOTAL-SERIAL: the serial run's accounting line" \
+  "$(/usr/bin/printf '%s\n' "$S_OUT" | /usr/bin/grep '^ASSERTIONS: phase.test.sh ')" "ASSERTIONS: phase.test.sh serial=6 = 6  PASS: 6  FAIL: 0"
+check "TAS-LANES-ORDER: one marker per suite, in the serial order" "$(markers)" "$S_MARK"
+check "TAS-LANES-SUMMARY: one combined summary line per suite, as a serial run prints it" \
+  "$(grab -c '^phase.test.sh — Total: 6  PASS: 6  FAIL: 0$') $(grab -c '^----- running: phase.test.sh -----$')" "1 1"
+check "TAS-LANES-AGGREGATE: the aggregate is the serial run's" "$(grab '^AGGREGATE: ')" "$S_AGG"
+check "TAS-LANES-END: the selection's end line is the serial run's" "$(endsel)" "$S_END"
+check "TAS-LANES-FAMILY: each phase prints the family's elapsed line, and the arms it ran there" \
+  "$(grab -cE '^ELAPSED: phase.test.sh phase=correctness family=TA [0-9]+s arms=0$') $(grab -cE '^ELAPSED: phase.test.sh phase=timing family=TA [0-9]+s arms=3$') $(/usr/bin/printf '%s\n' "$S_OUT" | /usr/bin/grep -cE '^ELAPSED: phase.test.sh phase=serial family=TA [0-9]+s arms=3$')" "1 1 1"
+check "TAS-LANES-ELAPSED: each suite's time in each phase it ran in" \
+  "$(grab -cE '^ELAPSED: phase.test.sh phase=1 lane=[1-3] [0-9]+s$') $(grab -cE '^ELAPSED: phase.test.sh phase=2 [0-9]+s$') $(grab -cE '^ELAPSED: plain.test.sh phase=2 ')" "1 1 0"
+check "TAS-LANES-NOERROR: the seam's checks find nothing" "$(grab -c '^ERROR')" "0"
+check "TAS-LANES-HYGIENE: no line the runner adds carries PASS= or FAIL=" \
+  "$(grab -E '^(phase [12]: |ELAPSED: |ASSERTIONS: |hook harness lanes: )' | /usr/bin/grep -cE 'PASS=|FAIL=')" "0"
+
+# Under verdict=skip phase 1 reports the skipped arms, and phase 2 runs only the defect-named one.
+runner "$D4" "${SKIPENV[@]}" PMO_HOOK_LANES=1
+S_END="$(endsel)"; S_ACC="$(accounts)"
+runner "$D4" "${SKIPENV[@]}" PMO_HOOK_LANES=3
+check "TAS-LANES-SKIP: under skip the lanes run's end line and totals are the serial run's" \
+  "$(endsel)|$(accounts)" "${S_END}|${S_ACC}"
+check "TAS-LANES-SKIP-SPLIT: phase 1 skipped two arms and reported them, phase 2 ran the defect-named one" \
+  "$(grab -c '^timing-arm skip: phase.test.sh TA-[12]: not run, ') $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=1 = 4  PASS: 4  FAIL: 0$')" "2 1"
+if [ -n "$CHECKER" ]; then
+  runner "$D4" "${SKIPENV[@]}" PMO_HOOK_LANES=3 FAKE_DEFECT_FAILS=1
+  /usr/bin/printf '%s\n' "$RUNNER_OUT" > "${W}/lanes-linux.log"
+  ck="$(python3 "$CHECKER" --run-log "${W}/lanes-linux.log" --list "${D4}-root/core/hooks/tests/linux-known-failures.txt" --tests-dir "$D4" 2>&1)"
+  ck_rc=$?
+  check "TAS-LANES-FAILS: a failing timing arm in the tail fails the run" "$RUNNER_RC" "1"
+  check "TAS-LANES-CHECKER: the Linux checker reads a lanes run as a serial one: GREEN on known failures, the timing row SKIPPED" \
+    "${ck_rc} $(/usr/bin/printf '%s\n' "$ck" | /usr/bin/grep -c '^SKIPPED  phase.test.sh: TA-2:')" "0 1"
+fi
+
+# The controls: the seam's checks fail a suite that grades correctness twice, or loses a timing arm.
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_LEAK=1
+check "TAS-LANES-LEAK-CTL: a correctness arm graded again in phase 2 is an ERROR, and the totals no longer agree (control)" \
+  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh graded 1 line(s) in phase 2 outside its timing arms, first: PASS: C-3$') $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=4 = 7 ')" "1 1 1"
+if [ -n "$CHECKER" ]; then
+  /usr/bin/printf '%s\n' "$RUNNER_OUT" > "${W}/lanes-leak.log"
+  python3 "$CHECKER" --run-log "${W}/lanes-leak.log" --list "${D4}-root/core/hooks/tests/linux-known-failures.txt" --tests-dir "$D4" >/dev/null 2>&1
+  check "TAS-LANES-LEAK-CHECKER: and the Linux checker turns it RED" "$?" "1"
+fi
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_LOST=1
+check "TAS-LANES-LOST-CTL: a timing arm deferred in phase 1 and never run in phase 2 is an ERROR (control)" \
+  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but evaluated 2 in phase 2: < TA-2$')" "1 1"
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_LEAK=1
+S_ACC="$(accounts)"
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=1 FAKE_LEAK=1
+check "TAS-LANES-TOTAL-CTL: the serial run of a leaking suite keeps its total, so the comparison sees the drift (control)" \
+  "$(accounts | /usr/bin/tr ';' '\n' | /usr/bin/grep '^phase.test.sh') $([ "$(accounts)" = "$S_ACC" ] && echo same || echo differs)" \
+  "phase.test.sh = 6  PASS: 6  FAIL: 0 differs"
+# A leak and a lost arm cancel in the total, which is why the seam checks the labels, not the count.
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_LEAK=1 FAKE_LOST=1
+check "TAS-LANES-CANCEL-CTL: a leak and a lost arm that cancel in the total are each still an ERROR (control)" \
+  "${RUNNER_RC} $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=3 = 6 ') $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but evaluated 2 in phase 2: < TA-2$') $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh graded 1 line(s) in phase 2 outside its timing arms, first: PASS: C-3$')" \
+  "1 1 1 1"
+
+# The fallbacks: a run that cannot set lanes up is the serial run, and says why.
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_BUILD_FAILS=1
+check "TAS-LANES-BUILDFAIL: a lane layout that cannot be built runs serially, and says why" \
+  "${RUNNER_RC} $(grab -c '^hook harness lanes: 1 (cores=[0-9]*, serial: lane 1: the layout build failed: fake build failure)$') $(grab -c '^ASSERTIONS: phase.test.sh serial=6 = 6 ')" "0 1 1"
+D5="${W}/run5"
+mkrun "$D5" 1 "${PHASEROWS[@]}"
+/bin/cp "${W}/phase.test.sh" "${W}/plain.test.sh" "${W}/plain2.test.sh" "$D5/"
+runner "$D5" "${RUNENV[@]}" PMO_HOOK_LANES=3
+check "TAS-LANES-NOBUILDER: no layout builder runs serially, and says why" \
+  "$(grab -cF "hook harness lanes: 1 (cores=") $(grab -cF "serial: no layout builder at ${D5}-root/core/hooks/tests/setup-ci-layout.sh)") $(grab -c '^ASSERTIONS: phase.test.sh serial=6 ')" "1 1 1"
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=x3
+check "TAS-LANES-BADCOUNT: a lane count that is not a number runs serially, and says why" \
+  "$(grab -c '^hook harness lanes: 1 (cores=[0-9]*, serial: PMO_HOOK_LANES=x3 is not a lane count)$')" "1"
+runner "$D4" "${RUNENV[@]}"
+lanes_n="$(grab '^hook harness lanes: ' | /usr/bin/awk '{ print $4 }')"
+check "TAS-LANES-DEFAULT: unset, the lane count is the core count, capped at 3" \
+  "$(grab -c ', core count, capped at 3)$') $([ "${lanes_n:-0}" -ge 1 ] && [ "${lanes_n:-0}" -le 3 ] && echo in-range)" "1 in-range"
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=1 "PMO_HOOK_SUITES=plain.test.sh"
+check "TAS-LANES-SUITES-CI: on CI a suite filter is ignored, so it cannot narrow a check" "$(markers)" "phase.test.sh plain.test.sh plain2.test.sh "
+runner "$D4" PMO_HOOK_LANES=1 "PMO_HOOK_SUITES=plain.test.sh"
+check "TAS-LANES-SUITES-LOCAL: off CI it runs the named suites, and says the run is not a result" \
+  "$(markers)|$(grab -c '^hook harness suites: 1 of 3, named by PMO_HOOK_SUITES (a local run, not a result)$')" "plain.test.sh |1"
 
 # ── Enrolment in the five suites that carry timing arms ──
 DEFECTS_LIVE="$(dpath "$HERE")"
