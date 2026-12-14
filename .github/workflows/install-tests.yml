@@ -1748,3 +1748,4 @@ jobs:
           }
           Write-Output "Precision probe OK — broken Windows fixture correctly failed install.ps1 -DryRun (exit $probeExit)."
           exit 0
+# Throwaway CI timing comparison (P1): main plus this comment line.
