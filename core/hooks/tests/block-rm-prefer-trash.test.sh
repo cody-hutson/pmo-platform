@@ -15,6 +15,9 @@ HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
 # it reports skipped is not run; when the file cannot be sourced every arm runs.
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+# The phase seam: in the runner's timing tail tas_correctness_off holds and the correctness work
+# below is left out, since phase 1 graded it; the timed families and their setup run as always.
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
 HOOK="${HOOK_DIR}/block-rm-prefer-trash.sh"
 
 if [ ! -x "$HOOK" ]; then echo "FAIL: hook not executable at $HOOK" >&2; exit 1; fi
@@ -23,6 +26,7 @@ PASS=0
 FAIL=0
 
 test_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1"; local payload="$2"; local expected_exit="$3"; local expected_pattern="${4:-}"
   local env_var="${5:-}"
   local tmp_stderr; tmp_stderr="$(/usr/bin/mktemp)"
@@ -56,6 +60,8 @@ echo "================================"
 echo "block-rm-prefer-trash.sh tests"
 echo "================================"
 
+# From HOME isolation to EXT-RA's sandbox, correctness work: phase 1 and a serial run only.
+if ! tas_correctness_off; then
 # ----- HOME isolation: the fixture home (HOME-FIXTURE-01) -----
 #
 # The arms that pass "$RMT_HOME_ENV" assert INSIDE-workspace behaviour: an rm-family verb
@@ -468,12 +474,17 @@ test_case "EXT-RES-T2: a sudo-prefixed target-less rm no longer ends the evaluat
 SEG_SED_WALK='s/^:  # M-TRASH-SEGWALK$/if matches "${ANCHOR_PREFIX_BASH}"'"'"'git[[:space:]]+[^[:space:]]+'"'"'; then exit 0; fi  # M-TRASH-SEGWALK/'
 SEG_SED_VERB='s/^\([[:space:]]*\)judge_targets "\$verb"  # M-TRASH-SEGVERB$/\1judge_targets "$verb"; [ -n "$(extract_bare_segments "$verb")" ] \&\& exit 0  # M-TRASH-SEGVERB/'
 ra_dir="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/rmt-ra.XXXXXX" 2>/dev/null)" || ra_dir=""
+fi  # the correctness work from HOME isolation to EXT-RA's sandbox
 ra_live() { # $1 = mutant file -> 0 when it differs from the hook by exactly one line and parses
   local n
   n="$(/usr/bin/diff "$HOOK" "$1" 2>/dev/null | /usr/bin/grep -c '^[<>]' || true)"
   [ "$n" = 2 ] && /bin/bash -n "$1" 2>/dev/null
 }
+# From the EXT-RA pairs to NORM, correctness work: phase 1 and a serial run only. ra_live, above,
+# stays live: the timed HDATA-COST-SENS arm checks its copy with it.
+if ! tas_correctness_off; then
 ra_pair() { # $1 = arm label  $2 = mutant file  $3 = command
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rc=0 err
   if ! ra_live "$2"; then
     /usr/bin/printf 'FAIL: %s the mutant is not live (it does not differ from the hook by exactly its one marked line, or does not parse)\n' "$1"
@@ -545,6 +556,7 @@ cps_run() { # $1 = command -> CPS_RC and CPS_ERR
       /usr/bin/printf '%s' "$(bash_payload "$1" "$cps_root")" | /bin/bash "${cps_hooks}/block-rm-prefer-trash.sh" 2>&1 >/dev/null ) )" || CPS_RC="$?"
 }
 cps_skew() { # $1 = arm label  $2 = sed program for the canonicalizer copy  $3 = what the copy lacks
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   /usr/bin/sed -e "$2" "${HOOK_DIR}/lib/command-position.awk" > "${cps_hooks}/lib/command-position.awk"
   local live=0
   if ! /usr/bin/cmp -s "${HOOK_DIR}/lib/command-position.awk" "${cps_hooks}/lib/command-position.awk"; then live=1; fi
@@ -618,6 +630,7 @@ neu_run() { # $1 = canonicalizer copy  $2 = command -> NEU_RC and NEU_ERR
       /usr/bin/printf '%s' "$(bash_payload "$2" "$neu_root")" | /bin/bash "${neu_hooks}/block-rm-prefer-trash.sh" 2>&1 >/dev/null ) )" || NEU_RC="$?"
 }
 neu_case() { # $1 = arm label  $2 = command
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local ev_same=no dv_diff=no rc_ship err_ship
   if [ "$(neu_view "$neu_ship" exit "$2")" = "$(neu_view "$neu_noe" exit "$2")" ]; then ev_same=yes; fi
   if [ "$(neu_view "$neu_ship" default "$2")" != "$(neu_view "$neu_noe" default "$2")" ]; then dv_diff=yes; fi
@@ -993,6 +1006,7 @@ test_case "EXT-CONT-EOF5: an inside Trash operand and a descriptor duplication l
 # each sentinel, refused through the hook, is allowed through its copy.
 seg_dir="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/rmt-seg.XXXXXX" 2>/dev/null)" || seg_dir=""
 seg_armed() { # $1 = arm label  $2 = copy  $3 = command -> refused through the copy
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rc=0 err
   if ! ra_live "$2"; then
     /usr/bin/printf 'FAIL: %s the copy is not live (it does not differ from the hook by exactly its one marked line, or does not parse)\n' "$1"
@@ -1064,6 +1078,7 @@ else
   # DEC: through the copy without the three per-form readings (shown live: exactly three lines differ,
   # and it parses), each continued arm is refused by the continuation rule alone.
   cont_decides() { # $1 = arm label  $2 = command (fixture home and working directory)
+    if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
     local rc=0 err n
     n="$(/usr/bin/diff "$HOOK" "${seg_dir}/block-rm-prefer-trash-noperform.sh" 2>/dev/null | /usr/bin/grep -c '^[<>]' || true)"
     if [ "$n" != 6 ] || ! /bin/bash -n "${seg_dir}/block-rm-prefer-trash-noperform.sh" 2>/dev/null; then
@@ -1338,6 +1353,7 @@ test_case "Read tool early exit" \
 # nonexistent path. A security control that cannot parse its input must DENY
 # (exit 2), never allow (GHSA-9cjm-v22x-4x33).
 dep_gate_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1"; local payload="$2"; local expected_exit="$3"; local expected_pattern="$4"
   local sbx; sbx="$(/usr/bin/mktemp -d)"
   /bin/mkdir -p "${sbx}/lib"
@@ -1411,6 +1427,7 @@ mem_run() {
 # mem_report <name> <exit> [pattern] — test_case's assertion and PASS/FAIL reporting, read
 #   from the stderr file the last mem_run wrote.
 mem_report() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local ok=1
   [ "$MEM_EXIT" != "$2" ] && ok=0
   if [ -n "${3:-}" ] && ! /usr/bin/grep -qE "$3" "$MEM_ERR_FILE"; then ok=0; fi
@@ -1425,6 +1442,7 @@ mem_report() {
 # mem_case <name> <sandbox> <command> <exit> [pattern] [cwd] [hook-cwd] — one payload under one
 #   sandbox HOME; [cwd] is the payload's working directory, [hook-cwd] the hook process's
 mem_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local cwd="${6:-${MEM_ROOT}/$2/Claude/.claude/worktrees/planning}"
   mem_run "$HOOK" "${MEM_ROOT}/$2" "" "$(bash_payload "$3" "$cwd")" "${7:-}"
   mem_report "$1" "$4" "${5:-}"
@@ -1452,6 +1470,7 @@ mem_drop_copy() {
 #   sandbox copy whose pinned python3 is rewritten to the given path. FAILs if the copy does
 #   not carry exactly that path (anti-vacuous).
 mem_normalizer_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local sbx
   sbx="$(mem_hook_copy)" || sbx=""
   if [ -z "$sbx" ]; then
@@ -1839,6 +1858,7 @@ norm_run() { # $1 = hook  $2 = command  $3 = payload cwd  [$4 = workspace root; 
   fi
 }
 norm_case() { # $1 = name  $2 = hook  $3 = command  $4 = payload cwd  $5 = exit  [$6 = pattern]  [$7 = root]
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local ok=1
   norm_run "$2" "$3" "$4" "${7:-}"
   [ "$NORM_EXIT" != "$5" ] && ok=0
@@ -1947,6 +1967,7 @@ else
   fi
   case "${NB##*/}" in rmt-norm.*) /bin/rm -rf "$NB" ;; esac
 fi
+fi  # the correctness work from the EXT-RA pairs to NORM
 
 # ----- AC-CPH-T* (#8314, DT pass 7): the hook clears the canonicalizer's long shapes inside the budget -----
 #
@@ -2000,6 +2021,7 @@ trsc_timed() {
   TRSC_EXIT=0; wait "$pid" || TRSC_EXIT=$?
   TRSC_DS="$n"
 }
+tas_family_begin AC-CPH-T
 if [ -z "$TRSC_BASE" ]; then
   /usr/bin/printf 'FAIL: AC-CPH-T the timed arms could not create a sandbox, so they did not run\n'; FAIL=$((FAIL + 1))
 else
@@ -2021,6 +2043,7 @@ else
     done
   done
 fi
+tas_family_end
 case "${TRSC_BASE##*/}" in rmt-cph.*) /bin/rm -rf "$TRSC_BASE" ;; esac
 
 # ----- AC-CPV-T* (#8314, DT pass 7; re-based by #8122): one canonicalizer run per command -----
@@ -2064,6 +2087,7 @@ CPV_ONE='COMMAND_CMDPOS="$("$PRINTF" '"'%s'"' "$COMMAND" | /usr/bin/awk -f "$CMD
 CPV_TWO='COMMAND_CMDPOS="$("$PRINTF" '"'%s'"' "$COMMAND" | /usr/bin/awk -f "$CMDPOS_AWK" 2>/dev/null || "$PRINTF" '"'%s'"' "$COMMAND")"
 COMMAND_CMDPOS="$("$PRINTF" '"'%s'"' "$COMMAND" | /usr/bin/awk -f "$CMDPOS_AWK" 2>/dev/null || "$PRINTF" '"'%s'"' "$COMMAND")"
 '
+if ! tas_correctness_off; then  # ONE is a correctness arm
 # ONE — the runs of the canonicalizer on the command, read from the hook's source.
 cpv_runs="$(/usr/bin/awk '/^[ \t]*#/ { next } index($0, "-f \"$CMDPOS_AWK\"") && index($0, "\"$COMMAND\"") { n++; if (index($0, "-v CMDPOS_VIEW=both")) b++; if (index($0, "-v CMDPOS_VIEW=exit")) x++ }
   END { printf "%d %d %d", n, b, x }' "$HOOK")"
@@ -2073,6 +2097,7 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-ONE: the hook runs the canonicalizer once on a command, in the default view" \
     "runs on the command / in the both view / in the exit view: ${cpv_runs} (want 1 0 0)"; FAIL=$((FAIL + 1))
 fi
+fi  # ONE
 if [ -z "$CPV_BASE" ]; then
   /usr/bin/printf 'FAIL: AC-CPV the arms could not create a sandbox, so they did not run\n'; FAIL=$((FAIL + 1))
 else
@@ -2081,6 +2106,7 @@ else
     /bin/cp "${HOOK_DIR}/lib/"*.sh "${CPV_BASE}/${cpv_d}/lib/" 2>/dev/null || true
     /bin/cp "${HOOK_DIR}/lib/command-position.awk" "${CPV_BASE}/${cpv_d}/lib/"
   done
+  if ! tas_correctness_off; then  # the one-run and two-run copies serve EQ, a correctness arm
   /bin/cp "$HOOK" "${CPV_BASE}/one/block-rm-prefer-trash.sh"
   cpv_live=0
   if F="$CPV_ONE" T="$CPV_TWO" LC_ALL=C /usr/bin/awk 'BEGIN { f = ENVIRON["F"]; t = ENVIRON["T"] } { s = s $0 "\n" }
@@ -2090,6 +2116,7 @@ else
      && ! /usr/bin/cmp -s "$HOOK" "${CPV_BASE}/two/block-rm-prefer-trash.sh"; then
     cpv_live=1
   fi
+  fi  # EQ's copies
   # CTL's copy: the same splice with CPV_CTL_RUNS identical runs after the first.
   cpv_ctl_t="$CPV_ONE"; cpv_i=0
   while [ "$cpv_i" -lt "$CPV_CTL_RUNS" ] 2>/dev/null; do cpv_ctl_t="${cpv_ctl_t}${CPV_ONE}"; cpv_i=$((cpv_i + 1)); done
@@ -2101,6 +2128,7 @@ else
      && ! /usr/bin/cmp -s "$HOOK" "${CPV_BASE}/ctl/block-rm-prefer-trash.sh"; then
     cpv_ctl_live=1
   fi
+  if ! tas_correctness_off; then  # EQ is a correctness arm
   # EQ — the same exit code and message through both copies.
   cpv_why=""; cpv_k=0
   while IFS= read -r cpv_c; do
@@ -2147,8 +2175,10 @@ CPV_EOF
     /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-CPV-EQ: the hook's verdicts are the same through one run as through two" \
       "two-run copy live=${cpv_live};${cpv_why}"; FAIL=$((FAIL + 1))
   fi
+  fi  # EQ
   # T1-T16 — the hook inside the budget, by the AC-CPH-T timer above, writing its payload here.
   TRSC_BASE="$CPV_BASE"
+  tas_family_begin AC-CPV-T
   cpv_n=0
   for cpv_shape in word segs; do
     for cpv_kb in 10 20 40 80; do trsc_cmd "$cpv_shape" $(( cpv_kb * 1024 )) "${CPV_BASE}/${cpv_shape}-${cpv_kb}.cmd"; done
@@ -2166,6 +2196,7 @@ CPV_EOF
       done
     done
   done
+  tas_family_end
   # R and CTL — the hook against one run of the canonicalizer's default view, on the 80 KB long word.
   CPV_PY='import json, os, resource, signal, subprocess, sys, threading
 hook, awk, loc, reps, limit, cmdf = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), float(sys.argv[5]), sys.argv[6]
@@ -2246,6 +2277,7 @@ print("-1 -1" if None in h or None in c else "%.6f %.6f" % (min(h), min(c)))'
       if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }'
   }
   cpv_say() { case "$1" in "") /usr/bin/printf 'none' ;; stopped|unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
+  tas_family_begin AC-CPV-R
   cpv_m_arm=""; cpv_m_ctl=""
   for cpv_loc in en_US.UTF-8 C; do
     cpv_tag="U"; [ "$cpv_loc" = C ] && cpv_tag="C"
@@ -2271,10 +2303,13 @@ print("-1 -1" if None in h or None in c else "%.6f %.6f" % (min(h), min(c)))'
   fi
   }
   tas_arm_cpv_ctl
-  /usr/bin/printf 'MEASURED: AC-CPV-R: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpv_say "$cpv_m_arm")" "$(cpv_say "$cpv_m_ctl")"
+  tas_family_end
+  tas_timing_deferred || /usr/bin/printf 'MEASURED: AC-CPV-R: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpv_say "$cpv_m_arm")" "$(cpv_say "$cpv_m_ctl")"
   case "${CPV_BASE##*/}" in rmt-cpv.*) /bin/rm -rf "$CPV_BASE" ;; esac
 fi
 
+# HDATA's arms up to the budget arms are correctness work: phase 1 and a serial run only.
+if ! tas_correctness_off; then
 # ----- HDATA-* (#7644): a quoted here-document body read by a listed receiver is data -----
 #
 # A here-document whose delimiter is quoted ('D', "D", \D) has a body the shell neither expands nor
@@ -2463,6 +2498,7 @@ test_case "HDATA-PY-EVEN: the same program with balanced quoting allows (today a
   "$(bash_payload $'python3 - <<\'PYEOF\'\nimport os\nos.system("""say hi\nrm -rf /tmp/hd-py\n""")\nPYEOF')" 0
 test_case "HDATA-PIN-DEFERRED: cat writes a script a later segment runs (declared D-Deferred)" \
   "$(bash_payload $'cat > /tmp/hd-run.sh <<\'EOF\'\nrm -rf /tmp/hd-dd\nEOF\nbash /tmp/hd-run.sh')" 0
+fi  # HDATA's correctness arms up to the budget arms
 
 # The budget: 20 000 scanned characters outside bodies, and a 4096-character line. hd_pad <n> prints
 # n lines of 3800 characters each (a no-op command), so the scanned text sits under or over the cap.
@@ -2539,6 +2575,7 @@ else
   /usr/bin/printf 'FAIL: %s\n' "HDATA-COST: at the cap the hook costs at most ${HD_COST_BOUND} times the same command with no here-document — $(hd_cost_says "$hd_cost_out")"; FAIL=$((FAIL + 1))
 fi
 }
+tas_family_begin HDATA-COST
 tas_arm_hdata_cost
 # The arm can fail (#9044): the same measurement on a copy of the hook whose here-document
 # pre-pass runs HD_COST_SENS_RUNS extra times before its real run (that copy's one changed line)
@@ -2574,7 +2611,10 @@ else
 fi
 }
 tas_arm_hdata_cost_sens
+tas_family_end
 
+# The git receiver and the MUT arms are correctness work: phase 1 and a serial run only.
+if ! tas_correctness_off; then
 # The git receiver (#7644 Q5). While the whole-line git exit (M-TRASH-GITEXEMPT) exists it allows
 # every git-headed line, so these arms run through a copy of the hook whose exit line can never
 # fire, shown live first (one line from the hook, and it parses). Once that exit is gone the arms
@@ -2679,6 +2719,7 @@ else
   ra_pair "HDATA-MUT-QUOTED-B:" "${hd_dir}/block-rm-prefer-trash-quoted.sh" "$HD_AC3_B"
   case "${hd_dir##*/}" in rmt-hd.*) /bin/rm -rf "$hd_dir" ;; esac
 fi
+fi  # the git receiver and the MUT arms
 
 # Summary
 echo ""
