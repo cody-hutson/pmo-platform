@@ -241,6 +241,13 @@ tas_correctness_off() {
   [ "${PMO_HOOK_PHASE:-}" = timing ]
 }
 
+# tas_timing_deferred — 0 in phase 1 (PMO_HOOK_PHASE=correctness), where no timing arm runs, so a
+# suite leaves out the report it prints on its timing arms (a MEASURED line) and phase 2 prints
+# it; 1 otherwise. A suite that cannot source this file defines it to return 1.
+tas_timing_deferred() {
+  [ "${PMO_HOOK_PHASE:-}" = correctness ]
+}
+
 # tas_family_begin <family> / tas_family_end — bracket one timing family; the end prints the
 # family's elapsed line (FAMILY TIMES). Families do not nest: a begin ends no earlier family.
 tas_family_begin() {

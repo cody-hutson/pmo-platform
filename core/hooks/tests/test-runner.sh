@@ -15,7 +15,8 @@
 #            path or a tally. Lanes are balanced by the weight table below, longest first.
 #   phase 2  after every lane has finished, each suite that deferred a timing arm runs again,
 #            one at a time and alone, in this layout, with only its timing arms live: the tail
-#            runs uncontended, and every suite's correctness helpers return before their work.
+#            runs uncontended, and every suite's correctness work, helpers and inline arms
+#            alike, is left out.
 # Every suite's output is then reported in the serial order, one block per suite, phase 1's
 # lines before phase 2's, under one `----- running:` marker and one combined summary line, so
 # a lanes run reads like a serial run to every tool that parses it.
