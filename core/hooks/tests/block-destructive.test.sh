@@ -10,6 +10,9 @@ set -u
 # it reports skipped is not run; when the file cannot be sourced every arm runs.
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+# The phase seam: in the runner's timing tail tas_correctness_off holds and the correctness work
+# below is left out, since phase 1 graded it; the timed families and their setup run as always.
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
 
 HOOK="$(cd "$(dirname "$0")/.." && pwd -P)/block-destructive.sh"
 if [ ! -x "$HOOK" ]; then
@@ -26,6 +29,7 @@ FAIL=0
 #   $3 = expected exit code (0 = allow, 2 = block)
 #   $4 = (optional) regex pattern that must appear in stderr
 test_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1"
   local payload="$2"
   local expected_exit="$3"
@@ -68,6 +72,8 @@ echo "================================"
 echo "block-destructive.sh tests (NEW-A)"
 echo "================================"
 
+# From AC-001 to the walk-payload corpus, correctness work: phase 1 and a serial run only.
+if ! tas_correctness_off; then
 # --- AC-001: git push --force origin main → block ---
 test_case "AC-001: git push --force origin main blocks" \
   "$(bash_payload 'git push --force origin main')" \
@@ -770,6 +776,7 @@ test_case "AC-D020-NEAR-10: declare of another variable allows" \
 # assignment the walk skips and never the one at offset 1; the exit view, which the deletion
 # hook's allow-on-match exits read, marks no assignment.
 d020_canon() { # $1 = arm label  $2 = input  $3 = expected output  $4 = view (default | exit)
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local got
   if [ "$4" = exit ]; then
     got="$(/usr/bin/awk -v CMDPOS_VIEW=exit -f "${HOOK%/*}/lib/command-position.awk" <<<"$2" 2>/dev/null)"
@@ -1485,6 +1492,7 @@ b022_decide() { # $1 arm key  $2 rc  $3 drain delta -> prints deny|allow
 B022_RC=""
 B022_DRAIN_DELTA=0
 b022_case() { # $1 name  $2 payload  $3 expected_exit
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rc=0 before after
   before="$(b022_drain_rows)"
   /usr/bin/printf '%s' "$2" | /bin/bash "$HOOK" >/dev/null 2>&1 || rc="$?"
@@ -1978,6 +1986,7 @@ echo "---"
 # drain grew by exactly one row, that the row carries that phase and the
 # expected cause class, and -- at `warn` only -- that the operator saw a notice.
 exec_warn_case() { # $1 name  $2 command  $3 expected cause
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rc=0 before after last err tmp_err ok=1 why=""
   before="$(b022_drain_rows)"
   tmp_err="$(/usr/bin/mktemp)"
@@ -2029,6 +2038,7 @@ exec_warn_case() { # $1 name  $2 command  $3 expected cause
 # satisfy exit 0 while making the drain unreadable, which is the failure that
 # turns a graduation reading into noise.
 exec_notflag_case() { # $1 name  $2 command
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rc=0 before after ok=1 why=""
   before="$(b022_drain_rows)"
   /usr/bin/printf '%s' "$(bash_payload "$2")" | /bin/bash "$HOOK" >/dev/null 2>&1 || rc="$?"
@@ -2979,6 +2989,7 @@ f2_run() {
 
 # $1 = arm name  $2 = command  $3 = expected exit  $4 = (optional) stderr pattern
 f2_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" cmd="$2" want="$3" pat="${4:-}"
   f2_run block-destructive.sh "$cmd"
   local ok=1
@@ -4257,6 +4268,7 @@ DEP_LIB_SRC="$(cd "$(dirname "$0")/.." && pwd -P)/lib/dep-resolve.sh"
   "$DEP_LIB_SRC" > "$DESTRUCTIVE_SANDBOX/lib/dep-resolve.sh"
 
 sandbox_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" hook_path="$2" payload="$3" expected_exit="$4" expected_pattern="${5:-}"
   local tmp_stderr actual_exit=0 actual_stderr ok=1
   tmp_stderr="$(/usr/bin/mktemp)"
@@ -4790,12 +4802,14 @@ END {
 # AGREE. A mutant that cmp finds byte-identical to its source FAILs as INERT (the T7497-FM2c
 # rule) rather than testing the shipped surface by accident.
 t8019_par_report() {   # $1 id  $2 description  $3 expected verdict prefix  $4 verdict
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   case "$4" in
     "$3"*) /usr/bin/printf 'PASS: %s %s (%s)\n' "$1" "$2" "$4"; PASS=$((PASS + 1)) ;;
     *) /usr/bin/printf 'FAIL: %s %s\n  expected=%s actual=%s\n' "$1" "$2" "$3" "$4"; FAIL=$((FAIL + 1)) ;;
   esac
 }
 t8019_par_mutant() {   # $1 id  $2 description  $3 source  $4 mutant  $5 which (std|hook)  $6 expected
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   if /usr/bin/cmp -s "$3" "$4"; then
     /usr/bin/printf 'FAIL: %s %s\n  the mutation is INERT (the copy is byte-identical to its source)\n' "$1" "$2"
     FAIL=$((FAIL + 1))
@@ -5623,6 +5637,7 @@ fi
 # a merged conjunct, because a sed that matched nothing would otherwise let the control pass for
 # the wrong reason, which is the trap NOEXEC-ORD-02a exists to name.
 noexec_doc_control() {   # $1 = arm id  $2 = expected code  $3 = sed script
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local noexec_doc_mut noexec_doc_got
   noexec_doc_mut="$(/usr/bin/mktemp)"
   /usr/bin/sed "$3" "$NOEXEC_DOC_FRAG" > "$noexec_doc_mut"
@@ -6648,6 +6663,7 @@ PASS=$((PASS + 1))
 # A would-fire case on the INTERPRETER arm. Same shape as exec_warn_case, with the
 # `arm` field asserted so a row written by the other router cannot satisfy it.
 nsi_warn_case() { # $1 name  $2 command  $3 expected cause
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rc=0 before after last err tmp_err ok=1 why=""
   before="$(b022_drain_rows)"
   tmp_err="$(/usr/bin/mktemp)"
@@ -6697,6 +6713,7 @@ nsi_warn_case() { # $1 name  $2 command  $3 expected cause
 # 2 alone would not distinguish the two — a router at `enforce` also exits 2 — so
 # the zero drain delta is the half that proves the routing.
 nsi_block_norow_case() { # $1 name  $2 command
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rc=0 before after err tmp_err ok=1 why=""
   before="$(b022_drain_rows)"
   tmp_err="$(/usr/bin/mktemp)"
@@ -7086,6 +7103,7 @@ rollout_doc_phased_present() {   # $1 = document -> count (0..4) of EXEC/INTERP 
 }
 
 rollout_doc_agree_arm() {   # $1 = arm id  $2 = label  $3 = document
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rd_r rd_scanned rd_mis
   rd_r="$(rollout_doc_scan "$3")"
   if [ "$rd_r" = "MISSING" ]; then
@@ -7103,6 +7121,7 @@ rollout_doc_agree_arm() {   # $1 = arm id  $2 = label  $3 = document
 }
 
 rollout_doc_present_arm() {   # $1 = arm id  $2 = label  $3 = document
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rd_c; rd_c="$(rollout_doc_phased_present "$3")"
   if [ "$rd_c" -eq 4 ]; then
     /usr/bin/printf 'PASS: %s %s states all four phase-gated constants (EXEC/INTERP PHASE and ARMED) in the tied form\n' "$1" "$2"
@@ -7122,6 +7141,7 @@ rollout_doc_present_arm "ROLLOUT-DOC-04" "generated index"  "$NOEXEC_DOC_INDEX"
 # read proves nothing. Each mutates the SHIPPED source and asserts the mutant is LIVE
 # (differs) AND that the scan then reports a mismatch.
 rollout_doc_control() {   # $1 = arm id  $2 = description  $3 = sed script OR "append:<text>"
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local rd_mut rd_r rd_mis
   rd_mut="$(/usr/bin/mktemp)"
   case "$3" in
@@ -7247,6 +7267,7 @@ fi
 echo ""
 echo "BLOCK-022 walk-payload corpus (WALKCORPUS-*)"
 echo "---"
+fi  # the correctness work from AC-001 to the walk-payload corpus
 
 WC_REL="core/hooks/tests/fixtures/walk-payload-corpus.txt"
 WC_FILE=""
@@ -7280,6 +7301,7 @@ if [ -n "$WC_FILE" ]; then
 fi
 wc_n=${#WC_ID[@]}
 
+if ! tas_correctness_off; then  # WALKCORPUS-00 and -ROWS, and the hermetic runtime's root: correctness work
 # WALKCORPUS-00 — resolution and identity. The digest is the SHA-256 of the committed
 # file, printed here so every run's output carries the identity of the corpus it graded,
 # recomputable from the file itself (README.md beside the corpus).
@@ -7346,7 +7368,9 @@ WC_HOOKS="${WC_ROOT}/.claude/hooks"
 /bin/mkdir -p "${WC_HOOKS}/lib"
 /bin/cp "${HOOK%/*}/lib/"*.sh  "${WC_HOOKS}/lib/" 2>/dev/null || true
 /bin/cp "${HOOK%/*}/lib/"*.awk "${WC_HOOKS}/lib/" 2>/dev/null || true
+fi  # WALKCORPUS-00, -ROWS and the hermetic root
 WC_D="/tmp/pmo-walk-corpus"
+if ! tas_correctness_off; then  # the hermetic runtime's allowlist, copies and drain: correctness work
 # The interpreter-named path is listed for row AS26 (#8548, D-2); no other row names it.
 /usr/bin/printf '%s\n' "${WC_D}/ok.sh" "${WC_D}/ok.py" "${WC_D}/li sted/ok.sh" "${WC_D}/bin/bash" > "${WC_ROOT}/.claude/script-execution-allowlist.txt"
 /usr/bin/printf 'enforce' > "${WC_HOOKS}/.mode"
@@ -7357,6 +7381,7 @@ WC_D="/tmp/pmo-walk-corpus"
   "$HOOK" > "${WC_HOOKS}/block-destructive-mut.sh"
 /bin/chmod +x "${WC_HOOKS}/block-destructive.sh" "${WC_HOOKS}/block-destructive-mut.sh"
 WC_DRAIN="${WC_HOOKS}/destructive-warn-log.jsonl"
+fi  # the hermetic runtime
 WC_LONGX="$(/usr/bin/printf '%*s' 4100 '' | /usr/bin/tr ' ' 'x')"
 WC_LONGN="$(/usr/bin/printf '%*s' 4100 '' | /usr/bin/tr ' ' 'n')"
 WC_SHORTX="$(/usr/bin/printf '%*s' 4000 '' | /usr/bin/tr ' ' 'x')"
@@ -7388,6 +7413,7 @@ wc_expand() { # $1 = command template -> WC_CMDX
   WC_CMDX="$c"
 }
 
+if ! tas_correctness_off; then  # the corpus arms: correctness work
 WC_V=""
 wc_run() { # $1 = hook file in the hermetic hooks dir  $2 = command -> WC_V
   local rc=0 before after
@@ -7574,7 +7600,9 @@ fi
   "$wc_n" "${wc_digest:-unresolved}" "${WC_RUNG:-no rung}" "$wc_open" "$wc_det_fires"
 
 /bin/rm -rf "$WC_ROOT"
+fi  # the corpus arms
 
+if ! tas_correctness_off; then  # from the parse-only arms to wc_row_cmd: correctness work
 echo ""
 echo "BLOCK-022 parse-only: where the option run ends (NOEXEC-TERM-* / STDIN-*)"
 echo "---"
@@ -8448,6 +8476,7 @@ wrap_run() { # $1 = hook file in the hermetic hooks dir  $2 = command
 # copy WRAP_MUTANT names (a|B|W), or - to skip that limb  $5 (optional) for a wanted B, a
 # pattern the hook's refusal must carry; for a wanted W, the arm its would-fire row must name.
 wrap_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" cmd="$2" want="$3" wantm="$4" detail="${5:-}" got gotm="-" ok=1 why=""
   WRAP_ARMCMD="$cmd"
   WRAP_ARMWANT="$want"
@@ -9053,6 +9082,7 @@ for wrap_pm in pscan pallow pnox ptrunc pextless pparse pstdin pxoff pxall pnosp
 done
 
 wrap_mut_live() { # $1 label  $2 mutant file  $3 lines it removes  $4 lines it adds
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local tmp counts
   tmp="$(/usr/bin/mktemp)"
   /usr/bin/diff "${WRAP_HOOKS}/block-destructive.sh" "${WRAP_HOOKS}/$2" > "$tmp" 2>/dev/null
@@ -9084,6 +9114,7 @@ wrap_mut_live "WRAPPAIR-M-splitcmd: the always-a-command split-scan mutant (Stag
 # pairing that expects the verdict the arm itself asserts fails on its own: it could not show
 # the arm failing.
 wrap_pair() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" mut="$2" want="$3"
   if [ "$want" = "$WRAP_ARMWANT" ]; then
     /usr/bin/printf 'FAIL: %s expects the verdict the arm itself asserts (%s), so it cannot show the arm failing\n' "$name" "$want"
@@ -9553,6 +9584,7 @@ qdash_run() { # $1 = hook file in the hermetic hooks dir  $2 = command
 # from the reverse mutant (a|B|W)  $5 (optional) for a wanted B, a pattern the hook's refusal
 # must carry; for a wanted W, the arm its would-fire row must name.
 qdash_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" cmd="$2" want="$3" wantm="$4" detail="${5:-}" got gotm ok=1 why=""
   qdash_run block-destructive.sh "$cmd"
   got="$QDASH_V"
@@ -9578,6 +9610,7 @@ qdash_arm() {
 # A mutant arm. $1 label  $2 mutant file  $3 command  $4 verdict wanted from the mutant
 # $5 (optional) for a wanted B, a pattern the mutant's refusal must carry.
 qdash_mut_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" mut="$2" cmd="$3" want="$4" detail="${5:-}" ok=1 why=""
   qdash_run "$mut" "$cmd"
   if [ "$QDASH_V" != "$want" ]; then ok=0; why="mutant=${QDASH_V}"; fi
@@ -9596,6 +9629,7 @@ qdash_mut_arm() {
 
 # A mutant's shape arm. $1 label  $2 mutant file  $3 the shape it must have
 qdash_shape_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local got
   got="$(qdash_diff_shape "$2")"
   if [ "$got" = "$3" ]; then
@@ -9891,6 +9925,7 @@ encl_row_has() { # $1 = arm value
 # one. A wanted B must carry BLOCK-DESTRUCTIVE-022. The reverse copy never writes the position
 # key, so a reverse W (a first-view row) is not mistaken for the view's.
 encl_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" cmd="$2" want="$3" wantf="$4" wantr="$5" arm="${6:-}" got gotf gotr ok=1 why=""
   encl_run block-destructive.sh "$cmd"
   got="$ENCL_V"
@@ -9923,6 +9958,7 @@ encl_arm() {
 # A mutant arm. $1 label  $2 copy file  $3 command  $4 verdict wanted from that copy
 # $5 (optional) for a wanted B, a pattern the refusal must carry.
 encl_mut_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" mut="$2" cmd="$3" want="$4" detail="${5:-}" ok=1 why=""
   encl_run "$mut" "$cmd"
   if [ "$ENCL_V" != "$want" ]; then ok=0; why="copy=${ENCL_V}"; fi
@@ -9942,6 +9978,7 @@ encl_mut_arm() {
 # A copy's shape arm: it differs from the hook by the lines named, and it parses. A copy whose
 # sed matched nothing is a byte copy of the hook, and the arms that read it would be inert.
 encl_shape_arm() { # $1 label  $2 copy file  $3 the shape it must have
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local got parse=0
   got="$(encl_diff_shape "$2")"
   /bin/bash -n "${ENCL_HOOKS}/$2" 2>/dev/null || parse=1
@@ -10197,6 +10234,7 @@ encl_mut_arm "AC-ENCL-RESIDUAL-budget-bytes-pair: within the shipped budget the 
 # top-level verdict's; the shipped copy records; the reverse mutant allows, which fails the
 # equivalence.
 encl_eq_arm() { # $1 label  $2 enclosure form  $3 top-level form
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" encl="$2" top="$3" vf vt vs vr ok=1
   encl_run block-destructive-forced.sh "$encl"; vf="$ENCL_V"
   encl_run block-destructive.sh "$top"; vt="$ENCL_V"
@@ -10314,6 +10352,7 @@ encl_mut_arm "AC-ENCL-TEXEC6-pair: with the first view's carrier suppression off
 # recorded at an enclosure one; each control stays refused; each near miss stays allowed; and each
 # declared precision cost — nothing runs, and the hook refuses once it stops vouching for the
 # command — is refused.
+fi  # the correctness work up to wc_row_cmd
 wc_row_cmd() { # $1 = row id -> WC_CMDX, the row's command with its placeholders expanded; 1 when absent
   local i=0
   WC_CMDX=""
@@ -10323,8 +10362,10 @@ wc_row_cmd() { # $1 = row id -> WC_CMDX, the row's command with its placeholders
   done
   return 1
 }
+if ! tas_correctness_off; then  # from the QSCAN arms to the enclosure root's removal: correctness work
 # qscan_arm <label> <row id> <shipped> <forced> <reverse> [<arm>] — encl_arm on that row's command.
 qscan_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   if ! wc_row_cmd "$2"; then
     /usr/bin/printf 'FAIL: %s\n  row %s is not a block-destructive row of the corpus\n' "$1" "$2"
     FAIL=$((FAIL + 1))
@@ -10421,6 +10462,7 @@ for qs_c in qmcmt qmnest qmhd qdollar qmfb qmall; do
 done
 # qscan_mut <label> <copy> <row id> <verdict>
 qscan_mut() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   if ! wc_row_cmd "$3"; then
     /usr/bin/printf 'FAIL: %s\n  row %s is not a block-destructive row of the corpus\n' "$1" "$3"
     FAIL=$((FAIL + 1))
@@ -10516,6 +10558,7 @@ xt_count() { # counts ENCL_ROWS rows whose path begins with a backtick -> XT_TIC
 # The last, where an arm's label claims it: the call added exactly <rows> rows, one of which carries
 # <arm> at the enclosure position.
 xt_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" copy="$2" cmd="$3" want="$4" tick="$5" pat="${6:-}" rows="${7:-}" ok=1 why=""
   encl_run "$copy" "$cmd"
   xt_count
@@ -10737,6 +10780,7 @@ hd_read() { # $1 = lib, $2 = receiver text -> prints script_hdrecv_closer
   /bin/bash -c '. "$1"; script_hd_recv_text "$2"; printf "%s" "$script_hdrecv_closer"' _ "$1" "$2" 2>/dev/null
 }
 hd_read_arm() { # <label> <lib> <text> <want>
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local got; got="$(hd_read "$2" "$3")"
   if [ "$got" = "$4" ]; then /usr/bin/printf 'PASS: %s\n' "$1"; PASS=$((PASS + 1))
   else /usr/bin/printf 'FAIL: %s\n  closer=%s (wanted %s)\n' "$1" "${got:-none}" "$4"; FAIL=$((FAIL + 1)); fi
@@ -10821,6 +10865,7 @@ qscan_arm "HD-RECV-MF-cat-rebind-paren: a function definition of cat spelled wit
 qscan_mut "HD-RECV-MF-cat-rebind-paren-pair: without the no-consumer test that body is excised" block-destructive-hdnocons.sh HM20 a
 
 /bin/rm -rf "$ENCL_ROOT"
+fi  # the correctness work up to AC-022
 
 # ---- AC-022-X* (#8314, DT pass 3): the -022 separator split is a linear pass ----
 #
@@ -10852,6 +10897,7 @@ LIN_HOOKS="${LIN_ROOT}/.claude/hooks"
 /usr/bin/printf 'enforce' > "${LIN_HOOKS}/.mode"
 /bin/cp "$HOOK" "${LIN_HOOKS}/block-destructive.sh"
 /usr/bin/sed 's/^readonly SCRIPT_LINEAR_MIN=256$/readonly SCRIPT_LINEAR_MIN=1000000000/' "$HOOK" > "${LIN_HOOKS}/block-destructive-nopass.sh"
+if ! tas_correctness_off; then  # X-FB's copy and X-EQ: correctness work
 /usr/bin/sed '/# linear: segments$/s#/usr/bin/tr#/nonexistent/tr#' "$HOOK" > "${LIN_HOOKS}/block-destructive-notool.sh"
 
 # The dense input, three times over, and its edge endings.
@@ -10904,6 +10950,7 @@ if [ -z "$lin_why" ]; then
 else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-X-EQ: the \`# linear: segments\` pass equals the three substitutions byte for byte" "$lin_why"; FAIL=$((FAIL + 1))
 fi
+fi  # X-EQ
 
 # lin_fill <bytes> <head> <unit> <tail> — the head, as many units as fit, then the tail.
 lin_fill() {
@@ -10947,6 +10994,7 @@ lin_timed() {
   LIN_EXIT=0; wait "$pid" || LIN_EXIT=$?
   LIN_DS="$n"
 }
+tas_family_begin AC-022-X
 for lin_shape in dollar separator quoted redirection; do
   for lin_kb in 10 20 40; do lin_cmd "$lin_shape" $(( lin_kb * 1024 )) "${LIN_ROOT}/${lin_shape}-${lin_kb}.cmd"; done
 done
@@ -10977,6 +11025,8 @@ else
 fi
 }
 tas_arm_022_x_ctl
+tas_family_end
+if ! tas_correctness_off; then  # X-FB is a correctness arm
 # X-FB: the pass's tr repointed to a path that does not exist, so the pass fails and leaves the
 # split to the substitutions. A long separator-dense command ending in an unlisted script run by an
 # interpreter (refused), and the same ending in an echo (allowed).
@@ -10999,6 +11049,7 @@ if [ -z "$lin_why" ]; then
 else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-X-FB: with the pass's tr missing, the verdicts equal the shipped hook's" "$lin_why"; FAIL=$((FAIL + 1))
 fi
+fi  # X-FB
 
 # ---- AC-022-Z* (#8320, Stage 7 iteration): the joined logical lines take the linear pass too ----
 #
@@ -11015,7 +11066,10 @@ fi
 # edge endings, beside the X near miss. Z-FB repoints the block's tr and reads the shipped verdicts
 # on a long continued command that ends in an interpreter and its operand on two physical lines
 # (refused) and on its echo twin (allowed).
+if ! tas_correctness_off; then  # Z-FB's copy: correctness work
 /usr/bin/sed '/# linear: cont$/s#/usr/bin/tr#/nonexistent/tr#' "$HOOK" > "${LIN_HOOKS}/block-destructive-notool-cont.sh"
+fi  # Z-FB's copy
+tas_family_begin AC-022-Z
 lin_z_unit='echo a;echo b|cat&echo c \'$'\n'
 for lin_kb in 10 20 40; do lin_fill $(( lin_kb * 1024 )) 'echo gh;' "$lin_z_unit" 'gh api repos/o/r' > "${LIN_ROOT}/continued-${lin_kb}.cmd"; done
 lin_n=0
@@ -11043,6 +11097,8 @@ else
 fi
 }
 tas_arm_022_z_ctl
+tas_family_end
+if ! tas_correctness_off; then  # Z-EQ and Z-FB are correctness arms
 # lin_zeval <locale> <bound> <block> <input> <out> — the marked block in a fresh /bin/bash, on _j.
 lin_zeval() {
   LC_ALL="$1" /bin/bash -c 'set -euo pipefail; SCRIPT_LINEAR_MIN="$1"; _jl=""
@@ -11103,6 +11159,7 @@ if [ -z "$lin_why" ]; then
 else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-Z-FB: with the cont pass's tr missing, the verdicts equal the shipped hook's" "$lin_why"; FAIL=$((FAIL + 1))
 fi
+fi  # Z-EQ and Z-FB
 
 # ---- AC-022-Y* (#8314, DT pass 4): the -022 quote scan is linear ----
 #
@@ -11124,6 +11181,7 @@ fi
 # of X-CTL is stopped at the budget on a long comment line in UTF-8. Y-FB holds the fallback: a copy
 # whose pass has no awk reads the shipped hook's verdicts on a long quoted argument — suppressed
 # behind a carrier, refused behind another command — and raises no hook error.
+if ! tas_correctness_off; then  # Y-FB's copy, and Y-EQ with its cases and lifts: correctness work
 /usr/bin/sed '/# linear: qadvance$/s#/usr/bin/awk#/nonexistent/awk#' "$HOOK" > "${LIN_HOOKS}/block-destructive-noawk.sh"
 LIN_Y="${LIN_ROOT}/y"
 /bin/mkdir -p "${LIN_Y}/in"
@@ -11205,6 +11263,8 @@ if [ -z "$lin_why" ]; then
 else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-Y-EQ: the \`# linear: qadvance\` pass carries the loop's state, taint, work count and bail" "$lin_why"; FAIL=$((FAIL + 1))
 fi
+fi  # Y-EQ
+tas_family_begin AC-022-Y
 for lin_kb in 10 20 40; do
   lin_fill $(( lin_kb * 1024 )) "echo gh # it's \"x\" " "don't \"stop\" " $'\n' > "${LIN_ROOT}/comment-${lin_kb}.cmd"
 done
@@ -11233,6 +11293,8 @@ else
 fi
 }
 tas_arm_022_y_ctl
+tas_family_end
+if ! tas_correctness_off; then  # Y-FB is a correctness arm
 # Y-FB: the pass's awk repointed to a path that does not exist, so the pass fails and the loop scans.
 # A long single-quoted argument holding an interpreter run: behind gh, a carrier, the run is a quoted
 # fragment and is suppressed (allowed); behind cat it is adjudicated and refused.
@@ -11255,6 +11317,7 @@ if [ -z "$lin_why" ]; then
 else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-Y-FB: with the pass's awk missing, the verdicts equal the shipped hook's" "$lin_why"; FAIL=$((FAIL + 1))
 fi
+fi  # Y-FB
 
 # ---- QSCAN-LIN-* (#8317): the trust boundary of the carried quote state is one linear pass ----
 # The program reads every byte of a command the prefilter admits and that it vouches for, so its
@@ -11263,6 +11326,7 @@ fi
 # interpreter), repeated one per line to 10, 20 and 40 KB, and run in both locales: each must clear
 # the hook inside the budget and be allowed. A latched command's cost is the one a declined
 # here-document body already pays — every line through the segment loop — which X1 to X24 time.
+tas_family_begin QSCAN-LIN
 lin_why=""
 if wc_row_cmd EN50; then
   lin_q_unit="${WC_CMDX}"$'\n'
@@ -11288,6 +11352,7 @@ for lin_loc in en_US.UTF-8 C; do
     fi
   done
 done
+tas_family_end
 
 # ---- AC-CPH-D* (#8314, DT pass 7): the hook clears the canonicalizer's long shapes inside the budget ----
 #
@@ -11313,6 +11378,7 @@ lin_cph_cmd() { # <shape> <bytes> <file> — the head, as many units as fit, the
     m = n - length(h) - length(t); r = u; while (length(r) < m) r = r r
     printf "%s", h substr(r, 1, m) t }' > "$3"
 }
+tas_family_begin AC-CPH-D
 lin_n=0
 for lin_cell in word:10:en_US.UTF-8 word:20:en_US.UTF-8 word:40:en_US.UTF-8 word:10:C word:20:C word:40:C \
                 cluster:10:en_US.UTF-8 cluster:10:C cluster:20:C split:10:en_US.UTF-8 split:10:C split:20:C \
@@ -11329,8 +11395,10 @@ for lin_cell in word:10:en_US.UTF-8 word:20:en_US.UTF-8 word:40:en_US.UTF-8 word
       "\"stopped\" is the watchdog ending the run at the budget; exit=${LIN_EXIT} (want 0)"; FAIL=$((FAIL + 1))
   fi
 done
+tas_family_end
 /bin/rm -rf "$LIN_ROOT"
 
+if ! tas_correctness_off; then  # from OPND to LATCH-CAUSE: correctness work
 # ---- OPND-* (#8318): an operand is read as the word the shell passes, in every operand slot ----
 #
 # SUBJECT. The operand sites asked two views of a token, the filename normalizer's reading and the
@@ -11392,6 +11460,7 @@ opnd_run() { # $1 = copy in the hermetic hooks dir  $2 = command
 # opnd_arm <label> <row id> <verdict wanted> — the shipped copy on that row's command. A wanted B
 # must name BLOCK-DESTRUCTIVE-022.
 opnd_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   if ! wc_row_cmd "$2"; then
     /usr/bin/printf 'FAIL: %s\n  row %s is not a block-destructive row of the corpus\n' "$1" "$2"
     FAIL=$((FAIL + 1))
@@ -11467,6 +11536,7 @@ opnd_shape() { # $1 = mutant file in the hermetic hooks dir
     | /usr/bin/awk 'index($0, "<") == 1 { r++ } index($0, ">") == 1 { a++ } END { printf "%d/%d", r, a }'
 }
 opnd_shape_arm() { # $1 label  $2 mutant file  $3 the shape it must have
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local got
   got="$(opnd_shape "$2")"
   if [ "$got" = "$3" ] && /bin/bash -n "${OPND_HOOKS}/$2" 2>/dev/null; then
@@ -11478,6 +11548,7 @@ opnd_shape_arm() { # $1 label  $2 mutant file  $3 the shape it must have
   fi
 }
 opnd_mut_arm() { # $1 label  $2 mutant file  $3 row id  $4 verdict wanted from the mutant
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   if ! wc_row_cmd "$3"; then
     /usr/bin/printf 'FAIL: %s\n  row %s is not a block-destructive row of the corpus\n' "$1" "$3"
     FAIL=$((FAIL + 1))
@@ -11718,6 +11789,7 @@ aq_run() { # $1 = copy in the hermetic hooks dir  $2 = command
 # B must name BLOCK-DESTRUCTIVE-022. A third limb that expects the arm's own verdict fails: it
 # could not show the arm failing.
 aq_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" row="$2" want="$3" wantm="$4" pmut="${5:-}" pwant="${6:-}" got gotm gotp="" herr ok=1 why=""
   if ! wc_row_cmd "$row"; then
     /usr/bin/printf 'FAIL: %s\n  row %s is not a block-destructive row of the corpus\n' "$name" "$row"
@@ -11751,6 +11823,7 @@ aq_arm() {
 
 # aq_mut_arm <label> <copy> <row id> <verdict> — one copy alone on that row's command.
 aq_mut_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   if ! wc_row_cmd "$3"; then
     /usr/bin/printf 'FAIL: %s\n  row %s is not a block-destructive row of the corpus\n' "$1" "$3"
     FAIL=$((FAIL + 1))
@@ -11772,6 +11845,7 @@ aq_shape() { # $1 = mutant file in the hermetic hooks dir
     | /usr/bin/awk 'index($0, "<") == 1 { r++ } index($0, ">") == 1 { a++ } END { printf "%d/%d", r, a }'
 }
 aq_shape_arm() { # $1 label  $2 mutant file  $3 the shape it must have
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local got
   got="$(aq_shape "$2")"
   if [ "$got" = "$3" ] && /bin/bash -n "${AQ_HOOKS}/$2" 2>/dev/null; then
@@ -12028,9 +12102,9 @@ as_run() { # $1 = copy (hook, or the suffix of block-destructive-<suffix>.sh)  $
   esac
 }
 
-as_pass() { /usr/bin/printf 'PASS: %s\n' "$1"; PASS=$((PASS + 1)); }
+as_pass() { if tas_correctness_off; then return 0; fi; /usr/bin/printf 'PASS: %s\n' "$1"; PASS=$((PASS + 1)); }
 # A failure's observations ride on its FAIL line, newlines folded, because the runner forwards only that line.
-as_fail() { local o="$2"; o="${o//$'\n'/ | }"; /usr/bin/printf 'FAIL: %s — observed:%s\n' "$1" "$o"; FAIL=$((FAIL + 1)); }
+as_fail() { if tas_correctness_off; then return 0; fi; local o="$2"; o="${o//$'\n'/ | }"; /usr/bin/printf 'FAIL: %s — observed:%s\n' "$1" "$o"; FAIL=$((FAIL + 1)); }
 
 # as_arm <label> <row id> <hook verdict> <pasubst verdict> [<copy> <its verdict>] — the shipped copy
 # and the reverse mutant on that row's command, then the third limb when a copy is named. A wanted
@@ -12332,6 +12406,7 @@ as_rel_arm "ASGN-SUBST-GLOB-cut: a listed word with no closer in its token" "$as
 # BLOCK-DESTRUCTIVE-022, and a limb that expects the arm's own verdict fails, since it could
 # not show the arm failing.
 sv_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" row="$2" want="$3" pmut="${4:-}" pwant="${5:-}" got gotp="" ok=1 why=""
   if ! wc_row_cmd "$row"; then
     /usr/bin/printf 'FAIL: %s\n  row %s is not a block-destructive row of the corpus\n' "$name" "$row"
@@ -12787,6 +12862,7 @@ ls_child() { # $1 = shell  $2 = extra flag or ''  $3 = word -> LS_CLASS unchange
   else LS_CLASS="rewritten"; fi
 }
 ls_limb() { # $1 label  $2 shell  $3 extra flag or ''  $4 1 when the zsh rule applies
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local label="$1" sh="$2" fl="$3" zr="$4" w un=0 rw=0 sp=0 ab=0 bad="" total=0 ctl_ok=1 ctlwhy="" isbash isz m1=0
   while IFS= read -r w; do
     total=$((total + 1))
@@ -12882,6 +12958,7 @@ lc_route() { # -> the features.route of LC_REC, or empty
   if [ -n "$LC_REC" ]; then /usr/bin/jq -r '.features.route // ""' <<<"$LC_REC" 2>/dev/null; fi
 }
 lc_report() { # $1 = label  $2 = observed reasons (empty = pass)
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   if [ -z "$2" ]; then
     /usr/bin/printf 'PASS: %s\n' "$1"; PASS=$((PASS + 1))
   else
@@ -12890,6 +12967,7 @@ lc_report() { # $1 = label  $2 = observed reasons (empty = pass)
 }
 # lc_arm <label> <row id | -> <copy> <exit> <note gate | -> <token named | -> <features.route | -> <subject | any | -> [<command when row is ->]
 lc_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" row="$2" copy="$3" want="$4" gate="$5" tok="$6" route="$7" subj="$8" cmd="${9:-}" why="" got gv gs keys last
   if [ "$row" != "-" ]; then
     if ! wc_row_cmd "$row"; then
@@ -13131,6 +13209,7 @@ lc_own="bash --rcfile \$X.sh ${WC_D}/ok.sh"
 lc_arm "LATCH-CAUSE-ctl-optarg-own: an unreadable option argument carrying a script suffix, refused on its own value before the loop, keeps the six keys and no note" - block-destructive.sh 2 - - - - "$lc_own"
 lc_copy_arm "LATCH-CAUSE-M6: with the live test removed from both readers that refusal is tagged and noted" block-destructive-m6.sh 2/2 - tagged:opaque-arg "$lc_own"
 /bin/rm -rf "$LC_ROOT"
+fi  # the correctness work from OPND to LATCH-CAUSE
 
 # --- #8327: the rule's work ceiling (CEIL-*) ---
 # A command hook that outlasts the runtime's timeout does not block, so the rule bounds its own
@@ -13247,6 +13326,7 @@ ce_shape() {
   esac > "$3"
 }
 
+if ! tas_correctness_off; then  # CEIL-VALUE to CEIL-LIN-EQ: correctness work
 # CEIL-VALUE — the three constants, each one exact readonly line, and their margins.
 ce_why=""
 ce_sec="$(/usr/bin/sed -n 's/^readonly SCRIPT_CEIL_SECONDS=\([0-9][0-9]*\)$/\1/p' "$HOOK")"
@@ -13637,9 +13717,11 @@ if [ -z "$ce_why" ]; then
   done
 fi
 ce_report "CEIL-LIN-EQ: the quote-parity pass equals the two substitutions on a dense input in UTF-8 and C, and a near miss differs" "$ce_why"
+fi  # CEIL-VALUE to CEIL-LIN-EQ
 /usr/bin/sed 's/^readonly SCRIPT_LINEAR_MIN=256$/readonly SCRIPT_LINEAR_MIN=1000000000/' "$HOOK" > "${CE_HOOKS}/block-destructive-nopass.sh"
 /usr/bin/sed '/# linear: quote parity$/s#/usr/bin/awk#/nonexistent/awk#' "$HOOK" > "${CE_HOOKS}/block-destructive-noawk.sh"
 /bin/chmod +x "${CE_HOOKS}/block-destructive-nopass.sh" "${CE_HOOKS}/block-destructive-noawk.sh"
+tas_family_begin CEIL-LIN
 ce_n=0
 for ce_cell in 10:en_US.UTF-8 20:en_US.UTF-8 40:en_US.UTF-8 10:C 20:C 40:C; do
   ce_kb="${ce_cell%%:*}"; ce_loc="${ce_cell#*:}"; ce_n=$(( ce_n + 1 ))
@@ -13661,6 +13743,8 @@ ce_timed block-destructive-nopass.sh en_US.UTF-8 "${CE_ROOT}/lin-40.cmd" "$LIN_L
 ce_report "CEIL-LIN-CTL: a copy whose bound never lets the pass run is stopped at the budget on the largest UTF-8 cell" "$ce_why"
 }
 tas_arm_ceil_lin_ctl
+tas_family_end
+if ! tas_correctness_off; then  # CEIL-LIN-FB is a correctness arm
 ce_why=""
 /usr/bin/grep -q '# linear: quote parity$' "$HOOK" || ce_why="${ce_why} no-marked-line"
 ce_live block-destructive-noawk.sh 2 || ce_why="${ce_why} the-no-awk-copy-edit-did-not-apply"
@@ -13673,6 +13757,7 @@ for ce_f in fb-b:2 fb-a:0 fb-long:0; do
   case "$CE_ERR" in *"line "[0-9]*": "*|*"No such file"*) ce_why="${ce_why} ${ce_f%%:*}-hook-error" ;; esac
 done
 ce_report "CEIL-LIN-FB: with the pass's awk missing the quote counts fall back to the substitutions and the verdicts are the shipped hook's" "$ce_why"
+fi  # CEIL-LIN-FB
 
 # CEIL-CTL — ordinary commands pay nothing measurable, and no verdict moves.
 #   The cost read is CPU time: user and system time of each hook run and of every process it waits
@@ -13749,6 +13834,7 @@ ce_fold() {
     if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }'
 }
 ce_say() { case "$1" in "") /usr/bin/printf 'none' ;; unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
+tas_family_begin CEIL-CTL-cost
 ce_m_arm=""; ce_m_ctl=""
 for ce_k in 1 2 3; do
   if timing_arm_skip "CEIL-CTL-cost-${ce_k}"; then continue; fi
@@ -13768,7 +13854,9 @@ ce_m_ctl="$(ce_fold "$ce_m_ctl" ctl)"
 ce_report "CEIL-CTL-cost-sens: the same measure reads over its bound on a copy whose check burns CPU (CPU-time ratio ${CE_R})" "$ce_why"
 }
 tas_arm_ceil_cost_sens
-/usr/bin/printf 'MEASURED: CEIL-CTL-cost: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(ce_say "$ce_m_arm")" "$(ce_say "$ce_m_ctl")"
+tas_family_end
+tas_timing_deferred || /usr/bin/printf 'MEASURED: CEIL-CTL-cost: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(ce_say "$ce_m_arm")" "$(ce_say "$ce_m_ctl")"
+if ! tas_correctness_off; then  # CEIL-CTL-verdict to CEIL-VIEW: correctness work
 ce_mv=0; ce_i=0
 while [ "$ce_i" -lt "$wc_n" ]; do
   [ "${WC_OBS[$ce_i]:-}" = "${WC_REC[$ce_i]}" ] || ce_mv=$(( ce_mv + 1 ))
@@ -13899,6 +13987,7 @@ done
 ce_timed block-destructive-v-warn.sh en_US.UTF-8 "${CE_ROOT}/vpos.cmd" "$CEIL_LIMIT"
 ce_why=""; [ "$CE_EXIT" = 0 ] || ce_why=" exit=${CE_EXIT}"
 ce_report "CEIL-VIEW-warn: at the shipped warn phases, past the position budget, an inert command is allowed as today" "$ce_why"
+fi  # CEIL-CTL-verdict to CEIL-VIEW
 /bin/rm -rf "$CE_ROOT"
 
 # --- Summary ---
