@@ -78,6 +78,9 @@ HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
 # it reports skipped is not run; when the file cannot be sourced every arm runs.
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+# The phase seam: in the runner's timing tail tas_correctness_off holds, and the correctness work
+# below is left out, since phase 1 graded it; the AC-CP-L arms and their setup run as always.
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
 CMDPOS_AWK="${HOOK_DIR}/lib/command-position.awk"
 
 PASS=0
@@ -108,7 +111,9 @@ N_DECLARED=0
 verdict_and_exit() {
   echo ""
   echo "--------------------------------"
-  if [ "$ARMED" = "yes" ]; then
+  if tas_correctness_off; then
+    :  # the timing tail grades no corpus, so it reports no AC4 verdict
+  elif [ "$ARMED" = "yes" ]; then
     /usr/bin/printf 'AC4-TIER1-VERDICT: armed=yes corpus=%d newly-blocked=%d declared=%d fp-matches=%d fp-removed=%d start-live=%d/%d\n' \
       "$N_CORPUS" "$N_NEWLY" "$N_DECLARED" "$N_FPMATCH" "$N_FPREMOVED" "$N_START_LIVE" "$N_START"
   else
@@ -129,6 +134,8 @@ echo "command-position-fp-control.test.sh — canonicalizer false-positive contr
 echo "hooks dir: $HOOK_DIR"
 echo "================================"
 
+# Sections (0) to the single-source mutants are correctness work: phase 1 and a serial run only.
+if ! tas_correctness_off; then
 # --- (0) TOOLCHAIN + PRIMITIVE PRESENT ------------------------------------------------
 # The absolute /usr/bin paths are deliberate. A PATH-resolved `grep` may be a different
 # engine (ugrep is a common local shadow) which can REJECT a POSIX-ERE pattern and return
@@ -531,6 +538,7 @@ else
   fail "CMDPOS-SINGLE-SOURCE-M4 a consumer whose default-view assignment takes another file was not reported (sandbox base [${ss_base}], result [${SS_02}])"
 fi
 /bin/rm -rf "$ss_sbx"
+fi  # the correctness work of sections (0) to the single-source mutants
 
 # --- AC-CP-L (#8314, DT pass 7): the walk's three changed sites read their token once ---
 # Three sites of the walk this release added cost more than linear time in the token they
@@ -705,6 +713,7 @@ cpl_view() { # <awk> <locale> <view> <input> -> stdout
     LC_ALL="$2" /usr/bin/awk -f "$1" "$4" 2>/dev/null
   fi
 }
+if ! tas_correctness_off; then  # L-EQ is a correctness arm
 if [ -z "$cpl_why" ]; then
   for cpl_f in "${CPL_BASE}"/in/*; do
     for cpl_loc in en_US.UTF-8 C; do
@@ -728,6 +737,7 @@ if [ -z "$cpl_why" ]; then
 else
   fail "AC-CP-L-EQ: the walk equals the code before this change byte for byte —${cpl_why}"
 fi
+fi  # L-EQ
 # The timer: the least of <reps> interleaved runs of the canonicalizer on a shape and on its
 # twin, each run's CPU seconds read before it starts and after the blocking wait reaps it, under
 # a watchdog that stops a run (and its process group) at the limit.
@@ -821,6 +831,7 @@ cpl_fold() {
     if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }'
 }
 cpl_say() { case "$1" in "") /usr/bin/printf 'none' ;; stopped|unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
+tas_family_begin AC-CP-L
 cpl_m_arm=""; cpl_m_ctl=""
 cpl_n=0
 for cpl_shape_name in word cluster split lsplit; do
@@ -860,10 +871,12 @@ else
 fi
 }
 tas_arm_cpl_ctl
-/usr/bin/printf 'MEASURED: AC-CP-L: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpl_say "$cpl_m_arm")" "$(cpl_say "$cpl_m_ctl")"
+tas_family_end
+tas_timing_deferred || /usr/bin/printf 'MEASURED: AC-CP-L: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpl_say "$cpl_m_arm")" "$(cpl_say "$cpl_m_ctl")"
 /bin/rm -rf "$CPL_BASE"
 
 # --- (5) AGGREGATE ASSERTIONS ---------------------------------------------------------
+if ! tas_correctness_off; then
 if [ "$N_CORPUS" -ge 15 ]; then
   pass "corpus size $N_CORPUS meets the >=15 floor"
 else
@@ -887,5 +900,6 @@ if [ "$N_START" -gt 0 ] && [ "$N_START_LIVE" -eq "$N_START" ]; then
 else
   fail "[D] only $N_START_LIVE of $N_START command-start payloads are live — the rest test nothing"
 fi
+fi  # (5)
 
 verdict_and_exit
