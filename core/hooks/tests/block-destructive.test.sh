@@ -6,10 +6,6 @@
 
 # Note: no `set -e` — we expect and assert on hook failures (exit 2)
 set -u
-# The timing-arm selection's per-arm guard (timing-arm-selection.sh, beside this suite). An arm
-# it reports skipped is not run; when the file cannot be sourced every arm runs.
-# shellcheck source=/dev/null
-. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
 
 HOOK="$(cd "$(dirname "$0")/.." && pwd -P)/block-destructive.sh"
 if [ ! -x "$HOOK" ]; then
@@ -10955,7 +10951,6 @@ for lin_shape in dollar separator quoted redirection; do
   for lin_loc in en_US.UTF-8 C; do
     for lin_kb in 10 20 40; do
       lin_n=$(( lin_n + 1 ))
-      if timing_arm_skip "AC-022-X${lin_n}"; then continue; fi
       lin_timed "${LIN_HOOKS}/block-destructive.sh" "$lin_loc" "${LIN_ROOT}/${lin_shape}-${lin_kb}.cmd" "$LIN_LIMIT"
       if [ "$LIN_DS" != -1 ] && [ "$LIN_EXIT" = 0 ]; then
         /usr/bin/printf 'PASS: %s\n' "AC-022-X${lin_n}: the ${lin_shape} shape at ${lin_kb} KB in ${lin_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -10966,8 +10961,6 @@ for lin_shape in dollar separator quoted redirection; do
     done
   done
 done
-tas_arm_022_x_ctl() {
-  if timing_arm_skip "AC-022-X-CTL"; then return 0; fi
 lin_timed "${LIN_HOOKS}/block-destructive-nopass.sh" en_US.UTF-8 "${LIN_ROOT}/separator-40.cmd" "$LIN_LIMIT"
 if [ "$LIN_DS" = -1 ] && /usr/bin/grep -q -F -x 'readonly SCRIPT_LINEAR_MIN=1000000000' "${LIN_HOOKS}/block-destructive-nopass.sh"; then
   /usr/bin/printf 'PASS: %s\n' "AC-022-X-CTL: a copy whose bound never lets the pass run is stopped at the budget on a long separator-dense command in UTF-8 — the instrument sees the cost"; PASS=$((PASS + 1))
@@ -10975,8 +10968,6 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-X-CTL: a copy whose bound never lets the pass run is stopped at the budget — measured ratio $(lin_ratio "${LIN_DS}" "${LIN_LIMIT}") of the budget, bound 1.00" \
     "exit=${LIN_EXIT}; a copy that finishes, or that carries no raised bound, cannot show X1-X24 measure anything (BROKEN PROBE)"; FAIL=$((FAIL + 1))
 fi
-}
-tas_arm_022_x_ctl
 # X-FB: the pass's tr repointed to a path that does not exist, so the pass fails and leaves the
 # split to the substitutions. A long separator-dense command ending in an unlisted script run by an
 # interpreter (refused), and the same ending in an echo (allowed).
@@ -11022,7 +11013,6 @@ lin_n=0
 for lin_loc in en_US.UTF-8 C; do
   for lin_kb in 10 20 40; do
     lin_n=$(( lin_n + 1 ))
-    if timing_arm_skip "AC-022-Z${lin_n}"; then continue; fi
     lin_timed "${LIN_HOOKS}/block-destructive.sh" "$lin_loc" "${LIN_ROOT}/continued-${lin_kb}.cmd" "$LIN_LIMIT"
     if [ "$LIN_DS" != -1 ] && [ "$LIN_EXIT" = 0 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-022-Z${lin_n}: the continued separator shape at ${lin_kb} KB in ${lin_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -11032,8 +11022,6 @@ for lin_loc in en_US.UTF-8 C; do
     fi
   done
 done
-tas_arm_022_z_ctl() {
-  if timing_arm_skip "AC-022-Z-CTL"; then return 0; fi
 lin_timed "${LIN_HOOKS}/block-destructive-nopass.sh" en_US.UTF-8 "${LIN_ROOT}/continued-40.cmd" "$LIN_LIMIT"
 if [ "$LIN_DS" = -1 ]; then
   /usr/bin/printf 'PASS: %s\n' "AC-022-Z-CTL: the copy whose bound never lets a pass run is stopped at the budget on the long continued separator shape in UTF-8 — the instrument sees the cost"; PASS=$((PASS + 1))
@@ -11041,8 +11029,6 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-Z-CTL: the copy whose bound never lets a pass run is stopped at the budget — measured ratio $(lin_ratio "${LIN_DS}" "${LIN_LIMIT}") of the budget, bound 1.00" \
     "exit=${LIN_EXIT}; a copy that finishes cannot show Z1-Z6 measure anything (BROKEN PROBE)"; FAIL=$((FAIL + 1))
 fi
-}
-tas_arm_022_z_ctl
 # lin_zeval <locale> <bound> <block> <input> <out> — the marked block in a fresh /bin/bash, on _j.
 lin_zeval() {
   LC_ALL="$1" /bin/bash -c 'set -euo pipefail; SCRIPT_LINEAR_MIN="$1"; _jl=""
@@ -11212,7 +11198,6 @@ lin_n=0
 for lin_loc in en_US.UTF-8 C; do
   for lin_kb in 10 20 40; do
     lin_n=$(( lin_n + 1 ))
-    if timing_arm_skip "AC-022-Y${lin_n}"; then continue; fi
     lin_timed "${LIN_HOOKS}/block-destructive.sh" "$lin_loc" "${LIN_ROOT}/comment-${lin_kb}.cmd" "$LIN_LIMIT"
     if [ "$LIN_DS" != -1 ] && [ "$LIN_EXIT" = 0 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-022-Y${lin_n}: a long comment line dense with quote characters at ${lin_kb} KB in ${lin_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -11222,8 +11207,6 @@ for lin_loc in en_US.UTF-8 C; do
     fi
   done
 done
-tas_arm_022_y_ctl() {
-  if timing_arm_skip "AC-022-Y-CTL"; then return 0; fi
 lin_timed "${LIN_HOOKS}/block-destructive-nopass.sh" en_US.UTF-8 "${LIN_ROOT}/comment-20.cmd" "$LIN_LIMIT"
 if [ "$LIN_DS" = -1 ] && /usr/bin/grep -q -F -x 'readonly SCRIPT_LINEAR_MIN=1000000000' "${LIN_HOOKS}/block-destructive-nopass.sh"; then
   /usr/bin/printf 'PASS: %s\n' "AC-022-Y-CTL: a copy whose bound never lets the pass run is stopped at the budget on a long comment line in UTF-8 — the instrument sees the cost"; PASS=$((PASS + 1))
@@ -11231,8 +11214,6 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-022-Y-CTL: a copy whose bound never lets the pass run is stopped at the budget — measured ratio $(lin_ratio "${LIN_DS}" "${LIN_LIMIT}") of the budget, bound 1.00" \
     "exit=${LIN_EXIT}; a copy that finishes, or that carries no raised bound, cannot show Y1-Y6 measure anything (BROKEN PROBE)"; FAIL=$((FAIL + 1))
 fi
-}
-tas_arm_022_y_ctl
 # Y-FB: the pass's awk repointed to a path that does not exist, so the pass fails and the loop scans.
 # A long single-quoted argument holding an interpreter run: behind gh, a carrier, the run is a quoted
 # fragment and is suppressed (allowed); behind cat it is adjudicated and refused.
@@ -11274,7 +11255,6 @@ lin_n=0
 for lin_loc in en_US.UTF-8 C; do
   for lin_kb in 10 20 40; do
     lin_n=$(( lin_n + 1 ))
-    if timing_arm_skip "QSCAN-LIN-${lin_n}"; then continue; fi
     if [ -n "$lin_why" ]; then
       /usr/bin/printf 'FAIL: %s\n  %s\n' "QSCAN-LIN-${lin_n}: the long plain-expansion command" "$lin_why"; FAIL=$((FAIL + 1))
       continue
@@ -11320,7 +11300,6 @@ for lin_cell in word:10:en_US.UTF-8 word:20:en_US.UTF-8 word:40:en_US.UTF-8 word
   lin_shape="${lin_cell%%:*}"; lin_rest="${lin_cell#*:}"; lin_kb="${lin_rest%%:*}"; lin_loc="${lin_rest#*:}"
   lin_n=$(( lin_n + 1 ))
   lin_cph_cmd "$lin_shape" $(( lin_kb * 1024 )) "${LIN_ROOT}/cph-${lin_shape}-${lin_kb}.cmd"
-  if timing_arm_skip "AC-CPH-D${lin_n}"; then continue; fi
   lin_timed "${LIN_HOOKS}/block-destructive.sh" "$lin_loc" "${LIN_ROOT}/cph-${lin_shape}-${lin_kb}.cmd" "$LIN_LIMIT"
   if [ "$LIN_DS" != -1 ] && [ "$LIN_EXIT" = 0 ]; then
     /usr/bin/printf 'PASS: %s\n' "AC-CPH-D${lin_n}: the long ${lin_shape} shape at ${lin_kb} KB in ${lin_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -13142,7 +13121,7 @@ lc_copy_arm "LATCH-CAUSE-M6: with the live test removed from both readers that r
 #   t0 / t2   the deadline at 0 / 2 seconds          off    the ceiling and the gate off
 #   trace     each check also appends its tag        site   only the route loop's check refuses
 #   strip     every # M-CEIL- line deleted (no ceiling at all, for the cost control)
-#   sens      the check burns CPU on each call (the cost control's sensitivity)
+#   sens      the check sleeps 50 ms per call (the cost control's sensitivity)
 #   v-*       an enclosure-reaching phase at enforce with the view's small-budget edits
 # No arm prints a size beside a time: each prints a ratio to its budget, as the lin_* arms do.
 CEIL_LIMIT="${CEIL_LIMIT_DS:-200}"   # tenths: the watchdog a refusal must beat
@@ -13167,9 +13146,7 @@ F="$CE_TRACE" /usr/bin/awk 'BEGIN { f = ENVIRON["F"] } / # M-CEIL-TEST$/ { print
 /usr/bin/awk '/ # M-CEIL-TEST$/ { print "  if [ \"$1\" = route ]; then script_ceil_refuse time \"$1\"; fi" } { print }' \
   "$HOOK" > "${CE_HOOKS}/block-destructive-site.sh"
 /usr/bin/grep -v -- '# M-CEIL-' "$HOOK" > "${CE_HOOKS}/block-destructive-strip.sh"
-CE_SENS_BURN="${CE_SENS_BURN:-8000}"   # arithmetic steps the sensitivity copy's check burns per call
-N="$CE_SENS_BURN" /usr/bin/awk 'BEGIN { n = ENVIRON["N"] + 0 } / # M-CEIL-TEST$/ { print "  for (( _ce_burn = 0; _ce_burn < " n "; _ce_burn++ )); do :; done" } { print }' \
-  "$HOOK" > "${CE_HOOKS}/block-destructive-sens.sh"
+/usr/bin/awk '/ # M-CEIL-TEST$/ { print "  /bin/sleep 0.05" } { print }' "$HOOK" > "${CE_HOOKS}/block-destructive-sens.sh"
 /usr/bin/sed -e 's/^readonly DESTRUCTIVE_022_ENCL_PHASE=.*/readonly DESTRUCTIVE_022_ENCL_PHASE="enforce"   # shadow | warn | enforce/' \
   -e 's/^readonly SCRIPT_ENCL_POS_MAX=512$/readonly SCRIPT_ENCL_POS_MAX=4/' "$HOOK" > "${CE_HOOKS}/block-destructive-v-pos.sh"
 /usr/bin/sed -e 's/^readonly DESTRUCTIVE_022_ENCL_PHASE=.*/readonly DESTRUCTIVE_022_ENCL_PHASE="enforce"   # shadow | warn | enforce/' \
@@ -13644,7 +13621,6 @@ ce_n=0
 for ce_cell in 10:en_US.UTF-8 20:en_US.UTF-8 40:en_US.UTF-8 10:C 20:C 40:C; do
   ce_kb="${ce_cell%%:*}"; ce_loc="${ce_cell#*:}"; ce_n=$(( ce_n + 1 ))
   ce_fill $(( ce_kb * 1024 )) 'X=' 'a' "'b' true" > "${CE_ROOT}/lin-${ce_kb}.cmd"
-  if timing_arm_skip "CEIL-LIN-${ce_n}"; then continue; fi
   ce_timed block-destructive.sh "$ce_loc" "${CE_ROOT}/lin-${ce_kb}.cmd" "$LIN_LIMIT"
   ce_why=""
   /usr/bin/grep -q '# linear: quote parity$' "$HOOK" || ce_why="${ce_why} no-marked-line"
@@ -13652,15 +13628,11 @@ for ce_cell in 10:en_US.UTF-8 20:en_US.UTF-8 40:en_US.UTF-8 10:C 20:C 40:C; do
   [ "$CE_EXIT" = 0 ] || ce_why="${ce_why} exit=${CE_EXIT}"
   ce_report "CEIL-LIN-${ce_n}: one assignment word at a segment head with a quoted piece, in ${ce_loc}, is allowed inside the budget at ratio $(lin_ratio "$CE_DS" "$LIN_LIMIT")" "$ce_why"
 done
-tas_arm_ceil_lin_ctl() {
-  if timing_arm_skip "CEIL-LIN-CTL"; then return 0; fi
 ce_why=""
 /usr/bin/grep -q '# linear: quote parity$' "$HOOK" || ce_why="${ce_why} no-marked-line"
 ce_timed block-destructive-nopass.sh en_US.UTF-8 "${CE_ROOT}/lin-40.cmd" "$LIN_LIMIT"
 [ "$CE_DS" = -1 ] || ce_why="${ce_why} not-stopped(ratio-$(lin_ratio "$CE_DS" "$LIN_LIMIT"))"
 ce_report "CEIL-LIN-CTL: a copy whose bound never lets the pass run is stopped at the budget on the largest UTF-8 cell" "$ce_why"
-}
-tas_arm_ceil_lin_ctl
 ce_why=""
 /usr/bin/grep -q '# linear: quote parity$' "$HOOK" || ce_why="${ce_why} no-marked-line"
 ce_live block-destructive-noawk.sh 2 || ce_why="${ce_why} the-no-awk-copy-edit-did-not-apply"
@@ -13675,100 +13647,35 @@ done
 ce_report "CEIL-LIN-FB: with the pass's awk missing the quote counts fall back to the substitutions and the verdicts are the shipped hook's" "$ce_why"
 
 # CEIL-CTL — ordinary commands pay nothing measurable, and no verdict moves.
-#   The cost read is CPU time: user and system time of each hook run and of every process it waits
-# for, from getrusage(RUSAGE_CHILDREN), the unit the rm-prefer-trash suite's HDATA-COST arm moved to
-# because a wall-clock ratio follows a shared runner's load. A ratio of medians on its failing side
-# is read once more — over the bound for cost-1 to cost-3, within it for the sensitivity arm — and
-# the failing verdict holds only when both readings are on that side; a side that read no CPU time
-# is "unmeasured" and fails either way. A green run takes one reading per arm. What the unit cannot
-# see: a change that adds wall time and no CPU (a sleep, a lock wait, a blocking read) passes the
-# cost arms; the CEIL budget arms, which stay on the wall clock, are the backstop. One MEASURED line
-# carries the largest reading a cost arm took and the smallest the sensitivity arm took, each over the
-# bound, so a green run that needed a second reading shows it.
 /usr/bin/printf '%s' 'git commit -m "fix: a short subject"' > "${CE_ROOT}/cost-1.cmd"
 /usr/bin/printf '%s' "${CE_BODY_HEAD}A short body with one line."$'\n'"${CE_BODY_TAIL}" > "${CE_ROOT}/cost-2.cmd"
 /usr/bin/printf '%s' 'git status && ls -la | head -5; echo done' > "${CE_ROOT}/cost-3.cmd"
-CE_COST_BOUND="${CE_COST_BOUND:-1.10}"
-# The timer: <runs> interleaved runs of two copies on one payload, each run's CPU seconds read before
-# it starts and after the blocking wait reaps it; prints the two medians.
-CE_COST_PY='import os, resource, subprocess, sys
-a, b, pay, runs = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-env = dict(os.environ)
-for k in ("PMO_SCOPE_GUARD_ROOT", "CLAUDE_WORKSPACE_ROOT"):
-    env.pop(k, None)
-data = open(pay, "rb").read()
-def cpu():
-    r = resource.getrusage(resource.RUSAGE_CHILDREN)
-    return r.ru_utime + r.ru_stime
-def one(h):
-    t0 = cpu()
-    subprocess.run(["/bin/bash", h], input=data, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return cpu() - t0
-A, B = [], []
-for _ in range(runs):
-    A.append(one(a)); B.append(one(b))
-A.sort(); B.sort()
-print("%.6f %.6f" % (A[(runs - 1) // 2], B[(runs - 1) // 2]))'
-# ce_reading <copy A> <copy B> <command file> <runs> -> CE_RD: A's median CPU time over B's, or
-#   "unmeasured" when a side read none.
-ce_reading() {
-  local pay="${CE_ROOT}/cost.json" out ma mb
+# ce_med <copy> <command file> <runs> -> the median of the runs' wall times, in milliseconds
+ce_ms() { /usr/bin/perl -MTime::HiRes=time -e 'printf "%d", time() * 1000'; }
+ce_cost() { # <copy A> <copy B> <command file> <runs> -> "medianA medianB", runs interleaved
+  local i=0 t0 t1 a="" b="" pay="${CE_ROOT}/cost.json"
   bash_payload "$(/bin/cat "$3")" "$CE_ROOT" > "$pay"
-  out="$(/usr/bin/python3 -c "$CE_COST_PY" "${CE_HOOKS}/$1" "${CE_HOOKS}/$2" "$pay" "$4" 2>/dev/null)" || out="0 0"
-  ma="${out% *}"; mb="${out#* }"
-  if /usr/bin/awk -v a="$ma" -v b="$mb" 'BEGIN { exit !(a > 0 && b > 0) }'; then CE_RD="$(/usr/bin/awk -v a="$ma" -v b="$mb" 'BEGIN { printf "%.6f", a / b }')"
-  else CE_RD=unmeasured; fi
+  while [ "$i" -lt "$4" ]; do
+    t0="$(ce_ms)"; ( unset PMO_SCOPE_GUARD_ROOT CLAUDE_WORKSPACE_ROOT; /bin/bash "${CE_HOOKS}/$1" < "$pay" > /dev/null 2>&1 ) || true; t1="$(ce_ms)"; a="${a}$(( t1 - t0 ))"$'\n'
+    t0="$(ce_ms)"; ( unset PMO_SCOPE_GUARD_ROOT CLAUDE_WORKSPACE_ROOT; /bin/bash "${CE_HOOKS}/$2" < "$pay" > /dev/null 2>&1 ) || true; t1="$(ce_ms)"; b="${b}$(( t1 - t0 ))"$'\n'
+    i=$(( i + 1 ))
+  done
+  /usr/bin/printf '%s %s' "$(/usr/bin/printf '%s' "$a" | /usr/bin/sort -n | /usr/bin/awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }')" \
+    "$(/usr/bin/printf '%s' "$b" | /usr/bin/sort -n | /usr/bin/awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }')"
 }
-# ce_cost <arm|ctl> <copy A> <copy B> <command file> <runs> — the reading rule in the note above. Sets
-#   CE_OVER (1 when the ratio is at or over the bound), CE_OK (1 when it is under), CE_R (each reading
-#   at two places, or "unmeasured") and CE_EFF (the worse reading taken, for MEASURED: the greater of
-#   two for an arm, the lesser for the sensitivity arm).
-ce_cost() {
-  local r1 r2
-  CE_OK=0; CE_OVER=0
-  ce_reading "$2" "$3" "$4" "$5"; r1="$CE_RD"
-  if [ "$r1" = unmeasured ]; then CE_R=unmeasured; CE_EFF=unmeasured; return 0; fi
-  CE_R="$(/usr/bin/awk -v r="$r1" 'BEGIN { printf "%.2f", r }')"; CE_EFF="$r1"
-  if /usr/bin/awk -v r="$r1" -v b="$CE_COST_BOUND" 'BEGIN { exit !(r >= b) }'; then
-    if [ "$1" = ctl ]; then CE_OVER=1; return 0; fi
-  elif [ "$1" = arm ]; then CE_OK=1; return 0; fi
-  ce_reading "$2" "$3" "$4" "$5"; r2="$CE_RD"
-  if [ "$r2" = unmeasured ]; then CE_R="${CE_R} then unmeasured"; CE_EFF=unmeasured; return 0; fi
-  CE_R="${CE_R} then $(/usr/bin/awk -v r="$r2" 'BEGIN { printf "%.2f", r }')"
-  if /usr/bin/awk -v r="$r2" -v b="$CE_COST_BOUND" 'BEGIN { exit !(r >= b) }'; then CE_OVER=1; else CE_OK=1; fi
-  CE_EFF="$(/usr/bin/awk -v a="$r1" -v c="$r2" -v s="$1" 'BEGIN { printf "%.6f", ((s == "arm") == (a > c)) ? a : c }')"
-}
-# ce_fold <running> <arm|ctl> — the running MEASURED value with CE_EFF over the bound folded in: the
-#   largest for the cost arms, the smallest for the sensitivity arm; an unmeasured reading outranks
-#   any ratio.
-ce_fold() {
-  /usr/bin/awk -v cur="$1" -v s="$2" -v e="$CE_EFF" -v b="$CE_COST_BOUND" 'BEGIN {
-    if (e != "unmeasured") e = sprintf("%.6f", e / b)
-    if (cur == "" || e == "unmeasured") { print e; exit }
-    if (cur == "unmeasured") { print cur; exit }
-    if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }'
-}
-ce_say() { case "$1" in "") /usr/bin/printf 'none' ;; unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
-ce_m_arm=""; ce_m_ctl=""
 for ce_k in 1 2 3; do
-  if timing_arm_skip "CEIL-CTL-cost-${ce_k}"; then continue; fi
-  ce_cost arm block-destructive.sh block-destructive-strip.sh "${CE_ROOT}/cost-${ce_k}.cmd" 40
-  ce_m_arm="$(ce_fold "$ce_m_arm" arm)"
+  read -r ce_ma ce_mb <<<"$(ce_cost block-destructive.sh block-destructive-strip.sh "${CE_ROOT}/cost-${ce_k}.cmd" 40)"
+  ce_r="$(/usr/bin/awk -v a="$ce_ma" -v b="$ce_mb" 'BEGIN { printf "%.3f", (b > 0 ? a / b : 0) }')"
   ce_why=""
-  [ "$CE_OK" = 1 ] || ce_why=" measured CPU-time ratio ${CE_R}, bound ${CE_COST_BOUND}"
-  ce_report "CEIL-CTL-cost-${ce_k}: an ordinary command costs the shipped hook under ${CE_COST_BOUND} times the copy with no ceiling (CPU-time ratio ${CE_R}, 40 interleaved runs)" "$ce_why"
+  /usr/bin/awk -v r="$ce_r" 'BEGIN { exit !(r < 1.10) }' || ce_why=" ratio-of-medians=${ce_r}"
+  ce_report "CEIL-CTL-cost-${ce_k}: an ordinary command costs the shipped hook under 1.10 times the copy with no ceiling (ratio of medians ${ce_r}, 40 interleaved runs)" "$ce_why"
 done
-tas_arm_ceil_cost_sens() {
-  if timing_arm_skip "CEIL-CTL-cost-sens"; then return 0; fi
 ce_why=""
 ce_live block-destructive-sens.sh 1 || ce_why="${ce_why} the-sensitivity-copy-edit-did-not-apply"
-ce_cost ctl block-destructive-sens.sh block-destructive-strip.sh "${CE_ROOT}/cost-3.cmd" 5
-ce_m_ctl="$(ce_fold "$ce_m_ctl" ctl)"
-[ "$CE_OVER" = 1 ] || ce_why="${ce_why} measured CPU-time ratio ${CE_R}, bound ${CE_COST_BOUND} (wanted at or over)"
-ce_report "CEIL-CTL-cost-sens: the same measure reads over its bound on a copy whose check burns CPU (CPU-time ratio ${CE_R})" "$ce_why"
-}
-tas_arm_ceil_cost_sens
-/usr/bin/printf 'MEASURED: CEIL-CTL-cost: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(ce_say "$ce_m_arm")" "$(ce_say "$ce_m_ctl")"
+read -r ce_ma ce_mb <<<"$(ce_cost block-destructive-sens.sh block-destructive-strip.sh "${CE_ROOT}/cost-3.cmd" 5)"
+ce_r="$(/usr/bin/awk -v a="$ce_ma" -v b="$ce_mb" 'BEGIN { printf "%.3f", (b > 0 ? a / b : 0) }')"
+/usr/bin/awk -v r="$ce_r" 'BEGIN { exit !(r >= 1.10) }' || ce_why="${ce_why} ratio-of-medians=${ce_r}(wanted-over-1.10)"
+ce_report "CEIL-CTL-cost-sens: the same measure reads over its bound on a copy whose check sleeps 50 ms (ratio ${ce_r})" "$ce_why"
 ce_mv=0; ce_i=0
 while [ "$ce_i" -lt "$wc_n" ]; do
   [ "${WC_OBS[$ce_i]:-}" = "${WC_REC[$ce_i]}" ] || ce_mv=$(( ce_mv + 1 ))
