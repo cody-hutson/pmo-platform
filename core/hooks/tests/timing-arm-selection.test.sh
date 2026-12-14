@@ -508,6 +508,9 @@ check "TAS-PHASE2-SKIP: under skip, phase 2 runs only the defect-named arm and i
 coff() { clean "$@" /bin/bash -c '. "$1"; if tas_correctness_off; then echo off; else echo on; fi' tas "$LIB"; }
 check "TAS-PHASE-COFF: correctness is off in phase 2 only" \
   "$(coff PMO_HOOK_PHASE=timing) $(coff PMO_HOOK_PHASE=correctness) $(coff) $(coff PMO_HOOK_PHASE=serial)" "off on on on"
+tdef() { clean "$@" /bin/bash -c '. "$1"; if tas_timing_deferred; then echo deferred; else echo live; fi' tas "$LIB"; }
+check "TAS-PHASE-TDEF: timing arms are deferred in phase 1 only" \
+  "$(tdef PMO_HOOK_PHASE=correctness) $(tdef PMO_HOOK_PHASE=timing) $(tdef)" "deferred live live"
 lines "${W}/ptally" "a.test.sh${TAB}x${TAB}deferred" "a.test.sh${TAB}y${TAB}run" "a.test.sh${TAB}z${TAB}skip" \
   "a.test.sh${TAB}v${TAB}deferred" "b.test.sh${TAB}u${TAB}deferred"
 check "TAS-PHASE-COUNT: a deferred row is not an evaluation" "$(counts "${W}/ptally" a.test.sh 0)" "2 1 0"
@@ -540,7 +543,7 @@ BUILDER
 #!/bin/bash
 set -u
 . "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
-type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
 PASS=0
 FAIL=0
 ok() { PASS=$((PASS + 1)); echo "PASS: $1"; }
@@ -562,6 +565,7 @@ for a in TA-1 TA-2 TA-DEF; do
   fi
 done
 tas_family_end
+tas_timing_deferred || echo "MEASURED: TA: the fixture's reading"
 # FAKE_LEAK models a correctness arm left unguarded, so phase 2 grades it again.
 if [ "${FAKE_LEAK:-0}" = 1 ] || ! tas_correctness_off; then ok C-3; fi
 printf 'Total: %d  PASS: %d  FAIL: %d\n' $((PASS + FAIL)) "$PASS" "$FAIL"
@@ -614,6 +618,8 @@ check "TAS-LANES-FAMILY: each phase prints the family's elapsed line, and the ar
 check "TAS-LANES-ELAPSED: each suite's time in each phase it ran in" \
   "$(grab -cE '^ELAPSED: phase.test.sh phase=1 lane=[1-3] [0-9]+s$') $(grab -cE '^ELAPSED: phase.test.sh phase=2 [0-9]+s$') $(grab -cE '^ELAPSED: plain.test.sh phase=2 ')" "1 1 0"
 check "TAS-LANES-NOERROR: the seam's checks find nothing" "$(grab -c '^ERROR')" "0"
+check "TAS-LANES-MEASURED: phase 1 leaves the timing report out and phase 2 prints it, once, as a serial run does" \
+  "$(grab -c '^MEASURED: TA: ') $(/usr/bin/printf '%s\n' "$S_OUT" | /usr/bin/grep -c '^MEASURED: TA: ')" "1 1"
 check "TAS-LANES-HYGIENE: no line the runner adds carries PASS= or FAIL=" \
   "$(grab -E '^(phase [12]: |ELAPSED: |ASSERTIONS: |hook harness lanes: )' | /usr/bin/grep -cE 'PASS=|FAIL=')" "0"
 
@@ -690,6 +696,7 @@ if [ "$DEFECTS_LIVE" = none ]; then
 fi
 ENROLLED="block-egress.test.sh block-destructive.test.sh block-rm-prefer-trash.test.sh block-fs-boundary.test.sh command-position-fp-control.test.sh"
 SOURCE_LINE='timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }'
+PHASE_LINE='type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }'
 # Every call is the whole condition of an `if` that skips the arm, never inside $(...) or a
 # pipeline. It stands at the top of the arm: the nearest line above it indented less is the loop
 # opener a `continue` leaves a cell of, or the function opener a `return 0` leaves. Every literal
@@ -726,6 +733,14 @@ for s in $ENROLLED; do
   if [ ! -r "$f" ]; then fail "TAS-ENROL ${s}: not readable beside this suite"; continue; fi
   check "TAS-ENROL-SOURCE ${s}: sources the selection once, with the run-every-arm fallback" \
     "$(/usr/bin/grep -cF "$SOURCE_LINE" "$f")" "1"
+  check "TAS-ENROL-PHASE ${s}: carries the phase seam's fallback once, so it runs everything when the selection cannot load" \
+    "$(/usr/bin/grep -cxF "$PHASE_LINE" "$f")" "1"
+  fam="$(/usr/bin/awk '/^[[:space:]]*#/ { next } /^[[:space:]]*tas_family_begin / { b++ } /^[[:space:]]*tas_family_end[[:space:]]*$/ { e++ } END { printf "%d %d", b, e }' "$f")"
+  if [ "${fam% *}" = "${fam#* }" ] && [ "${fam% *}" -gt 0 ]; then
+    pass "TAS-ENROL-FAMILY ${s}: ${fam% *} timing families, each begun and ended"
+  else
+    fail "TAS-ENROL-FAMILY ${s}: family brackets begun/ended ${fam/ //}, want equal and at least one"
+  fi
   res="$(enrol_scan "$s" "$f" "$DEFECTS_LIVE")"
   summary="$(/usr/bin/printf '%s\n' "$res" | /usr/bin/tail -n 1)"
   calls="${summary#calls=}"; calls="${calls%% *}"
