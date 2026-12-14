@@ -10,6 +10,9 @@ HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
 # it reports skipped is not run; when the file cannot be sourced every arm runs.
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+# The phase seam: in the runner's timing tail tas_correctness_off holds and the correctness work
+# below is left out, since phase 1 graded it; the timed families and their setup run as always.
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
 HOOK="${HOOK_DIR}/block-egress.sh"
 MODE_FILE="${HOOK_DIR}/.mode"
 
@@ -34,6 +37,7 @@ PASS=0
 FAIL=0
 
 test_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1"
   local payload="$2"
   local expected_exit="$3"
@@ -92,6 +96,7 @@ echo "block-egress.sh tests (NEW-C)"
 echo "mode=enforce"
 echo "================================"
 
+if ! tas_correctness_off; then  # from the credential reads to the D family's header: correctness work
 # ----- Subprocess credential reads (BLOCK-EGRESS-001/002/003) -----
 
 echo ""
@@ -388,6 +393,7 @@ EGRESS_WARN_LOG="${HOOK_DIR}/egress-warn-log.jsonl"
 # the expected cause. If the phase is later advanced to `enforce`, these cases are
 # the ones that flip, and they flip loudly.
 shadow_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1"
   local payload="$2"
   local expect_cause="$3"
@@ -1013,6 +1019,7 @@ fi
 echo ""
 echo "egress allowlist row scope — each row consulted only in its own domain (AC-E007-D*)"
 echo "---"
+fi  # from the credential reads to the D family's header
 
 E007_D_HOOK_SRC="${E007_D_HOOK_SRC_DIR:-$HOOK_DIR}"
 E007_D_HANDLE="$GH_HANDLE"
@@ -1118,10 +1125,12 @@ e007_d_run() {
 
 e007_d_pass() { /usr/bin/printf 'PASS: %s\n' "$1"; PASS=$((PASS + 1)); }
 e007_d_fail() { /usr/bin/printf 'FAIL: %s\n  %s\n' "$1" "$2"; FAIL=$((FAIL + 1)); }
+if ! tas_correctness_off; then  # the D family's arms to the V family's fixtures: correctness work
 
 # e007_d_expect <name> <root> <mode> <command> <exit> <block-delta> <warn-delta> [<stderr ERE>]
 # A delta of "-" is not asserted.
 e007_d_expect() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" root="$2" mode="$3" cmd="$4" want_exit="$5" want_blk="$6" want_wrn="$7" want_re="${8:-}" why=""
   e007_d_run "$root" "$mode" "$(e007_d_bash "$cmd" "$root")"
   [ "$E007_D_EXIT" = "$want_exit" ] || why="${why} exit=${E007_D_EXIT} (want ${want_exit});"
@@ -1669,6 +1678,7 @@ e007_v_export NM_A "$E007_V_NM_A"; e007_v_export NM_B "$E007_V_NM_B"
 e007_v_export H1 "$E007_V_H1"; e007_v_export H2 "$E007_V_H2"; e007_v_export H3 "$E007_V_H3"
 e007_v_export H4 "$E007_V_H4"; e007_v_export H5 "$E007_V_H5"
 
+fi  # the D family's arms to the V family's fixtures
 E007_V_ALLOW='repos/v-test-owner/v-test-repo/issues*'
 E007_V_BASE="$(/usr/bin/mktemp -d)"
 E007_V_SEL='[.[] | select(.rule == "BLOCK-EGRESS-007" and ((.evidence // "") | endswith("cause=unparseable")))]'
@@ -1684,6 +1694,7 @@ e007_v_sandbox() {
     /bin/chmod +x "$1/.claude/hooks/block-egress.sh"
   fi
 }
+if ! tas_correctness_off; then  # the V family's arms to the W family's header: correctness work
 e007_v_blk()    { /usr/bin/printf '%s' "$1/.claude/hooks/block-log.jsonl"; }
 e007_v_wrn()    { /usr/bin/printf '%s' "$1/.claude/hooks/egress-warn-log.jsonl"; }
 e007_v_ucount() {  # <log> — the number of -007 unparseable records it holds
@@ -1717,6 +1728,7 @@ e007_v_mutate() {
 # `warn` (exit 0 plus a would-block notice) for a mutation of the enforce writer itself,
 # through which every enforce-mode deny passes.
 e007_v_guard() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" mut="$2" root="$3" lmode="$4" d n_old n_new why=""
   d="$(/usr/bin/diff "${E007_D_HOOK_SRC}/block-egress.sh" "$mut" 2>/dev/null)"
   n_old="$(/usr/bin/grep -c '^<' <<<"$d")"
@@ -1740,6 +1752,7 @@ e007_v_guard() {
 # call added exactly one unparseable record to that mode's log, and <jq-predicate> holds
 # on that record.
 e007_v_mutant_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" root="$2" mode="$3" pred="$4" log want added rec ok why=""
   if [ "$mode" = enforce ]; then log="$(e007_v_blk "$root")"; want=2; else log="$(e007_v_wrn "$root")"; want=0; fi
   e007_v_run "$root" "$mode" "$E007_V_TP"
@@ -2291,6 +2304,7 @@ fi
 echo ""
 echo "gh api write behind a prefix command's option, argument or operand (AC-E007-W*)"
 echo "---"
+fi  # the V family's arms to the W family's header
 
 E007_W_BASE="$(/usr/bin/mktemp -d)"
 E007_W_OK="repos/v-test-owner/v-test-repo/issues"
@@ -2324,6 +2338,7 @@ e007_w_copy() {
   e007_v_sandbox "$dir" "${dir}/mut.sh"
 }
 E007_W_S="${E007_W_BASE}/s";   e007_w_copy "$E007_W_S"
+if ! tas_correctness_off; then  # the W family's copies and arms, and the SP helpers: correctness work
 E007_W_E="${E007_W_BASE}/e";   e007_w_copy "$E007_W_E" "$E007_W_X_PHASE"
 E007_W_R="${E007_W_BASE}/r";   e007_w_copy "$E007_W_R" "$E007_W_X_REVERSE"
 E007_W_RE="${E007_W_BASE}/re"; e007_w_copy "$E007_W_RE" "$E007_W_X_REVERSE" "$E007_W_X_PHASE"
@@ -2391,6 +2406,7 @@ E007_SP_NQ="${E007_W_BASE}/nq";   e007_w_copy "$E007_SP_NQ" "$E007_W_X_NOQOPS"
 # lines taken out and <in> put in, it parses, and as its sandbox's hook it still denies the
 # untouched rule -001, so a verdict read from it is the mutation's and not a dead copy's.
 e007_w_shape() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" dir="$2" want_o="$3" want_n="$4" d n_o n_n why=""
   d="$(/usr/bin/diff "$E007_W_SRC" "${dir}/mut.sh" 2>/dev/null)"
   n_o="$(/usr/bin/grep -c '^<' <<<"$d")"
@@ -2486,6 +2502,7 @@ e007_w_locates() {
   [ -z "$E007_W_WHY" ]
 }
 e007_w_pair() { # <label> <command> [<cause> [<path>]] — one must-locate arm
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local label="$1"
   shift
   if e007_w_locates "$@"; then e007_d_pass "$label"; else e007_d_fail "$label" "$E007_W_WHY"; fi
@@ -3012,6 +3029,7 @@ e007_sp_limbs() {
 # e007_sp_arm <name> <command> <copy> <exit> <refusals> <rows> [...] — one arm: PASS only when every
 # limb holds.
 e007_sp_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" cmd="$2"
   shift 2
   E007_SP_WHY=""
@@ -3022,6 +3040,7 @@ e007_sp_arm() {
 # allows the call with exactly one new would-fire row reading <want-row> (phase|cause|path|pos),
 # and each further limb holds as in e007_sp_arm.
 e007_sp_rowarm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1" cmd="$2" want="$3" row=""
   shift 3
   E007_SP_WHY=""
@@ -3034,7 +3053,9 @@ e007_sp_rowarm() {
   if [ -z "$E007_SP_WHY" ]; then e007_d_pass "$name"; else e007_d_fail "$name" "$E007_SP_WHY"; fi
 }
 
+fi  # the W family's copies and arms, and the SP helpers
 E007_SP_NL=$'\n'
+if ! tas_correctness_off; then  # the SP, K and MU families: correctness work
 E007_SP_ESQ=" ; echo it\\'s"   # an unquoted escaped apostrophe: well-formed, and not tokenizable by the scanner
 E007_SP_PLAIN="gh api -X POST ${E007_W_NO}"
 
@@ -3449,6 +3470,7 @@ e007_sp_rowarm "AC-E007-K9-WRITE-FIELD: an ANSI-C span outside the decoded set, 
 e007_sp_arm "AC-E007-K9-NEAR: an ANSI-C span outside the decoded set read by zsh as a read method (zsh) stays allowed with no row" \
   "gh api -X \$'G\\ET' ${E007_W_NO}" "$E007_W_S" 0 0 0 "$E007_W_E" 0 0 0
 
+fi  # the SP, K and MU families
 # ---- AC-E007-T* (#8315, DT pass 2): the fast path's cost is linear in the command ----
 #
 # The fast-path strip runs on every Bash command that reaches -007, before the gh decision, so
@@ -3505,6 +3527,7 @@ e007_t_timed() {
   E007_T_EXIT=0; wait "$pid" || E007_T_EXIT=$?
   E007_T_DS="$n"
 }
+if ! tas_correctness_off; then  # AC-E007-T-EQ: correctness work
 # EQ — the shipped strip line, evaluated as the hook evaluates it, against the bracket class.
 _t_line="$(/usr/bin/sed -n 's/^ *\(egress_fq=.*\)  # respell: fast-strip$/\1/p' "$E007_W_SRC")"
 _t_bracket='egress_fq="${COMMAND//[\"\'"'"'\$]/}"'
@@ -3530,6 +3553,8 @@ if [ -z "$_t_why" ]; then
 else
   e007_d_fail "AC-E007-T-EQ: the shipped strip equals the bracket class byte for byte" "$_t_why"
 fi
+fi  # AC-E007-T-EQ
+tas_family_begin AC-E007-T
 for _t_kb in 10 20 40; do e007_t_cmd $(( _t_kb * 1024 )) "${E007_T_R}/c${_t_kb}.cmd"; done
 _t_n=0
 for _t_loc in en_US.UTF-8 C; do
@@ -3584,6 +3609,7 @@ else
 fi
 }
 tas_arm_e007_t_ctl
+tas_family_end
 
 # ---- AC-E007-X* (#8315, DT pass 3): every substitution of the scanner is a linear pass ----
 #
@@ -3610,6 +3636,7 @@ tas_arm_e007_t_ctl
 # below (DT pass 4), which times it end to end.
 E007_L_R="${E007_W_BASE}/l"
 /bin/mkdir -p "$E007_L_R"
+if ! tas_correctness_off; then  # the X-EQ inputs, helpers and arms: correctness work
 /usr/bin/printf '%s\n' 'set -euo pipefail' 'readonly TR=/usr/bin/tr' \
   "readonly EGRESS_SENT=\$'\\001' EGRESS_RSP=\$'\\004' EGRESS_QLT=\$'\\005' EGRESS_QGT=\$'\\006' EGRESS_BND_OLD=\$'\\002' EGRESS_BND_NEW=\$'\\003'" \
   > "${E007_L_R}/prelude.sh"
@@ -3650,6 +3677,7 @@ e007_l_eval() {
 }
 # e007_l_eq <site> <lines> <variable> <near-miss from> <near-miss to>
 e007_l_eq() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local why="" loc k blk="${E007_L_R}/b-$1" near="${E007_L_R}/n-$1" one="${E007_L_R}/o-$1"
   e007_l_block "$E007_W_SRC" "$1" "$2" "$blk" || why="${why} no single line marked \`# linear: $1\`;"
   e007_l_swap "$blk" "$4" "$5" "$near" || why="${why} the near-miss edit did not apply;"
@@ -3690,6 +3718,7 @@ e007_l_eq mark-free 2 s "-d '\\004'" "-d '\\005'"
 e007_l_eq view 4 view "'\\012\\012\\012'" "'\\012\\012\\001'"
 e007_l_eq segments 7 egress_segs 'gsub(/[()`]/, "\n" w)' 'gsub(/[()`]/, "\n" o)'
 e007_l_eq paren 27 egress_segs '/\1*/g' '/\1?/g'
+fi  # the X-EQ inputs, helpers and arms
 # e007_l_fill <bytes> <head> <unit> <tail> — the head, as many units as fit, then the tail.
 e007_l_fill() {
   H="$2" U="$3" T="$4" /usr/bin/awk -v n="$1" 'BEGIN { h = ENVIRON["H"]; u = ENVIRON["U"]; t = ENVIRON["T"]; s = h
@@ -3711,6 +3740,7 @@ e007_l_cmd() {
     paren)       e007_l_fill "$2" 'echo gh;' 'ls x(a)(b) y(c|d) f() z;' 'gh api repos/o/r' > "$3" ;;
   esac
 }
+tas_family_begin AC-E007-X
 for _l_shape in dollar separator quoted redirection unparseable paren; do
   for _l_kb in 10 20 40; do e007_l_cmd "$_l_shape" $(( _l_kb * 1024 )) "${E007_L_R}/${_l_shape}-${_l_kb}.cmd"; done
 done
@@ -3743,6 +3773,8 @@ else
 fi
 }
 tas_arm_e007_x_ctl
+tas_family_end
+if ! tas_correctness_off; then  # AC-E007-X-FB: correctness work
 # X-FB: every pass's tool repointed to a path that does not exist, so each pass fails and leaves its
 # piece to the substitutions — and, since DT pass 4, the quote walk's awk with them, so a long text
 # is read by the walk's loop instead. Three commands that reach every pass long: a write to an unlisted
@@ -3780,6 +3812,7 @@ if [ -z "$_l_why" ]; then
 else
   e007_d_fail "AC-E007-X-FB: with every pass's tool missing, the verdicts equal the shipped hook's" "$_l_why"
 fi
+fi  # AC-E007-X-FB
 
 # ---- AC-E007-Y* (#8315, DT pass 4): the quote walk and the continuation join are linear ----
 #
@@ -3820,6 +3853,7 @@ e007_utf8_texts() {
 }
 E007_Y_R="${E007_W_BASE}/y"
 /bin/mkdir -p "${E007_Y_R}/in"
+if ! tas_correctness_off; then  # AC-E007-Y-EQ: correctness work
 E007_Y_FUNCS="egress_long egress_cat egress_trailing_backslash_odd egress_comment_open_at_end egress_neutralize_into egress_neutralize_long egress_comment_neutralize egress_span_neutralize egress_ansic_span egress_ansic_decode egress_ansic_decode_long egress_split_bs egress_split_at egress_keep_line egress_base_gh egress_respell_word readonly:EGRESS_BRACE_AWK egress_brace_cx egress_brace_over egress_brace_words egress_pattern_rv egress_unescape_rv egress_unescape_long egress_fold_rv egress_mark_free_text egress_join_state egress_join_continuations egress_join_lines"
 # e007_y_lift <src> <out> — the walk, the join and every function and constant they call (a name written
 # readonly:NAME is that constant's assignment); EGRESS_LINEAR_MIN is left to the caller. Returns 1 unless
@@ -3906,6 +3940,7 @@ if [ -z "$_y_why" ]; then
 else
   e007_d_fail "AC-E007-Y-EQ: the linear walk, join and tests equal the code before them byte for byte" "$_y_why"
 fi
+fi  # AC-E007-Y-EQ
 # e007_y_cmd <shape> <bytes> <file> — a continuation-dense or quote-span-dense benign command; each
 # carries `gh`, so the fast path hands it to the scanner, and ends in a gh api read.
 e007_y_cmd() {
@@ -3914,6 +3949,7 @@ e007_y_cmd() {
     spans)        e007_l_fill "$2" 'echo gh ' "'a' \"b\" " $'\n''gh api repos/o/r' > "$3" ;;
   esac
 }
+tas_family_begin AC-E007-Y
 for _y_shape in continuation spans; do
   for _y_kb in 10 20 40; do e007_y_cmd "$_y_shape" $(( _y_kb * 1024 )) "${E007_Y_R}/${_y_shape}-${_y_kb}.cmd"; done
 done
@@ -3954,6 +3990,7 @@ else
 fi
 }
 tas_arm_e007_y_ctl
+tas_family_end
 
 # ---- AC-E007-Z* (#8315, DT pass 5): the ANSI-C decode and the word normalization are linear ----
 #
@@ -3985,6 +4022,7 @@ tas_arm_e007_y_ctl
 # a long escaped-word command, both in UTF-8.
 E007_Z_R="${E007_W_BASE}/z"
 /bin/mkdir -p "${E007_Z_R}/in"
+if ! tas_correctness_off; then  # AC-E007-Z-EQ and AC-E007-Z-UTF8: correctness work
 E007_Z_FUNCS="egress_long egress_cat egress_split_bs egress_split_at egress_ansic_decode egress_ansic_decode_long egress_unescape_rv egress_unescape_long readonly:EGRESS_BRACE_AWK egress_brace_cx egress_brace_over egress_brace_words egress_fold_rv egress_pattern_rv egress_respell_word egress_base_gh egress_keep_line"
 # e007_z_lift <src> <out> — the decode, the normalization, the keep rule and every function and constant
 # they call (a name written readonly:NAME is that constant's assignment).
@@ -4148,6 +4186,7 @@ if [ -z "$_zu_why" ]; then
 else
   e007_d_fail "AC-E007-Z-UTF8: every escape that decodes above 0x7F yields U+FFFD on both paths" "$_zu_why"
 fi
+fi  # AC-E007-Z-EQ and AC-E007-Z-UTF8
 # e007_z_cmd <shape> <bytes> <file> — a benign command holding one long ANSI-C span of many escapes, or
 # one whose continuation line is one long word dense with escapes; each carries `gh`, so the fast path
 # hands it to the scanner, and ends in a gh api read.
@@ -4157,6 +4196,7 @@ e007_z_cmd() {
     word)  e007_l_fill "$2" 'echo gh \'$'\n' '\g\h' $'\n''gh api repos/o/r' > "$3" ;;
   esac
 }
+tas_family_begin AC-E007-Z
 for _z_shape in ansic word; do
   for _z_kb in 10 20 40 80; do e007_z_cmd "$_z_shape" $(( _z_kb * 1024 )) "${E007_Z_R}/${_z_shape}-${_z_kb}.cmd"; done
 done
@@ -4200,6 +4240,7 @@ else
 fi
 }
 tas_arm_e007_z_ctl
+tas_family_end
 
 # ---- AC-E007-N* (#8315, DT pass 8): five more steps of the scanner read their text once ----
 #
@@ -4426,6 +4467,7 @@ for nm in sys.argv[3:]:
     out += L[i:j + 1]
 open(sys.argv[2], "wb").write(b"\n".join(out) + b"\n")' "$@"
 }
+if ! tas_correctness_off; then  # the N family's EQ inputs, program and arm: correctness work
 E007_N_FUNCS="egress_long egress_cat egress_split_bs egress_split_at readonly:EGRESS_BRACE_AWK egress_brace_cx egress_brace_over egress_brace_words egress_unescape_rv egress_unescape_long egress_fold_rv egress_pattern_rv egress_respell_word egress_norm_at egress_is_redirection egress_restore_quoted_ops egress_short_flags egress_base_gh"
 # The dense set: words (w-*) and token lists (l-*), from a fixed generator.
 /usr/bin/python3 -c 'import os, random, sys
@@ -4517,6 +4559,7 @@ E007_N_EVAL
 # e007_n_eq <arm> <what> <before-copy> <near-miss-copy>... — the before-copy's changed functions against the
 # shipped hook's on the dense set in both locales: equal, and each near miss differs.
 e007_n_eq() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local arm="$1" what="$2" before="$3" why="" loc m d k
   shift 3
   e007_n_lift "$E007_W_SRC" "${E007_N_R}/lib-ship.sh" $E007_N_FUNCS
@@ -4545,6 +4588,7 @@ e007_n_eq() {
     e007_d_fail "${arm}: ${what} equals the code before it byte for byte" "$why"
   fi
 }
+fi  # the N family's EQ inputs, program and arm
 # e007_n_copy <dir> <from> <to> [<from> <to> ...] — <dir>/mut.sh, the shipped hook with each text spliced in
 # turn, installed as the hook of a sandbox rooted at <dir>; E007_N_CW counts the splices that did not apply.
 e007_n_copy() {
@@ -4691,6 +4735,7 @@ E007_N_BEFORE
 # that code wherever that code expanded.
 E007_NB_B="${E007_W_BASE}/nbb"; e007_n_before "$E007_NB_B" egress_brace_words egress_unescape_rv egress_norm_at
 _nb_cw="$E007_N_CW"
+if ! tas_correctness_off; then  # AC-E007-NB-EQ: correctness work
 E007_NB_E="${E007_W_BASE}/nbe"; e007_n_before "$E007_NB_E" egress_unescape_rv egress_norm_at; _nb_cw="${_nb_cw}${E007_N_CW}"
 E007_NB_M1="${E007_W_BASE}/nbm1"; e007_n_copy "$E007_NB_M1" '*"$1") EGRESS_SP[${#EGRESS_SP[@]}]="" ;;' '*"$1") : ;;'; _nb_cw="${_nb_cw}${E007_N_CW}"
 E007_NB_M2="${E007_W_BASE}/nbm2"; e007_n_copy "$E007_NB_M2" 'for alt in "${EGRESS_SP[@]}"; do' 'for alt in "${EGRESS_SP[@]:1}"; do'; _nb_cw="${_nb_cw}${E007_N_CW}"
@@ -4704,35 +4749,42 @@ else
   e007_d_fail "AC-E007-NB-EQ: behind the shipped brace step, the escape step over a group's words and the splice equal the code before them byte for byte" \
     "the copies could not be built (put back, then each near miss: ${_nb_cw}; 0 = built)"
 fi
+fi  # AC-E007-NB-EQ
 # NB's ratio arms and its control are held to E007_NB_BOUND, its own bound; every other block keeps E007_N_BOUND.
+tas_family_begin AC-E007-NB
 e007_n_timed "the long brace group" "AC-E007-NB" brace '{gh,' 'a,' 'a} api repos/o/r' 'gh api repos/o/r {' 'a,' 'a}' "$E007_NB_BOUND"
 e007_n_ctl "AC-E007-NB-CTL" "$E007_NB_B" brace 40 en_US.UTF-8 "the brace step, the escape step and the splice" "$E007_NB_BOUND"
+tas_family_end
 
 # -- NX: the brace program's runs in one command --
 # The program is a process for each word it reads, so a command of many short escape-bearing groups would cost
 # one process per word; the hook runs it at most 32 times per command and reads every later word by its
 # position. Its control is the copy without that bound.
 E007_N_K=0
+tas_family_begin AC-E007-NX
 e007_n_timed "a long run of escape-bearing brace groups in a read's operands" "AC-E007-NX" runs 'gh api repos/o/r' ' {a\,b}' '' 'gh api repos/o/r' ' {a,b}' ''
 E007_NX_C="${E007_W_BASE}/nxc"; e007_n_copy "$E007_NX_C" '  if [ "${EGRESS_BCX_N:-0}" -ge 32 ]; then EGRESS_BOVER=1; EGRESS_BOVERW=""; return 1; fi  # bound: brace-runs' '  :'
 if [ "$E007_N_CW" = 0 ]; then
   e007_n_ctl "AC-E007-NX-CTL" "$E007_NX_C" runs 10 en_US.UTF-8 "the brace program run for every word it is handed"
-else
+elif ! tas_correctness_off; then  # the copy-build check is correctness work
   e007_d_fail "AC-E007-NX-CTL: the copy without the run bound could not be built" "its one line was not found once in the hook"
 fi
+tas_family_end
 
 # -- NC: the run-time determination's runs in one command --
 # Each word the determination reads is a process, so a long run of expansion-bearing words before the
 # subcommand behind a prefix word would cost one process per word; the hook reads at most 32 per command and
 # reads every later one as all wildcard. Its control is the copy without that bound.
 E007_N_K=0
+tas_family_begin AC-E007-NC
 e007_n_timed "a long run of expansion-bearing words before the subcommand behind a prefix word" "AC-E007-NC" cdruns 'env x' ' x$a api' '' 'env x' ' xya api' ''
 E007_NC_C="${E007_W_BASE}/ncc"; e007_n_copy "$E007_NC_C" "  if [ \"\${EGRESS_CD_N:-0}\" -ge 32 ]; then EGRESS_CDR='*'; return 0; fi  # bound: cd-runs" '  :'
 if [ "$E007_N_CW" = 0 ]; then
   e007_n_ctl "AC-E007-NC-CTL" "$E007_NC_C" cdruns 10 en_US.UTF-8 "the run-time determination run for every word it is handed"
-else
+elif ! tas_correctness_off; then  # the copy-build check is correctness work
   e007_d_fail "AC-E007-NC-CTL: the copy without the run bound could not be built" "its one line was not found once in the hook"
 fi
+tas_family_end
 
 # -- NR: the redirection-word test on a long word before a redirection --
 E007_N_K=0
@@ -4763,6 +4815,7 @@ egress_is_redirection() {
 E007_N_BEFORE
 E007_NR_B="${E007_W_BASE}/nrb"; e007_n_before "$E007_NR_B" egress_is_redirection
 _nr_cw="$E007_N_CW"
+if ! tas_correctness_off; then  # AC-E007-NR-EQ: correctness work
 E007_NR_M1="${E007_W_BASE}/nrm1"; e007_n_copy "$E007_NR_M1" 'then r="${r:${#d}}"; fi  # linear: descriptor' 'then r="${r:1}"; fi  # linear: descriptor'; _nr_cw="${_nr_cw}${E007_N_CW}"
 E007_NR_M2="${E007_W_BASE}/nrm2"; e007_n_copy "$E007_NR_M2" 'r="${r:$(( ${#nm} + 2 ))}"' 'r="${r:$(( ${#nm} + 1 ))}"'; _nr_cw="${_nr_cw}${E007_N_CW}"
 if [ "$_nr_cw" = 000 ]; then
@@ -4771,10 +4824,13 @@ else
   e007_d_fail "AC-E007-NR-EQ: the redirection-word test equals the code before it byte for byte" \
     "the copies could not be built (put back, then each near miss: ${_nr_cw}; 0 = built)"
 fi
+fi  # AC-E007-NR-EQ
+tas_family_begin AC-E007-NR
 e007_n_timed "a long digit run before a redirection" "AC-E007-NR" digits 'gh api ' '1' ' >x repos/o/r' 'gh api ' 'a' ' >x repos/o/r'
 e007_n_timed "a long named-descriptor redirection" "AC-E007-NR" named 'gh api {' 'a' '}>x repos/o/r' 'gh api x' 'a' '}>x repos/o/r'
 e007_n_ctl "AC-E007-NR-CTL1" "$E007_NR_B" digits 40 en_US.UTF-8 "the redirection-word test"
 e007_n_ctl "AC-E007-NR-CTL2" "$E007_NR_B" named 80 C "the redirection-word test"
+tas_family_end
 
 # -- NQ: the restore of quoted operators over a segment of many tokens --
 E007_N_K=0
@@ -4796,6 +4852,7 @@ egress_restore_quoted_ops() {
 E007_N_BEFORE
 E007_NQ_B="${E007_W_BASE}/nqb"; e007_n_before "$E007_NQ_B" egress_restore_quoted_ops
 _nq_cw="$E007_N_CW"
+if ! tas_correctness_off; then  # AC-E007-NQ-EQ: correctness work
 E007_NQ_M1="${E007_W_BASE}/nqm1"; e007_n_copy "$E007_NQ_M1" 'for t in "${egress_toks[@]}"; do  # linear: restore' 'for t in "${egress_toks[@]:1}"; do  # linear: restore'; _nq_cw="${_nq_cw}${E007_N_CW}"
 E007_NQ_M2="${E007_W_BASE}/nqm2"; e007_n_copy "$E007_NQ_M2" 'RQ[${#RQ[@]}]="$t"' 'RQ[${#RQ[@]}]="${t%?}"'; _nq_cw="${_nq_cw}${E007_N_CW}"
 if [ "$_nq_cw" = 000 ]; then
@@ -4804,8 +4861,11 @@ else
   e007_d_fail "AC-E007-NQ-EQ: the restore of quoted operators equals the code before it byte for byte" \
     "the copies could not be built (put back, then each near miss: ${_nq_cw}; 0 = built)"
 fi
+fi  # AC-E007-NQ-EQ
+tas_family_begin AC-E007-NQ
 e007_n_timed "a long run of quoted operator tokens" "AC-E007-NQ" qops "gh api '<' " 'a ' 'repos/o/r' "gh api 'x' " 'a ' 'repos/o/r'
 e007_n_ctl "AC-E007-NQ-CTL" "$E007_NQ_B" qops 80 C "the restore of quoted operators"
+tas_family_end
 
 # -- NF: the short-flag cluster reader on a long cluster --
 E007_N_K=0
@@ -4845,6 +4905,7 @@ egress_short_flags() {
 E007_N_BEFORE
 E007_NF_B="${E007_W_BASE}/nfb"; e007_n_before "$E007_NF_B" egress_short_flags
 _nf_cw="$E007_N_CW"
+if ! tas_correctness_off; then  # AC-E007-NF-EQ: correctness work
 E007_NF_M1="${E007_W_BASE}/nfm1"; e007_n_copy "$E007_NF_M1" 'run="${s%%[!i]*}"' 'run="${s%%[!iX]*}"'; _nf_cw="${_nf_cw}${E007_N_CW}"
 E007_NF_M2="${E007_W_BASE}/nfm2"; e007_n_copy "$E007_NF_M2" 'then s="${s:${#run}}"; fi  # linear: cluster' 'then s="${s:1}"; fi  # linear: cluster'; _nf_cw="${_nf_cw}${E007_N_CW}"
 if [ "$_nf_cw" = 000 ]; then
@@ -4853,8 +4914,11 @@ else
   e007_d_fail "AC-E007-NF-EQ: the short-flag cluster reader equals the code before it byte for byte" \
     "the copies could not be built (put back, then each near miss: ${_nf_cw}; 0 = built)"
 fi
+fi  # AC-E007-NF-EQ
+tas_family_begin AC-E007-NF
 e007_n_timed "a long short-flag cluster" "AC-E007-NF" cluster 'gh api -' 'i' 'H x repos/o/r' 'gh api -H' 'i' ' x repos/o/r'
 e007_n_ctl "AC-E007-NF-CTL" "$E007_NF_B" cluster 40 en_US.UTF-8 "the short-flag cluster reader"
+tas_family_end
 
 # -- NH: the head walk's basename read of a long command word --
 #
@@ -4876,6 +4940,7 @@ _nh_vb='egress_base_gh "${egress_toks[$egress_hidx]}" || continue  # linear: ver
 _nh_vo='case "${egress_toks[$egress_hidx]##*/}" in gh) ;; *) continue ;; esac'
 E007_NH_S="${E007_W_BASE}/nhs"; e007_n_copy "$E007_NH_S" "$_nh_ph" "$_nh_pe"; _nh_cw="$E007_N_CW"
 E007_NH_B="${E007_W_BASE}/nhb"; e007_n_copy "$E007_NH_B" "$_nh_ph" "$_nh_pe" "$_nh_hw" ':' "$_nh_vb" "$_nh_vo"; _nh_cw="${_nh_cw}${E007_N_CW}"
+if ! tas_correctness_off; then  # AC-E007-NH-EQ: correctness work
 E007_NH_M1="${E007_W_BASE}/nhm1"; e007_n_copy "$E007_NH_M1" "$_nh_ph" "$_nh_pe" '${#egress_raw} - 8 ))' '${#egress_raw} - 7 ))'; _nh_cw="${_nh_cw}${E007_N_CW}"
 E007_NH_M2="${E007_W_BASE}/nhm2"; e007_n_copy "$E007_NH_M2" "$_nh_ph" "$_nh_pe" "$_nh_vb" 'egress_base_gh "${egress_toks[$(( egress_hidx + 1 ))]}" || continue  # linear: verb'; _nh_cw="${_nh_cw}${E007_N_CW}"
 _nh_x="$(/usr/bin/awk 'BEGIN { s = "x"; while (length(s) < 300) s = s s; printf "%s", substr(s, 1, 300) }')"
@@ -4920,10 +4985,14 @@ if [ -z "$_nh_why" ]; then
 else
   e007_d_fail "AC-E007-NH-EQ: the walk's two basename reads equal the code before them on the whole hook" "$_nh_why"
 fi
+fi  # AC-E007-NH-EQ
+tas_family_begin AC-E007-NH
 e007_n_timed "a long upper-case command word" "AC-E007-NH" upper 'GH' 'a' ' api repos/o/r' 'GH' 'a' '/x api repos/o/r'
 e007_n_timed "a long escaped command word" "AC-E007-NH" escaped 'g\h' '\a' ' api repos/o/r' 'g\h' '\a' '/x api repos/o/r'
 e007_n_ctl "AC-E007-NH-CTL" "$E007_NH_B" upper 40 en_US.UTF-8 "the walk's two basename reads"
+tas_family_end
 
+if ! tas_correctness_off; then  # AC-E007-NH-LEN: correctness work
 # ---- AC-E007-NH-LEN (#8315, DT pass 11): the head walk's eight-character stand-in, pinned ----
 #
 # The walk reads a long command word's basename from its last eight characters (the line marked
@@ -4978,6 +5047,7 @@ if [ -z "$_hwl_why" ]; then
 else
   e007_d_fail "AC-E007-NH-LEN: every word the walk's keyword-and-prefix test compares a long word's last eight characters against has at most seven characters" "$_hwl_why"
 fi
+fi  # AC-E007-NH-LEN
 
 # ---- AC-E007-NL*, -NU*, -NG* (#8315, DT pass 9): two more basename tests, and the brace step's bound ----
 #
@@ -5011,6 +5081,7 @@ _nl_pn='if egress_base_gh "${egress_toks[$egress_sidx]}" && [ "${egress_toks[$((
 _nl_po='if [ "${egress_toks[$egress_sidx]##*/}" = "gh" ] && [ "${egress_toks[$(( egress_sidx + 1 ))]}" = "api" ]; then'
 _nl_rn='egress_base_gh "${EGRESS_RV[0]}" || return 1  # linear: look-ahead respelled'
 _nl_ro='[ "${EGRESS_RV[0]##*/}" = gh ] || return 1'
+if ! tas_correctness_off; then  # AC-E007-NL-EQ: correctness work
 E007_NL_S="${E007_W_BASE}/nls"; e007_n_copy "$E007_NL_S" "$_nl_ph" "$_nl_pe"; _nl_cw="$E007_N_CW"
 E007_NL_B="${E007_W_BASE}/nlb"; e007_n_copy "$E007_NL_B" "$_nl_ph" "$_nl_pe" "$_nl_pn" "$_nl_po" "$_nl_rn" "$_nl_ro"; _nl_cw="${_nl_cw}${E007_N_CW}"
 E007_NL_M1="${E007_W_BASE}/nlm1"; e007_n_copy "$E007_NL_M1" "$_nl_ph" "$_nl_pe" "$_nl_pn" \
@@ -5057,17 +5128,21 @@ if [ -z "$_nl_why" ]; then
 else
   e007_d_fail "AC-E007-NL-EQ: the look-ahead's two basename tests equal the code before them on the whole hook" "$_nl_why"
 fi
+fi  # AC-E007-NL-EQ
+tas_family_begin AC-E007-NL
 e007_n_timed "a long upper-case command word behind a prefix word" "AC-E007-NL" lafold 'sudo GH' 'a' ' api repos/o/r' 'sudo GH' 'a' '/x api repos/o/r'
 e007_n_timed "a long upper-case command word behind a prefix word's option" "AC-E007-NL" lafoldopt 'sudo -E GH' 'a' ' api repos/o/r' 'sudo -E GH' 'a' '/x api repos/o/r'
 E007_NL_B1="${E007_W_BASE}/nlb1"; e007_n_copy "$E007_NL_B1" "$_nl_pn" "$_nl_po"
 e007_n_ctl "AC-E007-NL-CTL1" "$E007_NL_B1" lafold 80 en_US.UTF-8 "the look-ahead's plain basename test"
 E007_NL_B2="${E007_W_BASE}/nlb2"; e007_n_copy "$E007_NL_B2" "$_nl_rn" "$_nl_ro"
 e007_n_ctl "AC-E007-NL-CTL2" "$E007_NL_B2" lafoldopt 80 en_US.UTF-8 "the look-ahead's respelled basename test"
+tas_family_end
 
 # -- NU: the unparseable branch's second reader's basename test --
 E007_N_K=0
 _nu_n9='egress_base_gh "${EGRESS_RV[0]}" || return 1  # linear: second reader'
 _nu_o9='[ "${EGRESS_RV[0]##*/}" = gh ] || return 1'
+if ! tas_correctness_off; then  # AC-E007-NU-EQ: correctness work
 E007_NU_B="${E007_W_BASE}/nub"; e007_n_copy "$E007_NU_B" "$_nl_ph" "$_nl_pe" "$_nu_n9" "$_nu_o9"; _nu_cw="$E007_N_CW"
 E007_NU_M1="${E007_W_BASE}/num1"; e007_n_copy "$E007_NU_M1" "$_nl_ph" "$_nl_pe" "$_nu_n9" 'case "${EGRESS_RV[0]}" in gh|*gh) ;; *) return 1 ;; esac'; _nu_cw="${_nu_cw}${E007_N_CW}"
 E007_NU_M2="${E007_W_BASE}/num2"; e007_n_copy "$E007_NU_M2" "$_nl_ph" "$_nl_pe" "$_nu_n9" 'egress_base_gh "${egress_toks[0]}" || return 1  # linear: second reader'; _nu_cw="${_nu_cw}${E007_N_CW}"
@@ -5102,10 +5177,13 @@ if [ -z "$_nu_why" ]; then
 else
   e007_d_fail "AC-E007-NU-EQ: the second reader's basename test equals the code before it on the whole hook" "$_nu_why"
 fi
+fi  # AC-E007-NU-EQ
+tas_family_begin AC-E007-NU
 e007_n_timed "a long upper-case command word in a command the scanner cannot tokenize" "AC-E007-NU" unpfold 'GH' 'a' " api repos/o/r '" 'GH' 'a' "/x api repos/o/r '"
 e007_n_timed "a long escaped command word in a command the scanner cannot tokenize" "AC-E007-NU" unpesc 'g\h' '\a' " api repos/o/r '" 'g\h' '\a' "/x api repos/o/r '"
 E007_NU_B1="${E007_W_BASE}/nub1"; e007_n_copy "$E007_NU_B1" "$_nu_n9" "$_nu_o9"
 e007_n_ctl "AC-E007-NU-CTL" "$E007_NU_B1" unpfold 80 en_US.UTF-8 "the second reader's basename test"
+tas_family_end
 
 # -- NG: the brace step's bound --
 #
@@ -5119,6 +5197,7 @@ E007_N_K=0
 _ng_line='  [ $(( (EGRESS_SPN + 1) * (${#pre} + ${#post}) )) -le 65536 ] || return 1  # bound: brace'
 _ng_old='  [ $(( (EGRESS_SPN + 1) * (${#pre} + ${#post}) + ${#mid} - EGRESS_SPN )) -le 65536 ] || return 1  # bound: brace'
 E007_NG_NB="${E007_W_BASE}/ngnb"; e007_n_copy "$E007_NG_NB" "${_ng_line}${E007_SP_NL}" ''; _ng_cw="$E007_N_CW"
+if ! tas_correctness_off; then  # NG's old-bound copy, NG-AT/PAST/ELSE, NG-EQ and K7 to K8-RATIO: correctness work
 E007_NG_OB="${E007_W_BASE}/ngob"; e007_n_copy "$E007_NG_OB" "$_ng_line" "$_ng_old"; _ng_cw="${_ng_cw}${E007_N_CW}"
 # e007_ng_group <header-length> — {gh,api,-iX,POST,-iH<A x header-length>}: its words sum to 15 + the length.
 e007_ng_group() {
@@ -5611,6 +5690,7 @@ for _k8_loc in en_US.UTF-8 C; do
     e007_d_fail "AC-E007-K8-RATIO-${_k8_loc}: the long group's quotient over its control, against the old-bound copy's and across its three sizes" "$_k8_why"
   fi
 done
+fi  # NG's old-bound copy, NG-AT/PAST/ELSE, NG-EQ and K7 to K8-RATIO
 
 # e007_ng_timed <label> <arm> <shape> <pre|post> — the ratio arms on a brace group whose words share a long prefix
 # (or suffix), half the command, at 10, 20, 40 and 80 KB in both locales, against its twin, the same command
@@ -5637,12 +5717,14 @@ e007_ng_timed() {
     done
   done
 }
+tas_family_begin AC-E007-NG
 e007_ng_timed "a brace group whose words share a long prefix" "AC-E007-NG" bracepre pre
 e007_ng_timed "a brace group whose words share a long suffix" "AC-E007-NG" bracesuf post
 e007_n_ctl "AC-E007-NG-CTL" "$E007_NG_NB" bracepre 10 en_US.UTF-8 "the brace step without its bound"
+tas_family_end
 # The AC-E007-N* blocks' readings, one line per bound: each over its own bound, ratios only.
-/usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_CTL_NB")"
-/usr/bin/printf 'MEASURED: AC-E007-N: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_N")" "$(e007_n_say "$E007_NM_CTL_N")"
+tas_timing_deferred || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_CTL_NB")"
+tas_timing_deferred || /usr/bin/printf 'MEASURED: AC-E007-N: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_N")" "$(e007_n_say "$E007_NM_CTL_N")"
 
 # ---- AC-CPH-E* (#8314, DT pass 7): the hook clears the canonicalizer's long shapes inside the budget ----
 #
@@ -5667,6 +5749,7 @@ e007_cph_cmd() {
     m = n - length(h) - length(t); r = u; while (length(r) < m) r = r r
     printf "%s", h substr(r, 1, m) t }' > "$3"
 }
+tas_family_begin AC-CPH-E
 _cph_n=0
 for _cph_shape in word cluster split lsplit; do
   for _cph_kb in 10 20 40 80; do e007_cph_cmd "$_cph_shape" $(( _cph_kb * 1024 )) "${E007_CPH_R}/${_cph_shape}-${_cph_kb}.cmd"; done
@@ -5684,7 +5767,9 @@ for _cph_shape in word cluster split lsplit; do
     done
   done
 done
+tas_family_end
 
+if ! tas_correctness_off; then  # from SP-W4 to the missing-jq posture: correctness work
 # ---- Behind a prefix: each respelling reaches the record its plain twin gets ----
 e007_w_pair "AC-E007-SP-W4: \\env -u X gh api -X POST <unlisted> — an escaped prefix word — is located behind the option's argument and recorded" \
   "\\env -u X gh api -X POST ${E007_W_NO}"
@@ -6557,6 +6642,7 @@ else
   /usr/bin/printf 'FAIL: stale helper redefining get_mode + .mode=enforce → expected exit 2 fail-closed, got exit=%s. The sourced helper selected the guard verdict.\n  stderr: %s\n' "$_hostile_exit" "$_hostile_err"; FAIL=$((FAIL + 1))
 fi
 /bin/rm -rf "$_sbx"
+fi  # from SP-W4 to the missing-jq posture
 
 # ----- Summary -----
 echo ""
