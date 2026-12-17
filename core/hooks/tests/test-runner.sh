@@ -102,13 +102,14 @@ TAIL_PID=""
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 runner_cleanup() {
   local p
-  [ -n "${MASTER_CFG_ROOT:-}" ] && /bin/rm -rf "$MASTER_CFG_ROOT"
-  [ -n "${TAS_TALLY:-}" ] && /bin/rm -f "$TAS_TALLY"
-  # A lane still running is stopped and waited for before the work directory goes: on TERM a lane
+  # A lane still running is stopped and waited for before anything it reads goes: on TERM a lane
   # stops its own running suite and waits for it (lane_run), so no suite outlives the run or runs
-  # on in a TMPDIR removed under it. A phase-2 suite still running is stopped the same way.
+  # on in a TMPDIR or config root removed under it. A phase-2 suite still running, which reads the
+  # run's own config root, is stopped the same way, first.
   for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"} ${TAIL_PID:+"$TAIL_PID"}; do kill -TERM "$p" 2>/dev/null; done
   for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"} ${TAIL_PID:+"$TAIL_PID"}; do wait "$p" 2>/dev/null; done
+  [ -n "${MASTER_CFG_ROOT:-}" ] && /bin/rm -rf "$MASTER_CFG_ROOT"
+  [ -n "${TAS_TALLY:-}" ] && /bin/rm -f "$TAS_TALLY"
   [ -n "${LANE_WORK:-}" ] && /bin/rm -rf "$LANE_WORK"
   return 0
 }
