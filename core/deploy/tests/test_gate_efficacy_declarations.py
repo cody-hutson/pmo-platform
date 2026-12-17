@@ -128,10 +128,14 @@ executor census credits a suite to a step with no job, so a hook harness removed
 job while another job still runs the suites changes no count. So each runner step's own
 value, read from its effective env, must name exactly one job of its workflow; that job,
 re-derived alone, must be an executor of every tracked `core/hooks/tests/*.test.sh`; and a
-`posture=required` declaration of the workflow must bind its name. A step-level value on
-a step that does not run the runner is a stray. PC-1 repoints the covering job's layout
-call and must draw a finding; PC-2 makes the same edit to another job that runs every hook
-suite and must draw none.
+`posture=required` declaration of the workflow must bind its name. A job that runs no suite
+itself and holds its verdict on jobs that do (a join, which lists them under `needs:` and
+reads `needs.<job>.result` for each) is credited with what those jobs run, and with nothing
+from a job it lists but never reads. A step-level value on a step that does not run the
+runner is a stray. PC-1 repoints the layout call of the covering job and of every job it
+reads, and must draw a finding; PC-2 makes the same edit to another job that runs every
+hook suite and must draw none; PC-5 strips a join's reads of its jobs' results, and must
+draw a finding.
 
 A MALFORMED HEADER IS A FINDING ON ITS OWN WORKFLOW — NEVER A DROP-OUT, NEVER ANOTHER'S
 ----------------------------------------------------------------------------------
@@ -2790,6 +2794,19 @@ def _job_credits(root: Path, tracked: list[str], name: str, doc: dict,
     return {suite for suite, steps in execs.items() if steps}
 
 
+def _join_upstreams(doc: dict, job_key: str) -> list[str]:
+    """The jobs one job holds its verdict on: each key of its `needs:` whose result its own
+    definition reads (`needs.<key>.result`), in `needs:` order. A need whose result the job
+    never reads binds nothing, so it is no upstream: the job could pass whatever it did."""
+    job = doc["jobs"][job_key]
+    needs = job.get("needs") or []
+    if isinstance(needs, str):
+        needs = [needs]
+    own = yaml.safe_dump(job, sort_keys=False)
+    return [k for k in needs if isinstance(k, str) and k != job_key
+            and isinstance(doc["jobs"].get(k), dict) and f"needs.{k}.result" in own]
+
+
 def evaluate_partition(root: Path, tracked: list[str], sources: dict[str, str],
                        ) -> tuple[list[str], dict]:
     """(findings, reach) for every step that partitions the hook floor out.
@@ -2797,9 +2814,9 @@ def evaluate_partition(root: Path, tracked: list[str], sources: dict[str, str],
     For each workflow run step whose effective env sets PMO_REGRESSION_HOOK_FLOOR_RELIED_ON
     non-empty: the step executes the install-regression runner at command position (a
     step-level value on a step that does not is a stray nothing reads); exactly one job of the same workflow
-    carries that value as its `name:`; that job, re-derived alone, is an executor of every
-    `core/hooks/tests/*.test.sh`; and a `posture=required` declaration of the workflow binds
-    that name. The value is read per step, so two steps naming two jobs are graded apart.
+    carries that value as its `name:`; that job, re-derived alone and with the jobs whose
+    results it reads (`_join_upstreams`), is an executor of every `core/hooks/tests/*.test.sh`;
+    and a `posture=required` declaration of the workflow binds that name. The value is read per step, so two steps naming two jobs are graded apart.
     A workflow that does not parse is a CensusError: an unread file is not a clean one.
     """
     findings: list[str] = []
@@ -2851,6 +2868,8 @@ def evaluate_partition(root: Path, tracked: list[str], sources: dict[str, str],
                     continue
                 reach["jobs"].add(f"{name} › {named[0]}")
                 credited = _job_credits(root, tracked, name, doc, named[0])
+                for upstream in _join_upstreams(doc, named[0]):
+                    credited |= _job_credits(root, tracked, name, doc, upstream)
                 missing = [s for s in floor if s not in credited]
                 if not floor:
                     findings.append(
@@ -2874,12 +2893,15 @@ def evaluate_partition(root: Path, tracked: list[str], sources: dict[str, str],
 def partition_harness(root: Path, tracked: list[str], sources: dict[str, str],
                       ) -> list[str]:
     """Anti-vacuity for the SIXTH invariant, drawn from the live tree. PC-1 (sensitivity):
-    the covering job's layout call repointed, so that job no longer runs the hook suites,
-    draws a coverage finding. PC-2 (specificity): the same edit to ANOTHER job that runs
-    them — the Linux job today — draws none, and that job's own credit is shown to have
-    dropped, so the arm is not vacuous. PC-3: the value renamed to a job that does not
-    exist draws a finding. PC-4: the covering job's name struck from the required
-    declaration draws a finding. An arm that cannot be built is a NOSET failure."""
+    the layout call repointed in the covering job and in every job whose result it reads —
+    the join's two macOS halves today — so none of them runs the hook suites, draws a
+    coverage finding. PC-2 (specificity): the same edit to ANOTHER job that runs them and
+    that the covering job does not read — the Linux job today — draws none, and that job's
+    own credit is shown to have dropped, so the arm is not vacuous. PC-3: the value renamed
+    to a job that does not exist draws a finding. PC-4: the covering job's name struck from
+    the required declaration draws a finding. PC-5, built when the covering job reads other
+    jobs' results: those reads stripped, so it holds its verdict on nothing, draws a
+    coverage finding. An arm that cannot be built is a NOSET failure."""
     failures: list[str] = []
     base, reach = evaluate_partition(root, tracked, sources)
     if not reach["jobs"]:
@@ -2892,26 +2914,47 @@ def partition_harness(root: Path, tracked: list[str], sources: dict[str, str],
     value = str(doc["jobs"][job_key].get("name", ""))
     floor = hook_floor_suites(tracked)
     decoy = HOOK_SUITE_DIR + "zz-not-the-layout.sh"
+    upstreams = _join_upstreams(doc, job_key)
 
-    def repoint(job: str) -> str | None:
-        span = _job_span(text, job)
-        if span is None or HOOK_SETUP_REL not in text[span[0]:span[1]]:
+    def repoint(job: str, within: str | None = None) -> str | None:
+        src = text if within is None else within
+        span = _job_span(src, job)
+        if span is None or HOOK_SETUP_REL not in src[span[0]:span[1]]:
             return None
-        return text[:span[0]] + text[span[0]:span[1]].replace(HOOK_SETUP_REL, decoy) \
-            + text[span[1]:]
+        return src[:span[0]] + src[span[0]:span[1]].replace(HOOK_SETUP_REL, decoy) \
+            + src[span[1]:]
 
     def delta(mutated: str) -> list[str]:
         found, _ = evaluate_partition(root, tracked, {**sources, name: mutated})
         return [f for f in found if f not in base]
 
-    mutated = repoint(job_key)
-    if mutated is None:
-        failures.append(f"NOSET: the covering job {covering} carries no {HOOK_SETUP_REL} "
-                        f"line, so arm PC-1 cannot be built")
+    # Every job the covering job draws its credit from: itself when it runs the layout, and
+    # each job whose result it reads. Repointing one of them alone leaves the others' credit.
+    sources_of_credit = [k for k in [job_key] + upstreams if repoint(k) is not None]
+    mutated = text
+    for k in sources_of_credit:
+        mutated = repoint(k, mutated) or mutated
+    if not sources_of_credit:
+        failures.append(f"NOSET: neither the covering job {covering} nor a job whose result it "
+                        f"reads carries a {HOOK_SETUP_REL} line, so arm PC-1 cannot be built")
     elif not any("credits" in f and repr(value) in f for f in delta(mutated)):
-        failures.append(f"PC-1: the covering job {covering} with its layout call repointed "
-                        f"drew no coverage finding")
-    others = [k for k, j in doc["jobs"].items() if k != job_key and isinstance(j, dict)
+        failures.append(f"PC-1: the covering job {covering} with the layout call repointed in "
+                        f"{', '.join(sources_of_credit)} drew no coverage finding")
+    if upstreams:
+        span = _job_span(text, job_key)
+        block = text[span[0]:span[1]] if span else ""
+        stripped = block
+        for k in upstreams:
+            stripped = stripped.replace(f"needs.{k}.result", "'success'")
+        if span is None or stripped == block:
+            failures.append(f"NOSET: the covering job {covering} reads no `needs.<job>.result` "
+                            f"in its own block, so arm PC-5 cannot be built")
+        elif not any("credits" in f and repr(value) in f
+                     for f in delta(text[:span[0]] + stripped + text[span[1]:])):
+            failures.append(f"PC-5: the covering job {covering} with its reads of "
+                            f"{', '.join(upstreams)}'s results stripped drew no coverage finding")
+    others = [k for k, j in doc["jobs"].items()
+              if k != job_key and k not in upstreams and isinstance(j, dict)
               and set(floor) <= _job_credits(root, tracked, name, doc, k)]
     if not others:
         failures.append(f"NOSET: no job of {name} but {covering} runs every hook suite, so "
@@ -3626,11 +3669,12 @@ def main() -> int:
           "runners, constructed and drawn from the live tree; CS-9 flagged a zero-executor "
           "row naming a wired suite; CS-10 read an empty population as NOSET; CS-11 flagged "
           f"a token outside the closed set{census_note}")
-    print("anti-vacuity (partition): PC-1 drew a coverage finding when the covering job's "
-          "layout call was repointed, and specificity arm PC-2 drew none from the same edit "
-          "to another job that runs every hook suite, whose own credit was shown to drop; "
-          "PC-3 flagged a value naming no job, and PC-4 a covering job struck from its "
-          "required declaration")
+    print("anti-vacuity (partition): PC-1 drew a coverage finding when the layout call was "
+          "repointed in the covering job and in every job whose result it reads, and "
+          "specificity arm PC-2 drew none from the same edit to another job that runs every "
+          "hook suite, whose own credit was shown to drop; PC-3 flagged a value naming no "
+          "job, PC-4 a covering job struck from its required declaration, and PC-5, where the "
+          "covering job reads other jobs' results, those reads stripped")
 
     findings = (findings + job_findings + posture_findings + pop_findings + census_findings
                 + partition_findings)

@@ -23,9 +23,10 @@
 #      In CI the floor is partitioned out. When PMO_REGRESSION_HOOK_FLOOR_RELIED_ON
 #      is non-empty, the floor does not run: the runner prints a `hook-floor skip:`
 #      line naming the job that value names, and stamps the verdict
-#      [hook-floor: skipped]. The value is the name of the CI job that runs the
-#      hook suites in the same workflow run. Unset or empty, which is every local
-#      run, runs the floor, so a local verdict still covers the hooks.
+#      [hook-floor: skipped]. The value is the name of the CI job that holds the
+#      hook suites' verdict in the same workflow run: a job that runs them, or a
+#      join that reads the jobs that do. Unset or empty, which is every local run,
+#      runs the floor, so a local verdict still covers the hooks.
 #
 # VERDICT (deterministic, ALL-MUST-PASS — no pass-rate threshold; this family is
 # deterministic, so any single failure is a real break, not judge non-determinism):
@@ -142,8 +143,8 @@ elif [ -n "${_acct_phys}" ]; then
 fi
 
 # ── Hook-floor selection: a static partition, reported on both branches ──
-# PMO_REGRESSION_HOOK_FLOOR_RELIED_ON names the CI job that runs the hook suites in the
-# same workflow run. Non-empty: the floor is left out of this verdict. Unset or empty:
+# PMO_REGRESSION_HOOK_FLOOR_RELIED_ON names the CI job that holds the hook suites' verdict in
+# the same workflow run. Non-empty: the floor is left out of this verdict. Unset or empty:
 # the floor runs, the fail-toward-running default every local run takes.
 FLOOR_RELIED_ON="${PMO_REGRESSION_HOOK_FLOOR_RELIED_ON:-}"
 FLOOR_HEADER='----- member: hook-test floor (core/hooks/tests via setup-ci-layout.sh) -----'
@@ -248,7 +249,7 @@ printf '\nhook-floor selection: %s\n' "${FLOOR_SELECTION}"
 if [ -n "${FLOOR_RELIED_ON}" ]; then
   # Partitioned out: no member header, no layout, no hook runner. The line names the
   # unit left out and the job relied on; it says nothing about that job's result.
-  printf 'hook-floor skip: core/hooks/tests/*.test.sh not run in this verdict (env: %s), because PMO_REGRESSION_HOOK_FLOOR_RELIED_ON names job "%s", which runs them in this workflow run under its own selections\n' \
+  printf 'hook-floor skip: core/hooks/tests/*.test.sh not run in this verdict (env: %s), because PMO_REGRESSION_HOOK_FLOOR_RELIED_ON names job "%s", which holds their verdict in this workflow run under its own selections\n' \
     "${ENV_TOKEN}" "${FLOOR_RELIED_ON}"
 else
   printf '\n%s\n' "${FLOOR_HEADER}"

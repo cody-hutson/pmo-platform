@@ -4,7 +4,7 @@ name: Install tests
 # The two `schedule:` cadences below are governed automations with rows in
 # core/automations/registry.md; they self-fire from this file's own schedule block.
 
-# gate-efficacy: posture=required  enforcement=branch-protection:"Shell harness (macOS)","Hook test harness (macOS)","Install/onboarding/update regression suite (macOS)","Cross-platform install/QA (ubuntu-latest)","Cross-platform install/QA (windows-latest)"  always-reports=yes
+# gate-efficacy: posture=required  enforcement=branch-protection:"Shell harness (macOS)","Hook test harness (macOS)","Hook timing arms (macOS)","Hook harness phase join","Install/onboarding/update regression suite (macOS)","Cross-platform install/QA (ubuntu-latest)","Cross-platform install/QA (windows-latest)"  always-reports=yes
 #   invariant: install.sh / deploy.sh / setup-workspace.sh and the security hooks
 #              behave correctly end-to-end against /tmp sandboxes — asserted
 #              behaviorally by running the test harnesses (not by file inspection).
@@ -26,25 +26,30 @@ name: Install tests
 #               registered in branch protection, in that order.
 #
 # gate-efficacy: posture=advisory  enforcement=ci-enforce:"Timing-arm proven base (pull requests only)"  always-reports=yes
-#   invariant: on a pull request, each hook harness job skips its timing arms only when the
-#              change list names no hook-layout input AND main's latest completed all-arms
-#              run of that same job succeeded; this job reads that run and hands its
-#              conclusion and attempt-specific URL to the hook jobs, which re-check both.
-#   falsification: make main's latest all-arms run of the macOS hook job fail -> this job
-#                  reports it as "failure <url>" -> the next pull request's macOS hook job
-#                  reports reason=base-unproven and runs every timing arm. Make this job's
-#                  read fail -> its outputs are empty -> reason=base-unreadable, every arm runs.
+#   invariant: on a pull request, each job that runs hook timing arms (Hook timing arms
+#              (macOS) and Hook test harness (Linux)) skips them only when the change list
+#              names no hook-layout input AND main's latest completed all-arms run of that
+#              same job succeeded, the macOS one only where that run's Hook harness phase
+#              join succeeded too; this job reads that run and hands its conclusion and
+#              attempt-specific URL to those jobs, which re-check both.
+#   falsification: make main's latest all-arms run of the macOS timing job fail, or that
+#                  run's join fail -> this job reports it as "failure <url>" -> the next pull
+#                  request's macOS timing job reports reason=base-unproven and runs every
+#                  timing arm. Make this job's read fail -> its outputs are empty ->
+#                  reason=base-unreadable, every arm runs.
 #   graduation: report-only by design, never a required context: its one step continues on
 #               error and a missing output runs every arm, so it can only ever turn arms on.
 #
 # The identical-tree skip ({{ADR:merge-time-verification-without-a-merge-queue}}, item (6)).
-# On a first-attempt push to main, Shell harness (macOS), Hook test harness (macOS) and
-# Install/onboarding/update regression suite (macOS) skip their suites when the pushed commit
-# is a merge whose tree is the tree their pull request's run of this workflow passed: proven
-# by ancestry, never by tree equality alone, and only while no account can rewrite main, all
-# read live by core/deploy/tools/check-tested-tree.py. Each job still starts, concludes and
-# carries one `identical-tree selection` annotation naming the job it relied on, so each
-# required context above still reports. A weekly scheduled run executes all three in full.
+# On a first-attempt push to main, Shell harness (macOS), Hook test harness (macOS), Hook
+# timing arms (macOS) and Install/onboarding/update regression suite (macOS) skip their suites
+# when the pushed commit is a merge whose tree is the tree their pull request's run of this
+# workflow passed: proven by ancestry, never by tree equality alone, and only while no account
+# can rewrite main, all read live by core/deploy/tools/check-tested-tree.py. Each job still
+# starts, concludes and carries one `identical-tree selection` annotation naming the job it
+# relied on, so each required context above still reports; Hook harness phase join, which
+# reads the two hook halves, succeeds when both took the skip and names both jobs relied on.
+# A weekly scheduled run executes all four in full.
 
 # Which suites run, and where that is recorded. The step lists below name what
 # each job invokes; they are not the suite population, so a suite this file
@@ -54,7 +59,7 @@ name: Install tests
 # every pull request, in core/standards/gate-efficacy-standard.md § Exit-consumer
 # and executor census, which lists any suite that nothing executes.
 #
-# Five jobs:
+# Eight jobs:
 #
 # shell-tests — runs the full deploy-test harness under core/deploy/tests/
 # against /tmp sandboxes (no writes outside the sandbox roots), plus the
@@ -180,14 +185,32 @@ name: Install tests
 #                                  Ensure PyYAML step, and exits 2 when it could
 #                                  not assert
 #
-# hook-tests — runs the core/hooks/tests/*.test.sh bypass-mode hook tests +
-# their test-runner.sh against a sandbox that materializes the DEPLOYED hook
-# layout (hooks + token-resolved allowlists + .mode co-located) via
-# core/hooks/tests/setup-ci-layout.sh. The runner gates: any test-file FAIL
-# yields a non-zero exit → red CI.
+# timing-arm-base — on a pull request only, reads main's latest all-arms run of
+# each job that runs hook timing arms and hands its conclusion and URL to that
+# job, the proven base its timing-arm selection relies on.
+#
+# hook-tests — runs phase 1 of the core/hooks/tests/*.test.sh bypass-mode hook
+# tests + their test-runner.sh against a sandbox that materializes the DEPLOYED
+# hook layout (hooks + token-resolved allowlists + .mode co-located) via
+# core/hooks/tests/setup-ci-layout.sh: every suite in lanes, every guarded
+# timing arm deferred (PMO_HOOK_SPLIT=correctness). The runner gates: any
+# test-file FAIL yields a non-zero exit → red CI. It uploads the half's
+# outputs, tallies and manifest as an artifact.
+#
+# hook-timing — phase 2 of the same harness on the same layout
+# (PMO_HOOK_SPLIT=timing): each suite that calls a timing-arm guard in its own
+# code, read from the files, and each suite that runs whole, one at a time and
+# alone, under the pull request's timing-arm selection. It uploads its half too.
+#
+# hook-join — on ubuntu-latest, reads the two halves' artifacts as one run
+# (PMO_HOOK_SPLIT=join) with the runner's own seam and report code: the
+# per-suite report and the AGGREGATE line are printed here and nowhere else. It
+# fails closed on a missing or unreadable half, a half that did not succeed, two
+# heads, a mixed identical-tree state or a seam that does not close.
 #
 # hook-tests-linux — the same harness against the same materialized layout, on
-# ubuntu-latest (bash 5.x, gawk, GNU grep and sed, the uutils coreutils). Some
+# ubuntu-latest (bash 5.x, gawk, GNU grep and sed, the uutils coreutils), both
+# phases in one process. Some
 # suites still fail there for reasons each filed as its own defect, so the
 # runner's exit code is not this job's verdict: core/hooks/tests/
 # check-known-failures.py is. It passes the run only when every failure is a row
@@ -202,8 +225,9 @@ name: Install tests
 # PLUS the #319 hook-test floor (the same materialize-then-run contract) behind
 # one machine-greppable verdict (INSTALL-REGRESSION: <P> passed, <F> failed —
 # VERDICT <PASS|FAIL>) and exits non-zero on any failure → red CI. In CI the
-# floor is a partition: its verdict is the hook-tests job's, `Hook test harness
-# (macOS)`, in the same workflow run. This is the
+# floor is a partition: its verdict is the hook-join job's, `Hook harness phase
+# join`, which holds the two macOS hook halves' verdict in the same workflow run.
+# This is the
 # named standing gate the Stage 9 Phase A5 deployment-readiness checklist
 # consumes (Automation Tier 2 — CI fires it; the operator reads the verdict at
 # GO). A precision-probe step proves the gate goes RED on a deliberately-broken
@@ -238,10 +262,11 @@ name: Install tests
 # what genuinely exercises on that OS (see the job's own header for the per-OS
 # tier and #304's CIAC-2 / CIAC-3 mapping).
 #
-# Platform: shell-tests, hook-tests and install-regression are macOS-only
-# (setup-workspace.sh hard-fails on non-Darwin per its check_platform gate; the
-# end-to-end test self-skips on Linux too). The hook harness runs on both:
-# hook-tests on macOS and hook-tests-linux on Linux, where the failures it still
+# Platform: shell-tests, hook-tests, hook-timing and install-regression are
+# macOS-only (setup-workspace.sh hard-fails on non-Darwin per its check_platform
+# gate; the end-to-end test self-skips on Linux too). The hook harness runs on
+# both: hook-tests and hook-timing on macOS, joined by hook-join, and
+# hook-tests-linux on Linux, where the failures it still
 # has are listed rather than assumed away. The cross-platform job tiers per-OS
 # (see its header).
 #
@@ -254,12 +279,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # A nightly all-arms run of the macOS hook job on main ({{ADR:ci-change-selection-always-reports}}
-  # clause (j)): a pull request skips its timing arms only behind a proven base, and this run
-  # keeps that base fresh when main sees no push. The weekly run executes the three jobs the
-  # identical-tree skip can skip, in full, push-shaped (clause (j) of that record, the
-  # backward-proven backstop); it is told apart from the nightly by github.event.schedule.
-  # Every other job is held off both.
+  # A nightly all-arms run of the macOS hook harness on main — its two halves and their join —
+  # ({{ADR:ci-change-selection-always-reports}} clause (j)): a pull request skips its timing arms
+  # only behind a proven base, and this run keeps that base fresh when main sees no push. The
+  # weekly run executes the four jobs the identical-tree skip can skip, and the join, in full,
+  # push-shaped (clause (j) of that record, the backward-proven backstop); it is told apart from
+  # the nightly by github.event.schedule. Every other job is held off both.
   schedule:
     - cron: '17 6 * * *'
     - cron: '47 7 * * 0'
@@ -279,7 +304,8 @@ concurrency:
 jobs:
   shell-tests:
     name: Shell harness (macOS)
-    # Off the nightly schedule, where only the macOS hook job runs; in full on the weekly one.
+    # Off the nightly schedule, where only the macOS hook harness's three jobs run; in full on
+    # the weekly one.
     if: ${{ github.event_name != 'schedule' || github.event.schedule == '47 7 * * 0' }}
     runs-on: macos-latest
     # The identity step reads the merged pull request, its head run's jobs and the protection
@@ -1283,13 +1309,17 @@ jobs:
 
   timing-arm-base:
     name: Timing-arm proven base (pull requests only)
-    # The proven base the hook jobs' timing-arm selection relies on
+    # The proven base the timing-arm selection relies on
     # ({{ADR:ci-change-selection-always-reports}} clause (j)): main's latest completed run of
-    # each hook job that ran its harness step, as "<conclusion> <attempt-specific job URL>"
-    # ("none" when there is none). Its own job, so the token that reads Actions history never
-    # shares a job with a checkout; it runs on pull requests only, because every other event
-    # runs every arm. Its one step continues on error and its outputs are written last, so a
-    # read that fails leaves them empty and the hook jobs run every arm.
+    # each job that runs hook timing arms and ran its harness step, as "<conclusion>
+    # <attempt-specific job URL>" ("none" when there is none). On macOS that job is
+    # `Hook timing arms (macOS)`, and its conclusion reads success only when the same run's
+    # `Hook harness phase join` succeeded too, because the join is where the two halves are
+    # read as one run: a timing half that passed beside a seam that did not close is no proven
+    # base. Its own job, so the token that reads Actions history never shares a job with a
+    # checkout; it runs on pull requests only, because every other event runs every arm. Its
+    # one step continues on error and its outputs are written last, so a read that fails leaves
+    # them empty and the timing jobs run every arm.
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1299,7 +1329,7 @@ jobs:
       macos: ${{ steps.base.outcome == 'success' && steps.base.outputs.macos || '' }}
       linux: ${{ steps.base.outcome == 'success' && steps.base.outputs.linux || '' }}
     steps:
-      - name: Read main's latest all-arms run of each hook job
+      - name: Read main's latest all-arms run of each job that runs hook timing arms
         id: base
         continue-on-error: true
         timeout-minutes: 3
@@ -1311,20 +1341,32 @@ jobs:
             --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule") | .id')"
           mac=""; lin=""
           for id in ${runs}; do
+            # The jobs of the run's latest attempt: each timing job that ran its harness step,
+            # and the macOS join, whatever it did.
             jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?per_page=100" \
-              --jq '.jobs[] | select(.name == "Hook test harness (macOS)" or .name == "Hook test harness (Linux)")
-                | select([.steps[]? | select((.name | startswith("Run hook test harness")) and .conclusion != null and .conclusion != "skipped")] | length > 0)
+              --jq '.jobs[] | select(.name == "Hook timing arms (macOS)" or .name == "Hook test harness (Linux)" or .name == "Hook harness phase join")
+                | select(.name == "Hook harness phase join" or ([.steps[]? | select((.name | startswith("Run hook test harness")) and .conclusion != null and .conclusion != "skipped")] | length > 0))
                 | "\(.name)\t\(.conclusion)\t\(.html_url)"')"
+            timing=""; join=""
             while IFS=$'\t' read -r name concl url; do
               case "${name}" in
-                "Hook test harness (macOS)") [ -n "${mac}" ] || mac="${concl} ${url}" ;;
+                "Hook timing arms (macOS)") timing="${concl} ${url}" ;;
+                "Hook harness phase join") join="${concl}" ;;
                 "Hook test harness (Linux)") [ -n "${lin}" ] || lin="${concl} ${url}" ;;
               esac
             done <<< "${jobs}"
+            # The run's timing job is the base; it reads success only beside a join that succeeded.
+            if [ -z "${mac}" ] && [ -n "${timing}" ]; then
+              if [ "${timing%% *}" = success ] && [ "${join}" = success ]; then
+                mac="${timing}"
+              else
+                mac="failure ${timing#* }"
+              fi
+            fi
             if [ -n "${mac}" ] && [ -n "${lin}" ]; then break; fi
           done
           mac="${mac:-none}"; lin="${lin:-none}"
-          echo "macOS hook job base: ${mac}"
+          echo "macOS timing job base: ${mac}"
           echo "Linux hook job base: ${lin}"
           { echo "macos=${mac}"; echo "linux=${lin}"; } >> "${GITHUB_OUTPUT}"
 
@@ -1334,10 +1376,15 @@ jobs:
     # bypass-mode PreToolUse hooks against the DEPLOYED runtime layout — the hooks
     # resolve their allowlist + .mode from ${HOOK_DIR}/.. (co-located, token-
     # resolved). A bare source checkout has no such layout, so this job
-    # materializes one in a sandbox via setup-ci-layout.sh, then runs the runner
-    # against it as the final gating step. A non-zero runner exit (any test file
-    # FAIL) fails this step → fails the job → red CI. Distinct job (not a step)
-    # so a hook failure is attributable separately from a deploy-test failure.
+    # materializes one in a sandbox via setup-ci-layout.sh, then runs the runner's
+    # correctness half against it as the final gating step: phase 1 of every suite,
+    # in lanes, with every guarded timing arm deferred whatever a timing-arm
+    # selection would decide, since this half reads none. A non-zero runner exit
+    # (any test file FAIL, or a launch set read from the files that is not the set
+    # phase 1 deferred) fails this step → fails the job → red CI. Distinct job (not
+    # a step) so a hook failure is attributable separately from a deploy-test
+    # failure. The deferred arms run in `Hook timing arms (macOS)`, and
+    # `Hook harness phase join` reads the two halves as one run.
     runs-on: macos-latest
     # The identity step reads the merged pull request, its head run's jobs and the protection
     # of main. These scopes replace the workflow-level block for this job, so contents: read
@@ -1346,18 +1393,120 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
-    # Job-level OUTER bound. Its gating step runs the hook harness, which is not a
+    # Job-level OUTER bound. Its gating step runs phase 1 of the hook harness, which is
+    # not a core/deploy/tests suite, so this is the only bound on it. Held at 110, the
+    # limit the whole harness ran inside as one job, where the slowest of 272 successful
+    # runs (2026-11-12 to 2026-12-12) took 99.57 minutes; phase 1 is a part of that run,
+    # and a slower one is a runtime regression to root-cause, never a reason to raise the
+    # limit. The timed arms the release guards-judge-every-spelling-alike added run in
+    # `Hook timing arms (macOS)`, under that job's own bound.
+    # install-regression leaves its hook floor to the join of the two halves, so a run cut
+    # short here leaves that floor without a verdict.
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The identity step is the only one handed the token; nothing keeps it after checkout.
+          persist-credentials: false
+
+      - name: Identical-tree check (push to main only)
+        # Decides the identical-tree skip for this job and reports it as the check run's one
+        # `identical-tree selection` annotation, outputs first and report last. Every later
+        # step runs unless this step succeeded with verdict=skip, so a step that is skipped,
+        # fails or times out runs the suites.
+        id: tested-tree
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook test harness (macOS)" --aggregate-line
+
+      - name: Ensure jq
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
+        # jq is the hook dependency (bypass-mode-readiness.md Recovery § "Missing
+        # jq"); install defensively so the harness has a known baseline.
+        run: |
+          if ! command -v jq >/dev/null 2>&1; then
+            brew install jq
+          fi
+          jq --version
+
+      - name: Run hook test harness, phase 1 (correctness), against materialized deployed layout — gating
+        if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
+        # setup-ci-layout.sh materializes hooks + token-resolved allowlists +
+        # sandbox .mode + the test files under a /tmp sandbox .claude/hooks/
+        # (R-8: never touches the live ~/Claude/.claude/), and prints the
+        # sandbox tests dir on stdout. The helper's default site is the checkout
+        # root, the agent-facing site, so this gate passes a fresh temp sandbox
+        # explicitly and its location stays what it has always been; the
+        # helper's own guard enforces R-8 either way. PMO_HOOK_SPLIT=correctness
+        # runs phase 1 alone and writes the half's artifact to PMO_HOOK_SPLIT_OUT; it
+        # takes no change list and no proven base, because it applies no timing-arm
+        # selection. The runner is the final command, so its exit code gates the job.
+        env:
+          PMO_HOOK_SPLIT: correctness
+          PMO_HOOK_SPLIT_OUT: ${{ runner.temp }}/hook-harness-correctness
+        run: |
+          sandbox="$(mktemp -d -t hook-ci-layout.XXXXXX)"
+          TESTS_DIR="$(bash core/hooks/tests/setup-ci-layout.sh --sandbox "${sandbox}")"
+          echo "Materialized hook test layout at: ${TESTS_DIR}"
+          bash "${TESTS_DIR}/test-runner.sh"
+
+      - name: Write the correctness half's manifest
+        # On every outcome, the identical-tree skip and a failed or cancelled run included: the
+        # job, its head, attempt, runner image and tree state, then the run's own record where
+        # the runner wrote one. The join fails closed on a manifest it cannot read.
+        if: ${{ always() }}
+        timeout-minutes: 2
+        env:
+          PMO_HOOK_SPLIT: correctness
+          PMO_HOOK_SPLIT_OUT: ${{ runner.temp }}/hook-harness-correctness
+          PMO_HOOK_JOB: 'Hook test harness (macOS)'
+          PMO_HOOK_TREE: ${{ github.event_name == 'push' && steps.tested-tree.outcome == 'success' && steps.tested-tree.outputs.verdict == 'skip' && 'identical-tree-skip' || 'ran' }}
+          PMO_HOOK_TREE_RELIED_ON: ${{ steps.tested-tree.outputs.relied-on }}
+        run: bash core/hooks/tests/test-runner.sh --manifest
+
+      - name: Upload the correctness half's artifact
+        # One fixed name, overwritten by a re-run, so the join reads this job's latest attempt;
+        # the manifest records which attempt that was.
+        if: ${{ always() }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: hook-harness-correctness
+          path: ${{ runner.temp }}/hook-harness-correctness/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  hook-timing:
+    name: Hook timing arms (macOS)
+    # Phase 2 of the macOS hook harness: the timing arms `Hook test harness (macOS)` defers,
+    # against the same materialized layout, under the timing-arm selection. The runner's
+    # timing half (PMO_HOOK_SPLIT=timing) reads its launch set from the files — each suite that
+    # calls a timing-arm guard in its own code, and each suite that runs whole in the tail —
+    # and runs each alone, one at a time, uncontended, as the timing arms' bounds assume. On a
+    # pull request whose change list names no hook-layout input, behind a proven base, it skips
+    # the enrolled arms and prints each one's skip line once; every other event runs them all.
+    # A non-zero runner exit fails this step → fails the job → red CI.
+    runs-on: macos-latest
+    # The identity step reads the merged pull request, its head run's jobs and the protection
+    # of main. These scopes replace the workflow-level block for this job, so contents: read
+    # is restated. Only that push-only step is handed the token; the checkout does not keep it.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    # Job-level OUTER bound. Its gating step runs phase 2 of the hook harness, which is not a
     # core/deploy/tests suite, so this is the only bound on it. The release
-    # guards-judge-every-spelling-alike adds timed arms to the harness — each hook,
-    # and the shared canonicalizer alone, run on long commands at several sizes in
-    # two locales under a watchdog, so that a cost growing faster than the command
-    # turns this required job red. Those arms stay in this job and run inside this
-    # limit, held at 110: a slower run is a runtime regression to root-cause, never a
-    # reason to raise the limit. Today the slowest of 272 successful runs (2026-11-12
-    # to 2026-12-12) took 99.57 minutes, inside it but short of a third of headroom
-    # (which would be 135); that is reported, not absorbed.
-    # install-regression leaves its hook floor to this job, so a run cut short here
-    # leaves that floor without a verdict.
+    # guards-judge-every-spelling-alike added timed arms to the harness — each hook, and the
+    # shared canonicalizer alone, run on long commands at several sizes in two locales under a
+    # watchdog, so that a cost growing faster than the command turns a required job red. Those
+    # arms run in this job and inside this limit, held at 110, the limit the whole harness ran
+    # inside as one job: a slower run is a runtime regression to root-cause, never a reason to
+    # raise the limit. install-regression leaves its hook floor to the join of the two halves,
+    # so a run cut short here leaves that floor without a verdict.
     timeout-minutes: 110
     # The timing-arm selection's proven base; the job runs whatever that job's result.
     needs: timing-arm-base
@@ -1381,7 +1530,7 @@ jobs:
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook test harness (macOS)" --aggregate-line
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook timing arms (macOS)" --aggregate-line
 
       - name: Timing-arm selection — change list (pull requests only)
         # The paths this pull request changes against its base (the merge commit's first
@@ -1410,17 +1559,14 @@ jobs:
           fi
           jq --version
 
-      - name: Run hook test harness against materialized deployed layout — gating
+      - name: Run hook test harness, phase 2 (timing arms), against materialized deployed layout — gating
         if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
-        # setup-ci-layout.sh materializes hooks + token-resolved allowlists +
-        # sandbox .mode + the test files under a /tmp sandbox .claude/hooks/
-        # (R-8: never touches the live ~/Claude/.claude/), and prints the
-        # sandbox tests dir on stdout. The helper's default site is the checkout
-        # root, the agent-facing site, so this gate passes a fresh temp sandbox
-        # explicitly and its location stays what it has always been; the
-        # helper's own guard enforces R-8 either way. The runner is the final
-        # command, so its exit code gates the job.
+        # The same materialized layout as the correctness half (see its step). PMO_HOOK_SPLIT=timing
+        # runs phase 2 alone and writes the half's artifact to PMO_HOOK_SPLIT_OUT. The runner is
+        # the final command, so its exit code gates the job.
         env:
+          PMO_HOOK_SPLIT: timing
+          PMO_HOOK_SPLIT_OUT: ${{ runner.temp }}/hook-harness-timing
           PMO_HOOK_CHANGED_FILES: ${{ steps.changed.outcome == 'success' && steps.changed.outputs.list || '' }}
           PMO_HOOK_CHANGE_BASE: ${{ steps.changed.outcome == 'success' && steps.changed.outputs.base || '' }}
           PMO_HOOK_CHANGE_STEP: ${{ steps.changed.outcome }}
@@ -1431,6 +1577,91 @@ jobs:
           echo "Materialized hook test layout at: ${TESTS_DIR}"
           bash "${TESTS_DIR}/test-runner.sh"
 
+      - name: Write the timing half's manifest
+        # As the correctness half's, plus the timing-arm selection this half applied: its
+        # verdict, reason, base and relied-on run. The join fails closed without a verdict.
+        if: ${{ always() }}
+        timeout-minutes: 2
+        env:
+          PMO_HOOK_SPLIT: timing
+          PMO_HOOK_SPLIT_OUT: ${{ runner.temp }}/hook-harness-timing
+          PMO_HOOK_JOB: 'Hook timing arms (macOS)'
+          PMO_HOOK_TREE: ${{ github.event_name == 'push' && steps.tested-tree.outcome == 'success' && steps.tested-tree.outputs.verdict == 'skip' && 'identical-tree-skip' || 'ran' }}
+          PMO_HOOK_TREE_RELIED_ON: ${{ steps.tested-tree.outputs.relied-on }}
+        run: bash core/hooks/tests/test-runner.sh --manifest
+
+      - name: Upload the timing half's artifact
+        # One fixed name, overwritten by a re-run, so the join reads this job's latest attempt;
+        # the manifest records which attempt that was.
+        if: ${{ always() }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: hook-harness-timing
+          path: ${{ runner.temp }}/hook-harness-timing/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  hook-join:
+    name: Hook harness phase join
+    # The macOS hook harness's verdict, read whole. The two macOS hook jobs each upload one
+    # half of a lanes run; this job runs the runner's own seam and report code over the two
+    # (PMO_HOOK_SPLIT=join) and prints the per-suite report and the AGGREGATE line, the one
+    # home of the harness's totals. Per suite, every arm phase 1 deferred is one phase 2
+    # evaluated or the selection skipped, every phase-2 PASS or FAIL is an evaluated arm's,
+    # and `ASSERTIONS: <suite> phase1=a + phase2=b = T` is printed. It fails closed, naming
+    # the reason, on a missing, empty or unreadable artifact or manifest, a missing selection
+    # verdict, halves on different heads, an upstream job that did not succeed, and a mixed
+    # identical-tree state; both halves on the identical-tree skip is a success that names both
+    # jobs relied on, and a selection skip is a success only under the sanctioned reason.
+    runs-on: ubuntu-latest
+    # Reading this run's artifacts needs nothing beyond the workflow's own read scope.
+    permissions:
+      contents: read
+    # Job-level OUTER bound: it reads two artifacts and runs no suite.
+    timeout-minutes: 10
+    # Both halves, whatever their result: the join reads each result and fails closed on any
+    # but success, and it is never skipped while the run is not cancelled, so it reports.
+    needs: [hook-tests, hook-timing]
+    if: ${{ !cancelled() }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the correctness half's artifact
+        # A missing artifact is the join's to name, so this step continues on error.
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/download-artifact@v8
+        with:
+          name: hook-harness-correctness
+          path: ${{ runner.temp }}/hook-harness/correctness
+
+      - name: Download the timing half's artifact
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/download-artifact@v8
+        with:
+          name: hook-harness-timing
+          path: ${{ runner.temp }}/hook-harness/timing
+
+      - name: Join self-test
+        # A join that cannot tell a bad input from a good one must not judge the run, so its
+        # fail-closed and green cases run first, over artifacts it writes itself.
+        timeout-minutes: 3
+        run: bash core/hooks/tests/test-runner.sh --self-test
+
+      - name: Join the two halves — gating
+        # The runner is the final command, so its exit code gates the job.
+        timeout-minutes: 5
+        env:
+          PMO_HOOK_SPLIT: join
+          PMO_HOOK_SPLIT_IN: ${{ runner.temp }}/hook-harness
+          PMO_HOOK_JOIN_CORRECTNESS_RESULT: ${{ needs.hook-tests.result }}
+          PMO_HOOK_JOIN_TIMING_RESULT: ${{ needs.hook-timing.result }}
+        run: bash core/hooks/tests/test-runner.sh
   hook-tests-linux:
     name: Hook test harness (Linux)
     # The hook-tests job above, on Linux, where the hooks also run and where none had
@@ -1503,7 +1734,8 @@ jobs:
 
   install-regression:
     name: Install/onboarding/update regression suite (macOS)
-    # Off the nightly schedule, where only the macOS hook job runs; in full on the weekly one.
+    # Off the nightly schedule, where only the macOS hook harness's three jobs run; in full on
+    # the weekly one.
     if: ${{ github.event_name != 'schedule' || github.event.schedule == '47 7 * * 0' }}
     # The standing install/onboarding/update regression suite (#706 / epic #325
     # ticket C8). run-install-regression.sh aggregates the install/onboarding/
@@ -1514,8 +1746,9 @@ jobs:
     # its own required check. Event emission is suppressed (no operator-instance
     # log in CI); the job-exit is the authoritative gate. The hook-test floor is a
     # partition here, never a repeat: both gating passes set
-    # PMO_REGRESSION_HOOK_FLOOR_RELIED_ON to `Hook test harness (macOS)`, the job that
-    # runs the hook suites in this workflow run, so this verdict covers the deploy
+    # PMO_REGRESSION_HOOK_FLOOR_RELIED_ON to `Hook harness phase join`, the job that holds
+    # the verdict of the two macOS hook jobs, which run the hook suites in this workflow
+    # run, so this verdict covers the deploy
     # members and carries a [hook-floor: skipped] bracket. The second pass alone emits
     # the check run's one `hook-floor selection` annotation; the first sets
     # PMO_REGRESSION_HOOK_FLOOR_ANNOTATE to '0'.
@@ -1580,8 +1813,9 @@ jobs:
         # member failure fails the job → red CI. PMO_REGRESSION_EMIT=0 disables
         # the test-run event emission (CI has no operator-instance event log).
         # PMO_REGRESSION_HOOK_FLOOR_RELIED_ON partitions the hook-test floor out: the
-        # value is the `name:` of the job that runs the hook suites in this workflow
-        # run, and the census test checks that that job credits every one of them.
+        # value is the `name:` of the job that holds the hook suites' verdict in this
+        # workflow run — the join, through the two macOS hook jobs whose results it
+        # reads — and the census test checks that that job credits every one of them.
         # PMO_REGRESSION_HOOK_FLOOR_ANNOTATE='0' leaves the check run's one
         # `hook-floor selection` annotation to the second gating pass, which runs
         # whenever this one does (`!cancelled()`); this pass still prints the
@@ -1591,7 +1825,7 @@ jobs:
         # it once a pass exceeds a third of it.
         env:
           PMO_REGRESSION_EMIT: '0'
-          PMO_REGRESSION_HOOK_FLOOR_RELIED_ON: 'Hook test harness (macOS)'
+          PMO_REGRESSION_HOOK_FLOOR_RELIED_ON: 'Hook harness phase join'
           PMO_REGRESSION_HOOK_FLOOR_ANNOTATE: '0'
         timeout-minutes: 95
         run: bash core/deploy/tests/run-install-regression.sh
@@ -1925,7 +2159,7 @@ jobs:
         # annotation, as its last statement before it exits.
         env:
           PMO_REGRESSION_EMIT: '0'
-          PMO_REGRESSION_HOOK_FLOOR_RELIED_ON: 'Hook test harness (macOS)'
+          PMO_REGRESSION_HOOK_FLOOR_RELIED_ON: 'Hook harness phase join'
         timeout-minutes: 95
         run: |
           USER_BASE="$(/usr/bin/python3 -c 'import site; print(site.USER_BASE)')"
@@ -2026,7 +2260,7 @@ jobs:
 
   cross-platform:
     name: Cross-platform install/QA (${{ matrix.os }})
-    # Off the nightly schedule: only the macOS hook job runs there.
+    # Off the nightly schedule: only the macOS hook harness's three jobs run there.
     if: ${{ github.event_name != 'schedule' }}
     # #304 (v3.91): the cross-platform install/QA regression matrix. The three
     # jobs above gate the macOS bash install path; THIS job gates the PORTABLE
