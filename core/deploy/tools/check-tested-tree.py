@@ -47,8 +47,8 @@ annotation only, marked inferred, and never decides anything. The facts are
 read on every first-attempt push and reported whatever reason decides.
 
 OUTPUTS FIRST, REPORT LAST. `decide` writes `verdict`, `reason` and `relied-on`
-to $GITHUB_OUTPUT, then prints its line, the AGGREGATE line (hook job only,
-on skip), the step-summary line, and as its LAST statement the check run's one
+to $GITHUB_OUTPUT, then prints its line, the AGGREGATE line (the hook harness's
+two halves only, on skip), the step-summary line, and as its LAST statement the check run's one
 `identical-tree selection` annotation. A failure after the outputs are written
 appends `verdict=run` and exits non-zero, so the step fails and the gated
 steps, which require the step's success as well as `verdict=skip`, all run.
