@@ -812,42 +812,109 @@ check "TAS-PONLY-DOUBLE-CTL: an evaluated arm that prints two verdicts is an ERR
   "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): po.test.sh printed other than one verdict line for 1 arm(s) it evaluated in phase 2, first: PO-1 \[C\]: 2 line(s)$') $(grab -c ' counted ')" \
   "1 1 0"
 
-# ── A TERM to a lanes run stops every running suite, and waits for it, before its work goes ──
-# slow.test.sh records its pid and its TMPDIR, then runs until stopped (two minutes at most).
+# ── A TERM to a lanes run stops every running suite, and what it started, before its work goes ──
+# slow.test.sh records its pid and its TMPDIR, then waits on a sleeping child, as a timing arm
+# waits on its harness; the child records its own pid. Each sleeps two minutes at most.
 /bin/cat > "${W}/slow.test.sh" <<'SLOW'
 #!/bin/bash
 [ -n "${FAKE_PIDS:-}" ] || { printf 'Total: 0  PASS: 0  FAIL: 0\n'; exit 1; }
-/usr/bin/printf '%s %s\n' "$$" "${TMPDIR:-none}" >> "$FAKE_PIDS"
-n=0
-while [ "$n" -lt 120 ]; do /bin/sleep 1; n=$((n + 1)); done
+/usr/bin/printf '%s %s none\n' "$$" "${TMPDIR:-none}" >> "$FAKE_PIDS"
+held="$(/bin/sh -c 'echo $$ >> "$FAKE_KIDS"; exec /bin/sleep 120')"
 printf 'Total: 0  PASS: 0  FAIL: 0\n'
 SLOW
+# tail.test.sh is the same in phase 2: a phase-only arm, so the tail runs it, recording the config
+# root and tally it was given. It waits on a sleeping child it started in the background, so its
+# TERM trap runs at once and a TERM to the suite's shell alone leaves the child running. The trap
+# notes that it ran and takes three seconds to finish, so a second signal reaches the runner while
+# the runner is still cleaning up.
+/bin/cat > "${W}/tail.test.sh" <<'TAILSUITE'
+#!/bin/bash
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+type tas_phase_only >/dev/null 2>&1 || tas_phase_only() { return 1; }
+[ -n "${FAKE_PIDS:-}" ] || { printf 'Total: 0  PASS: 0  FAIL: 0\n'; exit 1; }
+if ! tas_phase_only "TL-1"; then
+  trap '/usr/bin/printf "trapped\n" >> "$FAKE_TRAPPED"; /bin/sleep 3; exit 143' TERM
+  /usr/bin/printf '%s %s %s\n' "$$" "${PMO_PLATFORM_CONFIG_ROOT:-none}" "${PMO_HOOK_TIMING_TALLY:-none}" >> "$FAKE_PIDS"
+  /bin/sleep 120 &
+  /usr/bin/printf '%s\n' "$!" >> "$FAKE_KIDS"
+  wait "$!"
+fi
+printf 'Total: 0  PASS: 0  FAIL: 0\n'
+TAILSUITE
+# term_probe <fixture dir> <0|1> — runs the fixture's runner with two lanes in a TMPDIR of its own,
+# waits until a suite has recorded "<pid> <dir> <tally|none>" and its child its pid, then sends
+# TERM, and with 1 a second TERM once the suite's TERM trap has run, and waits for the runner.
+# Sets TP_LIVE (suite and child running before the TERM), TP_RC, TP_SUITE and TP_KID (after),
+# TP_DIR (the recorded dir) and TP_WORK (the run's work directory, from a tail tally). No fixture
+# process or directory outlives it.
+term_probe() {
+  local d="$1" twice="$2" r n p suite="" dir="" tally="" kid=""
+  /bin/mkdir -p "${W}/tp-tmp"
+  : > "${W}/tp-pids"; : > "${W}/tp-kids"; : > "${W}/tp-trapped"
+  /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY \
+    PMO_HOOK_LANES=2 "TMPDIR=${W}/tp-tmp" "FAKE_PIDS=${W}/tp-pids" "FAKE_KIDS=${W}/tp-kids" \
+    "FAKE_TRAPPED=${W}/tp-trapped" /bin/bash "${d}/test-runner.sh" > "${d}.term.out" 2>&1 &
+  r=$!
+  n=0
+  while { [ ! -s "${W}/tp-pids" ] || [ ! -s "${W}/tp-kids" ]; } && [ "$n" -lt 600 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+  read -r suite dir tally < "${W}/tp-pids"
+  read -r kid < "${W}/tp-kids"
+  TP_LIVE=unseen
+  if [ -n "$suite" ] && kill -0 "$suite" 2>/dev/null && [ -n "$kid" ] && kill -0 "$kid" 2>/dev/null; then TP_LIVE=live; fi
+  kill -TERM "$r" 2>/dev/null
+  if [ "$twice" = 1 ]; then
+    n=0
+    while [ ! -s "${W}/tp-trapped" ] && [ "$n" -lt 100 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+    kill -TERM "$r" 2>/dev/null
+  fi
+  wait "$r"
+  TP_RC=$?
+  TP_SUITE=gone; if [ -n "$suite" ] && kill -0 "$suite" 2>/dev/null; then TP_SUITE=running; fi
+  TP_KID=gone; if [ -n "$kid" ] && kill -0 "$kid" 2>/dev/null; then TP_KID=running; fi
+  TP_DIR=removed; if [ -n "$dir" ] && [ -d "$dir" ]; then TP_DIR=present; fi
+  tally="${tally%/tail/tally}"
+  TP_WORK=none; if [ -n "$tally" ] && [ "$tally" != none ]; then TP_WORK=removed; [ ! -d "$tally" ] || TP_WORK=present; fi
+  [ -z "$suite" ] || /usr/bin/pkill -KILL -P "$suite" 2>/dev/null
+  for p in "$suite" "$kid"; do [ -z "$p" ] || kill -KILL "$p" 2>/dev/null; done
+  for p in "$dir" "$tally"; do case "$p" in "${W}/tp-tmp/"*) /bin/rm -rf "$p" ;; esac; done
+}
 D7="${W}/run7"
 mkrun "$D7" 1 "# no rows"
 /bin/cp "${W}/plain.test.sh" "${W}/slow.test.sh" "$D7/"
 mkbuilder "$D7"
-TERM_PIDS="${W}/term-pids"
-: > "$TERM_PIDS"
-/usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY \
-  PMO_HOOK_LANES=2 "FAKE_PIDS=${TERM_PIDS}" /bin/bash "${D7}/test-runner.sh" > "${W}/term.out" 2>&1 &
-term_runner=$!
-term_n=0
-while [ ! -s "$TERM_PIDS" ] && [ "$term_n" -lt 300 ]; do /bin/sleep 0.1; term_n=$((term_n + 1)); done
-term_suite=""; term_tmp=""
-read -r term_suite term_tmp < "$TERM_PIDS"
-term_live=unseen
-if [ -n "$term_suite" ] && kill -0 "$term_suite" 2>/dev/null; then term_live=live; fi
-kill -TERM "$term_runner" 2>/dev/null
-wait "$term_runner"
-term_rc=$?
-term_after=gone
-if [ -n "$term_suite" ] && kill -0 "$term_suite" 2>/dev/null; then term_after=running; fi
-term_dir=removed
-if [ -n "$term_tmp" ] && [ -d "$term_tmp" ]; then term_dir=present; fi
-check "TAS-LANES-TERM: a TERM to a lanes run stops the lane's running suite and waits for it, then removes the lane's TMPDIR" \
-  "${term_live} ${term_rc} ${term_after} ${term_dir}" "live 143 gone removed"
-# Whatever the verdict, no fixture process outlives this arm.
-if [ "$term_after" = running ]; then kill -KILL "$term_suite" 2>/dev/null; fi
+term_probe "$D7" 0
+check "TAS-LANES-TERM: a TERM to a lanes run stops the lane's running suite and its sleeping child, waits for them, then removes the lane's TMPDIR" \
+  "${TP_LIVE} ${TP_RC} ${TP_SUITE} ${TP_KID} ${TP_DIR}" "live 143 gone gone removed"
+# The control: the same run with the suite left in the runner's process group, as before suites
+# had groups of their own, stops the suite alone, and its child survives the run.
+D7C="${W}/run7c"
+mkrun "$D7C" 1 "# no rows"
+/bin/cp "${W}/plain.test.sh" "${W}/slow.test.sh" "$D7C/"
+mkbuilder "$D7C"
+/usr/bin/sed 's/setpgrp(0, 0); //' "${D7}/test-runner.sh" > "${D7C}/test-runner.sh"
+term_probe "$D7C" 0
+check "TAS-LANES-TERM-CTL: without a process group of its own, the suite's sleeping child outlives the run (control)" \
+  "$(/usr/bin/grep -c 'setpgrp(0, 0)' "${D7}/test-runner.sh") $(/usr/bin/grep -c 'setpgrp(0, 0)' "${D7C}/test-runner.sh") ${TP_LIVE} ${TP_RC} ${TP_SUITE} ${TP_KID}" \
+  "1 0 live 143 gone running"
+# A second TERM, sent while the runner waits for the phase-2 suite it stopped, does not cut the
+# cleanup short: the config root and the work directory go all the same.
+D9="${W}/run9"
+mkrun "$D9" 1 "# no rows"
+/bin/cp "${W}/plain.test.sh" "${W}/tail.test.sh" "$D9/"
+mkbuilder "$D9"
+term_probe "$D9" 1
+check "TAS-LANES-TERM-TWICE: two TERMs to a lanes run in its timing tail stop the suite and its child, and still remove the config root and the work directory" \
+  "${TP_LIVE} ${TP_RC} ${TP_SUITE} ${TP_KID} ${TP_DIR} ${TP_WORK}" "live 143 gone gone removed removed"
+# The control: without the cleanup's ignore, the second TERM ends the runner mid-cleanup.
+D9C="${W}/run9c"
+mkrun "$D9C" 1 "# no rows"
+/bin/cp "${W}/plain.test.sh" "${W}/tail.test.sh" "$D9C/"
+mkbuilder "$D9C"
+/usr/bin/sed "/trap '' TERM INT  # a second signal/d" "${D9}/test-runner.sh" > "${D9C}/test-runner.sh"
+term_probe "$D9C" 1
+check "TAS-LANES-TERM-TWICE-CTL: without the cleanup's ignore, a second TERM leaves the config root and the work directory behind (control)" \
+  "$(/usr/bin/grep -c "^  trap '' TERM INT" "${D9}/test-runner.sh") $(/usr/bin/grep -c "^  trap '' TERM INT" "${D9C}/test-runner.sh") ${TP_LIVE} ${TP_DIR} ${TP_WORK}" \
+  "1 0 live present present"
 
 # The fallbacks: a run that cannot set lanes up is the serial run, and says why.
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_BUILD_FAILS=1

@@ -39,7 +39,8 @@
 # every PASS or FAIL line of phase 2 must belong to one of them, each of them must print exactly
 # one, and phase 2's PASS and FAIL lines must number its summary's count; a mismatch is an
 # `ERROR: timing-arm-selection (runner)` line and fails the run. A TERM or INT to a lanes run
-# stops every running suite and waits for it before the run's work directory is removed.
+# stops every running suite, with the processes it started, and waits for it before the run's
+# work directory is removed; a second signal does not cut that short.
 
 set -u
 
@@ -99,15 +100,30 @@ TAS_TALLY="$(mktemp 2>/dev/null || echo "")"
 LANE_WORK=""
 LANE_PIDS=()
 TAIL_PID=""
+# A lanes run starts each suite in a process group of its own, which perl makes (setpgrp, then
+# exec, so the suite keeps its pid) where it is there; without it the suite shares the runner's.
+SUITE_GROUP=()
+[ -x /usr/bin/perl ] && SUITE_GROUP=(/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!\n"')
+# suite_stop <pid> — TERM to the suite's process group, so whatever the suite started (a timing
+# harness, its watchdog, a sleeping child) stops with it, or to the suite alone where it has no
+# group of its own; then waits for it. A process that left the group (a harness's own session)
+# is not reached.
+# shellcheck disable=SC2329  # invoked by runner_cleanup and by a lane's TERM trap
+suite_stop() {
+  kill -TERM -- "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null
+  wait "$1" 2>/dev/null
+}
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 runner_cleanup() {
   local p
+  trap '' TERM INT  # a second signal does not cut the cleanup short
   # A lane still running is stopped and waited for before anything it reads goes: on TERM a lane
   # stops its own running suite and waits for it (lane_run), so no suite outlives the run or runs
   # on in a TMPDIR or config root removed under it. A phase-2 suite still running, which reads the
   # run's own config root, is stopped the same way, first.
-  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"} ${TAIL_PID:+"$TAIL_PID"}; do kill -TERM "$p" 2>/dev/null; done
-  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"} ${TAIL_PID:+"$TAIL_PID"}; do wait "$p" 2>/dev/null; done
+  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"}; do kill -TERM "$p" 2>/dev/null; done
+  [ -z "$TAIL_PID" ] || suite_stop "$TAIL_PID"
+  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"}; do wait "$p" 2>/dev/null; done
   [ -n "${MASTER_CFG_ROOT:-}" ] && /bin/rm -rf "$MASTER_CFG_ROOT"
   [ -n "${TAS_TALLY:-}" ] && /bin/rm -f "$TAS_TALLY"
   [ -n "${LANE_WORK:-}" ] && /bin/rm -rf "$LANE_WORK"
@@ -333,20 +349,22 @@ lanes_assign() {
 
 # lane_run <k> — phase 1 of lane <k>: its suites in the serial order, in its own layout, each
 # with every timing arm deferred. Writes <suite>.out and <suite>.rc ("<exit> <seconds>"). Each
-# suite runs in the background and the lane waits for it, so a TERM from the runner reaches the
-# lane at once (bash holds a trap until a foreground child exits): the lane then stops its
-# running suite, waits for it, and exits, before the runner removes the lane's TMPDIR.
+# suite runs in the background, in a process group of its own, and the lane waits for it, so a
+# TERM from the runner reaches the lane at once (bash holds a trap until a foreground child
+# exits): the lane then stops its running suite and what it started (suite_stop), waits for it,
+# and exits, before the runner removes the lane's TMPDIR. INT is not trapped here: bash runs a
+# lane, an asynchronous subshell, with SIGINT ignored, so the runner relays an INT as TERM.
 lane_run() {
   local k="$1" d="${LANE_WORK}/L${1}" i s t0 rc
   LANE_CHILD=""
-  trap 'if [ -n "$LANE_CHILD" ]; then kill -TERM "$LANE_CHILD" 2>/dev/null; wait "$LANE_CHILD" 2>/dev/null; fi; exit 143' TERM INT
+  trap 'trap "" TERM; if [ -n "$LANE_CHILD" ]; then suite_stop "$LANE_CHILD"; fi; exit 143' TERM
   export TMPDIR="${d}/t" PMO_PLATFORM_CONFIG_ROOT="${d}/c" PMO_HOOK_TIMING_TALLY="${d}/tally" PMO_HOOK_PHASE=correctness
   cd "${LANE_TESTS[k]}" || exit 1
   for (( i = 0; i < ${#SUITES[@]}; i++ )); do
     [ "${SUITE_LANE[i]}" = "$k" ] || continue
     s="${SUITES[i]}"
     t0="$SECONDS"
-    /bin/bash "$s" > "${d}/${s}.out" 2>&1 &
+    ${SUITE_GROUP[@]+"${SUITE_GROUP[@]}"} /bin/bash "$s" > "${d}/${s}.out" 2>&1 &
     LANE_CHILD=$!
     wait "$LANE_CHILD"
     rc=$?
@@ -510,9 +528,10 @@ run_lanes() {
     t1="$SECONDS"
     # The tail runs alone, so it keeps the serial run's environment: no lane TMPDIR, the run's
     # own config root; only the phase and a tally of its own differ. It runs in the background
-    # and is waited for, as a lane's suite is, so a TERM to the runner is not held behind it.
+    # and is waited for, in a process group of its own, as a lane's suite is, so a TERM to the
+    # runner is not held behind it and reaches what it started.
     PMO_HOOK_PHASE=timing PMO_HOOK_TIMING_TALLY="${LANE_WORK}/tail/tally" \
-      /bin/bash "$s" > "${LANE_WORK}/tail/${s}.out" 2>&1 &
+      ${SUITE_GROUP[@]+"${SUITE_GROUP[@]}"} /bin/bash "$s" > "${LANE_WORK}/tail/${s}.out" 2>&1 &
     TAIL_PID=$!
     wait "$TAIL_PID"
     rc=$?

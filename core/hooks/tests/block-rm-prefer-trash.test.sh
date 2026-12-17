@@ -2023,7 +2023,7 @@ trsc_timed() {
 }
 tas_family_begin AC-CPH-T
 if [ -z "$TRSC_BASE" ]; then
-  /usr/bin/printf 'FAIL: AC-CPH-T the timed arms could not create a sandbox, so they did not run\n'; FAIL=$((FAIL + 1))
+  /usr/bin/printf 'FAIL: AC-CPH-T: the timed arms could not create a sandbox, so they did not run\n'; FAIL=$((FAIL + 1))
 else
   trsc_n=0
   for trsc_shape in word cluster split lsplit; do
