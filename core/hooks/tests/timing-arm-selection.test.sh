@@ -65,7 +65,7 @@ trap '/bin/rm -rf "$W"' EXIT
 clean() {
   /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SUITES \
     -u PMO_HOOK_SPLIT -u PMO_HOOK_SPLIT_OUT -u PMO_HOOK_SPLIT_IN -u PMO_HOOK_JOB -u PMO_HOOK_TREE -u PMO_HOOK_TREE_RELIED_ON \
-    -u PMO_HOOK_JOIN_CORRECTNESS_RESULT -u PMO_HOOK_JOIN_TIMING_RESULT "$@"
+    -u PMO_HOOK_JOIN_CORRECTNESS_RESULT -u PMO_HOOK_JOIN_TIMING_RESULT -u PMO_HOOK_JOIN_TREE -u PMO_HOOK_JOIN_TREE_RELIED_ON "$@"
 }
 # lines <file> <line...> — write each line to <file>.
 lines() {
@@ -1312,9 +1312,36 @@ done
 check "TAS-SPLIT-MANIFEST-SKIP: on the identical-tree skip the manifest is written with the tree and the job relied on, and no run state" \
   "${RUNNER_RC} $(mkey "${W}/sp-its/timing/manifest.txt" half tree relied_on state selection)" \
   "0 half=timing tree=identical-tree-skip relied_on=${URL} state=ABSENT selection=ABSENT "
+# The join's own identical-tree verdict decides a half's skip: beside its own skip, which names the
+# pull request's join it relied on, the join passes and names every run relied on; without it the
+# join fails closed, naming the state and the remedy. Its identity step prints the skip's AGGREGATE
+# line, so the join prints none, and it adds no notice of its own.
+URL2="https://github.com/o/r/actions/runs/2/job/3"
+OWNSKIP=(PMO_HOOK_JOIN_TREE=identical-tree-skip "PMO_HOOK_JOIN_TREE_RELIED_ON=${URL2}")
+REMEDY="re-run all jobs: a later attempt runs every job"
+join_run "$D20" "${W}/sp-its" "${OWNSKIP[@]}"
+check "TAS-SPLIT-BOTHSKIP: both halves on the identical-tree skip beside the join's own skip is a success that names the join's run and both halves', with no totals and no notice of its own" \
+  "${RUNNER_RC} $(grab -c "^hook harness join: identical-tree skip taken: the join relied on ${URL2}; correctness relied on ${URL}; timing relied on ${URL}$") $(grab -c '^AGGREGATE') $(grab -c '^::notice title=hook harness join::')" "0 1 0 0"
 join_run "$D20" "${W}/sp-its"
-check "TAS-SPLIT-BOTHSKIP: both halves on the identical-tree skip is a success that names both jobs relied on, with no totals" \
-  "${RUNNER_RC} $(grab -c "^hook harness join: both halves took the identical-tree skip: correctness relied on ${URL}, timing relied on ${URL}$") $(grab -c '^AGGREGATE: SKIPPED ') $(grab -c '^AGGREGATE: PASS=')" "0 1 1 0"
+check "TAS-SPLIT-BOTHSKIP-CTL: the same halves without the join's own skip fail it, naming the state and the remedy, with no totals (control)" \
+  "${RUNNER_RC} $(grab -c "^ERROR: hook harness join: both halves took the identical-tree skip, and the join's own identical-tree check did not: ${REMEDY}$") $(grab -c '^AGGREGATE')" "1 1 0"
+/bin/rm -rf "${W}/sp-mix" && /bin/cp -R "${W}/sp-run" "${W}/sp-mix" && /bin/rm -rf "${W}/sp-mix/correctness" \
+  && /bin/cp -R "${W}/sp-its/correctness" "${W}/sp-mix/correctness"
+join_run "$D20" "${W}/sp-mix" "${OWNSKIP[@]}"
+check "TAS-SPLIT-MIXSKIP: one half on the identical-tree skip beside the join's own skip is a success that names the join's run, the skipped half's and the half that ran" \
+  "${RUNNER_RC} $(grab -c "^hook harness join: identical-tree skip taken: the join relied on ${URL2}; correctness relied on ${URL}; timing ran and succeeded$") $(grab -c '^AGGREGATE')" "0 1 0"
+join_run "$D20" "${W}/sp-mix"
+check "TAS-SPLIT-MIXSKIP-CTL: the same halves without the join's own skip fail it, naming the state and the remedy (control)" \
+  "${RUNNER_RC} $(grab -c "^ERROR: hook harness join: mixed identical-tree state: correctness=identical-tree-skip timing=ran, and the join's own identical-tree check did not: ${REMEDY}$") $(grab -c '^AGGREGATE')" "1 1 0"
+join_run "$D20" "${W}/sp-run"
+A_RAN="$(grab '^AGGREGATE: ')"
+join_run "$D20" "${W}/sp-run" "${OWNSKIP[@]}"
+check "TAS-SPLIT-OWNSKIP-RAN: two halves that ran are read whole beside the join's own skip: the same totals print, and the skip is named as not taken" \
+  "${RUNNER_RC} $(grab -c '^hook harness join: both halves ran, so the join reads them whole; its own identical-tree skip is not taken$') $(grab -c '^hook harness join: identical-tree skip taken') $([ -n "$A_RAN" ] && [ "$(grab '^AGGREGATE: ')" = "$A_RAN" ] && echo same || echo differs)" \
+  "0 1 0 same"
+join_run "$D20" "${W}/sp-its" "${OWNSKIP[@]}" PMO_HOOK_JOIN_TIMING_RESULT=failure
+check "TAS-SPLIT-OWNSKIP-UPSTREAM: an upstream job that did not succeed fails the join beside its own skip, before any skip is taken" \
+  "${RUNNER_RC} $(grab -c '^ERROR: hook harness join: upstream timing job result=failure$') $(grab -c '^hook harness join: identical-tree skip taken')" "1 1 0"
 # The join fails closed over real artifacts: one missing, an upstream job that failed, a run that did
 # not finish, and a suite that deferred arms and has no phase-2 result.
 /bin/rm -rf "${W}/sp-x" && /bin/cp -R "${W}/sp-run" "${W}/sp-x" && /bin/rm -rf "${W}/sp-x/timing"
@@ -1333,6 +1360,9 @@ check "TAS-SPLIT-FC-UNFINISHED: a half whose run did not finish fails the join, 
 join_run "$D20" "${W}/sp-x"
 check "TAS-SPLIT-FC-NORESULT: a suite that deferred arms in phase 1 and has no phase-2 result fails the join, though its tally rows arrived" \
   "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but phase 2 evaluated or skipped 3 (no phase-2 result)$') $(grab -c '^  - phase.test.sh (phase seam)$')" "1 1 1"
+join_run "$D20" "${W}/sp-x" "${OWNSKIP[@]}"
+check "TAS-SPLIT-FC-NORESULT-OWNSKIP: the join's own identical-tree skip does not excuse two halves that ran: the same broken seam still fails it" \
+  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but phase 2 evaluated or skipped 3 (no phase-2 result)$') $(grab -c '^hook harness join: identical-tree skip taken')" "1 1 0"
 # The join's own self-test, and its control: a runner whose head-SHA check is disabled fails it.
 runner_arg "$D20" --self-test
 check "TAS-SPLIT-SELFTEST: the join's self-test finds every fail-closed case red and every green case green" \
@@ -1343,6 +1373,28 @@ LC_ALL=C /usr/bin/sed 's/|| join_fail "head SHA mismatch: /|| true "head SHA mis
 runner_arg "$D20C" --self-test
 check "TAS-SPLIT-SELFTEST-CTL: with the head-SHA check disabled the self-test names that case and fails (control)" \
   "${RUNNER_RC} $(/usr/bin/grep -c 'join_fail "head SHA mismatch: ' "${D20C}/test-runner.sh") $(grab -c '^JOIN-SELFTEST sha-mismatch: NOT as required')" "1 0 1"
+# The join's tree-rule controls. own: its own verdict read as a skip whatever the step said, so a
+# half's skip passes with no skip of its own. order: its own skip taken before the both-ran test, so
+# two halves that ran are not read. upstream: the upstream check disabled, so a failed half passes
+# beside the join's own skip. empty: the empty-suite check disabled. Each fails exactly its cases.
+for m in own:own-run-both-skipped,own-run-mixed order:own-skip-both-ran,own-skip-seam \
+         upstream:own-skip-upstream,upstream-failure empty:empty-suites; do
+  D20M="${W}/run20t-${m%%:*}"
+  mkrun "$D20M" 1 "# no rows"
+  case "${m%%:*}" in
+    own) LC_ALL=C /usr/bin/sed 's/\*) own=ran ;; esac/*) own=identical-tree-skip ;; esac/' "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    order) LC_ALL=C /usr/bin/sed 's/^  if \[ "\$tree_c" = ran \] && \[ "\$tree_t" = ran \]; then$/  if [ "$own" != identical-tree-skip ] \&\& [ "$tree_c" = ran ] \&\& [ "$tree_t" = ran ]; then/' \
+             "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    upstream) LC_ALL=C /usr/bin/sed 's/\[ "\$res" = success \] || join_fail "upstream /[ "$res" = success ] || true "upstream /' "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    empty) LC_ALL=C /usr/bin/sed 's/|| join_fail "empty suite list /|| true "empty suite list /' "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+  esac
+  runner_arg "$D20M" --self-test
+  nots="$(grab 'NOT as required' | /usr/bin/sed 's/^JOIN-SELFTEST \([^:]*\): .*/\1/' | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\n' ',')"
+  want="$(/usr/bin/printf '%s\n' "${m#*:}" | /usr/bin/tr ',' '\n' | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\n' ',')"
+  check "TAS-SPLIT-TREE-CTL-${m%%:*}: with the join's tree rule mutated (${m%%:*}) its self-test fails ${m#*:} and no other case (control)" \
+    "${RUNNER_RC} $([ "$(/bin/cat "${D20M}/test-runner.sh")" = "$(/bin/cat "${HERE}/test-runner.sh")" ] && echo unmutated || echo mutated) ${nots}" \
+    "1 mutated ${want}"
+done
 # The join's notice controls. drop: the notice's printf made a no-op, so the sanctioned-skip case
 # finds none. any: its verdict and reason tests made true, so a run verdict carries one. red: the
 # notice also called on the red branch, so a red join carries one. Each fails exactly its own case.

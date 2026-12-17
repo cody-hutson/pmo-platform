@@ -14,7 +14,8 @@ name: Install tests
 #
 # gate-efficacy: posture=advisory  enforcement=ci-enforce:"Hook test harness (Linux)"  always-reports=yes
 #   invariant: the hook test harness runs on Linux against the same materialized layout as
-#              the macOS job, and every failure it shows is a row of
+#              the macOS harness's two halves, both phases in one process, and every failure
+#              it shows is a row of
 #              core/hooks/tests/linux-known-failures.txt; a suite with no summary line, a
 #              missing AGGREGATE line, or a defect row whose arm now passes is a failure too.
 #   falsification: add an arm that fails to any suite -> check-known-failures.py reports an
@@ -42,14 +43,15 @@ name: Install tests
 #
 # The identical-tree skip ({{ADR:merge-time-verification-without-a-merge-queue}}, item (6)).
 # On a first-attempt push to main, Shell harness (macOS), Hook test harness (macOS), Hook
-# timing arms (macOS) and Install/onboarding/update regression suite (macOS) skip their suites
-# when the pushed commit is a merge whose tree is the tree their pull request's run of this
-# workflow passed: proven by ancestry, never by tree equality alone, and only while no account
-# can rewrite main, all read live by core/deploy/tools/check-tested-tree.py. Each job still
-# starts, concludes and carries one `identical-tree selection` annotation naming the job it
-# relied on, so each required context above still reports; Hook harness phase join, which
-# reads the two hook halves, succeeds when both took the skip and names both jobs relied on.
-# A weekly scheduled run executes all four in full.
+# timing arms (macOS), Hook harness phase join and Install/onboarding/update regression suite
+# (macOS) skip their work when the pushed commit is a merge whose tree is the tree their pull
+# request's run of this workflow passed: proven by ancestry, never by tree equality alone, and
+# only while no account can rewrite main, all read live by core/deploy/tools/check-tested-tree.py.
+# Each job still starts, concludes and carries one `identical-tree selection` annotation naming
+# the job it relied on, so each required context above still reports. Hook harness phase join,
+# which holds the two hook halves' verdict, takes the skip only where a half took it: two halves
+# that ran are read whole whatever its own verdict, and a half's skip without its own fails it,
+# naming the remedy. A weekly scheduled run executes all five in full.
 
 # Which suites run, and where that is recorded. The step lists below name what
 # each job invokes; they are not the suite population, so a suite this file
@@ -204,9 +206,11 @@ name: Install tests
 #
 # hook-join — on ubuntu-latest, reads the two halves' artifacts as one run
 # (PMO_HOOK_SPLIT=join) with the runner's own seam and report code: the
-# per-suite report and the AGGREGATE line are printed here and nowhere else. It
-# fails closed on a missing or unreadable half, a half that did not succeed, two
-# heads, a mixed identical-tree state or a seam that does not close.
+# per-suite report and the AGGREGATE line are printed in this job and in neither
+# half's, the totals by the join and, on its own identical-tree skip, the skip
+# line by its identity step. It fails closed on a missing or unreadable half, a
+# half that did not succeed, two heads, a half on the identical-tree skip beside
+# a join that did not take it, or a seam that does not close.
 #
 # hook-tests-linux — the same harness against the same materialized layout, on
 # ubuntu-latest (bash 5.x, gawk, GNU grep and sed, the uutils coreutils), both
@@ -282,9 +286,9 @@ on:
   # A nightly all-arms run of the macOS hook harness on main — its two halves and their join —
   # ({{ADR:ci-change-selection-always-reports}} clause (j)): a pull request skips its timing arms
   # only behind a proven base, and this run keeps that base fresh when main sees no push. The
-  # weekly run executes the four jobs the identical-tree skip can skip, and the join, in full,
-  # push-shaped (clause (j) of that record, the backward-proven backstop); it is told apart from
-  # the nightly by github.event.schedule. Every other job is held off both.
+  # weekly run executes the five jobs the identical-tree skip can skip in full, push-shaped
+  # (clause (j) of that record, the backward-proven backstop); it is told apart from the nightly
+  # by github.event.schedule. Every other job is held off both.
   schedule:
     - cron: '17 6 * * *'
     - cron: '47 7 * * 0'
@@ -1421,7 +1425,7 @@ jobs:
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook test harness (macOS)" --aggregate-line
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook test harness (macOS)"
 
       - name: Ensure jq
         if: ${{ github.event_name != 'push' || steps.tested-tree.outcome != 'success' || steps.tested-tree.outputs.verdict != 'skip' }}
@@ -1531,7 +1535,7 @@ jobs:
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook timing arms (macOS)" --aggregate-line
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook timing arms (macOS)"
 
       - name: Timing-arm selection — change list (pull requests only)
         # The paths this pull request changes against its base (the merge commit's first
@@ -1612,15 +1616,23 @@ jobs:
     # home of the harness's totals. Per suite, every arm phase 1 deferred is one phase 2
     # evaluated or the selection skipped, every phase-2 PASS or FAIL is an evaluated arm's,
     # and `ASSERTIONS: <suite> phase1=a + phase2=b = T` is printed. It fails closed, naming
-    # the reason, on a missing, empty or unreadable artifact or manifest, a missing selection
-    # verdict, halves on different heads, an upstream job that did not succeed, and a mixed
-    # identical-tree state; both halves on the identical-tree skip is a success that names both
-    # jobs relied on, and a selection skip is a success only under the sanctioned reason, where
-    # the join carries one notice naming the skip with the timing job's end line.
+    # the reason, on a missing, empty or unreadable artifact or manifest, an empty suite list, a
+    # missing selection verdict, halves on different heads and an upstream job that did not
+    # succeed. On a push it is in the identical-tree skip set and decides its own skip as the
+    # halves do: two halves that ran are read whole, whatever its own verdict; a half that took
+    # the skip passes it only beside its own skip, which rests on its pull request's join of the
+    # same tree, naming every run relied on, and otherwise fails it, naming the state and the
+    # remedy (re-run all jobs: a re-run attempt never skips). A selection skip is a success only
+    # under the sanctioned reason, where the join carries one notice naming the skip with the
+    # timing job's end line.
     runs-on: ubuntu-latest
-    # Reading this run's artifacts needs nothing beyond the workflow's own read scope.
+    # The identity step reads the merged pull request, its head run's jobs and the protection
+    # of main. These scopes replace the workflow-level block for this job, so contents: read
+    # is restated. Only that push-only step is handed the token; the checkout does not keep it.
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
     # Job-level OUTER bound: it reads two artifacts and runs no suite.
     timeout-minutes: 10
     # Both halves, whatever their result: the join reads each result and fails closed on any
@@ -1630,7 +1642,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The identity step is the only one handed the token; nothing keeps it after checkout.
           persist-credentials: false
+
+      - name: Identical-tree check (push to main only)
+        # Decides the identical-tree skip for this job and reports it as the check run's one
+        # `identical-tree selection` annotation, outputs first and report last, with the skip's
+        # AGGREGATE line. Every later step runs whatever it decides: the join step reads the
+        # skip only when this step succeeded with verdict=skip, and takes it only where a half
+        # took it, so a step that is skipped, fails or times out leaves no skip to take.
+        id: tested-tree
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook harness phase join" --aggregate-line
 
       - name: Download the correctness half's artifact
         # A missing artifact is the join's to name, so this step continues on error.
@@ -1663,20 +1690,25 @@ jobs:
           PMO_HOOK_SPLIT_IN: ${{ runner.temp }}/hook-harness
           PMO_HOOK_JOIN_CORRECTNESS_RESULT: ${{ needs.hook-tests.result }}
           PMO_HOOK_JOIN_TIMING_RESULT: ${{ needs.hook-timing.result }}
+          PMO_HOOK_JOIN_TREE: ${{ github.event_name == 'push' && steps.tested-tree.outcome == 'success' && steps.tested-tree.outputs.verdict == 'skip' && 'identical-tree-skip' || 'ran' }}
+          PMO_HOOK_JOIN_TREE_RELIED_ON: ${{ steps.tested-tree.outputs.relied-on }}
         run: bash core/hooks/tests/test-runner.sh
   hook-tests-linux:
     name: Hook test harness (Linux)
-    # The hook-tests job above, on Linux, where the hooks also run and where none had
-    # been tested before this job. Same materialized layout, same runner. The verdict is
-    # not the runner's exit code but check-known-failures.py: the Linux failures already
-    # filed as defects are rows of core/hooks/tests/linux-known-failures.txt, and any
-    # other failure, a suite with no summary line, or a missing AGGREGATE line turns this
-    # job red. It is not a required check while that list holds rows.
+    # The macOS hook harness above, its two halves (hook-tests and hook-timing) and their
+    # join, run on Linux as one job, both phases in one process, where the hooks also run
+    # and where none had been tested before this job. Same materialized layout, same
+    # runner. The verdict is not the runner's exit code but check-known-failures.py: the
+    # Linux failures already filed as defects are rows of
+    # core/hooks/tests/linux-known-failures.txt, and any other failure, a suite with no
+    # summary line, or a missing AGGREGATE line turns this job red. It is not a required
+    # check while that list holds rows.
     runs-on: ubuntu-latest
     # Job-level OUTER bound. The harness's first measured Linux runs took about 36 minutes
     # on a 2-core runner; this is that plus well over a third of headroom.
     timeout-minutes: 60
-    # The timing-arm selection's proven base; off the nightly, which is the macOS job's alone.
+    # The timing-arm selection's proven base; off the nightly, which is the macOS halves' and
+    # their join's alone.
     needs: timing-arm-base
     if: ${{ !cancelled() && github.event_name != 'schedule' }}
     steps:

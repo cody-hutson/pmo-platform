@@ -131,7 +131,7 @@ A change-based selection never applies on `schedule` or `workflow_dispatch`, so 
 
 | Kind | Unit | Reliance direction | Events | Annotation | Reliance named |
 |---|---|---|---|---|---|
-| `identical-tree` | the heavy suite steps of a job | backward-proven | `push`, first attempt only | one per check run, from the identity step; the step conditions consume its outputs | the pull-request run, job and attempt that passed the same tree |
+| `identical-tree` | the heavy suite steps of a job; in a job that holds skip-set jobs' verdict, its reading of them, inside the step that reads them | backward-proven | `push`, first attempt only | one per check run, from the identity step; the step conditions consume its outputs, and in a job that holds skip-set jobs' verdict, the reading step's environment, which takes the skip only where one of those jobs took it | the pull-request run, job and attempt that passed the same tree |
 | `timing-arm` | a timing arm | forward-deferred | `pull_request` (reports `verdict=run` on every other event) | one per check run, from the hook test runner | `main`'s latest completed all-arms run of the same job, the proven base; on macOS the timing job's, counted only beside a join that succeeded |
 | `hook-floor` | the hook suite set inside install-regression | partition (not change-based) | every event | one per check run, from the install-regression job | the covering job in the same run |
 

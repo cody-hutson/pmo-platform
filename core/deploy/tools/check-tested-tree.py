@@ -48,7 +48,7 @@ read on every first-attempt push and reported whatever reason decides.
 
 OUTPUTS FIRST, REPORT LAST. `decide` writes `verdict`, `reason` and `relied-on`
 to $GITHUB_OUTPUT, then prints its line, the AGGREGATE line (the hook harness's
-two halves only, on skip), the step-summary line, and as its LAST statement the check run's one
+phase join only, on skip), the step-summary line, and as its LAST statement the check run's one
 `identical-tree selection` annotation. A failure after the outputs are written
 appends `verdict=run` and exits non-zero, so the step fails and the gated
 steps, which require the step's success as well as `verdict=skip`, all run.
@@ -711,7 +711,7 @@ def run_arms(verbose: bool, include_wiring: bool) -> bool:
         skip = run(fx["M"])
         outp, summ = tmp / "out.txt", tmp / "summary.md"
         buf = io.StringIO()
-        rc = emit(skip, "Hook test harness (macOS)", True, str(outp), str(summ), out=buf)
+        rc = emit(skip, "Hook harness phase join", True, str(outp), str(summ), out=buf)
         lines = buf.getvalue().splitlines()
         check("TT-REPORT", rc == 0 and outp.read_text().startswith("verdict=skip\n")
               and lines[0].startswith(f"identical-tree skip: tree {fx['T_H']} passed in https://")

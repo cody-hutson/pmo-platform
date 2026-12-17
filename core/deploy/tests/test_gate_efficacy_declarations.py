@@ -132,8 +132,9 @@ re-derived alone, must be an executor of every tracked `core/hooks/tests/*.test.
 itself and holds its verdict on jobs that do (a join, which lists them under `needs:` and
 reads `needs.<job>.result` for each) is credited with a suite only when EVERY job it reads
 credits it, and with nothing from a job it lists but never reads. Conjunction, not union,
-because the jobs a join reads are phases of one run, each of which must reach every suite:
-under a union, one phase removed while the other still ran the suites would change nothing.
+because the jobs a join reads are phases of one run, each of which invokes the runner over
+the whole suite set, though a phase need not execute every suite of it: under a union, one
+phase removed while the other still ran the suites would change nothing.
 A join over shards, each running some of the suites, is outside this rule and would read as
 a finding. A step-level value on a step that does not run the runner is a stray. PC-1
 repoints the layout call of each job the covering job reads, one at a time (or, where the

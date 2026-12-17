@@ -77,7 +77,7 @@ For MF-3 to MF-5 the concurrent pair is the merge-freshness half; the sequential
 
 The proof rests on a precondition this decision states rather than assumes: **no account can rewrite `main`.** It holds when force pushes and deletions are disabled on `main` and branch protection applies that rule to administrators (`enforce_admins`), or when a branch ruleset on `main` blocks both with no bypass actors. It is read live, as on the canonical repository. Where it holds, `main` only advances, so every base a pull-request run merged the head with was an ancestor of the head, the tree that run tested is the head's tree, and the push carries it. Where it does not hold, the proof does not hold.
 
-A job belongs in the skip set only when its verdict is a function of the checked-out tree alone, reading no live host state, tag, release or network, and the time it saves exceeds the check's own cost. The set is declared at the jobs, not here.
+A job belongs in the skip set only when its verdict is a function of the checked-out tree alone, reading no live host state, tag, release or network, and the time it saves exceeds the check's own cost, or when it holds the verdict of skip-set jobs in the same run, so that a skip they take leaves it nothing to read. Such a job takes the skip only where a job whose verdict it holds took it, and only on its own proof: where every job whose verdict it holds ran, it reads them whole whatever its own verdict, and where one took the skip and its own proof does not hold, it fails, naming the remedy, a re-run of every job. The set is declared at the jobs, not here.
 
 When any read fails, is ambiguous or is refused, the job runs its suites: the skip never fires on what it cannot prove.
 
