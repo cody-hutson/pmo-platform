@@ -1244,8 +1244,9 @@ jobs:
         # fabricated and a miscounted row, the executor pair, a step that only names the
         # runners (constructed, and drawn from the live precision probe), a fabricated
         # zero-executor row, an empty-population NOSET and an out-of-set token, and on
-        # the partition the covering job's layout call repointed, a value naming no job
-        # and the covering job struck from its required declaration, plus a
+        # the partition the layout call repointed in each job the covering join reads,
+        # one at a time, that join's reads of their results stripped, a value naming no
+        # job and the covering job struck from its required declaration, plus a
         # specificity arm for each invariant, on the same non-empty input, that must stay
         # clean (on the partition, the same repointing applied to the Linux hook job).
         # Arms that prove a live population exists are derived

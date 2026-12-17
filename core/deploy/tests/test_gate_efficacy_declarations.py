@@ -130,12 +130,16 @@ value, read from its effective env, must name exactly one job of its workflow; t
 re-derived alone, must be an executor of every tracked `core/hooks/tests/*.test.sh`; and a
 `posture=required` declaration of the workflow must bind its name. A job that runs no suite
 itself and holds its verdict on jobs that do (a join, which lists them under `needs:` and
-reads `needs.<job>.result` for each) is credited with what those jobs run, and with nothing
-from a job it lists but never reads. A step-level value on a step that does not run the
-runner is a stray. PC-1 repoints the layout call of the covering job and of every job it
-reads, and must draw a finding; PC-2 makes the same edit to another job that runs every
-hook suite and must draw none; PC-5 strips a join's reads of its jobs' results, and must
-draw a finding.
+reads `needs.<job>.result` for each) is credited with a suite only when EVERY job it reads
+credits it, and with nothing from a job it lists but never reads. Conjunction, not union,
+because the jobs a join reads are phases of one run, each of which must reach every suite:
+under a union, one phase removed while the other still ran the suites would change nothing.
+A join over shards, each running some of the suites, is outside this rule and would read as
+a finding. A step-level value on a step that does not run the runner is a stray. PC-1
+repoints the layout call of each job the covering job reads, one at a time (or, where the
+covering job runs the layout itself, of it and every job it reads together), and each must
+draw a finding; PC-2 makes the same edit to another job that runs every hook suite and must
+draw none; PC-5 strips a join's reads of its jobs' results, and must draw a finding.
 
 A MALFORMED HEADER IS A FINDING ON ITS OWN WORKFLOW — NEVER A DROP-OUT, NEVER ANOTHER'S
 ----------------------------------------------------------------------------------
@@ -2814,8 +2818,9 @@ def evaluate_partition(root: Path, tracked: list[str], sources: dict[str, str],
     For each workflow run step whose effective env sets PMO_REGRESSION_HOOK_FLOOR_RELIED_ON
     non-empty: the step executes the install-regression runner at command position (a
     step-level value on a step that does not is a stray nothing reads); exactly one job of the same workflow
-    carries that value as its `name:`; that job, re-derived alone and with the jobs whose
-    results it reads (`_join_upstreams`), is an executor of every `core/hooks/tests/*.test.sh`;
+    carries that value as its `name:`; that job is an executor of every
+    `core/hooks/tests/*.test.sh`, re-derived alone, or else credited with each suite that every
+    job whose result it reads (`_join_upstreams`) credits — all of them, not any one;
     and a `posture=required` declaration of the workflow binds that name. The value is read per step, so two steps naming two jobs are graded apart.
     A workflow that does not parse is a CensusError: an unread file is not a clean one.
     """
@@ -2868,8 +2873,11 @@ def evaluate_partition(root: Path, tracked: list[str], sources: dict[str, str],
                     continue
                 reach["jobs"].add(f"{name} › {named[0]}")
                 credited = _job_credits(root, tracked, name, doc, named[0])
+                upstream_credit = None
                 for upstream in _join_upstreams(doc, named[0]):
-                    credited |= _job_credits(root, tracked, name, doc, upstream)
+                    got = _job_credits(root, tracked, name, doc, upstream)
+                    upstream_credit = got if upstream_credit is None else upstream_credit & got
+                credited |= upstream_credit or set()
                 missing = [s for s in floor if s not in credited]
                 if not floor:
                     findings.append(
@@ -2893,9 +2901,10 @@ def evaluate_partition(root: Path, tracked: list[str], sources: dict[str, str],
 def partition_harness(root: Path, tracked: list[str], sources: dict[str, str],
                       ) -> list[str]:
     """Anti-vacuity for the SIXTH invariant, drawn from the live tree. PC-1 (sensitivity):
-    the layout call repointed in the covering job and in every job whose result it reads —
-    the join's two macOS halves today — so none of them runs the hook suites, draws a
-    coverage finding. PC-2 (specificity): the same edit to ANOTHER job that runs them and
+    the layout call repointed in each job whose result the covering job reads, one at a
+    time — each of the join's two macOS halves today — draws a coverage finding, because the
+    join's verdict is whole only when every job it reads ran the suites; where the covering
+    job runs the layout itself, it and every job it reads are repointed together. PC-2 (specificity): the same edit to ANOTHER job that runs them and
     that the covering job does not read — the Linux job today — draws none, and that job's
     own credit is shown to have dropped, so the arm is not vacuous. PC-3: the value renamed
     to a job that does not exist draws a finding. PC-4: the covering job's name struck from
@@ -2928,18 +2937,24 @@ def partition_harness(root: Path, tracked: list[str], sources: dict[str, str],
         found, _ = evaluate_partition(root, tracked, {**sources, name: mutated})
         return [f for f in found if f not in base]
 
-    # Every job the covering job draws its credit from: itself when it runs the layout, and
-    # each job whose result it reads. Repointing one of them alone leaves the others' credit.
-    sources_of_credit = [k for k in [job_key] + upstreams if repoint(k) is not None]
-    mutated = text
-    for k in sources_of_credit:
-        mutated = repoint(k, mutated) or mutated
-    if not sources_of_credit:
+    # The jobs the covering job draws its credit from. Where it runs the layout itself, its
+    # own credit stands whatever the jobs it reads do, so all of them are repointed together.
+    # Where it runs none, its credit is what every job it reads credits, so each is repointed
+    # alone: a join that still passed with one of its phases gone would be a union.
+    if repoint(job_key) is not None:
+        arms = [[job_key] + [k for k in upstreams if repoint(k) is not None]]
+    else:
+        arms = [[k] for k in upstreams if repoint(k) is not None]
+    if not arms:
         failures.append(f"NOSET: neither the covering job {covering} nor a job whose result it "
                         f"reads carries a {HOOK_SETUP_REL} line, so arm PC-1 cannot be built")
-    elif not any("credits" in f and repr(value) in f for f in delta(mutated)):
-        failures.append(f"PC-1: the covering job {covering} with the layout call repointed in "
-                        f"{', '.join(sources_of_credit)} drew no coverage finding")
+    for arm in arms:
+        mutated = text
+        for k in arm:
+            mutated = repoint(k, mutated) or mutated
+        if not any("credits" in f and repr(value) in f for f in delta(mutated)):
+            failures.append(f"PC-1: the covering job {covering} with the layout call repointed "
+                            f"in {', '.join(arm)} drew no coverage finding")
     if upstreams:
         span = _job_span(text, job_key)
         block = text[span[0]:span[1]] if span else ""
@@ -3670,7 +3685,7 @@ def main() -> int:
           "row naming a wired suite; CS-10 read an empty population as NOSET; CS-11 flagged "
           f"a token outside the closed set{census_note}")
     print("anti-vacuity (partition): PC-1 drew a coverage finding when the layout call was "
-          "repointed in the covering job and in every job whose result it reads, and "
+          "repointed in each job whose result the covering job reads, one at a time, and "
           "specificity arm PC-2 drew none from the same edit to another job that runs every "
           "hook suite, whose own credit was shown to drop; PC-3 flagged a value naming no "
           "job, PC-4 a covering job struck from its required declaration, and PC-5, where the "
