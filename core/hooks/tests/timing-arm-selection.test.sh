@@ -950,7 +950,15 @@ type tas_correctness_off >/dev/null 2>&1 || tas_correctness_off() { return 1; }
 busy=0; fin=0
 for f in "${FAKE_WHOLE}"/busy.*; do [ -e "$f" ] && busy=$((busy + 1)); done
 for f in "${FAKE_WHOLE}"/done.*; do [ -e "$f" ] && fin=$((fin + 1)); done
-case "${TMPDIR:-}" in */L[0-9]*/t) where=lane ;; *) where=own ;; esac
+# own: exactly the TMPDIR the arm gave the runner; lane: a lane's (the runner makes its lanes'
+# work directory with mktemp, which is not under that TMPDIR everywhere); other: anything else.
+# The arm sets the runner's TMPDIR, so this suite never sees a lane TMPDIR inherited from a run
+# of this suite that is itself in a lane.
+case "${TMPDIR:-}" in
+  "${FAKE_OWN_TMP:-/nonexistent}") where=own ;;
+  */L[0-9]*/t) where=lane ;;
+  *) where=other ;;
+esac
 /usr/bin/printf '%s %s %s %s\n' "${PMO_HOOK_PHASE:-unset}" "$where" "$busy" "$fin" >> "${FAKE_WHOLE}/record"
 PASS=0
 if ! tas_correctness_off; then
@@ -968,11 +976,12 @@ mkwhole() {
   LC_ALL=C /usr/bin/sed "${2:-}" "${W}/whole.test.sh" > "${d}/whole.test.sh"
   mkbuilder "$d"
 }
-# whole_run <dir> <tag> [VAR=value ...] — the fixture's runner, with a fresh record directory.
+# whole_run <dir> <tag> [VAR=value ...] — the fixture's runner, with a fresh record directory and
+# a TMPDIR of its own, which the marked suite compares its own TMPDIR with.
 whole_run() {
   local d="$1" t="$2"; shift 2
-  /bin/mkdir -p "${W}/wh-${t}"
-  runner "$d" "FAKE_WHOLE=${W}/wh-${t}" "$@"
+  /bin/mkdir -p "${W}/wh-${t}/tmp"
+  runner "$d" "FAKE_WHOLE=${W}/wh-${t}" "TMPDIR=${W}/wh-${t}/tmp" "FAKE_OWN_TMP=${W}/wh-${t}/tmp" "$@"
   WH_REC="$(/bin/cat "${W}/wh-${t}/record" 2>/dev/null | /usr/bin/tr '\n' '|')"
   # Where its first run was, without the busy and done counts, which a lane run races.
   WH_WHERE="$(/usr/bin/awk 'NR == 1 { print $1, $2 }' "${W}/wh-${t}/record" 2>/dev/null)"
