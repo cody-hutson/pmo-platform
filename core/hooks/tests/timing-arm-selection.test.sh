@@ -843,14 +843,36 @@ if ! tas_phase_only "TL-1"; then
 fi
 printf 'Total: 0  PASS: 0  FAIL: 0\n'
 TAILSUITE
+# tp_alive <pid> — the process exists and is not a zombie. A child whose parent the TERM ended is
+# reaped by init or launchd in its own time, and kill -0 reports it until then. Only a stat
+# reading of Z counts a process that exists as gone; a ps that reads nothing leaves it running.
+tp_alive() {
+  local st
+  [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
+  st="$(/bin/ps -o stat= -p "$1" 2>/dev/null)"
+  st="${st//[[:space:]]/}"
+  case "$st" in Z*) return 1 ;; esac
+  return 0
+}
+# The runner's own temporary paths go under the probe's TMPDIR on every platform. macOS mktemp
+# ignores TMPDIR when it is given no template, so without this shim a run cut short (the TWICE
+# control) left its config root, work directory and tally in the system temp directory.
+/bin/mkdir -p "${W}/tp-bin"
+/bin/cat > "${W}/tp-bin/mktemp" <<'MKTEMP'
+#!/bin/bash
+for a in "$@"; do case "$a" in -*) ;; *) exec /usr/bin/mktemp "$@" ;; esac; done
+exec /usr/bin/mktemp "$@" "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX"
+MKTEMP
+/bin/chmod +x "${W}/tp-bin/mktemp"
 # term_probe <fixture dir> <0|1> — runs the fixture's runner with two lanes in a TMPDIR of its own,
 # waits until a suite has recorded "<pid> <dir> <tally|none>" and its child its pid, then sends
 # TERM, and with 1 a second TERM once the suite's TERM trap has run; then it releases the trap and
 # waits for the runner. The second TERM is sent before the release, so it is pending in the runner
 # before the suite can end: the order is the signals', not a timer's.
 # Sets TP_LIVE (suite and child running before the TERM), TP_RC, TP_SUITE and TP_KID (after),
-# TP_DIR (the recorded dir) and TP_WORK (the run's work directory, from a tail tally). No fixture
-# process or directory outlives it.
+# TP_DIR (the recorded dir), TP_WORK (the run's work directory, from a tail tally) and TP_HOME
+# (inside when both recorded paths lie under the probe's TMPDIR). No fixture process or directory
+# outlives it.
 term_probe() {
   local d="$1" twice="$2" r n p suite="" dir="" tally="" kid="" rel
   TP_N=$(( ${TP_N:-0} + 1 )); rel="${W}/tp-release.${TP_N}"
@@ -859,7 +881,7 @@ term_probe() {
   # env, not the clean function: a function run in the background is a subshell, so $! would be
   # the subshell's pid and the TERM would never reach the runner.
   /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SUITES \
-    PMO_HOOK_LANES=2 "TMPDIR=${W}/tp-tmp" "FAKE_PIDS=${W}/tp-pids" "FAKE_KIDS=${W}/tp-kids" \
+    PMO_HOOK_LANES=2 "PATH=${W}/tp-bin:${PATH}" "TMPDIR=${W}/tp-tmp" "FAKE_PIDS=${W}/tp-pids" "FAKE_KIDS=${W}/tp-kids" \
     "FAKE_TRAPPED=${W}/tp-trapped" "FAKE_RELEASE=${rel}" /bin/bash "${d}/test-runner.sh" > "${d}.term.out" 2>&1 &
   r=$!
   n=0
@@ -867,7 +889,7 @@ term_probe() {
   read -r suite dir tally < "${W}/tp-pids"
   read -r kid < "${W}/tp-kids"
   TP_LIVE=unseen
-  if [ -n "$suite" ] && kill -0 "$suite" 2>/dev/null && [ -n "$kid" ] && kill -0 "$kid" 2>/dev/null; then TP_LIVE=live; fi
+  if tp_alive "$suite" && tp_alive "$kid"; then TP_LIVE=live; fi
   kill -TERM "$r" 2>/dev/null
   if [ "$twice" = 1 ]; then
     n=0
@@ -877,10 +899,13 @@ term_probe() {
   : > "$rel"
   wait "$r"
   TP_RC=$?
-  TP_SUITE=gone; if [ -n "$suite" ] && kill -0 "$suite" 2>/dev/null; then TP_SUITE=running; fi
-  TP_KID=gone; if [ -n "$kid" ] && kill -0 "$kid" 2>/dev/null; then TP_KID=running; fi
+  TP_SUITE=gone; if tp_alive "$suite"; then TP_SUITE=running; fi
+  TP_KID=gone; if tp_alive "$kid"; then TP_KID=running; fi
   TP_DIR=removed; if [ -n "$dir" ] && [ -d "$dir" ]; then TP_DIR=present; fi
   tally="${tally%/tail/tally}"
+  TP_HOME=inside; case "$dir" in "${W}/tp-tmp/"*) ;; *) TP_HOME=outside ;; esac
+  case "$tally" in none|"${W}/tp-tmp/"*) ;; *) TP_HOME=outside ;; esac
+  [ "$TP_HOME" = inside ] || TP_OUTSIDE=$(( ${TP_OUTSIDE:-0} + 1 ))
   TP_WORK=none; if [ -n "$tally" ] && [ "$tally" != none ]; then TP_WORK=removed; [ ! -d "$tally" ] || TP_WORK=present; fi
   [ -z "$suite" ] || /usr/bin/pkill -KILL -P "$suite" 2>/dev/null
   for p in "$suite" "$kid"; do [ -z "$p" ] || kill -KILL "$p" 2>/dev/null; done
@@ -923,6 +948,32 @@ term_probe "$D9C" 1
 check "TAS-LANES-TERM-TWICE-CTL: without the cleanup's ignore, a second TERM leaves the config root and the work directory behind (control)" \
   "$(/usr/bin/grep -c "^  trap '' TERM INT" "${D9}/test-runner.sh") $(/usr/bin/grep -c "^  trap '' TERM INT" "${D9C}/test-runner.sh") ${TP_LIVE} ${TP_DIR} ${TP_WORK}" \
   "1 0 live present present"
+# Every probe's run made its temporary paths under the probe's own TMPDIR, so a run cut short, as
+# in the control above, leaves nothing outside the suite's work directory.
+check "TAS-LANES-TERM-HOME: each probe's recorded paths lie under its own TMPDIR, on every platform" \
+  "${TP_N} ${TP_OUTSIDE:-0}" "4 0"
+# tp_alive itself. A child that has ended under a parent that never reaps it stays a zombie: kill -0
+# still finds it, and tp_alive reads it as gone. Its parent, asleep, reads as running. The parent
+# is perl, which installs no child handler, so nothing reaps the child before the reads.
+: > "${W}/zpid"
+/usr/bin/perl -e 'my $k = fork; exit 0 unless $k; open(my $f, ">", $ARGV[0]) or die; print $f "$k\n"; close $f; sleep 120' \
+  "${W}/zpid" &
+zp=$!
+n=0; zk=""; zs=""
+while [ "$n" -lt 300 ]; do
+  read -r zk < "${W}/zpid"
+  if [ -n "$zk" ]; then
+    zs="$(/bin/ps -o stat= -p "$zk" 2>/dev/null)"; zs="${zs//[[:space:]]/}"
+    case "$zs" in Z*) break ;; esac
+  fi
+  /bin/sleep 0.1; n=$((n + 1))
+done
+z_kill=no; if [ -n "$zk" ] && kill -0 "$zk" 2>/dev/null; then z_kill=yes; fi
+z_alive=gone; if tp_alive "$zk"; then z_alive=running; fi
+p_alive=gone; if tp_alive "$zp"; then p_alive=running; fi
+kill -KILL "$zp" 2>/dev/null; wait "$zp" 2>/dev/null
+check "TAS-LANES-TERM-ZOMBIE: a child that has ended under a parent that never reaps it reads gone, though kill -0 still finds it; its sleeping parent reads running" \
+  "${zs:0:1} ${z_kill} ${z_alive} ${p_alive}" "Z yes gone running"
 
 # ── A suite marked for the whole-suite tail runs only in phase 2, alone, whole ──
 # Three lane suites mark a file busy while they run and done when they finish; each carries the
