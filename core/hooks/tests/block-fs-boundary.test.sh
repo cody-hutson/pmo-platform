@@ -2720,10 +2720,31 @@ env = dict(os.environ, LC_ALL=loc)
 def cpu():
     r = resource.getrusage(resource.RUSAGE_CHILDREN)
     return r.ru_utime + r.ru_stime
+LIVE, HELD = [], []
+def on_term(*_):
+    # A cancel. The run below is in a session of its own, outside the process group the TERM
+    # reached, so it is stopped here before the harness exits. A TERM that lands while a run is
+    # starting is held until the run exists, then stops it.
+    HELD.append(1)
+    if LIVE and LIVE[0] is not None:
+        try:
+            os.killpg(LIVE[0].pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if not LIVE or LIVE[0] is not None:
+        os._exit(143)
+signal.signal(signal.SIGTERM, on_term)
+def launch(*a, **k):
+    LIVE[:] = [None]
+    p = subprocess.Popen(*a, **k)
+    LIVE[:] = [p]
+    if HELD:
+        on_term()
+    return p
 def one(d):
     stopped = []
     t0 = cpu()
-    p = subprocess.Popen(["/bin/bash", os.path.join(d, "block-fs-boundary.sh")], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    p = launch(["/bin/bash", os.path.join(d, "block-fs-boundary.sh")], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     def stop():
         stopped.append(1)
         try:
@@ -2737,6 +2758,7 @@ def one(d):
     except BrokenPipeError:
         p.wait()
     dog.cancel()
+    LIVE[:] = []
     return (None if stopped else cpu() - t0, p.returncode)
 S, O = [], []
 for _ in range(runs):

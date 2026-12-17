@@ -4308,10 +4308,31 @@ def payload(p):
 def cpu():
     r = resource.getrusage(resource.RUSAGE_CHILDREN)
     return r.ru_utime + r.ru_stime
+LIVE, HELD = [], []
+def on_term(*_):
+    # A cancel. The run below is in a session of its own, outside the process group the TERM
+    # reached, so it is stopped here before the harness exits. A TERM that lands while a run is
+    # starting is held until the run exists, then stops it.
+    HELD.append(1)
+    if LIVE and LIVE[0] is not None:
+        try:
+            os.killpg(LIVE[0].pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if not LIVE or LIVE[0] is not None:
+        os._exit(143)
+signal.signal(signal.SIGTERM, on_term)
+def launch(*a, **k):
+    LIVE[:] = [None]
+    p = subprocess.Popen(*a, **k)
+    LIVE[:] = [p]
+    if HELD:
+        on_term()
+    return p
 def one(data):
     stopped = []
     t0 = cpu()
-    r = subprocess.Popen(["/bin/bash", hook], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+    r = launch(["/bin/bash", hook], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=True)
     def stop():
         stopped.append(1)
         try:
@@ -4322,6 +4343,7 @@ def one(data):
     dog.start()
     r.communicate(data)
     dog.cancel()
+    LIVE[:] = []
     return None if stopped else (cpu() - t0, r.returncode)
 s, w = payload(shape), payload(twin)
 S, W = [], []
@@ -5881,10 +5903,31 @@ def build(name, cmd):
     with open(c, "rb") as i, open(j, "wb") as o:
         subprocess.run(["/usr/bin/jq", "-j", "-c", "-Rs", "--arg", "cwd", root, "{tool_name: \"Bash\", tool_input: {command: .}, cwd: $cwd}"], stdin=i, stdout=o, check=True)
     return j
+LIVE, HELD = [], []
+def on_term(*_):
+    # A cancel. The run below is in a session of its own, outside the process group the TERM
+    # reached, so it is stopped here before the harness exits. A TERM that lands while a run is
+    # starting is held until the run exists, then stops it.
+    HELD.append(1)
+    if LIVE and LIVE[0] is not None:
+        try:
+            os.killpg(LIVE[0].pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if not LIVE or LIVE[0] is not None:
+        os._exit(143)
+signal.signal(signal.SIGTERM, on_term)
+def launch(*a, **k):
+    LIVE[:] = [None]
+    p = subprocess.Popen(*a, **k)
+    LIVE[:] = [p]
+    if HELD:
+        on_term()
+    return p
 def run(j):
     e = j + ".err"
     with open(j, "rb") as i, open(e, "wb") as o:
-        p = subprocess.Popen(["/bin/bash", hook], stdin=i, stdout=subprocess.DEVNULL, stderr=o, env=env, start_new_session=True)
+        p = launch(["/bin/bash", hook], stdin=i, stdout=subprocess.DEVNULL, stderr=o, env=env, start_new_session=True)
         try:
             rc = str(p.wait(timeout=5))
         except subprocess.TimeoutExpired:
@@ -5893,6 +5936,7 @@ def run(j):
             except OSError:
                 pass
             p.wait(); rc = "stopped"
+        LIVE[:] = []
     err = open(e, "rb").read()
     layer = "intake" if b"INPUT-INVALID" in err else ("rule" if b"BLOCK-EGRESS-007" in err else "none")
     return rc, layer

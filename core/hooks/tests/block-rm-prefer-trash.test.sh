@@ -2209,13 +2209,34 @@ env = dict(os.environ, LC_ALL=loc)
 def cpu():
     r = resource.getrusage(resource.RUSAGE_CHILDREN)
     return r.ru_utime + r.ru_stime
+LIVE, HELD = [], []
+def on_term(*_):
+    # A cancel. The run below is in a session of its own, outside the process group the TERM
+    # reached, so it is stopped here before the harness exits. A TERM that lands while a run is
+    # starting is held until the run exists, then stops it.
+    HELD.append(1)
+    if LIVE and LIVE[0] is not None:
+        try:
+            os.killpg(LIVE[0].pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if not LIVE or LIVE[0] is not None:
+        os._exit(143)
+signal.signal(signal.SIGTERM, on_term)
+def launch(*a, **k):
+    LIVE[:] = [None]
+    p = subprocess.Popen(*a, **k)
+    LIVE[:] = [p]
+    if HELD:
+        on_term()
+    return p
 def one(argv, stdin):
     # CPU seconds of the run and of every process it waits for, read before it starts and after the
     # blocking wait reaps it; one run at a time, so the difference is this run alone. The watchdog is
     # the one wall-clock reading: a timer that stops the run and its process group at the limit.
     stopped = []
     t0 = cpu()
-    p = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    p = launch(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     def stop():
         stopped.append(1)
         try:
@@ -2230,6 +2251,7 @@ def one(argv, stdin):
         pass
     p.wait()
     dog.cancel()
+    LIVE[:] = []
     return None if stopped else cpu() - t0
 h, c = [], []
 for _ in range(reps):

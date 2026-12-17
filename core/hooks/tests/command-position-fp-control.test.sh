@@ -746,12 +746,33 @@ awk, loc, reps, limit, shape, twin = sys.argv[1], sys.argv[2], int(sys.argv[3]),
 def cpu():
     r = resource.getrusage(resource.RUSAGE_CHILDREN)
     return r.ru_utime + r.ru_stime
+LIVE, HELD = [], []
+def on_term(*_):
+    # A cancel. The run below is in a session of its own, outside the process group the TERM
+    # reached, so it is stopped here before the harness exits. A TERM that lands while a run is
+    # starting is held until the run exists, then stops it.
+    HELD.append(1)
+    if LIVE and LIVE[0] is not None:
+        try:
+            os.killpg(LIVE[0].pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if not LIVE or LIVE[0] is not None:
+        os._exit(143)
+signal.signal(signal.SIGTERM, on_term)
+def launch(*a, **k):
+    LIVE[:] = [None]
+    p = subprocess.Popen(*a, **k)
+    LIVE[:] = [p]
+    if HELD:
+        on_term()
+    return p
 def one(p):
     # One run at a time, so the difference is this run alone. The watchdog is the one wall-clock
     # reading: a timer that stops the run at the limit.
     stopped = []
     t0 = cpu()
-    r = subprocess.Popen(["/usr/bin/awk", "-f", awk, p], env=dict(os.environ, LC_ALL=loc), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    r = launch(["/usr/bin/awk", "-f", awk, p], env=dict(os.environ, LC_ALL=loc), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     def stop():
         stopped.append(1)
         try:
@@ -762,6 +783,7 @@ def one(p):
     dog.start()
     r.wait()
     dog.cancel()
+    LIVE[:] = []
     return None if stopped else cpu() - t0
 s, w = [], []
 for _ in range(reps):
