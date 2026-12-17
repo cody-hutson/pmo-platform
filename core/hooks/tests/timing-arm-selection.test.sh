@@ -1049,11 +1049,36 @@ D11C="${W}/run11c"
 mkrun "$D11C" 1 "# no rows"
 /bin/cp "${W}/plain.test.sh" "${W}/ign.test.sh" "$D11C/"
 mkbuilder "$D11C"
-/usr/bin/sed '/^  kill -0 "\$1" 2>\/dev\/null && { kill -KILL/d' "${D11}/test-runner.sh" > "${D11C}/test-runner.sh"
+/usr/bin/sed '/^  stop_alive "\$1" && { kill -KILL/d' "${D11}/test-runner.sh" > "${D11C}/test-runner.sh"
 ign_probe "$D11C" 50
 check "TAS-LANES-TERM-IGNORED-CTL: without the kill once the bound has passed, that run is still waiting on the suite (control)" \
-  "$(/usr/bin/grep -c '^  kill -0 "$1" 2>/dev/null && { kill -KILL' "${D11}/test-runner.sh") $(/usr/bin/grep -c '^  kill -0 "$1" 2>/dev/null && { kill -KILL' "${D11C}/test-runner.sh") ${IG_LIVE} ${IG_END}" \
+  "$(/usr/bin/grep -c '^  stop_alive "$1" && { kill -KILL' "${D11}/test-runner.sh") $(/usr/bin/grep -c '^  stop_alive "$1" && { kill -KILL' "${D11C}/test-runner.sh") ${IG_LIVE} ${IG_END}" \
   "1 0 live running"
+# The kill reaches only a running job of the runner's own shell. The runner's stop_wait, with no
+# grace, over one of its own running jobs and over a live process that is not one of its jobs, which
+# is what an ended child's pid becomes once another process takes it: the job is killed, the other
+# process is left running. The control reads liveness from the pid alone, as kill -0 does, and
+# kills the other process too.
+STOP_SRC="$(/usr/bin/sed -n '/^stop_alive() {$/,/^}$/p; /^stop_wait() {$/,/^}$/p' "${HERE}/test-runner.sh")"
+# shellcheck disable=SC2016  # a program for the probe shell: it expands its own variables
+STOP_PROBE='
+alive() { local st; st="$(/bin/ps -o stat= -p "$1" 2>/dev/null)"; st="${st//[[:space:]]/}"; case "$st" in ""|Z*) return 1 ;; esac; return 0; }
+( /bin/sleep 30 > /dev/null 2>&1 & echo "$!" > "$1" )
+read -r other < "$1"
+/bin/sleep 30 &
+own=$!
+stop_wait "$own" 0
+o=gone; if alive "$own"; then o=running; fi
+stop_wait "$other" 0
+n=0; while alive "$other" && [ "$n" -lt 20 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+x=gone; if alive "$other"; then x=running; fi
+kill -KILL "$own" "$other" 2>/dev/null
+echo "job=${o} other=${x}"'
+stop_probe() { clean /bin/bash -c "${1}${STOP_PROBE}" stop-probe "${W}/stop-other.pid" 2>&1; }
+check "TAS-LANES-STOP-JOBS: the runner's stop kills its own running job and leaves a process that is not one of its jobs running" \
+  "$(/usr/bin/printf '%s\n' "$STOP_SRC" | /usr/bin/grep -c '^  stop_alive "$1" && { kill -KILL') $(stop_probe "$STOP_SRC")" "1 job=gone other=running"
+check "TAS-LANES-STOP-JOBS-CTL: with liveness read from the pid alone, the same stop kills that other process too (control)" \
+  "$(stop_probe "$(/usr/bin/printf '%s\n' "$STOP_SRC" | /usr/bin/sed 's/stop_alive "\$1" &&/kill -0 "$1" 2>\/dev\/null \&\&/')")" "job=gone other=gone"
 
 # ── A suite marked for the whole-suite tail runs only in phase 2, alone, whole ──
 # Three lane suites mark a file busy while they run and done when they finish; each carries the
@@ -1646,8 +1671,15 @@ check "TAS-LAUNCH-REAL: the runner's own launch-set scanner reads a guard call i
 /usr/bin/printf 'x="$(echo "<<%sEOF%s")"\ntiming_arm_skip X-2 || true\n' "'" "'" > "${W}/lscan/ctl-b.sh"
 /usr/bin/printf 'cat <<EOF\ntiming_arm_skip X-3\nEOF\n# timing_arm_skip X-4\necho "timing_arm_skip X-5"\nbash -c %stiming_arm_skip X-6%s\ntiming_arm_skip() { return 1; }\n' "'" "'" > "${W}/lscan/ctl-c.sh"
 /usr/bin/printf 'y="$(tas_phase_only P-1 && echo hi)"\n' > "${W}/lscan/ctl-d.sh"
-check "TAS-LAUNCH-REAL-CTL: the scanner reads a call in a function, one after a quoted here-document opener and one in a substitution, and none in a here-document, a comment, a string, a quoted program or a definition (control)" \
-  "$(launch_scan "${W}"/lscan/ctl-*.sh)" "ctl-a.sh ctl-b.sh ctl-d.sh "
+/usr/bin/printf 'case "$m" in\n  a|b) timing_arm_skip X-7 || true ;;\nesac\n' > "${W}/lscan/ctl-e.sh"
+/usr/bin/printf 'command timing_arm_skip X-8 || true\n' > "${W}/lscan/ctl-f.sh"
+/usr/bin/printf 'A="x y" LC_ALL=C timing_arm_skip X-9 || true\n' > "${W}/lscan/ctl-g.sh"
+/usr/bin/printf 'y="$(case $a in b) timing_arm_skip X-10 ;; esac)"\n' > "${W}/lscan/ctl-h.sh"
+/usr/bin/printf '%s\n' 'command -v timing_arm_skip >/dev/null' 'x=timing_arm_skip y' 'echo command timing_arm_skip X-11' \
+  'case $a in' '  (timing_arm_skip | x) : ;;' 'esac' 'case timing_arm_skip in' '  x) : ;;' 'esac' 'z=1' 'echo timing_arm_skip X-12' \
+  > "${W}/lscan/ctl-n.sh"
+check "TAS-LAUNCH-REAL-CTL: the scanner reads a call in a function, one after a quoted here-document opener, one in a substitution, one after a case pattern, one after a command prefix, one after assignment prefixes and one after a pattern inside a substitution, and none in a here-document, a comment, a string, a quoted program, a definition, a pattern, an option, an argument or an assignment's value (control)" \
+  "$(launch_scan "${W}"/lscan/ctl-*.sh)" "ctl-a.sh ctl-b.sh ctl-d.sh ctl-e.sh ctl-f.sh ctl-g.sh ctl-h.sh "
 /bin/cat > "${W}/report-bad.test.sh" <<'REPORTBAD'
 tas_family_begin AB
 tas_family_end

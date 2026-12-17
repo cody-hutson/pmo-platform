@@ -334,14 +334,24 @@ SUITE_GROUP=()
 # for the probe that proves the bound.
 STOP_GRACE="${PMO_HOOK_STOP_GRACE:-30}"
 case "$STOP_GRACE" in ''|*[!0-9]*) STOP_GRACE=30 ;; esac
+# stop_alive <pid> — the pid is one of this shell's jobs and still running. bash reaps an ended child
+# while it waits on the sleep, which frees its pid for any process to take; kill -0 would then find
+# that other process, so liveness is read from the job table instead, never from the pid alone.
+# shellcheck disable=SC2329  # invoked by stop_wait
+stop_alive() {
+  local j
+  j="$(jobs -pr)"
+  case $'\n'"$j"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac
+  return 1
+}
 # stop_wait <pid> <seconds> — waits up to <seconds> for a child to end, then kills its process group,
-# or the child alone where it leads none, and reaps it. bash reaps an ended child while it waits on
-# the sleep, so kill -0 fails as soon as the child has ended.
+# or the child alone where it leads none, and reaps it. A pid that is not, or no longer, a running
+# job of this shell is left alone.
 # shellcheck disable=SC2329  # invoked by suite_stop and runner_cleanup
 stop_wait() {
   local n=0
-  while kill -0 "$1" 2>/dev/null && [ "$n" -lt $(( $2 * 10 )) ]; do /bin/sleep 0.1; n=$((n + 1)); done
-  kill -0 "$1" 2>/dev/null && { kill -KILL -- "-$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null; }
+  while stop_alive "$1" && [ "$n" -lt $(( $2 * 10 )) ]; do /bin/sleep 0.1; n=$((n + 1)); done
+  stop_alive "$1" && { kill -KILL -- "-$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null; }
   wait "$1" 2>/dev/null
 }
 # suite_stop <pid> — TERM to the suite's process group, so whatever the suite started (a timing
@@ -781,10 +791,13 @@ lanes_report_suite() {
 # tas_phase_only) at command position in its own code, and 0 otherwise. Its own code is what lies
 # outside comments, outside heredoc bodies and outside quoted strings, a command substitution
 # inside a double-quoted string included, so a guard a suite writes into a fixture or a probe
-# string is not its own. A definition (`timing_arm_skip() {`) is not a call.
+# string is not its own. A definition (`timing_arm_skip() {`) is not a call. Command position
+# survives a `command` prefix and a `NAME=value` assignment prefix, and returns after a case arm's
+# pattern: open case statements are tracked per substitution level, so a pattern's `)` closes the
+# pattern, never the substitution, and a word in a pattern is not a call.
 # shellcheck disable=SC2016  # an awk program: awk reads its $ fields, the shell expands nothing
 GUARD_SCAN='
-BEGIN { st = "N"; nd = 0; found = 0; cont = 0; sp = 0 }
+BEGIN { st = "N"; nd = 0; found = 0; cont = 0; sp = 0; cdep = 0; chead = 0; asg = 0 }
 {
   if (st == "H") {
     l = $0; if (hstrip[1]) sub(/^\t+/, "", l)
@@ -792,7 +805,7 @@ BEGIN { st = "N"; nd = 0; found = 0; cont = 0; sp = 0 }
     next
   }
   line = $0; n = length(line); i = 1
-  if (st == "N" && !cont) cmd = 1
+  if (st == "N" && !cont) { cmd = 1; asg = 0 }
   cont = 0
   while (i <= n) {
     c = substr(line, i, 1)
@@ -820,15 +833,32 @@ BEGIN { st = "N"; nd = 0; found = 0; cont = 0; sp = 0 }
       }
       i += 2; continue
     }
-    if (c == "(") { if (sp > 0) fdep[sp]++; cmd = 1; i++; continue }
-    if (c == ")") { if (sp > 0) { if (fdep[sp] > 0) fdep[sp]--; else { st = fret[sp]; sp-- } } cmd = 0; i++; continue }
-    if (c ~ /[;&|{!]/) { cmd = 1; i++; continue }
+    pat = (cdep > 0 && clev[cdep] == sp && cpat[cdep])
+    if (c == "(") { asg = 0; if (pat) { i++; continue } if (sp > 0) fdep[sp]++; cmd = 1; i++; continue }
+    if (c == ")") {
+      if (pat) { cpat[cdep] = 0; cmd = 1; i++; continue }
+      if (sp > 0) { if (fdep[sp] > 0) fdep[sp]--; else { st = fret[sp]; sp-- } } cmd = 0; i++; continue
+    }
+    if (c == ";" && cdep > 0 && clev[cdep] == sp && substr(line, i + 1, 1) ~ /[;&]/) {
+      cpat[cdep] = 1; asg = 0; cmd = 1; i += 2; if (substr(line, i, 1) == "&") i++
+      continue
+    }
+    if (c ~ /[;&|{!]/) { asg = 0; cmd = 1; i++; continue }
     if (c ~ /[A-Za-z_]/) {
       w = substr(line, i); match(w, /^[A-Za-z0-9_]+/); w = substr(w, 1, RLENGTH); nx = substr(line, i + RLENGTH, 1)
+      if (pat) {
+        if (w == "esac") { cdep--; cmd = 0 }
+        i += RLENGTH; continue
+      }
+      if (chead && w == "in") { chead = 0; cdep++; clev[cdep] = sp; cpat[cdep] = 1; cmd = 0; i += RLENGTH; continue }
+      if (cmd && w == "esac" && cdep > 0 && clev[cdep] == sp) { cdep--; cmd = 0; i += RLENGTH; continue }
+      if (cmd && w == "case") { chead = 1; cmd = 0; i += RLENGTH; continue }
+      if (cmd && nx == "=") { asg = 1; asgl = sp; cmd = 0; i += RLENGTH + 1; continue }
       if (cmd && (w == "timing_arm_skip" || w == "tas_phase_only") && nx ~ /[ \t]/) found = 1
-      if (!(cmd && w ~ /^(if|elif|then|do|else|while|until|time)$/)) cmd = 0
+      if (!(cmd && w ~ /^(if|elif|then|do|else|while|until|time|command)$/)) cmd = 0
       i += RLENGTH; continue
     }
+    if (c ~ /[ \t]/ && asg && sp == asgl) { asg = 0; cmd = 1; i++; continue }
     if (c !~ /[ \t]/) cmd = 0
     i++
   }
