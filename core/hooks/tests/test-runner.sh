@@ -72,8 +72,8 @@
 #                identical-tree verdict (PMO_HOOK_JOIN_TREE). A half that took the identical-tree
 #                skip passes the join only when the join's own identity step took it too, and the
 #                join names every run relied on; otherwise it fails closed with the remedy
-# Neither half's job prints an AGGREGATE line: the join's job is the one home for the totals, which
-# the join prints, and on the join's own identical-tree skip its identity step prints the skip line.
+# Neither half's job prints an AGGREGATE line: the join's job is the one home for the totals, and
+# the join prints them, or, where it takes its own identical-tree skip, the skip's AGGREGATE line.
 # Unset, the run is the one-process run above. `--manifest` writes a half's manifest, its job's
 # fields and the half's run record, on every outcome of its job; `--self-test` proves the join's
 # fail-closed cases over artifacts it writes itself. A lanes run checks after phase 1 that the
@@ -212,7 +212,7 @@ join_self_test() {
     n=$((n + 1))
     /bin/rm -rf "${t:?}/${c}"; /bin/mkdir -p "${t}/${c}"
     js_half "${t}/${c}" correctness "Hook test harness (macOS)"; js_half "${t}/${c}" timing "Hook timing arms (macOS)"
-    want=red; reason=""; notices=""; own=ran; own_url=""
+    want=red; reason=""; notices=""; agg=""; own=ran; own_url=""
     case "$c" in
       green) want=green; reason="AGGREGATE: PASS=1  FAIL=0" ;;
       deferred-green) want=green; js_defer "${t}/${c}" run; reason="ASSERTIONS: a.test.sh phase1=1 + phase2=1 = 2  PASS: 2  FAIL: 0" ;;
@@ -220,13 +220,17 @@ join_self_test() {
         js_set "${t}/${c}/timing/manifest.txt" selection skip; js_set "${t}/${c}/timing/manifest.txt" selection_reason no-hook-input-changed
         reason="timing-arm selection: verdict=skip reason=no-hook-input-changed skipped=1 of 1 excluded=0" ;;
       # The identical-tree skip. A half that took it passes the join only beside the join's own
-      # skip, which names its pull-request join; two halves that ran are read whole whatever the
-      # join's own verdict, so a broken seam is still red; an upstream failure is red first.
+      # skip, which names its pull-request join and prints the skip's one AGGREGATE line; two halves
+      # that ran are read whole whatever the join's own verdict, printing the totals as the one
+      # AGGREGATE line and, under GitHub Actions, one notice that the skip its check allowed was not
+      # taken, so a broken seam is still red; an upstream failure is red first.
       own-skip-both-skipped) want=green; own=identical-tree-skip; own_url="$u0"; js_skip "${t}/${c}" correctness; js_skip "${t}/${c}" timing
+        agg="AGGREGATE: SKIPPED  relied-on=${u0}"
         reason="hook harness join: identical-tree skip taken: the join relied on ${u0}; correctness relied on ${u1}; timing relied on ${u2}" ;;
       own-skip-mixed) want=green; own=identical-tree-skip; own_url="$u0"; js_skip "${t}/${c}" correctness
+        agg="AGGREGATE: SKIPPED  relied-on=${u0}"
         reason="hook harness join: identical-tree skip taken: the join relied on ${u0}; correctness relied on ${u1}; timing ran and succeeded" ;;
-      own-skip-both-ran) want=green; own=identical-tree-skip; own_url="$u0"
+      own-skip-both-ran) want=green; own=identical-tree-skip; own_url="$u0"; notices=1; agg="AGGREGATE: PASS=1  FAIL=0"
         reason="hook harness join: both halves ran, so the join reads them whole; its own identical-tree skip is not taken" ;;
       image-differs) want=green; js_set "${t}/${c}/timing/manifest.txt" image img/2; reason="the halves ran on different runner images" ;;
       missing-artifact) /bin/rm -rf "${t:?}/${c}/timing"; reason="ERROR: hook harness join: missing artifact timing" ;;
@@ -273,12 +277,15 @@ join_self_test() {
       /bin/bash "${TESTS_DIR}/test-runner.sh" 2>&1)"
     rc=$?
     got="$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^::notice title=hook harness join::')"
+    # Every AGGREGATE line the join printed; a case that names one wants exactly that one line.
+    aggs="$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep '^AGGREGATE:')"
     if { { [ "$want" = green ] && [ "$rc" = 0 ]; } || { [ "$want" = red ] && [ "$rc" != 0 ]; }; } && [[ "$out" == *"$reason"* ]] \
-       && { [ -z "$notices" ] || [ "$got" = "$notices" ]; }; then
+       && { [ -z "$notices" ] || [ "$got" = "$notices" ]; } && { [ -z "$agg" ] || [ "$aggs" = "$agg" ]; }; then
       ok=$((ok + 1)); /usr/bin/printf 'JOIN-SELFTEST %s: %s, as required (%s)\n' "$c" "$want" "$reason"
     else
-      /usr/bin/printf 'JOIN-SELFTEST %s: NOT as required: wanted %s with "%s"%s, the join exited %s%s\n' "$c" "$want" "$reason" \
-        "${notices:+ and ${notices} join notice(s)}" "$rc" "${notices:+ with ${got} notice(s)}"
+      /usr/bin/printf 'JOIN-SELFTEST %s: NOT as required: wanted %s with "%s"%s%s, the join exited %s%s\n' "$c" "$want" "$reason" \
+        "${notices:+ and ${notices} join notice(s)}" "${agg:+ and the one AGGREGATE line \"${agg}\"}" "$rc" \
+        "${notices:+ with ${got} notice(s)}"
       /usr/bin/printf '%s\n' "$out" | /usr/bin/sed 's/^/  | /'
     fi
   done
@@ -1234,13 +1241,17 @@ split_join() {
   # The identical-tree skip, after every upstream result has been read. Two halves that ran are read
   # whole below, whatever the join's own verdict. A half that took the skip leaves the seam nothing
   # to read, so the join passes only on its own skip, which rests on its pull request's join of the
-  # same tree, and names every run relied on; its identity step reports the skip and its AGGREGATE
-  # line, and the halves' own check runs report theirs, so it adds no notice. Otherwise nothing in
-  # this attempt holds the halves' verdict: a re-run attempt never skips, so a re-run of every job
-  # reads them whole.
+  # same tree, and names every run relied on; it prints the skip's AGGREGATE line, its identity
+  # step reports the skip, and the halves' own check runs report theirs, so it adds no notice.
+  # Otherwise nothing in this attempt holds the halves' verdict: a re-run attempt never skips, so a
+  # re-run of every job reads them whole. Two halves that ran beside its own skip are read whole,
+  # and one notice says so, so the identity step's verdict=skip does not read as a skip alone.
   if [ "$tree_c" = ran ] && [ "$tree_t" = ran ]; then
-    [ "$own" != identical-tree-skip ] \
-      || /usr/bin/printf 'hook harness join: both halves ran, so the join reads them whole; its own identical-tree skip is not taken\n'
+    if [ "$own" = identical-tree-skip ]; then
+      /usr/bin/printf 'hook harness join: both halves ran, so the join reads them whole; its own identical-tree skip is not taken\n'
+      [ "${GITHUB_ACTIONS:-}" != true ] \
+        || /usr/bin/printf '::notice title=hook harness join::both halves ran, so the join read them whole, although its own identical-tree check allowed a skip\n'
+    fi
   elif [ "$own" = identical-tree-skip ]; then
     line="hook harness join: identical-tree skip taken: the join relied on ${PMO_HOOK_JOIN_TREE_RELIED_ON:-none}"
     for h in correctness timing; do
@@ -1248,6 +1259,7 @@ split_join() {
       else line="${line}; ${h} ran and succeeded"; fi
     done
     /usr/bin/printf '%s\n' "$line"
+    /usr/bin/printf 'AGGREGATE: SKIPPED  relied-on=%s\n' "${PMO_HOOK_JOIN_TREE_RELIED_ON:-none}"
     JOIN_SKIPPED=1
     return 0
   else

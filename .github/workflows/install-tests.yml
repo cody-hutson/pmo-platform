@@ -207,10 +207,11 @@ name: Install tests
 # hook-join — on ubuntu-latest, reads the two halves' artifacts as one run
 # (PMO_HOOK_SPLIT=join) with the runner's own seam and report code: the
 # per-suite report and the AGGREGATE line are printed in this job and in neither
-# half's, the totals by the join and, on its own identical-tree skip, the skip
-# line by its identity step. It fails closed on a missing or unreadable half, a
-# half that did not succeed, two heads, a half on the identical-tree skip beside
-# a join that did not take it, or a seam that does not close.
+# half's, the totals, or on its own identical-tree skip the skip line. Before it
+# judges anything, the identity tool's self-test and the join's own run, on every
+# event. It fails closed on a missing or unreadable half, a half that did not
+# succeed, two heads, a half on the identical-tree skip beside a join that did
+# not take it, or a seam that does not close.
 #
 # hook-tests-linux — the same harness against the same materialized layout, on
 # ubuntu-latest (bash 5.x, gawk, GNU grep and sed, the uutils coreutils), both
@@ -1624,7 +1625,10 @@ jobs:
     # same tree, naming every run relied on, and otherwise fails it, naming the state and the
     # remedy (re-run all jobs: a re-run attempt never skips). A selection skip is a success only
     # under the sanctioned reason, where the join carries one notice naming the skip with the
-    # timing job's end line.
+    # timing job's end line. Its steps, in order: the checkout; on a push, the identity step;
+    # the two downloads; the identity tool's self-test and the join's own, on every event, so a
+    # tool that cannot run on this runner fails the pull request rather than the merge push; then
+    # the gating join.
     runs-on: ubuntu-latest
     # The identity step reads the merged pull request, its head run's jobs and the protection
     # of main. These scopes replace the workflow-level block for this job, so contents: read
@@ -1633,7 +1637,9 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
-    # Job-level OUTER bound: it reads two artifacts and runs no suite.
+    # Job-level OUTER bound: it reads two artifacts and runs no suite. Measured locally, the
+    # identity tool's self-test takes about 5 s and the join's own about 13 s; with the checkout,
+    # the two downloads and the join, the job is well under two-thirds of this bound.
     timeout-minutes: 10
     # Both halves, whatever their result: the join reads each result and fails closed on any
     # but success, and it is never skipped while the run is not cancelled, so it reports.
@@ -1647,17 +1653,18 @@ jobs:
 
       - name: Identical-tree check (push to main only)
         # Decides the identical-tree skip for this job and reports it as the check run's one
-        # `identical-tree selection` annotation, outputs first and report last, with the skip's
-        # AGGREGATE line. Every later step runs whatever it decides: the join step reads the
-        # skip only when this step succeeded with verdict=skip, and takes it only where a half
-        # took it, so a step that is skipped, fails or times out leaves no skip to take.
+        # `identical-tree selection` annotation, outputs first and report last. The join prints
+        # the skip's AGGREGATE line where it takes the skip. Every later step runs whatever it
+        # decides: the join step reads the skip only when this step succeeded with verdict=skip,
+        # and takes it only where a half took it, so a step that is skipped, fails or times out
+        # leaves no skip to take.
         id: tested-tree
         if: github.event_name == 'push'
         continue-on-error: true
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook harness phase join" --aggregate-line
+        run: python3 core/deploy/tools/check-tested-tree.py decide --job "Hook harness phase join"
 
       - name: Download the correctness half's artifact
         # A missing artifact is the join's to name, so this step continues on error.
@@ -1675,6 +1682,15 @@ jobs:
         with:
           name: hook-harness-timing
           path: ${{ runner.temp }}/hook-harness/timing
+
+      - name: Identical-tree check self-test
+        # The identity step above runs on a push to main alone, after the merge, where nothing
+        # gates it; this job is where that tool runs on ubuntu-latest's own python3. Its
+        # self-test runs here on every event, pull requests included, so a tool that cannot run
+        # on this runner fails the pull request. Its arms read a local git fixture and stubbed
+        # API answers: no token, no network.
+        timeout-minutes: 2
+        run: python3 core/deploy/tools/check-tested-tree.py --self-test
 
       - name: Join self-test
         # A join that cannot tell a bad input from a good one must not judge the run, so its
