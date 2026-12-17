@@ -965,7 +965,11 @@ if ! tas_correctness_off; then
   echo "PASS: W-1"; echo "PASS: W-2"; PASS=$((PASS + 2))
 fi
 if ! timing_arm_skip W-T; then echo "PASS: W-T"; PASS=$((PASS + 1)); fi
-printf 'Total: %d  PASS: %d  FAIL: 0\n' "$PASS" "$PASS"
+FAILN=0
+if [ "${FAKE_WHOLE_FAIL:-0}" = 1 ]; then echo "FAIL: W-F"; FAILN=1; fi
+[ "${FAKE_WHOLE_NOSUM:-0}" = 1 ] && exit 1
+printf 'Total: %d  PASS: %d  FAIL: %d\n' "$((PASS + FAILN))" "$PASS" "$FAILN"
+exit "$FAILN"
 WHOLE
 # mkwhole <dir> <marker sed script> — a fixture run of the three lane suites and whole.test.sh,
 # its header marker edited by the sed script (an empty script leaves it as it is).
@@ -1012,6 +1016,20 @@ check "TAS-TAIL-SKIP: under verdict=skip it still runs whole in phase 2, reports
 whole_run "$D10" l3 "${RUNENV[@]}" PMO_HOOK_LANES=3 PMO_HOOK_PHASE=correctness
 check "TAS-TAIL-NOPHASE: a PMO_HOOK_PHASE in the runner's own environment does not reach the suite that runs whole" \
   "${RUNNER_RC} ${WH_REC}" "0 unset own 0 3|"
+# A marked suite that fails fails the run as it does serially; one that prints no summary is the
+# no-summary ERROR. FAKE_WHOLE_FAIL adds one FAIL line and exit 1; FAKE_WHOLE_NOSUM ends it
+# before its summary.
+whole_run "$D10" f1 "${RUNENV[@]}" PMO_HOOK_LANES=1 FAKE_WHOLE_FAIL=1
+S_RC="$RUNNER_RC"; S_ACC="$(accounts)"; S_AGG="$(grab '^AGGREGATE: ')"
+S_F="$(grab -c '^FAIL: W-F$') $(grab -c '^  - whole.test.sh$')"
+whole_run "$D10" f3 "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_WHOLE_FAIL=1
+check "TAS-TAIL-FAIL: a marked suite's FAIL line and exit fail a lanes run as they fail the serial run: forwarded once, counted in its totals, the suite listed failed" \
+  "${RUNNER_RC} $(grab -c '^FAIL: W-F$') $(grab -c '^whole.test.sh — Total: 4  PASS: 3  FAIL: 1$') $(grab -c '^ASSERTIONS: whole.test.sh phase1=0 + phase2=4 = 4  PASS: 3  FAIL: 1$') $(grab -c '^  - whole.test.sh$')|$(accounts)|$(grab '^AGGREGATE: ')|${S_RC} ${S_F}" \
+  "1 1 1 1 1|${S_ACC}|${S_AGG}|1 1 1"
+whole_run "$D10" n3 "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_WHOLE_NOSUM=1
+check "TAS-TAIL-NOSUM: a marked suite that prints no summary fails a lanes run with the no-summary ERROR" \
+  "${RUNNER_RC} $(grab -c '^ERROR: whole.test.sh produced no summary line$') $(grab -c '^  - whole.test.sh (no summary)$') $(grab -c '^ASSERTIONS: whole.test.sh ')" \
+  "1 1 1 0"
 # The control: with the marker removed, the same suite runs in a lane in phase 1.
 D10C="${W}/run10c"
 mkwhole "$D10C" "/^# hook-harness: tail /d"
@@ -1210,8 +1228,11 @@ if [ "${TAS_SUITE_INNER:-}" != 1 ]; then
   check "TAS-ISOLATION-PHASE-ONLY: and no phase-only row beside it" "$iso_po" "absent"
   check "TAS-ISOLATION-STREAM: and prints no skip line into the live stream" \
     "$(/usr/bin/printf '%s\n' "$iso_out" | /usr/bin/grep -c '^timing-arm skip: ')" "0"
+  # The first arm that failed inside, named in this arm's own FAIL line: the runner forwards a
+  # suite's FAIL lines and drops the rest, so it is the only line that reaches a CI log.
+  iso_first="$(/usr/bin/awk '/^FAIL: / && !f { f = substr($0, 7) } END { print f }' <<<"$iso_out")"
   check "TAS-ISOLATION-GREEN: and passes there" \
-    "${iso_rc} $(/usr/bin/printf '%s\n' "$iso_out" | /usr/bin/grep -oE 'FAIL: [0-9]+$' | /usr/bin/tail -n 1)" "0 FAIL: 0"
+    "${iso_rc} $(/usr/bin/printf '%s\n' "$iso_out" | /usr/bin/grep -oE 'FAIL: [0-9]+$' | /usr/bin/tail -n 1)${iso_first:+ first inner failure: ${iso_first}}" "0 FAIL: 0"
   # The control: the same probe on a script that calls the guard with no isolation sees the leak.
   : > "${W}/ctl-tally"
   /usr/bin/printf '. "%s"\ntiming_arm_skip TA-LEAK || true\n' "$LIB" > "${W}/leak.test.sh"
