@@ -226,11 +226,12 @@ join_self_test() {
       no-phase2-result) js_defer "${t}/${c}" run; /bin/rm -f "${t}/${c}/timing/tail/a.test.sh.rc" "${t}/${c}/timing/tail/a.test.sh.out"
         reason="ERROR: timing-arm-selection (runner): a.test.sh deferred 1 arm(s) in phase 1 but phase 2 evaluated or skipped 1 (no phase-2 result)" ;;
       # The join's own notice, under GitHub Actions: one on a passing sanctioned skip, naming the
-      # timing job's end line; none on a run verdict; none on a red join over the same skip.
+      # timing job's end line with a `%` sent as `%25`, so the line cannot corrupt the workflow
+      # command; none on a run verdict; none on a red join over the same skip.
       notice-skip) want=green; notices=1; js_defer "${t}/${c}" skip
         js_set "${t}/${c}/timing/manifest.txt" selection skip; js_set "${t}/${c}/timing/manifest.txt" selection_reason no-hook-input-changed
-        js_set "${t}/${c}/timing/manifest.txt" selection_end "timing-arm selection: verdict=skip reason=no-hook-input-changed skipped=1 of 1 excluded=0 base=none attempt=1"
-        reason="::notice title=hook harness join::the timing job took the sanctioned selection skip (no hook input changed), so its enrolled timing arms did not run; verdict=skip reason=no-hook-input-changed skipped=1 of 1 excluded=0" ;;
+        js_set "${t}/${c}/timing/manifest.txt" selection_end "timing-arm selection: verdict=skip reason=no-hook-input-changed skipped=1 of 1 excluded=0 base=100% attempt=1"
+        reason="::notice title=hook harness join::the timing job took the sanctioned selection skip (no hook input changed), so its enrolled timing arms did not run; verdict=skip reason=no-hook-input-changed skipped=1 of 1 excluded=0 base=100%25 attempt=1" ;;
       notice-run) want=green; notices=0; js_defer "${t}/${c}" run; reason="ASSERTIONS: a.test.sh phase1=1 + phase2=1 = 2  PASS: 2  FAIL: 0" ;;
       notice-red) notices=0; js_defer "${t}/${c}" skip
         js_set "${t}/${c}/timing/manifest.txt" selection skip; js_set "${t}/${c}/timing/manifest.txt" selection_reason no-hook-input-changed
@@ -1118,14 +1119,16 @@ mget() {
 join_fail() { JOIN_REASONS+=("$1"); }
 # join_skip_notice — on a passing join under GitHub Actions, one check-run notice when the timing job
 # took the sanctioned selection skip, naming it with that job's end line (the join's own when the
-# record carries none). Nothing under a run verdict; the caller does not reach it on a red join.
+# record carries none), each `%` sent as `%25` as timing_arm_annotate sends it. Nothing under a run
+# verdict; the caller does not reach it on a red join.
 join_skip_notice() {
   local end
   [ "$SPLIT" = join ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "$TAS_VERDICT" = skip ] \
     && [ "$TAS_REASON" = no-hook-input-changed ] || return 0
   end="$(mget timing selection_end)"; [ -n "$end" ] || end="$TAS_END"
+  end="${end#timing-arm selection: }"
   /usr/bin/printf '::notice title=hook harness join::the timing job took the sanctioned selection skip (no hook input changed), so its enrolled timing arms did not run; %s\n' \
-    "${end#timing-arm selection: }"
+    "${end//\%/%25}"
 }
 join_say_reasons() {
   local r
