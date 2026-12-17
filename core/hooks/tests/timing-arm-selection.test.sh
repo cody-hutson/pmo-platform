@@ -845,13 +845,17 @@ printf 'Total: 0  PASS: 0  FAIL: 0\n'
 TAILSUITE
 # tp_alive <pid> — the process exists and is not a zombie. A child whose parent the TERM ended is
 # reaped by init or launchd in its own time, and kill -0 reports it until then. Only a stat
-# reading of Z counts a process that exists as gone; a ps that reads nothing leaves it running.
+# reading of Z counts a process that exists as gone. A ps that reads nothing means the zombie was
+# reaped between the two reads only if kill -0 now fails too; otherwise the process is running.
 tp_alive() {
   local st
   [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
   st="$(/bin/ps -o stat= -p "$1" 2>/dev/null)"
   st="${st//[[:space:]]/}"
-  case "$st" in Z*) return 1 ;; esac
+  case "$st" in
+    Z*) return 1 ;;
+    "") kill -0 "$1" 2>/dev/null || return 1 ;;
+  esac
   return 0
 }
 # The runner's own temporary paths go under the probe's TMPDIR on every platform. macOS mktemp
