@@ -130,9 +130,9 @@ SPLIT="${PMO_HOOK_SPLIT:-}"
 export -n PMO_HOOK_SPLIT PMO_HOOK_SPLIT_OUT PMO_HOOK_SPLIT_IN PMO_HOOK_JOB PMO_HOOK_TREE PMO_HOOK_TREE_RELIED_ON \
   PMO_HOOK_JOIN_CORRECTNESS_RESULT PMO_HOOK_JOIN_TIMING_RESULT PMO_HOOK_JOIN_TREE PMO_HOOK_JOIN_TREE_RELIED_ON 2>/dev/null || true
 
-# split_manifest — writes <PMO_HOOK_SPLIT_OUT>/manifest.txt for the half PMO_HOOK_SPLIT names, on
-# every outcome of its job, the identical-tree skip included: the job's own fields, then the run's
-# record (run.txt) when the runner wrote one. A run that never started leaves no `state=` line.
+# split_manifest — writes manifest.txt in the PMO_HOOK_SPLIT_OUT directory for the half PMO_HOOK_SPLIT
+# names, on every outcome of its job, the identical-tree skip included: the job's own fields, then the
+# run's record (run.txt) when the runner wrote one. A run that never started leaves no `state=` line.
 split_manifest() {
   local out="${PMO_HOOK_SPLIT_OUT:-}"
   case "$SPLIT" in
@@ -159,7 +159,7 @@ split_manifest() {
 # green cases, each required to pass, over artifacts it writes itself: the join job runs it first,
 # so a join that cannot tell a bad input from a good one never judges a run.
 join_self_test() {
-  local t ok=0 n=0 c want reason rc out notices got ga own own_url tres
+  local t ok=0 n=0 c want reason rc out notices got ga own own_url tres aggs aggwant
   local u0="https://github.com/o/r/actions/runs/2/job/20" u1="https://github.com/o/r/actions/runs/1/job/11" \
     u2="https://github.com/o/r/actions/runs/1/job/12" remedy="re-run all jobs: a later attempt runs every job"
   t="$(mktemp -d 2>/dev/null)" || { /usr/bin/printf 'JOIN-SELFTEST: no scratch directory\n'; return 1; }
@@ -202,9 +202,13 @@ join_self_test() {
     fi > "${1}/timing/tail/a.test.sh.out"
     /usr/bin/printf '0 1\n' > "${1}/timing/tail/a.test.sh.rc"
   }
-  # Each case: its name, then what the join must do, then the line its output must carry.
+  # Each case: its name, then what the join must do, then the line its output must carry. agg names
+  # the one AGGREGATE line it must print; agg=none, that it prints no AGGREGATE line and no skip line.
   for c in green deferred-green skip-green image-differs \
            own-skip-both-skipped own-skip-mixed own-skip-both-ran \
+           own-skip-missing-artifact own-skip-sha-mismatch \
+           own-skip-mixed-unfinished own-skip-mixed-no-suites own-skip-mixed-empty-suites \
+           own-skip-join-relied-empty own-skip-half-relied-empty own-skip-half-relied-none \
            missing-artifact empty-artifact unreadable-manifest unfinished upstream-failure own-skip-upstream \
            sha-mismatch own-run-both-skipped own-run-mixed own-skip-seam \
            missing-verdict unsanctioned-skip suite-mismatch empty-suites no-phase2-result \
@@ -232,6 +236,26 @@ join_self_test() {
         reason="hook harness join: identical-tree skip taken: the join relied on ${u0}; correctness relied on ${u1}; timing ran and succeeded" ;;
       own-skip-both-ran) want=green; own=identical-tree-skip; own_url="$u0"; notices=1; agg="AGGREGATE: PASS=1  FAIL=0"
         reason="hook harness join: both halves ran, so the join reads them whole; its own identical-tree skip is not taken" ;;
+      # Under the join's own skip, what holds it red: a missing artifact and a head SHA mismatch,
+      # both read above the skip; a half that ran and did not finish, or names no suite list or an
+      # empty one; and no run relied on, named by the join's own check or by a half that skipped.
+      # Each prints neither the skip line nor an AGGREGATE line.
+      own-skip-missing-artifact) own=identical-tree-skip; own_url="$u0"; agg=none; js_skip "${t}/${c}" correctness
+        /bin/rm -rf "${t:?}/${c}/timing"; reason="ERROR: hook harness join: missing artifact timing" ;;
+      own-skip-sha-mismatch) own=identical-tree-skip; own_url="$u0"; agg=none; js_skip "${t}/${c}" correctness; js_skip "${t}/${c}" timing
+        js_set "${t}/${c}/timing/manifest.txt" head 4567cdef; reason="ERROR: hook harness join: head SHA mismatch: correctness=0123abcd timing=4567cdef" ;;
+      own-skip-mixed-unfinished) own=identical-tree-skip; own_url="$u0"; agg=none; js_skip "${t}/${c}" correctness
+        js_set "${t}/${c}/timing/manifest.txt" state provisional; reason="ERROR: hook harness join: timing run did not finish (state=provisional)" ;;
+      own-skip-mixed-no-suites) own=identical-tree-skip; own_url="$u0"; agg=none; js_skip "${t}/${c}" correctness
+        /bin/rm -f "${t}/${c}/timing/suites.txt"; reason="ERROR: hook harness join: unreadable manifest timing (no suites.txt)" ;;
+      own-skip-mixed-empty-suites) own=identical-tree-skip; own_url="$u0"; agg=none; js_skip "${t}/${c}" correctness
+        : > "${t}/${c}/timing/suites.txt"; reason="ERROR: hook harness join: empty suite list (timing)" ;;
+      own-skip-join-relied-empty) own=identical-tree-skip; agg=none; js_skip "${t}/${c}" correctness; js_skip "${t}/${c}" timing
+        reason="ERROR: hook harness join: identical-tree skip with no run relied on (the join's own check)" ;;
+      own-skip-half-relied-empty) own=identical-tree-skip; own_url="$u0"; agg=none; js_skip "${t}/${c}" correctness; js_skip "${t}/${c}" timing
+        js_set "${t}/${c}/correctness/manifest.txt" relied_on ""; reason="ERROR: hook harness join: identical-tree skip with no run relied on (correctness)" ;;
+      own-skip-half-relied-none) own=identical-tree-skip; own_url="$u0"; agg=none; js_skip "${t}/${c}" correctness
+        js_set "${t}/${c}/correctness/manifest.txt" relied_on none; reason="ERROR: hook harness join: identical-tree skip with no run relied on (correctness)" ;;
       image-differs) want=green; js_set "${t}/${c}/timing/manifest.txt" image img/2; reason="the halves ran on different runner images" ;;
       missing-artifact) /bin/rm -rf "${t:?}/${c}/timing"; reason="ERROR: hook harness join: missing artifact timing" ;;
       empty-artifact) /bin/rm -rf "${t:?}/${c}/correctness"; /bin/mkdir -p "${t}/${c}/correctness"; reason="ERROR: hook harness join: missing artifact correctness" ;;
@@ -277,14 +301,18 @@ join_self_test() {
       /bin/bash "${TESTS_DIR}/test-runner.sh" 2>&1)"
     rc=$?
     got="$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^::notice title=hook harness join::')"
-    # Every AGGREGATE line the join printed; a case that names one wants exactly that one line.
+    # Every AGGREGATE line the join printed; a case that names one wants exactly that one line, and
+    # agg=none wants none of them and no skip line.
     aggs="$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep '^AGGREGATE:')"
+    aggwant="${agg:+ and the one AGGREGATE line \"${agg}\"}"; [ "$agg" != none ] || aggwant=" and no skip line and no AGGREGATE line"
     if { { [ "$want" = green ] && [ "$rc" = 0 ]; } || { [ "$want" = red ] && [ "$rc" != 0 ]; }; } && [[ "$out" == *"$reason"* ]] \
-       && { [ -z "$notices" ] || [ "$got" = "$notices" ]; } && { [ -z "$agg" ] || [ "$aggs" = "$agg" ]; }; then
+       && { [ -z "$notices" ] || [ "$got" = "$notices" ]; } \
+       && { [ -z "$agg" ] || { [ "$agg" = none ] && [ -z "$aggs" ] && [[ "$out" != *"identical-tree skip taken"* ]]; } \
+            || { [ "$agg" != none ] && [ "$aggs" = "$agg" ]; }; }; then
       ok=$((ok + 1)); /usr/bin/printf 'JOIN-SELFTEST %s: %s, as required (%s)\n' "$c" "$want" "$reason"
     else
       /usr/bin/printf 'JOIN-SELFTEST %s: NOT as required: wanted %s with "%s"%s%s, the join exited %s%s\n' "$c" "$want" "$reason" \
-        "${notices:+ and ${notices} join notice(s)}" "${agg:+ and the one AGGREGATE line \"${agg}\"}" "$rc" \
+        "${notices:+ and ${notices} join notice(s)}" "$aggwant" "$rc" \
         "${notices:+ with ${got} notice(s)}"
       /usr/bin/printf '%s\n' "$out" | /usr/bin/sed 's/^/  | /'
     fi
@@ -341,19 +369,21 @@ SUITE_GROUP=()
 # for the probe that proves the bound.
 STOP_GRACE="${PMO_HOOK_STOP_GRACE:-30}"
 case "$STOP_GRACE" in ''|*[!0-9]*) STOP_GRACE=30 ;; esac
-# stop_alive <pid> — the pid is one of this shell's jobs and still running. bash reaps an ended child
-# while it waits on the sleep, which frees its pid for any process to take; kill -0 would then find
-# that other process, so liveness is read from the job table instead, never from the pid alone.
+# stop_alive <pid> — the pid is one of this shell's jobs and has not ended: running, or stopped by a
+# signal, which bash lists apart from the running jobs once it records the stop, so a stopped suite
+# is killed and reaped rather than waited on. bash reaps an ended child while it waits on the sleep,
+# which frees its pid for any process to take; kill -0 would then find that other process, so
+# liveness is read from the job table instead, never from the pid alone.
 # shellcheck disable=SC2329  # invoked by stop_wait
 stop_alive() {
   local j
-  j="$(jobs -pr)"
+  j="$(jobs -pr; jobs -ps)"
   case $'\n'"$j"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac
   return 1
 }
 # stop_wait <pid> <seconds> — waits up to <seconds> for a child to end, then kills its process group,
-# or the child alone where it leads none, and reaps it. A pid that is not, or no longer, a running
-# job of this shell is left alone.
+# or the child alone where it leads none, and reaps it. A pid that is not, or no longer, a job of
+# this shell is left alone.
 # shellcheck disable=SC2329  # invoked by suite_stop and runner_cleanup
 stop_wait() {
   local n=0
@@ -1201,11 +1231,49 @@ join_say_reasons() {
   for r in ${JOIN_REASONS[@]+"${JOIN_REASONS[@]}"}; do /usr/bin/printf 'ERROR: hook harness join: %s\n' "$r"; done
 }
 
+# join_half_checks <half> — what a half that ran must show on its own, with no partner read beside
+# it: its run finished, and its suite list is readable and not empty. Both reading paths run it: the
+# join of two halves that ran, and the join's own skip beside a half that ran.
+join_half_checks() {
+  [ "$(mget "$1" state)" = final ] || join_fail "${1} run did not finish (state=$(mget "$1" state | /usr/bin/grep . || echo none))"
+  [ -r "${JOIN_IN}/${1}/suites.txt" ] || join_fail "unreadable manifest ${1} (no suites.txt)"
+  [ ! -r "${JOIN_IN}/${1}/suites.txt" ] || [ -n "$(/usr/bin/tr -d '[:space:]' < "${JOIN_IN}/${1}/suites.txt")" ] \
+    || join_fail "empty suite list (${1})"
+}
+# join_take_skip — the join's own identical-tree skip, beside a half that took the skip. Before it
+# prints anything it requires a run relied on, named by the join's own check and by each half that
+# skipped (an empty value, or the manifest's `none`, names none), and runs a half that ran through
+# join_half_checks; any failure is red. Then the skip line, naming every run relied on, and the
+# skip's one AGGREGATE line, which deliberately does not match `AGGREGATE: PASS=<n>  FAIL=<n>`, so
+# a skip never reads as a passing harness.
+join_take_skip() {
+  local h line rel
+  case "${PMO_HOOK_JOIN_TREE_RELIED_ON:-none}" in none) join_fail "identical-tree skip with no run relied on (the join's own check)" ;; esac
+  for h in correctness timing; do
+    if [ "$(mget "$h" tree)" = identical-tree-skip ]; then
+      rel="$(mget "$h" relied_on)"
+      case "${rel:-none}" in none) join_fail "identical-tree skip with no run relied on (${h})" ;; esac
+    else
+      join_half_checks "$h"
+    fi
+  done
+  if [ "${#JOIN_REASONS[@]}" -gt 0 ]; then join_say_reasons; return 1; fi
+  line="hook harness join: identical-tree skip taken: the join relied on ${PMO_HOOK_JOIN_TREE_RELIED_ON}"
+  for h in correctness timing; do
+    if [ "$(mget "$h" tree)" = identical-tree-skip ]; then line="${line}; ${h} relied on $(mget "$h" relied_on)"
+    else line="${line}; ${h} ran and succeeded"; fi
+  done
+  /usr/bin/printf '%s\n' "$line"
+  /usr/bin/printf 'AGGREGATE: SKIPPED  relied-on=%s\n' "$PMO_HOOK_JOIN_TREE_RELIED_ON"
+  JOIN_SKIPPED=1
+  return 0
+}
+
 # split_join — the two halves' artifacts, read as one run: every input checked first, failing
 # closed on anything it cannot read or that does not agree, then the lanes run's own report code
 # over them, then the totals. It runs no suite.
 split_join() {
-  local h tree_c tree_t i k s lane rest sel why img_c img_t res own line state
+  local h tree_c tree_t i k s lane rest sel why img_c img_t res own state
   JOIN_IN="${PMO_HOOK_SPLIT_IN:-}"; JOIN_REASONS=()
   # The join's own identical-tree verdict, from its identity step: only that exact value is a skip.
   case "${PMO_HOOK_JOIN_TREE:-}" in identical-tree-skip) own=identical-tree-skip ;; *) own=ran ;; esac
@@ -1241,8 +1309,9 @@ split_join() {
   # The identical-tree skip, after every upstream result has been read. Two halves that ran are read
   # whole below, whatever the join's own verdict. A half that took the skip leaves the seam nothing
   # to read, so the join passes only on its own skip, which rests on its pull request's join of the
-  # same tree, and names every run relied on; it prints the skip's AGGREGATE line, its identity
-  # step reports the skip, and the halves' own check runs report theirs, so it adds no notice.
+  # same tree (join_take_skip): it names every run relied on and holds a half that ran beside it to
+  # that half's own checks; it prints the skip's AGGREGATE line, its identity step reports the skip,
+  # and the halves' own check runs report theirs, so it adds no notice.
   # Otherwise nothing in this attempt holds the halves' verdict: a re-run attempt never skips, so a
   # re-run of every job reads them whole. Two halves that ran beside its own skip are read whole,
   # and one notice says so, so the identity step's verdict=skip does not read as a skip alone.
@@ -1253,15 +1322,8 @@ split_join() {
         || /usr/bin/printf '::notice title=hook harness join::both halves ran, so the join read them whole, although its own identical-tree check allowed a skip\n'
     fi
   elif [ "$own" = identical-tree-skip ]; then
-    line="hook harness join: identical-tree skip taken: the join relied on ${PMO_HOOK_JOIN_TREE_RELIED_ON:-none}"
-    for h in correctness timing; do
-      if [ "$(mget "$h" tree)" = identical-tree-skip ]; then line="${line}; ${h} relied on $(mget "$h" relied_on)"
-      else line="${line}; ${h} ran and succeeded"; fi
-    done
-    /usr/bin/printf '%s\n' "$line"
-    /usr/bin/printf 'AGGREGATE: SKIPPED  relied-on=%s\n' "${PMO_HOOK_JOIN_TREE_RELIED_ON:-none}"
-    JOIN_SKIPPED=1
-    return 0
+    join_take_skip
+    return $?
   else
     if [ "$tree_c" = "$tree_t" ]; then state="both halves took the identical-tree skip"
     else state="mixed identical-tree state: correctness=${tree_c} timing=${tree_t}"; fi
@@ -1269,12 +1331,7 @@ split_join() {
     join_say_reasons; return 1
   fi
 
-  for h in correctness timing; do
-    [ "$(mget "$h" state)" = final ] || join_fail "${h} run did not finish (state=$(mget "$h" state | /usr/bin/grep . || echo none))"
-    [ -r "${JOIN_IN}/${h}/suites.txt" ] || join_fail "unreadable manifest ${h} (no suites.txt)"
-    [ ! -r "${JOIN_IN}/${h}/suites.txt" ] || [ -n "$(/usr/bin/tr -d '[:space:]' < "${JOIN_IN}/${h}/suites.txt")" ] \
-      || join_fail "empty suite list (${h})"
-  done
+  for h in correctness timing; do join_half_checks "$h"; done
   sel="$(mget timing selection)"; why="$(mget timing selection_reason)"
   case "$sel" in
     run) [ -n "$why" ] || join_fail "missing selection verdict (verdict=run with no reason)" ;;

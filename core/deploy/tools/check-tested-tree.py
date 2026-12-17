@@ -47,10 +47,10 @@ annotation only, marked inferred, and never decides anything. The facts are
 read on every first-attempt push and reported whatever reason decides.
 
 OUTPUTS FIRST, REPORT LAST. `decide` writes `verdict`, `reason` and `relied-on`
-to $GITHUB_OUTPUT, then prints its line, the AGGREGATE line (with --aggregate-line, on skip;
-no workflow step passes it: the hook harness's phase join prints its own skip line where it takes
-the skip), the step-summary line, and as its LAST statement the check run's one
-`identical-tree selection` annotation. A failure after the outputs are written
+to $GITHUB_OUTPUT, then prints its line, the step-summary line, and as its LAST
+statement the check run's one `identical-tree selection` annotation. It prints no
+AGGREGATE line: the hook harness's phase join prints the skip's one AGGREGATE line
+where it takes the skip, so a job log never carries two. A failure after the outputs are written
 appends `verdict=run` and exits non-zero, so the step fails and the gated
 steps, which require the step's success as well as `verdict=skip`, all run.
 Before the outputs are written every exception is caught and reads
@@ -59,14 +59,11 @@ Before the outputs are written every exception is caught and reads
 STRINGS (the conventions shared with the sibling selections).
     identical-tree skip: tree <tree-id> passed in <job-url> (job "<job-name>", attempt <n>)
     identical-tree check: run (<reason>)
-    AGGREGATE: SKIPPED  tree=<tree-id>  relied-on=<job-url>
     ::notice title=identical-tree selection::verdict=<v> reason=<r> ...
-The job URL is the relied-on job's attempt-specific html_url. The AGGREGATE
-skip line deliberately does not match `AGGREGATE: PASS=<n>  FAIL=<n>`, so a
-skip can never read as a passing harness.
+The job URL is the relied-on job's attempt-specific html_url.
 
 USAGE.
-    check-tested-tree.py decide --job NAME [--aggregate-line]
+    check-tested-tree.py decide --job NAME
     check-tested-tree.py decide --replay MERGE_SHA --before SHA --job NAME
                                 [--workflow FILE] [--repo OWNER/REPO]
     check-tested-tree.py --self-test
@@ -394,7 +391,7 @@ def selection_message(res: dict) -> str:
     return " ".join(parts)
 
 
-def emit(res: dict, job: str, aggregate: bool, output_path: str, summary_path: str,
+def emit(res: dict, job: str, output_path: str, summary_path: str,
          out=sys.stdout, inject_late_crash: bool = False) -> int:
     """Outputs first, report last. A failure after the outputs fails the step."""
     with open(output_path, "a", encoding="utf-8") as fh:
@@ -408,8 +405,6 @@ def emit(res: dict, job: str, aggregate: bool, output_path: str, summary_path: s
         else:
             line = f"identical-tree check: run ({res['reason']})"
         print(line, file=out)
-        if aggregate and res["verdict"] == "skip":
-            print(f"AGGREGATE: SKIPPED  tree={res['tree']}  relied-on={res['relied']}", file=out)
         if summary_path:
             with open(summary_path, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
@@ -712,17 +707,19 @@ def run_arms(verbose: bool, include_wiring: bool) -> bool:
         skip = run(fx["M"])
         outp, summ = tmp / "out.txt", tmp / "summary.md"
         buf = io.StringIO()
-        rc = emit(skip, JOB, True, str(outp), str(summ), out=buf)
+        rc = emit(skip, JOB, str(outp), str(summ), out=buf)
         lines = buf.getvalue().splitlines()
         check("TT-REPORT", rc == 0 and outp.read_text().startswith("verdict=skip\n")
-              and lines[0].startswith(f"identical-tree skip: tree {fx['T_H']} passed in https://")
-              and lines[1] == f"AGGREGATE: SKIPPED  tree={fx['T_H']}  relied-on={skip['relied']}"
-              and not re.match(r"^AGGREGATE: PASS=\d+  FAIL=\d+$", lines[1])
+              and len(lines) == 2
+              and lines[0] == (f"identical-tree skip: tree {fx['T_H']} passed in {skip['relied']} "
+                               f"(job \"{JOB}\", attempt {skip['attempt']})")
+              and skip["relied"].startswith("https://")
+              and not any(l.startswith("AGGREGATE") for l in lines)
               and lines[-1].startswith("::notice title=identical-tree selection::verdict=skip reason=tree-passed")
-              and summ.read_text().strip() == lines[0], "line, AGGREGATE, summary, annotation last")
+              and summ.read_text().strip() == lines[0], "skip line, summary, annotation last, no AGGREGATE line")
         outp2 = tmp / "out2.txt"
         buf = io.StringIO()
-        rc = emit(skip, JOB, False, str(outp2), "", out=buf, inject_late_crash=True)
+        rc = emit(skip, JOB, str(outp2), "", out=buf, inject_late_crash=True)
         kv = {}
         for ln in outp2.read_text().splitlines():
             k, _, v = ln.partition("=")
@@ -731,7 +728,7 @@ def run_arms(verbose: bool, include_wiring: bool) -> bool:
               and "verdict=skip" not in buf.getvalue() and "identical-tree skip:" not in buf.getvalue(),
               "a failure after the outputs fails the step, ends verdict=run and prints no skip report")
         buf = io.StringIO()
-        emit(run(fx["D"]), JOB, True, str(tmp / "out3.txt"), "", out=buf)
+        emit(run(fx["D"]), JOB, str(tmp / "out3.txt"), "", out=buf)
         lines = buf.getvalue().splitlines()
         check("TT-REPORT-RUN", lines[0] == "identical-tree check: run (tree-differs)"
               and not any(l.startswith("AGGREGATE") for l in lines)
@@ -770,7 +767,6 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("decide")
     d.add_argument("--job", required=True)
-    d.add_argument("--aggregate-line", action="store_true")
     d.add_argument("--replay")
     d.add_argument("--before")
     d.add_argument("--workflow", default="install-tests.yml")
@@ -792,7 +788,7 @@ def main(argv=None) -> int:
     res = evaluate(dict(os.environ), args.job, gh_fetch, Path.cwd(),
                    self_test=lambda: run_arms(verbose=False, include_wiring=False))
     out_path = os.environ.get("GITHUB_OUTPUT") or os.devnull
-    return emit(res, args.job, args.aggregate_line, out_path, os.environ.get("GITHUB_STEP_SUMMARY", ""))
+    return emit(res, args.job, out_path, os.environ.get("GITHUB_STEP_SUMMARY", ""))
 
 
 if __name__ == "__main__":

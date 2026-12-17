@@ -1054,7 +1054,7 @@ ign_probe "$D11C" 50
 check "TAS-LANES-TERM-IGNORED-CTL: without the kill once the bound has passed, that run is still waiting on the suite (control)" \
   "$(/usr/bin/grep -c '^  stop_alive "$1" && { kill -KILL' "${D11}/test-runner.sh") $(/usr/bin/grep -c '^  stop_alive "$1" && { kill -KILL' "${D11C}/test-runner.sh") ${IG_LIVE} ${IG_END}" \
   "1 0 live running"
-# The kill reaches only a running job of the runner's own shell. The runner's stop_wait, with no
+# The kill reaches only a job of the runner's own shell. The runner's stop_wait, with no
 # grace, over one of its own running jobs and over a live process that is not one of its jobs, which
 # is what an ended child's pid becomes once another process takes it: the job is killed, the other
 # process is left running. The control reads liveness from the pid alone, as kill -0 does, and
@@ -1079,6 +1079,41 @@ check "TAS-LANES-STOP-JOBS: the runner's stop kills its own running job and leav
   "$(/usr/bin/printf '%s\n' "$STOP_SRC" | /usr/bin/grep -c '^  stop_alive "$1" && { kill -KILL') $(stop_probe "$STOP_SRC")" "1 job=gone other=running"
 check "TAS-LANES-STOP-JOBS-CTL: with liveness read from the pid alone, the same stop kills that other process too (control)" \
   "$(stop_probe "$(/usr/bin/printf '%s\n' "$STOP_SRC" | /usr/bin/sed 's/stop_alive "\$1" &&/kill -0 "$1" 2>\/dev\/null \&\&/')")" "job=gone other=gone"
+# A job stopped by a signal is still one of the runner's jobs. Its stop_wait, with no grace, over its
+# own job stopped by SIGSTOP and seen stopped by ps kills and reaps it rather than waiting on it. A
+# watchdog ends the job after five seconds if the stop leaves it, and records the state it found it
+# in. The control denies the job's liveness, as a job table read for running jobs alone does once
+# bash records the stop, and the watchdog finds the job still stopped. The job leads a process group
+# of its own, as a suite does in a lanes run, and is stopped only once it does: a stopped process in
+# the probe shell's own group, which is orphaned where that shell leads its session, was seen
+# running again before the read.
+# shellcheck disable=SC2016  # a program for the probe shell: it expands its own variables
+STOPPED_PROBE='
+st() { local s; s="$(/bin/ps -o stat= -p "$1" 2>/dev/null)"; s="${s//[[:space:]]/}"; /usr/bin/printf "%s" "${s:0:1}"; }
+pg() { local g; g="$(/bin/ps -o pgid= -p "$1" 2>/dev/null)"; /usr/bin/printf "%s" "${g//[[:space:]]/}"; }
+/usr/bin/perl -e "setpgrp(0, 0); exec @ARGV or die" /bin/sleep 30 &
+own=$!
+n=0; while [ "$(pg "$own")" != "$own" ] && [ "$n" -lt 50 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+kill -STOP "$own"
+n=0; while [ "$(st "$own")" != T ] && [ "$n" -lt 50 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+before="$(st "$own")"
+( n=0; while [ ! -e "$1.done" ] && [ "$n" -lt 50 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+  [ -e "$1.done" ] || { st "$own" > "$1.dog"; kill -KILL "$own"; } ) &
+dog=$!
+stop_wait "$own" 0
+: > "$1.done"
+wait "$dog"
+d=idle; [ ! -e "$1.dog" ] || d="$(/bin/cat "$1.dog")"
+j=gone; case "$(st "$own")" in ""|Z) ;; *) j=running ;; esac
+kill -KILL "$own" 2>/dev/null
+echo "before=${before} job=${j} dog=${d}"'
+stopped_probe() { clean /bin/bash -c "${1}${STOPPED_PROBE}" stopped-probe "$2" 2>&1; }
+check "TAS-LANES-STOP-STOPPED: the runner's stop kills and reaps its own job stopped by a signal rather than waiting on it" \
+  "$(/usr/bin/printf '%s\n' "$STOP_SRC" | /usr/bin/grep -cF 'j="$(jobs -pr; jobs -ps)"') $(stopped_probe "$STOP_SRC" "${W}/stopped-a")" \
+  "1 before=T job=gone dog=idle"
+check "TAS-LANES-STOP-STOPPED-CTL: with the stopped job's liveness denied, the same stop leaves it, and the watchdog finds it still stopped (control)" \
+  "$(stopped_probe "$(/usr/bin/printf '%s\n' "$STOP_SRC" | /usr/bin/sed 's/^  j="\$(jobs -pr; jobs -ps)"$/  return 1/')" "${W}/stopped-c")" \
+  "before=T job=gone dog=T"
 
 # ── A suite marked for the whole-suite tail runs only in phase 2, alone, whole ──
 # Three lane suites mark a file busy while they run and done when they finish; each carries the
@@ -1404,12 +1439,22 @@ check "TAS-SPLIT-SELFTEST-CTL: with the head-SHA check disabled the self-test na
 # half's skip passes with no skip of its own, and the cases under GitHub Actions carry the both-ran
 # notice, which none of them expects. order: its own skip taken before the both-ran test, so
 # two halves that ran are not read. upstream: the upstream check disabled, so a failed half passes
-# beside the join's own skip. empty: the empty-suite check disabled. notice: the both-ran notice
-# disabled. skipline: the skip's AGGREGATE line disabled. doubleagg: a second AGGREGATE line on the
-# both-ran path. Each fails exactly its cases.
+# beside the join's own skip. empty: the empty-suite check disabled, in the join of two halves that
+# ran and beside its own skip. notice: the both-ran notice disabled. skipline: the skip's AGGREGATE
+# line disabled. doubleagg: a second AGGREGATE line on the both-ran path. head and artifact: its own
+# skip taken ahead of the head-SHA check, and ahead of the artifact checks, so a skip stands on a
+# mismatched head or a missing artifact. ranhalf: a half that ran beside its own skip not held to
+# its own checks. relied: the checks for a run relied on disabled. printfirst: an AGGREGATE line
+# printed ahead of the skip's checks, which every case that reaches them sees. Each fails exactly
+# its cases.
+EARLY='case "$own:$(mget correctness tree):$(mget timing tree)" in identical-tree-skip:ran:ran) ;; identical-tree-skip:*) join_take_skip; return $? ;; esac; '
 for m in own:own-run-both-skipped,own-run-mixed,notice-red,notice-run,notice-skip order:own-skip-both-ran,own-skip-seam \
-         upstream:own-skip-upstream,upstream-failure empty:empty-suites notice:own-skip-both-ran \
-         skipline:own-skip-both-skipped,own-skip-mixed doubleagg:own-skip-both-ran; do
+         upstream:own-skip-upstream,upstream-failure empty:empty-suites,own-skip-mixed-empty-suites notice:own-skip-both-ran \
+         skipline:own-skip-both-skipped,own-skip-mixed doubleagg:own-skip-both-ran \
+         head:own-skip-sha-mismatch artifact:own-skip-missing-artifact,own-skip-sha-mismatch,own-skip-upstream \
+         ranhalf:own-skip-mixed-empty-suites,own-skip-mixed-no-suites,own-skip-mixed-unfinished \
+         relied:own-skip-half-relied-empty,own-skip-half-relied-none,own-skip-join-relied-empty \
+         printfirst:own-skip-both-skipped,own-skip-half-relied-empty,own-skip-half-relied-none,own-skip-join-relied-empty,own-skip-mixed,own-skip-mixed-empty-suites,own-skip-mixed-no-suites,own-skip-mixed-unfinished; do
   D20M="${W}/run20t-${m%%:*}"
   mkrun "$D20M" 1 "# no rows"
   case "${m%%:*}" in
@@ -1424,6 +1469,15 @@ for m in own:own-run-both-skipped,own-run-mixed,notice-red,notice-run,notice-ski
                 "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
     doubleagg) LC_ALL=C /usr/bin/sed "s/identical-tree skip is not taken\\\\n'\$/identical-tree skip is not taken\\\\nAGGREGATE: SKIPPED  relied-on=x\\\\n'/" \
                  "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    head) LC_ALL=C /usr/bin/sed 's/^  \[ "\$(mget correctness head)" = /  '"$EARLY"'[ "$(mget correctness head)" = /' \
+            "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    artifact) LC_ALL=C /usr/bin/sed 's/^    if \[ -z "\$JOIN_IN" \] || /    '"$EARLY"'if [ -z "$JOIN_IN" ] || /' \
+                "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    ranhalf) LC_ALL=C /usr/bin/sed 's/^      join_half_checks "\$h"$/      :/' "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    relied) LC_ALL=C /usr/bin/sed 's/join_fail "identical-tree skip with no run relied on (/true "identical-tree skip with no run relied on (/' \
+              "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    printfirst) LC_ALL=C /usr/bin/sed 's/^  case "\${PMO_HOOK_JOIN_TREE_RELIED_ON:-none}" in none)/  echo "AGGREGATE: SKIPPED  relied-on=x"; &/' \
+                  "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
   esac
   runner_arg "$D20M" --self-test
   nots="$(grab 'NOT as required' | /usr/bin/sed 's/^JOIN-SELFTEST \([^:]*\): .*/\1/' | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\n' ',')"
