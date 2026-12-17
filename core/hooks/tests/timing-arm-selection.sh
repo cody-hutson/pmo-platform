@@ -60,21 +60,22 @@
 #
 # THE PHASE SEAM. The runner may split a run in two. Phase 1 runs the suites in parallel lanes
 # with every timing arm deferred; phase 2, after every lane has finished, runs the suites that
-# deferred an arm one at a time, alone, with only their timing arms live. PMO_HOOK_PHASE says
-# which phase a suite is in:
+# deferred an arm one at a time, alone, with only their timing arms live. The two phases may run
+# in one process or in two jobs (the runner's PMO_HOOK_SPLIT). PMO_HOOK_PHASE says which phase a
+# suite is in:
 #   unset or empty  serial: every arm as the verdict says, the run before the seam existed
-#   correctness     phase 1: an arm the verdict would run is deferred (a `deferred` tally row,
-#                   no line, the arm not run); an arm the verdict skips is skipped and reported
-#                   here, exactly as in a serial run
-#   timing          phase 2: an arm the verdict would run runs and is tallied as in a serial
-#                   run; an arm the verdict skips returns silently, since phase 1 reported it.
-#                   tas_correctness_off returns 0, so each suite's correctness helpers and
-#                   inline correctness arms return before their work: nothing is graded twice
-# So under verdict=skip phase 1 defers only an arm a defect row names, and phase 2 has nothing
-# else of the verdict's to run. A deferred row is never counted as an evaluation: the runner
-# checks that the labels a suite deferred in phase 1 are the labels it evaluated in phase 2, that
-# each of those labels printed exactly one PASS or FAIL line there, and that phase 2's PASS and
-# FAIL lines number its summary's count.
+#   correctness     phase 1, blind to the verdict: every guarded arm is deferred (a `deferred`
+#                   tally row, no line, the arm not run), whatever the verdict says
+#   timing          phase 2, where the verdict is applied, as a serial run applies it: an arm
+#                   the verdict runs runs and is tallied; an arm it skips prints its skip line
+#                   and is tallied as skipped. tas_correctness_off returns 0, so each suite's
+#                   correctness helpers and inline correctness arms return before their work:
+#                   nothing is graded twice
+# So phase 1 never reads the verdict, and every arm's outcome is decided in phase 2, under either
+# verdict. A deferred row is never counted as an evaluation: the runner checks that the labels a
+# suite deferred in phase 1 are the labels phase 2 evaluated or skipped, that each label it
+# evaluated printed exactly one PASS or FAIL line there, and that phase 2's PASS and FAIL lines
+# number its summary's count.
 #
 # PHASE-ONLY ARMS. A one-sided timing arm the selection does not enroll — a watchdog or a
 # CPU-time bound that a contended lane could fail although the hook is sound — still belongs in
@@ -243,20 +244,23 @@ _tas_is_defect() {
 # label (the text its PASS and FAIL lines begin with, without the colon). Returns 0 to skip the
 # arm, after printing its skip line; returns 1 to run it. The suite field is the calling script's
 # own name, never an argument. Never call it inside $(...) or a pipeline: its skip line must reach
-# the suite's own output. Under PMO_HOOK_PHASE it defers or stays silent as THE PHASE SEAM says.
+# the suite's own output. Under PMO_HOOK_PHASE it defers, or decides, as THE PHASE SEAM says.
 timing_arm_skip() {
   local label="$1" suite="${0##*/}" state=run
+  # Phase 1 reads no verdict: the arm is deferred, and phase 2 decides it.
+  if [ "${PMO_HOOK_PHASE:-}" = correctness ]; then
+    _tas_tally "$suite" "$label" deferred; _tas_family_mark deferred; return 0
+  fi
   if [ "${PMO_HOOK_TIMING_ARMS:-run}" = skip ]; then
     if _tas_is_defect "$suite" "$label"; then state=excluded; else state=skip; fi
   fi
-  case "${PMO_HOOK_PHASE:-}:${state}" in
-    correctness:run|correctness:excluded) _tas_tally "$suite" "$label" deferred; _tas_family_mark deferred; return 0 ;;
-    timing:skip) return 0 ;;
-  esac
   if [ "$state" = skip ]; then
     /usr/bin/printf 'timing-arm skip: %s %s: not run, no hook input changed since %s, and every arm passed in %s\n' \
       "$suite" "$label" "${PMO_HOOK_TIMING_BASE:-none}" "${PMO_HOOK_TIMING_RELIED:-none}"
     _tas_tally "$suite" "$label" skip
+    # In phase 2 a skip is this arm's outcome, so its family's report is printed here, as a
+    # serial run that skips the arm prints it (tas_timing_deferred).
+    [ "${PMO_HOOK_PHASE:-}" != timing ] || _tas_family_mark evaluated
     return 0
   fi
   _tas_tally "$suite" "$label" "$state"
@@ -293,12 +297,14 @@ tas_correctness_off() {
 # tas_timing_deferred <family>... — 0 when a suite leaves out here the report it prints on the
 # named timing families' arms (a MEASURED line), so that a lanes run prints it once, as a serial
 # run does, under either verdict; 1 to print it. Each family is named as tas_family_begin named it.
-#   correctness  0 when any named family deferred an arm: phase 2 runs that arm and prints it
-#   timing       0 when no named family evaluated an arm: phase 1 printed it, deferring nothing
+#   correctness  0 when any named family deferred an arm: phase 2 decides that arm and prints it
+#   timing       0 when no named family evaluated or skipped an arm here: phase 1 printed it,
+#                deferring nothing
 #   serial       1
-# So under verdict=skip, where phase 1 defers no enrolled arm a defect row leaves alone, phase 1
-# prints the report, as the serial run does, and a phase 2 that runs the suite for another arm
-# does not print it again. A suite that cannot source this file defines it to return 1.
+# Phase 1 defers every guarded arm whatever the verdict, so a family with a guarded arm prints its
+# report in phase 2 under either verdict: readings under run, and under skip the same report a
+# serial run prints over arms it skipped. A suite that cannot source this file defines it to
+# return 1.
 tas_timing_deferred() {
   local f list hit=1
   case "${PMO_HOOK_PHASE:-}" in

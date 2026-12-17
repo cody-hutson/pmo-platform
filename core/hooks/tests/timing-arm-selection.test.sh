@@ -6,8 +6,10 @@
 # over constructed layouts (every reason, both verdicts), the per-arm guard (skip line, defect
 # exclusion, tally), the counts and their consistency check, the runner's report end to end over
 # a constructed tests dir holding only fake suites, the Linux checker's verdict on that report,
-# where the defect list is found, the live layout's input set, and the enrolment in the five hook
-# suites that carry timing arms.
+# where the defect list is found, the live layout's input set, the runner's split run (its two
+# halves, their manifests, and the join that reads them as one run, with each case it fails closed
+# on), the launch set read from the files, and the enrolment in the five hook suites that carry
+# timing arms.
 #
 # It never touches the live selection. The variables the runner exported are set aside before
 # any arm runs, and every arm runs the library or the runner in a child with its own; TAS-ISOLATION
@@ -61,7 +63,9 @@ trap '/bin/rm -rf "$W"' EXIT
 # clean <command...> — run a command with no CI variable in its environment, and no local suite
 # filter: a runner this suite starts runs its own fixture suites, whatever named this suite.
 clean() {
-  /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SUITES "$@"
+  /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SUITES \
+    -u PMO_HOOK_SPLIT -u PMO_HOOK_SPLIT_OUT -u PMO_HOOK_SPLIT_IN -u PMO_HOOK_JOB -u PMO_HOOK_TREE -u PMO_HOOK_TREE_RELIED_ON \
+    -u PMO_HOOK_JOIN_CORRECTNESS_RESULT -u PMO_HOOK_JOIN_TIMING_RESULT "$@"
 }
 # lines <file> <line...> — write each line to <file>.
 lines() {
@@ -495,17 +499,23 @@ check "TAS-PHASE1-DEFER-TALLY: each deferral is a deferred row" "$(rows "${W}/p1
 check "TAS-PHASE1-DEFER-LINES: and prints no skip line" "$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^timing-arm skip: ')" "0"
 out="$(phase "${W}/p1c" PMO_HOOK_TIMING_ARMS=run)"
 check "TAS-PHASE1-DEFER-CTL: the same probe with no phase sees every arm run (control)" "$(marks "$out")" "R:TA-1 R:TA-DEF R:TA-X "
-out="$(phase "${W}/p2" PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=correctness)"
-check "TAS-PHASE1-SKIP: under skip, phase 1 skips and reports as a serial run, and defers the defect-named arm" \
-  "$(marks "$out")|$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^timing-arm skip: fake.test.sh ')|$(rows "${W}/p2")" \
-  "S:TA-1 S:TA-DEF S:TA-X |2|fake.test.sh|TA-1|skip fake.test.sh|TA-DEF|deferred fake.test.sh|TA-X|skip "
+out_skip="$(phase "${W}/p2" PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=correctness)"
+check "TAS-PHASE1-SKIP: phase 1 reads no verdict: under skip it defers every guarded arm, the defect-named one too, and prints no skip line" \
+  "$(marks "$out_skip")|$(/usr/bin/printf '%s\n' "$out_skip" | /usr/bin/grep -c '^timing-arm skip: fake.test.sh ')|$(rows "${W}/p2")" \
+  "S:TA-1 S:TA-DEF S:TA-X |0|fake.test.sh|TA-1|deferred fake.test.sh|TA-DEF|deferred fake.test.sh|TA-X|deferred "
+check "TAS-PHASE1-BLIND: phase 1's lines and tally rows are the same under run and skip" \
+  "$([ "$(phase "${W}/p1b" PMO_HOOK_TIMING_ARMS=run PMO_HOOK_PHASE=correctness)" = "$out_skip" ] && echo same || echo differs) $([ "$(rows "${W}/p1b")" = "$(rows "${W}/p2")" ] && echo same || echo differs)" \
+  "same same"
+check "TAS-PHASE1-BLIND-CTL: the same pair with no phase differs, in its lines and its rows (control)" \
+  "$([ "$(phase "${W}/p1s" PMO_HOOK_TIMING_ARMS=run)" = "$(phase "${W}/p1t" PMO_HOOK_TIMING_ARMS=skip)" ] && echo same || echo differs) $([ "$(rows "${W}/p1s")" = "$(rows "${W}/p1t")" ] && echo same || echo differs)" \
+  "differs differs"
 out="$(phase "${W}/p3" PMO_HOOK_TIMING_ARMS=run PMO_HOOK_PHASE=timing)"
 check "TAS-PHASE2-RUN: in phase 2 every arm the verdict runs runs, tallied as in a serial run" \
   "$(marks "$out")|$(rows "${W}/p3")" "R:TA-1 R:TA-DEF R:TA-X |fake.test.sh|TA-1|run fake.test.sh|TA-DEF|run fake.test.sh|TA-X|run "
 out="$(phase "${W}/p4" PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=timing)"
-check "TAS-PHASE2-SKIP: under skip, phase 2 runs only the defect-named arm and is silent about the rest" \
-  "$(marks "$out")|$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^timing-arm skip: ')|$(rows "${W}/p4")" \
-  "S:TA-1 R:TA-DEF S:TA-X |0|fake.test.sh|TA-DEF|excluded "
+check "TAS-PHASE2-SKIP: under skip, phase 2 decides every arm as a serial run does: it skips and reports the others, and runs the defect-named one" \
+  "$(marks "$out")|$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^timing-arm skip: fake.test.sh ')|$(rows "${W}/p4")" \
+  "S:TA-1 R:TA-DEF S:TA-X |2|fake.test.sh|TA-1|skip fake.test.sh|TA-DEF|excluded fake.test.sh|TA-X|skip "
 coff() { clean "$@" /bin/bash -c '. "$1"; if tas_correctness_off; then echo off; else echo on; fi' tas "$LIB"; }
 check "TAS-PHASE-COFF: correctness is off in phase 2 only" \
   "$(coff PMO_HOOK_PHASE=timing) $(coff PMO_HOOK_PHASE=correctness) $(coff) $(coff PMO_HOOK_PHASE=serial)" "off on on on"
@@ -520,9 +530,9 @@ tdef() {
 }
 check "TAS-PHASE-TDEF: a family's report is left out of phase 1 when the family deferred an arm, and printed in phase 2 when it evaluated one" \
   "$(tdef PMO_HOOK_PHASE=correctness)|$(tdef PMO_HOOK_PHASE=timing)|$(tdef)" "out in out in |in out in out |in in in in "
-check "TAS-PHASE-TDEF-SKIP: under skip, where phase 1 defers nothing, phase 1 prints the report and phase 2 does not, as a serial run prints it once" \
+check "TAS-PHASE-TDEF-SKIP: under skip the decision is the run verdict's: phase 1 defers the family's arm and leaves its report out, and phase 2, which skips the arm, prints it once, as a serial run does" \
   "$(tdef PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=correctness)|$(tdef PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=timing)|$(tdef PMO_HOOK_TIMING_ARMS=skip)" \
-  "in in in in |out out out out |in in in in "
+  "out in out in |in out in out |in in in in "
 # ponly <tally> [VAR=value ...] — tas_phase_only over PO-1 and TA-DEF, a label a defect row names
 # for fake.test.sh, the probe's own name: R:/S: marks for run and skip. The tally starts empty.
 PG="${W}/ponly"
@@ -551,10 +561,10 @@ check "TAS-PHASE-ONLY-SERIAL: a serial run runs it under either verdict and reco
 # The control: the enrolled guard over the same labels in a phase-2 skip run does consult the
 # defect row and the tally, which is what the phase-only guard must not do.
 : > "${PO}"
-check "TAS-PHASE-ONLY-CTL: the enrolled guard in the same phase-2 skip run runs only the defect row's arm and tallies it (control)" \
+check "TAS-PHASE-ONLY-CTL: the enrolled guard in the same phase-2 skip run skips and reports the other arm, runs only the defect row's, and tallies both (control)" \
   "$(clean "PMO_HOOK_TIMING_TALLY=${PO}" "PMO_HOOK_TIMING_DEFECTS=${DEFECTS}" PMO_HOOK_PHASE=timing PMO_HOOK_TIMING_ARMS=skip \
       /bin/bash -c '. "$1"; for a in PO-1 TA-DEF; do if timing_arm_skip "$a"; then echo "S:$a"; else echo "R:$a"; fi; done' fake.test.sh "$LIB" 2>&1 | /usr/bin/tr '\n' ' ')$(po_rows "$PO")" \
-  "S:PO-1 R:TA-DEF fake.test.sh|TA-DEF|excluded ||"
+  "timing-arm skip: fake.test.sh PO-1: not run, no hook input changed since none, and every arm passed in none S:PO-1 R:TA-DEF fake.test.sh|PO-1|skip fake.test.sh|TA-DEF|excluded ||"
 # timing_arm_verdicts: one PASS or FAIL line per evaluated label, by exact text.
 lines "${W}/vlab" "TA-1" "CAP [C]" "CAP [C]-edge" "TA-2"
 lines "${W}/vout" "PASS: TA-1: fast" "FAIL: CAP [C]: slow" "PASS: CAP [C]-edge" "PASS: TA-2: once" "PASS: TA-10: other"
@@ -678,14 +688,15 @@ check "TAS-LANES-MEASURED: phase 1 leaves the timing report out and phase 2 prin
 check "TAS-LANES-HYGIENE: no line the runner adds carries PASS= or FAIL=" \
   "$(grab -E '^(phase [12]: |ELAPSED: |ASSERTIONS: |hook harness lanes: )' | /usr/bin/grep -cE 'PASS=|FAIL=')" "0"
 
-# Under verdict=skip phase 1 reports the skipped arms, and phase 2 runs only the defect-named one.
+# Under verdict=skip phase 1 defers every timing arm, as under run; phase 2 skips and reports the
+# others, and runs the defect-named one.
 runner "$D4" "${SKIPENV[@]}" PMO_HOOK_LANES=1
 S_END="$(endsel)"; S_ACC="$(accounts)"
 runner "$D4" "${SKIPENV[@]}" PMO_HOOK_LANES=3
 check "TAS-LANES-SKIP: under skip the lanes run's end line and totals are the serial run's" \
   "$(endsel)|$(accounts)" "${S_END}|${S_ACC}"
-check "TAS-LANES-SKIP-SPLIT: phase 1 skipped two arms and reported them, phase 2 ran the defect-named one" \
-  "$(grab -c '^timing-arm skip: phase.test.sh TA-[12]: not run, ') $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=1 = 4  PASS: 4  FAIL: 0$')" "2 1"
+check "TAS-LANES-SKIP-SPLIT: phase 1 deferred all three timing arms; phase 2 skipped two and reported them, and ran the defect-named one" \
+  "$(grab -c '^timing-arm skip: phase.test.sh TA-[12]: not run, ') $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=1 = 4  PASS: 4  FAIL: 0$') $(grab -c '^phase 1: phase.test.sh lane=[0-9] [0-9]*s exit=0 deferred=3$')" "2 1 1"
 if [ -n "$CHECKER" ]; then
   runner "$D4" "${SKIPENV[@]}" PMO_HOOK_LANES=3 FAKE_DEFECT_FAILS=1
   /usr/bin/printf '%s\n' "$RUNNER_OUT" > "${W}/lanes-linux.log"
@@ -707,7 +718,7 @@ if [ -n "$CHECKER" ]; then
 fi
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_LOST=1
 check "TAS-LANES-LOST-CTL: a timing arm deferred in phase 1 and never run in phase 2 is an ERROR (control)" \
-  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but evaluated 2 in phase 2: < TA-2$')" "1 1"
+  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but phase 2 evaluated or skipped 2: < TA-2$')" "1 1"
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_LEAK=1
 S_ACC="$(accounts)"
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=1 FAKE_LEAK=1
@@ -717,7 +728,7 @@ check "TAS-LANES-TOTAL-CTL: the serial run of a leaking suite keeps its total, s
 # A leak and a lost arm cancel in the total, which is why the seam checks the labels, not the count.
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_LEAK=1 FAKE_LOST=1
 check "TAS-LANES-CANCEL-CTL: a leak and a lost arm that cancel in the total are each still an ERROR (control)" \
-  "${RUNNER_RC} $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=3 = 6 ') $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but evaluated 2 in phase 2: < TA-2$') $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh graded 1 line(s) in phase 2 outside its timing arms, first: PASS: C-3$')" \
+  "${RUNNER_RC} $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=3 = 6 ') $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but phase 2 evaluated or skipped 2: < TA-2$') $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh graded 1 line(s) in phase 2 outside its timing arms, first: PASS: C-3$')" \
   "1 1 1 1"
 # A damaged exit-status file is a failure, never a pass: two lanes put plain2.test.sh after
 # phase.test.sh in lane 1, and FAKE_RC_DAMAGE has it empty phase.test.sh's .rc.
@@ -727,8 +738,9 @@ check "TAS-LANES-RC-DAMAGED: an emptied exit-status file fails its suite rather 
 
 # ── Phase-only arms and per-family reports, under both verdicts ──
 # po.test.sh carries a phase-only arm and an enrolled family with a report; meas.test.sh carries
-# an enrolled family with a report and nothing phase-only. No defect row names either, so under
-# skip phase 1 defers no enrolled arm: only the phase-only record sends po.test.sh to phase 2.
+# an enrolled family with a report and nothing phase-only. Phase 1 defers every guarded arm under
+# either verdict, so under skip both go to phase 2 too, where it skips and reports the enrolled
+# arms and runs the phase-only one.
 /bin/cat > "${W}/po.test.sh" <<'PONLYSUITE'
 #!/bin/bash
 set -u
@@ -783,14 +795,14 @@ mkrun "$D6" 1 "# no rows"
 mkbuilder "$D6"
 measured() { /usr/bin/printf '%s\n' "$RUNNER_OUT" | /usr/bin/grep '^MEASURED: ' | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\n' ';'; }
 for v in run skip; do
-  if [ "$v" = run ]; then ENV6=("${RUNENV[@]}"); P2MEAS=1; else ENV6=("${SKIPENV[@]}"); P2MEAS=0; fi
+  if [ "$v" = run ]; then ENV6=("${RUNENV[@]}"); else ENV6=("${SKIPENV[@]}"); fi
   runner "$D6" "${ENV6[@]}" PMO_HOOK_LANES=1
   S_RC="$RUNNER_RC"; S_ACC="$(accounts)"; S_END="$(endsel)"; S_MEAS="$(measured)"
   runner "$D6" "${ENV6[@]}" PMO_HOOK_LANES=3
   check "TAS-PONLY-TOTAL-${v}: under verdict=${v} each suite's phase 1 plus phase 2 is its serial total, and the end line is the serial run's" \
     "${S_RC} ${RUNNER_RC}|$(accounts)|$(endsel)" "0 0|${S_ACC}|${S_END}"
-  check "TAS-PONLY-TAIL-${v}: under verdict=${v} the phase-only arm sends its suite to phase 2, and meas.test.sh goes there only for a deferred arm" \
-    "$(grab -c '^phase 1: po.test.sh lane=[0-9] [0-9]*s exit=0 deferred=[0-9]* phase-only=1$') $(grab -c '^phase 2: po.test.sh runs its [0-9]* deferred timing arm(s) and 1 phase-only arm(s)$') $(grab -c '^phase 2: meas.test.sh ')" "1 1 ${P2MEAS}"
+  check "TAS-PONLY-TAIL-${v}: under verdict=${v} the phase-only arm and the enrolled one send po.test.sh to phase 2, and meas.test.sh goes there for its deferred arms" \
+    "$(grab -c '^phase 1: po.test.sh lane=[0-9] [0-9]*s exit=0 deferred=1 phase-only=1$') $(grab -c '^phase 2: po.test.sh runs its 1 deferred timing arm(s) and 1 phase-only arm(s)$') $(grab -c '^phase 2: meas.test.sh runs its 2 deferred timing arm(s)$')" "1 1 1"
   check "TAS-PONLY-MEASURED-${v}: under verdict=${v} each family's report and the phase-only arm's reading print once, as in the serial run" \
     "${S_MEAS}|$(measured)" "MEASURED: MB: the fixture's reading;MEASURED: PB: the fixture's reading;MEASURED: PO-1 [C]: the fixture's reading;|${S_MEAS}"
   check "TAS-PONLY-NOERROR-${v}: under verdict=${v} the seam's checks find nothing" "$(grab -c '^ERROR')" "0"
@@ -799,10 +811,10 @@ check "TAS-PONLY-TALLY: the phase-only arm is in no count of the verdict's: the 
   "$(endsel | /usr/bin/grep -oE 'skipped=[0-9]+ of [0-9]+ excluded=[0-9]+')" "skipped=3 of 3 excluded=0"
 # The controls: a phase-only arm lost to phase 2, and an evaluated arm that grades silently or twice.
 for v in run skip; do
-  if [ "$v" = run ]; then ENV6=("${RUNENV[@]}"); P1N=2; P2N=1; else ENV6=("${SKIPENV[@]}"); P1N=1; P2N=0; fi
+  if [ "$v" = run ]; then ENV6=("${RUNENV[@]}"); else ENV6=("${SKIPENV[@]}"); fi
   runner "$D6" "${ENV6[@]}" PMO_HOOK_LANES=3 FAKE_PONLY_LOST=1
   check "TAS-PONLY-LOST-CTL-${v}: under verdict=${v} a phase-only arm deferred in phase 1 and never run in phase 2 is an ERROR (control)" \
-    "${RUNNER_RC} $(grab -c "^ERROR: timing-arm-selection (runner): po.test.sh deferred ${P1N} arm(s) in phase 1 but evaluated ${P2N} in phase 2: < PO-1 \[C\]$")" "1 1"
+    "${RUNNER_RC} $(grab -c "^ERROR: timing-arm-selection (runner): po.test.sh deferred 2 arm(s) in phase 1 but phase 2 evaluated or skipped 1: < PO-1 \[C\]$")" "1 1"
 done
 runner "$D6" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_MUTE=1
 check "TAS-PONLY-MUTE-CTL: an evaluated arm that counts its verdict and prints none is an ERROR twice over (control)" \
@@ -1202,6 +1214,206 @@ else
     "$(tail_scan "${W}/tail-real" | tail_sum)" "ghsa=[1 0 none] unread=2"
 fi
 
+# ── A split run: phase 1 and phase 2 in two jobs, and a join that reads them as one run ──
+# D20 holds a suite of each kind: enrolled and defect-named timing arms (phase), a phase-only arm
+# and an enrolled one (po), a family report (meas), no timing arm (plain), and one that runs
+# whole (whole). Each half writes its artifact under ${W}/sp-<tag>/<half>, as a job uploads it.
+D20="${W}/run20"
+mkrun "$D20" 1 "${PHASEROWS[@]}"
+/bin/cp "${W}/phase.test.sh" "${W}/plain.test.sh" "${W}/po.test.sh" "${W}/meas.test.sh" "${W}/whole.test.sh" "$D20/"
+mkbuilder "$D20"
+/bin/mkdir -p "${W}/wh-split"
+# runner_arg <dir> <argument> [VAR=value ...] — the runner with one argument; sets RUNNER_OUT and RUNNER_RC.
+runner_arg() {
+  local d="$1" a="$2"; shift 2
+  RUNNER_OUT="$(clean "$@" /bin/bash "${d}/test-runner.sh" "$a" 2>&1)"
+  RUNNER_RC=$?
+}
+# join_run <dir> <artifacts dir> [VAR=value ...] — the join over the halves under <artifacts dir>,
+# both upstream jobs reported successful unless the given environment says otherwise.
+join_run() {
+  local d="$1" o="$2"; shift 2
+  runner "$d" "${PRENV[@]}" PMO_HOOK_JOIN_CORRECTNESS_RESULT=success PMO_HOOK_JOIN_TIMING_RESULT=success "$@" \
+    PMO_HOOK_SPLIT=join "PMO_HOOK_SPLIT_IN=${o}"
+}
+# split_run <dir> <tag> [VAR=value ...] — the correctness half, the timing half, each followed by its
+# manifest step, then the join, all with the given environment. Sets C_RC, C_OUT, T_RC, T_OUT, and
+# RUNNER_OUT and RUNNER_RC from the join.
+split_run() {
+  local d="$1" o="${W}/sp-${2}"; shift 2
+  /bin/rm -rf "$o"
+  runner "$d" "$@" "FAKE_WHOLE=${W}/wh-split" PMO_HOOK_LANES=3 PMO_HOOK_SPLIT=correctness "PMO_HOOK_SPLIT_OUT=${o}/correctness"
+  C_RC="$RUNNER_RC"; C_OUT="$RUNNER_OUT"
+  runner_arg "$d" --manifest "$@" PMO_HOOK_SPLIT=correctness "PMO_HOOK_SPLIT_OUT=${o}/correctness" \
+    "PMO_HOOK_JOB=Hook test harness (macOS)" GITHUB_SHA=0123abcd ImageOS=fixture ImageVersion=1
+  runner "$d" "$@" "FAKE_WHOLE=${W}/wh-split" PMO_HOOK_SPLIT=timing "PMO_HOOK_SPLIT_OUT=${o}/timing"
+  T_RC="$RUNNER_RC"; T_OUT="$RUNNER_OUT"
+  runner_arg "$d" --manifest "$@" PMO_HOOK_SPLIT=timing "PMO_HOOK_SPLIT_OUT=${o}/timing" \
+    "PMO_HOOK_JOB=Hook timing arms (macOS)" GITHUB_SHA=0123abcd ImageOS=fixture ImageVersion=1
+  join_run "$d" "$o"
+}
+# cnt <output> <pattern> — the lines of <output> matching <pattern>.
+cnt() { /usr/bin/printf '%s\n' "$1" | /usr/bin/grep -c "$2"; }
+skiplines() { /usr/bin/printf '%s\n' "$1" | /usr/bin/grep '^timing-arm skip: ' | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\n' ';'; }
+# mkey <manifest> <key>... — the named keys' lines, in the order named; a key absent reads <key>=ABSENT.
+mkey() {
+  local m="$1" k; shift
+  for k in "$@"; do
+    /usr/bin/awk -v k="$k" 'index($0, k "=") == 1 { print; f = 1; exit } END { if (!f) print k "=ABSENT" }' "$m" 2>/dev/null
+  done | /usr/bin/tr '\n' ' '
+}
+for v in run skip; do
+  if [ "$v" = run ]; then ENV20=("${RUNENV[@]}"); else ENV20=("${SKIPENV[@]}"); fi
+  runner "$D20" "${ENV20[@]}" "FAKE_WHOLE=${W}/wh-split" PMO_HOOK_LANES=1
+  S_RC="$RUNNER_RC"; S_MARK="$(markers)"; S_ACC="$(accounts)"; S_END="$(endsel)"; S_AGG="$(grab '^AGGREGATE: ')"
+  S_SKIPS="$(skiplines "$RUNNER_OUT")"; S_NSKIP="$(endsel | /usr/bin/sed -n 's/.* skipped=\([0-9]*\) of .*/\1/p')"
+  split_run "$D20" "$v" "${ENV20[@]}"
+  check "TAS-SPLIT-${v}: under verdict=${v} the two halves and the join each exit 0, and the join's markers, accounts, aggregate and end line are the serial run's" \
+    "${S_RC} ${C_RC} ${T_RC} ${RUNNER_RC}|$(markers)|$(accounts)|$(grab '^AGGREGATE: ')|$(endsel)" "0 0 0 0|${S_MARK}|${S_ACC}|${S_AGG}|${S_END}"
+  check "TAS-SPLIT-SEAM-${v}: under verdict=${v} the join's seam checks find nothing, and it reports each skip line the serial run printed, once" \
+    "$(grab -c '^ERROR')|$(skiplines "$RUNNER_OUT")" "0|${S_SKIPS}"
+  check "TAS-SPLIT-HALVES-${v}: under verdict=${v} neither half prints an AGGREGATE line, the correctness half prints no selection line and no skip line, and the timing half prints each skip line once" \
+    "$(cnt "$C_OUT" '^AGGREGATE') $(cnt "$T_OUT" '^AGGREGATE') $(cnt "$C_OUT" '^timing-arm selection') $(cnt "$C_OUT" '^timing-arm skip: ') $([ "$(skiplines "$T_OUT")" = "$S_SKIPS" ] && echo same || echo differs)" \
+    "0 0 0 0 same"
+  check "TAS-SPLIT-LAUNCH-${v}: under verdict=${v} the timing half's launch set, read from the files, is the set phase 1 deferred" \
+    "$(/usr/bin/tr '\n' ' ' < "${W}/sp-${v}/timing/launch.txt" 2>/dev/null)|$(/usr/bin/printf '%s\n' "$C_OUT" | /usr/bin/awk '/^phase 1: [^ ]+\.test\.sh / && (/ deferred=[1-9]/ || / runs whole in phase 2/) { printf "%s ", $3 }')" \
+    "meas.test.sh phase.test.sh po.test.sh whole.test.sh |meas.test.sh phase.test.sh po.test.sh whole.test.sh "
+done
+# The skip-line count the once-check above compares is not vacuous: under skip the serial run printed
+# one line per skipped arm, and skipped some.
+check "TAS-SPLIT-SKIPLINES-CTL: the serial skip run printed one skip line per skipped arm, and at least one, so the once-check sees lines (control)" \
+  "$(/usr/bin/printf '%s' "$S_SKIPS" | /usr/bin/tr ';' '\n' | /usr/bin/grep -c .) ${S_NSKIP:-none} $([ "${S_NSKIP:-0}" -gt 0 ] && echo some)" "${S_NSKIP:-none} ${S_NSKIP:-none} some"
+# Phase 1 is blind to the verdict: the correctness half's tallies are the same under run and skip,
+# where the timing half's, which apply it, are not.
+tallies() { /bin/cat "${W}/sp-${1}/${2}"/*/tally 2>/dev/null | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\t\n' '| '; }
+check "TAS-SPLIT-BLIND: the correctness half's tally is the same under run and skip, and holds only deferred rows" \
+  "$([ "$(tallies run correctness)" = "$(tallies skip correctness)" ] && echo same || echo differs) $(tallies run correctness | /usr/bin/tr ' ' '\n' | /usr/bin/grep -c '|deferred$') $(tallies run correctness | /usr/bin/tr ' ' '\n' | /usr/bin/grep -vc -e '|deferred$' -e '^$')" \
+  "same 6 0"
+check "TAS-SPLIT-BLIND-CTL: the timing half's tally, which applies the verdict, differs between them (control)" \
+  "$([ "$(tallies run timing)" = "$(tallies skip timing)" ] && echo same || echo differs)" "differs"
+check "TAS-SPLIT-MANIFEST: each half's manifest records its job, tree, head, attempt and image and its run's final state; the timing half's records the selection" \
+  "$(mkey "${W}/sp-skip/correctness/manifest.txt" half job tree head run_attempt image state lanes selection)|$(mkey "${W}/sp-skip/timing/manifest.txt" half job tree head run_attempt image state lanes selection selection_reason)" \
+  "half=correctness job=Hook test harness (macOS) tree=ran head=0123abcd run_attempt=1 image=fixture/1 state=final lanes=3 selection=ABSENT |half=timing job=Hook timing arms (macOS) tree=ran head=0123abcd run_attempt=1 image=fixture/1 state=final lanes=0 selection=skip selection_reason=no-hook-input-changed "
+# The identical-tree skip: the runner never ran, and the manifest step still writes a manifest.
+for h in correctness timing; do
+  runner_arg "$D20" --manifest PMO_HOOK_SPLIT="$h" "PMO_HOOK_SPLIT_OUT=${W}/sp-its/${h}" "PMO_HOOK_JOB=${h} job" \
+    PMO_HOOK_TREE=identical-tree-skip "PMO_HOOK_TREE_RELIED_ON=${URL}" GITHUB_SHA=0123abcd GITHUB_RUN_ATTEMPT=1
+done
+check "TAS-SPLIT-MANIFEST-SKIP: on the identical-tree skip the manifest is written with the tree and the job relied on, and no run state" \
+  "${RUNNER_RC} $(mkey "${W}/sp-its/timing/manifest.txt" half tree relied_on state selection)" \
+  "0 half=timing tree=identical-tree-skip relied_on=${URL} state=ABSENT selection=ABSENT "
+join_run "$D20" "${W}/sp-its"
+check "TAS-SPLIT-BOTHSKIP: both halves on the identical-tree skip is a success that names both jobs relied on, with no totals" \
+  "${RUNNER_RC} $(grab -c "^hook harness join: both halves took the identical-tree skip: correctness relied on ${URL}, timing relied on ${URL}$") $(grab -c '^AGGREGATE: SKIPPED ') $(grab -c '^AGGREGATE: PASS=')" "0 1 1 0"
+# The join fails closed over real artifacts: one missing, an upstream job that failed, a run that did
+# not finish, and a suite that deferred arms and has no phase-2 result.
+/bin/rm -rf "${W}/sp-x" && /bin/cp -R "${W}/sp-run" "${W}/sp-x" && /bin/rm -rf "${W}/sp-x/timing"
+join_run "$D20" "${W}/sp-x"
+check "TAS-SPLIT-FC-MISSING: a missing artifact fails the join, named, with no totals" \
+  "${RUNNER_RC} $(grab -c '^ERROR: hook harness join: missing artifact timing$') $(grab -c '^AGGREGATE')" "1 1 0"
+join_run "$D20" "${W}/sp-run" PMO_HOOK_JOIN_TIMING_RESULT=failure
+check "TAS-SPLIT-FC-UPSTREAM: an upstream job that did not succeed fails the join, named, with no totals" \
+  "${RUNNER_RC} $(grab -c '^ERROR: hook harness join: upstream timing job result=failure$') $(grab -c '^AGGREGATE')" "1 1 0"
+/bin/rm -rf "${W}/sp-x" && /bin/cp -R "${W}/sp-run" "${W}/sp-x"
+LC_ALL=C /usr/bin/sed 's/^state=final$/state=provisional/' "${W}/sp-run/correctness/manifest.txt" > "${W}/sp-x/correctness/manifest.txt"
+join_run "$D20" "${W}/sp-x"
+check "TAS-SPLIT-FC-UNFINISHED: a half whose run did not finish fails the join, named" \
+  "${RUNNER_RC} $(grab -c '^ERROR: hook harness join: correctness run did not finish (state=provisional)$')" "1 1"
+/bin/rm -rf "${W}/sp-x" && /bin/cp -R "${W}/sp-run" "${W}/sp-x" && /bin/rm -f "${W}/sp-x/timing/tail/phase.test.sh.rc"
+join_run "$D20" "${W}/sp-x"
+check "TAS-SPLIT-FC-NORESULT: a suite that deferred arms in phase 1 and has no phase-2 result fails the join, though its tally rows arrived" \
+  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but phase 2 evaluated or skipped 3 (no phase-2 result)$') $(grab -c '^  - phase.test.sh (phase seam)$')" "1 1 1"
+# The join's own self-test, and its control: a runner whose head-SHA check is disabled fails it.
+runner_arg "$D20" --self-test
+check "TAS-SPLIT-SELFTEST: the join's self-test finds every fail-closed case red and every green case green" \
+  "${RUNNER_RC} $(grab '^JOIN-SELFTEST: ' | /usr/bin/awk '$2 == $4 && $2 > 0 && $5 == "case(s)" { print "all" }') $(grab -c 'NOT as required')" "0 all 0"
+D20C="${W}/run20c"
+mkrun "$D20C" 1 "# no rows"
+LC_ALL=C /usr/bin/sed 's/|| join_fail "head SHA mismatch: /|| true "head SHA mismatch: /' "${HERE}/test-runner.sh" > "${D20C}/test-runner.sh"
+runner_arg "$D20C" --self-test
+check "TAS-SPLIT-SELFTEST-CTL: with the head-SHA check disabled the self-test names that case and fails (control)" \
+  "${RUNNER_RC} $(/usr/bin/grep -c 'join_fail "head SHA mismatch: ' "${D20C}/test-runner.sh") $(grab -c '^JOIN-SELFTEST sha-mismatch: NOT as required')" "1 0 1"
+# The modes are refused before any suite runs when they cannot be met.
+runner "$D20" PMO_HOOK_SPLIT=timeing
+r1="${RUNNER_RC} $(grab -c '^ERROR: hook harness runner: PMO_HOOK_SPLIT is "timeing", not correctness, timing or join$') $(grab -c '^----- running: ')"
+runner_arg "$D20" --bogus
+r2="${RUNNER_RC} $(grab -c '^ERROR: hook harness runner: unknown argument(s) "--bogus"')"
+runner "$D20" PMO_HOOK_SPLIT=timing
+check "TAS-SPLIT-MODE: an unknown mode, an unknown argument and a half with no artifact directory are refused before any suite runs" \
+  "${r1}|${r2}|${RUNNER_RC} $(grab -c '^ERROR: hook harness runner: PMO_HOOK_SPLIT=timing needs PMO_HOOK_SPLIT_OUT') $(grab -c '^----- running: ')" \
+  "2 1 0|2 1|2 1 0"
+# D23 has no layout builder, so it cannot set lanes up.
+D23="${W}/run23"
+mkrun "$D23" 1 "${PHASEROWS[@]}"
+/bin/cp "${W}/phase.test.sh" "${W}/plain.test.sh" "$D23/"
+runner "$D23" "${RUNENV[@]}" PMO_HOOK_LANES=3 PMO_HOOK_SPLIT=correctness "PMO_HOOK_SPLIT_OUT=${W}/sp-nb/correctness"
+check "TAS-SPLIT-NOLANES: a correctness half that cannot set lanes up fails closed, and runs no suite serially" \
+  "${RUNNER_RC} $(grab -cF "ERROR: hook harness runner: PMO_HOOK_SPLIT=correctness runs phase 1 in lanes, and cannot: no layout builder at ${D23}-root/core/hooks/tests/setup-ci-layout.sh") $(grab -c 'serial: ') $(grab -c '^----- running: ')" \
+  "1 1 0 0"
+runner "$D20" "${RUNENV[@]}" "FAKE_WHOLE=${W}/wh-split" PMO_HOOK_LANES=1 PMO_HOOK_SPLIT=correctness "PMO_HOOK_SPLIT_OUT=${W}/sp-1l/correctness"
+check "TAS-SPLIT-ONELANE: PMO_HOOK_LANES=1 takes the lanes path in a correctness half, phase 1 only" \
+  "${RUNNER_RC} $(grab -c '^hook harness lanes: 1 (cores=[0-9]*, PMO_HOOK_LANES)$') $(grab -c '^phase 1: phase.test.sh lane=1 [0-9]*s exit=0 deferred=3$') $(grab -c '^phase 2: ')" "0 1 1 0"
+# The split's settings stay the runner's: a suite it runs in a half sees none of them.
+/bin/cat > "${W}/env.test.sh" <<'ENVSUITE'
+#!/bin/bash
+echo "SPLITENV: ${PMO_HOOK_SPLIT:-unset} ${PMO_HOOK_SPLIT_OUT:-unset} ${PMO_HOOK_JOB:-unset} ${PMO_HOOK_JOIN_TIMING_RESULT:-unset}"
+echo "PASS: E-1"
+printf 'Total: 1  PASS: 1  FAIL: 0\n'
+ENVSUITE
+D22="${W}/run22"
+mkrun "$D22" 1 "# no rows"
+/bin/cp "${W}/env.test.sh" "${W}/plain.test.sh" "$D22/"
+mkbuilder "$D22"
+runner "$D22" "${RUNENV[@]}" PMO_HOOK_LANES=2 PMO_HOOK_SPLIT=correctness "PMO_HOOK_SPLIT_OUT=${W}/sp-env/correctness" \
+  "PMO_HOOK_JOB=Hook test harness (macOS)" PMO_HOOK_JOIN_TIMING_RESULT=success
+check "TAS-SPLIT-NOENV: a suite run in a correctness half sees no split setting" \
+  "${RUNNER_RC} $(/bin/cat "${W}/sp-env/correctness"/L*/env.test.sh.out 2>/dev/null | /usr/bin/grep '^SPLITENV: ')" "0 SPLITENV: unset unset unset unset"
+check "TAS-SPLIT-NOENV-CTL: the same suite run with those settings in its environment reports them (control)" \
+  "$(clean PMO_HOOK_SPLIT=correctness "PMO_HOOK_SPLIT_OUT=${W}/sp-env/x" PMO_HOOK_JOB=j PMO_HOOK_JOIN_TIMING_RESULT=success /bin/bash "${W}/env.test.sh" | /usr/bin/grep '^SPLITENV: ')" \
+  "SPLITENV: correctness ${W}/sp-env/x j success"
+# The launch set and phase 1 disagree when a suite's guard call never runs (dead.test.sh), or when a
+# suite calls a guard the files do not show (hidden.test.sh, through a variable).
+/bin/cat > "${W}/dead.test.sh" <<'DEAD'
+#!/bin/bash
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+type tas_correctness_off >/dev/null 2>&1 || tas_correctness_off() { return 1; }
+P=0
+if ! tas_correctness_off; then echo "PASS: D-1"; P=1; fi
+if [ "${FAKE_DEAD_LIVE:-0}" = 1 ]; then
+  if ! timing_arm_skip D-T; then echo "PASS: D-T"; P=$((P + 1)); fi
+fi
+printf 'Total: %d  PASS: %d  FAIL: 0\n' "$P" "$P"
+DEAD
+/bin/cat > "${W}/hidden.test.sh" <<'HIDDEN'
+#!/bin/bash
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+type tas_correctness_off >/dev/null 2>&1 || tas_correctness_off() { return 1; }
+g=timing_arm_skip
+P=0
+if ! tas_correctness_off; then echo "PASS: H-1"; P=1; fi
+if ! "$g" H-T; then echo "PASS: H-T"; P=$((P + 1)); fi
+printf 'Total: %d  PASS: %d  FAIL: 0\n' "$P" "$P"
+HIDDEN
+D21="${W}/run21"
+mkrun "$D21" 1 "# no rows"
+/bin/cp "${W}/dead.test.sh" "${W}/hidden.test.sh" "${W}/phase.test.sh" "${W}/plain.test.sh" "$D21/"
+mkbuilder "$D21"
+runner "$D21" "${RUNENV[@]}" PMO_HOOK_LANES=3
+check "TAS-LAUNCH-MISMATCH: a one-process lanes run names each suite where the launch set read from the files and the set phase 1 deferred part, and fails (control)" \
+  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): the launch set read from the files is not the set phase 1 deferred: dead.test.sh read from its file but deferred nothing; hidden.test.sh deferred in phase 1 but not read from its file$') $(grab -c '^  - timing-arm-selection (launch set)$')" \
+  "1 1 1"
+split_run "$D21" mis "${RUNENV[@]}"
+check "TAS-LAUNCH-MISMATCH-SPLIT: split, the correctness half fails on the same mismatch, and a join that reads past it finds the hidden suite's arm with no phase-2 result" \
+  "${C_RC} $(cnt "$C_OUT" '^ERROR: timing-arm-selection (runner): the launch set read from the files is not the set phase 1 deferred: ') ${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): hidden.test.sh deferred 1 arm(s) in phase 1 but phase 2 evaluated or skipped 0 (no phase-2 result): < H-T$')" \
+  "1 1 1 1"
+D21G="${W}/run21g"
+mkrun "$D21G" 1 "# no rows"
+/bin/cp "${W}/dead.test.sh" "${W}/phase.test.sh" "${W}/plain.test.sh" "$D21G/"
+mkbuilder "$D21G"
+runner "$D21G" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_DEAD_LIVE=1
+check "TAS-LAUNCH-MATCH: with every guard call it reads also run, the same check finds nothing" \
+  "${RUNNER_RC} $(grab -c '^ERROR')" "0 0"
+
 # The fallbacks: a run that cannot set lanes up is the serial run, and says why.
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_BUILD_FAILS=1
 check "TAS-LANES-BUILDFAIL: a lane layout that cannot be built runs serially, and says why" \
@@ -1327,6 +1539,26 @@ for s in $ENROLLED; do
     *) fail "TAS-ENROL-REPORT ${s}: $(/usr/bin/printf '%s' "$res" | /usr/bin/tr '\n' ';')" ;;
   esac
 done
+# The runner's own launch-set scanner, taken from the runner beside this suite, over the real tree:
+# the suites it reads a guard call in are exactly the five enrolled above, so the timing job's
+# launch set is theirs and the marked suites' (TAS-TAIL-REAL).
+GUARD_SCAN_SRC="$(/usr/bin/sed -n "/^GUARD_SCAN='/,/^END { print found }'\$/p" "${HERE}/test-runner.sh")"
+launch_scan() { # launch_scan <file>... — one name per line, of each file the scanner reads a guard call in
+  ( GUARD_SCAN=""
+    eval "$GUARD_SCAN_SRC"
+    [ -n "$GUARD_SCAN" ] || { echo "no-scanner"; exit 0; }
+    for f in "$@"; do [ "$(LC_ALL=C /usr/bin/awk "$GUARD_SCAN" "$f")" != 1 ] || /usr/bin/printf '%s\n' "${f##*/}"; done ) \
+    | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\n' ' '
+}
+check "TAS-LAUNCH-REAL: the runner's own launch-set scanner reads a guard call in exactly the five enrolled suites of the real tree, and in no other" \
+  "$(launch_scan "${HERE}"/*.test.sh)" "$(for s in $ENROLLED; do /usr/bin/printf '%s\n' "$s"; done | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\n' ' ')"
+/bin/mkdir -p "${W}/lscan"
+/usr/bin/printf 'f() {\n  if timing_arm_skip "X-1"; then :; fi\n}\n' > "${W}/lscan/ctl-a.sh"
+/usr/bin/printf 'x="$(echo "<<%sEOF%s")"\ntiming_arm_skip X-2 || true\n' "'" "'" > "${W}/lscan/ctl-b.sh"
+/usr/bin/printf 'cat <<EOF\ntiming_arm_skip X-3\nEOF\n# timing_arm_skip X-4\necho "timing_arm_skip X-5"\nbash -c %stiming_arm_skip X-6%s\ntiming_arm_skip() { return 1; }\n' "'" "'" > "${W}/lscan/ctl-c.sh"
+/usr/bin/printf 'y="$(tas_phase_only P-1 && echo hi)"\n' > "${W}/lscan/ctl-d.sh"
+check "TAS-LAUNCH-REAL-CTL: the scanner reads a call in a function, one after a quoted here-document opener and one in a substitution, and none in a here-document, a comment, a string, a quoted program or a definition (control)" \
+  "$(launch_scan "${W}"/lscan/ctl-*.sh)" "ctl-a.sh ctl-b.sh ctl-d.sh "
 /bin/cat > "${W}/report-bad.test.sh" <<'REPORTBAD'
 tas_family_begin AB
 tas_family_end
