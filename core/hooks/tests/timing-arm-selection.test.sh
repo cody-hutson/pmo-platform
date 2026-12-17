@@ -903,6 +903,10 @@ term_probe() {
   : > "$rel"
   wait "$r"
   TP_RC=$?
+  # A process the TERM ended can still be tearing down when the runner returns: the reads below wait
+  # up to three seconds for both to be gone, so a survivor is one still running after that.
+  n=0
+  while { tp_alive "$suite" || tp_alive "$kid"; } && [ "$n" -lt 30 ]; do /bin/sleep 0.1; n=$((n + 1)); done
   TP_SUITE=gone; if tp_alive "$suite"; then TP_SUITE=running; fi
   TP_KID=gone; if tp_alive "$kid"; then TP_KID=running; fi
   TP_DIR=removed; if [ -n "$dir" ] && [ -d "$dir" ]; then TP_DIR=present; fi
@@ -978,6 +982,66 @@ p_alive=gone; if tp_alive "$zp"; then p_alive=running; fi
 kill -KILL "$zp" 2>/dev/null; wait "$zp" 2>/dev/null
 check "TAS-LANES-TERM-ZOMBIE: a child that has ended under a parent that never reaps it reads gone, though kill -0 still finds it; its sleeping parent reads running" \
   "${zs:0:1} ${z_kill} ${z_alive} ${p_alive}" "Z yes gone running"
+# A suite that ignores TERM, as does the sleeping child it waits for (an ignored signal stays ignored
+# across exec), is killed with its process group once STOP_GRACE has passed, so a cancelled run ends.
+/bin/cat > "${W}/ign.test.sh" <<'IGN'
+#!/bin/bash
+[ -n "${FAKE_PIDS:-}" ] || { printf 'Total: 0  PASS: 0  FAIL: 0\n'; exit 1; }
+trap '' TERM
+/bin/sleep 120 &
+/usr/bin/printf '%s %s %s\n' "$$" "${TMPDIR:-none}" "$!" >> "$FAKE_PIDS"
+wait "$!"
+printf 'Total: 0  PASS: 0  FAIL: 0\n'
+IGN
+# ign_probe <fixture dir> <deciseconds> — runs the fixture's runner with two lanes and a STOP_GRACE of
+# one second, waits until ign.test.sh has recorded "<pid> <TMPDIR> <child>", sends one TERM, and waits
+# up to <deciseconds> for the runner to end. Sets IG_LIVE, IG_END (ended or running), IG_RC, IG_SUITE,
+# IG_KID and IG_DIR. Whatever the run leaves running is killed afterwards.
+ign_probe() {
+  local d="$1" bound="$2" r n p suite="" dir="" kid=""
+  : > "${W}/ig-pids"
+  /bin/mkdir -p "${W}/tp-tmp"
+  /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SUITES \
+    PMO_HOOK_LANES=2 PMO_HOOK_STOP_GRACE=1 "PATH=${W}/tp-bin:${PATH}" "TMPDIR=${W}/tp-tmp" "FAKE_PIDS=${W}/ig-pids" \
+    /bin/bash "${d}/test-runner.sh" > "${d}.ign.out" 2>&1 &
+  r=$!
+  n=0
+  while [ ! -s "${W}/ig-pids" ] && [ "$n" -lt 600 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+  read -r suite dir kid < "${W}/ig-pids"
+  IG_LIVE=unseen; if tp_alive "$suite" && tp_alive "$kid"; then IG_LIVE=live; fi
+  kill -TERM "$r" 2>/dev/null
+  n=0
+  while kill -0 "$r" 2>/dev/null && [ "$n" -lt "$bound" ]; do /bin/sleep 0.1; n=$((n + 1)); done
+  IG_END=running; IG_RC=none
+  if ! kill -0 "$r" 2>/dev/null; then IG_END=ended; wait "$r"; IG_RC=$?; fi
+  n=0
+  while { tp_alive "$suite" || tp_alive "$kid"; } && [ "$IG_END" = ended ] && [ "$n" -lt 30 ]; do /bin/sleep 0.1; n=$((n + 1)); done
+  IG_SUITE=gone; if tp_alive "$suite"; then IG_SUITE=running; fi
+  IG_KID=gone; if tp_alive "$kid"; then IG_KID=running; fi
+  IG_DIR=removed; if [ -n "$dir" ] && [ -d "$dir" ]; then IG_DIR=present; fi
+  /usr/bin/pkill -KILL -P "$r" 2>/dev/null
+  kill -KILL "$r" 2>/dev/null; wait "$r" 2>/dev/null
+  [ -z "$suite" ] || kill -KILL -- "-$suite" 2>/dev/null
+  for p in "$suite" "$kid"; do [ -z "$p" ] || kill -KILL "$p" 2>/dev/null; done
+  case "$dir" in "${W}/tp-tmp/"*) /bin/rm -rf "$dir" ;; esac
+}
+D11="${W}/run11"
+mkrun "$D11" 1 "# no rows"
+/bin/cp "${W}/plain.test.sh" "${W}/ign.test.sh" "$D11/"
+mkbuilder "$D11"
+ign_probe "$D11" 200
+check "TAS-LANES-TERM-IGNORED: a lane suite that ignores TERM is killed with its child once STOP_GRACE has passed, and the run still ends and removes its work" \
+  "${IG_LIVE} ${IG_END} ${IG_RC} ${IG_SUITE} ${IG_KID} ${IG_DIR}" "live ended 143 gone gone removed"
+# The control: without the kill once the bound has passed, the same run is still waiting on that suite.
+D11C="${W}/run11c"
+mkrun "$D11C" 1 "# no rows"
+/bin/cp "${W}/plain.test.sh" "${W}/ign.test.sh" "$D11C/"
+mkbuilder "$D11C"
+/usr/bin/sed '/^  kill -0 "\$1" 2>\/dev\/null && { kill -KILL/d' "${D11}/test-runner.sh" > "${D11C}/test-runner.sh"
+ign_probe "$D11C" 50
+check "TAS-LANES-TERM-IGNORED-CTL: without the kill once the bound has passed, that run is still waiting on the suite (control)" \
+  "$(/usr/bin/grep -c '^  kill -0 "$1" 2>/dev/null && { kill -KILL' "${D11}/test-runner.sh") $(/usr/bin/grep -c '^  kill -0 "$1" 2>/dev/null && { kill -KILL' "${D11C}/test-runner.sh") ${IG_LIVE} ${IG_END}" \
+  "1 0 live running"
 
 # ── A suite marked for the whole-suite tail runs only in phase 2, alone, whole ──
 # Three lane suites mark a file busy while they run and done when they finish; each carries the
@@ -1102,6 +1166,41 @@ whole_run "$D10M" m2 "${RUNENV[@]}" PMO_HOOK_LANES=1
 check "TAS-TAIL-MALFORMED: a marker in another form fails the run with a seam ERROR, lanes or serial, and the suite runs unmarked" \
   "${wh_m} | ${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): whole.test.sh carries a hook-harness marker')" \
   "1 1 1 correctness lane | 1 1"
+# The real tree. The runner's own marker reader, taken from the runner beside this suite, reads the
+# tail reason of every suite beside it that carries the marker at the start of a line, ghsa-xxjm
+# among them. A command or an indented comment above a marker ends the leading comment block, which
+# would leave the suite unmarked and back in a contended lane.
+TAIL_READER="$(LC_ALL=C /usr/bin/awk '/^TAIL_MARK=/ { print; next } /^suite_tail_reason\(\) \{$/ { f = 1 } f { print } f && /^}$/ { exit }' "${HERE}/test-runner.sh")"
+# tail_scan <dir> — "<suite> <carries a marker line> <reader exit> <reason|none>" for each suite there.
+tail_scan() {
+  ( TAIL_MARK=""
+    eval "$TAIL_READER"
+    for f in "$1"/*.test.sh; do
+      [ "${f##*/}" != "$SUITE" ] || continue
+      c=0; if LC_ALL=C /usr/bin/awk -v m="$TAIL_MARK" 'index($0, m) == 1 { f = 1 } END { exit !f }' "$f"; then c=1; fi
+      r="$(suite_tail_reason "$f")"; rc=$?
+      r="${r:+reason}"
+      /usr/bin/printf '%s %s %s %s\n' "${f##*/}" "$c" "$rc" "${r:-none}"
+    done )
+}
+tail_sum() {
+  /usr/bin/awk '$1 == "ghsa-xxjm-long-input-matchers.test.sh" { g = $2 " " $3 " " $4 }
+    $2 == 1 && ($3 != 0 || $4 != "reason") { u++ } END { printf "ghsa=[%s] unread=%d", g, u }'
+}
+if [ ! -r "${HERE}/ghsa-xxjm-long-input-matchers.test.sh" ]; then
+  fail "TAS-TAIL-REAL: ghsa-xxjm-long-input-matchers.test.sh is not readable beside this suite"
+else
+  check "TAS-TAIL-REAL: the runner's own reader reads the tail reason of every suite beside this one that carries the marker, ghsa-xxjm among them" \
+    "$(/usr/bin/printf '%s\n' "$TAIL_READER" | /usr/bin/grep -c '^suite_tail_reason() {$') $(tail_scan "$HERE" | tail_sum)" "1 ghsa=[1 0 reason] unread=0"
+  # The control: a copy with a command above the marker, and one with an indented comment there, read unmarked.
+  /bin/mkdir -p "${W}/tail-real"
+  LC_ALL=C /usr/bin/awk 'index($0, "# hook-harness: tail ") == 1 && !d { print "true"; d = 1 } { print }' \
+    "${HERE}/ghsa-xxjm-long-input-matchers.test.sh" > "${W}/tail-real/ghsa-xxjm-long-input-matchers.test.sh"
+  LC_ALL=C /usr/bin/awk 'index($0, "# hook-harness: tail ") == 1 && !d { print "  # an indented note"; d = 1 } { print }' \
+    "${HERE}/ghsa-xxjm-long-input-matchers.test.sh" > "${W}/tail-real/indented.test.sh"
+  check "TAS-TAIL-REAL-CTL: a command or an indented comment above the marker leaves a copy unmarked, and the scan reads both (control)" \
+    "$(tail_scan "${W}/tail-real" | tail_sum)" "ghsa=[1 0 none] unread=2"
+fi
 
 # The fallbacks: a run that cannot set lanes up is the serial run, and says why.
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_BUILD_FAILS=1

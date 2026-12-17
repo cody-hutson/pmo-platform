@@ -51,7 +51,8 @@
 # one, and phase 2's PASS and FAIL lines must number its summary's count; a mismatch is an
 # `ERROR: timing-arm-selection (runner)` line and fails the run. A TERM or INT to a lanes run
 # stops every running suite, with the processes it started, and waits for it before the run's
-# work directory is removed; a second signal does not cut that short.
+# work directory is removed; a second signal does not cut that short. A suite still running
+# STOP_GRACE seconds (30) after its TERM is killed with its process group, so the wait is bounded.
 
 set -u
 
@@ -115,14 +116,31 @@ TAIL_PID=""
 # exec, so the suite keeps its pid) where it is there; without it the suite shares the runner's.
 SUITE_GROUP=()
 [ -x /usr/bin/perl ] && SUITE_GROUP=(/usr/bin/perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!\n"')
+# STOP_GRACE — the seconds a stopped suite has to end after its TERM before its process group is
+# killed. A timing harness's TERM handler kills its hook's session and exits at once, and a suite's
+# own EXIT trap removes its sandbox in well under a second; thirty seconds covers both on a loaded
+# host, and still ends a suite that ignores the TERM. PMO_HOOK_STOP_GRACE sets it in whole seconds,
+# for the probe that proves the bound.
+STOP_GRACE="${PMO_HOOK_STOP_GRACE:-30}"
+case "$STOP_GRACE" in ''|*[!0-9]*) STOP_GRACE=30 ;; esac
+# stop_wait <pid> <seconds> — waits up to <seconds> for a child to end, then kills its process group,
+# or the child alone where it leads none, and reaps it. bash reaps an ended child while it waits on
+# the sleep, so kill -0 fails as soon as the child has ended.
+# shellcheck disable=SC2329  # invoked by suite_stop and runner_cleanup
+stop_wait() {
+  local n=0
+  while kill -0 "$1" 2>/dev/null && [ "$n" -lt $(( $2 * 10 )) ]; do /bin/sleep 0.1; n=$((n + 1)); done
+  kill -0 "$1" 2>/dev/null && { kill -KILL -- "-$1" 2>/dev/null || kill -KILL "$1" 2>/dev/null; }
+  wait "$1" 2>/dev/null
+}
 # suite_stop <pid> — TERM to the suite's process group, so whatever the suite started (a timing
 # harness, its watchdog, a sleeping child) stops with it, or to the suite alone where it has no
-# group of its own; then waits for it. A process that left the group (a harness's own session)
-# is not reached.
+# group of its own; then waits for it, for STOP_GRACE at most. A process that left the group (a
+# harness's own session) is not reached; the harness stops it itself.
 # shellcheck disable=SC2329  # invoked by runner_cleanup and by a lane's TERM trap
 suite_stop() {
   kill -TERM -- "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null
-  wait "$1" 2>/dev/null
+  stop_wait "$1" "$STOP_GRACE"
 }
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 runner_cleanup() {
@@ -134,7 +152,9 @@ runner_cleanup() {
   # run's own config root, is stopped the same way, first.
   for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"}; do kill -TERM "$p" 2>/dev/null; done
   [ -z "$TAIL_PID" ] || suite_stop "$TAIL_PID"
-  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"}; do wait "$p" 2>/dev/null; done
+  # A lane stops its own suite within STOP_GRACE, so it has that and ten seconds more before it is
+  # killed: a lane killed sooner would leave its suite running.
+  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"}; do stop_wait "$p" $(( STOP_GRACE + 10 )); done
   [ -n "${MASTER_CFG_ROOT:-}" ] && /bin/rm -rf "$MASTER_CFG_ROOT"
   [ -n "${TAS_TALLY:-}" ] && /bin/rm -f "$TAS_TALLY"
   [ -n "${LANE_WORK:-}" ] && /bin/rm -rf "$LANE_WORK"
