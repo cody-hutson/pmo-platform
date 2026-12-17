@@ -13,6 +13,7 @@ HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
 # The phase seam: in the runner's timing tail tas_correctness_off holds and the correctness work
 # below is left out, since phase 1 graded it; the timed families and their setup run as always.
 type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
+type tas_phase_only >/dev/null 2>&1 || tas_phase_only() { return 1; }
 HOOK="${HOOK_DIR}/block-egress.sh"
 MODE_FILE="${HOOK_DIR}/.mode"
 
@@ -3055,8 +3056,8 @@ e007_sp_rowarm() {
 
 fi  # the W family's copies and arms, and the SP helpers
 E007_SP_NL=$'\n'
-if ! tas_correctness_off; then  # the SP, K and MU families: correctness work
 E007_SP_ESQ=" ; echo it\\'s"   # an unquoted escaped apostrophe: well-formed, and not tokenizable by the scanner
+if ! tas_correctness_off; then  # the SP, K and MU families: correctness work
 E007_SP_PLAIN="gh api -X POST ${E007_W_NO}"
 
 # ---- The redirection repair: a redirection word is no argv word, wherever it stands ----
@@ -5197,8 +5198,8 @@ E007_N_K=0
 _ng_line='  [ $(( (EGRESS_SPN + 1) * (${#pre} + ${#post}) )) -le 65536 ] || return 1  # bound: brace'
 _ng_old='  [ $(( (EGRESS_SPN + 1) * (${#pre} + ${#post}) + ${#mid} - EGRESS_SPN )) -le 65536 ] || return 1  # bound: brace'
 E007_NG_NB="${E007_W_BASE}/ngnb"; e007_n_copy "$E007_NG_NB" "${_ng_line}${E007_SP_NL}" ''; _ng_cw="$E007_N_CW"
-if ! tas_correctness_off; then  # NG's old-bound copy, NG-AT/PAST/ELSE, NG-EQ and K7 to K8-RATIO: correctness work
 E007_NG_OB="${E007_W_BASE}/ngob"; e007_n_copy "$E007_NG_OB" "$_ng_line" "$_ng_old"; _ng_cw="${_ng_cw}${E007_N_CW}"
+if ! tas_correctness_off; then  # NG-AT/PAST/ELSE, NG-EQ and K7 to K8-OPERAND-AT: correctness work
 # e007_ng_group <header-length> — {gh,api,-iX,POST,-iH<A x header-length>}: its words sum to 15 + the length.
 e007_ng_group() {
   /usr/bin/awk -v n="$1" 'BEGIN { s = "A"; while (length(s) < n) s = s s; printf "{gh,api,-iX,POST,-iH%s}", substr(s, 1, n) }'
@@ -5647,17 +5648,22 @@ e007_sp_arm "AC-E007-K8-OPERAND-LIMIT: a method flag inside an operand brace gro
   "gh api ${E007_W_NO} ${_k8_op_past}" "$E007_W_S" 0 0 0 "$E007_W_E" 0 0 0
 e007_sp_arm "AC-E007-K8-OPERAND-AT: the same group one alternative under the bound is expanded and the write refused on day one (bash, zsh)" \
   "gh api ${E007_W_NO} ${_k8_op_at}" "$E007_W_S" 2 1 0
+fi  # NG-AT/PAST/ELSE, NG-EQ and K7 to K8-OPERAND-AT
 
 # K8-RATIO (R2): the read-shaped long group against a same-length control whose opening brace is a letter, as a
 # quotient of the two costs of the whole hook, on the shipped copy and on the old-bound copy, at 16, 64 and 256
 # KB, which steps by four and crosses the old bound. On each runner and in each locale the shipped quotient is
 # at most 1.25 times the old-bound copy's at each size, and grows at most 1.5 times from 16 to 256 KB. A
 # same-runner quotient cancels the base path's platform cost. Each run has its own 60 s watchdog.
+# A phase-only arm (tas_phase_only): a one-sided CPU-time bound, read in the uncontended timing tail
+# under either verdict, never in a contended lane. It is not enrolled: its labels are defect rows.
+tas_family_begin AC-E007-K8-RATIO
 for _k8_kb in 16 64 256; do
   e007_n_cmd $(( _k8_kb * 1024 )) '{gh,api,-iH' 'A' '} repos/o/r' "${E007_N_R}/k8r-${_k8_kb}.cmd"
   e007_n_cmd $(( _k8_kb * 1024 )) 'xgh,api,-iH' 'A' '} repos/o/r' "${E007_N_R}/k8r-${_k8_kb}.twin"
 done
 for _k8_loc in en_US.UTF-8 C; do
+  if tas_phase_only "AC-E007-K8-RATIO-${_k8_loc}"; then continue; fi
   _k8_why=""; _k8_m=""; _k8_r16=""; _k8_r256=""
   for _k8_kb in 16 64 256; do
     _k8_s="-1 -1 -1"; _k8_p="-1 -1 -1"
@@ -5690,7 +5696,7 @@ for _k8_loc in en_US.UTF-8 C; do
     e007_d_fail "AC-E007-K8-RATIO-${_k8_loc}: the long group's quotient over its control, against the old-bound copy's and across its three sizes" "$_k8_why"
   fi
 done
-fi  # NG's old-bound copy, NG-AT/PAST/ELSE, NG-EQ and K7 to K8-RATIO
+tas_family_end
 
 # e007_ng_timed <label> <arm> <shape> <pre|post> — the ratio arms on a brace group whose words share a long prefix
 # (or suffix), half the command, at 10, 20, 40 and 80 KB in both locales, against its twin, the same command
@@ -5723,8 +5729,9 @@ e007_ng_timed "a brace group whose words share a long suffix" "AC-E007-NG" brace
 e007_n_ctl "AC-E007-NG-CTL" "$E007_NG_NB" bracepre 10 en_US.UTF-8 "the brace step without its bound"
 tas_family_end
 # The AC-E007-N* blocks' readings, one line per bound: each over its own bound, ratios only.
-tas_timing_deferred || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_CTL_NB")"
-tas_timing_deferred || /usr/bin/printf 'MEASURED: AC-E007-N: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_N")" "$(e007_n_say "$E007_NM_CTL_N")"
+tas_timing_deferred AC-E007-NB || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_CTL_NB")"
+tas_timing_deferred AC-E007-NX AC-E007-NC AC-E007-NR AC-E007-NQ AC-E007-NF AC-E007-NH AC-E007-NL AC-E007-NU AC-E007-NG \
+  || /usr/bin/printf 'MEASURED: AC-E007-N: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_N")" "$(e007_n_say "$E007_NM_CTL_N")"
 
 # ---- AC-CPH-E* (#8314, DT pass 7): the hook clears the canonicalizer's long shapes inside the budget ----
 #
@@ -5769,7 +5776,7 @@ for _cph_shape in word cluster split lsplit; do
 done
 tas_family_end
 
-if ! tas_correctness_off; then  # from SP-W4 to the missing-jq posture: correctness work
+if ! tas_correctness_off; then  # from SP-W4 to K6-NEAR-TOKENIZABLE: correctness work
 # ---- Behind a prefix: each respelling reaches the record its plain twin gets ----
 e007_w_pair "AC-E007-SP-W4: \\env -u X gh api -X POST <unlisted> — an escaped prefix word — is located behind the option's argument and recorded" \
   "\\env -u X gh api -X POST ${E007_W_NO}"
@@ -5840,6 +5847,7 @@ e007_sp_arm "AC-E007-K6-NEAR: above the lowered cap, untokenizable text carrying
   "echo \"it is open" "$E007_SP_LC" 0 0 0 "$E007_SP_LCN" 0 0 0 "$E007_W_S" 0 0 0
 e007_sp_arm "AC-E007-K6-NEAR-TOKENIZABLE: above the lowered cap, tokenizable text carrying a backslash and no verb is read by the walk and stays allowed with no row on every copy" \
   "echo a\\b and more text here" "$E007_SP_LC" 0 0 0 "$E007_SP_LCN" 0 0 0 "$E007_W_S" 0 0 0
+fi  # from SP-W4 to K6-NEAR-TOKENIZABLE
 
 # K6-TRANSPORT (T2): how a command over the cap reaches the hook. The hook reads its input whole from standard
 # input and hands it, as one argument, to an external printf, which cannot run with an argument past the host's
@@ -5848,7 +5856,11 @@ e007_sp_arm "AC-E007-K6-NEAR-TOKENIZABLE: above the lowered cap, tokenizable tex
 # differs between runners — builds each input from a byte pipeline's filler, checks the whole input's byte length
 # before grading, and grades the limit plus 8 KiB (the tag, within a 5 s watchdog) and minus 8 KiB (no tag,
 # whether the hook exits first or the watchdog stops it). The escaped verb above the cap is graded too, and the
-# arm names the layer that refused it.
+# arm names the layer that refused it. A phase-only arm (tas_phase_only): a 5 s watchdog, run in the
+# uncontended timing tail under either verdict, never in a contended lane.
+tas_family_begin AC-E007-K6-TRANSPORT
+tas_arm_k6_transport() {
+  if tas_phase_only "AC-E007-K6-TRANSPORT"; then return 0; fi
 E007_K6_R="${E007_W_BASE}/k6"; /bin/mkdir -p "$E007_K6_R"
 /usr/bin/head -c 8388608 /dev/zero | LC_ALL=C /usr/bin/tr '\0' 'a' > "${E007_K6_R}/fill"
 /usr/bin/printf '%s' enforce > "${E007_W_S}/.claude/hooks/.mode"
@@ -5934,7 +5946,11 @@ if [ -z "$_k6_why" ]; then
 else
   e007_d_fail "AC-E007-K6-TRANSPORT: the input around the host's single-argument limit, and the escaped verb above the cap" "$_k6_why"
 fi
+}
+tas_arm_k6_transport
+tas_family_end
 
+if ! tas_correctness_off; then  # from SP-A2 to the missing-jq posture: correctness work
 # ---- The ANSI-C terminator guard: no command crosses the scanner's parse boundary ----
 e007_sp_arm "AC-E007-SP-A2: echo \$'it\\'s' ; gh api <allowlisted> — an ANSI-C string carrying an escaped quote — keeps today's unparseable refusal; a span ended at the first unescaped quote would make it a tokenizable read" \
   "echo \$'it\\'s' ; gh api ${E007_W_OK}" "$E007_W_S" 2 1 0 "$E007_SP_AX" 0 0 0
@@ -6642,7 +6658,7 @@ else
   /usr/bin/printf 'FAIL: stale helper redefining get_mode + .mode=enforce → expected exit 2 fail-closed, got exit=%s. The sourced helper selected the guard verdict.\n  stderr: %s\n' "$_hostile_exit" "$_hostile_err"; FAIL=$((FAIL + 1))
 fi
 /bin/rm -rf "$_sbx"
-fi  # from SP-W4 to the missing-jq posture
+fi  # from SP-A2 to the missing-jq posture
 
 # ----- Summary -----
 echo ""

@@ -508,9 +508,60 @@ check "TAS-PHASE2-SKIP: under skip, phase 2 runs only the defect-named arm and i
 coff() { clean "$@" /bin/bash -c '. "$1"; if tas_correctness_off; then echo off; else echo on; fi' tas "$LIB"; }
 check "TAS-PHASE-COFF: correctness is off in phase 2 only" \
   "$(coff PMO_HOOK_PHASE=timing) $(coff PMO_HOOK_PHASE=correctness) $(coff) $(coff PMO_HOOK_PHASE=serial)" "off on on on"
-tdef() { clean "$@" /bin/bash -c '. "$1"; if tas_timing_deferred; then echo deferred; else echo live; fi' tas "$LIB"; }
-check "TAS-PHASE-TDEF: timing arms are deferred in phase 1 only" \
-  "$(tdef PMO_HOOK_PHASE=correctness) $(tdef PMO_HOOK_PHASE=timing) $(tdef)" "deferred live live"
+# tdef [VAR=value ...] — the report decision (out = left out here, in = printed) for families F, G,
+# "F G" and none, after family F guarded one arm and family G none. The probe's suite name is "tas",
+# which no defect row names, so under skip its arm is skipped, not excluded.
+tdef() {
+  clean "PMO_HOOK_TIMING_DEFECTS=${DEFECTS}" "$@" /bin/bash -c '. "$1"
+    tas_family_begin F; if timing_arm_skip TA-F > /dev/null; then :; fi; tas_family_end > /dev/null
+    tas_family_begin G; tas_family_end > /dev/null
+    for f in F G "F G" ""; do if tas_timing_deferred $f; then printf "out "; else printf "in "; fi; done' tas "$LIB"
+}
+check "TAS-PHASE-TDEF: a family's report is left out of phase 1 when the family deferred an arm, and printed in phase 2 when it evaluated one" \
+  "$(tdef PMO_HOOK_PHASE=correctness)|$(tdef PMO_HOOK_PHASE=timing)|$(tdef)" "out in out in |in out in out |in in in in "
+check "TAS-PHASE-TDEF-SKIP: under skip, where phase 1 defers nothing, phase 1 prints the report and phase 2 does not, as a serial run prints it once" \
+  "$(tdef PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=correctness)|$(tdef PMO_HOOK_TIMING_ARMS=skip PMO_HOOK_PHASE=timing)|$(tdef PMO_HOOK_TIMING_ARMS=skip)" \
+  "in in in in |out out out out |in in in in "
+# ponly <tally> [VAR=value ...] — tas_phase_only over PO-1 and TA-DEF, a label a defect row names
+# for fake.test.sh, the probe's own name: R:/S: marks for run and skip. The tally starts empty.
+PG="${W}/ponly"
+/bin/mkdir -p "$PG"
+/bin/cat > "${PG}/fake.test.sh" <<'PONLY'
+. "$1"
+for a in PO-1 TA-DEF; do if tas_phase_only "$a"; then echo "S:$a"; else echo "R:$a"; fi; done
+PONLY
+ponly() {
+  local t="$1"; shift
+  : > "$t"
+  clean "PMO_HOOK_TIMING_TALLY=${t}" "PMO_HOOK_TIMING_DEFECTS=${DEFECTS}" "$@" /bin/bash "${PG}/fake.test.sh" "$LIB" 2>&1 | /usr/bin/tr '\n' ' '
+}
+PO="${W}/po"
+# po_rows <tally> — "<tally rows>|<phase-only rows>|"
+po_rows() { /usr/bin/printf '%s|' "$(rows "$1")" "$( [ -r "${1}.phase-only" ] && rows "${1}.phase-only")"; }
+check "TAS-PHASE-ONLY: phase 1 skips a phase-only arm and records its deferral beside the tally, never in it" \
+  "$(ponly "$PO" PMO_HOOK_PHASE=correctness)$(po_rows "$PO")" "S:PO-1 S:TA-DEF |fake.test.sh|PO-1|deferred fake.test.sh|TA-DEF|deferred |"
+/bin/rm -f "${PO}.phase-only"
+check "TAS-PHASE-ONLY-TIMING: phase 2 runs it under either verdict, a defect row's label too, and records the run beside the tally" \
+  "$(ponly "$PO" PMO_HOOK_PHASE=timing PMO_HOOK_TIMING_ARMS=run)$(ponly "$PO" PMO_HOOK_PHASE=timing PMO_HOOK_TIMING_ARMS=skip)$(po_rows "$PO")" \
+  "R:PO-1 R:TA-DEF R:PO-1 R:TA-DEF |fake.test.sh|PO-1|run fake.test.sh|TA-DEF|run fake.test.sh|PO-1|run fake.test.sh|TA-DEF|run |"
+/bin/rm -f "${PO}.phase-only"
+check "TAS-PHASE-ONLY-SERIAL: a serial run runs it under either verdict and records nothing" \
+  "$(ponly "$PO" PMO_HOOK_TIMING_ARMS=run)$(ponly "$PO" PMO_HOOK_TIMING_ARMS=skip)$(po_rows "$PO")" "R:PO-1 R:TA-DEF R:PO-1 R:TA-DEF ||"
+# The control: the enrolled guard over the same labels in a phase-2 skip run does consult the
+# defect row and the tally, which is what the phase-only guard must not do.
+: > "${PO}"
+check "TAS-PHASE-ONLY-CTL: the enrolled guard in the same phase-2 skip run runs only the defect row's arm and tallies it (control)" \
+  "$(clean "PMO_HOOK_TIMING_TALLY=${PO}" "PMO_HOOK_TIMING_DEFECTS=${DEFECTS}" PMO_HOOK_PHASE=timing PMO_HOOK_TIMING_ARMS=skip \
+      /bin/bash -c '. "$1"; for a in PO-1 TA-DEF; do if timing_arm_skip "$a"; then echo "S:$a"; else echo "R:$a"; fi; done' fake.test.sh "$LIB" 2>&1 | /usr/bin/tr '\n' ' ')$(po_rows "$PO")" \
+  "S:PO-1 R:TA-DEF fake.test.sh|TA-DEF|excluded ||"
+# timing_arm_verdicts: one PASS or FAIL line per evaluated label, by exact text.
+lines "${W}/vlab" "TA-1" "CAP [C]" "CAP [C]-edge" "TA-2"
+lines "${W}/vout" "PASS: TA-1: fast" "FAIL: CAP [C]: slow" "PASS: CAP [C]-edge" "PASS: TA-2: once" "PASS: TA-10: other"
+vcheck() { clean /bin/bash -c '. "$1" && timing_arm_verdicts "$2" "$3"' tas "$LIB" "$@" | /usr/bin/tr '\n' ';'; }
+check "TAS-PHASE-VERDICTS: each evaluated label with exactly one verdict line of its own reads clean" "$(vcheck "${W}/vlab" "${W}/vout")" ""
+lines "${W}/vout2" "PASS: TA-1: fast" "PASS: TA-1: again" "PASS: CAP [C]-edge" "PASS: TA-2"
+check "TAS-PHASE-VERDICTS-CTL: a label with no line, or with two, is named with its count (control)" \
+  "$(vcheck "${W}/vlab" "${W}/vout2")" "TA-1: 2 line(s);CAP [C]: 0 line(s);"
 lines "${W}/ptally" "a.test.sh${TAB}x${TAB}deferred" "a.test.sh${TAB}y${TAB}run" "a.test.sh${TAB}z${TAB}skip" \
   "a.test.sh${TAB}v${TAB}deferred" "b.test.sh${TAB}u${TAB}deferred"
 check "TAS-PHASE-COUNT: a deferred row is not an evaluation" "$(counts "${W}/ptally" a.test.sh 0)" "2 1 0"
@@ -565,7 +616,7 @@ for a in TA-1 TA-2 TA-DEF; do
   fi
 done
 tas_family_end
-tas_timing_deferred || echo "MEASURED: TA: the fixture's reading"
+tas_timing_deferred TA || echo "MEASURED: TA: the fixture's reading"
 # FAKE_LEAK models a correctness arm left unguarded, so phase 2 grades it again.
 if [ "${FAKE_LEAK:-0}" = 1 ] || ! tas_correctness_off; then ok C-3; fi
 printf 'Total: %d  PASS: %d  FAIL: %d\n' $((PASS + FAIL)) "$PASS" "$FAIL"
@@ -577,6 +628,9 @@ printf 'Total: 2  PASS: 2  FAIL: 0\n'
 PLAIN
 /bin/cat > "${W}/plain2.test.sh" <<'PLAIN2'
 #!/bin/bash
+# FAKE_RC_DAMAGE models a damaged exit-status file: in a two-lane run this suite shares lane 1
+# with phase.test.sh, after it, and empties that suite's .rc in the lane's work directory.
+if [ "${FAKE_RC_DAMAGE:-0}" = 1 ]; then : > "${TMPDIR%/t}/phase.test.sh.rc"; fi
 echo "PASS: Q-1"
 printf 'Total: 1  PASS: 1  FAIL: 0\n'
 PLAIN2
@@ -664,6 +718,136 @@ runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_LEAK=1 FAKE_LOST=1
 check "TAS-LANES-CANCEL-CTL: a leak and a lost arm that cancel in the total are each still an ERROR (control)" \
   "${RUNNER_RC} $(grab -c '^ASSERTIONS: phase.test.sh phase1=3 + phase2=3 = 6 ') $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh deferred 3 arm(s) in phase 1 but evaluated 2 in phase 2: < TA-2$') $(grab -c '^ERROR: timing-arm-selection (runner): phase.test.sh graded 1 line(s) in phase 2 outside its timing arms, first: PASS: C-3$')" \
   "1 1 1 1"
+# A damaged exit-status file is a failure, never a pass: two lanes put plain2.test.sh after
+# phase.test.sh in lane 1, and FAKE_RC_DAMAGE has it empty phase.test.sh's .rc.
+runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=2 FAKE_RC_DAMAGE=1
+check "TAS-LANES-RC-DAMAGED: an emptied exit-status file fails its suite rather than reading as a pass (control)" \
+  "${RUNNER_RC} $(grab -c '^phase 1: lane 1 runs 2 suite(s), weight 30$') $(grab -c '^  - phase.test.sh$')" "1 1 1"
+
+# ── Phase-only arms and per-family reports, under both verdicts ──
+# po.test.sh carries a phase-only arm and an enrolled family with a report; meas.test.sh carries
+# an enrolled family with a report and nothing phase-only. No defect row names either, so under
+# skip phase 1 defers no enrolled arm: only the phase-only record sends po.test.sh to phase 2.
+/bin/cat > "${W}/po.test.sh" <<'PONLYSUITE'
+#!/bin/bash
+set -u
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
+type tas_phase_only >/dev/null 2>&1 || tas_phase_only() { return 1; }
+PASS=0
+FAIL=0
+ok() { PASS=$((PASS + 1)); echo "PASS: $1"; }
+if ! tas_correctness_off; then ok "C-P1: a correctness arm"; fi
+tas_family_begin PB
+for a in PB-1; do
+  if timing_arm_skip "$a"; then continue; fi
+  ok "$a"
+done
+tas_family_end
+tas_timing_deferred PB || echo "MEASURED: PB: the fixture's reading"
+tas_family_begin PO
+for loc in C; do
+  # FAKE_PONLY_LOST models a phase-only arm put inside a correctness guard by mistake.
+  if [ "${FAKE_PONLY_LOST:-0}" = 1 ] && tas_correctness_off; then continue; fi
+  if tas_phase_only "PO-1 [${loc}]"; then continue; fi
+  echo "MEASURED: PO-1 [${loc}]: the fixture's reading"
+  # FAKE_MUTE counts the verdict without printing it; FAKE_DOUBLE prints and counts it twice.
+  if [ "${FAKE_MUTE:-0}" = 1 ]; then PASS=$((PASS + 1)); else ok "PO-1 [${loc}]: a one-sided bound"; fi
+  if [ "${FAKE_DOUBLE:-0}" = 1 ]; then ok "PO-1 [${loc}]: again"; fi
+done
+tas_family_end
+printf 'Total: %d  PASS: %d  FAIL: %d\n' $((PASS + FAIL)) "$PASS" "$FAIL"
+PONLYSUITE
+/bin/cat > "${W}/meas.test.sh" <<'MEASSUITE'
+#!/bin/bash
+set -u
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
+PASS=0
+FAIL=0
+ok() { PASS=$((PASS + 1)); echo "PASS: $1"; }
+if ! tas_correctness_off; then ok "C-M1: a correctness arm"; fi
+tas_family_begin MB
+for a in MB-1 MB-2; do
+  if timing_arm_skip "$a"; then continue; fi
+  ok "$a"
+done
+tas_family_end
+tas_timing_deferred MB || echo "MEASURED: MB: the fixture's reading"
+printf 'Total: %d  PASS: %d  FAIL: %d\n' $((PASS + FAIL)) "$PASS" "$FAIL"
+MEASSUITE
+D6="${W}/run6"
+mkrun "$D6" 1 "# no rows"
+/bin/cp "${W}/meas.test.sh" "${W}/plain.test.sh" "${W}/po.test.sh" "$D6/"
+mkbuilder "$D6"
+measured() { /usr/bin/printf '%s\n' "$RUNNER_OUT" | /usr/bin/grep '^MEASURED: ' | LC_ALL=C /usr/bin/sort | /usr/bin/tr '\n' ';'; }
+for v in run skip; do
+  if [ "$v" = run ]; then ENV6=("${RUNENV[@]}"); P2MEAS=1; else ENV6=("${SKIPENV[@]}"); P2MEAS=0; fi
+  runner "$D6" "${ENV6[@]}" PMO_HOOK_LANES=1
+  S_RC="$RUNNER_RC"; S_ACC="$(accounts)"; S_END="$(endsel)"; S_MEAS="$(measured)"
+  runner "$D6" "${ENV6[@]}" PMO_HOOK_LANES=3
+  check "TAS-PONLY-TOTAL-${v}: under verdict=${v} each suite's phase 1 plus phase 2 is its serial total, and the end line is the serial run's" \
+    "${S_RC} ${RUNNER_RC}|$(accounts)|$(endsel)" "0 0|${S_ACC}|${S_END}"
+  check "TAS-PONLY-TAIL-${v}: under verdict=${v} the phase-only arm sends its suite to phase 2, and meas.test.sh goes there only for a deferred arm" \
+    "$(grab -c '^phase 1: po.test.sh lane=[0-9] [0-9]*s exit=0 deferred=[0-9]* phase-only=1$') $(grab -c '^phase 2: po.test.sh runs its [0-9]* deferred timing arm(s) and 1 phase-only arm(s)$') $(grab -c '^phase 2: meas.test.sh ')" "1 1 ${P2MEAS}"
+  check "TAS-PONLY-MEASURED-${v}: under verdict=${v} each family's report and the phase-only arm's reading print once, as in the serial run" \
+    "${S_MEAS}|$(measured)" "MEASURED: MB: the fixture's reading;MEASURED: PB: the fixture's reading;MEASURED: PO-1 [C]: the fixture's reading;|${S_MEAS}"
+  check "TAS-PONLY-NOERROR-${v}: under verdict=${v} the seam's checks find nothing" "$(grab -c '^ERROR')" "0"
+done
+check "TAS-PONLY-TALLY: the phase-only arm is in no count of the verdict's: the skip run's end line counts only the enrolled arms" \
+  "$(endsel | /usr/bin/grep -oE 'skipped=[0-9]+ of [0-9]+ excluded=[0-9]+')" "skipped=3 of 3 excluded=0"
+# The controls: a phase-only arm lost to phase 2, and an evaluated arm that grades silently or twice.
+for v in run skip; do
+  if [ "$v" = run ]; then ENV6=("${RUNENV[@]}"); P1N=2; P2N=1; else ENV6=("${SKIPENV[@]}"); P1N=1; P2N=0; fi
+  runner "$D6" "${ENV6[@]}" PMO_HOOK_LANES=3 FAKE_PONLY_LOST=1
+  check "TAS-PONLY-LOST-CTL-${v}: under verdict=${v} a phase-only arm deferred in phase 1 and never run in phase 2 is an ERROR (control)" \
+    "${RUNNER_RC} $(grab -c "^ERROR: timing-arm-selection (runner): po.test.sh deferred ${P1N} arm(s) in phase 1 but evaluated ${P2N} in phase 2: < PO-1 \[C\]$")" "1 1"
+done
+runner "$D6" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_MUTE=1
+check "TAS-PONLY-MUTE-CTL: an evaluated arm that counts its verdict and prints none is an ERROR twice over (control)" \
+  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): po.test.sh printed other than one verdict line for 1 arm(s) it evaluated in phase 2, first: PO-1 \[C\]: 0 line(s)$') $(grab -c '^ERROR: timing-arm-selection (runner): po.test.sh counted 2 assertion(s) in phase 2 but printed 1 PASS or FAIL line(s)$')" \
+  "1 1 1"
+runner "$D6" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_DOUBLE=1
+check "TAS-PONLY-DOUBLE-CTL: an evaluated arm that prints two verdicts is an ERROR, though its lines match its count (control)" \
+  "${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): po.test.sh printed other than one verdict line for 1 arm(s) it evaluated in phase 2, first: PO-1 \[C\]: 2 line(s)$') $(grab -c ' counted ')" \
+  "1 1 0"
+
+# ── A TERM to a lanes run stops every running suite, and waits for it, before its work goes ──
+# slow.test.sh records its pid and its TMPDIR, then runs until stopped (two minutes at most).
+/bin/cat > "${W}/slow.test.sh" <<'SLOW'
+#!/bin/bash
+[ -n "${FAKE_PIDS:-}" ] || { printf 'Total: 0  PASS: 0  FAIL: 0\n'; exit 1; }
+/usr/bin/printf '%s %s\n' "$$" "${TMPDIR:-none}" >> "$FAKE_PIDS"
+n=0
+while [ "$n" -lt 120 ]; do /bin/sleep 1; n=$((n + 1)); done
+printf 'Total: 0  PASS: 0  FAIL: 0\n'
+SLOW
+D7="${W}/run7"
+mkrun "$D7" 1 "# no rows"
+/bin/cp "${W}/plain.test.sh" "${W}/slow.test.sh" "$D7/"
+mkbuilder "$D7"
+TERM_PIDS="${W}/term-pids"
+: > "$TERM_PIDS"
+/usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY \
+  PMO_HOOK_LANES=2 "FAKE_PIDS=${TERM_PIDS}" /bin/bash "${D7}/test-runner.sh" > "${W}/term.out" 2>&1 &
+term_runner=$!
+term_n=0
+while [ ! -s "$TERM_PIDS" ] && [ "$term_n" -lt 300 ]; do /bin/sleep 0.1; term_n=$((term_n + 1)); done
+term_suite=""; term_tmp=""
+read -r term_suite term_tmp < "$TERM_PIDS"
+term_live=unseen
+if [ -n "$term_suite" ] && kill -0 "$term_suite" 2>/dev/null; then term_live=live; fi
+kill -TERM "$term_runner" 2>/dev/null
+wait "$term_runner"
+term_rc=$?
+term_after=gone
+if [ -n "$term_suite" ] && kill -0 "$term_suite" 2>/dev/null; then term_after=running; fi
+term_dir=removed
+if [ -n "$term_tmp" ] && [ -d "$term_tmp" ]; then term_dir=present; fi
+check "TAS-LANES-TERM: a TERM to a lanes run stops the lane's running suite and waits for it, then removes the lane's TMPDIR" \
+  "${term_live} ${term_rc} ${term_after} ${term_dir}" "live 143 gone removed"
+# Whatever the verdict, no fixture process outlives this arm.
+if [ "$term_after" = running ]; then kill -KILL "$term_suite" 2>/dev/null; fi
 
 # The fallbacks: a run that cannot set lanes up is the serial run, and says why.
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_BUILD_FAILS=1
@@ -697,12 +881,39 @@ fi
 ENROLLED="block-egress.test.sh block-destructive.test.sh block-rm-prefer-trash.test.sh block-fs-boundary.test.sh command-position-fp-control.test.sh"
 SOURCE_LINE='timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }'
 PHASE_LINE='type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }'
+PONLY_LINE='type tas_phase_only >/dev/null 2>&1 || tas_phase_only() { return 1; }'
+# The phase-only guards each suite carries: a guard lost or added changes the count here.
+PONLY_CALLS="block-egress.test.sh=2 block-destructive.test.sh=6"
+# REPORT_AWK — every family a report names (tas_timing_deferred <family>...) is one the suite
+# begins with tas_family_begin, and every report names one: a misspelled or missing name would
+# leave the report out of both phases, or print it in both, and only on the heavy suites.
+REPORT_AWK='
+  /^[[:space:]]*#/ { next }
+  /^[[:space:]]*tas_family_begin / { fam[$2] = 1 }
+  index($0, "tas_timing_deferred") && !index($0, "tas_timing_deferred()") {
+    l = $0; a = NR
+    while (l ~ /\\$/ && (getline nx) > 0) { sub(/\\$/, "", l); l = l " " nx }
+    rep[++n] = l; at[n] = a
+  }
+  END {
+    for (i = 1; i <= n; i++) {
+      l = rep[i]; sub(/^.*tas_timing_deferred/, "", l); sub(/[|][|].*$/, "", l)
+      k = split(l, w, " ")
+      if (k == 0) { bad++; print "unnamed " at[i] }
+      for (j = 1; j <= k; j++) if (!(w[j] in fam)) { bad++; print "unknown " at[i] " " w[j] }
+    }
+    printf "reports=%d bad=%d\n", n, bad
+  }'
 # Every call is the whole condition of an `if` that skips the arm, never inside $(...) or a
 # pipeline. It stands at the top of the arm: the nearest line above it indented less is the loop
 # opener a `continue` leaves a cell of, or the function opener a `return 0` leaves. Every literal
-# label part names no defect row of this suite, either way round.
+# label part names no defect row of this suite, either way round. The scan reads the guard `fn`
+# names, timing_arm_skip by default; for the phase-only guard, tas_phase_only, it reads the same
+# shape and placement and no defect row, since a phase-only arm may carry a defect row's label.
 ENROL_AWK='
   BEGIN {
+    if (fn == "") fn = "timing_arm_skip"
+    shape = "^[[:space:]]*if " fn " \"[^\"]+\"; then (continue|return 0); fi$"
     while (list != "" && (getline row < list) > 0) {
       if (row ~ /^[[:space:]]*(#|$)/) continue
       split(row, c, "|"); gsub(/^[ \t]+|[ \t]+$/, "", c[1]); gsub(/^[ \t]+|[ \t]+$/, "", c[2]); gsub(/^[ \t]+|[ \t]+$/, "", c[3])
@@ -710,9 +921,9 @@ ENROL_AWK='
     }
   }
   /^[[:space:]]*#/ { next }
-  index($0, "timing_arm_skip") && !index($0, "timing_arm_skip() { return 1; }") {
+  index($0, fn) && !index($0, fn "() { return 1; }") {
     calls++
-    if ($0 !~ /^[[:space:]]*if timing_arm_skip "[^"]+"; then (continue|return 0); fi$/) { bad++; print "shape " NR; next }
+    if ($0 !~ shape) { bad++; print "shape " NR; next }
     ind = match($0, /[^ ]/) - 1; enc = ""
     for (j = nl; j >= 1; j--) if (match(ln[j], /[^ ]/) - 1 < ind) { enc = ln[j]; break }
     if ($0 ~ /continue; fi$/ && enc !~ /^[[:space:]]*(for|while|until)[[:space:]]/) { bad++; print "enclosure " NR " not-a-loop-cell" }
@@ -720,14 +931,14 @@ ENROL_AWK='
     l = $0; sub(/^[^"]*"/, "", l); sub(/".*$/, "", l)
     lit = l; sub(/\$.*$/, "", lit)
     if (lit == "") argl++
-    else for (i = 1; i <= nd; i++) {
+    else if (fn == "timing_arm_skip") for (i = 1; i <= nd; i++) {
       a = dfx[i]
       if ((lit == l && (index(l ":", a) == 1 || index(a, l) == 1)) || (lit != l && (index(a, lit) == 1 || index(lit, a) == 1))) { bad++; print "defect " NR " " l }
     }
   }
   /[^[:space:]]/ { ln[++nl] = $0 }
   END { printf "calls=%d bad=%d argl=%d\n", calls, bad, argl }'
-enrol_scan() { /usr/bin/awk -v suite="$1" -v list="${3:-}" "$ENROL_AWK" "$2"; }
+enrol_scan() { /usr/bin/awk -v suite="$1" -v list="${3:-}" -v fn="${4:-}" "$ENROL_AWK" "$2"; }
 for s in $ENROLLED; do
   f="${HERE}/${s}"
   if [ ! -r "$f" ]; then fail "TAS-ENROL ${s}: not readable beside this suite"; continue; fi
@@ -748,7 +959,32 @@ for s in $ENROLLED; do
     *" bad=0 "*) if [ "${calls:-0}" -gt 0 ]; then pass "TAS-ENROL ${s}: ${summary}"; else fail "TAS-ENROL ${s}: no enrolled arm (${summary})"; fi ;;
     *) fail "TAS-ENROL ${s}: $(/usr/bin/printf '%s' "$res" | /usr/bin/tr '\n' ';')" ;;
   esac
+  want=0
+  case " ${PONLY_CALLS} " in *" ${s}="*) want="${PONLY_CALLS#*"${s}="}"; want="${want%% *}" ;; esac
+  res="$(enrol_scan "$s" "$f" "" tas_phase_only)"
+  check "TAS-ENROL-PONLY ${s}: its phase-only guards, each shaped and placed as an enrolled guard is" \
+    "$(/usr/bin/printf '%s' "$res" | /usr/bin/tr '\n' ';')" "calls=${want} bad=0 argl=0"
+  if [ "$want" -gt 0 ]; then
+    check "TAS-ENROL-PONLY-FALLBACK ${s}: carries the phase-only guard's fallback once, so it runs every phase-only arm when the selection cannot load" \
+      "$(/usr/bin/grep -cxF "$PONLY_LINE" "$f")" "1"
+  fi
+  res="$(/usr/bin/awk "$REPORT_AWK" "$f")"
+  case "$res" in
+    *" bad=0") pass "TAS-ENROL-REPORT ${s}: each report names begun families (${res##*$'\n'})" ;;
+    *) fail "TAS-ENROL-REPORT ${s}: $(/usr/bin/printf '%s' "$res" | /usr/bin/tr '\n' ';')" ;;
+  esac
 done
+/bin/cat > "${W}/report-bad.test.sh" <<'REPORTBAD'
+tas_family_begin AB
+tas_family_end
+tas_timing_deferred AC || echo "MEASURED: misspelled"
+tas_timing_deferred || echo "MEASURED: unnamed"
+tas_timing_deferred AB || echo "MEASURED: named"
+tas_timing_deferred AB \
+  AD || echo "MEASURED: continued"
+REPORTBAD
+check "TAS-ENROL-REPORT-CTL: the report scan reads a misspelled family, a report that names none, and a name on a continuation line (control)" \
+  "$(/usr/bin/awk "$REPORT_AWK" "${W}/report-bad.test.sh" | /usr/bin/tr '\n' ';')" "unknown 3 AC;unnamed 4;unknown 6 AD;reports=4 bad=3;"
 # The scan's control: a constructed suite with one misplaced guard of each kind, and one guard
 # naming a defect row, reads every one of them; its well-placed twin reads none.
 /usr/bin/printf '%s\n' 'x.test.sh | TA-DEF: | defect | -' > "${W}/enrol-defects"
@@ -789,6 +1025,8 @@ if [ "${TAS_SUITE_INNER:-}" != 1 ]; then
   iso_rc=$?
   check "TAS-ISOLATION: the suite under a live skip-mode tally writes no tally row" \
     "$(/usr/bin/awk 'END { print NR }' "${W}/iso-tally")" "0"
+  iso_po=absent; if [ -e "${W}/iso-tally.phase-only" ]; then iso_po=present; fi
+  check "TAS-ISOLATION-PHASE-ONLY: and no phase-only row beside it" "$iso_po" "absent"
   check "TAS-ISOLATION-STREAM: and prints no skip line into the live stream" \
     "$(/usr/bin/printf '%s\n' "$iso_out" | /usr/bin/grep -c '^timing-arm skip: ')" "0"
   check "TAS-ISOLATION-GREEN: and passes there" \

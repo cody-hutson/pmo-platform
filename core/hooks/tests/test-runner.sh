@@ -9,7 +9,9 @@
 # TWO SHAPES OF RUN. The serial run is the run before lanes existed: each suite once, in the
 # glob order of this directory, timing arms and all. The lanes run splits that work in two
 # (the phase seam, timing-arm-selection.sh):
-#   phase 1  the suites in parallel lanes, every timing arm deferred. Each lane has its own
+#   phase 1  the suites in parallel lanes, every timing arm deferred, the phase-only arms
+#            (a one-sided watchdog or bound the selection does not enroll) included under
+#            either verdict. Each lane has its own
 #            materialized layout (one setup-ci-layout.sh run per lane), its own TMPDIR, its own
 #            config root and its own timing-arm tally, so no two lanes share a sandbox, a temp
 #            path or a tally. Lanes are balanced by the weight table below, longest first.
@@ -32,10 +34,12 @@
 #   ASSERTIONS: <suite> phase1=<a> + phase2=<b> = <T>  PASS: <P>  FAIL: <F>   (lanes)
 #   ASSERTIONS: <suite> serial=<T> = <T>  PASS: <P>  FAIL: <F>                 (serial)
 # whose `= <T>` is the suite's total either way, so a lanes run and a serial run of the same tree
-# can be compared suite by suite. A lanes run also checks each suite that deferred an arm: the
-# labels phase 1 deferred must be the labels phase 2 evaluated, and every PASS or FAIL line of
-# phase 2 must belong to one of them; a mismatch is an `ERROR: timing-arm-selection (runner)`
-# line and fails the run.
+# can be compared suite by suite. A lanes run also checks each suite that deferred an arm,
+# enrolled or phase-only: the labels phase 1 deferred must be the labels phase 2 evaluated,
+# every PASS or FAIL line of phase 2 must belong to one of them, each of them must print exactly
+# one, and phase 2's PASS and FAIL lines must number its summary's count; a mismatch is an
+# `ERROR: timing-arm-selection (runner)` line and fails the run. A TERM or INT to a lanes run
+# stops every running suite and waits for it before the run's work directory is removed.
 
 set -u
 
@@ -94,12 +98,17 @@ echo "========================================"
 TAS_TALLY="$(mktemp 2>/dev/null || echo "")"
 LANE_WORK=""
 LANE_PIDS=()
+TAIL_PID=""
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 runner_cleanup() {
   local p
   [ -n "${MASTER_CFG_ROOT:-}" ] && /bin/rm -rf "$MASTER_CFG_ROOT"
   [ -n "${TAS_TALLY:-}" ] && /bin/rm -f "$TAS_TALLY"
-  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"}; do kill "$p" 2>/dev/null; done
+  # A lane still running is stopped and waited for before the work directory goes: on TERM a lane
+  # stops its own running suite and waits for it (lane_run), so no suite outlives the run or runs
+  # on in a TMPDIR removed under it. A phase-2 suite still running is stopped the same way.
+  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"} ${TAIL_PID:+"$TAIL_PID"}; do kill -TERM "$p" 2>/dev/null; done
+  for p in ${LANE_PIDS[@]+"${LANE_PIDS[@]}"} ${TAIL_PID:+"$TAIL_PID"}; do wait "$p" 2>/dev/null; done
   [ -n "${LANE_WORK:-}" ] && /bin/rm -rf "$LANE_WORK"
   return 0
 }
@@ -239,7 +248,7 @@ forward() {
 # ── The serial run ──
 run_serial() {
   local test_file output rc tas_from tas_n_eval tas_n_skip tas_n_excl tas_k summary pass fail t0 secs
-  for test_file in "${SUITES[@]}"; do
+  for test_file in ${SUITES[@]+"${SUITES[@]}"}; do
     echo ""
     echo "----- running: $test_file -----"
     tas_from=0
@@ -291,14 +300,14 @@ lanes_setup() {
     d="${LANE_WORK}/L${k}"
     /bin/mkdir -p "${d}/t" "${d}/c" || { LANE_WHY="lane ${k}: no directories"; return 1; }
     printf '[security_hooks]\nmaster_enabled = true\n' > "${d}/c/platform-config.toml"
-    : > "${d}/tally"
+    : > "${d}/tally"; : > "${d}/tally.phase-only"
     LANE_TESTS[k]="$(/bin/bash "$LANE_BUILDER" --repo-root "$LANE_SRC_ROOT" --sandbox "${d}/s" 2>"${d}/build.log")" \
       || { LANE_WHY="lane ${k}: the layout build failed: $(/usr/bin/tail -1 "${d}/build.log" 2>/dev/null)"; return 1; }
     [ -n "${LANE_TESTS[k]}" ] && [ -r "${LANE_TESTS[k]}/test-runner.sh" ] \
       || { LANE_WHY="lane ${k}: the layout build printed no tests directory"; return 1; }
   done
   /bin/mkdir -p "${LANE_WORK}/tail" || { LANE_WHY="no tail directory"; return 1; }
-  : > "${LANE_WORK}/tail/tally"
+  : > "${LANE_WORK}/tail/tally"; : > "${LANE_WORK}/tail/tally.phase-only"
   LANE_LAYOUT_SECS=$(( SECONDS - t0 ))
   return 0
 }
@@ -322,17 +331,25 @@ lanes_assign() {
 }
 
 # lane_run <k> — phase 1 of lane <k>: its suites in the serial order, in its own layout, each
-# with every timing arm deferred. Writes <suite>.out and <suite>.rc ("<exit> <seconds>").
+# with every timing arm deferred. Writes <suite>.out and <suite>.rc ("<exit> <seconds>"). Each
+# suite runs in the background and the lane waits for it, so a TERM from the runner reaches the
+# lane at once (bash holds a trap until a foreground child exits): the lane then stops its
+# running suite, waits for it, and exits, before the runner removes the lane's TMPDIR.
 lane_run() {
   local k="$1" d="${LANE_WORK}/L${1}" i s t0 rc
+  LANE_CHILD=""
+  trap 'if [ -n "$LANE_CHILD" ]; then kill -TERM "$LANE_CHILD" 2>/dev/null; wait "$LANE_CHILD" 2>/dev/null; fi; exit 143' TERM INT
   export TMPDIR="${d}/t" PMO_PLATFORM_CONFIG_ROOT="${d}/c" PMO_HOOK_TIMING_TALLY="${d}/tally" PMO_HOOK_PHASE=correctness
   cd "${LANE_TESTS[k]}" || exit 1
   for (( i = 0; i < ${#SUITES[@]}; i++ )); do
     [ "${SUITE_LANE[i]}" = "$k" ] || continue
     s="${SUITES[i]}"
     t0="$SECONDS"
-    /bin/bash "$s" > "${d}/${s}.out" 2>&1
+    /bin/bash "$s" > "${d}/${s}.out" 2>&1 &
+    LANE_CHILD=$!
+    wait "$LANE_CHILD"
     rc=$?
+    LANE_CHILD=""
     /usr/bin/printf '%s %s\n' "$rc" "$(( SECONDS - t0 ))" > "${d}/${s}.rc"
   done
   /usr/bin/printf '%s\n' "$(( SECONDS - LANE_T0 ))" > "${d}/lane.secs"
@@ -341,14 +358,17 @@ lane_run() {
 # lanes_report_suite <i> — one suite's block in the serial order, both phases combined.
 lanes_report_suite() {
   local i="$1" s="${SUITES[$1]}" k="${SUITE_LANE[$1]}" d o1 o2="" rc1=1 secs1=0 rc2=0 secs2=0 ran2=0
-  local s1 s2="" p1 f1 p2=0 f2=0 e1 k1 x1 e2 k2 x2 l1 l2 deferred live leaks first seam_ok=1
+  local s1 s2="" p1 f1 p2=0 f2=0 e1 k1 x1 e2 k2 x2 l1 l2 deferred live leaks verdicts graded first seam_ok=1
   d="${LANE_WORK}/L${k}"
   o1="$(/bin/cat "${d}/${s}.out" 2>/dev/null)"
   [ -r "${d}/${s}.rc" ] && read -r rc1 secs1 < "${d}/${s}.rc"
+  # An exit status that is not a number (an empty or damaged .rc) is a failure, never a pass.
+  case "$rc1" in ''|*[!0-9]*) rc1=1 ;; esac
   if [ -r "${LANE_WORK}/tail/${s}.rc" ]; then
     ran2=1
     o2="$(/bin/cat "${LANE_WORK}/tail/${s}.out" 2>/dev/null)"
     read -r rc2 secs2 < "${LANE_WORK}/tail/${s}.rc"
+    case "$rc2" in ''|*[!0-9]*) rc2=1 ;; esac
   fi
   echo ""
   echo "----- running: $s -----"
@@ -386,12 +406,18 @@ lanes_report_suite() {
   /usr/bin/printf 'ASSERTIONS: %s phase1=%s + phase2=%s = %s  PASS: %s  FAIL: %s\n' \
     "$s" "$((p1 + f1))" "$((p2 + f2))" "$((p1 + f1 + p2 + f2))" "$((p1 + p2))" "$((f1 + f2))"
 
-  # The seam's two checks, on a suite that deferred an arm or ran in the tail.
-  deferred="$(timing_arm_labels "${d}/tally" "$s" deferred)"
-  live="$(timing_arm_labels "${LANE_WORK}/tail/tally" "$s" run excluded)"
+  # The seam's checks, on a suite that deferred an arm or ran in the tail. Its phase-only arms
+  # (timing-arm-selection.sh, PHASE-ONLY ARMS) count beside its enrolled ones, from each tally's
+  # sibling: phase 2 must run what phase 1 left it, whichever guard left it.
+  deferred="$( { timing_arm_labels "${d}/tally" "$s" deferred
+    timing_arm_labels "${d}/tally.phase-only" "$s" deferred; } | LC_ALL=C /usr/bin/sort)"
+  live="$( { timing_arm_labels "${LANE_WORK}/tail/tally" "$s" run excluded
+    timing_arm_labels "${LANE_WORK}/tail/tally.phase-only" "$s" run; } | LC_ALL=C /usr/bin/sort)"
   if [ -n "$deferred" ] || [ "$ran2" = 1 ]; then
     if [ "$deferred" != "$live" ]; then
-      first="$(/usr/bin/diff <(/usr/bin/printf '%s\n' "$deferred") <(/usr/bin/printf '%s\n' "$live") 2>/dev/null | /usr/bin/grep -E '^[<>]' | /usr/bin/tr '\n' ' ')"
+      # An empty side is no lines, not one empty line, so the first difference names a label.
+      first="$(/usr/bin/diff <([ -z "$deferred" ] || /usr/bin/printf '%s\n' "$deferred") <([ -z "$live" ] || /usr/bin/printf '%s\n' "$live") 2>/dev/null \
+        | /usr/bin/grep -E '^[<>]' | /usr/bin/tr '\n' ' ')"
       /usr/bin/printf 'ERROR: timing-arm-selection (runner): %s deferred %s arm(s) in phase 1 but evaluated %s in phase 2: %s\n' \
         "$s" "$(/usr/bin/printf '%s' "$deferred" | /usr/bin/grep -c .)" "$(/usr/bin/printf '%s' "$live" | /usr/bin/grep -c .)" "${first% }"
       seam_ok=0
@@ -404,6 +430,20 @@ lanes_report_suite() {
         "$s" "$(/usr/bin/printf '%s\n' "$leaks" | /usr/bin/grep -c .)" "${leaks%%$'\n'*}"
       seam_ok=0
     fi
+    # One verdict per evaluated arm, and every counted assertion a line: an arm that graded
+    # silently, or twice, is caught here, not only when it cancels against a leak in the total.
+    verdicts="$(timing_arm_verdicts "${LANE_WORK}/tail/${s}.labels" "${LANE_WORK}/tail/${s}.graded")"
+    if [ -n "$verdicts" ]; then
+      /usr/bin/printf 'ERROR: timing-arm-selection (runner): %s printed other than one verdict line for %s arm(s) it evaluated in phase 2, first: %s\n' \
+        "$s" "$(/usr/bin/printf '%s\n' "$verdicts" | /usr/bin/grep -c .)" "${verdicts%%$'\n'*}"
+      seam_ok=0
+    fi
+    graded="$(/usr/bin/awk '/^(PASS|FAIL):/ { n++ } END { print n + 0 }' "${LANE_WORK}/tail/${s}.graded")"
+    if [ "$ran2" = 1 ] && [ "$graded" != "$((p2 + f2))" ]; then
+      /usr/bin/printf 'ERROR: timing-arm-selection (runner): %s counted %s assertion(s) in phase 2 but printed %s PASS or FAIL line(s)\n' \
+        "$s" "$((p2 + f2))" "$graded"
+      seam_ok=0
+    fi
   fi
   if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ] || [ "$((f1 + f2))" -gt 0 ]; then
     FAILED_FILES+=("$s")
@@ -412,7 +452,11 @@ lanes_report_suite() {
 }
 
 run_lanes() {
-  local i k s t0 t1 n d deferred rc secs
+  local i k s t0 t1 n d deferred only rc secs
+  # A TERM or INT to the runner ends it through the EXIT trap, which stops the lanes and any
+  # phase-2 suite and waits for them before removing their work (runner_cleanup).
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
   lanes_assign
   # Phase 1: the lanes, in parallel.
   t0="$SECONDS"
@@ -423,14 +467,22 @@ run_lanes() {
     ( lane_run "$k" ) &
     LANE_PIDS+=("$!")
   done
-  for (( k = 1; k <= LANES; k++ )); do wait "${LANE_PIDS[k - 1]}" 2>/dev/null; done
+  for (( k = 1; k <= LANES; k++ )); do
+    wait "${LANE_PIDS[k - 1]}"
+    rc=$?
+    # A lane's own exit status is its own: each suite's is in its .rc. A lane that did not end
+    # cleanly is said here, not dropped.
+    [ "$rc" = 0 ] || /usr/bin/printf 'phase 1: lane %s exited %s\n' "$k" "$rc"
+  done
   LANE_PIDS=()
   for (( i = 0; i < ${#SUITES[@]}; i++ )); do
     s="${SUITES[i]}"; d="${LANE_WORK}/L${SUITE_LANE[i]}"
     if [ -r "${d}/${s}.rc" ]; then
       read -r rc secs < "${d}/${s}.rc"
-      /usr/bin/printf 'phase 1: %s lane=%s %ss exit=%s deferred=%s\n' "$s" "${SUITE_LANE[i]}" "$secs" "$rc" \
-        "$(timing_arm_labels "${d}/tally" "$s" deferred | /usr/bin/grep -c .)"
+      only="$(timing_arm_labels "${d}/tally.phase-only" "$s" deferred | /usr/bin/grep -c .)"
+      if [ "${only:-0}" -gt 0 ]; then only=" phase-only=${only}"; else only=""; fi
+      /usr/bin/printf 'phase 1: %s lane=%s %ss exit=%s deferred=%s%s\n' "$s" "${SUITE_LANE[i]}" "$secs" "$rc" \
+        "$(timing_arm_labels "${d}/tally" "$s" deferred | /usr/bin/grep -c .)" "$only"
     else
       /usr/bin/printf 'phase 1: %s lane=%s did not finish\n' "$s" "${SUITE_LANE[i]}"
     fi
@@ -446,15 +498,24 @@ run_lanes() {
   for (( i = 0; i < ${#SUITES[@]}; i++ )); do
     s="${SUITES[i]}"; d="${LANE_WORK}/L${SUITE_LANE[i]}"
     deferred="$(timing_arm_labels "${d}/tally" "$s" deferred | /usr/bin/grep -c .)"
-    [ "${deferred:-0}" -gt 0 ] || continue
+    only="$(timing_arm_labels "${d}/tally.phase-only" "$s" deferred | /usr/bin/grep -c .)"
+    [ "${deferred:-0}" -gt 0 ] || [ "${only:-0}" -gt 0 ] || continue
     n=$((n + 1))
-    /usr/bin/printf 'phase 2: %s runs its %s deferred timing arm(s)\n' "$s" "$deferred"
+    if [ "${only:-0}" -gt 0 ]; then
+      /usr/bin/printf 'phase 2: %s runs its %s deferred timing arm(s) and %s phase-only arm(s)\n' "$s" "$deferred" "$only"
+    else
+      /usr/bin/printf 'phase 2: %s runs its %s deferred timing arm(s)\n' "$s" "$deferred"
+    fi
     t1="$SECONDS"
     # The tail runs alone, so it keeps the serial run's environment: no lane TMPDIR, the run's
-    # own config root; only the phase and a tally of its own differ.
+    # own config root; only the phase and a tally of its own differ. It runs in the background
+    # and is waited for, as a lane's suite is, so a TERM to the runner is not held behind it.
     PMO_HOOK_PHASE=timing PMO_HOOK_TIMING_TALLY="${LANE_WORK}/tail/tally" \
-      /bin/bash "$s" > "${LANE_WORK}/tail/${s}.out" 2>&1
+      /bin/bash "$s" > "${LANE_WORK}/tail/${s}.out" 2>&1 &
+    TAIL_PID=$!
+    wait "$TAIL_PID"
     rc=$?
+    TAIL_PID=""
     /usr/bin/printf '%s %s\n' "$rc" "$(( SECONDS - t1 ))" > "${LANE_WORK}/tail/${s}.rc"
   done
   /usr/bin/printf 'ELAPSED: phase=2 %ss suites=%s\n' "$(( SECONDS - t0 ))" "$n"

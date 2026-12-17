@@ -2099,7 +2099,10 @@ else
 fi
 fi  # ONE
 if [ -z "$CPV_BASE" ]; then
-  /usr/bin/printf 'FAIL: AC-CPV the arms could not create a sandbox, so they did not run\n'; FAIL=$((FAIL + 1))
+  # Counted in one phase only: in the timing tail the missing sandbox shows as arms it did not evaluate.
+  if ! tas_correctness_off; then
+    /usr/bin/printf 'FAIL: AC-CPV the arms could not create a sandbox, so they did not run\n'; FAIL=$((FAIL + 1))
+  fi
 else
   /bin/mkdir -p "${CPV_BASE}/one/lib" "${CPV_BASE}/two/lib" "${CPV_BASE}/ctl/lib"
   for cpv_d in one two ctl; do
@@ -2304,7 +2307,7 @@ print("-1 -1" if None in h or None in c else "%.6f %.6f" % (min(h), min(c)))'
   }
   tas_arm_cpv_ctl
   tas_family_end
-  tas_timing_deferred || /usr/bin/printf 'MEASURED: AC-CPV-R: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpv_say "$cpv_m_arm")" "$(cpv_say "$cpv_m_ctl")"
+  tas_timing_deferred AC-CPV-R || /usr/bin/printf 'MEASURED: AC-CPV-R: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpv_say "$cpv_m_arm")" "$(cpv_say "$cpv_m_ctl")"
   case "${CPV_BASE##*/}" in rmt-cpv.*) /bin/rm -rf "$CPV_BASE" ;; esac
 fi
 

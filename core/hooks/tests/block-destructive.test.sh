@@ -13,6 +13,7 @@ set -u
 # The phase seam: in the runner's timing tail tas_correctness_off holds and the correctness work
 # below is left out, since phase 1 graded it; the timed families and their setup run as always.
 type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
+type tas_phase_only >/dev/null 2>&1 || tas_phase_only() { return 1; }
 
 HOOK="$(cd "$(dirname "$0")/.." && pwd -P)/block-destructive.sh"
 if [ ! -x "$HOOK" ]; then
@@ -13326,7 +13327,7 @@ ce_shape() {
   esac > "$3"
 }
 
-if ! tas_correctness_off; then  # CEIL-VALUE to CEIL-LIN-EQ: correctness work
+if ! tas_correctness_off; then  # CEIL-VALUE to CEIL-AT-CAP-time-refuse: correctness work
 # CEIL-VALUE — the three constants, each one exact readonly line, and their margins.
 ce_why=""
 ce_sec="$(/usr/bin/sed -n 's/^readonly SCRIPT_CEIL_SECONDS=\([0-9][0-9]*\)$/\1/p' "$HOOK")"
@@ -13559,32 +13560,58 @@ ce_report "CEIL-AT-CAP-time-warn: past the deadline a command whose only finding
 ce_timed block-destructive-t0.sh en_US.UTF-8 "${CE_ROOT}/refuse.cmd" "$CEIL_LIMIT"
 ce_why=""; [ "$CE_EXIT" = 2 ] || ce_why=" exit=${CE_EXIT}"
 ce_report "CEIL-AT-CAP-time-refuse: past the deadline an unlisted execution is still refused" "$ce_why"
+fi  # CEIL-VALUE to CEIL-AT-CAP-time-refuse
+
+# The gate arms below are phase-only arms (tas_phase_only): each must be decided inside CEIL_LIMIT, a
+# one-sided bound, so the runner's timing tail reads them uncontended under either verdict and no
+# contended lane does. They are not enrolled, and none writes a verdict row. Their inputs and copies are
+# built in every phase. ce_measured prints each one's reading, so a run shows its margin.
+ce_measured() { # <label> — the last ce_timed run's reading, against CEIL_LIMIT
+  /usr/bin/printf 'MEASURED: %s: reading %s of the budget (exit %s)\n' "$1" "$(lin_ratio "$CE_DS" "$CEIL_LIMIT")" "$CE_EXIT"
+}
 ce_fill 65537 '' 'echo the quick brown fox jumps over $one lazy dog'$'\n' 'gh api repos/o/r' > "${CE_ROOT}/over.cmd"
 ce_fill 65536 '' 'echo the quick brown fox jumps over $one lazy dog'$'\n' 'gh api repos/o/r' > "${CE_ROOT}/edge.cmd"
 ce_fill 65537 '' 'echo the quick brown fox jumps over $one lazy dog'$'\n' "bash ${CE_NA}" > "${CE_ROOT}/late.cmd"
-for ce_loc in en_US.UTF-8 C; do
+tas_family_begin CEIL-AT-CAP
+tas_arm_ceil_chars() {
+  if tas_phase_only "CEIL-AT-CAP-chars [${ce_loc}]"; then return 0; fi
   ce_timed block-destructive.sh "$ce_loc" "${CE_ROOT}/over.cmd" "$CEIL_LIMIT"
+  ce_measured "CEIL-AT-CAP-chars [${ce_loc}]"
   ce_why=""
   [ "$CE_DS" != -1 ] || ce_why="${ce_why} stopped"
   [ "$CE_EXIT" = 2 ] || ce_why="${ce_why} exit=${CE_EXIT}"
   [ "$(ce_ceiling)" = chars ] || ce_why="${ce_why} features.ceiling=$(ce_ceiling)"
   ce_report "CEIL-AT-CAP-chars [${ce_loc}]: one character over the gate an inert allowed command is refused, cause chars, at ratio $(lin_ratio "$CE_DS" "$CEIL_LIMIT") of the budget" "$ce_why"
+}
+tas_arm_ceil_edge() {
+  if tas_phase_only "CEIL-AT-CAP-chars-edge [${ce_loc}]"; then return 0; fi
   ce_timed block-destructive.sh "$ce_loc" "${CE_ROOT}/edge.cmd" "$CEIL_LIMIT"
+  ce_measured "CEIL-AT-CAP-chars-edge [${ce_loc}]"
   ce_why=""
   [ "$CE_DS" != -1 ] || ce_why="${ce_why} stopped"
   [ "$CE_EXIT" = 0 ] || ce_why="${ce_why} exit=${CE_EXIT}"
   ce_report "CEIL-AT-CAP-chars-edge [${ce_loc}]: a linear inert command of exactly the gate is allowed inside the budget, at ratio $(lin_ratio "$CE_DS" "$CEIL_LIMIT")" "$ce_why"
+}
+tas_arm_ceil_late() {
+  if tas_phase_only "CEIL-AT-CAP-chars-late [${ce_loc}]"; then return 0; fi
   ce_timed block-destructive.sh "$ce_loc" "${CE_ROOT}/late.cmd" "$CEIL_LIMIT"
+  ce_measured "CEIL-AT-CAP-chars-late [${ce_loc}]"
   ce_why=""
   [ "$CE_EXIT" != 0 ] || ce_why="${ce_why} allowed"
   [ "$CE_DS" != -1 ] || ce_why="${ce_why} stopped"
   [ "$CE_EXIT" = 2 ] || [ "$CE_DS" = -1 ] || ce_why="${ce_why} exit=${CE_EXIT}"
   ce_report "CEIL-AT-CAP-chars-late [${ce_loc}]: just over the gate, its only refusal an unlisted execution at the end, the command is refused" "$ce_why"
+}
+for ce_loc in en_US.UTF-8 C; do
+  tas_arm_ceil_chars
+  tas_arm_ceil_edge
+  tas_arm_ceil_late
 done
 # The gate stands after the command's extraction and ahead of the first pass that reads the whole
 # extracted command (Stage 7 F-02, operator option A): the command-position pass runs only on a command
 # the gate admits. Structural, and timed at four times the gate in both locales, where the refusal must
 # come inside the watchdog with cause chars; CEIL-GATE-EARLY-rule below pins it by behaviour.
+if ! tas_correctness_off; then  # CEIL-GATE-ORDER: correctness work
 ce_why=""
 ce_ge="$(/usr/bin/grep -m 1 -n '# M-CEIL-GATE-EARLY$' "$HOOK" | /usr/bin/cut -d: -f1)"
 ce_cp="$(/usr/bin/grep -m 1 -n '^    COMMAND_CMDPOS="\$(' "$HOOK" | /usr/bin/cut -d: -f1)"
@@ -13592,9 +13619,12 @@ ce_cp="$(/usr/bin/grep -m 1 -n '^    COMMAND_CMDPOS="\$(' "$HOOK" | /usr/bin/cut
 [ -n "$ce_cp" ] || ce_why="${ce_why} no-command-position-pass-line"
 if [ -n "$ce_ge" ] && [ -n "$ce_cp" ] && [ "$ce_ge" -ge "$ce_cp" ]; then ce_why="${ce_why} the-gate-follows-the-pass"; fi
 ce_report "CEIL-GATE-ORDER: the length gate stands ahead of the command-position pass" "$ce_why"
+fi  # CEIL-GATE-ORDER
 ce_fill 262144 '' 'echo the quick brown fox jumps over $one lazy dog'$'\n' 'gh api repos/o/r' > "${CE_ROOT}/far.cmd"
 for ce_loc in en_US.UTF-8 C; do
+  if tas_phase_only "CEIL-AT-CAP-chars-far [${ce_loc}]"; then continue; fi
   ce_timed block-destructive.sh "$ce_loc" "${CE_ROOT}/far.cmd" "$CEIL_LIMIT"
+  ce_measured "CEIL-AT-CAP-chars-far [${ce_loc}]"
   ce_why=""
   [ "$CE_DS" != -1 ] || ce_why="${ce_why} stopped"
   [ "$CE_EXIT" = 2 ] || ce_why="${ce_why} exit=${CE_EXIT}"
@@ -13609,24 +13639,37 @@ done
 /usr/bin/sed '/# M-CEIL-GATE-EARLY$/s/-gt "\$SCRIPT_CEIL_CHARS"/-lt 0/' "$HOOK" > "${CE_HOOKS}/block-destructive-gatenull.sh"
 /bin/chmod +x "${CE_HOOKS}/block-destructive-gatenull.sh"
 ce_fill 65537 '' 'echo the quick brown fox jumps over $one lazy dog'$'\n' 'git push --force origin main' > "${CE_ROOT}/early.cmd"
+tas_arm_gate_early() {
+  if tas_phase_only "CEIL-GATE-EARLY-rule"; then return 0; fi
 ce_why=""
 ce_timed block-destructive.sh en_US.UTF-8 "${CE_ROOT}/early.cmd" "$CEIL_LIMIT"
+ce_measured "CEIL-GATE-EARLY-rule"
 [ "$CE_DS" != -1 ] || ce_why="${ce_why} stopped"
 [ "$CE_EXIT" = 2 ] || ce_why="${ce_why} exit=${CE_EXIT}"
 ce_rule=""; if [ -n "$CE_REC" ]; then ce_rule="$(/usr/bin/jq -r '.rule // ""' <<<"$CE_REC" 2>/dev/null)"; fi
 [ "$ce_rule" = BLOCK-DESTRUCTIVE-022 ] || ce_why="${ce_why} rule=${ce_rule:-none}"
 [ "$(ce_ceiling)" = chars ] || ce_why="${ce_why} features.ceiling=$(ce_ceiling)"
 ce_report "CEIL-GATE-EARLY-rule: one character over the gate, a command another rule would refuse is refused under BLOCK-DESTRUCTIVE-022, cause chars" "$ce_why"
+}
+tas_arm_gate_early
+tas_arm_gate_early_pair() {
+  if tas_phase_only "CEIL-GATE-EARLY-rule-pair"; then return 0; fi
 ce_why=""
 ce_live block-destructive-gatenull.sh 2 || ce_why="${ce_why} the-gatenull-copy-edit-did-not-apply"
 [ "$(/usr/bin/grep -c '# M-CEIL-GATE-EARLY$' "${CE_HOOKS}/block-destructive-gatenull.sh")" = 1 ] || ce_why="${ce_why} the-copy-lost-the-marker-line"
 ce_timed block-destructive-gatenull.sh en_US.UTF-8 "${CE_ROOT}/early.cmd" "$CEIL_LIMIT"
+ce_measured "CEIL-GATE-EARLY-rule-pair"
 [ "$CE_DS" != -1 ] || ce_why="${ce_why} stopped"
 [ "$CE_EXIT" = 2 ] || ce_why="${ce_why} exit=${CE_EXIT}"
 ce_rule=""; if [ -n "$CE_REC" ]; then ce_rule="$(/usr/bin/jq -r '.rule // ""' <<<"$CE_REC" 2>/dev/null)"; fi
 [ "$ce_rule" = BLOCK-DESTRUCTIVE-001 ] || ce_why="${ce_why} rule=${ce_rule:-none}(wanted-BLOCK-DESTRUCTIVE-001)"
 [ -z "$(ce_ceiling)" ] || ce_why="${ce_why} features.ceiling=$(ce_ceiling)(wanted-none)"
 ce_report "CEIL-GATE-EARLY-rule-pair: on a copy that keeps the gate's marker line and neutralises its test, the same command is refused by the other rule, so the arm above fails there" "$ce_why"
+}
+tas_arm_gate_early_pair
+tas_family_end
+
+if ! tas_correctness_off; then  # CEIL-SHAPE to CEIL-LIN-EQ: correctness work
 
 # CEIL-SHAPE — ten pathological classes, each built just under the gate. With the ceiling off a
 # heavy class outlasts CEIL_CTL (its -ctl limb); with the deadline at 2 s the same class is refused
@@ -13717,7 +13760,7 @@ if [ -z "$ce_why" ]; then
   done
 fi
 ce_report "CEIL-LIN-EQ: the quote-parity pass equals the two substitutions on a dense input in UTF-8 and C, and a near miss differs" "$ce_why"
-fi  # CEIL-VALUE to CEIL-LIN-EQ
+fi  # CEIL-SHAPE to CEIL-LIN-EQ
 /usr/bin/sed 's/^readonly SCRIPT_LINEAR_MIN=256$/readonly SCRIPT_LINEAR_MIN=1000000000/' "$HOOK" > "${CE_HOOKS}/block-destructive-nopass.sh"
 /usr/bin/sed '/# linear: quote parity$/s#/usr/bin/awk#/nonexistent/awk#' "$HOOK" > "${CE_HOOKS}/block-destructive-noawk.sh"
 /bin/chmod +x "${CE_HOOKS}/block-destructive-nopass.sh" "${CE_HOOKS}/block-destructive-noawk.sh"
@@ -13855,7 +13898,7 @@ ce_report "CEIL-CTL-cost-sens: the same measure reads over its bound on a copy w
 }
 tas_arm_ceil_cost_sens
 tas_family_end
-tas_timing_deferred || /usr/bin/printf 'MEASURED: CEIL-CTL-cost: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(ce_say "$ce_m_arm")" "$(ce_say "$ce_m_ctl")"
+tas_timing_deferred CEIL-CTL-cost || /usr/bin/printf 'MEASURED: CEIL-CTL-cost: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(ce_say "$ce_m_arm")" "$(ce_say "$ce_m_ctl")"
 if ! tas_correctness_off; then  # CEIL-CTL-verdict to CEIL-VIEW: correctness work
 ce_mv=0; ce_i=0
 while [ "$ce_i" -lt "$wc_n" ]; do

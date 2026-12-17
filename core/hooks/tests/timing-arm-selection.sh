@@ -71,8 +71,19 @@
 #                   tas_correctness_off returns 0, so each suite's correctness helpers and
 #                   inline correctness arms return before their work: nothing is graded twice
 # So under verdict=skip phase 1 defers only an arm a defect row names, and phase 2 has nothing
-# else to run. A deferred row is never counted as an evaluation: the runner checks that the
-# labels a suite deferred in phase 1 are the labels it evaluated in phase 2.
+# else of the verdict's to run. A deferred row is never counted as an evaluation: the runner
+# checks that the labels a suite deferred in phase 1 are the labels it evaluated in phase 2, that
+# each of those labels printed exactly one PASS or FAIL line there, and that phase 2's PASS and
+# FAIL lines number its summary's count.
+#
+# PHASE-ONLY ARMS. A one-sided timing arm the selection does not enroll — a watchdog or a
+# CPU-time bound that a contended lane could fail although the hook is sound — still belongs in
+# the uncontended tail. Its guard, tas_phase_only, places it without enrolling it: phase 1 skips
+# it, phase 2 runs it under either verdict, and a serial run runs it, so phase 1 plus phase 2 is
+# the serial run under both verdicts. It writes no tally row, so the verdict's counts and its
+# `of N` are unmoved and no defect row is consulted (an arm a defect row names may be phase-only);
+# its rows go to the tally's sibling <tally>.phase-only, which the runner reads beside the tally
+# to send the suite to phase 2 and to check that phase 2 ran what phase 1 left for it.
 #
 # FAMILY TIMES. A suite brackets each timing family with tas_family_begin <family> and
 # tas_family_end, which prints `ELAPSED: <suite> phase=<p> family=<family> <s>s arms=<n>`: the
@@ -187,6 +198,25 @@ _tas_tally() {
   /usr/bin/printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$PMO_HOOK_TIMING_TALLY" 2>/dev/null || true
 }
 
+# _tas_phase_only_row <suite> <label> <deferred|run> — one row per phase-only arm a phase defers or
+# runs, into the tally's sibling <tally>.phase-only, in the tally's format. It is never the tally:
+# a phase-only arm moves no count of the verdict's (PHASE-ONLY ARMS).
+_tas_phase_only_row() {
+  [ -n "${PMO_HOOK_TIMING_TALLY:-}" ] || return 0
+  /usr/bin/printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "${PMO_HOOK_TIMING_TALLY}.phase-only" 2>/dev/null || true
+}
+
+# _tas_family_mark <deferred|evaluated> — notes that the open timing family deferred or evaluated
+# an arm, for tas_timing_deferred. Outside a family it notes nothing.
+_tas_family_mark() {
+  [ -n "${_TAS_FAMILY:-}" ] || return 0
+  if [ "$1" = deferred ]; then
+    _TAS_FAMILIES_DEFERRED="${_TAS_FAMILIES_DEFERRED:-} ${_TAS_FAMILY}"
+  else
+    _TAS_FAMILIES_EVALUATED="${_TAS_FAMILIES_EVALUATED:-} ${_TAS_FAMILY}"
+  fi
+}
+
 # _tas_is_defect <suite> <label> — 0 when a defect row of <suite> names the arm, or when the
 # defect list cannot be read. The checker matches a row when the FAIL text after "FAIL: "
 # starts with the row's arm, and an arm's FAIL text starts "<label>:", so a row matches when
@@ -220,7 +250,7 @@ timing_arm_skip() {
     if _tas_is_defect "$suite" "$label"; then state=excluded; else state=skip; fi
   fi
   case "${PMO_HOOK_PHASE:-}:${state}" in
-    correctness:run|correctness:excluded) _tas_tally "$suite" "$label" deferred; return 0 ;;
+    correctness:run|correctness:excluded) _tas_tally "$suite" "$label" deferred; _tas_family_mark deferred; return 0 ;;
     timing:skip) return 0 ;;
   esac
   if [ "$state" = skip ]; then
@@ -230,6 +260,25 @@ timing_arm_skip() {
     return 0
   fi
   _tas_tally "$suite" "$label" "$state"
+  _tas_family_mark evaluated
+  _TAS_FAMILY_RAN=$(( ${_TAS_FAMILY_RAN:-0} + 1 ))
+  return 1
+}
+
+# tas_phase_only <label> — the guard of a phase-only arm (PHASE-ONLY ARMS), called as
+# timing_arm_skip is, at the top of the arm, with the arm's report label. Returns 0 to skip the
+# arm and 1 to run it. It reads no verdict and writes no tally row; it only places the arm:
+#   correctness  skipped, and a `deferred` row in <tally>.phase-only: phase 2 runs it
+#   timing       run, and a `run` row in <tally>.phase-only, under either verdict
+#   serial       run, as before the seam existed
+# Never call it inside $(...) or a pipeline, for the same reason as timing_arm_skip.
+tas_phase_only() {
+  local label="$1" suite="${0##*/}"
+  case "${PMO_HOOK_PHASE:-}" in
+    correctness) _tas_phase_only_row "$suite" "$label" deferred; _tas_family_mark deferred; return 0 ;;
+    timing) _tas_phase_only_row "$suite" "$label" run ;;
+  esac
+  _tas_family_mark evaluated
   _TAS_FAMILY_RAN=$(( ${_TAS_FAMILY_RAN:-0} + 1 ))
   return 1
 }
@@ -241,11 +290,27 @@ tas_correctness_off() {
   [ "${PMO_HOOK_PHASE:-}" = timing ]
 }
 
-# tas_timing_deferred — 0 in phase 1 (PMO_HOOK_PHASE=correctness), where no timing arm runs, so a
-# suite leaves out the report it prints on its timing arms (a MEASURED line) and phase 2 prints
-# it; 1 otherwise. A suite that cannot source this file defines it to return 1.
+# tas_timing_deferred <family>... — 0 when a suite leaves out here the report it prints on the
+# named timing families' arms (a MEASURED line), so that a lanes run prints it once, as a serial
+# run does, under either verdict; 1 to print it. Each family is named as tas_family_begin named it.
+#   correctness  0 when any named family deferred an arm: phase 2 runs that arm and prints it
+#   timing       0 when no named family evaluated an arm: phase 1 printed it, deferring nothing
+#   serial       1
+# So under verdict=skip, where phase 1 defers no enrolled arm a defect row leaves alone, phase 1
+# prints the report, as the serial run does, and a phase 2 that runs the suite for another arm
+# does not print it again. A suite that cannot source this file defines it to return 1.
 tas_timing_deferred() {
-  [ "${PMO_HOOK_PHASE:-}" = correctness ]
+  local f list hit=1
+  case "${PMO_HOOK_PHASE:-}" in
+    correctness) list="${_TAS_FAMILIES_DEFERRED:-}" ;;
+    timing) list="${_TAS_FAMILIES_EVALUATED:-}" ;;
+    *) return 1 ;;
+  esac
+  for f in "$@"; do
+    case " ${list} " in *" ${f} "*) hit=0 ;; esac
+  done
+  if [ "$PMO_HOOK_PHASE" = correctness ]; then return "$hit"; fi
+  [ "$hit" = 1 ]
 }
 
 # tas_family_begin <family> / tas_family_end — bracket one timing family; the end prints the
@@ -288,6 +353,17 @@ timing_arm_leaks() {
     /^(PASS|FAIL):/ { t = $0; sub(/^(PASS|FAIL):[ ]*/, "", t); ok = 0
       for (l in lab) if (t == l || index(t, l ":") == 1) { ok = 1; break }
       if (!ok) print }' "$1" "$2"
+}
+
+# timing_arm_verdicts <labels file> <suite output file> — each label phase 2 evaluated whose own
+# PASS and FAIL lines (alone, or followed by its colon, as timing_arm_leaks reads them) number
+# other than the times it was evaluated, as "<label>: <lines> line(s)". Prints nothing when every
+# evaluated arm printed exactly one verdict. Exact text, never a pattern: labels carry brackets.
+timing_arm_verdicts() {
+  /usr/bin/awk 'FILENAME == ARGV[1] { if ($0 != "") { if (!($0 in want)) lab[++n] = $0; want[$0]++ }; next }
+    /^(PASS|FAIL):/ { t = $0; sub(/^(PASS|FAIL):[ ]*/, "", t)
+      for (i = 1; i <= n; i++) if (t == lab[i] || index(t, lab[i] ":") == 1) got[i]++ }
+    END { for (i = 1; i <= n; i++) if (got[i] + 0 != want[lab[i]]) printf "%s: %d line(s)\n", lab[i], got[i] + 0 }' "$1" "$2"
 }
 
 # timing_arm_consistency <verdict> <N> <n> <d> <skip lines> — 0 when the counts agree with the

@@ -872,7 +872,7 @@ fi
 }
 tas_arm_cpl_ctl
 tas_family_end
-tas_timing_deferred || /usr/bin/printf 'MEASURED: AC-CP-L: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpl_say "$cpl_m_arm")" "$(cpl_say "$cpl_m_ctl")"
+tas_timing_deferred AC-CP-L || /usr/bin/printf 'MEASURED: AC-CP-L: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpl_say "$cpl_m_arm")" "$(cpl_say "$cpl_m_ctl")"
 /bin/rm -rf "$CPL_BASE"
 
 # --- (5) AGGREGATE ASSERTIONS ---------------------------------------------------------
