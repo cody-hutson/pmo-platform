@@ -31,7 +31,7 @@ CI on this repository runs heavy macOS jobs on every pull request and every push
 
 - **Identical-tree skip.** A push to `main` whose tree a pull-request run already passed skips the heavy suites.
 - **Timing-arm selection.** A pull request that touches no hook-layout input skips the hook suites' timing arms.
-- **Hook-floor partition.** The install-regression runner leaves out the hook suites that `Hook test harness (macOS)` runs in the same workflow run.
+- **Hook-floor partition.** The install-regression runner leaves out the hook suites and relies on `Hook harness phase join` in the same workflow run, which holds the verdict of both macOS hook halves: `Hook test harness (macOS)` (phase 1) and `Hook timing arms (macOS)` (phase 2).
 
 A check that skips work still concludes success. A reader who counts runs, or a merge-time verification that reads them, cannot tell from the conclusion alone what ran. The three designs also disagreed on where a skip may live: one required every skip to be a step condition, which forbids an in-runner skip, and another allowed only a configuration partition inside a runner, which forbids a change-based skip of a unit smaller than a step.
 
@@ -61,9 +61,9 @@ A **selection** is any configuration or logic that leaves a unit of a check's wo
 - A skip of a unit smaller than a step, such as an arm within a suite or a suite set within a runner aggregate, is decided in the runner or suite, and reports per unit under (a).
 - Either form is admissible only when the executor census is unchanged:
   - the step that invokes the runner keeps its invocation written out;
-  - every left-out unit is executed by a named run. For a partition, that is the covering job in the same workflow run. For a backward-proven selection, it is the run that already passed the unit on the same tree. For a forward-deferred selection, it is the next run of the same job that does not select, and the paired scheduled run under (j).
-- A partition inside a runner is admissible only when the census credits every left-out suite to a step of the covering job, both before and after the change.
-- The covering job's own event rules govern what that job executes: the timing-arm selection and the identical-tree skip.
+  - every left-out unit is executed by a named run. For a partition, that is the covering job in the same workflow run, or, where the covering job runs no suite itself, the jobs whose verdict it holds. For a backward-proven selection, it is the run that already passed the unit on the same tree. For a forward-deferred selection, it is the next run of the same job that does not select, and the paired scheduled run under (j).
+- A partition inside a runner is admissible only when the census credits every left-out suite to a step of the covering job, or, where it holds other jobs' verdicts, to a step of every one of those jobs, both before and after the change.
+- The event rules of the covering job, or of the jobs whose verdict it holds, govern what is executed: the timing-arm selection and the identical-tree skip.
 
 **(d) Reliance direction decides the event and re-run rules.** A change-based selection has one of two reliance directions:
 
@@ -97,7 +97,7 @@ A change-based selection never applies on `schedule` or `workflow_dispatch`, so 
 **(i) The input set is derived, never hand-listed.** A change-based selection's input set is computed at run time from the materialized layout's own record of its sources, their parent directories (excluding module roots, which match by exact path), and the fixed engine paths (the workflow, the selection code, the runner). The closure is claimed for the selected units only, and a selected unit that reads a path outside the set is not selected.
 
 **(j) A forward-deferred selection skips only on a proven base, and is paired with an unselected scheduled run.**
-- **Proven base.** Before it skips, the selection reads `main`'s latest completed all-arms run of the same job: a scheduled run, or a push run whose own selection reported `verdict=run`. It skips only when that run concluded `success`. Otherwise it runs every unit, with `reason=base-unproven`, or `reason=base-unreadable` when the answer cannot be read.
+- **Proven base.** Before it skips, the selection reads `main`'s latest completed all-arms run of the same job: a scheduled run, or a push run whose own selection reported `verdict=run`. On macOS that job is `Hook timing arms (macOS)`, and its run counts as `success` only where the same run's `Hook harness phase join` also succeeded, because the join is where the two halves are read as one run. It skips only when that run concluded `success`. Otherwise it runs every unit, with `reason=base-unproven`, or `reason=base-unreadable` when the answer cannot be read.
 - **Token scope.** The base read sits in its own pull-request-only job, which holds `actions: read` and performs no checkout, and passes one output to the consuming job through `needs:`. No step that runs pull-request code is handed the wider token.
 - **The identical-tree identity step is the one read inside the jobs it gates.** It reads those jobs' own checkout, so it cannot move to a job of its own without re-proving the tree it gates. The jobs carry `actions: read` and `pull-requests: read` at job level; their checkouts keep no token (`persist-credentials: false`); and the identity step, which runs on a push to `main` alone, is the only step handed it. The residual is stated: a job-level scope cannot vary by event, so on a pull-request run the job token is wider than `contents: read` although no step is handed it, and on this public repository the two scopes read only what the repository already publishes.
 - **The edge cannot fail open.** The consuming job carries `if: ${{ !cancelled() }}`, so it runs whatever the reader job's result. It treats a missing or empty output as run-all. A job whose needed job failed or was skipped is otherwise itself skipped, and a skipped required check does not block a merge.
@@ -109,7 +109,7 @@ A change-based selection never applies on `schedule` or `workflow_dispatch`, so 
 - A gate, review or merge-time verification that needs a left-out unit's result reads the run that executed it, and records skip lines as skips, never as passes.
 - A partitioned verdict is never evidence for the unit it left out: the install-regression verdict is not hook evidence.
 - A partition line is not a skipped-arm line.
-- The reader is the content clause of merge-time verification in {{ADR:merge-time-verification-without-a-merge-queue}}: on a merge whose tree differs from the tree its pull request tested, no required check run carries a `<kind> selection` annotation with `verdict=skip`, except `hook-floor selection` whose covering job in the same run carries `timing-arm selection verdict=run`.
+- The reader is the content clause of merge-time verification in {{ADR:merge-time-verification-without-a-merge-queue}}: on a merge whose tree differs from the tree its pull request tested, no required check run carries a `<kind> selection` annotation with `verdict=skip`, except `hook-floor selection` whose covering job in the same run carries `timing-arm selection verdict=run`, or holds the verdict of a job that carries it.
 - That clause's runner is Stage 12 Phase B1.2 for a release merge. Between releases it has no runner, and the standing case is the named-gap row the gate-coverage register keeps for it (MF-7 in that record).
 
 **Partition specifics (hook-floor).**
@@ -124,7 +124,7 @@ A change-based selection never applies on `schedule` or `workflow_dispatch`, so 
 **How a reader counts skips.**
 - Read the latest attempt's check runs.
 - List each check run's annotations, and read those whose title ends in ` selection`.
-- `verdict=skip` marks a skip and carries its reliance. Follow the reliance into the relied-on job's own `<kind> selection` annotations: the covering job in the same run for a partition, the named run for a backward-proven skip.
+- `verdict=skip` marks a skip and carries its reliance. Follow the reliance into the relied-on job's own `<kind> selection` annotations: the covering job in the same run for a partition, or, where it runs no suite itself, the jobs whose verdict it holds; the named run for a backward-proven skip.
 - On a check run concluding `success`, the absence of a kind the job evaluates is legitimate only when an enclosing selection in the same check run carries `verdict=skip`. Otherwise it is a contract violation, and the verifier reads it as red.
 - The job log carries one `<kind> skip:` line per left-out unit.
 - A check run's conclusion alone never distinguishes a skip.
@@ -132,7 +132,7 @@ A change-based selection never applies on `schedule` or `workflow_dispatch`, so 
 | Kind | Unit | Reliance direction | Events | Annotation | Reliance named |
 |---|---|---|---|---|---|
 | `identical-tree` | the heavy suite steps of a job | backward-proven | `push`, first attempt only | one per check run, from the identity step; the step conditions consume its outputs | the pull-request run, job and attempt that passed the same tree |
-| `timing-arm` | a timing arm | forward-deferred | `pull_request` (reports `verdict=run` on every other event) | one per check run, from the hook test runner | `main`'s latest completed all-arms run of the same job, the proven base |
+| `timing-arm` | a timing arm | forward-deferred | `pull_request` (reports `verdict=run` on every other event) | one per check run, from the hook test runner | `main`'s latest completed all-arms run of the same job, the proven base; on macOS the timing job's, counted only beside a join that succeeded |
 | `hook-floor` | the hook suite set inside install-regression | partition (not change-based) | every event | one per check run, from the install-regression job | the covering job in the same run |
 
 ## Alternatives Considered
