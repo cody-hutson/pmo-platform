@@ -90,7 +90,7 @@ A job in the skip set reports under {{ADR:ci-change-selection-always-reports}}:
 A weekly scheduled run executes the skip set in full on `main`, push-shaped, as the backstop for MF-8 and MF-9.
 
 **(7) The content clause merge-time verification reads.**
-- On a merge whose tree differs from the tree its pull request tested, no required check run carries a `<kind> selection` annotation with `verdict=skip`, except `hook-floor selection` whose covering job in the same run carries `timing-arm selection verdict=run`.
+- On a merge whose tree differs from the tree its pull request tested, no required check run carries a `<kind> selection` annotation with `verdict=skip`, except `hook-floor selection` whose covering job in the same run carries `timing-arm selection verdict=run`, or holds the verdict of a job that carries it.
 - A `hook-floor skip:` line in the install-regression log is a standing partition, not a skipped arm, and the install-regression verdict is never read as hook evidence.
 - On a check run concluding `success`, the absence of a kind the job evaluates is legitimate only when an enclosing selection in the same check run carries `verdict=skip`; otherwise it is a contract violation and is read as red.
 - Read the latest attempt's check runs.
