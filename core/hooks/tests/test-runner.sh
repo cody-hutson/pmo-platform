@@ -65,7 +65,10 @@
 #   join         reads PMO_HOOK_SPLIT_IN/correctness and PMO_HOOK_SPLIT_IN/timing, checks them first,
 #                failing closed on anything missing, unreadable or disagreeing, then runs this
 #                runner's own report over them: the per-suite blocks, the seam's checks, the
-#                selection's consistency, the end line and the AGGREGATE line. It runs no suite
+#                selection's consistency, the end line and the AGGREGATE line. It runs no suite.
+#                A join that passes under the sanctioned selection skip carries one check-run
+#                notice naming it, with the timing job's end line; under a run verdict, or red,
+#                it carries none
 # Neither half prints an AGGREGATE line: the join is the one home for the totals. Unset, the run is
 # the one-process run above. `--manifest` writes a half's manifest, its job's fields and the half's
 # run record, on every outcome of its job; `--self-test` proves the join's fail-closed cases over
@@ -151,7 +154,7 @@ split_manifest() {
 # green cases, each required to pass, over artifacts it writes itself: the join job runs it first,
 # so a join that cannot tell a bad input from a good one never judges a run.
 join_self_test() {
-  local t ok=0 n=0 c want reason rc out
+  local t ok=0 n=0 c want reason rc out notices got ga
   t="$(mktemp -d 2>/dev/null)" || { /usr/bin/printf 'JOIN-SELFTEST: no scratch directory\n'; return 1; }
   js_half() { # js_half <dir> <half> <job> — a finished half: one suite, one lane, nothing deferred
     /bin/mkdir -p "${1}/${2}"
@@ -195,11 +198,12 @@ join_self_test() {
   # Each case: its name, then what the join must do, then the line its output must carry.
   for c in green deferred-green skip-green both-skipped image-differs \
            missing-artifact empty-artifact unreadable-manifest unfinished upstream-failure sha-mismatch \
-           mixed-tree missing-verdict unsanctioned-skip suite-mismatch no-phase2-result; do
+           mixed-tree missing-verdict unsanctioned-skip suite-mismatch no-phase2-result \
+           notice-skip notice-run notice-red; do
     n=$((n + 1))
     /bin/rm -rf "${t:?}/${c}"; /bin/mkdir -p "${t}/${c}"
     js_half "${t}/${c}" correctness "Hook test harness (macOS)"; js_half "${t}/${c}" timing "Hook timing arms (macOS)"
-    want=red; reason=""
+    want=red; reason=""; notices=""
     case "$c" in
       green) want=green; reason="AGGREGATE: PASS=1  FAIL=0" ;;
       deferred-green) want=green; js_defer "${t}/${c}" run; reason="ASSERTIONS: a.test.sh phase1=1 + phase2=1 = 2  PASS: 2  FAIL: 0" ;;
@@ -221,15 +225,30 @@ join_self_test() {
       suite-mismatch) /usr/bin/printf 'b.test.sh\t0\t\n' > "${t}/${c}/timing/suites.txt"; reason="ERROR: hook harness join: suite list mismatch between halves" ;;
       no-phase2-result) js_defer "${t}/${c}" run; /bin/rm -f "${t}/${c}/timing/tail/a.test.sh.rc" "${t}/${c}/timing/tail/a.test.sh.out"
         reason="ERROR: timing-arm-selection (runner): a.test.sh deferred 1 arm(s) in phase 1 but phase 2 evaluated or skipped 1 (no phase-2 result)" ;;
+      # The join's own notice, under GitHub Actions: one on a passing sanctioned skip, naming the
+      # timing job's end line; none on a run verdict; none on a red join over the same skip.
+      notice-skip) want=green; notices=1; js_defer "${t}/${c}" skip
+        js_set "${t}/${c}/timing/manifest.txt" selection skip; js_set "${t}/${c}/timing/manifest.txt" selection_reason no-hook-input-changed
+        js_set "${t}/${c}/timing/manifest.txt" selection_end "timing-arm selection: verdict=skip reason=no-hook-input-changed skipped=1 of 1 excluded=0 base=none attempt=1"
+        reason="::notice title=hook harness join::the timing job took the sanctioned selection skip (no hook input changed), so its enrolled timing arms did not run; verdict=skip reason=no-hook-input-changed skipped=1 of 1 excluded=0" ;;
+      notice-run) want=green; notices=0; js_defer "${t}/${c}" run; reason="ASSERTIONS: a.test.sh phase1=1 + phase2=1 = 2  PASS: 2  FAIL: 0" ;;
+      notice-red) notices=0; js_defer "${t}/${c}" skip
+        js_set "${t}/${c}/timing/manifest.txt" selection skip; js_set "${t}/${c}/timing/manifest.txt" selection_reason no-hook-input-changed
+        /bin/rm -f "${t}/${c}/timing/tail/a.test.sh.rc" "${t}/${c}/timing/tail/a.test.sh.out"
+        reason="(no phase-2 result)" ;;
     esac
-    out="$(/usr/bin/env -u GITHUB_ACTIONS -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SPLIT_OUT PMO_HOOK_SPLIT=join "PMO_HOOK_SPLIT_IN=${t}/${c}" \
+    ga=(-u GITHUB_ACTIONS); [ -z "$notices" ] || ga=(GITHUB_ACTIONS=true)
+    out="$(/usr/bin/env -u GITHUB_ACTIONS -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SPLIT_OUT "${ga[@]}" PMO_HOOK_SPLIT=join "PMO_HOOK_SPLIT_IN=${t}/${c}" \
       PMO_HOOK_JOIN_CORRECTNESS_RESULT=success "PMO_HOOK_JOIN_TIMING_RESULT=$([ "$c" = upstream-failure ] && echo failure || echo success)" \
       /bin/bash "${TESTS_DIR}/test-runner.sh" 2>&1)"
     rc=$?
-    if { { [ "$want" = green ] && [ "$rc" = 0 ]; } || { [ "$want" = red ] && [ "$rc" != 0 ]; }; } && [[ "$out" == *"$reason"* ]]; then
+    got="$(/usr/bin/printf '%s\n' "$out" | /usr/bin/grep -c '^::notice title=hook harness join::')"
+    if { { [ "$want" = green ] && [ "$rc" = 0 ]; } || { [ "$want" = red ] && [ "$rc" != 0 ]; }; } && [[ "$out" == *"$reason"* ]] \
+       && { [ -z "$notices" ] || [ "$got" = "$notices" ]; }; then
       ok=$((ok + 1)); /usr/bin/printf 'JOIN-SELFTEST %s: %s, as required (%s)\n' "$c" "$want" "$reason"
     else
-      /usr/bin/printf 'JOIN-SELFTEST %s: NOT as required: wanted %s with "%s", the join exited %s\n' "$c" "$want" "$reason" "$rc"
+      /usr/bin/printf 'JOIN-SELFTEST %s: NOT as required: wanted %s with "%s"%s, the join exited %s%s\n' "$c" "$want" "$reason" \
+        "${notices:+ and ${notices} join notice(s)}" "$rc" "${notices:+ with ${got} notice(s)}"
       /usr/bin/printf '%s\n' "$out" | /usr/bin/sed 's/^/  | /'
     fi
   done
@@ -936,9 +955,9 @@ run_lanes() {
 }
 
 # ── A split run's halves (SPLIT RUN above) ──
-# split_record <state> — the half's run record, <out>/run.txt, rewritten whole: provisional when the
-# half starts, final when it has written everything the join reads. A half killed in between leaves
-# it provisional, which the join names.
+# split_record <state> [end line] — the half's run record, <out>/run.txt, rewritten whole: provisional
+# when the half starts, final when it has written everything the join reads. A half killed in between
+# leaves it provisional, which the join names. The timing half's final record carries its end line.
 split_record() {
   local out="$PMO_HOOK_SPLIT_OUT"
   { /usr/bin/printf 'state=%s\n' "$1"
@@ -947,6 +966,7 @@ split_record() {
       /usr/bin/printf 'selection=%s\nselection_reason=%s\nselection_base=%s\nselection_relied=%s\n' \
         "$TAS_VERDICT" "$TAS_REASON" "$TAS_BASE12" "${TAS_RELIED:-none}"
       /usr/bin/printf 'selection_line=%s\n' "$TAS_START"
+      [ -z "${2:-}" ] || /usr/bin/printf 'selection_end=%s\n' "$2"
     fi
   } > "${out}/run.txt.part" && /bin/mv "${out}/run.txt.part" "${out}/run.txt"
 }
@@ -1074,7 +1094,7 @@ split_timing() {
   fi
   tas_end="$(timing_arm_end_line "$TAS_VERDICT" "$TAS_REASON" "$TAS_N" "$TAS_SKIPPED" "$TAS_EXCLUDED")"
   /usr/bin/printf '%s\n' "$tas_end"
-  split_record final
+  split_record final "$tas_end"
   echo "========================================"
   /usr/bin/printf 'hook harness timing: %s suite(s) in phase 2; the totals are the join'"'"'s\n' "$(/usr/bin/grep -c . "${out}/launch.txt")"
   if [ "${#FAILED_FILES[@]}" -gt 0 ]; then
@@ -1096,6 +1116,17 @@ mget() {
   /usr/bin/awk -v k="$2" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "${JOIN_IN}/${1}/manifest.txt" 2>/dev/null
 }
 join_fail() { JOIN_REASONS+=("$1"); }
+# join_skip_notice — on a passing join under GitHub Actions, one check-run notice when the timing job
+# took the sanctioned selection skip, naming it with that job's end line (the join's own when the
+# record carries none). Nothing under a run verdict; the caller does not reach it on a red join.
+join_skip_notice() {
+  local end
+  [ "$SPLIT" = join ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "$TAS_VERDICT" = skip ] \
+    && [ "$TAS_REASON" = no-hook-input-changed ] || return 0
+  end="$(mget timing selection_end)"; [ -n "$end" ] || end="$TAS_END"
+  /usr/bin/printf '::notice title=hook harness join::the timing job took the sanctioned selection skip (no hook input changed), so its enrolled timing arms did not run; %s\n' \
+    "${end#timing-arm selection: }"
+}
 join_say_reasons() {
   local r
   for r in ${JOIN_REASONS[@]+"${JOIN_REASONS[@]}"}; do /usr/bin/printf 'ERROR: hook harness join: %s\n' "$r"; done
@@ -1244,11 +1275,12 @@ echo "========================================"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   /usr/bin/printf '%s\n' "$TAS_END" >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null || true
 fi
-# A join reports the selection in its log only: the timing job, which applied it, carries the
-# check run's annotation.
+# A join reports the selection in its log: the timing job, which applied it, carries the selection's
+# annotation. A passing join under the sanctioned skip adds its own one notice; a red one adds none.
 if [ "$TOTAL_FAIL" -gt 0 ] || [ "${#FAILED_FILES[@]}" -gt 0 ]; then
   [ "$SPLIT" = join ] || timing_arm_annotate "$TAS_END"
   exit 1
 fi
 [ "$SPLIT" = join ] || timing_arm_annotate "$TAS_END"
+join_skip_notice
 exit 0

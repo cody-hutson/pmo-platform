@@ -1278,7 +1278,17 @@ for v in run skip; do
   check "TAS-SPLIT-LAUNCH-${v}: under verdict=${v} the timing half's launch set, read from the files, is the set phase 1 deferred" \
     "$(/usr/bin/tr '\n' ' ' < "${W}/sp-${v}/timing/launch.txt" 2>/dev/null)|$(/usr/bin/printf '%s\n' "$C_OUT" | /usr/bin/awk '/^phase 1: [^ ]+\.test\.sh / && (/ deferred=[1-9]/ || / runs whole in phase 2/) { printf "%s ", $3 }')" \
     "meas.test.sh phase.test.sh po.test.sh whole.test.sh |meas.test.sh phase.test.sh po.test.sh whole.test.sh "
+  if [ "$v" = run ]; then
+    NOTE_RUN="$(grab -c '^::notice title=hook harness join::')"
+  else
+    NOTE_SKIP="$(grab -c '^::notice title=hook harness join::')"; NOTE_TXT="$(grab '^::notice title=hook harness join::')"
+    T_ENDL="$(/usr/bin/printf '%s\n' "$T_OUT" | /usr/bin/awk '/^timing-arm selection: verdict=/ && / skipped=/ { l = $0 } END { print l }')"
+  fi
 done
+# The join's own notice over real halves, both joins run under GitHub Actions: none under run, and
+# one under the sanctioned skip, quoting the timing half's end line.
+check "TAS-SPLIT-NOTICE: over real halves the join carries no notice of its own under run, and one under the sanctioned skip that quotes the timing job's end line" \
+  "${NOTE_RUN} ${NOTE_SKIP} $([ -n "$T_ENDL" ] && [ "$NOTE_TXT" = "::notice title=hook harness join::the timing job took the sanctioned selection skip (no hook input changed), so its enrolled timing arms did not run; ${T_ENDL#timing-arm selection: }" ] && echo quotes || echo differs)" "0 1 quotes"
 # The skip-line count the once-check above compares is not vacuous: under skip the serial run printed
 # one line per skipped arm, and skipped some.
 check "TAS-SPLIT-SKIPLINES-CTL: the serial skip run printed one skip line per skipped arm, and at least one, so the once-check sees lines (control)" \
@@ -1333,6 +1343,33 @@ LC_ALL=C /usr/bin/sed 's/|| join_fail "head SHA mismatch: /|| true "head SHA mis
 runner_arg "$D20C" --self-test
 check "TAS-SPLIT-SELFTEST-CTL: with the head-SHA check disabled the self-test names that case and fails (control)" \
   "${RUNNER_RC} $(/usr/bin/grep -c 'join_fail "head SHA mismatch: ' "${D20C}/test-runner.sh") $(grab -c '^JOIN-SELFTEST sha-mismatch: NOT as required')" "1 0 1"
+# The join's notice controls. drop: the notice's printf made a no-op, so the sanctioned-skip case
+# finds none. any: its verdict and reason tests made true, so a run verdict carries one. red: the
+# notice also called on the red branch, so a red join carries one. Each fails exactly its own case.
+for m in drop:notice-skip any:notice-run red:notice-red; do
+  D20M="${W}/run20n-${m%%:*}"
+  mkrun "$D20M" 1 "# no rows"
+  case "${m%%:*}" in
+    drop) LC_ALL=C /usr/bin/sed '/^join_skip_notice() {$/,/^}$/s|/usr/bin/printf|:|' "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    any) LC_ALL=C /usr/bin/sed '/^join_skip_notice() {$/,/^}$/{s/\[ "\$TAS_VERDICT" = skip \]/true/;s/\[ "\$TAS_REASON" = no-hook-input-changed \]/true/;}' \
+           "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+    red) LC_ALL=C /usr/bin/sed 's/^  \[ "\$SPLIT" = join \] || timing_arm_annotate "\$TAS_END"$/  join_skip_notice; &/' \
+           "${HERE}/test-runner.sh" > "${D20M}/test-runner.sh" ;;
+  esac
+  runner_arg "$D20M" --self-test
+  check "TAS-SPLIT-NOTICE-CTL-${m%%:*}: with the join's notice mutated (${m%%:*}) its self-test fails ${m#*:} and no other case (control)" \
+    "${RUNNER_RC} $([ "$(/bin/cat "${D20M}/test-runner.sh")" = "$(/bin/cat "${HERE}/test-runner.sh")" ] && echo unmutated || echo mutated) $(grab -c "^JOIN-SELFTEST ${m#*:}: NOT as required") $(grab -c 'NOT as required')" \
+    "1 mutated 1 1"
+done
+# Over real halves too: with the notice removed, the same sanctioned-skip join passes and carries none.
+D20N="${W}/run20n"
+mkrun "$D20N" 1 "${PHASEROWS[@]}"
+/bin/cp "${W}/phase.test.sh" "${W}/plain.test.sh" "${W}/po.test.sh" "${W}/meas.test.sh" "${W}/whole.test.sh" "$D20N/"
+mkbuilder "$D20N"
+LC_ALL=C /usr/bin/sed '/^join_skip_notice() {$/,/^}$/s|/usr/bin/printf|:|' "${HERE}/test-runner.sh" > "${D20N}/test-runner.sh"
+split_run "$D20N" nskip "${SKIPENV[@]}"
+check "TAS-SPLIT-NOTICE-CTL: with the notice removed the same sanctioned-skip join over real halves passes and carries no notice of its own (control)" \
+  "${RUNNER_RC} $(grab -c '^::notice title=hook harness join::') $(grab -c '^timing-arm selection: verdict=skip reason=no-hook-input-changed skipped=')" "0 0 1"
 # The modes are refused before any suite runs when they cannot be met.
 runner "$D20" PMO_HOOK_SPLIT=timeing
 r1="${RUNNER_RC} $(grab -c '^ERROR: hook harness runner: PMO_HOOK_SPLIT is "timeing", not correctness, timing or join$') $(grab -c '^----- running: ')"

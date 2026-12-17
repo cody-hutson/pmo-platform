@@ -1615,7 +1615,8 @@ jobs:
     # the reason, on a missing, empty or unreadable artifact or manifest, a missing selection
     # verdict, halves on different heads, an upstream job that did not succeed, and a mixed
     # identical-tree state; both halves on the identical-tree skip is a success that names both
-    # jobs relied on, and a selection skip is a success only under the sanctioned reason.
+    # jobs relied on, and a selection skip is a success only under the sanctioned reason, where
+    # the join carries one notice naming the skip with the timing job's end line.
     runs-on: ubuntu-latest
     # Reading this run's artifacts needs nothing beyond the workflow's own read scope.
     permissions:
