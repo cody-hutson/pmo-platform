@@ -19,6 +19,17 @@
 #            one at a time and alone, in this layout, with only its timing arms live: the tail
 #            runs uncontended, and every suite's correctness work, helpers and inline arms
 #            alike, is left out.
+# WHOLE-SUITE TAIL. A suite whose verdict or assertion count can change with load as a whole,
+# not in arms the selection can defer one by one (a race its own controls retry, say), runs
+# entirely in phase 2: never in a lane, but alone, in the serial order among the tail's suites,
+# after every lane has finished, under either verdict, exactly as the serial run runs it (no
+# phase, so every arm runs as the verdict says). It marks itself with one line among the comments
+# above its first command, spelled exactly
+#   # hook-harness: tail — <why a contended lane could change its verdict or its count>
+# The runner reads that line from the file; there is no list. A line there that starts
+# `# hook-harness:` in any other form is an `ERROR: timing-arm-selection (runner)` line, fails the
+# run, and the suite runs as unmarked. Its report is a lanes suite's: `phase1=0 + phase2=<T>`, and
+# one `ELAPSED: <suite> phase=2` line. The serial run, PMO_HOOK_LANES=1, runs it in order.
 # Every suite's output is then reported in the serial order, one block per suite, phase 1's
 # lines before phase 2's, under one `----- running:` marker and one combined summary line, so
 # a lanes run reads like a serial run to every tool that parses it.
@@ -173,6 +184,32 @@ done
 if [ "${#SUITES[@]}" -ne "$SUITES_ALL" ]; then
   /usr/bin/printf 'hook harness suites: %s of %s, named by PMO_HOOK_SUITES (a local run, not a result)\n' "${#SUITES[@]}" "$SUITES_ALL"
 fi
+# The whole-suite tail (WHOLE-SUITE TAIL above): each suite's marker, read from its file.
+TAIL_MARK='# hook-harness: tail — '
+# suite_tail_reason <suite> — the reason the suite's marker gives, or nothing. Only the comments
+# above its first command are read, so a marker a suite writes into a fixture further down is not
+# its own. Returns 2, printing the line, on a `# hook-harness:` line there in any other form.
+suite_tail_reason() {
+  LC_ALL=C /usr/bin/awk -v m="$TAIL_MARK" '
+    NR == 1 && /^#!/ { next }
+    /^[[:space:]]*$/ { next }
+    !/^#/ { exit }
+    index($0, m) == 1 && substr($0, length(m) + 1) ~ /[^[:space:]]/ { print substr($0, length(m) + 1); exit }
+    tolower($0) ~ /^#[[:space:]]*hook-harness[[:space:]]*:/ { print; bad = 1; exit }
+    END { exit (bad ? 2 : 0) }' "$1"
+}
+SUITE_TAIL=()
+SUITES_LANED=0
+for (( ti = 0; ti < ${#SUITES[@]}; ti++ )); do
+  SUITE_TAIL[ti]="$(suite_tail_reason "${SUITES[ti]}")"
+  if [ $? -eq 2 ]; then
+    /usr/bin/printf 'ERROR: timing-arm-selection (runner): %s carries a hook-harness marker the runner does not read, so it runs unmarked: %s (the form is "%s<reason>")\n' \
+      "${SUITES[ti]}" "${SUITE_TAIL[ti]}" "$TAIL_MARK"
+    FAILED_FILES+=("${SUITES[ti]} (hook-harness marker)")
+    SUITE_TAIL[ti]=""
+  fi
+  [ -n "${SUITE_TAIL[ti]}" ] || SUITES_LANED=$((SUITES_LANED + 1))
+done
 LANE_CORES=""
 if [ "$(/usr/bin/uname -s 2>/dev/null)" = Darwin ]; then
   LANE_CORES="$(/usr/sbin/sysctl -n hw.ncpu 2>/dev/null)"
@@ -189,7 +226,9 @@ if [ -n "${PMO_HOOK_LANES:-}" ]; then
     *) LANES="$PMO_HOOK_LANES"; LANE_FROM="PMO_HOOK_LANES" ;;
   esac
 fi
-[ "$LANES" -le "${#SUITES[@]}" ] || LANES="${#SUITES[@]}"
+# A suite that runs whole in the tail takes no lane.
+[ "$LANES" -le "$SUITES_LANED" ] || LANES="$SUITES_LANED"
+[ "$LANES" -ge 1 ] || LANES=1
 LANE_BUILDER=""; LANE_SRC_ROOT=""
 if [ -z "$LANE_WHY" ] && [ "$LANES" -gt 1 ]; then
   if [ "$TAS_LOADED" != 1 ]; then
@@ -330,11 +369,14 @@ lanes_setup() {
 }
 
 # lanes_assign — each suite to a lane, heaviest first, to the lane with the least weight so far
-# (the lowest-numbered on a tie). Sets SUITE_LANE[i] for SUITES[i].
+# (the lowest-numbered on a tie). Sets SUITE_LANE[i] for SUITES[i]: 0 for a suite that runs whole
+# in the tail, which takes no lane.
 lanes_assign() {
   local i k best w order
   for (( k = 1; k <= LANES; k++ )); do LANE_LOAD[k]=0; done
-  order="$(for (( i = 0; i < ${#SUITES[@]}; i++ )); do /usr/bin/printf '%s %s\n' "$(lane_weight "${SUITES[i]}")" "$i"; done \
+  for (( i = 0; i < ${#SUITES[@]}; i++ )); do SUITE_LANE[i]=0; done
+  order="$(for (( i = 0; i < ${#SUITES[@]}; i++ )); do
+      [ -n "${SUITE_TAIL[i]}" ] || /usr/bin/printf '%s %s\n' "$(lane_weight "${SUITES[i]}")" "$i"; done \
     | LC_ALL=C /usr/bin/sort -k1,1nr -k2,2n)"
   while read -r w i; do
     [ -n "${i:-}" ] || continue
@@ -376,11 +418,16 @@ lane_run() {
 
 # lanes_report_suite <i> — one suite's block in the serial order, both phases combined.
 lanes_report_suite() {
-  local i="$1" s="${SUITES[$1]}" k="${SUITE_LANE[$1]}" d o1 o2="" rc1=1 secs1=0 rc2=0 secs2=0 ran2=0
-  local s1 s2="" p1 f1 p2=0 f2=0 e1 k1 x1 e2 k2 x2 l1 l2 deferred live leaks verdicts graded first seam_ok=1
+  local i="$1" s="${SUITES[$1]}" k="${SUITE_LANE[$1]}" whole="${SUITE_TAIL[$1]}" d o1="" o2="" rc1=1 secs1=0 rc2=0 secs2=0 ran2=0
+  local s1="" s2="" p1=0 f1=0 p2=0 f2=0 e1=0 k1=0 x1=0 e2 k2 x2 l1 l2 deferred live leaks verdicts graded first seam_ok=1
   d="${LANE_WORK}/L${k}"
-  o1="$(/bin/cat "${d}/${s}.out" 2>/dev/null)"
-  [ -r "${d}/${s}.rc" ] && read -r rc1 secs1 < "${d}/${s}.rc"
+  # A suite that runs whole has no phase 1: nothing of it is read from a lane.
+  if [ -n "$whole" ]; then
+    rc1=0
+  else
+    o1="$(/bin/cat "${d}/${s}.out" 2>/dev/null)"
+    [ -r "${d}/${s}.rc" ] && read -r rc1 secs1 < "${d}/${s}.rc"
+  fi
   # An exit status that is not a number (an empty or damaged .rc) is a failure, never a pass.
   case "$rc1" in ''|*[!0-9]*) rc1=1 ;; esac
   if [ -r "${LANE_WORK}/tail/${s}.rc" ]; then
@@ -393,7 +440,7 @@ lanes_report_suite() {
   echo "----- running: $s -----"
   # Each suite ran in one lane, so its rows in that lane's tally and in the tail's are all its own:
   # phase 1's skips, phase 2's evaluations and exclusions; deferred rows are not counted.
-  read -r e1 k1 x1 <<< "$(timing_arm_counts "${d}/tally" "$s" 0)"
+  if [ -z "$whole" ]; then read -r e1 k1 x1 <<< "$(timing_arm_counts "${d}/tally" "$s" 0)"; fi
   read -r e2 k2 x2 <<< "$(timing_arm_counts "${LANE_WORK}/tail/tally" "$s" 0)"
   TAS_N=$((TAS_N + ${e1:-0} + ${e2:-0})); TAS_SKIPPED=$((TAS_SKIPPED + ${k1:-0} + ${k2:-0}))
   TAS_EXCLUDED=$((TAS_EXCLUDED + ${x1:-0} + ${x2:-0}))
@@ -401,38 +448,42 @@ lanes_report_suite() {
   l2="$(/usr/bin/awk -v p="timing-arm skip: ${s} " 'index($0, p) == 1 { n++ } END { print n + 0 }' <<<"$o2")"
   TAS_LINES=$((TAS_LINES + ${l1:-0} + ${l2:-0}))
 
-  s1="$(suite_summary "$o1")"
+  [ -n "$whole" ] || s1="$(suite_summary "$o1")"
   [ "$ran2" = 1 ] && s2="$(suite_summary "$o2")"
-  if [ -z "$s1" ] || { [ "$ran2" = 1 ] && [ -z "$s2" ]; }; then
+  if { [ -z "$whole" ] && [ -z "$s1" ]; } || { [ -n "$whole" ] && [ -z "$s2" ]; } || { [ "$ran2" = 1 ] && [ -z "$s2" ]; }; then
     echo "ERROR: $s produced no summary line"
-    echo "$o1"
+    [ -n "$whole" ] || echo "$o1"
     [ "$ran2" = 1 ] && echo "$o2"
-    /usr/bin/printf 'ELAPSED: %s phase=1 lane=%s %ss\n' "$s" "$k" "$secs1"
+    [ -n "$whole" ] || /usr/bin/printf 'ELAPSED: %s phase=1 lane=%s %ss\n' "$s" "$k" "$secs1"
     [ "$ran2" = 1 ] && /usr/bin/printf 'ELAPSED: %s phase=2 %ss\n' "$s" "$secs2"
     TOTAL_FAIL=$((TOTAL_FAIL + 1))
     FAILED_FILES+=("$s (no summary)")
     return 0
   fi
-  p1="$(summary_field "$s1" PASS)"; f1="$(summary_field "$s1" FAIL)"
+  [ -n "$whole" ] || { p1="$(summary_field "$s1" PASS)"; f1="$(summary_field "$s1" FAIL)"; }
   if [ "$ran2" = 1 ]; then p2="$(summary_field "$s2" PASS)"; f2="$(summary_field "$s2" FAIL)"; fi
   TOTAL_PASS=$((TOTAL_PASS + p1 + p2))
   TOTAL_FAIL=$((TOTAL_FAIL + f1 + f2))
   /usr/bin/printf '%s — Total: %s  PASS: %s  FAIL: %s\n' "$s" "$((p1 + f1 + p2 + f2))" "$((p1 + p2))" "$((f1 + f2))"
   forward "$s" "${o1}${o2:+$'\n'}${o2}"
   /usr/bin/grep -E '^ELAPSED:' <<<"${o1}${o2:+$'\n'}${o2}" || true
-  /usr/bin/printf 'ELAPSED: %s phase=1 lane=%s %ss\n' "$s" "$k" "$secs1"
+  [ -n "$whole" ] || /usr/bin/printf 'ELAPSED: %s phase=1 lane=%s %ss\n' "$s" "$k" "$secs1"
   [ "$ran2" = 1 ] && /usr/bin/printf 'ELAPSED: %s phase=2 %ss\n' "$s" "$secs2"
   /usr/bin/printf 'ASSERTIONS: %s phase1=%s + phase2=%s = %s  PASS: %s  FAIL: %s\n' \
     "$s" "$((p1 + f1))" "$((p2 + f2))" "$((p1 + f1 + p2 + f2))" "$((p1 + p2))" "$((f1 + f2))"
 
   # The seam's checks, on a suite that deferred an arm or ran in the tail. Its phase-only arms
   # (timing-arm-selection.sh, PHASE-ONLY ARMS) count beside its enrolled ones, from each tally's
-  # sibling: phase 2 must run what phase 1 left it, whichever guard left it.
-  deferred="$( { timing_arm_labels "${d}/tally" "$s" deferred
-    timing_arm_labels "${d}/tally.phase-only" "$s" deferred; } | LC_ALL=C /usr/bin/sort)"
-  live="$( { timing_arm_labels "${LANE_WORK}/tail/tally" "$s" run excluded
-    timing_arm_labels "${LANE_WORK}/tail/tally.phase-only" "$s" run; } | LC_ALL=C /usr/bin/sort)"
-  if [ -n "$deferred" ] || [ "$ran2" = 1 ]; then
+  # sibling: phase 2 must run what phase 1 left it, whichever guard left it. A suite that runs
+  # whole is not split, so it has no seam: its phase 2 is the serial run's, every line of it.
+  deferred=""; live=""
+  if [ -z "$whole" ]; then
+    deferred="$( { timing_arm_labels "${d}/tally" "$s" deferred
+      timing_arm_labels "${d}/tally.phase-only" "$s" deferred; } | LC_ALL=C /usr/bin/sort)"
+    live="$( { timing_arm_labels "${LANE_WORK}/tail/tally" "$s" run excluded
+      timing_arm_labels "${LANE_WORK}/tail/tally.phase-only" "$s" run; } | LC_ALL=C /usr/bin/sort)"
+  fi
+  if [ -z "$whole" ] && { [ -n "$deferred" ] || [ "$ran2" = 1 ]; }; then
     if [ "$deferred" != "$live" ]; then
       # An empty side is no lines, not one empty line, so the first difference names a label.
       first="$(/usr/bin/diff <([ -z "$deferred" ] || /usr/bin/printf '%s\n' "$deferred") <([ -z "$live" ] || /usr/bin/printf '%s\n' "$live") 2>/dev/null \
@@ -496,7 +547,9 @@ run_lanes() {
   LANE_PIDS=()
   for (( i = 0; i < ${#SUITES[@]}; i++ )); do
     s="${SUITES[i]}"; d="${LANE_WORK}/L${SUITE_LANE[i]}"
-    if [ -r "${d}/${s}.rc" ]; then
+    if [ -n "${SUITE_TAIL[i]}" ]; then
+      /usr/bin/printf 'phase 1: %s runs whole in phase 2, alone: %s\n' "$s" "${SUITE_TAIL[i]}"
+    elif [ -r "${d}/${s}.rc" ]; then
       read -r rc secs < "${d}/${s}.rc"
       only="$(timing_arm_labels "${d}/tally.phase-only" "$s" deferred | /usr/bin/grep -c .)"
       if [ "${only:-0}" -gt 0 ]; then only=" phase-only=${only}"; else only=""; fi
@@ -516,6 +569,21 @@ run_lanes() {
   n=0
   for (( i = 0; i < ${#SUITES[@]}; i++ )); do
     s="${SUITES[i]}"; d="${LANE_WORK}/L${SUITE_LANE[i]}"
+    if [ -n "${SUITE_TAIL[i]}" ]; then
+      n=$((n + 1))
+      /usr/bin/printf 'phase 2: %s runs whole, alone\n' "$s"
+      t1="$SECONDS"
+      # A suite that runs whole runs as the serial run runs it: with no phase (the runner unset
+      # any it inherited) and the tail's tally; stopped on a TERM as the timing tail's suite is.
+      PMO_HOOK_TIMING_TALLY="${LANE_WORK}/tail/tally" \
+        ${SUITE_GROUP[@]+"${SUITE_GROUP[@]}"} /bin/bash "$s" > "${LANE_WORK}/tail/${s}.out" 2>&1 &
+      TAIL_PID=$!
+      wait "$TAIL_PID"
+      rc=$?
+      TAIL_PID=""
+      /usr/bin/printf '%s %s\n' "$rc" "$(( SECONDS - t1 ))" > "${LANE_WORK}/tail/${s}.rc"
+      continue
+    fi
     deferred="$(timing_arm_labels "${d}/tally" "$s" deferred | /usr/bin/grep -c .)"
     only="$(timing_arm_labels "${d}/tally.phase-only" "$s" deferred | /usr/bin/grep -c .)"
     [ "${deferred:-0}" -gt 0 ] || [ "${only:-0}" -gt 0 ] || continue

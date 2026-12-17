@@ -58,9 +58,10 @@ if [ -z "$W" ] || [ ! -d "$W" ]; then
 fi
 trap '/bin/rm -rf "$W"' EXIT
 
-# clean <command...> — run a command with no CI variable in its environment.
+# clean <command...> — run a command with no CI variable in its environment, and no local suite
+# filter: a runner this suite starts runs its own fixture suites, whatever named this suite.
 clean() {
-  /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY "$@"
+  /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SUITES "$@"
 }
 # lines <file> <line...> — write each line to <file>.
 lines() {
@@ -825,15 +826,16 @@ SLOW
 # tail.test.sh is the same in phase 2: a phase-only arm, so the tail runs it, recording the config
 # root and tally it was given. It waits on a sleeping child it started in the background, so its
 # TERM trap runs at once and a TERM to the suite's shell alone leaves the child running. The trap
-# notes that it ran and takes three seconds to finish, so a second signal reaches the runner while
-# the runner is still cleaning up.
+# notes that it ran, then holds the suite until the probe has sent its second signal (thirty
+# seconds at most), so that signal reaches the runner while the runner still waits on the suite.
 /bin/cat > "${W}/tail.test.sh" <<'TAILSUITE'
 #!/bin/bash
 . "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
 type tas_phase_only >/dev/null 2>&1 || tas_phase_only() { return 1; }
 [ -n "${FAKE_PIDS:-}" ] || { printf 'Total: 0  PASS: 0  FAIL: 0\n'; exit 1; }
 if ! tas_phase_only "TL-1"; then
-  trap '/usr/bin/printf "trapped\n" >> "$FAKE_TRAPPED"; /bin/sleep 3; exit 143' TERM
+  trap '/usr/bin/printf "trapped\n" >> "$FAKE_TRAPPED"; n=0
+    while [ ! -e "$FAKE_RELEASE" ] && [ "$n" -lt 300 ]; do /bin/sleep 0.1; n=$((n + 1)); done; exit 143' TERM
   /usr/bin/printf '%s %s %s\n' "$$" "${PMO_PLATFORM_CONFIG_ROOT:-none}" "${PMO_HOOK_TIMING_TALLY:-none}" >> "$FAKE_PIDS"
   /bin/sleep 120 &
   /usr/bin/printf '%s\n' "$!" >> "$FAKE_KIDS"
@@ -843,17 +845,22 @@ printf 'Total: 0  PASS: 0  FAIL: 0\n'
 TAILSUITE
 # term_probe <fixture dir> <0|1> — runs the fixture's runner with two lanes in a TMPDIR of its own,
 # waits until a suite has recorded "<pid> <dir> <tally|none>" and its child its pid, then sends
-# TERM, and with 1 a second TERM once the suite's TERM trap has run, and waits for the runner.
+# TERM, and with 1 a second TERM once the suite's TERM trap has run; then it releases the trap and
+# waits for the runner. The second TERM is sent before the release, so it is pending in the runner
+# before the suite can end: the order is the signals', not a timer's.
 # Sets TP_LIVE (suite and child running before the TERM), TP_RC, TP_SUITE and TP_KID (after),
 # TP_DIR (the recorded dir) and TP_WORK (the run's work directory, from a tail tally). No fixture
 # process or directory outlives it.
 term_probe() {
-  local d="$1" twice="$2" r n p suite="" dir="" tally="" kid=""
+  local d="$1" twice="$2" r n p suite="" dir="" tally="" kid="" rel
+  TP_N=$(( ${TP_N:-0} + 1 )); rel="${W}/tp-release.${TP_N}"
   /bin/mkdir -p "${W}/tp-tmp"
   : > "${W}/tp-pids"; : > "${W}/tp-kids"; : > "${W}/tp-trapped"
-  /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY \
+  # env, not the clean function: a function run in the background is a subshell, so $! would be
+  # the subshell's pid and the TERM would never reach the runner.
+  /usr/bin/env -u GITHUB_ACTIONS -u GITHUB_EVENT_NAME -u GITHUB_RUN_ATTEMPT -u GITHUB_STEP_SUMMARY -u PMO_HOOK_SUITES \
     PMO_HOOK_LANES=2 "TMPDIR=${W}/tp-tmp" "FAKE_PIDS=${W}/tp-pids" "FAKE_KIDS=${W}/tp-kids" \
-    "FAKE_TRAPPED=${W}/tp-trapped" /bin/bash "${d}/test-runner.sh" > "${d}.term.out" 2>&1 &
+    "FAKE_TRAPPED=${W}/tp-trapped" "FAKE_RELEASE=${rel}" /bin/bash "${d}/test-runner.sh" > "${d}.term.out" 2>&1 &
   r=$!
   n=0
   while { [ ! -s "${W}/tp-pids" ] || [ ! -s "${W}/tp-kids" ]; } && [ "$n" -lt 600 ]; do /bin/sleep 0.1; n=$((n + 1)); done
@@ -867,6 +874,7 @@ term_probe() {
     while [ ! -s "${W}/tp-trapped" ] && [ "$n" -lt 100 ]; do /bin/sleep 0.1; n=$((n + 1)); done
     kill -TERM "$r" 2>/dev/null
   fi
+  : > "$rel"
   wait "$r"
   TP_RC=$?
   TP_SUITE=gone; if [ -n "$suite" ] && kill -0 "$suite" 2>/dev/null; then TP_SUITE=running; fi
@@ -915,6 +923,103 @@ term_probe "$D9C" 1
 check "TAS-LANES-TERM-TWICE-CTL: without the cleanup's ignore, a second TERM leaves the config root and the work directory behind (control)" \
   "$(/usr/bin/grep -c "^  trap '' TERM INT" "${D9}/test-runner.sh") $(/usr/bin/grep -c "^  trap '' TERM INT" "${D9C}/test-runner.sh") ${TP_LIVE} ${TP_DIR} ${TP_WORK}" \
   "1 0 live present present"
+
+# ── A suite marked for the whole-suite tail runs only in phase 2, alone, whole ──
+# Three lane suites mark a file busy while they run and done when they finish; each carries the
+# marker below its first command, where it is not read. whole.test.sh carries it in its header: it
+# records the phase and the TMPDIR it ran with and how many lane suites were busy and done when it
+# started, and has one enrolled timing arm, so both verdicts reach its tally.
+/bin/cat > "${W}/busy.tmpl" <<'BUSY'
+#!/bin/bash
+[ -n "${FAKE_WHOLE:-}" ] || { printf 'Total: 0  PASS: 0  FAIL: 0\n'; exit 1; }
+n="${0##*/}"; n="${n%.test.sh}"
+: > "${FAKE_WHOLE}/busy.${n}"
+/bin/sleep 0.2
+/bin/mv "${FAKE_WHOLE}/busy.${n}" "${FAKE_WHOLE}/done.${n}"
+# hook-harness: tail — below the first command, so not this suite's marker
+echo "PASS: B-1"
+printf 'Total: 1  PASS: 1  FAIL: 0\n'
+BUSY
+/bin/cat > "${W}/whole.test.sh" <<'WHOLE'
+#!/bin/bash
+# The whole-suite tail fixture.
+# hook-harness: tail — a fixture that must see every other suite finished
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+type tas_correctness_off >/dev/null 2>&1 || tas_correctness_off() { return 1; }
+[ -n "${FAKE_WHOLE:-}" ] || { printf 'Total: 0  PASS: 0  FAIL: 0\n'; exit 1; }
+busy=0; fin=0
+for f in "${FAKE_WHOLE}"/busy.*; do [ -e "$f" ] && busy=$((busy + 1)); done
+for f in "${FAKE_WHOLE}"/done.*; do [ -e "$f" ] && fin=$((fin + 1)); done
+case "${TMPDIR:-}" in */L[0-9]*/t) where=lane ;; *) where=own ;; esac
+/usr/bin/printf '%s %s %s %s\n' "${PMO_HOOK_PHASE:-unset}" "$where" "$busy" "$fin" >> "${FAKE_WHOLE}/record"
+PASS=0
+if ! tas_correctness_off; then
+  echo "PASS: W-1"; echo "PASS: W-2"; PASS=$((PASS + 2))
+fi
+if ! timing_arm_skip W-T; then echo "PASS: W-T"; PASS=$((PASS + 1)); fi
+printf 'Total: %d  PASS: %d  FAIL: 0\n' "$PASS" "$PASS"
+WHOLE
+# mkwhole <dir> <marker sed script> — a fixture run of the three lane suites and whole.test.sh,
+# its header marker edited by the sed script (an empty script leaves it as it is).
+mkwhole() {
+  local d="$1" b
+  mkrun "$d" 1 "# no rows"
+  for b in busy1 busy2 busy3; do /bin/cp "${W}/busy.tmpl" "${d}/${b}.test.sh"; done
+  LC_ALL=C /usr/bin/sed "${2:-}" "${W}/whole.test.sh" > "${d}/whole.test.sh"
+  mkbuilder "$d"
+}
+# whole_run <dir> <tag> [VAR=value ...] — the fixture's runner, with a fresh record directory.
+whole_run() {
+  local d="$1" t="$2"; shift 2
+  /bin/mkdir -p "${W}/wh-${t}"
+  runner "$d" "FAKE_WHOLE=${W}/wh-${t}" "$@"
+  WH_REC="$(/bin/cat "${W}/wh-${t}/record" 2>/dev/null | /usr/bin/tr '\n' '|')"
+  # Where its first run was, without the busy and done counts, which a lane run races.
+  WH_WHERE="$(/usr/bin/awk 'NR == 1 { print $1, $2 }' "${W}/wh-${t}/record" 2>/dev/null)"
+}
+WHMARK='^# hook-harness: tail — a fixture that must see every other suite finished$'
+D10="${W}/run10"
+mkwhole "$D10" ""
+whole_run "$D10" s1 "${RUNENV[@]}" PMO_HOOK_LANES=1
+S_RC="$RUNNER_RC"; S_MARK="$(markers)"; S_ACC="$(accounts)"; S_END="$(endsel)"; S_REC="$WH_REC"
+S_AGG="$(grab '^AGGREGATE: ')"
+whole_run "$D10" l1 "${RUNENV[@]}" PMO_HOOK_LANES=3
+check "TAS-TAIL-RUN: a marked suite takes no lane and runs whole in phase 2, alone, after every lane, with no phase and the run's own TMPDIR" \
+  "${RUNNER_RC} $(grab -c '^hook harness lanes: 3 ') $(grab -c '^phase 1: whole.test.sh runs whole in phase 2, alone: a fixture that must see every other suite finished$') $(grab -c '^phase 2: whole.test.sh runs whole, alone$') ${WH_REC}" \
+  "0 1 1 1 unset own 0 3|"
+check "TAS-TAIL-HEADER: a marker below a suite's first command is not its marker: the lane suites run in lanes, and no ERROR" \
+  "$(grab -c '^phase 1: busy[123].test.sh lane=[1-3] ') $(grab -c '^ERROR')" "3 0"
+check "TAS-TAIL-REPORT: its report is phase1=0 + phase2=<total>, with one phase-2 ELAPSED line and no phase-1 one" \
+  "$(grab -c '^ASSERTIONS: whole.test.sh phase1=0 + phase2=3 = 3  PASS: 3  FAIL: 0$') $(grab -cE '^ELAPSED: whole.test.sh phase=2 [0-9]+s$') $(grab -c '^ELAPSED: whole.test.sh phase=1') $(grab -c '^----- running: whole.test.sh -----$')" \
+  "1 1 0 1"
+check "TAS-TAIL-TOTAL: under verdict=run the lanes run's markers, totals, aggregate and end line are the serial run's, and the serial run ran it in order" \
+  "$(markers)|$(accounts)|$(grab '^AGGREGATE: ')|$(endsel)|${S_RC} ${S_REC}" "${S_MARK}|${S_ACC}|${S_AGG}|${S_END}|0 unset own 0 3|"
+whole_run "$D10" s2 "${SKIPENV[@]}" PMO_HOOK_LANES=1
+S_RC="$RUNNER_RC"; S_ACC="$(accounts)"; S_END="$(endsel)"; S_AGG="$(grab '^AGGREGATE: ')"
+whole_run "$D10" l2 "${SKIPENV[@]}" PMO_HOOK_LANES=3
+check "TAS-TAIL-SKIP: under verdict=skip it still runs whole in phase 2, reports its skipped arm once, and the totals, aggregate and end line are the serial run's" \
+  "${S_RC} ${RUNNER_RC} $(grab -c '^phase 2: whole.test.sh runs whole, alone$') $(grab -c '^timing-arm skip: whole.test.sh W-T: not run, ') $(grab -c '^ASSERTIONS: whole.test.sh phase1=0 + phase2=2 = 2  PASS: 2  FAIL: 0$') ${WH_REC}|$(accounts)|$(grab '^AGGREGATE: ')|$(endsel)" \
+  "0 0 1 1 1 unset own 0 3||${S_ACC}|${S_AGG}|${S_END}"
+whole_run "$D10" l3 "${RUNENV[@]}" PMO_HOOK_LANES=3 PMO_HOOK_PHASE=correctness
+check "TAS-TAIL-NOPHASE: a PMO_HOOK_PHASE in the runner's own environment does not reach the suite that runs whole" \
+  "${RUNNER_RC} ${WH_REC}" "0 unset own 0 3|"
+# The control: with the marker removed, the same suite runs in a lane in phase 1.
+D10C="${W}/run10c"
+mkwhole "$D10C" "/^# hook-harness: tail /d"
+whole_run "$D10C" c1 "${RUNENV[@]}" PMO_HOOK_LANES=3
+check "TAS-TAIL-CTL: with the marker removed the suite runs in a lane in phase 1, its timing arm in phase 2 (control)" \
+  "$(/usr/bin/grep -c "$WHMARK" "${D10}/whole.test.sh") $(/usr/bin/grep -c "$WHMARK" "${D10C}/whole.test.sh") ${RUNNER_RC} ${WH_WHERE} $(grab -c '^phase 1: whole.test.sh lane=[1-3] ') $(grab -c '^phase 2: whole.test.sh runs whole') $(grab -c '^ASSERTIONS: whole.test.sh phase1=2 + phase2=1 = 3  PASS: 3  FAIL: 0$')" \
+  "1 0 0 correctness lane 1 0 1"
+# A marker in another form is an error the Linux checker reads, in a lanes run and a serial one,
+# and the suite runs unmarked.
+D10M="${W}/run10m"
+mkwhole "$D10M" "s/^# hook-harness: tail — /# hook-harness: tail - /"
+whole_run "$D10M" m1 "${RUNENV[@]}" PMO_HOOK_LANES=3
+wh_m="${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): whole.test.sh carries a hook-harness marker the runner does not read, so it runs unmarked: # hook-harness: tail - a fixture') $(grab -c '^  - whole.test.sh (hook-harness marker)$') ${WH_WHERE}"
+whole_run "$D10M" m2 "${RUNENV[@]}" PMO_HOOK_LANES=1
+check "TAS-TAIL-MALFORMED: a marker in another form fails the run with a seam ERROR, lanes or serial, and the suite runs unmarked" \
+  "${wh_m} | ${RUNNER_RC} $(grab -c '^ERROR: timing-arm-selection (runner): whole.test.sh carries a hook-harness marker')" \
+  "1 1 1 correctness lane | 1 1"
 
 # The fallbacks: a run that cannot set lanes up is the serial run, and says why.
 runner "$D4" "${RUNENV[@]}" PMO_HOOK_LANES=3 FAKE_BUILD_FAILS=1
