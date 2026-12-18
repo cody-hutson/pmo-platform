@@ -4288,11 +4288,19 @@ E007_N_R="${E007_W_BASE}/n"
 E007_N_BOUND="${E007_N_BOUND:-1.99}"
 # NB's own bound, for the ratio arms on the long brace group. Its words are built and normalized on the shape
 # and not on its twin, so the shape costs a near-constant multiple of the twin that sits close to E007_N_BOUND,
-# and the arms see that normalization growing faster than the command. NB's control, the code before pass 8,
-# ran to the watchdog in each of the same ten readings, one run each (a stopped run is final and takes no
-# second reading), so the bound follows the control-stopped rule: 1.2 times the arms' largest reading, 1.95,
-# rounded up to two places: 2.34.
-E007_NB_BOUND="${E007_NB_BOUND:-2.34}"
+# and the arms see that normalization growing faster than the command. The twin's group follows a bare --, which
+# keeps it from the operand respell's brace step, as no brace step read it when the same ten readings were
+# taken. In those readings NB's control, the code before pass 8, ran at 40 KB and reached the watchdog every
+# time. It runs at 10 KB, where it is read, so the bound follows the rule above. The arms' largest reading is
+# 1.95: the ten readings, and two local macOS runs of this hook against this twin that read at most 1.89. The
+# control's smallest is 11.46, over six local macOS readings. The gap is 5.88, so the bound is their geometric
+# mean, 4.73. An arm therefore fails once the shape's cost over its twin grows about 2.4 times; a smaller
+# constant-factor slowdown of the brace step passes. The code before read 11.46 at 10 KB, and 45.43 at 40 KB
+# with the watchdog raised to 300 seconds.
+# On Linux the arms at 80 KB read up to 4.29 against a twin no brace step read, within 1.2 times of the bound,
+# and the known-failure list carries the 40 and 80 KB cells as timing rows. NB's MEASURED line prints each
+# reading as a ratio beside the bound.
+E007_NB_BOUND="${E007_NB_BOUND:-4.73}"
 E007_N_K=0
 # The timer: the least of <reps> interleaved runs of the hook on a shape and on its twin, each run's CPU
 # seconds read before it starts and after the blocking wait reaps it, under a timer watchdog that stops the
@@ -4408,7 +4416,9 @@ e007_n_fold() {
     if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }')"
   case "$v" in arm_NB) E007_NM_ARM_NB="$cur" ;; ctl_NB) E007_NM_CTL_NB="$cur" ;; arm_N) E007_NM_ARM_N="$cur" ;; *) E007_NM_CTL_N="$cur" ;; esac
 }
-e007_n_say() { case "$1" in "") /usr/bin/printf 'none' ;; stopped|unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
+# e007_n_say <reading> [<bound>] — a folded reading at two places, times <bound> when one is given (the ratio
+# itself rather than its share of the bound); none, stopped and unmeasured print as words.
+e007_n_say() { case "$1" in "") /usr/bin/printf 'none' ;; stopped|unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" -v b="${2:-1}" 'BEGIN { printf "%.2f", r * b }' ;; esac; }
 # e007_n_cmd <bytes> <head> <unit> <tail> <file> — the head, as many whole units as fit, then the tail,
 # built by doubling.
 e007_n_cmd() {
@@ -4439,11 +4449,21 @@ e007_n_timed() {
     done
   done
 }
-# e007_n_ctl <arm> <copy> <shape> <kb> <locale> <what> [<bound>] — the copy with the code before its change is
-# beyond <bound> (E007_N_BOUND when none is given) on the shape: the instrument sees the step's cost.
+# e007_n_ctl <arm> <copy> <shape> <kb> <locale> <what> [<bound>] [<built>] — the copy with the code before its
+# change is beyond <bound> (E007_N_BOUND when none is given) on the shape: the instrument sees the step's cost.
+# <built>, when given, is the count of steps the copy's build could not put back: anything but 0, an empty
+# count included, fails the control without a reading, in the timing tail as in a serial run, and folds it
+# as unmeasured.
 e007_n_ctl() {
   if timing_arm_skip "$1"; then return 0; fi
   local b="${7:-$E007_N_BOUND}"
+  if [ "$#" -ge 8 ] && [ "$8" != 0 ]; then
+    E007_N_EFF=unmeasured
+    e007_n_fold ctl "$1" "$b"
+    e007_d_fail "$1: the copy with $6 as before is beyond the bound on the $3 shape (BROKEN PROBE) — the copy was not built (steps not put back: ${8:-no count}; 0 = built), bound ${b}" \
+      "a control on a copy that is not the code before cannot show the timed arms measure anything"
+    return 0
+  fi
   e007_n_ratio "$2" "$5" 2 "${E007_N_R}/$3-$4.cmd" "${E007_N_R}/$3-$4.twin" "$b" ctl
   e007_n_fold ctl "$1" "$b"
   if [ "$E007_N_OVER" = 1 ]; then
@@ -4757,7 +4777,7 @@ E007_N_BEFORE
 # and the splice only: the brace step now expands sub-forms the code before declined, and NG-EQ holds it to
 # that code wherever that code expanded.
 E007_NB_B="${E007_W_BASE}/nbb"; e007_n_before "$E007_NB_B" egress_brace_words egress_unescape_rv egress_norm_at
-_nb_cw="$E007_N_CW"
+_nb_cw="$E007_N_CW"; _nb_bcw="$E007_N_CW"
 if ! tas_correctness_off; then  # AC-E007-NB-EQ: correctness work
 E007_NB_E="${E007_W_BASE}/nbe"; e007_n_before "$E007_NB_E" egress_unescape_rv egress_norm_at; _nb_cw="${_nb_cw}${E007_N_CW}"
 E007_NB_M1="${E007_W_BASE}/nbm1"; e007_n_copy "$E007_NB_M1" '*"$1") EGRESS_SP[${#EGRESS_SP[@]}]="" ;;' '*"$1") : ;;'; _nb_cw="${_nb_cw}${E007_N_CW}"
@@ -4774,9 +4794,15 @@ else
 fi
 fi  # AC-E007-NB-EQ
 # NB's ratio arms and its control are held to E007_NB_BOUND, its own bound; every other block keeps E007_N_BOUND.
+# The twin's group follows a bare --: the operand respell reads every operand that carries a brace before a --
+# through the brace step, and every word after one as written, so the twin's long run reaches no brace step, in
+# the shipped hook or in the copy with the code before, and the copy's ratio shows what the steps put back cost.
+# Its last word is two letters, so the twin is the shape's length to the byte. The control runs at 10 KB, not
+# the 40 KB at which the code before ran to the watchdog on macOS in every reading, so that its ratio is read
+# rather than stopped; it fails closed when its copy was not built.
 tas_family_begin AC-E007-NB
-e007_n_timed "the long brace group" "AC-E007-NB" brace '{gh,' 'a,' 'a} api repos/o/r' 'gh api repos/o/r {' 'a,' 'a}' "$E007_NB_BOUND"
-e007_n_ctl "AC-E007-NB-CTL" "$E007_NB_B" brace 40 en_US.UTF-8 "the brace step, the escape step and the splice" "$E007_NB_BOUND"
+e007_n_timed "the long brace group" "AC-E007-NB" brace '{gh,' 'a,' 'a} api repos/o/r' 'gh api repos/o/r -- {' 'a,' 'aa}' "$E007_NB_BOUND"
+e007_n_ctl "AC-E007-NB-CTL" "$E007_NB_B" brace 10 en_US.UTF-8 "the brace step, the escape step and the splice" "$E007_NB_BOUND" "${_nb_bcw-}"
 tas_family_end
 
 # -- NX: the brace program's runs in one command --
@@ -5750,8 +5776,10 @@ e007_ng_timed "a brace group whose words share a long prefix" "AC-E007-NG" brace
 e007_ng_timed "a brace group whose words share a long suffix" "AC-E007-NG" bracesuf post
 e007_n_ctl "AC-E007-NG-CTL" "$E007_NG_NB" bracepre 10 en_US.UTF-8 "the brace step without its bound"
 tas_family_end
-# The AC-E007-N* blocks' readings, one line per bound: each over its own bound, ratios only.
-tas_timing_deferred AC-E007-NB || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_CTL_NB")"
+# The AC-E007-N* blocks' readings, one line per bound: each over its own bound, ratios only. NB's line also
+# prints each reading as the measured ratio, and its bound.
+tas_timing_deferred AC-E007-NB || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound (ratio %s), smallest control reading %s of its bound (ratio %s), bound %s\n' \
+  "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_ARM_NB" "$E007_NB_BOUND")" "$(e007_n_say "$E007_NM_CTL_NB")" "$(e007_n_say "$E007_NM_CTL_NB" "$E007_NB_BOUND")" "$E007_NB_BOUND"
 tas_timing_deferred AC-E007-NX AC-E007-NC AC-E007-NR AC-E007-NQ AC-E007-NF AC-E007-NH AC-E007-NL AC-E007-NU AC-E007-NG \
   || /usr/bin/printf 'MEASURED: AC-E007-N: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_N")" "$(e007_n_say "$E007_NM_CTL_N")"
 

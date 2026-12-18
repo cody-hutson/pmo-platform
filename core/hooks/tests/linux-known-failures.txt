@@ -65,11 +65,12 @@ block-egress.test.sh|AC-E007-NQ-CTL:|timing|the pre-fix copy stays within the ra
 block-fs-boundary.test.sh|AC-FSB-X-CTL:|timing|the pre-fix copy is not slow under bash 5.3, so the control cannot reach the budget
 command-position-fp-control.test.sh|AC-CP-L-CTL:|timing|the pre-fix code stays within the ratio bound under bash 5.3, so the control cannot exceed it
 
-# Cost ratios: on Linux these hooks cost more than their declared multiple of a neutral twin
-# on long input. Each run still finishes inside its absolute budget and is allowed.
-block-egress.test.sh|AC-E007-NB5:|timing|the long brace group costs more than 2.34 times its neutral twin on Linux; in UTF-8 it sits at the bound
-block-egress.test.sh|AC-E007-NB6:|timing|the long brace group costs more than 2.34 times its neutral twin on Linux
-block-egress.test.sh|AC-E007-NB7:|timing|the long brace group costs more than 2.34 times its neutral twin on Linux
-block-egress.test.sh|AC-E007-NB8:|timing|the long brace group costs more than 2.34 times its neutral twin on Linux
+# Cost ratios: on Linux these hooks cost more than their declared multiple of a neutral twin on
+# long input, or have not yet stayed under it in the runs a row's removal needs. Each run still
+# finishes inside its absolute budget and is allowed.
+block-egress.test.sh|AC-E007-NB5:|timing|at 40 KB the long brace group read at most 3.0 times its neutral twin by CPU time on Linux and 3.20 by wall clock, and no Linux run has read it against the 4.73 bound
+block-egress.test.sh|AC-E007-NB6:|timing|at 40 KB the long brace group read at most 3.0 times its neutral twin by CPU time on Linux and 3.41 by wall clock, and no Linux run has read it against the 4.73 bound
+block-egress.test.sh|AC-E007-NB7:|timing|at 80 KB the long brace group read up to 3.76 times its neutral twin by CPU time on Linux and 4.26 by wall clock, under the 4.73 bound by less than 1.3 times
+block-egress.test.sh|AC-E007-NB8:|timing|at 80 KB the long brace group read up to 4.29 times its neutral twin by CPU time on Linux and 4.85 by wall clock, within 1.2 times of the 4.73 bound
 block-rm-prefer-trash.test.sh|AC-CPV-R-U:|timing|the hook costs more than 1.53 times one canonicalizer run on the long word on Linux
 block-rm-prefer-trash.test.sh|AC-CPV-R-C:|timing|the hook costs more than 1.53 times one canonicalizer run on the long word on Linux
