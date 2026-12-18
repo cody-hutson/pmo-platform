@@ -4782,9 +4782,9 @@ egress_norm_at() {
 E007_N_BEFORE
 
 # -- NB: the normalization of a long brace group --
-# Two copies of the code before. The CTL copy puts back all three steps. The EQ copy puts back the escape step
-# and the splice only: the brace step now expands sub-forms the code before declined, and NG-EQ holds it to
-# that code wherever that code expanded.
+# Two copies of the code before. The CTL copy puts back all three steps; K8-RATIO-CTL reads it too. The EQ
+# copy puts back the escape step and the splice only: the brace step now expands sub-forms the code before
+# declined, and NG-EQ holds it to that code wherever that code expanded.
 E007_NB_B="${E007_W_BASE}/nbb"; e007_n_before "$E007_NB_B" egress_brace_words egress_unescape_rv egress_norm_at
 _nb_cw="$E007_N_CW"; _nb_bcw="$E007_N_CW"
 if ! tas_correctness_off; then  # AC-E007-NB-EQ: correctness work
@@ -5263,7 +5263,7 @@ E007_N_K=0
 _ng_line='  [ $(( (EGRESS_SPN + 1) * (${#pre} + ${#post}) )) -le 65536 ] || return 1  # bound: brace'
 _ng_old='  [ $(( (EGRESS_SPN + 1) * (${#pre} + ${#post}) + ${#mid} - EGRESS_SPN )) -le 65536 ] || return 1  # bound: brace'
 E007_NG_NB="${E007_W_BASE}/ngnb"; e007_n_copy "$E007_NG_NB" "${_ng_line}${E007_SP_NL}" ''; _ng_cw="$E007_N_CW"
-E007_NG_OB="${E007_W_BASE}/ngob"; e007_n_copy "$E007_NG_OB" "$_ng_line" "$_ng_old"; _ng_cw="${_ng_cw}${E007_N_CW}"
+E007_NG_OB="${E007_W_BASE}/ngob"; e007_n_copy "$E007_NG_OB" "$_ng_line" "$_ng_old"; _ng_cw="${_ng_cw}${E007_N_CW}"; _ng_obcw="$E007_N_CW"
 if ! tas_correctness_off; then  # NG-AT/PAST/ELSE, NG-EQ and K7 to K8-OPERAND-AT: correctness work
 # e007_ng_group <header-length> — {gh,api,-iX,POST,-iH<A x header-length>}: its words sum to 15 + the length.
 e007_ng_group() {
@@ -5722,11 +5722,63 @@ fi  # NG-AT/PAST/ELSE, NG-EQ and K7 to K8-OPERAND-AT
 # same-runner quotient cancels the base path's platform cost. Each run has its own 60 s watchdog.
 # A phase-only arm (tas_phase_only): a one-sided CPU-time bound, read in the uncontended timing tail
 # under either verdict, never in a contended lane. It is not enrolled: its labels are defect rows.
+#
+# K8-RATIO-CTL: K8's per-size check, run on the copy with the brace step, the escape step and the splice as
+# they were before their linear rewrite (NB's CTL copy) against the old-bound copy, at 64 KB in each locale.
+# It reads the long group K8's own way: the same shape and twin, three interleaved runs of each on CPU time,
+# each under its own 60 s watchdog, and the copy's quotient over the old-bound copy's. It passes only when
+# that is beyond 1.25, K8's per-size bound, in both locales. A stopped, refused or unmeasured run is no
+# reading and fails it, and it fails closed, without a reading, when either copy was not built. It is
+# enrolled (timing_arm_skip), as every egress control is. No row of the Linux list names it, so a reading
+# within the bound turns the Linux job red.
+# Why 64 KB on both platforms: it is the larger of the two sizes the arm reads on Linux, which refuses the
+# largest at its per-argument limit (the arm's defect rows). On macOS the copy read 2.93 to 3.07 in UTF-8 and
+# 2.28 to 2.42 in C there over three runs, at least 1.8 times the bound; at 16 KB it read 1.57 to 1.74, too
+# close to it. Each of its runs there takes under 4 s of CPU on a local macOS run, far inside the watchdog.
+# What it proves: K8's per-size check catches the old brace code at 64 KB, in both locales, on each platform.
+# What it does not prove: the growth bound and the 256 KB cell. On macOS the copy's growth from 16 to 256 KB
+# cleared 1.5 by too little in C, and its 256 KB runs would come near the watchdog on a CI runner. Those two
+# go to a follow-up card.
+e007_k8_ctl() {
+  if timing_arm_skip "AC-E007-K8-RATIO-CTL"; then return 0; fi
+  local _k8c_loc _k8c_cp _k8c_o _k8c_s _k8c_p _k8c_q _k8c_why="" _k8c_m=""
+  if [ "${_nb_bcw-}" != 0 ] || [ "${_ng_obcw-}" != 0 ]; then
+    e007_d_fail "AC-E007-K8-RATIO-CTL: not run: the copy was not built (steps not put back: ${_nb_bcw:-no count}; old bound not put in: ${_ng_obcw:-no count})" \
+      "a control on a copy that is not the code before, or against a copy without the old bound, cannot show K8's per-size check sees anything"
+    return 0
+  fi
+  for _k8c_loc in en_US.UTF-8 C; do
+    _k8c_s="-1 -1 -1"; _k8c_p="-1 -1 -1"
+    for _k8c_cp in "$E007_NB_B" "$E007_NG_OB"; do
+      /usr/bin/printf '%s' enforce > "${_k8c_cp}/.claude/hooks/.mode"
+      _k8c_o="$(/usr/bin/python3 -c "$E007_N_PY" "$_k8c_cp" "$_k8c_loc" 3 60 "${E007_N_R}/k8r-64.cmd" "${E007_N_R}/k8r-64.twin" 2>/dev/null)" || _k8c_o="-1 -1 -1"
+      if [ "$_k8c_cp" = "$E007_NB_B" ]; then _k8c_s="$_k8c_o"; else _k8c_p="$_k8c_o"; fi
+    done
+    _k8c_q="$(/usr/bin/awk -v a="$_k8c_s" -v b="$_k8c_p" 'BEGIN { split(a, x, " "); split(b, y, " ")
+      if (x[1] < 0 || y[1] < 0) { print "stopped"; exit }
+      if (x[3] != 0 || y[3] != 0) { print "refused"; exit }
+      if (x[1] <= 0 || x[2] <= 0 || y[1] <= 0 || y[2] <= 0) { print "unmeasured"; exit }
+      printf "%.3f", (x[1] / x[2]) / (y[1] / y[2]) }')"
+    _k8c_m="${_k8c_m}${_k8c_m:+, }${_k8c_q} in ${_k8c_loc}"
+    case "$_k8c_q" in
+      stopped|refused|unmeasured) _k8c_why="${_k8c_why} in ${_k8c_loc} the long group read ${_k8c_q};"; continue ;;
+    esac
+    /usr/bin/awk -v q="$_k8c_q" 'BEGIN { exit !(q > 1.25) }' \
+      || _k8c_why="${_k8c_why} in ${_k8c_loc} the copy's quotient over the old-bound copy's is ${_k8c_q}, within 1.25;"
+  done
+  if [ -z "$_k8c_why" ]; then
+    e007_d_pass "AC-E007-K8-RATIO-CTL: the copy with the brace step, the escape step and the splice as before reads the long group beyond 1.25 times the old-bound copy's quotient in both locales, so K8's per-size check sees the old brace code — measured CPU-time ratio ${_k8c_m}, bound 1.25"
+  else
+    e007_d_fail "AC-E007-K8-RATIO-CTL: the copy with the brace step, the escape step and the splice as before reads the long group beyond 1.25 times the old-bound copy's quotient in both locales (BROKEN PROBE) — measured CPU-time ratio ${_k8c_m}, bound 1.25" \
+      "a stopped, refused or unmeasured run is no reading, and a copy within the bound cannot show K8's per-size check sees anything:${_k8c_why}"
+  fi
+}
 tas_family_begin AC-E007-K8-RATIO
 for _k8_kb in 16 64 256; do
   e007_n_cmd $(( _k8_kb * 1024 )) '{gh,api,-iH' 'A' '} repos/o/r' "${E007_N_R}/k8r-${_k8_kb}.cmd"
   e007_n_cmd $(( _k8_kb * 1024 )) 'xgh,api,-iH' 'A' '} repos/o/r' "${E007_N_R}/k8r-${_k8_kb}.twin"
 done
+e007_k8_ctl
 for _k8_loc in en_US.UTF-8 C; do
   if tas_phase_only "AC-E007-K8-RATIO-${_k8_loc}"; then continue; fi
   _k8_why=""; _k8_m=""; _k8_r16=""; _k8_r256=""
