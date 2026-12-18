@@ -4,9 +4,11 @@
 # green only when every failure the run shows has a row here, and red on any other failure,
 # on a suite that ran without a summary line, or on a missing AGGREGATE line.
 #
-# This list is a stopgap, not an exemption. Every row is a defect that is fixed under its own
-# work item, and the row is removed in the change that fixes it. The Linux job becomes a
-# required check once this file holds no rows.
+# This list is a stopgap, not an exemption. Every row is owned by its own work item. A defect row
+# fails on every Linux run and is removed in the change that fixes it. A timing row fails on some
+# runs, or has not yet passed in enough of them, and is removed once enough consecutive Linux runs
+# show its arm passing; the cost-ratio section below states that rule for the ratio arms. The
+# Linux job becomes a required check once this file holds no rows.
 #
 # Format: suite|arm|class|reason
 #   suite   the suite file name
@@ -65,11 +67,14 @@ block-egress.test.sh|AC-E007-NQ-CTL:|timing|the pre-fix copy stays within the ra
 block-fs-boundary.test.sh|AC-FSB-X-CTL:|timing|the pre-fix copy is not slow under bash 5.3, so the control cannot reach the budget
 command-position-fp-control.test.sh|AC-CP-L-CTL:|timing|the pre-fix code stays within the ratio bound under bash 5.3, so the control cannot exceed it
 
-# Cost ratios: on Linux these hooks cost more than their declared multiple of a neutral twin
-# on long input. Each run still finishes inside its absolute budget and is allowed.
-block-egress.test.sh|AC-E007-NB5:|timing|the long brace group costs more than 3.0 times its neutral twin on Linux; at 40 KB in UTF-8 it sits at the bound
-block-egress.test.sh|AC-E007-NB6:|timing|the long brace group costs more than 3.0 times its neutral twin on Linux
-block-egress.test.sh|AC-E007-NB7:|timing|the long brace group costs more than 3.0 times its neutral twin on Linux
-block-egress.test.sh|AC-E007-NB8:|timing|the long brace group costs more than 3.0 times its neutral twin on Linux
-block-rm-prefer-trash.test.sh|AC-CPV-R-U:|timing|the hook costs more than 1.75 times one canonicalizer run on the 80 KB long word on Linux
-block-rm-prefer-trash.test.sh|AC-CPV-R-C:|timing|the hook costs more than 1.75 times one canonicalizer run on the 80 KB long word on Linux
+# Cost ratios: on Linux these hooks cost more than their declared multiple of a neutral twin on
+# long input, or have not yet passed under it in enough runs. A row here is removed once its arm
+# passes in 10 consecutive Linux runs, each with its family's MEASURED reading on the passing side
+# of the bound by at least 1.2 times, counting only runs whose timing-arm selection annotation
+# reads verdict=run. Each run still finishes inside its absolute budget and is allowed.
+block-egress.test.sh|AC-E007-NB5:|timing|the long brace group, UTF-8: on Linux it read up to 3.46 times its neutral twin by wall clock in three runs on main, and 2.63 to 3.14 by CPU time in the three runs that printed a reading; against 4.5: wall clock 1.30 times under, CPU time at least 1.43 times under
+block-egress.test.sh|AC-E007-NB6:|timing|the long brace group, C: on Linux it read up to 3.91 times its neutral twin by wall clock in three runs on main, and 2.79 to 3.47 by CPU time in the three runs that printed a reading; against 4.5: wall clock 1.15 times under, CPU time at least 1.29 times under
+block-egress.test.sh|AC-E007-NB7:|timing|the long brace group, UTF-8: on Linux it read up to 4.50 times its neutral twin by wall clock in three runs on main, and 3.76 to 4.02 by CPU time in four runs; against 4.5: wall clock equal to it at two places, CPU time at least 1.11 times under
+block-egress.test.sh|AC-E007-NB8:|timing|the long brace group, C: on Linux it read up to 5.46 times its neutral twin by wall clock in three runs on main, and 4.29 to 4.88 by CPU time in four runs; against 4.5: wall clock 1.21 times the bound, CPU time up to 1.09 times the bound, failing it in one of four runs
+block-rm-prefer-trash.test.sh|AC-CPV-R-U:|timing|the hook costs more than 1.53 times one canonicalizer run on the long word on Linux
+block-rm-prefer-trash.test.sh|AC-CPV-R-C:|timing|the hook costs more than 1.53 times one canonicalizer run on the long word on Linux

@@ -503,7 +503,7 @@ run_resolve() {
   fi
 
   # ── Resolve.
-  local findings=0 emitted=0 matched=0
+  local findings=0 emitted=0 matched=0 RF_CLAIMED="" RF_EPS=""
   local id cadence entrypoint klass declared ok_decl wf_crons_n wf_cron
   for ((_i = 0; _i < ${#ROW_IDS[@]}; _i++)); do
     id="${ROW_IDS[$_i]}"
@@ -561,12 +561,23 @@ run_resolve() {
         findings=$((findings + 1))
         continue
       fi
-      wf_cron="${WFC[0]}"
-      if [[ "$wf_cron" != "$cadence" ]]; then
-        echo "FAIL:  cadence disagrees with the firing workflow — routine '$id' declares cadence '$cadence' but '$entrypoint' fires on '$wf_cron'. A repo-fired row MIRRORS the value the host already enforces; the two are asserted equal rather than left to drift."
+      # A workflow may carry more than one cron, each its own routine with its
+      # own row; the row mirrors ONE of them, matched by value.
+      wf_cron="" wf_list=""
+      for _c in "${WFC[@]}"; do
+        wf_list="$wf_list '$_c'"
+        [[ -z "$wf_cron" && "$_c" == "$cadence" ]] && wf_cron="$_c"
+      done
+      if [[ -z "$wf_cron" ]]; then
+        echo "FAIL:  cadence disagrees with the firing workflow — routine '$id' declares cadence '$cadence' but '$entrypoint' fires on${wf_list}. A repo-fired row MIRRORS a value the host already enforces; the two are asserted equal rather than left to drift."
         findings=$((findings + 1))
         continue
       fi
+      RF_CLAIMED="${RF_CLAIMED}${entrypoint}|${cadence}"$'\n'
+      case $'\n'"$RF_EPS" in
+        *$'\n'"$entrypoint"$'\n'*) : ;;
+        *) RF_EPS="${RF_EPS}${entrypoint}"$'\n' ;;
+      esac
       printf '%-14s %s  cron=%s  workflow=%s\n' "$TOK_REPO" "$id" "'$wf_cron'" "$entrypoint"
       emitted=$((emitted + 1))
       continue
@@ -616,6 +627,25 @@ run_resolve() {
     echo "FAIL:  no registry row for '$want_id' — this routine cannot be bound to any backend. Add its routine-spec row to the registry, or stop declaring it."
     echo "SUMMARY: selector='$selector'; 0 of ${#ROW_IDS[@]} rows matched '$want_id'; 1 FAIL"
     return 1
+  fi
+
+  # Every cron of a repo-fired workflow is its own governed schedule, so each
+  # must be claimed by a row declaring that cadence; otherwise a second cron
+  # added to a registered workflow would fire with no row. Judged over the whole
+  # population only: a single-id resolve cannot see the other rows.
+  if [[ -z "$want_id" && -n "$RF_EPS" ]]; then
+    local _ep _wc
+    while IFS= read -r _ep; do
+      [[ -z "$_ep" ]] && continue
+      while IFS= read -r _wc; do
+        [[ -z "$_wc" ]] && continue
+        case $'\n'"$RF_CLAIMED" in
+          *$'\n'"${_ep}|${_wc}"$'\n'*) : ;;
+          *) echo "FAIL:  unclaimed schedule — '$_ep' fires on '$_wc', but no routine row naming it declares that cadence. Each cron of a repo-fired workflow is its own governed automation: add its row."
+             findings=$((findings + 1)) ;;
+        esac
+      done < <(workflow_cron "$repo_root/$_ep")
+    done <<<"$RF_EPS"
   fi
 
   if [[ $findings -gt 0 ]]; then
@@ -906,6 +936,35 @@ self_test() {
   rc=$?
   if [[ $rc -ne 3 ]]; then
     echo "self-test FAIL (F-H): a schema parsing 0 fields exited $rc, expected 3. An adapter that resolves its contract from the schema must fail loud rather than fall back to a private copy of the field list. Output: $out" >&2; return 1; fi
+  pass=$((pass + 1))
+
+  # ── Arm F-L — a repo-fired workflow with TWO crons. Each row mirrors ONE of the
+  # workflow's crons by value, and every cron must be claimed by a row. The positive
+  # arm binds the SECOND cron, which a first-cron-only reader cannot; then both
+  # falsifications: an unclaimed cron, and a row matching neither cron.
+  local TCW="$tmp/tree/.github/workflows/st-two-cron.yml"
+  printf '%s\n' 'name: st two cron' '# automation_id: [st-two-a, st-two-b]' 'on:' '  schedule:' \
+    "    - cron: '5 4 * * *'" "    - cron: '35 5 * * 0'" > "$TCW"
+  local r_a='| `st-two-a` | `5 4 * * *` | `time-driven` | `.github/workflows/st-two-cron.yml` | `bounded_auto` | `CHEAP` |'
+  local r_b='| `st-two-b` | `35 5 * * 0` | `time-driven` | `.github/workflows/st-two-cron.yml` | `bounded_auto` | `CHEAP` |'
+  local r_x='| `st-two-a` | `35 5 * * 1` | `time-driven` | `.github/workflows/st-two-cron.yml` | `bounded_auto` | `CHEAP` |'
+  awk -v a="$r_a" -v b="$r_b" 'NR==FNR { if (/^\| `/) n = FNR; next } { print } FNR == n { print a; print b }' "$REG" "$REG" > "$tmp/reg-two.md"
+  awk -v a="$r_a" 'NR==FNR { if (/^\| `/) n = FNR; next } { print } FNR == n { print a }' "$REG" "$REG" > "$tmp/reg-two-unclaimed.md"
+  awk -v a="$r_x" -v b="$r_b" 'NR==FNR { if (/^\| `/) n = FNR; next } { print } FNR == n { print a; print b }' "$REG" "$REG" > "$tmp/reg-two-neither.md"
+  if ! /usr/bin/grep -qF -- 'st-two-b' "$tmp/reg-two.md" || /usr/bin/grep -qF -- 'st-two-b' "$tmp/reg-two-unclaimed.md"; then
+    echo "self-test FAIL (F-L): the two-cron fixture rows did not take; the arm would be vacuous." >&2; return 1; fi
+  out="$(run_resolve "$tmp/tree" "$tmp/reg-two.md" "$SCH" "$DEC" "$tmp/cfg/agent.toml" "" 2>&1)"
+  rc=$?
+  if [[ $rc -ne 0 ]] || ! /usr/bin/grep -qF -- "st-two-a  cron='5 4 * * *'" <<<"$out" || ! /usr/bin/grep -qF -- "st-two-b  cron='35 5 * * 0'" <<<"$out"; then
+    echo "self-test FAIL (F-L): a two-cron workflow with one row per cron did not bind each row to its own cron (exit $rc). Output: $out" >&2; return 1; fi
+  out="$(run_resolve "$tmp/tree" "$tmp/reg-two-unclaimed.md" "$SCH" "$DEC" "$tmp/cfg/agent.toml" "" 2>&1)"
+  rc=$?
+  if [[ $rc -eq 0 ]] || ! /usr/bin/grep -qF -- "unclaimed schedule — '.github/workflows/st-two-cron.yml' fires on '35 5 * * 0'" <<<"$out"; then
+    echo "self-test FAIL (F-L falsification): a cron no row claims resolved cleanly (exit $rc). Output: $out" >&2; return 1; fi
+  out="$(run_resolve "$tmp/tree" "$tmp/reg-two-neither.md" "$SCH" "$DEC" "$tmp/cfg/agent.toml" "" 2>&1)"
+  rc=$?
+  if [[ $rc -eq 0 ]] || ! /usr/bin/grep -qF -- "routine 'st-two-a' declares cadence '35 5 * * 1'" <<<"$out"; then
+    echo "self-test FAIL (F-L falsification): a row matching neither of its workflow's crons resolved cleanly (exit $rc). Output: $out" >&2; return 1; fi
   pass=$((pass + 1))
 
   # ── Arm F-K — the CONTROL ARM. Everything above proves the adapter can FAIL;

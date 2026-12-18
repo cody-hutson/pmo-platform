@@ -54,6 +54,10 @@
 # 0, and the rule fires. Under heavy load that happens. So the mechanism control and each old-shape
 # arm make up to SENS_TRIES runs and pass on the first miss: the question they answer is whether the
 # old shape CAN miss. The fixed shape has no race, so its arms run once.
+# The race is also why this suite runs whole and alone in the hook harness's tail, never in a
+# contended lane: there the mechanism control's verdict, and so whether the seven old-shape arms
+# run at all, is set by the scheduler instead of by the shape.
+# hook-harness: tail — its mechanism control and old-shape arms race a pipe's writer against grep's exit, so a contended lane changes which arms run and what they find
 #
 # ONE MATCHER OUTRUNS THE LONG FORM. block-shell-injection's rule pattern is slow enough that, at
 # the long form's size, the writer usually finishes before grep exits, so its old shape rarely
