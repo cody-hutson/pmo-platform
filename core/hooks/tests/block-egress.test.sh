@@ -4305,7 +4305,7 @@ E007_N_BOUND="${E007_N_BOUND:-1.99}"
 # which passed a 3.0 bound. The code before read 11.46 at 10 KB, and 45.43 at 40 KB with the watchdog raised to
 # 300 seconds. On Linux the arms read up to 4.29 by CPU time, in one run against a twin no brace step read, and
 # the known-failure list carries the 40 and 80 KB cells as timing rows. NB's MEASURED line prints each reading
-# as a ratio beside the bound, and the size the control ran at.
+# as a ratio beside the bound.
 E007_NB_BOUND="${E007_NB_BOUND:-4.5}"
 E007_N_K=0
 # The timer: the least of <reps> interleaved runs of the hook on a shape and on its twin, each run's CPU
@@ -5791,9 +5791,9 @@ e007_ng_timed "a brace group whose words share a long suffix" "AC-E007-NG" brace
 e007_n_ctl "AC-E007-NG-CTL" "$E007_NG_NB" bracepre 10 en_US.UTF-8 "the brace step without its bound"
 tas_family_end
 # The AC-E007-N* blocks' readings, one line per bound: each over its own bound, ratios only. NB's line also
-# prints each reading as the measured ratio, the size its control ran at, and its bound.
-tas_timing_deferred AC-E007-NB || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound (ratio %s), smallest control reading %s of its bound (ratio %s, control at %s KB), bound %s\n' \
-  "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_ARM_NB" "$E007_NB_BOUND")" "$(e007_n_say "$E007_NM_CTL_NB")" "$(e007_n_say "$E007_NM_CTL_NB" "$E007_NB_BOUND")" "$E007_NB_CTL_KB" "$E007_NB_BOUND"
+# prints each reading as the measured ratio, and its bound.
+tas_timing_deferred AC-E007-NB || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound (ratio %s), smallest control reading %s of its bound (ratio %s), bound %s\n' \
+  "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_ARM_NB" "$E007_NB_BOUND")" "$(e007_n_say "$E007_NM_CTL_NB")" "$(e007_n_say "$E007_NM_CTL_NB" "$E007_NB_BOUND")" "$E007_NB_BOUND"
 tas_timing_deferred AC-E007-NX AC-E007-NC AC-E007-NR AC-E007-NQ AC-E007-NF AC-E007-NH AC-E007-NL AC-E007-NU AC-E007-NG \
   || /usr/bin/printf 'MEASURED: AC-E007-N: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_N")" "$(e007_n_say "$E007_NM_CTL_N")"
 
