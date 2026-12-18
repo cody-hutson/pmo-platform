@@ -41,7 +41,7 @@ name: Install tests
 #   graduation: report-only by design, never a required context: its one step continues on
 #               error and a missing output runs every arm, so it can only ever turn arms on.
 #
-# The identical-tree skip ({{ADR:merge-time-verification-without-a-merge-queue}}, item (6)).
+# The identical-tree skip (ADR-250, item (6)).
 # On a first-attempt push to main, Shell harness (macOS), Hook test harness (macOS), Hook
 # timing arms (macOS), Hook harness phase join and Install/onboarding/update regression suite
 # (macOS) skip their work when the pushed commit is a merge whose tree is the tree their pull
@@ -285,7 +285,7 @@ on:
   pull_request:
     branches: [main]
   # A nightly all-arms run of the macOS hook harness on main — its two halves and their join —
-  # ({{ADR:ci-change-selection-always-reports}} clause (j)): a pull request skips its timing arms
+  # (ADR-251 clause (j)): a pull request skips its timing arms
   # only behind a proven base, and this run keeps that base fresh when main sees no push. The
   # weekly run executes the five jobs the identical-tree skip can skip in full, push-shaped
   # (clause (j) of that record, the backward-proven backstop); it is told apart from the nightly
@@ -1316,7 +1316,7 @@ jobs:
   timing-arm-base:
     name: Timing-arm proven base (pull requests only)
     # The proven base the timing-arm selection relies on
-    # ({{ADR:ci-change-selection-always-reports}} clause (j)): main's latest completed run of
+    # (ADR-251 clause (j)): main's latest completed run of
     # each job that runs hook timing arms and ran its harness step, as "<conclusion>
     # <attempt-specific job URL>" ("none" when there is none). On macOS that job is
     # `Hook timing arms (macOS)`, and its conclusion reads success only when the same run's

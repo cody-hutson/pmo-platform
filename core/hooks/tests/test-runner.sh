@@ -346,7 +346,7 @@ echo "========================================"
 echo "hook test harness"
 echo "========================================"
 
-# Timing-arm selection ({{ADR:ci-change-selection-always-reports}}, kind `timing-arm`). Decided
+# Timing-arm selection (ADR-251, kind `timing-arm`). Decided
 # once, here, by timing-arm-selection.sh; every enrolled timing arm in the suites then asks
 # timing_arm_skip whether to run. Only a pull request whose change list names no input of this
 # layout, on a base whose latest all-arms run passed, skips them; anything the decision cannot

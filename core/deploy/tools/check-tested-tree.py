@@ -3,8 +3,8 @@
 
 WHAT IT DECIDES. On a push to `main`, whether a job may skip its suites because
 the pushed tree is a tree its pull request's run already tested and passed
-(the identical-tree skip of {{ADR:merge-time-verification-without-a-merge-queue}},
-item (6), reporting under {{ADR:ci-change-selection-always-reports}}). The verdict
+(the identical-tree skip of ADR-250,
+item (6), reporting under ADR-251). The verdict
 is `skip` only when every condition below holds, read at the time of the push.
 They are evaluated in order; the first that fails ends evaluation with
 `verdict=run` and its reason.

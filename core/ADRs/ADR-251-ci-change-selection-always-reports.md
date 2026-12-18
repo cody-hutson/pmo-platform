@@ -109,7 +109,7 @@ A change-based selection never applies on `schedule` or `workflow_dispatch`, so 
 - A gate, review or merge-time verification that needs a left-out unit's result reads the run that executed it, and records skip lines as skips, never as passes.
 - A partitioned verdict is never evidence for the unit it left out: the install-regression verdict is not hook evidence.
 - A partition line is not a skipped-arm line.
-- The reader is the content clause of merge-time verification in {{ADR:merge-time-verification-without-a-merge-queue}}: on a merge whose tree differs from the tree its pull request tested, no required check run carries a `<kind> selection` annotation with `verdict=skip`, except `hook-floor selection` whose covering job in the same run carries `timing-arm selection verdict=run`, or holds the verdict of a job that carries it.
+- The reader is the content clause of merge-time verification in ADR-250: on a merge whose tree differs from the tree its pull request tested, no required check run carries a `<kind> selection` annotation with `verdict=skip`, except `hook-floor selection` whose covering job in the same run carries `timing-arm selection verdict=run`, or holds the verdict of a job that carries it.
 - That clause's runner is Stage 12 Phase B1.2 for a release merge. Between releases it has no runner, and the standing case is the named-gap row the gate-coverage register keeps for it (MF-7 in that record).
 
 **Partition specifics (hook-floor).**
@@ -176,7 +176,7 @@ A change-based selection never applies on `schedule` or `workflow_dispatch`, so 
 ## Related ADRs
 
 - ADR-241 — superseded-run cancellation. Its concurrency key gives a scheduled run and a push run on `main` groups of their own, so the paired scheduled run, the weekly run and the push runs a selection relies on are never cancelled.
-- {{ADR:merge-time-verification-without-a-merge-queue}} — its content clause is the reader under (k), and the identical-tree skip it decides is this record's backward-proven kind.
+- ADR-250 — its content clause is the reader under (k), and the identical-tree skip it decides is this record's backward-proven kind.
 - ADR-181 — the release cites this record by slug token until the Stage-12 claim.
 
 ## References

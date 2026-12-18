@@ -81,7 +81,7 @@ A job belongs in the skip set only when its verdict is a function of the checked
 
 When any read fails, is ambiguous or is refused, the job runs its suites: the skip never fires on what it cannot prove.
 
-A job in the skip set reports under {{ADR:ci-change-selection-always-reports}}:
+A job in the skip set reports under ADR-251:
 - it still starts and concludes;
 - its check run carries one `identical-tree selection` annotation, `verdict=run|skip`, written as the deciding step's last statement;
 - its gated steps require that step's success as well as its verdict;
@@ -139,7 +139,7 @@ A weekly scheduled run executes the skip set in full on `main`, push-shaped, as 
 ## Related ADRs
 
 - ADR-241 — runs on `main` are never cancelled, so the post-merge run this record relies on completes for every merge.
-- {{ADR:ci-change-selection-always-reports}} — its sibling from the same release: a check that selects its work still reports a result. The identical-tree skip is a change selection whose change set is empty, and it reports under that record.
+- ADR-251 — its sibling from the same release: a check that selects its work still reports a result. The identical-tree skip is a change selection whose change set is empty, and it reports under that record.
 - ADR-181 — the release cites this record by slug token until the Stage-12 claim.
 
 ## References

@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2034  # the TAS_* outputs and the unread reason field are the sourcing caller's
 # timing-arm-selection.sh — the hook harness's timing-arm selection: the `timing-arm` kind of the
-# change-selection record ({{ADR:ci-change-selection-always-reports}}).
+# change-selection record (ADR-251).
 #
 # SOURCED, never executed. Two kinds of caller:
 #   - test-runner.sh decides once per run (timing_arm_decide), exports the decision, counts what
