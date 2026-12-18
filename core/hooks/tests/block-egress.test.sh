@@ -4291,16 +4291,22 @@ E007_N_BOUND="${E007_N_BOUND:-1.99}"
 # and the arms see that normalization growing faster than the command. The twin's group follows a bare --, which
 # keeps it from the operand respell's brace step, as no brace step read it when the same ten readings were
 # taken. In those readings NB's control, the code before pass 8, ran at 40 KB and reached the watchdog every
-# time. It runs at 10 KB, where it is read, so the bound follows the rule above. The arms' largest reading is
-# 1.95: the ten readings, and two local macOS runs of this hook against this twin that read at most 1.89. The
-# control's smallest is 11.46, over six local macOS readings. The gap is 5.88, so the bound is their geometric
-# mean, 4.73. An arm therefore fails once the shape's cost over its twin grows about 2.4 times; a smaller
-# constant-factor slowdown of the brace step passes. The code before read 11.46 at 10 KB, and 45.43 at 40 KB
-# with the watchdog raised to 300 seconds.
-# On Linux the arms at 80 KB read up to 4.29 against a twin no brace step read, within 1.2 times of the bound,
-# and the known-failure list carries the 40 and 80 KB cells as timing rows. NB's MEASURED line prints each
-# reading as a ratio beside the bound.
-E007_NB_BOUND="${E007_NB_BOUND:-4.73}"
+# time; it now runs at the size E007_NB_CTL_KB sets, where it is read, so the rule above applies to it. On
+# macOS the arms' largest reading is 1.95: the ten readings, and two local runs of this hook against this twin
+# that read at most 1.89. The control's smallest is 11.46, over six local readings at 10 KB, a gap of 5.88, so
+# the rule's geometric mean is 4.73. The bound departs from the rule and sits under it, at 4.5. An arm fails
+# only once the shape's cost over its twin passes the bound, so the bound sets the smallest regression the arm
+# catches. Main's twin still reaches the brace step, so a slower brace or escape step slows its twin with its
+# shape and main cannot see it; only the splice moves main's ratio. With that twin and this hook the arms read
+# at most 1.29 on the macOS CI runner, and main's 3.0 bound sits 2.33 times over that, so any bound under 1.95
+# times 2.33, about 4.54, catches the splice's regression as soon as main does or sooner, and the brace and
+# escape steps' as well. At 4.5 the bound is about 2.3 times over the macOS arms' largest reading, about 2.5
+# times under the macOS control's smallest, and at least 1.5 times over the Linux 10 and 20 KB cells on record,
+# which passed a 3.0 bound. The code before read 11.46 at 10 KB, and 45.43 at 40 KB with the watchdog raised to
+# 300 seconds. On Linux the arms read up to 4.29 by CPU time, in one run against a twin no brace step read, and
+# the known-failure list carries the 40 and 80 KB cells as timing rows. NB's MEASURED line prints each reading
+# as a ratio beside the bound, and the size the control ran at.
+E007_NB_BOUND="${E007_NB_BOUND:-4.5}"
 E007_N_K=0
 # The timer: the least of <reps> interleaved runs of the hook on a shape and on its twin, each run's CPU
 # seconds read before it starts and after the blocking wait reaps it, under a timer watchdog that stops the
@@ -4460,7 +4466,7 @@ e007_n_ctl() {
   if [ "$#" -ge 8 ] && [ "$8" != 0 ]; then
     E007_N_EFF=unmeasured
     e007_n_fold ctl "$1" "$b"
-    e007_d_fail "$1: the copy with $6 as before is beyond the bound on the $3 shape (BROKEN PROBE) — the copy was not built (steps not put back: ${8:-no count}; 0 = built), bound ${b}" \
+    e007_d_fail "$1: not run: the copy was not built (steps not put back: ${8:-no count})" \
       "a control on a copy that is not the code before cannot show the timed arms measure anything"
     return 0
   fi
@@ -4797,12 +4803,20 @@ fi  # AC-E007-NB-EQ
 # The twin's group follows a bare --: the operand respell reads every operand that carries a brace before a --
 # through the brace step, and every word after one as written, so the twin's long run reaches no brace step, in
 # the shipped hook or in the copy with the code before, and the copy's ratio shows what the steps put back cost.
-# Its last word is two letters, so the twin is the shape's length to the byte. The control runs at 10 KB, not
-# the 40 KB at which the code before ran to the watchdog on macOS in every reading, so that its ratio is read
-# rather than stopped; it fails closed when its copy was not built.
+# Its last word is two letters, so the twin is the shape's length to the byte. The control runs at
+# E007_NB_CTL_KB, under the 40 KB at which the code before ran to the watchdog, so that its ratio is read rather
+# than stopped; it fails closed when its copy was not built. The size depends on the platform. On macOS the
+# control's ratio grows nearly in step with the size, and at 10 KB it clears the bound about 2.5 times over. On
+# Linux a larger share of the twin's cost is fixed, so the ratio starts lower and climbs faster as the size
+# grows. Estimated from the Linux readings (the arms' growth from 40 to 80 KB, and the control's one reading at
+# 40 KB), it reads about 6 to 7.5 at 10 KB, too close to the Linux arms' 4.29, and about 18 to 22 at 20 KB, where
+# a run of the code before is estimated to take about a quarter of its 40 KB time. Only the sizes the arms build
+# (10, 20, 40, 80) are valid.
+case "$(/usr/bin/uname -s 2>/dev/null)" in Linux) _nb_ctl_kb=20 ;; *) _nb_ctl_kb=10 ;; esac
+E007_NB_CTL_KB="${E007_NB_CTL_KB:-$_nb_ctl_kb}"
 tas_family_begin AC-E007-NB
 e007_n_timed "the long brace group" "AC-E007-NB" brace '{gh,' 'a,' 'a} api repos/o/r' 'gh api repos/o/r -- {' 'a,' 'aa}' "$E007_NB_BOUND"
-e007_n_ctl "AC-E007-NB-CTL" "$E007_NB_B" brace 10 en_US.UTF-8 "the brace step, the escape step and the splice" "$E007_NB_BOUND" "${_nb_bcw-}"
+e007_n_ctl "AC-E007-NB-CTL" "$E007_NB_B" brace "$E007_NB_CTL_KB" en_US.UTF-8 "the brace step, the escape step and the splice" "$E007_NB_BOUND" "${_nb_bcw-}"
 tas_family_end
 
 # -- NX: the brace program's runs in one command --
@@ -5777,9 +5791,9 @@ e007_ng_timed "a brace group whose words share a long suffix" "AC-E007-NG" brace
 e007_n_ctl "AC-E007-NG-CTL" "$E007_NG_NB" bracepre 10 en_US.UTF-8 "the brace step without its bound"
 tas_family_end
 # The AC-E007-N* blocks' readings, one line per bound: each over its own bound, ratios only. NB's line also
-# prints each reading as the measured ratio, and its bound.
-tas_timing_deferred AC-E007-NB || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound (ratio %s), smallest control reading %s of its bound (ratio %s), bound %s\n' \
-  "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_ARM_NB" "$E007_NB_BOUND")" "$(e007_n_say "$E007_NM_CTL_NB")" "$(e007_n_say "$E007_NM_CTL_NB" "$E007_NB_BOUND")" "$E007_NB_BOUND"
+# prints each reading as the measured ratio, the size its control ran at, and its bound.
+tas_timing_deferred AC-E007-NB || /usr/bin/printf 'MEASURED: AC-E007-NB: largest arm reading %s of its bound (ratio %s), smallest control reading %s of its bound (ratio %s, control at %s KB), bound %s\n' \
+  "$(e007_n_say "$E007_NM_ARM_NB")" "$(e007_n_say "$E007_NM_ARM_NB" "$E007_NB_BOUND")" "$(e007_n_say "$E007_NM_CTL_NB")" "$(e007_n_say "$E007_NM_CTL_NB" "$E007_NB_BOUND")" "$E007_NB_CTL_KB" "$E007_NB_BOUND"
 tas_timing_deferred AC-E007-NX AC-E007-NC AC-E007-NR AC-E007-NQ AC-E007-NF AC-E007-NH AC-E007-NL AC-E007-NU AC-E007-NG \
   || /usr/bin/printf 'MEASURED: AC-E007-N: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(e007_n_say "$E007_NM_ARM_N")" "$(e007_n_say "$E007_NM_CTL_N")"
 
