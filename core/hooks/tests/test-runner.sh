@@ -578,9 +578,15 @@ forward() {
   /usr/bin/grep -E '^RESIDUAL' <<<"$2" || true
   # MEASURED pass-through, by the same mechanism. A timing family's ratio arms print one
   # MEASURED line per run — its readings as fractions of their bounds, no seconds and no
-  # sizes — and a green run discards every PASS line, so without this the margin a family
-  # holds at the authoritative runner is never seen until the run that crosses it.
+  # sizes — and a green run discards every PASS line that states no reading, so without
+  # this the margin a family holds at the authoritative runner is never seen until the
+  # run that crosses it.
   /usr/bin/grep -E '^MEASURED:' <<<"$2" || true
+  # Reading pass-through, by the same mechanism. A ratio arm whose PASS line states its measured
+  # CPU-time ratio has that line kept, so each cell's margin at the authoritative runner can be
+  # read on a green run, where the family's MEASURED line gives only its largest reading. A
+  # reading that is not a number does not match.
+  /usr/bin/grep -E '^PASS: .*measured CPU-time ratio [0-9]' <<<"$2" || true
   # FAIL pass-through, for the same reason and by the same mechanism. A summary line
   # reports HOW MANY assertions failed and never WHICH, so an ordinary red run at the
   # authoritative runner said "FAIL: 3" and discarded the three messages naming the

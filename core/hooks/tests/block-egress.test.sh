@@ -4435,9 +4435,11 @@ e007_n_cmd() {
 }
 # e007_n_timed <label> <arm> <shape> <head> <unit> <tail> <twin-head> <twin-unit> <twin-tail> [<bound>] — the
 # shape's ratio arms at 10, 20, 40 and 80 KB in both locales against its twin, numbered on from E007_N_K, each
-# held to <bound> (E007_N_BOUND when none is given).
+# held to <bound> (E007_N_BOUND when none is given). NB's PASS lines also state their reading, which the runner
+# forwards, so each of its cells can be read against the bound on a green run; the family's MEASURED line
+# carries only its largest arm reading and smallest control reading.
 e007_n_timed() {
-  local kb loc b="${10:-$E007_N_BOUND}"
+  local kb loc b="${10:-$E007_N_BOUND}" say
   for kb in 10 20 40 80; do
     e007_n_cmd $(( kb * 1024 )) "$4" "$5" "$6" "${E007_N_R}/$3-${kb}.cmd"
     e007_n_cmd $(( kb * 1024 )) "$7" "$8" "$9" "${E007_N_R}/$3-${kb}.twin"
@@ -4447,7 +4449,8 @@ e007_n_timed() {
       e007_n_ratio "$E007_W_S" "$loc" 3 "${E007_N_R}/$3-${kb}.cmd" "${E007_N_R}/$3-${kb}.twin" "$b"
       e007_n_fold arm "$2" "$b"
       if [ "$E007_N_OK" = 1 ]; then
-        e007_d_pass "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed"
+        say=""; case "$2" in AC-E007-NB) say=" — measured CPU-time ratio ${E007_N_RATIO}, bound ${b}" ;; esac
+        e007_d_pass "$2${E007_N_K}: $1 at ${kb} KB in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed${say}"
       else
         e007_d_fail "$2${E007_N_K}: $1 in ${loc} costs the whole hook within ${b} times its neutral twin, inside the budget, and both are allowed — measured CPU-time ratio ${E007_N_RATIO}, bound ${b}" \
           "\"stopped\" is the watchdog ending a run at the budget; \"unmeasured\" is a run that read no CPU time; a ratio within the bound fails only on a refusal"
