@@ -119,3 +119,4 @@ if [ "$TOTAL_FAIL" -gt 0 ] || [ "${#FAILED_FILES[@]}" -gt 0 ]; then
   exit 1
 fi
 exit 0
+# load-only change for a concurrent CI measurement; not for merge
