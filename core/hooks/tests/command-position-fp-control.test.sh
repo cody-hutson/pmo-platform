@@ -74,6 +74,13 @@
 set -u
 
 HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+# The timing-arm selection's per-arm guard (timing-arm-selection.sh, beside this suite). An arm
+# it reports skipped is not run; when the file cannot be sourced every arm runs.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+# The phase seam: in the runner's timing tail tas_correctness_off holds, and the correctness work
+# below is left out, since phase 1 graded it; the AC-CP-L arms and their setup run as always.
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
 CMDPOS_AWK="${HOOK_DIR}/lib/command-position.awk"
 
 PASS=0
@@ -104,7 +111,9 @@ N_DECLARED=0
 verdict_and_exit() {
   echo ""
   echo "--------------------------------"
-  if [ "$ARMED" = "yes" ]; then
+  if tas_correctness_off; then
+    :  # the timing tail grades no corpus, so it reports no AC4 verdict
+  elif [ "$ARMED" = "yes" ]; then
     /usr/bin/printf 'AC4-TIER1-VERDICT: armed=yes corpus=%d newly-blocked=%d declared=%d fp-matches=%d fp-removed=%d start-live=%d/%d\n' \
       "$N_CORPUS" "$N_NEWLY" "$N_DECLARED" "$N_FPMATCH" "$N_FPREMOVED" "$N_START_LIVE" "$N_START"
   else
@@ -125,6 +134,8 @@ echo "command-position-fp-control.test.sh — canonicalizer false-positive contr
 echo "hooks dir: $HOOK_DIR"
 echo "================================"
 
+# Sections (0) to the single-source mutants are correctness work: phase 1 and a serial run only.
+if ! tas_correctness_off; then
 # --- (0) TOOLCHAIN + PRIMITIVE PRESENT ------------------------------------------------
 # The absolute /usr/bin paths are deliberate. A PATH-resolved `grep` may be a different
 # engine (ugrep is a common local shadow) which can REJECT a POSIX-ERE pattern and return
@@ -527,6 +538,7 @@ else
   fail "CMDPOS-SINGLE-SOURCE-M4 a consumer whose default-view assignment takes another file was not reported (sandbox base [${ss_base}], result [${SS_02}])"
 fi
 /bin/rm -rf "$ss_sbx"
+fi  # the correctness work of sections (0) to the single-source mutants
 
 # --- AC-CP-L (#8314, DT pass 7): the walk's three changed sites read their token once ---
 # Three sites of the walk this release added cost more than linear time in the token they
@@ -547,7 +559,22 @@ fi
 # twin. L-CTL is the instrument's
 # sensitivity: the spliced copy of the code before this change exceeds the bound on each
 # site's shape at 40 KB in UTF-8.
-CPL_BOUND="${CPL_BOUND:-2.0}"
+#   The cost read is CPU time: user and system time of each run, from getrusage(RUSAGE_CHILDREN),
+# the unit the rm-prefer-trash suite's HDATA-COST arm moved to because a wall-clock ratio follows a
+# shared runner's load. Only the watchdog reads the wall clock. A reading on a cell's failing side is
+# taken once more — over the bound for L1 to L32, within it for L-CTL — and the failing verdict holds
+# only when both readings are on that side; a run the watchdog stopped is final and counts as over; a
+# side that read no CPU time is "unmeasured" and fails either way. A green run takes one reading per
+# cell. What the unit cannot see: a change that adds wall time and no CPU (a sleep, a lock wait, a
+# blocking read) passes L1 to L32; the canonicalizer's budget arms, which stay on the wall clock, are
+# the backstop. One MEASURED line per run carries the largest reading an L cell took and the smallest
+# L-CTL took, each over the bound, so a green run that needed a second reading shows it.
+# CPL_BOUND follows the separation rule fixed before the calibration data: the bound sits at the geometric mean
+# of the L cells' largest reading and L-CTL's smallest, provided the smallest is at least 1.44 times the
+# largest (1.2 times on each side). Over ten macOS readings of the frozen code (nine local runs, five of
+# them under load, and one macos-latest harness run), the L cells read at most 1.34 and L-CTL at least
+# 3.48, a gap of 2.60, so the bound is 2.16.
+CPL_BOUND="${CPL_BOUND:-2.16}"
 CPL_LIMIT="${CPL_LIMIT_S:-20}"   # seconds a run may take before the watchdog stops it
 CPL_BASE="$(/usr/bin/mktemp -d)"
 # cpl_splice <in> <out> <old> <new> — <in> with its one occurrence of <old> replaced by <new>;
@@ -686,6 +713,7 @@ cpl_view() { # <awk> <locale> <view> <input> -> stdout
     LC_ALL="$2" /usr/bin/awk -f "$1" "$4" 2>/dev/null
   fi
 }
+if ! tas_correctness_off; then  # L-EQ is a correctness arm
 if [ -z "$cpl_why" ]; then
   for cpl_f in "${CPL_BASE}"/in/*; do
     for cpl_loc in en_US.UTF-8 C; do
@@ -709,17 +737,42 @@ if [ -z "$cpl_why" ]; then
 else
   fail "AC-CP-L-EQ: the walk equals the code before this change byte for byte —${cpl_why}"
 fi
+fi  # L-EQ
 # The timer: the least of <reps> interleaved runs of the canonicalizer on a shape and on its
-# twin — a loaded host only ever adds time, so the least run is the steadiest reading — each
-# under a watchdog that stops a run (and its process group) at the limit.
-CPL_PY='import os, signal, subprocess, sys, threading, time
+# twin, each run's CPU seconds read before it starts and after the blocking wait reaps it, under
+# a watchdog that stops a run (and its process group) at the limit.
+CPL_PY='import os, resource, signal, subprocess, sys, threading
 awk, loc, reps, limit, shape, twin = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), sys.argv[5], sys.argv[6]
+def cpu():
+    r = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return r.ru_utime + r.ru_stime
+LIVE, HELD = [], []
+def on_term(*_):
+    # A cancel. The run below is in a session of its own, outside the process group the TERM
+    # reached, so it is stopped here before the harness exits. A TERM that lands while a run is
+    # starting is held until the run exists, then stops it.
+    HELD.append(1)
+    if LIVE and LIVE[0] is not None:
+        try:
+            os.killpg(LIVE[0].pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if not LIVE or LIVE[0] is not None:
+        os._exit(143)
+signal.signal(signal.SIGTERM, on_term)
+def launch(*a, **k):
+    LIVE[:] = [None]
+    p = subprocess.Popen(*a, **k)
+    LIVE[:] = [p]
+    if HELD:
+        on_term()
+    return p
 def one(p):
-    # A blocking wait reads the run exactly; a wait with a timeout polls at steps that grow to
-    # a twentieth of a second, which is the size of a small run. The watchdog is a timer instead.
+    # One run at a time, so the difference is this run alone. The watchdog is the one wall-clock
+    # reading: a timer that stops the run at the limit.
     stopped = []
-    t0 = time.time()
-    r = subprocess.Popen(["/usr/bin/awk", "-f", awk, p], env=dict(os.environ, LC_ALL=loc), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    t0 = cpu()
+    r = launch(["/usr/bin/awk", "-f", awk, p], env=dict(os.environ, LC_ALL=loc), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     def stop():
         stopped.append(1)
         try:
@@ -730,14 +783,15 @@ def one(p):
     dog.start()
     r.wait()
     dog.cancel()
-    return None if stopped else time.time() - t0
+    LIVE[:] = []
+    return None if stopped else cpu() - t0
 s, w = [], []
 for _ in range(reps):
     s.append(one(shape)); w.append(one(twin))
 if None in s or None in w:
     print("-1 -1")
 else:
-    print("%.3f %.3f" % (min(s), min(w)))'
+    print("%.6f %.6f" % (min(s), min(w)))'
 # cpl_fill <bytes> <head> <unit> <tail> — the head, as many units as fit, then the tail.
 cpl_fill() {
   H="$2" U="$3" T="$4" LC_ALL=C /usr/bin/awk -v n="$1" 'BEGIN { h = ENVIRON["H"]; u = ENVIRON["U"]; t = ENVIRON["T"]
@@ -753,16 +807,54 @@ cpl_shape() { # <shape> <bytes> <shape-file> <twin-file>
     lsplit)  cpl_fill "$2" 'env --split-string=-' 'b' ' q' > "$3"; cpl_fill "$2" 'env --split-string=-b q ' 'b' '' > "$4" ;;
   esac
 }
-# cpl_ratio <awk> <locale> <reps> <shape-file> <twin-file> — sets CPL_S, CPL_W (seconds; -1 when
-# the watchdog stopped a run) and CPL_OK (1 when the shape costs at most CPL_BOUND times its twin).
-cpl_ratio() {
-  local out
+# cpl_reading <awk> <locale> <reps> <shape-file> <twin-file> — one reading: CPL_R is the shape's CPU
+# time over its twin's, or "stopped" (the watchdog ended a run) or "unmeasured" (a side read none).
+cpl_reading() {
+  local out s w
   out="$(/usr/bin/python3 -c "$CPL_PY" "$1" "$2" "$3" "$CPL_LIMIT" "$4" "$5" 2>/dev/null)" || out="-1 -1"
-  CPL_S="${out% *}"; CPL_W="${out#* }"
-  CPL_OK=0; CPL_RATIO=stopped
-  [ "$CPL_S" = -1 ] || CPL_RATIO="$(/usr/bin/awk -v s="$CPL_S" -v w="$CPL_W" 'BEGIN { printf "%.2f", (w > 0 ? s / w : 0) }')"
-  if [ "$CPL_S" != -1 ] && /usr/bin/awk -v s="$CPL_S" -v w="$CPL_W" -v b="$CPL_BOUND" 'BEGIN { exit !(w > 0 && s <= b * w) }'; then CPL_OK=1; fi
+  s="${out% *}"; w="${out#* }"
+  if [ "$s" = -1 ]; then CPL_R=stopped
+  elif /usr/bin/awk -v s="$s" -v w="$w" 'BEGIN { exit !(s > 0 && w > 0) }'; then CPL_R="$(/usr/bin/awk -v s="$s" -v w="$w" 'BEGIN { printf "%.6f", s / w }')"
+  else CPL_R=unmeasured; fi
 }
+# cpl_ratio <awk> <locale> <reps> <shape-file> <twin-file> [<arm|ctl>] — the reading rule in the note
+# above. Sets CPL_OK (1 when the shape costs at most CPL_BOUND times its twin), CPL_OVER (1 when it
+# costs more, or a run was stopped), CPL_RATIO (each reading at two places, or a word) and CPL_EFF
+# (the worse reading taken, for MEASURED: the greater of two for an arm, the lesser for L-CTL).
+cpl_ratio() {
+  local r1 r2 side="${6:-arm}"
+  CPL_OK=0; CPL_OVER=0
+  cpl_reading "$1" "$2" "$3" "$4" "$5"; r1="$CPL_R"
+  case "$r1" in stopped) CPL_OVER=1; CPL_RATIO=stopped; CPL_EFF=stopped; return 0 ;; unmeasured) CPL_RATIO=unmeasured; CPL_EFF=unmeasured; return 0 ;; esac
+  CPL_RATIO="$(/usr/bin/awk -v r="$r1" 'BEGIN { printf "%.2f", r }')"; CPL_EFF="$r1"
+  if /usr/bin/awk -v r="$r1" -v b="$CPL_BOUND" 'BEGIN { exit !(r > b) }'; then
+    if [ "$side" = ctl ]; then CPL_OVER=1; return 0; fi
+  elif [ "$side" = arm ]; then CPL_OK=1; return 0; fi
+  cpl_reading "$1" "$2" "$3" "$4" "$5"; r2="$CPL_R"
+  case "$r2" in
+    stopped) CPL_RATIO="${CPL_RATIO} then stopped"; CPL_OVER=1; [ "$side" = ctl ] || CPL_EFF=stopped; return 0 ;;
+    unmeasured) CPL_RATIO="${CPL_RATIO} then unmeasured"; CPL_EFF=unmeasured; return 0 ;;
+  esac
+  CPL_RATIO="${CPL_RATIO} then $(/usr/bin/awk -v r="$r2" 'BEGIN { printf "%.2f", r }')"
+  if /usr/bin/awk -v r="$r2" -v b="$CPL_BOUND" 'BEGIN { exit !(r > b) }'; then CPL_OVER=1; else CPL_OK=1; fi
+  CPL_EFF="$(/usr/bin/awk -v a="$r1" -v c="$r2" -v s="$side" 'BEGIN { printf "%.6f", ((s == "arm") == (a > c)) ? a : c }')"
+}
+# cpl_fold <running> <arm|ctl> — the running MEASURED value with CPL_EFF over the bound folded in: the
+# largest for arms (a stopped or unmeasured arm outranks any ratio), the smallest for L-CTL (an
+# unmeasured control outranks any ratio, a stopped one ranks below every ratio).
+cpl_fold() {
+  /usr/bin/awk -v cur="$1" -v s="$2" -v e="$CPL_EFF" -v b="$CPL_BOUND" 'BEGIN {
+    if (e != "stopped" && e != "unmeasured") e = sprintf("%.6f", e / b)
+    if (cur == "") { print e; exit }
+    if (s == "arm") { k["stopped"] = 3; k["unmeasured"] = 2 } else { k["unmeasured"] = 3; k["stopped"] = 0 }
+    rc = (cur in k) ? k[cur] : 1; re = (e in k) ? k[e] : 1
+    if (re != rc) { print (re > rc) ? e : cur; exit }
+    if (rc != 1) { print cur; exit }
+    if (s == "arm") print (e + 0 > cur + 0) ? e : cur; else print (e + 0 < cur + 0) ? e : cur }'
+}
+cpl_say() { case "$1" in "") /usr/bin/printf 'none' ;; stopped|unmeasured) /usr/bin/printf '%s' "$1" ;; *) /usr/bin/awk -v r="$1" 'BEGIN { printf "%.2f", r }' ;; esac; }
+tas_family_begin AC-CP-L
+cpl_m_arm=""; cpl_m_ctl=""
 cpl_n=0
 for cpl_shape_name in word cluster split lsplit; do
   for cpl_kb in 10 20 40 80; do
@@ -770,23 +862,28 @@ for cpl_shape_name in word cluster split lsplit; do
     cpl_reps=3; [ "$cpl_kb" -le 20 ] && cpl_reps=5
     for cpl_loc in en_US.UTF-8 C; do
       cpl_n=$((cpl_n + 1))
+      if timing_arm_skip "AC-CP-L${cpl_n}"; then continue; fi
       cpl_ratio "$CMDPOS_AWK" "$cpl_loc" "$cpl_reps" "${CPL_BASE}/s-${cpl_shape_name}-${cpl_kb}" "${CPL_BASE}/t-${cpl_shape_name}-${cpl_kb}"
+      cpl_m_arm="$(cpl_fold "$cpl_m_arm" arm)"
       if [ "$CPL_OK" = 1 ]; then
         pass "AC-CP-L${cpl_n}: the long ${cpl_shape_name} shape at ${cpl_kb} KB in ${cpl_loc} costs the canonicalizer within ${CPL_BOUND} times its neutral twin"
       else
-        fail "AC-CP-L${cpl_n}: the long ${cpl_shape_name} shape at ${cpl_kb} KB in ${cpl_loc} costs the canonicalizer within ${CPL_BOUND} times its neutral twin — measured ratio ${CPL_RATIO}, bound ${CPL_BOUND} (\"stopped\" is the watchdog ending a run)"
+        fail "AC-CP-L${cpl_n}: the long ${cpl_shape_name} shape in ${cpl_loc} costs the canonicalizer within ${CPL_BOUND} times its neutral twin — measured CPU-time ratio ${CPL_RATIO}, bound ${CPL_BOUND} (\"stopped\" is the watchdog ending a run; \"unmeasured\" is a run that read no CPU time)"
       fi
     done
   done
 done
 # L-CTL: the code before this change, on each site's shape at 40 KB in UTF-8, is beyond the bound.
+tas_arm_cpl_ctl() {
+  if timing_arm_skip "AC-CP-L-CTL"; then return 0; fi
 cpl_why=""
 if [ ! -s "$CPL_OLD" ]; then
   cpl_why=" no copy of the code before this change could be built (L-EQ names why);"
 else
   for cpl_shape_name in word cluster split; do
-    cpl_ratio "$CPL_OLD" en_US.UTF-8 1 "${CPL_BASE}/s-${cpl_shape_name}-40" "${CPL_BASE}/t-${cpl_shape_name}-40"
-    [ "$CPL_OK" = 0 ] || cpl_why="${cpl_why} [${cpl_shape_name}] the code before this change stays within the bound (measured ratio ${CPL_RATIO}, bound ${CPL_BOUND});"
+    cpl_ratio "$CPL_OLD" en_US.UTF-8 1 "${CPL_BASE}/s-${cpl_shape_name}-40" "${CPL_BASE}/t-${cpl_shape_name}-40" ctl
+    cpl_m_ctl="$(cpl_fold "$cpl_m_ctl" ctl)"
+    [ "$CPL_OVER" = 1 ] || cpl_why="${cpl_why} [${cpl_shape_name}] the code before this change stays within the bound (measured CPU-time ratio ${CPL_RATIO}, bound ${CPL_BOUND});"
   done
 fi
 if [ -z "$cpl_why" ]; then
@@ -794,9 +891,14 @@ if [ -z "$cpl_why" ]; then
 else
   fail "AC-CP-L-CTL: the code before this change exceeds the bound on each site's shape (BROKEN PROBE) —${cpl_why}"
 fi
+}
+tas_arm_cpl_ctl
+tas_family_end
+tas_timing_deferred AC-CP-L || /usr/bin/printf 'MEASURED: AC-CP-L: largest arm reading %s of its bound, smallest control reading %s of its bound\n' "$(cpl_say "$cpl_m_arm")" "$(cpl_say "$cpl_m_ctl")"
 /bin/rm -rf "$CPL_BASE"
 
 # --- (5) AGGREGATE ASSERTIONS ---------------------------------------------------------
+if ! tas_correctness_off; then
 if [ "$N_CORPUS" -ge 15 ]; then
   pass "corpus size $N_CORPUS meets the >=15 floor"
 else
@@ -820,5 +922,6 @@ if [ "$N_START" -gt 0 ] && [ "$N_START_LIVE" -eq "$N_START" ]; then
 else
   fail "[D] only $N_START_LIVE of $N_START command-start payloads are live — the rest test nothing"
 fi
+fi  # (5)
 
 verdict_and_exit

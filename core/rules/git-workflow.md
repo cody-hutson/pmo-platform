@@ -171,6 +171,18 @@ Worked examples, one per type:
 
 **Enforcement.** The CI workflow `pr-title-convention.yml` validates the title on PR open/edit, mirroring the `pr-body-parser-clean.yml` body gate. It ships **warn-mode initial** — a non-conforming title is reported in the run summary but does not block the merge — giving the legacy bare `vX.Y: …` release shorthand a transition window; the canonical release-PR form is `release(<slug>): …` (slug-primary / pre-claim). Auto-generated titles (`Revert …`, `Merge …`) and bot authors are exempt. A title that legitimately cannot conform declares an override by adding `<!-- pr-title-convention: allow -->` anywhere in the PR body.
 
+### Merge Freshness
+
+A pull request's checks test its head merged with `main` as `main` stood when the run started, so a pull request can merge on checks that never saw what reached `main` after that run began.
+
+**Merge-time verification is the post-merge run on `main`.** When the tree a merge creates differs from the tree its pull request's checks passed on, or their identity cannot be proven, every check whose workflow triggers on a push to `main` runs on the merge commit; the required checks are the subset that blocks a merge. That run detects a break two pull requests made together. It does not prevent the merge that caused it, because branch protection judges a pull request's own head and never reads `main`. When the merge is proven to carry a tree its pull request's run already tested and passed, the heavy macOS jobs skip their suites on that push, still report, and name the run they relied on.
+
+**The host settings are read live, never assumed.** On the canonical repository, read live, branch protection on `main` does not require a pull request's branch to be up to date before it merges, and no merge queue exists. Requiring up-to-date branches and adopting a merge queue are repository-protection settings the repository owner changes, on the revisit path of ADR-250, which records the decision, its basis and its revisit trigger.
+
+**A release pull request is re-synced, and its merge is read.** Stage 12 merges `origin/main` into the release branch before the merge, re-reads the divergence just before it, and after it reads every push-triggered required check on the merge commit. Only the interval between that sync and the merge goes untested before the merge. Other pull requests carry no such step.
+
+**What the merge does not re-check is named, not assumed covered.** Checks that run on pull requests only are not re-run at the merge. The residuals, MF-1 to MF-9, and the content clause a reader of a merge's push run applies are recorded in that decision record and in its row of the gate-coverage register in `core/standards/gate-efficacy-standard.md`. This rule does not restate them.
+
 ## Reference Durability
 
 Durable-corpus files — governance rules, standards, specs, disciplines, schemas, skill SKILL.md files, and committed release-plan files — must survive the events the platform performs: repository migration, milestone re-bundling and renumbering, and history rewrites. When authoring durable-corpus content, state every rule unconditionally and inline, summarize referenced content rather than linking to it, and confine any unavoidable bare issue reference to a designated reference block with an inline summary so the meaning survives even if the number rots. This is the same shape as the parser-clean discipline above: an authoring discipline enforced at commit and PR time. The full ladder of reference forms, the self-containment test, and the override-marker and allowlist mechanism live in the reference-durability standard under the core standards set.
