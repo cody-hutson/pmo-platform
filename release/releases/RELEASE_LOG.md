@@ -356,7 +356,21 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v7.02, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written))
+**Velocity:** planned 21 pts / delivered 21 pts (1.00); files-changed 38; allocation 0/21/0 pts (feature/debt/protocol-slack); class cross-cutting; mechanism: compute-release-velocity.sh
 **Result:** PARTIAL — the merge, the version claim, the plan stamp and the release-stamped deploy are complete and read back. The composition-surface step of item 3 is owed and is operator-side, and the version-binding row and the GitHub Release are held for the hub.
+**Outcome:** PARTIAL
+**Outcome rationale:** the identical-tree skip ships but does not fire on this repository, because a job token cannot read branch protection; the operator accepted full runs. The nightly, weekly and throwaway-PR reads that grade #9130 and #9135 are pending.
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 27/36 (0.75); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.02
+
+**Synthesized at:** 2026-12-19T00:04:44Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.02`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-19T00:00:43Z`
+
+**Surprise:** the job token read none of the skip precondition, so the identical-tree skip never fired and the operator accepted full runs
+**Would-change:** prove at Stage 5 that a job token can read each input a CI skip is gated on
+**Watch-for:** the first nightly and weekly reads, which gate the close
 
 #### Deployment Log v7.00
 **Files deployed:** **The merge, the version claim with its plan stamp and the release-stamped deploy are complete and read back. One carrier step is owed after this record, and it is operator-side (item 3). The version-binding row is held for the hub.** Paths are repository-relative.
