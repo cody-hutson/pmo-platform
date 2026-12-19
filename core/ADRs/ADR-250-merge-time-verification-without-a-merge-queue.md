@@ -1,6 +1,6 @@
 ---
 title: "ADR-250 — Merge-time verification without a merge queue — up-to-date branches stay optional, the post-merge run on main verifies the merged tree, and every residual is named"
-status: Proposed (ratification at the macos-ci-tests-each-tree-once Stage 13 Close, Phase A13)
+status: Accepted — operator-ratified at the macos-ci-tests-each-tree-once Stage 13 Close ratification beat (Phase A13), 2026-12-19; never inferred from milestone closure
 date: 2026-12-12
 release: macos-ci-tests-each-tree-once
 deciders: "Workspace owner (decision rendered at the Stage 4 plan gate, 2026-12-12 UTC; Collective Review scope lock and plan amendment; Stage 13 ratification) + Stage 5 Solutioning spokes (the merge-time verification and identical-tree skip designs, co-authored) + independent adversarial design reviews + Stage 6 Engineering spoke (authorship)"
@@ -19,7 +19,7 @@ source_observations:
 
 ## Status
 
-**Proposed.** Authored at Stage 6 Engineering of the `macos-ci-tests-each-tree-once` release, from the decision the workspace owner rendered at its Stage 4 plan gate on 2026-12-12 (UTC), as the Stage 5 designs recorded it and the Collective Review amended it. Ratification is that release's Stage 13 Close beat (Phase A13), which writes the terminal token in the frontmatter `status:` field and restates it here in one commit. The frontmatter field is where ratification is verified; it is never inferred from milestone closure.
+**Accepted** — operator-ratified at the `macos-ci-tests-each-tree-once` Stage 13 Close ratification beat (Phase A13), 2026-12-19, as one record of a decision rendered per record; Gate 13 row G-CL9 reads it on `main`. Authored at Stage 6 Engineering of the `macos-ci-tests-each-tree-once` release, from the decision the workspace owner rendered at its Stage 4 plan gate on 2026-12-12 (UTC), as the Stage 5 designs recorded it and the Collective Review amended it. Ratification is that release's Stage 13 Close beat (Phase A13), which writes the terminal token in the frontmatter `status:` field and restates it here in one commit. The frontmatter field is where ratification is verified; it is never inferred from milestone closure.
 
 **Numbering provenance.** The number in this file's name, title and heading is the next free number `release/tools/renumber-adr.py --detect` reported at the release's first Engineering commit, taken after its sibling change-selection record. A branch claim is detection-only: the number binds at the Stage-12 claim, which renumbers this record if the mainline claimed the number first and stamps the release's slug citations of it.
 
