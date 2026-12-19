@@ -310,3 +310,4 @@ Cross-module version bumps and breaking-change records land in [`CHANGELOG.md`](
 - Cross-module audit tool: [`../core/deploy/tools/cross-module-audit.sh`](../core/deploy/tools/cross-module-audit.sh) — regenerates the cycle-prevention verdict at any SHA.
 - Modular-monolith vision + future-extraction posture: each module's `## Future-Extraction Readiness` section in its README documents the per-module self-containment invariants.
 <!-- Throwaway CI-selection probe: this pull request is never merged. -->
+<!-- Second read of the same probe, after main's push run completed. -->
