@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v7.00 (2026-12-19) — Compose epics from a set of work items and file them exactly as approved
+
 ### v7.02 (2026-12-19) — macOS CI runs the hook test harness once per run, not three times
 
 ### v6.07.1 (2026-12-11) — The path-leak scan catches usernames in hyphen-encoded home paths

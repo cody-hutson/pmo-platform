@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.00] - 2026-12-19
+
+Epics are now composed by one written method: the planner proposes them with reasons, the executor files exactly what was approved.
+
+[Full notes](release/releases/notes/v7.00_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.00)
+
 ## [v7.02] - 2026-12-19
 
 macOS CI runs the hook test harness once per run, times hook checks only when a hook input changes, and drops one macOS job.
