@@ -290,7 +290,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.08 | organization-protection-and-placement | #9286, #9287, #9288, #9289, #8332 | #9480 | `12d890c3e7a5e0299b7689ab56989dcf0a5f6db7` | `v6.08` | DEPLOYED | 2026-12-12 |
 | v7.00 | epics-compose-by-a-codified-method | #6389 | #9624 | `94bce221b2bcdd33519002f626a863aee9502ea1` | `v7.00` | DEPLOYED | 2026-12-12 |
 | v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | DEPLOYED | 2026-12-13 |
-| v7.02 | macos-ci-tests-each-tree-once | #9129, #9139, #9130, #9116, #8838, #9135, #9119, #9688 | #9679 | `3dadfdb44590517d395ee0273aa3777bd686ce1f` | `v7.02` | DEPLOYED | 2026-12-18 |
+| v7.02 | macos-ci-tests-each-tree-once | #9129, #9139, #9130, #9116, #8838, #9135, #9119, #9688 | #9679 | `3dadfdb44590517d395ee0273aa3777bd686ce1f` | `v7.02` | VERIFIED | 2026-12-18 |
 
 #### Deployment Log v7.02
 **Files deployed:** **The merge, the version claim with its plan stamp and the release-stamped deploy are complete and read back. One composition-surface step is owed after this record, and it is operator-side (item 3). The version-binding row and the GitHub Release are held for the hub.** Paths are repository-relative.
