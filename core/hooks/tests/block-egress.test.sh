@@ -5720,13 +5720,17 @@ fi  # NG-AT/PAST/ELSE, NG-EQ and K7 to K8-OPERAND-AT
 # KB, which steps by four and crosses the old bound. On each runner and in each locale the shipped quotient is
 # at most 1.25 times the old-bound copy's at each size, and grows at most 1.5 times from 16 to 256 KB. A
 # same-runner quotient cancels the base path's platform cost. Each run has its own 60 s watchdog.
+# The old-bound copy's quotient is read as at least 1. A long group cannot cost less than its same-length
+# control on any copy, so a reading below 1 is runner noise, and dividing by it would fail a shipped
+# quotient that shows no excess cost at all.
 # A phase-only arm (tas_phase_only): a one-sided CPU-time bound, read in the uncontended timing tail
 # under either verdict, never in a contended lane. It is not enrolled: its labels are defect rows.
 #
 # K8-RATIO-CTL: K8's per-size check, run on the copy with the brace step, the escape step and the splice as
 # they were before their linear rewrite (NB's CTL copy) against the old-bound copy, at 64 KB in each locale.
 # It reads the long group K8's own way: the same shape and twin, three interleaved runs of each on CPU time,
-# each under its own 60 s watchdog, and the copy's quotient over the old-bound copy's. It passes only when
+# each under its own 60 s watchdog, and the copy's quotient over the old-bound copy's, with the latter read
+# as at least 1, as K8 reads it. It passes only when
 # that is beyond 1.25, K8's per-size bound, in both locales. A stopped, refused or unmeasured run is no
 # reading and fails it, and it fails closed, without a reading, when either copy was not built. It is
 # enrolled (timing_arm_skip), as every egress control is. No row of the Linux list names it, so a reading
@@ -5758,7 +5762,8 @@ e007_k8_ctl() {
       if (x[1] < 0 || y[1] < 0) { print "stopped"; exit }
       if (x[3] != 0 || y[3] != 0) { print "refused"; exit }
       if (x[1] <= 0 || x[2] <= 0 || y[1] <= 0 || y[2] <= 0) { print "unmeasured"; exit }
-      printf "%.3f", (x[1] / x[2]) / (y[1] / y[2]) }')"
+      q = y[1] / y[2]; if (q < 1) q = 1
+      printf "%.3f", (x[1] / x[2]) / q }')"
     _k8c_m="${_k8c_m}${_k8c_m:+, }${_k8c_q} in ${_k8c_loc}"
     case "$_k8c_q" in
       stopped|refused|unmeasured) _k8c_why="${_k8c_why} in ${_k8c_loc} the long group read ${_k8c_q};"; continue ;;
@@ -5793,7 +5798,8 @@ for _k8_loc in en_US.UTF-8 C; do
       if (x[1] < 0 || y[1] < 0) { print "stopped"; exit }
       if (x[3] != 0 || y[3] != 0) { print "refused"; exit }
       if (x[2] <= 0 || y[2] <= 0 || y[1] <= 0) { print "unmeasured"; exit }
-      printf "%.3f %.3f", x[1] / x[2], (x[1] / x[2]) / (y[1] / y[2]) }')"
+      q = y[1] / y[2]; if (q < 1) q = 1
+      printf "%.3f %.3f", x[1] / x[2], (x[1] / x[2]) / q }')"
     case "$_k8_q" in
       stopped|refused|unmeasured) _k8_why="${_k8_why} one size read ${_k8_q};"; continue ;;
     esac
