@@ -289,7 +289,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | VERIFIED | 2026-12-11 |
 | v6.08 | organization-protection-and-placement | #9286, #9287, #9288, #9289, #8332 | #9480 | `12d890c3e7a5e0299b7689ab56989dcf0a5f6db7` | `v6.08` | DEPLOYED | 2026-12-12 |
 | v7.00 | epics-compose-by-a-codified-method | #6389 | #9624 | `94bce221b2bcdd33519002f626a863aee9502ea1` | `v7.00` | VERIFIED | 2026-12-12 |
-| v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | DEPLOYED | 2026-12-13 |
+| v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | VERIFIED | 2026-12-13 |
 | v7.02 | macos-ci-tests-each-tree-once | #9129, #9139, #9130, #9116, #8838, #9135, #9119, #9688 | #9679 | `3dadfdb44590517d395ee0273aa3777bd686ce1f` | `v7.02` | VERIFIED | 2026-12-18 |
 
 #### Deployment Log v7.02
@@ -430,7 +430,20 @@ The day of the week is computed from the date.
 
 The day of the week is computed from the date.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v7.01, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written)). The value is the tool's own, from `compute-cycle-time.sh --version v7.01` read with this row in place.
+**Velocity:** planned 16 pts / delivered 16 pts (1.00); files-changed 13; allocation 0/16/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the release-stamped deploy and the hook-bundle propagation are complete and read back. The version-binding row is held for the hub, and the GitHub Release is deferred to the Stage-13 backstop.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 16/16 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.01
+
+**Synthesized at:** 2026-12-19T11:18:16Z
+**Source events:** 2 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.01`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-13T09:13:37Z`, `2026-12-19T07:34:41Z`
+
+**Surprise:** the Stage 5 prototype moved no read, yet the build logged tooling reads as possible writes once expansion-only word runs reached the walk (DEV-7) [from 2026-12-13T09:13:37Z]; after the merge the macOS hook job ran close to its time limit, likely from this release's added test arms, and no gate flagged the margin (#9688) [from 2026-12-19T07:34:41Z]
+**Would-change:** prototype every position the determination reads [from 2026-12-13T09:13:37Z]; read each required job's runtime against its limit before the merge go [from 2026-12-19T07:34:41Z]
+**Watch-for:** possible-write reads in the warn log before #6195 advances the phase [from 2026-12-13T09:13:37Z]; a pass near a job's limit [from 2026-12-19T07:34:41Z]
 
 #### Deployment Log v7.00
 **Files deployed:** **The merge, the version claim with its plan stamp and the release-stamped deploy are complete and read back. One carrier step is owed after this record, and it is operator-side (item 3). The version-binding row is held for the hub.** Paths are repository-relative.

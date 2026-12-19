@@ -7,6 +7,7 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v7.01 | egress-residual-spellings-refused-or-recorded | 2026-12-13 | — | #9672 | [notes/v7.01_RELEASE_NOTES.md](notes/v7.01_RELEASE_NOTES.md) |
 | v7.00 | epics-compose-by-a-codified-method | 2026-12-12 | — | #9624 | [notes/v7.00_RELEASE_NOTES.md](notes/v7.00_RELEASE_NOTES.md) |
 | v7.02 | macos-ci-tests-each-tree-once | 2026-12-18 | — | #9679 | [notes/v7.02_RELEASE_NOTES.md](notes/v7.02_RELEASE_NOTES.md) |
 | v6.07.1 | path-leak-scan-reads-every-home-path-spelling | 2026-12-11 | — | #9613 | [notes/v6.07.1_RELEASE_NOTES.md](notes/v6.07.1_RELEASE_NOTES.md) |
