@@ -3,7 +3,8 @@
 # timing-arm-selection.test.sh — the timing-arm selection's own arms (TAS-*).
 #
 # Covers core/hooks/tests/timing-arm-selection.sh and its use by test-runner.sh: the decision
-# over constructed layouts (every reason, both verdicts), the per-arm guard (skip line, defect
+# over constructed layouts (every reason, both verdicts), the proven-base read against a fake gh
+# (which run it relies on, and every read that fails), the per-arm guard (skip line, defect
 # exclusion, tally), the counts and their consistency check, the runner's report end to end over
 # a constructed tests dir holding only fake suites, the Linux checker's verdict on that report,
 # where the defect list is found, the live layout's input set, the runner's split run (its two
@@ -205,6 +206,240 @@ for proof in "" "success" "success http://github.com/o/r/actions/runs/1/job/2" "
 done
 check "TAS-BASE-AFTER-INPUT: an input change is reported before the base is read" \
   "$(decide "$L" "$PR" "$EV" "PMO_HOOK_CHANGED_FILES=${W}/hook" "PMO_HOOK_BASE_PROOF=failure ${URL}")" "run hook-input-changed"
+
+# ── The proven-base read: which run the base-reader job relies on ──
+# timing_arm_base_read as the workflow's `Timing-arm proven base` job runs it, under bash -e,
+# against a fake gh that serves fixture replies through jq and fails on an endpoint it holds no
+# reply for. Each case's outputs are handed on as the job hands them (empty when the read failed),
+# then decided over the disjoint change list, so a case reads the verdict each timing job reads.
+# Its layout's digest records out-of-tree sources as the live layout does: exact files under the
+# two module roots, a schema, a rules fragment, an allowlist and deploy tools.
+BL="${W}/base-layout"
+/bin/mkdir -p "$BL"
+/usr/bin/printf '%s\n' "$R" > "${BL}/.source-repo-root"
+lines "${BL}/.layout-digest" \
+  ".claude/hooks/block-x.sh${TAB}h${TAB}core/hooks/block-x.sh${TAB}h" \
+  ".claude/hooks/lib/y.sh${TAB}h${TAB}core/hooks/lib/y.sh${TAB}h" \
+  ".claude/egress-allowlist.txt${TAB}h${TAB}core/config/allowlists/egress-allowlist.txt${TAB}h" \
+  ".claude/hooks/lib/lib-instance-path.sh${TAB}h${TAB}core/deploy/lib-instance-path.sh${TAB}h" \
+  ".claude/hooks/lib/path-leak-patterns.sh${TAB}h${TAB}core/deploy/tools/path-leak-patterns.sh${TAB}h" \
+  ".claude/hooks/lib/_frontmatter.py${TAB}h${TAB}core/deploy/tools/_frontmatter.py${TAB}h" \
+  ".claude/schemas/entity-field-schemas.md${TAB}h${TAB}core/schemas/entity-field-schemas.md${TAB}h" \
+  ".claude/rules/bypass-mode-readiness.md${TAB}h${TAB}core/rules/bypass-mode-readiness.md${TAB}h" \
+  ".claude/rules/b/block-egress.md${TAB}h${TAB}core/rules/bypass-mode-readiness/block-egress.md${TAB}h" \
+  "-${TAB}-${TAB}core/hooks/tests/setup-ci-layout.sh${TAB}h"
+JQ="$(command -v jq 2>/dev/null)" || JQ=""
+FGH="${W}/fake-gh"
+/bin/mkdir -p "$FGH"
+/bin/cat > "${FGH}/gh" <<'FAKEGH'
+#!/bin/bash
+# The fake gh: `gh api <endpoint> --jq <filter>` serves ${FAKE_GH_DIR}/<endpoint key>.json through
+# jq -r, and exits 1 for an endpoint it holds no reply for. Each endpoint asked for is logged.
+[ "$#" -eq 4 ] && [ "$1" = api ] && [ "$3" = --jq ] || exit 2
+/usr/bin/printf '%s\n' "$2" >> "${FAKE_GH_DIR}/calls"
+key="$(/usr/bin/printf '%s' "$2" | /usr/bin/tr -c 'A-Za-z0-9.' '_')"
+[ -r "${FAKE_GH_DIR}/${key}.json" ] || exit 1
+exec "$FAKE_JQ" -r "$4" "${FAKE_GH_DIR}/${key}.json"
+FAKEGH
+/bin/chmod +x "${FGH}/gh"
+# br_sha <hex digit> — a 40-character SHA of that digit.
+br_sha() { /usr/bin/printf '%040d' 0 | /usr/bin/tr 0 "$1"; }
+BB="$(br_sha b)"; BM="$(br_sha c)"; HS="$(br_sha 1)"; HE="$(br_sha 2)"; HO="$(br_sha 3)"; HN="$(br_sha 4)"; HY="$(br_sha 5)"; HT="$(br_sha 6)"
+RUNS_EP="repos/o/r/actions/workflows/install-tests.yml/runs?branch=main&status=completed&per_page=40"
+# br_reply <fixture> <endpoint> <json> — the fake gh's reply for <endpoint>.
+br_reply() { /usr/bin/printf '%s\n' "$3" > "${1}/$(/usr/bin/printf '%s' "$2" | /usr/bin/tr -c 'A-Za-z0-9.' '_').json"; }
+# br_fixture <name> — a fixture whose merge commit's first parent is the base.
+br_fixture() {
+  local fx="${W}/br-$1"
+  /bin/mkdir -p "$fx"
+  br_reply "$fx" "repos/o/r/commits/${BM}" "{\"sha\":\"${BM}\",\"parents\":[{\"sha\":\"${BB}\"},{\"sha\":\"$(br_sha d)\"}]}"
+  /usr/bin/printf '%s\n' "$fx"
+}
+# br_runs <fixture> <id>:<head>... — main's completed runs, newest first, each a push.
+br_runs() {
+  local fx="$1" j="" r; shift
+  for r in "$@"; do j="${j:+${j},}{\"id\":${r%%:*},\"event\":\"push\",\"head_sha\":\"${r#*:}\"}"; done
+  br_reply "$fx" "$RUNS_EP" "{\"workflow_runs\":[${j}]}"
+}
+# br_jobs <fixture> <id> [<macOS timing> <join> <Linux>] — the run's three jobs and their conclusions
+# (default success), each having run its harness step; a conclusion "-" leaves that job out.
+br_jobs() {
+  local fx="$1" id="$2" tc="${3:-success}" jc="${4:-success}" lc="${5:-success}" j=""
+  [ "$tc" = - ] || j="{\"name\":\"Hook timing arms (macOS)\",\"conclusion\":\"${tc}\",\"html_url\":\"https://github.com/o/r/actions/runs/${id}/job/1\",\"steps\":[{\"name\":\"Run hook test harness, phase 2 (timing arms)\",\"conclusion\":\"${tc}\"}]}"
+  [ "$jc" = - ] || j="${j:+${j},}{\"name\":\"Hook harness phase join\",\"conclusion\":\"${jc}\",\"html_url\":\"https://github.com/o/r/actions/runs/${id}/job/2\",\"steps\":[]}"
+  [ "$lc" = - ] || j="${j:+${j},}{\"name\":\"Hook test harness (Linux)\",\"conclusion\":\"${lc}\",\"html_url\":\"https://github.com/o/r/actions/runs/${id}/job/3\",\"steps\":[{\"name\":\"Run hook test harness against materialized deployed layout\",\"conclusion\":\"${lc}\"}]}"
+  br_reply "$fx" "repos/o/r/actions/runs/${id}/jobs?per_page=100" "{\"jobs\":[${j}]}"
+}
+# br_compare <fixture> <head> <behind_by> <path>... — the comparison of <head> with the base.
+br_compare() {
+  local fx="$1" h="$2" behind="$3" j="" p; shift 3
+  for p in "$@"; do j="${j:+${j},}{\"filename\":\"${p}\"}"; done
+  br_reply "$fx" "repos/o/r/compare/${h}...${BB}" "{\"behind_by\":${behind},\"files\":[${j}]}"
+}
+# br_read <fixture> [<tests dir>] [VAR=value ...] — runs the read; prints its exit (0 or 1), the
+# lines it wrote to GITHUB_OUTPUT and the two outputs as the job hands them on: empty when it failed.
+br_read() {
+  local fx="$1" td="$BL" rc=0 mac="" lin="" n; shift
+  case "${1:-}" in /*) td="$1"; shift ;; esac
+  : > "${fx}/out"; : > "${fx}/calls"
+  clean "PATH=${FGH}:${PATH}" "FAKE_GH_DIR=${fx}" "FAKE_JQ=${JQ}" REPO=o/r "BASE_SHA=${BB}" "MERGE_SHA=${BM}" \
+    "GITHUB_OUTPUT=${fx}/out" "$@" /bin/bash -e -c '. "$1"; timing_arm_base_read "$2"' tas "$LIB" "$td" \
+    > "${fx}/log" 2>&1 || rc=1
+  n="$(/usr/bin/awk 'END { print NR }' "${fx}/out")"
+  if [ "$rc" -eq 0 ]; then
+    mac="$(/usr/bin/sed -n 's/^macos=//p' "${fx}/out")"; lin="$(/usr/bin/sed -n 's/^linux=//p' "${fx}/out")"
+  fi
+  /usr/bin/printf '%s\n' "$mac" > "${fx}/handed-macos"; /usr/bin/printf '%s\n' "$lin" > "${fx}/handed-linux"
+  /usr/bin/printf 'rc=%s out=%s macos=[%s] linux=[%s]\n' "$rc" "$n" "$mac" "$lin"
+}
+# br_handed <fixture> — the two timing jobs' decisions over what the read handed them.
+br_handed() {
+  /usr/bin/printf 'macOS:%s Linux:%s\n' \
+    "$(decide "$L" "$PR" "$EV" "PMO_HOOK_CHANGED_FILES=${W}/disjoint" "PMO_HOOK_BASE_PROOF=$(/bin/cat "${1}/handed-macos")")" \
+    "$(decide "$L" "$PR" "$EV" "PMO_HOOK_CHANGED_FILES=${W}/disjoint" "PMO_HOOK_BASE_PROOF=$(/bin/cat "${1}/handed-linux")")"
+}
+# br_url <run id> <job> — the attempt-specific job URL the fixture serves.
+br_url() { /usr/bin/printf 'https://github.com/o/r/actions/runs/%s/job/%s' "$1" "$2"; }
+NONE="rc=0 out=2 macos=[none] linux=[none]"
+UNPROVEN="macOS:run base-unproven Linux:run base-unproven"
+UNREADABLE="rc=1 out=0 macos=[] linux=[]"
+UNREADABLE_D="macOS:run base-unreadable Linux:run base-unreadable"
+SKIPS="macOS:skip no-hook-input-changed Linux:skip no-hook-input-changed"
+
+if [ -z "$JQ" ]; then
+  fail "TAS-BASEREAD-PRECOND: no jq on PATH to serve the fake gh's replies"
+else
+  # A stale run: its head is not the base, and its hook inputs differ from the base's.
+  fx="$(br_fixture stale)"; br_runs "$fx" "11:${HS}"; br_jobs "$fx" 11
+  br_compare "$fx" "$HS" 0 "core/hooks/lib/y.sh" ".github/workflows/install-tests.yml" "docs/a.md"
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-STALE: a run that tested other hook inputs is not relied on, and every arm runs" \
+    "${got} $(br_handed "$fx")" "${NONE} ${UNPROVEN}"
+  check "TAS-BASEREAD-STALE-JOBS: and its jobs are never read" \
+    "$(/usr/bin/grep -c 'actions/runs/11/jobs' "${fx}/calls")" "0"
+
+  # A run on the base commit itself: relied on, with no comparison asked for.
+  fx="$(br_fixture basehead)"; br_runs "$fx" "12:${BB}"; br_jobs "$fx" 12
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-BASEHEAD: a run whose head is the base is relied on" \
+    "${got} $(br_handed "$fx")" "rc=0 out=2 macos=[success $(br_url 12 1)] linux=[success $(br_url 12 3)] ${SKIPS}"
+  check "TAS-BASEREAD-BASEHEAD-NOCOMPARE: and needs no comparison" "$(/usr/bin/grep -c '/compare/' "${fx}/calls")" "0"
+
+  # A run on another commit whose differing paths are no hook-layout input.
+  fx="$(br_fixture sameinputs)"; br_runs "$fx" "13:${HE}"; br_jobs "$fx" 13
+  br_compare "$fx" "$HE" 0 "docs/a.md" "core/deploy/tests/x"
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-SAMEINPUTS: a run on another commit with the base's hook inputs is relied on" \
+    "${got} $(br_handed "$fx")" "rc=0 out=2 macos=[success $(br_url 13 1)] linux=[success $(br_url 13 3)] ${SKIPS}"
+
+  # The out-of-tree inputs: core/hooks and the workflow equal the base's, one other input differs.
+  n=0
+  for p in core/deploy/lib-instance-path.sh core/deploy/tools/path-leak-patterns.sh core/deploy/tools/new-tool.py \
+           core/schemas/entity-field-schemas.md core/rules/bypass-mode-readiness.md \
+           core/rules/bypass-mode-readiness/block-egress.md core/config/allowlists/new-allowlist.txt; do
+    n=$((n + 1))
+    fx="$(br_fixture "outoftree${n}")"; br_runs "$fx" "14:${HO}"; br_jobs "$fx" 14
+    br_compare "$fx" "$HO" 0 "docs/a.md" "$p"
+    got="$(br_read "$fx")"
+    check "TAS-BASEREAD-OUTOFTREE-${n}: a run whose core/hooks and workflow match but whose ${p} differs is not relied on" \
+      "${got} $(br_handed "$fx")" "${NONE} ${UNPROVEN}"
+  done
+  # Its pair: a path under a module root that is no source of the layout is no input.
+  fx="$(br_fixture rootexact)"; br_runs "$fx" "15:${HN}"; br_jobs "$fx" 15
+  br_compare "$fx" "$HN" 0 "core/deploy/other.sh" "core/rules/other.md"
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-ROOT-EXACT: a run differing only in a non-source path under core/deploy or core/rules is relied on" \
+    "${got} $(br_handed "$fx")" "rc=0 out=2 macos=[success $(br_url 15 1)] linux=[success $(br_url 15 3)] ${SKIPS}"
+  # A rename lists its old path: an input moved away is a difference.
+  fx="$(br_fixture rename)"; br_runs "$fx" "16:${HO}"; br_jobs "$fx" 16
+  br_reply "$fx" "repos/o/r/compare/${HO}...${BB}" \
+    '{"behind_by":0,"files":[{"filename":"docs/moved.md","previous_filename":"core/schemas/entity-field-schemas.md","status":"renamed"}]}'
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-RENAME: a run before an input was renamed away is not relied on" "${got} $(br_handed "$fx")" "${NONE} ${UNPROVEN}"
+
+  # The search goes on past a run it does not rely on.
+  fx="$(br_fixture continue)"; br_runs "$fx" "21:${HS}" "22:${HE}"; br_jobs "$fx" 21; br_jobs "$fx" 22
+  br_compare "$fx" "$HS" 0 "core/hooks/block-x.sh"; br_compare "$fx" "$HE" 0 "docs/a.md"
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-CONTINUE: a stale newest run is passed over for an older run of the base's inputs" \
+    "${got} $(br_handed "$fx")" "rc=0 out=2 macos=[success $(br_url 22 1)] linux=[success $(br_url 22 3)] ${SKIPS}"
+  # A run on a commit the base does not contain: the comparison lists none of what it tested.
+  fx="$(br_fixture newer)"; br_runs "$fx" "23:${HY}"; br_jobs "$fx" 23
+  br_compare "$fx" "$HY" 2
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-NEWER: a run on a commit the base does not contain is not relied on" "${got} $(br_handed "$fx")" "${NONE} ${UNPROVEN}"
+  # A comparison at the API's cap of 300 paths may hold more than it lists.
+  fx="$(br_fixture cap)"; br_runs "$fx" "24:${HT}"; br_jobs "$fx" 24
+  cap=(); i=0
+  while [ "$i" -lt 300 ]; do i=$((i + 1)); cap+=("docs/p${i}.md"); done
+  br_compare "$fx" "$HT" 0 "${cap[@]}"
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-CAP: a comparison at the 300-path cap is not relied on" "${got} $(br_handed "$fx")" "${NONE} ${UNPROVEN}"
+  # One head read once: a later run on a head already found stale stays passed over.
+  fx="$(br_fixture cache)"; br_runs "$fx" "31:${HS}" "32:${BB}" "33:${HS}" "34:${HE}"
+  br_jobs "$fx" 31; br_jobs "$fx" 32 - - success; br_jobs "$fx" 33; br_jobs "$fx" 34
+  br_compare "$fx" "$HS" 0 "core/hooks/block-x.sh"; br_compare "$fx" "$HE" 0 "docs/a.md"
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-CACHE: a run on a head already found stale is passed over, after a run on the base" \
+    "$got" "rc=0 out=2 macos=[success $(br_url 34 1)] linux=[success $(br_url 32 3)]"
+  # The macOS join rule: a timing job that passed beside a join that did not is no proven base.
+  fx="$(br_fixture join)"; br_runs "$fx" "41:${BB}"; br_jobs "$fx" 41 success failure success
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-JOIN: the macOS base reads failure beside a join that did not succeed" \
+    "${got} $(br_handed "$fx")" "rc=0 out=2 macos=[failure $(br_url 41 1)] linux=[success $(br_url 41 3)] macOS:run base-unproven Linux:skip no-hook-input-changed"
+  # The change list's base: a merge commit whose first parent is not the base relies on no run.
+  fx="$(br_fixture parent)"; br_runs "$fx" "42:${BB}"; br_jobs "$fx" 42
+  br_reply "$fx" "repos/o/r/commits/${BM}" "{\"sha\":\"${BM}\",\"parents\":[{\"sha\":\"$(br_sha e)\"},{\"sha\":\"$(br_sha d)\"}]}"
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-PARENT: a merge commit whose first parent is not the base relies on no run" \
+    "${got} $(br_handed "$fx")" "${NONE} ${UNPROVEN}"
+
+  # A read that fails leaves the outputs empty, and every arm runs.
+  fx="$(br_fixture fail-runs)"; br_jobs "$fx" 12
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-FAIL-RUNS: a failed runs read leaves the outputs empty" "${got} $(br_handed "$fx")" "${UNREADABLE} ${UNREADABLE_D}"
+  fx="$(br_fixture fail-jobs)"; br_runs "$fx" "12:${BB}"
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-FAIL-JOBS: a failed jobs read leaves the outputs empty" "${got} $(br_handed "$fx")" "${UNREADABLE} ${UNREADABLE_D}"
+  fx="$(br_fixture fail-compare)"; br_runs "$fx" "13:${HE}"; br_jobs "$fx" 13
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-FAIL-COMPARE: a failed comparison leaves the outputs empty" "${got} $(br_handed "$fx")" "${UNREADABLE} ${UNREADABLE_D}"
+  fx="$(br_fixture fail-compare-shape)"; br_runs "$fx" "13:${HE}"; br_jobs "$fx" 13
+  br_reply "$fx" "repos/o/r/compare/${HE}...${BB}" '{"behind_by":0}'
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-FAIL-COMPARE-SHAPE: a comparison with no file list leaves the outputs empty" \
+    "${got} $(br_handed "$fx")" "${UNREADABLE} ${UNREADABLE_D}"
+  fx="$(br_fixture fail-commit)"; br_runs "$fx" "12:${BB}"; br_jobs "$fx" 12
+  /bin/rm -f "${fx}/"*commits*.json
+  got="$(br_read "$fx")"
+  check "TAS-BASEREAD-FAIL-COMMIT: a failed read of the merge commit leaves the outputs empty" \
+    "${got} $(br_handed "$fx")" "${UNREADABLE} ${UNREADABLE_D}"
+  fx="$(br_fixture fail-basesha)"; br_runs "$fx" "12:${BB}"; br_jobs "$fx" 12
+  got="$(br_read "$fx" BASE_SHA=main)"
+  check "TAS-BASEREAD-FAIL-BASESHA: a base that is not a full SHA leaves the outputs empty" \
+    "${got} $(br_handed "$fx")" "${UNREADABLE} ${UNREADABLE_D}"
+  fx="$(br_fixture fail-digest)"; br_runs "$fx" "12:${BB}"; br_jobs "$fx" 12
+  /bin/mkdir -p "${W}/no-digest"
+  got="$(br_read "$fx" "${W}/no-digest")"
+  check "TAS-BASEREAD-FAIL-DIGEST: a layout with no digest leaves the outputs empty" \
+    "${got} $(br_handed "$fx")" "${UNREADABLE} ${UNREADABLE_D}"
+
+  # The live layout: a source it draws from outside core/hooks is bound, as the base-reader job
+  # binds it. The source is read from the layout's own digest, never named here.
+  live_src=""
+  [ -r "${HERE}/.layout-digest" ] && live_src="$(/usr/bin/awk -F '\t' \
+    '$3 != "" && $3 != "-" && index($3, "core/hooks/") != 1 { print $3; exit }' "${HERE}/.layout-digest")"
+  if [ -n "$live_src" ]; then
+    fx="$(br_fixture live)"; br_runs "$fx" "51:${HO}"; br_jobs "$fx" 51
+    br_compare "$fx" "$HO" 0 "$live_src"
+    got="$(br_read "$fx" "$HERE")"
+    check "TAS-BASEREAD-LIVE: over this layout, a run whose ${live_src} differs is not relied on" "$got" "$NONE"
+  elif [ -r "${HERE}/.layout-digest" ]; then
+    /usr/bin/printf 'RESIDUAL: TAS-BASEREAD-LIVE not evaluated here: this layout draws no source from outside core/hooks\n'
+  else
+    /usr/bin/printf 'RESIDUAL: TAS-BASEREAD-LIVE not evaluated here: no .layout-digest beside this suite (a source-tree run, not a materialized layout)\n'
+  fi
+fi
 
 # ── The guard ──
 G="${W}/guard"

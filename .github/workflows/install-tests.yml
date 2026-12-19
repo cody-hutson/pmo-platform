@@ -30,15 +30,21 @@ name: Install tests
 #   invariant: on a pull request, each job that runs hook timing arms (Hook timing arms
 #              (macOS) and Hook test harness (Linux)) skips them only when the change list
 #              names no hook-layout input AND main's latest completed all-arms run of that
-#              same job succeeded, the macOS one only where that run's Hook harness phase
-#              join succeeded too; this job reads that run and hands its conclusion and
+#              same job that tested the pull request's base hook inputs succeeded, the macOS
+#              one only where that run's Hook harness phase join succeeded too. A run tested
+#              them when its head is the base commit, or when no path that differs between
+#              its head and the base is an input of the hook layout materialized from the
+#              base, read by the selection's own matcher over that layout's digest; any other
+#              run is passed over. This job reads that run and hands its conclusion and
 #              attempt-specific URL to those jobs, which re-check both.
 #   falsification: make main's latest all-arms run of the macOS timing job fail, or that
 #                  run's join fail -> this job reports it as "failure <url>" -> the next pull
 #                  request's macOS timing job reports reason=base-unproven and runs every
-#                  timing arm. Make this job's read fail -> its outputs are empty ->
-#                  reason=base-unreadable, every arm runs.
-#   graduation: report-only by design, never a required context: its one step continues on
+#                  timing arm. Leave main's only all-arms runs on commits whose hook-layout
+#                  inputs differ from the base's -> this job reports "none" ->
+#                  reason=base-unproven, every arm runs. Make this job's read fail -> its
+#                  outputs are empty -> reason=base-unreadable, every arm runs.
+#   graduation: report-only by design, never a required context: its steps continue on
 #               error and a missing output runs every arm, so it can only ever turn arms on.
 #
 # The identical-tree skip (ADR-250, item (6)).
@@ -188,8 +194,9 @@ name: Install tests
 #                                  not assert
 #
 # timing-arm-base — on a pull request only, reads main's latest all-arms run of
-# each job that runs hook timing arms and hands its conclusion and URL to that
-# job, the proven base its timing-arm selection relies on.
+# each job that runs hook timing arms that tested the pull request's base hook
+# inputs, and hands its conclusion and URL to that job, the proven base its
+# timing-arm selection relies on.
 #
 # hook-tests — runs phase 1 of the core/hooks/tests/*.test.sh bypass-mode hook
 # tests + their test-runner.sh against a sandbox that materializes the DEPLOYED
@@ -1317,64 +1324,57 @@ jobs:
     name: Timing-arm proven base (pull requests only)
     # The proven base the timing-arm selection relies on
     # (ADR-251 clause (j)): main's latest completed run of
-    # each job that runs hook timing arms and ran its harness step, as "<conclusion>
-    # <attempt-specific job URL>" ("none" when there is none). On macOS that job is
-    # `Hook timing arms (macOS)`, and its conclusion reads success only when the same run's
-    # `Hook harness phase join` succeeded too, because the join is where the two halves are
-    # read as one run: a timing half that passed beside a seam that did not close is no proven
-    # base. Its own job, so the token that reads Actions history never shares a job with a
-    # checkout; it runs on pull requests only, because every other event runs every arm. Its
-    # one step continues on error and its outputs are written last, so a read that fails leaves
+    # each job that runs hook timing arms and ran its harness step, among the runs that tested
+    # the pull request's base hook inputs, as "<conclusion> <attempt-specific job URL>" ("none"
+    # when there is none). A run tested them when its head is the base commit, or when no path
+    # that differs between its head and the base is a hook-layout input. That input set is the
+    # one the selection matches the change list against: read by the selection's own matcher
+    # over the digest of a layout materialized from the base, never listed here. A run that did
+    # not test them is passed over before its jobs are read, and older runs are read. On macOS
+    # that job is `Hook timing arms (macOS)`, and its conclusion reads success only when the
+    # same run's `Hook harness phase join` succeeded too, because the join is where the two
+    # halves are read as one run: a timing half that passed beside a seam that did not close is
+    # no proven base. The read is timing_arm_base_read in core/hooks/tests/timing-arm-selection.sh.
+    # Its own job, which checks out the base commit and never the pull request's, so the token
+    # that reads Actions history runs beside main's code only, and the checkout keeps no
+    # credential; it runs on pull requests only, because every other event runs every arm. Its
+    # steps continue on error and its outputs are written last, so a read that fails leaves
     # them empty and the timing jobs run every arm.
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
+      # The base checkout, and the commit and comparison reads that bind a run to the base.
+      contents: read
     outputs:
       macos: ${{ steps.base.outcome == 'success' && steps.base.outputs.macos || '' }}
       linux: ${{ steps.base.outcome == 'success' && steps.base.outputs.linux || '' }}
     steps:
+      - uses: actions/checkout@v7
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Read main's latest all-arms run of each job that runs hook timing arms
         id: base
+        if: ${{ steps.checkout.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_SHA: ${{ github.sha }}
         run: |
-          runs="$(gh api "repos/${REPO}/actions/workflows/install-tests.yml/runs?branch=main&status=completed&per_page=40" \
-            --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule") | .id')"
-          mac=""; lin=""
-          for id in ${runs}; do
-            # The jobs of the run's latest attempt: each timing job that ran its harness step,
-            # and the macOS join, whatever it did.
-            jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?per_page=100" \
-              --jq '.jobs[] | select(.name == "Hook timing arms (macOS)" or .name == "Hook test harness (Linux)" or .name == "Hook harness phase join")
-                | select(.name == "Hook harness phase join" or ([.steps[]? | select((.name | startswith("Run hook test harness")) and .conclusion != null and .conclusion != "skipped")] | length > 0))
-                | "\(.name)\t\(.conclusion)\t\(.html_url)"')"
-            timing=""; join=""
-            while IFS=$'\t' read -r name concl url; do
-              case "${name}" in
-                "Hook timing arms (macOS)") timing="${concl} ${url}" ;;
-                "Hook harness phase join") join="${concl}" ;;
-                "Hook test harness (Linux)") [ -n "${lin}" ] || lin="${concl} ${url}" ;;
-              esac
-            done <<< "${jobs}"
-            # The run's timing job is the base; it reads success only beside a join that succeeded.
-            if [ -z "${mac}" ] && [ -n "${timing}" ]; then
-              if [ "${timing%% *}" = success ] && [ "${join}" = success ]; then
-                mac="${timing}"
-              else
-                mac="failure ${timing#* }"
-              fi
-            fi
-            if [ -n "${mac}" ] && [ -n "${lin}" ]; then break; fi
-          done
-          mac="${mac:-none}"; lin="${lin:-none}"
-          echo "macOS timing job base: ${mac}"
-          echo "Linux hook job base: ${lin}"
-          { echo "macos=${mac}"; echo "linux=${lin}"; } >> "${GITHUB_OUTPUT}"
+          sandbox="$(mktemp -d -t timing-arm-base.XXXXXX)"
+          tests_dir="$(bash core/hooks/tests/setup-ci-layout.sh --sandbox "${sandbox}")"
+          . core/hooks/tests/timing-arm-selection.sh
+          timing_arm_base_read "${tests_dir}"
 
   hook-tests:
     name: Hook test harness (macOS)
