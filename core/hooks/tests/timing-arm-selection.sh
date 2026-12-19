@@ -3,7 +3,9 @@
 # timing-arm-selection.sh — the hook harness's timing-arm selection: the `timing-arm` kind of the
 # change-selection record (ADR-251).
 #
-# SOURCED, never executed. Two kinds of caller:
+# SOURCED, never executed. Three kinds of caller:
+#   - the workflow's base-reader job reads the proven base (timing_arm_base_read, THE PROVEN
+#     BASE) and hands it to the timing jobs as PMO_HOOK_BASE_PROOF;
 #   - test-runner.sh decides once per run (timing_arm_decide), exports the decision, counts what
 #     the suites did with it (timing_arm_counts), checks the counts agree (timing_arm_consistency)
 #     and reports (timing_arm_end_line, timing_arm_annotate);
@@ -20,8 +22,9 @@
 # prefix each other.
 #
 # WHEN ARMS ARE SKIPPED. Only on a pull request, only when the change list names no input of the
-# materialized layout, and only when main's latest all-arms run of the same job passed. Every
-# other case runs every arm and says why. The first rule that holds wins:
+# materialized layout, and only when the proven base, main's latest all-arms run of the same job
+# that tested the base's hook inputs (THE PROVEN BASE), passed. Every other case runs every arm
+# and says why. The first rule that holds wins:
 #   GITHUB_ACTIONS=true and GITHUB_EVENT_NAME is not pull_request  run  not-a-pull-request
 #   PMO_HOOK_CHANGE_STEP set and not `success`                   run  change-list-step-failed
 #   PMO_HOOK_CHANGED_FILES unset or empty                        run  no-change-list
@@ -37,6 +40,16 @@
 #   PMO_HOOK_BASE_PROOF names a run that did not succeed         run  base-unproven
 #   otherwise                                                    skip no-hook-input-changed
 #
+# THE PROVEN BASE. On a pull request the workflow's base-reader job reads, with
+# timing_arm_base_read, main's newest completed push or scheduled run whose job of each name ran
+# its harness step and which tested the pull request's base hook inputs. A run tested them when its
+# head is the base commit, or when no path that differs between its head and the base is an input
+# of the layout materialized from the base: those paths go through _tas_match over that layout's
+# .layout-digest, the match made of the change list below, so the binding and the selection read
+# one input set and cannot drift. A run that did not is passed over and older runs are read; none
+# found is "none" (base-unproven). The macOS base reads success only beside a successful Hook
+# harness phase join of the same run.
+#
 # THE INPUT SET is derived at run time, never listed by hand: every source path the layout's own
 # .layout-digest records (its third column, '-' excluded); every path under core/hooks/, which
 # holds the hooks, this file, the runner, the checker and the known-failure list; the parent
@@ -49,8 +62,8 @@
 #   PMO_HOOK_CHANGED_FILES  path of a newline list of changed paths; unset or empty runs every arm
 #   PMO_HOOK_CHANGE_BASE    the commit the list was taken against (reported, 12 characters)
 #   PMO_HOOK_CHANGE_STEP    the outcome of the CI step that wrote the list
-#   PMO_HOOK_BASE_PROOF     "<conclusion> <attempt-specific job URL>" of main's latest all-arms run
-#                           of the same job, or "none"; written by the workflow's base-reader job
+#   PMO_HOOK_BASE_PROOF     "<conclusion> <attempt-specific job URL>" of the proven base (THE PROVEN
+#                           BASE), or "none"; written by the workflow's base-reader job
 #   Exported by the runner for the suites: PMO_HOOK_TIMING_ARMS (run|skip), PMO_HOOK_TIMING_TALLY
 #   (the tally file), PMO_HOOK_TIMING_DEFECTS (the defect list), PMO_HOOK_TIMING_BASE (base, 12
 #   characters) and PMO_HOOK_TIMING_RELIED (the relied-on job URL, on skip).
@@ -189,6 +202,115 @@ timing_arm_decide() {
   TAS_RELIED="$url"
   if [ "$concl" != success ]; then TAS_REASON=base-unproven; return 0; fi
   TAS_VERDICT=skip; TAS_REASON=no-hook-input-changed
+  return 0
+}
+
+# timing_arm_base_read <tests dir> — the proven-base read (THE PROVEN BASE), run by the workflow's
+# base-reader job over a layout materialized from the pull request's base commit, whose
+# .layout-digest is in <tests dir>. Writes macos= and linux= to $GITHUB_OUTPUT, last, and returns 0;
+# returns 1, writing nothing, when any read fails or an input is missing, so the outputs stay
+# empty and the timing jobs run every arm (base-unreadable). Needs REPO (owner/name), BASE_SHA
+# (the pull request's base), MERGE_SHA (the merge commit under test), GITHUB_OUTPUT and an
+# authenticated gh on PATH. Every read is checked where it is made: the caller's `set -e` does
+# not reach a function called on the left of `||`.
+timing_arm_base_read() {
+  local list="" rc=0
+  list="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/tas-base.XXXXXX")" || return 1
+  _tas_base_read "$1" "$list" || rc=1
+  /bin/rm -f "$list"
+  return "$rc"
+}
+
+# _tas_base_bound <digest> <scratch file> <head> — "yes" when the run on <head> tested BASE_SHA's
+# hook inputs, "no" when it did not; returns 1 when a read fails. The comparison of <head> with the
+# base lists the paths that differ between them, a rename by both its paths. It is read only when
+# the base contains <head> (behind_by 0: otherwise the list is the difference from a merge base,
+# not from <head>) and lists fewer than 300 paths (the API's cap: it may hold more); otherwise
+# "no". Its paths are matched by _tas_match over <digest>, the match this file makes of a change
+# list: "no" when any is an input, or cannot be classified.
+_tas_base_bound() {
+  local cmp="" behind="" nfiles="" m="" w1="" w2="" w3="" w4=""
+  cmp="$(gh api "repos/${REPO}/compare/${3}...${BASE_SHA}" \
+    --jq '"\(.behind_by) \(.files | if type == "array" then length else "none" end)", (.files[] | .filename, (.previous_filename // empty))')" || return 1
+  read -r behind nfiles <<< "$cmp" || return 1
+  case "$behind" in ''|*[!0-9]*) return 1 ;; esac
+  case "$nfiles" in ''|*[!0-9]*) return 1 ;; esac
+  if [ "$behind" -ne 0 ] || [ "$nfiles" -ge 300 ]; then /usr/bin/printf 'no\n'; return 0; fi
+  /usr/bin/awk 'NR > 1' <<< "$cmp" > "$2" || return 1
+  m="$(_tas_match "$1" "$2")" || return 1
+  read -r w1 w2 w3 w4 <<< "$m" || return 1
+  case "$w1" in
+    empty) /usr/bin/printf 'yes\n' ;;
+    unknown) /usr/bin/printf 'no\n' ;;
+    ok)
+      case "$w4" in ''|*[!0-9]*) return 1 ;; esac
+      if [ "$w4" -eq 0 ]; then /usr/bin/printf 'yes\n'; else /usr/bin/printf 'no\n'; fi ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+# _tas_base_read <tests dir> <scratch file> — timing_arm_base_read's body.
+_tas_base_read() {
+  local d="$1" list="$2" pr_base="${BASE_SHA:-}" merge="${MERGE_SHA:-}" parent="" runs="" run="" id="" head=""
+  local bound="" seen="" seen_bound="" jobs="" timing="" join="" name="" concl="" url="" mac="" lin=""
+  case "${pr_base}${merge}" in *[!0-9a-f]*) return 1 ;; esac
+  { [ "${#pr_base}" -eq 40 ] && [ "${#merge}" -eq 40 ]; } || return 1
+  { [ -n "${REPO:-}" ] && [ -n "${GITHUB_OUTPUT:-}" ] && [ -r "${d}/.layout-digest" ]; } || return 1
+  # The change list is taken against the merge commit's first parent, so a base that is not that
+  # commit relies on no run.
+  parent="$(gh api "repos/${REPO}/commits/${merge}" --jq '.parents[0].sha')" || return 1
+  if [ "$parent" = "$pr_base" ]; then
+    runs="$(gh api "repos/${REPO}/actions/workflows/install-tests.yml/runs?branch=main&status=completed&per_page=40" \
+      --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule") | "\(.id):\(.head_sha)"')" || return 1
+  else
+    /usr/bin/printf 'the merge commit'\''s first parent %s is not the base %s: no run is relied on\n' "${parent:-none}" "$pr_base"
+  fi
+  for run in ${runs}; do
+    id="${run%%:*}"; head="${run#*:}"
+    # The binding, before the run's jobs are read: a run that did not test the base's hook inputs
+    # is passed over, and older runs are read. A head just compared is not compared again.
+    if [ "$head" = "$pr_base" ]; then
+      bound=yes
+    else
+      if [ "$head" != "$seen" ]; then
+        seen_bound="$(_tas_base_bound "${d}/.layout-digest" "$list" "$head")" || return 1
+        seen="$head"
+      fi
+      bound="$seen_bound"
+    fi
+    if [ "$bound" != yes ]; then
+      /usr/bin/printf 'run %s on %s passed over: it did not test the hook inputs of the base %s\n' "$id" "${head:0:12}" "${pr_base:0:12}"
+      continue
+    fi
+    # The jobs of the run's latest attempt: each timing job that ran its harness step,
+    # and the macOS join, whatever it did.
+    jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?per_page=100" \
+      --jq '.jobs[] | select(.name == "Hook timing arms (macOS)" or .name == "Hook test harness (Linux)" or .name == "Hook harness phase join")
+        | select(.name == "Hook harness phase join" or ([.steps[]? | select((.name | startswith("Run hook test harness")) and .conclusion != null and .conclusion != "skipped")] | length > 0))
+        | "\(.name)\t\(.conclusion)\t\(.html_url)"')" || return 1
+    timing=""; join=""
+    while IFS=$'\t' read -r name concl url; do
+      case "${name}" in
+        "Hook timing arms (macOS)") timing="${concl} ${url}" ;;
+        "Hook harness phase join") join="${concl}" ;;
+        "Hook test harness (Linux)") [ -n "${lin}" ] || lin="${concl} ${url}" ;;
+      esac
+    done <<< "${jobs}"
+    # The run's timing job is the base; it reads success only beside a join that succeeded.
+    if [ -z "${mac}" ] && [ -n "${timing}" ]; then
+      if [ "${timing%% *}" = success ] && [ "${join}" = success ]; then
+        mac="${timing}"
+      else
+        mac="failure ${timing#* }"
+      fi
+    fi
+    if [ -n "${mac}" ] && [ -n "${lin}" ]; then break; fi
+  done
+  mac="${mac:-none}"; lin="${lin:-none}"
+  /usr/bin/printf 'macOS timing job base: %s\n' "$mac"
+  /usr/bin/printf 'Linux hook job base: %s\n' "$lin"
+  /usr/bin/printf 'macos=%s\nlinux=%s\n' "$mac" "$lin" >> "${GITHUB_OUTPUT}" || return 1
   return 0
 }
 

@@ -349,9 +349,9 @@ echo "========================================"
 # Timing-arm selection (ADR-251, kind `timing-arm`). Decided
 # once, here, by timing-arm-selection.sh; every enrolled timing arm in the suites then asks
 # timing_arm_skip whether to run. Only a pull request whose change list names no input of this
-# layout, on a base whose latest all-arms run passed, skips them; anything the decision cannot
-# read runs every arm and says why. A runner that cannot load the selection runs every arm
-# (reason=selector-error). The run reports the decision three ways: the line below, one
+# layout, on a base whose latest all-arms run of the same hook inputs passed, skips them; anything
+# the decision cannot read runs every arm and says why. A runner that cannot load the selection
+# runs every arm (reason=selector-error). The run reports the decision three ways: the line below, one
 # `timing-arm skip:` line per skipped arm, and the selection line and annotation at the end,
 # after a check that the suites' tally agrees with the verdict.
 TAS_TALLY="$(mktemp 2>/dev/null || echo "")"
