@@ -309,3 +309,4 @@ Cross-module version bumps and breaking-change records land in [`CHANGELOG.md`](
 - Architectural decisions: [`core/ADRs/ADR-006-skill-to-module-map.md`](../core/ADRs/ADR-006-skill-to-module-map.md) (skill-to-module map), [`core/ADRs/ADR-007-core-module-boundary.md`](../core/ADRs/ADR-007-core-module-boundary.md) (core-module boundary invariant).
 - Cross-module audit tool: [`../core/deploy/tools/cross-module-audit.sh`](../core/deploy/tools/cross-module-audit.sh) — regenerates the cycle-prevention verdict at any SHA.
 - Modular-monolith vision + future-extraction posture: each module's `## Future-Extraction Readiness` section in its README documents the per-module self-containment invariants.
+<!-- Throwaway CI-selection probe: this pull request is never merged. -->
