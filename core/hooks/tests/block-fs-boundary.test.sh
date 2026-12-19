@@ -13,6 +13,14 @@
 set -u
 
 HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+# The timing-arm selection's per-arm guard (timing-arm-selection.sh, beside this suite). An arm
+# it reports skipped is not run; when the file cannot be sourced every arm runs.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "$0")" && pwd -P)/timing-arm-selection.sh" 2>/dev/null || timing_arm_skip() { return 1; }
+# The phase seam: in the runner's timing tail tas_correctness_off holds and the correctness work
+# below is left out, since phase 1 graded it; the timed families and their setup run as always.
+# shellcheck disable=SC2329  # the fallback mirrors the whole seam; this suite gates no MEASURED line
+type tas_correctness_off >/dev/null 2>&1 || { tas_correctness_off() { return 1; }; tas_timing_deferred() { return 1; }; tas_family_begin() { :; }; tas_family_end() { :; }; }
 HOOK="${HOOK_DIR}/block-fs-boundary.sh"
 
 if [ ! -x "$HOOK" ]; then echo "FAIL: hook not executable at $HOOK" >&2; exit 1; fi
@@ -42,6 +50,7 @@ trap restore_mode EXIT
 /usr/bin/printf 'enforce' > "$MODE_FILE"
 
 test_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1"; local payload="$2"; local expected_exit="$3"; local expected_pattern="${4:-}"
   local env_var="${5:-}"
   local tmp_stderr; tmp_stderr="$(/usr/bin/mktemp)"
@@ -75,6 +84,8 @@ echo "================================"
 echo "block-fs-boundary.sh tests"
 echo "================================"
 
+# From HOME isolation to XFORM, correctness work: phase 1 and a serial run only.
+if ! tas_correctness_off; then
 # ----- HOME isolation: the fixture home (HOME-FIXTURE-01) -----
 #
 # The arms that pass "$FSB_HOME_ENV" assert that a target spelled from the operator's
@@ -555,6 +566,7 @@ fi
 # should produce — a merged conjunct, because a sed that matched nothing would otherwise let
 # the control pass for the wrong reason.
 modeoff_rec_control() {   # $1 = arm id  $2 = expected code  $3 = sed script
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local modeoff_mut modeoff_got
   modeoff_mut="$(/usr/bin/mktemp)"
   /usr/bin/sed "$3" "$MODEOFF_FRAG" > "$modeoff_mut"
@@ -763,6 +775,7 @@ test_case "echo hi; cat ~/Desktop blocks (chained)" \
 # ----- Warn-mode behavior (.mode = warn → exit 0 with WARN log) -----
 
 test_warn_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1"; local payload="$2"
   local env_var="${3:-}"
   local tmp_stderr; tmp_stderr="$(/usr/bin/mktemp)"
@@ -795,6 +808,7 @@ test_warn_case "warn-mode cp source outside emits WARN exit 0" \
 # ----- Off-mode behavior (.mode = off → exit 0 silently) -----
 
 test_off_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local name="$1"; local payload="$2"
   local tmp_stderr; tmp_stderr="$(/usr/bin/mktemp)"
   local actual_exit=0
@@ -990,6 +1004,7 @@ xform_holds() {
 
 # xform_pin <label> <command> <exit> <kind> [<want>] — a pin: the SHIPPED hook holds it.
 xform_pin() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   if xform_holds "$HOOK_DIR" "$2" "$3" "$4" "${5:-}"; then
     /usr/bin/printf 'PASS: %s\n' "$1"; PASS=$((PASS + 1))
   else
@@ -1005,6 +1020,7 @@ xform_pin() {
 #   <copy rule> on stderr unless it is `-` — the verdict its mutation produces, so the pin
 #   is red there for that reason and no other.
 xform_pair() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local xp_ok=1 xp_why=""
   if xform_holds "$2" "$3" "$4" "$5" "$6"; then
     xp_ok=0; xp_why="${xp_why} the pin still HOLDS through this copy, so it cannot go red here;"
@@ -1104,6 +1120,7 @@ XFORM_KL="$(xform_copy kl "$XFORM_X_K" "$XFORM_X_L")"
 # hook: exactly <lines out> taken out and <lines in> put in, it parses, it refuses an
 # untouched out-of-root literal under -001, and it admits an untouched in-root literal.
 xform_shape() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local xs_d xs_o xs_n xs_why=""
   xs_d="$(/usr/bin/mktemp)"
   /usr/bin/diff "$HOOK" "${2}/block-fs-boundary.sh" > "$xs_d" 2>/dev/null
@@ -1434,6 +1451,7 @@ xform_cost_lint() {
 # xform_cost_arm <label> <function> <find line> <replacement line> — the shipped function
 # reads LINEAR, and a copy with <find line> replaced must read a glob failure.
 xform_cost_arm() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local xk_got xk_ctl xk_copy
   xk_got="$(xform_cost_lint "$2")"
   if [ "$xk_got" = "LINEAR" ]; then
@@ -1592,6 +1610,7 @@ fi
 # One control per way the claim can go wrong. Each asserts the mutation is LIVE and that
 # the classifier reports the specific code that mutation should produce.
 xform_doc_control() {   # $1 = arm id  $2 = expected code  $3 = sed script
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local xc_mut xc_got
   xc_mut="$(/usr/bin/mktemp)"
   /usr/bin/sed "$3" "$MODEOFF_FRAG" > "$xc_mut"
@@ -1639,6 +1658,7 @@ else
   FAIL=$((FAIL + 1))
 fi
 /bin/rm -rf "$XFORM_BASE"
+fi  # the correctness work from HOME isolation to XFORM
 
 # ----- AC-FSB-X* (#8314, DT pass 4): the refusal message's renderer is linear -----
 #
@@ -1675,6 +1695,7 @@ fsbx_copy() {
 }
 FSBX_S="$(fsbx_copy s)"
 FSBX_NP="$(fsbx_copy np 's/^readonly FSB_LINEAR_MIN=256$/readonly FSB_LINEAR_MIN=1000000000/')"
+if ! tas_correctness_off; then  # X-EQ, and X-FB's copy: correctness work
 FSBX_NT="$(fsbx_copy nt '/# linear: render$/s#/usr/bin/sed#/nonexistent/sed#')"
 # The dense input, three times over, and its edge endings.
 LC_ALL=C /usr/bin/awk 'BEGIN { for (r = 0; r < 3; r++) { for (i = 1; i < 256; i++) printf "%c", i
@@ -1726,6 +1747,7 @@ if [ -z "$fsbx_why" ]; then
 else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-FSB-X-EQ: the \`# linear: render\` pass equals the substitution byte for byte" "$fsbx_why"; FAIL=$((FAIL + 1))
 fi
+fi  # X-EQ
 # fsbx_fill <bytes> <head> <unit> <tail> — the head, as many units as fit, then the tail.
 fsbx_fill() {
   H="$2" U="$3" T="$4" /usr/bin/awk -v n="$1" 'BEGIN { h = ENVIRON["H"]; u = ENVIRON["U"]; t = ENVIRON["T"]; s = h
@@ -1757,11 +1779,13 @@ fsbx_timed() {
   FSBX_EXIT=0; wait "$pid" || FSBX_EXIT=$?
   FSBX_DS="$n"
 }
+tas_family_begin AC-FSB-X
 for fsbx_kb in 10 20 40; do fsbx_fill $(( fsbx_kb * 1024 )) 'cat "' 'a;b|c&d(e)f' '"' > "${FSBX_BASE}/token-${fsbx_kb}.cmd"; done
 fsbx_n=0
 for fsbx_loc in en_US.UTF-8 C; do
   for fsbx_kb in 10 20 40; do
     fsbx_n=$(( fsbx_n + 1 ))
+    if timing_arm_skip "AC-FSB-X${fsbx_n}"; then continue; fi
     fsbx_timed "$FSBX_S" "$fsbx_loc" "${FSBX_BASE}/token-${fsbx_kb}.cmd" "$FSBX_LIMIT"
     if [ "$FSBX_DS" != -1 ] && [ "$FSBX_EXIT" = 2 ]; then
       /usr/bin/printf 'PASS: %s\n' "AC-FSB-X${fsbx_n}: a read of a ${fsbx_kb} KB quoted operand carrying structure throughout, in ${fsbx_loc}, is refused within the budget"; PASS=$((PASS + 1))
@@ -1771,6 +1795,8 @@ for fsbx_loc in en_US.UTF-8 C; do
     fi
   done
 done
+tas_arm_fsbx_ctl() {
+  if timing_arm_skip "AC-FSB-X-CTL"; then return 0; fi
 fsbx_timed "$FSBX_NP" en_US.UTF-8 "${FSBX_BASE}/token-20.cmd" "$FSBX_LIMIT"
 if [ "$FSBX_DS" = -1 ] && /usr/bin/grep -q -F -x 'readonly FSB_LINEAR_MIN=1000000000' "${FSBX_NP}/block-fs-boundary.sh"; then
   /usr/bin/printf 'PASS: %s\n' "AC-FSB-X-CTL: a copy whose bound never lets the pass run is stopped at the budget on a long operand in UTF-8 — the instrument sees the cost"; PASS=$((PASS + 1))
@@ -1778,6 +1804,10 @@ else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-FSB-X-CTL: a copy whose bound never lets the pass run is stopped at the budget — measured ratio $(fsbx_ratio "${FSBX_DS}" "${FSBX_LIMIT}") of the budget, bound 1.00" \
     "exit=${FSBX_EXIT}; a copy that finishes, or that carries no raised bound, cannot show X1-X6 measure anything (BROKEN PROBE)"; FAIL=$((FAIL + 1))
 fi
+}
+tas_arm_fsbx_ctl
+tas_family_end
+if ! tas_correctness_off; then  # X-FB is a correctness arm
 # X-FB: the pass's sed repointed to a path that does not exist, so the pass fails and the substitution
 # renders the token; a read of a 400-byte quoted operand carrying structure is refused alike.
 fsbx_why=""
@@ -1799,6 +1829,7 @@ if [ -z "$fsbx_why" ]; then
 else
   /usr/bin/printf 'FAIL: %s\n  %s\n' "AC-FSB-X-FB: with the pass's sed missing, the refusal equals the shipped hook's" "$fsbx_why"; FAIL=$((FAIL + 1))
 fi
+fi  # X-FB
 /bin/rm -rf "$FSBX_BASE"
 
 # ----- AC-CPH-F* (#8314, DT pass 7): the hook clears the canonicalizer's long shapes inside the budget -----
@@ -1859,12 +1890,14 @@ fsbc_timed() {
   FSBC_EXIT=0; wait "$pid" || FSBC_EXIT=$?
   FSBC_DS="$n"
 }
+tas_family_begin AC-CPH-F
 fsbc_n=0
 for fsbc_shape in word cluster split lsplit; do
   for fsbc_kb in 10 20 40 80; do fsbc_cmd "$fsbc_shape" $(( fsbc_kb * 1024 )) "${FSBC_BASE}/${fsbc_shape}-${fsbc_kb}.cmd"; done
   for fsbc_loc in en_US.UTF-8 C; do
     for fsbc_kb in 10 20 40 80; do
       fsbc_n=$(( fsbc_n + 1 ))
+      if timing_arm_skip "AC-CPH-F${fsbc_n}"; then continue; fi
       fsbc_timed "$fsbc_loc" "${FSBC_BASE}/${fsbc_shape}-${fsbc_kb}.cmd" "$FSBC_LIMIT"
       if [ "$FSBC_DS" != -1 ] && [ "$FSBC_EXIT" = 0 ]; then
         /usr/bin/printf 'PASS: %s\n' "AC-CPH-F${fsbc_n}: the long ${fsbc_shape} shape at ${fsbc_kb} KB in ${fsbc_loc} clears the hook within the budget and is allowed"; PASS=$((PASS + 1))
@@ -1875,8 +1908,12 @@ for fsbc_shape in word cluster split lsplit; do
     done
   done
 done
+tas_family_end
 /bin/rm -rf "$FSBC_BASE"
 
+# The FSB corpus and its arms are correctness work: phase 1 and a serial run only. FSBP_BASE,
+# FSBP_OUT_OP, fsbp_copy and FSBP_S1 stay live: the timed FSB-P2-COST arms read them.
+if ! tas_correctness_off; then
 # ==========================================================================
 # FSB — a listed verb's operand at the six positions the token walk does not hand over
 # ==========================================================================
@@ -1910,6 +1947,7 @@ done
 echo ""
 echo "a listed verb's operand at the six positions the token walk does not hand over (FSB-*, FSBDIFF-*)"
 echo "---"
+fi  # the FSB banner
 
 FSBP_BASE="$(/usr/bin/mktemp -d)"
 FSBP_ROWS="${FSBP_BASE}/rows"
@@ -1917,6 +1955,7 @@ FSBP_ROWS="${FSBP_BASE}/rows"
 FSBP_OUT_OP='/opt/other/notes.txt'
 FSBP_IN_OP='/tmp/ok.txt'
 
+if ! tas_correctness_off; then  # the FSB corpus helpers
 # fsbp_plain <role> -> the plain form's rule for that role (B1 read, B2 write)
 fsbp_plain() { case "$1" in r) /usr/bin/printf B1 ;; *) /usr/bin/printf B2 ;; esac; }
 
@@ -1959,6 +1998,7 @@ fsbp_fill() {
 #   One position form, expanded into FSBP_ROWS across the four roles and both sides. The label is
 #   FSB-POS<position>-<form>.
 fsbp_form() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local spec="$1" label pins po qo pi qi tag tpl pos form role
   label="${spec%%|*}"; spec="${spec#*|}"
   pins="${spec%%|*}"; spec="${spec#*|}"
@@ -1980,6 +2020,7 @@ fsbp_form() {
 
 # fsbp_row '<id>|<position>|<role>|<side>|<pre>|<post>|<tag>|<command>' — one explicit row.
 fsbp_row() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local tail="$1" head
   head="${tail%%|*}"; tail="${tail#*|}"
   head="${head}|${tail%%|*}"; tail="${tail#*|}"
@@ -2001,6 +2042,7 @@ fsbp_decode() {
   c="${c//@NL@/$FSBP_NL}"; c="${c//@SQ@/$FSBP_SQ}"; c="${c//@TAB@/$FSBP_TAB}"
   /usr/bin/printf '%s' "$c"
 }
+fi  # the FSB corpus helpers
 
 # fsbp_copy <name> [<sed edit>...] — <FSBP_BASE>/<name>/hooks: the shipped hook with each edit
 #   applied in turn, beside a copy of its lib/, the allowlist and a .mode of enforce, writing its
@@ -2021,6 +2063,7 @@ fsbp_copy() {
   /usr/bin/printf '%s' "$d"
 }
 
+if ! tas_correctness_off; then  # the FSB passes, rows and arms, to the copies
 # fsbp_pass <hooks dir> <rows file> <results file> [<needle>] — every row through one copy, one
 #   call each, the payload fed from a FILE. A results line is tab-separated: id; verdict (a, B1,
 #   B2, B3, N for INPUT-NOT-EVALUATED, X<exit> otherwise); exit; block records; warn records;
@@ -2061,6 +2104,7 @@ fsbp_pass() {
 
 # fsbp_report <arm output file> — print each PASS/FAIL line and count it.
 fsbp_report() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   local l
   while IFS= read -r l; do
     /usr/bin/printf '%s\n' "$l"
@@ -2317,7 +2361,9 @@ fsbp_row 'HD.md|HD|-|hd|a|a|-|cat > /tmp/f.md <<@SQ@EOF@SQ@@NL@# Title@NL@Run th
 # run side by side, each with its own logs. FSBP_PRE names the copies the recorded pre-fix verdicts
 # are read through: from the first slice that lands the second pass, two copies whose second pass
 # is off, shape-guarded (in the commit that lands the arms, the shipped hook itself).
+fi  # the FSB passes, rows and arms, to the copies
 FSBP_S1="$(fsbp_copy s1)"
+if ! tas_correctness_off; then  # the FSB copies and arms after FSBP_S1
 FSBP_S2="$(fsbp_copy s2)"
 FSBP_EA="$(fsbp_copy ea)"
 /usr/bin/printf '# emptied: every operand reads outside\n' > "${FSBP_EA}/../fs-boundary-allowlist.txt"
@@ -2374,6 +2420,7 @@ fi
 #              NEAR: its in-root twin, admitted); RESID admitted with no record; NM admitted.
 #   FSBDIFF    ROWS (well formed), REC-PRE, REC-POST, NOMOVE (criterion 5's zero), DECLARED.
 fsbp_arms() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   /usr/bin/awk -F'\t' -v pairs="$1" -v preship="$FSBP_PRE_IS_SHIP" '
     function plain(r) { return (r == "r" ? "B1" : "B2") }
     function obs(t, id) { return t "[" id "]" }
@@ -2576,6 +2623,7 @@ fi
 #   the copy whose reading is off: each must be admitted with no record, so its refusal is that
 #   reading's. A position form contributes its first pinned role's row; a face contributes each row.
 fsbp_off_ids() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
   /usr/bin/awk -F'|' -v p="$2" '$4 == "out" && $1 ~ p && ($8 == "-" || $3 == substr($8, 1, 1))' "$FSBP_ROWS" > "${FSBP_BASE}/rows.off"
   fsbp_pass "$1" "${FSBP_BASE}/rows.off" "${FSBP_BASE}/res.off"
   /usr/bin/awk -F'\t' -v sfx="$3" -v what="$4" '{ split($1, w, "."); lab = (w[1] ~ /^(INV|ADJ)$/ ? "FSB-" : "FSB-POS") w[1] "-" w[2] "-" w[3] "-" sfx
@@ -2618,6 +2666,7 @@ if [ "$fsbp_case" = a/0/0/0 ]; then
 else
   /usr/bin/printf 'FAIL: FSB-PS-CASE-PAIR: through the copy without the case rule the body is not reopened (verdict/exit/block/warn %s)\n' "$fsbp_case"; FAIL=$((FAIL + 1))
 fi
+fi  # the FSB copies and arms after FSBP_S1
 
 # ----- FSB-P2-COST: the second pass adds canonicalizer runs, never a longer scan -----
 # The canonicalizer's scan grows faster than linearly with the command, on every consumer, so a
@@ -2628,7 +2677,20 @@ fi
 # it, and the canonicalizer's own growth cancels out of it. COST-160 holds two 160 KB refusals
 # inside the suite's budget: the padded verb word, and a here-document file write whose body lines
 # carry an apostrophe, ending in an out-of-root operand after a redirection that carries an
-# ampersand. Both reuse the AC-FSB-X watchdog (fsbx_timed), and no time is printed beside a size.
+# ampersand. COST-160 reuses the AC-FSB-X watchdog (fsbx_timed), and no time is printed beside a size.
+#   COST-RATIO reads CPU time: user and system time of each run and of every process it waits for,
+# from getrusage(RUSAGE_CHILDREN), the unit the rm-prefer-trash suite's HDATA-COST arm moved to
+# because a wall-clock ratio follows a shared runner's load; only its watchdog, at the same budget,
+# reads the wall clock. A growth over the bound is read once more, and the arm fails on it only when
+# both readings are over; a run the watchdog stopped, a run that is not a refusal, and a run that
+# read no CPU time ("unmeasured") each fail it at once. A green run takes one reading. What the unit
+# cannot see: a change that adds wall time and no CPU (a sleep, a lock wait, a blocking read) passes
+# COST-RATIO; COST-160, on the wall clock, is the backstop. One MEASURED line carries the larger
+# reading taken over the bound, so a green run that needed a second reading shows it. COST-RATIO has
+# no standing control: its sensitivity is a recorded mutation, a copy whose second pass runs again a
+# number of times that grows with the square of the command's size past 40 KB (none at 40 KB, four at
+# 80 KB), which reads over.
+tas_family_begin FSB-P2-COST
 FSBX_BASE="$FSBP_BASE"
 FSBP_P2OFF="$(fsbp_copy p2offcost 's/^readonly FSB_PASS2=1  # M-FSB-PASS2$/readonly FSB_PASS2=0  # M-FSB-PASS2/')"
 fsbp_p2off_n="$(/usr/bin/diff "$HOOK" "${FSBP_P2OFF}/block-fs-boundary.sh" 2>/dev/null | /usr/bin/awk '/^[<>]/ { n++ } END { printf "%d", n + 0 }')"
@@ -2646,58 +2708,137 @@ fsbp_hdoc() {
     while (length(s) + length(u) + length(t) <= n) s = s u
     printf "%s%s", s, t }' > "$2"
 }
-# fsbp_med3 <a> <b> <c> -> the median of three tenths values
-fsbp_med3() {
-  if [ "$1" -gt "$2" ]; then set -- "$2" "$1" "$3"; fi
-  if [ "$2" -gt "$3" ]; then set -- "$1" "$3" "$2"; fi
-  if [ "$1" -gt "$2" ]; then set -- "$2" "$1" "$3"; fi
-  /usr/bin/printf '%s' "$2"
+# The timer: <runs> interleaved runs of the shipped copy and the copy whose second pass is off on one
+# payload, each run's CPU seconds read before it starts and after the blocking wait reaps it, under a
+# timer watchdog that stops the run and its process group at the limit. Prints each copy's median
+# (-1 when a run of that copy was stopped) and the number of the shipped copy's runs that were not a
+# refusal.
+FSBP_PY='import os, resource, signal, subprocess, sys, threading
+s_dir, o_dir, loc, pay, runs, limit = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]), float(sys.argv[6])
+data = open(pay, "rb").read()
+env = dict(os.environ, LC_ALL=loc)
+def cpu():
+    r = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return r.ru_utime + r.ru_stime
+LIVE, HELD = [], []
+def on_term(*_):
+    # A cancel. The run below is in a session of its own, outside the process group the TERM
+    # reached, so it is stopped here before the harness exits. A TERM that lands while a run is
+    # starting is held until the run exists, then stops it.
+    HELD.append(1)
+    if LIVE and LIVE[0] is not None:
+        try:
+            os.killpg(LIVE[0].pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if not LIVE or LIVE[0] is not None:
+        os._exit(143)
+signal.signal(signal.SIGTERM, on_term)
+def launch(*a, **k):
+    LIVE[:] = [None]
+    p = subprocess.Popen(*a, **k)
+    LIVE[:] = [p]
+    if HELD:
+        on_term()
+    return p
+def one(d):
+    stopped = []
+    t0 = cpu()
+    p = launch(["/bin/bash", os.path.join(d, "block-fs-boundary.sh")], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    def stop():
+        stopped.append(1)
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    dog = threading.Timer(limit, stop)
+    dog.start()
+    try:
+        p.communicate(data)
+    except BrokenPipeError:
+        p.wait()
+    dog.cancel()
+    LIVE[:] = []
+    return (None if stopped else cpu() - t0, p.returncode)
+S, O = [], []
+for _ in range(runs):
+    S.append(one(s_dir)); O.append(one(o_dir))
+def med(v):
+    if any(x[0] is None for x in v):
+        return -1.0
+    t = sorted(x[0] for x in v)
+    return t[(len(t) - 1) // 2]
+print("%.6f %.6f %d" % (med(S), med(O), sum(1 for x in S if x[1] != 2)))'
+# fsbp_reading — one reading: FSBP_Q is the multiple's growth from 40 to 80 KB; a stopped run, a run
+#   that is not a refusal and a side that read no CPU time each land in fsbp_why instead.
+fsbp_reading() {
+  local kb out ms mo bad m40s=0 m40o=0 m80s=0 m80o=0 pay="${FSBP_BASE}/cost.json"
+  FSBP_Q=""
+  for kb in 40 80; do
+    bash_payload "$(/bin/cat "${FSBP_BASE}/qpad-${kb}.cmd")" "$FSBP_BASE" > "$pay"
+    out="$(/usr/bin/python3 -c "$FSBP_PY" "$FSBP_S1" "$FSBP_P2OFF" C "$pay" 3 "$(( FSBX_LIMIT / 10 ))" 2>/dev/null)" || out="0 0 0"
+    ms="${out%% *}"; out="${out#* }"; mo="${out%% *}"; bad="${out#* }"
+    [ "$ms" != -1.000000 ] || fsbp_why="${fsbp_why} the shipped hook was stopped at the budget;"
+    [ "$bad" = 0 ] || fsbp_why="${fsbp_why} the shipped hook did not refuse the padded verb word in ${bad} of 3 runs;"
+    [ "$mo" != -1.000000 ] || fsbp_why="${fsbp_why} the copy whose second pass is off was stopped at the budget;"
+    if [ "$kb" = 40 ]; then m40s="$ms"; m40o="$mo"; else m80s="$ms"; m80o="$mo"; fi
+  done
+  [ -z "$fsbp_why" ] || return 0
+  if /usr/bin/awk -v a="$m40s" -v b="$m40o" -v c="$m80s" -v d="$m80o" 'BEGIN { exit !(a > 0 && b > 0 && c > 0 && d > 0) }'; then
+    FSBP_Q="$(/usr/bin/awk -v a="$m40s" -v b="$m40o" -v c="$m80s" -v d="$m80o" 'BEGIN { printf "%.6f", (c / d) / (a / b) }')"
+  else
+    fsbp_why="${fsbp_why} a run read no CPU time (unmeasured);"
+  fi
 }
+tas_arm_fsbp_ratio() {
+  if timing_arm_skip "FSB-P2-COST-RATIO"; then return 0; fi
+FSBP_BOUND=1.50
 fsbp_why=""
-fsbp_m40s=0; fsbp_m40o=0; fsbp_m80s=0; fsbp_m80o=0
+fsbp_qs=""; fsbp_eff=""
 if [ "$fsbp_p2off_n" != 2 ]; then
   fsbp_why=" the copy whose second pass is off could not be built (it differs from the shipped hook in ${fsbp_p2off_n} lines, want 2), so there is no multiple to bound;"
 else
-  for fsbp_kb in 40 80; do
-    fsbp_qpad $(( fsbp_kb * 1024 )) "${FSBP_BASE}/qpad-${fsbp_kb}.cmd"
-    fsbp_s1=0; fsbp_s2=0; fsbp_s3=0; fsbp_o1=0; fsbp_o2=0; fsbp_o3=0
-    for fsbp_k in 1 2 3; do
-      fsbx_timed "$FSBP_S1" C "${FSBP_BASE}/qpad-${fsbp_kb}.cmd" "$FSBX_LIMIT"
-      if [ "$FSBX_DS" = -1 ]; then fsbp_why="${fsbp_why} the shipped hook was stopped at the budget at ${fsbp_kb} KB;"; fi
-      if [ "$FSBX_EXIT" != 2 ]; then fsbp_why="${fsbp_why} the shipped hook did not refuse the padded verb word at ${fsbp_kb} KB (exit ${FSBX_EXIT});"; fi
-      case "$fsbp_k" in 1) fsbp_s1="$FSBX_DS" ;; 2) fsbp_s2="$FSBX_DS" ;; 3) fsbp_s3="$FSBX_DS" ;; esac
-      fsbx_timed "$FSBP_P2OFF" C "${FSBP_BASE}/qpad-${fsbp_kb}.cmd" "$FSBX_LIMIT"
-      if [ "$FSBX_DS" = -1 ]; then fsbp_why="${fsbp_why} the copy whose second pass is off was stopped at the budget at ${fsbp_kb} KB;"; fi
-      case "$fsbp_k" in 1) fsbp_o1="$FSBX_DS" ;; 2) fsbp_o2="$FSBX_DS" ;; 3) fsbp_o3="$FSBX_DS" ;; esac
-    done
-    if [ "$fsbp_kb" = 40 ]; then
-      fsbp_m40s="$(fsbp_med3 "$fsbp_s1" "$fsbp_s2" "$fsbp_s3")"; fsbp_m40o="$(fsbp_med3 "$fsbp_o1" "$fsbp_o2" "$fsbp_o3")"
-    else
-      fsbp_m80s="$(fsbp_med3 "$fsbp_s1" "$fsbp_s2" "$fsbp_s3")"; fsbp_m80o="$(fsbp_med3 "$fsbp_o1" "$fsbp_o2" "$fsbp_o3")"
+  for fsbp_kb in 40 80; do fsbp_qpad $(( fsbp_kb * 1024 )) "${FSBP_BASE}/qpad-${fsbp_kb}.cmd"; done
+  fsbp_reading
+  if [ -z "$fsbp_why" ]; then
+    fsbp_qs="$(/usr/bin/awk -v q="$FSBP_Q" 'BEGIN { printf "%.2f", q }')"; fsbp_eff="$FSBP_Q"; fsbp_worst="$FSBP_Q"
+    if ! /usr/bin/awk -v q="$FSBP_Q" -v b="$FSBP_BOUND" 'BEGIN { exit !(q <= b) }'; then
+      fsbp_q1="$FSBP_Q"
+      fsbp_reading
+      if [ -z "$fsbp_why" ]; then
+        fsbp_qs="${fsbp_qs} then $(/usr/bin/awk -v q="$FSBP_Q" 'BEGIN { printf "%.2f", q }')"
+        fsbp_eff="$(/usr/bin/awk -v a="$fsbp_q1" -v c="$FSBP_Q" 'BEGIN { printf "%.6f", (a < c) ? a : c }')"
+        fsbp_worst="$(/usr/bin/awk -v a="$fsbp_q1" -v c="$FSBP_Q" 'BEGIN { printf "%.6f", (a > c) ? a : c }')"
+      fi
     fi
-  done
+  fi
 fi
 if [ -z "$fsbp_why" ]; then
-  fsbp_q="$(/usr/bin/awk -v a="$fsbp_m40s" -v b="$fsbp_m40o" -v c="$fsbp_m80s" -v d="$fsbp_m80o" 'BEGIN {
-    if (b < 1) b = 1; if (d < 1) d = 1; r40 = a / b; r80 = c / d; if (r40 <= 0) r40 = 1; printf "%.2f", r80 / r40 }')"
-  if /usr/bin/awk -v q="$fsbp_q" 'BEGIN { exit (q <= 1.5 ? 0 : 1) }'; then
-    /usr/bin/printf 'PASS: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word grows by %s from 40 to 80 KB (bound 1.50), and every run is a refusal\n' "$fsbp_q"; PASS=$((PASS + 1))
+  if /usr/bin/awk -v q="$fsbp_eff" -v b="$FSBP_BOUND" 'BEGIN { exit !(q <= b) }'; then
+    /usr/bin/printf 'PASS: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word grows by %s from 40 to 80 KB (bound 1.50), and every run is a refusal\n' "$fsbp_qs"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass grows by %s from 40 to 80 KB, past the bound 1.50 — a multiple that grows with size\n' "$fsbp_q"; FAIL=$((FAIL + 1))
+    /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass grows by %s from the shorter padded verb word to the longer in C, past the bound 1.50 — a multiple that grows with size\n' "$fsbp_qs"; FAIL=$((FAIL + 1))
   fi
+  fsbp_m="$(/usr/bin/awk -v q="$fsbp_worst" -v b="$FSBP_BOUND" 'BEGIN { printf "%.2f", q / b }')"
 else
-  /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word cannot be bounded —%s\n' "$fsbp_why"; FAIL=$((FAIL + 1))
+  /usr/bin/printf 'FAIL: FSB-P2-COST-RATIO: the multiple of the second pass on a padded verb word in C cannot be bounded —%s\n' "$fsbp_why"; FAIL=$((FAIL + 1))
+  case "$fsbp_why" in *"stopped at the budget"*) fsbp_m=stopped ;; *) fsbp_m=unmeasured ;; esac
 fi
+/usr/bin/printf 'MEASURED: FSB-P2-COST-RATIO: largest arm reading %s of its bound, smallest control reading none of its bound\n' "$fsbp_m"
+}
+tas_arm_fsbp_ratio
 fsbp_qpad $(( 160 * 1024 )) "${FSBP_BASE}/qpad-160.cmd"
 fsbp_hdoc $(( 160 * 1024 )) "${FSBP_BASE}/hdoc-160.cmd"
 for fsbp_shape in qpad hdoc; do
+  if timing_arm_skip "FSB-P2-COST-160-${fsbp_shape}"; then continue; fi
   fsbx_timed "$FSBP_S1" C "${FSBP_BASE}/${fsbp_shape}-160.cmd" "$FSBX_LIMIT"
   if [ "$FSBX_DS" != -1 ] && [ "$FSBX_EXIT" = 2 ]; then
     /usr/bin/printf 'PASS: FSB-P2-COST-160-%s: the 160 KB shape is refused within the budget\n' "$fsbp_shape"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: FSB-P2-COST-160-%s: the 160 KB shape is refused within the budget — measured ratio %s of the budget, bound 1.00; exit=%s (want 2)\n' "$fsbp_shape" "$(fsbx_ratio "$FSBX_DS" "$FSBX_LIMIT")" "$FSBX_EXIT"; FAIL=$((FAIL + 1))
+    /usr/bin/printf 'FAIL: FSB-P2-COST-160-%s: the long shape in C is refused within the budget — measured ratio %s of the budget, bound 1.00; exit=%s (want 2)\n' "$fsbp_shape" "$(fsbx_ratio "$FSBX_DS" "$FSBX_LIMIT")" "$FSBX_EXIT"; FAIL=$((FAIL + 1))
   fi
 done
+tas_family_end
 /bin/rm -rf "$FSBP_BASE"
 
 # ----- Summary -----
