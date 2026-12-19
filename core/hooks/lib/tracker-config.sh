@@ -141,3 +141,4 @@ tracker_resolve_dest() {
   [ -r "$f" ] || return 0
   _TC_DEST="$d" LC_ALL=C "$_TC_AWK" -v MODE=resolve "$_TC_PROG" "$f" 2>/dev/null || return 0
 }
+# Throwaway CI-selection probe for #9130 AC-2: this pull request is never merged.
