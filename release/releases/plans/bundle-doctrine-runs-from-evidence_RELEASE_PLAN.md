@@ -26,7 +26,7 @@ reversibility: CHEAP / Confidence HIGH — text and configuration comments on on
 | **Release Manager** | Agent-assisted (release-hub) |
 | **Status** | Approved |
 | **Branch** | `release/bundle-doctrine-runs-from-evidence` |
-| **PR** | none yet (opened after Stage 9 GO) |
+| **PR** | #9852 |
 | **Milestone** | `bundle-doctrine-runs-from-evidence` |
 
 `domain_practice: { source: N/A — pipeline-internal release, date: 2026-12-22, domain: governance }`
@@ -52,6 +52,16 @@ Rendered 2026-12-22 (Tuesday) at the plan gate and recorded on #9810.
 | 3 | #4933's first two criteria: direction shown, seeds held | Accepted, with the weak spot below stated first |
 | 4 | #6856's first criterion: the ticket count prompts a look, and points decide | Settled by rule: the one reading that satisfies the card's third criterion and #5870's sixth |
 | 5 | The new decision record | In scope; ratification is asked with Stage 9 GO |
+
+Rendered 2026-12-22 (Tuesday) at Stage 9 and recorded on #9841.
+
+| # | Decision | Outcome |
+|---|---|---|
+| 6 | Stage 9, and Stage 12 Execute | GO |
+| 7 | The lock on the Stage 5 designs, which the build went ahead without | Given |
+| 8 | The four files added after the plan was approved (Deviation Log rows 1 and 7) | Accepted |
+| 9 | The new decision record | Ratified. Its status changes at Stage 13 |
+| 10 | A chain where only the last card delivers can pass the cohesion test | Accepted as it is. A stricter rule would have wrongly failed 1 to 3 of 20 sound milestones |
 
 **Weak spot.** Files changed per planned point is the only measure found that ranks the classes as the seeds do. Repair commits, elapsed time and token usage per point all read routine work as heaviest.
 
@@ -224,6 +234,14 @@ Read 2026-12-22T06:06:44Z. Both sibling branches without a pull request moved wh
 | `context-surfaces-scope-by-organization` | none | `e1b72d3f2` | UNRESOLVABLE (left to its Stage 9) | none | UNRESOLVABLE | none (47 files read; control: `core/governance/OPERATIONS.md` is found in its set) |
 
 Every overlap is additive text or a rebuilt package. Whoever merges second re-syncs, rebuilds `release-hub.skill` and re-reads the row positions. The next free decision-record number is 252, and a sibling branch already holds 252, so cite ours by its slug token until the claim.
+
+## Cross-PR Overlap Audit
+
+### Baseline SHA
+
+`f142bef0da8511fcc672de07d066f605fd067ee7`
+
+`origin/main` when the GO was given on 2026-12-22. The branch already held it, and no release file had changed on `main` since.
 
 ## Risk Register
 
@@ -501,6 +519,12 @@ N/A — enumerated over skill copies, schema migrations and memory evictions. Th
 | 7 | 7 | Two more files added, one comment each: `platform-config-schema.md` and `compute-release-velocity.sh` | This release made both comments false. The operator rules on them at Stage 9 with the two files added at Stage 5 |
 | 8 | 7 | The entry and the dispositions leave out a card that is not Approved | As built, an unapproved card read as a milestone of one. Stage 3 takes only Approved cards |
 
+## Deferred Items
+
+None. All three cards are delivered in full.
+
+Four follow-ups are folded into the open epic #6388, with their evidence: a rule that two members must each deliver, the two new register rows that have no members until a later milestone is created, and the wording of Step 7's dependency limit.
+
 ## Verification Evidence
 
 #### Recalibration look
@@ -544,4 +568,49 @@ PASS at `95f59039c`, by a second reader with no part in the design, the build or
 
 ## Change Description
 
-(Authored when the pull request opens.)
+### Outcome
+
+Milestones can now be formed from a plain list of cards. The bundling doctrine builds the groups, tests whether each one holds together, and gives every card a recorded place. Points decide when a group is too big, and the release-class weights can only move when the release record shows a clear difference.
+
+### Issues resolved
+
+| # | Outcome | Status |
+|---|---|---|
+| #5870 | The doctrine starts from a set of cards. An entry builds groups from what one card needs from another, a cohesion test can fail a convenience batch, and every candidate gets a disposition | DONE |
+| #4933 | Recalibration reads files changed per planned point, where it read a ratio that only moved when work was deferred. A weight moves only on a clear noise test, and today none does | DONE |
+| #6856 | A group splits on points. The ticket count prompts a look, and the churn rule says what happens when only one of the two is breached | DONE |
+
+### Key decisions
+
+- **D-ReleaseClass:** `novel`. The doctrine gains an entry and a test it did not have (§ Release Class).
+- **D-Version:** versioned, bump class minor. The number binds at the Stage 12 claim.
+- **D-C Branch Topology:** SINGLE. All three cards edit the doctrine.
+- **The cohesion test is required and recorded, and it blocks nothing.** Links between cards are often not written down, so a hard gate would stop sound work (R4).
+- **The entry sits ahead of Step 1 and the steps keep their numbers,** so no citing file had to change.
+- **The four seed weights stand.** The record does not confirm them. It only fails to overturn them (Deviation Log row 3).
+
+### Reversibility
+
+**CHEAP / HIGH confidence.** `git revert` of the merge commit restores the old text and both skill packages. No stored data changes shape, and the version tag stays.
+
+### Downstream impact
+
+- **What changes for the operator:** a request to group cards can start from the cards alone. The answer names each group, why it holds together, and where every leftover card goes. Existing milestones are not re-bundled, re-sized or re-labelled.
+- **What to expect from the weights:** "no change" for a long time. No routine release has closed since 2026-10-22, and the next look waits for ten.
+- **What this enables next:** later bundling runs produce the cohesion and size-line records that the two new register rows count.
+- **Affected surfaces:**
+  - `release/references/standards/bundle-composition-doctrine.md`: the entry, the cohesion test, the dispositions and the split trigger
+  - `release/references/standards/release-velocity-tracking.md` § 9: the recalibration method and its recipe
+  - `release/governance/release-process.md`: the churn rule
+  - `release/skills/release-planner/` and `release/skills/release-hub/`: both run the new rules, and both packages are rebuilt
+  - `core/ADRs/`: one new decision record, which supersedes one decision of ADR-027
+  - `core/config/platform-config.toml.template`: the calibration comment. No value changed
+- **Known limit:** a chain where only the last card delivers can pass the cohesion test. The doctrine prompts a look and does not fail it.
+- **Carried forward:** § Deferred Items.
+
+### Cross-references
+
+- Release plan: § Header, at the top of this file
+- Milestone: `bundle-doctrine-runs-from-evidence` (milestone 419)
+- Planning sub-task: #9810
+- User-facing release note: `release/releases/notes/`, named by version at the Stage 12 claim
