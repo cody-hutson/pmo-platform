@@ -457,7 +457,7 @@ def _mtime_iso(path: Path) -> str:
         ts = path.stat().st_mtime
     except OSError:
         return ""
-    return datetime.datetime.utcfromtimestamp(ts).date().isoformat()
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).date().isoformat()
 
 
 # --------------------------------------------------------------------------- #

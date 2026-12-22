@@ -18,6 +18,7 @@ those rules exists for, beside a control showing the arm can pass:
     frontmatter, the same after --update-file as after a rebuild;
   * an --update-file that could not look the owner up (ac2_update_file_*): NULL, exit 5 and
     one line, where a file with no owner is NULL at exit 0;
+  * the stored day of a file's time (ac2_modified_date_is_utc): UTC in every zone, in silence;
   * archived and staged files, classified where they are (ac3_*);
   * the two resolvers' known divergence and the index's side of it (fm2_*), and the router,
     the resolver and the index agreeing on every project row (parity_router_index);
@@ -1153,6 +1154,36 @@ def ac2_determinism(tmp: Path) -> list:
     dumps = [run(ws, BUILDER, "--dump-canonical", "--db", build(ws, root, name)[0])[1]
              for name in ("one.db", "two.db")]
     expect(p, dumps[0] == dumps[1] and KEY in dumps[0] and "\torg-a" in dumps[0], "dumps differ")
+    return p
+
+
+@arm
+def ac2_modified_date_is_utc(tmp: Path) -> list:
+    """`modified_date` is the UTC day of the file's time, as ten characters and nothing more,
+    whatever zone the run is in, from a rebuild and from an update, and nothing is printed: a
+    Python that warns about the call that reads the time would print here."""
+    p = []
+    ws, root = sandbox(tmp)
+    stamps = {"proj-a/1-Governance/a-plan.md": (1772668799.5, "2026-03-04"),   # 23:59:59.5 UTC
+              "proj-a/2-Delivery/a-fdd.md": (1772668800, "2026-03-05"),        # the next second
+              "proj-b/2-Delivery/b-fdd.md": (0, "1970-01-01")}
+    for rel, (when, _day) in stamps.items():
+        os.utime(root / rel, (when, when))
+    for zone in ("UTC0", "AAA-14", "BBB12"):         # UTC, 14 hours ahead of it, 12 behind it
+        db, _out, err = build(ws, root, f"{zone}.db", TZ=zone)
+        for mode in ("rebuild", "update"):
+            if mode == "update":
+                for rel in stamps:
+                    rc, _out, more = run(ws, BUILDER, "--update-file", root / rel, "--db", db,
+                                         "--root", root, "--workspace-root", ws, TZ=zone)
+                    err += more
+                    expect(p, rc == 0, f"{zone}, update {rel}: exit {rc}")
+            conn = sqlite3.connect(str(db))
+            got = dict(conn.execute("SELECT path, modified_date FROM files"))
+            conn.close()
+            for rel, (_when, day) in stamps.items():
+                expect(p, got[rel] == day, f"{zone}, {mode}: {rel} stored {got[rel]!r}, want {day!r}")
+        expect(p, err == "", f"{zone}: stderr {err.strip()[-120:]!r}")
     return p
 
 
