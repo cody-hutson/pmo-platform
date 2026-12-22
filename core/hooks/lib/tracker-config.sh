@@ -37,6 +37,22 @@
 #     filing to `owner/repo-b`, and a private `owner/app` listed first never captures a
 #     filing to `owner/app-docs`.
 #
+#   tracker_config_emit_served RC ANSWER [FILE]
+#     Prints the blocks a run may use, in file order, as four tab-separated columns:
+#       id  platform  identifier  scope
+#     RC and ANSWER are the exit status and the one output line of
+#     core/deploy/tools/resolve-run-organization.py. The caller runs it, and this function
+#     applies its answer:
+#       RC 0 or 10, rung `inert` (one organization or none)  every block
+#       RC 0, class `resolved`, rung named, anchor or        each block whose organization
+#       only-active                                          is in the answer's chain; a
+#                                                            block without one is left out
+#       anything else, a line that is not ten fields too     no block
+#     Status 0: answered, with zero or more rows. 1: no answer. 2: the answer names an
+#     organization and the file has blocks, but none carries the key; the migration
+#     harness adds it (--set-tracker-organization). 1 and 2 print nothing. FILE defaults
+#     as above. The filing guard and Check 85 read tracker_config_emit, not this function.
+#
 # VALUES. A value is a TOML basic string ("…"), a literal string ('…') or a bare word.
 #   An unquoted trailing `# …` is a comment and is stripped before the value is unquoted,
 #   so `organization = "org-a"   # note` reads org-a; a `#` inside the quotes is kept.
@@ -46,7 +62,8 @@
 #   organization value can name a real company, so the filing guard and Check 85 never echo
 #   that field: the guard reads it into a variable, and Check 85 reports counts and ordinals.
 #   The migration harness prints the organization its operator named, never one it read in
-#   this file, and a redacted run prints none.
+#   this file, and a redacted run prints none. tracker_config_emit_served prints no
+#   organization column.
 #
 # Every awk call runs under LC_ALL=C, through the absolute path below. Bash 3.2 compatible.
 
@@ -145,4 +162,50 @@ tracker_resolve_dest() {
   [ -n "$f" ] || f="$(tracker_config_path)"
   [ -r "$f" ] || return 0
   _TC_DEST="$d" LC_ALL=C "$_TC_AWK" -v MODE=resolve "$_TC_PROG" "$f" 2>/dev/null || return 0
+}
+
+# The program tracker_config_emit_served runs over tracker_config_emit's rows. The answer
+# is read from the environment (never -v) and every test on it is a string test. Rows are
+# held until the end, so the reader never writes to a closed pipe. A row that is not five
+# fields holds a tab in a value: its organization cannot be placed, so it is not served.
+# shellcheck disable=SC2016
+_TC_SERVED_PROG='
+BEGIN {
+  rc = ENVIRON["_TC_RC"] ""
+  answer = ENVIRON["_TC_ANSWER"] ""
+  mode = "none"; n = 0; keyed = 0
+  if (split(answer, A, "\t") == 10 && index(answer, "\n") == 0) {
+    if ((rc == "0" || rc == "10") && A[5] == "inert") mode = "all"
+    else if (rc == "0" && A[1] == "resolved" && A[8] != "-" &&
+             (A[5] == "named" || A[5] == "anchor" || A[5] == "only-active")) {
+      mode = "served"
+      c = split(A[8], C, ",")
+      for (i = 1; i <= c; i++) if (C[i] != "") CHAIN[C[i]] = 1
+    }
+  }
+}
+{
+  n++
+  ROW[n] = $1 "\t" $2 "\t" $3 "\t" $4
+  ORG[n] = (NF == 5) ? $5 : ""
+  if (ORG[n] != "") keyed++
+}
+END {
+  if (mode == "none") exit 1
+  if (mode == "served" && n > 0 && keyed == 0) exit 12
+  for (i = 1; i <= n; i++)
+    if (mode == "all" || (ORG[i] != "" && (ORG[i] in CHAIN))) print ROW[i]
+}
+'
+
+tracker_config_emit_served() {
+  local st=0
+  tracker_config_emit "${3:-}" \
+    | _TC_RC="${1:-}" _TC_ANSWER="${2:-}" LC_ALL=C "$_TC_AWK" -F'\t' "$_TC_SERVED_PROG" 2>/dev/null \
+    || st=$?
+  case "$st" in
+    0) return 0 ;;
+    12) return 2 ;;
+    *) return 1 ;;
+  esac
 }
