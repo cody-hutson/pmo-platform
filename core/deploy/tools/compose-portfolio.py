@@ -908,6 +908,10 @@ def _late_entity_type(text: str):
     return None
 
 
+# The next step a defect of the type key names, as every other damaged form's message names its own.
+_SET_TYPE = f"set entity_type to {ORGANIZATION_ENTITY_TYPE}"
+
+
 def organization_text_defect(scalars: dict, status: str, text: str):
     """What a text shows of an Organization record, given its frontmatter as the shared reader
     returned it: "" for one whose type key is exactly `Organization`, a defect for a damaged one
@@ -916,12 +920,12 @@ def organization_text_defect(scalars: dict, status: str, text: str):
     if et == ORGANIZATION_ENTITY_TYPE:
         return ""
     if _names_organization(et):
-        return f"entity_type {et!r} is a near-miss of {ORGANIZATION_ENTITY_TYPE!r}"
+        return f"entity_type {et!r} is a near-miss of {ORGANIZATION_ENTITY_TYPE!r}: {_SET_TYPE}"
     if et:
         return None                                   # it names another type
     if ORGANIZATION_ID_FIELD in scalars:
         return (f"it carries {ORGANIZATION_ID_FIELD}, which only an {ORGANIZATION_ENTITY_TYPE} "
-                f"record does, and no entity_type")
+                f"record does, and no entity_type: {_SET_TYPE}")
     if status != "ok" and _names_organization(_late_entity_type(text)):
         return ("its frontmatter does not open on line 1, so no reader sees it: take out what "
                 "stands before the first '---'")
@@ -3085,37 +3089,41 @@ def run_self_test() -> int:
             else:
                 f.write_bytes(what if isinstance(what, bytes) else what.encode("utf-8"))
 
+        _TAKE, _SET, _MOVE = ("take out what stands before the first '---'",
+                              "set entity_type to Organization", "restore it, or move it out of")
         _forms = [
-            ("a blank line before the fence", "\n" + _rec),
-            ("a byte-order mark before the fence", "\ufeff" + _rec),
-            ("both, with CRLF line ends", ("\ufeff \n\n" + _rec).replace("\n", "\r\n")),
+            ("a blank line before the fence", "\n" + _rec, _TAKE),
+            ("a byte-order mark before the fence", "\ufeff" + _rec, _TAKE),
+            ("both, with CRLF line ends", ("\ufeff \n\n" + _rec).replace("\n", "\r\n"), _TAKE),
             ("a late fence and a near-miss type", "\n" + _rec.replace(
-                _TYPE, 'entity_type: "organisation"   # draft\n')),
-            ("the British spelling", _rec.replace(_TYPE, "entity_type: Organisation\n")),
-            ("the British spelling in capitals", _rec.replace(_TYPE, "entity_type: ORGANISATION\n")),
-            ("the type in lower case", _rec.replace(_TYPE, "entity_type: organization\n")),
-            ("an id and no type", _rec.replace(_TYPE, "")),
-            ("an id and an empty type", _rec.replace(_TYPE, "entity_type:\n")),
-            ("an empty file", ""),
-            ("a file of blank lines", " \n\n"),
-            ("a file saved as UTF-16", _rec.encode("utf-16")),
-            ("a dead link", _DEAD)]
+                _TYPE, 'entity_type: "organisation"   # draft\n'), _TAKE),
+            ("the British spelling", _rec.replace(_TYPE, "entity_type: Organisation\n"), _SET),
+            ("the British spelling in capitals",
+             _rec.replace(_TYPE, "entity_type: ORGANISATION\n"), _SET),
+            ("the type in lower case", _rec.replace(_TYPE, "entity_type: organization\n"), _SET),
+            ("an id and no type", _rec.replace(_TYPE, ""), _SET),
+            ("an id and an empty type", _rec.replace(_TYPE, "entity_type:\n"), _SET),
+            ("an empty file", "", _MOVE),
+            ("a file of blank lines", " \n\n", _MOVE),
+            ("a file saved as UTF-16", _rec.encode("utf-16"), _MOVE),
+            ("a dead link", _DEAD, _MOVE)]
         if os.geteuid() != 0:               # root reads a mode-000 file, so the form does not exist
-            _forms.append(("a file that cannot be read", _LOCKED))
-        for _i, (_name, _what) in enumerate(_forms):
+            _forms.append(("a file that cannot be read", _LOCKED, _MOVE))
+        for _i, (_name, _what, _step) in enumerate(_forms):
             _rel = "_config/org-x.md" if _i % 2 else "_config/legacy/org-x.md"
             _r = _variant(f"org-dmg-two-{_i}", _fresh("portfolio-composer-single-portfolio"),
                           [(OA, None, _org_rec("org-a"))])
             _plant(_r, _rel, _what)
             _msg = _scope_error(_r, "port-alpha")
             _rc, _out, _err = _main_capture(_sp_argv(_r, "port-alpha"))
-            if _msg is None or _rel not in _msg or _rc != 2 or _out:
+            if _msg is None or _rel not in _msg or _step not in _msg or _rc != 2 or _out:
                 failures.append(f"(organization-damaged) {_name} beside one record was not exit 2 "
-                                f"naming the file: rc {_rc}, {len(_out)} bytes, {_msg!r}")
+                                f"naming the file and the next step: rc {_rc}, {len(_out)} bytes, {_msg!r}")
             _r = _fresh("portfolio-composer-single-portfolio")
             _plant(_r, _rel, _what)
             _rc, _out, _err = _main_capture(_sp_argv(_r, "port-alpha"))
-            if _rc != 0 or _sha(_out) != _sp_pin[0] or _NOTICE not in _err or _rel not in _err:
+            if (_rc != 0 or _sha(_out) != _sp_pin[0] or _NOTICE not in _err or _rel not in _err
+                    or _step not in _err):
                 failures.append(f"(organization-damaged) {_name} on its own moved the bytes or the "
                                 f"exit, or was not reported: rc {_rc}")
 
