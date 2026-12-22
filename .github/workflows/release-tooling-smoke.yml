@@ -1184,6 +1184,31 @@ jobs:
         # pseudo-terminal, on APFS. Hermetic, stdlib-only (Python 3.9 floor).
         run: python3 core/deploy/tools/tests/test_sweep_organization_crossings.py
 
+      - name: Owner at filing and in the index — end to end on fixture copies
+        # Invokes core/deploy/tools/tests/test_build_doc_index_owner.py: the file router's
+        # organization rules, read out of its SKILL.md and run as commands, and the document
+        # index's owner column and --organization filter, on temp copies of a fixture.
+        #
+        # What rots without it: a resolver flag or exit code the router's text names, the
+        # hold for an item no organization can be shown to own, and the agreement between
+        # the owner the index stores and the organization the router would file under. It
+        # shows that the written steps work, not that an agent follows them. Not redundant
+        # with the index builder's --self-test, whose fixture has no Organization record.
+        # Hermetic, stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tools/tests/test_build_doc_index_owner.py
+
+      - name: Person keying on the existing creation paths — end to end on fixture copies
+        # Invokes core/deploy/tools/tests/test_person_keying.py: the keying commands of the
+        # people clarification queue and of project-initiator, read out of the two documents
+        # and run on temp copies of a fixture, with synthetic names only.
+        #
+        # What rots without it: a new Person, System or Vendor left with no owner, or a new
+        # person's name missing from the protection list, because a documented command no
+        # longer matches the migration harness or the needle generator. Those two tools'
+        # own suites never run the documents' commands. Hermetic, stdlib-only (Python 3.9
+        # floor).
+        run: python3 core/deploy/tools/tests/test_person_keying.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22
