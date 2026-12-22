@@ -385,8 +385,9 @@ however many numbers it holds and however often it repeats. For each one the bod
   search matches needs the number of files or records searched. A measurement of one
   named thing needs none.
 - **Control** — for a zero, an empty search or an all-clear ("43 of 43 pass"): a result
-  showing that the check can find something. A non-zero count from the same form of
-  command over the same files, in the same claim, is one. No other claim is asked for a
+  showing that the check can find something. For a zero or an empty search, a non-zero
+  count from the same form of command over the same files, in the same claim, is one. For
+  an all-clear, a failing case the check caught is one. No other claim is asked for a
   control here.
 
 Skip targets, limits, plans, estimates, dates, versions, issue numbers and numbers inside
@@ -397,17 +398,22 @@ already recorded as assumptions; and a plain statement that something is missing
 Beside the 5-test verdict, show one flag line for the claims that share a source and the
 same gaps. Quote each claim, and name only the missing pieces, by the labels above:
 `Measured claim flagged: "<the claim>" — missing: <probe, denominator, control>`. End
-with `Measured claims: <n> checked, <m> flagged`, or `Measured claims: none`. If the case
-rests on a plain statement that something is missing and the body shows no search for it,
-add one line for the item: `Absence taken as stated: "<it>"`.
+with `Measured claims: <n> checked, <m> flagged`, both counting claims and not lines, or
+`Measured claims: none`. If the case rests on a plain statement that something is missing
+and the body shows no search for it, add one line for the item:
+`Absence taken as stated: "<it>"`. In a body the desk is given, a claim whose missing
+pieces an owned assumption already names counts once as flagged, however its lines are
+labelled, and gets no new flag line.
 
 In a body the desk writes, keep a flagged claim as written, and add one owned assumption
 for each flag line, in an "Open assumptions (owned for downstream closure)" block under
 its own heading: `[ASSUMPTION – CONFIRM] <the claim> — owner: research — to close: add
-its <missing pieces>`. Also write the total as a hidden line at the top of the
-body, below any marker line: `<!-- measured-claims: <n> checked, <m> flagged -->`. In
-Mode A the flag line is the one re-elicitation: add what the user supplies, and keep the
-lines only for what is still missing. In Mode C the lines go back to the caller.
+its <missing pieces>`. Also write the total as a hidden line, below the lines
+that open the body (provenance, `filing-threshold:`, and `**Category:**` or
+`**Severity:**`): `<!-- measured-claims: <n> checked, <m> flagged -->`, or
+`<!-- measured-claims: none -->`. In Mode A the flag line is the one re-elicitation: add
+what the user supplies, and keep the lines only for what is still missing. In Mode C the
+lines go back to the caller.
 
 This reads whether a piece is present. It never grades one and never invents one. It is
 not a sixth test: it changes no T1–T5 result, downgrades no item and never holds back

@@ -240,7 +240,7 @@ A discovery activity produces 5 named outputs (per D-OutputContract resolution: 
 
 **Format:** Inline labels in the prose — `[SOURCE: file:line]`, `[INFERRED]`, `[ASSUMPTION – CONFIRM]`, `[CONTEXT]`, `[RECOMMENDED]`. `[ASSUMPTION – CONFIRM]` entries route to Output 1 (open-question register).
 
-**Counts and absences:** A label does not say how a number was obtained. A count offered as evidence also meets PV-0 and PV-1 of `review-discipline-principles.md`, and a zero or an absence meets PV-0 to PV-3.
+**Counts and absences:** A label does not say how a number was obtained. A plain count offered as evidence also meets PV-0 and PV-1 of `review-discipline-principles.md`, and a zero, an absence or an N-of-M meets PV-0 to PV-3.
 
 **Lives where:** Inline in every discovery output document. Verification of `[ASSUMPTION – CONFIRM]` against canonical sources happens at `[verify-before-recommend]` time.
 

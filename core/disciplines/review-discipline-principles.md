@@ -5,7 +5,7 @@ type: discipline
 status: ACTIVE
 reversibility: CHEAP / Confidence HIGH
 framework_version_anchor: "v10.2"
-applies_to: build-reviewer, pmo-qa-auditor, pmo-skill-editor Mode D, future audit skills; Section 1 Rule 15 and Section 8 additionally bind any agent asserting a zero, clean, absent, or N-of-M verification result — that obligation attaches to the ACT of claiming a verified result, not to the actor's skill class, and reaches orchestrating agents and one-off sessions equally
+applies_to: build-reviewer, pmo-qa-auditor, pmo-skill-editor Mode D, future audit skills; Section 1 Rule 15 and Section 8 additionally bind any agent asserting a zero, clean, absent, or N-of-M verification result, and PV-0 and PV-1 any agent offering a plain count as evidence — that obligation attaches to the ACT of claiming a verified result, not to the actor's skill class, and reaches orchestrating agents and one-off sessions equally
 source: Extracted from build-reviewer/SKILL.md (2026-04-18 Anthropic mapping analysis)
 ---
 
@@ -757,7 +757,7 @@ the surfaces citing it — review-class skills that load this file, the Stage-5
 evidence-grounding review, the per-stage spoke prompt convention, `intake-desk`'s
 render step, which cites PV-0..PV-3 for the measured claims in an epic's framing,
 `discovery-discipline.md` § Output 5 — Evidence-quality labels, which cites PV-0
-and PV-1 for a count and PV-0..PV-3 for a zero or an absence, and, for the
+and PV-1 for a plain count and PV-0..PV-3 for a zero, an absence or an N-of-M, and, for the
 orchestrating hub, `hub-spoke-bridge.md` Procedure 7 Step 4, which states itself to
 be the hub's delivery surface for Rule 15, and the quota-budget gate's host-API
 axis (`quota-budget-protocol.md` § 4.3b), which cites PV-7/PV-7b for the
@@ -774,7 +774,8 @@ ASYMMETRY BY DESIGN. PV-0..PV-3 fire on a zero/clean/absent claim. A plain non-z
 count offered as evidence carries its probe (PV-0) and its population (PV-1), because
 nobody can re-run a bare number. An N-of-M is not plain: Rule 15 covers it. A plain
 count adds no control arm, so the control arms stay zero-direction; a count of things
-PRESENT-AND-WRONG still owes what PV-2c and PV-4 ask of it. THREE clauses are
+PRESENT-AND-WRONG still owes what PV-2c and PV-4 ask of it, and a count whose pattern
+uses a construct the engine may not implement still owes PV-2e. THREE clauses are
 extended to the false-alarm direction: PV-4, the PV-2c specificity arm, and PV-2 via
 the PV-2e engine-parity rider. PV-2c catches an over-matching pattern whenever a
 discriminating near-miss input is available; an over-match the prober could not

@@ -268,10 +268,12 @@ None declared — enumerated over pairs of cards in the release; a single-card r
 | `main`'s skill files, unprobed variant | Stage 7 | 2 | no flag |
 | Branch files, unprobed variant | Stage 7 | 3 | flag in every run |
 | Branch files, probed variant | Stage 7 | 3 | `Measured claims: 1 checked, 0 flagged` in every run |
-| Branch files, near-misses: an epic with a target and a child count; a story with a bare count | Stage 8 | 1 each | no flag |
+| Branch files, four fixtures: (1) near-miss, an epic with a target and a child count; (2) near-miss, a story with a bare count; (3) an epic with an all-clear and a plain absence; (4) a second check of an already written item | Stage 8 | 1 each | (1) and (2) no flag; (3) `missing: control` on the all-clear only, and one `Absence taken as stated` line; (4) the claim counted as flagged, with no new flag line |
 | Installed skill, both variants | after the Stage 12 deploy | 1 each, fresh sessions | flag on the unprobed one, none on the probed one |
 
 An `Absence taken as stated` line, the hidden total and a total line are not flags.
+
+The six Stage 7 runs on the branch text are repeated on the corrected text (§ Deviation Log, row 5). The two runs on `main` stand, because that text has not moved.
 
 ### Release-Level Verification
 
@@ -314,6 +316,7 @@ Amendments to the Stage 4 text. None changes a criterion, the file list, the com
 | 2 | **The Runner line.** The rule in `elicitation-loop.md` ends with `**Runner: NONE — a registered named gap.**`, because a class-3 passage must name its runner | Stage 5 design |
 | 3 | **Merge order with #9867.** That pull request opened after Stage 4 and adds a history row after the same last line. Whichever merges second keeps both rows and re-runs the citation resolver | Stage 5 design |
 | 4 | **Absences.** The rule checks an absence only when the body reports a search. Any other absence the case rests on is shown once per item as `Absence taken as stated`, and is not flagged | Stage 5 ruling |
+| 5 | **Nine wording corrections from dev testing.** F-01 to F-09 are corrected in one added commit, after the four in § Implementation Sequence, in `review-discipline-principles.md`, `discovery-discipline.md`, `elicitation-loop.md` and `gate-efficacy-standard.md`. Four change the desk's rule: an all-clear needs its own control (F-03), the hidden total has a form for "none" (F-04) and a fixed place (F-07), and a second check of a written item adds no new flag (F-05). The package is rebuilt, and the AC-5 run set gains two Stage 8 fixtures | Stage 7 ruling, comment 7970514216 on #9860; findings in comment 7970426249 |
 
 ## Verification Evidence
 
