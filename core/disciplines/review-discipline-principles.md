@@ -754,7 +754,10 @@ Normalize the match unit to the semantic unit before trusting such a zero.
 
 NOT COVERED — ACTOR BOUNDARY: this discipline is DELIVERED to the agents that read
 the surfaces citing it — review-class skills that load this file, the Stage-5
-evidence-grounding review, the per-stage spoke prompt convention, and, for the
+evidence-grounding review, the per-stage spoke prompt convention, `intake-desk`'s
+render step, which cites PV-0..PV-3 for the measured claims in an epic's framing,
+`discovery-discipline.md` § Output 5 — Evidence-quality labels, which cites PV-0
+and PV-1 for a count and PV-0..PV-3 for a zero or an absence, and, for the
 orchestrating hub, `hub-spoke-bridge.md` Procedure 7 Step 4, which states itself to
 be the hub's delivery surface for Rule 15, and the quota-budget gate's host-API
 axis (`quota-budget-protocol.md` § 4.3b), which cites PV-7/PV-7b for the
@@ -767,7 +770,11 @@ by any delivery surface. That is a delivery gap, distinct from the enforcement
 gap: the rule is not merely unenforced there, it is unread. Named here so the
 coverage claim is not larger than the delivery.
 
-ASYMMETRY BY DESIGN. PV-0..PV-3 fire on a zero/clean/absent claim. THREE clauses are
+ASYMMETRY BY DESIGN. PV-0..PV-3 fire on a zero/clean/absent claim. A plain non-zero
+count offered as evidence carries its probe (PV-0) and its population (PV-1), because
+nobody can re-run a bare number. An N-of-M is not plain: Rule 15 covers it. A plain
+count adds no control arm, so the control arms stay zero-direction; a count of things
+PRESENT-AND-WRONG still owes what PV-2c and PV-4 ask of it. THREE clauses are
 extended to the false-alarm direction: PV-4, the PV-2c specificity arm, and PV-2 via
 the PV-2e engine-parity rider. PV-2c catches an over-matching pattern whenever a
 discriminating near-miss input is available; an over-match the prober could not
