@@ -3372,6 +3372,8 @@ parse_ciac_forms() {
       if (rowline !~ /CIAC-[0-9]+/) next
       if (col_method == 0) next
       match(rowline, /CIAC-[0-9]+/); id = substr(rowline, RSTART, RLENGTH)
+      # The letter rule of ciac_declared_ids, so the scan and this reader name one id. KEPT ON ONE LINE ON PURPOSE.
+      r = substr(rowline, RSTART + RLENGTH); if (r ~ /^[a-z]([^A-Za-z0-9]|$)/) id = id substr(r, 1, 1)
       # HEADER/ROW FIELD-PARITY GUARD — same contract as the Verification-Plan
       # parser. A CIAC row still off its header count after healing carries an
       # unescaped bare pipe; grading it at shifted indices would run whatever

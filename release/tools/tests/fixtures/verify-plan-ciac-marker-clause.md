@@ -74,6 +74,15 @@ A paragraph after an entry is not part of it. *Method:* `grep -c -E 'MARK[-]ALPH
 | CIAC-27 (#981) | the same words as the list item above | grep the fixture for the entry and confirm it is present. | flagged as the list item is |
 | CIAC-28 (#981) | an empty cell | | nothing to read |
 
+A letter after the number is part of an id in a table row, as it is in a list item, and letters that run on are not:
+
+| ID | Issues | Predicate | Method |
+|---|---|---|---|
+| CIAC-40a | #981 × #982 | first | `test -f README.md` |
+| CIAC-40b | #981 × #982 | second | `test -f README.md` |
+| CIAC-41 | #981 × #982 | an id with no letter | `test -f README.md` |
+| CIAC-42nd | #981 × #982 | an id with letters that run on | `test -f README.md` |
+
 A table whose header names no column for the command declares its ids all the same, and a table row ends the entry above it:
 
 - [ ] **CIAC-36 (#981 × #982 on `fixture`):** an entry that a table row ends. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
