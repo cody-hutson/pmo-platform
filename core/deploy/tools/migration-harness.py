@@ -2002,6 +2002,8 @@ class _Say:
         by file(), and any other error by its class name."""
         if not self.redact:
             return _error_text(exc, root, self.memory_root, self.config_root)
+        if isinstance(exc, _ConfigTooShort):
+            return exc.unnamed
         if not isinstance(exc, OSError):
             return f"{type(exc).__name__} (its text is withheld)"
         names = [self.file(_shown(f, root, self.memory_root, self.config_root))
@@ -2311,9 +2313,19 @@ class _RunAbort(Exception):
         self.unnamed = unnamed
 
 
-def _edited(name: str, how: str) -> _RunAbort:
-    """The stop for a later edit of `name`: `how` it was found, and the way back."""
-    how = f"changed under the run, {how} first, or the rollback refuses"
+class _ConfigTooShort(Exception):
+    """operator.toml has lost lines since the plan, so a planned line has no place in it. The
+    text names no file, so a redacted run prints it too."""
+    unnamed = "the operator config is shorter than the one the plan read"
+
+    def __init__(self):
+        super().__init__(self.unnamed)
+
+
+def _edited(name: str, how: str, what: str = "changed") -> _RunAbort:
+    """The stop for a later edit of `name`: `what` became of it, `how` it was found, and the
+    way back."""
+    how = f"{what} under the run, {how} first, or the rollback refuses"
     return _RunAbort(f"{name} {how}", f"a file {how}")
 
 
@@ -2365,8 +2377,9 @@ def _error_text(exc: BaseException, root: Path, memory_root=None, config_root=No
     return str(exc).replace(str(root) + os.sep, "").replace(str(root), ".")
 
 
-def _write_new(path: Path, data: bytes, like: Optional[Path] = None) -> None:
-    """Create `path` through a temp file; it takes the mode of `like`, or the default."""
+def _write_new(path: Path, data: bytes, name: str, like: Optional[Path] = None) -> None:
+    """Create `path`, which a message calls `name`, through a temp file; it takes the mode of
+    `like`, or the default."""
     fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(path.parent))
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -2378,7 +2391,7 @@ def _write_new(path: Path, data: bytes, like: Optional[Path] = None) -> None:
         else:
             shutil.copymode(like, tmp)
         if os.path.lexists(path):
-            raise _RunAbort(f"{path.name} appeared before its create")
+            raise _edited(name, "before its create. It is left as found: move it elsewhere", "appeared")
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -2501,7 +2514,7 @@ def _move_notes(root: Path, run_id: str, producer: str, intent: dict, step) -> N
         if _sha(data) != r["before_sha"]:       # before the write: a rollback sets aside only these bytes
             raise _edited(MEMORY_PREFIX + r["note"], _BEFORE_ITS_COPY)
         _make_parents(root, r["dest_rel"], run_id, producer)
-        _write_new(dest, data, like=source)
+        _write_new(dest, data, r["dest_rel"], like=source)
         _append(root, "relocated-in", run_id, producer, path=r["dest_rel"], sha=_sha_file(dest))
         step()
     index = intent["index"]
@@ -2551,7 +2564,10 @@ def _planned_edits(intent: dict) -> list:
 def _write_config(root: Path, run_id: str, producer: str, intent: dict, step) -> None:
     """The tracker-organization write: one copy and one replace of the operator config."""
     folder, config = Path(intent["config_root"]), intent["config"]
-    after = _with_tracker_keys((folder / CONFIG_FILE).read_bytes(), _planned_edits(intent))
+    try:
+        after = _with_tracker_keys((folder / CONFIG_FILE).read_bytes(), _planned_edits(intent))
+    except IndexError:
+        raise _ConfigTooShort() from None
     _replace_with_copy(folder, CONFIG_FILE, run_id, config["before_sha"], after)
     _append(root, "changed", run_id, producer, path=CONFIG_KEY, after_sha=config["after_sha"])
     step()
@@ -2955,6 +2971,44 @@ def _located(root: Path, intent: dict, rel: str) -> tuple:
     return root, rel
 
 
+def _ways_back(root: Path, run_id: str, say: _Say) -> str:
+    """What an interrupted run's message adds to its reason: for each file the rollback would
+    refuse as it reads now, what to do before it. Empty when there is none, and when the files
+    cannot be read, so that the reason itself always prints."""
+    out = []
+    try:
+        events = _runs(root)[run_id]
+        intent = next(e for e in events if e["event"] == "intent")
+        placed = {e["path"] for e in events if e["event"] in ("created", "relocated-in")}
+        before = {f["path"]: f["before_sha"] for f in _intent_files(intent)}
+        before.update((MEMORY_PREFIX + name, sha) for name, sha in _store_writes(intent))
+        before[CONFIG_KEY] = (intent.get("config") or {}).get("before_sha")
+        moved = {MEMORY_PREFIX + r["note"]: r["dest_rel"] for r in intent.get("relocations", [])}
+        new = {c["path"] for c in intent["creates"]} | set(moved.values())
+        for rel, action, cur in _classify_rollback(root, run_id, intent):
+            if action != "foreign":
+                continue
+            base, name = _located(root, intent, rel)
+            what = "went missing" if cur is None else "changed"
+            save = ": " if cur is None else ". The later edit is left as found: save it elsewhere and "
+            if rel in new:
+                what = "changed" if rel in placed else "appeared"
+                how = "and is left as found: move it elsewhere"
+            elif _sha_file(_copy_path(base, name, run_id)) == before[rel]:
+                how = f"after its copy was made{save}put its copy back in its place"
+            elif rel in moved and _sha_file(root / moved[rel]) == before[rel]:
+                how = ("after it was written to the organization's home. The file there holds the "
+                       "earlier bytes: " + ("" if cur is None else "save the later edit elsewhere and ")
+                       + "put them back")
+            else:
+                how = "and no copy holds the earlier bytes: put them back by hand"
+            way = _edited(rel, how, what)
+            out.append(way.unnamed if say.redact else str(way))
+    except Exception:
+        return ""
+    return "".join(f". {way}" for way in out)
+
+
 def _rollback_digest(run_id: str, actions: list) -> str:
     blob = json.dumps({"run_id": run_id, "actions": sorted([list(a) for a in actions])},
                       sort_keys=True, separators=(",", ":"))
@@ -3249,7 +3303,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
         for rel in creates:
             _make_parents(root, rel, run_id, plan.producer)
         for rel, data in plan.creates:
-            _write_new(root / rel, data)
+            _write_new(root / rel, data, rel)
             _append(root, "created", run_id, plan.producer, path=rel, sha=_sha(data))
         n = 0
 
@@ -3320,7 +3374,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     except Exception as exc:
         if intent_written:
             crashed = True
-            raise RunInterrupted(run_id, say.error(exc, root)) from exc
+            raise RunInterrupted(run_id, say.error(exc, root) + _ways_back(root, run_id, say)) from exc
         if isinstance(exc, OSError) or say.redact:
             return done(EXIT_FINDINGS, f"run {run_id} stopped: {say.error(exc, root)}; no "
                                        f"record was changed. If the next apply reports run "

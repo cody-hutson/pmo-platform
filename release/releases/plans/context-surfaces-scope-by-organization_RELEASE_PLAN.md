@@ -26,7 +26,7 @@ reversibility: MODERATE / Confidence HIGH — four cards on one branch, one pull
 | **Bump Class** | The operator's call at Stage 9. Not stated here. The number binds only at the Stage-12 atomic claim |
 | **Date Created** | 2026-12-22 (Tuesday, UTC): this file. The Stage 4 plan it transcribes was posted 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Executing: Stage 7, Dev Testing, iteration 2 |
+| **Status** | Executing: Stage 7, Dev Testing, iteration 3 |
 | **Branch** | `release/context-surfaces-scope-by-organization` |
 | **PR** | #9846, draft: the milestone's one pull request |
 | **Milestone** | `context-surfaces-scope-by-organization` |
@@ -428,6 +428,7 @@ A claimed version tag is retained after a rollback.
 | DEV-23 | 7 | Dev Testing pass 1 failed #9297 on one Blocker and returned smaller findings on the other cards. Engineering fixed them together, in one commit per card's group of findings, so that the branch's checks run again only once. The iteration's comment on #9719 lists each finding with its red and green runs | Dev Testing, iteration 1 |
 | DEV-24 | 7 | Dev Testing pass 2 failed #9297 on the same Blocker: the one-time split still missed some project names that a plain search finds. It returned one Major on #9299, where an edit during a run could make the run take the wrong line out of `MEMORY.md`, and smaller findings on #9298, #9299 and #9300. Engineering fixed them on one local branch, so that the branch's checks run again only once. The iteration's own comment on #9719 lists each finding with its red and green runs | Dev Testing, iteration 2 |
 | DEV-25 | 7 | Another release claimed v7.03, so `weekly-status-rollup` and `release-executor` now carry v7.04, the next free minor version by the claim tool's dry run and the remote tags. The hub rebuilds both packages when it takes in the iteration's commits | Dev Testing, iteration 2, and the hub for the packages |
+| DEV-26 | 7 | Dev Testing pass 3 found no Blocker or Major in the work. It failed #9298 only because three commits of v7.03 release records had reached `main` during the pass. Three passes is the limit, so the operator was asked and authorized one more short round. It takes in `main` and three small findings: two on #9297, for a superscript, fraction or circled number that touches a project name and for three missing test cases, and one on #9299, for two stop messages of the migration harness that did not say how to recover. The iteration's own comment on #9719 lists each finding with its red and green runs | Operator, one more round; Dev Testing, iteration 3 |
 
 ## Release Follow-Ups (held for the filing step)
 
