@@ -150,7 +150,7 @@ docs/platform-config-reference.md                                             ed
 core/hooks/lib/org-scan.sh                                                    add
 core/deploy/tools/org-scan.py                                                 add
 core/hooks/.org-write-guard-mode.template                                     add
-core/ADRs/ADR-252-organization-write-guard.md                                 add
+core/ADRs/ADR-253-organization-write-guard.md                                 add
 core/ADRs/README.md                                                           edit
 
 # W1 #9290 the "+ 1", not expected to fire
@@ -916,7 +916,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-20 | 6, Commit 0 | Risk R16 is added: no design observed the app raising the hook for the terminal panel | #9290's design addendum, comment 7821841340 on #9691 |
 | DEV-21 | 6, W1 | The scan core's interface differs from the Stage 5 sketch: its command line takes the caller's record count, `scan_set` takes the projects root by keyword, and a verdict no rule used was dropped | #9290's build, the W1 output on #9694. #9291 imports this interface |
 | DEV-22 | 6, W1 | At one organization the guard also starts the scan core when the destination file already names an owner key. Without it, an edit that clears the key would pass | #9290's build; arms 3c-clear and 3c-one-org in the guard suite |
-| DEV-23 | 6, W1 | The decision record states its amendment of ADR-245 item 8 in prose and carries `supersedes: none`. The partial-supersession edge needs a matching pointer in ADR-245, which this release does not edit | § File Change Matrix, which lists ADR-245 as read; ADR-252 § Related ADRs |
+| DEV-23 | 6, W1 | The decision record states its amendment of ADR-245 item 8 in prose and carries `supersedes: none`. The partial-supersession edge needs a matching pointer in ADR-245, which this release does not edit | § File Change Matrix, which lists ADR-245 as read; {{ADR:organization-write-guard}} § Related ADRs |
 | DEV-24 | 6, W1 | The warn-log review sits in a new section of `docs/organizations.md`, § Catching crossings, where that page's own section order reserves the place | #9290's build; #9291's fourth criterion names the same section |
 | DEV-25 | 6, W1 | The "+ 1" surface, `ghsa-g9g6-primitive-fail-closed.test.sh`, needed no edit. The suite passes as it is, 68 of 68 | § File Change Matrix, its CONDITIONAL row |
 | DEV-26 | 6, W1 | Both organization guards start the scan core with Python's `-E` switch and with a compiled-file folder of its own, `__pycache__` beside the core. The design named neither. The switch keeps every `PYTHON*` variable of the session out of the core. On macOS's own Python the switch alone makes a call take about three times as long, and the folder takes that cost away. The user's shared compiled-file cache is neither read nor written | #9290's build, for risk R2; hub determination D-S31, comment 7940270592 on #9694. Arms 7-python-path, 7-cache and 7-cache-unwritable in the guard suite, and 18-compiled in the refresh suite |

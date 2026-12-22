@@ -1,5 +1,5 @@
 ---
-title: "ADR-252 — A write is checked against the other organizations' protection entries before it lands"
+title: "ADR-253 — A write is checked against the other organizations' protection entries before it lands"
 status: Proposed
 date: 2026-12-21
 release: cross-organization-writes-are-caught
@@ -13,13 +13,15 @@ source_observations:
   - "Measured on the authoring machine at Stage 5, starting Python cost about 37 ms and one resolver call about 170 to 190 ms, so a design that called the resolver once per organization grew with the number of organizations."
 ---
 
-# ADR-252 — A write is checked against the other organizations' protection entries before it lands
+# ADR-253 — A write is checked against the other organizations' protection entries before it lands
 
 ## Status
 
 **Proposed.** Ratification is the workspace owner's, at this release's Stage 13 close, and it is recorded in this file's frontmatter `status:` field, where it must be verified. The founding organization-boundary record (ADR-245) must read Accepted first, because this record extends it.
 
 **Numbering provenance.** The number is the next free one `release/tools/renumber-adr.py --detect` reported immediately before this file was created. A branch claim is detection-only: the number binds at the Stage-12 claim, which renumbers this record if the mainline claimed the number first. Until then, citations elsewhere in the release use this record's slug token.
+
+**Numbering provenance — `252 → 253`.** Held **ADR-252** branch-local; renumbered to **ADR-253** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 252. In-release citations that read "ADR-252" denote this record.
 
 ## Context
 
