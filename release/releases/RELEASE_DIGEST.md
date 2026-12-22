@@ -8,6 +8,10 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v7.03 (2026-12-22) — Group a plain list of cards into milestones that hold together
+
+### v7.02.1 (2026-12-22) — The deploy check now says when its name search did not run
+
 ### v6.08 (2026-12-22) — Leak protection is generated from each organization's own record
 
 ### v7.01 (2026-12-19) — The open spellings of a GitHub write are now refused or logged

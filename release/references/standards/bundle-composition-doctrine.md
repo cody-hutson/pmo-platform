@@ -10,13 +10,14 @@ parallel_to:
   - reference/standards/initiative-roadmap-framework.md
 consumers:
   - release/skills/release-planner/SKILL.md (Mode A composition selection; Mode B doctrine-derived-field persistence)
+  - release/skills/release-hub/references/milestone-readiness-checklist.md (Mode R group 6 — composition and cohesion record)
   - release/references/pipeline/stage-03-bundle.md (§5 Phase A6 reframe; §5 Phase B3 milestone-description schema)
   - release/governance/release-process.md + mirror (Stage 3 Bundle section cross-reference)
   - release/governance/RELEASE_PROTOCOL.md (Implementation Plan Format section cross-reference)
   - release/references/pipeline/stage-02-triage.md (§ 12 read when A6.5 Pattern (1) surfaces a removal candidate)
   - release/skills/roadmap-curator/SKILL.md (§ 12 read at Mode B re-baseline and Mode C drift audit)
   - core/schemas/gate-criteria-spec.md (G3-09 remedy — § 3 Step 5 Size-Class Assignment)
-last-updated: 2026-10-22
+last-updated: 2026-12-22
 ---
 <!-- reference-durability: allow-link -->
 
@@ -77,7 +78,7 @@ The frame-pluggability discipline allows the platform to switch to F2, F3, a hyb
 
 **In scope.**
 
-- The 7-step vertical capability slice method (§ 3).
+- The 7-step vertical capability slice method, with its entry from a candidate set, its cohesion test and its dispositions (§ 3).
 - Tight-merge mechanics for oversized parents (§ 4).
 - Naming convention for milestone titles (§ 5).
 - A6 New-Track Placement Rationale reframed as the new-track special case of the doctrine (§ 6).
@@ -85,7 +86,7 @@ The frame-pluggability discipline allows the platform to switch to F2, F3, a hyb
 - Worked examples per documented composition shape (§ 8).
 - Sequence rules within a release bundle (§ 9).
 - Cutover semantics (§ 10) — REFLEXIVE-EXEMPT-ALL with substrate anchor.
-- Composition with sibling Stage 5 outputs (§ 11) — boundary articulation per the source ticket's AC #5.
+- Composition with sibling surfaces (§ 11) — boundary articulation per the source ticket's fifth acceptance criterion.
 - Backlog-retention guardrails (§ 12) — the restraints on a recommendation to REMOVE work from the backlog.
 - Cross-reference catalog (§ 13).
 - Version history (§ 14).
@@ -101,6 +102,20 @@ The frame-pluggability discipline allows the platform to switch to F2, F3, a hyb
 The method applies per **proposed milestone**. Steps 1-7 in fixed order. Output is a milestone description ready for Stage 3 Phase B3 creation.
 
 **Runner (named, because a procedure nobody executes is indistinguishable in the artifact from one that ran):** [`release-hub`](../../skills/release-hub/SKILL.md) **Mode R group 6** (Bundle coherence), whose trigger is a proposed milestone entering readiness assessment; re-verified at **Stage 7 Dev Testing** ([`pmo-qa-auditor`](../../../core/skills/pmo-qa-auditor/SKILL.md) Mode G) on the PR that carries the composition. **No CI job executes this method** — stated, not implied. This passage is a **class 3-O** prose-declared normative predicate per [`gate-efficacy-standard.md`](../../../core/standards/gate-efficacy-standard.md) § *Scope boundary* (obligation limb: the trigger is a proposed milestone, the act is running Steps 1-7, and no verdict is stated for the negation); its gate-coverage register row, its resolution pointer, and its declared observable live in that standard's register, which is the single home for all three.
+
+### Entry — from a candidate set to a grouping
+
+Start here when you hold a list of cards and no capability is named yet. When the capability is already named, start at Step 1.
+
+- **In:** a [candidate work-item set](../../../core/specs/terminology-glossary.md#term-candidate-work-item-set).
+- **Out:** one or more [candidate grouping hypotheses](../../../core/specs/terminology-glossary.md#term-candidate-grouping-hypothesis). Each names its members and why they cohere, and lists every excluded item with its reason.
+
+1. **Read each card.** Note what its user will be able to do, its size class, its Dependencies section, and every other candidate its text names. Leave out any card that is not Approved or that Stage 3 Phase A1 excludes, A1.1 included, and any parent card whose children hold the work: its children are the candidates.
+2. **List the relations.** A relation is a written statement, on a card or in the grouping hypothesis, that says what one candidate needs from another or gives to it. A decision two cards share joins them only when one of the two makes it. A shared file, label, epic or theme is a place to look for a relation. It is not one itself. A statement that names only a parent joins no cards until one of its children says what it takes.
+3. **Group by relation.** Cards that relations join, directly or through another card, form one grouping. Name the one capability the grouping delivers. Take out any member that capability does not need, and write down why.
+4. **Stop** when every candidate sits in one grouping or is excluded with a reason, and every grouping can answer Step 1. Never add a card to reach a number of cards or points.
+
+Take each grouping through Steps 1-7. Every candidate ends in one row of *Dispositions*, at the end of this section. Grouping above the milestone, into an epic or an initiative, belongs to [`composition-method.md`](../../../core/disciplines/composition-method.md).
 
 ### Step 1 — Name the user capability (AFTER/BEFORE contrast)
 
@@ -144,6 +159,32 @@ Pipeline-definition + protocol + template + reference tickets the slice depends 
 - **Composes with:** G3-07 cross-milestone dependency sequence per [`gate-criteria-spec.md § Gate 3`](../../../core/schemas/gate-criteria-spec.md#gate-3-release-readiness). For every dep edge `#A → #B`, assert `milestone-position(A) ≥ milestone-position(B)`; register exceptions in candidate milestone's `## Dependency Exceptions` block when sequence is intentional.
 - **Output:** pulled-in prerequisite list with originating-milestone citations + retirement candidates.
 
+### Cohesion test — on every bundle, after Step 4
+
+Run it on every proposed bundle, whatever its size, once Step 4 has settled the members. Run it again when the members change. A single card is not a bundle, and *Dispositions* is its test. A bundle passes only when both parts hold:
+
+1. **The members are connected.** The bundle meets Rule 14 of [`review-discipline-principles.md`](../../../core/disciplines/review-discipline-principles.md) § 1, and its relations join every member into one group. A bundle can meet the rule's count and still fall into separate groups, so check both.
+2. **The members deliver.** Each member delivers a part of the capability Step 1 named that its user can see once the members it needs are in place, or is declared an enabler with the member it enables named. A card that only checks or records what others deliver is an enabler of what it checks. Every enabler leads to a member that delivers. A bundle in which no member delivers fails, however many relations it has. When only one member delivers, check that the others are true enablers and not pieces of one result. That is a prompt to look, and it fails nothing.
+
+**Evidence.** Read relations, as item 2 of the entry defines them, from each card's Dependencies section and body and from the grouping hypothesis. Count each pair once. A shared surface counts only when a relation names it, for example when one card defines the field another reads. File co-location alone is never evidence of cohesion, and neither is a mention that only tells two cards apart.
+
+**A relation that is real but not written down.** Write it first, in the card's Dependencies section or, where the card is not yours to edit, in the grouping hypothesis. Then count it.
+
+**On a fail,** do one of these:
+
+- **Cut** the bundle where the fewest relations cross. Test each piece again, then take it to *Dispositions*.
+- **Declare a batch.** One named source ties every member, such as one audit, one analysis or one debt register, and the AFTER states a measurable result. § 8 Shapes 3 and 4 are batches of this kind.
+- **Keep it on the operator's decision,** recorded with a one-line reason. A gating-only slice (Step 5) takes this path, because its members enable work outside the bundle.
+
+**Record** the result as one `Cohesion:` line in the milestone's Scope (§ 7), in either of these forms:
+
+- `Cohesion: pass — 3 members, 2 relations, 1 group; #A enables #B and #C`
+- `Cohesion: fail — 5 members, 0 relations, 5 groups; declared batch, source: <audit name>`
+
+A recorded fail stops nothing, and neither does a missing line.
+
+**Runner:** [`release-hub`](../../skills/release-hub/SKILL.md) Mode R group 6, sub-check `cohesion-test-performed`, which reports whether the test ran and was recorded, not whether it passed. **No CI job executes it.** This passage is a class 3-O predicate; its register row is in [`gate-efficacy-standard.md`](../../../core/standards/gate-efficacy-standard.md).
+
 ### Step 5 — Size-check at 15-25 pts target
 
 Total story points (XS=1 / S=2 / M=4 / L=8 / XL=16). Each member's class comes from the size-class assignment rubric — the *Step 5 — Size-Class Assignment* sub-block below. Target **15-25 pts per slice**.
@@ -155,7 +196,7 @@ Total story points (XS=1 / S=2 / M=4 / L=8 / XL=16). Each member's class comes f
 | 10-15 pts | **Acceptable band** — slice ships if capability boundary is clear; consider merging if drift-prone |
 | < 10 pts | **Merge or keep as gating-only** — too small for standalone capability; merge with adjacent slice OR keep as gating/cleanup-only slice |
 
-**Single-item / milestone-of-one shape.** A release may legitimately ship a **single work item**. The `< 10 pts` row is positive guidance to prefer merging *drift-prone* small slices — it is **not** a prohibition on a standalone single-item release. A single-item release is a first-class shape (frequently paired with the `version-less` identity mode — see § 5 *Version-less naming form* and [`stage-03-bundle.md § 4 Release-Identity Mode`](../pipeline/stage-03-bundle.md)); the single-item-vs-bundle choice is a **Stage-5 D-class decision**, not committed at intake.
+**Single-item / milestone-of-one shape.** A release may legitimately ship a **single work item**. The `< 10 pts` row is positive guidance to prefer merging *drift-prone* small slices — it is **not** a prohibition on a standalone single-item release. A single-item release is a first-class shape (frequently paired with the `version-less` identity mode — see § 5 *Version-less naming form* and [`stage-03-bundle.md § 4 Release-Identity Mode`](../pipeline/stage-03-bundle.md)); the single-item-vs-bundle choice is a **Stage-5 D-class decision**, not committed at intake, and *Dispositions* at the end of this section is its test.
 
 Thresholds are MEDIUM confidence — **`[CALIBRATE-AFTER-3]`** per the RELEASE_LOG calibration trigger. Review thresholds after 3 subsequent releases close.
 
@@ -237,7 +278,7 @@ effective_pts = round_half_up( sum(member_pts) * class_weight )
 
 **Capacity-altitude boundary (release-bundle ≠ delivery-team).** Release-bundle capacity (this model) sizes a release's scope-commit in story points modulated by Release Class ceremony. It is NOT delivery-team capacity: available-hours, focus-factor, and effective-capacity are owned by the delivery-engine capacity model and estimation standards at the project-delivery altitude. The two never share a value, and the `class_weight` multiplier does NOT consume or reference focus-factor. This model introduces exactly one new construct (`class_weight`) and reuses the size-check's existing point scale.
 
-**Recalibration (`[CALIBRATE-AFTER-3]`).** The `release_class_capacity_weights` defaults are MEDIUM-confidence seeds. After ≥3 releases tracked in the RELEASE_LOG velocity instrument (planned-vs-delivered, files-changed, allocation actuals), recalibrate the weights from the per-class delivered-vs-planned ratio — a class whose releases systematically over- or under-run its band signals a weight adjustment — and advance the `[calibration].releases_since_calibration` counter. The velocity instrument is the measurement half and these weights are the heuristic half of one calibration loop sharing that counter.
+**Recalibration.** The `release_class_capacity_weights` defaults are MEDIUM-confidence seeds. They recalibrate from files changed per planned point, class by class, and a weight moves only when a noise test is clear. `release-velocity-tracking.md § 9` owns the method and § 6 there says when to look. That `cross-cutting` bundles tend to carry more points is out of scope for the weight, which encodes ceremony and not size: the raw point sum already counts the extra points, and dividing by planned points takes size out of the input. The velocity instrument is the measurement half and these weights are the heuristic half of one calibration loop.
 
 **Enforcement layer.** This sub-block is positive guidance (it produces `effective_pts`); a per-milestone size-bound enforcement gate in the decomposition-review gate family (see § 11.8) asserts `effective_pts` against the band ceiling at the Stage 3→4 boundary and routes a breach to § 4 tight-merge or the disposition table above (not a dead-end fail). The gate reads the SAME `class_weight` config this sub-block defines, so the modeled target and the enforced bound are a single source. **That assertion is a point-in-time evaluation at one boundary, and `class_weight` can change after it.** A release class re-rendered at any later stage changes the multiplier on `effective_pts` without re-invoking the gate. The recompute obligation for that event lives at the point of decision in `release-class-taxonomy.md § Re-Classification Protocol` and reads these same config fields, so the boundary evaluation and the re-classification recompute remain a single source. The class is the input that moves; the gate's locus does not.
 
@@ -259,9 +300,23 @@ Target **≤2 external deps** per slice. If more, reconsider slice boundary — 
 - **Composes with:** G3-07 cross-milestone dependency sequence per [`gate-criteria-spec.md § Gate 3`](../../../core/schemas/gate-criteria-spec.md#gate-3-release-readiness). External deps are cross-milestone deps from the perspective of the slice; G3-07 validates the sequence; this doctrine targets the count.
 - **Output:** external-dep list (`#N → milestone-position`) with count; if >2, rationale or boundary-reconsider note.
 
+### Dispositions — where every candidate lands
+<!-- design-artifact: flow-class=decision-tree; name=bundle-candidate-disposition; depicts=release/references/standards/bundle-composition-doctrine.md -->
+
+A grouping here is one that passed the cohesion test or ships under a recorded fail. Each candidate takes the first row that fits it.
+
+| The candidate… | Disposition |
+|---|---|
+| is in a grouping that is not above the band, or that the operator kept above it at gate G3-15 | **Single bundle.** One milestone, unless Step 5 merges a small one with its neighbour |
+| is in a grouping that is above the band | **Epic-equivalent container.** § 4 cuts the grouping into several milestones, and Stage 3 Phase A5.1 picks the container that tracks them. A grouping too small for A5.1 to detect needs no container: the declared dependency between its milestones tracks it |
+| is in no grouping, is Approved, is not excluded by Stage 3 Phase A1, and either answers Step 1 alone or is a gating-only card the operator keeps | **Standalone item.** A milestone of one (Step 5) |
+| fits no row above, which includes every card that is not Approved or that Stage 3 Phase A1 excludes | **Leave unbundled.** It stays in the backlog with the reason recorded. This is not a recommendation to remove it (§ 12) |
+
+A candidate that raises no clustering signal is in no grouping, so it takes one of the last two rows.
+
 ## 4. Tight-Merge Mechanics
 
-For oversized parents (>15 tickets after Step 1-4): split the parent into sub-slices via Step 1 re-application per sub-capability. **Only merge sub-slices back into a single milestone when they have internal dep edges** (verified via graph). Loose sub-slices (no internal deps) become separate milestones.
+When § 3 Step 5 says *split* — effective points above the upper bound of `[bundling].release_size_target_pts` (25 today), whatever the ticket count — split the parent into sub-slices by re-applying Step 1 per sub-capability. More than 15 tickets is a prompt to check that the bundle still reads as one capability. On its own it triggers nothing. **Only merge sub-slices back into a single milestone when they have internal dep edges** (verified via graph). Loose sub-slices (no internal deps) become separate milestones.
 
 **Worked example: Foundation.**
 
@@ -272,10 +327,11 @@ For oversized parents (>15 tickets after Step 1-4): split the parent into sub-sl
 
 **Algorithm:**
 
-1. After Step 1-4, if total tickets > 15: re-apply Step 1 per sub-capability → emit candidate sub-slices.
+1. When Step 5 says *split*: re-apply Step 1 per sub-capability → emit candidate sub-slices.
 2. For each pair of candidate sub-slices `(Sa, Sb)`: count dep edges where source ∈ Sa AND target ∈ Sb (or vice versa).
 3. Build sub-slice merge-graph: nodes = sub-slices; edges = sub-slice pairs with ≥1 internal dep edge.
 4. Connected components in the merge-graph = tight-merge groups; each component lands as ONE milestone. Singleton sub-slices land as separate milestones.
+5. Re-run Step 5 on each resulting milestone. Not above the band: done. Still above it: cut it into parts. Each part passes the cohesion test (§ 3) or is one card that can stand alone (*Dispositions*), is not above the band, and keeps Step 7's external-dep limit. The parts can also be delivered in some order, with no part waiting on one that waits on it. Where several cuts qualify, take the one the fewest relations cross, and declare each crossed relation as a cross-milestone dependency. When no cut qualifies, stop and take gate G3-15's breach options to the operator. The agent never approves the overrun itself.
 
 **Composes with:** [`fission-convention.md`](../protocols/fission-convention.md). Fission is the **work-item-decomposition** counterpart (oversize ticket → child tickets); tight-merge is the **milestone-composition** counterpart (oversize milestone → sub-slices with internal-dep-aware re-merge). Both share the "split when scope exceeds capacity; rejoin only when dep edges justify" principle.
 
@@ -351,7 +407,7 @@ Stage 3 Phase B3 milestone-description authoring populates these fields, consoli
 |---|---|---|---|
 | **Outcome (AFTER + BEFORE)** | [`release-outcome-statement-template.md`](../specs/release-outcome-statement-template.md) | REQUIRED | `### Release Outcome Statement` H3 with `**AFTER**` + `**BEFORE**` (1-3 sentences each) + `**Limb owners:**` (each AFTER limb → its owning work item); OPTIONAL `**Actor(s):**` + `**Success Indicator:**` |
 | **Release Class** | [`release-class-taxonomy.md`](../specs/release-class-taxonomy.md) | REQUIRED | `## Release Class` H2 with `Class:` field (enum: routine / novel / cross-cutting / hotfix) + non-empty `Rationale` sub-field |
-| **Scope (tickets + sub-slices)** | This doctrine § 3 Step 2 + § 4 | REQUIRED | Ticket list (`#N`) + pts + sub-slice list (when tight-merge applied) |
+| **Scope (tickets + sub-slices)** | This doctrine § 3 Step 2 + § 4 | REQUIRED | Ticket list (`#N`) + pts, as one `effective_pts:` line (§ 3 Step 5, in the form the Re-Classification Protocol of `release-class-taxonomy.md` gives) + one `Cohesion:` line when there are two or more tickets (§ 3 *Cohesion test*) + sub-slice list (when tight-merge applied) |
 | **Internal sequence** | This doctrine § 3 Step 6 | REQUIRED | Ordered ticket list with layer annotations (foundation → infra → skill-core → eval) |
 | **Dep Exceptions** | G3-07 | CONDITIONAL — only when ≥1 cross-milestone dep exception registered | `## Dependency Exceptions` block with per-exception rationale + authorizer + date |
 | **A6 New-Track Placement Rationale** | This doctrine § 6 + `release-process.md § Stage 3 A6` | CONDITIONAL — only when A6 fires (new version-prefix track) | `## New-Track Placement Rationale (recorded YYYY-MM-DD)` section with 4-table format |
@@ -365,6 +421,37 @@ Stage 3 Phase B3 milestone-description authoring populates these fields, consoli
 ## 8. Worked Examples (6 composition shapes)
 
 Each shape demonstrates how Step 1-7 apply to a real-world bundle scenario. Shapes are **descriptive enumerations** — additional shapes can be discovered as the platform evolves; this list is not exhaustive.
+
+### Worked deliberation — eight candidates, two bundles
+
+Every shape below opens after the grouping is decided. This example shows the decision itself, on a real set of eight cards about estimating and reporting work.
+
+| Card | What it delivers | Size | Relations its text or a neighbour's states |
+|---|---|---|---|
+| A | The agent-cost store records skill, model and tool calls | M | B and C need these fields. Also says it feeds the parent of E to H |
+| B | A cost estimate for planned work, drawn from past work | M | needs A. Also says it feeds the parent of E to H |
+| C | Spend reports by work item, skill, model and time | M | needs A |
+| D | The same store stops keeping full folder paths | S | calls itself independent of A |
+| E | A method that measures how accurate a team's estimates were | M | needs F |
+| F | A record of actual effort when work closes | M | supplies E, G and H |
+| G | Measured accuracy adjusts the team's next estimates | M | needs E and F |
+| H | A report of a team's estimate accuracy over time | S | needs E and F |
+
+**Group by relation.** A, B and C join through A. E, F, G and H join through E and F. A and B name the parent of E to H, but none of those four cards says it takes anything from them, so that joins no cards. D joins nothing.
+
+**First bundle: A, B, C.** AFTER: planned work gets a cost estimate based on past work, and spend can be read by skill and model. B and C deliver, and A enables both. `Cohesion: pass — 3 members, 2 relations, 1 group; A enables B and C`. Size: 12 raw points. That is Step 5's acceptable band, the boundary is clear, and no class weight lifts it above the target.
+
+| Excluded from the first bundle | Why it did not cohere | Disposition |
+|---|---|---|
+| D | It edits the same files as A, which sets their merge order and is not a relation. Nothing needs it, and it answers Step 1 alone | Standalone item |
+| E | It measures a team's estimates, not agent cost, and asks for nothing from A, B or C | Second bundle |
+| F | The effort it records feeds E, G and H only | Second bundle |
+| G | It needs E and F, and changes a team's estimates, not the cost estimate in B | Second bundle |
+| H | It needs E and F, and reports accuracy, not spend | Second bundle |
+
+**Second bundle: E, F, G, H.** G and H deliver, and E and F enable them. `Cohesion: pass — 4 members, 5 relations, 1 group; E and F enable G and H`. Size: 14 raw points, with the same result.
+
+As one bundle the eight cards hold 28 raw points, 32 at their class weight, which is above the band. Their seven relations meet Rule 14's count, but the cards still fall into three groups, so the bundle fails the cohesion test too.
 
 ### Shape 1 — Capability-slice (vertical user-facing capability)
 
@@ -399,6 +486,7 @@ Each shape demonstrates how Step 1-7 apply to a real-world bundle scenario. Shap
 - **Step 2 — Tickets:** the issues the audit's follow-up filing produced at Stage 13 Phase A10.5 — its sweep and any separate bug or feature issues — once triaged.
 - **Step 3 — Dep walk:** typically zero (audit findings are independent cleanups).
 - **Step 4 — Older milestones:** N/A (audit findings are net-new).
+- **Cohesion test:** fails by design, because independent findings have no relation to each other. Declared batch: the source is the audit, and the AFTER states how many of its findings are remediated.
 - **Step 5 — Size:** 10-15 pts (acceptable band — audit-cleanup is typically small per-issue).
 - **Step 6 — Sequence:** by file-contention order if any contention exists; otherwise priority-desc.
 - **Step 7 — External deps:** typically zero (cleanup is dep-free).
@@ -412,6 +500,7 @@ Each shape demonstrates how Step 1-7 apply to a real-world bundle scenario. Shap
 - **Step 2 — Tickets:** drainage issue + companion-fix issues for any drift surfaced during drainage.
 - **Step 3 — Dep walk:** drainage may surface need for upstream fixes; pull those into the slice.
 - **Step 4 — Older milestones:** N/A (drainage is on-going maintenance).
+- **Cohesion test:** each companion fix the drainage needs counts as a relation. If the test still fails, this is a declared batch: the source is the debt register, and the AFTER's entry count is the measure.
 - **Step 5 — Size:** 5-15 pts (acceptable; sub-10-pt for pure drainage with no surfaced fixes).
 - **Step 6 — Sequence:** drainage execution → surfaced-fix application → re-drainage verification.
 - **Step 7 — External deps:** zero.
@@ -492,7 +581,7 @@ The structural-contention substrate underneath these is the Stage-3 serializatio
 
 ## 11. Composition with Sibling Standards
 
-The doctrine composes with the nine sibling Stage 5 outputs by **referencing their canonical surfaces** rather than redefining them. Each boundary statement clarifies the WHERE-doctrine-ends and WHERE-sibling-begins. The §11.1-§11.9 sub-sections below enumerate each sibling discipline by canonical file-path.
+The doctrine composes with the sibling surfaces below by **referencing their canonical surfaces** rather than redefining them. Each boundary statement clarifies the WHERE-doctrine-ends and WHERE-sibling-begins. Each sub-section names one sibling by canonical file-path.
 
 ### 11.1 Composition ≠ Discovery — [`discovery-discipline.md`](../../../core/disciplines/discovery-discipline.md)
 
@@ -585,6 +674,24 @@ The doctrine composes with the nine sibling Stage 5 outputs by **referencing the
 | Owns milestone *slot allocation* (§ 5.1) and the chronological caveat (§ 5.2) | Owns the skill-version *marker*; carries a thin caveat pointing back here |
 
 **Boundary:** two distinct conventions over the same `vX.Y` string — this doctrine owns how a milestone's number is *allocated*; version-field-semantics owns what a skill's `version:` field *means*. A skill's `version:` records the platform release tag it was validated against, not a chronological ordinal; the allocation and ship-order semantics behind that tag live here. The runtime parallel-release sequencing that makes merge order the ordering authority is owned by the Sequence Rules (§ 9, extended by the forthcoming parallel-release semantics subsection), not by either of these two surfaces.
+
+### 11.11 Cohesion ≠ cluster detection — [`stage-03-bundle.md`](../pipeline/stage-03-bundle.md) § 5 Phase A5.1
+
+| This doctrine | Phase A5.1 |
+|---|---|
+| Decides whether candidates cohere into one milestone, and where every candidate lands | Detects related work in the Approved queue and picks the container that tracks it |
+| Takes any candidate set, including cards that raise no clustering signal | Owns the detection signals and the container choice |
+
+**Boundary:** the doctrine starts where A5.1's cluster ends. A detected cluster is a prompt to run § 3, not a finding that its members cohere, and the container that tracks an over-band grouping is A5.1's choice.
+
+### 11.12 Grouping ≠ claim state — [`stage-03-bundle.md`](../pipeline/stage-03-bundle.md) § 5 Phase A1.1
+
+| This doctrine | Phase A1.1 |
+|---|---|
+| Groups the candidates it is given | Decides, before grouping starts, whether a card is already claimed or covered by other work |
+| Takes an exclusion as given and records it under *Leave unbundled* | Owns the claim states, their evidence and the exclusion rule |
+
+**Boundary:** A1.1 ends when each card is kept or excluded. The doctrine begins with the cards that are kept, and re-checks no claim.
 
 ## 12. Backlog-Retention Guardrails
 
@@ -682,6 +789,7 @@ Any agent producing a **removal recommendation** over the platform's own backlog
 | — | 2026-09-06 | Amends both § 3 Step 5 sites that scope the risk-weighted size bound to one boundary — the Per-milestone-enforcement bullet and the Risk-Weighting sub-block's Enforcement-layer paragraph. Each stated the bound as asserted at the Bundle→Planning boundary without stating that `class_weight`, one of the bound's two inputs, is re-classifiable at any later stage; a class change after Bundle therefore altered the multiplier on a figure the gate had already evaluated and would not evaluate again, and nothing said so. Both sites now state that the gate fires once at that boundary while its inputs keep changing, and point at the recompute obligation that now lives at the point of decision in `release-class-taxonomy.md § Re-Classification Protocol`, which reads these same config fields so the boundary evaluation and the re-classification recompute remain a single source. The gate's own runner, locus, and permanently-advisory live-half posture are unchanged — the amendment states the boundary, it does not widen it. Additive at both sites; no existing rule restated, no rounding mode or magnitude re-derived, no gate, criterion, or step added. | Stage 5 Solutioning design; Stage 6 Engineering (milestone governance-docs-reconciled) |
 | — | 2026-09-06 | Corrects § 3 Step 3's frame-anchor bullet. The bullet stated the Vertical Slice principle without its `to deliver end-user observable change` clause and then presented the backward dep walk as the principle's operationalization — a layer-spanning property of the walk standing in for a conformance test the walk cannot perform, so a set of prerequisites delivering no observable capability read as conforming. The bullet now states the principle in full, names Step 3 as prerequisite **discovery** rather than conformance, and points conformance at Step 1's AFTER/BEFORE question, whose existing failure branch already rejects that shape. A new boundary paragraph in the same step scopes the `layer:foundation` / `layer:infrastructure` / skill-core / eval taxonomy to discovery-and-sequencing (this step, Step 6, § 9) and states that it is not the meaning of "all architectural layers", which the active frame supplies — restoring the § 1 frame-pluggability contract that the hardcoded operationalization had broken. § 9 Sequence Rules unchanged; § 1.1's source lineage unchanged; Step 3's discovery bullets, Composes-with and Output lines unchanged. Corrective; no new rule, gate, criterion, or step added. | Stage 5 Solutioning design + Collective Review scope-lock; Stage 6 Engineering (milestone governance-docs-reconciled) |
 | — | 2026-10-22 | Adds the § 3 Step 5 Size-Class Assignment sub-block — the rubric that assigns the class the point scale converts: the surface as the unit, counted by search; the counting rules for an uncounted population and for a design choice not yet made; five class rows read from the bottom; work with no tracked-file surface left unclassed; what a size is not, a delivery team's estimate included; each class's one-line label anchor in words; worked examples described by what was delivered, with their issues in a final unnumbered `## References` section; and the calibration basis, whose cut points are seeds that bind only after an ex-ante backtest. The point-scale line points at the sub-block, and the frontmatter gains the gate spec as a consumer. The scale, the band, the oversize predicate and every gate threshold are unchanged. | Stage 5 Solutioning design + adversarial design review + Collective Review scope-lock (host H2; the method ratified, the cut points held as seeds); Stage 6 Engineering (milestone authoring-conventions-enforced-or-retired) |
+| — | 2026-12-22 | Adds to § 3 an *Entry* from a candidate set to a grouping, a *Cohesion test* for every bundle and a *Dispositions* table, so the method no longer starts after the grouping is decided. The cohesion test is required and recorded, and a recorded fail stops nothing. § 4 now starts from the Step 5 disposition: effective points above the band split whatever the ticket count, more than 15 tickets is a prompt to look, and a new last step covers a linked bundle that is still above the band. § 7's Scope carries the size and cohesion results as one line each. § 8 gains a worked deliberation, and Shapes 3 and 4 say when they are declared batches. § 11 gains 11.11 and 11.12, and its intro no longer states a count. Steps 1-7 keep their numbers, and the point scale and the band are unchanged. § 3 Step 5 Recalibration: the capacity weights recalibrate from files changed per planned point, a weight moves only when a noise test is clear, and the larger point totals of `cross-cutting` bundles are out of scope for the weight. | Stage 5 Solutioning design; Stage 6 Engineering (milestone bundle-doctrine-runs-from-evidence) |
 
 ## References
 
