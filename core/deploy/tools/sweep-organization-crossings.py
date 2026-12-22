@@ -13,11 +13,13 @@ protection list, picks the entries a place is checked for and matches them. All 
 by path from this file's folder.
 
 WHAT IT READS. The projects root and every folder an Organization record owns, in any lifecycle
-state, each file once. The dispatcher places every file and reads no content. Each active
-organization's process gets that organization's files and no others. The protection process gets
-the files placed at no active organization (closed, neutral, or not placeable), serves no
-organization and asks the run resolver nothing. A folder that holds another organization's own
-repository is read through `git ls-files`: tracked files and untracked ones git does not ignore.
+state, each file once and as text. A file that is not text (a NUL byte near its start, or more
+than 8 MiB) is opened, counted in DENOM `not-text` and not searched. The dispatcher places every
+file and reads no content. Each active organization's process gets that organization's files and
+no others. The protection process gets the files placed at no active organization (closed,
+neutral, or not placeable), serves no organization and asks the run resolver nothing. A folder
+that holds another organization's own repository is read through `git ls-files`: tracked files
+and untracked ones git does not ignore.
 
 WHAT IS A FINDING.
   crossing          in an active or closed organization's file: another organization's entry, high
@@ -38,7 +40,7 @@ line holds a path, a matched value or an organization id: a partition is `p-` an
 prints a path and a line.
   SCOPE      state, organizations, partitions, and whether a baseline home was found
   DENOM      walked = active + closed + neutral + unplaceable + leak-risk + symlink + vanished,
-             plus any file a deadline or placement-error row counts. `vanished` is the
+             plus any walked file a deadline or placement-error row counts. `vanished` is the
              dispatcher's; a file gone between the hand-off and the scan is in its partition's
              `files` and in no other count. `baseline-stale` is 0 on a run that is not EVALUATED
   CONTROL    each process first matches a planted line and leaves a clean one alone, in memory
@@ -47,11 +49,17 @@ prints a path and a line.
   FINDING    one per finding the baseline does not hold
   CONFIG     files that cannot be placed, by the resolver's class, reason and rung
   ACCESS     admitted reveals and acceptances, and baseline lines with no journal line
-  RESIDUAL   what a run leaves unread by design. NOT-EVALUATED: what it could not read or finish
+  RESIDUAL   what a run leaves unread by design. NOT-EVALUATED: what it could not read or finish.
+             Only what is not there counts as gone. Any other failure to look at, list, open or
+             read something is on one of these rows. `file-unreadable` also counts an entry whose
+             kind could not be read, and `deadline` each folder, or repository, whose listing the
+             time ran out for: neither is in `walked`
 
-EXIT. 0 clean · 1 new findings · 2 usage, configuration, a refusal or an internal error, the class
-on stderr · 3 a shipped dependency, or on --show and --accept the baseline's home, is missing ·
-4 not evaluated · 5 inert, fewer than two organizations. Any other code is an error.
+EXIT. 0 every file it reads as text was read, and nothing new was found · 1 new findings ·
+2 usage, configuration, a refusal or an internal error, the class on stderr · 3 a shipped
+dependency is missing, or the baseline's home cannot be read, or on --show and --accept is
+missing · 4 not evaluated · 5 inert: fewer than two organizations, and no record that may be
+another one's. Any other code is an error.
 
 THE BASELINE. One file of keyed digests per partition, in the install-state home that
 lib-instance-path.sh names. Only --accept writes one. A digest covers the owning organization, the
@@ -73,7 +81,8 @@ RESIDUALS, each with what to watch.
      them. Watch the neutral and unplaceable partitions' `fuzzy=` and `single=`.
   3. What the walk leaves unread: a symlink's target, a git-ignored file in an organization's own
      repository, the platform's working trees and its state folders, and a root outside the
-     workspace. Each has its own count on a RESIDUAL, DENOM or NOT-EVALUATED row.
+     workspace, and a file that is not text. Each has its own count on a RESIDUAL, DENOM or
+     NOT-EVALUATED row.
   4. An agent path neither reveal gate sees: a spelling the hook cannot read together with removal
      of the agent-session marker, or the terminal-panel tool under a new name. Read the process
      names on each `access.log` line, and the ACCESS row.
@@ -89,6 +98,7 @@ Stdlib only; Python 3.9 floor.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import hmac
 import importlib.util
@@ -146,6 +156,17 @@ class NotEvaluated(Exception):
 
 class Refused(Exception):
     """--show or --accept outside the operator's own terminal. args[0] is the class token."""
+
+
+def _unless_gone(act, path):
+    """`act(path)`, or None when nothing is there. Any other failure is the caller's to count: it
+    says that something is there and was not read."""
+    try:
+        return act(path)
+    except OSError as exc:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+            return None
+        raise
 
 
 # --------------------------------------------------------------------------- #
@@ -313,27 +334,33 @@ def _state_folders(ws, projects) -> set:
     return {f for f in found if not (here == f or here.startswith(f.rstrip("/") + "/"))}
 
 
-def _git_files(tree, timeout):
-    """[path] git names in `tree`: tracked, and untracked but not ignored. None when git cannot
-    say. The caller's GIT_* variables and a repository's own file monitor are kept out."""
+def _git_files(tree, timeout) -> tuple:
+    """([path] git names in `tree`, the count to raise or None): tracked files, and untracked ones
+    git does not ignore. git leaves out a folder it cannot open, says so on stderr and still exits
+    0, so whatever it says there makes the list incomplete. The caller's GIT_* variables and a
+    repository's own file monitor are kept out."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["LC_ALL"] = "C"
     try:
         proc = subprocess.run(["git", "-C", tree, "-c", "core.fsmonitor=false", "ls-files", "-z",
                                "--cached", "--others", "--exclude-standard"], capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        return [], "deadline"
     except (OSError, subprocess.SubprocessError):
-        return None
+        return [], "git-tree-unreadable"
     if proc.returncode != 0:
-        return None
-    return [os.path.join(tree, os.fsdecode(p).rstrip("/")) for p in proc.stdout.split(b"\0") if p]
+        return [], "git-tree-unreadable"
+    named = [os.path.join(tree, os.fsdecode(p).rstrip("/")) for p in proc.stdout.split(b"\0") if p]
+    return named, "git-tree-unreadable" if proc.stderr else None
 
 
 class Walk:
     """Files and counts over a set of roots. A folder is entered once and a file listed once,
-    whatever the roots share."""
+    whatever the roots share. It stops between two folders when the deadline has passed."""
 
-    def __init__(self, ws, projects):
-        self.ws, self.projects = ws, projects
+    def __init__(self, ws, projects, deadline=None):
+        self.ws, self.projects, self.deadline = ws, projects, deadline
         self.files, self.symlinks, self._entered = [], 0, set()
         self.left = Counter()                          # RESIDUAL and NOT-EVALUATED counts
         self._seen = set()
@@ -342,25 +369,39 @@ class Walk:
     def _inside(self, folder) -> bool:
         return folder == str(self.ws) or folder.startswith(str(self.ws).rstrip("/") + "/")
 
+    def _time_left(self) -> float:
+        return DEFAULT_BUDGET if self.deadline is None else self.deadline - time.monotonic()
+
     def add_root(self, folder, owned) -> None:
         folder = str(folder)
         if not self._inside(os.path.realpath(folder)):
             self.left["owned-path-outside-workspace"] += 1
-        elif os.path.isdir(folder):
-            if any(folder == s or folder.startswith(s + "/") for s in self._state):
-                self.left["platform-state"] += 1
-            elif _is_platform_tree(folder, self.ws):
-                self.left["platform-tree"] += 1
-            else:
-                self._enter(folder)
-        elif os.path.isfile(folder):
+            return
+        if self._time_left() <= 0:
+            self.left["deadline"] += folder not in self._entered
+            return
+        try:
+            info = _unless_gone(os.stat, folder)
+        except OSError:
+            self.left["folder-unreadable"] += 1
+            return
+        if info is None:
+            self.left["owned-path-absent"] += owned
+        elif not stat.S_ISDIR(info.st_mode):
             self._entry(folder)
-        elif owned:
-            self.left["owned-path-absent"] += 1
+        elif any(folder == s or folder.startswith(s + "/") for s in self._state):
+            self.left["platform-state"] += 1
+        elif _is_platform_tree(folder, self.ws):
+            self.left["platform-tree"] += 1
+        else:
+            self._enter(folder)
 
     def _enter(self, start) -> None:
         stack = [start]
         while stack:
+            if self._time_left() <= 0:
+                self.left["deadline"] += len(set(stack) - self._entered)
+                return
             folder = stack.pop()
             if folder in self._entered:
                 continue
@@ -372,11 +413,11 @@ class Walk:
                 if _is_platform_tree(folder, self.ws):
                     self.left["platform-tree"] += 1
                     continue
-                named = _git_files(folder, DEFAULT_BUDGET)
-                if named is None:
-                    self.left["git-tree-unreadable"] += 1
-                    continue
-                self.left["git-ignored"] += 1
+                named, short = _git_files(folder, self._time_left())
+                if short:
+                    self.left[short] += 1
+                if named or not short:
+                    self.left["git-ignored"] += 1
                 stack.extend(p for p in named if self._entry(p))
                 continue
             try:
@@ -392,9 +433,14 @@ class Walk:
         if path in self._seen:
             return False
         try:
-            mode = os.lstat(path).st_mode
+            info = _unless_gone(os.lstat, path)
         except OSError:
+            self._seen.add(path)
+            self.left["file-unreadable"] += 1
+            return False
+        if info is None:
             return False                               # gone, or an index entry never checked out
+        mode = info.st_mode
         if stat.S_ISDIR(mode):
             return os.path.basename(path) != ".git"
         self._seen.add(path)
@@ -443,7 +489,7 @@ def survey(root, workspace_root, active, *, deadline=None) -> Survey:
             out.projects = os.path.relpath(projects, out.ws)
             floor = rpo._leak_risk_paths(out.ws)
             out.list_path = str(floor["needles"][-1])  # the workspace's own list, always the last
-            walk = Walk(out.ws, projects)
+            walk = Walk(out.ws, projects, deadline)
             walk.add_root(projects, owned=False)
             for folder in sorted({f for f, _head in ctx.owned_paths},
                                  key=lambda f: (len(f.parts), str(f))):
@@ -472,7 +518,12 @@ def _place(out, rpo, path, roots) -> None:
     try:
         res = rpo.resolve_path(path, **roots)
     except rpo.ResolverPathError:
-        out.vanished += 1
+        try:
+            gone = _unless_gone(os.lstat, path) is None
+        except OSError:
+            gone = False
+        out.vanished += gone
+        out.placement_error += not gone
         return
     except Exception:                                  # noqa: BLE001  one file, one count
         out.placement_error += 1
@@ -513,19 +564,21 @@ class Partition:
 
 
 def read_lines(ws, rel, count):
-    """The file's lines, or None with the reason counted. Never follows a symlink."""
+    """The file's lines, or None with the reason counted. Never follows a symlink. A path that
+    has become something other than a regular file is counted unread, not gone."""
     try:
-        fd = os.open(os.path.join(ws, rel), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except PermissionError:
+        fd = _unless_gone(lambda path: os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),
+                          os.path.join(ws, rel))
+    except OSError:
         count["unreadable"] += 1
         return None
-    except OSError:
+    if fd is None:
         count["vanished"] += 1
         return None
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            count["vanished"] += 1
+            count["unreadable"] += 1
             return None
         with os.fdopen(os.dup(fd), "rb") as handle:
             data = handle.read(NOT_TEXT_PROBE)
@@ -635,10 +688,14 @@ def control(needles) -> tuple:
 
 class Home:
     """The install-state folder, or no folder: then the key lives for one run and nothing is
-    accepted."""
+    accepted. A folder that is there and cannot be reached is an error, not an absent one."""
 
     def __init__(self, folder):
-        self.folder = Path(folder) if folder and os.path.isdir(folder) else None
+        try:
+            info = _unless_gone(os.stat, folder) if folder else None
+        except OSError:
+            raise SweepError("baseline-unreadable", EXIT_DEPENDENCY)
+        self.folder = Path(folder) if info is not None and stat.S_ISDIR(info.st_mode) else None
         self._key = None
 
     @property
@@ -712,15 +769,15 @@ class Home:
         if not self.present:
             return 0, 0
         try:
-            lines = (self.folder / "access.log").read_text(encoding="ascii",
-                                                           errors="replace").splitlines()
-        except FileNotFoundError:
-            lines = []
+            names = os.listdir(self.folder)
+            lines = (self.folder / "access.log").read_text(
+                encoding="ascii", errors="replace").splitlines() if "access.log" in names else []
         except OSError:
             raise SweepError("baseline-unreadable", EXIT_DEPENDENCY)
         acts = [line.split("\t") for line in lines if line.count("\t") == 3]
         accepted = {a[2] for a in acts if a[1] == "accept"}
-        held = {d for f in sorted(self.folder.glob("p-*.baseline")) for d in self._digests(f)}
+        held = {d for name in names if re.fullmatch(r"p-.*\.baseline", name)
+                for d in self._digests(self.folder / name)}
         return len(acts), sum(1 for d in held if finding_id(d) not in accepted)
 
 
@@ -865,16 +922,38 @@ def spoke_answer(rc, stdout) -> list:
 
 
 def organization_record_candidates(root) -> int:
-    """§ 12's cannot-run count: records whose type key says Organization, or nearly so. Raises
-    OSError when it cannot read one; an undercount is the unsafe direction, so anything that
-    looks like the word counts."""
-    count, config = 0, Path(root) / "_config"
-    for path in sorted(set(config.glob("*.md")) | set(config.glob("*/*.md"))):
-        for line in path.read_bytes().decode("utf-8", "replace").splitlines()[:200]:
-            if re.match(r"\s*entity_type\s*:.*organi[sz]ation", line, re.I):
-                count += 1
-                break
-    return count
+    """§ 12's count of the records, taken without the run resolver: the `.md` files in `_config` and
+    in its folders whose first lines hold a type key that says Organization, in either spelling. An
+    empty file counts beside one of those, because it may be a record that lost its text. Raises
+    OSError when a folder or a file cannot be read. An undercount is the unsafe direction, so
+    anything that looks like the word counts."""
+    def held(folder):
+        return [os.path.join(folder, name) for name in _unless_gone(os.listdir, folder) or ()]
+
+    count, empty, top = 0, 0, held(os.path.join(root, "_config"))
+    for path in top + [inner for folder in top for inner in held(folder)]:
+        info = _unless_gone(os.stat, path) if path.endswith(".md") else None
+        if info is None or not stat.S_ISREG(info.st_mode):
+            continue
+        # Neither a byte-order mark nor a two-byte encoding hides the word.
+        text = (_unless_gone(Path.read_bytes, Path(path)) or b"").replace(b"\0", b"").decode(
+            "utf-8", "replace").replace("\ufeff", "")
+        empty += not text.strip()
+        count += any(re.match(r"\s*entity_type\s*:.*organi[sz]ation", line, re.I)
+                     for line in text.splitlines()[:200])
+    return count + empty if count else 0
+
+
+def another_organization(root, answer) -> bool:
+    """May there be an organization the run resolver did not count? It passes over a record it
+    cannot read, so its answer alone does not say that there is nothing to compare. More than one
+    candidate, and more than the records it did take (one renamed organization has two), says
+    maybe; so does a count that cannot be completed."""
+    try:
+        taken = runs().composer().discover_organization_records(Path(root)) if answer else ()
+        return organization_record_candidates(root) > max(1, len(taken))
+    except Exception:                                  # noqa: BLE001  not counted, so not inert
+        return True
 
 
 def ask_run_resolver(root) -> tuple:
@@ -908,16 +987,10 @@ def report(root, workspace_root, *, home, budget=DEFAULT_BUDGET) -> tuple:
 
 def _report(root, workspace_root, home, deadline) -> tuple:
     answer, code, action = ask_run_resolver(root)
-    if action == "count":
-        try:
-            many = organization_record_candidates(root) > 1
-        except OSError:
-            many = True
-        if many:
-            return EXIT_NOT_EVALUATED, stopped_report("dispatcher-stop:cannot-run", 0, home)
-        action = "unchanged"
     known = answer.organization_count if answer is not None else 0
-    if action == "unchanged":
+    if action in ("unchanged", "count"):
+        if another_organization(root, answer):
+            return EXIT_NOT_EVALUATED, stopped_report("dispatcher-stop:cannot-run", known, home)
         return EXIT_INERT, [row("SCOPE", "state=INERT", f"organizations={known}", "partitions=0",
                                 f"baseline={'present' if home.present else 'absent'}")]
     if action == "stop":
@@ -998,8 +1071,8 @@ def _fan_out(root, workspace_root, home, deadline, answer, found) -> tuple:
     counted = {"owned-path-outside-workspace": found.left["owned-path-outside-workspace"],
                "git-tree-unreadable": found.left["git-tree-unreadable"],
                "folder-unreadable": found.left["folder-unreadable"],
-               "file-unreadable": total["unreadable"],
-               "deadline": found.unplaced + total["deadline"],
+               "file-unreadable": found.left["file-unreadable"] + total["unreadable"],
+               "deadline": found.left["deadline"] + found.unplaced + total["deadline"],
                "placement-error": found.placement_error}
     stops = [row("NOT-EVALUATED", r, "-") for r in sorted(reasons)]
     stops += [row("NOT-EVALUATED", r, n) for r, n in counted.items() if n]
@@ -1091,8 +1164,10 @@ def show(finding, *, root, workspace_root, home) -> int:
     home.journal("show", chosen)
     ws = os.path.realpath(workspace_root)
     for _pid, place in chosen[finding]:
+        lines = read_lines(ws, place.rel, Counter())
+        if lines is None:
+            raise SweepError("file-unreadable", EXIT_NOT_EVALUATED)
         print(f"{finding}  {place.kind}  {_printable(place.rel)}")
-        lines = read_lines(ws, place.rel, Counter()) or []
         for first, last in place.spans:
             for n in range(first, min(last + 1, len(lines))):
                 print(f"  {n + 1}: {_printable(lines[n])}")
