@@ -1184,6 +1184,18 @@ jobs:
         # Arm D only annotates an unwired suite.
         run: python3 core/deploy/tools/tests/test_build_handoff_index.py
 
+      - name: Per-organization context — what the corpus must say
+        # Invokes core/deploy/tests/test_context_surfaces_corpus.py, which reads the charter,
+        # the memory contract, the operational artifact inventory and the operations protocol.
+        #
+        # What rots without it: a session finds its organization's handoff, corrections and
+        # facts by following these texts, and nothing executes them, so one surface can drift
+        # from the others without a failure. Each arm asserts one rule and runs planted texts
+        # that must break it. It also runs the inventory's own search for shared-record
+        # readers, so a new reader with no row fails here. Hermetic, stdlib-only (Python 3.9
+        # floor); it reads tracked text and writes nothing.
+        run: python3 core/deploy/tests/test_context_surfaces_corpus.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22

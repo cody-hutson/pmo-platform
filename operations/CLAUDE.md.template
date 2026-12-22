@@ -16,7 +16,8 @@ Relative to this file, `../` is the workspace root.
 
 1. `../CLAUDE.md` — workspace charter: universal rules, routing, quality standards
 2. `../pmo-platform/core/governance/OPERATIONS.md` — PMO protocols, cross-project rules
-3. `_config/SESSION_STATE.md` — session handoff state
+3. `_config/SESSION_STATE.md` — the session handoff, or the index of the organizations' handoffs;
+   then the served organization's handoff, found as the charter's Session Management section says
 4. `_config/CORRECTIONS.md` — platform-wide behavioral redirects
 5. `<Project>/PROJECT.md` — active project context
 6. `<Project>/CORRECTIONS.md` — project-scoped redirects (absent is normal)

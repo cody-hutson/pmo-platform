@@ -22,7 +22,12 @@ behaviour: an arm whose planted copy still passes FAILs. What the arms hold:
     split_refusals);
   * the seams: the same organizations as the per-run resolver, a missing composer binding as
     exit 2 (org_set_parity), and a child exit outside the per-run resolver's set as exit 2,
-    never as "stale" (child_exit).
+    never as "stale" (child_exit);
+  * the read order: a reader that does only what the charter's **Session start** line says
+    reads the index and the served organization's handoff, and no other's (reader).
+
+With `--deployed <workspace>` it runs the reader alone, on that workspace's composed CLAUDE.md
+and with the fixture copied into its projects folder. The install suite calls it on its sandbox.
 
 Synthetic values only. Every subprocess runs with PMO_*, CLAUDE_WORKSPACE_ROOT and CLAUDECODE
 removed and sandboxed leak-risk paths set. Stdlib-only; Python 3.9 floor. Prints PASS <arm> or
@@ -48,6 +53,7 @@ TOOL = TOOLS_DIR / "build-handoff-index.py"
 RUN_RESOLVER = TOOLS_DIR / "resolve-run-organization.py"
 PATH_RESOLVER = TOOLS_DIR / "resolve-path-organization.py"
 FIXTURE = TESTS_DIR / "fixtures" / "portfolio-composer-two-organization"
+CHARTER = TOOLS_DIR.parents[1] / "CLAUDE.md.template"
 TOOL_FILES = (TOOL.name, RUN_RESOLVER.name, PATH_RESOLVER.name, "compose-portfolio.py",
               "_frontmatter.py")
 STATE = "projects/_config/SESSION_STATE.md"
@@ -91,15 +97,20 @@ def add_org(ws: Path, oid: str, **kw) -> None:
     edit_record(ws, oid, **kw)
 
 
+def seed(ws: Path, a=("projects/org-a",), b=("projects/org-b",)) -> None:
+    """The two-organization fixture in `ws`'s projects folder, with `a`/`b` as owned_paths."""
+    shutil.copytree(FIXTURE, ws / "projects", dirs_exist_ok=True)
+    (ws / "inst").mkdir(exist_ok=True)
+    for oid, owned in (("org-a", a), ("org-b", b)):
+        edit_record(ws, oid, owned=owned)
+
+
 def workspace(tmp: Path, name: str, *, a=("projects/org-a",), b=("projects/org-b",),
               state=None, orgs=2) -> Path:
     """A fixture copy; `a`/`b` are the two organizations' owned_paths, `state` the text of
     SESSION_STATE.md (None leaves it absent), `orgs` how many Organization records stay."""
     ws = (tmp / name / "ws").resolve()
-    shutil.copytree(FIXTURE, ws / "projects")
-    (ws / "inst").mkdir()
-    for oid, owned in (("org-a", a), ("org-b", b)):
-        edit_record(ws, oid, owned=owned)
+    seed(ws, a, b)
     for oid in ("org-b", "org-a")[:2 - orgs]:
         (ws / "projects" / "_config" / f"{oid}.md").unlink()
     if orgs < 2:
@@ -113,14 +124,18 @@ def workspace(tmp: Path, name: str, *, a=("projects/org-a",), b=("projects/org-b
 
 
 def split_workspace(tmp: Path, name: str, **kw) -> Path:
-    """A workspace whose index is written; each organization's handoff holds a sentinel."""
     ws = workspace(tmp, name, **kw)
+    write_handoffs(ws)
+    return ws
+
+
+def write_handoffs(ws: Path) -> None:
+    """Write the index; each organization's handoff holds a sentinel."""
     rc, _out, err = run(ws, "--apply")
     if rc != 0:
         raise AssertionError(f"could not write the index: exit {rc} {err.strip()}")
     write(ws, HANDOFF_A, "SENTINEL-A\n")
     write(ws, HANDOFF_B, "SENTINEL-B\n")
-    return ws
 
 
 def run(ws: Path, *args, tool: Path = TOOL) -> tuple:
@@ -611,6 +626,57 @@ def child_exit(tmp: Path) -> list:
     return p
 
 
+# --------------------------------------------------------------------------- #
+# The read order.
+# --------------------------------------------------------------------------- #
+
+def follow(charter: str, ws: Path, *args) -> tuple:
+    """(files read, the --served exit, their text) for a reader that does only what the
+    charter's **Session start** line says. It runs the command the line names, so a line that
+    names none opens no organization's handoff."""
+    line = next((ln for ln in charter.splitlines() if ln.startswith("**Session start:**")), "")
+    reads, code = [], None
+    for step in line.split(" → "):
+        command = re.search(r"`(?:pmo-platform/)?(core/deploy/tools/[\w-]+\.py) --served`", step)
+        if command:
+            code, out, _err = run(ws, "--served", *args,
+                                  tool=TOOLS_DIR.parents[2] / command.group(1))
+            found = [out.strip()] if code == 0 else []
+        else:
+            found = [STATE] if "SESSION_STATE.md" in step else []
+        reads += [f for f in found if f not in reads]
+    return reads, code, "".join((ws / f).read_text(encoding="utf-8") for f in reads)
+
+
+def misread(charter: str, ws: Path) -> list:
+    """What a session that follows `charter` gets wrong in the split workspace `ws`."""
+    p = []
+    reads, code, text = follow(charter, ws, "--org", "org-a")
+    same(p, "org-a named", (reads, code), ([STATE, HANDOFF_A], 0))
+    expect(p, "SENTINEL-A" in text, "org-a named: its handoff was not read")
+    expect(p, "SENTINEL-B" not in text, "org-a named: org-b's handoff was read")
+    same(p, "nothing named", follow(charter, ws)[:2], ([STATE], 30))
+    return p
+
+
+@arm
+def reader(tmp: Path) -> list:
+    charter = CHARTER.read_text(encoding="utf-8")
+    ws = split_workspace(tmp, "ws")
+    p = misread(charter, ws)
+    one = workspace(tmp, "one", state=BODY_A, orgs=1)
+    same(p, "one organization", follow(charter, one), ([STATE], 0, BODY_A))
+    line = next((ln for ln in charter.splitlines() if ln.startswith("**Session start:**")), "")
+    before = ("**Session start:** Read SESSION_STATE.md → SWAP_HANDOFF.md → CLAUDE.md → "
+              "CORRECTIONS.md → OPERATIONS.md → relevant PROJECT.md → `[Project]/CORRECTIONS.md`.")
+    for name, text in (("the order before the index", before),
+                       ("no command", line.replace(" --served`", "`"))):
+        expect(p, text != line, f"planted {name!r} changed nothing")
+        expect(p, misread(charter.replace(line, text, 1) if line else text, ws),
+               f"sensitivity: a reader of {name!r} still reads org-a's handoff")
+    return p
+
+
 @arm
 def usage(tmp: Path) -> list:
     p = []
@@ -633,7 +699,21 @@ def usage(tmp: Path) -> list:
     return p
 
 
-def main() -> int:
+def deployed(ws: Path) -> int:
+    """The reader on an installed workspace: its composed charter, the fixture's records."""
+    seed(ws)
+    write_handoffs(ws)
+    problems = misread((ws / "CLAUDE.md").read_text(encoding="utf-8"), ws)
+    print("FAIL deployed: " + " | ".join(problems) if problems else "PASS deployed")
+    return 1 if problems else 0
+
+
+def main(argv: list) -> int:
+    if argv[:1] == ["--deployed"] and len(argv) == 2:
+        return deployed(Path(argv[1]).resolve())
+    if argv:
+        print("usage: test_build_handoff_index.py [--deployed <workspace>]", file=sys.stderr)
+        return 2
     failed = 0
     for fn in ARMS:
         with tempfile.TemporaryDirectory(prefix="test-build-handoff-index-") as tmp:
@@ -648,4 +728,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
