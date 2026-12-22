@@ -936,8 +936,10 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-40 | 6, W3 | The index builder opens the path resolver's `run_context` once per build. The design called one of the resolver's private functions to the same end. The context landed with W2 and is the public way to answer for many files | W2's `run_context`; arm R-CTX in the path-resolver suite |
 | DEV-41 | 6, W3 | `--organization` also refuses an index built before the owner column existed, with the exit and the message of an index nobody classified. The design covered only a column that is empty in every row. `--update-file` on such an index exits 3 and asks for a rebuild; it would otherwise fail part way, at the exit that means dangling edges | Arms fm3_not_evaluated_refused and ac2_update_file_old_index |
 | DEV-42 | 6, W3 | For a move to another organization's portfolio, project-initiator hands the operator the move, not a command. No tool performs it: the migration harness refuses to change a key that names another organization | ADR-245 item 6; arm fm4_portfolio_move_two_acts |
-| DEV-43 | 6, W3 | The two suites hold ten arms the plan's rows do not name. In the index suite: ac1_run_level_asks_at_30, ac1_other_organization_held_at_33, ac1_cross_project_both_ends, ac1_dispatcher_path_unchanged, ac2_workspace_root and ac2_update_file_old_index. In the keying suite: fm1_unkeyed_person_reported, fm4_schema_handoffs, fm4_seeded_portfolio_keyed and fm4_portfolio_move_two_acts. The first two are the arms § Per-Issue Verification asks for by description | D-S11, D-S19 |
+| DEV-43 | 6, W3 | The two suites hold 14 arms the plan's rows do not name. In the index suite: ac1_run_level_asks_at_30, ac1_other_organization_held_at_33, ac1_cross_project_both_ends, ac1_dispatcher_path_unchanged, ac2_workspace_root, ac2_update_file_old_index, ac1_resolver_missing_files_nothing, ac2_missing_workspace_root, ac2_owners_line_counts_each_class and ac2_failed_rebuild_keeps_the_index. In the keying suite: fm1_unkeyed_person_reported, fm4_schema_handoffs, fm4_seeded_portfolio_keyed and fm4_portfolio_move_two_acts. The first two are the arms § Per-Issue Verification asks for by description | D-S11, D-S19 |
 | DEV-44 | 6, W3 | Project setup's System and Vendor hand-off says that the sweep reports the unkeyed page on its `CONFIG` row, and that this is the signal to expect | The brief for W3 |
+| DEV-45 | 6, W3 | A workspace root that is missing or unreadable no longer ends an index build. `--rebuild` and `--update-file` store NULL, print one line that names `--workspace-root`, and complete. As first built, a stale `CLAUDE_WORKSPACE_ROOT` ended both at exit 1, the exit that means dangling edges | Arm ac2_missing_workspace_root |
+| DEV-46 | 6, W3 | `--rebuild` builds the new index beside the old one and puts it in place only when it is whole. Before, it deleted the old index first, so a rebuild that failed left an index with no rows, which answers every query with nothing. The design did not cover this. The deletion predates this release; the owner lookup added new ways to fail after it | Arm ac2_failed_rebuild_keeps_the_index |
 
 ## Verification Evidence
 
@@ -1054,13 +1056,18 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 | AC-4 | The arms the plan names, all in the keying suite and green | PASS for the written steps and the tools they run |
 | AC-5 | The five arms the plan names, all green. Arms fm4_schema_handoffs, fm4_seeded_portfolio_keyed and fm4_portfolio_move_two_acts cover the S2, S3 and Portfolio-move sentences, which Stage 8 also reads | PASS for the written steps; Stage 8 reads the sentences |
 
-**What no arm can show.** The rules for filing and for the hand-offs live in skill text. The suites read the commands and the conditions out of that text and run them, so they prove that the written procedure gives the right answer. They do not prove that an agent follows it. Three arms only read sentences: fm4_d5_follows_step2b, fm4_schema_handoffs and fm4_portfolio_move_two_acts.
+**What no arm can show.** The rules for filing and for the hand-offs live in skill text. The suites read the commands and the conditions out of that text and run them, so they prove that the written procedure gives the right answer. They do not prove that an agent follows it. Fifteen of the 71 arms run no tool and only read text:
+
+- In the index suite: ac1_block_present, ac1_resolver_missing_files_nothing, ac1_dispatcher_path_unchanged, ac1_not_placed_section, ac1_never_writes_key, fm5_post_sweep_names_org_hold and fm3_readme_coverage_line.
+- In the keying suite: ac4_template_unassigned_status, ac4_template_keying_command, ac4_disposition_names_org, fm1_template_four_steps, fm4_step2b_handoff_present, fm4_d5_follows_step2b, fm4_schema_handoffs and fm4_portfolio_move_two_acts.
+
+Two rules that keep an agent from choosing or writing an owner rest on sentences alone: a stopped run never falls back to another organization (read in ac1_run_level_stop), and a drafted page's owner line stays empty (read in fm4_step2b_handoff_present and fm1_template_four_steps).
 
 | Check | Result |
 |---|---|
-| Index suite, `core/deploy/tools/tests/test_build_doc_index_owner.py` | 46 of 46. Each was red before the edit it grades, except one, which checks that the two resolvers still differ where the index's rule needs them to |
+| Index suite, `core/deploy/tools/tests/test_build_doc_index_owner.py` | 50 of 50. Each was red before the edit it grades, except three: one checks that the two resolvers still differ where the index's rule needs them to, and two were added later for behaviour already built, and are red under their planted faults |
 | Keying suite, `core/deploy/tools/tests/test_person_keying.py` | 21 of 21. Before the edits, 17 were red; three of the others are regression arms, and one checks the preview's own row for an unkeyed Person |
-| Planted faults | 56, one at a time in the shipped file, each red in the arms named for it, all of them planted again at the last commit that changes a file they touch. Each file was restored from the commit and read byte-identical to it |
+| Planted faults | 66, one at a time in the shipped file, each red in the arms named for it, all of them planted again at the last commit that changes a file they touch. Each file was restored from the commit and read byte-identical to it |
 | Index builder, `--self-test` | exit 0 |
 | Migration harness suite · add-organization suite · corpus-walker parity | 18 of 18 · 33 of 33 · OK |
 | Path-resolver suite · run-resolver suite | 37 of 37 · 61 of 61 |
