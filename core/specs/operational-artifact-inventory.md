@@ -321,12 +321,12 @@ print(len(pop),len(hits)); print("\n".join(hits))
 
 | state | when | `SESSION_STATE.md` is | an organization's handoff is |
 |---|---|---|---|
-| `inert` | zero or one organization | the handoff | `SESSION_STATE.md` |
+| `inert` | zero or one organization; the file is not an index | the handoff | `SESSION_STATE.md` |
 | `shared` | two or more; the file is not an index; an active organization has no home, or none is active | the one handoff, shared by every organization | `SESSION_STATE.md` |
 | `unsplit` | two or more; every active organization has a home; the file is still a handoff | a handoff waiting for the one-time split | not served until the split has run |
 | `split` | two or more; the file is an index, or every active organization has a home and the file does not exist yet | the handoff index | `_config/HANDOFF.md` in its home; none when it has no home |
 
-With zero or one organization the handoff stays `SESSION_STATE.md` and there is no index. Two rules hold at every count: platform release records stay out of the handoff (the last part of this section), and an `--org` value that names no Organization record reads no handoff.
+With zero or one organization the handoff stays `SESSION_STATE.md` and there is no index. If the file is still the index of an earlier split, it is no handoff: every mode refuses with exit 2, writes nothing, and says what to do. Either an Organization record is missing or cannot be read, and is put right; or the workspace went back to one organization, and that organization's handoff is copied over the file (`docs/organizations.md`, "Going back to one organization after the split"). Two rules hold at every count: platform release records stay out of the handoff (the last part of this section), and an `--org` value that names no Organization record reads no handoff.
 
 **The two artifacts.**
 
@@ -359,7 +359,7 @@ Where the tool cannot run, `SESSION_STATE.md` is the handoff if `projects/_confi
 
 **Session end.** An operations-rooted session overwrites the file it was served, per that file's Session-End Update Checklist. A session that was served no file writes no handoff and says so in its summary. Where `SESSION_STATE.md` is the index, the session then runs `build-handoff-index.py --check`, and `--apply` when that exits 1.
 
-**Keeping the index current.** `--check` exits 0 when the index is current or there is none to compare, 1 when it is stale and 5 in state `unsplit`, and names each active organization that has no home. `--apply` regenerates the index in state `split`; it writes nothing in state `inert`, and refuses in `shared` and `unsplit`, where it would overwrite a handoff. A stale index misroutes no session, because `--served` reads the records and never the index.
+**Keeping the index current.** `--check` exits 0 when the index is current or there is none to compare, 1 when it is stale and 5 in state `unsplit`, and names each active organization that has no home. `--apply` regenerates the index in state `split`; it writes nothing in state `inert`, and refuses in `shared` and `unsplit`, where it would overwrite a handoff. Both refuse an index left with zero or one organization. A stale index misroutes no session, because `--served` reads the records and never the index.
 
 **The one-time split.** `--split-to <organization_id>` moves the handoff in `SESSION_STATE.md` to that organization's own file and writes the index. It waits until every active organization has a home: until then the file stays the shared handoff, no session stops, and `--check` and `--served` name the organizations without one. By default it previews, listing each project the file mentions with the organization that owns it. It refuses while any of those projects is not the target organization's, and it never writes over an existing handoff. With `--apply` it first archives the file, byte for byte, as `projects/_config/.SESSION_STATE.md.pre-split-<run-id>`; the operator removes the archive after checking the split. The steps are in `docs/organizations.md` § Take on a client.
 

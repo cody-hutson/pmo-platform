@@ -3,18 +3,23 @@
 
 With two or more organizations each organization keeps its own handoff at
 <home>/_config/HANDOFF.md, and <projects-root>/_config/SESSION_STATE.md becomes a generated
-index of them. With zero or one, SESSION_STATE.md stays the handoff and there is no index.
+index of them. With zero or one, SESSION_STATE.md stays the handoff and there is no index; an
+index left there from an earlier split is refused, never taken for a handoff.
 The contract is core/specs/operational-artifact-inventory.md § 11; the home and the layout
 inside it are stated in core/disciplines/memory-architecture.md.
 
 STATE. Read from the records and the file at every run, never from the caller:
-  inert    zero or one organization (counted by supersession chain).
+  inert    zero or one organization (counted by supersession chain), and SESSION_STATE.md is
+           not the index.
   shared   two or more, SESSION_STATE.md is not an index, and an active organization has
            no home (or none is active). SESSION_STATE.md stays the one shared handoff.
   unsplit  two or more, every active organization has a home, and SESSION_STATE.md is
            still a handoff. The one-time split (--split-to) has not been run.
-  split    SESSION_STATE.md is the index; or every active organization has a home and the
-           file does not exist yet.
+  split    two or more, and SESSION_STATE.md is the index; or every active organization has a
+           home and the file does not exist yet.
+Zero or one organization with SESSION_STATE.md still the index is no state to work in: an
+Organization record is missing or cannot be read, or the workspace went back to one
+organization. Every mode then exits 2, writes nothing, and says what to do in either case.
 
 MODES.
   (none)        print the index text. Nothing at `inert`.
