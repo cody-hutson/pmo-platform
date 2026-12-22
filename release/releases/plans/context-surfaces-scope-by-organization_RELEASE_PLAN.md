@@ -187,7 +187,7 @@ core/standards/portfolio-writeback-contract.md       READ
 
 - This file's Header **Version** cell, which alone carries the double-brace release-version placeholder.
 - `version:` in `operations/skills/weekly-status-rollup/SKILL.md` (today v6.06), a slot-2 skill edit.
-- `version:` in `release/skills/release-executor/SKILL.md` (v7.00 at the base), a slot-1 skill edit. Slot 1 stamped v7.03, the next free minor version read at Commit 0. If Stage 9 sets another bump class, or the claim takes another number, restamp the line and rebuild the package.
+- `version:` in `release/skills/release-executor/SKILL.md` (v7.00 at the base), a slot-1 skill edit. Both lines carry v7.04, the next free minor version; the slots stamped v7.03, which another release has since claimed. If Stage 9 sets another bump class, or the claim takes another number, restamp both lines and rebuild both packages.
 
 A skill's `version:` line never carries the placeholder: the claim tool refuses it there, because the field is the skill's own version. `ppm-agent` (v6.06) and `comms-writer` are in the matrix for a reference file and a package rebuild; neither SKILL.md is on a card's change list. The Stage 4 manifest's other conditional skills did not fire: `context-budget-auditor`, `build-reviewer` and `pmo-skill-refiner` have no matrix row.
 
@@ -491,7 +491,7 @@ Every arm below was seen failing before it was seen passing, except the install-
 - **Corpus test:** 11 of 14 arms pass on the branch; 14 of 14 pass on a copy with both slots' `OPERATIONS.md` diffs applied.
 - **Tier-A artifact:** the corrections data flow is in section 4 of `core/disciplines/memory-architecture.md`. It points at the inventory's section 11 for the answers instead of listing them a second time.
 - **Runbook:** the one-time move and its undo were walked on a synthetic split workspace. After the move only the served organization's sessions follow the entry; after the undo the platform-wide file is byte-identical.
-- **Skill edit:** `weekly-status-rollup` through `pmo-skill-editor` Mode A, version v7.03.
+- **Skill edit:** `weekly-status-rollup` through `pmo-skill-editor` Mode A, version v7.03 at the slot, restamped v7.04.
 - **Generated outputs:** process catalog current, 487 of 487 citations resolve; self-test coverage reconciles clean; changed documents carry no broken link.
 - **Plan verification:** 31 records: 9 PASS, 0 FAIL, 22 SKIP, 0 ERROR.
 - **CI only:** the install suites, `test_gate_efficacy_declarations.py`, `test_compose.py`, the hook harness, the canonical-structure check and the package-freshness gate.
