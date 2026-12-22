@@ -1828,6 +1828,10 @@ C_STAMP="$PROVD/comment-with-stamp.txt"
 { cat "$C_LABEL"; printf '\nThe plan header reads {{RELEASE_VERSION}} until the version is claimed.\n'; } > "$C_STAMP"
 V98_LOST='FAIL/prov-elements-lost:release-version-stamp (present in the Stage-4 comment, absent from the plan; denominator=3)'
 V98_SAME='PASS/prov-no-loss (comment_elements=2 all present in the plan)'
+C_TWO="$PROVD/comment-with-two-more.txt"
+{ cat "$C_STAMP"; printf '\n## Verification Plan\n'; } > "$C_TWO"
+V98_TWO='FAIL/prov-elements-lost:verification-plan,release-version-stamp (present in the Stage-4 comment, absent from the plan; denominator=4)'
+V98_DIR='ERROR/prov-comment-unreadable (--stage4-comment supplied but the path is not a readable file with content: it is missing, empty, a directory or unreadable; never infer an empty comment from an unreadable one)'
 V98_NONE='ERROR/prov-comment-no-elements (the Stage-4 comment holds none of the survival elements, so nothing was compared; check that --stage4-comment names the planning comment)'
 # v98 — the delta limb's reading in the last prov_run, verdict and observed text.
 v98() { printf '%s/%s' "$(verdict_of "$PROV_JSON" PROV-DELTA)" "$(observed_of "$PROV_JSON" PROV-DELTA)"; }
@@ -1838,6 +1842,8 @@ case "$(v98)" in 'FAIL/prov-elements-lost:'*) ok "V7898-AC1 the card's reproduct
   *) bad "V7898-AC1 the card's reproduction — PROV-DELTA reads '$(v98)' (want FAIL/prov-elements-lost:…)" ;; esac
 v98_is "V7898-AC3 lost" "$V98_LOST" "the one lost element is named out of three compared, and the two on both surfaces are not"
 [ "$PROV_RC" -eq 3 ] && ok "V7898-AC3 lost — the finding reaches the exit (3)" || bad "V7898-AC3 lost — the run exits $PROV_RC (want 3)"
+prov_run "$VERIFY" "$P_CONF" "$C_TWO"
+v98_is "V7898-AC3 two lost" "$V98_TWO" "two lost elements are both named, in order, with a comma between them, and the Verification Plan is one of the elements compared"
 prov_run "$VERIFY" "$P_CONF" "$C_LABEL"
 v98_is "V7898-AC3 control" "$V98_SAME" "with both elements on both surfaces the limb PASSes and says two were compared"
 [ "$PROV_RC" -eq 0 ] && ok "V7898-AC3 control — the run exits 0" || bad "V7898-AC3 control — the run exits $PROV_RC (want 0)"
@@ -1953,6 +1959,8 @@ prov_run "$VERIFY" "$P_CONF" "$PROVD/does-not-exist.txt"; J_P11="$PROV_JSON"
 [ "$(verdict_of "$J_P11" PROV-DELTA)" = ERROR ] \
   && ok "P11 SPECIFICITY — --stage4-comment naming a non-existent path is ERROR, never PASS" \
   || bad "P11 DELTA expected ERROR, got '$(verdict_of "$J_P11" PROV-DELTA)'"
+prov_run "$VERIFY" "$P_CONF" "$PROVD"
+v98_is "P11 directory" "$V98_DIR" "a directory given as the comment path is named as no readable file, not as a comment with no elements"
 
 # --- Coverage record carries its denominators. ---
 case "$(observed_of "$J_P1" PROV-COVERAGE)" in
@@ -2099,6 +2107,16 @@ v98_is "V7898-AC2 M2" "$(v98_failed 2 0)" "with only the old -v value restored, 
 mutate_proved v7898-d2-m1-empty-comment 's/^    if \[ "\$c_n" -eq 0 \]; then .*$//'
 prov_run "$MUT_PATH" "$P_CONF" "$C_THIN"
 v98_is "V7898-D2 M1 detected" 'PASS/prov-no-loss (comment_elements=0 all present in the plan)' "with the empty-comment line removed, nothing compared reads as nothing lost"
+
+mutate_proved p11-m1-directory 's/^    if \[ ! -f "\$ARG_STAGE4_COMMENT" \] \|\| /    if /'
+prov_run "$MUT_PATH" "$P_CONF" "$PROVD"
+v98_is "P11 M1 detected" "$V98_NONE" "with the regular-file test removed, a directory reads as a comment with no elements"
+mutate_proved v7898-ac3-m1-separator 's/\(m\+\+ \? "," : ""\)/(m++ ? "" : "")/'
+prov_run "$MUT_PATH" "$P_CONF" "$C_TWO"
+v98_is "V7898-AC3 M1 detected" "${V98_TWO/plan,release/planrelease}" "with no separator, two lost names run together"
+mutate_proved v7898-ac3-m2-element '/^  if grep -qE .Verification Plan. /d'
+prov_run "$MUT_PATH" "$P_CONF" "$C_TWO"
+v98_is "V7898-AC3 M2 detected" "$V98_LOST" "with the Verification Plan not looked for, its loss is not reported"
 
 mutate_proved v7898-ac4-forced "s|^PATH=\"/usr/bin|PATH=\"$V98_FORCED:/usr/bin|"
 prov_run "$MUT_PATH" "$P_CONF" "$C_LABEL"

@@ -477,7 +477,10 @@ OPTIONS
                     never be graded against an authored diff set.
   --stage4-comment P   Path to a file containing the Stage-4 planning sub-task
                     comment, for the provenance DELTA limb. Absent → the delta
-                    limb emits a NAMED SKIP; it never emits PASS.
+                    limb emits a NAMED SKIP; it never emits PASS. The
+                    comparison is for a plan whose version is not stamped yet:
+                    once a version replaces the {{RELEASE_VERSION}} placeholder,
+                    the plan has lost that element and the limb FAILs.
   --ciac-lint       Stage-4 authoring lint of the Cross-Issue Acceptance Criteria
                     (gate criterion G4-06); runs nothing (see CIAC AUTHORING LINT)
   --no-color        Disable ANSI color in table output
@@ -5072,7 +5075,7 @@ handle_provenance_survival() {
   # (4) Delta-evidence resolution. Absent evidence is a NAMED SKIP, never PASS.
   local delta_source="absent" comment_state="none"
   if [ -n "$ARG_STAGE4_COMMENT" ]; then
-    if [ ! -r "$ARG_STAGE4_COMMENT" ] || [ ! -s "$ARG_STAGE4_COMMENT" ]; then
+    if [ ! -f "$ARG_STAGE4_COMMENT" ] || [ ! -r "$ARG_STAGE4_COMMENT" ] || [ ! -s "$ARG_STAGE4_COMMENT" ]; then
       comment_state="unreadable"
     else
       comment_state="ok"
@@ -5144,7 +5147,7 @@ handle_provenance_survival() {
   # (8) DELTA — the relative limb, over Survival-Set rows 1-5 only.
   if [ "$comment_state" = "unreadable" ]; then
     emit_prov "PROV-DELTA" "a readable Stage-4 comment" "$VERDICT_ERROR" \
-      "prov-comment-unreadable (--stage4-comment supplied but the path is missing or empty; never infer an empty comment from an unreadable one)"
+      "prov-comment-unreadable (--stage4-comment supplied but the path is not a readable file with content: it is missing, empty, a directory or unreadable; never infer an empty comment from an unreadable one)"
   elif [ "$comment_state" = "none" ]; then
     emit_prov "PROV-DELTA" "no survival element lost at transcription" "$VERDICT_SKIP" \
       "prov-no-stage4-comment-supplied (delta limb has no producer surface to compare; it does NOT pass by default)"
