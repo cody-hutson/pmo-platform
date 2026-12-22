@@ -220,11 +220,22 @@ flowchart LR
 
 ### §8.1 Inputs
 
-- **Organization records.** An Organization record is read from the record locations §7.1 names for a Portfolio record, by the same bounded read, and is located by frontmatter `entity_type` exactly `Organization`. The composer reads its `organization_id`, its `lifecycle_state` and its supersession edge. It accepts the edge in either carrier the frontmatter schema admits: a `relationships` entry of `type: SUPERSEDES`, or the `supersedes:` scalar. An edge's target resolves by `organization_id` first, then by the filename stem of an Organization record. The candidates are the Organization records plus every record whose type key is a near-miss of `Organization`. With two or more candidates each defect below is a configuration error (exit 2): the organization count, which decides whether any key is read, is then undecidable. With one candidate the count is at most one under every reading, so a defect in it is reported on standard error, that record is not read, and the composed body and the report line are unchanged.
+- **Organization records.** An Organization record is read from the record locations §7.1 names for a Portfolio record, by the same bounded read, and is located by frontmatter `entity_type` exactly `Organization`. The composer reads its `organization_id`, its `lifecycle_state` and its supersession edge. It accepts the edge in either carrier the frontmatter schema admits: a `relationships` entry of `type: SUPERSEDES`, or the `supersedes:` scalar. An edge's target resolves by `organization_id` first, then by the filename stem of an Organization record. The candidates are the Organization records plus every damaged file in those locations that may be one, as the next item sets out. With two or more candidates each defect below is a configuration error (exit 2): the organization count, which decides whether any key is read, is then undecidable. With one candidate the count is at most one under every reading, so a defect in it is reported on standard error, that record is not read, and the composed body and the report line are unchanged.
+- **A damaged file is a candidate** when any of these holds:
+  - its type key is a near-miss of `Organization`: the word in another case, in the British spelling, in displaced quotes or with a trailing comment;
+  - its frontmatter carries `organization_id`, which only an Organization record does, and names no type;
+  - only blank lines or a byte-order mark stand before its opening `---`, and the type key in that block is `Organization` or a near-miss of it;
+  - it is empty, holds NUL bytes, cannot be read or is a dead link, and its name without `.md` is a kebab slug.
+
+  A name is never enough on its own. A note that has text and no frontmatter is not a candidate, whatever it is called, and one stray invalid byte is not damage. A file that names another type is a record of that type. The last form is a suspicion, not an identification, so its message asks for the file to be restored or moved.
+- **A record folder that cannot be read** is a configuration error at any count, because what it holds is unknown: `_config/` as a dead link, as a file, or as a folder that cannot be listed and searched, and the same for a slug-named entry in it other than `releases/`. With no `_config/` there is no record.
 
 | Defect | One candidate | Two or more candidates |
 |---|---|---|
 | a type key that is a near-miss of `Organization` | reported | exit 2 |
+| `organization_id` in a frontmatter that names no type | reported | exit 2 |
+| frontmatter that opens below blank lines or a byte-order mark | reported | exit 2 |
+| a slug-named file that is empty, holds NUL bytes, cannot be read or is a dead link | reported | exit 2 |
 | a composed `PORTFOLIO.md` carries the record | reported | exit 2 |
 | `organization_id` absent, not a kebab slug, or `neutral` | reported | exit 2 |
 | `lifecycle_state` not `active`, `closed` or `archived` | reported | exit 2 |
@@ -249,7 +260,7 @@ Two records holding one `portfolio_id` whose keys name different organizations m
 
 ### §8.2 Zero or one organization
 
-With zero or one organization the tier is inert: no key is read, no project is excluded for its key, and the composed body and the report line are the bytes they are without Organization records. A defect in a lone Organization record is reported on standard error and changes nothing else; only a defect among two or more Organization records stops such a run (§8.1).
+With zero or one organization the tier is inert: no key is read, no project is excluded for its key, and the composed body and the report line are the bytes they are without Organization records. A defect in a lone Organization record is reported on standard error and changes nothing else; only a defect among two or more candidates, or a record folder that cannot be read, stops such a run (§8.1).
 
 ### §8.3 Two or more organizations — the served organization
 
@@ -348,7 +359,7 @@ The organization-level run (§8.3) prints its own line in place of the portfolio
 
 **Never falls back.** A stop is never followed by a later rung: a closed named organization does not fall back to the anchor's or to the only active one, and an unreadable anchor does not fall back to the only active one. A surface that stages or writes into an anchor project, and whose request also names an organization, passes both flags in one call and treats exit 33 as a stop. A caller that wants the named organization to win omits `--project`.
 
-**Locating the resolver, and when it cannot run.** A surface finds `core/deploy/tools/resolve-run-organization.py` under `PMO_SRC_ROOT`, else under the checkout it sits in, else under `<workspace-root>/pmo-platform`. When the resolver can run, the surface always calls it. When it cannot, the surface counts the Organization-record candidates as §8.1 defines them: the records whose `entity_type` is `Organization`, plus every record whose type key is a near-miss of it. At most one candidate: the run proceeds unchanged, as §8.2 allows. Two or more, or a count the surface cannot read: the run stops and hands the operator the resolver command to run. An undercount is the unsafe direction, so near-miss keys count and an unreadable count stops. A surface with no unchanged run to fall back to stops and relays the command.
+**Locating the resolver, and when it cannot run.** A surface finds `core/deploy/tools/resolve-run-organization.py` under `PMO_SRC_ROOT`, else under the checkout it sits in, else under `<workspace-root>/pmo-platform`. When the resolver can run, the surface always calls it. When it cannot, the surface counts the Organization-record candidates as §8.1 defines them. At most one candidate: the run proceeds unchanged, as §8.2 allows. Two or more, or a count the surface cannot read: the run stops and hands the operator the resolver command to run. An undercount is the unsafe direction, so a damaged file counts and an unreadable count stops. A surface with no unchanged run to fall back to stops and relays the command.
 
 **Report off the stakeholder surface.** The served organization, and a stop's class and reason, are reported to the operator, never in a stakeholder-facing body, as §7.4 sets for the portfolio tier.
 

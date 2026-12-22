@@ -9,10 +9,12 @@ destination's own organization, is not a cross-organization finding.
 
 Callers:
   - block-org-write-guard.sh, for a Write, Edit, MultiEdit or NotebookEdit (`write`);
-  - block-scope-segregation.sh, for a filing to a scope:private tracker (`filing`).
-Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call.
-tagged_entries, scan_set and match_lines are also its library interface: a tool that reads files
-at rest imports them rather than carrying a copy of any rule.
+  - block-scope-segregation.sh, for a filing to a scope:private tracker (`filing`) or to a
+    scope:public one (`public`).
+Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call. One
+matching rule, below, serves every tracker.
+tagged_entries, read_list, scan_set, match_lines and match_name are also its library interface: a
+tool that reads files at rest imports them rather than carrying a copy of any rule.
 
 Placement is never decided here. resolve-path-organization.py, loaded by path from this file's
 own folder, owns every organization answer; this module only reads what it returns.
@@ -24,10 +26,21 @@ own folder, owns every organization answer; this module only reads what it retur
   org-scan.py filing --root <projects-root> --workspace-root <ws> --needles <list>
                      --allowlist <file> --binding <value> [--candidates <n>|unknown]
                                                        (stdin: the text to be filed)
+  org-scan.py public --needles <list> --allowlist <file>
+                                                       (stdin: the text to be filed)
 
-`--candidates` is the caller's own count of Organization records, taken without the resolver.
-It is compared with the resolver's count; a disagreement is a not-evaluated case. Left out, the
-resolver's count stands alone.
+`public` asks nothing about organizations: every entry of the list counts, whoever it is tagged
+for, neutral and untagged ones included, at any number of organizations.
+
+`--candidates` is the caller's own count of record files (org-scan.sh, org_survey), taken without
+the resolver. It is held against the records the resolver read, and so are the organizations the
+list's headers name, compared by chain head. A sign that says more than the resolver does is a
+not-evaluated case. Left out, the resolver's count stands beside the list alone.
+
+THE LIST. `named` in read_list's answer is how many organizations the headers show, and
+`malformed` says that a header line fails the grammar, so its entries belong to nobody. A list
+that is absent, unreadable, untagged or malformed is never a clean result: what the readable
+blocks find still wins, and with nothing found the verdict is a not-evaluated one.
 
 Output: exactly one line of five tab-separated fields, none of them empty (`-` stands for
 nothing): verdict, rule, reason, cause, digest. Exit 0 on any verdict. A non-zero exit, or no
@@ -45,10 +58,17 @@ whitespace. A name split by markup, a hyphen or an abbreviation is another spell
 its own entry. Text that is made of separate fields, such as a title and a body, comes with a
 blank line between them, so no entry is read across two.
 
+In the name of a file or a folder the same rule holds, with one more kind of space: a run of
+hyphens, underscores, dots or spaces is one space, in the name and in the entry. Capital letters
+separate nothing. Each name in a path is read on its own, so no entry is read across a slash.
+
 What `write` reports is what the write introduces. It matches over the finished text and keeps a
 hit when a line it spans is new and the lines it spans, taken together, stand there more often
 than before. Lines are counted, so text already at rest is not this module's finding, and a write
-that only deletes or reorders lines introduces nothing.
+that only deletes or reorders lines introduces nothing. A name is introduced when the write creates
+it: a new file's name, and the name of each folder that does not exist yet. A hit in a name has no
+digest, because the path is itself the protected text. No digest of a path that holds an entry is
+ever given.
 
 It carries no built-in test: core/deploy/tests/test_generate_protection_needles.py and the
 guards' own suites run it.
@@ -60,8 +80,10 @@ import bisect
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import sys
+import unicodedata
 from collections import Counter, namedtuple
 from pathlib import Path
 
@@ -73,6 +95,8 @@ RESOLVER_FILE = "resolve-path-organization.py"
 HEADER_RE = r"^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high|fuzzy)$"
 _HEADER = re.compile(HEADER_RE)
 _HEADER_LIKE = "# protection:"
+# A line somebody meant as a header, near enough to say so when it fails the grammar.
+_HEADER_MEANT = re.compile(r"[ \t]*#[ \t]*protection[ \t]*:", re.I | re.A)
 _SKIP = re.compile(r"^[ \t\n\r\f\v]*(#|$)")
 NEUTRAL = "neutral"
 HIGH, FUZZY = "high", "fuzzy"
@@ -165,10 +189,16 @@ def _org_value(value, root):
 # The tagged list.
 # --------------------------------------------------------------------------- #
 
-def _read_list(path):
-    """([(organization, confidence, value)], {non-neutral organizations the headers name}).
+Listed = namedtuple("Listed", "entries named malformed")
+
+
+def read_list(path):
+    """Listed(entries, named, malformed): [(organization, confidence, value)] in file order, the
+    non-neutral organizations the headers name, and whether any header line fails the grammar.
     An entry before any header, or after a `# protection:` line that fails the grammar, is
-    neutral. The `generated` marker line is not required: a header is judged on its own."""
+    neutral, so with `malformed` True an entry may be missing from every scan and a scan that
+    finds nothing has not shown the text clean. The `generated` marker line is not required: a
+    header is judged on its own."""
     if not path:
         raise NeedleListAbsent("list-absent")
     try:
@@ -177,33 +207,45 @@ def _read_list(path):
         raise NeedleListAbsent("list-absent")
     except OSError:
         raise NeedleListError("list-unreadable")
-    entries, named, org, conf = [], set(), NEUTRAL, HIGH
+    entries, named, malformed, org, conf = [], set(), False, NEUTRAL, HIGH
     for line in text.split("\n"):
+        m = _HEADER.match(line)
+        malformed = malformed or (not m and bool(_HEADER_MEANT.match(line)))
         if line.startswith(_HEADER_LIKE):
-            m = _HEADER.match(line)
             org, conf = (m.group(1), m.group(2)) if m else (NEUTRAL, HIGH)
             if org != NEUTRAL:
                 named.add(org)
             continue
         if not _SKIP.match(line):
             entries.append((org, conf, line))
-    return entries, named
+    return Listed(entries, named, malformed)
+
+
+def _list_state(path):
+    """(Listed, cause): the list, empty when it could not be read, and the class token of what
+    keeps a scan with it from being complete, or None."""
+    try:
+        listed = read_list(path)
+    except NeedleListError as exc:
+        return Listed([], set(), False), exc.args[0]
+    return listed, ("list-malformed" if listed.malformed
+                    else None if listed.named else "list-untagged")
 
 
 def tagged_entries(path):
     """[(organization, confidence, value)], every entry of the list in file order. Raises
     NeedleListAbsent, NeedleListUntagged, or NeedleListError for any other read failure."""
-    entries, named = _read_list(path)
-    if not named:
+    listed = read_list(path)
+    if not listed.named:
         raise NeedleListUntagged("list-untagged")
-    return entries
+    return listed.entries
 
 
-def _heads(entries, root):
+def _chain_heads(tags, root):
     """{organization tag: chain head}. A tag the resolver cannot resolve stands for itself, so
     it still counts as an organization."""
     out = {}
-    for org in {e[0] for e in entries} - {NEUTRAL}:
+    for org in set(tags) - {NEUTRAL}:
         try:
             r = _org_value(org, root)
         except ResolverUnavailable:
@@ -211,6 +253,12 @@ def _heads(entries, root):
         out[org] = r.organization_id if (r is not None and r.cls == "resolved"
                                          and r.organization_id) else org
     return out
+
+
+def _heads(entries, root):
+    """_chain_heads of the tags of `entries`, rows as tagged_entries returns them. The at-rest
+    sweep calls this one, so its argument stays the entries."""
+    return _chain_heads({e[0] for e in entries}, root)
 
 
 def scan_set(entries, head, *, root):
@@ -238,6 +286,31 @@ def scan_set(entries, head, *, root):
             if owner != NEUTRAL and not (head and owner == head)
             and len(owners[key]) < 2
             and not any(key in k or k in key for k in own)]
+
+
+# --------------------------------------------------------------------------- #
+# The number of organizations: the resolver's, held against the two cheap signs of it.
+# --------------------------------------------------------------------------- #
+
+def _names_several(named, root):
+    """The list's headers name two or more organizations. A superseded one and its successor
+    are one, so the tags are compared by chain head."""
+    return len(named) >= 2 and len(set(_chain_heads(named, root).values())) >= 2
+
+
+def _count_agrees(candidates, named, root):
+    """The resolver counted at most one organization. Whether the caller's count of record files
+    and the list's headers say so too. A count of files is held against the records the resolver
+    read, never against the organizations: a superseded record is a file like any other."""
+    if candidates == "unknown" or _names_several(named, root):
+        return False
+    if (candidates or 0) < 2:
+        return True
+    res = _resolver()
+    try:
+        return candidates <= len(res._organizations(res._composer(), Path(root))[0])
+    except res.ResolverConfigError:
+        return False
 
 
 # --------------------------------------------------------------------------- #
@@ -341,6 +414,35 @@ def match_lines(lines, needles, allowlist=()):
     return _match_each_line(lines, live, allowlist)
 
 
+_NAME_GAP = re.compile(r"[-_.\s]+")
+
+
+def _name_words(text):
+    """A file or folder name, or an entry, as words. Composed, because a file system can hold an
+    accented letter as a letter and an accent."""
+    return _NAME_GAP.sub(" ", unicodedata.normalize("NFC", text)).strip()
+
+
+def match_name(path, needles, allowlist=()):
+    """[Hit] for every name in `path`, the path of a file or a folder relative to where the caller
+    looks, that carries one of `needles` ([(confidence, value)]), by the rule in this module's
+    header. `index` is the name's place in the path, 0 for the first, and the value is the
+    entry's own. An allowlisted substring exempts a name that holds it, as the name is written or
+    as words. The matching itself is match_lines', so a name and a text can only agree.
+
+    evidence_digest is not for these: the path is the protected text."""
+    names = ["" if any(a in name for a in allowlist) else _name_words(name)
+             for name in path.split("/")]
+    values = {}
+    for conf, value in needles:
+        values.setdefault((conf, _name_words(value)), []).append(value)
+    # A blank line after each name keeps an entry from being read across two.
+    lines = [line for name in names for line in (name, "")]
+    return [Hit(hit.index // 2, hit.confidence, value)
+            for hit in match_lines(lines, list(values), allowlist)
+            for value in values[hit.confidence, hit.value]]
+
+
 def _first(rows):
     """The (confidence, digest) that decides: the first high one anywhere, else the first fuzzy
     one. None when nothing hit."""
@@ -364,6 +466,7 @@ def evidence_digest(lines, hit):
 ALLOW, ALWAYS, DIAL = "allow", "always", "dial"
 NONE = "-"
 _SEG_CROSS, _SEG_DIAL, _SEG_UNPLACED = "SEG-005", "SEG-006", "SEG-007"
+_SEG_PUBLIC, _SEG_NOT_SCANNED = "SEG-004", "SEG-003"
 
 
 def _filing_placement(binding, *, root, named, candidates):
@@ -376,10 +479,11 @@ def _filing_placement(binding, *, root, named, candidates):
     except ResolverUnavailable:
         return "unplaceable", "resolver-unavailable"
     if r is None:
-        return "unplaceable", "binding-unresolvable" if binding else "binding-absent"
+        # The record set cannot be read, so the binding was never judged.
+        return "unplaceable", "count-disagreement"
     if r.organization_count <= 1:
-        # Either cheap signal at two or more says the count is unknown, not one.
-        if (candidates or 0) >= 2 or len(named) >= 2:
+        # A sign that disagrees says the count is unknown, not one.
+        if not _count_agrees(candidates, named, root):
             return "unplaceable", "count-disagreement"
         return "none", None
     if r.cls == "resolved" and r.organization_id:
@@ -394,16 +498,15 @@ def _filing_placement(binding, *, root, named, candidates):
 def evaluate_filing(content, binding, *, root, needles, allowlist, candidates=None):
     """The verdict row for `content` filed to a tracker bound to `binding`. A hit is reported
     before a placement failure, and a high hit before an earlier fuzzy one."""
-    try:
-        entries, named = _read_list(needles)
-    except NeedleListError:
-        entries, named = [], set()
-    state, detail = _filing_placement(binding, root=root, named=named, candidates=candidates)
+    listed, cause = _list_state(needles)
+    state, detail = _filing_placement(binding, root=root, named=listed.named,
+                                      candidates=candidates)
     if state == "none":
         return ALLOW, NONE, "none", NONE, NONE
     lines = content.split("\n")
     head = detail if state == "bound" else None
-    hits = match_lines(lines, scan_set(entries, head, root=root), read_allowlist(allowlist))
+    hits = match_lines(lines, scan_set(listed.entries, head, root=root),
+                       read_allowlist(allowlist))
     hit = _first([(h.confidence, evidence_digest(lines, h)) for h in hits])
     if hit is not None:
         conf, digest = hit
@@ -414,7 +517,27 @@ def evaluate_filing(content, binding, *, root, needles, allowlist, candidates=No
         return DIAL, _SEG_DIAL, "cross-fuzzy", conf, digest
     if state == "unplaceable":
         return DIAL, _SEG_UNPLACED, "unplaceable", detail, NONE
+    if cause is not None:
+        return DIAL, _SEG_UNPLACED, "unplaceable", cause, NONE
     return ALLOW, NONE, "bound", NONE, NONE
+
+
+def evaluate_public(content, *, needles, allowlist):
+    """The verdict row for `content` filed to a public tracker. Every entry of the list counts there,
+    whatever it is tagged with. An install with no list has no entry; a list that is there and
+    cannot be read is a scan that did not run."""
+    try:
+        entries = read_list(needles).entries
+    except NeedleListAbsent:
+        entries = []
+    except NeedleListError as exc:
+        return DIAL, _SEG_NOT_SCANNED, "not-scanned", exc.args[0], NONE
+    lines = content.split("\n")
+    values = list(dict.fromkeys((HIGH, value) for _org, _conf, value in entries))
+    hits = match_lines(lines, values, read_allowlist(allowlist))
+    if hits:
+        return ALWAYS, _SEG_PUBLIC, "localized", NONE, evidence_digest(lines, hits[0])
+    return ALLOW, NONE, "public", NONE, NONE
 
 
 # --------------------------------------------------------------------------- #
@@ -480,6 +603,23 @@ def _cell_text(tool_input, current):
         return ""
 
 
+def created_names(dest, *, root, workspace_root):
+    """The names a write to `dest` creates, as one relative path: the first name that does not
+    exist yet and all below it; "" when the file exists. The projects folder, the workspace and
+    what stands above them are never in it. A destination outside both has no such base, and
+    there only what does not exist is left as well."""
+    res = _resolver()
+    path = res._normalize(dest)
+    first = 1
+    for base in (res._normalize(workspace_root), res._normalize(root)):
+        if res._contains(base, path, res._case_insensitive(base)):
+            first = len(base.parts)
+    for i in range(first, len(path.parts)):
+        if not os.path.lexists(Path(*path.parts[:i + 1])):
+            return "/".join(path.parts[i:])
+    return ""
+
+
 def introduced_hits(before, after, needles, allowlist):
     """[(confidence, digest)] of each hit in `after` that the write introduces, in order. The
     lines of a hit are new together when they stand in `after` more often than in `before`: each
@@ -516,28 +656,27 @@ def key_value(text):
     return (_scalars(text)[0].get(_resolver().OWNER_KEY) or "").strip()
 
 
-_ORG_TYPE = re.compile(r"organi[sz]ation", re.I)
-
-
 def _is_org_record(text):
-    """The text's `entity_type` is Organization, exactly or as a near-miss (a quoted value, a
-    trailing comment, another case, the other spelling)."""
-    raw = _scalars(text)[0].get("entity_type")
-    return bool(raw) and bool(
-        _ORG_TYPE.fullmatch(_resolver()._composer()._normalized_entity_type(raw).strip()))
+    """The text is an Organization record or a damaged one, by the composer's own test."""
+    return _resolver()._composer().organization_text_defect(*_scalars(text), text or "") is not None
 
 
 def _frontmatter_block(text):
-    res = _resolver()
-    end = res.frontmatter_end(text=text or "")
-    return [] if end is None else res.frontmatter_lines(text=text)[1:end]
+    """(what stands before the frontmatter, its lines). A blank line put before the opening
+    fence takes the record away from every reader, so it is a change of the frontmatter."""
+    res, text = _resolver(), text or ""
+    rest = text.lstrip(res._composer().FRONTMATTER_LEAD)
+    end = res.frontmatter_end(text=rest)
+    return (text[:len(text) - len(rest)],
+            [] if end is None else res.frontmatter_lines(text=rest)[1:end])
 
 
 def org_record_change(dest, post_text):
-    """(changed, create): whether the write changes the frontmatter of an Organization record,
-    or of a file that becomes or stops being one, and whether it creates the file. The question
-    is asked of the record, never of the words in the tool input, so an edit that names only a
-    list item is seen. The caller decides whether `dest` is where a record can live."""
+    """(changed, create): whether the write changes the frontmatter of an Organization record, a
+    damaged one included, or of a file that becomes or stops being one, and whether it creates
+    the file. The question is asked of the record, never of the words in the tool input, so an
+    edit that names only a list item is seen. The caller decides whether `dest` is where a
+    record can live."""
     current = _read_text(dest)
     before = current or ""
     if not (_is_org_record(before) or _is_org_record(post_text)):
@@ -686,8 +825,16 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
                    candidates=None):
     """The verdict row for one Write-family call. `candidates` is the caller's own count of
     Organization records, "unknown" when it could not count, or None when it did not."""
+    listed, list_error = _list_state(needles)
+
     def row(rule, reason, cause, digest=None):
-        return _TIER[rule], rule, reason, cause, digest or _digest(str(dest))
+        """Without a digest of its own a row gets the destination's, unless its path holds an
+        entry or the list cannot say that it does not."""
+        if digest is None:
+            entries = [(conf, value) for _org, conf, value in listed.entries]
+            digest = (NONE if not entries or match_name(str(dest), entries)
+                      else _digest(str(dest)))
+        return _TIER[rule], rule, reason, cause, digest
 
     def allow(reason):
         return ALLOW, NONE, reason, NONE, NONE
@@ -698,9 +845,11 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
         current = _read_text(dest)
         before, after, fallback = _after(tool, tool_input, current)
         record = kind == "ops" and tool != "NotebookEdit"
+        # At most one organization, when the list does not name two.
+        at_most_one = candidates in (0, 1) and not _names_several(listed.named, root)
 
         # The owner key: added, changed or cleared by anything but the migration harness.
-        if record and candidates != 0:
+        if record and not (at_most_one and candidates == 0):
             if after is None:
                 if _names(tool_input, res.OWNER_KEY):
                     return row("001", "key-edit", "change")
@@ -722,7 +871,7 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
             if changed:
                 return row("009", "org-record", "create" if create else "change")
 
-        if candidates in (0, 1):
+        if at_most_one:
             return allow("one-organization")
 
         # A project's own record, moved to a portfolio of another organization.
@@ -744,9 +893,9 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
     if pic.cls == LEAK_RISK:
         return allow(LEAK_RISK)
     if pic.org_count is not None and pic.org_count <= 1:
-        if candidates is None:
+        if _count_agrees(candidates, listed.named, root):
             return allow("one-organization")
-        # The caller counted two or more, or could not count; the resolver counts at most one.
+        # The resolver counts at most one, and the caller's count or the list says otherwise.
         pic = Picture(ERROR, None, None, UNPLACEABLE, "count-disagreement", pic.org_count)
     if pic.cls == KEY_DIFFERS:
         return row("001", pic.reason, pic.cause)
@@ -755,16 +904,18 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
     if pic.cause == "shared-create":
         return row("008", pic.reason, pic.cause)
 
-    list_error, entries = None, []
-    try:
-        entries = tagged_entries(needles)
-    except NeedleListError as exc:
-        list_error = exc.args[0]
     placed = pic.cls == PLACED
-    values = scan_set(entries, pic.head if placed else None, root=root)
+    if pic.cls == ERROR:
+        # Which tags are one organization is unknown, so no value can be called shared.
+        values = [(conf, value) for org, conf, value in listed.entries if org != NEUTRAL]
+    else:
+        values = scan_set(listed.entries, pic.head if placed else None, root=root)
     exempt = read_allowlist(allowlist)
     texts = [(before, after)] if after is not None else [("", new) for new in fallback]
-    hit = _first([row for old, new in texts for row in introduced_hits(old, new, values, exempt)])
+    hit = _first([row for old, new in texts for row in introduced_hits(old, new, values, exempt)]
+                 + [(h.confidence, NONE) for h in match_name(
+                     created_names(dest, root=root, workspace_root=workspace_root),
+                     values, exempt)])
     if hit is not None:
         conf, digest = hit
         if placed:
@@ -772,11 +923,11 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
                     else row("004", "cross-fuzzy", NONE, digest))
         cause = "create" if pic.cause == "project-create" else pic.cause
         return row("005", pic.reason, cause, digest)
-    if kind != "ops":
-        return allow(pic.cls)
-    if pic.cls == UNASSIGNED and pic.reason == UNASSIGNED:
+    # Nothing was found. That settles a write outside the workspace, where no organization owns a
+    # file, when the list could be used. Inside it, the owner has to be known as well.
+    if kind == "ops" and pic.cls == UNASSIGNED and pic.reason == UNASSIGNED:
         return row("006", pic.reason, pic.cause)
-    if pic.reason == UNPLACEABLE:
+    if kind != "out" and pic.reason == UNPLACEABLE:
         return row("007", pic.reason, pic.cause)
     if list_error is not None:
         return row("007", UNPLACEABLE, list_error)
@@ -798,12 +949,13 @@ def _candidates(text):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="org-scan.py", add_help=True)
     sub = ap.add_subparsers(dest="command", required=True)
-    write, filing = sub.add_parser("write"), sub.add_parser("filing")
+    write, filing, public = (sub.add_parser(name) for name in ("write", "filing", "public"))
+    for p in (write, filing, public):
+        p.add_argument("--needles", required=True)
+        p.add_argument("--allowlist", required=True)
     for p in (write, filing):
         p.add_argument("--root", required=True)
         p.add_argument("--workspace-root", required=True)
-        p.add_argument("--needles", required=True)
-        p.add_argument("--allowlist", required=True)
         p.add_argument("--candidates", type=_candidates, default=None)
     write.add_argument("--tool", required=True,
                        choices=("Write", "Edit", "MultiEdit", "NotebookEdit"))
@@ -815,6 +967,8 @@ def main(argv=None):
         row = evaluate_write(args.tool, json.loads(text), args.destination, root=args.root,
                              workspace_root=args.workspace_root, needles=args.needles,
                              allowlist=args.allowlist, candidates=args.candidates)
+    elif args.command == "public":
+        row = evaluate_public(text, needles=args.needles, allowlist=args.allowlist)
     else:
         row = evaluate_filing(text, args.binding, root=args.root, needles=args.needles,
                               allowlist=args.allowlist, candidates=args.candidates)

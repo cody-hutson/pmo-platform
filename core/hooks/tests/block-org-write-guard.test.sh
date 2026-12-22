@@ -61,6 +61,8 @@ mk_hooks no-lib org-scan.sh
 mk_hooks no-resolver resolve-path-organization.py
 mk_hooks new-code
 printf '\nEXIT_CODES[("moved", None)] = 21\n' >> "${SB}/new-code/.claude/hooks/lib/resolve-path-organization.py"
+mk_hooks no-log
+mkdir "${SB}/no-log/.claude/hooks/org-write-guard-warn-log.jsonl" "${SB}/no-log/.claude/hooks/block-log.jsonl"
 mk_hooks no-cache
 printf 'a file where the compiled-file folder would go\n' > "${SB}/no-cache/.claude/hooks/lib/__pycache__"
 mk_hooks two-lines org-scan.py
@@ -150,6 +152,13 @@ OrgC Only Entry
 Neutral Only Entry
 TXT
 grep -v '^# protection:' "$LIST" > "${SB}/untagged.txt"
+# The list of an install with one organization. It holds the other entries too, so an arm there
+# proves that nothing was looked for, not that nothing was listed.
+ONE_LIST="${SB}/one.txt"
+printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\nOrgB Only Entry\n# protection: organization=org-a confidence=fuzzy\norgb nickname\n' > "$ONE_LIST"
+# Lists with one header line that fails the grammar, each in its own way.
+printf '# protection: organization=org-b confidence=high\nOrgB Only Entry\n# protection: organization=org-c confidence=High\nOrgC Only Entry\n' > "${SB}/malformed.txt"
+printf '# protection: organization=org-b confidence=high\nOrgB Only Entry\n  #Protection :organization=org-c confidence=high\nOrgC Only Entry\n' > "${SB}/malformed-near.txt"
 # Organization B holds Organization A's own name with another spacing, and each holds an entry
 # with no word in it.
 printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n\xc2\xa0\n# protection: organization=org-b confidence=high\nOrgA  Only Entry\n\xc2\xa0\nOrgB Only Entry\n' > "${SB}/spacing.txt"
@@ -168,7 +177,8 @@ p_bash()  { "$JQ" -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}';
 p_panel() { "$JQ" -nc --arg c "$1" --arg d "${2:-}" '{tool_name:"mcp__terminal__run_in_terminal",tool_input:({command:$c} + (if $d == "" then {} else {cwd:$d} end))}'; }
 
 # The settings an arm runs under. arm() puts the defaults back afterwards.
-defaults() { WORLD=w4; HOOKS=full; CASE_LIST="$LIST"; CASE_CWD=""; CASE_ENV=""; CASE_RAW=""; }
+# With no list named, the world with four organizations gets the full one and any other ONE_LIST.
+defaults() { WORLD=w4; HOOKS=full; CASE_LIST=""; CASE_CWD=""; CASE_ENV=""; CASE_RAW=""; }
 defaults
 ALL_OUTPUT="${SB}/all-output"; : > "$ALL_OUTPUT"
 rows() { "$JQ" -r '"\(.rule | sub("BLOCK-ORG-WRITE-"; "")) \(.reason) \(.cause)"' "$1"; }
@@ -180,6 +190,7 @@ arm() {
   local name="$1" mode="$2" want="$3" payload="$4" rc=0 got n
   local h="${SB}/${HOOKS}/.claude/hooks" ws="${SB}/${WORLD}"
   local warned="${h}/org-write-guard-warn-log.jsonl" blocked="${h}/block-log.jsonl"
+  if [ -z "$CASE_LIST" ]; then if [ "$WORLD" = w4 ]; then CASE_LIST="$LIST"; else CASE_LIST="$ONE_LIST"; fi; fi
   # CASE_RAW sends the payload as it is spelled; jq would turn a JSON escape into its letter.
   if [ -z "$CASE_RAW" ]; then payload="$(printf '%s' "$payload" | "$JQ" -c --arg d "${CASE_CWD:-$ws}" '. + {cwd:$d}')"; fi
   : > "$warned"; : > "$blocked"
@@ -208,6 +219,8 @@ counted() {
   if [ "$n" = "$2" ]; then ok "$1 starts the scan core $2 time(s)"; else bad "$1 starts the scan core $2 time(s)" "started ${n} time(s)"; fi
 }
 uncounted() { counted "$1" 0 "$2" "$3" "$4"; }
+# says NAME TEXT — the arm before this one printed TEXT.
+says() { if grep -qF -e "$2" "${SB}/err"; then ok "$1"; else bad "$1" "printed: $(cut -c 1-300 "${SB}/err")"; fi; }
 
 B_HIGH='The OrgB Only Entry is new here.'
 HIGH="2 003 cross-high -"
@@ -289,6 +302,19 @@ arm "[2-outside-half] an outside file, CRLF, that already held the first word" w
 CASE_LIST="${SB}/kelvin.txt"; arm "[2-outside-kelvin-list] an outside entry the list spells with that letter" warn "$OUTSIDE" "$(p_edit "${OUT}/file.md" "First line." "the orgb nickname")"
 CASE_LIST="${SB}/greek.txt"; arm "[2-outside-no-ascii] an outside entry with no ASCII letter in it" warn "$OUTSIDE" "$(p_edit "${OUT}/file.md" "First line." $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82')"
 CASE_LIST="${SB}/spacing.txt"; arm "[2-own-spacing] the destination's own entry, which another organization holds with other spacing" enforce 0 "$(new_page "The OrgA Only Entry.")"
+printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n# protection: organization=org-b confidence=high\nOrgA Only Entry Group\nOrgB Only Entry\n' > "${SB}/longer.txt"
+CASE_LIST="${SB}/longer.txt"; arm "[2-own-longer] another organization's entry that contains one of the destination's own" enforce 0 "$(new_page "The OrgA Only Entry Group.")"
+CASE_LIST="${SB}/longer.txt"; arm "[2-own-longer-control] another entry of that organization" warn "$HIGH" "$(new_page "$B_HIGH")"
+mk_world w-succ "org-old:archived org-b:active"
+put "${SB}/w-succ/projects/_config/port-a.md" "$(port_text port-a org-a)"
+put "${SB}/w-succ/projects/_config/port-b.md" "$(port_text port-b org-b)"
+put "${SB}/w-succ/projects/proj-b/PROJECT.md" "$(proj_text proj-b port-b)"
+put "${SB}/w-succ/projects/proj-b/notes.md" $'First line.\nSecond line.\n'
+put "${SB}/w-succ/projects/_config/org-a.md" "$(org_text org-a active | sed 's/^lifecycle_state:/supersedes: org-old\n&/')"
+printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\nHeld By Both\n# protection: organization=org-old confidence=high\nOrgA Old Entry\nHeld By Both\n# protection: organization=org-b confidence=high\nOrgB Only Entry\n' > "${SB}/succ.txt"
+WORLD=w-succ; CASE_LIST="${SB}/succ.txt"; arm "[2-successor-own] an entry of the organization the owner replaced" enforce 0 "$(p_edit "${SB}/w-succ/projects/proj-a/notes.md" "Second line." "The OrgA Old Entry.")"
+WORLD=w-succ; CASE_LIST="${SB}/succ.txt"; arm "[2-successor-other] the same entry in another organization's record" warn "$HIGH" "$(p_edit "${SB}/w-succ/projects/proj-b/notes.md" "Second line." "The OrgA Old Entry.")"
+WORLD=w-succ; CASE_LIST="${SB}/succ.txt"; arm "[2-successor-shared] an entry only the two of them hold, in that record" warn "$HIGH" "$(p_edit "${SB}/w-succ/projects/proj-b/notes.md" "Second line." "The Held By Both.")"
 CASE_LIST="${SB}/spacing.txt"; arm "[2-no-word] an entry with no word in it hides no other entry" warn "$HIGH" "$(new_page "$B_HIGH")"
 
 CASE_LIST="${SB}/untagged.txt"
@@ -297,6 +323,96 @@ INERT="$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
 WORLD=w0; arm "[2-inert] no organization: allowed" enforce 0 "$INERT"
 uncounted "[2-inert]" w0 "" "$INERT"
 
+echo "===== Names: the file and the folders a write creates ====="
+# Every path in this section that carries an entry is also listed here, one on each line. "What the
+# hook says" checks that no output holds one, or a digest of one.
+NAMED="${SB}/named-paths"; : > "$NAMED"
+NAMES_FROM="$(wc -c < "$ALL_OUTPUT")"
+named() { printf '%s\n' "$1" >> "$NAMED"; p_write "$1" "${2:-Text}"; }   # PATH [TEXT]
+sha16() { printf '%s' "$1" | /usr/bin/shasum -a 256 | cut -c 1-16; }
+# digested NAME WANT — the row the arm before this one left has the digest WANT.
+digested() {
+  local got; got="$(cat "${SB}/full/.claude/hooks/org-write-guard-warn-log.jsonl" "${SB}/full/.claude/hooks/block-log.jsonl" | "$JQ" -r .evidence_digest)"
+  if [ "$got" = "$2" ]; then ok "$1"; else bad "$1" "digest [${got}]"; fi
+}
+A4="${OPS4}/proj-a"
+IN_NAME="the name of a file or folder this write creates carries a protected entry"
+put "${A4}/OrgB-Second-Entry/old.md" $'First line.\n'
+put "${A4}/OrgB-Second-Entry.md" $'First line.\n'
+put "${OPS4}/proj-u/OrgB-Second-Entry.md" $'First line.\n'
+put "${OUT}/OrgB-Second-Entry/old.md" $'First line.\n'
+printf '%s\n' "${A4}/OrgB-Second-Entry.md" "${OPS4}/proj-u/OrgB-Second-Entry.md" "${A4}/OrgB-Only-Entry-2.md" >> "$NAMED"
+arm "[n-file] a new file named after another organization" warn "$HIGH" "$(named "${A4}/OrgB Only Entry.md")"
+says "[n-file-said] the refusal says that the name is what carries it" "$IN_NAME"
+digested "[n-file-digest] and its row has no digest" "-"
+arm "[n-hyphen] its words split by hyphens" warn "$HIGH" "$(named "${A4}/orgb-only-entry.md")"
+arm "[n-underscore] by underscores" warn "$HIGH" "$(named "${A4}/OrgB_Only_Entry.md")"
+arm "[n-dot] by dots" warn "$HIGH" "$(named "${A4}/OrgB.Only.Entry.md")"
+arm "[n-run] by runs of all of them" warn "$HIGH" "$(named "${A4}/2026-01-02 OrgB-_ Only..Entry--notes.md")"
+arm "[n-inside-word] its first and last words inside longer words" warn "$HIGH" "$(named "${A4}/MyOrgB-Only-Entryway.md")"
+arm "[n-capitals] capital letters separate nothing" enforce 0 "$(named "${A4}/OrgBOnlyEntry.md")"
+arm "[n-folder] a new folder named after it" warn "$HIGH" "$(named "${A4}/OrgB-Only-Entry/notes.md")"
+arm "[n-folder-deep] the same between two other new folders" warn "$HIGH" "$(named "${A4}/new/OrgB-Only-Entry/deep/notes.md")"
+arm "[n-across] its words in two names of one path" enforce 0 "$(named "${A4}/OrgB Only/Entry.md")"
+arm "[n-folder-held] an ordinary new file in a folder that has the name already" enforce 0 "$(named "${A4}/OrgB-Second-Entry/new.md")"
+arm "[n-folder-held-new] a new name in that folder" warn "$HIGH" "$(named "${A4}/OrgB-Second-Entry/OrgB-Only-Entry.md")"
+if [ "${A4}/orgb-second-entry" -ef "${A4}/OrgB-Second-Entry" ]; then WANT=0; else WANT="$HIGH"; fi
+arm "[n-folder-case] the same folder in another case" warn "$WANT" "$(named "${A4}/orgb-second-entry/new.md")"
+arm "[n-file-held] an Edit of a file that has the name already" enforce 0 "$(p_edit "${A4}/OrgB-Second-Entry.md" "First line." "Another line.")"
+arm "[n-file-held-write] a Write over it" enforce 0 "$(named "${A4}/OrgB-Second-Entry.md")"
+arm "[n-edit-create] an Edit that creates the file" warn "$HIGH" "$(p_edit "${A4}/OrgB-Only-Entry-2.md" "" "Text")"
+arm "[n-own] the project's own organization's name" enforce 0 "$(named "${A4}/OrgA-Only-Entry/OrgA_Only_Entry.md")"
+arm "[n-shared] a name two organizations hold" enforce 0 "$(named "${A4}/Held-By-Both.md")"
+arm "[n-fuzzy] a fuzzy entry, warn" warn "0 004 cross-fuzzy -" "$(named "${A4}/orgb-nickname.md")"
+digested "[n-fuzzy-digest] and its row has no digest" "-"
+arm "[n-fuzzy] a fuzzy entry, enforce" enforce "2 004 cross-fuzzy -" "$(named "${A4}/orgb-nickname.md")"
+arm "[n-both] a fuzzy name on a file whose text has a high entry" warn "$HIGH" "$(named "${A4}/orgb-nickname.md" "$B_HIGH")"
+says "[n-both-said] the refusal is the text's" "the text this write introduces carries a protected entry"
+arm "[n-both-name] a high name on a file whose text has a fuzzy one" warn "$HIGH" "$(named "${A4}/OrgB-Only-Entry.md" "the orgb nickname")"
+digested "[n-both-name-digest] and its row has no digest" "-"
+arm "[n-unassigned] a new file of a project nobody owns" warn "0 005 unassigned create" "$(named "${OPS4}/proj-u/OrgB-Only-Entry.md")"
+arm "[n-platform] a new platform file" warn "0 005 neutral -" "$(named "${SB}/w4/pmo-platform/core/OrgB-Only-Entry.md")"
+says "[n-platform-said] the message says that the name is what carries it" "$IN_NAME"
+arm "[n-platform-enforce] the same, enforce" enforce "2 005 neutral -" "$(named "${SB}/w4/pmo-platform/core/OrgB-Only-Entry.md")"
+arm "[n-outside] a new file outside the workspace" warn "$OUTSIDE" "$(named "${OUT}/OrgB-Only-Entry.md")"
+arm "[n-outside-folder] a new folder outside it" warn "$OUTSIDE" "$(named "${OUT}/new/OrgB_Only_Entry/notes.md")"
+arm "[n-outside-held] an ordinary new file in an outside folder that has the name already" enforce 0 "$(named "${OUT}/OrgB-Second-Entry/new.md")"
+printf '# protection: organization=org-b confidence=high\nCaf\xc3\xa9 Only Entry\n' > "${SB}/accent.txt"
+CASE_LIST="${SB}/accent.txt"; arm "[n-accent] an accented letter spelled as a letter and an accent" warn "$HIGH" "$(named "${A4}/"$'Cafe\xcc\x81-Only-Entry.md')"
+CASE_LIST="${SB}/accent.txt"; arm "[n-accent-outside] the same outside the workspace" warn "$OUTSIDE" "$(named "${OUT}/"$'Cafe\xcc\x81-Only-Entry.md')"
+arm "[n-allow] a name the allowlist exempts" enforce 0 "$(named "${A4}/OrgB-Only-Entry-verified-false-positive.md")"
+arm "[n-allow-folder] an exempt folder does not exempt the file in it" warn "$HIGH" "$(named "${A4}/verified false positive/OrgB-Only-Entry.md")"
+WORLD=w1; arm "[n-one-org] one organization" enforce 0 "$(named "${SB}/w1/projects/proj-a/OrgB-Only-Entry.md")"
+uncounted "[n-one-org]" w1 "" "$(named "${SB}/w1/projects/proj-a/OrgB-Only-Entry.md")"
+# A row that another rule leaves takes a digest of the path, unless the path holds an entry or
+# nothing can say that it does not.
+arm "[n-plain-row] a page nobody owns, with an ordinary path" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
+digested "[n-plain-row-digest] has the digest of its path" "$(sha16 "${OPS4}/_pmo/meetings/weekly.md")"
+arm "[n-held-row] a file nobody owns that has the name already" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/proj-u/OrgB-Second-Entry.md" "First line." "Another line.")"
+digested "[n-held-row-digest] has none" "-"
+arm "[n-neutral-row] a new file with a name from the neutral block" warn "0 006 unassigned project-create" "$(named "${OPS4}/proj-u/Neutral-Only-Entry.md")"
+digested "[n-neutral-row-digest] has none" "-"
+CASE_LIST="${SB}/absent.txt"; arm "[n-no-list-row] a new file with an entry's name and no list" warn "0 007 unplaceable list-absent" "$(named "${A4}/OrgB-Only-Entry.md")"
+digested "[n-no-list-row-digest] has none" "-"
+HOOKS=no-module; arm "[n-no-core-row] a scan core that is missing" warn "0 007 unplaceable scan-core-unavailable" "$(named "${A4}/OrgB-Only-Entry.md")"
+if [ "$("$JQ" -r .evidence_digest "${SB}/no-module/.claude/hooks/org-write-guard-warn-log.jsonl")" = - ]; then ok "[n-no-core-row-digest] has none"; else bad "[n-no-core-row-digest] has none" "it has one"; fi
+if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" "$SB" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("scan", sys.argv[1])
+scan = importlib.util.module_from_spec(spec); spec.loader.exec_module(scan)
+needles = [("high", "OrgB Only Entry"), ("fuzzy", "orgb-only"), ("high", "OrgB  Only.Entry")]
+got = scan.match_name("a/b OrgB_Only-Entry.md/none/orgb.only", needles)
+want = [(1, "high", "OrgB  Only.Entry"), (1, "high", "OrgB Only Entry"), (1, "fuzzy", "orgb-only"), (3, "fuzzy", "orgb-only")]
+# A workspace that is not there yet, under a folder named after an entry: only what lies below it.
+gone = sys.argv[2] + "/OrgB-Only-Entry/ws"
+made = [scan.created_names(gone + path, root=gone + "/projects", workspace_root=gone)
+        for path in ("/projects/new/file.md", "/other/file.md", "/projects")]
+sys.exit(sorted(got) != sorted(want) or [h.index for h in got] != [1, 1, 1, 3]
+         or made != ["new/file.md", "other/file.md", ""] or scan.match_name("", needles) != [])
+PY
+then ok "[int1-name] a path gives one row for each entry in each of its names, and none for the part above the workspace"; else bad "[int1-name] a path gives one row for each entry in each of its names, and none for the part above the workspace" "it does not"; fi
+
+NAMES_TO="$(wc -c < "$ALL_OUTPUT")"
 echo "===== AC-3a: records nobody owns ====="
 arm "[3a] an existing page with no owner, warn" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
 arm "[3a-enforce] the same, enforce" enforce "2 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
@@ -339,6 +455,7 @@ arm "[3c-quoted] the same value without its quotes" enforce 0 "$(p_edit "${OPS4}
 arm "[3c-empty] an empty key on a record nobody owns is not a key" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "title: Weekly" $'title: Weekly\nowner_org_id:')"
 arm "[3c-platform] a platform file that names a key" enforce 0 "$(p_write "${SB}/w4/pmo-platform/core/fixture.md" "$(person_text new org-a)")"
 WORLD=w0; arm "[3c-zero-org] a key where no organization exists" enforce 0 "$(p_write "${SB}/w0/projects/_pmo/people/new.md" "$(person_text new org-a)")"
+WORLD=w0; CASE_LIST="$LIST"; arm "[3c-zero-doubt] a key where no record exists and the list names organizations" warn "2 001 key-edit add" "$(p_write "${SB}/w0/projects/_pmo/people/new.md" "$(person_text new org-a)")"
 
 echo "===== Organization records ====="
 RECORD="${OPS4}/_config/org-a.md"
@@ -359,13 +476,27 @@ RAW='{"tool_name":"Write","cwd":"@","tool_input":{"file_path":"@/linked-folder/o
 RAW="${RAW//@/${SB}/wnone}"
 CASE_RAW=1; WORLD=wnone; arm "[9-create-zero-escaped] the first record, its words spelled with JSON escapes" warn "2 009 org-record create" "$RAW"
 WORLD=wnone; arm "[9-create-zero-spelling] the first record, by the other spelling alone" warn "2 009 org-record create" "$(p_write "${SB}/wnone/linked-folder/org-a.md" $'---\nentity_type: organisation\n---\n')"
-for page in wdot:.org-a.md wcase:org-a.MD; do
+for page in wdot:.org-a.md wcase:org-a.MD wfolder:Old_Records/org-a.md; do
   W="${page%%:*}"; REC="${page##*:}"
   mk_world "$W" ""; put "${SB}/${W}/projects/_config/${REC}" "$(org_text org-a active)"
   ln -s "${SB}/${W}/projects/_config/${REC}" "${SB}/${W}/linked-page.md"; ln -s "${SB}/${W}/projects/_config" "${SB}/${W}/linked-folder"
   WORLD="$W"; arm "[9-uncounted-${W}] a record the count does not read, by an Edit through a link to it" warn "2 009 org-record change" "$(p_edit "${SB}/${W}/linked-page.md" "lifecycle_state: active" "lifecycle_state: closed")"
   WORLD="$W"; arm "[9-uncounted-${W}-folder] the same through a link to its folder" warn "2 009 org-record change" "$(p_edit "${SB}/${W}/linked-folder/${REC}" "lifecycle_state: active" "lifecycle_state: closed")"
 done
+# A damaged record is still a record, and its repair is the operator's.
+org_late() { printf '\n'; org_text "$1" active; }
+org_untyped() { org_text "$1" active | grep -v '^entity_type:'; }
+for form in late untyped; do
+  mk_world "w9-${form}" "org-a:active"; put "${SB}/w9-${form}/projects/_config/org-b.md" "$("org_${form}" org-b)"
+  WORLD="w9-${form}"; arm "[9-damaged-${form}] a field of a damaged record" warn "2 009 org-record change" "$(p_edit "${SB}/w9-${form}/projects/_config/org-b.md" "lifecycle_state: active" "lifecycle_state: closed")"
+done
+# With no other record it is the only sign of an organization, and the Edit does not say the word.
+mk_world w9-only ""; put "${SB}/w9-only/projects/_config/org-b.md" "$(org_untyped org-b)"
+WORLD=w9-only; arm "[9-damaged-only] the same where it is the only record" warn "2 009 org-record change" "$(p_edit "${SB}/w9-only/projects/_config/org-b.md" "lifecycle_state: active" "lifecycle_state: closed")"
+says "[9-remedy] the refusal says whose edit the repair is" "Repairing a damaged Organization record is the operator's edit, by hand."
+arm "[9-blank-line] a blank line put above a good record" warn "2 009 org-record change" "$(p_edit "$RECORD" $'---\nentity_type: Organization' $'\n---\nentity_type: Organization')"
+WORLD=w9-late; arm "[9-more-blank] another blank line above a damaged one" warn "2 009 org-record change" "$(p_edit "${SB}/w9-late/projects/_config/org-b.md" $'---\nentity_type: Organization' $'\n---\nentity_type: Organization')"
+WORLD=w9-late; arm "[9-damaged-body] the text below a damaged record's frontmatter" warn "0 007 unplaceable error" "$(p_edit "${SB}/w9-late/projects/_config/org-b.md" "About this organization." "About it.")"
 WORLD=w1; arm "[9-one-org] the only record" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/org-a.md" "lifecycle_state: active" "lifecycle_state: closed")"
 WORLD=w1; arm "[9-one-org-retype] a Portfolio made an Organization by its type alone" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/port-a.md" "Portfolio" "Organization")"
 arm "[9-body] the text below the frontmatter" enforce 0 "$(p_edit "$RECORD" "About this organization." "About it.")"
@@ -422,6 +553,10 @@ arm "[11-root-anc] the workspace as root" warn "$ACT" "$(p_bash "$MH --root ${SB
 arm "[11-root-desc] a project as root" warn "$ACT" "$(p_bash "$MH --root ${OPS4}/proj-b $KEY --apply")"
 arm "[11-root-dots] the live folder by way of another" warn "$ACT" "$(p_bash "$MH --root ${SCR}/../w4/projects $KEY --apply")"
 arm "[11-root-link] a link to the live folder" warn "$ACT" "$(p_bash "$MH --root ${SB}/link-to-live $KEY --apply")"
+mkdir -p "${SB}/home"; ln -s "$OPS4" "${SB}/home/live"
+arm "[11-root-tilde] the live folder by way of the home folder" warn "$ACT" "$(p_bash "$MH --root ~/live $KEY --apply")"
+arm "[11-root-tilde] another user's home folder" warn "$UNK" "$(p_bash "$MH --root ~other/live $KEY --apply")"
+arm "[11-root-tilde] a scratch root in the home folder" enforce 0 "$(p_bash "$MH --root ~/scratch-root $KEY --apply")"
 arm "[11-root-second] the second of two roots" warn "$ACT" "$(p_bash "$MH --root $SCR --apply; $MH --root $OPS4 --apply")"
 SPACED="${SB}/spaced ws"; mkdir -p "${SPACED}/projects"
 i=0
@@ -531,7 +666,8 @@ HOOKS=no-module;   arm "[7-module-missing-key] a key edit, warn" warn "0 007 $CO
 HOOKS=no-module;   arm "[7-module-missing-key] a key edit, enforce" enforce "2 007 $CORE" "$K"
 HOOKS=no-module; WORLD=w1; arm "[7-module-missing-key] a key edit at one organization" enforce "2 007 $CORE" "$(p_edit "$P1" "owner_org_id: org-a" "owner_org_id: org-b")"
 HOOKS=no-lib;      arm "[7-lib-missing] the shell half missing" enforce "2 007 $CORE" "$N"
-HOOKS=no-lib; WORLD=w0; arm "[7-lib-missing-zero] the same where no organization data exists" enforce 0 "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
+HOOKS=no-lib; WORLD=w0; CASE_LIST="${SB}/absent.txt"; arm "[7-lib-missing-zero] the same where no organization data exists" enforce 0 "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
+HOOKS=no-lib; WORLD=w0; arm "[7-lib-missing-list] the same where only the list shows an organization" enforce "2 007 $CORE" "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
 HOOKS=no-resolver; arm "[7-resolver-missing] warn" warn "0 007 unplaceable resolver-unavailable" "$N"
 HOOKS=no-resolver; arm "[7-resolver-missing] enforce" enforce "2 007 unplaceable resolver-unavailable" "$N"
 HOOKS=new-code;    arm "[7-verdict-table] a resolver with an answer the scan core does not know" enforce "2 007 $CORE" "$N"
@@ -551,11 +687,89 @@ HOOKS=no-cache; arm "[7-cache-unwritable] a compiled-file folder that cannot be 
 arm "[7-polluted] a project whose portfolio key cannot be read, no entry" warn "0 007 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "Another line.")"
 mk_world wd "org-a:active"; put "${SB}/wd/projects/_config/org-bad.md" $'---\nentity_type: "Organization" # note\n---\n'
 WORLD=wd; arm "[7-error] Organization records that cannot be read" warn "0 007 unplaceable error" "$(p_edit "${SB}/wd/projects/proj-a/notes.md" "Second line." "A new line.")"
-mk_world wm "org-a:active"; put "${SB}/wm/projects/_config/page.md" $'An example line: entity_type: Organization\n'
-WORLD=wm; arm "[7-count] the two counts of organizations disagree" warn "0 007 unplaceable count-disagreement" "$(p_edit "${SB}/wm/projects/proj-a/notes.md" "Second line." "A new line.")"
+# ordinary WORLD — an ordinary write to a project's page there.
+ordinary() { p_edit "${SB}/$1/projects/proj-a/notes.md" "Second line." "A new line."; }
+COUNT="0 007 unplaceable count-disagreement"
+
+# One good record beside a damaged one: the number of organizations is unknown.
+org_empty() { :; }
+org_utf16() { org_text "$1" active | "$PY" -c 'import sys; sys.stdout.buffer.write(sys.stdin.read().encode("utf-16"))'; }
+for form in late untyped empty utf16 dead locked; do
+  W="wd-${form}"; mk_world "$W" "org-a:active"; F="${SB}/${W}/projects/_config/org-b.md"
+  case "$form" in
+    dead) ln -s "${SB}/nowhere" "$F" ;;
+    locked) org_text org-b active > "$F"; chmod 000 "$F"; if [ -r "$F" ]; then continue; fi ;;   # root reads any file
+    *) "org_${form}" org-b > "$F" ;;
+  esac
+  WORLD="$W"; arm "[7-damaged-${form}] one record beside a damaged one" warn "0 007 unplaceable error" "$(ordinary "$W")"
+done
+WORLD=wd-empty; arm "[7-damaged-enforce] the same at enforce" enforce "2 007 unplaceable error" "$(ordinary wd-empty)"
+WORLD=wd-empty; arm "[7-damaged-hit] an entry of an organization, the record beside the good one empty" warn "0 005 unplaceable error" "$(p_edit "${SB}/wd-empty/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
+
+# Ordinary pages beside one record are not records, whatever they are called or quote.
+mk_world wn "org-a:active"
+put "${SB}/wn/projects/_config/weekly-notes.md" $'Agenda.\n\n- One\n'
+put "${SB}/wn/projects/_config/shape-of-a-record.md" $'# Example\n\n---\nentity_type: Organization\norganization_id: org-z\n---\n'
+put "${SB}/wn/projects/_config/legacy/meeting-log.md" $'\n\nAn example line: entity_type: Organization\n'
+put "${SB}/wn/projects/_config/legacy/stray.md" $'One stray \xff byte.\n'
+put "${SB}/wn/projects/_config/CORRECTIONS.md" ""
+put "${SB}/wn/projects/_config/releases/org-b.md" ""
+WORLD=wn; arm "[7-plain-notes] one record beside ordinary pages" enforce 0 "$(ordinary wn)"
+uncounted "[7-plain-notes]" wn "" "$(ordinary wn)"
+
+# The list as the second sign: a record can be missing outright.
+mk_world wz ""
+for W in w1 wz; do
+  WORLD="$W"; CASE_LIST="$LIST"; arm "[7-count-${W}] a list that names more organizations than there are records" warn "$COUNT" "$(ordinary "$W")"
+done
+WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-enforce] the same at enforce" enforce "2 007 unplaceable count-disagreement" "$(ordinary w1)"
+WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-hit] an entry, the number of organizations in doubt" warn "0 005 unplaceable count-disagreement" "$(p_edit "${SB}/w1/projects/proj-a/notes.md" "Second line." "The Held By Both.")"
+WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-outside] an ordinary write outside the workspace, the number in doubt" enforce 0 "$(p_edit "${OUT}/file.md" "First line." "A new line.")"
+WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-outside-hit] an outside write with an entry, the number in doubt" warn "0 005 unplaceable count-disagreement" "$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
+
+# A renamed organization: two records and two tags, one organization.
+mk_world wren "org-old:archived"
+put "${SB}/wren/projects/_config/org-a.md" "$(org_text org-a active | sed 's/^lifecycle_state:/supersedes: org-old\n&/')"
+printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n# protection: organization=org-old confidence=high\nOrgA Old Entry\n' > "${SB}/renamed.txt"
+WORLD=wren; arm "[7-renamed] two records of one organization" enforce 0 "$(ordinary wren)"
+WORLD=wren; CASE_LIST="${SB}/renamed.txt"; arm "[7-renamed-tags] and a list that names both" enforce 0 "$(p_edit "${SB}/wren/projects/proj-a/notes.md" "Second line." "The OrgA Old Entry.")"
+WORLD=wren; CASE_LIST="$LIST"; arm "[7-renamed-more] and a list that names others" warn "$COUNT" "$(ordinary wren)"
+WORLD=wren; arm "[7-renamed-key] an owner key there" warn "2 001 key-edit change" "$(p_edit "${SB}/wren/projects/_pmo/people/pat.md" "owner_org_id: org-a" "owner_org_id: org-old")"
+
+# A record folder that leads nowhere holds an unknown number of records.
+mk_world wlink ""; ln -s "${SB}/nowhere" "${SB}/wlink/projects/_config"
+WORLD=wlink; arm "[7-config-link] _config is a dead link" warn "0 007 unplaceable error" "$(ordinary wlink)"
+
+# A list that cannot be used says nothing about a text, wherever the text goes.
 CASE_LIST="${SB}/absent.txt"; arm "[int1-absent] no list" warn "0 007 unplaceable list-absent" "$N"
 CASE_LIST="${SB}/untagged.txt"; arm "[int1-untagged] an untagged list" warn "0 007 unplaceable list-untagged" "$N"
 CASE_LIST="$OUT"; arm "[int1-unreadable] a list that cannot be read" warn "0 007 unplaceable list-unreadable" "$N"
+CASE_LIST="${SB}/malformed.txt"; arm "[int1-malformed] a list with a header that fails the grammar" warn "0 007 unplaceable list-malformed" "$N"
+CASE_LIST="${SB}/malformed-near.txt"; arm "[int1-malformed-near] a list with a line meant as a header" warn "0 007 unplaceable list-malformed" "$N"
+PLATFORM="$(p_edit "${SB}/w4/pmo-platform/core/page.md" "First line." "Another line.")"
+ELSE="$(p_edit "${OUT}/file.md" "First line." "Another line.")"
+for pair in absent.txt:list-absent untagged.txt:list-untagged outside:list-unreadable malformed.txt:list-malformed malformed-near.txt:list-malformed; do
+  L="${SB}/${pair%%:*}"; WANT="0 007 unplaceable ${pair##*:}"
+  CASE_LIST="$L"; arm "[7-list-ws] ${pair}, a platform file" warn "$WANT" "$PLATFORM"
+  CASE_LIST="$L"; arm "[7-list-out] ${pair}, a file outside the workspace" warn "$WANT" "$ELSE"
+done
+CASE_LIST="${SB}/absent.txt"; arm "[7-list-out-enforce] no list, a file outside the workspace, enforce" enforce "2 007 unplaceable list-absent" "$ELSE"
+CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-hit] an entry of a well-formed block of a malformed list" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
+WORLD=w1; CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-one] a malformed list at one organization" enforce 0 "$(ordinary w1)"
+
+# A row that cannot be written is said in the message, which names no path.
+for pair in warn:0 enforce:2; do
+  H="${SB}/no-log/.claude/hooks"; rc=0; printf '%s' "${pair%%:*}" > "${H}/.org-write-guard-mode"
+  printf '%s' "$N" | "$JQ" -c --arg d "${SB}/w4" '. + {cwd:$d}' | env -u CLAUDE_HOOK_BYPASS HOME="${SB}/home" CLAUDE_WORKSPACE_ROOT="${SB}/w4" \
+    PMO_SCOPE_GUARD_ROOT="${SB}/w4" PMO_PLATFORM_CONFIG_ROOT="${SB}/home/config" PMO_LOCALIZED_NEEDLES="${SB}/absent.txt" \
+    /bin/bash "${H}/${HOOK_FILE}" > "${SB}/out" 2> "${SB}/err" || rc=$?
+  cat "${SB}/out" "${SB}/err" >> "$ALL_OUTPUT"
+  if [ "$rc" = "${pair##*:}" ]; then ok "[7-no-log] a log that cannot be written, ${pair%%:*}"; else bad "[7-no-log] a log that cannot be written, ${pair%%:*}" "exit $rc"; fi
+  says "[7-no-log-said] the message says so, ${pair%%:*}" "the log row could not be written"
+done
+arm "[7-logged] control: a row that was written" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
+if grep -qF "could not be written" "${SB}/err"; then bad "[7-logged-said] and the message does not say otherwise" "it does"; else ok "[7-logged-said] and the message does not say otherwise"; fi
+
 if printf 'not json' | env HOME="${SB}/home" /bin/bash "${SB}/full/.claude/hooks/${HOOK_FILE}" 2>/dev/null; then rc=0; else rc=$?; fi
 if [ "$rc" = 2 ]; then ok "[7-input] a payload that is not JSON is refused"; else bad "[7-input] a payload that is not JSON is refused" "exit $rc"; fi
 
@@ -612,12 +826,34 @@ PY
 echo "===== What the hook says ====="
 LEAKS=""
 for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" "Neutral Only" nickname "Held By Both" \
-              "OrgA  Only" "OrgB  Only" "Entry and more" "Entry Holdings" $'nic\xe2\x84\xaaname' $'\xce\x9f\xce\x94\xce\x9f\xce\xa3' $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82' \
+              "OrgA  Only" "OrgB  Only" OrgB- OrgB_ OrgB. orgb- OrgA- OrgBOnly Held- Neutral- $'Caf\xc3' $'Cafe\xcc' "Entry and more" "Entry Holdings" $'nic\xe2\x84\xaaname' $'\xce\x9f\xce\x94\xce\x9f\xce\xa3' $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82' \
               port-a port-b proj- "$SB" "--set-key org" "--plan"; do
   if grep -qF -e "$secret" "$ALL_OUTPUT"; then LEAKS="${LEAKS} [${secret}]"; fi
 done
 if [ -s "$ALL_OUTPUT" ] && [ -z "$LEAKS" ]; then ok "[int1-silent] no message or row names an organization, an entry, a path or a command"
 else bad "[int1-silent] no message or row names an organization, an entry, a path or a command" "found:${LEAKS}"; fi
+
+if "$PY" - "$NAMED" "$ALL_OUTPUT" "$SB" "$NAMES_FROM" "$NAMES_TO" <<'PY'
+import hashlib, re, sys
+paths = [p for p in open(sys.argv[1], encoding="utf-8").read().split("\n") if p]
+raw = open(sys.argv[2], "rb").read()
+said = raw.decode("utf-8", "replace")
+# A digest is looked for in the names section's own rows: elsewhere the text of a line can be
+# just what a file here is called, and a text's digest is as it should be.
+rows = raw[int(sys.argv[4]):int(sys.argv[5])].decode("utf-8", "replace")
+spelled = set()
+for path in paths:
+    names = path[len(sys.argv[3]) + 1:].split("/")
+    for part in {path, *names, *("/".join(names[i:]) for i in range(len(names)))}:
+        spelled |= {part, part.rsplit(".", 1)[0], re.sub(r"[-_.\s]+", " ", part).strip()}
+digests = {hashlib.sha256(t.encode()).hexdigest()[:16] for t in spelled}
+# "Entry" alone is a word every message has; an entry's name here has two words or more.
+held = [t for t in spelled if re.search("entry|nickname|held", t, re.I) and re.search(r"\w[-_.\s]+\w", t)
+        and t.lower() in said.lower()]
+sys.exit(len(paths) < 30 or bool(held) or "evidence_digest" not in rows
+         or any(d in rows for d in digests))
+PY
+then ok "[n-silent] no message or row holds a name an entry is in, or a digest of its path"; else bad "[n-silent] no message or row holds a name an entry is in, or a digest of its path" "one does"; fi
 
 echo ""
 echo "Total: $((PASS+FAIL))  PASS: ${PASS}  FAIL: ${FAIL}"

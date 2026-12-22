@@ -20,8 +20,9 @@
 #   -004 dial    a fuzzy entry of another organization, at a placed record              2
 #   -005 dial    any organization's entry, at a destination no organization owns        2
 #   -006 dial    no entry; an existing record, or a new one in a project, has no owner  2
-#   -007 dial    no entry, but the record's owner cannot be read, or the scan could     2
-#                not run (1 when the scan core is missing)
+#   -007 dial    no entry, but the record's owner cannot be read, the number of         2
+#                organizations is in doubt, the protection list cannot be used, or the
+#                scan could not run (1 when the scan core is missing)
 #   -008 always  a new shared record or shared page with no owner                       2
 #   -009 always  the frontmatter of an Organization record changes, or one is created   0
 #   -010 always  a project's portfolio_id changes so that its organization changes      2
@@ -36,6 +37,15 @@
 # and last words may be part of a longer word. A name split by markup, a hyphen or an
 # abbreviation is another spelling, and needs its own entry.
 #
+# NAMES COUNT TOO. The name of a file the write creates, and of each folder that does not exist
+# yet, is read by the same rule, and there a hyphen, an underscore or a dot is a space as well. A
+# name that exists already is not this write's, so an entry in it stops nothing below it.
+#
+# HOW MANY ORGANIZATIONS. Two signs are read before any Python starts: the files that are an
+# Organization record or a damaged one, by the test the platform's record readers use, and the
+# organizations the protection list names. Two or more by either sign and the write is evaluated.
+# When the signs and the resolver disagree the number is in doubt, which is -007, never "one".
+#
 # SCOPE. A file write is evaluated when the session's working directory OR the destination is
 # inside the governed workspace, so a session rooted elsewhere cannot write into a record
 # unseen. A command is evaluated wherever the session is rooted; -011's own test of the
@@ -44,13 +54,16 @@
 # COST. The shell half runs on every matched call, whatever the number of organizations. Below two
 # organizations an ordinary write starts no Python, and with none it leaves before its destination
 # is worked out. Every evaluated write starts exactly one process of the scan core. A write
-# outside the workspace starts one only when a text match says an entry may be there.
+# outside the workspace starts one only when a text match says an entry may be there, or when the
+# list the match needs cannot be used.
 #
 # FAILURE. A scan core that is missing, fails or answers badly is -007, on the dial: a row at
-# warn, a refusal at enforce, never a silent allow. -011 and -012 need no part of the scan core.
+# warn, a refusal at enforce, never a silent allow. A row that cannot be written is said in the
+# message, which is printed either way. -011 and -012 need no part of the scan core.
 #
 # NOTHING THIS HOOK WRITES names an organization, an entry's value, a path or a command. A row
-# carries the rule, a reason and a cause from a fixed vocabulary, and a digest.
+# carries the rule, a reason and a cause from a fixed vocabulary, and a digest. The digest is `-`
+# for a hit in a name, and wherever the path it would be taken from holds an entry.
 #
 # RESIDUALS. What this guard does not see, and what shows it happening:
 #   1  Shell writes. Monitor: the at-rest sweep reads every file under the projects root and each
@@ -247,18 +260,24 @@ digest() {
   "$PRINTF" '%s' "${d:0:16}"
 }
 
+# log_row FILE RULE REASON CAUSE DIGEST — append one row. Fails when it could not be written.
 log_row() {
   local file="$1" ts; ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
   # shellcheck disable=SC2016
   "$JQ" -c -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "$2" --arg tool "$TOOL_NAME" \
     --arg reason "$3" --arg cause "$4" --arg evidence_digest "$5" \
     '{ts:$ts, hook:$hook, rule:$rule, tool:$tool, reason:$reason, cause:$cause, evidence_digest:$evidence_digest}' \
-    >> "$file" 2>/dev/null || true
+    2>/dev/null >> "$file"
 }
 
-# rule_text RULE CAUSE — sets WHAT (what was refused) and REMEDY (what to do instead).
+# rule_text RULE CAUSE DIGEST — sets WHAT (what was refused) and REMEDY (what to do instead). The
+# scan core gives a hit in a file or folder name no digest, and only such a hit.
 rule_text() {
   local fp="add a verified false positive to .claude/scope-segregation-allowlist.txt"
+  local where="the text this write introduces" out="take that organization's content out"
+  if [ "$3" = - ]; then
+    where="the name of a file or folder this write creates"; out="choose a name without it"
+  fi
   case "$1" in
     001)
       WHAT="this write touches a record's owner_org_id (${2}), the key that says which organization owns the record. Only the migration harness writes it"
@@ -267,11 +286,11 @@ rule_text() {
       WHAT="the destination belongs to an organization that is ${2}. Its records are read-only"
       REMEDY="write to a record of an active organization. If this organization should take writes again, that is the operator's change to its Organization record" ;;
     003|004)
-      WHAT="the text this write introduces carries a protected entry of another organization, and this record belongs to a different one"
-      REMEDY="take the other organization's content out, write it to a record that organization owns, or ${fp}" ;;
+      WHAT="${where} carries a protected entry of another organization, and this record belongs to a different one"
+      REMEDY="${out}, write it to a record that organization owns, or ${fp}" ;;
     005)
-      WHAT="the text this write introduces carries a protected entry of an organization, and no organization can be shown to own the destination (${2})"
-      REMEDY="write it to a record that organization owns, take the content out, or ${fp}" ;;
+      WHAT="${where} carries a protected entry of an organization, and no organization can be shown to own the destination (${2})"
+      REMEDY="write it to a record that organization owns, ${out}, or ${fp}" ;;
     006)
       WHAT="this record has no owning organization while two or more organizations exist (${2})"
       REMEDY="hand the operator the keying step for the record or its portfolio (docs/organizations.md § Changing live data safely)" ;;
@@ -283,7 +302,7 @@ rule_text() {
       REMEDY="draft the record and hand the operator the create-and-key steps" ;;
     009)
       WHAT="this write changes the frontmatter of an Organization record (${2}). An Organization record is written only by the add-organization tool and the migration harness (ADR-245 item 1)"
-      REMEDY="hand the operator the change. The text below the frontmatter is open to edits" ;;
+      REMEDY="hand the operator the change. Repairing a damaged Organization record is the operator's edit, by hand. The text below the frontmatter is open to edits" ;;
     010)
       WHAT="this write moves a project to another organization by changing its portfolio_id. That move is two acts, never a field edit (ADR-245 item 6)"
       REMEDY="a portfolio change within one organization is allowed; hand the operator the move" ;;
@@ -296,23 +315,25 @@ rule_text() {
   esac
 }
 
+readonly UNLOGGED=$'This is the only record of it: the log row could not be written.\n'
+
 # decide TIER RULE REASON CAUSE DIGEST — act on a rule that fired. Never returns. An "always"
 # rule refuses at warn as at enforce; a "dial" rule records a row and lets the call through at
 # warn. Mode off has already left.
 decide() {
-  local id="BLOCK-ORG-WRITE-$2" posture=""
+  local id="BLOCK-ORG-WRITE-$2" posture="" unlogged=""
   WHAT="this write was refused"; REMEDY="see docs/organizations.md § Protection"
-  rule_text "$2" "$4"
+  rule_text "$2" "$4" "$5"
   if [ "$1" = dial ] && [ "$LIB_GUARD_MODE" = warn ]; then
-    log_row "$WARN_LOG" "$id" "$3" "$4" "$5"
-    "$PRINTF" '[CLAUDE-HOOK:%s:%s] WARN (would-block, .org-write-guard-mode=warn): %s.\nInstead: %s.\n' \
-      "$HOOK_NAME" "$id" "$WHAT" "$REMEDY" >&2
+    if ! log_row "$WARN_LOG" "$id" "$3" "$4" "$5"; then unlogged="$UNLOGGED"; fi
+    "$PRINTF" '[CLAUDE-HOOK:%s:%s] WARN (would-block, .org-write-guard-mode=warn): %s.\nInstead: %s.\n%s' \
+      "$HOOK_NAME" "$id" "$WHAT" "$REMEDY" "$unlogged" >&2
     exit 0
   fi
   if [ "$1" != dial ]; then posture=" (always-enforce)"; fi
-  log_row "$BLOCK_LOG" "$id" "$3" "$4" "$5"
-  "$PRINTF" '[CLAUDE-HOOK:%s:%s] BLOCKED%s: %s.\nInstead: %s.\n' \
-    "$HOOK_NAME" "$id" "$posture" "$WHAT" "$REMEDY" >&2
+  if ! log_row "$BLOCK_LOG" "$id" "$3" "$4" "$5"; then unlogged="$UNLOGGED"; fi
+  "$PRINTF" '[CLAUDE-HOOK:%s:%s] BLOCKED%s: %s.\nInstead: %s.\n%s' \
+    "$HOOK_NAME" "$id" "$posture" "$WHAT" "$REMEDY" "$unlogged" >&2
   exit 2
 }
 
@@ -574,21 +595,31 @@ fi
 # FILE WRITES
 # ==========================================================================
 
-# survey — one read of what every step below needs: TOOL_INPUT, the call's input as parsed text,
-# and CANDIDATES, the number of files that may be Organization records, "unknown", or "" when the
-# library that counts them is missing. No _config folder is no record, and needs no library.
+# survey — one read of what every step below needs: TOOL_INPUT, the call's input as parsed text;
+# NEEDLES, the protection list's path; and what lib/org-scan.sh reads from the two signs of how
+# many organizations there are. CANDIDATES is its count of record files, "unknown", or "" when
+# that library is missing. With no _config and no list that holds a block header, nothing shows an
+# organization, and the library is not needed.
 survey() {
   TOOL_INPUT="$(printf '%s' "$INPUT" | "$JQ" -c '.tool_input')"
-  CANDIDATES=0
-  if [ ! -e "${OPS}/_config" ]; then return 0; fi
-  CANDIDATES=""
+  CANDIDATES=0; NEEDLES=""; OS_NAMED=0; OS_LIST=absent; OS_PAGES=0
+  if command -v pmo_localized_needles >/dev/null 2>&1; then NEEDLES="$(pmo_localized_needles 2>/dev/null || true)"; fi
+  if [ ! -e "${OPS}/_config" ] && [ ! -L "${OPS}/_config" ] &&
+     ! { [ -f "$NEEDLES" ] && "$GREP" -q '^# protection:' "$NEEDLES" 2>/dev/null; }; then return 0; fi
   if [ -r "$ORG_SCAN_LIB" ] && "${BASH:-/bin/bash}" -n "$ORG_SCAN_LIB" 2>/dev/null; then
     # shellcheck source=lib/org-scan.sh disable=SC1090,SC1091
     . "$ORG_SCAN_LIB" 2>/dev/null || true
   fi
-  if command -v org_candidates >/dev/null 2>&1 && command -v org_scan_invoke >/dev/null 2>&1; then
-    CANDIDATES="$(org_candidates "$OPS")"
+  if command -v org_survey >/dev/null 2>&1 && command -v org_scan_invoke >/dev/null 2>&1; then
+    org_survey "$OPS" "$NEEDLES"
+    CANDIDATES="$OS_COUNT"
+  else CANDIDATES=""
   fi
+}
+
+# at_most_one — neither sign says two organizations or more.
+at_most_one() {
+  case "$CANDIDATES" in 0|1) [ "$OS_NAMED" -lt 2 ] ;; *) return 1 ;; esac
 }
 
 # holds TEXT WORD… — TEXT holds one of the words, in any case. The callers pass the call's input
@@ -603,16 +634,14 @@ holds() {
 }
 
 # uncounted_page — _config holds a page in a record's place that the count does not read: a
-# dot-name, or another case of .md. Rule -009 judges such a page, so the count says nothing of it.
+# dot-name, another case of .md, or a folder no record is read from. Rule -009 judges such a
+# page, so the count says nothing of it.
 uncounted_page() {
-  local cfg="${OPS}/_config" counted
-  shopt -s nullglob
-  set -- "$cfg"/*.md "$cfg"/*/*.md
-  counted=$#
-  shopt -s dotglob nocaseglob
+  local cfg="${OPS}/_config"
+  shopt -s nullglob dotglob nocaseglob
   set -- "$cfg"/*.md "$cfg"/*/*.md
   shopt -u nullglob dotglob nocaseglob
-  [ "$#" != "$counted" ]
+  [ "$#" != "$OS_PAGES" ]
 }
 
 # --- THE SHORT WAY OUT. With no organization only -009 can fire, and only for a write that names
@@ -623,7 +652,7 @@ uncounted_page() {
 SURVEYED=no
 if [[ "${CWD}/" == "${WS}/"* ]]; then
   survey; SURVEYED=yes
-  if [ "$CANDIDATES" = 0 ] && ! holds "${CWD} ${TOOL_INPUT}" organization organisation _config &&
+  if [ "$CANDIDATES" = 0 ] && at_most_one && ! holds "${CWD} ${TOOL_INPUT}" organization organisation _config &&
      ! uncounted_page; then exit 0; fi
 fi
 
@@ -661,7 +690,7 @@ else CLASS=out; fi
 # unavailable — the scan core is missing or gave no answer.
 unavailable() {
   log_error "ORG-SCAN-UNAVAILABLE: lib/org-scan.sh or org-scan.py is missing or gave no answer"
-  decide dial 007 unplaceable scan-core-unavailable "$(digest "$DEST")"
+  decide dial 007 unplaceable scan-core-unavailable -     # no digest: the path may hold a name
 }
 
 # file_has PATTERN — the file at the destination holds a line matching PATTERN. A file that
@@ -685,12 +714,13 @@ needs_field_check() {
   fi
   if ! path_under "$DEST" "${OPS}/_config"; then return 1; fi
   if holds "$TOOL_INPUT" organization organisation; then return 0; fi
-  file_has 'entity_type:.*organi[sz]ation'
+  file_has 'entity_type:.*organi[sz]ation|^organization_id[[:space:]]*:'
 }
 
-# written_text — every string of the call's input and, for an Edit or a MultiEdit, the text it
-# leaves in the file, in which a name can be half old and half new. The file is read as it is and
-# with LF line ends, as the scan core reads it. Fails when either cannot be worked out.
+# written_text — every string of the call's input, the path included, and, for an Edit or a
+# MultiEdit, the text it leaves in the file, in which a name can be half old and half new. The file
+# is read as it is and with LF line ends, as the scan core reads it. Fails when either cannot be
+# worked out.
 written_text() {
   local file=/dev/null
   case "$TOOL_NAME" in Edit|MultiEdit) if [ -f "$DEST" ]; then file="$DEST"; fi ;; esac
@@ -705,14 +735,15 @@ written_text() {
 }
 
 # may_carry_entry — a fast text match for a write outside the workspace, where most writes have
-# nothing to do with an organization. It may say yes wrongly and never no wrongly. Entries and
+# nothing to do with an organization. It may say yes wrongly and never no wrongly: with no list
+# it can use, it says yes and the scan core reports the list. Entries and
 # text are compared with all but their ASCII letters and digits taken out, so no spacing, line
-# break or quote marker hides an entry. Any reading it cannot settle that way is a yes.
+# break or quote marker hides an entry, and no hyphen or dot in a name. Any reading it cannot
+# settle that way is a yes, a path with an accented letter included: it has two spellings.
 may_carry_entry() {
-  local list="" entries text rc="" k=$'\xe2\x84\xaa' i=$'\xc4\xb0'
-  if command -v pmo_localized_needles >/dev/null 2>&1; then list="$(pmo_localized_needles 2>/dev/null || true)"; fi
-  if [ -z "$list" ] || [ ! -f "$list" ]; then return 1; fi
-  entries="$("$GREP" -vE '^[[:space:]]*(#|$)' "$list" 2>/dev/null || true)"
+  local entries text rc="" k=$'\xe2\x84\xaa' i=$'\xc4\xb0'
+  if [ "$OS_LIST" != ok ] || [[ "$DEST" == *[^[:ascii:]]* ]]; then return 0; fi
+  entries="$("$GREP" -vE '^[[:space:]]*(#|$)' "$NEEDLES" 2>/dev/null || true)"
   if [ -z "$entries" ]; then return 1; fi
   text="$(written_text 2>/dev/null)" || return 0
   # The two letters outside ASCII whose lower case is inside it, then an entry with nothing left.
@@ -727,10 +758,10 @@ may_carry_entry() {
   [ "$rc" != 1 ]
 }
 
-case "$CANDIDATES" in
-  0|1) if ! needs_field_check; then exit 0; fi ;;
-  *) if [ "$CLASS" = out ] && ! may_carry_entry; then exit 0; fi ;;
-esac
+if at_most_one; then
+  if ! needs_field_check; then exit 0; fi
+elif [ "$CLASS" = out ] && ! may_carry_entry; then exit 0
+fi
 
 # --- ONE QUESTION TO THE SCAN CORE ---
 if ! command -v org_scan_invoke >/dev/null 2>&1; then
@@ -740,8 +771,6 @@ if ! command -v org_scan_invoke >/dev/null 2>&1; then
   fi
   if ! command -v org_scan_invoke >/dev/null 2>&1; then unavailable; fi
 fi
-NEEDLES=""
-if command -v pmo_localized_needles >/dev/null 2>&1; then NEEDLES="$(pmo_localized_needles 2>/dev/null || true)"; fi
 if ! org_scan_invoke "$TOOL_INPUT" write --root="$OPS" --workspace-root="$WS" --needles="$NEEDLES" \
      --allowlist="$ALLOWLIST" --tool "$TOOL_NAME" --destination="$DEST" --candidates "$CANDIDATES"; then
   unavailable

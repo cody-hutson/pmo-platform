@@ -19,8 +19,9 @@
 #                              empty or incomplete read → SEG-002. A tracker that is
 #                              unbound, or whose organization cannot be placed, gets the
 #                              every-organization scan (SEG-006), then SEG-007.
-#     scope:public           → CONTENT SCAN (reused PII substrate). A non-exempt
-#                              needle → BLOCK.
+#     scope:public           → CONTENT SCAN (reused PII substrate, a line at a time),
+#                              then the localized entries again by the one matching rule
+#                              every tracker shares. A non-exempt needle → BLOCK.
 #     unmapped + trackers configured → FAIL CLOSED (CD-1). The operator opted into
 #                              segregation; an unmapped filing target is unsafe by
 #                              default (do NOT silently allow toward public). With two
@@ -60,22 +61,25 @@
 #   private branch's organization scan reads the same text (#9289). The MCP surface reads its
 #   content fields, the comment field (commentBody) included.
 #
-# ORGANIZATIONS (#9289): the count comes from a fast path that needs no resolver (a grep of
-#   the operations root's _config/ for Organization records), then the resolver. Either cheap
-#   signal at two or more while the resolver reports one or none is a count disagreement, a
-#   not-evaluated case (SEG-007 count-disagreement). Organization ids are compared, never
-#   printed: no reason, warn-log row or block-log row names one.
-#   An entry matches by the rule in org-scan.py's header, the write guard's rule too (#9290),
-#   so a name split by spacing or by one line break is found. The scan core is handed the
-#   filing's sources with a blank line between them, so a name is not read across a title and
-#   a body.
+# ORGANIZATIONS (#9289): two signs of the count need no resolver: the files in the operations
+#   root's _config/ that are an Organization record or a damaged one, and the organizations the
+#   protection list names (lib/org-scan.sh, org_survey). Then the resolver. A sign that says
+#   more than the resolver does, or records it cannot read, is a count disagreement, a
+#   not-evaluated case (SEG-007 count-disagreement). A superseded organization and its
+#   successor are one. Organization ids are compared, never printed: no reason, warn-log row or
+#   block-log row names one.
+# ONE MATCHING RULE FOR EVERY TRACKER (#9290): an entry matches by the rule in org-scan.py's
+#   header, the write guard's rule too, so a name split by spacing or by one line break is
+#   found, at a private destination and at a public one. The scan core is handed the filing's
+#   sources with a blank line between them, so a name is not read across a title and a body.
+#   At a public destination every entry counts, whoever it is tagged for, at any number of
+#   organizations. The line scan runs first and blocks on its own. When the scan core cannot
+#   run, the line scan's answer stands and the missing pass is SEG-003, on the dial.
 #
-# NAMED LIMITS: a stale list that still names a superseded id beside its head counts both
-#   ids; the stale list is Check 84's finding. The MCP destination and content field unions
-#   are best-effort per server. A verb whose destination or body field is outside them is
-#   unplaceable or unread. The reader gives a `gh api --input` payload as one source, its
-#   body and then its title, so a name can still match from the end of that body to the start
-#   of that title, and the filing is refused.
+# NAMED LIMITS: the MCP destination and content field unions are best-effort per server. A verb
+#   whose destination or body field is outside them is unplaceable or unread. The reader gives
+#   a `gh api --input` payload as one source, its body and then its title, so a name can still
+#   match from the end of that body to the start of that title, and the filing is refused.
 #
 # NOT REACHED: a nested operand the reader cannot read (tagged nested-unread, never
 #   reported); nesting deeper than 3; gh run inside a script the command runs. gh project
@@ -199,9 +203,10 @@ readonly NEEDLE_LIB
 
 # The organization-scan core (#9290): lib/org-scan.sh, which reaches org-scan.py and, through
 # it, the path→organization resolver (#9288), co-deployed into lib/ with its Python siblings.
-# Sourced lazily, on the private and unmapped branches only, and only when Organization
-# records can exist. It needs two more files beside it, named here in the deployed form
-# because the install's library-closure check reads what a hook needs from such references:
+# Sourced lazily: on the private and unmapped branches only when Organization records can
+# exist, and on the public branch once the line scan has found nothing. It needs two more
+# files beside it, named here in the deployed form because the install's library-closure check
+# reads what a hook needs from such references:
 #   ${HOOK_DIR}/lib/org-scan.py
 #   ${HOOK_DIR}/lib/resolve-path-organization.py
 readonly ORG_SCAN_LIB="${HOOK_DIR}/lib/org-scan.sh"
@@ -607,7 +612,8 @@ load_needles() {
 }
 
 # ==========================================================================
-# THE ORGANIZATION SCANS (#9289) — used on the private and unmapped branches only
+# THE SCAN CORE'S SCANS — the organization scans (#9289), used on the private and unmapped
+# branches only, and the public branch's scan of the localized entries (#9290)
 # ==========================================================================
 # The list's grammar, the shared-value rule and the match live in the scan core (org-scan.py),
 # which this guard and the write guard share. This hook asks it one question per filing and
@@ -633,7 +639,7 @@ workspace_root() {
 # The line counts are the reader's own rows (HB_SOURCES); for MCP they are taken from the fields
 # the read joined, the last one counting as the rest. Counts that do not add up to CONTENT's
 # lines are not used, and the text stays joined: that reading can only match more. CONTENT is
-# left as it is, so the public branch's verdicts do not change.
+# left as it is for the public branch's line scan, which reads one line at a time.
 FILING_TEXT=""
 fields_apart() {
   local _fa_rows="$HB_SOURCES" _fa_out="" _fa_rc=""
@@ -658,6 +664,32 @@ fields_apart() {
   if [ "$_fa_rc" = 0 ]; then FILING_TEXT="$_fa_out"; fi
 }
 
+# load_org_scan — source the scan core's shell half. Fails when it is missing or does not parse.
+load_org_scan() {
+  if [ -f "$ORG_SCAN_LIB" ] && "${BASH:-/bin/bash}" -n "$ORG_SCAN_LIB" 2>/dev/null; then
+    # shellcheck source=/dev/null
+    . "$ORG_SCAN_LIB" 2>/dev/null || true
+  fi
+  command -v org_scan_invoke >/dev/null 2>&1
+}
+
+# public_scan — the localized entries by the matching rule every tracker shares, for a public
+# destination. Sets OS_RULE to SEG-004 on a hit, with ORG_EVIDENCE_DIGEST, and to SEG-003 when
+# the scan did not run. An install with no list has no entry to look for, so nothing is missing.
+public_scan() {
+  OS_RULE="-"
+  if [ ! -e "$NEEDLE_FILE" ] && [ ! -L "$NEEDLE_FILE" ]; then return 0; fi
+  if load_org_scan; then
+    fields_apart
+    if org_scan_invoke "$FILING_TEXT" public --needles="$NEEDLE_FILE" --allowlist="$ALLOWLIST"; then
+      if [ "$OS_DIGEST" != "-" ]; then ORG_EVIDENCE_DIGEST="$OS_DIGEST"; fi
+      return 0
+    fi
+  fi
+  log_error "ORG-SCAN-UNAVAILABLE: lib/org-scan.sh or org-scan.py is missing or gave no answer"
+  OS_RULE=SEG-003
+}
+
 # org_filing_scan BINDING — ask the scan core about this filing. Sets OS_VERDICT, OS_RULE and
 # OS_CAUSE, and ORG_EVIDENCE_DIGEST on a hit:
 #   allow            zero or one organization, the signals agreeing (OS_REASON none), or a bound
@@ -666,11 +698,12 @@ fields_apart() {
 #   dial   SEG-006   a fuzzy one there, or any entry at a destination that cannot be placed
 #   dial   SEG-007   no hit, and OS_CAUSE names why the destination cannot be placed:
 #                    binding-absent, binding-unresolvable, binding-neutral,
-#                    resolver-unavailable, list-untagged or count-disagreement
+#                    resolver-unavailable, list-untagged, list-malformed or
+#                    count-disagreement
 # A scan core that is missing or gave no answer is resolver-unavailable: nothing could place
 # the destination.
 org_filing_scan() {
-  local _of_ws _of_ops _of_cand
+  local _of_ws _of_ops
   OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; ORG_EVIDENCE_DIGEST=""
   _of_ws="$(workspace_root)"
   load_needles
@@ -679,17 +712,15 @@ org_filing_scan() {
   else
     _of_ops="${_of_ws}/projects"
   fi
-  [ -e "${_of_ops}/_config" ] || return 0
-  if [ -f "$ORG_SCAN_LIB" ] && "${BASH:-/bin/bash}" -n "$ORG_SCAN_LIB" 2>/dev/null; then
-    # shellcheck source=/dev/null
-    . "$ORG_SCAN_LIB" 2>/dev/null || true
-  fi
-  if command -v org_scan_invoke >/dev/null 2>&1; then
-    _of_cand="$(org_candidates "$_of_ops")"
-    if [ "$_of_cand" = 0 ]; then OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; return 0; fi
+  # With no _config and no list that holds a block header, nothing shows an organization.
+  [ -e "${_of_ops}/_config" ] || [ -L "${_of_ops}/_config" ] ||
+    { [ -f "$NEEDLE_FILE" ] && "$GREP" -q '^# protection:' "$NEEDLE_FILE" 2>/dev/null; } || return 0
+  if load_org_scan; then
+    org_survey "$_of_ops" "$NEEDLE_FILE"
+    if [ "$OS_COUNT" = 0 ] && [ "$OS_NAMED" -lt 2 ]; then OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; return 0; fi
     fields_apart
     if org_scan_invoke "$FILING_TEXT" filing --root "$_of_ops" --workspace-root "$_of_ws" \
-         --needles="$NEEDLE_FILE" --allowlist="$ALLOWLIST" --candidates "$_of_cand" --binding="$1"; then
+         --needles="$NEEDLE_FILE" --allowlist="$ALLOWLIST" --candidates "$OS_COUNT" --binding="$1"; then
       if [ "$OS_DIGEST" != "-" ]; then ORG_EVIDENCE_DIGEST="$OS_DIGEST"; fi
       return 0
     fi
@@ -839,13 +870,29 @@ done <<EOF
 $CONTENT
 EOF
 
-if [ -n "$HIT_LINE" ]; then
+# The localized entries again, by the matching rule every tracker shares. It adds hits and takes
+# none away: the line scan above has already found nothing.
+if [ -z "$HIT_LINE" ]; then
+  public_scan
+  if [ "$OS_RULE" = SEG-004 ]; then HIT_CLASS="localized-needle"; fi
+fi
+
+if [ -n "$HIT_CLASS" ]; then
   EVIDENCE="$(evidence_of "$HIT_LINE")"
   # CD-2 — high-confidence identity/private needle → scope:public : ALWAYS block.
   always_block "BLOCK-SCOPE-SEG-004" \
     "private/PII-marked content (${HIT_CLASS}) bound for a scope:public destination ('${DEST_ID}') — public and private work must not cross-contaminate. Tool: ${TOOL_NAME}." \
     "route to a scope:private destination, remove the private marker, add a verified false-positive exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "$EVIDENCE"
+fi
+
+# The scan core gave no answer, so the localized entries were checked by the line scan alone. On
+# a public destination that is a missing primitive like the one above: the same rule, on the dial.
+if [ "$OS_RULE" = SEG-003 ]; then
+  apply_block "BLOCK-SCOPE-SEG-003" \
+    "the organization-scan core is unavailable, so the localized entries were checked one line at a time and not by the full matching rule (fail-closed). Tool: ${TOOL_NAME}." \
+    "re-run docs/scripts/setup-workspace.sh to restore lib/org-scan.sh and lib/org-scan.py, check that the protection list can be read, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "${DEST_ID}:${TOOL_NAME}:scan-core-missing"
 fi
 
 # CD-3, the incomplete half (#8332 DD-4, Option A; ADR-091 CD-3). No needle in the text
