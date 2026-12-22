@@ -74,7 +74,7 @@ generated_by: build-process-catalog.py
 | C-177 | Every check def-block and emitter honours the roster extraction contract | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-178 | Proposed ADRs carrying a flip promise are surfaced — ADVISORY ONLY, never enforce-capable | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-179 | On a release branch before the Stage-12 claim, neither the branch name nor the plan basename binds a concrete version | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
-| C-180 | Every block-*.sh declares a valid MASTER_ENABLE_CLASS and all 7 D-R9 security/floor hooks declare security | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
+| C-180 | Every block-*.sh declares a valid MASTER_ENABLE_CLASS and every D-R9 security/floor hook declares security | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-181 | Every VERIFIED post-cutover release emitted each MUST decision class (resolved via the event-log release join key) | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-182 | Every gate-coverage register runner-def / runner-src pointer resolves to a runner that carries the predicate | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-183 | A stated cardinality in the corpus reconciles with the structure beneath it (narrow scope; frozen artifacts exempt; baseline allowlist arm warn) | code-enforce | deploy-run | `core/deploy/deploy.sh` | 1 page |

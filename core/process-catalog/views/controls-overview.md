@@ -9,17 +9,17 @@ generated_by: build-process-catalog.py
 
 # Controls — overview
 
-383 controls in the controls register. A cell naming one class counts under that class, a qualifier included. A cell naming two classes counts in the Split column. Cited counts the kind's controls that at least one page cites.
+400 controls in the controls register. A cell naming one class counts under that class, a qualifier included. A cell naming two classes counts in the Split column. Cited counts the kind's controls that at least one page cites.
 
 | Mechanism kind | code-enforce | code-warn | code-off | prose-only | host-config | not-a-control | Split | Total | Cited | View |
 |---|---|---|---|---|---|---|---|---|---|---|
-| hook-rule | 38 | 24 | 24 |  |  | 5 |  | 91 | 5 | [hook-rule](controls-hook-rule.md) |
-| hook-registration | 5 | 5 | 10 |  |  | 1 | 6 | 27 | 3 | [hook-registration](controls-hook-registration.md) |
+| hook-rule | 45 | 28 | 24 |  |  | 5 |  | 102 | 5 | [hook-rule](controls-hook-rule.md) |
+| hook-registration | 7 | 5 | 10 |  |  | 1 | 10 | 33 | 3 | [hook-registration](controls-hook-registration.md) |
 | settings-permission | 7 |  |  |  |  |  |  | 7 |  | [settings-permission](controls-settings-permission.md) |
 | deploy-check | 18 | 59 |  |  |  | 2 | 5 | 84 | 84 | [deploy-check](controls-deploy-check.md) |
 | ci-job | 43 | 13 |  |  |  |  |  | 56 | 22 | [ci-job](controls-ci-job.md) |
 | prose-rule | 17 | 12 | 4 | 83 | 1 |  | 1 | 118 | 12 | [prose-rule](controls-prose-rule.md) |
-| **Total** | 128 | 113 | 38 | 83 | 1 | 8 | 12 | 383 | 126 | |
+| **Total** | 137 | 117 | 38 | 83 | 1 | 8 | 16 | 400 | 126 | |
 
 ## Split cells, counted by arm
 
@@ -39,7 +39,11 @@ A split cell counts once under each class it names.
 | C-194 | deploy-check | code-enforce · code-warn | code-enforce (deadline arm) / code-warn (evidence arm) |
 | C-199 | deploy-check | code-enforce · code-warn | code-enforce (map-closure arm) / code-warn (byte-parity arm) |
 | C-325 | prose-rule | code-enforce · prose-only | code-enforce (leak half) / prose-only (presence half) |
+| C-474 | hook-registration | code-enforce · code-warn | code-enforce (-001, -002, -003, -008, -009, -010) / code-warn |
+| C-475 | hook-registration | code-enforce · code-warn | code-enforce (-001, -002, -003, -008, -009, -010) / code-warn |
+| C-476 | hook-registration | code-enforce · code-warn | code-enforce (-001, -002, -003, -008, -009, -010) / code-warn |
+| C-477 | hook-registration | code-enforce · code-warn | code-enforce (-001, -002, -003, -008, -009, -010) / code-warn |
 
 ## Citations
 
-126 of 383 controls are cited by at least one page, read from the Steps rows of activity pages and the Controls tables of the pages above them. The pages and steps citing each control are on [controls-cited](controls-cited.md). Cited IDs with no row in the register: none.
+126 of 400 controls are cited by at least one page, read from the Steps rows of activity pages and the Controls tables of the pages above them. The pages and steps citing each control are on [controls-cited](controls-cited.md). Cited IDs with no row in the register: none.
