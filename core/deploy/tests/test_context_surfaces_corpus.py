@@ -795,13 +795,12 @@ def template_workspace_owner_identity_only(tree: Tree) -> list:
 @arm
 def organization_facts_leave_memory(tree: Tree) -> list:
     row, rule = "| **`organization-facts/` in an organization home**", "4. **No unrequested save.**"
-    store = "| **`~/.claude/memory/`** store"
+    store = "store (+ `MEMORY.md` index) | Learning |"      # the memory store's row, by its index
 
     def check(text: str) -> list:
         out = []
         for lead, wanted in (
                 (row, ("once the home is in use", "for each memory note the operator names")),
-                (store, ("**K5 only:**",)),
                 (rule, ("An organization's fact is not a memory entry.",
                         "Once the organization's home is in use",
                         "even when the operator asked for it to be remembered",
@@ -809,6 +808,8 @@ def organization_facts_leave_memory(tree: Tree) -> list:
                         "Until the home is in use, (a) and (b) decide")),
                 ("The contract **generalizes**", ("`organization-facts/` in an organization's home",))):
             out += [f"{lead!r} does not say {w!r}" for w in wanted if w not in block_of(text, lead)]
+        if not any(store in b and "**K5 only:**" in b for b in blocks(text)):
+            out.append("the memory store's row does not say '**K5 only:**'")
         got = cells(line_of(text, row))
         if len(got) != 8 or got[6] != "**operator-write-only**" or "agent" in got[3].lower() \
                 or "Claude" in got[3]:
