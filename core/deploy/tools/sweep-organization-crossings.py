@@ -928,12 +928,16 @@ def organization_record_candidates(root) -> int:
     in its folders whose first type key, in their first lines, says Organization in either spelling.
     An empty file counts beside one of those, because it may be a record that lost its text. Raises
     OSError when a folder or a file cannot be read. An undercount is the unsafe direction, so
-    anything that looks like the word counts."""
+    anything that looks like the word counts, and so does a folder of any name. A name that starts
+    with a dot and the reserved folder never hold a record."""
     def held(folder):
-        return [os.path.join(folder, name) for name in _unless_gone(os.listdir, folder) or ()]
+        return [os.path.join(folder, name) for name in _unless_gone(os.listdir, folder) or ()
+                if not name.startswith(".")]
 
     count, empty, top = 0, 0, held(os.path.join(root, "_config"))
-    for path in top + [inner for folder in top for inner in held(folder)]:
+    reserved = runs().composer().RESERVED_PORTFOLIO_IDS
+    folders = [f for f in top if os.path.basename(f).lower() not in reserved]
+    for path in top + [inner for folder in folders for inner in held(folder)]:
         info = _unless_gone(os.stat, path) if path.endswith(".md") else None
         if info is None or not stat.S_ISREG(info.st_mode):
             continue

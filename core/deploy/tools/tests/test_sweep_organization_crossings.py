@@ -1224,6 +1224,8 @@ def unread_record(box):
     box.sweep().says(1, "control, a folder down:")
     if os.geteuid() != 0:
         withheld(box.locked(inner, 0), "its own folder:")
+    inner.rename(inner.with_name("Example Client"))
+    withheld(box.sweep(), "a folder the record reader passes over:")
 
 
 # One organization is readable, and the second one's record is damaged. {name: damage}
@@ -1290,8 +1292,8 @@ for _name in DAMAGED:
 @arm("S-16-inert")
 def still_inert(box):
     """Nothing to compare stays inert: one organization, one that was renamed and so has two
-    records, one beside a page that quotes a record, one whose only record is damaged, and none,
-    with two empty files where records go."""
+    records, one beside a page that quotes a record, one with copies where no record is read, one
+    whose only record is damaged, and none, with two empty files where records go."""
     record = box.root / "_config/org-b.md"
     record.unlink()
     expect(box.sweep().says(5, "one:").named("SCOPE", state="INERT", organizations=1), "one")
@@ -1300,6 +1302,10 @@ def still_inert(box):
     (box.root / "_config/org-c.md").unlink()
     box.write("projects/_config/guide.md", rec(entity_type="Initiative") + org("org-x"))
     box.sweep().says(5, "a page that quotes a record:")
+    for place in (".old/org-c.md", ".org-c.md", "releases/org-c.md", "Releases/org-c.md"):
+        copy = box.write(f"projects/_config/{place}", org("org-c"))
+        box.sweep().says(5, f"{place}:")
+        copy.unlink()
     only = box.root / "_config/org-a.md"
     only.write_text("\n" + only.read_text())
     expect(box.sweep().says(5, "only one, damaged:").named("SCOPE", organizations=0), "damaged")
