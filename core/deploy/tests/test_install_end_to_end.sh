@@ -1208,6 +1208,18 @@ else
     "$(printf '%s\n' "${handoff_out}" | tail -3)"
 fi
 
+# The same installed charter, and the operations anchor installed beside it, on one claim
+# redirected differently at all three corrections scopes: the project's redirect must win, then
+# the organization's, then the platform-wide one. The reader seeds the fixture again itself, so
+# it does not depend on the check above.
+if corrections_out=$(python3 "${REPO_ROOT}/core/deploy/tests/test_corrections_precedence.py" \
+    --deployed "${SBX}/ws" 2>&1); then
+  report "[ac4-deployed-line] the installed charter and anchor give the three corrections scopes their order" 1
+else
+  report "[ac4-deployed-line] the installed charter and anchor give the three corrections scopes their order" 0 \
+    "$(printf '%s\n' "${corrections_out}" | tail -3)"
+fi
+
 # --- Summary ---
 printf '\n======================================================================\n'
 printf 'test_install_end_to_end.sh: %d passed, %d failed (bash %s)\n' \

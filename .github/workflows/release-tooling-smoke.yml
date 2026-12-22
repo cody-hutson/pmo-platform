@@ -1197,6 +1197,20 @@ jobs:
         # floor); it reads tracked text and writes nothing.
         run: python3 core/deploy/tests/test_context_surfaces_corpus.py
 
+      - name: Corrections scopes — the charter's precedence on fixture copies
+        # Invokes core/deploy/tests/test_corrections_precedence.py: a reader that does only what
+        # the charter's session-start and corrections lines say, on temp copies of the
+        # two-organization composer fixture.
+        #
+        # What rots without it: which corrections file a session opens, and which redirect wins,
+        # is prose that nothing else executes. Each arm holds one behaviour (the project over
+        # its organization over the platform; no organization file before its home is in use;
+        # where a new correction goes; the operations anchor's order) and follows planted
+        # charters that must break it. Not redundant with the step above, which asserts what
+        # the texts say: this suite asserts what a session does with them. Hermetic,
+        # stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tests/test_corrections_precedence.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22
