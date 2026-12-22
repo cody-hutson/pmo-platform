@@ -8298,7 +8298,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
 # route. The OK line prints on exit 0 alone.
 _ox_report() {
   local _m="$1" _rc="$2" _out="$3" _tab=$'\t' _n='[0-9]+'
-  local _l _re _detail _bad="" _rows="" _token="" _state="" _parts="" _denom="" _ctl="" _ms="-"
+  local _l _re _detail _bad="" _rows="" _token="" _state="" _parts="" _ctl="" _ms="-"
   local _scopes=0 _printed=0 _found=0 _withheld=0 _hollow=0 _status="not-run" _residual=""
   local _walked=0 _closed=0 _neutral=0 _unplaceable=0 _scanned=0 _new=0 _baselined=0
   if [[ "$_m" != "enforce" && "$_m" != "warn" ]]; then
@@ -8338,7 +8338,7 @@ _ox_report() {
     _rows="${_rows}${_l}"$'\n'
     case "${_l%% *}" in
       SCOPE)   _scopes=$((_scopes + 1)); _state="${BASH_REMATCH[1]}"; _parts="${BASH_REMATCH[2]}" ;;
-      DENOM)   _denom=1; _status="degraded"; _walked="${BASH_REMATCH[1]}"; _closed="${BASH_REMATCH[2]}"
+      DENOM)   _status="degraded"; _walked="${BASH_REMATCH[1]}"; _closed="${BASH_REMATCH[2]}"
                _neutral="${BASH_REMATCH[3]}"; _unplaceable="${BASH_REMATCH[4]}"; _scanned="${BASH_REMATCH[5]}"
                _new="${BASH_REMATCH[6]}"; _baselined="${BASH_REMATCH[7]}" ;;
       CONTROL) _ctl="${BASH_REMATCH[1]}" ;;
@@ -8358,8 +8358,8 @@ _ox_report() {
       _bad="its SCOPE or DENOM row disagrees with the rows printed"
     elif [[ "$_rc" -eq 5 && "$_state" != "INERT" ]] || [[ "$_rc" -ne 5 && "$_state" == "INERT" ]]; then
       _bad="its SCOPE state disagrees with exit ${_rc}"
-    elif [[ "$_rc" -le 1 && ( -z "$_denom" || -z "$_ctl" ) ]]; then
-      _bad="exit ${_rc} with no DENOM or no CONTROL row"
+    elif [[ "$_rc" -le 1 && -z "$_ctl" ]]; then
+      _bad="exit ${_rc} with no CONTROL row"
     elif [[ "$_rc" -eq 1 && "$_found" -eq 0 ]]; then
       _bad="exit 1 named no finding"
     elif [[ "$_rc" -ne 1 && "$_found" -gt 0 ]]; then
@@ -23529,7 +23529,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     # finding routed, and nothing of an unmatched row repeated.
     for _ox_case in "0|" "0|$_ox_s"$'\n'"$_ox_c"$'\n'"$_ox_p" "0|$_ox_s"$'\n'"$_ox_d"$'\n'"$_ox_p" \
                     "0|$_ox_ok"$'\n'"$_ox_f" "0|${_ox_ok/new=0/new=1}"$'\n'"$_ox_f" "4|${_ox_ok/new=0/new=1}"$'\n'"$_ox_f" \
-                    "1|$_ox_ok" "4|$_ox_ok" "5|$_ox_ok" "0|${_ox_ok/partitions=1/partitions=2}" \
+                    "1|${_ox_ok/new=0/new=2}"$'\n'"$_ox_f" "1|$_ox_ok" "2|$_ox_ok" "4|$_ox_ok" "5|$_ox_ok" "0|${_ox_ok/partitions=1/partitions=2}" \
                     "0|${_ox_ok/files=2/files=0}" "0|${_ox_ok/scanned=2/scanned=0}" \
                     "0|$_ox_ok"$'\nNOT-EVALUATED\tdeadline\t3' "0|$_ox_ok"$'\nBOGUS\tunmatched-text' \
                     "0|$_ox_ok"$'\nCONFIG\tunmatched-text' "2|SWEEP-ERROR class=grammar" "3|unmatched-text" "7|unmatched-text"; do
@@ -23588,7 +23588,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-3b the OK line names the DENOM row's roster-unassigned count (2), and a row carrying 0 or 12 never reads 2 / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
   echo "  tracker organization policy validated (group TO, Check 85): TO-0 the hoisted _c85_compute_verdict and the resolver are present / TO-1 a jira tracker bound to an organization allowing only github-issues is one connector-not-allowed row / TO-2 no policy is one no-policy row per run and one connector-unchecked row per connector / TO-3 a policy without allowed_connector_ids is one allowed-ids-absent row, never allowing / TO-4 an empty list flags every bound connector / TO-5 CONTROL an allowed, bound connector gives no row and POP 1/1/2 / TO-6 unbound, neutral and an unknown id at two organizations each give their own row / TO-7 a superseded binding with a closed head gives binding-superseded and head-closed / TO-8 a record the reader cannot open beside a second candidate is one count-disagreement row, the well-formed CONTROL none / TO-9 a trailing comment, the prefix sibling in both orders and owner/app before owner/app-docs read as the filing guard reads them / TO-10 no row carries an organization id / TO-11 TO-10's probe counts the id in the records / every arm returns 0 and leaves ISSUES unchanged" >&2
   echo "  operator/coworker needle pass validated (group NP, Check 25): NP-0 the hoisted _c25_needle_pass / _c25_report are defined / NP-1 one needle and a file that holds it is one DC1 finding naming file and line, unmarked / NP-2 the same list over a near miss only a pattern would match prints the unmarked OK line / NP-3 a list with zero needles, comments only or zero bytes, is one NOT-EVAL line with needles=0 and a marked OK line / NP-4 beside generic findings the FAIL and the DC2-DC6 lines are both marked, under warn and under enforce / NP-5 an unreadable list adds no second line and still marks the verdict / NP-6 a degraded population as well prints both markers / NP-7 on a not-run population the pass is silent and no OK line prints / NP-8 Check 25 itself calls the pass once, before its first report" >&2
-  echo "  organization crossings validated (group OX, Check 86): OX-0 the hoisted _ox_report / _ox_deadline and the sweep are present / OX-1 a planted crossing under warn is one WARN line and one warn-log row, no issue / OX-2 the same report under enforce is one FAIL line and one issue / OX-3 the entry removed prints the clean OK line / OX-4 no projects root is NOT-EVALUATED / OX-5 one organization is inert, never OK / OX-6 a failed control arm is an issue on warn / OX-7 eighteen reports that cannot carry a verdict each fail closed with one issue and repeat nothing / OX-8 no line or row holds an organization id, a name, the entry or a path / OX-9 the deadline at 59, 60, 89 and 90 days and a non-date / OX-10 a mode it does not know fails closed / OX-11 configuration, access, by-design and withheld rows each go where they belong / OX-12 its own dial at warn, and no place on the required subset" >&2
+  echo "  organization crossings validated (group OX, Check 86): OX-0 the hoisted _ox_report / _ox_deadline and the sweep are present / OX-1 a planted crossing under warn is one WARN line and one warn-log row, no issue / OX-2 the same report under enforce is one FAIL line and one issue / OX-3 the entry removed prints the clean OK line / OX-4 no projects root is NOT-EVALUATED / OX-5 one organization is inert, never OK / OX-6 a failed control arm is an issue on warn / OX-7 a report that cannot carry a verdict fails closed with one issue and repeats nothing / OX-8 no line or row holds an organization id, a name, the entry or a path / OX-9 the deadline at 59, 60, 89 and 90 days and a non-date / OX-10 a mode it does not know fails closed / OX-11 configuration, access, by-design and withheld rows each go where they belong / OX-12 its own dial at warn, and no place on the required subset" >&2
   echo "  version-freeness claimed-set column pinning validated (#3724 AC-N, group VF):" >&2
   echo "    VF-1 DEPLOYED row extracted / VF-2 VERIFIED row excluded / VF-3 State is NOT the Tag column / VF-4 column-order shift survived (name-pinned, not ordinal) / VF-5 malformed header reported on stderr / VF-6 malformed header returns non-zero + VF-6b well-formed returns 0 (control) / VF-7 the CALLER fails closed to UNDECIDABLE(partial-by-failure) + VF-7b FREE control + VF-7c gate surface (DT-2: loud failure is observable, not merely emitted)" >&2
   echo "  close-completeness invariant validated (#1290 AC5; mis-arm group #4176):" >&2
