@@ -414,6 +414,7 @@ Recorded now; filed at Stage 13 Phase A10.5 as findings on the release's follow-
 | F-5 | Two other readers of the needle list (the pre-commit hook and the scope-segregation hook) were not read for the same silent skip at planning | Sweep finding. A later read found that the pre-commit hook reports an empty list as unconfigured; in the scope-segregation hook no message for an empty list was found, so the finding is about that hook [INFERRED: from its needle lines only] |
 | F-6 | Thirteen tracked files outside the catalog cite `deploy.sh` by a bare line number that nothing re-resolves | Sweep finding; pre-existing, not worsened in kind by this release |
 | F-7 | The unreadable-list state writes no warn-log row | Sweep finding |
+| F-8 | A scanned file that `grep` cannot read counts as holding no needle, because the error is dropped; the generic scans drop errors the same way [INFERRED: from the code]. Found and probed at Stage 6 | Outside the card, whose criteria are about the needle list. Sweep finding: a scanned file that cannot be read belongs in the population record |
 
 At Stage 13, mark #8467 as closed through the pull request's Issue References block; the two leftovers travel on F-1 and F-2, so the merge orphans neither.
 
@@ -425,7 +426,7 @@ At Stage 13, mark #8467 as closed through the pull request's Issue References bl
 | DEV-2 | 4 | The description's "rebase over ms381" sentence is stale (§ Registered Exceptions). **Applied 2026-12-22:** it now says this release goes first |
 | DEV-3 | 4 | The card's Documentation Impact reads "None". One catalog row, the catalog's line anchors and one gate-coverage register row do change; they are in the File Change Matrix |
 | DEV-4 | 4 | The card's Affected Files names `core/deploy/tests/` for the arm. The arm lands in `deploy.sh`'s own self-test instead, because only a hoisted helper driven by that self-test executes the check's own code |
-| DEV-5 | 6 | Group NP does not delete its own temp sandbox, where group DP does. The delete-guard hook refused the cleanup line while the group was being written, so the group leaves a few small synthetic fixtures to the system's temp cleanup and says so in its header. No arm depends on it; adding the line is the hub's call |
+| DEV-5 | 6 | Group NP does not delete its own temp sandbox, where group DP does. The delete-guard hook refused the cleanup line while the group was being written, so the group leaves a few small synthetic fixtures to the system's temp cleanup and says so in its header. No arm depends on it. **Accepted by the hub 2026-12-22:** the fixtures are synthetic and a few hundred bytes, and a refused line is not re-added another way |
 | DEV-6 | 6 | Three arms assert slightly more than the arm table asks, and none asserts less. NP-3 runs a zero-byte list as well as a comments-only one, and checks that no line prints the list's content. NP-4 also covers mode `off` and the marker in the warn-log row. NP-1 and NP-2 start from a stale marker, so a pass that ran must clear it |
 | DEV-7 | 6 | The not-evaluated line also names the command that generates the list, as the existing WARN for an unreadable list does. The catalog row's issue-increment count reads 2, not 1, because the tail now holds the DC2-DC6 enforce increment that `flag_warn_or_issue` held |
 
@@ -485,7 +486,7 @@ CHEAP / HIGH confidence — `git revert` of the merge commit restores the previo
   - `core/deploy/deploy.sh` — the two helpers, Check 25's calls to them, and self-test group NP
   - `core/standards/gate-efficacy-standard.md` — one gate-coverage register row and one Version History row
   - `core/process-catalog/` — the Check 25 row, one generated view, and line anchors on 17 pages
-- **Carried forward:** follow-ups F-1 to F-7 (§ Follow-ups). The project-key pass below the needle pass still skips silently by design (F-3), and a list that counts a needle but can never match it still reads as searched (F-4).
+- **Carried forward:** follow-ups F-1 to F-8 (§ Follow-ups). The project-key pass below the needle pass still skips silently by design (F-3), and a list that counts a needle but can never match it still reads as searched (F-4).
 
 ### Cross-references
 
