@@ -6,6 +6,7 @@ date: 2026-06-17
 release: 61-bundling-capacity-and-sizing-gates (v2.02)
 deciders: "Cody Hutson (decision adopted at the v2.02 Collective Review scope-lock 2026-06-17)"
 tags: [architecture, release-ops, capacity, risk-weighting, release-class, bundle-composition, parameterize-over-hardcode, reversibility]
+superseded_by: ADR-252 in-part (Decision 5)
 source_observations:
   - "The bundling capacity card asked for risk-weighted capacity — higher-ceremony/Tier-3 items consuming more capacity than routine items — but the platform has NO per-issue Tier-3 field at bundle altitude: the Autonomy Tier (0-3) is per-action not per-issue, and size:* labels are a complexity axis (XS-XL), not a ceremony axis. The literal 'Tier-3 item' framing points at a field that does not exist."
   - "The shipped axis that DOES express 'higher-ceremony = more coordination cost' at release altitude is the Release Class (routine/novel/cross-cutting/hotfix), declared per-milestone at Stage 3 Phase B3, already described as the axis that declares ceremony weight, gate-enforced by G3-10 (structural-required: the milestone carries a '## Release Class' H2 whose value is one of the four CLOSED enum values), and carrying a shipped per-class Engagement-density ordinal (Light/Standard/Tight/Light)."
@@ -81,6 +82,7 @@ effective_pts = round_half_up( sum(member_pts) * class_weight )
 
 ## Related ADRs
 
+- **ADR-252** — supersedes Decision 5 in part: what the weights recalibrate from, and when one may move. The seeds and every other decision here stand.
 - [ADR-022 — platform-config.toml vs operator.toml split](ADR-022-platform-config-vs-operator-toml-split.md): establishes the `[bundling]` table on the platform-BEHAVIOR config surface where `release_class_capacity_weights` lands.
 - [ADR-007 — Core module boundary lock-in](ADR-007-core-module-boundary.md): the Stage-6 ADR-authoring precedent and the markdown-doc-link cross-module reference posture this ADR follows (a doctrine in `release/` citing a config field in `core/`).
 
