@@ -7,6 +7,8 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v7.02.1 | needle-pass-refuses-an-empty-needle-file | 2026-12-22 | — | #9809 | [notes/v7.02.1_RELEASE_NOTES.md](notes/v7.02.1_RELEASE_NOTES.md) |
+| v6.08 | organization-protection-and-placement | 2026-12-12 | — | #9480 | [notes/v6.08_RELEASE_NOTES.md](notes/v6.08_RELEASE_NOTES.md) |
 | v7.01 | egress-residual-spellings-refused-or-recorded | 2026-12-13 | — | #9672 | [notes/v7.01_RELEASE_NOTES.md](notes/v7.01_RELEASE_NOTES.md) |
 | v7.00 | epics-compose-by-a-codified-method | 2026-12-12 | — | #9624 | [notes/v7.00_RELEASE_NOTES.md](notes/v7.00_RELEASE_NOTES.md) |
 | v7.02 | macos-ci-tests-each-tree-once | 2026-12-18 | — | #9679 | [notes/v7.02_RELEASE_NOTES.md](notes/v7.02_RELEASE_NOTES.md) |

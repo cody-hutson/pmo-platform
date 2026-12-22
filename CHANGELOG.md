@@ -21,6 +21,18 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.02.1] - 2026-12-22
+
+The deploy check now says when it did not search for the names on your private list, instead of reading as clean.
+
+[Full notes](release/releases/notes/v7.02.1_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.02.1)
+
+## [v6.08] - 2026-12-22
+
+Leak protection is now generated from each organization's own record and checked for gaps, and every path and tracker can be placed in the organization it belongs to.
+
+[Full notes](release/releases/notes/v6.08_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v6.08)
+
 ## [v7.01] - 2026-12-19
 
 The outbound guard now refuses or logs the GitHub write spellings the last release left open, and logs unreadable calls as possible writes.
