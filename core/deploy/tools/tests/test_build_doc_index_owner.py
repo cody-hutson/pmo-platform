@@ -801,6 +801,31 @@ def ac2_update_file_parity(tmp: Path) -> list:
     return p
 
 
+def before_the_column(db: Path) -> None:
+    """Make `db` an index built before the owner column existed."""
+    conn = sqlite3.connect(str(db))
+    conn.execute("DROP INDEX idx_files_owner_org")
+    conn.execute(f"ALTER TABLE files RENAME COLUMN {KEY} TO other")
+    conn.commit()
+    conn.close()
+
+
+@arm
+def ac2_update_file_old_index(tmp: Path) -> list:
+    """An index built before the column existed is not updated in part: the update asks for a
+    rebuild, at an exit no caller reads as an update. Control: a current index updates."""
+    p = []
+    ws, root = sandbox(tmp)
+    db = build(ws, root)[0]
+    args = ("--update-file", root / "proj-a/1-Governance/a-plan.md", "--db", db, "--root", root)
+    expect(p, run(ws, BUILDER, *args)[0] == 0, "control: a current index")
+    before_the_column(db)
+    rc, out, err = run(ws, BUILDER, *args)
+    expect(p, rc == 3 and "rebuild" in err and err.count("\n") == 1 and not out.strip(),
+           f"{rc} {out} {err[-200:]}")
+    return p
+
+
 @arm
 def ac2_determinism(tmp: Path) -> list:
     """Two rebuilds dump alike, the owner column in the dump."""
@@ -1006,11 +1031,9 @@ def fm3_not_evaluated_refused(tmp: Path) -> list:
     conn = sqlite3.connect(str(db))
     conn.execute(f"UPDATE files SET {KEY} = NULL")
     conn.commit()
-    expect(p, refused(ws, root, db, "org-a") == want, f"{refused(ws, root, db, 'org-a')}")
-    conn.execute("DROP INDEX idx_files_owner_org")
-    conn.execute(f"ALTER TABLE files RENAME COLUMN {KEY} TO other")
-    conn.commit()
     conn.close()
+    expect(p, refused(ws, root, db, "org-a") == want, f"{refused(ws, root, db, 'org-a')}")
+    before_the_column(db)
     expect(p, refused(ws, root, db, "org-a") == want, f"no column: {refused(ws, root, db, 'org-a')}")
     expect(p, query(ws, db, "orphan")[0] == 0, "control: the same index without the flag")
     return p

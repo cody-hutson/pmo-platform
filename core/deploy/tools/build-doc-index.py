@@ -69,7 +69,8 @@ Exit codes (fail-loud contract, mirroring the deploy-tool family):
   0  clean
   1  findings present (dangling edges surfaced; count in the header)
   2  usage error (bad / mutually-exclusive flags)
-  3  path-unresolvable (--root or --db unresolvable)
+  3  path-unresolvable (--root or --db unresolvable), or an --update-file against an index
+     built before the owner column existed: rebuild first
   4  --organization not served: the per-run resolver does not answer an active organization,
      or the index never evaluated the owner column. Nothing on stdout, and no id printed
 """
@@ -834,9 +835,9 @@ def update_file(db_path: str, path, root: Path, workspace_root=None) -> dict:
     a summary dict. The row's owner is looked up again; other files' rows keep theirs, so a
     changed owner key or portfolio needs a full rebuild. Edges are resolved against the
     CURRENT `files` population (a target that is not yet indexed → dangling WARN, exactly
-    like a rebuild). A file that disappeared or lost its core stamp is NOT deleted here (that would cascade-orphan
-    inbound edges); it is reported for the caller to handle — removal is a rebuild-scope
-    operation, out of a single-file incremental step."""
+    like a rebuild). A file that disappeared or lost its core stamp is NOT deleted here
+    (that would cascade-orphan inbound edges); it is reported for the caller to handle —
+    removal is a rebuild-scope operation, out of a single-file incremental step."""
     root = Path(root)
     path = Path(path)
     conn = _connect(db_path)
@@ -1041,6 +1042,11 @@ def _required_binds(sql: str) -> set:
     return set(_BIND_PARAM_RE.findall(sql))
 
 
+def _has_owner_column(conn: sqlite3.Connection) -> bool:
+    """False for an index built before the owner column existed."""
+    return any(col[1] == "owner_org_id" for col in conn.execute("PRAGMA table_info(files)"))
+
+
 class NotServed(Exception):
     """--organization is refused (exit 4). Its message names no organization id."""
 
@@ -1064,10 +1070,8 @@ def served_organization(db_path: str, root: Path, organization: str) -> str:
         raise NotServed(f"organization not resolved (resolver exit {code})")
     conn = _connect(db_path)
     try:
-        evaluated = conn.execute(
+        evaluated = _has_owner_column(conn) and conn.execute(
             "SELECT 1 FROM files WHERE owner_org_id IS NOT NULL LIMIT 1").fetchone()
-    except sqlite3.OperationalError:             # an index built before the column existed
-        evaluated = None
     finally:
         conn.close()
     if not evaluated:
@@ -1589,6 +1593,11 @@ def main(argv=None) -> int:
         if not Path(args.db).exists():
             print(f"build-doc-index: --db does not exist (rebuild first): {args.db}", file=sys.stderr)
             return 3
+        with contextlib.closing(_connect(args.db)) as conn:
+            if not _has_owner_column(conn):
+                print(f"build-doc-index: --db was built before the owner column existed (rebuild "
+                      f"first): {args.db}", file=sys.stderr)
+                return 3
         res = update_file(args.db, args.update_file, root, args.workspace_root)
         print(json.dumps(res, indent=2, default=str) if args.output_format == "json"
               else "\t".join(f"{k}={v}" for k, v in res.items() if k != "warnings"))

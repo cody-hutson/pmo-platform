@@ -373,7 +373,8 @@ queries. The event source/watcher that auto-invokes `update_file` on a skill-wri
 is out of this tool's scope — it stays in the lifecycle-automation epic.
 
 **Exit codes:** `0` clean · `1` dangling edges present (count in header) · `2` usage
-error · `3` path-unresolvable (`--root`/`--db`) · `4` `--organization` not served.
+error · `3` path-unresolvable (`--root`/`--db`), or `--update-file` on an index built
+before the owner column existed (rebuild first) · `4` `--organization` not served.
 
 **Self-test:** `python3 core/deploy/tools/build-doc-index.py --self-test` builds the
 committed fixture (`tests/fixtures/doc-index/` — 2 projects, a cross-project
