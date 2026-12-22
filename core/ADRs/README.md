@@ -425,6 +425,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Reversibility:** CHEAP at ship (additive — revert the release PR; every addition ships a default and no existing field/row/enum is mutated), trending MODERATE once a downstream size-bound enforcement gate + `release-planner` wire into `effective_pts` and the weights are recalibrated.
 **File:** [ADR-027-release-bundle-risk-weight-keys-on-release-class.md](ADR-027-release-bundle-risk-weight-keys-on-release-class.md)
 
+### ADR-252 — The capacity weights recalibrate from files changed per planned point, and a weight moves only on a clear noise test
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `bundle-doctrine-runs-from-evidence` release; ratified at its Stage 13 close).
+**Decision:** Supersedes ADR-027 in part (Decision 5). Delivered over planned reads 1.00 unless a release defers work, so it would pull every weight to about 1.0. The input becomes files changed per planned point, compared class by class against `routine`. A weight moves only when a shuffle test is clear, and by at most 0.05 per look. Rows sized on different point rubrics are never pooled. A look is due after every ten more `routine` releases, taken by the Stage 13 spoke. The seeds stand.
+**Reversibility:** CHEAP — text only; no weight, formula or band changes.
+**File:** [ADR-252-capacity-weights-recalibrate-from-files-per-point.md](ADR-252-capacity-weights-recalibrate-from-files-per-point.md)
+
 ### ADR-241 — Superseded pull-request runs are cancelled by one canonical workflow-level concurrency block, and a pull-request-time gate keeps it on every pull-request-triggered workflow
 
 **Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `superseded-pr-runs-cancelled` release; ratified at its Stage 13 close).

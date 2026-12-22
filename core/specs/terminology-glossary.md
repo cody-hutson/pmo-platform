@@ -239,7 +239,7 @@ Reference terms by stable `{#term-<slug>}` anchor. On first use of a canonical t
 - **Real-world PMO equivalent:** The slice of backlog brought to refinement, or an initiative's scope list before its epics are cut (Scrum Product Backlog refinement; SAFe portfolio backlog intake).
 - **Platform equivalent:** The open GitHub Issues the release planner's composition mode reads — named by a query, a label or a list — together with the position the requester asks for.
 - **Authoritative file:** `core/disciplines/composition-method.md`.
-- **Consumers:** The composition method (its framing phase), the release planner's composition mode, the release executor's composition execute step.
+- **Consumers:** The composition method (its framing phase), the release planner's composition mode, the release executor's composition execute step, the bundle composition doctrine (its § 3 entry, at the milestone position).
 
 ### term: Candidate grouping hypothesis {#term-candidate-grouping-hypothesis}
 
@@ -247,7 +247,7 @@ Reference terms by stable `{#term-<slug>}` anchor. On first use of a canonical t
 - **Real-world PMO equivalent:** A candidate epic or feature during backlog refinement (Scrum), or an epic hypothesis statement before its approval (SAFe Epic Hypothesis Statement).
 - **Platform equivalent:** A grouping in a composition proposal. On approval it becomes either a filed grouping card whose members are its native sub-issues, or a grouping label applied to each member.
 - **Authoritative file:** `core/disciplines/composition-method.md`.
-- **Consumers:** The composition method (its grouping-deliberation phase), the release planner's composition mode, the intake desk's readiness check of a grouping card's draft, the release executor's composition execute step.
+- **Consumers:** The composition method (its grouping-deliberation phase), the release planner's composition mode, the intake desk's readiness check of a grouping card's draft, the release executor's composition execute step, the bundle composition doctrine (its § 3 entry, at the milestone position).
 
 **Distinguishing the composition pair:** a candidate work-item set is what composition starts from, and a candidate grouping hypothesis is what it proposes from that set. Neither is a Work Item kind: the set names items that already exist, and a hypothesis becomes a filed item or a label only after approval.
 
