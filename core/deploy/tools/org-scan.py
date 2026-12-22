@@ -241,7 +241,7 @@ def tagged_entries(path):
     return listed.entries
 
 
-def _heads(tags, root):
+def _chain_heads(tags, root):
     """{organization tag: chain head}. A tag the resolver cannot resolve stands for itself, so
     it still counts as an organization."""
     out = {}
@@ -255,6 +255,12 @@ def _heads(tags, root):
     return out
 
 
+def _heads(entries, root):
+    """_chain_heads of the tags of `entries`, rows as tagged_entries returns them. The at-rest
+    sweep calls this one, so its argument stays the entries."""
+    return _chain_heads({e[0] for e in entries}, root)
+
+
 def scan_set(entries, head, *, root):
     """[(confidence, value)] a scan checks for a destination owned by `head`: every entry whose
     organization is neither `head` nor neutral, less the shared values. A value is shared when
@@ -265,7 +271,7 @@ def scan_set(entries, head, *, root):
     entries that match the same text are one value here. The comparison folds ASCII letters only,
     so two values that differ by the case of an accented letter are two values here, and both are
     scanned for."""
-    heads = _heads({e[0] for e in entries}, root)
+    heads = _heads(entries, root)
     rows, owners = [], {}
     for org, conf, value in entries:
         owner = heads.get(org, NEUTRAL) if org != NEUTRAL else NEUTRAL
@@ -289,7 +295,7 @@ def scan_set(entries, head, *, root):
 def _names_several(named, root):
     """The list's headers name two or more organizations. A superseded one and its successor
     are one, so the tags are compared by chain head."""
-    return len(named) >= 2 and len(set(_heads(named, root).values())) >= 2
+    return len(named) >= 2 and len(set(_chain_heads(named, root).values())) >= 2
 
 
 def _count_agrees(candidates, named, root):
