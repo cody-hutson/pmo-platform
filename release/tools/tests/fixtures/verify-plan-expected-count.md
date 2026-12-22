@@ -2,7 +2,7 @@
 <!-- Test FIXTURE for verify-release-plan.sh: the #N tokens below are synthetic release-plan test data, not references to real work items. -->
 # vTEST Release Plan — a count is compared with something the row states, or it is not graded
 
-> Fixture for `release/tools/tests/test_verify_release_plan.sh` group G24, arms V7899-AC1 to V7899-AC4. The data section at the end holds the four counted strings on three, two, one and no lines, and each pattern is written with a bracketed hyphen, so no row matches its own pattern. A row whose method states no comparator is graded on the value its Expected cell opens with, when that cell goes on in the readable form; the rows vary that cell and little else. The file holds readings of every kind, so it exits 3.
+> Fixture for `release/tools/tests/test_verify_release_plan.sh` group G24, arms V7899-AC1 to V7899-AC4. The data section at the end holds the four counted strings on three, two, one and no lines, and each pattern is written with a bracketed hyphen, so no row matches its own pattern. A row whose method states no comparator is graded on the value its Expected cell opens with, when that cell goes on in the readable form; the rows vary that cell and little else. The exceptions come last: a comparator beside a quiet search or a `test`, which print no count, and a table with two headers that match Expected. The file holds readings of every kind, so it exits 3.
 
 ## Verification Plan
 
@@ -79,12 +79,50 @@
 | AC-67 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1.The table names it |
 | AC-68 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1 (see the note |
 | AC-69 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 3 - as planned |
+| AC-70 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total at most 2 |
+| AC-71 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; must stay <= 2 |
+| AC-72 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1 (one per file, at most 2) |
+| AC-73 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1 hit, with at most 2 |
+| AC-74 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total at most 2 · control: the same search over README.md → 3 |
+| AC-75 | `grep -c -E 'EXP[-]OMEGA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 · control: the same search for the first string → ≥1 |
+| AC-76 | `grep -c -E 'EXP[-]OMEGA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 lines · **control:** the same search for the first string at least 1 |
+| AC-77 | `grep -c -E 'EXP[-]OMEGA' release/tools/tests/fixtures/verify-plan-expected-count.md` | **0** (see the note; base = 2) |
+| AC-78 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1 (it was 2 -> 3, then 0 => 3) |
+| AC-79 | `grep -c -E 'EXP[-]OMEGA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 · sensitivity arm: the first string → ≥1 |
+| AC-80 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1, one per card |
+| AC-81 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 3 (1 per card) |
+| AC-82 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 1 (or more) |
+| AC-83 | `grep --quiet -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 |
+| AC-84 | `grep --silent -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 |
+| AC-85 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` at least 9 | 1–3 |
+| AC-86 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 3 rows |
+| AC-87 | `grep -c -E 'EXP[-]GAMMA' release/tools/tests/fixtures/verify-plan-expected-count.md` | exactly 1 row |
+| AC-88 | `grep -q -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` expect 0 | the phrase is absent |
+| AC-89 | `test -f release/tools/tests/fixtures/verify-plan-expected-count.md` at least 1 | the file is there |
+| AC-90 | `grep -q -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` expect 0, then `python3 tools/check.py` | the phrase is absent |
+| AC-95 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1 (= 3) |
+| AC-96 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 3; and **0** after the fix |
+| AC-97 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total < 3 |
+| AC-98 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total > 1 |
+| AC-99 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total == 3 |
+| AC-100 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 3; one per file<br>3 of them |
+| AC-101 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; n≤2 |
+
+### #982 — two columns that say Expected
+
+| AC | Verification method | Expected baseline | Expected result |
+|---|---|---|---|
+| AC-91 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 | 3 |
+| AC-92 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` at least 1 | 0 | 3 |
+| AC-93 | `test -f release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 | 0 |
+| AC-94 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` and `grep -c -E 'EXP[-]OMEGA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 | 3 |
 
 ## Cross-Issue Acceptance Criteria (fixture-scoped)
 
 - [ ] **CIAC-1 (#981 × #982 on `fixture`):** a search that states no comparator. *Method:* `grep -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` finds the lines.
 - [ ] **CIAC-2 (#981 × #982 on `fixture`):** a count that states no comparator. *Method:* `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` finds the lines.
 - [ ] **CIAC-3 (#981 × #982 on `fixture`):** a count that states no comparator, in a method of two commands. *Method:* `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md`, then `python3 tools/check.py`.
+- [ ] **CIAC-4 (#981 × #982 on `fixture`):** a quiet search beside a comparator. *Method:* `grep -q -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` expect 0.
 
 ## Fixture data (read by the commands above; not a criterion)
 

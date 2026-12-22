@@ -6275,10 +6275,12 @@ FIX_EXP="release/tools/tests/fixtures/verify-plan-expected-count.md"
 FIX_EXPC="release/tools/tests/fixtures/verify-plan-expected-count-control.md"
 G24_READ='read from the opening of the Expected cell'
 G24_UNREAD='; the Expected cell opens with a value and was not read'
+G24_TWO='more than one column matches Expected, and none is read: Expected baseline · Expected result'
 # g24_want <reading> — a reading in full. "P 3 >= 2" and "F 3 == 0" are a count graded on the
 # Expected cell; "U 3" a cell that is not readable; "C 3" and "S 3" a count and a search with
 # no comparator read anywhere, and "c 3" and "s 3" the same for a cross-issue criterion, which has
-# no such cell to name; and ":<text>" is the text itself.
+# no such cell to name; "2 3" is a count beside two Expected columns; "N == 0 grep" is a stated
+# comparator on a command that prints no count; and ":<text>" is the text itself.
 g24_want() {
   local k c op w
   case "$1" in :*) printf '%s' "${1#:}"; return 0 ;; esac
@@ -6286,7 +6288,9 @@ g24_want() {
   case "$k" in
     P) printf 'PASS/count=%s (%s %s, %s)' "$c" "$op" "$w" "$G24_READ" ;;
     F) printf 'FAIL/count=%s (wanted %s %s, %s)' "$c" "$op" "$w" "$G24_READ" ;;
-    U) printf 'ERROR/expected-unreadable:grep (ran: count=%s, but not graded — the Expected cell opens with a value and does not go on in the readable form, so no comparator was read)' "$c" ;;
+    U) printf 'ERROR/expected-unreadable:grep (ran: count=%s, but not graded — the Expected cell opens with a value and does not go on in the readable form, so no comparator was read; the words that may follow a value are hits, matches, lines, occurrences and rows)' "$c" ;;
+    2) printf 'ERROR/expected-columns-ambiguous:grep (ran: count=%s, but not graded — the method states no comparator, and %s)' "$c" "$G24_TWO" ;;
+    N) printf 'ERROR/comparator-without-count:%s (the method states %s %s and this command prints no count to compare: write the count, grep -c, with the comparator, or state no comparator, and the exit status of the command grades)' "$w" "$c" "$op" ;;
     C|S|c|s) op=' and the Expected cell opens with no value'; case "$k" in c|s) op="" ;; esac
        case "$k" in C|c) k=count ;; *) k=search ;; esac
        printf 'ERROR/%s-without-comparator:grep (ran: count=%s, but not graded — no comparator was read: the method states none in the comparator vocabulary%s; the exit status of a search says only whether it matched)' "$k" "$c" "$op" ;;
@@ -6308,7 +6312,7 @@ g24_rows() {
 }
 # g24_only <plan> <id>... — the fixture in <plan>, holding only the rows and entries named. A table
 # row is read on its own, so its reading does not change. Each seeded failure then grades the few
-# rows it names: grading all 69 every time would double the suite's run time.
+# rows it names: grading all 101 every time would double the suite's run time.
 g24_only() {
   local plan="$1"; shift
   awk -v keep=" $* " '
@@ -6332,9 +6336,11 @@ g24_kill() {
   [ "$(g23_all "$VRP_JSON" "$stands")" = "$(g23_all "$J24" "$stands")" ] || bad="$bad $stands moved too: '$(g23_all "$VRP_JSON" "$stands")';"
   if [ -z "$bad" ]; then ok "$label detected — $what"; else bad "$label SURVIVED —$bad"; fi
 }
-# The small root: a file of three lines, a folder holding one file, and a plan of four rows.
+# The small root: a file of three lines, a folder holding one file, a delivered set of two paths,
+# and a plan of eight rows, four of them scope assertions.
 G24D="$MUTD22/g24root"; mkdir -p "$G24D/sub" "$G24D/plan"
 printf 'one\ntwo\nthree\n' > "$G24D/d.txt"; printf 'x\n' > "$G24D/sub/only"
+printf 'M\td.txt\nM\tsub/only\n' > "$G24D/diff.tsv"
 cat > "$G24D/plan/p.md" <<'PLAN24'
 # vTEST Release Plan — rows that need their own files
 
@@ -6348,9 +6354,13 @@ cat > "$G24D/plan/p.md" <<'PLAN24'
 | AC-2 | `grep -eq d.txt` | 0 |
 | AC-3 | `ls d.txt` | 0 |
 | AC-4 | `ls sub` | 1 |
+| AC-5 | `git diff --name-only origin/main...HEAD -- sub/` expect 1 | 0 |
+| AC-6 | `git diff --name-only origin/main...HEAD -- sub/` expect 1 | 1 |
+| AC-7 | `git diff --name-only origin/main...HEAD -- sub/` expect 1 | 1–3 |
+| AC-8 | `git diff --name-only origin/main...HEAD -- sub/` expect 1, then `python3 tools/check.py` | 0 |
 PLAN24
 # g24_root <tool> — VRP_JSON for the small root's plan.
-g24_root() { set +e; VRP_JSON="$("$1" --format=json --root "$G24D" "$G24D/plan/p.md" 2>/dev/null)"; set -e; }
+g24_root() { set +e; VRP_JSON="$("$1" --format=json --root "$G24D" --fcm-diff-file "$G24D/diff.tsv" "$G24D/plan/p.md" 2>/dev/null)"; set -e; }
 
 vrp_run "$VERIFY" "$FIX_EXP"; J24="$VRP_JSON"; RC24="$VRP_RC"
 vrp_run "$VERIFY" "$FIX_EXPC"; J24C="$VRP_JSON"; RC24C="$VRP_RC"
@@ -6360,9 +6370,9 @@ lint_run "$VERIFY" "$FIX_EXPC"; L24C="$LINT_OUT"
 
 # --- G24-0: DENOMINATOR FIRST — the fixtures still plant what the arms grade, and the counted strings. ---
 G24_DEN="$(grep -c -E '^[|] AC-[0-9]+ ' "$REPO_ROOT/$FIX_EXP" || true)/$(grep -c -E '^EXP-ALPHA ' "$REPO_ROOT/$FIX_EXP" || true)/$(grep -c -E '^EXP-BETA ' "$REPO_ROOT/$FIX_EXP" || true)/$(grep -c -E '^EXP-GAMMA ' "$REPO_ROOT/$FIX_EXP" || true)/$(grep -c -F 'EXP-OMEGA' "$REPO_ROOT/$FIX_EXP" || true)/$(grep -c -E '^[|] AC-[0-9]+ ' "$REPO_ROOT/$FIX_EXPC" || true)"
-[ "$G24_DEN" = "69/3/2/1/0/5" ] && [ "$(acs_of "$J24")" = 69 ] && [ "$RC24" -eq 3 ] \
-  && ok "G24-0 SENSITIVITY — the fixture declares and emits 69 rows over a data section holding the four strings on 3, 2, 1 and 0 lines, its FAIL and ERROR rows reach the exit (3), and the control twin declares 5 rows" \
-  || bad "G24-0 the fixtures declare $G24_DEN (want 69/3/2/1/0/5), emitted $(acs_of "$J24") rows, rc $RC24 (want 69 and 3)"
+[ "$G24_DEN" = "101/3/2/1/0/5" ] && [ "$(acs_of "$J24")" = 101 ] && [ "$RC24" -eq 3 ] \
+  && ok "G24-0 SENSITIVITY — the fixture declares and emits 101 rows over a data section holding the four strings on 3, 2, 1 and 0 lines, its FAIL and ERROR rows reach the exit (3), and the control twin declares 5 rows" \
+  || bad "G24-0 the fixtures declare $G24_DEN (want 101/3/2/1/0/5), emitted $(acs_of "$J24") rows, rc $RC24 (want 101 and 3)"
 
 # --- V7899-AC1..AC3: the count is compared with the value the Expected cell opens with. ---
 g24_rows "V7899-AC1" "$J24" "a count of 0 beside an Expected 0 is the expected result, and PASSes on that comparison" "AC-1=P 0 == 0"
@@ -6383,7 +6393,16 @@ g24_rows "V7899-AC4 a full stop or a colon, read" "$J24" "a cell that states its
 g24_rows "V7899-AC4 a full stop or a colon, not read" "$J24" "a bare number before a full stop and more text, a decimal, a full stop with no space after it, and a second value after it are each an ERROR" \
   "AC-40=U 3" "AC-41=U 3" "AC-42=U 3" "AC-43=U 3" "AC-44=U 3" "AC-45=U 3" "AC-46=U 3" "AC-67=U 3"
 g24_rows "V7899-AC4 a second bound" "$J24" "a second bound is an ERROR wherever it stands: in a bracket, after emphasis, after 'and' or 'but', after a dash, or as a bare sign and a number; so is a bracket that never closes" \
-  "AC-47=U 3" "AC-48=U 3" "AC-49=U 3" "AC-50=U 3" "AC-51=U 3" "AC-52=U 3" "AC-53=U 3" "AC-54=U 3" "AC-55=U 3" "AC-56=U 3" "AC-57=U 3" "AC-68=U 3"
+  "AC-47=U 3" "AC-48=U 3" "AC-49=U 3" "AC-50=U 3" "AC-51=U 3" "AC-52=U 3" "AC-53=U 3" "AC-54=U 3" "AC-55=U 3" "AC-56=U 3" "AC-57=U 3" "AC-68=U 3" "AC-95=U 3"
+g24_rows "V7899-AC4 a second bound anywhere" "$J24" "'at least 1; total at most 2' states two bounds and one is not graded for both: a comparator word, a comparator sign or a bare < or > and its number is found at any place after the value, in a note, and ahead of a control clause" \
+  "AC-70=U 3" "AC-71=U 3" "AC-72=U 3" "AC-73=U 3" "AC-74=U 3" "AC-97=U 3" "AC-98=U 3" "AC-99=U 3" "AC-101=U 3"
+g24_rows "V7899-AC4 a control clause" "$J24" "a zero written with its control, '0 · control: <command> → ≥1', is still read, with the label emphasised or not; under any other label the control's bound is a second bound" \
+  "AC-75=P 0 == 0" "AC-76=P 0 == 0" "AC-79=U 0"
+g24_rows "V7899-AC4 not a second bound" "$J24" "a lone = inside a note, an arrow and a number, a number that is not a bound, and a number after a tag leave the value standing" \
+  "AC-77=P 0 == 0" "AC-78=P 3 >= 1" "AC-80=P 3 >= 1" "AC-81=P 3 == 3" "AC-100=P 3 == 3"
+g24_rows "V7899-AC4 a second value" "$J24" "a second bare value is found at the start of the text after the first, with 'and' and emphasis ahead of it" "AC-96=U 3"
+g24_rows "V7899-AC4 or" "$J24" "'1 (or more)' is a value that its own note takes back: an ERROR, never a FAIL on exactly 1" "AC-82=U 3"
+g24_rows "V7899-AC4 units" "$J24" "'rows' and 'row' may follow a value as 'hits' and 'lines' do" "AC-86=P 3 == 3" "AC-87=P 1 == 1"
 g24_rows "V7899-AC4 a remark" "$J24" "a bracketed remark, a labelled number from before the change, and words after a dash or a semicolon leave the value standing" \
   "AC-58=P 3 >= 1" "AC-59=P 3 >= 1" "AC-60=P 3 >= 1" "AC-61=P 3 == 3" "AC-62=P 3 == 3" "AC-63=P 3 >= 1" "AC-64=P 3 == 3" "AC-65=P 3 >= 1" "AC-66=P 3 == 3" "AC-69=P 3 == 3"
 
@@ -6394,7 +6413,13 @@ g24_rows "V7899-AC4 two cells" "$J24" "a readable Expected value that grades the
   "AC-19=:ERROR/$G24_CONF" "AC-20=:ERROR/limbs run 1 of 2: limb 1 grep ERROR $G24_CONF; $(printf "$G24_PY" 2)" \
   "AC-21=:PASS/count=3 (>= 1)$G24_UNREAD" "AC-22=:PASS/count=3 (== 3)"
 g24_rows "V7899-AC4 exit status" "$J24" "a quiet search and a file test print no count, so the exit status grades and the record says the Expected value was not read" \
-  "AC-23=:PASS/command-succeeded$G24_UNREAD" "AC-24=:PASS/command-succeeded$G24_UNREAD"
+  "AC-23=:PASS/command-succeeded$G24_UNREAD" "AC-24=:PASS/command-succeeded$G24_UNREAD" "AC-83=:PASS/command-succeeded$G24_UNREAD" "AC-84=:PASS/command-succeeded$G24_UNREAD"
+g24_rows "V7899-AC4 a FAIL names it too" "$J24" "a count that FAILs the method's comparator says the Expected value was not read" "AC-85=:FAIL/count=3 (wanted >= 9)$G24_UNREAD"
+g24_rows "V7899-AC4 no count to compare" "$J24" "a comparator on a quiet search or a file test compares nothing: 'grep -q' with 'expect 0' is an ERROR that says what to write, alone, as a designated command and in a cross-issue criterion, where it read PASS with the phrase in the file" \
+  "AC-88=N == 0 grep" "AC-89=N >= 1 test" "AC-90=:ERROR/limbs run 1 of 2: limb 1 grep $(g24_want 'N == 0 grep' | sed 's,^ERROR/,ERROR ,'); $(printf "$G24_PY" 2)" "CIAC-4=N == 0 grep"
+g24_rows "V7899-AC4 two Expected columns" "$J24" "where two headers match Expected neither column is read: a row that needs the value is an ERROR naming both headers, alone and as a designated command; a row that does not is graded and says so" \
+  "AC-91=2 3" "AC-92=:PASS/count=3 (>= 1); $G24_TWO" "AC-93=:PASS/command-succeeded; $G24_TWO" \
+  "AC-94=:ERROR/limbs run 1 of 2: limb 1 grep $(g24_want '2 3' | sed 's,^ERROR/,ERROR ,'); limb 2 grep did not run (only the designated command runs)"
 
 # --- A method naming several commands: the cell speaks for the first command only. ---
 G24_C3="$(g24_want 'C 3')"; G24_C3="${G24_C3#ERROR/}"
@@ -6406,10 +6431,10 @@ g24_rows "V7899-AC4 several commands" "$J24" "a designated count with nothing to
 # --- The cross-issue route has no Expected cell, and the lint says so at authoring. ---
 g24_rows "V7899-AC4 cross-issue" "$J24" "a cross-issue search and a cross-issue count that state no comparator are each an ERROR by its own name, alone and in a method of two commands, and none names an Expected cell, which a criterion does not have" \
   "CIAC-1=s 3" "CIAC-2=c 3" "CIAC-3=:ERROR/limbs run 1 of 2: limb 1 grep $(g24_want 'c 3' | sed 's,^ERROR/,ERROR ,'); $(printf "$G24_PY" 2)"
-[ "$(g23_lint "$L24" CIAC-1)" = "FLAG no-comparator:grep" ] && [ "$(g23_lint "$L24" CIAC-2)" = "FLAG no-threshold:grep" ] \
+[ "$(g23_lint "$L24" CIAC-1)" = "FLAG no-comparator:grep" ] && [ "$(g23_lint "$L24" CIAC-2)" = "FLAG no-threshold:grep" ] && [ "$(g23_lint "$L24" CIAC-4)" = "FLAG comparator-without-count:grep" ] \
    && [ "$(g23_lint "$L24C" CIAC-1)" = "CLEAN -" ] && [ "$(g23_lint "$L24C" CIAC-2)" = "CLEAN -" ] \
-  && ok "V7899-AC4 LINT — the lint flags the search and the count before they are graded, and reads the quiet search and the count with its comparator clean" \
-  || bad "V7899-AC4 LINT — CIAC-1 '$(g23_lint "$L24" CIAC-1)', CIAC-2 '$(g23_lint "$L24" CIAC-2)', control CIAC-1 '$(g23_lint "$L24C" CIAC-1)', CIAC-2 '$(g23_lint "$L24C" CIAC-2)'"
+  && ok "V7899-AC4 LINT — the lint flags the search, the count and the quiet search beside a comparator before they are graded, and reads the quiet search and the count with its comparator clean" \
+  || bad "V7899-AC4 LINT — CIAC-1 '$(g23_lint "$L24" CIAC-1)', CIAC-2 '$(g23_lint "$L24" CIAC-2)', CIAC-4 '$(g23_lint "$L24" CIAC-4)', control CIAC-1 '$(g23_lint "$L24C" CIAC-1)', CIAC-2 '$(g23_lint "$L24C" CIAC-2)'"
 
 # --- Four commands over the small root. ---
 G24_LS="$(sed -n 's/.*"id":"AC-4".*"verdict":"\([A-Z]*\)".*/\1/p' <<<"$J24R")/$(g13_observed "$J24R" AC-4)"
@@ -6417,6 +6442,11 @@ g24_rows "V7899-AC4 small root" "$J24R" "a line count is compared with the Expec
   "AC-1=P 3 == 3" "AC-2=P 0 == 0" "AC-3=:PASS/command-succeeded$G24_UNREAD"
 case "$G24_LS" in "ERROR/"*"no-comparator:ls"*) ok "V7899-AC4 folder listing — a folder listing beside an Expected 1 is ERROR no-comparator:ls: its output is never read as a count" ;;
   *) bad "V7899-AC4 folder listing — AC-4 reads '$G24_LS' (want ERROR no-comparator:ls)" ;; esac
+G24_SCOPE='over 2 changed path(s) in the release diff'
+G24_SCONF="comparator-conflict (count=1: the method cell states == 1, which reads PASS; the Expected cell states == 0, which reads FAIL) $G24_SCOPE: sub/only"
+g24_rows "V7899-AC4 a scope row" "$J24R" "a scope assertion compares its two cells as every other row does: a conflict is an ERROR, alone and beside another command, a value that agrees adds nothing, and one that is not readable is named" \
+  "AC-5=:ERROR/$G24_SCONF" "AC-6=:PASS/scope count=1 (== 1) $G24_SCOPE: sub/only" "AC-7=:PASS/scope count=1 (== 1) $G24_SCOPE$G24_UNREAD: sub/only" \
+  "AC-8=:ERROR/limbs run 1 of 2: limb 1 git ERROR $G24_SCONF; $(printf "$G24_PY" 2)"
 
 # --- CONTROL: the twin reads as it did before the Expected cell was read. ---
 g24_rows "V7899 CONTROL" "$J24C" "a comparator stated in the method grades, and a quiet search and a file test are graded on their exit status, with nothing added to the reading" \
@@ -6426,25 +6456,25 @@ g24_rows "V7899 CONTROL" "$J24C" "a comparator stated in the method grades, and 
 
 # --- Seeded failures: one rule removed at a time, over the same fixture. ---
 G24_CS="PASS/command-succeeded$G24_UNREAD"
-g24_kill "AC2 M1" m1-exit-status-grades 1 AC-21 \
+g24_kill "AC2 M1" m1-exit-status-grades 1 AC-24 \
   "with grep's exit 0 read as its claim again, three hits beside an Expected 0 PASS, a zero that holds FAILs, and a search, a count in a list of commands and a cross-issue search PASS beside prose" \
-  "AC-1=:FAIL/command-exit-1$G24_UNREAD" "AC-2=:$G24_CS" "AC-4=:$G24_CS" "AC-5=:PASS/command-succeeded" "AC-6=:PASS/command-succeeded" "AC-22=:PASS/count=3 (== 3)$G24_UNREAD" "CIAC-1=:PASS/integration-method-succeeded" \
+  "AC-1=:FAIL/command-exit-1$G24_UNREAD" "AC-2=:$G24_CS" "AC-4=:$G24_CS" "AC-5=:PASS/command-succeeded" "AC-6=:PASS/command-succeeded" "AC-22=N == 3 grep" "CIAC-1=:PASS/integration-method-succeeded" \
   "AC-25=:UNRUNNABLE/partial-execution: limbs run 1 of 2: limb 1 grep PASS command-succeeded; limb 2 grep did not run (only the designated command runs) — a command that did not run is not a pass" \
   -- 's/(grep\) .*e0=)quiet/\1claim/'
 g24_kill "AC4 M2" m2-no-conflict 1 AC-2 "with the two cells not compared, a row that says both 'at least 1' and 0 PASSes" \
   "AC-19=:PASS/count=3 (>= 1)" -- 's/if \[ "\$xv" != "\$mv" \]/if false/'
 g24_kill "AC4 M3" m3-unread-not-named 1 AC-23 "with an Expected value that was not read left unnamed, the record is silent about it" \
-  "AC-21=:PASS/count=3 (>= 1)" -- 's/note="\$EXPECTED_UNREAD"/note=""/'
+  "AC-21=:PASS/count=3 (>= 1)" -- 's/note="\$\(expected_unread "\$er" "\$6"\)"/note=""/'
 g24_kill "AC4 M4" m4-any-limb-reads-cell 1 AC-27 "with the cell read for a command that is not the first named, the row FAILs on a value written for another command" \
   "AC-26=:FAIL/limbs run 1 of 2: $(printf "$G24_PY" 1); limb 2 grep FAIL count=3 (wanted == 0, $G24_READ)" -- 's/if \[ "\$before" -gt 0 \]; then/if false; then/'
 g24_kill "AC4 M5" m5-limb-never-reads-cell 1 AC-1 "with the cell not handed to a method of several commands, its first command has nothing to compare with" \
   "AC-27=:ERROR/limbs run 1 of 2: limb 1 grep $(g24_want 'c 0' | sed 's,^ERROR/,ERROR ,'); $(printf "$G24_PY" 2)" -- 's/grade_limbs "\$limbs" "\$expected"; return/grade_limbs "$limbs"; return/'
-g24_kill "AC4 M6" m6-tail-not-tested 1 AC-30 "with the text after the value not tested, a list and a value from before the change are graded on their first number" \
-  "AC-8=F 3 == 0" "AC-28=P 3 == 3" "AC-29=P 3 == 3" "AC-48=P 3 >= 1" "AC-57=P 3 >= 1" -- 's/^  if expected_tail_stops "\$r"; then/  if false; then/'
+g24_kill "AC4 M6" m6-tail-not-tested 1 AC-30 "with the opening of the text after the value not tested, a list and a value from before the change are graded on their first number" \
+  "AC-8=F 3 == 0" "AC-28=P 3 == 3" "AC-29=P 3 == 3" "AC-54=P 3 >= 1" -- 's/^  if expected_tail_stops "\$r"; then/  if false; then/'
 g24_kill "AC4 M7" m7-note-label 1 AC-29 "with a bracketed pre-state label not read, the value before the change is graded" \
   "AC-30=P 3 == 3" -- 's/ \|\| expected_prestate "\$\{note#\(\}"//'
-g24_kill "AC4 M8" m8-note-bound 1 AC-48 "with a bound inside a bracket not read, 'at least 1 (at most 2)' PASSes a count of 3" \
-  "AC-47=P 3 >= 1" "AC-51=P 3 >= 1" "AC-52=P 3 >= 1" -- 's/ \|\| expected_tail_stops "\$\{note#\(\}" note//'
+g24_kill "AC4 M8" m8-note-bound 1 AC-54 "with a lone = that opens a bracket not read, 'at least 1 (= 3)' is graded on its first bound" \
+  "AC-95=P 3 >= 1" -- 's/ \|\| expected_tail_stops "\$\{note#\(\}" note//'
 g24_kill "AC4 M9" m9-open-note 1 AC-47 "with an unclosed bracket accepted, the rest of the cell is taken for a remark" \
   "AC-68=P 3 >= 1" -- 's/if \[ "\$note" = "\$r" \] \|\| expected_prestate/if expected_prestate/'
 g24_kill "AC4 M10" m10-none-with-text 1 AC-17 "with 'none' read as a zero whatever follows, 'none (all present)' PASSes a count of 0" \
@@ -6455,12 +6485,12 @@ g24_kill "AC4 M12" m12-stated-stop 1 AC-37 "with no full stop or colon read afte
   "AC-33=U 3" "AC-34=U 3" "AC-35=U 3" "AC-36=U 3" -- 's/^  elif \[ "\$stated" = 1 \] .*re_stop \]\]; then/  elif false; then/'
 g24_kill "AC4 M13" m13-stop-needs-space 1 AC-42 "with no space needed after the full stop, a value run into the next word is graded" \
   "AC-67=P 3 >= 1" -- "s/re_stop='\\^\\[\\.:\\]\\(\\[\\[:space:\\]\\]\\|\\\$\\)'/re_stop='^[.:]'/"
-g24_kill "AC4 M14" m14-step-over 1 AC-47 "with nothing stepped over ahead of a second bound, emphasis and the words 'and' and 'but' hide it" \
-  "AC-48=P 3 >= 1" "AC-49=P 3 >= 1" "AC-50=P 3 >= 1" -- 's/^  if \[\[ "\$t" =~ \$re_lead \]\]; then .*$//'
-g24_kill "AC4 M15" m15-bound-test 1 AC-48 "with no test for a second bound, a bound in a bracket or a bare sign and number is taken for a remark" \
-  "AC-51=P 3 >= 1" "AC-53=P 3 >= 1" -- 's/^  if \[\[ "\$t" =~ \$re_bound \]\]; then return 0; fi$//'
-g24_kill "AC4 M16" m16-bare-signs 1 AC-56 "with a bare sign not read as a bound, 'at least 1 and under 3' PASSes a count of 3" \
-  "AC-53=P 3 >= 1" "AC-54=P 3 >= 1" "AC-55=P 3 >= 1" -- 's/re_bound="\^\(\[<>=\]\+\|/re_bound="^(/'
+g24_kill "AC4 M14" m14-step-over 1 AC-47 "with nothing stepped over ahead of a second value, a space, emphasis and the word 'and' hide it" \
+  "AC-28=P 3 == 3" "AC-54=P 3 >= 1" "AC-96=P 3 == 3" -- 's/^  if \[\[ "\$t" =~ \$re_lead \]\]; then .*$//'
+g24_kill "AC4 M15" m15-lone-equals 1 AC-48 "with no test for a sign at the start, a lone = and its number is taken for a remark" \
+  "AC-54=P 3 >= 1" "AC-95=P 3 >= 1" -- 's/^  if \[\[ "\$t" =~ \$re_bound \]\]; then return 0; fi$//'
+g24_kill "AC4 M16" m16-bare-signs 1 AC-71 "with == and a bare < not read as bounds, 'at least 1; total < 3' PASSes a count of 3" \
+  "AC-97=P 3 >= 1" "AC-99=P 3 >= 1" -- 's/\|==\|<\)\[/)[/'
 g24_kill "AC4 M17" m17-note-is-a-remark 1 AC-62 "with a bracket held to the rules for the text after it, a remark that opens with a number is an ERROR" \
   "AC-58=U 3" "AC-59=U 3" -- 's/^  if \[ "\$\{2:-\}" = note \]; then return 1; fi$//'
 g24_kill "AC4 M18" m18-second-value 1 AC-29 "with a second value after the first not read as one, a list is graded on its first number" \
@@ -6481,7 +6511,41 @@ g24_kill "AC4 M25" m25-spaced-dash 1 AC-66 "with a spaced dash not read as endin
   "AC-69=U 3" -- 's/^  elif \[ "\$r" != "\$s" \] && .*re_dash \]\]; then/  elif false; then/'
 g24_kill "AC4 M28" m28-cell-named 1 AC-5 "with the text not told that a criterion has no Expected cell, the three records send the reader to one" \
   "CIAC-1=S 3" "CIAC-2=C 3" "CIAC-3=:ERROR/limbs run 1 of 2: limb 1 grep ERROR $G24_C3; $(printf "$G24_PY" 2)" -- 's/^  case "\$site" in integration\*\) nocell="" ;; esac$//'
-# Two rules seen only over the small root.
+g24_kill "AC4 M29" m29-no-bound-search 1 AC-54 "with no search for a second bound, each cell that states two PASSes a count of 3 on the first" \
+  "AC-47=P 3 >= 1" "AC-70=P 3 >= 1" "AC-71=P 3 >= 1" "AC-72=P 3 >= 1" "AC-73=P 3 >= 1" "AC-74=P 3 >= 1" "AC-79=P 0 == 0" -- 's/^  if expected_second_bound "\$r"; then .*$//'
+g24_kill "AC4 M30" m30-control-clause 1 AC-79 "with the search run into the control clause, a zero written with its control is an ERROR" \
+  "AC-75=U 0" "AC-76=U 0" -- 's/^  if \[\[ "\$t" =~ \$re_ctl \]\]; then .*$//'
+g24_kill "AC4 M31" m31-arrows 1 AC-98 "with an arrow read as a bare >, 'it was 2 -> 3' is a second bound" \
+  "AC-78=U 3" -- "s/re_gt='\\(\\^\\|\\[\\^=-\\]\\)>/re_gt='>/"
+g24_kill "AC4 M32" m32-tags 1 AC-98 "with a tag left in the text, the end of '<br>' and the number after it are a second bound" \
+  "AC-100=U 3" -- 's/^  while \[\[ "\$t" =~ \$re_tag \]\]; do .*$//'
+g24_kill "AC4 M33" m33-bare-greater 1 AC-97 "with a bare > not read as a bound, 'at least 1; total > 1' is graded on its first bound" \
+  "AC-98=P 3 >= 1" -- 's/^(  \[\[ "\$t" =~ \$re_word \]\]) \|\| \[\[ "\$t" =~ \$re_gt \]\]$/\1/'
+g24_kill "AC4 M34" m34-or-note 1 AC-59 "with a note that opens with 'or' taken for a remark, '1 (or more)' FAILs a count of 3" \
+  "AC-82=F 3 == 1" -- 's/^  if \[ "\$op" = "==" \] && \[\[ "\$r" =~ \$re_or \]\]; then .*$//'
+g24_kill "AC4 M35" m35-long-quiet-flag 1 AC-23 "with the long quiet flags not read, a quiet search is graded on the count of an empty output" \
+  "AC-83=P 0 == 0" "AC-84=P 0 == 0" -- 's/ --quiet\|--silent\) return 0 ;;//'
+g24_kill "AC4 M36" m36-rows 1 AC-18 "with 'rows' and 'row' not among the units, the cell is unreadable" \
+  "AC-86=U 3" "AC-87=U 1" -- 's/\|rows\|row\)/)/'
+g24_kill "AC4 M37" m37-fail-note 1 AC-21 "with the note left off a FAIL, the record is silent about the Expected value" \
+  "AC-85=:FAIL/count=3 (wanted >= 9)" -- 's/"count=\$count \(wanted \$op \$want\)\$note"/"count=$count (wanted $op $want)"/'
+g24_kill "AC4 M38" m38-no-count 1 AC-23 "with the count of an empty output compared, 'grep -q' with 'expect 0' PASSes while the phrase is in the file" \
+  "AC-88=:PASS/count=0 (== 0)" "AC-89=:FAIL/count=0 (wanted >= 1)" -- 's/^  if prints_no_count "\$1"; then .*$//'
+g24_kill "AC4 M39" m39-no-count-criterion 1 CIAC-2 "with the same comparison made for a cross-issue criterion, it PASSes the same way" \
+  "CIAC-4=:PASS/co-occurrence count=0 (== 0)" -- 's/^    if prints_no_count "\$cmd"; then .*$//'
+g24_kill "AC4 M40" m40-two-columns 1 AC-24 "with the last of two Expected columns taken for the column, a row is graded on a value nobody chose" \
+  "AC-91=P 3 == 3" "AC-92=:PASS/count=3 (>= 1)" "AC-93=:$G24_CS" -- 's/if \(h_expected\) h_two = [^;]*; //'
+g24_kill "AC4 M41" m41-columns-not-named 1 AC-23 "with the headers left out of the note, a graded row does not say that its table has two" \
+  "AC-92=:PASS/count=3 (>= 1)$G24_UNREAD" "AC-93=:$G24_CS" -- 's/ \*":\$EXPECTED_COLUMNS"\*\) printf .; %s. "\$2" ;;//'
+m23 "V7899-AC4 M42" g24-m42-lint-no-count 1 's/^  if \[ -n "\$\(extract_threshold "\$method"\)" \] && prints_no_count .*$//'
+if [ "$MUT_TOOK" = 1 ]; then
+  g24_only "$MUTD22/g24-m42.md" CIAC-2 CIAC-4
+  g23_cut_lint "$MUT_PATH" "$MUTD22/g24-m42.md"
+  [ "$(g23_lint "$LINT_OUT" CIAC-4)" = "CLEAN -" ] && [ "$(g23_lint "$LINT_OUT" CIAC-2)" = "FLAG no-threshold:grep" ] \
+    && ok "V7899-AC4 M42 detected — with the lint not reading the rule, it passes a criterion the grader reads ERROR" \
+    || bad "V7899-AC4 M42 SURVIVED — CIAC-4 '$(g23_lint "$LINT_OUT" CIAC-4)', CIAC-2 '$(g23_lint "$LINT_OUT" CIAC-2)'"
+fi
+# Three rules seen only over the small root.
 m23 "V7899-AC4 M26" g24-m26-flag-argument 1 's/ \[efmABCdD\]\) i=\$\(\(i \+ 1\)\); break ;; \[efmABCdD\]\*\) break ;;//'
 if [ "$MUT_TOOK" = 1 ]; then
   g24_root "$MUT_PATH"
@@ -6496,6 +6560,14 @@ if [ "$MUT_TOOK" = 1 ]; then
   if mutant_ran "V7899-AC4 M27"; then
     G24_BAD="$(g24_miss "$VRP_JSON" "AC-4=P 1 == 1" "AC-1=P 3 == 3")"
     if [ -z "$G24_BAD" ]; then ok "V7899-AC4 M27 detected — with a listing's Expected value read as a count, the folder listing PASSes on the number of names it printed"; else bad "V7899-AC4 M27 SURVIVED —$G24_BAD"; fi
+  fi
+fi
+m23 "V7899-AC4 M43" g24-m43-scope-cell 1 's/(grade_on_method_comparator "\$cmd" git .*) "\$\{2:-\}"\)/\1 "")/'
+if [ "$MUT_TOOK" = 1 ]; then
+  g24_root "$MUT_PATH"
+  if mutant_ran "V7899-AC4 M43"; then
+    G24_BAD="$(g24_miss "$VRP_JSON" "AC-5=:PASS/scope count=1 (== 1) $G24_SCOPE: sub/only" "AC-7=:PASS/scope count=1 (== 1) $G24_SCOPE: sub/only" "AC-1=P 3 == 3")"
+    if [ -z "$G24_BAD" ]; then ok "V7899-AC4 M43 detected — with the Expected cell of a scope row not handed on, a row whose two cells disagree PASSes"; else bad "V7899-AC4 M43 SURVIVED —$G24_BAD"; fi
   fi
 fi
 

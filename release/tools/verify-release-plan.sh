@@ -144,7 +144,9 @@ readonly CLI_VERSION="0.3.0"
 # verdicts, and the reasons (`count-without-comparator:<verb>`,
 # `search-without-comparator:<verb>`, `expected-unreadable:<verb>`, `comparator-conflict`,
 # `criterion-unreadable:<why>`, `no-method-marker`, `prov-comment-no-elements`) are VALUES
-# in the existing observed field: the counters becoming correct, by the precedent above.
+# in the existing observed field: the counters becoming correct, by the precedent above. So are
+# `expected-columns-ambiguous:<verb>`, for a table with two Expected columns, and
+# `comparator-without-count:<verb>`, for a comparator on a command that prints no count.
 # NO BUMP IS OWED for the CIAC authoring lint (--ciac-lint): a separate mode that runs no
 # command and emits no Verification Evidence record, so every field, value and exit of a
 # normal run is unchanged. The CLI version moves instead, because the mode is new surface.
@@ -596,12 +598,20 @@ READER SEMANTICS (one table, per verb, read by every reader of a result)
   with no value reads ERROR count-without-comparator:<verb> or
   search-without-comparator:<verb>; one that opens with a value and does
   not go on in a form this reads -- a range, a list, a second number, a
-  value labelled as a pre-state, a bare number followed by a full stop or
-  a colon and more text ("at least 1. Baseline 0" is read: it states its
-  comparator) -- reads ERROR expected-unreadable:<verb>.
+  note that opens with "or" ("1 (or more)"), a value labelled as a
+  pre-state, a bare number followed by a full stop or a colon and more
+  text ("at least 1. Baseline 0" is read: it states its comparator) --
+  reads ERROR expected-unreadable:<verb>. So does a second bound anywhere
+  in the cell ("at least 1; total at most 2"), up to a control clause: the
+  word control and a colon, "0 · control: <command> → ≥1". The words that
+  may follow a value are $EXPECTED_UNITS.
+  Where two headers of a table match Expected, neither column is read: a
+  row that needs the value reads ERROR expected-columns-ambiguous:<verb>.
   A method comparator and a readable Expected value that reach opposite
-  verdicts read ERROR comparator-conflict. A cross-issue criterion has no
-  Expected cell: its method states the comparator.
+  verdicts read ERROR comparator-conflict, on a scope row too. A comparator
+  stated for test or for a quiet grep, which print no count, reads ERROR
+  comparator-without-count:<verb>. A cross-issue criterion has no Expected
+  cell: its method states the comparator.
 
 EXIT CODES
   0  no check FAILed or ERRORed (PASS, SKIP and UNRUNNABLE only; every
@@ -698,6 +708,10 @@ CIAC AUTHORING LINT (--ciac-lint) - Stage 4, gate criterion G4-06
     no-comparator:<verb>       this command's exit status is not its claim (a
                                grep without -q included): state a comparator
     multi-comparator           comparators that disagree: state one
+    comparator-without-count:<verb>
+                               test and a quiet grep print no count for a
+                               comparator to read: write grep -c with it, or
+                               drop it, and the exit status grades
 
 EXAMPLES
   # Emit the Verification Evidence block for a release plan (markdown to stdout)
@@ -1073,7 +1087,7 @@ parse_verification_plan() {
   body="$(_extract_section "$file" "Verification Plan")"
   if [ -z "$body" ]; then return 0; fi
 
-  printf '%s\n' "$body" | awk -v RFS="$REC_FS" "$AWK_HEAL_FIELDS"'
+  printf '%s\n' "$body" | awk -v RFS="$REC_FS" -v TWO="$EXPECTED_COLUMNS" "$AWK_HEAL_FIELDS"'
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     function lc(s)   { return tolower(s) }
     # THE RECORD SHAPE IS SINGLE-SOURCED HERE. Every emit goes through rec(),
@@ -1100,7 +1114,7 @@ parse_verification_plan() {
     function reset_cols() {
       flush_unindexable()
       have_issue_col = 0; col_issue = 0
-      col_ac = 0; col_method = 0; col_expected = 0; hdr_n = 0
+      col_ac = 0; col_method = 0; col_expected = 0; hdr_n = 0; two_expected = ""
       block_row = 0
     }
     BEGIN { cur_issue = ""; reset_cols() }
@@ -1171,7 +1185,7 @@ parse_verification_plan() {
       # the ordering below is the tie-break for a cell matching two patterns.
       is_header = 0
       if (block_row == 1) {
-        h_issue = 0; h_ac = 0; h_pred = 0; h_method = 0; h_expected = 0; h_hits = 0
+        h_issue = 0; h_ac = 0; h_pred = 0; h_method = 0; h_expected = 0; h_hits = 0; h_two = ""
         for (i = 1; i <= n; i++) {
           c = lc(trim(F[i]))
           if (c == "issue")                                   { h_issue = i;    h_hits++ }
@@ -1189,14 +1203,16 @@ parse_verification_plan() {
           # swallows 0 of the 27 correct-skip blocks.
           else if (c ~ /verification method/ || c ~ /method class/ ||
                    c == "method" || c == "command")           { h_method = i;   h_hits++ }
-          else if (c ~ /expected/)                            { h_expected = i; h_hits++ }
+          # Two headers that match: neither column is read, and each is named. A double quote
+          # goes, since this text travels in the expected field. KEPT ON ONE LINE ON PURPOSE.
+          else if (c ~ /expected/)                            { if (h_expected) h_two = (h_two == "" ? trim(F[h_expected]) : h_two) " · " trim(F[i]); h_expected = i; h_hits++ }
           else if (c ~ /predicate/)                           { h_pred = i;     h_hits++ }
         }
         if (h_hits >= 1) {
           is_header = 1
           have_issue_col = (h_issue > 0) ? 1 : 0
           col_issue = h_issue; col_ac = h_ac
-          col_method = h_method; col_expected = h_expected
+          col_method = h_method; col_expected = h_expected; two_expected = h_two; gsub(/"/, "", two_expected)
           hdr_n = n
           # THE RESIDUAL, AND ITS DISCRIMINATOR. This header declares
           # verification content -- it names AC, Expected or Predicate -- yet
@@ -1241,6 +1257,7 @@ parse_verification_plan() {
       }
       method   = (col_method   <= n) ? trim(F[col_method])   : ""
       expected = (col_expected <= n && col_expected > 0) ? trim(F[col_expected]) : ""
+      if (two_expected != "") expected = TWO two_expected
       # A header cell naming a predicate is a SCHEMA WORD and nothing more: it
       # counts toward header detection and toward the unindexable latch above.
       # Its data cells are never read. A row declares how it is graded in its
@@ -1505,6 +1522,7 @@ method_outside_verb_spans() {
 readonly CMP_GE_ALT='≥|>=|at least'
 readonly CMP_LE_ALT='≤|<=|at most|no more than'
 readonly CMP_EQ_ALT='exactly|expect'
+readonly EXPECTED_UNITS='hits, matches, lines, occurrences and rows'   # the units expected_comparator reads after a value, as its texts name them
 readonly CMP_EMPH_ALT='\*\*|__|\*'
 extract_threshold() {
   local method="$1" n
@@ -2127,12 +2145,14 @@ per_issue_command() {
 #          a colon followed by a space also opens a TAIL ("at least 1. Baseline 0"); after a
 #          bare integer it does not ("3. The heading" may be a list number), and "3.0" never.
 # A bracketed note must close, and a note that is a pre-state label alone -- (pre-fix),
-# (baseline) -- says the value is the old one: "?". So does a note that states a second bound.
+# (baseline) -- says the value is the old one: "?". So does a note that opens with "or" after a
+# value with no bound of its own, "1 (or more)". And a second bound anywhere in the text after
+# the value, the note included, is "?" too (expected_second_bound).
 expected_comparator() {
   local s op="==" n="" r note="" word="" stated=0
   local re_ge="^(${CMP_GE_ALT})[[:space:]]*" re_le="^(${CMP_LE_ALT})[[:space:]]*" re_eq="^(${CMP_EQ_ALT})[[:space:]]*"
   local re_int='^[0-9]+' re_zero='^(zero|none)' re_unit='^[[:space:]]+(hits|hit|matches|match|lines|line|occurrences|occurrence|rows|row)'
-  local re_term='^(;|,|—|–|·)' re_dash='^-[[:space:]]' re_stop='^[.:]([[:space:]]|$)'
+  local re_term='^(;|,|—|–|·)' re_dash='^-[[:space:]]' re_stop='^[.:]([[:space:]]|$)' re_or='^\([*_`[:space:]]*or([^a-z0-9]|$)'
   s="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"
   while :; do case "$s" in '*'*|'_'*|'`'*) s="${s:1}" ;; *) break ;; esac; done
@@ -2156,6 +2176,8 @@ expected_comparator() {
   while :; do case "$s" in '*'*|'_'*|'`'*) s="${s:1}" ;; *) break ;; esac; done
   r="${s#"${s%%[![:space:]]*}"}"
   # KEPT ON ONE LINE ON PURPOSE, each rule from here to the end: one substitution removes one rule.
+  if expected_second_bound "$r"; then printf '?'; return 0; fi
+  if [ "$op" = "==" ] && [[ "$r" =~ $re_or ]]; then printf '?'; return 0; fi
   if [ "$word" = none ] && [ -n "${r%.}" ]; then printf '?'; return 0; fi
   if [[ "$r" == '('* ]]; then note="${r%%)*}"; if [ "$note" = "$r" ] || expected_prestate "${note#(}" || expected_tail_stops "${note#(}" note; then printf '?'; return 0; fi; r="${r#*)}"; r="${r#"${r%%[![:space:]]*}"}"; s=" $r"; fi
   case "$r" in ''|.|:) printf '%s\t%s' "$op" "$n"; return 0 ;; esac
@@ -2168,6 +2190,24 @@ expected_comparator() {
   printf '%s\t%s' "$op" "$n"
 }
 
+# expected_second_bound <text> -- TRUE when the text after a leading value states a second bound
+# at any place: a comparator of the shared vocabulary, "==", or a bare < or >, and its number.
+# "at least 1; total at most 2" gives one number to compare and means two. The search ends at a
+# control clause -- the word "control" and a colon, with or without emphasis -- because the
+# documented form of a zero, "0 · control: <command> → ≥1", states the control's own bound there.
+# No other label ends it. An arrow is not a bound ("->" and "=>" before a number), and neither is
+# the end of a tag or of a placeholder ("<br>2"). A lone "=" is a bound only at the start of the
+# text (expected_tail_stops): "(base = 2)" is a remark.
+expected_second_bound() {
+  local t="$1" re_ctl='(^|[^a-z0-9-])control[*_`]*:' re_tag='</?[a-z][^<>0-9]*>'
+  local re_word="(${CMP_GE_ALT}|${CMP_LE_ALT}|${CMP_EQ_ALT}|==|<)[[:space:]*_\`]*[0-9]" re_gt='(^|[^=-])>[[:space:]*_`]*[0-9]'
+  # KEPT ON ONE LINE ON PURPOSE: one substitution lets the search run into the control clause.
+  if [[ "$t" =~ $re_ctl ]]; then t="${t%%"${BASH_REMATCH[0]}"*}"; fi
+  while [[ "$t" =~ $re_tag ]]; do t="${t%%"${BASH_REMATCH[0]}"*} ${t#*"${BASH_REMATCH[0]}"}"; done
+  # KEPT ON ONE LINE ON PURPOSE: one substitution removes the search for a second bound.
+  [[ "$t" =~ $re_word ]] || [[ "$t" =~ $re_gt ]]
+}
+
 # expected_prestate <text> -- TRUE when the text opens with a pre-state label (pre-fix, baseline,
 # before, was) that no number follows: the value it qualifies is the state before the change.
 # "(baseline 0)" and "(was 3)" carry their own number and qualify nothing.
@@ -2177,28 +2217,36 @@ expected_prestate() {
 }
 
 # expected_tail_stops <text> [note] -- TRUE when the text after a leading value says that value is
-# not the whole expectation: it opens with another value, a bound, "or", or a pre-state label,
-# directly or after emphasis, a bracket, punctuation, a dash, "and" or "but".
-# "1–3", "4,761", "2, 3 or 4", "≥1, ≤2" and "3 - pre-fix; 0 - post-fix" stop here. With "note"
-# the text is the inside of a bracketed note, where a bare number is a remark ("(0 at baseline)")
-# and only a bound -- a comparator and its number -- stops: "(at most 2)", "(and **≤ 2**)".
+# not the whole expectation: it opens with another value, a sign and a number ("= 3"), a comparator
+# word with no number, "or", or a pre-state label, directly or after emphasis, a bracket,
+# punctuation, a dash, "and" or "but". "1–3", "4,761", "2, 3 or 4", "≥ 1; = 3" and "3 - pre-fix;
+# 0 - post-fix" stop here. With "note" the text is the inside of a bracketed note, where a bare
+# number is a remark ("(0 at baseline)") and only a sign and a number stops: "(= 3)". Every other
+# bound, "(at most 2)" among them, expected_second_bound has found by now, at any place.
 expected_tail_stops() {
-  local t="$1" re_lead='^([][(*_`.:;,&[:space:]-]|—|–|·)*((and|but)[[:space:]]+)?[(*_`]*' re_bound="^([<>=]+|${CMP_GE_ALT}|${CMP_LE_ALT}|${CMP_EQ_ALT})[[:space:]*_\`]*[0-9]" re_more="^([0-9]|(${CMP_GE_ALT}|${CMP_LE_ALT}|${CMP_EQ_ALT}|or)([^a-z]|\$))"
-  # KEPT ON ONE LINE ON PURPOSE: what may stand between the value and a second bound -- emphasis, a bracket, punctuation, a dash, "and" or "but" -- does not hide it.
+  local t="$1" re_lead='^([][(*_`.:;,&[:space:]-]|—|–|·)*((and|but)[[:space:]]+)?[(*_`]*' re_bound='^[<>=]+[[:space:]*_`]*[0-9]' re_more="^([0-9]|(${CMP_GE_ALT}|${CMP_LE_ALT}|${CMP_EQ_ALT}|or)([^a-z]|\$))"
+  # KEPT ON ONE LINE ON PURPOSE: what may stand between the value and a second one -- emphasis, a bracket, punctuation, a dash, "and" or "but" -- does not hide it.
   if [[ "$t" =~ $re_lead ]]; then t="${t:${#BASH_REMATCH[0]}}"; fi
-  # KEPT ON ONE LINE ON PURPOSE: a bound is a comparator word or symbol (a bare <, > or = too) and its number.
+  # KEPT ON ONE LINE ON PURPOSE: a lone = and its number is a bound here, and at no other place.
   if [[ "$t" =~ $re_bound ]]; then return 0; fi
   if [ "${2:-}" = note ]; then return 1; fi
   [[ "$t" =~ $re_more ]] || expected_prestate "$t"
 }
 
+# EXPECTED_COLUMNS -- what parse_verification_plan hands on in place of a row's Expected cell when
+# more than one header of its table matches Expected, followed by those headers. Which of the
+# columns holds the expected value is not something a reader can tell, so none of them is read.
+readonly EXPECTED_COLUMNS='more than one column matches Expected, and none is read: '
+
 # expected_reading <cmd> <verb> <expected> -- how the Expected cell bears on a command. Prints
 # the cell's comparator, "<op>\t<n>", when the cell opens with a readable value and the command's
-# count is its claim; "?" when it opens with a value the grammar does not read; "!" when it opens
-# with a value and the command's claim is not a count (its exit status, or any ls: the reader
-# table's exit-0 column); nothing when it opens with no value.
+# count is its claim; "?" when it opens with a value the grammar does not read; "*" when the table
+# has more than one Expected column; "!" when there is a value or a column to read and the
+# command's claim is not a count (its exit status, or any ls: the reader table's exit-0 column);
+# nothing when the cell opens with no value.
 expected_reading() {
   local ec; ec="$(expected_comparator "$3")"
+  case "$3" in "$EXPECTED_COLUMNS"*) ec='*' ;; esac
   if [ -z "$ec" ]; then return 0; fi
   if [ "$(reader_rule "$2" exit0)" = existence ] || exit_zero_grades "$1"; then printf '!'; else printf '%s' "$ec"; fi
 }
@@ -2207,17 +2255,41 @@ expected_reading() {
 # the comparator and was not checked against it.
 readonly EXPECTED_UNREAD='; the Expected cell opens with a value and was not read'
 
+# expected_unread <reading> <expected> -- the note a verdict carries when it was reached without
+# the Expected value that expected_reading reports: the columns by name when there is more than
+# one, else EXPECTED_UNREAD; nothing when there was no value to read.
+expected_unread() {
+  case "$1:$2" in :*) : ;; *":$EXPECTED_COLUMNS"*) printf '; %s' "$2" ;; *) printf '%s' "$EXPECTED_UNREAD" ;; esac
+}
+
+# prints_no_count <cmd> -- TRUE for a test expression and for a quiet search: the reader table
+# grades each on its exit status and it prints nothing, so a count of its output is 0 whatever
+# the command found. "grep -q WORD file" beside "expect 0" compared that 0 and read PASS while
+# the word stood in the file. An ls prints its entries, so its output can be counted.
+prints_no_count() {
+  local v="${1#"${1%%[![:space:]]*}"}"; v="${v%%[[:space:]]*}"
+  case "$(reader_rule "$v" exit0)" in claim|quiet) exit_zero_grades "$1" ;; *) return 1 ;; esac
+}
+
+# no_count_observed <verb> <op> <want> -- the reason a stated comparator on such a command grades
+# nothing, and what to write instead.
+no_count_observed() {
+  printf 'comparator-without-count:%s (the method states %s %s and this command prints no count to compare: write the count, grep -c, with the comparator, or state no comparator, and the exit status of the command grades)' "$1" "$2" "$3"
+}
+
 # grade_on_method_comparator <cmd> <verb> <count> <op> <want> <expected> -- the ONE reading of a
 # designated command whose method states its comparator. The method's comparator grades. A
 # readable Expected value that grades the same count the other way is ERROR comparator-conflict,
-# and an Expected value that was not read is named in the observed text. Prints
-# "<verdict>\t<observed>".
+# and an Expected value that was not read is named in the observed text. A command that prints no
+# count is ERROR comparator-without-count. Prints "<verdict>\t<observed>".
 grade_on_method_comparator() {
   local count="$3" op="$4" want="$5" er mv xv note=""
+  # KEPT ON ONE LINE ON PURPOSE: one substitution compares the count of a command that prints none.
+  if prints_no_count "$1"; then printf '%s\t%s\n' "$VERDICT_ERROR" "$(no_count_observed "$2" "$op" "$want")"; return 0; fi
   er="$(expected_reading "$1" "$2" "$6")"; mv="$(compare_threshold "$count" "$op" "$want")"
   case "$er" in
     '') : ;;
-    '?'|'!') note="$EXPECTED_UNREAD" ;;
+    '?'|'!'|'*') note="$(expected_unread "$er" "$6")" ;;
     *) xv="$(compare_threshold "$count" "${er%%$'\t'*}" "${er#*$'\t'}")"
        if [ "$xv" != "$mv" ]; then printf '%s\t%s\n' "$VERDICT_ERROR" "comparator-conflict (count=$count: the method cell states $op $want, which reads $mv; the Expected cell states ${er%%$'\t'*} ${er#*$'\t'}, which reads $xv)"; return 0; fi ;;
   esac
@@ -2243,12 +2315,13 @@ grade_without_method_comparator() {
   case "$site" in integration*) nocell="" ;; esac
   er="$(expected_reading "$cmd" "$verb" "$5")"
   if exit_zero_grades "$cmd"; then
-    if [ "$rc" -ne 0 ]; then printf '%s\t%s\n' "$VERDICT_FAIL" "$fail_label${er:+$EXPECTED_UNREAD}"
-    else printf '%s\t%s\n' "$VERDICT_PASS" "$ok_label${er:+$EXPECTED_UNREAD}"; fi
+    if [ "$rc" -ne 0 ]; then printf '%s\t%s\n' "$VERDICT_FAIL" "$fail_label$(expected_unread "$er" "$5")"
+    else printf '%s\t%s\n' "$VERDICT_PASS" "$ok_label$(expected_unread "$er" "$5")"; fi
     return 0
   fi
   case "$er" in
-    '?') printf '%s\t%s\n' "$VERDICT_ERROR" "expected-unreadable:$verb (ran: count=$count, but not graded — the Expected cell opens with a value and does not go on in the readable form, so no comparator was read)" ;;
+    '?') printf '%s\t%s\n' "$VERDICT_ERROR" "expected-unreadable:$verb (ran: count=$count, but not graded — the Expected cell opens with a value and does not go on in the readable form, so no comparator was read; the words that may follow a value are $EXPECTED_UNITS)" ;;
+    '*') printf '%s\t%s\n' "$VERDICT_ERROR" "expected-columns-ambiguous:$verb (ran: count=$count, but not graded — the method states no comparator, and $5)" ;;
     ''|'!')
       if [ "$(reader_rule "$verb" exit0)" != quiet ]; then printf '%s\t%s\n' "$VERDICT_ERROR" "$(unreadable_observed "no-comparator:$verb")"; return 0; fi
       why=search-without-comparator; ! count_mode_cmd "$cmd" || why=count-without-comparator
@@ -2949,6 +3022,7 @@ handle_integration() {
   fi
   if [ -n "$threshold" ]; then
     if [ "$threshold" = '?' ]; then printf '%s\t%s\n' "$VERDICT_ERROR" "comparator-ambiguous (the prose after this command states comparators that disagree)"; return; fi
+    if prints_no_count "$cmd"; then printf '%s\t%s\n' "$VERDICT_ERROR" "$(no_count_observed "$verb" "$op" "$want")"; return; fi
     count="$cval"
     if [ "$(compare_threshold "$count" "$op" "$want")" = PASS ]; then
       printf '%s\t%s\n' "$VERDICT_PASS" "co-occurrence count=$count ($op $want)"
@@ -3167,7 +3241,7 @@ dispatch_check() {
                     printf '%s\t%s\n' "$VERDICT_ERROR" \
                       "method-cell-empty ($expected) — the row declares a check and names no method to run it: $method" ;;
     per-issue)      handle_per_issue "$method" "$expected" ;;
-    scope)          handle_scope "$method" ;;
+    scope)          handle_scope "$method" "$expected" ;;
     unrunnable)     handle_unrunnable "$method" ;;
     integration)    handle_integration "$method" ;;
     sync)           handle_deploy_check "sync" "$method" ;;
@@ -3596,6 +3670,8 @@ _ciac_lint_one() {
   if [ "$rs" -eq 0 ] || [ "$rs" -eq 2 ]; then _ciac_lint_say FLAG "$why"; return 0; fi
   if names_no_operand "$cmd"; then _ciac_lint_say FLAG "no-operand:$lead"; return 0; fi
   if [ "$(limb_comparator "$method")" = ambiguous ]; then _ciac_lint_say FLAG multi-comparator; return 0; fi
+  # KEPT ON ONE LINE ON PURPOSE: the grader's rule, on the comparator it would grade.
+  if [ -n "$(extract_threshold "$method")" ] && prints_no_count "$cmd"; then _ciac_lint_say FLAG "comparator-without-count:$lead"; return 0; fi
   if [ -z "$(extract_threshold "$method")" ]; then
     if count_mode_cmd "$cmd"; then _ciac_lint_say FLAG "no-threshold:$lead"; return 0; fi
     if ! exit_zero_grades "$cmd"; then _ciac_lint_say FLAG "no-comparator:$lead"; return 0; fi
@@ -4732,14 +4808,16 @@ scope_delivered_set() {
 }
 
 # scope: grade one scope assertion against the release diff (Component 6b).
-# $1 = method string. Prints "<verdict> TAB <observed>". Each guard's refusal and the
+# $1 = method string, $2 = the row's Expected cell, which a cross-issue criterion does not have
+# and does not pass: the two cells are compared as on every other row
+# (grade_on_method_comparator). Prints "<verdict> TAB <observed>". Each guard's refusal and the
 # comparator read are KEPT ON ONE LINE ON PURPOSE: the suite's mutation arms G17
 # M6-M9 each reach one of them by a single anchored substitution. A reader-graded
 # limb's text grades nothing, so the assertion is read from the method with that text
 # cut out (reader_limb_strip) -- the text scope_spec_of routed it on -- and the partial
 # rule reads the whole method (command_list), reader limbs included.
 handle_scope() {
-  local raw="$1" method cmd specs cmpr op want delivered st paths s p total=0 hits=0 shown="" verdict obs cl n nr list
+  local raw="$1" method cmd specs cmpr op want delivered st paths s p total=0 hits=0 shown="" verdict obs core cl n nr list
   local T=$'\t' NL=$'\n'
   method="$(reader_limb_strip "$raw")"
   cmd="$(extract_command "$method")"
@@ -4804,9 +4882,13 @@ $specs
 EOF_SCOPE_NOTHING
       ;;
   esac
-  verdict="$(compare_threshold "$hits" "$op" "$want")"
-  if [ "$verdict" = PASS ]; then obs="scope count=$hits ($op $want) over $total changed path(s) in the release diff"
-  else obs="scope count=$hits (wanted $op $want) over $total changed path(s) in the release diff"; fi
+  # KEPT ON ONE LINE ON PURPOSE: one substitution keeps the Expected cell from the comparison.
+  obs="$(grade_on_method_comparator "$cmd" git "$hits" "$op" "$want" "${2:-}")"
+  verdict="${obs%%"$T"*}"; obs="${obs#*"$T"}"
+  case "$verdict" in
+    PASS|FAIL) core="${obs%%)*})"; obs="scope $core over $total changed path(s) in the release diff${obs#"$core"}" ;;
+    *) obs="$obs over $total changed path(s) in the release diff" ;;
+  esac
   if [ -n "$shown" ]; then obs="$obs: $shown"; fi
   cl="$(command_list "$raw" "$cmd" "$verdict $obs")"
   n="${cl%%"$T"*}"; list="${cl#*"$T"}"; nr="${list%%"$T"*}"; list="${list#*"$T"}"
