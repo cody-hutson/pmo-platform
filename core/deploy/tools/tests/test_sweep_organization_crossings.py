@@ -604,6 +604,10 @@ def name_forms(box):
     box.write("projects/proj-a/examplish.md", "x\n")
     r = box.sweep().says(1, "a fuzzy entry:")
     expect(len(r.named("FINDING", kind="crossing", confidence="fuzzy")) == 1, f"{r.rows('FINDING')}")
+    box.write("projects/proj-a/examplish_example-client.md", "x\n")
+    r = box.sweep().says(1, "two entries in one name:")
+    expect(sorted(f["confidence"] for f in r.named("FINDING")) == ["fuzzy", "fuzzy", "high"],
+           f"two entries in one name: {r.rows('FINDING')}")
 
 
 @arm("S-NAME-folder")
@@ -624,19 +628,22 @@ def name_folder(box):
 
 @arm("S-NAME-two-owners")
 def name_two_owners(box):
-    """A folder that holds the files of two organizations is judged in each one's partition, by the
-    entries that partition is checked for."""
+    """A folder that holds the files of three organizations is judged in each one's partition, by the
+    entries that partition is checked for. One entry of the name in two partitions is two findings:
+    each is that owner's to settle."""
     both = "projects/both/sample-vendor-example-client"
-    for x in "ab":
+    for x in "abc":
         box.write(f"projects/_config/org-{x}.md", org(f"org-{x}", owned=(f"{both}/{x}",)))
         box.write(f"{both}/{x}/plain.md", "x\n")
     r = box.sweep().says(1)
     parts = r.named("PARTITION", kind="active")
-    expect(sorted(p["files"] for p in parts) == ["5", "5"], f"control, the files' owners: {parts}")
-    expect([p["new"] for p in parts] == ["1", "1"] and len(r.rows("FINDING")) == 2, f"{r.out!r}")
+    expect(sorted(p["files"] for p in parts) == ["2", "5", "5"], f"control, the owners: {parts}")
+    expect(sorted(p["new"] for p in parts) == ["1", "1", "2"], f"{r.out!r}")
+    expect(len({f["id"] for f in r.named("FINDING")}) == 4, f"{r.rows('FINDING')}")
     box.list([e for e in ENTRIES if e[2] != A_HIGH])
     r = box.sweep().says(1, "without org-a's entry:")
-    expect(len(r.rows("FINDING")) == 1, f"without org-a's entry: {r.rows('FINDING')}")
+    expect(sorted(p["new"] for p in r.named("PARTITION", kind="active")) == ["0", "1", "1"],
+           f"without org-a's entry: {r.out!r}")
 
 
 @arm("S-NAME-clean")
@@ -1645,8 +1652,9 @@ for _name in DAMAGED:
 @arm("S-15-third")
 def third_record(box):
     """Two organizations are readable and a third one's record is damaged: the run stops, as every
-    other reader does, and is not a clean one. Control: whole, the crossing in the third one's own
-    folder is found."""
+    other reader does, and is not a clean one. Under a name the record reader does not suspect, one
+    that cannot be read is counted by the walk: the run goes on and is not clean either. Control:
+    whole, the crossing in the third one's own folder is found."""
     record = box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",)))
     box.write("work/org-c/brief.md", f"{B_HIGH}\n")
     box.sweep().says(1, "control:")
@@ -1655,6 +1663,10 @@ def third_record(box):
         DAMAGED[name](record)
         withheld(box.sweep(), "dispatcher-stop:2", f"{name}:")
         record.write_text(whole)
+    if os.geteuid() != 0:
+        record = record.rename(record.with_name("Organization C.md"))
+        box.sweep().says(1, "control, renamed:")
+        unread(box.locked(record, 0), "file-unreadable", "1", "renamed, and not readable:")
 
 
 @arm("S-16-inert")
