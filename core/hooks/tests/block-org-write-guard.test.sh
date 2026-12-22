@@ -345,12 +345,20 @@ arm "[9-create] a new record" warn "2 009 org-record create" "$(p_write "${OPS4}
 arm "[9-create-folder] a new record in its own folder" warn "2 009 org-record create" "$(p_write "${OPS4}/_config/org-e/record.md" "$(org_text org-e active)")"
 arm "[9-near-miss] a new record with the other spelling" warn "2 009 org-record create" "$(p_write "${OPS4}/_config/org-e.md" $'---\nentity_type: organisation\norganization_id: org-e\n---\n')"
 WORLD=w0; arm "[9-create-zero] the first record" warn "2 009 org-record create" "$(p_write "${SB}/w0/projects/_config/org-a.md" "$(org_text org-a active)")"
-RAW='{"tool_name":"Write","cwd":"@","tool_input":{"file_path":"@/projects/_config/org-a.md","content":"---\nentity_type: \u004frgani\u007aation\norgani\u007aation_id: org-a\n---\n"}}'
-RAW="${RAW//@/${SB}/w0}"
-CASE_RAW=1; WORLD=w0; arm "[9-create-zero-escaped] the first record, its words spelled with JSON escapes" warn "2 009 org-record create" "$RAW"
+# From here to the end of the loop, a record is reached by a link whose own path does not say
+# _config. A write that names _config never takes the short way out, so it would prove nothing
+# about the rest of that test.
+mk_world wnone ""; mkdir "${SB}/wnone/projects/_config"; ln -s "${SB}/wnone/projects/_config" "${SB}/wnone/linked-folder"
+RAW='{"tool_name":"Write","cwd":"@","tool_input":{"file_path":"@/linked-folder/org-a.md","content":"---\nentity_type: \u004frgani\u007aation\norgani\u007aation_id: org-a\n---\n"}}'
+RAW="${RAW//@/${SB}/wnone}"
+CASE_RAW=1; WORLD=wnone; arm "[9-create-zero-escaped] the first record, its words spelled with JSON escapes" warn "2 009 org-record create" "$RAW"
+WORLD=wnone; arm "[9-create-zero-spelling] the first record, by the other spelling alone" warn "2 009 org-record create" "$(p_write "${SB}/wnone/linked-folder/org-a.md" $'---\nentity_type: organisation\n---\n')"
 for page in wdot:.org-a.md wcase:org-a.MD; do
-  mk_world "${page%%:*}" ""; put "${SB}/${page%%:*}/projects/_config/${page##*:}" "$(org_text org-a active)"
-  WORLD="${page%%:*}"; arm "[9-uncounted-${page%%:*}] a record the count does not read, by an Edit that names no organization" warn "2 009 org-record change" "$(p_edit "${SB}/${page%%:*}/projects/_config/${page##*:}" "lifecycle_state: active" "lifecycle_state: closed")"
+  W="${page%%:*}"; REC="${page##*:}"
+  mk_world "$W" ""; put "${SB}/${W}/projects/_config/${REC}" "$(org_text org-a active)"
+  ln -s "${SB}/${W}/projects/_config/${REC}" "${SB}/${W}/linked-page.md"; ln -s "${SB}/${W}/projects/_config" "${SB}/${W}/linked-folder"
+  WORLD="$W"; arm "[9-uncounted-${W}] a record the count does not read, by an Edit through a link to it" warn "2 009 org-record change" "$(p_edit "${SB}/${W}/linked-page.md" "lifecycle_state: active" "lifecycle_state: closed")"
+  WORLD="$W"; arm "[9-uncounted-${W}-folder] the same through a link to its folder" warn "2 009 org-record change" "$(p_edit "${SB}/${W}/linked-folder/${REC}" "lifecycle_state: active" "lifecycle_state: closed")"
 done
 WORLD=w1; arm "[9-one-org] the only record" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/org-a.md" "lifecycle_state: active" "lifecycle_state: closed")"
 WORLD=w1; arm "[9-one-org-retype] a Portfolio made an Organization by its type alone" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/port-a.md" "Portfolio" "Organization")"

@@ -959,7 +959,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 231 of 231. Every arm was seen red under a planted fault |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 234 of 234. Every arm was seen red under a planted fault |
 | Parity fixture | 95 of 95 |
 | `block-scope-segregation` suite | 145 of 145 |
 | `ghsa-xxjm-long-input-matchers`, from the CI layout | 41 of 41, both organization results included |
