@@ -2,7 +2,7 @@
 title: Release Velocity Tracking
 purpose: K1 codified-knowledge standard defining how release velocity (planned-vs-delivered story points, files-changed, and the realized feature/debt/slack allocation mix) is measured, formatted, surfaced in RELEASE_LOG.md, and baselined for the PMO platform, and the schema and method of the per-release cost row the same tool writes
 type: standard
-parallel_to: deployment-cycle-time.md (the sibling visible-H4 measurement field; cycle-time measures GO-to-deploy latency, velocity measures release-bundle throughput — disjoint signals, co-resident block), decision-outcome-tracking.md (the additive-H4-field placement precedent this follows), bundle-composition-doctrine.md (owns the point scale + the round-half-up mode + the release-class capacity weights this instrument feeds), gate-evaluation-spec.md (the Layer 3 calibration surface providing the N=3 trigger)
+parallel_to: deployment-cycle-time.md (the sibling visible-H4 measurement field; cycle-time measures GO-to-deploy latency, velocity measures release-bundle throughput — disjoint signals, co-resident block), decision-outcome-tracking.md (the additive-H4-field placement precedent this follows), bundle-composition-doctrine.md (owns the point scale + the round-half-up mode + the release-class capacity weights this instrument feeds), gate-evaluation-spec.md (the Layer 3 calibration surface; § 6 states why the capacity weights need more releases than its trigger)
 reversibility: CHEAP (forward-only additive H4 field; pre-cutover releases lack the field and consumers treat as absent; the whole instrument reverts with one commit — no master-table schema change)
 consumers: "release/governance/release-process.md Stage 13 § velocity-tracking convention; release/references/pipeline/stage-13-close.md Phase B (capture surface); release/references/pipeline/stage-12-execute.md Phase B5 (forward-note that velocity lands at Stage 13); release/references/how-to/hub-spoke-bridge.md Stage 13 chip pattern (spoke RELEASE_LOG-edit instruction); bundle-composition-doctrine.md § 3 Step 5 release-class capacity-weight recalibration (the heuristic half); release-planner Mode B (capacity calibration); automated-closeout.sh (RELEASE_LOG row-parser — invariant against this H4 field)"
 version: v2.03
@@ -18,9 +18,9 @@ Release velocity = the release pipeline's own throughput per release — how the
 1. **planned-vs-delivered story points** — the bundle scope committed at Stage 3 (planned) against the membership that actually shipped at Stage 13 (delivered), plus the delivered/planned ratio.
 2. **files-changed** — the whole-release count of files the release PR touched.
 3. **allocation actuals** — the realized feature / debt / protocol-slack point split of the delivered membership.
-4. **Release Class** (the join key) — carried into the field so the recalibration consumer can group delivered-vs-planned BY class without re-deriving it.
+4. **Release Class** (the join key) — carried into the field so the recalibration can group releases by class without re-deriving it.
 
-Prior to this standard, none of the three velocity signals existed as a machine-readable field. files-changed appeared only as inline narrative (`(+N/−M)`) inside the `**Files deployed:**` prose; planned-vs-delivered and the allocation mix were recorded nowhere — the 60/20/20 allocation *target* at Stage 3 Bundle had no measured *realized* counterpart. This standard codifies the field schema, the units, the RELEASE_LOG surfacing convention, the N=3 baseline trigger, and the label→work-class map so the velocity signals are produced consistently per release and consumed deterministically by the release-class capacity-weight recalibration (the heuristic half of the calibration loop; see § 9).
+Prior to this standard, none of the three velocity signals existed as a machine-readable field. files-changed appeared only as inline narrative (`(+N/−M)`) inside the `**Files deployed:**` prose; planned-vs-delivered and the allocation mix were recorded nowhere — the 60/20/20 allocation *target* at Stage 3 Bundle had no measured *realized* counterpart. This standard codifies the field schema, the units, the RELEASE_LOG surfacing convention, the recalibration method and trigger, and the label→work-class map so the velocity signals are produced consistently per release and consumed deterministically by the release-class capacity-weight recalibration (the heuristic half of the calibration loop; see § 9).
 
 **Scope:** release-bundle throughput, captured at Stage 13 close per release, derived from mechanical sources — `size:*` labels over the milestone membership, `git diff --shortstat` over the release range, the issue `type:`/`cluster:` labels, and the milestone's declared Release Class. Content-only / governance-only releases that carry no `size:*`-labelled membership record `Velocity: N/A` and are excluded from the calibration ratio.
 
@@ -32,12 +32,12 @@ The `**Velocity:**` field carries five sub-signals plus a producing-tool marker:
 
 | Sub-signal | Source | Format | Notes |
 |---|---|---|---|
-| **planned pts** | Sum of `size:*` → points over the **delivered** set PLUS every member dispositioned out of the bundle: those still on the milestone carrying a terminal not-delivered `status:` label, AND those `stage-13-close.md` Phase A2 removed from the milestone on the way out, recovered from their `demilestoned` timeline events | integer `<P> pts` | "Planned" = the bundle scope committed at Stage 3. Uses the EXISTING point scale (§ 3.1), not a new one. **The Phase-A2 recovery is not optional bookkeeping.** Phase A2 applies `status: deferred` *and then removes the milestone*, so a `gh issue list --milestone` read cannot see the deferred member at all — planned would silently shrink to equal delivered and the ratio would read `1.00` on every governed close, feeding a constant into the § 6 recalibration. **Known bounds — the recovery is best-effort in BOTH directions.** The join is keyed on the milestone **title** (the `demilestoned` event payload carries no stable milestone id) and is **temporally unbounded** (any demilestone naming that title counts, whenever it happened). It therefore **under-reports** when a member demilestoned at Phase A2 is later re-bundled elsewhere — it loses its terminal label, leaves the scanned population, and is not recovered — and when the event's title no longer resolves to a live milestone, in which case the fixed-string join can never fire and a zero-recovery outcome is indistinguishable from "nothing to recover". It **over-reports** when a member was milestoned mid-release for provenance and demilestoned long *after* the release closed: nothing distinguishes that from a disposition at this release's Phase A2, so its points are returned to a bundle it was never committed to. `planned` is therefore **not a guaranteed bound in either direction**; closing both gaps needs the Stage-3 membership snapshot the platform does not yet take. **Reachability:** measured at a release's own Stage 13 the demilestone and the close are the same step, so the divergence is not reachable in practice — it bites on *recomputation of a historical row*, where the elapsed window admits later demilestones. |
+| **planned pts** | Sum of `size:*` → points over the **delivered** set PLUS every member dispositioned out of the bundle: those still on the milestone carrying a terminal not-delivered `status:` label, AND those `stage-13-close.md` Phase A2 removed from the milestone on the way out, recovered from their `demilestoned` timeline events | integer `<P> pts` | "Planned" = the bundle scope committed at Stage 3. Uses the EXISTING point scale (§ 3.1), not a new one. **The Phase-A2 recovery is not optional bookkeeping.** Phase A2 applies `status: deferred` *and then removes the milestone*, so a `gh issue list --milestone` read cannot see the deferred member at all — planned would silently shrink to equal delivered and the ratio would read `1.00` on every governed close, and a release that deferred work would pass as a full delivery in the § 9 recalibration. **Known bounds — the recovery is best-effort in BOTH directions.** The join is keyed on the milestone **title** (the `demilestoned` event payload carries no stable milestone id) and is **temporally unbounded** (any demilestone naming that title counts, whenever it happened). It therefore **under-reports** when a member demilestoned at Phase A2 is later re-bundled elsewhere — it loses its terminal label, leaves the scanned population, and is not recovered — and when the event's title no longer resolves to a live milestone, in which case the fixed-string join can never fire and a zero-recovery outcome is indistinguishable from "nothing to recover". It **over-reports** when a member was milestoned mid-release for provenance and demilestoned long *after* the release closed: nothing distinguishes that from a disposition at this release's Phase A2, so its points are returned to a bundle it was never committed to. `planned` is therefore **not a guaranteed bound in either direction**; closing both gaps needs the Stage-3 membership snapshot the platform does not yet take. **Reachability:** measured at a release's own Stage 13 the demilestone and the close are the same step, so the divergence is not reachable in practice — it bites on *recomputation of a historical row*, where the elapsed window admits later demilestones. |
 | **delivered pts** | Sum of `size:*` → points over the milestone members that do **not** carry a terminal not-delivered `status:` label (`status: deferred`, `status: rejected`) | integer `<D> pts` | "Delivered" = membership that actually shipped. **The predicate reads labels, never issue close state.** Close state is bimodal on something no one controls: when the release PR's close keywords resolve at Stage 12 the members are already closed, and when they do not, the close-out's own remedy runs twenty phases after the measurement — booking `delivered 0 pts` on a release that shipped everything. Seven hot-ledger rows recorded exactly that before it was caught. Labels do not move between a `--no-merge` run, a dry run and an `--apply` run, which is what makes the figure order-independent. **The exclusion set is OPEN**, not closed: `label-taxonomy.md § Status Labels` calls its enumeration illustrative and defines the live set as the packs' union, so a deployment whose pack contributes another terminal status must register it in the producing tool's exclusion constant or those members count as delivered. |
-| **ratio** | `delivered / planned`, 2-decimal, **round-half-up** (§ 3.2) | `(<D/P>)` | The signal the release-class capacity-weight recalibration reads per Release Class. |
-| **files-changed** | `git diff --shortstat <merge-base>..<merge-SHA>` files-touched count for the release PR merge | integer `<F>` | Promotes the inline `(+N/−M)` narrative to a structured field. Whole-release count (not per-skill). `N/A` when the merge SHA is unknown at capture time. |
+| **ratio** | `delivered / planned`, 2-decimal, **round-half-up** (§ 3.2) | `(<D/P>)` | Shows which releases deferred work. It is not the recalibration's input (§ 9). |
+| **files-changed** | `git diff --shortstat <merge-base>..<merge-SHA>` files-touched count for the release PR merge | integer `<F>` | Promotes the inline `(+N/−M)` narrative to a structured field. Whole-release count (not per-skill). Divided by planned pts, it is the calibration ratio (§ 9). `N/A` when the merge SHA is unknown at capture time. |
 | **allocation** | feature / debt / protocol-slack point split over the delivered membership, keyed off issue `type:`/`cluster:` labels per the § 4 map | `<feat>/<debt>/<slack> pts` | The **realized** counterpart to the 60/20/20 *target* at Stage 3 Bundle. "protocol-slack" is the protocol/process-improvement third of the 60/20/20 mix. The three buckets partition delivered points (they always sum to delivered). |
-| **class** | the milestone's declared `## Release Class` H2 (the gate that guarantees the field is present) | one of `routine` / `novel` / `cross-cutting` / `hotfix` | Carried INTO the field so the recalibration consumer can group delivered-vs-planned BY class without re-deriving it. This is the join key between the measurement half (this instrument) and the heuristic half (the capacity weights). |
+| **class** | the milestone's declared `## Release Class` H2 (the gate that guarantees the field is present) | one of `routine` / `novel` / `cross-cutting` / `hotfix` | Carried INTO the field so the recalibration can group releases by class without re-deriving it. This is the join key between the measurement half (this instrument) and the heuristic half (the capacity weights). |
 | **mechanism** | literal `compute-release-velocity.sh` | suffix | Discoverability marker mirroring the cycle-time field's `mechanism:` convention; names the producing tool. |
 
 ## 3. Unit / Format
@@ -91,8 +91,8 @@ The default emit above is the **preferred rendering**. It is not, line for line,
 | **N5** | **No emphasis inside the numerals.** `planned 28 pts`, never `planned **28** pts` | **NORMATIVE** | The consumer matches `planned <digits> pts` as an unbroken token. Bolding the numeral splits it, and the row is dropped as unkeyable — while still reading perfectly to a human, which is exactly why this failed silently in the corpus before it was stated. The producing tool never bolds; the risk is a hand-authored or hand-edited field. |
 | **N6** | The field's position is immediately after `**Cycle-Time:**` (§ 3.3), or immediately after the block heading when the block carries no `**Cycle-Time:**` field | **NORMATIVE for placement, not for parsing** | The consumer does not check position; the reading-order convention does. Stated so a producer has one rule rather than a choice. |
 | **I1** | The `mechanism:` marker, in any form — `; mechanism: compute-release-velocity.sh`, `(mechanism: \`compute-release-velocity.sh <args>\`)`, or absent | **INCIDENTAL** | Discoverability prose. No consumer reads it, and no form dominates the corpus — measured over every `**Velocity:**` line in `RELEASE_LOG.md` plus its `RELEASE_LOG_ARCHIVE-*.md` segments, **neither marker form reaches a third of the population, and the largest single bucket is the rows carrying no marker at all**. A gate asserting any one form verbatim would therefore red the majority of correct rows. |
-| **I2** | `files-changed <F>` | **INCIDENTAL** | Legitimately `N/A` whenever the merge SHA is unknown at capture time. |
-| **I3** | `allocation <f>/<d>/<s> pts (feature/debt/protocol-slack)` | **INCIDENTAL** | Recorded for the recalibration consumer, which reads the tool's `--json` output rather than the prose field. |
+| **I2** | `files-changed <F>` | **INCIDENTAL** | Legitimately `N/A` whenever the merge SHA is unknown at capture time. The § 9 recipe leaves such a row out and counts it as not read. |
+| **I3** | `allocation <f>/<d>/<s> pts (feature/debt/protocol-slack)` | **INCIDENTAL** | Recorded to compare the 60/20/20 target with what shipped. It is not an input to the capacity weights. A machine reader takes it from the tool's `--json` output, not from the prose field. |
 | **I4** | The trailing narrative tail (a parenthetical reason on an N/A field, a note on the ratio) | **INCIDENTAL** | Human context. It must not interrupt an N3 token, which N5 already forbids. |
 
 **How to use this split.** A producer emits the preferred rendering and self-asserts N1–N5 on the composed line *before* writing — an emit-time rejection is a loud failure, whereas an unparseable field is a permanent silent one. A gate asserts N1–N5 and nothing below the line; asserting I1–I4 measures fashion, not correctness. When the preferred rendering and the normative core disagree for a given row, the normative core governs and the row is correct.
@@ -127,21 +127,19 @@ A release whose milestone membership carries **zero** `size:*` labels records `*
 
 **Explicit-N/A discipline:** `Velocity: N/A` is not blank-fill. The field is present on every post-cutover visible-H4 Deployment Log block; the value is `N/A` (with parenthetical reason) when no sized membership exists. A row either carries the full field (post-cutover, sized) or carries `N/A` (post-cutover, unsized) or carries no field at all (pre-cutover, grandfathered) — never a partial field.
 
-**Why N/A and not zero:** a content-only release genuinely has no story-point throughput to measure; recording it as `0 pts` would crush the calibration ratio and bias the very weights it feeds (the same synthesized-data-biases-baseline trap the deployment-cycle-time standard names for synthesized timestamps). The N=3 calibration count (§ 6) counts only non-N/A fields, so N/A and grandfathered rows are simply absent from the population, never zero-valued.
+**Why N/A and not zero:** a content-only release genuinely has no story-point throughput to measure; recording it as `0 pts` would put a release with no planned points into the calibration ratio and bias the very weights it feeds (the same synthesized-data-biases-baseline trap the deployment-cycle-time standard names for synthesized timestamps). The recalibration (§ 9) reads only non-N/A fields, so N/A and grandfathered rows are simply absent from the population, never zero-valued.
 
 ## 6. Baseline / calibration trigger
 
-Per the platform calibration discipline (`gate-evaluation-spec.md § Layer 3 Calibration`), velocity data recalibrates the release-class capacity weights only after a minimum population accrues:
+Every release records its field. The capacity weights are looked at again only when a **look** is due, and § 9 says how a look is taken.
 
-| Phase | Trigger | Action |
-|---|---|---|
-| **Pre-calibration** | Count of non-N/A `**Velocity:**` fields across closed post-cutover releases < 3 | Each release records its velocity field; no recalibration. The shared `[calibration].releases_since_calibration` counter advances per closed release. |
-| **Calibration** | Count reaches 3 (N=3) | The per-class delivered-vs-planned ratio + the allocation actuals recalibrate the release-class capacity weights (the heuristic half — see § 9). A Track-A governed change re-sets the seeded defaults from the measured actuals. |
-| **Post-calibration** | Count ≥ 3 | Subsequent releases continue recording the field; the weights are re-reviewed against accumulated actuals per the same `[CALIBRATE-AFTER-3]` cadence. |
+**A look is due when a `routine` release closes and the count of `routine` rows merged since 2026-10-22 is at least ten higher than at the last recorded look.** The § 9 recipe prints today's count, and each look's record holds its own, so no counter is kept. The first look recorded 0.
 
-**N=3 rationale:** aligns with the platform-wide calibration threshold (`gate-evaluation-spec.md § Layer 3`) and the `[CALIBRATE-AFTER-3]` precedent recorded at the bundle-composition doctrine. Selecting N=3 keeps the velocity instrument within the established calibration discipline rather than inventing a private threshold.
+- **Why `routine`.** It is the reference in every comparison and the scarcest class. More rows of another class barely sharpen the test.
+- **Why not more often.** One look moves some weight by chance about 8% of the time. Two independent looks raise that to 15%, and five to 34%. Looking after every release would repeat one test on nearly the same rows, and a lucky gap would move the weight again each time.
+- **Why ten and not three.** The platform's other seeds are reviewed after three releases (`gate-evaluation-spec.md § Layer 3 Calibration`). A test cannot work on three: with three rows a side, the smallest p a shuffle of the median gap can return is 0.20.
 
-**Shared counter:** the velocity instrument and the release-class capacity weights advance the **same** `[calibration].releases_since_calibration` counter in `platform-config.toml.template`. Neither half defines a private counter — they are the measurement half and the heuristic half of one calibration loop (§ 9).
+The weights do not use `[calibration].releases_since_calibration`. That counter serves the seeds that keep the three-release review.
 
 ## 7. Computation tool
 
@@ -291,21 +289,117 @@ The two `60/20/20` allocations are disjoint concepts that share digits, already 
 
 ## 9. Recalibration linkage (the heuristic half)
 
-This standard is the **measurement half** of one calibration loop; the **heuristic half** is the release-class capacity-weight recalibration documented at `bundle-composition-doctrine.md § 3 Step 5 Recalibration`. That sub-block already names this instrument as its measurement source: after ≥3 releases tracked in the RELEASE_LOG velocity instrument (planned-vs-delivered, files-changed, allocation actuals), the per-class delivered-vs-planned ratio recalibrates the `release_class_capacity_weights` — a class whose releases systematically over- or under-run its band signals a weight adjustment — advancing the shared `[calibration].releases_since_calibration` counter.
+This standard is the **measurement half** of one calibration loop. The **heuristic half** is the release-class capacity weights: `bundle-composition-doctrine.md § 3 Step 5` says what they encode, and `platform-config.toml.template` holds the numbers. This section owns how they recalibrate.
 
-What this instrument's schema guarantees for the consumer (and does):
-1. **`class` is in the field** — the consumer groups delivered-vs-planned BY Release Class without re-deriving it (this is why `class` is a first-class sub-signal).
-2. **`ratio` is machine-readable** — the consumer reads the per-class over/under-run directly.
-3. **`allocation actuals` are recorded** — feeding whether the 60/20/20 *target* at Stage 3 Bundle held in practice, making the aspirational target measurable for the first time.
-4. **Shared counter** — both halves advance the SAME `[calibration].releases_since_calibration`; neither defines a private counter.
+**The calibration ratio is files changed per planned point.** Delivered over planned is not the input. It reads 1.00 unless a release defers work, so it measures deferral and would pull every weight to about 1.0.
 
-The recalibration consumer (the release-class capacity weights) is cited **by role**, not by its threshold values — this standard does not restate the weight numbers (parameterize-over-hardcode; the config field is the single numeric home). The recalibration also informs the Stage 3 capacity heuristics (the A4 capacity-heuristic surface) and the `[CALIBRATE-AFTER-3]` review of the point-band thresholds. The two halves are a soft dependency, not a hard block: this instrument begins accumulating velocity data immediately and independently; the heuristic half consumes it after N=3. Neither blocks the other.
+**The method:**
+
+1. **Rows.** Take each release whose field gives planned points, delivered points, files changed and class, and which delivered every point it planned. Count the rows that could not be read, and say what was missing.
+2. **One rubric.** Since 2026-10-22 a point counts the surfaces a change touches. Never pool rows from the two sides of that date: the classes are spread unevenly across it, so a pooled test reads the change of rubric as a difference between classes. The merge date stands in for the sizing date. Rows from before it were judged once, in the first look below. Only rows from that date on can move a weight.
+3. **Ratio.** Divide each class's median by `routine`'s median. `routine` stays at 1.0.
+4. **Floor.** Test a class only when it and `routine` each have ten rows. Until then its weight stands.
+5. **Noise test.** Shuffle the labels of the class and `routine`, and count how often the gap between their medians is at least as large as the real one. The weight moves only when that share, p, is 0.05 or less.
+6. **Step.** Move the weight toward its ratio by at most 0.05 per look, rounded half up to two decimals. Make the move only if it also appears with the deferral rows included.
+7. **Controls.** Record three with every look: a single-class population moves nothing, a planted threefold effect moves every tested weight, and shuffled labels move a weight in no more than 15% of runs (about 8% is usual). If one fails, the look moves nothing.
+
+**`hotfix` stays at its seed until ten `hotfix` releases have closed since 2026-10-22.** The floor in item 4 then lets the next look test it.
+
+**The recipe.** Run it from the repository root with `python3`. It needs only the standard library. The field has two spellings: `planned N pts / delivered M pts`, and an older `M pts delivered (planned N; ratio R)`. Some rows put the numerals in bold. The recipe reads all of these. It prints the three groups `since`, `before` and `pooled`; only `since` can move a weight, and the other two are for comparison.
+
+```python
+import glob, random, re
+from math import floor
+from statistics import median
+
+RUBRIC = "2026-10-22"  # a release merged from this date on is sized on the current point rubric
+random.seed(419)
+config = open("core/config/platform-config.toml.template", encoding="utf-8").read()
+table = re.search(r"^release_class_capacity_weights = \{(.*)\}", config, re.M)[1]
+WEIGHT = {c: float(w) for c, w in re.findall(r"([\w-]+) = ([\d.]+)", table)}
+log = open("release/releases/RELEASE_LOG.md", encoding="utf-8").read()
+MERGED = dict(re.findall(r"^\| (\S+) .*\| (\d{4}-\d\d-\d\d) \|$", log, re.M))
+PART = {"planned": r"planned (\d+)", "delivered": r"delivered (\d+) pts|(\d+) pts delivered",
+        "files": r"files-changed (\d+)", "class": r"class `?(routine|novel|cross-cutting|hotfix)\b"}
+
+rows, unread = [], {}
+for name in sorted(glob.glob("release/releases/RELEASE_LOG*.md")):
+    for line in open(name, encoding="utf-8"):
+        if line.startswith("#### Deployment Log "):
+            release = line.split()[3]
+        elif line.startswith("**Velocity:**"):
+            text = line.replace("*", "")
+            got = {k: next(filter(None, m.groups())) for k, p in PART.items() if (m := re.search(p, text))}
+            got.update({"merge date": MERGED[release]} if release in MERGED else {})
+            missing = "N/A" if "Velocity: N/A" in text else next((k for k in (*PART, "merge date") if k not in got), None)
+            if missing:
+                unread[missing] = unread.get(missing, 0) + 1
+            else:
+                rows.append((got["class"], int(got["files"]) / int(got["planned"]),
+                             got["planned"] == got["delivered"], got["merge date"]))
+print("rows read:", len(rows), "| not read, by first missing part:", unread)
+
+def look(pairs, runs=10000):
+    ratio = {c: [r for k, r in pairs if k == c] for c in WEIGHT}
+    base, weight, p = ratio["routine"], dict(WEIGHT), {}
+    for c in WEIGHT:
+        if c == "routine" or min(len(base), len(ratio[c])) < 10:
+            continue
+        pool, size, hits = base + ratio[c], len(base), 0
+        gap = abs(median(ratio[c]) - median(base))
+        for _ in range(runs):
+            random.shuffle(pool)
+            hits += abs(median(pool[size:]) - median(pool[:size])) >= gap
+        p[c] = hits / runs
+        if p[c] <= 0.05:
+            step = max(-0.05, min(0.05, median(ratio[c]) / median(base) - WEIGHT[c]))
+            weight[c] = floor(100 * (WEIGHT[c] + step) + 0.5 + 1e-9) / 100
+    return "weights", weight, "p", p, "rows and median", {c: (len(r), round(median(r), 2)) for c, r in ratio.items() if r}
+
+for era, keep in (("since", lambda d: d >= RUBRIC), ("before", lambda d: d < RUBRIC), ("pooled", lambda d: True)):
+    full = [(c, r) for c, r, whole, d in rows if whole and keep(d)]
+    routine = sum(c == "routine" for c, _ in full)
+    print(f"\n{era}: {routine} routine rows")
+    print("  deferral rows out:", *look(full))
+    print("  deferral rows in: ", *look([(c, r) for c, r, _, d in rows if keep(d)]))
+    if routine < 10:
+        print("  fewer than ten routine rows: every weight stands, and no control can run")
+        continue
+    print("  single-class:     ", look([("novel", r) for _, r in full])[1])
+    print("  planted effect:   ", look([(c, r if c == "routine" else 3 * r) for c, r in full])[1])
+    label, moved = [c for c, _ in full], 0
+    for _ in range(500):
+        random.shuffle(label)
+        moved += look([(c, r) for c, (_, r) in zip(label, full)], 200)[1] != WEIGHT
+    print("  shuffled labels:   a weight moves in", moved, "of 500 runs")
+```
+
+**First look, 2026-12-22: no weight moves.** Figures run `routine` / `novel` / `cross-cutting` / `hotfix`.
+
+| Rows merged | Count | Medians, deferral rows out | Medians, deferral rows in | p for `novel` and `cross-cutting` | Controls |
+|---|---|---|---|---|---|
+| Before 2026-10-22 | 13 / 49 / 26 / 2 | 1.12 / 1.42 / 1.23 / 1.73 | 1.17 / 1.42 / 1.23 / 1.73 | 0.29 and 0.72 | Single-class: nothing moves. Planted effect: both weights move by 0.05. Shuffled labels: a weight moves in 7% of runs |
+| Since 2026-10-22 | 0 / 22 / 11 / 2 | none / 1.50 / 1.73 / 3.25 | the same | no test, for want of `routine` rows | cannot run |
+
+**What the record can and cannot say.**
+
+- It does not confirm the seeds. It only fails to overturn them.
+- Files changed per planned point is the only measure found that ranks `routine`, `novel` and `cross-cutting` as the seeds do, and it does so only when the two rubrics are pooled. Repair commits, elapsed time and token usage per point each read `routine` as the heaviest.
+- The test is weak at this size. An effect as large as the pooled one would be caught at most one time in five. Catching it four times in five takes about fifty `routine` releases.
+- Under the current rubric a point is itself a count of surfaces, so the ratio also carries sizing error.
+- Padding a release with files raises its ratio, and one mass sweep can skew a release. The median and the step limit bound both.
+
+**Cost per planned point is a candidate, not the successor.** Once cost rows (§ 7a) exist for ten releases of `routine` and of another class, it is judged by the same noise test. Usage per point, read back for past releases, did not separate the classes.
+
+**Runner:** the Stage 13 spoke, in Phase B-velocity of `stage-13-close.md`, whenever the closing release's class is `routine`. It records a due look in the release plan's Verification Evidence, and a weight that moves is filed as a work item. The close never edits a weight.
+
+The field also informs the Stage 3 capacity heuristics and the review of the point band, which keep their own triggers.
 
 ## 10. Cutover / grandfather
 
 **GRANDFATHER. No backfill.** Pre-cutover Deployment Log blocks carry **no** `**Velocity:**` field. The field is present **going-forward only**, on releases entering Stage 13 strictly AFTER this field's introducing-release merge SHA. **The introducing release itself is exempt** (reflexive-pipeline-loop discipline — a release shipping the velocity convention does not retroactively self-instrument).
 
-This matches how the two sibling visible-H4 fields grandfathered (the cycle-time field is "Pre-cutover releases: exempt. No backfill"; the outcome field surveyed the pre-cutover blocks and added forward-only). **Why grandfather, not backfill:** the planned-vs-delivered ratio requires the Stage-3-commit membership snapshot AND the Stage-13-closed membership — for closed historical releases the planned-vs-delivered distinction is not reliably reconstructable (issues were re-milestoned and re-versioned across the repository's version lineage), so a backfilled ratio would be synthesized, not measured, biasing the very calibration baseline it feeds. Grandfathering is also the platform's established convention for pre-convention artifacts. The N=3 calibration count (§ 6) counts only non-N/A post-cutover fields, so grandfathered rows are simply absent from the population, never zero-valued.
+This matches how the two sibling visible-H4 fields grandfathered (the cycle-time field is "Pre-cutover releases: exempt. No backfill"; the outcome field surveyed the pre-cutover blocks and added forward-only). **Why grandfather, not backfill:** the planned-vs-delivered ratio requires the Stage-3-commit membership snapshot AND the Stage-13-closed membership — for closed historical releases the planned-vs-delivered distinction is not reliably reconstructable (issues were re-milestoned and re-versioned across the repository's version lineage), so a backfilled ratio would be synthesized, not measured, biasing the very calibration baseline it feeds. Grandfathering is also the platform's established convention for pre-convention artifacts. The recalibration (§ 9) reads only non-N/A post-cutover fields, so grandfathered rows are simply absent from the population, never zero-valued.
 
 ## 11. Consumers
 
@@ -315,12 +409,12 @@ This matches how the two sibling visible-H4 fields grandfathered (the cycle-time
 | `release/references/pipeline/stage-12-execute.md` Phase B5 | Forward-note only — the Stage-12 emit template stays cycle-time-only; the velocity field is appended at Stage 13 (mirrors how the outcome field is a Stage-13 addition to the same block) |
 | `release/governance/release-process.md` Stage 13 | Documents the velocity-tracking convention (what is captured, when, how it feeds recalibration) — cites this standard by role; does NOT restate the field anatomy |
 | `release/references/how-to/hub-spoke-bridge.md` Stage 13 chip pattern | The Stage-13 spoke's RELEASE_LOG-edit instruction carries the `**Velocity:**` field so spawned spokes emit it |
-| `bundle-composition-doctrine.md § 3 Step 5` release-class capacity weights | The heuristic half — consumes the per-class delivered-vs-planned ratio + allocation actuals after N=3 (§ 9) |
+| `bundle-composition-doctrine.md § 3 Step 5` release-class capacity weights | The heuristic half — recalibrated from files changed per planned point, class by class, when a look is due (§ 6, § 9) |
 | `release-planner` Mode B (durable release plan authoring) | Reads velocity data for capacity calibration once the population establishes |
 | `automated-closeout.sh` (RELEASE_LOG row-parser) | Invariant against this field — its row-parsers anchor on master-table rows (`^| v<X.Y>`); the `**Velocity:**` H4 field line is structurally invisible to them (no master-table change; see § 12) |
 | The token-efficiency outcome check's baseline | Reads per-release cost rows (§ 7a) as its measured baseline — shares at each bracket end, after branching on `measurement_state` |
 | The weekly-allowance axis of the quota budget | Reads a row's weekly points as measured draw per release, in the cost unit |
-| Release-class capacity calibration and bundle planning | Reads measured cost per planned point (the row's weekly points over its raw planned points) in place of an estimate |
+| Release-class capacity calibration and bundle planning | May read measured cost per planned point (the row's weekly points over its raw planned points). For the capacity weights it is a candidate, judged by § 9's noise test once enough rows exist |
 | The model-use policy record | Reads the rows' per-model split (`by_model`) as cost evidence for a model choice |
 | `release/references/pipeline/stage-13-close.md` Phase A14.2 | Capture surface for the quality-share reading (§ 7b) — the Stage 13 spoke writes the printed record into the release plan's Verification Evidence |
 
@@ -334,8 +428,8 @@ Per `core/standards/failure-mode-standard.md`, every K1 standard documents ≥ 3
 
 | # | Tag | Signature | Conditional | Root cause | Mitigation | Principal-vs-junior response |
 |---|---|---|---|---|---|---|
-| FM1 | **INPUT** | Backfilling a synthesized planned-vs-delivered ratio onto a historical release | When a pre-cutover release lacks the `**Velocity:**` field, do NOT reconstruct a planned-vs-delivered ratio from the current closed membership — emit nothing (grandfather) rather than a synthesized value | Convenience pressure: "the release closed cleanly, surely we can compute its velocity from the issues it shipped." But historical issues were re-milestoned and re-versioned across the repository lineage, so the Stage-3-commit planned snapshot is not reliably reconstructable — a synthesized ratio biases the calibration baseline it feeds | § 10 directs forward-only grandfathering; § 5/§ 6 count only non-N/A post-cutover fields; the planned snapshot is taken at the Stage-3 bundle commit, not reconstructed | Principal: leaves the pre-cutover block field-less; the calibration population simply starts at the first post-cutover release. Junior: scrapes the closed membership and back-computes a ratio → injects a synthesized value that drags the per-class baseline and corrupts the weight recalibration |
-| FM2 | **PROC** | Counting N/A (content-only) releases as zero in the calibration ratio | When computing the per-class delivered-vs-planned population for recalibration, do NOT count `Velocity: N/A` releases as `0 pts` or `0.00` ratio — they are excluded by § 5 design | "Just average the last N releases' ratios" shortcut: a content-only release has no story-point throughput; treating its N/A as zero crushes the median and biases the weights toward over-estimation | § 5 records N/A explicitly (not blank, not zero); § 6 counts only non-N/A fields; the producing tool emits the N/A field with a parenthetical reason and exit 0 | Principal: filters to non-N/A fields before computing the per-class ratio; documents the exclusion. Junior: takes the last-N rows blindly, includes N/A as zero → the calibration ratio drifts on every content-only release |
+| FM1 | **INPUT** | Backfilling a synthesized planned-vs-delivered ratio onto a historical release | When a pre-cutover release lacks the `**Velocity:**` field, do NOT reconstruct a planned-vs-delivered ratio from the current closed membership — emit nothing (grandfather) rather than a synthesized value | Convenience pressure: "the release closed cleanly, surely we can compute its velocity from the issues it shipped." But historical issues were re-milestoned and re-versioned across the repository lineage, so the Stage-3-commit planned snapshot is not reliably reconstructable — a synthesized ratio biases the calibration baseline it feeds | § 10 directs forward-only grandfathering; § 5 and § 9 read only non-N/A post-cutover fields; the planned snapshot is taken at the Stage-3 bundle commit, not reconstructed | Principal: leaves the pre-cutover block field-less; the calibration population simply starts at the first post-cutover release. Junior: scrapes the closed membership and back-computes a ratio → injects a synthesized value that drags the per-class baseline and corrupts the weight recalibration |
+| FM2 | **PROC** | Counting N/A (content-only) releases as zero in the calibration ratio | When computing the per-class calibration ratio (§ 9), do NOT count `Velocity: N/A` releases as `0 pts` or `0.00` ratio — they are excluded by § 5 design | "Just average the last N releases' ratios" shortcut: a content-only release has no story-point throughput; treating its N/A as zero crushes the median and biases the weights toward over-estimation | § 5 records N/A explicitly (not blank, not zero); § 9 reads only non-N/A fields; the producing tool emits the N/A field with a parenthetical reason and exit 0 | Principal: filters to non-N/A fields before computing the per-class ratio; documents the exclusion. Junior: takes the last-N rows blindly, includes N/A as zero → the calibration ratio drifts on every content-only release |
 | FM3 | **PROC** | Deriving the allocation split from an out-of-set or unmapped label | When a delivered issue carries a `size:` label outside the closed `XS/S/M/L/XL` set, do NOT coerce it to a nearest bucket; and when an issue's labels reach no § 4 T1 or T2 signal, do NOT drop its points — resolve it at **T3**, the stated default, to debt | A size value the scale does not define is a source-integrity problem (a typo or a non-canonical label), not a rounding case; silently coercing it produces a wrong points total. Dropping an unmapped issue's points breaks the partition invariant (the three buckets no longer sum to delivered) | § 3.1 treats an out-of-set size as a tool-level exit-2 source-integrity violation; § 4 makes debt the explicit default so every delivered issue lands in exactly one bucket and the buckets always sum to delivered | Principal: on an out-of-set size, halts and surfaces the label for correction (exit 2); on an unmapped issue, lands it in debt per the default rule. Junior: coerces the odd size to "closest" → wrong total; or skips the unmapped issue → allocation under-counts and the partition invariant silently breaks |
 | FM4 | **OUT** | Committing the velocity field direct-to-main, or at Stage 12 | When adding the `**Velocity:**` field, do NOT commit the visible-H4 edit directly to main, and do NOT emit it at Stage 12 — it lands via the Stage 13 chore PR | Direct-to-main is prohibited regardless of edit size (the git-workflow "What NOT To Do" rule does not exempt metadata edits). The field is a Stage-13 field because that is where the *disposition* is final: Phase A2 applies the terminal `status:` labels the delivery predicate reads, so a Stage-12 emit would measure a bundle nobody had dispositioned yet | § 3.3 + § 11 land the field at the Stage 13 chore PR (same commit as the `DEPLOYED → VERIFIED` transition and the outcome field); the Stage-12 emit template stays cycle-time-only with a forward-note | Principal: appends the field in the Stage 13 chore PR, after Phase A2 has dispositioned the membership. Junior: emits velocity at Stage 12, before any deferred member has been marked → records a ratio against an undispositioned bundle that the recalibration then reads as real |
 | FM5 | **PROC** | Waiting for member closure before measuring `delivered` | Do NOT try to make `delivered` authoritative by moving the measurement after member close, and do NOT gate it on close state — the field lands in the Stage-13 chore PR, which the sequencing invariant requires to merge BEFORE milestone close, so "after the members close" is a point this field can never be written from | The reading is intuitive and wrong: "delivered means shipped, shipped means closed, so wait for the closes." Three constraints make it unsatisfiable together — the field lands in the chore PR (§ 3.3 / § 11), the chore PR lands before milestone close (`stage-13-close.md` § Phase C sequencing), and member close is at or after that. The historical fix attempts went the other way and produced the seven zero-delivered rows | § 2 defines `delivered` on a LABEL predicate that is invariant across the close, so the measurement is valid at any point after Phase A2 and identical under `--no-merge`, `--dry-run` and `--apply` | Principal: picks evidence that does not move across the close, then measures whenever it is convenient. Junior: chases the ordering — moves the dispatch point, or adds a retry — and ships a field whose value depends on whether GitHub's auto-close happened to fire |
@@ -351,8 +445,9 @@ Per `core/standards/failure-mode-standard.md`, every K1 standard documents ≥ 3
 | Sibling visible-H4 field | `deployment-cycle-time.md` | The disjoint sibling instrument (GO-to-deploy latency); this standard mirrors its section structure, N/A discipline, grandfather policy, and failure-mode shape |
 | Field-placement precedent | `decision-outcome-tracking.md` | The additive-H4-field-not-main-table-column precedent + the field-ordering convention this field extends |
 | Point scale + rounding mode + recalibration consumer | `bundle-composition-doctrine.md § 3 Step 5` | Owns the `XS=1..XL=16` scale (reused), the round-half-up definitional home (taken by reference), and the release-class capacity weights (the heuristic half) |
-| Capacity weights config home | `core/config/platform-config.toml.template` `[bundling].release_class_capacity_weights` + `[calibration].releases_since_calibration` | The single numeric home for the weights + the shared calibration counter |
-| Calibration threshold | `gate-evaluation-spec.md § Layer 3 Calibration` | The N=3 rule (inherited, not redefined) |
+| Capacity weights config home | `core/config/platform-config.toml.template` `[bundling].release_class_capacity_weights` | The single numeric home for the weights |
+| Calibration threshold | `gate-evaluation-spec.md § Layer 3 Calibration` | The three-release review of the platform's other seeds; § 6 states why the capacity weights need ten `routine` releases |
+| Decision record | {{ADR:capacity-weights-recalibrate-from-files-per-point}} | Why the input is files changed per planned point, and why a noise test gates every move |
 | Stage 3 allocation target | `release/references/pipeline/stage-03-bundle.md` A4 | The 60/20/20 *target* this instrument's allocation signal measures the *realized* counterpart of |
 | Label taxonomy | `core/specs/label-taxonomy.md` | The category-label + cluster-label sets the § 4 work-class map is grounded in |
 | Capture surface | `release/references/pipeline/stage-13-close.md` Phase B | Where the field is embedded (Stage 13 chore PR) |
