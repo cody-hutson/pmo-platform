@@ -1,6 +1,6 @@
 ---
 title: ADR-252 — The capacity weights recalibrate from files changed per planned point, and a weight moves only on a clear noise test
-status: Proposed
+status: Accepted — operator-ratified with the bundle-doctrine-runs-from-evidence Stage 9 GO, 2026-12-22, and applied at its Stage 13 Close (Phase A13); never inferred from milestone closure
 date: 2026-12-22
 release: bundle-doctrine-runs-from-evidence
 deciders: "Workspace owner (approved the input, the noise test and the standing seeds at the plan gate, 2026-12-22); Stage 5 Solutioning spoke (method); Stage 6 Engineering spoke (authorship)"
@@ -17,7 +17,7 @@ source_observations:
 
 ## Status
 
-**Proposed.** The workspace owner is asked to ratify this record together with the Stage 9 GO, and the Stage 13 close applies the answer to the frontmatter `status:` field. Ratification is verified there and nowhere else.
+**Accepted.** The workspace owner ratified this record by name together with the Stage 9 GO of the `bundle-doctrine-runs-from-evidence` release, 2026-12-22, and that release's Stage 13 close applied it (Phase A13). Ratification is verified in the frontmatter `status:` field and nowhere else.
 
 **Numbering provenance.** The number in this file's name, title and heading is the next free number `release/tools/renumber-adr.py --detect` reported when the record was written. A branch claim never binds: the number binds at the Stage-12 claim, which renumbers this record if the mainline took the number first and stamps the release's slug citations of it.
 
