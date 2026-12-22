@@ -920,6 +920,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-24 | 6, W1 | The warn-log review sits in a new section of `docs/organizations.md`, § Catching crossings, where that page's own section order reserves the place | #9290's build; #9291's fourth criterion names the same section |
 | DEV-25 | 6, W1 | The "+ 1" surface, `ghsa-g9g6-primitive-fail-closed.test.sh`, needed no edit. The suite passes as it is, 68 of 68 | § File Change Matrix, its CONDITIONAL row |
 | DEV-26 | 6, W1 | Both organization guards start the scan core with Python's `-E` switch and with a compiled-file folder of its own, `__pycache__` beside the core. The design named neither. The switch keeps every `PYTHON*` variable of the session out of the core. On macOS's own Python the switch alone makes a call take about three times as long, and the folder takes that cost away. The user's shared compiled-file cache is neither read nor written | #9290's build, for risk R2; hub determination D-S31, comment 7940270592 on #9694. Arms 7-python-path, 7-cache and 7-cache-unwritable in the guard suite, and 18-compiled in the refresh suite |
+| DEV-27 | 6, W1 | An entry matches when its words appear in order with only whitespace between them, at most one line break included. The design compared one line at a time with the spacing as written, so a name wrapped onto the next line, or holding a double, tab or no-break space, passed unseen. A blank line, a new list item or a new heading separates the words. The guard matches over the finished text, and an entry counts when at least one of the lines it sits on is new. The filing guard keeps its shipped matching, behind the one constant `FILING_SPACED` in the scan core, until the operator decides. No file is added and no size changes | Hub determination D-S34, comment 7941579956 on #9694. The `[2-…]` spacing arms in the guard suite, and P-F4 to P-F7 in the parity fixture |
 
 ## Verification Evidence
 
@@ -958,8 +959,8 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 202 of 202. Every arm was seen red under a planted fault |
-| Parity fixture | 91 of 91 |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 231 of 231. Every arm was seen red under a planted fault |
+| Parity fixture | 95 of 95 |
 | `block-scope-segregation` suite | 122 of 122 |
 | `ghsa-xxjm-long-input-matchers`, from the CI layout | 41 of 41, both organization results included |
 | `ghsa-g9g6-primitive-fail-closed` · `path-leak-hyphen-spelling` · `hook-fail-closed` · `scope-guard` | 68 of 68 · 14 of 14 · 79 of 79 · 23 of 23 |
@@ -972,19 +973,20 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 The full `deploy.sh --check` and `test_refresh_hooks.sh` run on this section's own commit, so their results are in the W1 comments on #9694.
 
-**Risk R2, hook latency: missed.** The limit is 1.25 times the resolver's median in the same run. At two organizations an evaluated file write takes 2.7 times the resolver in one run and 2.5 times in another, which is 144 ms and 152 ms over the limit. The miss goes to the operator at Stage 9 as their decision. Stage 7 measures again and may recommend.
+**Risk R2, hook latency: missed.** The limit is 1.25 times the resolver's median in the same run. At two organizations an evaluated file write takes 2.4 times the resolver in both runs, which is 107 ms and 111 ms over the limit. The miss goes to the operator at Stage 9 as their decision. Stage 7 measures again and may recommend.
 
 | Medians, ms | Run A | Run B |
 |---|---|---|
-| The resolver alone | 99 | 121 |
-| The limit, 1.25 times that | 124 | 151 |
-| A file write, two organizations | 268 | 303 |
-| A file write, one organization | 128 | 189 |
-| A file write, no organization | 95 | 133 |
-| A shell command, at any of the three counts | 73 to 75 | 97 to 103 |
-| For scale, the slowest other hook on a file write, `block-autonomy-ceiling.sh` | 173 | 218 |
+| The resolver alone | 98 | 98 |
+| The limit, 1.25 times that | 122 | 123 |
+| A file write, two organizations | 229 | 233 |
+| The same, to a file of 300 KiB | 325 | 335 |
+| A file write, one organization | 132 | 135 |
+| A file write, no organization | 92 | 93 |
+| A shell command, at any of the three counts | 68 to 73 | 72 to 73 |
+| For scale, the slowest other hook on a file write, `block-autonomy-ceiling.sh` | 176 | 176 |
 
-Each run is sixty rounds with the cases in a new random order, on synthetic workspaces. The host's load average went from 81 to 34 in run A and from 39 to 40 in run B. A write at one organization starts no Python and is over the limit already, so the limit cannot be met by a faster scan core alone. The full table, with the figures before this change and every other hook on the two tools, is in the W1 addendum on #9694.
+Each run is sixty rounds with the cases in a new random order, on synthetic workspaces, with the matching rule of DEV-27 in place. The host was busy: its load average went from 72 to 207 in run A and from 203 to 125 in run B. A write at one organization starts no Python and is over the limit already, by 10 ms and 13 ms, so a faster scan core alone cannot meet the limit. The full table, with the figures before this round and every other hook on the two tools, is in the second W1 addendum on #9694.
 
 ## Deployment Execution Log
 
