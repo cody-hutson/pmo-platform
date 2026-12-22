@@ -9,7 +9,7 @@
 
 One workspace can hold work for more than one organization — an employer, the clients you serve, and your own work. This page explains how the platform knows which organization owns a record, and what it does with a record whose owner it cannot place.
 
-If your workspace serves one organization, nothing here changes how it behaves.
+If your workspace serves one organization, nothing here changes how it behaves, except that an agent cannot edit an Organization record or an owner key, or apply the organization tools to your projects folder ([Catching crossings](#catching-crossings)).
 
 This page describes the rules of the model. [What the boundary does today](#what-the-boundary-does-today) says which of them the platform enforces.
 
@@ -105,18 +105,22 @@ A header is always a line of its own, and nothing follows a needle on its line: 
 4. Check: run `deploy.sh --check` and read its Check 84 line.
 5. If a CI job scans for these names, update its `PII_NEEDLES` secret from the generated list. Check 84 cannot read that copy, so nothing tells you when it falls behind.
 
-**Where the data flows.** The list has one writer and six readers: the commit hook, the push guard, the CI job, the tracker-filing guard, Check 25's needle pass and the intake-desk scan.
+**Where the data flows.** The list has one writer and seven readers: the commit hook, the push guard, the CI job, the tracker-filing guard, the write guard, Check 25's needle pass and the intake-desk scan.
 
 | Producer | Artifact | Consumer | Crossing (STRIDE) | Control and fail mode |
 |---|---|---|---|---|
 | records (`protection`) | — | generator | Tampering: a hand-edited record | the value check add-organization uses (`_text_problem`); exit 3 with an id-free class token |
-| generator | list (0600) | 6 readers | Disclosure: a list in git; an id in output | work-tree refusal; gitignore; no organization id, path or value in any generator output |
+| generator | list (0600) | 7 readers | Disclosure: a list in git; an id in output | work-tree refusal; gitignore; no organization id, path or value in any generator output |
 | generator | backup (0600), only on information loss | operator | Disclosure: a backup in a repo | the same refusal; `O_EXCL\|O_NOFOLLOW` |
 | operator | `PII_NEEDLES` | CI job | Drift: an unsynced copy | re-synced by the operator after each regeneration (runbook step 5); a named residual, since no check can read it |
 | records ↔ list | — | Check 84 | Denial: missing entry, stale list | FAIL at the committed `enforce` (the operator may dial `warn`); zero records NOT-EVAL |
 | people roster | — | generator `read_roster` | Disclosure: a name in a report | reports by `person_id` and class counts; exit 3 names line and field, never the value |
 | `.exempt` file | — | generator filter | Elevation: an exemption silences a real name | whole-value match; roster values only; never an organization value or a carried line; counted |
 | flat list | — | `--migrate-protection`, then harness `org-field`, then records | Tampering: a list edit between preview and apply. Disclosure: a value, an organization id or a record path in the migration's output | the digest covers the moved values; `--verify`/`--rollback`; the run is redacted in every mode (organizations by ordinal; no value, path or stop text), and the choice is recorded in its intent; `--map` refused inside the platform repository (keep it outside every repository) |
+| an agent's write | a record | write guard | Disclosure: another organization's name in a record | a `high` entry is refused at every dial setting but `off`; a `fuzzy` entry, or any entry where no organization owns the file, follows the dial |
+| an agent's write | an owner key, an Organization record, a project's portfolio | write guard | Tampering: ownership changed outside its tools | refused at every dial setting but `off` |
+| write guard | warn log, block log | operator | Disclosure: a name in a log | a rule, a fixed reason and cause, and a digest; no organization, entry, path or command |
+| scan core, resolver, list | — | write guard | Denial: a part missing, failing or unreadable | reported as not checked, never as clean: a row at `warn`, a refusal at `enforce` |
 
 ### People on the roster
 
@@ -166,9 +170,57 @@ A list filled by hand before your organizations existed keeps its entries in the
 5. Check: run `deploy.sh --check` and read its Check 84 line.
 6. Delete by hand each line left in the `neutral` block that you no longer want, the lines the preview listed as filtered among them. The generator never removes a line for you.
 
+## Catching crossings
+
+A crossing is one organization's content landing in another's records. Two guards stop an agent from making one. The tracker-filing guard reads what an agent files to a tracker ([What the boundary does today](#what-the-boundary-does-today)). The write guard, described here, reads what an agent writes to a file. Neither reads what you write in your own editor.
+
+### The write guard
+
+Before an agent's write lands, the write guard (`core/hooks/block-org-write-guard.sh`) works out which organization owns the file, then looks for any other organization's protection entries in the lines the write adds. If Organization A owns a project's risk log and an agent adds a line naming Example Client, a `high` entry of Organization B, the write is refused. Lines the file already held are not read, so an old crossing does not block a new, unrelated edit.
+
+It also refuses the changes that decide who owns what, because those belong to the tools in [Changing live data safely](#changing-live-data-safely) and [Runbooks](#runbooks), and to you.
+
+| What an agent does | Organizations it takes | What happens |
+|---|---|---|
+| Adds another organization's `high` entry to a record | two or more | Refused |
+| Adds another organization's `fuzzy` entry to a record | two or more | Follows the dial |
+| Adds any organization's entry to a file no organization can be shown to own: a neutral page, an unassigned record, a file outside the workspace | two or more | Follows the dial |
+| Writes to a record that has no owner, or adds a file to a project that has none | two or more | Follows the dial |
+| Creates a person, system, vendor, portfolio or shared page with no owner | two or more | Refused |
+| Writes to a record of a closed or archived organization | two or more | Refused |
+| Adds, changes or clears `owner_org_id` | one or more | Refused |
+| Changes a project's `portfolio_id` so that the project's organization changes | two or more | Refused |
+| Creates an Organization record, or changes one's frontmatter | any number | Refused |
+| Runs the migration harness or the add-organization tool with `--apply` on your projects folder | any number | Refused |
+| Writes something the guard could not check | two or more; one when a part of the guard is missing | Follows the dial |
+
+**The dial.** `.claude/hooks/.org-write-guard-mode` holds `warn`, `enforce` or `off`. It ships at `warn`: a write that follows the dial goes through and leaves a row in the guard's log. At `enforce` it is refused. `off` stops the whole guard, the refusals above included.
+
+**After a refusal.** The message says why, names no organization, and gives the next step. Where that step is yours, such as keying a record, editing an Organization record, moving a project or applying a run, the agent hands you the command or the change. If the refused text is not another organization's content, add a phrase from that line to `.claude/scope-segregation-allowlist.txt`; both guards then pass every line that holds the phrase.
+
+**Before it can compare anything,** the needle list must say whose entry is whose. A list filled by hand before your organizations existed has no organization headers, so the guard reports each write as not checked, never as clean. [Migrate the list](#migrating-an-existing-list) first.
+
+**What it does not see.** It reads an agent's file writes and the two tools' apply commands, nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. The guard's own header lists its twelve gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
+
+### Reviewing the guard's log
+
+At `warn`, each write the guard would have refused is one row in `.claude/hooks/org-write-guard-warn-log.jsonl`. A row holds the time, the rule, the tool, a reason, a cause and a digest, and never an organization, an entry or a path. Refusals go to `.claude/hooks/block-log.jsonl`.
+
+**When.** At the end of the three-day shakedown after the guard is installed, at each release's Stage 13 close, and before you set the dial to `enforce`.
+
+**How.**
+
+1. Check that the guard was running: run `docs/scripts/validate-install.sh` and read its `INSTALL-HOOK-WIRING-REHOME` line. An empty log from sessions that loaded no hooks says nothing.
+2. Count the rows for each rule, split by reason and cause: `jq -r '[.rule, .reason, .cause] | join(" · ")' .claude/hooks/org-write-guard-warn-log.jsonl | sort | uniq -c`.
+3. Read the counts that watch known gaps: `unplaceable · outside-root` (the agent's memory store, and configuration kept outside the workspace), `neutral · program-corrections` (the corrections file no organization owns), and the rows of `.claude/hooks/bypass-log.jsonl` that name this hook.
+4. Take a sample of each rule's rows and judge each one, finding the write by its time: a true positive, a benign write, or a write a procedure required.
+5. Record one line per rule in its row of the flip-decision table (`core/standards/gate-efficacy-standard.md`, § Flip-decision status), adding the row with the first reading: `specificity reading YYYY-MM-DD: n sampled of N — TP n / benign n / mandated n`.
+
+Set the dial to `enforce` when the sample shows the rules catch real crossings and stop no work you need. The decision is yours; nothing sets it for you.
+
 ## Changing live data safely
 
-Your organization data changes through one tool, the migration harness (`core/deploy/tools/migration-harness.py`). It is the only writer of an owner key, and of an Organization record after the record is created; the lifecycle matrix names it as that writer (`core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8, and § 6.20). It also creates the records the add-organization tool asks it to create, your Organization record and your own Person record in each organization, and when you take on a second organization it moves an initiative's sponsor to free text (row CW-9). You run it yourself; an update never does (UPDATE.md § 3.7). Applying and rolling back are yours to run: an agent session working on the platform never runs `--apply` or `--rollback … --apply` on your projects folder (`core/rules/operations-bridge.md`, rules 1 and 2).
+Your organization data changes through one tool, the migration harness (`core/deploy/tools/migration-harness.py`). It is the only writer of an owner key, and of an Organization record after the record is created; the lifecycle matrix names it as that writer (`core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8, and § 6.20). It also creates the records the add-organization tool asks it to create, your Organization record and your own Person record in each organization, and when you take on a second organization it moves an initiative's sponsor to free text (row CW-9). You run it yourself; an update never does (UPDATE.md § 3.7). Applying and rolling back are yours to run, from your own terminal: an agent never runs `--apply` or `--rollback … --apply` on your projects folder (`core/rules/operations-bridge.md`, rules 1 and 2), and the write guard refuses the command if one tries (`BLOCK-ORG-WRITE-011`). An agent may run the preview, `--verify`, and an apply on a copy outside your projects folder.
 
 A run has four steps, and nothing is written before the second:
 
@@ -214,7 +266,7 @@ To try a runbook first, copy `core/deploy/tools/tests/fixtures/portfolio-compose
 ### Take on a client
 
 1. Write a spec that adds the client (for example "Example Client", `relationship: client`) with your Person record in it, and lists your existing organization by id alone (`{"organization_id": "org-a"}`).
-2. Preview once with no `keys`. The preview lists every record that would belong to no organization at two organizations: shared records, and projects whose portfolio carries no key and that carry none of their own. It lists apart any owner key it cannot read after the plan: one that names no organization, carries a comment, holds `neutral` on a record other than a shared page, or differs between two Portfolio records of one portfolio. Repair those keys by hand, then preview again; the migration harness refuses to re-key or clear them.
+2. Preview once with no `keys`. The preview lists every record that would belong to no organization at two organizations: shared records, and projects whose portfolio carries no key and that carry none of their own. It lists apart any owner key it cannot read after the plan: one that names no organization, carries a comment, holds `neutral` on a record other than a shared page, or differs between two Portfolio records of one portfolio. Repair those keys by hand in your own editor, then preview again: the migration harness refuses to re-key or clear them, and the write guard refuses an agent's edit of them.
 3. Add a `keys` map that keys each listed shared record, the Portfolio record included, to its organization, or a shared page that belongs to no organization to `neutral`; give each path relative to `--root`. Leave out the projects of any Portfolio record you key in the same map: keying the Portfolio places them, and the run refuses a project key beside it (exit 2). A project belongs to the portfolio its `portfolio_id` names; one that names none belongs to the only active portfolio, when there is exactly one. Key a listed project only when it belongs to no portfolio, or when its `portfolio_id` names a portfolio that has no Portfolio record (correct that `portfolio_id` instead if it is wrong). If any initiative names a sponsor, add `"initiative_sponsor"` with your own name: an initiative belongs to no organization, so it names you as free text. An initiative already completed or cancelled keeps its sponsor: the run lists it, and changing it goes through the operator-gated correction protocol for locked fields (`core/schemas/entity-field-lifecycle-matrix.md`, the `L` cell).
 4. Preview again, check the list is empty, and apply with `--apply --plan <digest>`. The portfolio composer's stop clears once any shared record carries a key, and the run always keys your own Person record.
 5. If you leave a record out, the run keys the rest and lists it. Add it to `keys` and run again. Records already keyed are left alone, except that keying a Portfolio record clears the keys its projects carry, in the same act. When you add a Portfolio record, remove its projects from `keys`.
@@ -223,7 +275,7 @@ The tool records `protection` on the Organization. It does not build the protect
 
 ## What the boundary does today
 
-The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). It also composes the organization-level roll-up across the portfolios one organization owns, from the same selection, so the two never disagree. Scheduled tasks follow the per-organization rule because their instructions state it: a test checks the rule's call shape on a fixture, and nothing checks a task you register yourself. The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection` and from the people roster: a roster name it can attribute goes under its organization, and the rest go in the `neutral` block. Check 84 fails when an employer or client organization has no entry or the list is stale. The list's readers are named in [Protection](#protection); among them, the commit hook blocks on every entry. With two or more organizations, the tracker-filing guard also checks a filing bound for an organization's private tracker against the other organizations' entries. A `high` entry is refused at every setting of the guard's mode dial but `off` (`BLOCK-SCOPE-SEG-005`). A `fuzzy` entry follows the dial (`BLOCK-SCOPE-SEG-006`): under `enforce` the filing is refused, and under `warn`, the setting the dial ships at, a would-block is logged and the filing goes through. When the guard cannot place the destination's organization, it scans for every organization's entries (`BLOCK-SCOPE-SEG-006`). If it finds none, it fails closed (`BLOCK-SCOPE-SEG-007`). Both follow the same dial. Check 85 (`tracker-organization-policy`) reports a tracker whose organization binding is not that organization's chain head, names a closed or archived organization, or names one whose policy does not allow the tracker's connector; with two or more organizations, it also reports a tracker bound to none. It is advisory: no finding moves `deploy.sh --check`'s exit code. Apart from these, the composer and the migration harness, the skills that read shared records apply the per-run rule by the text of their instructions — no runtime guard checks that they do — and no guard or check enforces the keying rules or the per-run rule. The migration harness applies the keying rules to the writes it makes, and refuses a key change that would move a record between organizations; nothing stops a hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
+The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). It also composes the organization-level roll-up across the portfolios one organization owns, from the same selection, so the two never disagree. Scheduled tasks follow the per-organization rule because their instructions state it: a test checks the rule's call shape on a fixture, and nothing checks a task you register yourself. The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection` and from the people roster: a roster name it can attribute goes under its organization, and the rest go in the `neutral` block. Check 84 fails when an employer or client organization has no entry or the list is stale. The list's readers are named in [Protection](#protection); among them, the commit hook blocks on every entry. With two or more organizations, the tracker-filing guard also checks a filing bound for an organization's private tracker against the other organizations' entries. A `high` entry is refused at every setting of the guard's mode dial but `off` (`BLOCK-SCOPE-SEG-005`). A `fuzzy` entry follows the dial (`BLOCK-SCOPE-SEG-006`): under `enforce` the filing is refused, and under `warn`, the setting the dial ships at, a would-block is logged and the filing goes through. When the guard cannot place the destination's organization, it scans for every organization's entries (`BLOCK-SCOPE-SEG-006`). If it finds none, it fails closed (`BLOCK-SCOPE-SEG-007`). Both follow the same dial. Check 85 (`tracker-organization-policy`) reports a tracker whose organization binding is not that organization's chain head, names a closed or archived organization, or names one whose policy does not allow the tracker's connector; with two or more organizations, it also reports a tracker bound to none. It is advisory: no finding moves `deploy.sh --check`'s exit code. Apart from these, the composer and the migration harness, the skills that read shared records apply the per-run rule by the text of their instructions — no runtime guard checks that they do, and nothing enforces the per-run rule. The keying rules are enforced where a record is written by a tool or an agent. The migration harness applies them to the writes it makes, and refuses a key change that would move a record between organizations. The write guard refuses an agent's edit of an owner key or of an Organization record, an agent's new shared record with no owner, and an agent's write that carries another organization's `high` entry into a record; it logs the less certain cases until you set its dial to `enforce` ([Catching crossings](#catching-crossings)). Nothing stops your own hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
 
 ## Related
 

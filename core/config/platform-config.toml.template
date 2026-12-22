@@ -311,8 +311,8 @@ chip_model = "opus"
 # (block-draft-files, block-fragile-refs, block-fs-boundary, block-mcp-writes,
 # block-skill-direct-edit, and the mode-gated ceiling of block-autonomy-ceiling).
 # The security/floor-class hooks (block-credential-reads, block-destructive,
-# block-rm-prefer-trash, block-egress, block-gh-path-leak, block-scope-segregation,
-# block-shell-injection) and the block-autonomy-ceiling Tier-0 always-block floor
+# block-rm-prefer-trash, block-egress, block-gh-path-leak, block-org-write-guard,
+# block-scope-segregation, block-shell-injection) and the block-autonomy-ceiling Tier-0 always-block floor
 # ALWAYS enforce and are NEVER silently disabled by master-OFF — the failure mode
 # (a silently-disabled egress/PII hook → a leaked commit/PR on a PUBLIC repo) is
 # irreversible. CLAUDE_HOOK_BYPASS remains the operator's per-session, audit-logged
@@ -325,7 +325,7 @@ master_enabled = false
 # true is an explicit, logged operator acknowledgment that those hooks may ALSO go
 # inert under master-OFF — a public-surface-safety downgrade. Never silently defaulted
 # true. (A security hook still honors its OWN per-hook .mode/.scope-segregation-mode/
-# git-pre-commit-pii.mode independently of this knob.)
+# .org-write-guard-mode/git-pre-commit-pii.mode independently of this knob.)
 # Valid: true | false.  Default: false.
 security_class_master_optout = false
 

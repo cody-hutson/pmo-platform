@@ -262,7 +262,7 @@ hits=[p for p in pop if pat.search(open(p,encoding="utf-8",errors="replace").rea
 print(len(pop),len(hits)); print("\n".join(hits))
 ```
 
-- **Counts at the last reconciliation:** 380 files searched, 28 hits; when this section was written they were 375 and 25. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 28.
+- **Counts at the last reconciliation:** 387 files searched, 30 hits; when this section was written they were 375 and 25. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 30.
 - **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
 - **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
 - A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.
@@ -282,6 +282,8 @@ print(len(pop),len(hits)); print("\n".join(hits))
 | `core/deploy/tools/compose-portfolio.py` | Portfolio; Person (the § 8.4 walk only) | direct | listed | contract § 8 | search hit |
 | `core/deploy/tools/resolve-run-organization.py` | Organization; Portfolio; Project (entity-field schema § 3.0d) | direct | listed; it implements the rule | contract § 8.6 | search hit |
 | `core/deploy/tools/resolve-path-organization.py` | Organization (`owned_paths`, chain heads); Portfolio and Project (the project chain); the owner key in the destination's and the payload's frontmatter, Person, System, Vendor and `_pmo/` pages included (entity-field schema § 3.0d) | direct, through the composer's binding API | listed; it implements the per-payload rule | ADR-245 Decision item 7, and entity-field schema § 3.0d | search hit |
+| `core/deploy/tools/org-scan.py` | Organization (chain heads, lifecycle state); Portfolio and Project (a project move); the record a write replaces, Person, System, Vendor and `_pmo/` pages included | direct, through the per-path resolver | listed; it applies the per-payload rule to a write and to a filing | {{ADR:organization-write-guard}}, and ADR-245 Decision items 7 and 8 | search hit |
+| `core/hooks/block-org-write-guard.sh` | none itself: it hands the write to `org-scan.py` | through `org-scan.py` | listed; the write guard | {{ADR:organization-write-guard}} | search hit |
 | `core/deploy/tools/add-organization.py` | Person; Organization | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
 | `core/deploy/tools/migration-harness.py` | every keyed record | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
 | `core/deploy/generate-protection-needles.py` | Person (the roster's names and hints, and each Person record's `owner_org_id`), every organization; Organization (`protection`) | direct | listed; a protection read, exempt by ADR-245 Decision item 11 | none | search hit |
@@ -298,7 +300,7 @@ print(len(pop),len(hits)); print("\n".join(hits))
 - `core/deploy/lib-instance-path.sh`: resolves the roster's path and reads no record.
 - `core/deploy/lib-leak-risk-modes.sh`: its match is the phrase "people roster" in its list of leak-risk files. It resolves the roster's path only to read and set the file's mode, and never reads the file's contents.
 - `core/hooks/block-external-seam-shape.sh`: its match is the phrase "the destination system records".
-- `core/hooks/block-scope-segregation.sh`: its match is its count of Organization records (an `entity_type:` line under `_config/`). It also reads the generated needle list, and resolves a tracker's organization binding to its chain head through the per-path resolver's `--org`, which reads Organization records only.
+- `core/hooks/lib/org-scan.sh`: its match is its count of Organization records (an `entity_type:` line under `_config/`), which both organization guards take before they start the scan core. It reads no other record.
 - `core/deploy/tools/stamp-node-frontmatter.py`: guards that exclude `_pmo/` pages.
 - `core/deploy/tools/README.md`: tool documentation.
 - `release/skills/build-reviewer/references/dimension-packs/pmo-platform-dimensions.md` and `release/skills/pmo-skill-refiner/references/pmo-platform-context.md`: they describe the Layer-2 read rules and read nothing themselves.
