@@ -8,9 +8,11 @@ writes the live install. Values and organization ids are synthetic.
 
 Each arm goes RED without the behaviour its docstring names. Every command-line run is also a
 redaction arm: sweep() fails the arm when any row or notice holds an organization id, an entry or
-the path or name of a sandbox file. No graded arm reads a clock: the deadline arms use a budget
-of zero. An arm that needs a terminal opens a pseudo-terminal, and each reveal arm sets or
-removes the agent-session marker itself.
+the path or name of a sandbox file. The deadline arms use a budget of zero or a clock of their own.
+Only S-T4 reads a real one, against a limit far from what it measures. An arm that needs a
+terminal opens a pseudo-terminal, and each reveal arm sets or removes the agent-session marker
+itself. An arm that makes a real folder unreadable does nothing as root, which reads any mode;
+the arm that raises the same error itself runs for everyone.
 
 Prints `PASS <id>` or `FAIL <id>: <diagnostic>` for each arm, then `Total: N  PASS: N  FAIL: N`,
 and exits 1 on any failure. Stdlib only; Python 3.9 floor. An argument picks arms by id:
@@ -21,6 +23,7 @@ and exits 1 on any failure. Stdlib only; Python 3.9 floor. An argument picks arm
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib.util
 import io
 import os
@@ -28,10 +31,12 @@ import pty
 import re
 import select
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import types
 from pathlib import Path
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -140,14 +145,15 @@ class Box:
                if not k.startswith(("PMO_", "CLAUDE", "GIT_", "XDG_"))}
         env.update(HOME=str(self.tmp / "home"), XDG_STATE_HOME=str(self.tmp / "home/state"),
                    XDG_DATA_HOME=str(self.tmp / "home/data"), GIT_CONFIG_GLOBAL="/dev/null",
-                   GIT_CONFIG_NOSYSTEM="1", **extra)
+                   GIT_CONFIG_NOSYSTEM="1")
+        env.update(extra)
         return env
 
     @contextlib.contextmanager
     def environ(self, **extra):
-        keep = dict(os.environ)
+        keep, mine = dict(os.environ), self.env(**extra)
         os.environ.clear()
-        os.environ.update(self.env(**extra))
+        os.environ.update(mine)
         try:
             yield
         finally:
@@ -160,14 +166,30 @@ class Box:
         cmd = [sys.executable, str(SWEEP), "--root", str(self.root), "--workspace-root", str(self.ws)]
         return cmd + (["--baseline-dir", str(self.home)] if home else []) + [str(a) for a in args]
 
-    def sweep(self, *args, home=True, change="", **extra):
+    def run(self, *args, home=True, change="", **extra) -> "Report":
         cmd = self.argv(*args, home=home)
         if change:
             cmd[1:2] = ["-c", DRIVEN, str(SWEEP), change]
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               env=self.env(**extra), stdin=subprocess.DEVNULL, timeout=300)
-        self.redacted(proc.stdout + proc.stderr)
         return Report(proc.returncode, proc.stdout, proc.stderr)
+
+    def sweep(self, *args, **kw) -> "Report":
+        r = self.run(*args, **kw)
+        self.redacted(r.out + r.err)
+        return r
+
+    def locked(self, target, mode) -> "Report":
+        """One run while `target` has another mode. The mode is put back before the redaction
+        check, which reads the sandbox itself."""
+        keep = stat.S_IMODE(target.stat().st_mode)
+        target.chmod(mode)
+        try:
+            r = self.run()
+        finally:
+            target.chmod(keep)
+        self.redacted(r.out + r.err)
+        return r
 
     def terminal(self, *args, home=True, **extra):
         """One run with a pseudo-terminal on stdin and stdout: (exit code, stdout, stderr)."""
@@ -295,6 +317,22 @@ def patched(owner, name, value):
         setattr(owner, name, keep)
 
 
+def failing(real, target, code):
+    """`real`, a function whose first argument is a path, failing with `code` for one path only."""
+    def call(path, *a, **kw):
+        if isinstance(path, (str, os.PathLike)) and os.fspath(path) == str(target):
+            raise OSError(code, os.strerror(code))
+        return real(path, *a, **kw)
+    return call
+
+
+def unread(r, token, count, message="") -> None:
+    """The run counts what it left unread under `token`, and it is not a clean one."""
+    r.says(4, message)
+    expect(r.has("NOT-EVALUATED", token, str(count)) and r.named("SCOPE", state="NOT-EVALUATED"),
+           f"{message} {r.rows('SCOPE')} {r.rows('NOT-EVALUATED')}, want {token} {count}")
+
+
 # --------------------------------------------------------------------------- #
 # One core, the control, a clean run, a planted crossing.
 # --------------------------------------------------------------------------- #
@@ -394,6 +432,19 @@ def baseline(box):
     expect(r.denom("new") == 1 and r.denom("baseline-stale") == 1, f"edited: {r.rows('DENOM')}")
 
 
+@arm("S-4-one")
+def accept_one_of_several(box):
+    """Accepting one finding accepts that one: the others are reported again."""
+    for n in range(3):
+        box.write(f"projects/proj-a/notes/old-{n}.md", f"{n} met with Example Client\n")
+    ids = [f["id"] for f in box.sweep().says(1).named("FINDING")]
+    expect(len(set(ids)) == 3, f"control: {ids}")
+    box.accept(ids[0])
+    r = box.sweep().says(1)
+    expect({f["id"] for f in r.named("FINDING")} == set(ids[1:]) and r.denom("baselined") == 1,
+           f"accepted {ids[0]} of {ids}, left {r.rows('FINDING')}")
+
+
 @arm("S-5b")
 def baseline_redaction(box):
     """The baseline holds keyed digests only, and the key file is the owner's alone."""
@@ -432,6 +483,23 @@ def key_race(box):
     (box.home / ".key").write_bytes(b"short")
     r = box.sweep().says(3, "a damaged key:")
     expect("class=baseline-key" in r.err and r.out == "", f"{r.out!r} {r.err!r}")
+
+
+@arm("S-KEY-two")
+def ids_are_keyed(box):
+    """An id is made with the home's own key: under another key the same finding and the same
+    partitions have other ids, so an id tells nobody without the key what it stands for.
+    Control: under the same key they have the same ones."""
+    def ids(r):
+        return {f["id"] for f in r.named("FINDING")} | {p["partition"] for p in r.named("PARTITION")}
+
+    planted(box)
+    first, again = ids(box.sweep()), ids(box.sweep())
+    other = box.tmp / "other-baseline"
+    other.mkdir()
+    second = ids(box.sweep("--baseline-dir", other, home=False).says(1))
+    expect(first == again and len(first) == 5, f"control: {sorted(first ^ again)}")
+    expect(len(second) == 5 and not first & second, f"the same under two keys: {sorted(first & second)}")
 
 
 @arm("S-4-closure")
@@ -645,6 +713,55 @@ def unjournaled(box):
         handle.write("0" * 64 + "\n")
     r = box.sweep()
     expect(r.named("ACCESS", unjournaled=1), f"{r.rows('ACCESS')}")
+
+
+@arm("S-J2")
+def shown_is_not_accepted(box):
+    """A finding the operator looked at, and somebody then added to the baseline by hand, is
+    counted: a reveal is not an acceptance."""
+    fid = planted(box)
+    rc, _out, err = box.terminal("--show", fid)
+    expect(rc == 0, f"show: exit {rc} {err!r}")
+    with module(box) as mod:
+        (pid, place), = mod._derive(box.root, box.ws, mod.Home(box.home))[fid]
+    (box.home / f"{pid}.baseline").write_text(place.digest + "\n")
+    r = box.sweep().says(0)
+    expect(r.denom("baselined") == 1 and r.named("ACCESS", admitted=1, unjournaled=1),
+           f"{r.rows('DENOM')} {r.rows('ACCESS')}")
+
+
+@arm("S-J3")
+def journal_first(box):
+    """The journal line comes before the act: when it cannot be written nothing is shown and
+    nothing is accepted."""
+    fid = planted(box)
+    (box.home / "access.log").mkdir()
+    for flags in (("--show", fid), ("--accept", fid), ("--accept-current",)):
+        rc, out, err = box.terminal(*flags)
+        expect(rc == 3 and "class=baseline-home-unwritable" in err and out == "",
+               f"{flags[0]}: exit {rc} {out!r} {err!r}")
+        expect(box.baseline() == {}, f"{flags[0]}: accepted with no journal line")
+
+
+@arm("S-HOME")
+def home_not_created(box):
+    """A home that cannot be created does not end the install or the update. Each script's own
+    function runs under the script's own shell options, with only its loggers stubbed."""
+    blocked = box.tmp / "blocked"
+    blocked.write_text("a file where a folder should go\n")
+    for script in ("docs/scripts/setup-workspace.sh", "update.sh"):
+        text = re.search(r"^scaffold_organization_sweep_home\(\) \{\n.*?^\}$",
+                         (REPO / script).read_text(encoding="utf-8"), re.S | re.M).group(0)
+        proc = subprocess.run(
+            ["/bin/bash", "-c", 'set -eu; . "$1"; info() { :; }; warn() { printf "WARN %s\\n" "$1"; }\n'
+             'SOURCE_REPO="$2" WORKSPACE_ROOT="$3" CONFIG_ROOT="$HOME/.config/pmo-platform"\n'
+             'DRY_RUN=0 ROLLBACK_OPS_FILE=/dev/null\n' + text +
+             '\nscaffold_organization_sweep_home\nprintf "went on\\n"', "_",
+             str(TOOLS_DIR.parent / "lib-instance-path.sh"), str(REPO), str(box.ws)],
+            capture_output=True, text=True, env=box.env(XDG_STATE_HOME=str(blocked)))
+        expect(proc.returncode == 0 and "WARN Could not create" in proc.stdout
+               and proc.stdout.endswith("went on\n"),
+               f"{script}: exit {proc.returncode} {proc.stdout!r} {proc.stderr!r}")
 
 
 # --------------------------------------------------------------------------- #
@@ -889,6 +1006,363 @@ def leak_risk(box):
         roster.chmod(0o600)
 
 
+# What cannot be read. Only "not found" and "not a directory" say that something is gone.
+UNREADABLE = (errno.EACCES, errno.EIO, errno.ETIMEDOUT, errno.EMFILE)
+GONE = (errno.ENOENT, errno.ENOTDIR)
+
+
+@arm("S-R1")
+def unread_entry(box):
+    """A directory entry whose kind cannot be read is counted unread, once, under any roots that
+    share it. Control: the same file is a finding."""
+    box.write("projects/_config/org-a.md", org("org-a", owned=("projects/proj-a/notes",)))
+    note = box.write("projects/proj-a/notes/old.md", f"{B_HIGH}\n")
+    with module(box) as mod:
+        inside(box, mod).says(1, "control:")
+        for code in UNREADABLE:
+            with patched(mod.os, "lstat", failing(os.lstat, note, code)):
+                r = inside(box, mod)
+            unread(r, "file-unreadable", 1, errno.errorcode[code])
+
+
+def owned_repo(box) -> Path:
+    """An organization's own git repository, with a clean file that git tracks."""
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/org-a",)))
+    box.write("work/org-a/repo/top.md", "x\n")
+    repo = box.ws / "work/org-a/repo"
+    git(repo, "init", "-q")
+    git(repo, "add", "top.md")
+    return repo
+
+
+@arm("S-R2")
+def git_leaves_something_out(box):
+    """git can leave files out, exit 0 and say so on stderr alone. Whatever it says there counts
+    the tree unread, and the files it did name are still read. Control: silent, the same tree
+    gives the finding."""
+    owned_repo(box)
+    box.write("work/org-a/repo/deep/brief.md", f"{B_HIGH}\n")
+    with module(box) as mod:
+        whole = inside(box, mod).says(1, "control:")
+        real, told = mod.subprocess.run, []
+
+        def git_says(drop):
+            def run(argv, **kw):
+                proc = real(argv, **kw)
+                if argv[0] == "git":
+                    told.append(kw["env"].get("LC_ALL"))
+                    proc.stdout = proc.stdout.replace(drop, b"")
+                    proc.stderr = b"warning: something was left out\n"
+                return proc
+            return run
+
+        with patched(mod.subprocess, "run", git_says(b"deep/brief.md\0")):
+            r = inside(box, mod)
+        unread(r, "git-tree-unreadable", 1, "a file left out:")
+        expect(r.denom("scanned") == whole.denom("scanned") - 1, "the files git named were not read")
+        with patched(mod.subprocess, "run", git_says(b"")):
+            r = inside(box, mod).says(1, "every file named:")
+        expect(r.has("NOT-EVALUATED", "git-tree-unreadable", "1") and len(r.rows("FINDING")) == 1
+               and r.named("SCOPE", state="NOT-EVALUATED"), f"{r.out!r}")
+    expect(set(told) == {"C"}, f"git ran in the caller's language: {told}")
+
+
+@arm("S-R3")
+def unread_file(box):
+    """A file that cannot be opened, whatever the error, or that is no longer a regular file, is
+    counted unread. Controls: the same file is a finding, and one that is gone is no failure."""
+    note = box.write("projects/proj-a/notes/old.txt", f"{B_HIGH}\n")
+    with module(box) as mod:
+        inside(box, mod).says(1, "control:")
+        for code in UNREADABLE + (errno.ELOOP, errno.EDEADLK):
+            with patched(mod.os, "open", failing(os.open, note, code)):
+                r = inside(box, mod)
+            unread(r, "file-unreadable", 1, errno.errorcode[code])
+        for code in GONE:
+            with patched(mod.os, "open", failing(os.open, note, code)):
+                r = inside(box, mod).says(0, errno.errorcode[code])
+            expect(not r.rows("NOT-EVALUATED"), f"gone: {r.rows('NOT-EVALUATED')}")
+        real = os.open
+
+        def becoming(make):
+            def call(path, *a, **kw):
+                if os.fspath(path) == str(note):
+                    note.unlink()
+                    make()
+                return real(path, *a, **kw)
+            return call
+
+        for name, make, undo in (("a folder", note.mkdir, note.rmdir),
+                                 ("a symlink", lambda: note.symlink_to(box.home), note.unlink),
+                                 ("a pipe", lambda: os.mkfifo(note), note.unlink)):
+            with patched(mod.os, "open", becoming(make)):
+                r = inside(box, mod)
+            undo()
+            note.write_text(f"{B_HIGH}\n")
+            unread(r, "file-unreadable", 1, f"replaced by {name}:")
+
+
+@arm("S-R4")
+def unreachable_root(box):
+    """An owned folder that cannot be reached is counted unread; only one that is not there reads
+    absent. Control: reached, it gives the finding."""
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/org-a",)))
+    folder = box.write("work/org-a/brief.md", f"{B_HIGH}\n").parent
+    with module(box) as mod:
+        inside(box, mod).says(1, "control:")
+        for code in UNREADABLE:
+            with patched(mod.os, "stat", failing(os.stat, folder, code)):
+                r = inside(box, mod)
+            unread(r, "folder-unreadable", 1, errno.errorcode[code])
+            expect(r.has("RESIDUAL", "owned-path-absent", "roots=0"), f"{r.rows('RESIDUAL')}")
+        for code in GONE:
+            with patched(mod.os, "stat", failing(os.stat, folder, code)):
+                r = inside(box, mod).says(0, errno.errorcode[code])
+            expect(r.has("RESIDUAL", "owned-path-absent", "roots=1"), f"{r.rows('RESIDUAL')}")
+
+
+@arm("S-R5")
+def unplaced_file(box):
+    """A file the path resolver cannot resolve is gone only when it is not there any more;
+    otherwise it is a placement error. Control: resolved, it is a finding."""
+    note = box.write("projects/proj-a/notes/old.md", f"{B_HIGH}\n")
+    with module(box) as mod:
+        inside(box, mod).says(1, "control:")
+        rpo, asked = mod.paths(), []
+
+        def lost(path, **kw):
+            if os.fspath(path) == str(note):
+                asked.append(path)
+                raise rpo.ResolverPathError("path")
+            return real(path, **kw)
+
+        with patched(rpo, "resolve_path", lost) as real:
+            unread(inside(box, mod), "placement-error", 1, "still there:")
+            look = os.lstat                            # it fails only once the resolver has
+
+            def later(path, *a, **kw):
+                return (failing(look, note, errno.EACCES) if asked else look)(path, *a, **kw)
+
+            asked.clear()
+            with patched(mod.os, "lstat", later):
+                unread(inside(box, mod), "placement-error", 1, "not to be seen:")
+            asked.clear()
+            note.unlink()
+            note.write_text("x\n")
+            hide = mod._place
+
+            def gone(out, mine, path, roots):
+                if path == str(note):
+                    note.unlink()
+                return hide(out, mine, path, roots)
+
+            with patched(mod, "_place", gone):
+                r = inside(box, mod).says(0, "gone:")
+    expect(r.denom("vanished") == 1 and asked, f"gone: {r.rows('DENOM')}")
+
+
+@arm("S-R6")
+def locked_folder(box):
+    """On a real file system: an owned folder that can be listed and not entered, and one that
+    cannot be reached at all. Control: open, it gives the finding."""
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/up/org-a",)))
+    folder = box.write("work/up/org-a/brief.md", f"{B_HIGH}\n").parent
+    box.sweep().says(1, "control:")
+    if os.geteuid() == 0:
+        return
+    unread(box.locked(folder, 0o444), "file-unreadable", 1, "listed, not entered:")
+    unread(box.locked(folder.parent, 0), "folder-unreadable", 1, "not reached:")
+
+
+@arm("S-R7")
+def locked_tracked(box):
+    """On a real file system: a repository's tracked file in a folder that cannot be entered."""
+    repo = owned_repo(box)
+    folder = box.write("work/org-a/repo/deep/brief.md", f"{B_HIGH}\n").parent
+    git(repo, "add", "deep/brief.md")
+    box.sweep().says(1, "control:")
+    if os.geteuid() == 0:
+        return
+    for mode in (0o444, 0):
+        unread(box.locked(folder, mode), "file-unreadable", 1, f"mode {mode:o}:")
+
+
+@arm("S-R8")
+def locked_untracked(box):
+    """The same folder with an untracked file alone. git never names that file, so nothing but
+    what git says tells the run that something was left out."""
+    owned_repo(box)
+    folder = box.write("work/org-a/repo/deep/brief.md", f"{B_HIGH}\n").parent
+    box.sweep().says(1, "control:")
+    if os.geteuid() == 0:
+        return
+    for mode in (0, 0o311):
+        r = box.locked(folder, mode)
+        unread(r, "git-tree-unreadable", 1, f"mode {mode:o}:")
+        expect(len(r.rows("NOT-EVALUATED")) == 1, f"{r.rows('NOT-EVALUATED')}")
+
+
+def withheld(r, message) -> None:
+    """The run did not say that there is nothing to compare."""
+    r.says(4, message)
+    expect(r.has("NOT-EVALUATED", "dispatcher-stop:cannot-run", "-") and not r.rows("PARTITION")
+           and r.named("SCOPE", state="NOT-EVALUATED"), f"{message} {r.out!r}")
+
+
+@arm("S-R9")
+def unread_record(box):
+    """Inert means that no record may be a second organization's. One that cannot be read may be,
+    so the run is not evaluated. Control: read, the workspace has two and gives the finding."""
+    planted(box)
+    record = box.root / "_config/org-b.md"
+    with module(box) as mod:
+        for code in UNREADABLE:
+            with patched(io, "open", failing(io.open, record, code)):
+                withheld(inside(box, mod), errno.errorcode[code])
+    inner = box.write("projects/_config/org-b/record.md", record.read_text()).parent
+    record.unlink()
+    box.sweep().says(1, "control, a folder down:")
+    if os.geteuid() != 0:
+        withheld(box.locked(inner, 0), "its own folder:")
+    inner.rename(inner.with_name("Example Client"))
+    withheld(box.sweep(), "a folder the record reader passes over:")
+
+
+# One organization is readable, and the second one's record is damaged. {name: damage}
+DAMAGED = {
+    "locked-record": lambda record: record.chmod(0),
+    "leading-line": lambda record: record.write_text("\n" + record.read_text()),
+    "byte-order-mark": lambda record: record.write_text("\ufeff" + record.read_text()),
+    "empty": lambda record: record.write_text(""),
+    "spelling": lambda record: record.write_text(
+        record.read_text().replace(": Organization\n", ": Organisation\n")),
+    "two-byte": lambda record: record.write_text(record.read_text(), encoding="utf-16"),
+    "locked-folder": lambda record: record.parent.chmod(0),
+}
+
+
+def third_record(name):
+    def check(box):
+        """Two organizations are readable and a third one's record is damaged: the run goes on
+        without the third, and it is not a clean one. Control: whole, the crossing in the third
+        one's own folder is found."""
+        record = box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",)))
+        box.write("work/org-c/brief.md", f"{B_HIGH}\n")
+        box.sweep().says(1, "control:")
+        DAMAGED[name](record)
+        r = box.sweep()
+        unread(r, "organization-records", "-", f"{name}:")
+        expect(len(r.named("PARTITION", kind="active", state="EVALUATED")) == 2, f"{r.out!r}")
+        planted(box)
+        r = box.sweep().says(1, "with a finding:")
+        expect(r.has("NOT-EVALUATED", "organization-records", "-"), f"{r.rows('NOT-EVALUATED')}")
+    return check
+
+
+for _name in DAMAGED:
+    if not _name.startswith("locked"):                 # the walk counts one that cannot be opened
+        arm(f"S-15-third-{_name}")(third_record(_name))
+
+
+def damaged_record(name):
+    def check(box):
+        """With its second record damaged the workspace may still hold two organizations: never
+        inert. Control: whole, it holds two and gives the finding."""
+        planted(box)
+        box.sweep().says(1, "control:")
+        if name.startswith("locked") and os.geteuid() == 0:
+            return
+        record = box.root / "_config/org-b.md"
+        modes = [(p, stat.S_IMODE(p.stat().st_mode)) for p in (record.parent, record)]
+        try:
+            DAMAGED[name](record)
+            r = box.run()
+        finally:
+            for path, mode in modes:
+                path.chmod(mode)
+        box.redacted(r.out + r.err)
+        withheld(r, f"{name}:")
+    return check
+
+
+for _name in DAMAGED:
+    arm(f"S-16-{_name}")(damaged_record(_name))
+
+
+@arm("S-16-inert")
+def still_inert(box):
+    """Nothing to compare stays inert: one organization, one that was renamed and so has two
+    records, one beside a page that quotes a record, one with copies where no record is read, one
+    whose only record is damaged, and none, with two empty files where records go."""
+    record = box.root / "_config/org-b.md"
+    record.unlink()
+    expect(box.sweep().says(5, "one:").named("SCOPE", state="INERT", organizations=1), "one")
+    box.write("projects/_config/org-c.md", org("org-c", supersedes="org-a"))
+    expect(box.sweep().says(5, "renamed:").named("SCOPE", state="INERT", organizations=1), "renamed")
+    (box.root / "_config/org-c.md").unlink()
+    box.write("projects/_config/guide.md", rec(entity_type="Initiative") + org("org-x"))
+    box.sweep().says(5, "a page that quotes a record:")
+    for place in (".old/org-c.md", ".org-c.md", "releases/org-c.md", "Releases/org-c.md"):
+        copy = box.write(f"projects/_config/{place}", org("org-c"))
+        box.sweep().says(5, f"{place}:")
+        copy.unlink()
+    only = box.root / "_config/org-a.md"
+    only.write_text("\n" + only.read_text())
+    expect(box.sweep().says(5, "only one, damaged:").named("SCOPE", organizations=0), "damaged")
+    only.write_text("")
+    box.write("projects/_config/empty.md", "")
+    expect(box.sweep().says(5, "none:").named("SCOPE", state="INERT", organizations=0), "none")
+
+
+@arm("S-R10")
+def unread_home(box):
+    """A baseline home that cannot be reached is not an absent one, and one that cannot be listed
+    does not read as holding no acceptance that the journal lacks."""
+    (box.home / f"p-{'0' * 12}.baseline").write_text("0" * 64 + "\n")
+    expect(box.sweep().says(0).named("ACCESS", unjournaled=1), "control: not counted")
+    with module(box) as mod:
+        for name, seam in (("not reached", "stat"), ("not listed", "listdir")):
+            with patched(mod.os, seam, failing(getattr(os, seam), box.home, errno.EACCES)):
+                try:
+                    r = inside(box, mod)
+                except mod.SweepError as exc:
+                    expect((exc.token, exc.code) == ("baseline-unreadable", 3), f"{name}: {exc.args}")
+                else:
+                    raise Failed(f"{name}: exit {r.rc} {r.rows('SCOPE')} {r.rows('ACCESS')}")
+        with patched(mod.os, "stat", failing(os.stat, box.home, errno.ENOENT)):
+            r = inside(box, mod).says(0, "gone:")
+        expect(r.named("SCOPE", baseline="absent"), f"{r.rows('SCOPE')}")
+
+
+@arm("S-R11")
+def show_cannot_read(box):
+    """--show ends as an error when it cannot read the file again, not as a finding with no
+    line."""
+    fid = planted(box)
+    note = str(box.root / "proj-a/notes/old.md")
+    with module(box) as mod, patched(mod.os, "isatty", lambda fd: True):
+        os.environ.pop("CLAUDECODE", None)
+        reads, real = [], os.open
+
+        def second(path, *a, **kw):
+            if os.fspath(path) == note:
+                reads.append(path)
+                if len(reads) == 2:
+                    raise OSError(errno.EIO, os.strerror(errno.EIO))
+            return real(path, *a, **kw)
+
+        roots = dict(root=box.root, workspace_root=box.ws, home=mod.Home(box.home))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            expect(mod.show(fid, **roots) == 0 and "1: met with" in out.getvalue(), "control")
+            with patched(mod.os, "open", second):
+                try:
+                    code = mod.show(fid, **roots)
+                except mod.SweepError as exc:
+                    expect((exc.token, exc.code) == ("file-unreadable", 4), f"{exc.args}")
+                else:
+                    raise Failed(f"exit {code} with no line shown")
+
+
 @arm("S-12")
 def conservation(box):
     """A file lost between the walk and a partition, or between the hand-off and the count, reads
@@ -995,30 +1469,30 @@ def one_placement(box):
 @arm("S-D2")
 def own_files_only(box):
     """A spoke opens its own organization's files and no other's; the protection spoke opens no
-    active organization's file."""
+    active organization's file. A closed organization's own folder is among its files, and a
+    crossing there is found. The files are written out here, not taken from the sweep's survey."""
     box.write("projects/_config/org-c.md", org("org-c", state="closed", owned=("work/org-c",)))
-    box.write("work/org-c/old.md", "x\n")
+    box.write("work/org-c/deep/old.md", f"met with {A_HIGH}\n")
     box.write("projects/loose/plain.md", "x\n")
+    want = {f"org-{x}": {f"projects/_config/org-{x}.md", f"projects/_config/port-{x}/portfolio-record.md",
+                         f"projects/proj-{x}/PROJECT.md", f"projects/proj-{x}/notes/clean-note-{x}.md"}
+            for x in "ab"}
+    want["-"] = {"projects/_config/org-c.md", "work/org-c/deep/old.md", "projects/loose/plain.md"}
     with module(box) as mod:
         opened, real = {}, os.open
 
         def logged(path, *a, **kw):
-            if mod.current:
+            if mod.current and os.fspath(path).startswith(f"{box.ws}/"):
                 who = mod.current[mod.current.index("--org") + 1] if "--org" in mod.current else "-"
-                opened.setdefault(who, set()).add(os.fspath(path))
+                opened.setdefault(who, set()).add(os.path.relpath(path, box.ws))
             return real(path, *a, **kw)
 
-        found = mod.survey(box.root, box.ws, ["org-a", "org-b"])
         with patched(mod.os, "open", logged):
-            inside(box, mod).says(0)
-    real_ws = os.path.realpath(box.ws)
-    placed = {head: {os.path.join(real_ws, f) for f in files} for head, files in found.active.items()}
-    placed["-"] = {os.path.join(real_ws, f) for f in found.closed["org-c"]
-                   + [f for _t, f in found.neutral + found.unplaceable]}
-    for who in ("org-a", "org-b", "-"):
-        got = {p for p in opened.get(who, ()) if p.startswith(real_ws)}
-        expect(got == placed[who] and got, f"{who}: opened {len(got)}, placed {len(placed[who])}, "
-                                           f"{len(got - placed[who])} not its own")
+            r = inside(box, mod).says(1)
+    expect(opened == want, f"{[(k, sorted(opened.get(k, set()) ^ want[k])) for k in want]}")
+    closed = r.named("PARTITION", kind="closed", files=2, new=1)
+    expect(len(closed) == 1 and [f["partition"] for f in r.named("FINDING", kind="crossing")]
+           == [closed[0]["partition"]], f"{r.rows('PARTITION')} {r.rows('FINDING')}")
 
 
 # --------------------------------------------------------------------------- #
@@ -1032,6 +1506,17 @@ def owned_path(box):
     box.write("work/org-a/deep/brief.md", "met with Example Client\n")
     r = box.sweep().says(1)
     expect(len(r.named("FINDING", kind="crossing")) == 1, f"{r.rows('FINDING')}")
+
+
+@arm("S-W1-file")
+def owned_file(box):
+    """An owned path may name one file: it is read, and nothing beside it is."""
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/brief.md",)))
+    box.write("work/brief.md", f"{B_HIGH}\n")
+    box.write("work/beside.md", f"{B_HIGH}\n")
+    r = box.sweep().says(1)
+    expect(len(r.rows("FINDING")) == 1 and r.has("RESIDUAL", "owned-path-absent", "roots=0"),
+           f"{r.rows('FINDING')} {r.rows('RESIDUAL')}")
 
 
 def git(tree, *args) -> None:
@@ -1130,6 +1615,28 @@ def absent_and_escaping_roots(box):
            f"{r.out!r}")
 
 
+@arm("S-W4-sibling")
+def sibling_of_the_workspace(box):
+    """A folder beside the workspace whose name starts with the workspace's is outside it."""
+    outside = box.tmp / f"{box.ws.name}-other"
+    outside.mkdir()
+    (outside / "leaked.md").write_text(f"{B_HIGH}\n")
+    (box.ws / "work").mkdir()
+    (box.ws / "work/escape").symlink_to(outside)
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/escape",)))
+    r = box.sweep().says(4)
+    expect(r.has("NOT-EVALUATED", "owned-path-outside-workspace", "1") and not r.rows("FINDING"),
+           f"{r.out!r}")
+
+
+@arm("S-W6")
+def special_file(box):
+    """A pipe is counted on its own row and not opened, which would wait for a writer."""
+    os.mkfifo(box.root / "proj-a/pipe")
+    r = box.sweep().says(0)
+    expect(r.has("RESIDUAL", "special-file", "files=1"), f"{r.rows('RESIDUAL')}")
+
+
 @arm("S-W5")
 def platform_state(box):
     """An organization that owns the whole workspace does not bring in the platform's state
@@ -1143,21 +1650,41 @@ def platform_state(box):
     expect(len(r.named("FINDING", kind="crossing")) == 1, f"{r.rows('FINDING')}")
 
 
+def hand_clock():
+    """A clock an arm moves itself, to put in the place of the sweep's own `time`."""
+    clock = types.SimpleNamespace(now=0.0)
+    clock.monotonic = lambda: clock.now
+    return clock
+
+
 @arm("S-T1")
 def deadline(box):
-    """An expired budget counts every file it did not reach, exits 4, and the counts still add
-    up: at the dispatcher, and in a spoke. An accepted finding whose line is gone is stale when
-    everything was read, and not when a file was left unread."""
+    """An expired budget counts everything it did not reach, exits 4, and the counts still add
+    up: before the walk, while files are placed, and in a spoke. An accepted finding whose line
+    is gone is stale when everything was read, and not when a file was left unread."""
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/brief.md",)))
+    box.write("work/brief.md", "x\n")
     box.accept(planted(box))
     box.write("projects/proj-a/notes/old.md", "nothing to see\n")
     r = box.sweep().says(0)
     expect(r.denom("baseline-stale") == 1, f"control, read in full: {r.rows('DENOM')}")
-    r = box.sweep("--budget-seconds", 0).says(4)
-    expect(r.denom("baseline-stale") == 0, f"stale at the dispatcher's deadline: {r.rows('DENOM')}")
-    expect(r.has("NOT-EVALUATED", "deadline", str(r.denom("walked"))), f"{r.out!r}")
-    expect(not r.has("NOT-EVALUATED", "conservation", "-") and r.denom("scanned") == 0
-           and r.denom("active") == 0, f"files were placed after the deadline: {r.out!r}")
+    r = box.sweep("--budget-seconds", 0)
+    unread(r, "deadline", 2, "the projects root and the owned file:")
+    expect(r.denom("walked") == 0 and r.denom("baseline-stale") == 0, f"{r.rows('DENOM')}")
     with module(box) as mod:
+        clock, place = hand_clock(), mod._place
+
+        def slow(*a):
+            place(*a)
+            clock.now += mod.DEFAULT_BUDGET / 3
+
+        with patched(mod, "time", clock), patched(mod, "_place", slow):
+            r = inside(box, mod)
+        unread(r, "deadline", r.denom("walked"), "while files are placed:")
+        placed = sum(r.denom(k) for k in ("active", "closed", "neutral", "unplaceable"))
+        expect(placed == 3 and r.denom("scanned") == 0, f"placed after the deadline: {r.rows('DENOM')}")
+        expect(not r.has("NOT-EVALUATED", "conservation", "-") and r.denom("baseline-stale") == 0,
+               f"{r.rows('NOT-EVALUATED')} {r.rows('DENOM')}")
         inner = mod.spawn
 
         def late(argv, payload, timeout):
@@ -1171,6 +1698,45 @@ def deadline(box):
     placed = sum(r.denom(k) for k in ("active", "closed", "neutral", "unplaceable"))
     expect(r.has("NOT-EVALUATED", "deadline", str(placed)) and placed == r.denom("walked")
            and not r.has("NOT-EVALUATED", "conservation", "-"), f"{r.out!r}")
+
+
+@arm("S-T3")
+def walk_deadline(box):
+    """The walk looks at the deadline between two folders, and counts the folders it did not
+    enter. The time runs out here while the projects root is listed."""
+    with module(box) as mod:
+        clock, real = hand_clock(), os.scandir
+
+        def listing(folder):
+            if folder == str(box.root):
+                clock.now = mod.DEFAULT_BUDGET + 1.0
+            return real(folder)
+
+        with patched(mod, "time", clock), patched(mod.os, "scandir", listing):
+            r = inside(box, mod)
+    unread(r, "deadline", 3, "_config, proj-a and proj-b:")
+    expect(r.denom("walked") == 0 and len(r.rows("NOT-EVALUATED")) == 1, f"{r.out!r}")
+
+
+@arm("S-T4")
+def slow_git(box):
+    """A git that does not answer is stopped when the budget ends, and its tree is counted
+    `deadline`, not unreadable. Control: with the real git the tree gives the finding."""
+    owned_repo(box)
+    box.write("work/org-a/repo/brief.md", f"{B_HIGH}\n")
+    tools, started = box.tmp / "bin", box.tmp / "started"
+    tools.mkdir()
+    (tools / "git").write_text(f"#!/bin/sh\n: > '{started}'\nexec /bin/sleep 60\n")
+    (tools / "git").chmod(0o755)
+    with module(box) as mod:                           # the control also loads every module
+        inside(box, mod).says(1, "control:")
+        with box.environ(PATH=f"{tools}{os.pathsep}{os.environ['PATH']}"):
+            r = inside(box, mod, budget=5)
+    expect(started.exists(), "the stand-in never ran: the budget ended before the listing")
+    took = int(r.rows("ELAPSED")[0][0].split("=")[1])
+    expect(took < 30000, f"a budget of 5 s ran {took / 1000:.0f} s")
+    unread(r, "deadline", r.denom("walked") + 1, "the files listed before it, and the tree:")
+    expect(len(r.rows("NOT-EVALUATED")) == 1, f"{r.rows('NOT-EVALUATED')}")
 
 
 @arm("S-T2")
@@ -1208,6 +1774,18 @@ def closed_organization(box):
     closed = r.named("PARTITION", kind="closed", new=1)
     expect(len(closed) == 1 and r.named("FINDING", kind="crossing", partition=closed[0]["partition"]),
            f"{r.out!r}")
+
+
+@arm("S-C2")
+def closed_organization_fuzzy(box):
+    """A fuzzy entry in a closed organization's file is reported, as in an active one's."""
+    box.write("projects/_config/org-b.md", org("org-b", state="closed"))
+    box.write("projects/proj-b/notes/old.md", f"met {A_FUZZY}\n")
+    r = box.sweep().says(1)
+    closed = r.named("PARTITION", kind="closed", new=1)
+    expect(len(closed) == 1 and len(r.rows("FINDING")) == 1
+           and r.named("FINDING", kind="crossing", confidence="fuzzy",
+                       partition=closed[0]["partition"]), f"{r.out!r}")
 
 
 NEUTRAL_PAGE = "projects/_pmo/shared-page.md"

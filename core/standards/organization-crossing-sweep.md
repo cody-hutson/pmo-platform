@@ -38,11 +38,12 @@ This is class 3 work under the [per-organization fan-out rule](/core/standards/a
 | One pass per active organization | that organization's files only | that organization |
 | One protection pass | the files no active organization owns: a closed organization's, neutral ones, and ones nothing can place | no organization, so it asks for none |
 
-With fewer than two organizations there is nothing to compare. The run says `INERT`, walks nothing and exits 5.
+With fewer than two organizations there is nothing to compare. The run says `INERT`, walks nothing and exits 5. It says so only when no other record may be a second organization's. A record that cannot be read, or that looks like an Organization record and was not taken as one, leaves the run not evaluated instead.
 
 ## What it reads
 
-- Every file under the projects root, and every folder an Organization record owns, whatever the organization's state. Each file is read once.
+- Every file under the projects root, and every folder an Organization record owns, whatever the organization's state. Each file is read once, as text.
+- A file that is not text, such as an image or a PDF, or that is very large, is counted as `not-text` and not searched. That does not withhold the result, so read the count beside it.
 - An owned folder that is a git repository is read through git: tracked files, and untracked ones git does not ignore.
 
 What it leaves unread is in § Residuals, and every report counts it.
@@ -66,24 +67,24 @@ No row holds a path, a matched word or an organization's id. A partition is `p-`
 | Row | Read it as |
 |---|---|
 | `SCOPE` | whether the run was evaluated, and how many organizations it compared |
-| `DENOM` | the files walked, and where each one went |
+| `DENOM` | the files walked, and where each one went. `scanned` were read as text, and `not-text` were not |
 | `CONTROL` | `PASS` when every pass first found a planted entry and left a clean line alone. On `FAIL`, believe nothing else in the report |
 | `PARTITION` | the files read for one organization, and its new and accepted findings. `NOT-EVALUATED` with `zero-files` means the organization has no file where the sweep looks. That is not a clean result |
 | `FINDING` | something to look at |
 | `CONFIG` | files no organization can be shown to own. Give the record a key |
 | `ACCESS` | how many times a finding was shown or accepted, and how many accepted findings no such act recorded |
 | `RESIDUAL` | what a run leaves unread by design |
-| `NOT-EVALUATED` | what this run could not read or finish, with the reason. `list-untagged` means the protection list does not say whose entry is whose |
+| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose. `dispatcher-stop` means the organizations could not be settled, so nothing was walked. `organization-records` beside partitions means the run went on, but a record may be one more organization's. For both, check the Organization records |
 
 | Exit | Meaning |
 |---|---|
-| 0 | every file was read, and nothing new was found |
+| 0 | every file it reads as text was read, and nothing new was found. `not-text` counts the files it did not read as text |
 | 1 | new findings |
-| 2 or 3 | the run broke, or something it needs is missing |
+| 2 or 3 | the run broke, or something it needs is missing or cannot be read |
 | 4 | some part was not evaluated. This is never a clean result |
 | 5 | inert |
 
-A run stops itself at its time budget, and reports what it did not reach as `NOT-EVALUATED`.
+A run stops itself at its time budget, whether it is listing folders or reading files, and reports what it did not reach as `NOT-EVALUATED`.
 
 ## Accepting a finding
 
@@ -122,6 +123,6 @@ What the sweep does not see, and what shows it.
 |---|---|---|
 | 1 | The operator's configuration and the agent memory store, both outside the workspace | every report names them on a `RESIDUAL` row, read at each review |
 | 2 | Entries that are counted and not reported: a `fuzzy` entry outside an organization's own files, and one organization's entries in a file nothing places, the program-wide corrections file among them | `fuzzy=` and `single=` on the neutral and unplaceable partitions |
-| 3 | What the walk leaves unread: a symlink's target, a git-ignored file in an organization's own repository, the platform's working trees and state folders, and a root outside the workspace | each has its own count on a `RESIDUAL`, `DENOM` or `NOT-EVALUATED` row |
+| 3 | What the walk leaves unread: a symlink's target, a git-ignored file in an organization's own repository, the platform's working trees and state folders, a root outside the workspace, and the content of a file that is not text | each has its own count on a `RESIDUAL`, `DENOM` or `NOT-EVALUATED` row |
 | 4 | An agent path neither gate on showing and accepting sees: a spelling the hook cannot read together with removal of the agent-session marker, or the terminal-panel tool under a new name | the process names on each journal line, and the `ACCESS` row |
 | 5 | An acceptance written into a file by hand | `unjournaled=` on the `ACCESS` row, which Check 86 warns on. It does not catch one that also forges a journal line |

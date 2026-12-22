@@ -8295,12 +8295,13 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
 # every run and hide the real ones. Inert, fewer than two organizations, is an INFO line and
 # never OK, because nothing was compared. A reading this tail cannot vouch for raises one issue
 # on every mode and routes no row; a failed control arm raises one too, and its rows still
-# route. The OK line prints on exit 0 alone.
+# route. The OK line prints on exit 0 alone, and says how many files were read as text and how
+# many were not text and so were not read.
 _ox_report() {
   local _m="$1" _rc="$2" _out="$3" _tab=$'\t' _n='[0-9]+'
   local _l _re _detail _bad="" _rows="" _token="" _state="" _parts="" _ctl="" _ms="-"
   local _scopes=0 _printed=0 _found=0 _withheld=0 _hollow=0 _status="not-run" _residual=""
-  local _walked=0 _closed=0 _neutral=0 _unplaceable=0 _scanned=0 _new=0 _baselined=0
+  local _walked=0 _closed=0 _neutral=0 _unplaceable=0 _scanned=0 _nottext=0 _new=0 _baselined=0
   if [[ "$_m" != "enforce" && "$_m" != "warn" ]]; then
     log "  FAIL:  organization-crossings — the verdict tail was handed mode '${_m}', which it does not know; findings cannot be routed, so the check fails closed"
     ISSUES=$((ISSUES + 1))
@@ -8323,7 +8324,7 @@ _ox_report() {
     _l="${_l//$_tab/ }"
     case "${_l%% *}" in
       SCOPE)         _re="^SCOPE state=(EVALUATED|NOT-EVALUATED|INERT) organizations=$_n partitions=($_n) baseline=(present|absent)\$" ;;
-      DENOM)         _re="^DENOM walked=($_n) active=$_n closed=($_n) neutral=($_n) unplaceable=($_n) leak-risk=$_n symlink=$_n vanished=$_n scanned=($_n) not-text=$_n new=($_n) baselined=($_n) baseline-stale=$_n\$" ;;
+      DENOM)         _re="^DENOM walked=($_n) active=$_n closed=($_n) neutral=($_n) unplaceable=($_n) leak-risk=$_n symlink=$_n vanished=$_n scanned=($_n) not-text=($_n) new=($_n) baselined=($_n) baseline-stale=$_n\$" ;;
       CONTROL)       _re='^CONTROL (PASS|FAIL) (-|sensitivity|specificity|wrapped)$' ;;
       PARTITION)     _re="^PARTITION p-[0-9a-f]{12} kind=(active|closed|neutral|unplaceable) state=(EVALUATED|NOT-EVALUATED) reason=(-|zero-files|empty-scan-set|spoke-stopped) files=($_n)( [a-z-]+=$_n)+\$" ;;
       FINDING)       _re='^FINDING p-[0-9a-f]{12} f-[0-9a-f]{16} kind=(crossing|neutral-exposure|mixed) confidence=(high|fuzzy)$' ;;
@@ -8340,7 +8341,7 @@ _ox_report() {
       SCOPE)   _scopes=$((_scopes + 1)); _state="${BASH_REMATCH[1]}"; _parts="${BASH_REMATCH[2]}" ;;
       DENOM)   _status="degraded"; _walked="${BASH_REMATCH[1]}"; _closed="${BASH_REMATCH[2]}"
                _neutral="${BASH_REMATCH[3]}"; _unplaceable="${BASH_REMATCH[4]}"; _scanned="${BASH_REMATCH[5]}"
-               _new="${BASH_REMATCH[6]}"; _baselined="${BASH_REMATCH[7]}" ;;
+               _nottext="${BASH_REMATCH[6]}"; _new="${BASH_REMATCH[7]}"; _baselined="${BASH_REMATCH[8]}" ;;
       CONTROL) _ctl="${BASH_REMATCH[1]}" ;;
       PARTITION)
         _printed=$((_printed + 1))
@@ -8415,7 +8416,7 @@ _ox_report() {
     log "  INFO:  organization-crossings — NOT-EVALUATED by design: ${_residual}"
   fi
   if [[ "$_rc" -eq 0 && "$_ctl" == "PASS" ]]; then
-    log "  OK:    organization-crossings — 0 new findings over ${_parts} partition(s), ${_scanned} file(s) scanned; ${_baselined} baselined; ${_closed} closed, ${_neutral} neutral and ${_unplaceable} unplaceable files scanned"
+    log "  OK:    organization-crossings — 0 new findings over ${_parts} partition(s): ${_scanned} file(s) read as text, ${_nottext} not-text file(s) not read; ${_baselined} baselined; ${_closed} closed, ${_neutral} neutral and ${_unplaceable} unplaceable file(s) among them"
   fi
   return 0
 }
@@ -23432,10 +23433,11 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   # DP's. Every id, name and value here is synthetic.
   #
   # OX-1 a planted crossing under warn; OX-2 the same report under enforce; OX-3 the entry
-  # removed; OX-4 no projects root; OX-5 one organization; OX-6 a failed control arm; OX-7 the
+  # removed, beside a file that is not text; OX-4 no projects root; OX-5 one organization; OX-6 a failed control arm; OX-7 the
   # reports that cannot carry a verdict; OX-8 what no line or row may hold, with its control;
   # OX-9 the deadline at both edges; OX-10 a mode the tail does not know; OX-11 the rows that
-  # are not findings; OX-12 a dial that is Check 86's alone and no place on the required subset.
+  # are not findings; OX-12 a dial that is Check 86's alone and no place on the required subset;
+  # OX-13 a finding of each kind.
   #
   # WHAT THIS GROUP CANNOT SEE: Check 86's inline lines in cmd_check — its dial read, its
   # roots, its missing-primitive branches — reached only by a --check run.
@@ -23494,11 +23496,12 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     _ox_tail enforce "$_ox_rc" "$_ox_out"
     _ox_want "OX-2 a crossing under enforce" 1 0  1 'FAIL:' 1 'kind=crossing confidence=high' 0 'WARN:' 0 'OK:'
 
-    # OX-3 — SPECIFICITY: the same note without the entry.
+    # OX-3 — SPECIFICITY: the same note without the entry. The OK line gives both file counts.
     printf 'A line.\nNothing is here.\n' > "$_oxt/ws/projects/proj-a/note.md"
+    printf 'a\0b' > "$_oxt/ws/projects/proj-a/image.bin"
     _ox_sweep "$_oxt/ws/projects"
     _ox_tail warn "$_ox_rc" "$_ox_out"
-    _ox_want "OX-3 a clean workspace" 0 0  1 'OK:    organization-crossings — 0 new findings over 4 partition(s), 7 file(s) scanned' 1 'NOT-EVALUATED by design' 0 'WARN:' 0 'FAIL:' 0 'NOT-EVAL:'
+    _ox_want "OX-3 a clean workspace" 0 0  1 'OK:    organization-crossings — 0 new findings over 4 partition(s): 7 file(s) read as text, 1 not-text file(s) not read; 0 baselined' 1 'NOT-EVALUATED by design' 0 'WARN:' 0 'FAIL:' 0 'NOT-EVAL:'
 
     # OX-4 — no projects root (CI, a fresh checkout): withheld, never clean, never an issue.
     _ox_sweep "$_oxt/ws/absent"
@@ -23513,13 +23516,13 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     /bin/mv "$_oxt/org-b.md" "$_oxt/ws/projects/_config/org-b.md"
 
     # Rows for the other arms, in the sweep's own shapes. _ox_ok is a clean report.
-    local _ox_p=$'PARTITION\tp-0123456789ab\tkind=active\tstate=EVALUATED\treason=-\tfiles=2\tnew=0\tbaselined=0\tset-high=1\tset-fuzzy=0'
+    local _ox_p=$'PARTITION\tp-0123456789ab\tkind=active\tstate=EVALUATED\treason=-\tfiles=2\tnew=0\tbaselined=3\tset-high=1\tset-fuzzy=0'
     local _ox_s=$'SCOPE\tstate=EVALUATED\torganizations=2\tpartitions=1\tbaseline=present'
-    local _ox_d=$'DENOM\twalked=2\tactive=2\tclosed=0\tneutral=0\tunplaceable=0\tleak-risk=0\tsymlink=0\tvanished=0\tscanned=2\tnot-text=0\tnew=0\tbaselined=0\tbaseline-stale=0'
+    local _ox_d=$'DENOM\twalked=2\tactive=2\tclosed=0\tneutral=0\tunplaceable=0\tleak-risk=0\tsymlink=0\tvanished=0\tscanned=2\tnot-text=0\tnew=0\tbaselined=3\tbaseline-stale=0'
     local _ox_c=$'CONTROL\tPASS\t-' _ox_f=$'FINDING\tp-0123456789ab\tf-0123456789abcdef\tkind=mixed\tconfidence=high'
     local _ox_ok="$_ox_s"$'\n'"$_ox_d"$'\n'"$_ox_c"$'\n'"$_ox_p"
     _ox_tail warn 0 "$_ox_ok"
-    _ox_want "OX-6 CONTROL the synthetic clean report" 0 0  1 'OK:'
+    _ox_want "OX-6 CONTROL the synthetic clean report" 0 0  1 'OK:' 1 '2 file(s) read as text, 0 not-text file(s) not read; 3 baselined'
 
     # OX-6 — a failed control arm: one issue under warn, the withheld verdict, no OK line.
     _ox_tail warn 4 "${_ox_ok/PASS$'\t'-/FAIL$'\t'sensitivity}"$'\nNOT-EVALUATED\tcontrol\t-'
@@ -23564,6 +23567,13 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     _ox_tail enforce 4 "$_ox_x"
     _ox_want "OX-11 the other rows under enforce" 1 0  1 'WARN:' 1 'FAIL:' 2 'NOT-EVAL:' 0 'OK:'
 
+    # OX-13 — a finding of each kind, at each confidence it can have, is one finding.
+    for _ox_case in "crossing high" "crossing fuzzy" "neutral-exposure high" "mixed high"; do
+      _ox_x="kind=${_ox_case%% *} confidence=${_ox_case#* }"
+      _ox_tail warn 1 "${_ox_ok/new=0/new=1}"$'\n'"${_ox_f%%kind=*}${_ox_x/ /$'\t'}"
+      _ox_want "OX-13 a finding, $_ox_case" 0 1  1 'WARN:' 1 "$_ox_x" 0 'FAIL:' 0 'OK:'
+    done
+
     # OX-8 — LEAK: no line and no warn-log row above holds an organization id, a file or folder
     # name, the entry or the sandbox's path. CONTROL: the same probe finds each in the fixture.
     /bin/cat "$_oxt/ws/projects/_config/"*.md "$_oxt/ws/pmo-instance/"*.txt > "$_oxt/fixture.txt"
@@ -23591,7 +23601,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-3b the OK line names the DENOM row's roster-unassigned count (2), and a row carrying 0 or 12 never reads 2 / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
   echo "  tracker organization policy validated (group TO, Check 85): TO-0 the hoisted _c85_compute_verdict and the resolver are present / TO-1 a jira tracker bound to an organization allowing only github-issues is one connector-not-allowed row / TO-2 no policy is one no-policy row per run and one connector-unchecked row per connector / TO-3 a policy without allowed_connector_ids is one allowed-ids-absent row, never allowing / TO-4 an empty list flags every bound connector / TO-5 CONTROL an allowed, bound connector gives no row and POP 1/1/2 / TO-6 unbound, neutral and an unknown id at two organizations each give their own row / TO-7 a superseded binding with a closed head gives binding-superseded and head-closed / TO-8 a record the reader cannot open beside a second candidate is one count-disagreement row, the well-formed CONTROL none / TO-9 a trailing comment, the prefix sibling in both orders and owner/app before owner/app-docs read as the filing guard reads them / TO-10 no row carries an organization id / TO-11 TO-10's probe counts the id in the records / every arm returns 0 and leaves ISSUES unchanged" >&2
   echo "  operator/coworker needle pass validated (group NP, Check 25): NP-0 the hoisted _c25_needle_pass / _c25_report are defined / NP-1 one needle and a file that holds it is one DC1 finding naming file and line, unmarked / NP-2 the same list over a near miss only a pattern would match prints the unmarked OK line / NP-3 a list with zero needles, comments only or zero bytes, is one NOT-EVAL line with needles=0 and a marked OK line / NP-4 beside generic findings the FAIL and the DC2-DC6 lines are both marked, under warn and under enforce / NP-5 an unreadable list adds no second line and still marks the verdict / NP-6 a degraded population as well prints both markers / NP-7 on a not-run population the pass is silent and no OK line prints / NP-8 Check 25 itself calls the pass once, before its first report" >&2
-  echo "  organization crossings validated (group OX, Check 86): OX-0 the hoisted _ox_report / _ox_deadline and the sweep are present / OX-1 a planted crossing under warn is one WARN line and one warn-log row, no issue / OX-2 the same report under enforce is one FAIL line and one issue / OX-3 the entry removed prints the clean OK line / OX-4 no projects root is NOT-EVALUATED / OX-5 one organization is inert, never OK / OX-6 a failed control arm is an issue on warn / OX-7 a report that cannot carry a verdict fails closed with one issue and repeats nothing / OX-8 no line or row holds an organization id, a name, the entry or a path / OX-9 the deadline at 59, 60, 89 and 90 days and a non-date / OX-10 a mode it does not know fails closed / OX-11 configuration, access, by-design and withheld rows each go where they belong / OX-12 its own dial at warn, and no place on the required subset" >&2
+  echo "  organization crossings validated (group OX, Check 86): OX-0 the hoisted _ox_report / _ox_deadline and the sweep are present / OX-1 a planted crossing under warn is one WARN line and one warn-log row, no issue / OX-2 the same report under enforce is one FAIL line and one issue / OX-3 the entry removed prints the clean OK line, with the files read and the not-text ones not read / OX-4 no projects root is NOT-EVALUATED / OX-5 one organization is inert, never OK / OX-6 a failed control arm is an issue on warn / OX-7 a report that cannot carry a verdict fails closed with one issue and repeats nothing / OX-8 no line or row holds an organization id, a name, the entry or a path / OX-9 the deadline at 59, 60, 89 and 90 days and a non-date / OX-10 a mode it does not know fails closed / OX-11 configuration, access, by-design and withheld rows each go where they belong / OX-12 its own dial at warn, and no place on the required subset / OX-13 a finding of each kind is one WARN line and one warn-log row" >&2
   echo "  version-freeness claimed-set column pinning validated (#3724 AC-N, group VF):" >&2
   echo "    VF-1 DEPLOYED row extracted / VF-2 VERIFIED row excluded / VF-3 State is NOT the Tag column / VF-4 column-order shift survived (name-pinned, not ordinal) / VF-5 malformed header reported on stderr / VF-6 malformed header returns non-zero + VF-6b well-formed returns 0 (control) / VF-7 the CALLER fails closed to UNDECIDABLE(partial-by-failure) + VF-7b FREE control + VF-7c gate surface (DT-2: loud failure is observable, not merely emitted)" >&2
   echo "  close-completeness invariant validated (#1290 AC5; mis-arm group #4176):" >&2
