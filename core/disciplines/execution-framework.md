@@ -178,7 +178,7 @@ A [Task](../specs/terminology-glossary.md#term-task) (sub-task GitHub Issue) is 
 
 | State Category | Authoritative Location | Scope | Persists Across |
 |---|---|---|---|
-| Session handoff state | `projects/_config/SESSION_STATE.md` | Operator's current-session context | Sessions |
+| Session handoff state | `projects/_config/SESSION_STATE.md`; with two or more organizations, once split, it is the index and each organization's handoff is `_config/HANDOFF.md` in its home (`core/specs/operational-artifact-inventory.md` § 11) | Operator's current-session context | Sessions |
 | Active behavioral corrections | `projects/_config/CORRECTIONS.md` | Short-term operator preference overrides | Sessions until explicit removal |
 | User-durable memory | User auto-memory store | Cross-project user preferences + feedback | Conversations |
 | Release working state | `release/releases/plans/<slug>_RELEASE_PLAN.md` (slug-primary / pre-claim; renamed to `vX.Y_RELEASE_PLAN.md` at the Stage-12 claim) | Current release's plan + deviation log + verification evidence | Sessions within a release |
@@ -191,7 +191,7 @@ A [Task](../specs/terminology-glossary.md#term-task) (sub-task GitHub Issue) is 
 - Any stage that consumes durable state MUST read from the authoritative file (per each `pipeline/stage-NN-*.md` § 4 Inputs).
 - No dual-writes — the authoritative file has a single-writer discipline per Layer classification.
 
-**Staleness handling:** When `SESSION_STATE.md` `Last Updated` is older than 2 business days, flag a full-state refresh (per `CLAUDE.md` § Session Management Staleness Rule). Framework references; does not redefine.
+**Staleness handling:** When the served handoff's `Last Updated` is older than 2 business days, flag a full-state refresh (per `CLAUDE.md` § Session Management Staleness Rule). Framework references; does not redefine.
 
 **Methodology variation:** The durable-state set is methodology-agnostic. Methodology determines variation in session-state *contents* (e.g., a Scrum project's PROJECT.md names a Sprint; a Kanban project's PROJECT.md names WIP limits). The *list* of state files is stable.
 
@@ -209,7 +209,7 @@ A [Task](../specs/terminology-glossary.md#term-task) (sub-task GitHub Issue) is 
 2. **Assignment:** Operator (human, Role) + Hub Agent (Claude session, Role) + Spoke Agents (one per sub-task, each embodying the stage's Persona from `release-personas.md`).
 3. **Tracking:** Each Issue has Stage / Status / Decision-Date GitHub Project fields + `sub-task` label on sub-tasks + the Milestone.
 4. **Handoff:** Stage 4 output (release plan on ) → scaffolding → Stage 5 spoke prompts (Procedure 3) → Spoke sub-task comments → Collective Review (for this release, because ≥2 issues with Solutioning activated) → Stage 6 Engineering.
-5. **State persistence:** Release plan committed as `release/releases/plans/<slug>_RELEASE_PLAN.md` (slug-primary / pre-claim — renamed to `vX.Y_RELEASE_PLAN.md` at the Stage-12 claim, ADR-092) at Engineering Commit 0; session handoff via `SESSION_STATE.md`; audit trail via `RELEASE_LOG.md` after merge.
+5. **State persistence:** Release plan committed as `release/releases/plans/<slug>_RELEASE_PLAN.md` (slug-primary / pre-claim — renamed to `vX.Y_RELEASE_PLAN.md` at the Stage-12 claim, ADR-092) at Engineering Commit 0; session handoff via the hub state (`core/standards/hub-session-continuity.md`); audit trail via `RELEASE_LOG.md` after merge.
 
 ### Example B — Operational PMO delivery ([PROJECT_KEY] Implementation hypercare)
 

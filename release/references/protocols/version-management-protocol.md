@@ -222,12 +222,7 @@ This is the authoritative sequence for updating any skill in the production suit
    ---
    ```
 
-2. Update SESSION_STATE.md skill registry:
-   ```markdown
-   | Skill Name | Current Version | Phase | Notes |
-   |-----------|----------------|-------|-------|
-   | [Skill] | vX.Y | [Phase] | [Update notes if MAJOR] |
-   ```
+2. Record the version nowhere else. `SKILL.md` frontmatter is the one place a skill's current version is stored: `core/skills/registry.md`, the skill catalog, cites it, and the session handoff never holds it.
 
 ### Step 5: Update Changelog
 1. Add new entry to SKILL_CHANGELOG.md (top of file, above older entries)
@@ -273,14 +268,7 @@ This is the authoritative sequence for updating any skill in the production suit
    ```
 
 ### Step 8: Update Skill Registry
-Update SESSION_STATE.md:
-
-```markdown
-## Skill Version Registry
-| Skill | Current Version | Phase | Notes |
-|-------|----------------|-------|-------|
-| [Updated Skill] | vX.Y | [Phase] | Updated [date]: [brief change summary] |
-```
+Check the skill's row in `core/skills/registry.md`. The row cites the version from `SKILL.md`, so a version change alone needs no edit. Edit the row when the update changed something it stores, such as the trigger surface, the modes or a dependency.
 
 ---
 
@@ -370,14 +358,8 @@ Rollbacks are NOT triggered by:
    - Or in Cowork: Run /install-skill {skill-name}-v{old-version}
 
 3. **Update skill registry**
-   - Update SESSION_STATE.md to revert version number
-   - Add note: "Rolled back from vX.Y on [date] due to [issue]"
-
-   ```markdown
-   | Skill Name | Current Version | Phase | Notes |
-   |-----------|----------------|-------|-------|
-   | [Skill] | vX.Y-1 | [Phase] | Rolled back from vX.Y on [date]: [issue summary] |
-   ```
+   - Confirm that the restored `SKILL.md` carries `version: X.Y-1`, and that the skill's row in `core/skills/registry.md` describes the restored version
+   - Add a note to SKILL_CHANGELOG.md: "Rolled back from vX.Y on [date] due to [issue]"
 
 4. **Verify rollback**
    - Re-run failed test case on rolled-back skill
@@ -482,7 +464,7 @@ Each archived .skill file has a companion metadata file:
 ## Restoration Steps
 1. Download {skill-name}-v{version}.skill from this archive
 2. In Claude Code: Upload to skills directory
-3. Update SESSION_STATE.md version field to {version}
+3. Confirm that the restored SKILL.md carries version {version}
 4. Reload skill in Cowork interface
 
 ## Changelog Reference
@@ -551,7 +533,7 @@ sha256sum {skill-name}-v{version}.skill
 **Checklist:** One week before any version update release
 
 - [ ] All current skills installed and tested
-- [ ] SESSION_STATE.md skill registry current
+- [ ] `core/skills/registry.md` has a current row for every skill
 - [ ] skill-archive/ directory initialized with backups of all current versions
 - [ ] ARCHIVE_MANIFEST.md created and current
 - [ ] QA Auditor assigned and available
@@ -569,7 +551,7 @@ sha256sum {skill-name}-v{version}.skill
 6. Skill Editor updates SKILL_CHANGELOG.md
 7. Skill Editor packages new .skill file
 8. Skill Editor archives old version to skill-archive/
-9. Skill Editor updates SESSION_STATE.md registry
+9. Skill Editor checks the skill's row in `core/skills/registry.md`
 10. User installs new .skill file in production Cowork environment
 
 ### After Each Skill Update
@@ -579,7 +561,7 @@ sha256sum {skill-name}-v{version}.skill
 1. User runs skill with typical workflow input
 2. User verifies output quality matches regression test results
 3. If regression detected → Initiate rollback procedure (Section 4)
-4. If no regression → Mark version as "production verified" in SESSION_STATE.md
+4. If no regression → Mark version as "production verified" in SKILL_CHANGELOG.md
 
 **Weekly Check (Ongoing):**
 
@@ -701,7 +683,8 @@ Maintain a log of all version changes for audit purposes:
 ## 9. References
 
 **Related Documents:**
-- SESSION_STATE.md — Skill version registry (current versions)
+- `SKILL.md` frontmatter `version:` — each skill's current version
+- `core/skills/registry.md` — the skill catalog, which cites those versions
 - IMPROVEMENTS.md — Change requests and feature proposals
 - Per-skill SKILL_CHANGELOG.md files
 - QA Auditor report (validation baseline)

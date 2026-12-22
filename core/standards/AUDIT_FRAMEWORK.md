@@ -34,7 +34,8 @@ these files in order:
 1. Claude/CLAUDE.md
 2. core/governance/OPERATIONS.md
 3. each portfolio's PORTFOLIO.md (projects/_config/<portfolio_id>/PORTFOLIO.md; projects/_config/PORTFOLIO.md with no Portfolio record)
-4. projects/_config/SESSION_STATE.md
+4. projects/_config/SESSION_STATE.md, then the file core/deploy/tools/build-handoff-index.py --served names
+   (the served organization's handoff; no other organization's)
 5. GitHub Issues (improvement backlog — `gh issue list --label improvement`)
 6. projects/[Project]/PROJECT.md
 
@@ -50,8 +51,8 @@ DIMENSION 1: Context File Integrity & Coherence
 - Does OPERATIONS.md reference skills that are actually installed? Check every skill name
   against ~/.claude/skills/ directory.
 - Does CLAUDE.md workspace structure match the actual folder layout?
-- BEHAVIORAL TEST: Simulate a cold-start session — read SESSION_STATE.md, follow its
-  instructions. Do you arrive at a coherent, complete understanding of the workspace?
+- BEHAVIORAL TEST: Simulate a cold-start session — read SESSION_STATE.md, then the
+  served organization's handoff, and follow its instructions. Do you arrive at a coherent, complete understanding of the workspace?
 
 DIMENSION 2: Skill Installation & Reference Integrity
 - Are all PMO skills installed? Derive the expected set by enumerating the live
@@ -175,7 +176,7 @@ Run Phase 2 of the PMO Platform Operational Readiness Audit.
 Read these files in order:
 1. core/standards/AUDIT_FRAMEWORK.md (this framework)
 2. projects/[Project]/08-Generated/AUDIT_STRUCTURAL.md (Phase 1 findings)
-3. projects/_config/SESSION_STATE.md
+3. projects/_config/SESSION_STATE.md, then the file core/deploy/tools/build-handoff-index.py --served names
 4. core/governance/OPERATIONS.md
 
 Phase 1 identified structural findings. This session tests whether the platform
@@ -298,7 +299,7 @@ Read these files in order:
 2. projects/[Project]/08-Generated/AUDIT_STRUCTURAL.md (Phase 1)
 3. projects/[Project]/08-Generated/AUDIT_PIPELINE.md (Phase 2)
 4. GitHub Issues — improvement label (`gh issue list --label improvement --state all`)
-5. projects/_config/SESSION_STATE.md
+5. projects/_config/SESSION_STATE.md, then the file core/deploy/tools/build-handoff-index.py --served names
 
 This session synthesizes Phases 1 and 2 into an operational readiness score. No new
 testing — this is judgment and scoring based on evidence from the prior two phases.
@@ -358,9 +359,10 @@ Compare current GitHub Issues (label: improvement) against all audit findings:
 - Are there closed issues whose changes the audit found aren't actually working?
 Draft new GitHub Issues in standard format.
 
-## Updated SESSION_STATE.md
+## Updated Session Handoff
 
-Produce the specific edits to SESSION_STATE.md that reflect the audit results.
+Produce the specific edits to the served handoff that reflect the audit results. It is
+SESSION_STATE.md, unless that file is the handoff index: the index is never edited by hand.
 Include: readiness verdict, key findings summary, next action items.
 
 ---
@@ -401,8 +403,8 @@ Include: readiness verdict, key findings summary, next action items.
 ## Improvement Backlog Updates
 [New IMP entries to add, existing entries to update]
 
-## SESSION_STATE.md Updates
-[Exact edits to apply]
+## Session Handoff Updates
+[Exact edits to apply to the served handoff]
 
 ## Recommended Next Steps
 [Ordered list of what to do after this audit]
@@ -410,7 +412,7 @@ Include: readiness verdict, key findings summary, next action items.
 
 Save to projects/[Project]/08-Generated/AUDIT_READINESS.md
 Create GitHub Issues for any new improvement findings.
-Update SESSION_STATE.md with audit results.
+Update the served handoff with audit results.
 ```
 
 ---

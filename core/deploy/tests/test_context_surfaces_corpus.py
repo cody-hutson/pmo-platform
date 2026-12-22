@@ -20,7 +20,9 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
     workspace stops it;
   * organization_home_rule: the memory contract states the home once, for the same sessions;
   * operations_session_steps: the operations protocol's drift checks and session-end step use
-    the served handoff.
+    the served handoff;
+  * platform_sessions_open_no_handoff: the platform session's own read lists name the index and
+    say that it opens no organization's handoff.
 
 To add an arm: write a function taking a Tree, decorate it with @arm, give it planted texts.
 
@@ -325,6 +327,33 @@ def operations_session_steps(tree: Tree) -> list:
             line_of(live, freshness), freshness + " SESSION_STATE.md `last_updated`.", 1),
         "an unwritten handoff is drift": live.replace("absence is not drift", "absence is drift", 1),
     })
+    return problems
+
+
+@arm
+def platform_sessions_open_no_handoff(tree: Tree) -> list:
+    surfaces = {
+        "core/rules/operations-bridge.md": "it opens none of the handoffs the index lists",
+        "core/rules/git-workflow.md": "a platform-engineering session opens none of them",
+        "core/standards/hub-session-continuity.md": "none of which a platform hub opens",
+    }
+
+    def check(texts: dict) -> list:
+        out = []
+        for rel, words in surfaces.items():
+            # From the line that lists the file to the words, with nothing else listed between.
+            step = re.search(r"^(?:- |\d+\. |\| \d+ \| )[^\n]*`projects/_config/SESSION_STATE\.md`"
+                             r"(?:[^\n]*\n(?!- |\d+\. |\|))*[^\n]*", texts[rel], re.M)
+            if not step or words not in " ".join(step.group(0).split()):
+                out.append(f"{rel}: the SESSION_STATE.md step does not say {words!r}")
+        return out
+
+    live = {rel: tree.text(rel) for rel in surfaces}
+    problems = check(live)
+    if not problems:
+        planted(problems, check, live, {
+            f"{rel} opens them": {**live, rel: re.sub(r"\bnone of\b", "each of", live[rel])}
+            for rel in surfaces})
     return problems
 
 

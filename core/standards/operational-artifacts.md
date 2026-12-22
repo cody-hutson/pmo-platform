@@ -36,7 +36,8 @@ This document provides the authoritative inventory of operational artifacts on t
 | **PROJECT.md** | Project context file — phase, team, dates, systems, key artifacts | Per processing cycle | Tier 4 (Drift detection) | Living Document |
 | **PMO.md** | Program governance — cross-project rules, skill protocols | When protocols evolve | Tier 4 (Drift detection) | Baselined Document |
 | **PORTFOLIO.md** | Cross-project health snapshot | After any project state change | Tier 4 (Drift detection) | Living Document |
-| **SESSION_STATE.md** | Session handoff state between sessions | Per session end | Tier 2 (Auto-write) | Living Document |
+| **Session handoff** (`SESSION_STATE.md`; with two or more organizations, once split, each organization's `_config/HANDOFF.md`) | Session handoff state between sessions | Per session end | Tier 2 (Auto-write) | Living Document |
+| **Handoff index** (`SESSION_STATE.md`, once split) | Lists each organization's handoff file | Regenerated when stale; never edited by hand | Tier 2 (Auto-write) | Living Document |
 | **IMPROVEMENTS.md** | Continuous improvement backlog | On every gap/improvement identified | Tier 2 (Auto-write) | Living Document |
 
 ### Recap ↔ Follow-Up boundary
@@ -63,7 +64,7 @@ The meeting recap (a Point-in-Time communication) and meeting follow-up records 
 | Tier | Name | Write Authorization | Agent Behavior | Examples |
 |------|------|-------------------|---------------|----------|
 | **Tier 1** | Stakeholder-Facing | Approval required | Agent proposes changes; waits for human approval before writing | RAID Log, Project Plan, Test Plan, Status Report, FDDs, Comms Plan |
-| **Tier 2** | Operational Trackers | Auto-write | Agent writes updates directly; confirms write to user after | Daily Status Log, Communications Tracker, Transcript Register, SESSION_STATE.md |
+| **Tier 2** | Operational Trackers | Auto-write | Agent writes updates directly; confirms write to user after | Daily Status Log, Communications Tracker, Transcript Register, session handoff |
 | **Tier 3** | New Files | Auto-route with approval | New uploads classified and routed; transcripts auto-write; tracker updates need approval | Uploaded documents, new transcripts |
 | **Tier 4** | Context Files | Drift detection | When evidence contradicts a context file, agent flags discrepancy and proposes update | PROJECT.md, PMO.md, CLAUDE.md |
 
