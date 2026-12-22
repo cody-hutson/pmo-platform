@@ -369,6 +369,55 @@ of the derived kind registry; a well-formed draft carrying an off-registry type
 returns the re-type recommendation (the resolved kind at the draft's altitude)
 alongside the 5-test verdict.
 
+**A container's measured claims ride the 5-test.** A container is an initiative, an
+epic or its equivalent, or any kind that declares `level_role: grouping`. In every mode,
+after T1, read its body for **measured claims**: a sentence, bullet or table row that
+reports a search as finding nothing, or that gives a number a second person could check,
+zero included, when the case for the item or its size rests on it. Count a claim once,
+however many numbers it holds and however often it repeats. For each one the body shows:
+
+- **Probe** — the exact command or query, or the name of the file or record read. A
+  placeholder such as `<export file>` stands in for a machine path, a host, a private
+  file name, or a person's or customer's name, and still counts.
+- **Denominator** — how many things were looked at, as a number, not a named scope. A
+  count of a whole set ("24 hooks") is its own. A percentage, or a count of the members
+  with some property ("207 issues with no label"), needs the size of the set. A count of
+  search matches needs the number of files or records searched. A measurement of one
+  named thing needs none.
+- **Control** — for a zero, an empty search or an all-clear ("43 of 43 pass"): a result
+  showing that the check can find something. A non-zero count from the same form of
+  command over the same files, in the same claim, is one. No other claim is asked for a
+  control here.
+
+Skip targets, limits, plans, estimates, dates, versions, issue numbers and numbers inside
+a name; counts of the item's own children or of anything listed in full; figures quoted
+from a named source outside the project; numbers given as one of the three pieces; lines
+already recorded as assumptions; and a plain statement that something is missing.
+
+Beside the 5-test verdict, show one flag line for the claims that share a source and the
+same gaps. Quote each claim, and name only the missing pieces, by the labels above:
+`Measured claim flagged: "<the claim>" — missing: <probe, denominator, control>`. End
+with `Measured claims: <n> checked, <m> flagged`, or `Measured claims: none`. If the case
+rests on a plain statement that something is missing and the body shows no search for it,
+add one line for the item: `Absence taken as stated: "<it>"`.
+
+In a body the desk writes, keep a flagged claim as written, and add one owned assumption
+for each flag line, in an "Open assumptions (owned for downstream closure)" block under
+its own heading: `[ASSUMPTION – CONFIRM] <the claim> — owner: research — to close: add
+its <missing pieces>`. Also write the total as a hidden line at the top of the
+body, below any marker line: `<!-- measured-claims: <n> checked, <m> flagged -->`. In
+Mode A the flag line is the one re-elicitation: add what the user supplies, and keep the
+lines only for what is still missing. In Mode C the lines go back to the caller.
+
+This reads whether a piece is present. It never grades one and never invents one. It is
+not a sixth test: it changes no T1–T5 result, downgrades no item and never holds back
+filing. The pieces come from PV-0 to PV-3 of
+`core/disciplines/review-discipline-principles.md`; the desk asks for the three above and
+nothing further.
+
+**Runner: NONE — a registered named gap.** Its register row is in
+`core/standards/gate-efficacy-standard.md`.
+
 | # | Test | Pass if |
 |---|---|---|
 | T1 | Atomic? Could this be reverted by a single revert — one cohesive change? | Yes. If two or more unrelated changes, keep ONE item at the container altitude and note the candidate split in the body for later slicing (do not auto-split at intake). |
