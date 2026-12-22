@@ -22,7 +22,11 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
   * operations_session_steps: the operations protocol's drift checks and session-end step use
     the served handoff;
   * platform_sessions_open_no_handoff: the platform session's own read lists name the index and
-    say that it opens no organization's handoff.
+    say that it opens no organization's handoff;
+  * release_records_leave_the_handoff: the release steps and the version protocol name the record
+    they write, and no longer write the session handoff;
+  * gap_detection_reads_the_served_handoff: the artifact staleness checks measure the served
+    organization's handoff, never the index.
 
 To add an arm: write a function taking a Tree, decorate it with @arm, give it planted texts.
 
@@ -354,6 +358,60 @@ def platform_sessions_open_no_handoff(tree: Tree) -> list:
         planted(problems, check, live, {
             f"{rel} opens them": {**live, rel: re.sub(r"\bnone of\b", "each of", live[rel])}
             for rel in surfaces})
+    return problems
+
+
+@arm
+def release_records_leave_the_handoff(tree: Tree) -> list:
+    surfaces = {
+        "release/skills/release-executor/SKILL.md": "A release writes no session handoff",
+        "release/references/protocols/version-management-protocol.md":
+            "the session handoff never holds it",
+    }
+
+    def check(texts: dict) -> list:
+        out = []
+        for rel, words in surfaces.items():
+            if words not in texts[rel]:
+                out.append(f"{rel}: does not say {words!r}")
+            if "SESSION_STATE" in texts[rel]:
+                out.append(f"{rel}: still names SESSION_STATE")
+        return out
+
+    live = {rel: tree.text(rel) for rel in surfaces}
+    problems = check(live)
+    if not problems:
+        plants = {}
+        for rel, words in surfaces.items():
+            plants[f"{rel} is silent"] = {**live, rel: live[rel].replace(words, "", 1)}
+            plants[f"{rel} writes it again"] = {**live, rel: live[rel] + "Update SESSION_STATE.md\n"}
+        planted(problems, check, live, plants)
+    return problems
+
+
+@arm
+def gap_detection_reads_the_served_handoff(tree: Tree) -> list:
+    rows = ("| **Context Files** (PROJECT.md) |", "1. **Session start:**")
+    served = "served organization's session handoff"
+    index = "Never measure the handoff index"
+
+    def check(text: str) -> list:
+        out = [f"{row!r} does not measure the {served}" for row in rows
+               if served not in line_of(text, row)]
+        if index not in line_of(text, rows[1]):
+            out.append(f"{rows[1]!r} does not say {index!r}")
+        if "SESSION_STATE" in text:
+            out.append("still measures SESSION_STATE.md")
+        return out
+
+    live = tree.text("operations/skills/ppm-agent/references/artifact-gap-detection.md")
+    problems = check(live)
+    if not problems:
+        plants = {f"{row} measures the index": live.replace(
+            line_of(live, row), line_of(live, row).replace(served, "SESSION_STATE.md"), 1)
+            for row in rows}
+        plants["the index is not ruled out"] = live.replace(index, "Measure the handoff index", 1)
+        planted(problems, check, live, plants)
     return problems
 
 
