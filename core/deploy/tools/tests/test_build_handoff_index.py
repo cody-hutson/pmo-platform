@@ -17,6 +17,10 @@ behaviour: an arm whose planted copy still passes FAILs. What the arms hold:
     organization without a home, so SESSION_STATE.md stays the shared handoff and that
     organization is named (shared); every one homed and the split not run (unsplit);
     and after the split (served, served_no_home, served_passthrough);
+  * an index left behind when fewer than two organizations are counted is never taken for a
+    handoff: every mode refuses and writes nothing (index_left_behind), any other file is
+    answered as before (one_organization_as_before), and the refusal's own words lead back to
+    a workspace that works, each way (the_way_back, no_handoff_yet);
   * the split: previewed, archived, never over an existing handoff, and refused while the
     file mentions a project of another organization, however it writes the name (split,
     split_by_project, split_by_written_form, split_refusals), and undone when the index
@@ -375,6 +379,233 @@ def inert(tmp: Path) -> list:
                         'nothing written; {STATE_NAME} is the handoff")'))
     run(ws, "--apply", tool=bad)
     breaks(p, "1: --apply writes no index", digest(ws), before)
+    return p
+
+
+# What the tool says when SESSION_STATE.md is the index and fewer than two organizations are
+# counted, held whole: what is wrong, that nothing was written, and every way out.
+GOING_BACK = "Going back to one organization after the split"
+LEFT_BEHIND = (
+    "build-handoff-index: SESSION_STATE.md is still the index of several organizations' handoffs, "
+    "but fewer than two organizations are counted, so it is no handoff and none can be named. "
+    "Nothing was written. Either an Organization record under _config/ is missing or cannot be "
+    "read: put it right, then run this again. Or the workspace went back to one organization, by a "
+    "rollback or because one record supersedes the other. If that organization has a handoff, move "
+    "it over SESSION_STATE.md, whose table says where it is, so that it takes the index's place. If "
+    "it has none yet, move SESSION_STATE.md itself out of the projects folder. The steps are in "
+    f'docs/organizations.md, "{GOING_BACK}"\n')
+EVERY_MODE = ((), ("--check",), ("--apply",), ("--split-to", "org-a"),
+              ("--split-to", "org-a", "--apply"), ("--served",), ("--served", "--org", "org-a"),
+              ("--served", "--org", "org-b"), ("--served", "--project", "proj-b"))
+
+
+def left_behind(tmp: Path, name: str, *deleted, superseded=False) -> Path:
+    """A split workspace that then counts fewer than two organizations: the records in
+    `deleted` are gone, or org-b's record supersedes org-a's."""
+    ws = split_workspace(tmp, name)
+    for oid in deleted:
+        (ws / "projects/_config" / f"{oid}.md").unlink()
+    if superseded:
+        edit_record(ws, "org-b", supersedes="org-a")
+    return ws
+
+
+@arm
+def index_left_behind(tmp: Path) -> list:
+    """After the split, with fewer than two organizations counted, SESSION_STATE.md is the index
+    and no handoff. Every mode refuses in the same words, whatever is named, and writes nothing."""
+    p = []
+    ws = split_workspace(tmp, "both")
+    same(p, "control: two organizations", [run(ws, *mode)[0] for mode in
+                                           (("--check",), ("--served", "--org", "org-a"))], [0, 0])
+    reached = {"one record deleted": left_behind(tmp, "one", "org-b"),
+               "both records deleted": left_behind(tmp, "none", "org-a", "org-b"),
+               "one organization supersedes the other": left_behind(tmp, "chain", superseded=True)}
+    for label, ws in reached.items():
+        before = digest(ws)
+        for mode in EVERY_MODE:
+            same(p, f"{label}, {mode or 'default'}", run(ws, *mode), (2, "", LEFT_BEHIND))
+        same(p, f"{label}: the workspace after every mode", digest(ws), before)
+    ws = reached["one record deleted"]
+    same(p, "a session that follows the charter reads no organization's handoff",
+         follow(CHARTER.read_text(encoding="utf-8"), ws, "--org", "org-a")[:2], ([STATE], 2))
+    if p:
+        return p                # the planted copies below change the check these runs look for
+    blind = planted(tmp, ('left = self.shape() == "index"', "left = False"))
+    for mode in EVERY_MODE:
+        breaks(p, f"{mode or 'default'}, without the check", run(ws, *mode, tool=blind),
+               (2, "", LEFT_BEHIND))
+    # The per-run resolver calls such a workspace inert too, so --served asks the state first.
+    asks = "        state = self.state()\n"
+    shortcut = '        if answer.get("rung") == "inert":\n            return 0, self.state_file\n'
+    late = planted(tmp, (asks + shortcut, shortcut + asks))
+    same(p, "control: the late copy refuses --check", run(ws, "--check", tool=late)[0], 2)
+    breaks(p, "--served, answered before the state is asked", run(ws, "--served", tool=late)[0], 2)
+    return p
+
+
+@arm
+def one_organization_as_before(tmp: Path) -> list:
+    """Zero or one organization, and SESSION_STATE.md is not the index: an ordinary handoff, one
+    that quotes the index's first line further down, no file, or something that cannot be read.
+    Each mode's exit and both its streams are held whole."""
+    p = []
+    say = "build-handoff-index: fewer than two organizations: {}\n".format
+    none, nothing = (say(f"{what}; SESSION_STATE.md is the handoff")
+                     for what in ("no index", "nothing written"))
+    want = {(): (0, "", none), ("--check",): (0, "", none), ("--apply",): (0, "", nothing),
+            ("--split-to", "org-a", "--apply"): (2, "", say("there is nothing to split")),
+            ("--served",): (0, STATE + "\n", "")}
+    quoting = BODY_A + module().HEADER + "\n"
+    for n, label, text in ((0, "a handoff", BODY_A), (0, "no file", None), (1, "a handoff", BODY_A),
+                           (1, "a handoff that quotes the header", quoting), (1, "no file", None),
+                           (1, "a folder in its place", None)):
+        ws = workspace(tmp, f"{n}-{label}".replace(" ", "-"), orgs=n, state=text)
+        if "folder" in label:
+            (ws / STATE).mkdir()
+        before = digest(ws)
+        for mode, answer in want.items():
+            same(p, f"{n}, {label}, {mode or 'default'}", run(ws, *mode), answer)
+        same(p, f"{n}, {label}: the workspace", digest(ws), before)
+    return p
+
+
+def way_back(p: list) -> str:
+    """The runbook paragraph the refusal names."""
+    guide = (TOOLS_DIR.parents[2] / "docs" / "organizations.md").read_text(encoding="utf-8")
+    steps = [ln for ln in guide.splitlines() if ln.startswith(f"**{GOING_BACK}.**")]
+    same(p, "the runbook has the paragraph the refusal names", len(steps), 1)
+    return "".join(steps)
+
+
+# The two steps as the refusal and the runbook word them: the handoff takes the index's place, or
+# there is none and the index itself goes. The verb is read, not assumed: the arm does what it says.
+INTO_PLACE = re.compile(r"\b(copy|move) (?:that organization's handoff|it|(?:your remaining "
+                        r"organization's|its) `_config/HANDOFF\.md`) over `?SESSION_STATE\.md\b")
+OUT = re.compile(r"\b[Ii]f (?:that organization|it) has (?:none|no handoff) yet, move `?(SESSION_STATE"
+                 r"\.md)`? (?:itself )?out of the projects folder")
+OTHERS_HOME = "if its record lists no `owned_paths`, its handoff is the one in the other's home"
+
+
+def its_handoff(guide: str, ws: Path, stays: str, other: str) -> str:
+    """Where the handoff of the organization that stays is, by the index's table and `guide`."""
+    listed = {r[0]: r[2] for r in rows((ws / STATE).read_text(encoding="utf-8"))}
+    if listed[stays] != "no handoff home":
+        return listed[stays]
+    return listed[other] if OTHERS_HOME in guide else ""
+
+
+@arm
+def the_way_back(tmp: Path) -> list:
+    """The handoff put in the index's place, and the record put right, by the refusal's words,
+    the runbook it names and the index's own table alone. Then forward again: a second
+    organization is taken on and the split runs, so the way back left nothing in its way."""
+    p = []
+    guide = way_back(p)
+    step = INTO_PLACE.search(guide)
+    if not step:
+        return p + ["the runbook does not say how the handoff takes the index's place"]
+    no_home = split_workspace(tmp, "superseded, no owned_paths", b=("projects/org-b",))
+    record = no_home / "projects/_config/org-b.md"
+    record.write_text(record.read_text(encoding="utf-8").replace(
+        'owned_paths:\n  - "projects/org-b"\n', "", 1), encoding="utf-8")
+    same(p, "the index lists org-b with no home", (run(no_home, "--apply")[0], rows(
+        (no_home / STATE).read_text(encoding="utf-8"))[1][2]), (0, "no handoff home"))
+    edit_record(no_home, "org-b", supersedes="org-a")
+    expect(p, not its_handoff(guide.replace(OTHERS_HOME, ""), no_home, "org-b", "org-a"),
+           "sensitivity: without its clause the runbook still says where that handoff is")
+    # (the workspace, who stays, its handoff and text, the other id and its exit, who comes next)
+    cases = ((left_behind(tmp, "deleted", "org-b"),
+              "org-a", HANDOFF_A, "SENTINEL-A\n", "org-b", 13, "org-b"),
+             (left_behind(tmp, "superseded", superseded=True),
+              "org-b", HANDOFF_B, "SENTINEL-B\n", "org-a", 0, "org-c"),
+             (no_home, "org-b", HANDOFF_A, "SENTINEL-A\n", "org-a", 0, "org-c"))
+    for ws, stays, rel, text, other, code, second in cases:
+        label = ws.parent.name
+        rc, _out, says = run(ws, "--served")
+        said = INTO_PLACE.search(says)
+        same(p, f"{label}: the refusal and the runbook name one step",
+             (rc, said and said.group(1)), (2, step.group(1)))
+        found = its_handoff(guide, ws, stays, other)
+        same(p, f"{label}: where its handoff is", found, rel)
+        if found != rel:
+            continue
+        put = os.replace if step.group(1) == "move" else shutil.copyfile
+        put(ws / found, ws / STATE)
+        for args in ((), ("--org", stays)):
+            same(p, f"{label}: --served {args} on the way back", run(ws, "--served", *args),
+                 (0, STATE + "\n", ""))
+        same(p, f"{label}: the handoff it names", (ws / STATE).read_text(encoding="utf-8"), text)
+        same(p, f"{label}: the other id", run(ws, "--served", "--org", other)[0], code)
+        same(p, f"{label}: --check on the way back", run(ws, "--check")[0], 0)
+        add_org(ws, second, owned=(f"projects/{second}",))
+        same(p, f"{label}: forward again, the split is due", run(ws, "--check")[0], 5)
+        rc, _out, err = run(ws, "--split-to", stays, "--apply")
+        same(p, f"{label}: forward again, the split", (rc, err), (0, ""))
+        for oid, want in ((stays, rel), (second, f"projects/{second}/_config/HANDOFF.md")):
+            same(p, f"{label}: forward again, {oid}", run(ws, "--served", "--org", oid)[:2],
+                 (0, want + "\n"))
+        same(p, f"{label}: forward again, its text", (ws / rel).read_text(encoding="utf-8")
+             if (ws / rel).exists() else None, text)
+        same(p, f"{label}: forward again, --check", run(ws, "--check")[0], 0)
+    # The other way out: the record is put right.
+    ws = split_workspace(tmp, "record")
+    record = ws / "projects/_config/org-b.md"
+    text = record.read_bytes()
+    record.unlink()
+    same(p, "the record is gone", run(ws, "--check"), (2, "", LEFT_BEHIND))
+    record.write_bytes(text)
+    same(p, "the record is back: --check", run(ws, "--check")[0], 0)
+    for oid, rel in (("org-a", HANDOFF_A), ("org-b", HANDOFF_B)):
+        same(p, f"the record is back: {oid}", run(ws, "--served", "--org", oid), (0, rel + "\n", ""))
+    return p
+
+
+@arm
+def no_handoff_yet(tmp: Path) -> list:
+    """The organization that stays has written no handoff since the split, so there is nothing
+    to put in the index's place. The refusal's words and the runbook's lead out of that too, its
+    first handoff is written, and the workspace then takes a second organization and splits."""
+    p = []
+    ws = workspace(tmp, "none-yet")
+    clean = {f for f in (ws / "projects").rglob("*") if f.is_file()}
+    same(p, "the index is written, and no handoff", run(ws, "--apply")[0], 0)
+    (ws / "projects/_config/org-b.md").unlink()
+    rc, _out, says = run(ws, "--served")
+    listed = {r[0]: r[2] for r in rows((ws / STATE).read_text(encoding="utf-8"))}["org-a"]
+    same(p, "before the move", (rc, listed, (ws / listed).exists()), (2, HANDOFF_A, False))
+    refusal, step = OUT.search(says), OUT.search(way_back(p))
+    if not (refusal and step):
+        return p + [f"no way out in {what}" for what, found in
+                    (("the refusal", refusal), ("the runbook", step)) if not found]
+    same(p, "the file each says to move", (refusal.group(1), step.group(1)), (Path(STATE).name,) * 2)
+    (ws / STATE).with_name(step.group(1)).rename(tmp / "moved-out.md")
+    same(p, "--check after the move", run(ws, "--check")[0], 0)
+    rc, out, _e = run(ws, "--served", "--org", "org-a")
+    same(p, "--served after the move", (rc, out), (0, STATE + "\n"))
+    if p:
+        return p
+    # Its session writes the first handoff to the file it was served.
+    write(ws, out.strip(), BODY_A)
+    same(p, "the first handoff is served", follow(CHARTER.read_text(encoding="utf-8"), ws),
+         ([STATE], 0, BODY_A))
+    # Forward again: a second organization, then its home, then the split.
+    add_org(ws, "org-b")
+    rc, out, says = run(ws, "--served")
+    same(p, "a second organization with no home", (rc, out, "no handoff home: org-b" in says),
+         (0, STATE + "\n", True))
+    edit_record(ws, "org-b", owned=("projects/org-b",))
+    same(p, "every organization has a home: the split is due", run(ws, "--check")[0], 5)
+    for args in ((), ("--apply",)):
+        same(p, f"the split {args}", run(ws, "--split-to", "org-a", *args)[0], 0)
+    for oid, rel in (("org-a", HANDOFF_A), ("org-b", HANDOFF_B)):
+        same(p, f"after the split: {oid}", run(ws, "--served", "--org", oid)[:2], (0, rel + "\n"))
+    same(p, "after the split: org-a's handoff", (ws / HANDOFF_A).read_text(encoding="utf-8"), BODY_A)
+    same(p, "after the split: --check", run(ws, "--check")[0], 0)
+    left = {f.relative_to(ws).as_posix() for f in (ws / "projects").rglob("*")
+            if f.is_file() and f not in clean}
+    archive = {f for f in left if "/.SESSION_STATE.md.pre-split-" in f}
+    same(p, "the files the whole way leaves", (left - archive, len(archive)), ({STATE, HANDOFF_A}, 1))
     return p
 
 

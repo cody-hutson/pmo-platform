@@ -3,18 +3,23 @@
 
 With two or more organizations each organization keeps its own handoff at
 <home>/_config/HANDOFF.md, and <projects-root>/_config/SESSION_STATE.md becomes a generated
-index of them. With zero or one, SESSION_STATE.md stays the handoff and there is no index.
+index of them. With zero or one, SESSION_STATE.md stays the handoff and there is no index; an
+index left there from an earlier split is refused, never taken for a handoff.
 The contract is core/specs/operational-artifact-inventory.md § 11; the home and the layout
 inside it are stated in core/disciplines/memory-architecture.md.
 
 STATE. Read from the records and the file at every run, never from the caller:
-  inert    zero or one organization (counted by supersession chain).
+  inert    zero or one organization (counted by supersession chain), and SESSION_STATE.md is
+           not the index.
   shared   two or more, SESSION_STATE.md is not an index, and an active organization has
            no home (or none is active). SESSION_STATE.md stays the one shared handoff.
   unsplit  two or more, every active organization has a home, and SESSION_STATE.md is
            still a handoff. The one-time split (--split-to) has not been run.
-  split    SESSION_STATE.md is the index; or every active organization has a home and the
-           file does not exist yet.
+  split    two or more, and SESSION_STATE.md is the index; or every active organization has a
+           home and the file does not exist yet.
+Zero or one organization with SESSION_STATE.md still the index is no state to work in: an
+Organization record is missing or cannot be read, or the workspace went back to one
+organization. Every mode then exits 2, writes nothing, and says what to do in each case.
 
 MODES.
   (none)        print the index text. Nothing at `inert`.
@@ -270,13 +275,25 @@ class Workspace:
         """The active organizations with no home."""
         return [o for o in self.active if self.handoff(o) is None]
 
+    def shape(self) -> str:
+        """What SESSION_STATE.md is: `absent`, the `index` or a `handoff`."""
+        if not self.state_file.exists():
+            return "absent"
+        text = self.state_file.read_text(encoding="utf-8", errors="replace")
+        return "index" if text.startswith(HEADER_MARK) else "handoff"
+
     def state(self) -> str:
+        """The one place that decides the state, for every mode. Refuses when the file is the
+        index and fewer than two organizations are counted: then no file is the handoff."""
         if len(self.current) <= 1:
+            try:
+                left = self.shape() == "index"
+            except OSError:         # a file that cannot be read is not known to be the index
+                left = False
+            if left:
+                raise Refusal(INDEX_LEFT)
             return "inert"
-        shape = "absent"
-        if self.state_file.exists():
-            text = self.state_file.read_text(encoding="utf-8", errors="replace")
-            shape = "index" if text.startswith(HEADER_MARK) else "handoff"
+        shape = self.shape()
         if shape == "index":
             return "split"
         if not self.active or self.homeless():
@@ -423,10 +440,10 @@ class Workspace:
     def served(self, organization, project) -> tuple:
         """(exit code, the handoff file or None)."""
         code, answer = self.ask_run_resolver(organization, project)
+        state = self.state()
         if answer.get("rung") == "inert":
             return 0, self.state_file
         unread = answer.get("rung") == "named" and answer.get("class") == "unreadable"
-        state = self.state()
         if code != EXIT_PATH and not unread:
             if state == "shared":
                 # The shared handoff does not depend on which organization is served.
@@ -475,6 +492,15 @@ class Workspace:
 SPLIT_PENDING = (f"{STATE_NAME} is still a handoff and every active organization has a home: "
                  "the split has not been run. The operator runs --split-to <organization_id> "
                  "(preview), then the same with --apply")
+INDEX_LEFT = (f"{STATE_NAME} is still the index of several organizations' handoffs, but fewer "
+              "than two organizations are counted, so it is no handoff and none can be named. "
+              "Nothing was written. Either an Organization record under _config/ is missing or "
+              "cannot be read: put it right, then run this again. Or the workspace went back to "
+              "one organization, by a rollback or because one record supersedes the other. If that "
+              f"organization has a handoff, move it over {STATE_NAME}, whose table says where it "
+              "is, so that it takes the index's place. If it has none yet, move "
+              f"{STATE_NAME} itself out of the projects folder. The steps are in "
+              'docs/organizations.md, "Going back to one organization after the split"')
 
 
 def note(message: str) -> None:
