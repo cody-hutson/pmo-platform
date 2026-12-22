@@ -33,7 +33,9 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
   * corrections_scope_contract: the memory contract, the charter and the inventory give the
     scopes in the decision record's order, and say when an organization's file is in use;
   * operations_corrections_protocol: the graduation protocol covers the three scopes, and leaves
-    an organization's file to the operator's own review.
+    an organization's file to the operator's own review;
+  * recurrence_stays_in_its_organization: with two or more organizations the weekly roll-up reads
+    one organization's projects, and proposes a recurrence to that organization's file only.
 
 To add an arm: write a function taking a Tree, decorate it with @arm, give it planted texts.
 
@@ -567,7 +569,7 @@ def scope_order(tree: Tree) -> str:
 
 @arm
 def corrections_scope_contract(tree: Tree) -> list:
-    order, scan = scope_order(tree), "no scheduled scan reads it"
+    order, unread = scope_order(tree), "the scheduled review does not read it"
     wanted = {
         (MEMORY, "| **`projects/_config/CORRECTIONS.md`**"): (
             order, "once the home is in use", "platform-engineering sessions: the platform-wide "
@@ -584,11 +586,11 @@ def corrections_scope_contract(tree: Tree) -> list:
             "When unsure → the narrower file", "`build-handoff-index.py --served` names a file in "
             "that organization's home", "While `--served` names `SESSION_STATE.md`, or names no "
             "file, read and write no organization corrections", "The operator reviews an "
-            "organization file", scan),
+            "organization file", unread),
         (INVENTORY, "**CORRECTIONS three-scope note.**"): (order, "until then, and with zero or "
                                                            "one organization"),
         (INVENTORY, "Every file grows `append-correction`"): (
-            "The operator reviews an organization file", scan, "the narrower file"),
+            "The operator reviews an organization file", unread, "the narrower file"),
     }
 
     def check(texts: dict) -> list:
@@ -612,7 +614,7 @@ def corrections_scope_contract(tree: Tree) -> list:
             "platform-engineering sessions: all three"),
         "unsure goes to every session": swap(
             CHARTER, "When unsure → the narrower file", "When unsure → the platform-wide file"),
-        "the scheduled scan reads it": swap(CHARTER, scan, "the scheduled scan reads it"),
+        "the scheduled review reads it": swap(CHARTER, unread, "the scheduled review reads it"),
     })
     return problems
 
@@ -627,7 +629,7 @@ def operations_corrections_protocol(tree: Tree) -> list:
         for lead, wanted in ((purpose, ("organization file",)),
                              (rule, (order, "organization file", "once its home is in use",
                                      "The operator reviews an organization file",
-                                     "no scheduled scan reads it"))):
+                                     "the scheduled review does not read it"))):
             out += [f"{lead!r} does not say {w!r}" for w in wanted if w not in block_of(text, lead)]
         return out
 
@@ -636,10 +638,54 @@ def operations_corrections_protocol(tree: Tree) -> list:
     if problems:    # the planted texts below are edits of the text these problems say is missing
         return problems
     planted(problems, check, live, {
-        "the scheduled scan reads it": live.replace(
-            "The operator reviews an organization file", "The scan reads an organization file", 1),
+        "the scheduled review reads it": live.replace(
+            "The operator reviews an organization file", "The review reads an organization file", 1),
         "another order": live.replace(order, "platform-wide > organization > project"),
         "a two-scope rule": live.replace(rule, "Governs **both", 1),
+    })
+    return problems
+
+
+@arm
+def recurrence_stays_in_its_organization(tree: Tree) -> list:
+    steps = {
+        "1. Enumerate each active project's":
+            ("enumerate only the projects of the served organization",
+             "no group ever spans two organizations"),
+        "5. **Route via the intake path**": ("with two or more organizations, take step 6 instead",),
+        "6. **With two or more organizations":
+            ("log no graduation candidate", "an entry for that organization's corrections file",
+             "this roll-up writes no corrections file"),
+        "- If that file already carries": ("still emit the candidate",
+                                           "add nothing to the project span"),
+        "- If that organization has no home, or its file is not in use yet": ("propose nothing",),
+    }
+    heading = "#### Section 3.x: Cross-Project Correction Recurrence"
+    failure = "### Organization-specific recurrence routed to platform graduation — OUT"
+
+    def check(text: str) -> list:
+        found = re.search(rf"^{re.escape(heading)}$.*?(?=^#+ |\Z)", text, re.M | re.S)
+        detector = found.group(0) if found else ""
+        out = [f"step {lead!r} does not say {w!r}" for lead, wanted in steps.items()
+               for w in wanted if w not in block_of(detector, lead)]
+        return out + ([] if failure in text.splitlines() else [f"no failure mode {failure!r}"])
+
+    live = tree.text("operations/skills/weekly-status-rollup/SKILL.md")
+    problems = check(live)
+    if problems:    # the planted texts below are edits of the text these problems say is missing
+        return problems
+    planted(problems, check, live, {
+        "every organization's projects": live.replace(
+            "enumerate only the projects of the served organization",
+            "enumerate the projects of every organization", 1),
+        "the graduation path for every run": live.replace(
+            " (with two or more organizations, take step 6 instead)", "", 1),
+        "a graduation candidate as well": live.replace(
+            "so log no graduation candidate", "and log a graduation candidate", 1),
+        "a known theme dropped": live.replace("still emit the", "drop the", 1),
+        "a platform-wide entry without a home": live.replace(
+            "say why, and propose nothing", "say why, and propose a platform-wide entry", 1),
+        "no failure mode": live.replace(failure, "### Another failure mode — OUT", 1),
     })
     return problems
 

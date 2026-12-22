@@ -2,7 +2,7 @@
 name: weekly-status-rollup
 description: >
   Generates a weekly executive status roll-up across all active projects. Covers project health, key risks, decisions made/pending, and upcoming milestones. Writes back updated health indicators to PORTFOLIO.md. Triggers: "generate the weekly roll-up", "weekly status", "SteerCo prep deck", "executive status", "cross-project health summary", "refresh the health indicators", "organization-level roll-up".
-version: v6.06
+version: v7.03
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -225,11 +225,14 @@ recurrence axis (same correction active in ≥2 projects now), complementary to 
 **temporal** axis owned by `OPERATIONS.md § CORRECTIONS Graduation & Expiry Protocol`
 (a correction that has driven ≥2 course-corrections over time). This sub-block detects
 the signal and **routes it into that existing intake path** — it does NOT author a
-parallel `improvement.yml` mechanism.
+parallel `improvement.yml` mechanism. With two or more organizations, the signal is read
+within one organization and goes to that organization's corrections file instead (step 6).
 
 **Procedure (per weekly run):**
 1. Enumerate each active project's `[Project]/CORRECTIONS.md` (best-effort; a project
-   with no file contributes zero entries — never read absence as a signal).
+   with no file contributes zero entries — never read absence as a signal). With two or
+   more organizations, enumerate only the projects of the served organization — the one
+   this run's Person reads use — so no group ever spans two organizations.
 2. Tag each correction with its `(domain, theme)` tuple using the two-pass heuristic in
    `../../../core/disciplines/decision-discipline.md` §4.3 (cited, not restated).
 3. Group corrections by `(domain, theme)` **across projects**. A group whose entries
@@ -240,12 +243,25 @@ parallel `improvement.yml` mechanism.
    (domain,theme) + representative correction text · which projects — the ≥2 project
    names + the entry from each · proposed guardrail — a one-line candidate governance
    rule }`.
-5. **Route via the intake path** — surface the candidate in Section 3 output AND log it
-   as a CORRECTIONS-graduation candidate for the Pattern Review pipeline
+5. **Route via the intake path** (with two or more organizations, take step 6 instead) —
+   surface the candidate in Section 3 output AND log it as a CORRECTIONS-graduation candidate for the Pattern Review pipeline
    (`OPERATIONS.md § CORRECTIONS Graduation & Expiry Protocol` Rule 3 field-mapping).
    `release-planner` Mode D drafts the `improvement.yml`; the operator renders
    PROMOTE / KEEP / EXPIRE. This roll-up **never files the issue itself** (preserves the
    LITERAL-body operator gate and the human-in-the-loop write posture).
+6. **With two or more organizations, route to the served organization's corrections file.**
+   A correction that recurs across one organization's projects is shown to hold for that
+   organization, not for any other, so log no graduation candidate. Surface the candidate in
+   Section 3 output and propose its one-line rule as an entry for that organization's
+   corrections file; the operator adds it, and this roll-up writes no corrections file. The
+   workspace `CLAUDE.md` § Session Management, **Corrections scope**, says which file that is
+   and when it is in use.
+   - If that file already carries entries with the same `(domain, theme)`, still emit the
+     candidate, and say so beside it: "the organization's file already carries [n] entries
+     in this theme". Those entries add nothing to the project span.
+   - If that organization has no home, or its file is not in use yet, report the recurrence,
+     say why, and propose nothing: a platform-wide entry would carry one organization's rule
+     into every other organization's sessions.
 
 **Single-project rule (no false positive):** a `(domain, theme)` group whose entries all
 come from **one** project has project-span 1 < 2 → does NOT fire. A correction unique to
@@ -923,6 +939,27 @@ structural conformance and content quality.
   at ≥2, and states "1 project — not a cross-project pattern; project-scoped, left in
   place." Junior groups by theme, sees 3 entries in one project, and files a
   platform-guardrail candidate the operator must then reject.
+
+### Organization-specific recurrence routed to platform graduation — OUT
+
+- **Signature (observable signal):** with two or more organizations, Section 3.x logs a
+  CORRECTIONS-graduation candidate, or proposes a platform-wide entry, for a recurrence whose
+  projects all belong to the served organization; or a candidate lists projects of two
+  organizations.
+- **Conditional:** do NOT route a recurrence to platform graduation when the run serves one of
+  two or more organizations, because the evidence covers that organization's projects only —
+  a platform-wide redirect would steer every other organization's sessions, and graduation
+  could carry the organization's specifics into the public corpus.
+- **Root cause:** project span is the only axis the fire condition reads. Two projects look
+  like "across the platform" when nobody asks whose projects they are, and step 5's route is
+  the one the detector used before there were two organizations.
+- **Mitigation:** enumerate only the served organization's projects (step 1), and take step 6
+  instead of step 5. When the organization has no corrections file in use, report the
+  recurrence and propose nothing.
+- **Principal response vs. junior response:** Principal writes "recurs in 2 of Organization A's
+  projects — proposed for Organization A's corrections file [CHEAP · confidence: HIGH]" and
+  logs no graduation candidate. Junior counts two projects, files a platform guardrail, and
+  Organization A's rule reaches the next client's sessions.
 
 ## Generation Schedule
 

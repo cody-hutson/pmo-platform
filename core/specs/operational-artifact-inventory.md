@@ -232,12 +232,12 @@ PROJECT.md. On the same claim, project > organization > platform-wide.
 Every file grows `append-correction`, and a correction at any scope graduates to the corpus or expires
 on the same terms, so no scope accumulates un-reviewed. The scheduled graduation/expiry review enumerates
 the platform-wide file and the project files. The operator reviews an organization file in an
-operations-rooted session that serves that organization, on the same cadence; no scheduled scan
-reads it. Which file a new correction belongs to is a scope test, not a lifecycle difference: the project
-file when it references a project's systems, people, cadence, or artifacts (it would not fire for
-a different project); the organization file when it holds for every project of one organization but not
-for another; the platform-wide file only when it holds whatever the organization or project. When unsure,
-the narrower file is the safer home.
+operations-rooted session that serves that organization, on the same cadence; the scheduled review does
+not read it. Which file a new correction belongs to is a scope test, not a lifecycle difference: the
+project file when it references a project's systems, people, cadence, or artifacts (it would not fire
+for a different project); the organization file when it holds for every project of one organization but
+not for another; the platform-wide file only when it holds whatever the organization or project. When
+unsure, the narrower file is the safer home.
 
 **SESSION_STATE.md trim rule.** `SESSION_STATE.md` is `single-record-overwrite` — bounded to the *current* handoff. It is refreshed (overwritten) at session-end per the Session-End Checklist, **never accreted**. This binds to the existing CLAUDE.md staleness signal ("if `Last Updated` is older than 2 business days, flag and recommend a full-state refresh"): a stale SESSION_STATE is **refreshed in place, not appended to** — prior-session state is not retained in-file (the durable record is git history plus the project artifacts the handoff points at, mirroring the cross-surface contract's "metadata + pointers only" posture for the sibling SWAP_HANDOFF). No new trigger is invented — this reuses the 2-business-day staleness flag already in CLAUDE.md and the Session-End Checklist already in SESSION_STATE.md.
 

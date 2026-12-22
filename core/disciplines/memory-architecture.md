@@ -87,7 +87,7 @@ Two contract-level read rules layer on top of that order:
 | Scope | Producer | Store | Read by | Leaves by |
 |---|---|---|---|---|
 | project | the operator gives it; an operations-rooted session writes it | `[Project]/CORRECTIONS.md` | operations-rooted sessions on that project; the recurrence detector in weekly-status-rollup | the scheduled review (`core/governance/OPERATIONS.md` § CORRECTIONS Graduation & Expiry Protocol) |
-| organization | the operator gives it; an operations-rooted session that serves the organization writes it | `CORRECTIONS.md` beside the handoff that `--served` names, once the home is in use | operations-rooted sessions that serve that organization; the recurrence detector, to mark what is already recorded | the operator's own review of the file, in an operations-rooted session that serves the organization, on the scheduled review's cadence; no scheduled scan reads it |
+| organization | the operator gives it; an operations-rooted session that serves the organization writes it | `CORRECTIONS.md` beside the handoff that `--served` names, once the home is in use | operations-rooted sessions that serve that organization; the recurrence detector, to mark what is already recorded | the operator's own review of the file, in an operations-rooted session that serves the organization, on the scheduled review's cadence; the scheduled review does not read it |
 | platform-wide | the operator gives it; an operations-rooted session writes it | `projects/_config/CORRECTIONS.md` | every session | the scheduled review |
 
 The corrections read follows the answer that found the handoff. What a session does with each answer is stated once, in [operational-artifact-inventory.md](../specs/operational-artifact-inventory.md) § 11.
