@@ -335,8 +335,11 @@ when it cannot place the file. A file's own `owner_org_id` line is never read in
 `owner_org_id` is set only for files inside a project; files outside a project — an organization's `owned_paths` folders, `_pmo/` pages — and files outside `--root` read NULL.
 With no Organization record every row reads NULL. So does every row the run stores when the
 per-run resolver stops, or when the workspace root is missing, unreadable or not above
-`--root`; one line on stderr says why, and the run completes. A rebuild that fails leaves
-the old index as it was. `--workspace-root` names the folder that
+`--root`; one line on stderr says why. A rebuild still exits as it otherwise would, and
+`--update-file` exits `5`. It also exits `5`, with one line, when the lookup fails for its
+own file or that file's `PROJECT.md` cannot be read. An update prints the file's class as
+`owner=`, in the words of the `owners` line; a file the records give no owner is no error. A
+rebuild that fails leaves the old index as it was. `--workspace-root` names the folder that
 `owned_paths` and the instance paths resolve against (default: `$CLAUDE_WORKSPACE_ROOT`,
 else the parent of `--root`). A rebuild prints one `owners` line of counts, with no id.
 Rebuild in full after any owner-key or portfolio change: an incremental update looks up
@@ -376,7 +379,9 @@ is out of this tool's scope — it stays in the lifecycle-automation epic.
 
 **Exit codes:** `0` clean · `1` dangling edges present (count in header) · `2` usage
 error · `3` path-unresolvable (`--root`/`--db`), or `--update-file` on an index built
-before the owner column existed (rebuild first) · `4` `--organization` not served.
+before the owner column existed (rebuild first) · `4` `--organization` not served · `5`
+`--update-file` could not look up the file's owner and stored NULL; it wins over `1`, and any
+dangling edges are still listed.
 
 **Self-test:** `python3 core/deploy/tools/build-doc-index.py --self-test` builds the
 committed fixture (`tests/fixtures/doc-index/` — 2 projects, a cross-project

@@ -73,6 +73,11 @@ Exit codes (fail-loud contract, mirroring the deploy-tool family):
      built before the owner column existed: rebuild first
   4  --organization not served: the per-run resolver does not answer an active organization,
      or the index never evaluated the owner column. Nothing on stdout, and no id printed
+  5  --update-file stored its row with no owner because it could not look one up: the per-run
+     resolver stopped, the workspace root cannot be used, or the lookup failed for this file.
+     One stderr line says which, the output says owner=error, and any dangling edges are still
+     listed. A file the records give no owner exits 0 (or 1), and so does an install with no
+     Organization record
 """
 from __future__ import annotations
 
@@ -520,24 +525,28 @@ def _resolver(filename: str):
 
 @contextlib.contextmanager
 def _owner_lookup(root: Path, workspace_root=None):
-    """Yield (owner_of, tally): owner_of(path) is the `owner_org_id` value for one corpus
-    file, and tally counts its answers by OWNER_CLASSES. tally is None when nothing is
-    evaluated: owner_of then answers None for every file, silently with no Organization
-    record, and with one stderr line when the run-level resolver stops or the workspace root
-    is missing, unreadable or not above the corpus root. No line names an organization."""
+    """Yield (owner_of, tally, stopped): owner_of(path) is the `owner_org_id` value for one
+    corpus file, and tally counts its answers by OWNER_CLASSES. tally is None when nothing is
+    evaluated, and owner_of then answers None for every file: silently with no Organization
+    record; with one stderr line, and stopped True, when the run-level resolver stops or the
+    workspace root is missing, unreadable or not above the corpus root. No line names an
+    organization."""
     per_run, per_path = _resolver(PER_RUN_FILE), _resolver(PER_PATH_FILE)
     here = Path(root).resolve()
     workspace = workspace_root or os.environ.get("CLAUDE_WORKSPACE_ROOT") or here.parent
-    ctx, tally = None, dict.fromkeys(OWNER_CLASSES, 0)
+    ctx, tally, stopped = None, dict.fromkeys(OWNER_CLASSES, 0), False
 
     def owner_of(path: Path):
         if ctx is None:
             return None
         try:
             place = here / _rel_posix(path, root)
-            if per_run.composer().project_organization(place, here, {}, {}, {})[2] is None:
+            project_md = per_run.composer().project_organization(place, here, {}, {}, {})[2]
+            if project_md is None:
                 tally["outside-project"] += 1
                 return None
+            with open(project_md, "rb"):         # one nobody can read answers no question
+                pass
             answer = per_path.resolve_path(place, root=here, workspace_root=workspace, context=ctx)
         except (per_path.ResolverConfigError, per_path.ResolverPathError, OSError, ValueError):
             tally["error"] += 1
@@ -551,6 +560,7 @@ def _owner_lookup(root: Path, workspace_root=None):
         try:
             count = per_run.resolve_run(here).organization_count
         except per_run.Refusal as exc:
+            stopped = True
             print(f"build-doc-index: owner column not evaluated (run resolver exit {exc.code}): run "
                   f"core/deploy/tools/{PER_RUN_FILE} for the reason; data from before your "
                   f"organizations existed is keyed with core/deploy/tools/add-organization.py",
@@ -559,9 +569,10 @@ def _owner_lookup(root: Path, workspace_root=None):
             if count:
                 ctx = stack.enter_context(per_path.run_context(root=here, workspace_root=workspace))
         except (per_path.ResolverConfigError, per_path.ResolverPathError, OSError):
+            stopped = True
             print("build-doc-index: owner column not evaluated: the workspace root is missing, "
                   "unreadable or not above --root; pass --workspace-root", file=sys.stderr)
-        yield owner_of, tally if ctx is not None else None
+        yield owner_of, tally if ctx is not None else None, stopped
 
 
 # --------------------------------------------------------------------------- #
@@ -787,7 +798,7 @@ def _build(db_path: str, root: Path, workspace_root) -> dict:
         edges_by_source: dict = {}   # filename → (file_id, edges)
         synth_inputs: dict = {}      # file_id → source_inputs list
         n_files = 0
-        with _owner_lookup(root, workspace_root) as (owner_of, owners):
+        with _owner_lookup(root, workspace_root) as (owner_of, owners, _stopped):
             for path in files:      # already sorted by POSIX rel path
                 md = _metadata_source(path)
                 if not md:
@@ -850,7 +861,9 @@ def update_file(db_path: str, path, root: Path, workspace_root=None) -> dict:
 
     THIS IS THE CAPABILITY ONLY — no event source calls it here (that is #1153). Returns
     a summary dict. The row's owner is looked up again; other files' rows keep theirs, so a
-    changed owner key or portfolio needs a full rebuild. Edges are resolved against the
+    changed owner key or portfolio needs a full rebuild. The summary's `owner` is the answer's
+    OWNER_CLASSES word, "error" also when the lookup never started, and None with no
+    Organization record; on "error" the row stores NULL and one stderr line says why. Edges are resolved against the
     CURRENT `files` population (a target that is not yet indexed → dangling WARN, exactly
     like a rebuild). A file that disappeared or lost its core stamp is NOT deleted here
     (that would cascade-orphan inbound edges); it is reported for the caller to handle —
@@ -871,8 +884,13 @@ def update_file(db_path: str, path, root: Path, workspace_root=None) -> dict:
             # No parseable / core-complete metadata. Do NOT delete (inbound FKs) — report.
             return {"action": "removed-or-incomplete", "path": rel,
                     "note": "no core-complete metadata; row left intact (removal is rebuild-scope)"}
-        with _owner_lookup(root, workspace_root) as (owner_of, _tally):
+        with _owner_lookup(root, workspace_root) as (owner_of, tally, stopped):
             row["owner_org_id"] = owner_of(path)
+        owner = "error" if stopped else next((k for k, n in (tally or {}).items() if n), None)
+        if owner == "error" and not stopped:
+            print(f"build-doc-index: this file's owner was not looked up: check that its PROJECT.md "
+                  f"can be read, then run core/deploy/tools/{PER_PATH_FILE} on it for the reason",
+                  file=sys.stderr)
 
         if existing:
             file_id = existing[0]
@@ -909,7 +927,8 @@ def update_file(db_path: str, path, root: Path, workspace_root=None) -> dict:
             )
         conn.commit()
         return {"action": "updated" if existing else "inserted", "path": rel,
-                "file_id": file_id, "dangling": len(warnings), "warnings": warnings}
+                "file_id": file_id, "owner": owner, "dangling": len(warnings),
+                "warnings": warnings}
     finally:
         conn.close()
 
@@ -1616,8 +1635,14 @@ def main(argv=None) -> int:
                       f"first): {args.db}", file=sys.stderr)
                 return 3
         res = update_file(args.db, args.update_file, root, args.workspace_root)
-        print(json.dumps(res, indent=2, default=str) if args.output_format == "json"
-              else "\t".join(f"{k}={v}" for k, v in res.items() if k != "warnings"))
+        if args.output_format == "json":
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print("\t".join(f"{k}={v}" for k, v in res.items() if k != "warnings" and v is not None))
+            for src, tgt, why in res.get("warnings", [])[:50]:
+                print(f"dangling\t{src} -> {tgt}\t{why}")
+        if res.get("owner") == "error":
+            return 5
         return 1 if res.get("dangling") else 0
 
     if args.dump_canonical:

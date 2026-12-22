@@ -249,17 +249,17 @@ This skill files content into places that belong to an organization: a project's
    - Any other exit: file nothing and report the resolver's reason. Un-migrated data stops at exit 2, and that message names the add-organization tool. A stop is never read as "no organization named", and the run never falls back to another organization.
 2. **When the resolver cannot run** — none of the three locations holds it, or it cannot be started — count the Organization-record candidates as contract § 8.1 defines them: the records whose `entity_type` is `Organization`, plus every record whose type key is a near-miss of it. At most one candidate: route unchanged. Two or more, or a count this skill cannot read: file nothing and hand the operator step 1's command, in the workspace charter's Hook-Blocked → User-Side Handoff shape.
 3. **Each item, after its destination is chosen and before it moves:**
-   - **A destination inside a project** (any folder with a `PROJECT.md` above it, that project's `_inbox/`, `_inbox/_unsorted/` and `_generated/` included): run `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org <served organization_id> --project <absolute destination folder>`, both flags in the one call. When the folder does not exist yet, name its nearest existing ancestor. File the item only on exit 0. Exit 33 means the project belongs to another organization: hold the item for that organization's own run.
-   - **A destination in no project** (`Non-Project/` at the workspace root, or any other folder outside a project): run `python3 core/deploy/tools/resolve-path-organization.py <absolute destination file> --root <projects folder> --workspace-root <workspace root> --payload <item> --json`. File the item only on exit 0 when `organization_id` is the served organization and `lifecycle_state` is `active`; the exit code alone does not say either. Exit 10 means no organization claims the folder: hold the item, so the operator can add an `owned_paths` entry. Exit 20 marks a leak-risk destination: never write there.
+   - **A destination inside a project** (any folder with a `PROJECT.md` above it, that project's `_inbox/`, `_inbox/_unsorted/` and `_generated/` included): run `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org <served organization_id> --project <absolute destination folder>`, both flags in the one call. When the folder does not exist yet, name its nearest existing ancestor. File the item only on exit 0. Exit 33 means the project belongs to another organization: hold the item for that organization's own run. At any other exit, hold the item.
+   - **A destination in no project** (`Non-Project/` at the workspace root, or any other folder outside a project): run `python3 core/deploy/tools/resolve-path-organization.py <absolute destination file> --root <projects folder> --workspace-root <workspace root> --payload <item> --json`. File the item only on exit 0 when `organization_id` is the served organization and `lifecycle_state` is `active`; the exit code alone does not say either. Exit 10 means no organization claims the folder: hold the item, so the operator can add an `owned_paths` entry. Exit 20 marks a leak-risk destination: never write there. At any other answer, hold the item.
    - **The `Transcripts/` staging folder at the projects root** holds transcripts whose project is not known yet. It takes no call and counts as organization-neutral.
 4. **An item whose own frontmatter carries `owner_org_id`** and whose destination is inside a project is held: a project's files carry no key.
 5. **A cross-project move (Direction 4)** makes step 3's call on the source project and on the destination, and moves only when both answer exit 0.
-6. **A held item stays where it is**, unmoved, and is listed under `NOT PLACED (no organization)` in the summary with its reason: the answer's class and exit code. A hold is a designed outcome, not a guess put off: a later run files the item once its destination resolves to the organization that run serves.
+6. **A held item stays where it is**, unmoved, and is listed under `NOT PLACED (no organization)` in the summary with its reason: the answer's class where it has one, and the exit code. An item held by step 4 gives its own key as the reason. A hold is a designed outcome, not a guess put off: a later run files the item once its destination resolves to the organization that run serves.
 7. **As the placement step of the ambient intake sweep**, this skill takes none of the steps above: it writes nothing and returns only the destination. The sweep's dispatcher makes the call for each placed file (`core/standards/c2-intake-sweep-path-a.md` § 11).
 8. **This skill never writes `owner_org_id`.** Only the migration harness writes it. This skill creates no Person record; if it gains Person creation, that follows `operations/templates/people-graph-clarification-queue-template.md` § Keying at two or more organizations.
 9. **Report off the stakeholder surface.** With two or more organizations each routed line in the summary carries `org: <organization_id>`. At zero or one organization, omit it.
 
-With zero or one organization none of these checks runs and nothing is held: the run is the run it is without Organization records.
+With zero or one organization nothing is held, and the run is the run it is without Organization records, with one exception: a run asked to serve an organization the records do not hold files nothing.
 
 ## Single Inbox & Daily Sweep
 
@@ -444,7 +444,7 @@ LOW CONFIDENCE (queued):
   Missing signal: [what would help classify]
 
 NOT PLACED (no organization): [count]
-- [filename]: stays at [current location] (destination: [project]/[folder], reason: [class], exit [code])
+- [filename]: stays at [current location] (destination: [project]/[folder], reason: [class, if it has one], exit [code])
 
 DOWNSTREAM TRIGGERS:
 - [filename]: Ready for PPM Agent processing
@@ -663,9 +663,9 @@ structural conformance and content quality.
   named a folder with high confidence, so the resolver's answer feels like a technicality
   to route around, when it is the only evidence of who owns the destination.
 - **Mitigation:** Hold the item unmoved, list it under `NOT PLACED (no organization)` with
-  the answer's class and exit code, and leave the fix to the operator: an owner key on
-  the Portfolio record, an `owned_paths` entry, or a run for the organization that
-  owns the project (exit 33).
+  the answer's class where it has one, and the exit code, and leave the fix to the
+  operator: an owner key on the Portfolio record, an `owned_paths` entry, or a run for
+  the organization that owns the project (exit 33).
 - **Principal response vs. junior response:** Principal holds the item, names the missing
   record, and lets a later run file it. Junior files it where it "clearly" belongs, and
   one organization's content sits in another's project until a sweep finds it.
