@@ -3,7 +3,7 @@ title: Release Plan — cross-organization-writes-are-caught (a write guard, an 
 type: release-plan
 plan_type: release
 status: ACTIVE
-release: versioned (WV-1, bump-class major with v8.00 provisional; minor with v7.03 is proposed for the operator's Stage 9 call; the number binds only at the Stage 12 atomic claim)
+release: versioned (WV-1, bump-class major with v8.00 provisional; minor with v7.04 is proposed for the operator's Stage 9 call; the number binds only at the Stage 12 atomic claim)
 milestone: cross-organization-writes-are-caught
 release_class: novel
 reversibility: CHEAP / Confidence HIGH for the code (one merge commit, reverted as a unit); organization keys the operator writes and sweep findings the operator accepts stay after a revert, by design
@@ -17,12 +17,12 @@ This file states the plan as it stands at Engineering Commit 0. It folds in the 
 | Field | Value |
 |-------|-------|
 | **Version** | {{RELEASE_VERSION}} |
-| **Bump Class** | major, the recorded determination, with `v8.00` as the provisional slot. **Minor (`v7.03`) is proposed for the operator's Stage 9 call.** § D-Version gives the basis for each |
+| **Bump Class** | major, the recorded determination, with `v8.00` as the provisional slot. **Minor (`v7.04`) is proposed for the operator's Stage 9 call**, since another release has claimed `v7.03`. § D-Version gives the basis for each |
 | **Date Created** | 2026-12-22 (Tuesday, UTC). The Stage 4 plan it carries is dated 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
 | **Status** | Approved. Stage 4 plan approved 2026-12-17; scope locked 2026-12-22 |
 | **Branch** | `release/cross-organization-writes-are-caught` |
-| **PR** | none yet; opened at Stage 6, once current `origin/main` is merged in and the coordinator has been told |
+| **PR** | #9867, a draft until Stage 12 |
 | **Milestone** | `cross-organization-writes-are-caught` (milestone 460, epic #9279) |
 
 **Baseline pin:** `origin/main` = `25f17a8807750bbad1b14b74794ef892771c6571` (`25f17a880`). Every line number, count and "reads 0 today" in this file was read there. Stage 9 re-checks divergence against this pin.
@@ -449,7 +449,7 @@ W1 builds `-001` to `-011`. W2 adds `-012`. "Refuse" and "warn" are the shipped 
 4. **`deploy.sh`.** The guard joins Check 60's security set, `c60_secset`. The module, the library and the mode template join `hook_publish_set`.
 5. **Install and CI layout.** `setup-ci-layout.sh` copies both scan-core files with `layout_put`, because a file copied another way is missing from the layout's checks. `setup-workspace.sh` installs them and the mode template. `test_refresh_hooks.sh` gains its arm.
 6. **Controls register.** 17 rows: 11 rules and 6 registrations, `C-462` to `C-478` if the last id is still `C-461`. `highest_minted_id` is raised to match.
-7. **Decision record and documents.** The decision record and its index row; inventory § 10; the guard and its warn-log review in `docs/organizations.md`; the twelve residuals of #9290's fifth criterion in the guard's header; the comment-only edit in `scope-guard.sh`; and `spoke-launch.md` through a sanctioned targeted edit, with the release-hub package rebuilt.
+7. **Decision record and documents.** The decision record and its index row; inventory § 10; the guard and its warn-log review in `docs/organizations.md`; the residuals of #9290's fifth criterion in the guard's header; the comment-only edit in `scope-guard.sh`; and `spoke-launch.md` through a sanctioned targeted edit, with the release-hub package rebuilt.
 
 **The suite must:**
 
@@ -684,7 +684,7 @@ Suites named below:
 | #9290 | AC-1 | `grep -c -F 'MultiEdit' core/settings.json.template` at least 1 [READER-GRADED — Stage 8 also reads the NotebookEdit, Bash and terminal-panel groups, the guard's class in its registry shard, and its name in Check 60's security set; arm 1-matchers in the guard suite] | At least 1. It reads 0 on `25f17a880`; control, same command and file: `Write` reads 1 |
 | #9290 | AC-2 | declared, verification deferred to the guard suite: arms 2-block, 2-warn-fuzzy, 2-enforce-fuzzy, 2-warn-neutral, 2-warn-unplaceable, 2-outside-root, 2-list-untagged, 2-pre-existing, 2-notebook, 2-inert, 2-long | A high-confidence entry of another organization is refused. Fuzzy entries, and hits at neutral or unplaceable destinations, warn and are logged |
 | #9290 | AC-3 | declared, verification deferred to the guard suite: arms 3a, 3a-enforce, 3a-create, 3a-create-page, 3a-create-project-chain, 3a-create-system, 3a-create-inherited, 3a-create-anchor, 3a-create-one-org and the Portfolio create arm; 3b-closed, 3b-archived, 3b-active, 3b-one-org; 3c-add, 3c-change, 3c-clear, 3c-one-org; controls 3c-noop, 3c-quoted, 3c-empty, 3c-platform, 3c-zero-org | An agent's ownerless shared create is refused. A write into an existing ownerless record warns, and is refused under enforce. A closed or archived organization takes no write. An owner-key edit is refused |
-| #9290 | AC-4 | declared, verification deferred to the parity fixture: arms S-1 to S-8 for the shared entry, with P-1 to P-4 and P-D still green for the six existing readers | Every reader agrees on every shared-entry case. Red with the exclusion removed |
+| #9290 | AC-4 | declared, verification deferred to the parity fixture: arms S-1 to S-8 for the shared entry, with P-1 to P-4 and P-D still green for the six existing readers | A needle that two organizations share is excluded from the cross scan, and every reader agrees on every shared-entry case. Red with the exclusion removed |
 | #9290 | AC-5 | declared, verification deferred to a Stage 8 read of the header of `core/hooks/block-org-write-guard.sh` and of `docs/organizations.md` | Thirteen residuals, each with a monitoring criterion. The warn-log review states its cadence: at the end of the three-day shakedown, at each Stage 13 close, and before any flip to enforce |
 | #9290 | AC-6 | declared, verification deferred to the guard suite: arms 9-owned-paths, 9-list-item, 9-create, 9-create-zero, 9-near-miss, 9-one-org, 9-hand-close, 9-protection, controls 9-body, 9-portfolio-record; arms 10-rehome, 10-write, 10-multiedit, 10-clear, 10-unresolved, controls 10-same-org, 10-one-org, 10-create, 10-other-field | Any frontmatter change to an Organization record is refused at any count. A project's move to another organization is refused; a move inside one is allowed |
 | #9290 | AC-7 | declared, verification deferred to the guard suite: arms 11-apply, 11-direct, 11-abs, 11-abbrev, 11-split, 11-nested, 11-rollback, 11-addorg, 11-case, 11-root-var, 11-root-rel, 11-root-cd, 11-root-anc, 11-root-desc, 11-out-session, 11-zero-org, 11-verify-apply, 11-module-missing, 11-sandbox-var, 11-terminal-panel, 11-long; controls 11-preview, 11-dry-run, 11-verify, 11-self-test, 11-sandbox, 11-tests, 11-read, 11-placeholder, 11-off, 11-bypass, 11-fork | An agent's apply on the live projects folder is refused in every listed spelling. Previews, verification, self-tests and applies to a scratch folder pass |
@@ -976,7 +976,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 | AC-2 | The eleven arms the plan names, all in the guard suite and green | PASS |
 | AC-3 | The arms the plan names, all in the guard suite and green. The Portfolio create arm is 3a-create-portfolio | PASS |
 | AC-4 | Parity fixture: arms S-1 to S-8 green, with P-1 to P-4 and P-D | PASS |
-| AC-5 | Twelve residuals in the guard's header and in its registry shard, each with a monitor. The review and its three-part cadence are in `docs/organizations.md` § Catching crossings | Written; Stage 8 reads it |
+| AC-5 | Twelve residuals at the end of W1 (W2 added the thirteenth) in the guard's header and in its registry shard, each with a monitor. The review and its three-part cadence are in `docs/organizations.md` § Catching crossings | Written; Stage 8 reads it |
 | AC-6 | The nineteen arms the plan names, all in the guard suite and green | PASS |
 | AC-7 | The arms the plan names, all in the guard suite and green | PASS |
 | AC-8 | The seven arms the plan names, all in the guard suite and green | PASS |
@@ -1070,9 +1070,9 @@ Two rules that keep an agent from choosing or writing an owner rest on sentences
 
 | Check | Result |
 |---|---|
-| Index suite, `core/deploy/tools/tests/test_build_doc_index_owner.py` | 58 of 58 on Python 3.9, the only version on the build machine. Each was red before the edit it grades, with these exceptions. One checks that the two resolvers still differ where the index's rule needs them to. Two were added later for behaviour already built, and were red under their planted faults. ac2_modified_date_is_utc was red with the time read in the run's own zone. Three added after Stage 7 also grade behaviour already built, and have not been seen red: ac1_payload_key_held, ac2_update_file_inserts_owner and ac3_inbox_in_place |
-| Keying suite, `core/deploy/tools/tests/test_person_keying.py` | 25 of 25 on Python 3.9. Before the wave's edits, 17 of the first 21 were red; three of the others are regression arms, and one checks the preview's own row for an unkeyed Person. Of the four added after Stage 7, the three for an id already in use were red before the edit, and ac4_operator_runs_every_step is red under its planted fault |
-| Planted faults | At the wave's head, 66, one at a time in the shipped file, each red in the arms named for it, and each file then read byte-identical to the commit. The corrections after Stage 7 changed those files. Eight faults were planted on the corrected files, two of them Stage 7's reversed rules, and all eight were red. The three in the index builder came before its date call changed, a line they do not touch. The full set, 109 with Stage 7's and the ones for these corrections, has not been planted since. Seven of Stage 7's nine reversed rules are in that remainder |
+| Index suite, `core/deploy/tools/tests/test_build_doc_index_owner.py` | 58 of 58 on Python 3.9, the only version on the build machine. Each was red before the edit it grades, with these exceptions. One checks that the two resolvers still differ where the index's rule needs them to. Two were added later for behaviour already built, and were red under their planted faults. ac2_modified_date_is_utc was red with the time read in the run's own zone. The three added after Stage 7 for behaviour already built were red in the full planted run. Every arm has now been seen red except fm2_divergence_pinned, which checks that the two resolvers still differ |
+| Keying suite, `core/deploy/tools/tests/test_person_keying.py` | 25 of 25 on Python 3.9. Before the wave's edits, 17 of the first 21 were red; three of the others are regression arms, and one checks the preview's own row for an unkeyed Person. Of the four added after Stage 7, the three for an id already in use were red before the edit, and ac4_operator_runs_every_step is red under its planted fault. Four arms have not been seen red: ac4_queue_held_unassigned, ac4_addorg_keyed, ac4_addorg_report_unassigned and fm1_unkeyed_person_reported |
+| Planted faults | At the wave's head, 66, one at a time in the shipped file, each red in the arms named for it, and each file then read byte-identical to the commit. The corrections after Stage 7 changed those files. Eight faults were planted on the corrected files, two of them Stage 7's reversed rules, and all eight were red. The three in the index builder came before its date call changed, a line they do not touch. The full set, 109 with Stage 7's and the ones for these corrections, was then planted once, at the corrected head: 105 were red in the arms named for them. The other four named an arm that did not hold the changed sentence, though ac1_deciding_sentences did. Those four arms now assert it, and each was red with its sentence changed by hand. Every file read byte-identical to the commit afterwards |
 | Index builder, `--self-test` | exit 0 |
 | Migration harness suite · add-organization suite · corpus-walker parity | 18 of 18 · 33 of 33 · OK |
 | Path-resolver suite · run-resolver suite | 37 of 37 · 61 of 61 |
@@ -1113,7 +1113,13 @@ Two rules that keep an agent from choosing or writing an owner rest on sentences
 
 ## Change Description
 
-(Written when the pull request is created at Stage 6.)
+An agent's writes now stay inside the organization a record belongs to, and what is already on disk is checked.
+
+- **A write guard (#9290)** reads each file an agent writes. At two or more organizations it refuses another organization's protected names, writes to a closed organization's records, new shared records with no owner, and a project's move to another organization's portfolio. At any number it keeps Organization records and the two tools that assign ownership for the operator.
+- **An at-rest sweep (#9291)** reads what is already there and lists what it finds, for the operator to show or accept. Deploy check 86 reports how recent the last complete sweep is.
+- **New content (#9292)** arrives under an organization or is held: the file router, the project initiator and the document index each name the owner or say why there is none.
+
+With one organization, new content is filed as before. The guard's clearest rules refuse from the first day. Its other rules start in warn mode, where they log and allow, and Check 86 only warns; the operator decides when either blocks.
 
 ## Issue References
 
