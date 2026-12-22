@@ -399,9 +399,9 @@ Beside the 5-test verdict, show one flag line for the claims that share a source
 same gaps. Quote each claim, and name only the missing pieces, by the labels above:
 `Measured claim flagged: "<the claim>" — missing: <probe, denominator, control>`. End
 with `Measured claims: <n> checked, <m> flagged`, both counting claims and not lines, or
-`Measured claims: none`. If the case rests on a plain statement that something is missing
-and the body shows no search for it, add one line for the item:
-`Absence taken as stated: "<it>"`. In a body the desk is given, a claim whose missing
+`Measured claims: none`. If the case rests on a sentence whose own words say that
+something is missing, not one that only implies it, and the body shows no search for it,
+add one line for the item, quoting that sentence: `Absence taken as stated: "<it>"`. In a body the desk is given, a claim whose missing
 pieces an owned assumption already names counts once as flagged, however its lines are
 labelled, and gets no new flag line.
 

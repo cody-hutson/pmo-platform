@@ -275,6 +275,8 @@ An `Absence taken as stated` line, the hidden total and a total line are not fla
 
 The six Stage 7 runs on the branch text are repeated on the corrected text (§ Deviation Log, row 5). The two runs on `main` stand, because that text has not moved.
 
+On the wording of § Deviation Log, row 6, fixture (1), the epic with a target, runs three more times, and fixture (3), the epic with an all-clear, runs once more. No `Absence taken as stated` line may quote a sentence that does not itself say something is missing.
+
 ### Release-Level Verification
 
 | Verification Method | Expected Result |
@@ -317,6 +319,7 @@ Amendments to the Stage 4 text. None changes a criterion, the file list, the com
 | 3 | **Merge order with #9867.** That pull request opened after Stage 4 and adds a history row after the same last line. Whichever merges second keeps both rows and re-runs the citation resolver | Stage 5 design |
 | 4 | **Absences.** The rule checks an absence only when the body reports a search. Any other absence the case rests on is shown once per item as `Absence taken as stated`, and is not flagged | Stage 5 ruling |
 | 5 | **Nine wording corrections from dev testing.** F-01 to F-09 are corrected in one added commit, after the four in § Implementation Sequence, in `review-discipline-principles.md`, `discovery-discipline.md`, `elicitation-loop.md` and `gate-efficacy-standard.md`. Four change the desk's rule: an all-clear needs its own control (F-03), the hidden total has a form for "none" (F-04) and a fixed place (F-07), and a second check of a written item adds no new flag (F-05). The package is rebuilt, and the AC-5 run set gains two Stage 8 fixtures | Stage 7 ruling, comment 7970514216 on #9860; findings in comment 7970426249 |
+| 6 | **The absence line (Q-01).** `Absence taken as stated` must quote a sentence whose own words say that something is missing, not one that only implies it. One sentence of `elicitation-loop.md` changes in one more added commit, the package is rebuilt, and four reader runs are added | Stage 8 QA, comment 7971203931 on #9861 |
 
 ## Verification Evidence
 
