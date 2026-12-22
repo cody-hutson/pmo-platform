@@ -932,6 +932,12 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-36 | 6, W2 | `agent-handoff-framework.md` § 12 changes in five places, not one sentence: the class table's cell, the rule for tasks that place files, the state and consumer lists, and the frontmatter. The first two are what arm S-14 reads | #9291's design; arm S-14 |
 | DEV-37 | 6, W2 | In `docs/organizations.md` the guard's review section becomes one section for the guard and the sweep, "Reviewing what they found". The protection list now has eight readers, so that count and the table of data flows change with it | The brief for W2: reconciled, not appended |
 | DEV-38 | 6, W2 | The sweep's `baseline-stale` count is 0 on any run that is not EVALUATED. Before, each pass judged only the files handed to it, so when the dispatcher ran out of time or could not read a folder, an accepted finding in a file it never placed was counted as gone. The count changes no verdict | The hub's check of W2; arm S-T1 |
+| DEV-39 | 6, W3 | file-router, project-initiator and the clarification queue template take `version: v7.02`, the release line this branch stands on. The design named the next major. A skill's version follows its own field semantics and never takes the token of a release that is not yet claimed | `core/standards/version-field-semantics.md`; § W3 |
+| DEV-40 | 6, W3 | The index builder opens the path resolver's `run_context` once per build. The design called one of the resolver's private functions to the same end. The context landed with W2 and is the public way to answer for many files | W2's `run_context`; arm R-CTX in the path-resolver suite |
+| DEV-41 | 6, W3 | `--organization` also refuses an index built before the owner column existed, with the exit and the message of an index nobody classified. The design covered only a column that is empty in every row. `--update-file` on such an index exits 3 and asks for a rebuild; it would otherwise fail part way, at the exit that means dangling edges | Arms fm3_not_evaluated_refused and ac2_update_file_old_index |
+| DEV-42 | 6, W3 | For a move to another organization's portfolio, project-initiator hands the operator the move, not a command. No tool performs it: the migration harness refuses to change a key that names another organization | ADR-245 item 6; arm fm4_portfolio_move_two_acts |
+| DEV-43 | 6, W3 | The two suites hold ten arms the plan's rows do not name. In the index suite: ac1_run_level_asks_at_30, ac1_other_organization_held_at_33, ac1_cross_project_both_ends, ac1_dispatcher_path_unchanged, ac2_workspace_root and ac2_update_file_old_index. In the keying suite: fm1_unkeyed_person_reported, fm4_schema_handoffs, fm4_seeded_portfolio_keyed and fm4_portfolio_move_two_acts. The first two are the arms § Per-Issue Verification asks for by description | D-S11, D-S19 |
+| DEV-44 | 6, W3 | Project setup's System and Vendor hand-off says that the sweep reports the unkeyed page on its `CONFIG` row, and that this is the signal to expect | The brief for W3 |
 
 ## Verification Evidence
 
@@ -1035,6 +1041,39 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 No full `deploy.sh --check` ran in this wave, because Check 86 would read the live workspace.
 
 One test run wrote outside its sandbox. The hook-refresh suite installs with `--config-root` alone, and before the fix in DEV-35 that install created the empty accepted-findings folder in the real per-user state home. Nothing was read from it or written into it, and it was left in place.
+
+### W3: #9292, new content
+
+The arm-by-arm table, with the planted fault that turned each arm red, is in the W3 output comment on #9696.
+
+| Criterion | Evidence | Author verdict |
+|---|---|---|
+| AC-1 | The arms the plan names, all in the index suite and green. The exit-30 arm is ac1_run_level_asks_at_30 and the exit-33 arm is ac1_other_organization_held_at_33 | PASS for the written procedure |
+| AC-2 | `grep -c -F 'owner_org_id' core/schemas/sqlite-index-schema.md` reads 5; control, `CREATE TABLE`, reads 5. The arms the plan names, all green | PASS |
+| AC-3 | Arms ac3_archive_in_place and ac3_staging_in_place | PASS |
+| AC-4 | The arms the plan names, all in the keying suite and green | PASS for the written steps and the tools they run |
+| AC-5 | The five arms the plan names, all green. Arms fm4_schema_handoffs, fm4_seeded_portfolio_keyed and fm4_portfolio_move_two_acts cover the S2, S3 and Portfolio-move sentences, which Stage 8 also reads | PASS for the written steps; Stage 8 reads the sentences |
+
+**What no arm can show.** The rules for filing and for the hand-offs live in skill text. The suites read the commands and the conditions out of that text and run them, so they prove that the written procedure gives the right answer. They do not prove that an agent follows it. Three arms only read sentences: fm4_d5_follows_step2b, fm4_schema_handoffs and fm4_portfolio_move_two_acts.
+
+| Check | Result |
+|---|---|
+| Index suite, `core/deploy/tools/tests/test_build_doc_index_owner.py` | 46 of 46. Each was red before the edit it grades, except one, which checks that the two resolvers still differ where the index's rule needs them to |
+| Keying suite, `core/deploy/tools/tests/test_person_keying.py` | 21 of 21. Before the edits, 17 were red; three of the others are regression arms, and one checks the preview's own row for an unkeyed Person |
+| Planted faults | 56, one at a time in the shipped file, each red in the arms named for it, all of them planted again at the last commit that changes a shipped file. Each file was restored from the commit and read byte-identical to it |
+| Index builder, `--self-test` | exit 0 |
+| Migration harness suite · add-organization suite · corpus-walker parity | 18 of 18 · 33 of 33 · OK |
+| Path-resolver suite · run-resolver suite | 37 of 37 · 61 of 61 |
+| Protection generator suite | 95 of 95 |
+| Sweep suite · guard suite | 59 of 59 · 275 of 275 |
+| Package freshness | 55 of 55, with file-router, project-initiator and ppm-agent rebuilt |
+| Gate-efficacy declarations · self-test coverage `--reconcile` | exit 0 each |
+| Process catalog, page validation, `build --check` and `anchors resolve --check` | exit 0 each; 487 citations current, none rewritten |
+| `deploy.sh --check-required-subset` | exit 0 |
+| Doc links over the shared scan scope | 0 broken |
+| Rebuild time, 2,011 synthetic files, two organizations | 2.3 s, against 0.8 s with no Organization record, at a load average of 39. The schema's target is 10 s |
+
+**Skipping a keying step.** On a temporary tree, a new person with no roster entry leaves the generator's `--check` at exit 0: the list is current, because the generator was never given the name. The queue template says so in its third step. With the entry added and the list not regenerated, `--check` exits 1 and says `STALE`.
 
 ## Deployment Execution Log
 
