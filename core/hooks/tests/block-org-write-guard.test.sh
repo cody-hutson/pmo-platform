@@ -492,7 +492,7 @@ arm "[12-run] a report run" enforce 0 "$(p_bash "$SWEEP")"
 arm "[12-self-test] the tool's self-test" enforce 0 "$(p_bash "python3 $SW --self-test")"
 arm "[12-tests] the tool's own suite" enforce 0 "$(p_bash "python3 core/deploy/tools/tests/test_sweep_organization_crossings.py --show")"
 arm "[12-grep] a search for the option" enforce 0 "$(p_bash "grep -n -- '--show' $SW")"
-arm "[12-grep-pipe] a search, folder and filter" enforce 0 "$(p_bash "cd core && grep -rn -- --show ../$SW 2>&1 | head -5")"
+arm "[12-grep-pipe] a search, folder and filter" enforce 0 "$(p_bash "cd core && grep -rn -- --show ../$SW 2>&1 | head -5")"  # sigpipe-idiom: allow — the pipe is text in the payload the hook reads; it never runs
 arm "[12-sed] part of the file printed" enforce 0 "$(p_bash "sed -n '1,40p' $SW")"
 arm "[12-commit] a commit message about it" enforce 0 "$(p_bash "git commit -m \"feat: sweep-organization-crossings.py gains --show\"")"
 arm "[12-commit-folder] in another folder" enforce 0 "$(p_bash "git -C \"${SB}/w4\" commit -m 'the sweep (sweep-organization-crossings.py): --show; --accept'")"
