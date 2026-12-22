@@ -314,6 +314,7 @@ echo "===== Names: the file and the folders a write creates ====="
 # Every path in this section that carries an entry is also listed here, one on each line. "What the
 # hook says" checks that no output holds one, or a digest of one.
 NAMED="${SB}/named-paths"; : > "$NAMED"
+NAMES_FROM="$(wc -c < "$ALL_OUTPUT")"
 named() { printf '%s\n' "$1" >> "$NAMED"; p_write "$1" "${2:-Text}"; }   # PATH [TEXT]
 sha16() { printf '%s' "$1" | /usr/bin/shasum -a 256 | cut -c 1-16; }
 # digested NAME WANT — the row the arm before this one left has the digest WANT.
@@ -398,6 +399,7 @@ sys.exit(sorted(got) != sorted(want) or [h.index for h in got] != [1, 1, 1, 3]
 PY
 then ok "[int1-name] a path gives one row for each entry in each of its names, and none for the part above the workspace"; else bad "[int1-name] a path gives one row for each entry in each of its names, and none for the part above the workspace" "it does not"; fi
 
+NAMES_TO="$(wc -c < "$ALL_OUTPUT")"
 echo "===== AC-3a: records nobody owns ====="
 arm "[3a] an existing page with no owner, warn" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
 arm "[3a-enforce] the same, enforce" enforce "2 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
@@ -814,10 +816,14 @@ done
 if [ -s "$ALL_OUTPUT" ] && [ -z "$LEAKS" ]; then ok "[int1-silent] no message or row names an organization, an entry, a path or a command"
 else bad "[int1-silent] no message or row names an organization, an entry, a path or a command" "found:${LEAKS}"; fi
 
-if "$PY" - "$NAMED" "$ALL_OUTPUT" "$SB" <<'PY'
+if "$PY" - "$NAMED" "$ALL_OUTPUT" "$SB" "$NAMES_FROM" "$NAMES_TO" <<'PY'
 import hashlib, re, sys
 paths = [p for p in open(sys.argv[1], encoding="utf-8").read().split("\n") if p]
-said = open(sys.argv[2], encoding="utf-8", errors="replace").read()
+raw = open(sys.argv[2], "rb").read()
+said = raw.decode("utf-8", "replace")
+# A digest is looked for in the names section's own rows: elsewhere the text of a line can be
+# just what a file here is called, and a text's digest is as it should be.
+rows = raw[int(sys.argv[4]):int(sys.argv[5])].decode("utf-8", "replace")
 spelled = set()
 for path in paths:
     names = path[len(sys.argv[3]) + 1:].split("/")
@@ -827,7 +833,8 @@ digests = {hashlib.sha256(t.encode()).hexdigest()[:16] for t in spelled}
 # "Entry" alone is a word every message has; an entry's name here has two words or more.
 held = [t for t in spelled if re.search("entry|nickname|held", t, re.I) and re.search(r"\w[-_.\s]+\w", t)
         and t.lower() in said.lower()]
-sys.exit(len(paths) < 30 or bool(held) or any(d in said for d in digests))
+sys.exit(len(paths) < 30 or bool(held) or "evidence_digest" not in rows
+         or any(d in rows for d in digests))
 PY
 then ok "[n-silent] no message or row holds a name an entry is in, or a digest of its path"; else bad "[n-silent] no message or row holds a name an entry is in, or a digest of its path" "one does"; fi
 
