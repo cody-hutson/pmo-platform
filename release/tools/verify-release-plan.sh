@@ -143,8 +143,8 @@ readonly CLI_VERSION="0.3.0"
 # or for giving every declared cross-issue id a record. Rows move between EXISTING
 # verdicts, and the reasons (`count-without-comparator:<verb>`,
 # `search-without-comparator:<verb>`, `expected-unreadable:<verb>`, `comparator-conflict`,
-# `criterion-unreadable:<why>`, `no-method-marker`) are VALUES in the existing observed
-# field: the counters becoming correct, by the precedent above.
+# `criterion-unreadable:<why>`, `no-method-marker`, `prov-comment-no-elements`) are VALUES
+# in the existing observed field: the counters becoming correct, by the precedent above.
 # NO BUMP IS OWED for the CIAC authoring lint (--ciac-lint): a separate mode that runs no
 # command and emits no Verification Evidence record, so every field, value and exit of a
 # normal run is unchanged. The CLI version moves instead, because the mode is new surface.
@@ -4987,11 +4987,27 @@ handle_provenance_survival() {
     local c_elems p_elems lost
     c_elems="$(_prov_elements_present "$ARG_STAGE4_COMMENT")"
     p_elems="$(_prov_elements_present "$plan")"
-    lost="$(printf '%s\n' "$c_elems" | awk -v have="$p_elems" '
-      BEGIN { n = split(have, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") seen[a[i]] = 1 }
-      NF && !(seen[$0]) { printf "%s%s", (m++?",":""), $0 }')"
+    # Both sets travel on stdin under their own header line, so no value rides in an awk -v
+    # assignment and no step between the two sets can fail on one side alone. The step proves
+    # it ran: its exit status is read, and its last line is a completion record it writes
+    # only when it saw the plan set, the comment set and the end marker, in that order.
+    local d_out d_rc=0 d_done
+    d_out="$(printf '#plan\n%s\n#comment\n%s\n#end\n' "$p_elems" "$c_elems" | awk '
+      # prov-delta-set-difference
+      /^#/ { side = side $0; next }
+      $0 == "" { next }
+      side == "#plan" { seen[$0] = 1; next }
+      side == "#plan#comment" && !($0 in seen) { printf "%s%s", (m++ ? "," : ""), $0 }
+      END { printf "\n%s\n", (side == "#plan#comment#end") ? "prov-delta-compared" : "prov-delta-incomplete" }' )" || d_rc=$?
+    d_done="${d_out##*$'\n'}"; lost="${d_out%%$'\n'*}"
     local c_n; c_n="$(printf '%s' "$c_elems" | grep -c . || true)"
-    if [ -n "$lost" ]; then
+    # A comment that holds none of the survival elements gave the comparison nothing to
+    # compare. KEPT ON ONE LINE ON PURPOSE: one substitution lets it read "all present" again.
+    if [ "$c_n" -eq 0 ]; then emit_prov "PROV-DELTA" "no survival element lost at transcription" "$VERDICT_ERROR" "prov-comment-no-elements (the Stage-4 comment holds none of the survival elements, so nothing was compared; check that --stage4-comment names the planning comment)"; return 0; fi
+    if [ "$d_rc" -ne 0 ] || [ "$d_done" != "prov-delta-compared" ] || [ "$d_out" = "$d_done" ]; then
+      emit_prov "PROV-DELTA" "no survival element lost at transcription" "$VERDICT_ERROR" \
+        "prov-delta-comparison-failed (the set-difference step exited $d_rc and wrote ${#d_out} bytes; the two sets were not compared, so this is not a pass)"
+    elif [ -n "$lost" ]; then
       emit_prov "PROV-DELTA" "no survival element lost at transcription" "$VERDICT_FAIL" \
         "prov-elements-lost:$lost (present in the Stage-4 comment, absent from the plan; denominator=$c_n)"
     else

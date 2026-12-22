@@ -91,10 +91,18 @@ set -euo pipefail
 #
 #        P5a IS THE LOAD-BEARING CASE and the reason the family has an absolute
 #        limb at all. On the v4.37 shape BOTH surfaces are empty, so the delta
-#        limb PASSes — honestly, because nothing was lost — and a delta-only
-#        mechanism therefore reports CLEAN on the one release that failed. P5a
-#        asserts the delta PASS and the presence FAIL and the exit 3 together.
-#        A check that cannot fail on the case that motivated it is not a check.
+#        limb has nothing to compare. It once PASSed there, and a delta-only
+#        mechanism reported CLEAN on the one release that failed; it now reads
+#        ERROR prov-comment-no-elements. P5a asserts that ERROR, the presence
+#        FAIL and the exit 3 together: the absolute limb names the missing label,
+#        which the delta limb cannot.
+#
+#        V7898-AC1..AC4 — the two element sets are compared, or the record says
+#        they were not. The planted loss is named under the system awk and under
+#        an awk that refuses a newline in a -v value; a comparison that fails, that
+#        writes nothing, that saw one side only, or that exits non-zero after
+#        writing is ERROR prov-delta-comparison-failed. Six seeded failures, each
+#        naming the reading it moves to.
 #
 #        Every grammar arm is paired: P6 (five real non-conformant values, all
 #        FAIL) is meaningless without P7 (Forms A/B/X, all PASS), because a
@@ -1732,14 +1740,15 @@ prov_stage() {
 # prov_run <tool> <plan-path> [<comment-path>] — sets PROV_JSON and PROV_RC in the
 # CURRENT shell, for the same reason fcm_run does: capturing through $(...) runs
 # the function in a subshell where PROV_RC is assigned and then discarded, and
-# every exit-code assertion silently grades a stale 0.
+# every exit-code assertion silently grades a stale 0. A run with a comment leaves
+# its error output in $PROVD/stderr, where the strict-awk arms count refused calls.
 PROV_JSON=""
 PROV_RC=0
 prov_run() {
   local tool="$1" plan="$2" comment="${3:-}"
   set +e
   if [ -n "$comment" ]; then
-    PROV_JSON="$("$tool" --format=json --stage4-comment "$comment" "$plan" 2>/dev/null)"
+    PROV_JSON="$("$tool" --format=json --stage4-comment "$comment" "$plan" 2>"$PROVD/stderr")"
   else
     PROV_JSON="$("$tool" --format=json "$plan" 2>/dev/null)"
   fi
@@ -1788,13 +1797,13 @@ case "$(observed_of "$J_P4" PROV-DELTA)" in
 esac
 
 # --- P5a: THE LOAD-BEARING CASE. Both surfaces empty. ---
-# The delta limb PASSes here, honestly and correctly — nothing was lost, because
-# nothing was ever there. A delta-only mechanism reports this release CLEAN. The
-# run must still FAIL, and it must fail on PRESENCE.
+# The comment holds none of the survival elements, so the delta limb had nothing to
+# compare and says so: ERROR, never the PASS it once read, which reported this release
+# CLEAN. That ERROR does not name the missing label, so PRESENCE must still FAIL.
 prov_run "$VERIFY" "$P_ABS" "$C_THIN"; J_P5A="$PROV_JSON"; RC_P5A="$PROV_RC"
-[ "$(verdict_of "$J_P5A" PROV-DELTA)" = PASS ] \
-  && ok "P5a the delta limb PASSes on the v4.37 shape (this is the vacuity, demonstrated)" \
-  || bad "P5a DELTA expected PASS, got '$(verdict_of "$J_P5A" PROV-DELTA)'"
+[ "$(verdict_of "$J_P5A" PROV-DELTA)" = ERROR ] && [ "$(observed_of "$J_P5A" PROV-DELTA)" = "prov-comment-no-elements (the Stage-4 comment holds none of the survival elements, so nothing was compared; check that --stage4-comment names the planning comment)" ] \
+  && ok "P5a the delta limb on the v4.37 shape is ERROR prov-comment-no-elements: nothing was compared, so nothing reads as intact" \
+  || bad "P5a DELTA expected ERROR prov-comment-no-elements, got '$(verdict_of "$J_P5A" PROV-DELTA)' obs='$(observed_of "$J_P5A" PROV-DELTA)'"
 [ "$(verdict_of "$J_P5A" PROV-PRESENCE)" = FAIL ] \
   && ok "P5a LOAD-BEARING — the run still FAILs, on the absolute limb" \
   || bad "P5a PRESENCE expected FAIL, got '$(verdict_of "$J_P5A" PROV-PRESENCE)'"
@@ -1810,6 +1819,30 @@ case "$(observed_of "$J_P5B" PROV-DELTA)" in
   *) bad "P5b expected prov-no-stage4-comment-supplied, got '$(observed_of "$J_P5B" PROV-DELTA)'" ;;
 esac
 [ "$(verdict_of "$J_P5B" PROV-PRESENCE)" = FAIL ] && ok "P5b presence still FAILs without any comment at all" || bad "P5b PRESENCE expected FAIL, got '$(verdict_of "$J_P5B" PROV-PRESENCE)'"
+
+# --- V7898: the two element sets are compared, or the record says they were not. ---
+# The old step handed the plan's elements to awk in a -v assignment. A set of two or more holds a
+# newline, which the macOS awk refuses there; its status was not read, so nothing was compared and
+# the limb PASSed. The conformant plan holds two elements, so each pair below meets that case.
+C_STAMP="$PROVD/comment-with-stamp.txt"
+{ cat "$C_LABEL"; printf '\nThe plan header reads {{RELEASE_VERSION}} until the version is claimed.\n'; } > "$C_STAMP"
+V98_LOST='FAIL/prov-elements-lost:release-version-stamp (present in the Stage-4 comment, absent from the plan; denominator=3)'
+V98_SAME='PASS/prov-no-loss (comment_elements=2 all present in the plan)'
+V98_NONE='ERROR/prov-comment-no-elements (the Stage-4 comment holds none of the survival elements, so nothing was compared; check that --stage4-comment names the planning comment)'
+# v98 — the delta limb's reading in the last prov_run, verdict and observed text.
+v98() { printf '%s/%s' "$(verdict_of "$PROV_JSON" PROV-DELTA)" "$(observed_of "$PROV_JSON" PROV-DELTA)"; }
+# v98_is <label> <want> <what> — that reading in full. A run that emitted no delta record reads '/'.
+v98_is() { local got; got="$(v98)"; if [ "$got" = "$2" ]; then ok "$1 — $3"; else bad "$1 — PROV-DELTA reads '$got' (want '$2')"; fi; }
+prov_run "$VERIFY" "$P_CONF" "$C_STAMP"
+case "$(v98)" in 'FAIL/prov-elements-lost:'*) ok "V7898-AC1 the card's reproduction — an element in the comment and not in the plan FAILs as lost" ;;
+  *) bad "V7898-AC1 the card's reproduction — PROV-DELTA reads '$(v98)' (want FAIL/prov-elements-lost:…)" ;; esac
+v98_is "V7898-AC3 lost" "$V98_LOST" "the one lost element is named out of three compared, and the two on both surfaces are not"
+[ "$PROV_RC" -eq 3 ] && ok "V7898-AC3 lost — the finding reaches the exit (3)" || bad "V7898-AC3 lost — the run exits $PROV_RC (want 3)"
+prov_run "$VERIFY" "$P_CONF" "$C_LABEL"
+v98_is "V7898-AC3 control" "$V98_SAME" "with both elements on both surfaces the limb PASSes and says two were compared"
+[ "$PROV_RC" -eq 0 ] && ok "V7898-AC3 control — the run exits 0" || bad "V7898-AC3 control — the run exits $PROV_RC (want 0)"
+prov_run "$VERIFY" "$P_CONF" "$C_THIN"
+v98_is "V7898-D2 no elements" "$V98_NONE" "a comment holding none of the survival elements gave the step nothing to compare, and is an ERROR"
 
 # --- P6: the five observed non-conformant source values. NEGATIVE ARM. ---
 # Every one of these was authored into a real release plan. None is a fourth form:
@@ -2015,6 +2048,97 @@ case "$(observed_of "$PROV_JSON" PROV-DELTA)" in
   *domain_practice-label*) bad "M13 SURVIVED — the lost element is still reported with its detector deleted" ;;
   *) ok "M13 delta element detector removed — mutation detected (observed moved to '$(observed_of "$PROV_JSON" PROV-DELTA)')" ;;
 esac
+
+# --- V7898 — the comparison under an awk that refuses a newline in a -v value, and with the step
+#     broken. mutate_proved's own folder went with G9-M, so its mutants are written to this group's. ---
+MUTD2="$PMUTD"
+# prov_strict_awk <dir> — an awk that refuses a newline inside a -v value whatever the host awk
+# does, and, with a non-empty fail-token file beside it, fails any call whose arguments hold that text.
+prov_strict_awk() {
+  mkdir -p "$1"
+  cat > "$1/awk" <<'STRICTAWK'
+#!/bin/bash
+here="$(cd "$(dirname "$0")" && pwd)"
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-v" ]; then case "$a" in *$'\n'*) echo "strict-awk: newline in -v value" >&2; exit 2 ;; esac; fi
+  case "$a" in -v?*) case "$a" in *$'\n'*) echo "strict-awk: newline in -v value" >&2; exit 2 ;; esac ;; esac
+  if [ -s "$here/fail-token" ]; then case "$a" in *"$(cat "$here/fail-token")"*) echo "strict-awk: forced failure" >&2; exit 2 ;; esac; fi
+  prev="$a"
+done
+exec /usr/bin/awk "$@"
+STRICTAWK
+  chmod +x "$1/awk"
+}
+# v98_refused — how many calls the strict awk refused in the last prov_run.
+v98_refused() { grep -c -F 'strict-awk: newline in -v value' "$PROVD/stderr" || true; }
+# v98_failed <status> <bytes> — the reading of a comparison that did not run to its end.
+v98_failed() { printf 'ERROR/prov-delta-comparison-failed (the set-difference step exited %s and wrote %s bytes; the two sets were not compared, so this is not a pass)' "$1" "$2"; }
+V98_AWK="$PMUTD/strict"; prov_strict_awk "$V98_AWK"
+V98_FORCED="$PMUTD/forced"; prov_strict_awk "$V98_FORCED"; printf 'prov-delta-set-difference' > "$V98_FORCED/fail-token"
+V98_EMPTY="$PMUTD/emptytoken"; prov_strict_awk "$V98_EMPTY"; : > "$V98_EMPTY/fail-token"
+# Each sed expression below changes one line of the verifier.
+V98_OLD="s/printf '#plan.*\" \\| awk '\$/printf '%s\\\\n#end\\\\n' \"\$c_elems\" | awk -v have=\"\$p_elems\" 'BEGIN { n = split(have, a, \"\\\\n\"); for (i = 1; i <= n; i++) seen[a[i]] = 1; side = \"#plan#comment\" }/"
+V98_NOCHECK='s/^    if \[ "\$d_rc" -ne 0 \] \|\| .*; then$/    if false; then/'
+V98_SILENT="s/( \"\\\$c_elems\" \\| awk )'\$/\\1'{ next }'; : '/"
+
+mutate_proved v7898-ac2-strict "s|^PATH=\"/usr/bin|PATH=\"$V98_AWK:/usr/bin|"
+prov_run "$MUT_PATH" "$P_CONF" "$C_STAMP"
+v98_is "V7898-AC2 strict awk" "$V98_LOST" "under an awk that refuses a newline in a -v value the lost element is still named"
+[ "$(v98_refused)" = 0 ] && ok "V7898-AC2 strict awk — no call was refused: no value holding a newline rides in a -v assignment" \
+  || bad "V7898-AC2 strict awk — $(v98_refused) call(s) refused (want 0)"
+mutate_proved v7898-ac2-m1-old-step "s|^PATH=\"/usr/bin|PATH=\"$V98_AWK:/usr/bin|" "$V98_OLD" "$V98_NOCHECK"
+prov_run "$MUT_PATH" "$P_CONF" "$C_STAMP"
+v98_is "V7898-AC2 M1 detected" 'PASS/prov-no-loss (comment_elements=3 all present in the plan)' "with the old step restored, its call is refused and the lost element PASSes"
+[ "$(v98_refused)" = 1 ] && ok "V7898-AC2 M1 — the strict awk refused that call, so the count of refusals above can be other than 0" \
+  || bad "V7898-AC2 M1 — $(v98_refused) call(s) refused (want 1)"
+mutate_proved v7898-ac2-m2-old-value "s|^PATH=\"/usr/bin|PATH=\"$V98_AWK:/usr/bin|" "$V98_OLD"
+prov_run "$MUT_PATH" "$P_CONF" "$C_STAMP"
+v98_is "V7898-AC2 M2" "$(v98_failed 2 0)" "with only the old -v value restored, the refused call is an ERROR and not a pass"
+
+mutate_proved v7898-d2-m1-empty-comment 's/^    if \[ "\$c_n" -eq 0 \]; then .*$//'
+prov_run "$MUT_PATH" "$P_CONF" "$C_THIN"
+v98_is "V7898-D2 M1 detected" 'PASS/prov-no-loss (comment_elements=0 all present in the plan)' "with the empty-comment line removed, nothing compared reads as nothing lost"
+
+mutate_proved v7898-ac4-forced "s|^PATH=\"/usr/bin|PATH=\"$V98_FORCED:/usr/bin|"
+prov_run "$MUT_PATH" "$P_CONF" "$C_LABEL"
+v98_is "V7898-AC4 forced failure" "$(v98_failed 2 0)" "a comparison whose awk fails is an ERROR, on a pair that would PASS"
+[ "$PROV_RC" -eq 3 ] && ok "V7898-AC4 forced failure — the ERROR reaches the exit (3)" || bad "V7898-AC4 forced failure — the run exits $PROV_RC (want 3)"
+mutate_proved v7898-ac4-specificity "s|^PATH=\"/usr/bin|PATH=\"$V98_EMPTY:/usr/bin|"
+prov_run "$MUT_PATH" "$P_CONF" "$C_LABEL"
+v98_is "V7898-AC4 specificity" "$V98_SAME" "the same awk with nothing to fail on changes no reading"
+
+mutate_proved v7898-ac4-silent "$V98_SILENT"
+prov_run "$MUT_PATH" "$P_CONF" "$C_STAMP"
+v98_is "V7898-AC4 silent step" "$(v98_failed 0 0)" "a step that exits 0 and writes nothing is an ERROR, on the pair that has a loss"
+prov_run "$MUT_PATH" "$P_CONF" "$C_LABEL"
+v98_is "V7898-AC4 silent step, no loss" "$(v98_failed 0 0)" "and on the pair that has none"
+mutate_proved v7898-ac4-m1-no-completion "$V98_SILENT" 's/ \|\| \[ "\$d_done" != "prov-delta-compared" \]//' 's/ \|\| \[ "\$d_out" = "\$d_done" \]//'
+prov_run "$MUT_PATH" "$P_CONF" "$C_STAMP"
+v98_is "V7898-AC4 M1 detected" 'PASS/prov-no-loss (comment_elements=3 all present in the plan)' "with the completion record not read, the silent step PASSes a lost element"
+
+mutate_proved v7898-ac4-one-side "s/#comment.*\" \\| awk/' \"\$p_elems\" | awk/"
+prov_run "$MUT_PATH" "$P_CONF" "$C_STAMP"
+v98_is "V7898-AC4 one side missing" "$(v98_failed 0 22)" "a stream cut before the comment's set is incomplete, and an ERROR"
+mutate_proved v7898-ac4-m2-any-order "s/#comment.*\" \\| awk/' \"\$p_elems\" | awk/" 's/\(side == "#plan#comment#end"\) \? "prov-delta-compared" : "prov-delta-incomplete"/"prov-delta-compared"/'
+prov_run "$MUT_PATH" "$P_CONF" "$C_STAMP"
+v98_is "V7898-AC4 M2 detected" 'PASS/prov-no-loss (comment_elements=3 all present in the plan)' "with the headers not checked, a stream that lost the comment's set PASSes"
+
+V98_EXITS='s/^(      END \{ printf .*) \}'"'"' \)" \|\| d_rc=\$\?$/\1; exit 1 }'"'"' )" || d_rc=$?/'
+mutate_proved v7898-ac4-late-failure "$V98_EXITS"
+prov_run "$MUT_PATH" "$P_CONF" "$C_LABEL"
+v98_is "V7898-AC4 late failure" "$(v98_failed 1 20)" "a step that writes its whole output and then exits 1 is an ERROR"
+mutate_proved v7898-ac4-m3-status-unread "$V98_EXITS" 's/if \[ "\$d_rc" -ne 0 \] \|\| /if /'
+prov_run "$MUT_PATH" "$P_CONF" "$C_LABEL"
+v98_is "V7898-AC4 M3 detected" "$V98_SAME" "with the exit status not read, that failed step PASSes"
+
+V98_ONELINE='s/(END \{ printf ")\\n%s/\1%s/'
+mutate_proved v7898-ac4-one-line "$V98_ONELINE"
+prov_run "$MUT_PATH" "$P_CONF" "$C_LABEL"
+v98_is "V7898-AC4 no line for the result" "$(v98_failed 0 19)" "output that holds the completion record and no result line is an ERROR"
+mutate_proved v7898-ac4-m4-one-line-accepted "$V98_ONELINE" 's/ \|\| \[ "\$d_out" = "\$d_done" \]//'
+prov_run "$MUT_PATH" "$P_CONF" "$C_LABEL"
+v98_is "V7898-AC4 M4 detected" 'FAIL/prov-elements-lost:prov-delta-compared (present in the Stage-4 comment, absent from the plan; denominator=2)' "with that not checked, the completion record itself is reported as a lost element"
 
 rm -rf "$PMUTD"
 rm -rf "$PROVD"
