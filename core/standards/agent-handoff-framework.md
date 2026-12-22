@@ -278,7 +278,7 @@ The mechanism layer (sibling Stage 5 sub-task) ships the Agent-tool orchestratio
 |---|---|---|---|
 | 1. Reads no organization data | the entry point reads nothing in the operations workspace | the automation registry's `security-scan`, `-sentinel` and `platform-health-` rows | unchanged; no resolver call |
 | 2. Anchored on one project | the registration names one project | a scheduled `health-check timeline --scope '<project>'`; a scheduled `generated-cleanup`, which scans one project's generated surface | one run, no fan-out; the project decides. A skill that reads shared records resolves with `--project <absolute path>` through its own "Which organization this run serves" block; a skill that reads none makes no resolver call |
-| 3. Reads organization data with no anchor | it reads across projects or portfolios | the weekly-status-rollup scheduled run; `ambient-intake-sweep` (C2); `external-sync-path-b` (C3) | **fan out**: one run per active organization, through the dispatcher below |
+| 3. Reads organization data with no anchor | it reads across projects or portfolios | the weekly-status-rollup scheduled run; `ambient-intake-sweep` (C2); `external-sync-path-b` (C3); the `organization-crossing-sweep` routine | **fan out**: one run per active organization, through the dispatcher below |
 
 **The dispatcher** is the run the scheduler starts. It finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and calls it **once, with neither flag**: `resolve-run-organization.py --root <projects root>`. A registration names no organization, so there is nothing to pass. When the resolver runs, the dispatcher reads no record: everything it acts on and reports comes from the answer. The answer decides the action:
 
@@ -304,6 +304,7 @@ The mechanism layer (sibling Stage 5 sub-task) ships the Agent-tool orchestratio
 - It returns a summary of counts and outcomes, never record content.
 - One spoke's stop does not stop its siblings.
 - Where a task places or polls items one at a time (C2's inbox files, C3's tracked projects), the dispatcher resolves each item with `--project <absolute path>`, never `--org` and never both, and hands each spoke its own items in `inputs`. A fire then costs N + 1 + M resolver calls: one at the dispatcher, one per spoke and one per item.
+- A task that places files rather than items, the organization-crossing sweep, places each file once, at the dispatcher, with the per-path resolver `core/deploy/tools/resolve-path-organization.py`; hands each spoke only the files placed at its organization; and hands the files placed at no active organization (neutral, closed or unplaceable) to one further spoke, which serves no organization, makes no resolver call, reads those files only to scan them for protection entries, and returns redacted counts and finding ids.
 
 **Unscoped work is reported, never guessed.** A spoke or task that reaches the resolver with no organization at two or more active organizations gets exit `30`. It stops, produces no output, and says so in its run summary. It never serves the first listed organization, or any other. A run never serves two organizations in one context: if the runtime cannot start a fresh context per organization, the dispatcher stops and reports. It never runs the organizations one after another in one context.
 

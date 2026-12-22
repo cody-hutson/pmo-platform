@@ -541,10 +541,10 @@ def _roots(root, workspace_root, normalize=_normalize) -> tuple:
 
 class _RunContext:
     """What run_context hands back. `owned_paths` is `[(folder, head)]`, _owned_paths' own
-    answer. Everything else is the block's memory: directory listings, and the answer (or the
-    error) of each read that is the same for every path of one run. Each is read when it is
-    first needed, so a malformed Portfolio record still changes no answer that rung L or R1
-    settles."""
+    answer; `root` and `workspace_root` are the two roots as resolved. Everything else is the
+    block's memory: directory listings, and the answer (or the error) of each read that is the
+    same for every path of one run. Each is read when it is first needed, so a malformed
+    Portfolio record still changes no answer that rung L or R1 settles."""
 
     def __init__(self, root, workspace_root):
         self._asked = (os.fspath(root), os.fspath(workspace_root)) if (
@@ -594,6 +594,14 @@ class _RunContext:
         self._open = False
         for memo in (self._listings, self._fixed, self._answers):
             memo.clear()
+
+    @property
+    def root(self) -> Path:
+        return self._root
+
+    @property
+    def workspace_root(self) -> Path:
+        return self._ws
 
     @property
     def owned_paths(self) -> list:
