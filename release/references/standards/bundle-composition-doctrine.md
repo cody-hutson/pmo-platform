@@ -176,7 +176,7 @@ Run it on every proposed bundle, whatever its size, once Step 4 has settled the 
 - **Declare a batch.** One named source ties every member, such as one audit, one analysis or one debt register, and the AFTER states a measurable result. § 8 Shapes 3 and 4 are batches of this kind.
 - **Keep it on the operator's decision,** recorded with a one-line reason. A gating-only slice (Step 5) takes this path, because its members enable work outside the bundle.
 
-**Record** the result as one `Cohesion:` line in the milestone's Scope (§ 7), in one of these forms:
+**Record** the result as one `Cohesion:` line in the milestone's Scope (§ 7), in either of these forms:
 
 - `Cohesion: pass — 3 members, 2 relations, 1 group; #A enables #B and #C`
 - `Cohesion: fail — 5 members, 0 relations, 5 groups; declared batch, source: <audit name>`
