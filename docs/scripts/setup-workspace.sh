@@ -3518,14 +3518,17 @@ EOF
 # Where the resolver names no home (a sandboxed config root with no XDG_STATE_HOME) there is
 # nothing to create, and the sweep runs without accepted findings.
 scaffold_organization_sweep_home() {
-  local lib="${SOURCE_REPO}/core/deploy/lib-instance-path.sh" home
+  local lib="${SOURCE_REPO}/core/deploy/lib-instance-path.sh" home config_root="${PMO_PLATFORM_CONFIG_ROOT:-}"
   if [ ! -f "${lib}" ]; then
     warn "Instance-path resolver not found at ${lib}; skipping the organization-sweep home"
     return 0
   fi
   # shellcheck source=/dev/null
   source "${lib}"
-  if ! home="$(pmo_install_state_path_for "${WORKSPACE_ROOT}" organization-sweep 2>/dev/null)"; then
+  # The resolver learns of a sandboxed config root from the environment alone, so one named by
+  # --config-root is handed to it. Without this a sandboxed run would create the live home.
+  if [ "${CONFIG_ROOT}" != "${HOME}/.config/pmo-platform" ]; then config_root="${CONFIG_ROOT}"; fi
+  if ! home="$(PMO_PLATFORM_CONFIG_ROOT="${config_root}" pmo_install_state_path_for "${WORKSPACE_ROOT}" organization-sweep 2>/dev/null)"; then
     if [ "${DRY_RUN}" -eq 1 ]; then
       info "[dry-run] would skip the organization-sweep home: the resolver names none here"
     fi

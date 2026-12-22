@@ -699,9 +699,12 @@ scaffold_ambient_dirs() {
 # Not part of scaffold_ambient_dirs, which returns early when no instance folder resolves: this
 # home does not depend on one. It needs the path resolver and nothing else.
 scaffold_organization_sweep_home() {
-  local home
+  local home config_root="${PMO_PLATFORM_CONFIG_ROOT:-}"
   info "Phase 2.5g: organization-sweep home (create-once; never regenerated)"
-  if ! home="$(pmo_install_state_path_for "${WORKSPACE_ROOT}" organization-sweep 2>/dev/null)"; then
+  # The resolver learns of a sandboxed config root from the environment alone, so one named by
+  # --config-root is handed to it. Without this a sandboxed run would create the live home.
+  if [ "${CONFIG_ROOT}" != "${HOME}/.config/pmo-platform" ]; then config_root="${CONFIG_ROOT}"; fi
+  if ! home="$(PMO_PLATFORM_CONFIG_ROOT="${config_root}" pmo_install_state_path_for "${WORKSPACE_ROOT}" organization-sweep 2>/dev/null)"; then
     if [ "${DRY_RUN}" -eq 1 ]; then
       info "[dry-run] would skip the organization-sweep home: the resolver names none here"
     fi

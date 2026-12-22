@@ -980,10 +980,10 @@ done
 # instance folder resolved; the call sites are read from the script.
 for script in docs/scripts/setup-workspace.sh update.sh; do
   text="$(awk '/^scaffold_organization_sweep_home\(\) \{/,/^\}/' "${REPO_ROOT}/${script}")"
-  provision() { # provision <state home> <dry-run 0|1> -> OUT, RC
-    run_r env XDG_STATE_HOME="$1" OX_TEXT="${text}" OX_DRY="$2" OX_W="${W}" OX_REPO="${REPO_ROOT}" OX_OPS="${FX}/ox-ops" "${BASH32}" -c '
+  provision() { # provision <state home> <dry-run 0|1> [--config-root value] -> OUT, RC
+    run_r env XDG_STATE_HOME="$1" OX_CFG="${3:-${HOME}/.config/pmo-platform}" OX_TEXT="${text}" OX_DRY="$2" OX_W="${W}" OX_REPO="${REPO_ROOT}" OX_OPS="${FX}/ox-ops" "${BASH32}" -c '
       set -eu; . "$1"; info() { printf "%s\n" "$*"; }; warn() { printf "WARN %s\n" "$*"; }
-      WORKSPACE_ROOT="${OX_W}" SOURCE_REPO="${OX_REPO}" DRY_RUN="${OX_DRY}" INSTANCE_DIR="" ROLLBACK_OPS_FILE="${OX_OPS}"
+      WORKSPACE_ROOT="${OX_W}" CONFIG_ROOT="${OX_CFG}" SOURCE_REPO="${OX_REPO}" DRY_RUN="${OX_DRY}" INSTANCE_DIR="" ROLLBACK_OPS_FILE="${OX_OPS}"
       eval "${OX_TEXT}"; scaffold_organization_sweep_home' _ "${LIB}"
   }
   base="${FX}/ox-${script##*/}"; home="${base}/pmo-platform/organization-sweep"
@@ -1002,6 +1002,15 @@ for script in docs/scripts/setup-workspace.sh update.sh; do
   provision "" 1
   case "${RC}:${OUT}" in 0:*"[dry-run] would skip the organization-sweep home"*) ok=1 ;; *) ok=0 ;; esac
   report "organization-sweep home: ${script} — no home named: the dry run says so" "${ok}" "rc=${RC} out='${OUT}' err='${ERR}'"
+  # A sandbox named by the flag alone, as an install test names it. The control is the same call
+  # with the default config root: it does create the per-user home.
+  live="${base}-user/.local/state/pmo-platform/organization-sweep"
+  PMO_PLATFORM_CONFIG_ROOT="" HOME="${base}-user" provision "" 0 "${base}-config"
+  if [ -e "${live}" ]; then ok=0; else ok=1; fi
+  report "organization-sweep home: ${script} — --config-root alone keeps a sandboxed run out of the per-user home" "${ok}" "rc=${RC} out='${OUT}' err='${ERR}'"
+  PMO_PLATFORM_CONFIG_ROOT="" HOME="${base}-user" provision "" 0
+  if [ -d "${live}" ]; then ok=1; else ok=0; fi
+  report "organization-sweep home: ${script} — control: with the default config root the per-user home is created" "${ok}" "rc=${RC} out='${OUT}' err='${ERR}'"
 done
 flow() { awk -v f="$2" '$0 ~ "^" f, /^}/' "${REPO_ROOT}/$1" | grep -c '^  scaffold_organization_sweep_home$'; }
 pin "organization-sweep home: called once by the fresh install, the re-bootstrap and the update, and not by --surfaces-only" \
