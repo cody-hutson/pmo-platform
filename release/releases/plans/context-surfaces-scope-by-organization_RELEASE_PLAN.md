@@ -26,7 +26,7 @@ reversibility: MODERATE / Confidence HIGH — four cards on one branch, one pull
 | **Bump Class** | The operator's call at Stage 9. Not stated here. The number binds only at the Stage-12 atomic claim |
 | **Date Created** | 2026-12-22 (Tuesday, UTC): this file. The Stage 4 plan it transcribes was posted 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Executing: Stage 7, Dev Testing, iteration 1 |
+| **Status** | Executing: Stage 7, Dev Testing, iteration 2 |
 | **Branch** | `release/context-surfaces-scope-by-organization` |
 | **PR** | #9846, draft: the milestone's one pull request |
 | **Milestone** | `context-surfaces-scope-by-organization` |
@@ -426,6 +426,8 @@ A claimed version tag is retained after a rollback.
 | DEV-21 | 6 | The harness work was pushed before the filter, the reverse of the planned slice order, because the filter's test step was refused | Slot 4 |
 | DEV-22 | 6 | The hub rebuilt the `ppm-agent`, `release-executor`, `comms-writer` and `weekly-status-rollup` packages once, after the last slot. The freshness check named those four before the rebuild and none after it. DEV-7 and DEV-9 are settled | Hub, held step done |
 | DEV-23 | 7 | Dev Testing pass 1 failed #9297 on one Blocker and returned smaller findings on the other cards. Engineering fixed them together, in one commit per card's group of findings, so that the branch's checks run again only once. The iteration's comment on #9719 lists each finding with its red and green runs | Dev Testing, iteration 1 |
+| DEV-24 | 7 | Dev Testing pass 2 failed #9297 on the same Blocker: the one-time split still missed some project names that a plain search finds. It returned one Major on #9299, where an edit during a run could make the run take the wrong line out of `MEMORY.md`, and smaller findings on #9298, #9299 and #9300. Engineering fixed them on one local branch, so that the branch's checks run again only once. The iteration's own comment on #9719 lists each finding with its red and green runs | Dev Testing, iteration 2 |
+| DEV-25 | 7 | Another release claimed v7.03, so `weekly-status-rollup` and `release-executor` now carry v7.04, the next free minor version by the claim tool's dry run and the remote tags. The hub rebuilds both packages when it takes in the iteration's commits | Dev Testing, iteration 2, and the hub for the packages |
 
 ## Release Follow-Ups (held for the filing step)
 
