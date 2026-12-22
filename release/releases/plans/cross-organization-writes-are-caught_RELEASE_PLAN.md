@@ -924,6 +924,13 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-28 | 6, W2 | The sweep's report has five row values the design's grammar did not list: `RESIDUAL special-file`, and NOT-EVALUATED `folder-unreadable`, `file-unreadable`, `list-unreadable` and `control`. Without them a folder, file or list the run could not read, or a failed in-memory control, would have had no row and the run would have read clean | #9291's design, report grammar; arms S-11, S-10 and S-3m |
 | DEV-29 | 6, W2 | A finding on an entry that spans two lines is keyed on every line it spans, with the line break kept, so a wrapped entry and the same words on one line are two findings, and so are two entries that end on different lines. The design was written when an entry could only sit on one line | DEV-27; arms S-WRAP, S-WRAP-ids, S-WRAP-show and S-WRAP-blank |
 | DEV-30 | 6, W2 | The zero-files row cannot catch an organization whose projects nobody keyed. An organization's own record is one of its files, so a readable organization always has at least one. The unkeyed projects show instead on the `CONFIG` row and in the unplaceable count | #9291's fourth criterion; arms S-7 and S-U1 |
+| DEV-31 | 6, W2 | `-012` has a scope function that reads the command line. The design gave it one that always agrees, and with that the arms `[12-grep]` and `[12-commit]` are refused: the operator-act table tests for the tool's name and an option anywhere in the text, so it cannot tell a mention from a run. The function lets a line through only when every command in it is one of a few that only read or write text; whatever it cannot settle counts as a run. The table keeps its shape and every `-011` arm its verdict. One cost: a commit message passed in a here-document that names both the tool and one of the options is refused, and the refusal says which form passes | The brief for W2, on the table's test; the `[12-*]` arms |
+| DEV-32 | 6, W2 | The warn-log escape suite's pins go from 14 to 15 call sites, not 13 to 14, because the change to Check 25 on `main` had already taken the fourteenth | #9291's design; `test_warn_log_json_escape.sh` |
+| DEV-33 | 6, W2 | Check 86 prints what the sweep leaves unread by design as one INFO line, not one per row, and routes the rows of DEV-28 by their shape. Self-test group OX has one arm beyond the design, OX-12: the check reads its own dial at `warn` and stays off the required subset | #9291's design, Check 86 |
+| DEV-34 | 6, W2 | Check 86 starts no inline self-test. The gate-efficacy standard, § Requirement (c), asks each gate for a falsification test "in its declaration", which a reviewer or a Dev-Testing spoke runs; it does not ask for a probe on each run. The sweep's `CONTROL` rows prove the matcher on every run, and its self-test runs in CI | The hub's determination on the inline self-test |
+| DEV-35 | 6, W2 | The folder for accepted findings is created by a function of its own in the installer and in the update, which a fresh install, a re-bootstrap and an update each call. The update's existing folder function stops early when no instance folder resolves. The resolver gives the folder one place on both of its layouts, and refuses it inside a git work tree | The hub's determination on the baseline's home |
+| DEV-36 | 6, W2 | `agent-handoff-framework.md` § 12 changes in five places, not one sentence: the class table's cell, the rule for tasks that place files, the state and consumer lists, and the frontmatter. The first two are what arm S-14 reads | #9291's design; arm S-14 |
+| DEV-37 | 6, W2 | In `docs/organizations.md` the guard's review section becomes one section for the guard and the sweep, "Reviewing what they found". The protection list now has eight readers, so that count and the table of data flows change with it | The brief for W2: reconciled, not appended |
 
 ## Verification Evidence
 
@@ -995,12 +1002,36 @@ Each run is sixty rounds with the cases in a new random order, on synthetic work
 
 The arm-by-arm table, with the planted fault that turned each arm red, is in the W2 output comment on #9695.
 
+| Criterion | Evidence | Author verdict |
+|---|---|---|
+| AC-1 | `grep -c -E 'Check 86\b' core/deploy/deploy.sh` reads 15. The routine's registry row resolves to its standard. Arms S-D1, S-D2, S-12 and S-14 | PASS |
+| AC-2 | The arms the plan names, all green: the sweep suite's, the provisioning arms for both scripts in the instance-path suite, and the 40 `[12-*]` arms in the guard suite. The project-closure arm is S-4-closure and the superseding-record arm is S-4-superseded | PASS |
+| AC-3 | Arms S-3 and S-3m, and group OX's OX-1 through Check 86's own report | PASS |
+| AC-4 | Arms S-2, S-7 and S-8. The review procedure is `docs/organizations.md` § Catching crossings, one procedure for the guard and the sweep. DEV-30 states what the zero-files row cannot show | Written; Stage 8 reads it |
+| AC-5 | Arms S-W1 to S-W5, S-T1, S-T2 and R-CTX | PASS |
+| AC-6 | Arms S-C1, S-N1 to S-N4, S-M1, S-U1, S-U2 and S-U3 | PASS |
+
 | Check | Result |
 |---|---|
-| Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
 | Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 58 of 58. Every arm was seen red under a planted fault |
+| Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, checked under eleven planted faults |
+| `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool |
+| Self-test group OX, `deploy.sh --self-test` | exit 0. Each OX arm was seen red under a planted fault |
+| Check 86's own block, lifted from `deploy.sh` onto a sandbox workspace | A planted crossing warns at the committed setting and fails at `enforce`. `off` skips the check, and a missing tool is a failure |
+| Instance-path suite, `core/deploy/tests/test_lib_instance_path.sh` | 584 of 584 |
 | Fan-out suite, `core/deploy/tools/tests/test_organization_fan_out.py` | 14 arms, 21 of 21 mutants red |
-| Timing fixture: 10,124 files of 28 KB, 124 configuration records, 400 entries, two organizations | 18.0 s and 18.8 s wall, against a limit of 120 s, at load averages of 52 and 47. With both owned folders made git repositories, 18.6 s at 50. `git ls-files` on one of them, 950 files, took about 20 ms |
+| Parity fixture · `block-scope-segregation` suite · escape suite · advisory-emitter contract | 95 of 95 · 145 of 145 · 11 of 11 · 19 of 19 |
+| `check-automation-coverage.sh` | 12 declared, 12 rows |
+| Gate-efficacy declarations · `check-hook-dep-hardening.sh` · self-test coverage `--reconcile` | exit 0 each |
+| Process catalog, page validation and `build --check` | exit 0 each. No page cites the two new control rows |
+| `deploy.sh --check-required-subset` | exit 0 |
+| CIAC-1 | 0, as expected |
+| CIAC-2 counts after W2 | 12 rules, 6 registrations, 1 for Check 86 |
+| Timing fixture: 10,124 files of 28 KB, 124 configuration records, 400 entries, two organizations | 18.0 s and 18.8 s wall, against a limit of 120 s, at load averages of 52 and 47. With both owned folders made git repositories, 18.6 s at 50. `git ls-files` on one of them, 950 files, took about 20 ms. Placing one file takes about 0.5 ms, measured at a load of 114 |
+| The guard on a shell command, before and after `-012`, median of 40 | An ordinary command: 63 ms before, 62 ms after. A command that names the sweep and one of its options: 68 ms before, 87 ms after. Load average 67 |
+
+No full `deploy.sh --check` ran in this wave, because Check 86 would read the live workspace.
 
 ## Deployment Execution Log
 

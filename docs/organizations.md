@@ -263,7 +263,7 @@ At `warn`, each write the guard would have refused is one row in `.claude/hooks/
 6. Take a sample of each guard rule's rows, finding each write by its time, and of the sweep's findings. Judge each one: a true positive, benign, or required by a procedure.
 7. Record one line for each guard rule and one for Check 86, in its row of the flip-decision table (`core/standards/gate-efficacy-standard.md`, § Flip-decision status): `specificity reading YYYY-MM-DD: n sampled of N — TP n / benign n / mandated n`.
 
-Set a dial to `enforce` when the sample shows that its rules catch real crossings and stop no work you need. The guard's dial is described above. Check 86's is a file named `organization-crossings.mode` in your instance folder, and with no file it warns. The decision is yours; nothing sets either one for you. Check 86 does ask for it: from 60 days after it shipped it says the decision is due, and from 90 days it fails until the decision is recorded.
+Set a dial to `enforce` when the sample shows that its rules catch real crossings and stop no work you need. The guard's dial is described above. Check 86's setting is a default in `deploy.sh`, and its row in the flip-decision table says how to change it; a file named `organization-crossings.mode` in your instance folder, holding `warn`, `enforce` or `off`, overrides it on your install. The decision is yours; nothing sets either one for you. Check 86 does ask for it: from 60 days after it shipped it says the decision is due, and from 90 days it fails until the decision is recorded.
 
 ## Changing live data safely
 

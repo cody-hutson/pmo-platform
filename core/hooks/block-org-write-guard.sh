@@ -469,13 +469,13 @@ op_root_is_live() {
   return 1
 }
 
-# op_may_run — agrees unless the text shows that COMMAND runs neither the tool nor a shell that
-# could: every simple command in it starts with one of a few programs that only read or write
-# text. A search for the option, or a commit message about it, is such a line. Whatever this
-# reading does not settle counts as a run: another program, a substitution, a bracket, a
-# here-document, a comment, an open quote. So an unknown wrapper (script, expect, xargs) is
-# refused without being listed. lib/command-position.awk is not read here: by its own rule an
-# exit that allows must not trust its output.
+# op_may_run — the scope of BLOCK-ORG-WRITE-012. It agrees unless the text shows that COMMAND
+# runs neither the tool nor a shell that could: every simple command in it starts with one of a
+# few programs that only read or write text. A search for the option, or a commit message about
+# it, is such a line. Whatever this reading does not settle counts as a run: another program, a
+# substitution, a bracket, a here-document, a comment, an open quote. So an unknown wrapper
+# (script, expect, xargs) is refused without being listed. lib/command-position.awk is not read
+# here: by its own rule an exit that allows must not trust its output.
 op_may_run() {
   OP_CAUSE="reveal"
   # shellcheck disable=SC2016
