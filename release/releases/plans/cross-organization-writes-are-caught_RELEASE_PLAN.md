@@ -919,6 +919,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-23 | 6, W1 | The decision record states its amendment of ADR-245 item 8 in prose and carries `supersedes: none`. The partial-supersession edge needs a matching pointer in ADR-245, which this release does not edit | § File Change Matrix, which lists ADR-245 as read; ADR-252 § Related ADRs |
 | DEV-24 | 6, W1 | The warn-log review sits in a new section of `docs/organizations.md`, § Catching crossings, where that page's own section order reserves the place | #9290's build; #9291's fourth criterion names the same section |
 | DEV-25 | 6, W1 | The "+ 1" surface, `ghsa-g9g6-primitive-fail-closed.test.sh`, needed no edit. The suite passes as it is, 68 of 68 | § File Change Matrix, its CONDITIONAL row |
+| DEV-26 | 6, W1 | Both organization guards start the scan core without Python's `-E` switch, which the filing guard's own call had carried since #9289. On macOS's own Python a call takes 107 ms instead of 329 ms; no other interpreter was measured. The shell library removes the session's `PYTHON*` variables itself. The price: the resolver and the standard library are now read from the user's compiled-file cache, as in the neighboring hooks, so a forged file there would be run | #9290's build, for risk R2. Stage 7 confirms it or restores the switch, a one-word change in `core/hooks/lib/org-scan.sh` |
 
 ## Verification Evidence
 
@@ -936,6 +937,7 @@ Copied from the Commit 0 comment on #9694 (7936624401), read there on 2026-12-21
 | Cross-issue lint | PASS: exit 0, `declared=6 parsed=6 clean=2 declared-deferral=4 flagged=0` |
 | Plan links | PASS: exit 0, no finding |
 | Plan identity | PASS: exit 0, no finding for this file |
+| Close-keyword check | PASS: exit 0, 1 commit examined, 0 findings |
 
 One re-read value had moved: the roster's head for `context-surfaces-scope-by-organization`. The same comment records it.
 
@@ -970,7 +972,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 The full `deploy.sh --check` and `test_refresh_hooks.sh` run on this section's own commit, so their results are in the W1 output comment.
 
-**Risk R2, hook latency.** The threshold of 1.25 times the resolver is not met. In one run on a loaded host, medians of eleven, the guard took 218 ms and the resolver alone 95 ms: 2.3 times. The guard took 103 ms on a workspace with no organization, where it starts no Python, so a guard that also runs the scan core cannot come under about twice the resolver. W1 removed the one large cost it found, an interpreter switch that turned off compiled files. Stage 7 measures again and judges the threshold.
+**Risk R2, hook latency.** The threshold of 1.25 times the resolver is not met. In one run on a loaded host, medians of eleven, the guard took 218 ms and the resolver alone 95 ms: 2.3 times. The guard took 103 ms on a workspace with no organization, where it starts no Python, so a guard that also runs the scan core cannot come under about twice the resolver. W1 removed the one large cost it found, at a price in hardening that DEV-26 states. Stage 7 measures again and judges the threshold.
 
 ## Deployment Execution Log
 

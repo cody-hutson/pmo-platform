@@ -60,8 +60,11 @@ org_candidates() {
 #
 # No PYTHON* variable of the session reaches the module: each is unset for this one call, so a
 # PYTHONPATH cannot put another module in its way. The interpreter's own switch for that, -E, is
-# not used: with it the system Python keeps no compiled files, and one call takes three times
-# as long.
+# not used: with it the system Python on macOS also ignores its compiled files, and one call
+# takes three times as long. The price: the standard library and the resolver are read from the
+# user's compiled-file cache, as in the other hooks that start Python, so a forged file there
+# would be run. Forging one takes a shell write, which the write guard does not see anyway
+# (its residual 1). To choose the other side of the trade, add -E before -s.
 OS_VERDICT=""; OS_RULE=""; OS_REASON=""; OS_CAUSE=""; OS_DIGEST=""
 org_scan_invoke() {
   local _os_text="$1" _os_out="" _os_rc=""
