@@ -19,7 +19,7 @@ STATE. Read from the records and the file at every run, never from the caller:
            home and the file does not exist yet.
 Zero or one organization with SESSION_STATE.md still the index is no state to work in: an
 Organization record is missing or cannot be read, or the workspace went back to one
-organization. Every mode then exits 2, writes nothing, and says what to do in either case.
+organization. Every mode then exits 2, writes nothing, and says what to do in each case.
 
 MODES.
   (none)        print the index text. Nothing at `inert`.
@@ -498,8 +498,9 @@ INDEX_LEFT = (f"{STATE_NAME} is still the index of several organizations' handof
               "cannot be read: put it right, then run this again. Or the workspace went back to "
               "one organization, by a rollback or because one record supersedes the other: copy "
               f"that organization's handoff over {STATE_NAME}, whose table says where the handoff "
-              'is. The steps are in docs/organizations.md, "Going back to one organization after '
-              'the split"')
+              f"is, or, if that organization has none yet, move {STATE_NAME} out of the projects "
+              'folder. The steps are in docs/organizations.md, "Going back to one organization '
+              'after the split"')
 
 
 def note(message: str) -> None:
