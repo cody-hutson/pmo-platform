@@ -26,7 +26,7 @@ reversibility: MODERATE / Confidence HIGH — four cards on one branch, one pull
 | **Bump Class** | The operator's call at Stage 9. Not stated here. The number binds only at the Stage-12 atomic claim |
 | **Date Created** | 2026-12-22 (Tuesday, UTC): this file. The Stage 4 plan it transcribes was posted 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Executing: Stage 6, slot 1 of 4 |
+| **Status** | Executing: Stage 6, slot 2 of 4 |
 | **Branch** | `release/context-surfaces-scope-by-organization` |
 | **PR** | Not opened yet. The hub opens the milestone's one pull request after the last Stage 6 slot |
 | **Milestone** | `context-surfaces-scope-by-organization` |
@@ -399,6 +399,8 @@ A claimed version tag is retained after a rollback.
 | DEV-6 | 6 | The matrix and the criteria rows are transcribed from the four card bodies as they read at the scope lock, not from the Stage 4 matrix, whose globs and conditional rows Stage 5 settled | Slot 1, minor adjustment |
 | DEV-7 | 6 | The `ppm-agent`, `release-executor` and `comms-writer` packages are not rebuilt in slot 1. The builder's packager imports PyYAML, and the session was launched with Python's user site switched off, which is where this machine holds it. The hub rebuilds them before the pull request opens; until then the package-freshness gate reads them stale | Slot 1, held step |
 | DEV-8 | 6 | The corpus test's `operations_session_steps` arm fails on the branch until the hub applies the approved `OPERATIONS.md` diff. It passes on a copy of the tree with the diff applied | Slot 1, by design of the Tier-0 path |
+| DEV-9 | 6 | The `weekly-status-rollup` package is not rebuilt in slot 2, for the reason in DEV-7. The hub rebuilds it with the others after the last slot | Slot 2, held step |
+| DEV-10 | 6 | Two more corpus arms, `corrections_scopes_population` and `operations_corrections_protocol`, fail on the branch until the hub applies slot 2's `OPERATIONS.md` diff. Every arm passes on a copy of the tree with both slots' diffs applied | Slot 2, by design of the Tier-0 path |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -443,6 +445,30 @@ Every arm below was seen failing before it was seen passing, except the install-
 - **Generated outputs:** process catalog current, 487 of 487 citations resolve; self-test coverage reconciles clean; changed documents carry no broken link.
 - **Plan verification:** 31 records: 8 PASS, 1 FAIL, 22 SKIP, 0 ERROR. The FAIL is `test_corrections_precedence.py`, a slot-2 file.
 - **CI only:** `test_gate_efficacy_declarations.py`, the install suites, the hook harness, the canonical-structure check and the package-freshness gate. The gate-efficacy census was checked by reading: both new suites have an executor, and neither new step captures an exit status.
+
+### Slot 2: #9298
+
+Every arm below was seen failing before it was seen passing, except the install-suite arm, which runs on CI only. "Base" is the tree at `c46a147de`, where slot 1 ended.
+
+| Behaviour | Arm | Red | Green |
+|---|---|---|---|
+| Every tracked text that lists corrections scopes names the organization scope or carries a written reason | `corrections_scopes_population` | on the base, names each two-scope text in eight files | with the staged diff applied to a copy; on the branch it names only the two `OPERATIONS.md` blocks |
+| The contract, the charter and the inventory state one order, and when an organization's file is in use | `corrections_scope_contract` | fails on the base | pass |
+| The graduation protocol covers three scopes | `operations_corrections_protocol` | fails on the branch | passes with the staged diff applied to a copy |
+| One claim redirected differently at all three scopes resolves project, then organization, then platform-wide | `conflict` in `test_corrections_precedence.py` | fails on the base; each of five planted charters is read wrong | pass |
+| With zero or one organization, before the split, or without a home, no organization corrections are read | `not_in_use` | fails on the base; a charter without the in-use clause opens a file the live one does not | pass |
+| A new correction goes to the narrowest scope it holds for | `routing` | fails on the base | pass |
+| The operations anchor gives the same order | `anchor` | fails on the base | pass |
+| The weekly roll-up never groups across organizations, and proposes a recurrence to the served organization's file | `recurrence_stays_in_its_organization` | fails on the base; each of six planted texts is caught | pass |
+| An installed workspace carries the precedence | `[ac4-deployed-line]` in `test_install_end_to_end.sh` | the check it calls: exit 1 on a scaffold with the base text | the same check: exit 0 with the branch text. The arm itself is unproven until CI runs it |
+
+- **Corpus test:** 11 of 14 arms pass on the branch; 14 of 14 pass on a copy with both slots' `OPERATIONS.md` diffs applied.
+- **Tier-A artifact:** the corrections data flow is in section 4 of `core/disciplines/memory-architecture.md`. It points at the inventory's section 11 for the answers instead of listing them a second time.
+- **Runbook:** the one-time move and its undo were walked on a synthetic split workspace. After the move only the served organization's sessions follow the entry; after the undo the platform-wide file is byte-identical.
+- **Skill edit:** `weekly-status-rollup` through `pmo-skill-editor` Mode A, version v7.03.
+- **Generated outputs:** process catalog current, 487 of 487 citations resolve; self-test coverage reconciles clean; changed documents carry no broken link.
+- **Plan verification:** 31 records: 9 PASS, 0 FAIL, 22 SKIP, 0 ERROR.
+- **CI only:** the install suites, `test_gate_efficacy_declarations.py`, `test_compose.py`, the hook harness, the canonical-structure check and the package-freshness gate.
 
 ## Deployment Execution Log
 
