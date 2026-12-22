@@ -914,10 +914,63 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-18 | 6, Commit 0 | CIAC-2 keeps one graded command, and its other two counts move to the release-wide table, because the form takes one command per criterion | Form rule; no count changed |
 | DEV-19 | 6, Commit 0 | A second in-flight sibling, `needle-pass-refuses-an-empty-needle-file`, joins the roster and the contention map | Read from the remote's branches, 2026-12-22 |
 | DEV-20 | 6, Commit 0 | Risk R16 is added: no design observed the app raising the hook for the terminal panel | #9290's design addendum, comment 7821841340 on #9691 |
+| DEV-21 | 6, W1 | The scan core's interface differs from the Stage 5 sketch: its command line takes the caller's record count, `scan_set` takes the projects root by keyword, and a verdict no rule used was dropped | #9290's build, the W1 output on #9694. #9291 imports this interface |
+| DEV-22 | 6, W1 | At one organization the guard also starts the scan core when the destination file already names an owner key. Without it, an edit that clears the key would pass | #9290's build; arms 3c-clear and 3c-one-org in the guard suite |
+| DEV-23 | 6, W1 | The decision record states its amendment of ADR-245 item 8 in prose and carries `supersedes: none`. The partial-supersession edge needs a matching pointer in ADR-245, which this release does not edit | § File Change Matrix, which lists ADR-245 as read; ADR-252 § Related ADRs |
+| DEV-24 | 6, W1 | The warn-log review sits in a new section of `docs/organizations.md`, § Catching crossings, where that page's own section order reserves the place | #9290's build; #9291's fourth criterion names the same section |
+| DEV-25 | 6, W1 | The "+ 1" surface, `ghsa-g9g6-primitive-fail-closed.test.sh`, needed no edit. The suite passes as it is, 68 of 68 | § File Change Matrix, its CONDITIONAL row |
 
 ## Verification Evidence
 
 (Populated from Commit 0 on. Each wave records its verdicts here.)
+
+### Commit 0
+
+Copied from the Commit 0 comment on #9694 (7936624401), read there on 2026-12-21.
+
+| Step | Verdict |
+|---|---|
+| Next free version, both classes | PASS: `v8.00` and `v7.03`, exit 0 each, and both agree with the remote tag list |
+| Stamp token | PASS: exit 0, plan-only manifest |
+| Decision-record number | PASS: next free is 252 |
+| Cross-issue lint | PASS: exit 0, `declared=6 parsed=6 clean=2 declared-deferral=4 flagged=0` |
+| Plan links | PASS: exit 0, no finding |
+| Plan identity | PASS: exit 0, no finding for this file |
+
+One re-read value had moved: the roster's head for `context-surfaces-scope-by-organization`. The same comment records it.
+
+### W1: #9290, the write guard
+
+The arm-by-arm table, with the planted fault that turned each arm red, is in the W1 output comment on #9694.
+
+| Criterion | Evidence | Author verdict |
+|---|---|---|
+| AC-1 | `grep -c -F 'MultiEdit' core/settings.json.template` reads 1. Arms 1-matchers, 1-only and 1-class | PASS |
+| AC-2 | The eleven arms the plan names, all in the guard suite and green | PASS |
+| AC-3 | The arms the plan names, all in the guard suite and green. The Portfolio create arm is 3a-create-portfolio | PASS |
+| AC-4 | Parity fixture: arms S-1 to S-7 green, with P-1 to P-4 and P-D | PASS |
+| AC-5 | Twelve residuals in the guard's header and in its registry shard, each with a monitor. The review and its three-part cadence are in `docs/organizations.md` § Catching crossings | Written; Stage 8 reads it |
+| AC-6 | The nineteen arms the plan names, all in the guard suite and green | PASS |
+| AC-7 | The arms the plan names, all in the guard suite and green | PASS |
+| AC-8 | The seven arms the plan names, all in the guard suite and green | PASS |
+
+| Check | Result |
+|---|---|
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 195 of 195. Every arm was seen red under a planted fault |
+| Parity fixture | 91 of 91 |
+| `block-scope-segregation` suite | 122 of 122 |
+| `ghsa-xxjm-long-input-matchers`, from the CI layout | 41 of 41, both organization results included |
+| `ghsa-g9g6-primitive-fail-closed` · `path-leak-hyphen-spelling` · `hook-fail-closed` · `scope-guard` | 68 of 68 · 14 of 14 · 79 of 79 · 23 of 23 |
+| `check-hook-dep-hardening.sh` | exit 0 |
+| Self-test coverage, `--reconcile` | CLEAN, exit 0 |
+| Process catalog, page validation and `build --check` | exit 0 each |
+| `deploy.sh --check-required-subset` | exit 0 |
+| CIAC-1 | 0, as expected |
+| CIAC-2 counts after W1 | 11 rules, 6 registrations, 0 for Check 86. W2 brings the twelfth rule and the check |
+
+The full `deploy.sh --check` and `test_refresh_hooks.sh` run on this section's own commit, so their results are in the W1 output comment.
+
+**Risk R2, hook latency.** The threshold of 1.25 times the resolver is not met. In one run on a loaded host, medians of eleven, the guard took 218 ms and the resolver alone 95 ms: 2.3 times. The guard took 103 ms on a workspace with no organization, where it starts no Python, so a guard that also runs the scan core cannot come under about twice the resolver. W1 removed the one large cost it found, an interpreter switch that turned off compiled files. Stage 7 measures again and judges the threshold.
 
 ## Deployment Execution Log
 
