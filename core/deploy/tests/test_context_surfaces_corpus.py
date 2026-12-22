@@ -77,6 +77,8 @@ INVENTORY = "core/specs/operational-artifact-inventory.md"
 MEMORY = "core/disciplines/memory-architecture.md"
 CHARTER = "core/CLAUDE.md.template"
 OPERATIONS = "core/governance/OPERATIONS.md"
+REGISTER = "core/standards/instance-data-placement-standard.md"
+GUIDE = "docs/organizations.md"
 RUN_RESOLVER = "core/deploy/tools/resolve-run-organization.py"
 SERVED = "core/deploy/tools/build-handoff-index.py --served"
 OPS_ONLY = "operations-rooted sessions only"
@@ -362,18 +364,18 @@ def handoff_index_never_hand_edited(tree: Tree) -> list:
 @arm
 def organization_home_rule(tree: Tree) -> list:
     lead, older = "**The organization home.**", "else in the newest predecessor record that has one"
-    register, guide = "core/standards/instance-data-placement-standard.md", "docs/organizations.md"
     pointer = "`{}core/disciplines/memory-architecture.md` § 2 defines"
     # Whatever else says where a home is: it leaves the rule to § 2, or carries the older record.
     wanted = {
         (MEMORY, lead): ("`owned_paths`", "under `projects/`", "`_config/HANDOFF.md`",
                          "`_config/CORRECTIONS.md`", "`organization-facts/", "`organization_home()`",
-                         "zero or one organization", OPS_ONLY, older),
+                         "zero or one organization", OPS_ONLY, older,
+                         "An organization with no such entry has no home"),
         (CHARTER, "| Organization-scoped |"): (pointer.format("pmo-platform/"),),
-        (register, "| S-50 |"): (pointer.format(""),),
-        (guide, "**Each organization keeps its own session handoff.**"): (
+        (REGISTER, "| S-50 |"): (pointer.format(""),),
+        (GUIDE, "**Each organization keeps its own session handoff.**"): (
             "when that record lists none, the newest record it superseded that does",),
-        (guide, "6. Give each organization you already had a home"): (
+        (GUIDE, "6. Give each organization you already had a home"): (
             "It names each active organization that has no home", "Add a folder for those and for no other"),
     }
 
@@ -393,11 +395,13 @@ def organization_home_rule(tree: Tree) -> list:
         "no paragraph": swap(MEMORY, rule, ""),
         "no word on zero or one": swap(
             MEMORY, rule, rule.replace("zero or one organization", "any number")),
+        "no home becomes some home": swap(
+            MEMORY, "An organization with no such entry has no home", "Every organization has a home"),
         "a superseded record's folder is dropped": swap(MEMORY, f", {older}", ""),
         "the charter restates half of it": swap(CHARTER, " § 2 defines", " § 2 mentions"),
-        "the register restates half of it": swap(register, " § 2 defines", " § 2 mentions"),
-        "the guide restates half of it": swap(guide, ", the newest record it superseded that does", ""),
-        "every organization gets a folder": swap(guide, "those and for no other", "each one"),
+        "the register restates half of it": swap(REGISTER, " § 2 defines", " § 2 mentions"),
+        "the guide restates half of it": swap(GUIDE, ", the newest record it superseded that does", ""),
+        "every organization gets a folder": swap(GUIDE, "those and for no other", "each one"),
     })
     return problems
 
@@ -513,18 +517,21 @@ def gap_detection_reads_the_served_handoff(tree: Tree) -> list:
 
 # Which corrections scopes a text names. The organization words are tied to corrections: a text
 # that names only an organization's handoff does not name its corrections.
+OWN_CORRECTIONS = r"(?:'s)? (?:own )?(?:corrections?\b|redirects?\b|`CORRECTIONS\.md`)"
 SCOPES = {
-    "platform-wide": r"projects/_config/CORRECTIONS\.md|platform-wide|program (?:file|tier)",
+    "platform-wide": r"projects/_config/CORRECTIONS\.md|(?:platform|workspace)-(?:wide|level)"
+                     r"|(?:platform|workspace)" + OWN_CORRECTIONS + r"|program (?:file|tier)",
     "organization": r"organization-scoped\b|organization(?:'s)? (?:own )?"
                     r"(?:corrections\b|redirects?\b|scope\b|file\b|`CORRECTIONS\.md`)",
-    "project": r"[\[<]Project[\]>]/CORRECTIONS\.md|project(?:-scoped| file| scope| tier)",
+    "project": r"[\[<]Project[\]>]/CORRECTIONS\.md|project(?:-scoped|-level| file| scope| tier)"
+               r"|project" + OWN_CORRECTIONS,
 }
 CONTEXT_FILE = r"\b(?:SESSION_STATE|SWAP_HANDOFF|CLAUDE|OPERATIONS|RELEASE_PROTOCOL|PROJECT)\.md"
 # Places that must name the organization scope whether or not the search below finds them.
 PINNED = {
     CHARTER: ("- **Operations-branch context set.**",),
     "core/disciplines/knowledge-architecture.md": ("| **K5** |",),
-    "core/standards/instance-data-placement-standard.md": ("| S-18 |",),
+    REGISTER: ("| S-18 |",),
     "operations/CLAUDE.md.template": ("4. `_config/CORRECTIONS.md`",),
     "operations/templates/operations-tiers/_config/README.md": ("**What does not:**",),
 }
@@ -565,6 +572,11 @@ def names_scope(block: str, scope: str) -> bool:
 def corrections_scopes_population(tree: Tree) -> list:
     listed = subprocess.run(["git", "ls-files", "-z"], cwd=str(tree.root), check=True,
                             capture_output=True, text=True, timeout=60).stdout.split("\0")
+
+    def about(text: str) -> bool:
+        """It speaks of corrections, whether or not it names a file."""
+        return bool(re.search(r"\bcorrections?\b", text, re.I))
+
     live = {}
     for rel in listed:
         # Outside: tests, which hold planted text, and the records of closed releases.
@@ -574,11 +586,15 @@ def corrections_scopes_population(tree: Tree) -> list:
             text = tree.text(rel)
         except UnicodeDecodeError:      # a package or an image
             continue
-        if "CORRECTIONS" in text:
+        if about(text):
             live[rel] = text
+    leads = [(MEMORY, "| **`projects/_config/CORRECTIONS.md`**"), (CHARTER, "| 1.7 (Corrections)"),
+             (CHARTER, "| Program-scoped (ops config)"), (CHARTER, "**Corrections management:**"),
+             (CHARTER, "**Session start:**"), (INVENTORY, "**CORRECTIONS three-scope note.**")]
+    leads += [(rel, lead) for rel in PINNED for lead in PINNED[rel]]
 
     def lists_two(block: str) -> bool:
-        return "CORRECTIONS" in block and sum(names_scope(block, s) for s in SCOPES) > 1
+        return about(block) and sum(names_scope(block, s) for s in SCOPES) > 1
 
     def read_order(block: str) -> bool:
         steps = block.split("→")
@@ -601,6 +617,8 @@ def corrections_scopes_population(tree: Tree) -> list:
                 if not any(b.startswith(lead) and names_scope(b, "organization")
                            for b in blocks(texts.get(rel, "")))]
         out += [f"near-miss not found: {k}" for k in NEAR_MISSES if k not in seen]
+        out += [f"{rel}: a listed file no longer speaks of corrections" for rel in dict.fromkeys(
+            rel for rel, _lead in leads) if rel not in texts]
         return out + [f"no {what} found" for n, what in ((lists, "list of scopes"),
                                                          (orders, "read order")) if not n]
 
@@ -622,16 +640,22 @@ def corrections_scopes_population(tree: Tree) -> list:
         "only the handoff is the organization's": ({**live, new: (
             "Read the served organization's handoff, `projects/_config/CORRECTIONS.md` and "
             "`[Project]/CORRECTIONS.md`.")}, new),
+        "each project's own file": ({**live, new: "Read `projects/_config/CORRECTIONS.md`, then each "
+                                                  "project's `CORRECTIONS.md`."}, new),
+        "a workspace-level file": ({**live, new: "The workspace-level `CORRECTIONS.md` comes first, "
+                                                 "then `[Project]/CORRECTIONS.md`."}, new),
+        "no file named": ({**live, new: "A correction is platform-wide or project-scoped."}, new),
+        "a listed file falls silent": ({rel: text for rel, text in live.items() if rel != REGISTER},
+                                       "a listed file no longer speaks of corrections"),
         "a near-miss gone": ({**live, BUDGET: ""}, "near-miss not found"),
         "no population of lists": ({}, "no list of scopes"),
         "no population of orders": ({}, "no read order"),
     }
-    leads = [(MEMORY, "| **`projects/_config/CORRECTIONS.md`**"), (CHARTER, "| 1.7 (Corrections)"),
-             (CHARTER, "| Program-scoped (ops config)"), (CHARTER, "**Corrections management:**"),
-             (CHARTER, "**Session start:**"), (INVENTORY, "**CORRECTIONS three-scope note.**")]
-    for rel, lead in leads + [(rel, lead) for rel in PINNED for lead in PINNED[rel]]:
-        plants[f"{rel} {lead!r} drops it"] = without(rel, lead)
     problems = check(live)
+    if any(rel not in live for rel, _lead in leads):    # nothing to plant in; the check names it
+        return problems
+    for rel, lead in leads:
+        plants[f"{rel} {lead!r} drops it"] = without(rel, lead)
     planted_adds(problems, check, live, plants)
     return problems
 
@@ -666,13 +690,30 @@ def corrections_scope_contract(tree: Tree) -> list:
                                                            "one organization"),
         (INVENTORY, "Every file grows `append-correction`"): (
             "The operator reviews an organization file", unread, "the narrower file"),
+        (MEMORY, "The corrections read follows"): ("follows the answer that found the handoff",),
+        (GUIDE, "**Corrections have three scopes.**"): (
+            "A project's corrections win over its organization's, and an organization's over the "
+            "platform-wide ones",),
+        (GUIDE, "9. Move each organization's own corrections"): (
+            "Do this only after the split", "create the organization's `_config/` folder and "
+            "`CORRECTIONS.md` first if they do not exist"),
     }
+    # The organization row of the corrections data flow, by cell: who reads the file, and how an
+    # entry leaves it.
+    flow = {3: "operations-rooted sessions that serve that organization", 4: unread}
+    leaves = "the operator's own review of the file"
 
     def check(texts: dict) -> list:
-        return [f"{rel} {lead!r} does not say {words!r}" for (rel, lead), said in wanted.items()
-                for words in said if words not in block_of(texts[rel], lead)]
+        out = [f"{rel} {lead!r} does not say {words!r}" for (rel, lead), said in wanted.items()
+               for words in said if words not in block_of(texts[rel], lead)]
+        row = cells(line_of(texts[MEMORY], "| organization |"))
+        if len(row) != 5:
+            return out + ["the corrections data flow has no five-cell organization row"]
+        out += [f"the organization row's cell {n + 1} does not say {w!r}"
+                for n, w in flow.items() if w not in row[n]]
+        return out + ([] if row[4].startswith(leaves) else [f"its last cell does not open with {leaves!r}"])
 
-    live = {rel: tree.text(rel) for rel in (MEMORY, CHARTER, INVENTORY)}
+    live = {rel: tree.text(rel) for rel in (MEMORY, CHARTER, INVENTORY, GUIDE)}
     problems = check(live)
 
     def swap(rel: str, old: str, new: str) -> dict:
@@ -690,6 +731,22 @@ def corrections_scope_contract(tree: Tree) -> list:
         "unsure goes to every session": swap(
             CHARTER, "When unsure → the narrower file", "When unsure → the platform-wide file"),
         "the scheduled review reads it": swap(CHARTER, unread, "the scheduled review reads it"),
+        "the corrections read has its own rule": swap(
+            MEMORY, "The corrections read follows the answer that found the handoff",
+            "The corrections read follows its own order"),
+        "every session reads the organization's file": swap(
+            MEMORY, "| operations-rooted sessions that serve that organization; the recurrence",
+            "| every session; the recurrence"),
+        "the scheduled review empties it": swap(
+            MEMORY, "| the operator's own review of the file, in an operations-rooted session that "
+            "serves the organization, on the scheduled review's cadence; the scheduled review does "
+            "not read it |", "| the scheduled review |"),
+        "the guide turns the order round": swap(
+            GUIDE, "A project's corrections win over its organization's, and an organization's over "
+            "the platform-wide ones", "The platform-wide ones win over an organization's"),
+        "the guide moves them before the split": swap(
+            GUIDE, "Do this only after the split", "Do this at any time"),
+        "the guide forgets the file may not exist": swap(GUIDE, " first if they do not exist", ""),
     })
     return problems
 
