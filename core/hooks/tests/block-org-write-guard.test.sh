@@ -549,7 +549,9 @@ PY
 
 echo "===== What the hook says ====="
 LEAKS=""
-for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" "Neutral Only" nickname "Held By Both" port-a port-b proj- "$SB" "--set-key org" "--plan"; do
+for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" "Neutral Only" nickname "Held By Both" \
+              "OrgA  Only" "OrgB  Only" "Entry and more" "Entry Holdings" $'nic\xe2\x84\xaaname' $'\xce\x9f\xce\x94\xce\x9f\xce\xa3' $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82' \
+              port-a port-b proj- "$SB" "--set-key org" "--plan"; do
   if grep -qF -e "$secret" "$ALL_OUTPUT"; then LEAKS="${LEAKS} [${secret}]"; fi
 done
 if [ -s "$ALL_OUTPUT" ] && [ -z "$LEAKS" ]; then ok "[int1-silent] no message or row names an organization, an entry, a path or a command"

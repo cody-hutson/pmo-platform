@@ -273,7 +273,8 @@ _LINE_LEAD = re.compile(r"[\s>]*")                    # indentation and block-qu
 
 class Hit(namedtuple("Hit", "index confidence value")):
     """One match. It reads and compares as (index, confidence, value), `index` being the line it
-    starts on. `last` is the line it ends on: `index` again, unless the entry is wrapped."""
+    starts on. `last` is the line it ends on: `index` again, unless the entry is wrapped. It is an
+    attribute, not a fourth field: equality, hashing and JSON leave it out."""
 
     def __new__(cls, index, confidence, value, last=None):
         hit = super().__new__(cls, index, confidence, value)
