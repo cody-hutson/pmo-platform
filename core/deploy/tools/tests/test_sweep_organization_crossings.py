@@ -1268,7 +1268,7 @@ for _name in DAMAGED:
 @arm("S-16-inert")
 def still_inert(box):
     """Nothing to compare stays inert: one organization, one that was renamed and so has two
-    records, one whose only record is damaged, and none, with an empty file beside it."""
+    records, one whose only record is damaged, and none, with two empty files where records go."""
     record = box.root / "_config/org-b.md"
     record.unlink()
     expect(box.sweep().says(5, "one:").named("SCOPE", state="INERT", organizations=1), "one")
@@ -1279,6 +1279,7 @@ def still_inert(box):
     only.write_text("\n" + only.read_text())
     expect(box.sweep().says(5, "only one, damaged:").named("SCOPE", organizations=0), "damaged")
     only.write_text("")
+    box.write("projects/_config/empty.md", "")
     expect(box.sweep().says(5, "none:").named("SCOPE", state="INERT", organizations=0), "none")
 
 
@@ -1630,12 +1631,14 @@ def deadline(box):
     """An expired budget counts everything it did not reach, exits 4, and the counts still add
     up: before the walk, while files are placed, and in a spoke. An accepted finding whose line
     is gone is stale when everything was read, and not when a file was left unread."""
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/brief.md",)))
+    box.write("work/brief.md", "x\n")
     box.accept(planted(box))
     box.write("projects/proj-a/notes/old.md", "nothing to see\n")
     r = box.sweep().says(0)
     expect(r.denom("baseline-stale") == 1, f"control, read in full: {r.rows('DENOM')}")
     r = box.sweep("--budget-seconds", 0)
-    unread(r, "deadline", 1, "the one root, not entered:")
+    unread(r, "deadline", 2, "the projects root and the owned file:")
     expect(r.denom("walked") == 0 and r.denom("baseline-stale") == 0, f"{r.rows('DENOM')}")
     with module(box) as mod:
         clock, place = hand_clock(), mod._place
