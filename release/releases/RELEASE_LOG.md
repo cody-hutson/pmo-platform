@@ -291,7 +291,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.00 | epics-compose-by-a-codified-method | #6389 | #9624 | `94bce221b2bcdd33519002f626a863aee9502ea1` | `v7.00` | VERIFIED | 2026-12-12 |
 | v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | VERIFIED | 2026-12-13 |
 | v7.02 | macos-ci-tests-each-tree-once | #9129, #9139, #9130, #9116, #8838, #9135, #9119, #9688 | #9679 | `3dadfdb44590517d395ee0273aa3777bd686ce1f` | `v7.02` | VERIFIED | 2026-12-18 |
-| v7.02.1 | needle-pass-refuses-an-empty-needle-file | #8467 | #9809 | `b788761b68fd7fe38dec6ca49a0219954b58ed98` | `v7.02.1` | DEPLOYED | 2026-12-22 |
+| v7.02.1 | needle-pass-refuses-an-empty-needle-file | #8467 | #9809 | `b788761b68fd7fe38dec6ca49a0219954b58ed98` | `v7.02.1` | VERIFIED | 2026-12-22 |
 
 #### Deployment Log v7.02.1
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Nothing is owed by this merge.** Paths are repository-relative.
@@ -352,7 +352,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 The day of the week is computed from the date.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v7.02.1, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written))
+**Velocity:** planned 2 pts / delivered 2 pts (1.00); files-changed 22; allocation 0/2/0 pts (feature/debt/protocol-slack); class hotfix; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy are complete and read back.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 8/8 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.02.1
+
+**Synthesized at:** 2026-12-22T09:50:31Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.02.1`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-22T08:44:02Z`
+
+**Surprise:** the build missed a suite that pins the count of escape call sites, found by dev testing, confirmed by CI
+**Would-change:** read each gate-register claim against the code, as QA found one stronger than the code
+**Watch-for:** a PR marked ready before its last push starts runs that push cancels
 
 #### Deployment Log v7.02
 **Files deployed:** **The merge, the version claim with its plan stamp and the release-stamped deploy are complete and read back. One composition-surface step is owed after this record, and it is operator-side (item 3). The version-binding row and the GitHub Release are held for the hub.** Paths are repository-relative.
