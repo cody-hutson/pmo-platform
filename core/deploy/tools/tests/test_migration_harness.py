@@ -33,9 +33,25 @@ that shows the arm can pass:
     kept (qa02_rollback_rechecks_under_lock);
   * a run applied redacted, as the add-organization migration applies it, prints
     redacted in --verify and --rollback too: its record by its label, never its
-    path, an organization id or a value (dr4b_run_id_modes_redacted).
+    path, an organization id or a value (dr4b_run_id_modes_redacted);
+  * the memory store is a root class of its own: each of its limb's tests refuses with
+    its own text, and neither root class admits the other's root (mn_root_class);
+  * a preview lists every note, moves none that is not named, and writes nothing
+    (mn_preview_lists_every_note);
+  * no move is offered with one organization or none (mn_one_organization), nor until
+    every active organization has a home, the ones without named
+    (mn_every_active_organization_has_a_home);
+  * a move that cannot stand is a stop with no write: a closed or unknown organization,
+    the index, a name that is no note, a destination that exists, a home that is not
+    the organization's own, an index line two notes share (mn_refusals);
+  * the plan API is still version 1 and its operator-tree calls answer as before
+    (mn_api_v1_unchanged).
 
-The CLI keys and clears owner keys only. Creates and initiative-sponsor acts reach
+The mn_ arms run each of their cases on the harness, then plant one break at a time in a
+copy of the tools folder and run the case that break must fail. An arm fails if a planted
+copy passes its case, or crashes instead of answering.
+
+The CLI keys and clears owner keys, and moves memory notes. Creates and initiative-sponsor acts reach
 the engine through its API, as the add-organization tool's do, so those arms build
 their plan through the API (the harness loaded by path) and verify and roll back
 through the CLI.
@@ -53,6 +69,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -170,7 +187,6 @@ def rollback_cli(root, run_id):
 
 
 def journal(root: Path, run_id: str) -> list:
-    import json
     path = root / JOURNAL
     if not path.exists():
         return []
@@ -180,6 +196,91 @@ def journal(root: Path, run_id: str) -> list:
 
 def copies(root: Path) -> list:
     return sorted(p for p in root.rglob(".*") if ".pre-migration-" in p.name)
+
+
+TOOL_FILES = (HARNESS.name, "resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py")
+FIXTURE = TOOLS_DIR / "tests" / "fixtures" / "portfolio-composer-two-organization"
+NOTE_ORG, NOTE_K5 = "org-a-fiscal-calendar.md", "k5-prefers-short-briefs.md"
+LINE_ORG = "- [Organization A fiscal calendar](org-a-fiscal-calendar.md) - year end\n"
+LINE_K5 = "- [Short briefs](k5-prefers-short-briefs.md) - lead with the decision\n"
+DEST = "org-a-home/organization-facts/" + NOTE_ORG
+MOVE = ("--relocate-note", f"{NOTE_ORG}=org-a")
+
+
+def write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+class TwoOrgs:
+    """A workspace of two organizations with a home each, and a memory store with one
+    organization note and one K5 note. HOME is the folder that holds both. `homes` gives
+    each organization's owned_paths entry, or None for none."""
+
+    def __init__(self, tmp: Path, *, homes=None, organizations=("org-a", "org-b")):
+        self.home = tmp / f"case-{len(list(tmp.glob('case-*')))}"
+        self.ws, self.store = self.home / "ws", self.home / "home" / "mem"
+        self.root = self.ws / "projects"
+        shutil.copytree(FIXTURE, self.root)
+        homes = {"org-a": "projects/org-a-home", "org-b": "projects/org-b-home", **(homes or {})}
+        for oid in ("org-a", "org-b"):
+            if oid not in organizations:
+                (self.root / f"_config/{oid}.md").unlink()
+            elif homes[oid] is not None:
+                self.edit(oid, "relationship:", f"owned_paths:\n- {homes[oid]}\nrelationship:")
+        write(self.store / "MEMORY.md", "# Memory\n\n" + LINE_ORG + LINE_K5)
+        write(self.store / NOTE_ORG, "Organization A (fixture) closes its fiscal year in June.\n")
+        write(self.store / NOTE_K5, "Lead every brief with the decision.\n")
+
+    def edit(self, oid: str, old: str, new: str) -> None:
+        path = self.root / f"_config/{oid}.md"
+        text = path.read_text(encoding="utf-8")
+        if text.count(old) != 1:
+            raise AssertionError(f"fixture edit: {text.count(old)} matches for {old!r}")
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def run(self, tool: Path, *args, root=None, store=None) -> tuple:
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("PMO_") and k not in ("CLAUDE_WORKSPACE_ROOT", "CLAUDECODE")}
+        env.update(HOME=str(self.home), PMO_LOCALIZED_NEEDLES=str(self.ws / "inst" / "needles.txt"),
+                   PMO_PEOPLE_ROSTER=str(self.ws / "inst" / "roster.yaml"))
+        cmd = [sys.executable, str(tool), "--root", str(root or self.root), *args]
+        if not {"--verify", "--rollback"} & set(args):
+            cmd += ["--memory-root", str(store or self.store), "--workspace-root", str(self.ws)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(self.home),
+                              timeout=300)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def hashes(self) -> tuple:
+        return tree_hash(self.root), tree_hash(self.store)
+
+
+def planted(tmp: Path, old: str, new: str, name: str = HARNESS.name) -> Path:
+    """The harness in a copy of the tools folder, with one break planted in `name`. A break
+    whose anchor is gone fails the arm."""
+    tools = tmp / f"planted-{len(list(tmp.glob('planted-*')))}" / "core" / "deploy" / "tools"
+    tools.mkdir(parents=True)
+    for rel in TOOL_FILES:
+        shutil.copy2(TOOLS_DIR / rel, tools / rel)
+    shutil.copy2(TOOLS_DIR.parent / "lib-instance-path.sh", tools.parent / "lib-instance-path.sh")
+    text = (tools / name).read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        raise AssertionError(f"planted break: {text.count(old)} matches for {old!r}")
+    (tools / name).write_text(text.replace(old, new), encoding="utf-8")
+    return tools / HARNESS.name
+
+
+def probed(a, tmp: Path, cases: dict, breaks: dict) -> None:
+    """`cases` maps a name to case(tool), which returns the problems it finds. The harness
+    passes every case. `breaks` maps a break to (case name, old, new): the case must fail on
+    a copy that carries it, by a wrong answer and not by a crash."""
+    for name, case in cases.items():
+        a.problems.extend(f"{name}: {p}" for p in case(HARNESS))
+    for name, (case, old, new) in breaks.items():
+        found = cases[case](planted(tmp, old, new))
+        a.check(found, f"the planted break '{name}' passes the case '{case}'")
+        a.check(not any("Traceback" in p for p in found), f"the planted break '{name}' crashes: {found}")
 
 
 class Arm:
@@ -861,6 +962,260 @@ def dr4b_run_id_modes_redacted(tmp: Path, a: Arm):
                  "stopped: Permission denied: organization 1.", "  organization 1  restore from its copy",
                  "rolled back: 1 restored"):
         a.check(line in red, f"the redacted output lacks {line!r}")
+
+
+@arm
+def mn_root_class(tmp: Path, a: Arm):
+    def store_with(name=None, folder=False):
+        def make(case, _tool):
+            store = write(case.home / "other" / "MEMORY.md", "# Memory\n").parent
+            if folder:
+                (store / name).mkdir()
+            elif name:
+                write(store / name, "")
+            return store
+        return make
+
+    def no_index(case, _tool):
+        (case.home / "other").mkdir()
+        return case.home / "other"
+
+    def refuses(make, want):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            rc, out = ws.run(tool, store=make(ws, tool))
+            return ([] if rc == 2 and want in out else [f"exit {rc}, {out}"]) + \
+                   (["the refusal prints a path"] if str(ws.home) in out else [])
+        return case
+
+    def root_is_a_store(tool):
+        ws = TwoOrgs(tmp)
+        rc, out = ws.run(tool, root=ws.store)
+        return [] if rc == 2 and "is not a projects root" in out else [f"exit {rc}, {out}"]
+
+    def one_root_alone(tool):
+        ws, bad = TwoOrgs(tmp), []
+        for given in (("--memory-root", str(ws.store)), ("--workspace-root", str(ws.ws))):
+            proc = subprocess.run([sys.executable, str(tool), "--root", str(ws.root), *given],
+                                  capture_output=True, text=True, timeout=300)
+            if proc.returncode != 2 or "required together" not in proc.stderr:
+                bad.append(f"{given[0]} alone: exit {proc.returncode}")
+        return bad
+
+    def control(tool):
+        rc, out = TwoOrgs(tmp).run(tool)
+        return [] if rc == 0 else [f"the fixture store does not preview: exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        # core/deploy of the checkout this copy of the harness runs from
+        "in the repository": refuses(lambda _ws, tool: tool.parents[1], "inside the platform repository"),
+        "the home folder": refuses(lambda ws, _tool: ws.home, "beneath your home folder"),
+        "outside the home folder": refuses(
+            lambda ws, _tool: write(tmp / f"outside-{ws.home.name}" / "MEMORY.md", "# Memory\n").parent,
+            "beneath your home folder"),
+        "no index": refuses(no_index, "holds no MEMORY.md"),
+        "a projects root": refuses(store_with("_config", folder=True), "holds a _config/ folder"),
+        "operator config": refuses(store_with("operator.toml"), "holds operator.toml"),
+        "in the workspace": refuses(lambda ws, _tool: write(ws.ws / "mem/MEMORY.md", "# Memory\n").parent,
+                                    "separate folders"),
+        "--root is a store": root_is_a_store, "one root alone": one_root_alone, "control": control}, {
+        "no repository test": ("in the repository", "if any(_inside(r, top) for top in _repository_roots()):", "if False:"),
+        "no home-folder test": ("outside the home folder", "if not _inside(r, home) or _inside(home, r):", "if False:"),
+        "no index test": ("no index", "    if not index:\n", "    if False:\n"),
+        "no projects-root test": ("a projects root", "if os.path.lexists(r / CONFIG_DIR):", "if False:"),
+        "no operator-config test": ("operator config", "if os.path.lexists(r / name):", "if False:"),
+        "no separate-folder test": ("in the workspace", "if _inside(r, o) or _inside(o, r):", "if False:")})
+
+
+@arm
+def mn_preview_lists_every_note(tmp: Path, a: Arm):
+    def build_case():
+        ws = TwoOrgs(tmp)
+        write(ws.store / ".hidden.md", "Not listed.\n")
+        write(ws.store / "topics" / "nested.md", "Not listed.\n")
+        (ws.store / "linked.md").symlink_to(ws.store / NOTE_K5)
+        write(ws.store / NOTE_K5, "Lead every brief with the decision. See [[org-a-fiscal-calendar]].\n")
+        return ws, ws.hashes()
+
+    def ends(ws, before, out):
+        return (["the preview wrote something"] if ws.hashes() != before else []) + \
+               (["the preview prints a machine path"] if str(ws.home) in out else []) + \
+               ([] if digest_of(out) else ["the preview prints no digest"])
+
+    def none_named(tool):
+        ws, before = build_case()
+        rc, out = ws.run(tool)
+        shown = [l for l in out.splitlines() if l.startswith("  memory:")]
+        ok = rc == 0 and shown == [f"  memory:{n}  stays" for n in (NOTE_K5, NOTE_ORG)] \
+            and "nothing to change" in out
+        return ([] if ok else [f"exit {rc}, {out}"]) + ends(ws, before, out)
+
+    def one_named(tool):
+        ws, before = build_case()
+        rc, out = ws.run(tool, *MOVE)
+        want = [f"  memory:{NOTE_K5}  stays", f"  memory:{NOTE_ORG}  → org-a {DEST}  [memory-note]",
+                "      MEMORY.md loses line 3", f"      1 file(s) that stay link it and are not changed: {NOTE_K5}"]
+        ok = rc == 0 and [l for l in out.splitlines() if l in want] == want
+        return ([] if ok else [f"exit {rc}, {out}"]) + ends(ws, before, out)
+
+    probed(a, tmp, {"no note named": none_named, "one note named": one_named}, {
+        "only approved notes are listed": ("no note named", "            if not say.redact:\n                out.append(f\"  {MEMORY_PREFIX}{name}  stays\")\n", ""),
+        "links are listed": ("no note named", "if stat.S_ISREG(os.lstat(memory_root / name).st_mode):", "if (memory_root / name).is_file():"),
+        "inbound links go unnamed": ("one note named", "            if note in _linked_notes(text) or names & _wikilinks(text):", "            if False:"),
+        "the index line goes unnamed": ("one note named", "        if note in files:\n            lines.append(n)", "        if False:\n            lines.append(n)")})
+
+
+@arm
+def mn_one_organization(tmp: Path, a: Arm):
+    def held(*organizations):
+        def case(tool):
+            ws, bad = TwoOrgs(tmp, organizations=organizations), []
+            if not organizations:       # the fixture's Portfolio records name both
+                for name in ("port-a", "port-b"):
+                    shutil.rmtree(ws.root / "_config" / name)
+            before = ws.hashes()
+            rc, out = ws.run(tool)
+            if rc != 0 or "no move is offered: fewer than two organizations hold" not in out \
+                    or out.count("  stays") != 2:
+                bad.append(f"the preview: exit {rc}, {out}")
+            rc, out = ws.run(tool, *MOVE)
+            if rc != 1 or f"STOP: memory:{NOTE_ORG}: no move is offered: fewer than two" not in out:
+                bad.append(f"a named note: exit {rc}, {out}")
+            return bad + (["something was written"] if ws.hashes() != before else [])
+        return case
+
+    def control(tool):
+        rc, out = TwoOrgs(tmp).run(tool, *MOVE)
+        return [] if rc == 0 and "no move is offered" not in out else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {"no organization": held(), "one organization": held("org-a"), "control: two": control}, {
+        "no organization count": ("one organization", "        if len(current) < 2:", "        if False:")})
+
+
+@arm
+def mn_every_active_organization_has_a_home(tmp: Path, a: Arm):
+    def one_without(tool):
+        ws, bad = TwoOrgs(tmp, homes={"org-b": None}), []
+        before = ws.hashes()
+        rc, out = ws.run(tool)
+        if rc != 0 or "no move is offered: no home yet for org-b:" not in out:
+            bad.append(f"the preview does not name org-b: exit {rc}, {out}")
+        rc, out = ws.run(tool, *MOVE)
+        if rc != 1 or "no move is offered: no home yet for org-b:" not in out or ws.hashes() != before:
+            bad.append(f"a note named for org-a, which has a home: exit {rc}, {out}")
+        return bad
+
+    def closed_without(tool):
+        ws = TwoOrgs(tmp, homes={"org-b": None})
+        ws.edit("org-b", "lifecycle_state: active", "lifecycle_state: closed")
+        rc, out = ws.run(tool, *MOVE)
+        return [] if rc == 0 else [f"a closed organization holds the move: exit {rc}, {out}"]
+
+    probed(a, tmp, {"an active organization without": one_without,
+                    "control: a closed organization without": closed_without}, {
+        "one home is enough": ("an active organization without", "        if homeless:\n", "        if False:\n"),
+        "closed organizations are asked": ("control: a closed organization without",
+                                           "            if self.orgs[oid][1] != \"active\":\n                continue\n", "")})
+
+
+@arm
+def mn_refusals(tmp: Path, a: Arm):
+    def closed(ws):
+        ws.edit("org-b", "lifecycle_state: active", "lifecycle_state: closed")
+        return ("--relocate-note", f"{NOTE_ORG}=org-b")
+
+    def exists(ws):
+        write(ws.root / DEST, "Already here.\n")
+        return MOVE
+
+    def blocked(ws):
+        write(ws.root / "org-a-home" / "organization-facts", "A file, not a folder.\n")
+        return MOVE
+
+    def in_repository(ws):
+        write(ws.root / "org-a-home/core/deploy/tools/resolve-path-organization.py", "")
+        return MOVE
+
+    def shared_home(ws):
+        ws.edit("org-b", "- projects/org-b-home", "- projects/org-b-home\n- projects/org-a-home")
+        return MOVE
+
+    def other_owner(ws):
+        write(ws.store / NOTE_ORG, "---\nowner_org_id: org-b\n---\nA fact.\n")
+        return MOVE
+
+    def shared_line(ws):
+        write(ws.store / "MEMORY.md", LINE_ORG.rstrip() + ", with " + LINE_K5[2:])
+        return MOVE
+
+    def named(note, organization="org-a"):
+        return lambda _ws: ("--relocate-note", f"{note}={organization}")
+
+    def refuses(plant, want):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            write(ws.store / ".hidden.md", "Not a note.\n")
+            args = plant(ws)
+            before = ws.hashes()
+            rc, out = ws.run(tool, *args)
+            ok = rc == 1 and any(want in l for l in out.splitlines() if l.startswith("STOP: "))
+            return ([] if ok else [f"exit {rc}, {out}"]) + \
+                   (["something was written"] if ws.hashes() != before else [])
+        return case
+
+    def control(tool):
+        rc, out = TwoOrgs(tmp).run(tool, *MOVE)
+        return [] if rc == 0 else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "a closed organization": refuses(closed, "is closed, not active"),
+        "an unknown organization": refuses(named(NOTE_ORG, "org-c"), "resolves to no Organization"),
+        "the index": refuses(named("MEMORY.md"), "index is not a note"),
+        "a dot-led name": refuses(named(".hidden.md"), "no leading dot"),
+        "a name with a folder": refuses(named(f"../mem/{NOTE_ORG}"), "with no folder"),
+        "a note that is not there": refuses(named("absent.md"), "no such note"),
+        "a destination that exists": refuses(exists, "a move never overwrites"),
+        "a destination under a file": refuses(blocked, "is not a folder"),
+        "a home in the platform repository": refuses(in_repository, "organization-home platform-repository"),
+        "a home two organizations list": refuses(shared_home, "organization-home not-own"),
+        "a note keyed to another organization": refuses(other_owner, "at owned-paths+frontmatter"),
+        "a note named twice": refuses(lambda _ws: MOVE + ("--relocate-note", f"{NOTE_ORG}=org-b"), "more than once"),
+        "an index line two notes share": refuses(shared_line, "links another note too"),
+        "control: the same note for org-a": control}, {
+        "a closed organization is admitted": ("a closed organization", "            if self.orgs[oid][1] != \"active\":\n                continue\n", ""),
+        "a dot-led name is a note": ("a dot-led name", " or name.startswith(\".\") \\\n", " \\\n"),
+        "a destination is overwritten": ("a destination that exists", "        if os.path.lexists(self.root / dest_rel):", "        if False:"),
+        "a file is taken for a folder": ("a destination under a file", "            if os.path.lexists(parent) and not parent.is_dir():", "            if False:"),
+        "ownership is not asked": ("a note keyed to another organization", "        if why:\n            stops.append(f\"{where}: {dest_rel}: {why}: refused\")", "        if False:\n            pass"),
+        "a shared line is dropped": ("an index line two notes share", "        if shared:\n", "        if False:\n"),
+        "a note may be named twice": ("a note named twice", "        if sum(n == note for n, _o in approvals) > 1:", "        if False:")})
+
+
+@arm
+def mn_api_v1_unchanged(tmp: Path, a: Arm):
+    root = build(tmp)
+    a.check(H.API_VERSION == 1, f"API_VERSION is {H.API_VERSION}")
+    plan = H.Plan(root, "migration-harness.py", (), (), ())
+    a.check(plan.creates == () and plan.relocations == () and plan.memory_root is None,
+            "a five-field Plan no longer builds with nothing to create or move")
+    a.check(H.validate_root(root, "org-field") is None, "validate_root(root, class) refuses a projects root")
+    for args, want in (((TOOLS_DIR, "org-field"),
+                        "--root is inside the platform repository's work tree or one of its worktrees: "
+                        "operator records are never admitted to a repository "
+                        "(instance-data-placement-standard.md § Protections)"),
+                       ((tmp, "org-field"), "--root has no _config/ folder, so it is not a projects root"),
+                       ((root, "anchor"), "write class 'anchor' names no root class: refused"),
+                       ((root, "rename"), "write class 'rename' names no root class: refused")):
+        a.check(H.validate_root(*args) == want, f"{args[1]}: {H.validate_root(*args)!r}")
+    # The digest of an owner-key plan is computed as it was before the memory-note fields.
+    keyed = H.admit(H.build_key_plan(root, "org-a", THREE))
+    payload = {"api": 1, "producer": keyed.producer, "stops": [], "creates": [],
+               "acts": [{"name": x.name, "changes": [[c.path, c.op, c.field, c.value, c.write_class, c.reason]
+                                                     for c in x.changes]} for x in keyed.acts],
+               "consulted": sorted([p, s] for p, s in keyed.consulted)}
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    a.check(H.digest(keyed) == hashlib.sha256(blob.encode()).hexdigest(),
+            "the digest of an owner-key plan carries something new")
 
 
 def main() -> int:
