@@ -142,6 +142,9 @@ release/references/pipeline/stage-13-close.md  EDIT
 release/references/how-to/hub-spoke-bridge.md  EDIT
 core/specs/terminology-glossary.md  EDIT
 core/standards/gate-efficacy-standard.md  EDIT
+core/process-catalog/engineering-harness/flip-gate-to-enforce.md  EDIT
+core/process-catalog/engineering-harness/graduate-gate-modes.md  EDIT
+core/process-catalog/engineering-harness/review-warn-log-drains.md  EDIT
 core/ADRs/ADR-252-capacity-weights-recalibrate-from-files-per-point.md  ADD
 core/ADRs/ADR-027-release-bundle-risk-weight-keys-on-release-class.md  EDIT
 core/ADRs/README.md  EDIT
@@ -280,8 +283,8 @@ One branch, one pull request, one merge commit. One Stage 6 writer, commits in t
 | #4933 | AC-5 | `grep -c -i -F 'single-class' release/references/standards/release-velocity-tracking.md` at least 1 [READER-GRADED — both control arms recorded with their results] | at least 1 |
 | #6856 | AC-1 | `grep -c -F 'release_size_target_pts' release/references/standards/bundle-composition-doctrine.md` at least 3 [READER-GRADED — § 4 names the Step 5 disposition and cites the band, under the reading in decision 4] | at least 3. Baseline 2 |
 | #6856 | AC-2 | `grep -c -F 'whatever the ticket count' release/references/standards/bundle-composition-doctrine.md` at least 1 [READER-GRADED — 8 tickets above band route to § 4] | at least 1 |
-| #6856 | AC-3 | `grep -c -F 'triggers nothing' release/references/standards/bundle-composition-doctrine.md` at least 1 [READER-GRADED — an in-band bundle, 16 XS included, triggers nothing] | at least 1 |
-| #6856 | AC-4 | `grep -c -F 'measures identity, not size' release/governance/release-process.md` at least 1 [READER-GRADED — A7 routes a band breach to § 4 whatever the delta reads] | at least 1 |
+| #6856 | AC-3 | `grep -c -F 'triggers nothing' release/references/standards/bundle-composition-doctrine.md` at least 1 [READER-GRADED — control: a within-band bundle, 16 XS cards included, triggers nothing] | at least 1 |
+| #6856 | AC-4 | `grep -c -F 'measures identity, not size' release/governance/release-process.md` at least 1 [READER-GRADED — the bundle-mutability protocol's churn classification agrees with the doctrine: A7 routes a band breach to § 4 whatever the delta reads] | at least 1 |
 
 Release-level: `deploy.sh --check`, doc links, reference durability, record-number integrity, package freshness. Full suites run on CI only. Four more probes cover the files Stage 5 added:
 
@@ -490,6 +493,9 @@ N/A — enumerated over skill copies, schema migrations and memory evictions. Th
 | 1 | 5 | Two files added: `stage-13-close.md` and `hub-spoke-bridge.md` | Both described the old recalibration method, and the first names who takes a look |
 | 2 | 5 | Two stricter rules in the design were taken out before the build: a missing record that fails readiness, and a bundle that needs two members that deliver | Neither is in the approved plan, and no acceptance criterion needs either |
 | 3 | 5 | The signal's class order matches the seed weights only when rows from both sides of 2026-10-22 are pooled. Before that date the medians read routine 1.12, cross-cutting 1.23, novel 1.42, and no routine release has closed since | Found at Stage 5, after the plan was approved. The approved rule, that weights stand until the evidence is clear, is unchanged |
+| 4 | 6 | Three process-catalog pages added, for line citations only | The new register rows move the lines those pages cite. The catalog's own resolver rewrote them |
+| 5 | 6 | One more commit than planned: "one of these forms" became "either of these forms" | The count-structure check read "one" as a stated count above a list of two |
+| 6 | 6 | `main` merged into the branch before testing | `main` moved during the build and four files conflicted. Both history rows were kept, and the citations were resolved again |
 
 ## Verification Evidence
 
