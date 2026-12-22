@@ -9,8 +9,10 @@ destination's own organization, is not a cross-organization finding.
 
 Callers:
   - block-org-write-guard.sh, for a Write, Edit, MultiEdit or NotebookEdit (`write`);
-  - block-scope-segregation.sh, for a filing to a scope:private tracker (`filing`).
-Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call.
+  - block-scope-segregation.sh, for a filing to a scope:private tracker (`filing`) or to a
+    scope:public one (`public`).
+Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call. One
+matching rule, below, serves every tracker.
 tagged_entries, read_list, scan_set, match_lines and match_name are also its library interface: a
 tool that reads files at rest imports them rather than carrying a copy of any rule.
 
@@ -24,6 +26,11 @@ own folder, owns every organization answer; this module only reads what it retur
   org-scan.py filing --root <projects-root> --workspace-root <ws> --needles <list>
                      --allowlist <file> --binding <value> [--candidates <n>|unknown]
                                                        (stdin: the text to be filed)
+  org-scan.py public --needles <list> --allowlist <file>
+                                                       (stdin: the text to be filed)
+
+`public` asks nothing about organizations: every entry of the list counts, whoever it is tagged
+for, neutral and untagged ones included, at any number of organizations.
 
 `--candidates` is the caller's own count of record files (org-scan.sh, org_survey), taken without
 the resolver. It is held against the records the resolver read, and so are the organizations the
@@ -453,6 +460,7 @@ def evidence_digest(lines, hit):
 ALLOW, ALWAYS, DIAL = "allow", "always", "dial"
 NONE = "-"
 _SEG_CROSS, _SEG_DIAL, _SEG_UNPLACED = "SEG-005", "SEG-006", "SEG-007"
+_SEG_PUBLIC, _SEG_NOT_SCANNED = "SEG-004", "SEG-003"
 
 
 def _filing_placement(binding, *, root, named, candidates):
@@ -506,6 +514,24 @@ def evaluate_filing(content, binding, *, root, needles, allowlist, candidates=No
     if cause is not None:
         return DIAL, _SEG_UNPLACED, "unplaceable", cause, NONE
     return ALLOW, NONE, "bound", NONE, NONE
+
+
+def evaluate_public(content, *, needles, allowlist):
+    """The verdict row for `content` filed to a public tracker. Every entry of the list counts there,
+    whatever it is tagged with. An install with no list has no entry; a list that is there and
+    cannot be read is a scan that did not run."""
+    try:
+        entries = read_list(needles).entries
+    except NeedleListAbsent:
+        entries = []
+    except NeedleListError as exc:
+        return DIAL, _SEG_NOT_SCANNED, "not-scanned", exc.args[0], NONE
+    lines = content.split("\n")
+    values = list(dict.fromkeys((HIGH, value) for _org, _conf, value in entries))
+    hits = match_lines(lines, values, read_allowlist(allowlist))
+    if hits:
+        return ALWAYS, _SEG_PUBLIC, "localized", NONE, evidence_digest(lines, hits[0])
+    return ALLOW, NONE, "public", NONE, NONE
 
 
 # --------------------------------------------------------------------------- #
@@ -917,12 +943,13 @@ def _candidates(text):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="org-scan.py", add_help=True)
     sub = ap.add_subparsers(dest="command", required=True)
-    write, filing = sub.add_parser("write"), sub.add_parser("filing")
+    write, filing, public = (sub.add_parser(name) for name in ("write", "filing", "public"))
+    for p in (write, filing, public):
+        p.add_argument("--needles", required=True)
+        p.add_argument("--allowlist", required=True)
     for p in (write, filing):
         p.add_argument("--root", required=True)
         p.add_argument("--workspace-root", required=True)
-        p.add_argument("--needles", required=True)
-        p.add_argument("--allowlist", required=True)
         p.add_argument("--candidates", type=_candidates, default=None)
     write.add_argument("--tool", required=True,
                        choices=("Write", "Edit", "MultiEdit", "NotebookEdit"))
@@ -934,6 +961,8 @@ def main(argv=None):
         row = evaluate_write(args.tool, json.loads(text), args.destination, root=args.root,
                              workspace_root=args.workspace_root, needles=args.needles,
                              allowlist=args.allowlist, candidates=args.candidates)
+    elif args.command == "public":
+        row = evaluate_public(text, needles=args.needles, allowlist=args.allowlist)
     else:
         row = evaluate_filing(text, args.binding, root=args.root, needles=args.needles,
                               allowlist=args.allowlist, candidates=args.candidates)

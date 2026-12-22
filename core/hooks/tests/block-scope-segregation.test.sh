@@ -551,6 +551,77 @@ run "[dest:unmapped] a wrapped high name → SEG-006 (enforce)" \
 run "[dest:unmapped] a wrapped high name → SEG-006 would-block (warn)" \
   "$(mcp_unmapped "kickoff for ${H1}"$'\n'"${H2} today")" warn 0 "$SEG6_WARN"
 
+echo "===== PUBLIC: the matching rule every tracker shares (#9290) ====="
+# The split forms of the section above, at the public destination. A hit there is SEG-004 whoever
+# the entry is tagged for, so it refuses at warn and at enforce; off is the whole guard off.
+SEG4='BLOCK-SCOPE-SEG-004\] BLOCKED .always-enforce.*\(localized-needle\)'
+SEG3_BLOCK='BLOCK-SCOPE-SEG-003\] BLOCKED: the organization-scan core is unavailable'
+SEG3_WARN='BLOCK-SCOPE-SEG-003\] WARN .would-block.*the organization-scan core is unavailable'
+mcp_pub() { # title body — an MCP filing to the public tracker
+  p_mcp 'mcp__github__create_issue' "$("$JQ" -n --arg t "$1" --arg b "$2" '{repo:"owner/public-repo",title:$t,body:$b}')"
+}
+pub_body() { p_bash "gh issue comment 1 ${PUB} --body \"$1\""; }
+split_public() { # name text — refused at warn and at enforce on every path, silent at off
+  printf '%s\n' "$2" > "${ORGW}/split.md"
+  run "[dest:public] [form:body-inline] $1 → SEG-004 (warn)" "$(pub_body "$2")" warn 2 "$SEG4"
+  run "[dest:public] [form:body-inline] $1 → SEG-004 (enforce)" "$(pub_body "$2")" enforce 2 "$SEG4"
+  run "[dest:public] [form:body-inline] $1 → allow (off)" "$(pub_body "$2")" off 0
+  run "[dest:public] [form:body-file-quoted] $1 → SEG-004 (warn)" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/split.md\"")" warn 2 "$SEG4"
+  run "[dest:public] [form:mcp] $1 → SEG-004 (warn)" "$(mcp_pub "weekly status" "$2")" warn 2 "$SEG4"
+}
+split_public "wrapped onto the next line" "kickoff for ${H1}"$'\n'"${H2} today"
+split_public "a double space" "kickoff for ${H1}  ${H2} today"
+split_public "a no-break space" "kickoff for ${H1}${NBSP}${H2} today"
+split_public "wrapped inside a block quote" "> kickoff for ${H1}"$'\n'"> ${H2} today"
+split_public "a wrapped fuzzy name" "invoice from ${F1}"$'\n'"${F2} today"
+# What the row holds: the digest of the lines the name spans, joined by one space.
+run "[dest:public] a wrapped name, for its row → SEG-004" "$(pub_body "public notes on ${H1}"$'\n'"${H2} today")" warn 2 "$SEG4"
+if [ "$(/usr/bin/tail -1 "${HDIR}/block-log.jsonl" | "$JQ" -r .evidence_digest)" = "$(printf 'public notes on %s %s today' "$H1" "$H2" | /usr/bin/shasum -a 256 | /usr/bin/cut -c1-16)" ]; then
+  printf 'PASS: [dest:public] the row of a wrapped name digests the lines it spans\n'; PASS=$((PASS+1))
+else
+  printf 'FAIL: [dest:public] the row of a wrapped name digests the lines it spans\n'; FAIL=$((FAIL+1))
+fi
+run "[dest:public] a blank line between the two words → allow" "$(pub_body "kickoff for ${H1}"$'\n\n'"${H2} today")" enforce 0
+run "[dest:public] a list item between the two words → allow" "$(pub_body "- kickoff for ${H1}"$'\n'"- ${H2} today")" enforce 0
+run "[dest:public] a heading between the two words → allow" "$(pub_body "kickoff for ${H1}"$'\n'"## ${H2} today")" enforce 0
+run "[dest:public] [form:body-inline] a title and a body that join into the name → allow" \
+  "$(p_bash "gh issue create ${PUB} --title \"kickoff for ${H1}\" --body \"${H2} rollout\"")" enforce 0
+run "[dest:public] [form:mcp] a title and a body that join into the name → allow" \
+  "$(mcp_pub "kickoff for ${H1}" "${H2} rollout")" enforce 0
+# A long text is read whole, and a clean one passes.
+/usr/bin/awk 'BEGIN { for (i = 0; i < 2000; i++) print "an ordinary line of about fifty characters, no " i }' > "${ORGW}/long.md"
+run "[dest:public] [form:body-file-quoted] 90 KB of ordinary lines → allow" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/long.md\"")" enforce 0
+printf '%s\n' "kickoff for ${H1}" "${H2} today" >> "${ORGW}/long.md"
+run "[dest:public] [form:body-file-quoted] a wrapped name below them → SEG-004" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/long.md\"")" enforce 2 "$SEG4"
+seed_allowlist "${H1} ${H2} today"
+run "[dest:public] a wrapped name the allowlist exempts → allow" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} today")" enforce 0
+run "[dest:public] control: another wrapped line the allowlist does not hold → SEG-004" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} rollout")" enforce 2 "$SEG4"
+seed_allowlist ""
+
+# Every entry counts at any number of organizations: one's own name, the neutral block, and a
+# list with no header at all.
+clear_orgs; seed_org "$OA"; CUR_NEEDLES="$TAGGED_ONE"
+run "[dest:public] one organization, its own wrapped name → SEG-004" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} today")" warn 2 "$SEG4"
+clear_orgs; CUR_NEEDLES="$NEEDLES"
+run "[dest:public] no organization, an untagged list, a wrapped name → SEG-004" "$(pub_body "the Acme"$'\n'"Cutover plan")" warn 2 "$SEG4"
+run "[dest:public] control: the same words apart → allow" "$(pub_body "the Acme plan"$'\n'"for the Cutover")" enforce 0
+
+# The scan core out: the line scan still decides, and the pass that did not run is SEG-003.
+for _part in org-scan.sh org-scan.py; do
+  mv "${HDIR}/lib/${_part}" "${SB}/${_part}.parked"
+  run "[dest:public] ${_part} missing, a clean filing → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_BLOCK"
+  run "[dest:public] ${_part} missing, a clean filing → SEG-003 would-block (warn)" "$(pub_body "generic status update")" warn 0 "$SEG3_WARN"
+  run "[dest:public] ${_part} missing, a clean filing → allow (off)" "$(pub_body "generic status update")" off 0
+  run "[dest:public] ${_part} missing, a name on one line → SEG-004 (warn)" "$(pub_body "the Acme Cutover plan")" warn 2 "$SEG4"
+  CUR_NEEDLES="${SB}/no-such-list.txt"
+  run "[dest:public] ${_part} missing and no list to look in → allow" "$(pub_body "generic status update")" enforce 0
+  CUR_NEEDLES="$NEEDLES"
+  mv "${SB}/${_part}.parked" "${HDIR}/lib/${_part}"
+done
+CUR_NEEDLES="$SB"
+run "[dest:public] a list that is there and cannot be read → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_BLOCK"
+clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"; CUR_NEEDLES="$TAGGED"
+
 echo "===== ORGANIZATIONS: a filing's sources are read apart (#9290) ====="
 printf '%s rollout\n' "$H2" > "${ORGW}/second-half.md"
 "$JQ" -n --arg t "${H2} rollout" --arg b "kickoff for ${H1}" '{title:$t,body:$b}' > "${ORGW}/split.json"
