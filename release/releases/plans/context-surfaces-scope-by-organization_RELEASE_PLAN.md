@@ -1,0 +1,427 @@
+---
+title: Release Plan — context-surfaces-scope-by-organization (the session handoff, corrections, organization facts and operator config each gain a per-organization scope)
+type: release-plan
+plan_type: release
+status: OPEN
+release: versioned (WV-1); the bump class is the operator's call at Stage 9 and is not stated here; the concrete number binds only at the Stage-12 atomic claim
+milestone: context-surfaces-scope-by-organization
+release_class: novel (proposed; the operator renders it at Stage 9)
+reversibility: MODERATE / Confidence HIGH — four cards on one branch, one pull request and one merge. A revert of the merge commit restores the corpus (CHEAP). Once an operator has run a Layer-2 step (the handoff split, the corrections move, a memory-note move, the config migration), that step has its own undo (MODERATE). A claimed version tag is retained and recorded, never deleted.
+---
+# Release Plan — `context-surfaces-scope-by-organization`
+
+**Milestone:** `context-surfaces-scope-by-organization` (milestone 462). Four cards: **#9297**, session handoff is per organization, with an index; **#9298**, corrections gain an organization scope; **#9299**, organization facts have a home of their own; **#9300**, operator config has per-organization blocks.
+
+**Approval.** The operator approved the Stage 4 plan by standing authorization on 2026-12-17 (Thursday): "Stop for me only at Stage 9 GO and Stage 12 Execute; drive everything else to done." The plan of record is the Stage 4 comment on planning sub-task #9690. This file transcribes it, resolves its conditional rows with the names Stage 5 settled, and records every decision made since (§ Operator Decisions and Hub Determinations). Where a later decision amends the Stage 4 text, the later decision governs and the amended row says so.
+
+**Baseline pin.** `25f17a8807750bbad1b14b74794ef892771c6571` (`origin/main`, fetched 2026-12-22, Tuesday UTC). The Stage 4 plan and the Stage 5 designs were measured at `9b4fb863a2fb1d2b39d3a0f134794240ace784e1`; `main` moved 94 commits and 49 files in between, with no change to the approved scope. Line numbers and measured counts in the designs are read again at the new base before use.
+
+**Audit date.** `${AUDIT_DATE_UTC}` = 2026-12-22 (Tuesday), resolved once at Commit 0.
+
+## Header
+
+| Field | Value |
+|-------|-------|
+| **Version** | {{RELEASE_VERSION}} |
+| **Bump Class** | The operator's call at Stage 9. Not stated here. The number binds only at the Stage-12 atomic claim |
+| **Date Created** | 2026-12-22 (Tuesday, UTC): this file. The Stage 4 plan it transcribes was posted 2026-12-17 (Thursday) |
+| **Release Manager** | Agent-assisted (release-hub) |
+| **Status** | Executing: Stage 6, slot 1 of 4 |
+| **Branch** | `release/context-surfaces-scope-by-organization` |
+| **PR** | Not opened yet. The hub opens the milestone's one pull request after the last Stage 6 slot |
+| **Milestone** | `context-surfaces-scope-by-organization` |
+
+`domain_practice: { source: N/A — pipeline-internal release, date: 2026-12-17, domain: governance }`
+
+Every matrix path is an internal platform artifact, so external sourcing does not apply. The primary deliverable class is governance text; the secondary class is software (the binding function, the index tool, the harness classes, the hook-library function and the tests).
+
+## Commit-0 Version Re-Verify Record
+
+- **Mode.** `versioned` by WV-1: the release edits the session-start read order agents follow, a hook-library function, harness producers and a skill's corrections detector.
+- **Remote state.** `git ls-remote --tags origin 'v*'` read on 2026-12-22: 257 distinct version tags, the highest `v7.02`. The Releases for v7.00, v7.01 and v7.02 are published.
+- **Claim tool, probe only.** The dry run agreed with the remote read (§ Verification Evidence). A known lineage defect has made it return a version already taken, so Stage 12 Phase B3 compares the two again and takes the true next-free version from the remote before the merge (HD-S4-4).
+- **Stamp manifest.** § Stamp Manifest below. `claim-version.sh --verify-stamp` exited 0 before this file was committed.
+
+## Summary (30 seconds)
+
+- **Outcome.** At two or more organizations, a session reads only the served organization's handoff, corrections and facts, and finds which organization it serves from the per-run resolver rather than from a stored value. At zero or one organization nothing a session reads changes, apart from two deltas that hold at every count: platform release records leave the handoff, and an `--org` value naming no record reads no handoff.
+- **Scope.** Four cards, 40 raw / 46 effective points, under the operator's re-confirmed size Override. One branch, one pull request, fully serial.
+- **Sequence.** #9297, then #9298, then #9299, then #9300.
+- **Release Class (proposed):** `novel`, multiplier 1.15. The operator renders it at Stage 9.
+- **Operator-approved limb.** The `core/governance/OPERATIONS.md` edits of #9297 and #9298 are Tier 0. The spoke stages each exact diff, the operator approves it, and the hub makes the edit.
+- **No new decision record and no new `deploy.sh` check.** ADR-245 founds the organization boundary and stays Proposed; no card here writes it.
+
+## Dependency Graph
+
+| Card | Blocked by | State of the blockers | In bundle? |
+|---|---|---|---|
+| #9297 | #9288, #9293 | both closed | no, prior milestones |
+| #9298 | #9288, #9293 | both closed | no |
+| #9299 | #9281, #9284, #9288 | all closed | no |
+| #9300 | #9293 | closed | no |
+
+There is no native dependency edge inside the bundle. Three landing-order constraints come from shared files:
+
+- #9297 before #9298: shared governance files, and one session-start read order.
+- #9298 before #9299: `memory-architecture.md`, `knowledge-architecture.md` and `core/CLAUDE.md.template`.
+- #9299 before #9300: one extension seam in `migration-harness.py`.
+
+## Implementation Sequence
+
+**Topology SINGLE, posture P0 (fully serial).** One branch, one pull request, one merge. Each slot starts after the prior slot's commits are on the release branch.
+
+| Slot | Card | Why here | Operator-approved limb |
+|---|---|---|---|
+| 1 | #9297, handoff per organization, with an index | Defines the session-state contract, the home rule and the read order that #9298's corrections chain sits inside. Creates the shared corpus test. Carries Commit 0 | `OPERATIONS.md` check (c), check (f) and step 17 |
+| 2 | #9298, corrections gain an organization scope | Edits the same surfaces as #9297, on the read order #9297 settles | `OPERATIONS.md` § Correction-precedence lines |
+| 3 | #9299, organization facts get a home of their own | Shares three files with slots 1 and 2; adds the harness's first new root class | none |
+| 4 | #9300, per-organization operator config blocks | Adds the second harness root class and the TOML write class on slot 3's seam | none; its `OPERATIONS.md` condition did not fire |
+
+## File Change Matrix
+
+The rows are the Affected Files of the four card bodies as they read at the Collective Review scope lock, with each Stage 4 glob replaced by the name Stage 5 settled. A shared path appears once, under the first card that writes it. A package row carries its `.sha256` companion.
+
+```
+# ── release record ──
+release/releases/plans/context-surfaces-scope-by-organization_RELEASE_PLAN.md  add
+# ── #9297 ──
+core/deploy/tools/resolve-path-organization.py  edit
+core/deploy/tools/tests/test_resolve_path_organization.py  edit
+core/deploy/tools/build-handoff-index.py  add
+core/deploy/tools/tests/test_build_handoff_index.py  add
+core/deploy/tests/test_context_surfaces_corpus.py  add
+core/deploy/tests/test_install_end_to_end.sh  edit
+.github/workflows/release-tooling-smoke.yml  edit
+core/config/allowlists/script-execution-allowlist.txt  edit
+core/deploy/allowlists/selftest-coverage-manifest.txt  edit
+core/disciplines/memory-architecture.md  edit
+core/specs/operational-artifact-inventory.md  edit
+core/CLAUDE.md.template  edit
+operations/CLAUDE.md.template  edit
+core/rules/operations-bridge.md  edit
+core/rules/git-workflow.md  edit
+core/governance/OPERATIONS.md  edit
+core/standards/instance-data-placement-standard.md  edit
+core/standards/hub-session-continuity.md  edit
+core/standards/operational-artifacts.md  edit
+core/standards/AUDIT_FRAMEWORK.md  edit
+core/disciplines/concurrency-safeguards.md  edit
+core/disciplines/decision-discipline.md  edit
+core/disciplines/context-lifecycle-model.md  edit
+core/disciplines/execution-framework.md  edit
+core/process-catalog/definitions/controls-register.tsv  edit
+core/process-catalog/views/controls-prose-rule.md  edit
+core/deploy/tools/README.md  edit
+docs/module-apis.md  edit
+docs/organizations.md  edit
+release/references/protocols/version-management-protocol.md  edit
+operations/skills/ppm-agent/references/artifact-gap-detection.md  edit
+release/skills/release-executor/SKILL.md  edit
+packages/ppm-agent.skill  edit
+packages/ppm-agent.skill.sha256  edit
+packages/release-executor.skill  edit
+packages/release-executor.skill.sha256  edit
+packages/comms-writer.skill  edit
+packages/comms-writer.skill.sha256  edit
+# ── #9298 ──
+operations/templates/operations-tiers/_config/README.md  edit
+core/disciplines/knowledge-architecture.md  edit
+operations/skills/weekly-status-rollup/SKILL.md  edit
+packages/weekly-status-rollup.skill  edit
+packages/weekly-status-rollup.skill.sha256  edit
+core/deploy/tests/test_corrections_precedence.py  add
+# ── #9299 ──
+core/deploy/tools/migration-harness.py  edit
+core/deploy/tools/tests/test_migration_harness.py  edit
+core/schemas/entity-field-lifecycle-matrix.md  edit
+core/disciplines/applicability-framework.md  edit
+core/disciplines/architecture-evaluative-lens.md  edit
+core/standards/universal-vs-localized-context.md  edit
+# ── #9300 ──
+core/config/operator.toml.template  edit
+core/deploy/deploy.sh  edit
+docs/platform-config-reference.md  edit
+core/hooks/lib/tracker-config.sh  edit
+core/deploy/tools/tests/test_resolve_run_organization.py  edit
+```
+
+**Conditional rows** (#9300; neither condition has fired):
+
+```
+core/config/operator-toml-schema.json  edit  CONDITIONAL:TOML-KEYS
+core/deploy/tools/check-operator-toml-schema.sh  edit  CONDITIONAL:TOML-KEYS
+core/schemas/platform-config-schema.md  edit  CONDITIONAL:ORG-RUNG
+```
+
+If ORG-RUNG fires, `core/governance/OPERATIONS.md` § Platform-Config Resolution Protocol is edited too. That path is already in the matrix under #9297.
+
+**Writers of each shared file, in slot order:**
+
+- `core/CLAUDE.md.template` and `core/disciplines/memory-architecture.md`: #9297, #9298, #9299.
+- `core/specs/operational-artifact-inventory.md`: #9297, #9298, and #9299 only if its search finds a new hit.
+- `operations/CLAUDE.md.template` and `core/governance/OPERATIONS.md`: #9297, #9298.
+- `core/disciplines/knowledge-architecture.md`: #9298, #9299.
+- `core/standards/instance-data-placement-standard.md`, `docs/organizations.md` and `core/deploy/tests/test_context_surfaces_corpus.py`: all four.
+- `core/deploy/tools/README.md`: #9297, #9299, #9300.
+- `core/deploy/tests/test_install_end_to_end.sh`, `.github/workflows/release-tooling-smoke.yml` and `core/config/allowlists/script-execution-allowlist.txt`: #9297, #9298.
+- `core/deploy/tools/migration-harness.py` and its test: #9299, #9300.
+
+**Read-only inputs**
+
+```
+core/deploy/tools/resolve-run-organization.py        READ
+core/deploy/tools/compose-portfolio.py               READ
+core/ADRs/ADR-245-organization-boundary.md           READ
+core/standards/agent-handoff-framework.md            READ
+core/standards/portfolio-writeback-contract.md       READ
+```
+
+**New-executable companions.** Four new files are run as scripts: `build-handoff-index.py`, `test_build_handoff_index.py`, `test_context_surfaces_corpus.py` and, in slot 2, `test_corrections_precedence.py`. Each gets the four script-execution allowlist rows its siblings carry (the platform-root, worktree, `./` and repository-relative forms). The tool with a `--self-test` also gets its line in the selftest coverage manifest, regenerated by `release/tools/check-selftest-coverage.py`. **CI wiring:** each test runs as its own step of the `closeout-smoke` job in `release-tooling-smoke.yml`, beside the two resolver suites.
+
+**Tier 2 boundary.** A file outside this matrix is a Tier 2 scope change: the slot stops that limb and reports it.
+
+## Stamp Manifest
+
+- This file's Header **Version** cell, which alone carries the double-brace release-version placeholder.
+- `version:` in `operations/skills/weekly-status-rollup/SKILL.md` (today v6.06), a slot-2 skill edit.
+- `version:` in `release/skills/release-executor/SKILL.md` (today v7.00), a slot-1 skill edit.
+
+A skill's `version:` line never carries the placeholder: the claim tool refuses it there, because the field is the skill's own version. `ppm-agent` (v6.06) and `comms-writer` are in the matrix for a reference file and a package rebuild; neither SKILL.md is on a card's change list. The Stage 4 manifest's other conditional skills did not fire: `context-budget-auditor`, `build-reviewer` and `pmo-skill-refiner` have no matrix row.
+
+## Agent-Editability Read
+
+| Path | Card | Class | Execution path |
+|---|---|---|---|
+| `core/governance/OPERATIONS.md` | #9297, #9298 | `tier-0-floored` | The spoke stages the exact diff; the operator approves it; the hub makes the edit |
+| `operations/skills/weekly-status-rollup/SKILL.md` | #9298 | `sanctioned-session-required` | pmo-skill-editor Mode A (Targeted edit) |
+| `operations/skills/ppm-agent/references/artifact-gap-detection.md` | #9297 | `sanctioned-session-required` | same |
+| `release/skills/release-executor/SKILL.md` | #9297 | `sanctioned-session-required` | same |
+| `packages/*.skill` and their `.sha256` files | as their source | class of the source | built by the package builder, never by hand |
+| every other `add` or `edit` row | all | `unconstrained` | ordinary Engineering spoke |
+
+## Verification Plan
+
+**Binding rule.** Every behaviour a criterion or a decision names gets a suite arm that goes red without it. Fixtures are built in-test from a copy of the shared two-organization portfolio fixture, with every home under `projects/`, ids `org-a` and `org-b`, and the shipped fixture never edited in place. Arm names carry no issue numbers. An arm nobody saw red is reported as unproven.
+
+### Per-Issue Verification
+
+| Issue | AC | Verification Method | Expected Result |
+|-------|----|-------------------|----------------|
+| #9297 | AC-1 | declared, verification deferred to `core/deploy/tools/tests/test_build_handoff_index.py` and `core/deploy/tools/tests/test_resolve_path_organization.py` | each handoff resolves at rung R1 to its own organization; the index lists an organization with no home as having none; with one active organization lacking a home, the shared handoff is served with no stop and `--check` and `--served` name that organization. Control: an entry outside `projects/` yields no home |
+| #9297 | AC-2 | declared, verification deferred to `core/deploy/tools/tests/test_build_handoff_index.py` | the index lists one handoff per organization and stores no current or last-served organization; with nothing named the per-run resolver exits 30. Control: with `org-a` named it serves `org-a` |
+| #9297 | AC-3 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | the additive section carries the contract; § 5 is byte-identical to the baseline; the read order resolves the organization before its handoff is read |
+| #9297 | AC-4 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | every hit of the § 10 search has a row or a near-miss, and the recorded count matches. Control: a planted reader with no row fails the arm |
+| #9297 | AC-5 | declared, verification deferred to `core/deploy/tests/test_install_end_to_end.sh` and the Stage 8 session probe | an agent following the deployed read order reads the served organization's handoff and no other; with nothing named it observes exit 30 and reads none |
+| #9298 | AC-1 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | three scopes, project over organization over platform-wide; the organization file is inside the organization's home; no organization scope at one or fewer organizations or without a home |
+| #9298 | AC-2 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | every member of the counted population names the organization scope or carries a written near-miss reason. Control: an empty population fails |
+| #9298 | AC-3 | declared, verification deferred to `core/deploy/tests/test_corrections_precedence.py` | the conflict fixture resolves in that precedence, and each arm fails with its change removed |
+| #9298 | AC-4 | declared, verification deferred to `core/deploy/tests/test_install_end_to_end.sh` and the Stage 8 session probe | after a fresh deploy the project redirect wins over the organization one, and the organization one over the platform-wide one |
+| #9298 | AC-5 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` and the Stage 8 probe | the detector never groups recurrences across organizations; a within-organization recurrence routes to that organization's file |
+| #9299 | AC-1 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | the placement table names a per-organization home under `projects/`; facts that are records keep their shared-record home |
+| #9299 | AC-2 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | the workspace-owner section holds operator identity only; both identity tokens stay |
+| #9299 | AC-3 | declared, verification deferred to `core/deploy/tools/tests/test_migration_harness.py` | dry-run lists both notes, apply moves only the approved organization note, verify passes with the K5 note untouched; at one or fewer organizations no move is offered |
+| #9299 | AC-4 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | the § 10 search is re-run and every new hit has a row or a near-miss |
+| #9300 | AC-1 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | every organization-varying block carries the `organization` key |
+| #9300 | AC-2 | declared, verification deferred to `core/deploy/tools/tests/test_resolve_run_organization.py` | the new function returns only the served chain's blocks and none on exit 30; the existing emit returns every block |
+| #9300 | AC-3 | declared, verification deferred to `core/deploy/tools/tests/test_migration_harness.py` | a keyless tracker block gains the key through its own record type; the same edit offered as a plain change is refused |
+
+**AC baseline.** The Stage 4 baseline at `9b4fb863a` was 4 / 3 / 3 / 3. The Card Adjustments of Stages 4 and 5 moved it to 5 / 5 / 4 / 3, which is what the rows above bind to.
+
+`ac_baseline: { #9297: 5, #9298: 5, #9299: 4, #9300: 3, read_at: 25f17a8807750bbad1b14b74794ef892771c6571 }`
+
+### Release-Level Verification
+
+- [ ] File Integrity
+- [ ] Content Correctness
+- [ ] Cross-Reference Validity
+- [ ] Skill Invocation
+- [ ] Output Contract Compliance
+
+## Cross-Issue Acceptance Criteria
+
+CIAC-1 and CIAC-2 carry the amendments of the Stage 5 and Phase A6.5 decisions: the facts folder and the operations-rooted limit (CIAC-1), and the `projects/` limit and the one-or-fewer-organizations rule (CIAC-2).
+
+| Identifier | Issues spanned | Predicate | Shared surface | Verification method |
+|---|---|---|---|---|
+| CIAC-1 | #9297, #9298 | Every restatement of the session-start read order names the same sequence: the handoff index, then the served organization's handoff (organization resolved by the per-run resolver first), then corrections in platform-wide, organization and project order, with the project file winning on the same claim. It names the served organization's `organization-facts/` folder, and its organization segment is stated for operations-rooted sessions only | `core/CLAUDE.md.template` § Session Management; `operations/CLAUDE.md.template`; `core/disciplines/memory-architecture.md`; `core/governance/OPERATIONS.md` | declared, verification deferred to #9297 AC-3 and #9298 AC-2 |
+| CIAC-2 | #9297, #9298, #9299 | Each organization-scoped file (handoff, organization corrections, organization facts) sits inside that organization's home, an `owned_paths` entry under `projects/`, and resolves to it at rung R1. An organization with no such entry has none of the three, and at one or fewer organizations no home exists | `core/deploy/tools/resolve-path-organization.py` (`organization_home()` and rung R1); `docs/organizations.md` | declared, verification deferred to #9297 AC-1, #9298 AC-1 and #9299 AC-1 |
+| CIAC-3 | #9299, #9300 | `migration-harness.py` validates both new root classes, each refuses a root of the other class, and the existing `operator-tree` class and its in-repository refusal are unchanged | `core/deploy/tools/migration-harness.py` root and write classes | declared, verification deferred to #9299 AC-3 and #9300 AC-3 |
+| CIAC-4 | #9297, #9298, #9299 | The cross-surface contract names one writer and one home for each of the handoff, the corrections files and the organization facts, and the inventory and the charter template agree with it | `core/disciplines/memory-architecture.md`; `core/specs/operational-artifact-inventory.md`; `core/CLAUDE.md.template` | declared, verification deferred to #9297 AC-3, #9298 AC-1 and #9299 AC-1 |
+
+## Stage Applicability Matrix
+
+| Stage | #9297 | #9298 | #9299 | #9300 | Note |
+|---|---|---|---|---|---|
+| 5 Solutioning | ✓ | ✓ | ✓ | ✓ | done, with one adversarial review per card and the Collective Review scope lock |
+| 6 Engineering | ✓ | ✓ | ✓ | ✓ | P0; `OPERATIONS.md` by approved diff; skill edits in a pmo-skill-editor session |
+| 7 Dev Testing | ✓ | ✓ | ✓ | ✓ | parallel-safe, at most four spokes; runs the shared corpus test explicitly, because the suite-selection map does not select it |
+| 8 QA | ✓ | ✓ | ✓ | ✓ | parallel-safe, at most four spokes; carries the session probes of #9297 AC-5, #9298 AC-4 and #9298 AC-5 |
+| 9 Plan Review | ✓ Deep | ✓ Deep | ✓ Deep | ✓ Deep | the operator renders the release class and the bump class |
+| 10 and 11 | compressed | compressed | compressed | compressed | skip-closed: a git-native release |
+| 12 Execute | ✓ | ✓ | ✓ | ✓ | one merge; atomic claim |
+| 13 Close | ✓ | ✓ | ✓ | ✓ | Layer-2 operator steps: the handoff split (#9297), the corrections move (#9298), approved memory-note moves (#9299), the config migration (#9300) |
+
+## Tier-A Activated Design Artifacts
+
+| Artifact | Path and section | Flow class | Trigger | Tier |
+|---|---|---|---|---|
+| session handoff read and write | `core/specs/operational-artifact-inventory.md`, the session-state section (#9297) | process flow | one gate and three actors: session, resolver, operator | A, new |
+| session-state data flow | the same section (#9297) | data flow | a contract with two or more producers and consumers | A, new |
+| corrections resolver-answer table | `core/disciplines/memory-architecture.md`, the read-order section (#9298) | data flow | the memory contract changes across components | A, new |
+| relocate-organization-notes | `docs/organizations.md`, the memory-move runbook (#9299) | process flow | one gate, three actors | A, new |
+| relocation record | the harness docstring (#9299) | data flow | a contract with several producers and consumers | A, new |
+| knowledge-architecture concept model | `core/disciplines/knowledge-architecture.md` (#9299) | concept model | the K2 and K3 placement changes | B, refresh |
+| served tracker read | `docs/platform-config-reference.md` (#9300) | data flow | a new output contract | A, new |
+
+## Contention Map
+
+**Within the release.** Every shared file lands serially in slot order, so no two writers are open at once. The read order and the harness seam carry the cross-card risk, and CIAC-1 to CIAC-4 cover them.
+
+**Across milestones.** All contention is soft file contention, with no dependency edge. The widest overlaps found at Stage 4 are `cross-project-rollups-have-one-home`, `governance-surfaces-agree` and `conformance-and-stewardship-mechanized`. `cross-organization-writes-are-caught` shares the inventory, `docs/organizations.md` and the path resolver's binding API: its unapproved design adds a second binding to the same file, so `organization_home()` is a separate, additive function and the shared documentation lines are appended to, never reflowed.
+
+**Check numbers.** This milestone adds no `deploy.sh` check. Check 86 was still absent when this file was written; it belongs to another milestone.
+
+## Risk Register
+
+| ID | Risk | Likelihood · impact | Stage | Mitigation | Reversibility |
+|---|---|---|---|---|---|
+| R1 | The version claim collides: the dry run can return a taken version | High · Med | 12 | Compare the dry run with the remote tags at Phase B3 and take the true next-free version from the remote | CHEAP |
+| R2 | A slot needs a file outside the matrix | Med · Med | 6 | Tier 2: the slot stops that limb and reports it | CHEAP |
+| R3 | Approved follow-ups of `organization-protection-and-placement` land on this release's files once filed | Med · Med | 6, 9 | A re-check when they are filed, or at the Stage 9 pre-GO | CHEAP |
+| R4 | The index is a file about several organizations by design, and a later write guard resolves a file to one owner | Med · High | 5, 9 | The index resolves neutral (`projects/_config/` is shared); the other milestone has been told | MODERATE |
+| R5 | Layer-2 steps fall to operators at Stage 13 | High · Med | 13 | Each step is named in `docs/organizations.md`; harness producers where they exist; every move is archive-first | MODERATE |
+| R6 | The § 10 shared-record search goes stale as new surfaces land | Med · Med | 6, 7 | #9297 AC-4 makes it a standing arm; #9299 AC-4 re-runs it | CHEAP |
+| R7 | macOS install checks run long, and a draft-to-ready flip does not re-run them | High · Med | 12 | Re-poll every check after ready; never merge on red | CHEAP |
+| R8 | Code-scanning findings on the new Python | Low · Med | 7, 12 | Fix forward | CHEAP |
+| R9 | The Tier-0 `OPERATIONS.md` diffs wait on approval, so corpus arms that read them stay red until then | Med · Med | 6 | The diff is staged with its own check; the affected arms are listed as expected-red until the hub's edit | CHEAP |
+| R10 | A skill edit skips its session or its package rebuild | Low · Med | 6 | Mode A session; package builder; Check 7 | CHEAP |
+| R11 | A served-organization surface prints an organization's value | Low · Med | 7 | `--check` prints counts, except the one state in which it must name the organizations lacking a home | CHEAP |
+
+## Delivery Strategy
+
+| Aspect | Decision |
+|--------|---------|
+| **Implementation approach** | Sequential, in slot order, one spoke at a time |
+| **Commit strategy** | Coherent slices per card, each pushed as it lands |
+| **Review approach** | One pull request for the whole release, opened by the hub after the last slot |
+| **Deployment mechanism** | Git merge, then `deploy.sh --deploy`, then the operator's Layer-2 steps |
+| **Merge rule** | Every check green, required or not |
+
+## Rollback Strategy
+
+Revert the release merge: CHEAP for the corpus. Each Layer-2 step has its own undo, and that is what makes the release MODERATE once an operator has run one:
+
+- **Handoff split:** archive-first, so the single shared handoff is restorable.
+- **Corrections move:** archive-first.
+- **Memory-note moves and the config migration:** the harness's own verify and rollback.
+
+A claimed version tag is retained after a rollback.
+
+## Quota Budget
+
+- **Verdict:** PASS at Checkpoint A.
+- **Parallel-eligible spokes:** Stage 7, at most 4; Stage 8, at most 4. Stage 6 is serial.
+- **Estimated cumulative draw, worst parallel batch:** about 20% of a usage window [ASSUMPTION – CONFIRM].
+- Checkpoint B re-validates at every spoke launch.
+
+## Release Class Declaration
+
+`novel` (multiplier 1.15), proposed. Trigger (a) fires: a session-state contract section with a handoff index, and a home for organization facts. Trigger (b) fires: the plan carries D-class decisions. Cross-cutting does not fire: two of the six rule-defining surfaces, no stage file, no dependency edge. Posture: engagement density Standard, Stage 9 depth Deep, Stage 5 bias ALL, Stage 13 window 30-day. The operator renders the class at Stage 9.
+
+## Operator Decisions and Hub Determinations
+
+### Milestone readiness (before Stage 4), 2026-12-17
+
+| ID | Decision | Outcome |
+|---|---|---|
+| D-1 | Start while `organization-protection-and-placement` is merged but not closed out | Waived; start now |
+| D-2 | #9300's premise had moved | Narrowed to tracker blocks and the shipped per-block `organization` key; schedules are out of scope |
+| D-3 | Card evidence was push-dominant | The refinements were applied and the operator's attestation added to all four cards |
+| D-4 | Size above the band | Kept whole, with an Override |
+| R2-1 | Size recounted at the largest open option | Override re-confirmed on the new basis |
+| HD-R1 to HD-R3 | #9298 sized by search; the third run was scoped to one group; the seventeen refinements carried into Stages 4 and 5 | Recorded by rule |
+
+### Stage 4 plan approval, 2026-12-17
+
+| ID | Decision | Outcome |
+|---|---|---|
+| D-PLAN | The Stage 4 plan, its sequence, its Card Adjustments and the Parallelization Map refresh | Approved by standing authorization |
+| HD-S4-1 | #9300 is L | No scope change owed |
+| HD-S4-2 | Version mode | `versioned`; the claim binds the number |
+| HD-S4-3 | `OPERATIONS.md` limbs | The spoke's exact diff is staged, the operator approves it, the hub makes the edit |
+| HD-S4-4 | Claim check at Stage 12 | The dry run is compared with the remote tags; the remote wins |
+
+### Stage 5, 2026-12-17
+
+| ID | Decision | Outcome |
+|---|---|---|
+| S5-1 | Where an organization's home may sit | An `owned_paths` entry under `projects/`. An organization with none has no home and keeps today's shared behaviour |
+| S5-2 | #9297's size once every choice was settled | Kept whole; the release restated as 40 raw / 46 effective; #9298 relabelled L |
+| HD-S5-1 | Layout and home rule | `<home>/_config/HANDOFF.md`, `<home>/_config/CORRECTIONS.md`, `<home>/organization-facts/<note>`. The rule is stated once in `memory-architecture.md` and computed once by `organization_home()`: the first entry under `projects/` of the chain head, otherwise of the newest predecessor that declares one. Refused: a home in the platform repository, a home that does not resolve at R1 to its own organization, an entry equal to or containing `projects/_config/` |
+| HD-S5-2 | Tests | One shared corpus test, created by #9297; fixture arms in their own suites; no issue numbers in arm names |
+| HD-S5-3 | Layer | An organization home and its contents are Layer 2 (narrowed by HD-S5-9) |
+| HD-S5-4 | Cross-domain reads | A platform-engineering session reads no organization-scoped file |
+| HD-S5-5 | Checks | No `deploy.sh` check in this milestone |
+| HD-S5-6 | Cross-design contradictions | Thirteen settled: one read-order sentence, root classes as sets, serial edits, one fresh-deploy reading; the organization-record validator is outside every card |
+| HD-S5-7 | The neighbouring write-guard milestone | A short notice; no guard change |
+| HD-S5-8 | The designs' own Card Adjustments | Carried where they agree with these decisions, dropped where they conflict |
+| HD-S5-9 | Classification | No new Classification Rule clause: a home under `projects/` is already Layer 2. The placement standard carries the register row |
+| HD-S5-10 | Findings held, not filed | ADR-172's ratification beat; the suite-selection map's gap; the organization-record validator |
+| HD-S5-11 | The harness V1 follow-up | Watched, not folded in; V1's parsing is unchanged |
+
+### Phase A6.5 and the Collective Review, 2026-12-17
+
+| ID | Decision | Outcome |
+|---|---|---|
+| A65-Q1 | Two or more organizations, one without a home | The split waits. Until every active organization has a home, `SESSION_STATE.md` stays the shared handoff with no stop, and `--check` and `--served` name the organizations without one |
+| A65-Q2 | The weekly-status-rollup detector had no criterion | #9298 gains AC-5 |
+| A65-Q3 | `organization_home()` in the documented binding API | `docs/module-apis.md` joins #9297 |
+| HD-A65-1 | One or fewer organizations | No home exists, `organization_home()` returns none, and no surface reads or writes an organization file |
+| HD-A65-2 | Platform sessions | Excluded positively: "operations-rooted sessions only", with one shared corpus arm |
+| HD-A65-3 | One home computation | `organization_home()` is the only one |
+| HD-A65-4 | Stops | The corrections read stops on the same resolver answers as the handoff read |
+| HD-A65-5 | Finding `organization-facts/` | The charter's Organization-scoped row and the read order name it; it stays operator-write-only; a durable organization fact is routed there, not to memory |
+| HD-A65-6 | #9300's record type | Config edits are their own record type on the harness plan |
+| HD-A65-7 | The split | Partitioned by project: the preview lists each mentioned project with its organization, and `--apply` routes per-project blocks or refuses while any mentioned project resolves to another organization. The runbook adds an operator-run removal of the archive |
+| HD-A65-8 | #9298 graduation and expiry | Text-only remedy carried; the cross-organization mechanism declined |
+| HD-A65-9 | Minor findings | Text-only remedies carried, scope-adding ones declined, two held as intake candidates |
+| Scope lock | The four cards as they read after the review | #9297 XL, 16 points, 32 surfaces; #9298 L, 8, 15; #9299 L, 8, 13; #9300 L, 8, 11. Total 40 raw / 46 effective. Packages are not counted as surfaces. Clarified: once every active organization has a home and the split has not run, the stop that names the split applies |
+
+## Deviation Log
+
+| # | Stage | Deviation | Authority |
+|---|---|---|---|
+| DEV-1 | 10, 11 | Stage 10 and Stage 11 were skip-closed: compressed for a git-native release, where the pull request diff is the dry run and git history is the snapshot | Stage 4 plan |
+| DEV-2 | 4 | The file-contention rows of the milestone's Parallelization Map were re-derived at Stage 4 | D-PLAN |
+| DEV-3 | 5 | The size was restated from 48 raw / 55 effective to 40 raw / 46 effective, with the Override re-confirmed | S5-2 |
+| DEV-4 | 6 | The operator paused the run on 2026-12-17 (Thursday) for usage pacing, and it resumed on 2026-12-22 (Tuesday, UTC). `main` moved from `9b4fb863a` to `25f17a880` in between, with no change to the approved scope | Operator |
+| DEV-5 | 5 | Watch line: the migration harness's V1 check reads a column-0 protection entry as a frontmatter key. That is an approved, unfiled follow-up of milestone `organization-protection-and-placement`; it lands on a file #9299 and #9300 edit, and it is not in this scope | HD-S5-11 |
+| DEV-6 | 6 | The matrix and the criteria rows are transcribed from the four card bodies as they read at the scope lock, not from the Stage 4 matrix, whose globs and conditional rows Stage 5 settled | Slot 1, minor adjustment |
+
+## Release Follow-Ups (held for the filing step)
+
+- ADR-172's ratification beat, which no open milestone carries.
+- The runtime suite-selection map does not select Python tests under `core/deploy/tests/`.
+- The organization-record validator accepts an owned path that covers `projects/_config/`.
+- `OPERATIONS.md`: the gap between Rule 3 and the Pattern Review steps.
+- The frontmatter stamper reads files in an organization home's `_config/` and `organization-facts/` folders as orphans.
+
+## Verification Evidence
+
+### Engineering Commit 0
+
+- **Audit date:** `${AUDIT_DATE_UTC}` = 2026-12-22 (Tuesday), from `date -u`, resolved once.
+- **Base:** the release branch and `origin/main` were both `25f17a880` after the fetch, so no merge was needed.
+- **Version re-verify:** `claim-version.sh --dry-run --bump minor` at `25f17a880` returned `v7.03`; `git ls-remote --tags origin 'v*'` read 257 version tags, the highest `v7.02`. The two agree. The bump value was a probe input and records no choice.
+- **Stamp manifest:** `claim-version.sh --verify-stamp context-surfaces-scope-by-organization` exited 0 before the commit.
+- **Cross-issue lint:** `verify-release-plan.sh --ciac-lint` exited 0: declared 4, declared-deferral 4, flagged 0.
+- **Plan verification:** `verify-release-plan.sh` read 31 records: 4 PASS, 5 FAIL, 22 SKIP, 0 ERROR. The five FAILs are the five `add` rows, none of them delivered before the commit; each turns green when its slot delivers the file.
+- **Decision-record numbering:** N/A. The release adds no decision record.
+
+## Deployment Execution Log
+
+(Populated during Stage 12.)
+
+## Change Description
+
+(Authored when the hub opens the pull request, after the last Stage 6 slot.)
