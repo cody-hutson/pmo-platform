@@ -18,6 +18,11 @@ set -u
 
 SRC_HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
 REPO_ROOT="$(cd "${SRC_HOOK_DIR}/../.." && pwd -P)"
+# The source checkout, for the arms that read a file the hook runtime does not carry. In the
+# layout CI builds, setup-ci-layout.sh writes the checkout's path beside the suites.
+CHECKOUT=""
+if [ -r "${SRC_HOOK_DIR}/tests/.source-repo-root" ]; then IFS= read -r CHECKOUT < "${SRC_HOOK_DIR}/tests/.source-repo-root" || true; fi
+[ -n "$CHECKOUT" ] || CHECKOUT="$REPO_ROOT"
 JQ="/usr/bin/jq"; [ -x "$JQ" ] || JQ="$(command -v jq)"
 PY="/usr/bin/python3"
 HOOK_FILE="block-org-write-guard.sh"
@@ -208,7 +213,7 @@ B_HIGH='The OrgB Only Entry is new here.'
 HIGH="2 003 cross-high -"
 
 echo "===== AC-1: registration ====="
-SETTINGS="${REPO_ROOT}/core/settings.json.template"
+SETTINGS="${CHECKOUT}/core/settings.json.template"
 REG="$("$JQ" -r --arg h "${HOOK_FILE}" '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains($h))) | .matcher] | sort | join(" ")' "$SETTINGS" 2>/dev/null)"
 if [ "$REG" = "Bash Edit MultiEdit NotebookEdit Write mcp__terminal__run_in_terminal" ]; then ok "[1-matchers] the settings template registers the guard on its six matchers"
 else bad "[1-matchers] the settings template registers the guard on its six matchers" "got [${REG}]"; fi
@@ -216,7 +221,7 @@ ONLY="$("$JQ" -r --arg h "${HOOK_FILE}" '[.hooks.PreToolUse[] | select(.matcher 
 if [ "$ONLY" = "3 true" ]; then ok "[1-only] the three matchers only this guard needs carry only this guard"
 else bad "[1-only] the three matchers only this guard needs carry only this guard" "got [${ONLY}]"; fi
 if grep -q '^readonly MASTER_ENABLE_CLASS="security"$' "${SRC_HOOK_DIR}/${HOOK_FILE}" &&
-   grep -q 'c60_secset=.*block-org-write-guard' "${REPO_ROOT}/core/deploy/deploy.sh"; then
+   grep -q 'c60_secset=.*block-org-write-guard' "${CHECKOUT}/core/deploy/deploy.sh"; then
   ok "[1-class] the guard is in the security class, in its own source and in deploy check 60's set"
 else bad "[1-class] the guard is in the security class, in its own source and in deploy check 60's set" "one of the two does not name it"; fi
 
