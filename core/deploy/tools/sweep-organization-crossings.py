@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """sweep-organization-crossings.py: the at-rest organization sweep.
 
-It reads files that are already on disk and answers one question for each: does it hold a
-protection entry of an organization that does not own the place the file sits in? The write
+It reads files that are already on disk and answers one question for each: does it, or its name,
+hold a protection entry of an organization that does not own the place the file sits in? The write
 guard answers that when an agent writes; this tool finds what the guard never saw, such as a
 shell write or an old file. It is class 3 work (core/standards/agent-handoff-framework.md § 12):
 a dispatcher, one process per active organization, and one protection process.
@@ -13,8 +13,10 @@ protection list, picks the entries a place is checked for and matches them. All 
 by path from this file's folder.
 
 WHAT IT READS. The projects root and every folder an Organization record owns, in any lifecycle
-state, each file once and as text. A file that is not text (a NUL byte near its start, or more
-than 8 MiB) is opened, counted in DENOM `not-text` and not searched. The dispatcher places every
+state, each file once and as text. A file that is not text (a NUL byte near its start, a PDF, or
+more than 8 MiB) is opened, counted in DENOM `not-text` and not searched. The names are read as
+well, by org-scan.py's rule for names: each file's, a `not-text` one's included, and each folder's
+above it, down from the outermost of those roots that holds it. The dispatcher places every
 file and reads no content. Each active organization's process gets that organization's files and
 no others. The protection process gets the files placed at no active organization (closed,
 neutral, or not placeable), serves no organization and asks the run resolver nothing. A folder
@@ -28,6 +30,10 @@ WHAT IS A FINDING.
                     carries
   mixed             in a file nothing places, or one that cannot be placed: one finding when high
                     entries of two or more organizations stand in it
+A name is judged as a line of the same partition is, on its own: one finding for each entry it
+carries, or for each organization, or for the two or more organizations together. A folder is
+judged once in a partition, however many files it holds, and as a record when one of them is one.
+A FINDING row does not say whether a line or a name carries the entry: --show does.
 Everything else those last two kinds of file hold is counted (`fuzzy=`, `single=`), not reported.
 A file that cannot be placed is also a CONFIG row: the records need a key.
 One organization's own entries are worked out as a set difference, the every-organization set less
@@ -53,20 +59,22 @@ prints a path and a line.
              Only what is not there counts as gone. Any other failure to look at, list, open or
              read something is on one of these rows. `file-unreadable` also counts an entry whose
              kind could not be read, and `deadline` each folder, or repository, whose listing the
-             time ran out for: neither is in `walked`. `organization-records` beside
-             partitions says that a record may be one more organization's: the run went on
-             without that organization
+             time ran out for: neither is in `walked`. `list-malformed` beside partitions says
+             that a header line of the list fails the grammar, so entries are missing from the
+             search; the well-formed blocks were searched
 
 EXIT. 0 every file it reads as text was read, and nothing new was found · 1 new findings ·
 2 usage, configuration, a refusal or an internal error, the class on stderr · 3 a shipped
 dependency is missing, or the baseline's home cannot be read, or on --show and --accept is
-missing · 4 not evaluated · 5 inert: fewer than two organizations, and no record that may be
-another one's. Any other code is an error.
+missing · 4 not evaluated · 5 inert: fewer than two organizations, and no file that may be another
+one's record. Any other code is an error.
 
 THE BASELINE. One file of keyed digests per partition, in the install-state home that
 lib-instance-path.sh names. Only --accept writes one. A digest covers the owning organization, the
 path, the value and the text it stands on, so moving the line inside its file changes nothing and
-editing it raises the finding again. The path is taken without the `Archive` folder directly under
+editing it raises the finding again. A name's digest covers the path down to that name and the
+entry, or the organizations where a finding is about those, in a domain of its own; a rename ends
+the finding. The path is taken without the `Archive` folder directly under
 the projects root: closing a project raises none of its accepted findings again. A new
 Organization record that supersedes the owner does raise them, because the owner has changed.
 
@@ -80,11 +88,11 @@ RESIDUALS, each with what to watch.
      read. Every report names them on a RESIDUAL row; read it at the review cadence.
   2. Entries counted, not reported: a fuzzy entry outside an organization's own files, and one
      organization's entries in a file nothing places, the program-wide corrections file among
-     them. Watch the neutral and unplaceable partitions' `fuzzy=` and `single=`.
+     them, or in a name there. Watch the neutral and unplaceable partitions' `fuzzy=` and `single=`.
   3. What the walk leaves unread: a symlink's target, a git-ignored file in an organization's own
-     repository, the platform's working trees and its state folders, and a root outside the
-     workspace, and a file that is not text. Each has its own count on a RESIDUAL, DENOM or
-     NOT-EVALUATED row.
+     repository, the platform's working trees and its state folders, a root outside the
+     workspace, and the inside of a file that is not text. Each has its own count on a RESIDUAL,
+     DENOM or NOT-EVALUATED row.
   4. An agent path neither reveal gate sees: a spelling the hook cannot read together with removal
      of the agent-session marker, or the terminal-panel tool under a new name. Read the process
      names on each `access.log` line, and the ACCESS row.
@@ -127,6 +135,8 @@ EXIT_NOT_EVALUATED, EXIT_INERT = 4, 5
 DEFAULT_BUDGET = 180
 SPOKE_GRACE = 60                     # seconds past its budget before a silent spoke is stopped
 NOT_TEXT_PROBE, NOT_TEXT_MAX = 8192, 8 * 1024 * 1024
+PDF_HEAD = b"%PDF-"                  # a PDF need not hold a NUL byte near its start
+NAMES_AT_ONCE = 1000                 # names matched between two looks at the deadline
 ARCHIVE = "Archive"
 AGENT_MARKER = "CLAUDECODE"
 
@@ -212,8 +222,8 @@ def core():
 _N, _P, _F, _TOKEN = r"\d+", r"p-[0-9a-f]{12}", r"f-[0-9a-f]{16}", r"[a-z][a-z+-]*"
 _COUNTED = ("owned-path-outside-workspace|git-tree-unreadable|folder-unreadable|file-unreadable|"
             "deadline|placement-error")
-_STOPS = ("owned-paths|organization-records|list-absent|list-untagged|list-unreadable|"
-          "conservation|control")
+_STOPS = ("owned-paths|organization-records|list-absent|list-untagged|list-malformed|"
+          "list-unreadable|conservation|control")
 GRAMMAR = {
     "SCOPE": rf"state=(EVALUATED|NOT-EVALUATED|INERT)\torganizations={_N}\tpartitions={_N}"
              r"\tbaseline=(present|absent)",
@@ -467,6 +477,7 @@ class Survey:
 
     def __init__(self):
         self.ws = self.projects = self.list_path = None
+        self.roots = []                                # the walk's, the projects root first
         self.active, self.closed = {}, {}              # {head: [path]}
         self.neutral, self.unplaceable = [], []        # [(tag, path)], [((class, reason, rung), path)]
         self.leak_risk = self.symlink = self.vanished = self.placement_error = 0
@@ -493,9 +504,10 @@ def survey(root, workspace_root, active, *, deadline=None) -> Survey:
             out.list_path = str(floor["needles"][-1])  # the workspace's own list, always the last
             walk = Walk(out.ws, projects, deadline)
             walk.add_root(projects, owned=False)
-            for folder in sorted({f for f, _head in ctx.owned_paths},
-                                 key=lambda f: (len(f.parts), str(f))):
+            owned = sorted({f for f, _head in ctx.owned_paths}, key=lambda f: (len(f.parts), str(f)))
+            for folder in owned:
                 walk.add_root(folder, owned=True)
+            out.roots = [os.path.relpath(folder, out.ws) for folder in [projects] + owned]
             out.left, out.symlink = walk.left, walk.symlinks
             out.walked = len(walk.files) + walk.symlinks
             for i, path in enumerate(walk.files):
@@ -546,8 +558,10 @@ def _place(out, rpo, path, roots) -> None:
 # One partition's scan. The spokes and the operator's reveal share it.
 # --------------------------------------------------------------------------- #
 
-Finding = namedtuple("Finding", "digest kind confidence rel spans")   # spans: [(first, last)]
+# spans: [(first, last)], the lines that carry the entry. With none, the last name in `rel` does.
+Finding = namedtuple("Finding", "digest kind confidence rel spans")
 CROSSING, EXPOSURE, MIXED = "crossing", "neutral-exposure", "mixed"
+NAME = "name/"                       # before a kind: the digest domain of a finding in a name
 
 
 class Partition:
@@ -584,7 +598,7 @@ def read_lines(ws, rel, count):
             return None
         with os.fdopen(os.dup(fd), "rb") as handle:
             data = handle.read(NOT_TEXT_PROBE)
-            if b"\0" in data or info.st_size > NOT_TEXT_MAX:
+            if b"\0" in data or data.startswith(PDF_HEAD) or info.st_size > NOT_TEXT_MAX:
                 count["not-text"] += 1
                 return None
             data += handle.read(NOT_TEXT_MAX + 1)
@@ -600,15 +614,46 @@ def read_lines(ws, rel, count):
     return data.decode("utf-8", "surrogateescape").split("\n")
 
 
+def names_above(rel, roots) -> int:
+    """How many of the leading names in `rel` are not read: those of the outermost root that holds
+    it. A root that is one file is held by its own folder."""
+    depths = [rel.count("/") if rel == root else 0 if root == "." else root.count("/") + 1
+              for root in roots if rel == root or root == "." or rel.startswith(root + "/")]
+    return min(depths, default=0)
+
+
 class Scan:
     """What every partition's scan needs: the entries, the key and where paths start."""
 
-    def __init__(self, ws, projects, root, key, entries, allowlist, deadline=None):
-        self.ws, self.projects, self.root = ws, projects, root
+    def __init__(self, ws, projects, roots, root, key, entries, allowlist, deadline=None):
+        self.ws, self.projects, self.roots, self.root = ws, projects, roots, root
         self.key, self.entries, self.allowlist, self.deadline = key, entries, allowlist, deadline
 
     def needles(self, head) -> list:
         return core().scan_set(self.entries, head, root=self.root)
+
+    def _name_hits(self, tagged, needles):
+        """(tag, path, hits) for each name that carries an entry, once each: the files' own names
+        and those of the folders above them. A folder above a record takes the record's tag. It
+        opens nothing. It comes before _hits, so when the deadline stops it every file of the
+        partition is still to be read, and _hits counts them all."""
+        places = {}                                    # the path down to a name -> its tag
+        for tag, rel in tagged:
+            names = rel.split("/")
+            for n in range(names_above(rel, self.roots) + 1, len(names) + 1):
+                path = "/".join(names[:n])
+                if places.get(path) != "record":
+                    places[path] = tag
+        every = list(places)
+        for at in range(0, len(every), NAMES_AT_ONCE):
+            if self.deadline is not None and time.monotonic() >= self.deadline:
+                return
+            some, found = every[at:at + NAMES_AT_ONCE], {}
+            names = "/".join(os.path.basename(path) for path in some)    # each is read on its own
+            for hit in core().match_name(names, needles, self.allowlist):
+                found.setdefault(some[hit.index], []).append(hit)
+            for path, hits in found.items():
+                yield places[path], path, hits
 
     def _hits(self, partition, tagged, needles):
         """(tag, path, lines, hits) for each file in turn, until the deadline."""
@@ -622,9 +667,18 @@ class Scan:
 
     def owned(self, kind, head, files) -> Partition:
         """An active or closed organization's files, against every other organization's entries."""
-        needles = self.needles(head)
+        needles, tagged = self.needles(head), [(None, f) for f in files]
         out = Partition(kind, head, len(files), needles)
-        for _tag, rel, lines, hits in self._hits(out, [(None, f) for f in files], needles):
+        for _tag, rel, hits in self._name_hits(tagged, needles):
+            entries = {}                               # two spellings of one entry are one name
+            for hit in hits:
+                words = core()._name_words(hit.value).lower()
+                entries[words] = "high" if entries.get(words) == "high" else hit.confidence
+            path = digest_path(rel, self.projects)
+            for words in sorted(entries):
+                out.add(Finding(keyed(self.key, NAME + CROSSING, head, path, words), CROSSING,
+                                entries[words], rel, []))
+        for _tag, rel, lines, hits in self._hits(out, tagged, needles):
             path = digest_path(rel, self.projects)
             for hit in hits:
                 out.add(Finding(crossing_digest(self.key, head, path, hit.value, lines, hit),
@@ -641,7 +695,9 @@ class Scan:
         for org in sorted(set(core()._heads(self.entries, self.root).values())):
             for entry in set(every) - set(self.needles(org)):
                 owners.setdefault(entry, []).append(org)
-        for tag, rel, _lines, hits in self._hits(out, files, every):
+
+        def judge(tag, rel, hits, domain):
+            """One file's lines, or one name: `domain` is empty for lines."""
             high, seen = {}, set()
             for hit in hits:
                 for org in owners.get((hit.confidence, hit.value), ()):
@@ -652,13 +708,19 @@ class Scan:
             path = digest_path(rel, self.projects)
             if tag == "record":
                 for org in sorted(high):
-                    out.add(Finding(keyed(self.key, EXPOSURE, org, path), EXPOSURE, "high", rel,
-                                    high[org]))
+                    out.add(Finding(keyed(self.key, domain + EXPOSURE, org, path), EXPOSURE, "high",
+                                    rel, [] if domain else high[org]))
             elif len(high) >= 2:
-                out.add(Finding(keyed(self.key, MIXED, path, *sorted(high)), MIXED, "high", rel,
-                                sorted({s for spans in high.values() for s in spans})))
+                spans = sorted({s for spans in high.values() for s in spans})
+                out.add(Finding(keyed(self.key, domain + MIXED, path, *sorted(high)), MIXED, "high",
+                                rel, [] if domain else spans))
             elif high:
                 out.single += 1
+
+        for tag, rel, hits in self._name_hits(files, every):
+            judge(tag, rel, hits, NAME)
+        for tag, rel, _lines, hits in self._hits(out, files, every):
+            judge(tag, rel, hits, "")
         return out
 
 
@@ -667,8 +729,9 @@ PROBE = "\ue000"                                       # in no entry: it stands 
 
 def control(needles) -> tuple:
     """(PASS|FAIL, which arm). In memory: a line built around an entry must match, the same line
-    without it must not, and an entry of two words must match across a line break."""
-    match = core().match_lines
+    without it must not, an entry of two words must match across a line break, and a name built
+    around one must match with an underscore between them."""
+    match, name = core().match_lines, core().match_name
     conf, value = needles[0]
     if not any(h.value == value for h in match([f"{PROBE} {value} {PROBE}"], needles)):
         return "FAIL", "sensitivity"
@@ -681,6 +744,14 @@ def control(needles) -> tuple:
                        for h in match([words[0], " ".join(words[1:])], needles)):
                 return "FAIL", "wrapped"
             break
+    # No name holds a slash. An entry of two words is the better probe: it needs the rule for names.
+    able = [v for _conf, v in needles if "/" not in v and core()._name_words(v)]
+    for value in sorted(able, key=lambda v: " " not in core()._name_words(v))[:1]:
+        words = "_".join(core()._name_words(value).split())
+        if not any(h.value == value for h in name(f"{PROBE}-{words}.{PROBE}", needles)):
+            return "FAIL", "sensitivity"
+        if name(f"{PROBE}-{PROBE}", needles):
+            return "FAIL", "specificity"
     return "PASS", "-"
 
 
@@ -810,11 +881,25 @@ def default_home(ws):
 # A spoke: one fresh process, one organization or the files no active one owns.
 # --------------------------------------------------------------------------- #
 
+def protection_list(path) -> tuple:
+    """(entries, reason): the list, and what keeps a search with it from being complete, or None.
+    A header line that fails the grammar takes its entries from their organization, so a run that
+    finds nothing has not shown the files clean; the well-formed blocks are searched all the same.
+    NotEvaluated when there is nothing to search with."""
+    try:
+        listed = core().read_list(path)
+    except core().NeedleListError as exc:
+        raise NotEvaluated(exc.args[0])
+    if not listed.named:
+        raise NotEvaluated("list-malformed" if listed.malformed else "list-untagged")
+    return listed.entries, "list-malformed" if listed.malformed else None
+
+
 def spoke_payload(home, found, answer, files) -> bytes:
     """What a spoke reads on stdin, NUL-separated: a header, then its files. Never on disk."""
     header = {"key": home.key.hex(), "home": str(home.folder) if home.present else None,
-              "projects": found.projects, "list": found.list_path, "exit": answer.exit_code,
-              "active": answer.active_organizations}
+              "projects": found.projects, "roots": found.roots, "list": found.list_path,
+              "exit": answer.exit_code, "active": answer.active_organizations}
     return b"\0".join([_bytes(json.dumps(header))] + [_bytes(f) for f in files])
 
 
@@ -835,12 +920,12 @@ def run_spoke(args, data) -> tuple:
     except (ValueError, KeyError, TypeError):
         raise SweepError("spoke-input", EXIT_USAGE)
     try:
-        entries = core().tagged_entries(header["list"])
-    except core().NeedleListError as exc:
+        entries, short = protection_list(header["list"])
+    except NotEvaluated as exc:
         return EXIT_NOT_EVALUATED, [row("NOT-EVALUATED", exc.args[0], "-")]
     ws = os.path.realpath(args.workspace_root)
     allow = core().read_allowlist(os.path.join(ws, ".claude", "scope-segregation-allowlist.txt"))
-    scan = Scan(ws, header["projects"], args.root, key, entries, allow,
+    scan = Scan(ws, header["projects"], header["roots"], args.root, key, entries, allow,
                 time.monotonic() + args.budget_seconds)
     files, config = parts[1:], Counter()
     if args.org is not None:
@@ -867,6 +952,8 @@ def run_spoke(args, data) -> tuple:
         cls, reason, rung = tag.split(" ")
         out.append(row("CONFIG", "unplaceable", f"class={cls}", f"reason={reason}",
                        f"rung={rung}", f"files={config[tag]}"))
+    if short:
+        out.append(row("NOT-EVALUATED", short, "-"))
     return EXIT_CLEAN, out
 
 
@@ -923,44 +1010,28 @@ def spoke_answer(rc, stdout) -> list:
     return rows or None
 
 
-def organization_record_candidates(root) -> int:
-    """§ 12's count of the records, taken without the run resolver: the `.md` files in `_config` and
-    in its folders whose first type key, in their first lines, says Organization in either spelling.
-    An empty file counts beside one of those, because it may be a record that lost its text. Raises
-    OSError when a folder or a file cannot be read. An undercount is the unsafe direction, so
-    anything that looks like the word counts, and so does a folder of any name. A name that starts
-    with a dot and the reserved folder never hold a record."""
-    def held(folder):
-        return [os.path.join(folder, name) for name in _unless_gone(os.listdir, folder) or ()
-                if not name.startswith(".")]
-
-    count, empty, top = 0, 0, held(os.path.join(root, "_config"))
-    reserved = runs().composer().RESERVED_PORTFOLIO_IDS
-    folders = [f for f in top if os.path.basename(f).lower() not in reserved]
-    for path in top + [inner for folder in folders for inner in held(folder)]:
-        info = _unless_gone(os.stat, path) if path.endswith(".md") else None
-        if info is None or not stat.S_ISREG(info.st_mode):
-            continue
-        # Neither a byte-order mark nor a two-byte encoding hides the word.
-        text = (_unless_gone(Path.read_bytes, Path(path)) or b"").replace(b"\0", b"").decode(
-            "utf-8", "replace").replace("\ufeff", "")
-        empty += not text.strip()
-        kind = next((line for line in text.splitlines()[:200]
-                     if re.match(r"\s*entity_type\s*:", line, re.I)), "")
-        count += bool(re.search(r"organi[sz]ation", kind, re.I))
-    return count + empty if count else 0
-
-
-def another_organization(root, answer) -> bool:
-    """May there be an organization the run resolver did not count? It passes over a record it
-    cannot read, so its answer alone does not say that there is nothing to compare. More than one
-    candidate, and more than the records it did take (one renamed organization has two), says
-    maybe; so does a count that cannot be completed."""
+def may_hold_another(root, answer) -> bool:
+    """May there be an organization nobody counted? The record reader (compose-portfolio.py) says
+    which files are records and which damaged ones may be, and two such files with a defect
+    between them stop the run resolver, so `answer` settles all of that. Two things are left. When
+    the resolver could not run, its count is taken here from the reader itself: two or more
+    records. And the reader passes over a file it cannot read when the name is not a record's
+    usual one, but it finds a record by its type and never by its name. What cannot be looked at
+    says maybe."""
     try:
-        taken = runs().composer().discover_organization_records(Path(root)) if answer else ()
-        return organization_record_candidates(root) > max(1, len(taken))
-    except Exception:                                  # noqa: BLE001  not counted, so not inert
+        reader, root = runs().composer(), Path(root)
+        if answer is None and len(reader.discover_organization_records(root)) > 1:
+            return True
+        for path in (p for folder in reader.organization_places(root) for p in folder.glob("*.md")
+                     if reader.is_corpus_path(p, root)):
+            info = _unless_gone(os.stat, path)
+            if info is None and path.is_symlink():     # a dead link: what it named is unknown
+                return True
+            if info is not None and stat.S_ISREG(info.st_mode):
+                _unless_gone(Path.read_bytes, path)
+    except Exception:                                  # noqa: BLE001  not looked at, so not inert
         return True
+    return False
 
 
 def ask_run_resolver(root) -> tuple:
@@ -995,10 +1066,10 @@ def report(root, workspace_root, *, home, budget=DEFAULT_BUDGET) -> tuple:
 def _report(root, workspace_root, home, deadline) -> tuple:
     answer, code, action = ask_run_resolver(root)
     known = answer.organization_count if answer is not None else 0
-    unsettled = action != "stop" and another_organization(root, answer)
     if action in ("unchanged", "count"):
-        if unsettled:
-            return EXIT_NOT_EVALUATED, stopped_report("dispatcher-stop:cannot-run", known, home)
+        if may_hold_another(root, answer):
+            reason = "dispatcher-stop:cannot-run" if answer is None else "organization-records"
+            return EXIT_NOT_EVALUATED, stopped_report(reason, known, home)
         return EXIT_INERT, [row("SCOPE", "state=INERT", f"organizations={known}", "partitions=0",
                                 f"baseline={'present' if home.present else 'absent'}")]
     if action == "stop":
@@ -1007,10 +1078,10 @@ def _report(root, workspace_root, home, deadline) -> tuple:
         found = survey(root, workspace_root, answer.active_organizations, deadline=deadline)
     except NotEvaluated as exc:
         return EXIT_NOT_EVALUATED, stopped_report(exc.args[0], known, home)
-    return _fan_out(root, workspace_root, home, deadline, answer, found, unsettled)
+    return _fan_out(root, workspace_root, home, deadline, answer, found)
 
 
-def _fan_out(root, workspace_root, home, deadline, answer, found, unsettled) -> tuple:
+def _fan_out(root, workspace_root, home, deadline, answer, found) -> tuple:
     base = ["--spoke", "--root", str(root), "--workspace-root", str(workspace_root)]
     unowned = [f"closed\t{head}\t{f}" for head in sorted(found.closed) for f in found.closed[head]]
     unowned += [f"neutral\t{tag}\t{f}" for tag, f in found.neutral]
@@ -1074,8 +1145,6 @@ def _fan_out(root, workspace_root, home, deadline, answer, found, unsettled) -> 
     failed = [c for c in controls if c.split("\t")[1] == "FAIL"]
     if failed:
         reasons.add("control")
-    if unsettled:                                      # its folders were not walked, nor its names
-        reasons.add("organization-records")            # taken for its own; the rest was read
     if not conserved or size["new"] != len(findings):
         reasons.add("conservation")
     counted = {"owned-path-outside-workspace": found.left["owned-path-outside-workspace"],
@@ -1137,11 +1206,11 @@ def _derive(root, workspace_root, home) -> dict:
         raise SweepError("not-evaluated", EXIT_NOT_EVALUATED)
     try:
         found = survey(root, workspace_root, answer.active_organizations)
-        entries = core().tagged_entries(found.list_path)
-    except (NotEvaluated, core().NeedleListError):
+        entries, _short = protection_list(found.list_path)
+    except NotEvaluated:
         raise SweepError("not-evaluated", EXIT_NOT_EVALUATED)
     allow = core().read_allowlist(found.ws / ".claude" / "scope-segregation-allowlist.txt")
-    scan = Scan(str(found.ws), found.projects, root, home.key, entries, allow)
+    scan = Scan(str(found.ws), found.projects, found.roots, root, home.key, entries, allow)
     parts = [scan.owned("active", h, found.active[h]) for h in sorted(found.active)]
     parts += [scan.owned("closed", h, found.closed[h]) for h in sorted(found.closed)]
     parts.append(scan.unowned("neutral", found.neutral))
@@ -1174,10 +1243,12 @@ def show(finding, *, root, workspace_root, home) -> int:
     home.journal("show", chosen)
     ws = os.path.realpath(workspace_root)
     for _pid, place in chosen[finding]:
-        lines = read_lines(ws, place.rel, Counter())
+        lines = read_lines(ws, place.rel, Counter()) if place.spans else []
         if lines is None:
             raise SweepError("file-unreadable", EXIT_NOT_EVALUATED)
         print(f"{finding}  {place.kind}  {_printable(place.rel)}")
+        if not place.spans:
+            print("  the last name in this path carries the entry")
         for first, last in place.spans:
             for n in range(first, min(last + 1, len(lines))):
                 print(f"  {n + 1}: {_printable(lines[n])}")
@@ -1240,6 +1311,8 @@ def self_test() -> int:
         "owner": digest(one, 0) != digest(one, 0, head="org-b"),
         "archive": digest_path("projects/Archive/p/a.md", "projects") == "projects/p/a.md"
                    and digest_path("projects/p/Archive/a.md", "projects") == "projects/p/Archive/a.md",
+        "names": [names_above("w/a/n.md", r) for r in (["w"], ["."], ["w/a"], ["p", "w/a", "w"],
+                                                       ["w/a/n.md"])] == [1, 0, 2, 1, 2],
         "grammar": refused("FINDING", "p-0", "x") and refused("CONFIG", "projects/p/a.md")
                    and not refused("ACCESS", "admitted=0", "unjournaled=0"),
     }
