@@ -184,7 +184,7 @@ core/standards/portfolio-writeback-contract.md       READ
 
 - This file's Header **Version** cell, which alone carries the double-brace release-version placeholder.
 - `version:` in `operations/skills/weekly-status-rollup/SKILL.md` (today v6.06), a slot-2 skill edit.
-- `version:` in `release/skills/release-executor/SKILL.md` (today v7.00), a slot-1 skill edit.
+- `version:` in `release/skills/release-executor/SKILL.md` (v7.00 at the base), a slot-1 skill edit. Slot 1 stamped v7.03, the next free minor version read at Commit 0. If Stage 9 sets another bump class, or the claim takes another number, restamp the line and rebuild the package.
 
 A skill's `version:` line never carries the placeholder: the claim tool refuses it there, because the field is the skill's own version. `ppm-agent` (v6.06) and `comms-writer` are in the matrix for a reference file and a package rebuild; neither SKILL.md is on a card's change list. The Stage 4 manifest's other conditional skills did not fire: `context-budget-auditor`, `build-reviewer` and `pmo-skill-refiner` have no matrix row.
 
@@ -397,6 +397,8 @@ A claimed version tag is retained after a rollback.
 | DEV-4 | 6 | The operator paused the run on 2026-12-17 (Thursday) for usage pacing, and it resumed on 2026-12-22 (Tuesday, UTC). `main` moved from `9b4fb863a` to `25f17a880` in between, with no change to the approved scope | Operator |
 | DEV-5 | 5 | Watch line: the migration harness's V1 check reads a column-0 protection entry as a frontmatter key. That is an approved, unfiled follow-up of milestone `organization-protection-and-placement`; it lands on a file #9299 and #9300 edit, and it is not in this scope | HD-S5-11 |
 | DEV-6 | 6 | The matrix and the criteria rows are transcribed from the four card bodies as they read at the scope lock, not from the Stage 4 matrix, whose globs and conditional rows Stage 5 settled | Slot 1, minor adjustment |
+| DEV-7 | 6 | The `ppm-agent`, `release-executor` and `comms-writer` packages are not rebuilt in slot 1. The builder's packager imports PyYAML, and the session was launched with Python's user site switched off, which is where this machine holds it. The hub rebuilds them before the pull request opens; until then the package-freshness gate reads them stale | Slot 1, held step |
+| DEV-8 | 6 | The corpus test's `operations_session_steps` arm fails on the branch until the hub applies the approved `OPERATIONS.md` diff. It passes on a copy of the tree with the diff applied | Slot 1, by design of the Tier-0 path |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -405,6 +407,7 @@ A claimed version tag is retained after a rollback.
 - The organization-record validator accepts an owned path that covers `projects/_config/`.
 - `OPERATIONS.md`: the gap between Rule 3 and the Pattern Review steps.
 - The frontmatter stamper reads files in an organization home's `_config/` and `organization-facts/` folders as orphans.
+- No operator command sets `owned_paths` on an existing Organization record, so the runbook in `docs/organizations.md` documents a hand edit as its one exception. `add-organization.py`'s adopt form could accept the field.
 
 ## Verification Evidence
 
@@ -417,6 +420,29 @@ A claimed version tag is retained after a rollback.
 - **Cross-issue lint:** `verify-release-plan.sh --ciac-lint` exited 0: declared 4, declared-deferral 4, flagged 0.
 - **Plan verification:** `verify-release-plan.sh` read 31 records: 4 PASS, 5 FAIL, 22 SKIP, 0 ERROR. The five FAILs are the five `add` rows, none of them delivered before the commit; each turns green when its slot delivers the file.
 - **Decision-record numbering:** N/A. The release adds no decision record.
+
+### Slot 1: #9297
+
+Every arm below was seen failing before it was seen passing, except the install-suite arm, which runs on CI only. "Base" is the tree at `25f17a880`.
+
+| Behaviour | Arm | Red | Green |
+|---|---|---|---|
+| The path resolver computes an organization's home and refuses a path that is not one | three arms of `test_resolve_path_organization.py` | 36 of 39, function absent | 39 of 39 |
+| The index, its four states, the one-time split and the served answer | `test_build_handoff_index.py` | 0 of 18, tool absent | 19 of 19 |
+| A deployed charter names the tool, and the tool answers | the same suite's `reader` arm and its `--deployed` mode | exit 1 on the base charter | exit 0 on the branch charter |
+| The contract, the read order, the answers, the home rule and the reader inventory | six arms of `test_context_surfaces_corpus.py` | each fails on the base | pass |
+| Platform sessions open no organization's handoff | `platform_sessions_open_no_handoff` | names all three surfaces on the base | pass |
+| Release records leave the handoff | `release_records_leave_the_handoff` | names both surfaces on the base | pass |
+| Artifact staleness is measured on the served handoff | `gap_detection_reads_the_served_handoff` | fails on the base | pass |
+| The operations protocol's drift checks and session-end step use the served handoff | `operations_session_steps` | fails on the branch | passes with the staged diff applied to a copy |
+| An installed workspace carries the read order | `[ac5-deployed-line]` in `test_install_end_to_end.sh` | the check it calls: exit 1 on a scaffold with the base charter | the same check: exit 0 with the branch charter. The arm itself is unproven until CI runs it |
+
+- **Corpus test:** 9 of 10 arms pass on the branch; 10 of 10 pass on a copy with the `OPERATIONS.md` diff applied.
+- **Tier-A artifacts:** the session handoff process flow and the session-state data flow are both in section 11 of `core/specs/operational-artifact-inventory.md`.
+- **Runbook:** the "Take on a client" steps and the reverse were walked end to end on a synthetic workspace copy.
+- **Generated outputs:** process catalog current, 487 of 487 citations resolve; self-test coverage reconciles clean; changed documents carry no broken link.
+- **Plan verification:** 31 records: 8 PASS, 1 FAIL, 22 SKIP, 0 ERROR. The FAIL is `test_corrections_precedence.py`, a slot-2 file.
+- **CI only:** `test_gate_efficacy_declarations.py`, the install suites, the hook harness, the canonical-structure check and the package-freshness gate. The gate-efficacy census was checked by reading: both new suites have an executor, and neither new step captures an exit status.
 
 ## Deployment Execution Log
 

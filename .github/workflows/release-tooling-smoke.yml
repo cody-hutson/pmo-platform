@@ -1186,7 +1186,8 @@ jobs:
 
       - name: Per-organization context — what the corpus must say
         # Invokes core/deploy/tests/test_context_surfaces_corpus.py, which reads the charter,
-        # the memory contract, the operational artifact inventory and the operations protocol.
+        # the memory contract, the operational artifact inventory, the operations protocol and
+        # the other tracked texts that tell a session which handoff to read or write.
         #
         # What rots without it: a session finds its organization's handoff, corrections and
         # facts by following these texts, and nothing executes them, so one surface can drift
