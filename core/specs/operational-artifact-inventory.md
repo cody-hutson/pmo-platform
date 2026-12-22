@@ -355,7 +355,7 @@ python3 core/deploy/tools/build-handoff-index.py --served --root <projects folde
 | 4 | state `split`, and the served organization has no home | reads no organization's file, says why, and goes on with the platform-wide and project files |
 | any other | no organization was served (the per-run resolver's 10 to 15 and 31 to 33), or the tool refused (2) or could not resolve a folder (3) | the same as 4 |
 
-Where the tool cannot run, `SESSION_STATE.md` is the handoff if `projects/_config/` holds at most one Organization record, as `core/standards/portfolio-writeback-contract.md` § 8.6 counts them. If it holds more, the session does the same as at 4.
+Where the tool cannot run, `SESSION_STATE.md` is the handoff if `projects/_config/` holds at most one Organization record, as `core/standards/portfolio-writeback-contract.md` § 8.6 counts them. If it holds more, or the file is still the index (its first line says `GENERATED handoff index`), the session does the same as at 4.
 
 **Session end.** An operations-rooted session overwrites the file it was served, per that file's Session-End Update Checklist. A session that was served no file writes no handoff and says so in its summary. Where `SESSION_STATE.md` is the index, the session then runs `build-handoff-index.py --check`, and `--apply` when that exits 1.
 

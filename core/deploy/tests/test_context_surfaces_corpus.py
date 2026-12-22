@@ -16,8 +16,8 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
     or its near-miss list, so a new reader of shared records cannot join unlisted;
   * session_start_sentence: the charter and the memory contract state one read order, word for
     word, and every organization segment of it is for operations-rooted sessions only;
-  * served_handoff_answers: both say what a session does with each answer, and only an unsplit
-    workspace stops it;
+  * served_handoff_answers: both say what a session does with each answer, only an unsplit
+    workspace stops it, and a session without the tool can tell the index from a handoff;
   * handoff_index_never_hand_edited: the index has one writer, the tool, and the charter names
     the command to run in place of an edit;
   * organization_home_rule: the memory contract states the home once, for the same sessions, and
@@ -83,7 +83,8 @@ OPERATIONS = "core/governance/OPERATIONS.md"
 REGISTER = "core/standards/instance-data-placement-standard.md"
 GUIDE = "docs/organizations.md"
 RUN_RESOLVER = "core/deploy/tools/resolve-run-organization.py"
-SERVED = "core/deploy/tools/build-handoff-index.py --served"
+INDEX_TOOL = "core/deploy/tools/build-handoff-index.py"
+SERVED = f"{INDEX_TOOL} --served"
 OPS_ONLY = "operations-rooted sessions only"
 BOUNDARY_RECORD = "core/ADRs/ADR-245-organization-boundary.md"
 ONE_RECORD = "`projects/_config/` holds at most one Organization record"
@@ -299,9 +300,14 @@ def session_start_sentence(tree: Tree) -> list:
 def served_handoff_answers(tree: Tree) -> list:
     """What a session does with each `--served` exit, in the charter and in the inventory's
     table. Only an unsplit workspace stops a session; nothing named is a question to ask. Where
-    the tool cannot run, the Organization records are counted before the file is taken for one."""
+    the tool cannot run, the file is taken for the handoff only after the Organization records
+    are counted and its first line is read: an index says so there, in the tool's own words."""
     lead, no_tool = "**Served handoff:**", "Where the tool cannot run"
-    counted = (f"`SESSION_STATE.md` is the handoff if {ONE_RECORD}", "f it holds more")
+    mark = re.search(r'^HEADER_MARK = "<!-- ([^"]+)"$', tree.text(INDEX_TOOL), re.M)
+    if not mark:
+        return ["the tool's first line of the index was not found"]
+    index = f", or the file is still the index (its first line says `{mark.group(1)}`),"
+    counted = (f"`SESSION_STATE.md` is the handoff if {ONE_RECORD}", f"f it holds more{index}")
 
     def check(pair: tuple) -> list:
         line, rows = line_of(pair[0], lead), section(pair[1], 11).splitlines()
@@ -332,6 +338,9 @@ def served_handoff_answers(tree: Tree) -> list:
             "file", "| 4 | state `split`, and the served organization has no home | stops", 1)),
         "no count in the charter": (charter.replace(f" if {ONE_RECORD}", "", 1), inventory),
         "no count in the inventory": (charter, inventory.replace(f" if {ONE_RECORD}", "", 1)),
+        "the index taken for a handoff, charter": (charter.replace(index, ",", 1), inventory),
+        "the index taken for a handoff, inventory": (charter, inventory.replace(index, ",", 1)),
+        "another first line": tuple(t.replace(mark.group(1), "handoff list") for t in live),
     })
     return problems
 
