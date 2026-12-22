@@ -333,8 +333,10 @@ NOT-NULL core; a partial stamp yields no `files` row) + `relationships[]` edges 
 `resolve-path-organization.py` answers for the file: the organization's chain head, or NULL
 when it cannot place the file. A file's own `owner_org_id` line is never read into it.
 `owner_org_id` is set only for files inside a project; files outside a project — an organization's `owned_paths` folders, `_pmo/` pages — and files outside `--root` read NULL.
-With no Organization record every row reads NULL. So does every row when the per-run
-resolver stops, and one line on stderr says why. `--workspace-root` names the folder that
+With no Organization record every row reads NULL. So does every row the run stores when the
+per-run resolver stops, or when the workspace root is missing, unreadable or not above
+`--root`; one line on stderr says why, and the run completes. A rebuild that fails leaves
+the old index as it was. `--workspace-root` names the folder that
 `owned_paths` and the instance paths resolve against (default: `$CLAUDE_WORKSPACE_ROOT`,
 else the parent of `--root`). A rebuild prints one `owners` line of counts, with no id.
 Rebuild in full after any owner-key or portfolio change: an incremental update looks up

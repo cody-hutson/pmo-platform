@@ -524,7 +524,7 @@ def _owner_lookup(root: Path, workspace_root=None):
     file, and tally counts its answers by OWNER_CLASSES. tally is None when nothing is
     evaluated: owner_of then answers None for every file, silently with no Organization
     record, and with one stderr line when the run-level resolver stops or the workspace root
-    does not hold the corpus root. No line names an organization."""
+    is missing, unreadable or not above the corpus root. No line names an organization."""
     per_run, per_path = _resolver(PER_RUN_FILE), _resolver(PER_PATH_FILE)
     here = Path(root).resolve()
     workspace = workspace_root or os.environ.get("CLAUDE_WORKSPACE_ROOT") or here.parent
@@ -547,17 +547,20 @@ def _owner_lookup(root: Path, workspace_root=None):
         return answer.organization_id if code == 0 else None
 
     with contextlib.ExitStack() as stack:
+        count = 0
         try:
-            if per_run.resolve_run(here).organization_count:
-                ctx = stack.enter_context(per_path.run_context(root=here, workspace_root=workspace))
+            count = per_run.resolve_run(here).organization_count
         except per_run.Refusal as exc:
             print(f"build-doc-index: owner column not evaluated (run resolver exit {exc.code}): run "
                   f"core/deploy/tools/{PER_RUN_FILE} for the reason; data from before your "
                   f"organizations existed is keyed with core/deploy/tools/add-organization.py",
                   file=sys.stderr)
-        except per_path.ResolverConfigError:
-            print("build-doc-index: owner column not evaluated: the workspace root does not hold "
-                  "--root; pass --workspace-root", file=sys.stderr)
+        try:
+            if count:
+                ctx = stack.enter_context(per_path.run_context(root=here, workspace_root=workspace))
+        except (per_path.ResolverConfigError, per_path.ResolverPathError, OSError):
+            print("build-doc-index: owner column not evaluated: the workspace root is missing, "
+                  "unreadable or not above --root; pass --workspace-root", file=sys.stderr)
         yield owner_of, tally if ctx is not None else None
 
 
@@ -756,10 +759,24 @@ def rebuild(db_path: str, root: Path, workspace_root=None) -> dict:
     Returns a summary dict {files, edges, dangling, syntheses, warnings, owners}; `owners` is
     the owner lookup's tally, or None when the column was not evaluated. This is the
     AC1/AC2/AC3 surface. navigation_pages is populated EMPTY (no generator exists yet —
-    it is a read-target for a future consumer, correctly empty now)."""
-    root = Path(root)
-    if db_path != ":memory:" and Path(db_path).exists():
-        Path(db_path).unlink()
+    it is a read-target for a future consumer, correctly empty now).
+
+    The new index is built beside `db_path` and replaces it only when it is whole: a rebuild
+    that fails leaves the old index as it was."""
+    if db_path == ":memory:":
+        return _build(db_path, Path(root), workspace_root)
+    fresh = Path(f"{db_path}.building")
+    fresh.unlink(missing_ok=True)
+    try:
+        summary = _build(str(fresh), Path(root), workspace_root)
+        os.replace(fresh, db_path)
+    finally:
+        fresh.unlink(missing_ok=True)
+    return summary
+
+
+def _build(db_path: str, root: Path, workspace_root) -> dict:
+    """rebuild()'s work, on a database that does not exist yet."""
     conn = _connect(db_path)
     try:
         _create_schema(conn)

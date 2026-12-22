@@ -59,6 +59,7 @@ KEY = "owner_org_id"
 KEYING = "## Keying at two or more organizations"
 TWO_OR_MORE = "two or more organizations"
 KEY_WITH_VALUE = re.compile(r"owner_org_id:[ \t]*[a-z0-9]")
+EMPTY_KEY_LINE = "leaving the template's empty `owner_org_id:` line empty"
 COMMAND = re.compile(r"`(python3 core/deploy/[^`]+)`")
 DIGEST = re.compile(r"^plan digest: ([0-9a-f]{64})$", re.MULTILINE)
 PERSON_ID, PERSON_NAME = "person-sample-001", "Sample Person"
@@ -396,6 +397,7 @@ def fm1_template_four_steps(tmp: Path) -> list:
         return p
     text = [t for _n, t in steps]
     expect(p, "Save the drafted page" in text[0] and "`unassigned`" in text[0], "step 1 is not the save")
+    expect(p, EMPTY_KEY_LINE in " ".join(text[0].split()), "step 1 does not keep the owner line empty")
     expect(p, "--set-key" in text[1], "step 2 is not the keying")
     expect(p, text[2].startswith("Add the person's entry to the people roster under the same `person_id`"),
            "step 3 is not the roster entry")
@@ -478,6 +480,7 @@ def fm4_step2b_handoff_present(tmp: Path) -> list:
     expect(p, item.startswith("5. **With two or more organizations"), "no conditioned item 5 in Step 2b")
     expect(p, "System or Vendor" in item and "never writes `owner_org_id`" in item,
            "item 5 does not withhold the create and the key")
+    expect(p, EMPTY_KEY_LINE in " ".join(item.split()), "item 5 does not keep the draft's owner line empty")
     found = [c for c in commands(item, "migration-harness.py") if "--set-key" in c]
     expect(p, len(found) == 1, f"{len(found)} --set-key command(s), expected 1")
     expect(p, not KEY_WITH_VALUE.search(initiator()), "the skill tells someone to hand-write a key")

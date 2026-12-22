@@ -361,7 +361,8 @@ def ac1_run_level_inert(tmp: Path) -> list:
 @arm
 def ac1_run_level_stop(tmp: Path) -> list:
     """Un-migrated data, no active organization, and a named organization that is closed or
-    unknown each stop the run. Control: a named active one is served."""
+    unknown each stop the run, and step 1 rules out serving another one instead. Control: a
+    named active one is served."""
     p = []
     ws, root = sandbox(tmp, content=False)
     r = Router(ws, root)
@@ -381,6 +382,22 @@ def ac1_run_level_stop(tmp: Path) -> list:
     got = r.start()
     expect(p, (got["do"], got["code"]) == ("stop", 2) and "add-organization" in got["stderr"],
            f"un-migrated: {got}")
+    expect(p, "the run never falls back to another organization" in " ".join(r.step[1].split()),
+           "step 1 lets a stopped run serve another organization")
+    return p
+
+
+@arm
+def ac1_resolver_missing_files_nothing(tmp: Path) -> list:
+    """Reads sentences: with no resolver to run, two or more organizations, or a count nobody
+    can read, file nothing and hand over the command. Control: at most one routes unchanged."""
+    p = []
+    ws, root = sandbox(tmp, content=False)
+    text = " ".join(Router(ws, root).step[2].split())
+    held = re.search(r"Two or more, or a count this skill cannot read: ([^.]+)\.", text)
+    expect(p, held and held.group(1).startswith("file nothing and hand the operator step 1's command"),
+           f"two or more: {held.group(1) if held else 'no rule'}")
+    expect(p, "At most one candidate: route unchanged." in text, "control: at most one")
     return p
 
 
@@ -798,6 +815,108 @@ def ac2_update_file_parity(tmp: Path) -> list:
     out = subprocess.run([sys.executable, "-c", code, str(BUILDER), str(db), str(full)],
                          capture_output=True, text=True, env=env_for(ws), timeout=120)
     expect(p, out.stdout.split() == ["True", "True"], f"stable dumps: {out.stdout}{out.stderr[-300:]}")
+    return p
+
+
+@arm
+def ac2_missing_workspace_root(tmp: Path) -> list:
+    """A workspace root that is not there, or sits in a folder nobody may read, costs the
+    owners, never the run: a rebuild stores NULL in every row, an update stores NULL in its
+    own, each with one stderr line that names --workspace-root. Control: with the root in
+    place both store the owner in silence."""
+    p = []
+    ws, root = sandbox(tmp)
+    rel, gone, locked = "proj-a/1-Governance/a-plan.md", ws / "gone", ws / "locked"
+    (locked / "inner").mkdir(parents=True)
+    db = build(ws, root)[0]
+    want, whole = owners(db), db.read_bytes()
+    for mode in (("--rebuild",), ("--update-file", root / rel)):
+        args = (*mode, "--db", db, "--root", root)
+        db.write_bytes(whole)
+        rc, _out, err = run(ws, BUILDER, *args, "--workspace-root", ws)
+        expect(p, rc == 0 and owners(db) == want and not err.strip(), f"control {mode[0]}: {rc} {err}")
+        null = dict.fromkeys(want) if mode[0] == "--rebuild" else {**want, rel: None}
+        for label, flag, env in (("missing", ("--workspace-root", gone), {}),
+                                 ("missing, by variable", (), {"CLAUDE_WORKSPACE_ROOT": gone}),
+                                 ("unreadable", ("--workspace-root", locked / "inner"), {})):
+            db.write_bytes(whole)
+            locked.chmod(0)
+            try:
+                rc, _out, err = run(ws, BUILDER, *args, *flag, **env)
+            finally:
+                locked.chmod(0o755)
+            expect(p, rc == 0 and owners(db) == null and err.count("\n") == 1
+                   and "--workspace-root" in err, f"{mode[0]}, {label}: {rc} {err.strip()[-90:]}")
+    return p
+
+
+# The builder's own command line, with the per-path resolver raising sys.argv[2] for the one
+# file named sys.argv[3]: which real file makes a lookup fail differs between Python versions.
+ONE_LOOKUP_FAILS = """
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("builder", sys.argv[1])
+b = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(b)
+per_path = b._resolver(b.PER_PATH_FILE)
+real, error = per_path.resolve_path, getattr(per_path, sys.argv[2], RuntimeError)
+def resolve_path(place, **kw):
+    if place.name == sys.argv[3]:
+        raise error("path")
+    return real(place, **kw)
+per_path.resolve_path = resolve_path
+sys.exit(b.main(sys.argv[4:]))
+"""
+
+
+def build_failing_at(ws: Path, root: Path, db: Path, error: str, name: str) -> tuple:
+    proc = subprocess.run(
+        [sys.executable, "-c", ONE_LOOKUP_FAILS, str(BUILDER), error, name, "--rebuild",
+         "--db", str(db), "--root", str(root), "--workspace-root", str(ws)],
+        capture_output=True, text=True, env=env_for(ws), cwd=str(ws), timeout=180)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+@arm
+def ac2_owners_line_counts_each_class(tmp: Path) -> list:
+    """One file whose lookup fails is one `error` and a NULL, and the build goes on. The
+    summary line counts each class on a corpus that holds a different number of each."""
+    p = []
+    ws, root = sandbox(tmp)
+    fm(root / "_config/port-b/portfolio-record.md", KEY, None)
+    doc(root, "proj-b/1-Governance/b-note.md", "proj-b", "1-Governance")
+    write(root, "proj-x/PROJECT.md", project("proj-x", "port-none"))
+    for n in "123":
+        doc(root, f"proj-x/1-Governance/x-{n}.md", "proj-x", "1-Governance")
+    db = ws / "idx.db"
+    rc, out, err = build_failing_at(ws, root, db, "ResolverPathError", "a-fdd.md")
+    expect(p, rc == 0, f"exit {rc}: {err[-200:]}")
+    if p:
+        return p
+    line = [ln for ln in out.splitlines() if ln.startswith("owners\t")]
+    expect(p, line == ["owners\tresolved=4\tunassigned=5\tunreadable=3\toutside-project=2\terror=1"],
+           f"summary line {line}")
+    got = owners(db)
+    expect(p, got["proj-a/2-Delivery/a-fdd.md"] is None, f"the failed lookup stored {got}")
+    expect(p, got["proj-a/1-Governance/a-plan.md"] == "org-a", f"its sibling: {got}")
+    return p
+
+
+@arm
+def ac2_failed_rebuild_keeps_the_index(tmp: Path) -> list:
+    """A rebuild that fails part way leaves the index it was to replace, byte for byte, and no
+    second file. Control: one that succeeds replaces it."""
+    p = []
+    ws, root = sandbox(tmp)
+    db = build(ws, root)[0]
+    before = db.read_bytes()
+    doc(root, "proj-a/1-Governance/a-new.md", "proj-a", "1-Governance")
+    rc, _out, err = build_failing_at(ws, root, db, "none", "b-plan.md")
+    expect(p, rc != 0 and "RuntimeError" in err, f"control: the planted failure: {rc} {err[-200:]}")
+    expect(p, db.read_bytes() == before, "the failed rebuild cost the reader the index")
+    left = sorted(f.name for f in ws.glob("idx.db*"))
+    expect(p, left == ["idx.db"], f"files left: {left}")
+    build(ws, root)
+    expect(p, "proj-a/1-Governance/a-new.md" in owners(db), "control: a good rebuild replaces it")
     return p
 
 

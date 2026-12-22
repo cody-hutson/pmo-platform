@@ -409,10 +409,10 @@ WHERE type IS NULL
 
 ### Full Rebuild
 
-Drop all tables, scan all files, rebuild from frontmatter. Guarantees index matches file state.
+Drop all tables, scan all files, rebuild from frontmatter. Guarantees index matches file state. The new index replaces the old one only when it is whole: a rebuild that fails leaves the old index as it was.
 
 **Steps:**
-1. Drop all tables and recreate schema
+1. Create the schema in a new database beside the old one
 2. Scan `projects/` recursively for `.md` files with YAML frontmatter
 3. Scan `projects/` recursively for `.meta.yml` sidecar files
 4. For each file with metadata: insert into `files` table, populate domain-specific columns and the owner column
@@ -420,6 +420,7 @@ Drop all tables, scan all files, rebuild from frontmatter. Guarantees index matc
 6. For each Domain C file: populate `synthesis_scope` from frontmatter array
 7. Rebuild FTS5 index from file content
 8. Insert initial `lifecycle_events` entry for each file (state = current lifecycle_state)
+9. Put the new database in the old one's place
 
 **Estimated time for current corpus:** 488 files + sidecars, target < 10 seconds
 
@@ -460,7 +461,7 @@ This schema is **materialized** by `core/deploy/tools/build-doc-index.py` — a 
 | Incremental update | `build-doc-index.py --update-file <file> --db <path> --root <corpus>` | Updates one file's rows in place (preserving `file_id` so inbound FKs + the `lifecycle_events` audit trail stay valid); appends a `lifecycle_events` row iff the state changed. Exits 3, changing nothing, on an index built before the owner column existed: rebuild first. This is the **capability** the "File processed by any skill" trigger consumes — the event source that *calls* it is out of this tool's scope, owned by the lifecycle-automation epic (no watcher ships here). |
 | Query | `build-doc-index.py --query <name> --db <path> [--param k=v]` | Runs a named reference query (`blast-radius`, `orphan`, `staleness`, `portfolio-rollup`, `cross-project-deps`, `domain-c-staleness`, `frontmatter-completeness`). |
 | Query, one organization | `build-doc-index.py --query <name> --db <path> --organization <id> --root <corpus>` | Runs the same query over the rows one active organization owns; a row whose owner is NULL is in no organization's answer. The per-run resolver decides at query time whether `<id>` is served, and an id another record supersedes reads its successor's rows. Exit 2 when the value is not an id, or `--query` or `--root` is missing. Exit 4, with nothing on stdout, when the resolver does not answer an active organization, or when no row of the index carries an owner, so that an index nobody classified never reads as an organization that owns nothing. |
-| Workspace root | `--workspace-root <path>`, with `--rebuild` and `--update-file` | The folder the owner lookup resolves `owned_paths` and instance paths against. Default: `$CLAUDE_WORKSPACE_ROOT`, else the parent of `--root`. When it does not hold `--root`, every owner reads NULL and one line on stderr says so. |
+| Workspace root | `--workspace-root <path>`, with `--rebuild` and `--update-file` | The folder the owner lookup resolves `owned_paths` and instance paths against. Default: `$CLAUDE_WORKSPACE_ROOT`, else the parent of `--root`. When it is missing, unreadable or not above `--root`, every owner the run stores is NULL, one line on stderr says so, and the run completes. |
 | Self-test | `build-doc-index.py --self-test` | Fixture-based AC1–AC4 + FMF-2/FMF-3 assertions (see the tool README). |
 
 **Edge / project resolution note.** A `relationships[]` `target` resolves to `files.file_id` by exact `filename`. A `BELONGS_TO` edge whose `target` is a **project name** (the shape the relationship-edge population emits) resolves to that project's governance-root representative node (`folder IN ('01-governance', '1-Governance')` — the legacy or the ADR-080 governance bin, union-aware for the migration window) — because `relationships.target_file_id` must reference a real file, a project name cannot be stored directly. A target resolving to neither a file nor a project representative is a dangling **WARN** (row skipped, never fabricated).
