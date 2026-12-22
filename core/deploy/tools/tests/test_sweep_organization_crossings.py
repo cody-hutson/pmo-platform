@@ -776,8 +776,9 @@ def name_and_text(box):
 @arm("S-NAME-show")
 def name_shown(box):
     """--show prints the path of a name and says that the name carries the entry. It does not open
-    the file. Nothing else prints the path or the name: not the report, the journal, the baseline or
-    the names of the files that hold them. Control: --show prints both."""
+    the file. Nothing else prints the path or the name: not the report, and not the name or the
+    content of any file in the sweep's own folder, the journal and the baseline among them.
+    Control: --show prints both."""
     note = box.write("projects/proj-a/notes/Example-Client_plan.md", "a line of its own\n")
     box.write("projects/proj-a/example.client/plain.md", "x\n")
     r = box.sweep().says(1)
@@ -793,8 +794,10 @@ def name_shown(box):
     expect(set(shown) == {"projects/proj-a/notes/Example-Client_plan.md",
                           "projects/proj-a/example.client"}, f"{sorted(shown)}")
     box.accept()
-    held = [r.out, r.err, box.sweep().says(0).out, *box.journal(), *box.baseline(),
-            *box.baseline().values(), *(p.name for p in box.home.iterdir())]
+    files = [p for p in box.home.rglob("*") if p.is_file()]
+    expect(box.journal() and box.baseline() and len(files) >= 3, f"{files}")
+    held = [r.out, r.err, box.sweep().says(0).out, *(p.name for p in files),
+            *(p.read_bytes().decode("utf-8", "replace") for p in files)]
     leaks = [name for text in held for name in ("Example-Client", "example.client", "_plan", "proj-a")
              if name.lower() in text.lower()]
     expect(not leaks, f"printed or stored: {leaks}")
