@@ -416,6 +416,8 @@ HOOKS=no-resolver; arm "[7-resolver-missing] warn" warn "0 007 unplaceable resol
 HOOKS=no-resolver; arm "[7-resolver-missing] enforce" enforce "2 007 unplaceable resolver-unavailable" "$N"
 HOOKS=new-code;    arm "[7-verdict-table] a resolver with an answer the scan core does not know" enforce "2 007 $CORE" "$N"
 HOOKS=two-lines;   arm "[7-two-lines] an answer that is not one line" enforce "2 007 $CORE" "$N"
+put "${SB}/hostile/json.py" $'raise SystemExit(3)\n'
+CASE_ENV="PYTHONPATH=${SB}/hostile"; arm "[7-python-path] a session PYTHONPATH that holds another json module" enforce 0 "$N"
 arm "[7-polluted] a project whose portfolio key cannot be read, no entry" warn "0 007 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "Another line.")"
 mk_world wd "org-a:active"; put "${SB}/wd/projects/_config/org-bad.md" $'---\nentity_type: "Organization" # note\n---\n'
 WORLD=wd; arm "[7-error] Organization records that cannot be read" warn "0 007 unplaceable error" "$(p_edit "${SB}/wd/projects/proj-a/notes.md" "Second line." "A new line.")"

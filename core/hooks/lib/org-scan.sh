@@ -57,13 +57,18 @@ org_candidates() {
 # org_scan_invoke TEXT ARG… — see the header. The text goes on stdin by here-string, never as
 # an argument, so its length meets no per-argument limit. A here-string bash could not create
 # leaves _os_rc unset, which reads as a failure.
+#
+# No PYTHON* variable of the session reaches the module: each is unset for this one call, so a
+# PYTHONPATH cannot put another module in its way. The interpreter's own switch for that, -E, is
+# not used: with it the system Python keeps no compiled files, and one call takes three times
+# as long.
 OS_VERDICT=""; OS_RULE=""; OS_REASON=""; OS_CAUSE=""; OS_DIGEST=""
 org_scan_invoke() {
   local _os_text="$1" _os_out="" _os_rc=""
   shift
   OS_VERDICT=""; OS_RULE=""; OS_REASON=""; OS_CAUSE=""; OS_DIGEST=""
   [ -f "$_OS_MODULE" ] && [ -x "$_OS_PYTHON3" ] || return 1
-  { _os_rc=0; _os_out="$("$_OS_PYTHON3" -E -s "$_OS_MODULE" "$@" 2>/dev/null)" || _os_rc=$?; } <<< "$_os_text" 2>/dev/null || true
+  { _os_rc=0; _os_out="$(unset ${!PYTHON@}; "$_OS_PYTHON3" -s "$_OS_MODULE" "$@" 2>/dev/null)" || _os_rc=$?; } <<< "$_os_text" 2>/dev/null || true
   [ "$_os_rc" = 0 ] || return 1
   # Exactly one line: a second one means the output is not the contract's.
   case "$_os_out" in ''|*$'\n'*) return 1 ;; esac
