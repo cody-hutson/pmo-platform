@@ -578,4 +578,17 @@ AC-1, AC-2 and AC-3 are met. AC-2's arms came last, after the operator approved 
 
 ## Change Description
 
-(Authored when the hub opens the pull request, after the last Stage 6 slot.)
+**What changes for a person who works for two or more organizations.** Each organization keeps its own session handoff, corrections and facts, in a home folder of its own under the projects folder. A session reads those files only for the organization it serves. With one organization or none, every session works as it did before.
+
+| Card | What the platform does now | Where |
+|---|---|---|
+| #9297 | Keeps one handoff file per organization and generates an index of them. The split waits until every active organization has a home; until then the one shared handoff stays, and the tool names the organizations without a home | `core/deploy/tools/build-handoff-index.py`, `organization_home()` in the path resolver, the session-start read order |
+| #9298 | Gives corrections three scopes: project over organization over platform-wide. The weekly roll-up never groups a recurrence across organizations | the memory contract, the charter, the operations anchor, `weekly-status-rollup` |
+| #9299 | Homes an organization's facts in its own folder, outside the charter and the memory store. The migration harness moves only the memory notes the operator names, and can undo the move | the knowledge architecture, `core/deploy/tools/migration-harness.py` |
+| #9300 | Adds a missing organization key to an existing tracker through the same harness, and provides a filter that prints only the served organization's trackers. No consumer calls the filter yet | `core/hooks/lib/tracker-config.sh`, the operator config template and reference |
+
+**What an operator does after the deploy.** Nothing, with one organization or none. With two or more, `docs/organizations.md` has a runbook for each step: give each organization a home, split the handoff, move corrections, move facts, and key the trackers. Each harness step previews first, and nothing moves on its own.
+
+**What this release does not do.** No hook stops a session from reading another organization's files; the rule is in the text the session follows. The scheduled corrections review still reads every active project's file, whatever its organization, and that is held as a follow-up.
+
+**Operator-applied text.** The operator approved and applied the `core/governance/OPERATIONS.md` changes, five paragraphs in commit `d14d30a0f`.
