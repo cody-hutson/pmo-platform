@@ -921,6 +921,9 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-25 | 6, W1 | The "+ 1" surface, `ghsa-g9g6-primitive-fail-closed.test.sh`, needed no edit. The suite passes as it is, 68 of 68 | § File Change Matrix, its CONDITIONAL row |
 | DEV-26 | 6, W1 | Both organization guards start the scan core with Python's `-E` switch and with a compiled-file folder of its own, `__pycache__` beside the core. The design named neither. The switch keeps every `PYTHON*` variable of the session out of the core. On macOS's own Python the switch alone makes a call take about three times as long, and the folder takes that cost away. The user's shared compiled-file cache is neither read nor written | #9290's build, for risk R2; hub determination D-S31, comment 7940270592 on #9694. Arms 7-python-path, 7-cache and 7-cache-unwritable in the guard suite, and 18-compiled in the refresh suite |
 | DEV-27 | 6, W1 | An entry matches when its words appear in order with only whitespace between them, at most one line break included; the first and last may be part of a longer word. The design compared one line at a time with the spacing as written, so a name wrapped onto the next line, or holding a double, tab or no-break space, passed unseen. A blank line, a new list item or a new heading separates the words. The guard matches over the finished text, and an entry counts when at least one of the lines it sits on is new. The operator decided that the filing guard matches the same way, so one rule serves both guards and the sweep. That guard hands the scan core a filing's title and body apart, so a name is not matched across the two; the hook's header names the one exception. The public branch's verdicts do not change. No file is added and no size changes | Hub determination D-S34, comment 7941579956 on #9694, and the operator's decision, comment 7953895750 there. The `[2-…]` spacing arms in the guard suite, P-F4, P-F5, P-F7 and S-8 in the parity fixture, and the split-name and read-apart arms in the `block-scope-segregation` suite |
+| DEV-28 | 6, W2 | The sweep's report has five row values the design's grammar did not list: `RESIDUAL special-file`, and NOT-EVALUATED `folder-unreadable`, `file-unreadable`, `list-unreadable` and `control`. Without them a folder, file or list the run could not read, or a failed in-memory control, would have had no row and the run would have read clean | #9291's design, report grammar; arms S-11, S-10 and S-3m |
+| DEV-29 | 6, W2 | A finding on an entry that spans two lines is keyed on every line it spans, with the line break kept, so a wrapped entry and the same words on one line are two findings, and so are two entries that end on different lines. The design was written when an entry could only sit on one line | DEV-27; arms S-WRAP, S-WRAP-ids, S-WRAP-show and S-WRAP-blank |
+| DEV-30 | 6, W2 | The zero-files row cannot catch an organization whose projects nobody keyed. An organization's own record is one of its files, so a readable organization always has at least one. The unkeyed projects show instead on the `CONFIG` row and in the unplaceable count | #9291's fourth criterion; arms S-7 and S-U1 |
 
 ## Verification Evidence
 
@@ -987,6 +990,17 @@ The full `deploy.sh --check` and `test_refresh_hooks.sh` run on this section's o
 | For scale, the slowest other hook on a file write, `block-autonomy-ceiling.sh` | 176 | 176 |
 
 Each run is sixty rounds with the cases in a new random order, on synthetic workspaces, with the matching rule of DEV-27 in place. The host was busy: its load average went from 72 to 207 in run A and from 203 to 125 in run B. A write at one organization starts no Python and is over the limit already, by 10 ms and 13 ms, so a faster scan core alone cannot meet the limit. The full table, with the figures before this round and every other hook on the two tools, is in the second W1 addendum on #9694.
+
+### W2: #9291, the at-rest sweep
+
+The arm-by-arm table, with the planted fault that turned each arm red, is in the W2 output comment on #9695.
+
+| Check | Result |
+|---|---|
+| Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
+| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 58 of 58. Every arm was seen red under a planted fault |
+| Fan-out suite, `core/deploy/tools/tests/test_organization_fan_out.py` | 14 arms, 21 of 21 mutants red |
+| Timing fixture: 10,124 files of 28 KB, 124 configuration records, 400 entries, two organizations | 18.0 s and 18.8 s wall, against a limit of 120 s, at load averages of 52 and 47. With both owned folders made git repositories, 18.6 s at 50. `git ls-files` on one of them, 950 files, took about 20 ms |
 
 ## Deployment Execution Log
 
