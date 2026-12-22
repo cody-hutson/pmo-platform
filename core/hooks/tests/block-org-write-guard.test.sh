@@ -261,6 +261,7 @@ arm "[2-wrapped-indented] wrapped inside a list item" warn "$HIGH" "$(new_page $
 arm "[2-wrapped-quote] wrapped inside a block quote" warn "$HIGH" "$(new_page $'> A note on the OrgB Only\n> Entry and more.')"
 arm "[2-wrapped-crlf] wrapped at a CRLF line end" warn "$HIGH" "$(new_page $'A note on the OrgB Only\r\nEntry and more.\r\n')"
 arm "[2-wrapped-fuzzy] a fuzzy entry of two words, wrapped" warn "0 004 cross-fuzzy -" "$(new_page $'a note on the orgb\nnickname and more.')"
+arm "[2-inside-word] its first and last words inside longer words" warn "$HIGH" "$(new_page "The MyOrgB Only Entryway.")"
 arm "[2-double-space] two spaces between its words" warn "$HIGH" "$(new_page "The OrgB  Only Entry.")"
 arm "[2-nbsp] a no-break space between its words" warn "$HIGH" "$(new_page "The OrgB${NBSP}Only Entry.")"
 arm "[2-tab] a tab between its words" warn "$HIGH" "$(new_page $'The OrgB\tOnly Entry.')"

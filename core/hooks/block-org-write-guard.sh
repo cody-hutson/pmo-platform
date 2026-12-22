@@ -31,8 +31,9 @@
 #
 # WHAT MATCHES AN ENTRY. Its words in order, in any case, with only whitespace between them: any
 # run of spaces, tabs or no-break spaces, with at most one line break. Quote markers after the
-# break do not separate the words. A blank line, a new list item or a new heading does. A name
-# split by markup, a hyphen or an abbreviation is another spelling, and needs its own entry.
+# break do not separate the words. A blank line, a new list item or a new heading does. The first
+# and last words may be part of a longer word. A name split by markup, a hyphen or an
+# abbreviation is another spelling, and needs its own entry.
 #
 # SCOPE. A file write is evaluated when the session's working directory OR the destination is
 # inside the governed workspace, so a session rooted elsewhere cannot write into a record

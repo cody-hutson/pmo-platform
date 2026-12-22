@@ -180,6 +180,8 @@ Before an agent's write lands, the write guard (`core/hooks/block-org-write-guar
 
 **What matches an entry.** Its words, in order, in any case, with only space between them. A double space, a tab or a no-break space does not hide a name, and neither does a wrap onto the next line, inside a list item or a block quote too. A blank line, a new list item or a new heading between two words does separate them. A name split by markup, by a hyphen or by an abbreviation is another spelling: add each odd spelling you meet to the organization's `protection` as an entry of its own. Both guards look for another organization's entries this way.
 
+The first and the last word of an entry may be part of a longer word: the entry `Example Co` also matches "an example cost report". A short or ordinary `high` entry therefore refuses text that has nothing to do with the organization. Record a fuller form instead, such as `Example Co Ltd` ([Aliases](#aliases)). For one match you have checked and know to be false, add a phrase from the line to the allowlist (**After a refusal**, below).
+
 It also refuses the changes that decide who owns what, because those belong to the tools in [Changing live data safely](#changing-live-data-safely) and [Runbooks](#runbooks), and to you.
 
 | What an agent does | Organizations it takes | What happens |

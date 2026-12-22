@@ -39,11 +39,11 @@ decides).
 
 THE MATCHING RULE. An entry matches where its words stand in order, in any case, with only
 whitespace between them: a run of spaces, tabs or no-break spaces that holds at most one line
-break, and the block-quote markers that open the next line. A blank line, a new list item or a
-new heading between two words is not whitespace. A name split by markup, a hyphen or an
-abbreviation is another spelling, and needs its own entry. Text that is made of separate
-fields, such as a title and a body, comes with a blank line between them, so no entry is read
-across two.
+break, and the block-quote markers that open the next line. The first and last words may be part
+of a longer word. A blank line, a new list item or a new heading between two words is not
+whitespace. A name split by markup, a hyphen or an abbreviation is another spelling, and needs
+its own entry. Text that is made of separate fields, such as a title and a body, comes with a
+blank line between them, so no entry is read across two.
 
 What `write` reports is what the write introduces. It matches over the finished text and keeps a
 hit when a line it spans is new and the lines it spans, taken together, stand there more often
