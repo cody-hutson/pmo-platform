@@ -23030,14 +23030,18 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   # sandbox, a few small fixtures, is left to the system's own temp cleanup.
   #
   # NP-1 / NP-2 are the controls: a list with one needle, over a file that holds it and a
-  # file that does not, and neither reads as degraded. NP-3 to NP-6 are the states in which
+  # file that holds only a near miss, and neither reads as degraded. The needle carries a
+  # dot and the near miss carries another character in that place, so NP-2 also shows that a
+  # needle is matched as fixed text and never as a pattern. NP-3 to NP-6 are the states in which
   # the pass did not run. Each absence NP-1, NP-2, NP-5 and NP-7 assert is read by the same
   # counter that finds the line, the marker or the row in NP-3 and NP-4. NP-1 and NP-2 start
-  # from a stale marker, so a pass that ran must also clear it.
+  # from a stale marker, so a pass that ran must also clear it. NP-8 reads the caller: the
+  # parsed body of the shipped cmd_check, where Check 25 must call the pass before it reports.
   #
-  # WHAT THIS GROUP CANNOT SEE: the caller's inline code — the order of the calls, the dial
-  # read and its dispatch, and the WARN line an unreadable list gets before the pass. Nor
-  # does it see a scanned file the match itself could not read.
+  # WHAT THIS GROUP CANNOT SEE: the rest of the caller's inline code — whether a condition
+  # around the call lets it run, the dial read and its dispatch, and the WARN line an
+  # unreadable list gets before the pass. Nor does it see a scanned file the match itself
+  # could not read.
   echo "self-test: starting assertion group NP (operator/coworker needle pass, Check 25)" >&2
 
   _np_pass() {
@@ -23051,11 +23055,11 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     _dp_fail "NP-0 the hoisted pair _c25_needle_pass / _c25_report is not defined — every NP arm drives it"
   else
     local _npt; _npt="$(/usr/bin/mktemp -d -t needle-selftest.XXXXXX)"
-    printf '# a comment\n\nsynthetic-needle-alpha\n' > "$_npt/one.txt"
+    printf '# a comment\n\nsynthetic.needle-alpha\n' > "$_npt/one.txt"
     printf '# synthetic-comment-token\n\n   \n  # indented comment\n' > "$_npt/comments.txt"
     : > "$_npt/empty.txt"
-    printf 'first line\nthis line names synthetic-needle-alpha here\n' > "$_npt/hit.md"
-    printf 'first line\nnothing to see\n' > "$_npt/clean.md"
+    printf 'first line\nthis line names synthetic.needle-alpha here\n' > "$_npt/hit.md"
+    printf 'first line\nthis line names synthetic-needle-alpha here\n' > "$_npt/clean.md"
     local WARN_LOG="$_npt/warn.jsonl"
     local ISSUES=0
     local POP_MARKER="" C25_NEEDLE_MARKER=""
@@ -23070,7 +23074,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     c23_files=("$_npt/hit.md"); C25_NEEDLE_MARKER=" [DEGRADED — stale]"
     _np_pass "$_npt/np1.pass" "$_npt/one.txt"
     if [[ "$c23_findings/$c23_dc1_findings" != "1/1" ]]; then _dp_fail "NP-1 one needle in one line want findings/DC1 1/1, got $c23_findings/$c23_dc1_findings"; fi
-    if [[ "$c23_output" != "$_npt/hit.md:2:DC1:this line names synthetic-needle-alpha here"$'\n' ]]; then _dp_fail "NP-1 the finding must name the file, line 2 and DC1, got [$c23_output]"; fi
+    if [[ "$c23_output" != "$_npt/hit.md:2:DC1:this line names synthetic.needle-alpha here"$'\n' ]]; then _dp_fail "NP-1 the finding must name the file, line 2 and DC1, got [$c23_output]"; fi
     if [[ "$ISSUES" -ne 0 ]]; then _dp_fail "NP-1 the pass itself must not raise an issue, got $ISSUES"; fi
     _c25_report warn > "$_npt/np1.tail" 2>&1
     if [[ "$(_dp_count "$_npt/np1.pass" 'NOT-EVAL:')" != "0" ]]; then _dp_fail "NP-1 a list with a needle must emit NO NOT-EVAL line"; fi
@@ -23079,11 +23083,12 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     if [[ "$ISSUES" -ne 1 ]]; then _dp_fail "NP-1 one DC1 finding must raise exactly one issue, got $ISSUES"; fi
     if [[ "$(_dp_count "$WARN_LOG" '"check":')" != "0" ]]; then _dp_fail "NP-1 a pass that ran must write NO warn-log row"; fi
 
-    # NP-2 — CONTROL: the same list, and a scanned file that does not hold the needle.
+    # NP-2 — CONTROL: the same list, and a scanned file whose one near miss only a pattern
+    # would match: the needle's dot is a hyphen there.
     c23_files=("$_npt/clean.md"); C25_NEEDLE_MARKER=" [DEGRADED — stale]"
     _np_pass "$_npt/np2.pass" "$_npt/one.txt"
     _c25_report warn > "$_npt/np2.tail" 2>&1
-    if [[ "$c23_findings" -ne 0 ]]; then _dp_fail "NP-2 no needle in the file want 0 findings, got $c23_findings"; fi
+    if [[ "$c23_findings" -ne 0 ]]; then _dp_fail "NP-2 a needle is fixed text, so a near miss want 0 findings, got $c23_findings"; fi
     if [[ "$(_dp_count "$_npt/np2.pass" 'NOT-EVAL:')" != "0" ]]; then _dp_fail "NP-2 a list with a needle must emit NO NOT-EVAL line"; fi
     if [[ "$(_dp_count "$_npt/np2.tail" '  OK:    ')" != "1" ]]; then _dp_fail "NP-2 a searched, clean population must print one OK line"; fi
     if [[ "$(_dp_count "$_npt/np2.tail" '[DEGRADED')" != "0" ]]; then _dp_fail "NP-2 a pass that ran must leave the OK line unmarked: $(_dp_line "$_npt/np2.tail" '[DEGRADED')"; fi
@@ -23157,6 +23162,17 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     _c25_report warn > "$_npt/np7.tail" 2>&1
     if [[ -s "$_npt/np7.pass" || -n "${C25_NEEDLE_MARKER:-}" ]]; then _dp_fail "NP-7 on a not-run population the pass must emit nothing and set no marker: [$(_dp_line "$_npt/np7.pass" '')${C25_NEEDLE_MARKER:-}]"; fi
     if [[ "$(_dp_count "$_npt/np7.tail" '  OK:    ')" != "0" ]]; then _dp_fail "NP-7 on a not-run population no OK line may print"; fi
+
+    # NP-8 — THE CALLER: cmd_check makes one bare call to the pass, ahead of every report.
+    # Without that call the arms above still pass, and a corpus that holds a name reads as
+    # clean. The read is bash's own parsed body, which carries no comment, so the name in
+    # prose never stands in for the call. Bare, because a call in a subshell loses the tallies
+    # and a redirected one loses the NOT-EVAL line. An empty read fails the arm.
+    local _np_body _np_calls
+    _np_body="$(declare -f cmd_check 2>/dev/null || true)"
+    _np_calls="$(/usr/bin/grep -E '^[[:space:]]*(_c25_needle_pass;?$|_c25_report([[:space:];]|$))' <<<"$_np_body" || true)"
+    _np_calls="${_np_calls//[[:space:];]/}"
+    if [[ "$_np_calls" != _c25_needle_pass_c25_report* || "${_np_calls#_c25_needle_pass}" == *_c25_needle_pass* ]]; then _dp_fail "NP-8 Check 25 must make one bare call to _c25_needle_pass, before its first _c25_report; calls read in order: [$_np_calls]"; fi
   fi
 
   if [[ "$failures" -gt 0 ]]; then
@@ -23169,7 +23185,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   echo "  enumeration ↔ population drift validated (group ED, Check 83): ED-0 the hoisted _ed_report / _ed_deadline are defined / ED-1 a list naming 2 of 3 members writes one WARN line naming the missing member and one warn-log row / ED-2 the same items under subset-of print the clean OK line and write none / ED-3 enforce prints one FAIL line and raises one issue / ED-4 an unbound marker is a finding: one WARN line and one warn-log row / ED-5 exit 1 naming nothing fails closed / ED-6 no DENOM record fails closed / ED-7 exit 0 beside a finding, an unknown row class, a DENOM count its rows contradict, an exit outside 0/1/3, exit 3 and an unknown mode each fail closed with one issue and no OK line / ED-8 a missing or failing CONTROL row fails closed once / ED-9 zero markers withholds the OK line and a degraded scope annotates it / ED-10 the deadline warns at review and fails at escalation" >&2
   echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-3b the OK line names the DENOM row's roster-unassigned count (2), and a row carrying 0 or 12 never reads 2 / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
   echo "  tracker organization policy validated (group TO, Check 85): TO-0 the hoisted _c85_compute_verdict and the resolver are present / TO-1 a jira tracker bound to an organization allowing only github-issues is one connector-not-allowed row / TO-2 no policy is one no-policy row per run and one connector-unchecked row per connector / TO-3 a policy without allowed_connector_ids is one allowed-ids-absent row, never allowing / TO-4 an empty list flags every bound connector / TO-5 CONTROL an allowed, bound connector gives no row and POP 1/1/2 / TO-6 unbound, neutral and an unknown id at two organizations each give their own row / TO-7 a superseded binding with a closed head gives binding-superseded and head-closed / TO-8 a record the reader cannot open beside a second candidate is one count-disagreement row, the well-formed CONTROL none / TO-9 a trailing comment, the prefix sibling in both orders and owner/app before owner/app-docs read as the filing guard reads them / TO-10 no row carries an organization id / TO-11 TO-10's probe counts the id in the records / every arm returns 0 and leaves ISSUES unchanged" >&2
-  echo "  operator/coworker needle pass validated (group NP, Check 25): NP-0 the hoisted _c25_needle_pass / _c25_report are defined / NP-1 one needle and a file that holds it is one DC1 finding naming file and line, unmarked / NP-2 the same list over a clean file prints the unmarked OK line / NP-3 a list with zero needles, comments only or zero bytes, is one NOT-EVAL line with needles=0 and a marked OK line / NP-4 beside generic findings the FAIL and the DC2-DC6 lines are both marked, under warn and under enforce / NP-5 an unreadable list adds no second line and still marks the verdict / NP-6 a degraded population as well prints both markers / NP-7 on a not-run population the pass is silent and no OK line prints" >&2
+  echo "  operator/coworker needle pass validated (group NP, Check 25): NP-0 the hoisted _c25_needle_pass / _c25_report are defined / NP-1 one needle and a file that holds it is one DC1 finding naming file and line, unmarked / NP-2 the same list over a near miss only a pattern would match prints the unmarked OK line / NP-3 a list with zero needles, comments only or zero bytes, is one NOT-EVAL line with needles=0 and a marked OK line / NP-4 beside generic findings the FAIL and the DC2-DC6 lines are both marked, under warn and under enforce / NP-5 an unreadable list adds no second line and still marks the verdict / NP-6 a degraded population as well prints both markers / NP-7 on a not-run population the pass is silent and no OK line prints / NP-8 Check 25 itself calls the pass once, before its first report" >&2
   echo "  version-freeness claimed-set column pinning validated (#3724 AC-N, group VF):" >&2
   echo "    VF-1 DEPLOYED row extracted / VF-2 VERIFIED row excluded / VF-3 State is NOT the Tag column / VF-4 column-order shift survived (name-pinned, not ordinal) / VF-5 malformed header reported on stderr / VF-6 malformed header returns non-zero + VF-6b well-formed returns 0 (control) / VF-7 the CALLER fails closed to UNDECIDABLE(partial-by-failure) + VF-7b FREE control + VF-7c gate surface (DT-2: loud failure is observable, not merely emitted)" >&2
   echo "  close-completeness invariant validated (#1290 AC5; mis-arm group #4176):" >&2
