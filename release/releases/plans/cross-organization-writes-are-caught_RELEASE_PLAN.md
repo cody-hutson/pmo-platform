@@ -928,7 +928,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-32 | 6, W2 | The warn-log escape suite's pins go from 14 to 15 call sites, not 13 to 14, because the change to Check 25 on `main` had already taken the fourteenth | #9291's design; `test_warn_log_json_escape.sh` |
 | DEV-33 | 6, W2 | Check 86 prints what the sweep leaves unread by design as one INFO line, not one per row, and routes the rows of DEV-28 by their shape. Self-test group OX has one arm beyond the design, OX-12: the check reads its own dial at `warn` and stays off the required subset | #9291's design, Check 86 |
 | DEV-34 | 6, W2 | Check 86 starts no inline self-test. The gate-efficacy standard, § Requirement (c), asks each gate for a falsification test "in its declaration", which a reviewer or a Dev-Testing spoke runs; it does not ask for a probe on each run. The sweep's `CONTROL` rows prove the matcher on every run, and its self-test runs in CI | The hub's determination on the inline self-test |
-| DEV-35 | 6, W2 | The folder for accepted findings is created by a function of its own in the installer and in the update, which a fresh install, a re-bootstrap and an update each call. The update's existing folder function stops early when no instance folder resolves. The resolver gives the folder one place on both of its layouts, and refuses it inside a git work tree | The hub's determination on the baseline's home |
+| DEV-35 | 6, W2 | The folder for accepted findings is created by a function of its own in the installer and in the update, which a fresh install, a re-bootstrap and an update each call. The update's existing folder function stops early when no instance folder resolves. The resolver gives the folder one place on both of its layouts, and refuses it inside a git work tree. Both scripts hand the resolver a config root named by `--config-root`, which it otherwise reads from the environment only; without that, an install sandboxed by the flag alone made the folder in the real per-user home | The hub's determination on the baseline's home; the `--config-root` arms in the instance-path suite |
 | DEV-36 | 6, W2 | `agent-handoff-framework.md` § 12 changes in five places, not one sentence: the class table's cell, the rule for tasks that place files, the state and consumer lists, and the frontmatter. The first two are what arm S-14 reads | #9291's design; arm S-14 |
 | DEV-37 | 6, W2 | In `docs/organizations.md` the guard's review section becomes one section for the guard and the sweep, "Reviewing what they found". The protection list now has eight readers, so that count and the table of data flows change with it | The brief for W2: reconciled, not appended |
 
@@ -1015,11 +1015,11 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 |---|---|
 | Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 58 of 58. Every arm was seen red under a planted fault |
 | Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, checked under eleven planted faults |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, each seen red under one of sixteen planted faults |
 | `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool |
 | Self-test group OX, `deploy.sh --self-test` | exit 0. Each OX arm was seen red under a planted fault |
 | Check 86's own block, lifted from `deploy.sh` onto a sandbox workspace | A planted crossing warns at the committed setting and fails at `enforce`. `off` skips the check, and a missing tool is a failure |
-| Instance-path suite, `core/deploy/tests/test_lib_instance_path.sh` | 584 of 584 |
+| Instance-path suite, `core/deploy/tests/test_lib_instance_path.sh` | 588 of 588 |
 | Fan-out suite, `core/deploy/tools/tests/test_organization_fan_out.py` | 14 arms, 21 of 21 mutants red |
 | Parity fixture · `block-scope-segregation` suite · escape suite · advisory-emitter contract | 95 of 95 · 145 of 145 · 11 of 11 · 19 of 19 |
 | `check-automation-coverage.sh` | 12 declared, 12 rows |
@@ -1032,6 +1032,8 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 | The guard on a shell command, before and after `-012`, median of 40 | An ordinary command: 63 ms before, 62 ms after. A command that names the sweep and one of its options: 68 ms before, 87 ms after. Load average 67 |
 
 No full `deploy.sh --check` ran in this wave, because Check 86 would read the live workspace.
+
+One test run wrote outside its sandbox. The hook-refresh suite installs with `--config-root` alone, and before the fix in DEV-35 that install created the empty accepted-findings folder in the real per-user state home. Nothing was read from it or written into it, and it was left in place.
 
 ## Deployment Execution Log
 
