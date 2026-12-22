@@ -6,12 +6,12 @@ canonical_path: operations/templates/people-graph-clarification-queue-template.m
 owner: [OPERATOR_NAME]
 review_status: DRAFT
 created: 2026-06-25
-updated: 2026-08-03
+updated: 2026-12-22
 generated_by: release-pipeline v4.06
 reviewer: N/A
 canon: PMBOK 7 §Stakeholder Performance Domain
 canon_compat: none
-version: "v4.06"
+version: "v7.02"
 supersedes: N/A
 superseded_by: N/A
 ---
@@ -46,7 +46,9 @@ the maintenance path never creates a Person, adds a roster entry, or guesses a
 ## Queue items
 
 One row per unresolved identity. `status` moves `pending` → (operator) `confirmed` /
-`rejected`.
+`rejected`. At two or more organizations a confirmed `add-as-new` passes through
+`unassigned`, between `pending` and `confirmed`, until its Person is keyed (§ Keying at two
+or more organizations).
 
 | candidate_name | source_event | disambiguation | proposed_disposition | status | raised |
 |---|---|---|---|---|---|
@@ -60,6 +62,19 @@ One row per unresolved identity. `status` moves `pending` → (operator) `confir
 | `candidate_name` | the unresolved name or spelling as observed |
 | `source_event` | which trigger event surfaced it (`TE-1`..`TE-4`) plus the source artifact (transcript / owner field / roster edit) |
 | `disambiguation` | candidate `person_id` match(es) the resolver found, if any — for confirm-or-reject; `no candidate match found` when none |
-| `proposed_disposition` | the agent's RECOMMENDED resolution — `map-to-existing <person-id>` / `add-as-new` / `mark-external` — a recommendation, **not** an action |
-| `status` | `pending` \| `confirmed` \| `rejected` |
+| `proposed_disposition` | the agent's RECOMMENDED resolution — `map-to-existing <person-id>` / `add-as-new` / `mark-external` — a recommendation, **not** an action. At two or more organizations, `add-as-new <organization_id>` names the organization the new Person belongs to |
+| `status` | `pending` \| `confirmed` \| `rejected`; at two or more organizations also `unassigned`: confirmed and saved, but not yet keyed to an organization |
 | `raised` | the date the item was enqueued (`YYYY-MM-DD`) |
+
+## Keying at two or more organizations
+
+With two or more Organization records, a confirmed `add-as-new` creates one Person record per organization the person works in, each with its own `person_id`, never linked to the others. No agent creates the record, writes its owner key or adds its roster entry. The agent drafts the page and hands the operator four steps:
+
+1. Save the drafted page as `_pmo/people/<person_id>.md`, leaving the template's empty `owner_org_id:` line empty. The row's status reads `unassigned`: the Person is held, excluded from every organization's output, and reported here.
+2. Key it through the migration harness, from the platform checkout:
+   `python3 core/deploy/tools/migration-harness.py --root <projects folder> --set-key <organization_id> _pmo/people/<person_id>.md`
+   then, after reading the preview, the same command with `--apply --plan <digest>` using the `plan digest:` it printed.
+3. Add the person's entry to the people roster under the same `person_id`, with the `preferred_name` and `name_spelling` the person goes by in this organization. A roster entry that already carries this `person_id` needs no second entry. A name the roster does not carry is never a protection entry.
+4. Regenerate the protection list from the platform checkout: `python3 core/deploy/generate-protection-needles.py`, and check that its preview prints no `UNASSIGNED person_id=<person_id>` row; then `python3 core/deploy/generate-protection-needles.py --apply`; then `python3 core/deploy/generate-protection-needles.py --check`, which must exit 0. The row's status then reads `confirmed`.
+
+All four steps are the operator's. `map-to-existing` names only a Person of the same organization. A match in another organization is `add-as-new` for this one. With zero or one organization this section does not apply.
