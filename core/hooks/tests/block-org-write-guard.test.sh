@@ -47,7 +47,7 @@ mk_hooks() {   # NAME [WITHOUT] — a deployed-layout hook folder, less the one 
     [ "$f" = "${2:-}" ] || cp "$(first_of "${SRC_HOOK_DIR}/lib/$f" "${REPO_ROOT}/core/deploy/tools/$f")" "${h}/lib/$f"
   done
   cp "$(first_of "${SRC_HOOK_DIR}/lib-instance-path.sh" "${REPO_ROOT}/core/deploy/lib-instance-path.sh")" "${h}/lib-instance-path.sh"
-  printf '# suite allowlist\nverified false positive\n' > "${SB}/$1/.claude/scope-segregation-allowlist.txt"
+  printf '# suite allowlist\nverified false positive\nOnly Entry Holdings\n' > "${SB}/$1/.claude/scope-segregation-allowlist.txt"
 }
 mk_hooks full
 mk_hooks no-mode
@@ -119,7 +119,12 @@ put "${OPS4}/proj-x/notes.md" $'First line.\n'
 put "${OPS4}/proj-a/held.md" $'First line.\nThe OrgB Only Entry was here before.\nLast line.\n'
 put "${OPS4}/proj-a/crlf.md" $'First line.\r\nSecond line.\r\nThe OrgB Second Entry stays.\r\n'
 put "${OPS4}/proj-a/nb.ipynb" '{"cells":[{"id":"c1","cell_type":"markdown","source":["Old cell\n","The OrgB Second Entry stays."]}]}'
+put "${OPS4}/proj-a/half.md" $'The OrgB Only\nSecond line.\n'
+put "${OPS4}/proj-a/split.md" $'The OrgB Only\nEntry was here before.\nLast line.\n'
+put "${OPS4}/proj-a/three.md" $'First line.\nMiddle line.\nLast line.\n'
+put "${OPS4}/proj-a/gap.md" $'The OrgB Only\nMiddle line.\nEntry was here before.\n'
 OUT="${SB}/outside"; put "${OUT}/file.md" $'First line.\n'
+put "${OUT}/half.md" $'The OrgB Only\r\nSecond line.\r\n'
 
 LIST="${SB}/list.txt"
 cat > "$LIST" <<'TXT'
@@ -140,6 +145,12 @@ OrgC Only Entry
 Neutral Only Entry
 TXT
 grep -v '^# protection:' "$LIST" > "${SB}/untagged.txt"
+# Organization B holds Organization A's own name with another spacing, and each holds an entry
+# with no word in it.
+printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n\xc2\xa0\n# protection: organization=org-b confidence=high\nOrgA  Only Entry\n\xc2\xa0\nOrgB Only Entry\n' > "${SB}/spacing.txt"
+printf '# protection: organization=org-b confidence=fuzzy\norgb nic\xe2\x84\xaaname\n' > "${SB}/kelvin.txt"
+# An entry with no ASCII letter in it, last in the list.
+printf '# protection: organization=org-b confidence=high\nOrgB Only Entry\n\xce\x9f\xce\x94\xce\x9f\xce\xa3\n' > "${SB}/greek.txt"
 
 # ==========================================================================
 # PAYLOADS AND THE ARM
@@ -240,6 +251,40 @@ arm "[2-allowlisted] a line the allowlist exempts" enforce 0 "$(p_edit "${OPS4}/
 arm "[2-clean] an ordinary Edit" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "A new second line.")"
 arm "[2-long] the entry on line 1 of a 300 KiB file" warn "$HIGH" \
   "$({ printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"%s' "${OPS4}/proj-a/new.md" "$B_HIGH"; "$PY" -c 'print("\\npadding padding padding" * 13000, end="")'; printf '"}}'; })"
+
+echo "===== AC-2: how an entry may be spaced ====="
+NBSP=$'\xc2\xa0'
+new_page() { p_write "${OPS4}/proj-a/new.md" "$1"; }
+arm "[2-wrapped] an entry wrapped onto the next line" warn "$HIGH" "$(new_page $'A note on the OrgB Only\nEntry and more.')"
+arm "[2-wrapped-each] each word on its own line" warn "$HIGH" "$(new_page $'OrgB\nOnly\nEntry')"
+arm "[2-wrapped-indented] wrapped inside a list item" warn "$HIGH" "$(new_page $'- A note on the OrgB Only\n  Entry and more.')"
+arm "[2-wrapped-quote] wrapped inside a block quote" warn "$HIGH" "$(new_page $'> A note on the OrgB Only\n> Entry and more.')"
+arm "[2-wrapped-crlf] wrapped at a CRLF line end" warn "$HIGH" "$(new_page $'A note on the OrgB Only\r\nEntry and more.\r\n')"
+arm "[2-wrapped-fuzzy] a fuzzy entry of two words, wrapped" warn "0 004 cross-fuzzy -" "$(new_page $'a note on the orgb\nnickname and more.')"
+arm "[2-double-space] two spaces between its words" warn "$HIGH" "$(new_page "The OrgB  Only Entry.")"
+arm "[2-nbsp] a no-break space between its words" warn "$HIGH" "$(new_page "The OrgB${NBSP}Only Entry.")"
+arm "[2-tab] a tab between its words" warn "$HIGH" "$(new_page $'The OrgB\tOnly Entry.')"
+arm "[2-gap-blank] a blank line between its words" enforce 0 "$(new_page $'The OrgB Only\n\nEntry and more.')"
+arm "[2-gap-quote-blank] a blank quoted line between its words" enforce 0 "$(new_page $'> The OrgB Only\n>\n> Entry and more.')"
+arm "[2-gap-bullet] a new list item between its words" enforce 0 "$(new_page $'- The OrgB Only\n- Entry and more.')"
+arm "[2-gap-heading] a new heading between its words" enforce 0 "$(new_page $'The OrgB Only\n# Entry and more.')"
+arm "[2-half-held] the first half was already in the file" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/half.md" "Second line." "Entry and more.")"
+arm "[2-split-held] an unrelated Edit beside a wrapped entry that was there" enforce 0 "$(p_edit "${OPS4}/proj-a/split.md" "Last line." "Another line.")"
+arm "[2-split-held-copy] an Edit that adds a second copy of one of its lines" enforce 0 "$(p_edit "${OPS4}/proj-a/split.md" "Last line." "Entry was here before.")"
+arm "[2-rewrapped] an entry that was there on one line, now on two" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/held.md" "OrgB Only Entry" $'OrgB Only\nEntry')"
+arm "[2-apart] two new lines with an old one between them" enforce 0 "$(p_write "${OPS4}/proj-a/three.md" $'The OrgB Only\nMiddle line.\nEntry and more.\n')"
+arm "[2-delete-joins] an Edit that adds no line and only deletes the one between two halves" enforce 0 "$(p_edit "${OPS4}/proj-a/gap.md" $'Middle line.\n' "")"
+arm "[2-apart-unapplied] two new texts of a MultiEdit that does not match the file" enforce 0 "$("$JQ" -nc --arg f "${OPS4}/proj-a/three.md" '{tool_name:"MultiEdit",tool_input:{file_path:$f,edits:[{old_string:"absent",new_string:"The OrgB Only"},{old_string:"absent",new_string:"Entry and more."}]}}')"
+arm "[2-allow-line] a wrapped entry, one of its lines exempt" enforce 0 "$(new_page $'The OrgB Only\nEntry, a verified false positive.')"
+arm "[2-allow-joined] an exempt phrase that is wrapped with the entry" enforce 0 "$(new_page $'- The OrgB Only\n  Entry Holdings report.')"
+OUTSIDE="0 005 unplaceable outside-root"
+arm "[2-outside-wrapped] a wrapped entry in a file outside the workspace" warn "$OUTSIDE" "$(p_edit "${OUT}/file.md" "First line." $'> The OrgB Only\n> Entry and more.')"
+arm "[2-outside-half] an outside file, CRLF, that already held the first word" warn "$OUTSIDE" "$(p_edit "${OUT}/half.md" $'Only\nSecond line.' $'Only\nEntry and more.')"
+CASE_LIST="${SB}/kelvin.txt"; arm "[2-outside-kelvin-list] an outside entry the list spells with that letter" warn "$OUTSIDE" "$(p_edit "${OUT}/file.md" "First line." "the orgb nickname")"
+CASE_LIST="${SB}/greek.txt"; arm "[2-outside-no-ascii] an outside entry with no ASCII letter in it" warn "$OUTSIDE" "$(p_edit "${OUT}/file.md" "First line." $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82')"
+CASE_LIST="${SB}/spacing.txt"; arm "[2-own-spacing] the destination's own entry, which another organization holds with other spacing" enforce 0 "$(new_page "The OrgA Only Entry.")"
+CASE_LIST="${SB}/spacing.txt"; arm "[2-no-word] an entry with no word in it hides no other entry" warn "$HIGH" "$(new_page "$B_HIGH")"
+
 CASE_LIST="${SB}/untagged.txt"
 arm "[2-list-untagged] a list with no organization tags" warn "0 007 unplaceable list-untagged" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
 INERT="$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
@@ -462,6 +507,19 @@ got = scan.match_lines(["none", "OrgB Second Entry, then OrgB Only Entry"], need
 sys.exit(got != [(1, "high", "OrgB Only Entry"), (1, "high", "OrgB Second Entry")])
 PY
 then ok "[int1-value] a line with two entries gives one row for each"; else bad "[int1-value] a line with two entries gives one row for each" "it does not"; fi
+if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" <<'PY'
+import hashlib, importlib.util, sys
+spec = importlib.util.spec_from_file_location("scan", sys.argv[1])
+scan = importlib.util.module_from_spec(spec); spec.loader.exec_module(scan)
+lines = ["  on one line: OrgB Only Entry" + " and more" * 20, "none", "  a wrapped OrgB Only", "  Entry"]
+got = scan.match_lines(lines, [("high", "OrgB Only Entry")])
+want = [lines[0].lstrip()[:80], "a wrapped OrgB Only   Entry"]
+sys.exit(got != [(0, "high", "OrgB Only Entry"), (2, "high", "OrgB Only Entry")]
+         or [hit.last for hit in got] != [0, 3]
+         or [scan.evidence_digest(lines, hit) for hit in got]
+         != [hashlib.sha256(text.encode()).hexdigest()[:16] for text in want])
+PY
+then ok "[int1-wrapped] a wrapped entry gives one row, its last line and a digest of both"; else bad "[int1-wrapped] a wrapped entry gives one row, its last line and a digest of both" "it does not"; fi
 
 echo "===== Cost ====="
 counted "[L-1] an ordinary write, four organizations" 1 w4 "" "$N"

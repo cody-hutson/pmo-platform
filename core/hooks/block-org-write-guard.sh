@@ -5,8 +5,8 @@
 # hook-owner: core/rules/bypass-mode-readiness/block-org-write-guard.md
 #
 # TWO SUBJECTS:
-#   1. A Write, Edit, MultiEdit or NotebookEdit. What the write introduces (the lines the file
-#      holds after it and did not hold before) is scanned against the protection list, and the
+#   1. A Write, Edit, MultiEdit or NotebookEdit. The text the file will hold is scanned against
+#      the protection list, and an entry counts when at least one line it sits on is new. The
 #      fields that place a record are compared before and after.
 #   2. A command (Bash, or the Terminal panel's run_in_terminal). An act only the operator runs
 #      is refused by its spelling. The operator's own run is typed in their terminal and never
@@ -28,6 +28,11 @@
 #   -011 always  a command applies the migration harness or the add-organization tool   0
 #                to the live projects folder
 # Order for a file write: -001, -009, -010, -002, -008, -003, -004, -005, -006, -007.
+#
+# WHAT MATCHES AN ENTRY. Its words in order, in any case, with only whitespace between them: any
+# run of spaces, tabs or no-break spaces, with at most one line break. Quote markers after the
+# break do not separate the words. A blank line, a new list item or a new heading does. A name
+# split by markup, a hyphen or an abbreviation is another spelling, and needs its own entry.
 #
 # SCOPE. A file write is evaluated when the session's working directory OR the destination is
 # inside the governed workspace, so a session rooted elsewhere cannot write into a record
@@ -621,21 +626,42 @@ needs_field_check() {
   file_has 'entity_type:.*organi[sz]ation'
 }
 
+# written_text — every string of the call's input and, for an Edit or a MultiEdit, the text it
+# leaves in the file, in which a name can be half old and half new. The file is read as it is and
+# with LF line ends, as the scan core reads it. Fails when either cannot be worked out.
+written_text() {
+  local file=/dev/null
+  case "$TOOL_NAME" in Edit|MultiEdit) if [ -f "$DEST" ]; then file="$DEST"; fi ;; esac
+  printf '%s' "$TOOL_INPUT" | "$JQ" -r --rawfile now "$file" '
+    def apply($e): split($e.old_string) as $p
+      | if $e.old_string == "" or ($p | length) < 2 then .
+        elif $e.replace_all == true or $e.replace_all == "true" then $p | join($e.new_string)
+        else $p[0] + $e.new_string + ($p[1:] | join($e.old_string)) end;
+    (.edits // if has("old_string") then [.] else [] end) as $edits
+    | (.. | strings), (($now, ($now | split("\r\n") | join("\n")))
+                       | reduce $edits[] as $e (.; apply($e)))' | LC_ALL=C "$TR" -d '\000'
+}
+
 # may_carry_entry — a fast text match for a write outside the workspace, where most writes have
-# nothing to do with an organization. It may say yes wrongly and never no wrongly: it matches
-# the list's entries without ASCII case, and any reading it cannot settle that way is a yes.
+# nothing to do with an organization. It may say yes wrongly and never no wrongly. Entries and
+# text are compared with all but their ASCII letters and digits taken out, so no spacing, line
+# break or quote marker hides an entry. Any reading it cannot settle that way is a yes.
 may_carry_entry() {
   local list="" entries text rc="" k=$'\xe2\x84\xaa' i=$'\xc4\xb0'
   if command -v pmo_localized_needles >/dev/null 2>&1; then list="$(pmo_localized_needles 2>/dev/null || true)"; fi
   if [ -z "$list" ] || [ ! -f "$list" ]; then return 1; fi
   entries="$("$GREP" -vE '^[[:space:]]*(#|$)' "$list" 2>/dev/null || true)"
   if [ -z "$entries" ]; then return 1; fi
-  text="$(printf '%s' "$TOOL_INPUT" | "$JQ" -r '[.. | strings] | join("\n")')"
-  # The two letters outside ASCII whose lower case is inside it, then accented text on both sides.
-  case "$text" in *"$k"*|*"$i"*) return 0 ;; esac
-  if [ -n "$(printf '%s' "$text" | LC_ALL=C "$TR" -d '\000-\177')" ] &&
-     [ -n "$(printf '%s' "$entries" | LC_ALL=C "$TR" -d '\000-\177')" ]; then return 0; fi
-  { rc=0; LC_ALL=C "$GREP" -iqF -e "$entries" || rc=$?; } <<< "$text" 2>/dev/null || true
+  text="$(written_text 2>/dev/null)" || return 0
+  # The two letters outside ASCII whose lower case is inside it, then an entry with nothing left.
+  case "${text}${entries}" in *"$k"*|*"$i"*) return 0 ;; esac
+  if LC_ALL=C "$GREP" -qv '[A-Za-z0-9]' <<< "$entries"; then return 0; fi
+  entries="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9\n' <<< "$entries")" || return 0
+  text="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9' <<< "$text")" || return 0
+  # The text is one long line, on which awk's index is many times faster than grep.
+  { rc=0; LC_ALL=C "$AWK" 'NR == 1 { text = tolower($0); next }
+                           index(text, tolower($0)) { hit = 1; exit }
+                           END { exit !hit }' || rc=$?; } <<< "${text}"$'\n'"${entries}" 2>/dev/null || true
   [ "$rc" != 1 ]
 }
 

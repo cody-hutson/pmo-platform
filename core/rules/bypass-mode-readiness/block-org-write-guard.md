@@ -17,9 +17,9 @@ The first rule that fires decides. **From** is the smallest number of Organizati
 |---|---|---|
 | BLOCK-ORG-WRITE-001 | **Always.** The write adds, changes or clears a record's `owner_org_id`, or places an existing record under another owner through its payload. Only the migration harness writes that key. Quoting the same value differently, or an empty key on a record that has none, is not a change | 1 |
 | BLOCK-ORG-WRITE-002 | **Always.** The destination belongs to an organization that is `closed` or `archived`; its records are read-only. This covers its records in the projects folder and the repositories it owns | 2 |
-| BLOCK-ORG-WRITE-003 | **Always.** A line the write introduces carries a **high-confidence** entry of an organization other than the one that owns the record. An entry two organizations hold, or one contained in (or containing) an entry of the record's own organization, never counts | 2 |
+| BLOCK-ORG-WRITE-003 | **Always.** The write introduces a **high-confidence** entry of an organization other than the one that owns the record. An entry two organizations hold, or one contained in (or containing) an entry of the record's own organization, never counts | 2 |
 | BLOCK-ORG-WRITE-004 | **Dial.** The same with a **fuzzy** entry | 2 |
-| BLOCK-ORG-WRITE-005 | **Dial.** A line the write introduces carries any organization's entry, and no organization can be shown to own the destination: a neutral page, a record whose owner cannot be read, a record with no owner, or a file outside the workspace | 2 |
+| BLOCK-ORG-WRITE-005 | **Dial.** The write introduces any organization's entry, and no organization can be shown to own the destination: a neutral page, a record whose owner cannot be read, a record with no owner, or a file outside the workspace | 2 |
 | BLOCK-ORG-WRITE-006 | **Dial.** No entry was found, but the existing record has no owning organization, or the write creates a file in a project that has none | 2 |
 | BLOCK-ORG-WRITE-007 | **Dial.** The write could not be checked: the record's owner cannot be read, the two counts of organizations disagree, the protection list is absent, unreadable or carries no organization tags, or a part of the scan core is missing or gave no answer. Never a silent pass | 2; 1 when the scan core is missing |
 | BLOCK-ORG-WRITE-008 | **Always.** The write creates a shared record (Person, System, Vendor, Portfolio) or a shared page under `_pmo/` with no owning organization | 2 |
@@ -29,7 +29,7 @@ The first rule that fires decides. **From** is the smallest number of Organizati
 
 ### Posture and coverage — block-org-write-guard.sh
 
-**What a write introduces.** The guard rebuilds the text the file will hold and scans the lines the file does not hold now. An unrelated edit of a file that already carries an entry is therefore not stopped, and the entry it already carries is the at-rest sweep's to report. When an edit cannot be rebuilt, every new line it brings counts as introduced.
+**What a write introduces.** The guard rebuilds the text the file will hold and scans that. An entry counts when at least one of the lines it sits on is new, and it may be wrapped onto the next line or spaced with tabs, double or no-break spaces. An unrelated edit of a file that already carries an entry is therefore not stopped, and the entry it already carries is the at-rest sweep's to report. When an edit cannot be rebuilt, each new text it brings is scanned on its own and counts as introduced.
 
 **Scope is the session or the destination.** The guard calls the scope library's predicate, not its gate: a file write is evaluated when either the session's working directory or the destination is inside the governed root, so a session rooted elsewhere cannot write into a record unseen. The operator-act rule reads its own scope from the `--root` value, so it applies wherever the session is rooted.
 

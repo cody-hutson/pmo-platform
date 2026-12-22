@@ -37,8 +37,17 @@ organization id, an entry's value or a path.
 Verdicts: `allow`, `always` (refused whatever the dial says) and `dial` (the caller's mode file
 decides).
 
-What `write` scans is what the write introduces: the lines the file holds after it and did not
-hold before, counted as a multiset. Text already at rest is not this module's finding.
+THE MATCHING RULE. An entry matches where its words stand in order, in any case, with only
+whitespace between them: a run of spaces, tabs or no-break spaces that holds at most one line
+break, and the block-quote markers that open the next line. A blank line, a new list item or a
+new heading between two words is not whitespace. A name split by markup, a hyphen or an
+abbreviation is another spelling, and needs its own entry. `filing` alone still compares an
+entry's spacing as it is written, on one line (FILING_SPACED).
+
+What `write` reports is what the write introduces. It matches over the finished text and keeps a
+hit when a line it spans is new and the lines it spans, taken together, stand there more often
+than before. Lines are counted, so text already at rest is not this module's finding, and a write
+that only deletes or reorders lines introduces nothing.
 
 It carries no built-in test: core/deploy/tests/test_generate_protection_needles.py and the
 guards' own suites run it.
@@ -46,6 +55,7 @@ guards' own suites run it.
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import importlib.util
 import json
@@ -202,11 +212,13 @@ def _heads(entries, root):
     return out
 
 
-def scan_set(entries, head, *, root):
+def scan_set(entries, head, *, root, spaced=True):
     """[(confidence, value)] a scan checks for a destination owned by `head`: every entry whose
     organization is neither `head` nor neutral, less the shared values. A value is shared when
     it appears under two or more distinct organizations, or, with a head, when it contains or
     is contained in one of the head's own entries. An empty head is the every-organization scan.
+    `spaced` is match_lines' own argument, and a caller gives both the same: entries that match
+    the same text have to compare as the same value here.
 
     The comparison folds ASCII letters only, so two values that differ by the case of an
     accented letter are two values here, and both are scanned for."""
@@ -215,6 +227,10 @@ def scan_set(entries, head, *, root):
     for org, conf, value in entries:
         owner = heads.get(org, NEUTRAL) if org != NEUTRAL else NEUTRAL
         key = value.translate(_ASCII_LOWER)
+        if spaced:
+            key = _even(key)
+            if not key:
+                continue                              # no word in it, so it matches nothing
         rows.append((owner, conf, value, key))
         if owner != NEUTRAL:
             owners.setdefault(key, set()).add(owner)
@@ -247,51 +263,106 @@ def read_allowlist(path):
     return [e for e in text.split("\n")[:-1] if e and not e.startswith("#")]
 
 
-def _match_each_line(lines, needles, allowlist):
+def _even(text):
+    """The words of a text, one space between each two."""
+    return " ".join(text.split())
+
+
+_LINE_LEAD = re.compile(r"[\s>]*")                    # indentation and block-quote markers
+
+
+class Hit(namedtuple("Hit", "index confidence value")):
+    """One match. It reads and compares as (index, confidence, value), `index` being the line it
+    starts on. `last` is the line it ends on: `index` again, unless the entry is wrapped."""
+
+    def __new__(cls, index, confidence, value, last=None):
+        hit = super().__new__(cls, index, confidence, value)
+        hit.last = index if last is None else last
+        return hit
+
+
+def _wrapped_hits(lines, needles, allowlist):
+    """The hits that cross a line break. The lines are laid end to end, evened and without their
+    lead, a space after each. A line with nothing left stays a break, which no entry crosses."""
+    rests = [_even(line[_LINE_LEAD.match(line).end():]) for line in lines]
+    parts = [_fold(rest) + " " if rest else "\n" for rest in rests]
+    starts, at = [], 0
+    for part in parts:
+        starts.append(at)
+        at += len(part)
+    text, out = "".join(parts), []
+    for conf, value, key in needles:
+        previous, at = None, text.find(key) if " " in key else -1
+        while at >= 0:
+            span = (bisect.bisect_right(starts, at) - 1,
+                    bisect.bisect_right(starts, at + len(key) - 1) - 1)
+            if span[0] < span[1] and span != previous:
+                held = lines[span[0]:span[1] + 1] + [" ".join(rests[span[0]:span[1] + 1])]
+                if not any(a in line for line in held for a in allowlist):
+                    out.append(Hit(span[0], conf, value, span[1]))
+            previous, at = span, text.find(key, at + 1)
+    return out
+
+
+def _match_each_line(lines, needles, allowlist, spaced):
     """match_lines' second half: `needles` is [(confidence, value, folded value)]."""
     out = []
     for i, line in enumerate(lines):
         if not line or any(a in line for a in allowlist):
             continue
-        folded = _fold(line)
-        out.extend((i, conf, value) for conf, value, key in needles if key in folded)
+        folded = _even(_fold(line)) if spaced else _fold(line)
+        out.extend(Hit(i, conf, value) for conf, value, key in needles if key in folded)
+    if spaced:
+        out.extend(_wrapped_hits(lines, needles, allowlist))
+        out.sort(key=lambda hit: (hit.index, hit.value))
     return out
 
 
-def match_lines(lines, needles, allowlist=()):
-    """[(line index, confidence, value)] for every line that carries one of `needles`
-    ([(confidence, value)]) and no allowlisted substring, in line order and then value order.
+def match_lines(lines, needles, allowlist=(), spaced=True):
+    """[Hit] for every place one of `needles` ([(confidence, value)]) occurs, in line order and
+    then value order. A Hit is the tuple (index, confidence, value). A wrapped entry's Hit is the
+    same tuple, `index` the first line it spans, with the last one in `.last`; evidence_digest
+    takes the Hit and digests every line of it.
+
+    An allowlisted substring exempts each line that holds it, and a wrapped entry when one of its
+    lines holds it or when the lines do once they are joined and evenly spaced.
+
+    `spaced` is the matching rule in this module's header. False compares an entry with one line
+    at a time, its spacing as written.
 
     One check of the whole text comes first and settles the common case: when no value occurs
-    anywhere, the answer is [] and no line is read on its own. No value holds a newline, so a
-    value occurs in the joined text exactly when it occurs in one of its lines."""
+    anywhere, the answer is [] and no line is read on its own. The check drops every line break
+    and quote marker, so it can say a value may occur and be wrong, never the reverse."""
     whole = _fold("\n".join(lines))
-    live = [(conf, value, key) for conf, value, key in
-            ((c, v, _fold(v)) for c, v in needles if v) if key in whole]
+    live = [(conf, value, _fold(value)) for conf, value in needles if value]
+    if spaced:
+        def flat(text):
+            return _even(text.replace(">", " "))
+        whole = flat(whole)
+        live = [(conf, value, _even(key)) for conf, value, key in live
+                if _even(key) and flat(key) in whole]
+    else:
+        live = [needle for needle in live if needle[2] in whole]
     if not live:
         return []
     live.sort(key=lambda n: n[1])
-    return _match_each_line(lines, live, allowlist)
+    return _match_each_line(lines, live, allowlist, spaced)
 
 
-def _first_hit(hits):
-    """(confidence, line index) of the hit that decides: the first high one anywhere, else the
-    first fuzzy one. None when nothing hit."""
-    for conf in (HIGH, FUZZY):
-        for i, c, _v in hits:
-            if c == conf:
-                return conf, i
-    return None
+def _first(rows):
+    """The (confidence, digest) that decides: the first high one anywhere, else the first fuzzy
+    one. None when nothing hit."""
+    return next((row for conf in (HIGH, FUZZY) for row in rows if row[0] == conf), None)
 
 
 def _digest(text):
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()[:16]
 
 
-def evidence_digest(line):
-    """What a log row records for a hit: a digest of the line, left-trimmed and cut to its
-    first 80 characters. Never the line."""
-    return _digest(line.lstrip(_ASCII_WS)[:80])
+def evidence_digest(lines, hit):
+    """What a log row records for a hit: a digest of its line, left-trimmed and cut to its first
+    80 characters. The lines of a wrapped entry are joined by one space first. Never the text."""
+    return _digest(" ".join(lines[hit.index:hit.last + 1]).lstrip(_ASCII_WS)[:80])
 
 
 # --------------------------------------------------------------------------- #
@@ -301,6 +372,7 @@ def evidence_digest(line):
 ALLOW, ALWAYS, DIAL = "allow", "always", "dial"
 NONE = "-"
 _SEG_CROSS, _SEG_DIAL, _SEG_UNPLACED = "SEG-005", "SEG-006", "SEG-007"
+FILING_SPACED = False    # True gives a filing the matching rule in this module's header
 
 
 def _filing_placement(binding, *, root, named, candidates):
@@ -340,10 +412,11 @@ def evaluate_filing(content, binding, *, root, needles, allowlist, candidates=No
         return ALLOW, NONE, "none", NONE, NONE
     lines = content.split("\n")
     head = detail if state == "bound" else None
-    hit = _first_hit(match_lines(lines, scan_set(entries, head, root=root),
-                                 read_allowlist(allowlist)))
+    hits = match_lines(lines, scan_set(entries, head, root=root, spaced=FILING_SPACED),
+                       read_allowlist(allowlist), spaced=FILING_SPACED)
+    hit = _first([(h.confidence, evidence_digest(lines, h)) for h in hits])
     if hit is not None:
-        conf, digest = hit[0], evidence_digest(lines[hit[1]])
+        conf, digest = hit
         if state == "unplaceable":
             return DIAL, _SEG_DIAL, "unplaceable", conf, digest
         if conf == HIGH:
@@ -417,16 +490,24 @@ def _cell_text(tool_input, current):
         return ""
 
 
-def introduced_lines(before, after):
-    """The lines of `after` that `before` does not account for, in order: each line of `before`
-    accounts for one equal line of `after`."""
-    held = Counter(before.split("\n"))
+def introduced_hits(before, after, needles, allowlist):
+    """[(confidence, digest)] of each hit in `after` that the write introduces, in order. The
+    lines of a hit are new together when they stand in `after` more often than in `before`: each
+    time they stood there before accounts for one time after."""
+    lines, old = after.split("\n"), before.split("\n")
+    hits = match_lines(lines, needles, allowlist)
+    if not hits:
+        return []
+    new = Counter(lines) - Counter(old)
+    held = Counter((h.value, tuple(old[h.index:h.last + 1]))
+                   for h in match_lines(old, needles, allowlist))
     out = []
-    for line in after.split("\n"):
-        if held[line] > 0:
-            held[line] -= 1
-        else:
-            out.append(line)
+    for hit in hits:
+        span = tuple(lines[hit.index:hit.last + 1])
+        if held[hit.value, span] > 0:
+            held[hit.value, span] -= 1
+        elif any(line in new for line in span):
+            out.append((hit.confidence, evidence_digest(lines, hit)))
     return out
 
 
@@ -593,17 +674,18 @@ def _read_text(path):
 
 
 def _after(tool, tool_input, current):
-    """(before, after, text a fallback scans). `after` is None when the write could not be
-    reconstructed; the third item is then every new text the input carries, all of it treated
-    as introduced. A file with CRLF line ends is also tried with LF ones, as the tools do."""
+    """(before, after, texts a fallback scans). `after` is None when the write could not be
+    reconstructed; the third item is then every new text the input carries, each one scanned on
+    its own and all of it treated as introduced. A file with CRLF line ends is also tried with
+    LF ones, as the tools do."""
     if tool == "NotebookEdit":
-        return _cell_text(tool_input, current), post_edit_text(tool, tool_input, current), ""
+        return _cell_text(tool_input, current), post_edit_text(tool, tool_input, current), []
     for text in dict.fromkeys((current or "", (current or "").replace("\r\n", "\n"))):
         try:
-            return text, post_edit_text(tool, tool_input, text), ""
+            return text, post_edit_text(tool, tool_input, text), []
         except ReconstructError:
             pass
-    return current or "", None, "\n".join(new for _old, new, _every in _edits(tool, tool_input))
+    return current or "", None, [new for _old, new, _every in _edits(tool, tool_input)]
 
 
 def _names(tool_input, word):
@@ -643,7 +725,8 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
         if (record and len(parts) in (2, 3) and parts[0].lower() == "_config"
                 and parts[-1].lower().endswith(".md")):
             if after is None:
-                changed, create = _is_org_record(before) or _is_org_record(fallback), False
+                changed = _is_org_record(before) or _is_org_record("\n".join(fallback))
+                create = False
             else:
                 changed, create = org_record_change(dest, after)
             if changed:
@@ -687,14 +770,15 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
         entries = tagged_entries(needles)
     except NeedleListError as exc:
         list_error = exc.args[0]
-    lines = introduced_lines(before, after) if after is not None else fallback.split("\n")
     placed = pic.cls == PLACED
-    hit = _first_hit(match_lines(lines, scan_set(entries, pic.head if placed else None, root=root),
-                                 read_allowlist(allowlist)))
+    values = scan_set(entries, pic.head if placed else None, root=root)
+    exempt = read_allowlist(allowlist)
+    texts = [(before, after)] if after is not None else [("", new) for new in fallback]
+    hit = _first([row for old, new in texts for row in introduced_hits(old, new, values, exempt)])
     if hit is not None:
-        digest = evidence_digest(lines[hit[1]])
+        conf, digest = hit
         if placed:
-            return (row("003", "cross-high", NONE, digest) if hit[0] == HIGH
+            return (row("003", "cross-high", NONE, digest) if conf == HIGH
                     else row("004", "cross-fuzzy", NONE, digest))
         cause = "create" if pic.cause == "project-create" else pic.cause
         return row("005", pic.reason, cause, digest)

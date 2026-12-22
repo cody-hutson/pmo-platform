@@ -49,6 +49,7 @@ summary; exits 1 on any failure.
 import importlib.util
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -1077,6 +1078,43 @@ def arm_pf():
     texts = ["\u039f\u0394\u039f\u03a3 2", "\u039f\u0394\u039f\u03a3\u0391"]
     report("P-F3 the fold does not depend on a letter's neighbours",
            [len(core.match_lines([t], needles)) for t in texts] == [1, 1])
+    # The matching rule, stated a second way: one expression over the whole text. The module works
+    # line by line so that it can say which lines a match spans; the two must agree on every text.
+    rule = re.compile(r"[^\S\n]*\n[^\S\n]*(?:>[^\S\n]*)*(?=\S)|[^\S\n]+")
+
+    def by_rule(text, value):
+        return rule.sub(" ", core._fold(value)) in rule.sub(" ", core._fold(text))
+
+    def by_module(text, value):
+        return bool(core.match_lines(text.split("\n"), [("high", value)]))
+
+    name = "OrgB Only Entry"
+    forms = {gap: True for gap in (" ", "\n", "\n  ", "\n> ", "  ", "\t", "\u00a0", "\r\n")}
+    forms.update({gap: False for gap in ("\n\n", "\n- ", "\n# ")})
+    wrong = [gap for gap, hit in forms.items()
+             if {by_rule(f"> The OrgB Only{gap}Entry.", name),
+                 by_module(f"> The OrgB Only{gap}Entry.", name)} != {hit}]
+    report(f"P-F4 the rule and the module give the wanted answer on {len(forms)} spacings", not wrong,
+           f"wrong: {wrong!r}")
+    rng, seen, differ = random.Random(1), [0, 0], []
+    gaps = [" "] * 4 + list(forms) + ["\n \n", "\n>\n> ", "\n>> ", " \n\t> > ", "-", "\u2003"]
+    for _ in range(4000):
+        text = "".join(rng.choice(("orgb", "OrgB", "ONLY", "Only", "entry", "Entry", "x"))
+                       + rng.choice(gaps) for _ in range(rng.randint(2, 9)))
+        for value in (name, "only entry", "OrgB  Only", "entry"):
+            hit = by_module(text, value)
+            seen[hit] += 1
+            if hit != by_rule(text, value):
+                differ.append((text, value))
+    report("P-F5 the rule and the module agree on generated texts, some with the entry and some "
+           "without", not differ and min(seen) > 500, f"misses={seen[0]} hits={seen[1]} "
+           f"differ={len(differ)} first={differ[:1]!r}")
+    report("P-F6 with spaced=False an entry is compared with one line at a time, as written",
+           [len(core.match_lines(text.split("\n"), [("high", name)], spaced=False))
+            for text in (f"The {name}.", "The OrgB  Only Entry.", "The OrgB Only\nEntry.")]
+           == [1, 0, 0])
+    report("P-F7 an entry with no word in it matches nothing",
+           core.match_lines(["a line of text"], [("high", "\u00a0")]) == [])
 
 
 def arm_pd():
