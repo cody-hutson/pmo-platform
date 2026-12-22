@@ -279,6 +279,15 @@ CIAC-1 and CIAC-2 carry the amendments of the Stage 5 and Phase A6.5 decisions: 
 
 **Across milestones.** All contention is soft file contention, with no dependency edge. The widest overlaps found at Stage 4 are `cross-project-rollups-have-one-home`, `governance-surfaces-agree` and `conformance-and-stewardship-mechanized`. `cross-organization-writes-are-caught` shares the inventory, `docs/organizations.md` and the path resolver's binding API: its unapproved design adds a second binding to the same file, so `organization_home()` is a separate, additive function and the shared documentation lines are appended to, never reflowed.
 
+**Added during Stage 6 (2026-12-22).** Two more milestones are in flight, and neither names a file this release changes.
+
+| Milestone | What it touches | What this release does |
+|---|---|---|
+| `plan-verifier-never-passes-unread-rows` | `release/tools/verify-release-plan.sh`, the tool that grades this plan | If it merges before Stage 9, merge `main` and grade this plan again with the new verifier before the Stage 9 briefing |
+| `bundle-doctrine-runs-from-evidence` | One policy comment in `core/config/platform-config.toml.template` | Nothing: this release does not change that file |
+
+Merge order across the open release milestones is ready-first. One release pull request is in its final CI run at a time, and the milestone coordinator gives each merge go.
+
 **Check numbers.** This milestone adds no `deploy.sh` check. Check 86 was still absent when this file was written; it belongs to another milestone.
 
 ## Risk Register
@@ -412,6 +421,7 @@ A claimed version tag is retained after a rollback.
 | DEV-19 | 6 | The operator config schema check did not run locally: the script allowlist holds no row for `check-operator-toml-schema.sh`. CI runs it. The template's uncommented lines are the same as before the slot | Slot 4, CI only |
 | DEV-20 | 6 | V1 for the tracker class removes the planned lines from the new file and compares the rest with the copy. The first form compared the file with the writer's own output, so it could not catch the writer's mistake | Slot 4 |
 | DEV-21 | 6 | The harness work was pushed before the filter, the reverse of the planned slice order, because the filter's test step was refused | Slot 4 |
+| DEV-22 | 6 | The hub rebuilt the `ppm-agent`, `release-executor`, `comms-writer` and `weekly-status-rollup` packages once, after the last slot. The freshness check named those four before the rebuild and none after it. DEV-7 and DEV-9 are settled | Hub, held step done |
 
 ## Release Follow-Ups (held for the filing step)
 
