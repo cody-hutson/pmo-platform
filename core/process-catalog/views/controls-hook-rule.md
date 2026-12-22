@@ -1,6 +1,6 @@
 ---
 title: Controls — hook-rule
-purpose: The 102 controls whose mechanism kind is hook-rule, from the controls register
+purpose: The 103 controls whose mechanism kind is hook-rule, from the controls register
 type: reference
 status: ACTIVE
 reversibility: CHEAP / Confidence HIGH
@@ -9,7 +9,7 @@ generated_by: build-process-catalog.py
 
 # Controls — hook-rule
 
-102 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
+103 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
 
 | Control | Statement | Enforcement class | Surface | Source path | Cited by |
 |---|---|---|---|---|---|
@@ -115,3 +115,4 @@ generated_by: build-process-catalog.py
 | C-470 | A file write that creates an Organization record, turns another record into one, or changes one's frontmatter is refused at every organization count; the text below the frontmatter is open — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-471 | A file write that changes an existing project's portfolio_id so that the project's organization changes is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-472 | A command that applies the migration harness or the add-organization tool to the live projects folder, or to a root its text does not settle, is refused at every organization count — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` | — |
+| C-480 | A command that shows or accepts a finding of the at-rest organization sweep, or whose text does not settle that it does neither, is refused at every organization count — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` | — |

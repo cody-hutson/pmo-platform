@@ -1,6 +1,6 @@
 ---
 title: Controls — deploy-check
-purpose: The 84 controls whose mechanism kind is deploy-check, from the controls register
+purpose: The 85 controls whose mechanism kind is deploy-check, from the controls register
 type: reference
 status: ACTIVE
 reversibility: CHEAP / Confidence HIGH
@@ -9,7 +9,7 @@ generated_by: build-process-catalog.py
 
 # Controls — deploy-check
 
-84 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
+85 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
 
 | Control | Statement | Enforcement class | Surface | Source path | Cited by |
 |---|---|---|---|---|---|
@@ -97,3 +97,4 @@ generated_by: build-process-catalog.py
 | C-200 | Declared kinds take a position on every surface and every position names its source | code-warn | deploy-run | `core/deploy/deploy.sh` | 3 pages |
 | C-201 | Every interpreter-line file under release/tools/ and core/deploy/tools/ is tracked executable or named by the exemption list with a reason | code-enforce | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-461 | Every tracker bound to an organization names that organization's chain head and a connector id its policy.allowed_connector_ids lists, and every tracker is bound when two or more organizations exist — ADVISORY ONLY, never enforce-capable | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
+| C-479 | With two or more organizations, no file on disk holds a protection entry of an organization that does not own it, beyond the findings the operator has accepted; and the sweep's warn posture has not outlived its deadline without a recorded decision (MIXED MODE) | code-enforce (report-integrity and deadline arms) / code-warn (finding arm) | deploy-run | `core/deploy/deploy.sh` | — |
