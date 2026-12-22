@@ -68,17 +68,34 @@ computed over root-relative POSIX paths, sorted, with the root itself excluded.
      created), writes a same-directory temp named with TEMP_PREFIX, copies the
      mode, asserts the copy's sha equals the planned before-sha, and
      os.replace()s it (journaled `changed`).
+A memory-note plan has no creates and no changes. Step 2 re-hashes MEMORY.md and every
+listed note too, and checks that no destination exists; the intent adds the two other
+roots, each move, MEMORY.md's before- and after-sha and the memory store's own
+population; the journal and the lock stay in the projects root. Then, in place of
+steps 4 to 6, and in an order that leaves each note's content in one place at least:
+  a. writes every note, byte for byte and with its mode, to its destination, creating
+     the folders above it (`dir-created`, `relocated-in`);
+  b. replaces MEMORY.md less the moved notes' lines, copied first as in step 6
+     (`changed`); a run whose notes have no line leaves it alone;
+  c. renames each note in the store to `.<note>.pre-migration-<run-id>`, which is its
+     copy (`relocated-out`).
 Then it verifies:
   V1  each planned file equals its copy plus that path's planned edits, and
       _frontmatter.read_frontmatter returns the planned value for each planned
       field and the copy's value for every other top-level key;
-      frontmatter_end moves only by the planned line delta;
+      frontmatter_end moves only by the planned line delta. V1 is chosen by write
+      class (V1_BY_CLASS): a moved note equals its source byte for byte at its
+      destination and is gone from the store, and MEMORY.md equals its copy less the
+      moved notes' lines;
   V2  no file outside the plan changed and no file appeared beyond the declared
       creates. Paths whose (size, mtime_ns, inode) are unchanged keep their
       recorded sha; the sha stays authoritative. OS metadata (.DS_Store, ._*),
-      the harness's own files and its temps are not in the population;
-  V3  the copies are intact.
-A V1 or V3 failure restores the run's own files (ROLLBACK below), journals
+      the harness's own files and its temps are not in the population. For a
+      memory-note run the store's direct children are a second population;
+  V3  the copies are intact;
+  V4  (memory-note) the path resolver gives each destination to the approved
+      organization by its owned_paths.
+A V1, V3 or V4 failure restores the run's own files (ROLLBACK below), journals
 `verify-failed` and exits 1. A V2-only failure exits 1, keeps the run applied,
 journals `verify-failed` with `kept: true` and the foreign paths, and names them.
 The copy idiom is repair-warn-log-escapes.py's, keyed by run id.
@@ -91,8 +108,16 @@ ROLLBACK classifies each planned file against its intent:
   a created file also changed in the run,
     at its after-sha                           -> restore the created bytes,
                                                   then set it aside
+  a moved note absent from the store           -> restore it from its copy
+  a moved note still or again at its before-sha -> nothing to do
+  MEMORY.md                                    -> as a changed file
+  a destination at the note's sha              -> set it aside
+  a destination that is absent                 -> nothing to do
   anything else                                -> a foreign edit: the whole
                                                   rollback refuses (exit 1)
+A copy that no longer matches its before-sha cannot restore, and reads as a foreign
+edit. --verify and --rollback read the memory store's folder from the run's intent and
+judge it by its root rule again before they use it.
 "Set aside" renames the file to `.<name>.rolled-back-<run-id>`. Nothing is
 deleted, and folders the run created stay. The terminal `rolled-back` event is
 written only once every planned file reads its before state.
@@ -104,8 +129,9 @@ its file, and the rollback stops at a file that no longer reads what that
 classification found (exit 1), leaving the file as found.
 
 OPERATOR ACTS. `--apply` and `--rollback ... --apply` are operator acts. A
-platform session never runs them on a live projects tree
-(core/rules/operations-bridge.md, rules 1-2).
+platform session never runs them on a live projects tree or a live memory store
+(core/rules/operations-bridge.md, rules 1-2). An agent names a note for the operator's
+run; it never moves one.
 
 The lock excludes only a second harness run. Agents and Cowork take no lock; the
 behavioural convention in core/disciplines/concurrency-safeguards.md keeps them
@@ -1603,9 +1629,11 @@ _WITHHELD_FILE = "a file (name withheld)"
 class _Say:
     """How a run's lines name files. Plain (the default): as given. Redacted: a planned
     record by its label, the lock and journal by name, any other file by a fixed token,
-    and no value or free text; a path with no label fails closed to the token."""
+    and no value or free text; a path with no label fails closed to the token.
+    `memory_root` is the run's memory store, if it has one."""
 
-    def __init__(self, redact=False, labels=None):
+    def __init__(self, redact=False, labels=None, memory_root=None):
+        self.memory_root = memory_root
         self.redact = bool(redact)
         self.labels = dict(labels or {}) if self.redact else {}
 
@@ -1626,18 +1654,19 @@ class _Say:
         """_error_text(); redacted, the OS's message for the errno with each file said
         by file(), and any other error by its class name."""
         if not self.redact:
-            return _error_text(exc, root)
+            return _error_text(exc, root, self.memory_root)
         if not isinstance(exc, OSError):
             return f"{type(exc).__name__} (its text is withheld)"
-        names = [self.file(_shown(f, root)) for f in (exc.filename, exc.filename2) if f is not None]
+        names = [self.file(_shown(f, root, self.memory_root))
+                 for f in (exc.filename, exc.filename2) if f is not None]
         text = os.strerror(exc.errno) if isinstance(exc.errno, int) else type(exc).__name__
         return f"{text}: {' -> '.join(names)}" if names else text
 
     def verdicts(self, v: dict) -> tuple:
-        """_verify_run()'s V1, V2 and V3 lines; redacted, per planned record, foreign
+        """_verify_run()'s V1, V2, V3 and V4 lines; redacted, per planned record, foreign
         file or copy, with no path, value or reader text."""
         if not self.redact:
-            return v["v1"], v["v2"], v["v3"]
+            return v["v1"], v["v2"], v["v3"], v["v4"]
         counts = {}
         for rel in v["v1_at"]:
             counts[rel] = counts.get(rel, 0) + 1
@@ -1645,12 +1674,14 @@ class _Say:
                  for rel, n in counts.items()],
                 [f"V2: {_WITHHELD_FILE} {how} outside the plan" for how in v["v2_how"]],
                 [f"V3: the copy of {self.record(rel)} no longer matches its before-sha"
-                 for rel in v["v3_at"]])
+                 for rel in v["v3_at"]],
+                [f"V4: {self.record(rel)}: not in its organization's home, detail withheld"
+                 for rel in v["v4_at"]])
 
 
 def _run_say(intent: dict) -> _Say:
     """The redaction a run's intent records, if any."""
-    return _Say(intent.get("redact"), intent.get("labels"))
+    return _Say(intent.get("redact"), intent.get("labels"), intent.get("memory_root"))
 
 
 def _relocation_lines(plan: Plan, say: _Say) -> list:
@@ -1795,7 +1826,13 @@ def _load_run(root: Path, run_id: str) -> tuple:
     intents = [e for e in events if e["event"] == "intent"]
     if not intents:
         raise UsageError(f"no run {run_id} in {CONFIG_DIR}/{JOURNAL_NAME}")
-    return intents[0], events
+    intent = intents[0]
+    if intent.get("relocations"):       # the journal names the store; judge it again before any use
+        refusal = validate_root(intent["memory_root"], "memory-note", MEMORY_STORE,
+                                others=(root, intent["workspace_root"]))
+        if refusal:
+            raise UsageError(f"the memory store run {run_id} recorded: {refusal}")
+    return intent, events
 
 
 def _take_lock(root: Path, run_id: str, producer: str) -> None:
@@ -1871,6 +1908,11 @@ def _snapshot(root: Path) -> dict:
             for rel, (size, mtime, ino) in _walk(root).items()}
 
 
+def _walk_store(memory_root: Path) -> dict:
+    """_walk() of the memory store's direct children."""
+    return {name: st for name, st in _walk(memory_root).items() if "/" not in name}
+
+
 def _copy_path(root: Path, rel: str, run_id: str) -> Path:
     p = root / rel
     return p.parent / f".{p.name}{COPY_INFIX}{run_id}"
@@ -1925,14 +1967,18 @@ def _error_text(exc: BaseException, root: Path, memory_root=None) -> str:
     return str(exc).replace(str(root) + os.sep, "").replace(str(root), ".")
 
 
-def _write_new(path: Path, data: bytes) -> None:
+def _write_new(path: Path, data: bytes, like: Optional[Path] = None) -> None:
+    """Create `path` through a temp file; it takes the mode of `like`, or the default."""
     fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, dir=str(path.parent))
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        os.chmod(tmp, 0o666 & ~_umask())
+        if like is None:
+            os.chmod(tmp, 0o666 & ~_umask())
+        else:
+            shutil.copymode(like, tmp)
         if os.path.lexists(path):
             raise _RunAbort(f"{path.name} appeared before its create")
         os.replace(tmp, path)
@@ -1984,6 +2030,77 @@ def _set_aside(root: Path, rel: str, run_id: str) -> str:
         raise _RunAbort(f"{target.name} already exists")
     os.rename(root / rel, target)
     return target.relative_to(root).as_posix()
+
+
+def _make_parents(root: Path, rel: str, run_id: str, producer: str) -> None:
+    """Create the missing folders above `rel`, each journaled."""
+    missing = []
+    parent = (root / rel).parent
+    while parent != root and not parent.exists():
+        missing.append(parent)
+        parent = parent.parent
+    for d in reversed(missing):
+        d.mkdir()
+        _append(root, "dir-created", run_id, producer, path=d.relative_to(root).as_posix())
+
+
+def _store_moved(plan: Plan) -> list:
+    """What moved since the plan read the memory store: MEMORY.md or a listed note that was
+    edited, added or removed, and a destination that now exists."""
+    if not plan.relocations:
+        return []
+    was = dict(plan.memory_files)
+    now = {name: _sha(data) for name, data in _read_store(plan.memory_root).items()}
+    return ([MEMORY_PREFIX + n for n in sorted(was.keys() | now.keys()) if was.get(n) != now.get(n)]
+            + [r.dest_rel for r in plan.relocations if os.path.lexists(plan.root / r.dest_rel)])
+
+
+def _relocation_intent(plan: Plan) -> dict:
+    """What a memory-note run adds to its intent; nothing for any other run."""
+    if not plan.relocations:
+        return {}
+    store = plan.memory_root
+    lines = sorted({n for r in plan.relocations for n in r.index_lines})
+    index = (store / MEMORY_INDEX).read_bytes()
+    return {"memory_root": str(store), "workspace_root": str(plan.workspace_root),
+            "relocations": [dataclasses.asdict(r) for r in plan.relocations],
+            "index": {"lines": lines, "before_sha": _sha(index),
+                      "after_sha": _sha(_without_lines(index, lines))} if lines else None,
+            "memory_population": {name: [size, mtime, ino, _sha_file(store / name)]
+                                  for name, (size, mtime, ino) in _walk_store(store).items()}}
+
+
+def _move_notes(root: Path, run_id: str, producer: str, intent: dict, step) -> None:
+    """The memory-note writes, in an order that leaves each note's content in one place at
+    least, whatever stops the run: every destination, then MEMORY.md, then each note is
+    renamed to its own copy name. Nothing is deleted. `step` runs after each write."""
+    store = Path(intent["memory_root"])
+    for r in intent["relocations"]:
+        source, dest = store / r["note"], root / r["dest_rel"]
+        data = source.read_bytes()
+        if _sha(data) != r["before_sha"]:       # before the write: a rollback sets aside only these bytes
+            raise _RunAbort(f"{MEMORY_PREFIX}{r['note']} changed under the run")
+        _make_parents(root, r["dest_rel"], run_id, producer)
+        _write_new(dest, data, like=source)
+        _append(root, "relocated-in", run_id, producer, path=r["dest_rel"], sha=_sha_file(dest))
+        step()
+    index = intent["index"]
+    if index:
+        after = _without_lines((store / MEMORY_INDEX).read_bytes(), index["lines"])
+        _replace_with_copy(store, MEMORY_INDEX, run_id, index["before_sha"], after)
+        _append(root, "changed", run_id, producer, path=MEMORY_PREFIX + MEMORY_INDEX,
+                after_sha=index["after_sha"])
+        step()
+    for r in intent["relocations"]:
+        copy = _copy_path(store, r["note"], run_id)
+        if os.path.lexists(copy):
+            raise _RunAbort(f"{copy.name} already exists")
+        if _sha_file(store / r["note"]) != r["before_sha"]:
+            raise _RunAbort(f"{MEMORY_PREFIX}{r['note']} changed under the run")
+        os.rename(store / r["note"], copy)
+        _append(root, "relocated-out", run_id, producer, path=MEMORY_PREFIX + r["note"],
+                to=MEMORY_PREFIX + copy.name)
+        step()
 
 
 # --------------------------------------------------------------------------- #
@@ -2055,25 +2172,88 @@ def _v1(root: Path, run_id: str, f: dict) -> list:
     return diags
 
 
-def _v2(root: Path, intent: dict) -> list:
-    """V2: the foreign paths (changed, removed or appeared outside the plan)."""
-    planned = {f["path"] for f in _intent_files(intent)}
-    creates = {c["path"] for c in intent.get("creates", [])}
-    population = intent.get("population", {})
-    now = _walk(root)
+def _v1_frontmatter(root: Path, run_id: str, f: dict, _intent: dict) -> list:
+    return _v1(root, run_id, f)
+
+
+def _v1_memory_note(root: Path, _run_id: str, r: dict, intent: dict) -> list:
+    """V1 for one moved note: byte for byte at its destination, and gone from the store.
+    A note need not carry frontmatter, so none is read."""
+    where = MEMORY_PREFIX + r["note"]
+    diags = []
+    if _sha_file(root / r["dest_rel"]) != r["before_sha"]:
+        diags.append(f"V1: {r['dest_rel']} is not {where} byte for byte")
+    if os.path.lexists(Path(intent["memory_root"]) / r["note"]):
+        diags.append(f"V1: {where} is still in the memory store")
+    return diags
+
+
+def _v1_index(run_id: str, intent: dict) -> list:
+    """V1 for MEMORY.md: its copy, less exactly the moved notes' lines."""
+    if not intent.get("index"):
+        return []
+    store, where = Path(intent["memory_root"]), MEMORY_PREFIX + MEMORY_INDEX
+    try:
+        base = _copy_path(store, MEMORY_INDEX, run_id).read_bytes()
+        current = (store / MEMORY_INDEX).read_bytes()
+    except OSError:
+        return [f"V1: {where} or its copy is missing"]
+    if current != _without_lines(base, intent["index"]["lines"]):
+        return [f"V1: {where} differs from its copy less the moved notes' lines"]
+    return []
+
+
+# V1 by write class: predicate(root, run id, the intent's entry, the intent). A class whose
+# files the frontmatter reader cannot judge brings its own.
+V1_BY_CLASS = {"owner-key": _v1_frontmatter, "org-field": _v1_frontmatter,
+               "initiative-sponsor": _v1_frontmatter, "create": _v1_frontmatter,
+               "memory-note": _v1_memory_note}
+
+
+def _v1_predicates(intent: dict, rel: str) -> list:
+    """The V1 predicates of one planned file, by the classes of the changes its run made to
+    it; a file only created is the create class's."""
+    classes = [c[4] for act in intent.get("acts", []) for c in act["changes"] if c[0] == rel]
+    return list(dict.fromkeys(V1_BY_CLASS.get(cls, _v1_frontmatter) for cls in classes or ["create"]))
+
+
+def _foreign(base: Path, population: dict, now: dict, planned: set, created: set, prefix="") -> list:
+    """[(path, how)] for each file that changed, went or appeared outside the plan."""
     foreign = []
     for rel, (size, mtime, ino, sha) in sorted(population.items()):
         if rel in planned:
             continue
         st = now.get(rel)
         if st is None:
-            foreign.append((rel, "removed"))
-        elif st != (size, mtime, ino) and _sha_file(root / rel) != sha:
-            foreign.append((rel, "changed"))
+            foreign.append((prefix + rel, "removed"))
+        elif st != (size, mtime, ino) and _sha_file(base / rel) != sha:
+            foreign.append((prefix + rel, "changed"))
     for rel in sorted(now):
-        if rel not in population and rel not in planned and rel not in creates:
-            foreign.append((rel, "appeared"))
+        if rel not in population and rel not in planned and rel not in created:
+            foreign.append((prefix + rel, "appeared"))
     return foreign
+
+
+def _v2(root: Path, intent: dict) -> list:
+    """V2: the foreign paths (changed, removed or appeared outside the plan), in the
+    projects root and, for a memory-note run, in the memory store."""
+    relocations = intent.get("relocations", [])
+    out = _foreign(root, intent.get("population", {}), _walk(root),
+                   {f["path"] for f in _intent_files(intent)},
+                   {c["path"] for c in intent.get("creates", [])} | {r["dest_rel"] for r in relocations})
+    if relocations:
+        store = Path(intent["memory_root"])
+        out += _foreign(store, intent["memory_population"], _walk_store(store),
+                        {name for name, _sha256 in _store_writes(intent)}, set(), MEMORY_PREFIX)
+    return out
+
+
+def _store_writes(intent: dict) -> list:
+    """[(name, before-sha)] of each store file a memory-note run writes or moves out."""
+    out = [(r["note"], r["before_sha"]) for r in intent.get("relocations", [])]
+    if intent.get("index"):
+        out.append((MEMORY_INDEX, intent["index"]["before_sha"]))
+    return out
 
 
 def _v3(root: Path, run_id: str, intent: dict, events: list, at=None) -> list:
@@ -2088,6 +2268,25 @@ def _v3(root: Path, run_id: str, intent: dict, events: list, at=None) -> list:
                          f"before-sha of {f['path']}")
             if at is not None:
                 at.append(f["path"])
+    for name, sha in _store_writes(intent):
+        copy = _copy_path(Path(intent["memory_root"]), name, run_id)
+        if _sha_file(copy) != sha:
+            diags.append(f"V3: {MEMORY_PREFIX}{copy.name} no longer matches the before-sha of "
+                         f"{MEMORY_PREFIX}{name}")
+            if at is not None:
+                at.append(MEMORY_PREFIX + name)
+    return diags
+
+
+def _v4(root: Path, intent: dict, at: list) -> list:
+    """V4: the path resolver gives each moved note to its organization, by owned_paths."""
+    diags = []
+    for r in intent.get("relocations", []):
+        why = _ownership_refusal(root, Path(intent["workspace_root"]), r["dest_rel"],
+                                 r["organization_id"], None)
+        if why:
+            diags.append(f"V4: {r['dest_rel']}: {why}")
+            at.append(r["dest_rel"])
     return diags
 
 
@@ -2099,6 +2298,8 @@ def _touched(root: Path, intent: dict) -> int:
             n += cur is not None
         else:
             n += cur is not None and cur != f["before_sha"]
+    for r in intent.get("relocations", []):
+        n += not os.path.lexists(Path(intent["memory_root"]) / r["note"])
     return n
 
 
@@ -2110,15 +2311,24 @@ def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
             v1.append(f"V1: {f['path']} was never changed by the run")
             v1_at.append(f["path"])
             continue
-        found = _v1(root, run_id, f)
+        found = [d for check in _v1_predicates(intent, f["path"]) for d in check(root, run_id, f, intent)]
         v1.extend(found)
         v1_at.extend([f["path"]] * len(found))
+    for r in intent.get("relocations", []):
+        found = V1_BY_CLASS["memory-note"](root, run_id, r, intent)
+        v1.extend(found)
+        v1_at.extend([MEMORY_PREFIX + r["note"]] * len(found))
+    found = _v1_index(run_id, intent)
+    v1.extend(found)
+    v1_at.extend([MEMORY_PREFIX + MEMORY_INDEX] * len(found))
+    v4_at = []
     foreign = _v2(root, intent)
     v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign]
     v3 = _v3(root, run_id, intent, events, v3_at)
     return {"v1": v1, "v2": v2, "v3": v3, "foreign": [rel for rel, _how in foreign],
-            "v1_at": v1_at, "v2_how": [how for _rel, how in foreign], "v3_at": v3_at,
-            "planned": len(_intent_files(intent)), "touched": _touched(root, intent)}
+            "v4": _v4(root, intent, v4_at),
+            "v1_at": v1_at, "v2_how": [how for _rel, how in foreign], "v3_at": v3_at, "v4_at": v4_at,
+            "planned": len(_intent_files(intent)) + len(intent.get("relocations", [])), "touched": _touched(root, intent)}
 
 
 def verify(root, run_id) -> dict:
@@ -2137,8 +2347,8 @@ def verify(root, run_id) -> dict:
         res["lines"] += res["findings"]
         return res
     v = _verify_run(root, run_id, intent, events)
-    v1, v2, v3 = _run_say(intent).verdicts(v)
-    findings = v1 + v2 + v3
+    v1, v2, v3, v4 = _run_say(intent).verdicts(v)
+    findings = v1 + v2 + v3 + v4
     res["findings"] = findings
     res["lines"] += findings
     if findings:
@@ -2177,7 +2387,38 @@ def _classify_rollback(root: Path, run_id: str, intent: dict) -> list:
         else:
             action = "foreign"
         out.append((rel, action, cur))
+    return out + _classify_notes(root, run_id, intent)
+
+
+def _classify_notes(root: Path, run_id: str, intent: dict) -> list:
+    """_classify_rollback() for a memory-note run. Each note and MEMORY.md come before the
+    destinations, so a note is back in the store before its moved file is set aside."""
+    out = []
+    index = intent.get("index") or {}
+    for name, before in _store_writes(intent):
+        store = Path(intent["memory_root"])
+        cur = _sha_file(store / name)
+        ran = index["after_sha"] if name == MEMORY_INDEX else None     # what the run left there
+        if cur == before:
+            action = "nothing"
+        elif cur == ran and _sha_file(_copy_path(store, name, run_id)) == before:
+            action = "restore"
+        else:
+            action = "foreign"
+        out.append((MEMORY_PREFIX + name, action, cur))
+    for r in intent.get("relocations", []):
+        cur = _sha_file(root / r["dest_rel"])
+        action = "nothing" if cur is None else "set-aside" if cur == r["before_sha"] else "foreign"
+        out.append((r["dest_rel"], action, cur))
     return out
+
+
+def _located(root: Path, intent: dict, rel: str) -> tuple:
+    """(folder, path under it) of a file a rollback names. A store file is `memory:<name>`
+    with no folder part, and every destination has one, so the two cannot be confused."""
+    if intent.get("relocations") and rel.startswith(MEMORY_PREFIX) and "/" not in rel:
+        return Path(intent["memory_root"]), rel[len(MEMORY_PREFIX):]
+    return root, rel
 
 
 def _rollback_digest(run_id: str, actions: list) -> str:
@@ -2220,13 +2461,14 @@ def _perform_rollback(root: Path, run_id: str, intent: dict, actions: list, prod
     restored, set_aside = [], []
     before = {f["path"]: f["before_sha"] for f in _intent_files(intent)}
     for rel, action, cur in actions:
+        base, name = _located(root, intent, rel)
         try:
             if action in ("restore", "restore+set-aside"):
-                if _sha_file(root / rel) != cur:
+                if _sha_file(base / name) != cur:
                     raise _RollbackStopped(rel, _MOVED_UNDER_LOCK, restored, set_aside)
-                _restore_from_copy(root, rel, run_id)
+                _restore_from_copy(base, name, run_id)
                 restored.append(rel)
-                _append(root, "restored", run_id, producer, path=rel, sha=_sha_file(root / rel))
+                _append(root, "restored", run_id, producer, path=rel, sha=_sha_file(base / name))
             if action in ("set-aside", "restore+set-aside"):
                 expect = before[rel] if action == "restore+set-aside" else cur
                 if _sha_file(root / rel) != expect:
@@ -2250,6 +2492,10 @@ def _at_before_state(root: Path, intent: dict) -> list:
                 off.append(f["path"])
         elif cur != f["before_sha"]:
             off.append(f["path"])
+    for name, before in _store_writes(intent):
+        if _sha_file(Path(intent["memory_root"]) / name) != before:
+            off.append(MEMORY_PREFIX + name)
+    off += [r["dest_rel"] for r in intent.get("relocations", []) if os.path.lexists(root / r["dest_rel"])]
     return off
 
 
@@ -2384,14 +2630,13 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
         return res
 
     root = Path(plan.root).resolve()
-    plan = dataclasses.replace(plan, root=root)
-    say = _Say(True, _record_labels(plan, labels)) if redact else _Say()
+    plan = dataclasses.replace(plan, root=root, **{
+        name: Path(getattr(plan, name)).resolve() for name in ("memory_root", "workspace_root")
+        if getattr(plan, name) is not None})
+    say = _Say(redact, _record_labels(plan, labels) if redact else None, plan.memory_root)
     refusal = _plan_root_refusal(plan)
     if refusal:
         return done(EXIT_USAGE, refusal)
-    if plan.relocations:
-        return done(EXIT_FINDINGS, "apply refused: a memory-note move is previewed only; the harness "
-                                   "does not verify or roll one back yet")
     given = digest(plan)
     admitted = admit(plan)
     if admitted.stops:
@@ -2428,6 +2673,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
                                    f"--rollback {pending[0]}")
         moved = [rel for rel, sha in plan.consulted if _sha_file(root / rel) != sha]
         moved += [rel for rel in creates if os.path.lexists(root / rel)]
+        moved += _store_moved(plan)
         if moved:
             what = f"{len(set(moved))} record(s)" if say.redact else ", ".join(sorted(set(moved)))
             return done(EXIT_GATE, f"apply refused: the tree moved since the plan was made "
@@ -2451,48 +2697,48 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
                                                      else c.value, c.write_class, c.reason]
                                                     for c in a.changes]} for a in plan.acts],
                 population=population, agent_session=bool(os.environ.get("CLAUDECODE")),
+                **_relocation_intent(plan),
                 **({"redact": True, "labels": say.labels} if say.redact else {}))
         intent_written = True
         intent, _ = _load_run(root, run_id)
 
         for rel in creates:
-            missing = []
-            parent = (root / rel).parent
-            while parent != root and not parent.exists():
-                missing.append(parent)
-                parent = parent.parent
-            for d in reversed(missing):
-                d.mkdir()
-                _append(root, "dir-created", run_id, plan.producer,
-                        path=d.relative_to(root).as_posix())
+            _make_parents(root, rel, run_id, plan.producer)
         for rel, data in plan.creates:
             _write_new(root / rel, data)
             _append(root, "created", run_id, plan.producer, path=rel, sha=_sha(data))
         n = 0
+
+        def step():
+            nonlocal n
+            n += 1
+            if _FAULT["after_files"] is not None and n == _FAULT["after_files"]:
+                raise _SimulatedCrash(f"after file {n}")
+
         for f in files:
             if not f["edits"]:
                 continue
             _replace_with_copy(root, f["path"], run_id, f["before_sha"], f["_after"])
             _append(root, "changed", run_id, plan.producer, path=f["path"],
                     after_sha=f["after_sha"])
-            n += 1
-            if _FAULT["after_files"] is not None and n == _FAULT["after_files"]:
-                raise _SimulatedCrash(f"after file {n}")
+            step()
+        if plan.relocations:
+            _move_notes(root, run_id, plan.producer, intent, step)
 
         if callable(_FAULT["before_verify"]):
             _FAULT["before_verify"](root)
         events = _runs(root).get(run_id, [])
         v = _verify_run(root, run_id, intent, events)
-        v1, v2, v3 = say.verdicts(v)
-        if v["v1"] or v["v3"]:
+        v1, v2, v3, v4 = say.verdicts(v)
+        if v["v1"] or v["v3"] or v["v4"]:
             actions = _classify_rollback(root, run_id, intent)
             safe = [a for a in actions if a[1] != "foreign"]
             restored, set_aside = _perform_rollback(root, run_id, intent, safe, plan.producer, say)
             left = [rel for rel, a, _c in actions if a == "foreign"]
             res["rolled_back"] = not left
             _append(root, "verify-failed", run_id, plan.producer, kept=False,
-                    findings=v["v1"] + v["v3"], restored=restored, set_aside=set_aside, left=left)
-            msgs = v1 + v3 + v2
+                    findings=v["v1"] + v["v3"] + v["v4"], restored=restored, set_aside=set_aside, left=left)
+            msgs = v1 + v3 + v4 + v2
             msgs.append(f"verify failed: the run's own files were put back ({len(restored)} "
                         f"restored, {len(set_aside)} set aside" +
                         (f"; left as found: {', '.join(say.record(r) for r in left)}" if left
@@ -3455,6 +3701,88 @@ def _self_test() -> int:
             expect(p, _index_lines(line, "a.md", {"a"})[1] == (1,), f"a shared line passes: {line!r}")
         expect(p, _index_lines(b"- [A](a.md), also [[a]]\n", "a.md", {"a"}) == ((1,), ()),
                "control: a line that links only its own note reads as shared")
+        return p
+
+    @arm("relocation-crash-order")
+    def _(tmp):
+        p = []
+        moves = (("org-note.md", "org-a"), ("k5-note.md", "org-b"))
+        with _st_home(tmp):
+            for n in range(1, 6):       # two destinations, MEMORY.md, two notes renamed out
+                (tmp / str(n)).mkdir()
+                root, store, ws = _st_memory(tmp / str(n))
+                before = {f.name: f.read_bytes() for f in store.iterdir()}
+                _FAULT["after_files"] = n
+                try:
+                    _st_apply(build_relocation_plan(root, store, ws, moves))
+                    expect(p, False, f"write {n}: no crash")
+                except _SimulatedCrash:
+                    pass
+                _st_reset_faults()
+                held = {f.read_bytes() for base in (root, store) for f in base.rglob("*") if f.is_file()}
+                expect(p, all(body in held for body in before.values()), f"write {n}: a note's content is nowhere")
+                run_id = _interrupted(root)[0]
+                _lock_path(root).unlink()
+                res = rollback(root, run_id, plan_digest=rollback_preview(root, run_id)[-64:])
+                expect(p, res["exit"] == EXIT_CLEAN, f"write {n}: rollback exit {res['exit']} {res['findings']}")
+                expect(p, {f.name: f.read_bytes() for f in store.iterdir() if f.name in before} == before,
+                       f"write {n}: the store does not read its before state")
+                expect(p, not [f for f in root.rglob("*.md") if FACTS_DIR in f.parts],
+                       f"write {n}: a destination is still in place")
+        return p
+
+    @arm("relocation-v1-v4-restore")
+    def _(tmp):
+        p = []
+
+        def index_edited(root, store):
+            (store / MEMORY_INDEX).write_text("# Rewritten\n")
+
+        def destination_edited(root, store):
+            (root / "org-a-home" / FACTS_DIR / "org-note.md").write_text("Edited.\n")
+
+        def home_shared(root, _store):
+            rec = root / "_config/org-b.md"
+            rec.write_text(rec.read_text().replace("- projects/org-b-home", "- projects/org-a-home"))
+
+        with _st_home(tmp):
+            for name, plant, verdict, undone in (
+                    ("index", index_edited, "V1: memory:MEMORY.md", False),
+                    ("destination", destination_edited, "V1: org-a-home/", False),
+                    ("ownership", home_shared, "V4: org-a-home/", True)):
+                (tmp / name).mkdir()
+                root, store, ws = _st_memory(tmp / name)
+                _FAULT["before_verify"] = lambda r, plant=plant, store=store: plant(r, store)
+                res = _st_apply(build_relocation_plan(root, store, ws, (("org-note.md", "org-a"),)))
+                _st_reset_faults()
+                expect(p, res["exit"] == EXIT_FINDINGS and any(f.startswith(verdict) for f in res["findings"]),
+                       f"{name}: exit {res['exit']}, {res['findings']}")
+                expect(p, res["rolled_back"] is undone, f"{name}: rolled back is {res['rolled_back']}")
+                expect(p, (store / "org-note.md").is_file(), f"{name}: the note is not back in the store")
+        return p
+
+    @arm("relocation-source-edited-mid-run")
+    def _(tmp):
+        p = []
+        root, store, ws = _st_memory(tmp)
+        with _st_home(tmp):
+            plan = admit(build_relocation_plan(root, store, ws, (("org-note.md", "org-a"),)))
+            real = globals()["_relocation_intent"]
+
+            def then_edited(plan_):
+                out = real(plan_)
+                (store / "org-note.md").write_text("Edited under the run.\n")
+                return out
+
+            globals()["_relocation_intent"] = then_edited
+            try:
+                res = apply(plan, plan_digest=digest(plan))
+            finally:
+                globals()["_relocation_intent"] = real
+            expect(p, res["exit"] == EXIT_FINDINGS and "changed under the run" in " ".join(res["findings"]),
+                   f"exit {res['exit']}, {res['findings']}")
+            expect(p, not (root / "org-a-home").exists(), "bytes the plan did not bind were written")
+            expect(p, (store / "org-note.md").read_text() == "Edited under the run.\n", "the later edit was lost")
         return p
 
     @arm("relocation-digest-binds-approvals")

@@ -44,6 +44,16 @@ that shows the arm can pass:
   * a move that cannot stand is a stop with no write: a closed or unknown organization,
     the index, a name that is no note, a destination that exists, a home that is not
     the organization's own, an index line two notes share (mn_refusals);
+  * an apply moves the named notes and nothing else, byte for byte, each with the lines
+    of MEMORY.md that link it, and only on the digest of the plan and store previewed
+    (mn_apply_moves_approved_only);
+  * verify covers both roots: a later edit in the store, in the moved file or in a copy
+    fails it (mn_verify_spans_both_roots), and so does a destination that is no longer
+    its organization's by owned_paths (mn_v4_resolves_r1);
+  * rollback puts the store back byte for byte, sets the destination aside and refuses
+    over a later edit in either root (mn_rollback_spans_both_roots);
+  * a memory-note run applied redacted prints no note name, organization or
+    destination (mn_run_redacted);
   * the plan API is still version 1 and its operator-tree calls answer as before
     (mn_api_v1_unchanged).
 
@@ -66,6 +76,7 @@ failure. Run it directly:
 """
 from __future__ import annotations
 
+import concurrent.futures
 import difflib
 import hashlib
 import importlib.util
@@ -219,7 +230,7 @@ class TwoOrgs:
     each organization's owned_paths entry, or None for none."""
 
     def __init__(self, tmp: Path, *, homes=None, organizations=("org-a", "org-b")):
-        self.home = tmp / f"case-{len(list(tmp.glob('case-*')))}"
+        self.home = Path(tempfile.mkdtemp(prefix="case-", dir=tmp))
         self.ws, self.store = self.home / "ws", self.home / "home" / "mem"
         self.root = self.ws / "projects"
         shutil.copytree(FIXTURE, self.root)
@@ -252,14 +263,30 @@ class TwoOrgs:
                               timeout=300)
         return proc.returncode, proc.stdout + proc.stderr
 
+    def apply(self, tool: Path, *action) -> tuple:
+        """Preview, then apply on the previewed digest: (exit, output, run id)."""
+        rc, out = self.run(tool, *action)
+        if rc == 0:
+            rc, out = self.run(tool, *action, "--apply", "--plan", digest_of(out))
+        return rc, out, run_id_of(out)
+
+    def roll_back(self, tool: Path, run_id: str) -> tuple:
+        rc, out = self.run(tool, "--rollback", run_id)
+        if rc == 0:
+            rc, out = self.run(tool, "--rollback", run_id, "--apply", "--plan", digest_of(out))
+        return rc, out
+
     def hashes(self) -> tuple:
-        return tree_hash(self.root), tree_hash(self.store)
+        """Both roots' files, without the harness's own journal, copies and set-asides."""
+        return tuple({rel: sha for rel, sha in tree_hash(base).items()
+                      if rel != JOURNAL and not Path(rel).name.startswith(".")}
+                     for base in (self.root, self.store))
 
 
 def planted(tmp: Path, old: str, new: str, name: str = HARNESS.name) -> Path:
     """The harness in a copy of the tools folder, with one break planted in `name`. A break
     whose anchor is gone fails the arm."""
-    tools = tmp / f"planted-{len(list(tmp.glob('planted-*')))}" / "core" / "deploy" / "tools"
+    tools = Path(tempfile.mkdtemp(prefix="planted-", dir=tmp)) / "core" / "deploy" / "tools"
     tools.mkdir(parents=True)
     for rel in TOOL_FILES:
         shutil.copy2(TOOLS_DIR / rel, tools / rel)
@@ -274,11 +301,16 @@ def planted(tmp: Path, old: str, new: str, name: str = HARNESS.name) -> Path:
 def probed(a, tmp: Path, cases: dict, breaks: dict) -> None:
     """`cases` maps a name to case(tool), which returns the problems it finds. The harness
     passes every case. `breaks` maps a break to (case name, old, new): the case must fail on
-    a copy that carries it, by a wrong answer and not by a crash."""
-    for name, case in cases.items():
-        a.problems.extend(f"{name}: {p}" for p in case(HARNESS))
-    for name, (case, old, new) in breaks.items():
-        found = cases[case](planted(tmp, old, new))
+    a copy that carries it, by a wrong answer and not by a crash. Each run is its own
+    process in its own folder, so they run side by side."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        real = {name: pool.submit(case, HARNESS) for name, case in cases.items()}
+        broken = {name: pool.submit(cases[case], planted(tmp, old, new))
+                  for name, (case, old, new) in breaks.items()}
+    for name, run_ in real.items():
+        a.problems.extend(f"{name}: {p}" for p in run_.result())
+    for name, (case, _old, _new) in breaks.items():
+        found = broken[name].result()
         a.check(found, f"the planted break '{name}' passes the case '{case}'")
         a.check(not any("Traceback" in p for p in found), f"the planted break '{name}' crashes: {found}")
 
@@ -1189,6 +1221,228 @@ def mn_refusals(tmp: Path, a: Arm):
         "ownership is not asked": ("a note keyed to another organization", "        if why:\n            stops.append(f\"{where}: {dest_rel}: {why}: refused\")", "        if False:\n            pass"),
         "a shared line is dropped": ("an index line two notes share", "        if shared:\n", "        if False:\n"),
         "a note may be named twice": ("a note named twice", "        if sum(n == note for n, _o in approvals) > 1:", "        if False:")})
+
+
+@arm
+def mn_apply_moves_approved_only(tmp: Path, a: Arm):
+    def moves(tool):
+        ws, bad = TwoOrgs(tmp), []
+        os.chmod(ws.store / NOTE_ORG, 0o600)
+        note = (ws.store / NOTE_ORG).read_bytes()
+        (tree, store) = ws.hashes()
+        rc, out, run_id = ws.apply(tool, *MOVE)
+        if rc != 0 or "planned 1 = touched 1; no other change" not in out:
+            return [f"exit {rc}, {out}"]
+        dest, copy = ws.root / DEST, ws.store / f".{NOTE_ORG}.pre-migration-{run_id}"
+        if not dest.is_file() or dest.read_bytes() != note or dest.stat().st_mode & 0o777 != 0o600:
+            bad.append("the destination is not the note, byte for byte and mode for mode")
+        if (ws.store / NOTE_ORG).exists() or not copy.is_file() or copy.read_bytes() != note:
+            bad.append("the note is still in the store, or its copy is not")
+        if (ws.store / "MEMORY.md").read_text() != "# Memory\n\n" + LINE_K5:
+            bad.append("MEMORY.md did not lose exactly the note's line")
+        after_tree, after_store = ws.hashes()
+        if {k: v for k, v in after_tree.items() if k != DEST} != tree or after_store[NOTE_K5] != store[NOTE_K5]:
+            bad.append("a file outside the move changed")
+        events = journal(ws.root, run_id)
+        if [e["event"] for e in events if e["event"] != "dir-created"] != \
+                ["intent", "relocated-in", "changed", "relocated-out", "verified"]:
+            bad.append(f"journal: {[e['event'] for e in events]}")
+        if any(e.get("writer") != "migration harness" for e in events):
+            bad.append("an event does not carry the harness as its writer")
+        return bad
+
+    def none_named(tool):
+        ws = TwoOrgs(tmp)
+        before = ws.hashes()
+        rc, out, _run = ws.apply(tool)
+        ok = rc == 0 and "nothing to change" in out and ws.hashes() == before
+        return [] if ok and not (ws.root / JOURNAL).exists() else [f"exit {rc}, {out}"]
+
+    def refused(edit, args=MOVE):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            _rc, out = ws.run(tool, *MOVE)
+            edit(ws)
+            before = ws.hashes()
+            rc, out = ws.run(tool, *args, "--apply", "--plan", digest_of(out))
+            return [] if rc == 3 and ws.hashes() == before else [f"exit {rc}, {out}"]
+        return case
+
+    def two_notes(tool):
+        ws = TwoOrgs(tmp)
+        rc, out, _run = ws.apply(tool, *MOVE, "--relocate-note", f"{NOTE_K5}=org-b")
+        moved = (ws.root / DEST).is_file() and (ws.root / "org-b-home/organization-facts" / NOTE_K5).is_file()
+        ok = rc == 0 and moved and (ws.store / "MEMORY.md").read_text() == "# Memory\n\n"
+        return [] if ok else [f"exit {rc}, {out}"]
+
+    def no_index_line(tool):
+        ws = TwoOrgs(tmp)
+        write(ws.store / "MEMORY.md", LINE_K5)
+        rc, out, run_id = ws.apply(tool, *MOVE)
+        untouched = not (ws.store / f".MEMORY.md.pre-migration-{run_id}").exists()
+        return [] if rc == 0 and untouched and (ws.root / DEST).is_file() else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "one note named": moves, "no note named": none_named, "two notes named": two_notes,
+        "a note with no index line": no_index_line,
+        "the note edited since the preview": refused(lambda ws: write(ws.store / NOTE_ORG, "Edited.\n")),
+        "another note edited since the preview": refused(lambda ws: write(ws.store / NOTE_K5, "Edited.\n")),
+        "the index edited since the preview": refused(lambda ws: write(ws.store / "MEMORY.md", LINE_ORG)),
+        "another note named than previewed": refused(lambda ws: None, ("--relocate-note", f"{NOTE_K5}=org-a"))}, {
+        "every note moves": ("one note named", "    for note, organization_id in sorted(approvals):\n",
+                             "    approvals = [(n, \"org-a\") for n in move.files if n != MEMORY_INDEX]\n"
+                             "    for note, organization_id in sorted(approvals):\n"),
+        "the source stays": ("one note named", "        os.rename(store / r[\"note\"], copy)\n",
+                             "        shutil.copy2(store / r[\"note\"], copy)\n"),
+        "the mode is lost": ("one note named", "        _write_new(dest, data, like=source)", "        _write_new(dest, data)"),
+        "an untouched index is rewritten": ("a note with no index line", "\"after_sha\": _sha(_without_lines(index, lines))} if lines else None,",
+                                            "\"after_sha\": _sha(_without_lines(index, lines))},"),
+        "the digest leaves the store out": ("another note edited since the preview",
+                                            "        payload[\"memory_files\"] = sorted([n, s] for n, s in plan.memory_files)\n", "")})
+
+
+@arm
+def mn_verify_spans_both_roots(tmp: Path, a: Arm):
+    def after(edit=None, want=None):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            rc, out, run_id = ws.apply(tool, *MOVE)
+            if rc != 0:
+                return [f"apply: exit {rc}, {out}"]
+            if edit:
+                edit(ws, run_id)
+            rc, out = ws.run(tool, "--verify", run_id)
+            return [] if (rc == 1 and want in out if want else rc == 0) else [f"exit {rc}, {out}"]
+        return case
+
+    probed(a, tmp, {
+        "control: no edit": after(),
+        "the other note edited": after(lambda ws, _r: write(ws.store / NOTE_K5, "Edited.\n"),
+                                       f"V2: memory:{NOTE_K5} changed outside the plan"),
+        "a note added": after(lambda ws, _r: write(ws.store / "new.md", "New.\n"),
+                              "V2: memory:new.md appeared outside the plan"),
+        "the moved file edited": after(lambda ws, _r: write(ws.root / DEST, "Edited.\n"),
+                                       f"V1: {DEST} is not memory:{NOTE_ORG} byte for byte"),
+        "the note back in the store": after(lambda ws, _r: write(ws.store / NOTE_ORG, "Again.\n"),
+                                            f"V1: memory:{NOTE_ORG} is still in the memory store"),
+        "the index edited": after(lambda ws, _r: write(ws.store / "MEMORY.md", "# Memory\n"),
+                                  "V1: memory:MEMORY.md differs from its copy"),
+        "a copy edited": after(lambda ws, r: write(ws.store / f".{NOTE_ORG}.pre-migration-{r}", "Edited.\n"),
+                               f"V3: memory:.{NOTE_ORG}.pre-migration-")}, {
+        "V2 reads one root": ("the other note edited", "    if relocations:\n        store = Path(intent[\"memory_root\"])\n        out +=",
+                              "    if False:\n        store = Path(intent[\"memory_root\"])\n        out +="),
+        "V1 skips the moved note": ("the moved file edited", "               \"memory-note\": _v1_memory_note}",
+                                    "               \"memory-note\": lambda *_args: []}"),
+        "V1 skips the index": ("the index edited", "    found = _v1_index(run_id, intent)\n", "    found = []\n"),
+        "V3 reads one root": ("a copy edited", "    for name, sha in _store_writes(intent):\n        copy =",
+                              "    for name, sha in ():\n        copy =")})
+
+
+@arm
+def mn_v4_resolves_r1(tmp: Path, a: Arm):
+    def resolver_agrees(tool):
+        ws, bad = TwoOrgs(tmp), []
+        rc, out, _run = ws.apply(tool, *MOVE, "--relocate-note", f"{NOTE_K5}=org-b")
+        if rc != 0:
+            return [f"apply: exit {rc}, {out}"]
+        env = {**os.environ, "HOME": str(ws.home), "PMO_LOCALIZED_NEEDLES": str(ws.ws / "inst/needles.txt"),
+               "PMO_PEOPLE_ROSTER": str(ws.ws / "inst/roster.yaml")}
+        for dest, oid in ((DEST, "org-a"), (f"org-b-home/organization-facts/{NOTE_K5}", "org-b")):
+            proc = subprocess.run([sys.executable, str(tool.with_name("resolve-path-organization.py")),
+                                   str(ws.root / dest), "--root", str(ws.root), "--workspace-root", str(ws.ws),
+                                   "--json"], capture_output=True, text=True, env=env, timeout=300)
+            if proc.returncode != 0 or not {f'"{oid}"', '"owned-paths"'} <= set(re.findall(r'"[^"]*"', proc.stdout)):
+                bad.append(f"the resolver does not give {dest} to {oid} by owned_paths: exit {proc.returncode}")
+        return bad
+
+    def home_shared_later(tool):
+        ws = TwoOrgs(tmp)
+        rc, out, run_id = ws.apply(tool, *MOVE)
+        if rc != 0:
+            return [f"apply: exit {rc}, {out}"]
+        ws.edit("org-b", "- projects/org-b-home", "- projects/org-b-home\n- projects/org-a-home")
+        rc, out = ws.run(tool, "--verify", run_id)
+        return [] if rc == 1 and f"V4: {DEST}: " in out else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {"the resolver agrees": resolver_agrees, "the home shared later": home_shared_later}, {
+        "V4 is not asked": ("the home shared later", "        if why:\n            diags.append(f\"V4: ", "        if False:\n            diags.append(f\"V4: ")})
+
+
+@arm
+def mn_rollback_spans_both_roots(tmp: Path, a: Arm):
+    def applied(tool):
+        ws = TwoOrgs(tmp)
+        before = ws.hashes()
+        rc, out, run_id = ws.apply(tool, *MOVE)
+        if rc != 0:
+            raise AssertionError(f"apply: exit {rc}, {out}")
+        return ws, before, run_id
+
+    def clean(tool):
+        ws, before, run_id = applied(tool)
+        rc, out = ws.roll_back(tool, run_id)
+        aside = ws.root / Path(DEST).parent / f".{NOTE_ORG}.rolled-back-{run_id}"
+        bad = [] if rc == 0 and ws.hashes() == before else [f"exit {rc}, or a root does not read its before state: {out}"]
+        if not aside.is_file():
+            bad.append("the destination was not set aside")
+        rc, out, _run = ws.apply(tool, *MOVE)
+        return bad + ([] if rc == 0 else [f"the same move does not apply again: exit {rc}, {out}"])
+
+    def later_edit(rel_of):
+        def case(tool):
+            ws, _before, run_id = applied(tool)
+            _rc, out = ws.run(tool, "--rollback", run_id)
+            stale = digest_of(out)
+            path = rel_of(ws)
+            write(path, path.read_text() + "A later edit.\n")
+            edited, bad = ws.hashes(), []
+            rc, out = ws.run(tool, "--rollback", run_id, "--apply", "--plan", stale)
+            if rc != 3 or ws.hashes() != edited:
+                bad.append(f"on the digest from before the edit: exit {rc}, {out}")
+            rc, out = ws.roll_back(tool, run_id)
+            if rc != 1 or "a foreign edit" not in out or ws.hashes() != edited:
+                bad.append(f"on a fresh digest: exit {rc}, {out}")
+            return bad
+        return case
+
+    def store_gone(tool):
+        ws, _before, run_id = applied(tool)
+        (ws.store / "MEMORY.md").rename(ws.store / "elsewhere.md")
+        rc, out = ws.run(tool, "--rollback", run_id)
+        return [] if rc == 2 and "holds no MEMORY.md" in out else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "no later edit": clean, "a later edit of MEMORY.md": later_edit(lambda ws: ws.store / "MEMORY.md"),
+        "a later edit of the moved file": later_edit(lambda ws: ws.root / DEST),
+        "the recorded store is no store": store_gone}, {
+        "the store is not rolled back": ("no later edit", "    for name, before in _store_writes(intent):\n        store =",
+                                         "    for name, before in ():\n        store ="),
+        "a later edit is overwritten": ("a later edit of MEMORY.md", "        elif cur == ran and _sha_file(", "        elif _sha_file("),
+        "the recorded store is trusted": ("the recorded store is no store",
+                                          "    if intent.get(\"relocations\"):       # the journal", "    if False:       # the journal")})
+
+
+@arm
+def mn_run_redacted(tmp: Path, a: Arm):
+    ws = TwoOrgs(tmp)
+    home = os.environ.get("HOME")
+    os.environ["HOME"] = str(ws.home)
+    try:
+        plan = H.admit(H.build_relocation_plan(ws.root, ws.store, ws.ws, [(NOTE_ORG, "org-a")]))
+        shown = H.preview(plan, redact=True)
+        res = H.apply(plan, plan_digest=H.digest(plan), redact=True)
+    finally:
+        os.environ.pop("HOME") if home is None else os.environ.update(HOME=home)
+    a.check(res["exit"] == 0, f"apply: exit {res['exit']}, {res['findings']}")
+    write(ws.root / DEST, "Edited.\n")
+    out = shown + "\n".join(res["lines"])
+    for args in (("--verify", res["run_id"]), ("--rollback", res["run_id"])):
+        rc, text = ws.run(HARNESS, *args)
+        a.check(rc == (1 if args[0] == "--verify" else 0), f"{args[0]}: exit {rc}")
+        out += text
+    secret = [NOTE_ORG, NOTE_K5, "org-a", DEST, str(ws.home)]
+    a.check(not [x for x in secret if x in out], f"the redacted output carries {[x for x in secret if x in out]}: {out}")
+    a.check(NOTE_ORG in H.preview(plan) and "record 1" in shown, "control: the plain preview names the note")
 
 
 @arm
