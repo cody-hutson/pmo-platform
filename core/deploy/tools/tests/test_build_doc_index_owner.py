@@ -523,6 +523,9 @@ def ac1_other_organization_held_at_33(tmp: Path) -> list:
     got = r.place(item, root / "proj-b", "org-a")
     expect(p, got[:2] == ("held", 33), f"org-a's run, proj-b: {got}")
     expect(p, r.place(item, root / "proj-b", "org-b")[0] == "filed", "control: org-b's run")
+    expect_says(p, "step 3, inside a project", r.inside,
+                "Exit 33 means the project belongs to another organization: hold the item for that "
+                "organization's own run.")
     return p
 
 
@@ -569,6 +572,9 @@ def ac1_placed_held(tmp: Path) -> list:
         got = r.place(item, root / name, "org-a")
         expect(p, got[:2] == ("held", code), f"{name}: {got}")
     expect(p, item.is_file(), "the held item moved")
+    expect_says(p, "step 6", r.step[6],
+                "**A held item stays where it is**, unmoved, and is listed under `NOT PLACED (no "
+                "organization)` in the summary with its reason")
     return p
 
 
@@ -659,6 +665,9 @@ def ac1_cross_project_both_ends(tmp: Path) -> list:
     ends = lambda src, dst: [r.place(item, root / x, "org-a")[0] for x in (src, dst)]  # noqa: E731
     expect(p, ends("proj-a", "proj-a2") == ["filed", "filed"], "one organization")
     expect(p, ends("proj-a", "proj-b") == ["filed", "held"], "two organizations")
+    expect_says(p, "step 5", r.step[5],
+                "**A cross-project move (Direction 4)** makes step 3's call on the source project and "
+                "on the destination, and moves only when both answer exit 0.")
     expect_says(p, "Direction 4", section(
         SKILL.read_text(encoding="utf-8"),
         "### Direction 4 — Cross-project routing (out to another project's tree)"),
@@ -677,6 +686,9 @@ def ac1_dispatcher_path_unchanged(tmp: Path) -> list:
     r = Router(ws, root)
     expect(p, "§ 11" in r.step[7] and "`--org`" not in r.step[7],
            "step 7 does not point at the dispatcher's own rule")
+    expect_says(p, "step 7", r.step[7],
+                "**As the placement step of the ambient intake sweep**, this skill takes none of the "
+                "steps above: it writes nothing and returns only the destination.")
     expect(p, "one `--project <absolute path of the destination>` call per placed file, never `--org`"
            in SWEEP_STANDARD.read_text(encoding="utf-8"), "the sweep standard's rule moved")
     return p
