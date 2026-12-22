@@ -919,7 +919,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-23 | 6, W1 | The decision record states its amendment of ADR-245 item 8 in prose and carries `supersedes: none`. The partial-supersession edge needs a matching pointer in ADR-245, which this release does not edit | § File Change Matrix, which lists ADR-245 as read; ADR-252 § Related ADRs |
 | DEV-24 | 6, W1 | The warn-log review sits in a new section of `docs/organizations.md`, § Catching crossings, where that page's own section order reserves the place | #9290's build; #9291's fourth criterion names the same section |
 | DEV-25 | 6, W1 | The "+ 1" surface, `ghsa-g9g6-primitive-fail-closed.test.sh`, needed no edit. The suite passes as it is, 68 of 68 | § File Change Matrix, its CONDITIONAL row |
-| DEV-26 | 6, W1 | Both organization guards start the scan core without Python's `-E` switch, which the filing guard's own call had carried since #9289. On macOS's own Python a call takes 107 ms instead of 329 ms; no other interpreter was measured. The shell library removes the session's `PYTHON*` variables itself. The price: the resolver and the standard library are now read from the user's compiled-file cache, as in the neighboring hooks, so a forged file there would be run | #9290's build, for risk R2. Stage 7 confirms it or restores the switch, a one-word change in `core/hooks/lib/org-scan.sh` |
+| DEV-26 | 6, W1 | Both organization guards start the scan core with Python's `-E` switch and with a compiled-file folder of its own, `__pycache__` beside the core. The design named neither. The switch keeps every `PYTHON*` variable of the session out of the core. On macOS's own Python the switch alone makes a call take about three times as long, and the folder takes that cost away. The user's shared compiled-file cache is neither read nor written | #9290's build, for risk R2; hub determination D-S31, comment 7940270592 on #9694. Arms 7-python-path, 7-cache and 7-cache-unwritable in the guard suite, and 18-compiled in the refresh suite |
 
 ## Verification Evidence
 
@@ -958,7 +958,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 195 of 195. Every arm was seen red under a planted fault |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 201 of 201. Every arm was seen red under a planted fault |
 | Parity fixture | 91 of 91 |
 | `block-scope-segregation` suite | 122 of 122 |
 | `ghsa-xxjm-long-input-matchers`, from the CI layout | 41 of 41, both organization results included |
@@ -970,9 +970,21 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 | CIAC-1 | 0, as expected |
 | CIAC-2 counts after W1 | 11 rules, 6 registrations, 0 for Check 86. W2 brings the twelfth rule and the check |
 
-The full `deploy.sh --check` and `test_refresh_hooks.sh` run on this section's own commit, so their results are in the W1 output comment.
+The full `deploy.sh --check` and `test_refresh_hooks.sh` run on this section's own commit, so their results are in the W1 comments on #9694.
 
-**Risk R2, hook latency.** The threshold of 1.25 times the resolver is not met. In one run on a loaded host, medians of eleven, the guard took 218 ms and the resolver alone 95 ms: 2.3 times. The guard took 103 ms on a workspace with no organization, where it starts no Python, so a guard that also runs the scan core cannot come under about twice the resolver. W1 removed the one large cost it found, at a price in hardening that DEV-26 states. Stage 7 measures again and judges the threshold.
+**Risk R2, hook latency: missed.** The limit is 1.25 times the resolver's median in the same run. At two organizations an evaluated file write takes 2.7 times the resolver in one run and 2.5 times in another, which is 144 ms and 152 ms over the limit. The miss goes to the operator at Stage 9 as their decision. Stage 7 measures again and may recommend.
+
+| Medians, ms | Run A | Run B |
+|---|---|---|
+| The resolver alone | 99 | 121 |
+| The limit, 1.25 times that | 124 | 151 |
+| A file write, two organizations | 268 | 303 |
+| A file write, one organization | 128 | 189 |
+| A file write, no organization | 95 | 133 |
+| A shell command, at any of the three counts | 73 to 75 | 97 to 103 |
+| For scale, the slowest other hook on a file write, `block-autonomy-ceiling.sh` | 173 | 218 |
+
+Each run is sixty rounds with the cases in a new random order, on synthetic workspaces. The host's load average went from 81 to 34 in run A and from 39 to 40 in run B. A write at one organization starts no Python and is over the limit already, so the limit cannot be met by a faster scan core alone. The full table, with the figures before this change and every other hook on the two tools, is in the W1 addendum on #9694.
 
 ## Deployment Execution Log
 
