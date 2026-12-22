@@ -5,7 +5,7 @@ type: standard
 parallel_to: deployment-cycle-time.md (the sibling visible-H4 measurement field; cycle-time measures GO-to-deploy latency, velocity measures release-bundle throughput — disjoint signals, co-resident block), decision-outcome-tracking.md (the additive-H4-field placement precedent this follows), bundle-composition-doctrine.md (owns the point scale + the round-half-up mode + the release-class capacity weights this instrument feeds), gate-evaluation-spec.md (the Layer 3 calibration surface; § 6 states why the capacity weights need more releases than its trigger)
 reversibility: CHEAP (forward-only additive H4 field; pre-cutover releases lack the field and consumers treat as absent; the whole instrument reverts with one commit — no master-table schema change)
 consumers: "release/governance/release-process.md Stage 13 § velocity-tracking convention; release/references/pipeline/stage-13-close.md Phase B (capture surface); release/references/pipeline/stage-12-execute.md Phase B5 (forward-note that velocity lands at Stage 13); release/references/how-to/hub-spoke-bridge.md Stage 13 chip pattern (spoke RELEASE_LOG-edit instruction); bundle-composition-doctrine.md § 3 Step 5 release-class capacity-weight recalibration (the heuristic half); release-planner Mode B (capacity calibration); automated-closeout.sh (RELEASE_LOG row-parser — invariant against this H4 field)"
-version: v2.03
+version: v2.04
 ---
 
 <!-- reference-durability: allow-version-ref -->
