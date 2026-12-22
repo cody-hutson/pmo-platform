@@ -34,7 +34,7 @@
 | AC-9 | `test -f release/tools/tests/fixtures/verify-plan-multi-limb.md` | control after the planted rows: PASS |
 | AC-10 | `grep -c -E 'LIMB[-]ALPHA' release/tools/tests/fixtures/verify-plan-multi-limb.md` expect 2 | one command: graded exactly as before |
 | AC-11 | `grep -c -E 'LIMB[-]GAMMA' release/tools/tests/fixtures/verify-plan-multi-limb.md` expect **0** | one command whose null carries markdown emphasis: read as expect 0, PASS |
-| AC-12 | `grep -c -E 'LIMB[-]GAMMA' release/tools/tests/fixtures/verify-plan-multi-limb.md` returns 0 | returns N is not a comparator: graded on the exit status, which reads a zero count as FAIL |
+| AC-12 | `grep -c -E 'LIMB[-]GAMMA' release/tools/tests/fixtures/verify-plan-multi-limb.md` returns 0 | returns N is not a comparator, and this cell opens with no value: the count is not graded, ERROR count-without-comparator |
 | AC-13 | `grep` names the tool in prose; the probe is `grep -c -E 'LIMB[-]BETA' release/tools/tests/fixtures/verify-plan-multi-limb.md` expect 1 | a bare verb is prose: the probe is the designated command, PASS |
 | AC-14 | `python3 release/tools/verify-release-plan.sh --version` names a tool; the probe is `grep -c -E 'LIMB[-]BETA' release/tools/tests/fixtures/verify-plan-multi-limb.md` expect 1 | a tool span the catalog names is a command that does not run: the probe is designated and holds, and the row reads the can't-run slot, never PASS |
 
