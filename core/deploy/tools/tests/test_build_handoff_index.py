@@ -822,7 +822,7 @@ def split_by_written_form(tmp: Path) -> list:
              "wrapped in a quote": "> Waiting on Project\n> B for a date.",
              "wrapped over two bullets": "* Project\n* B", "two spaces": "Project  B",
              "a no-break space": "Project\u00a0B", "hyphenated": "see Project-B",
-             "underscored": "see project_b_notes", "the id with a space": "Proj B is waiting",
+             "underscored": "see Project_B_notes", "the id with a space": "Proj B is waiting",
              "emphasized": "_Project B_ is waiting", "emphasized by word": "**Project** *B* is waiting",
              "in a link's address": "[notes](../Project%20B/notes.md)", "an HTML space": "Project&nbsp;B",
              "by the record's id": "b-delivery is waiting"}
