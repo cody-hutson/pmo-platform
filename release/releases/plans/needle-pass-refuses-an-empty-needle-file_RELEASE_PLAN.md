@@ -83,6 +83,7 @@ release/releases/plans/needle-pass-refuses-an-empty-needle-file_RELEASE_PLAN.md 
 core/deploy/deploy.sh  EDIT  (#8467)
 core/process-catalog/engineering-harness/check-corpus-conventions.md  EDIT  (#8467; the Check 25 row, plus re-resolved anchors)
 core/standards/gate-efficacy-standard.md  EDIT  (#8467; one gate-coverage register row and one Version History row)
+core/deploy/tests/test_warn_log_json_escape.sh  EDIT  (#8467; three pinned call-site counts and the comment that lists the sites; added at Stage 7)
 # ── mechanical: line anchors into deploy.sh that move when lines are added above them (`anchors resolve --write`) ──
 core/process-catalog/engineering-harness/check-backlog-hygiene.md  EDIT  (#8467; anchors only)
 core/process-catalog/engineering-harness/check-control-layer-registries.md  EDIT  (#8467; anchors only)
@@ -410,11 +411,12 @@ Recorded now; filed at Stage 13 Phase A10.5 as findings on the release's follow-
 | F-1 | Thread leftover 1 — operator identity excluded from the needle list | Largely delivered already: the generator skips the operator Person of each organization head and counts it in its summary. It resolves the operator from the Organization record, not from operator config as the thread worded it. Sweep finding: confirm the record-based exclusion covers the thread's case, then retire the leftover |
 | F-2 | Thread leftover 2 — a collision test of generated needles against the tracked corpus | Not delivered: the generator carries no such test. Sweep finding |
 | F-3 | The DC3 project-key pass skips silently on an absent or empty key file | Sweep finding; the skip is a documented choice, so the finding asks whether it should report |
-| F-4 | A needle list that counts a needle and can never match (five encodings, Risk 4) | Sweep finding |
+| F-4 | A needle list that counts a needle and can never match. Encodings (five, Risk 4). List forms: leading spaces, a trailing `# comment`, quotes, a `;` comment line, a zero-width space, an accent composed differently from the text, and a needle split over two lines. [SOURCE: the Stage 7 probes on #9801] Also the wording for a directory given as the list: it is reported, never silent, but the line says the file "is readable and holds no needle" | Sweep finding |
 | F-5 | Two other readers of the needle list (the pre-commit hook and the scope-segregation hook) were not read for the same silent skip at planning | Sweep finding. A later read found that the pre-commit hook reports an empty list as unconfigured; in the scope-segregation hook no message for an empty list was found, so the finding is about that hook [INFERRED: from its needle lines only] |
 | F-6 | Thirteen tracked files outside the catalog cite `deploy.sh` by a bare line number that nothing re-resolves | Sweep finding; pre-existing, not worsened in kind by this release |
 | F-7 | The unreadable-list state writes no warn-log row | Sweep finding |
-| F-8 | A scanned file that `grep` cannot read counts as holding no needle, because the error is dropped; the generic scans drop errors the same way [INFERRED: from the code]. Found and probed at Stage 6 | Outside the card, whose criteria are about the needle list. Sweep finding: a scanned file that cannot be read belongs in the population record |
+| F-8 | A scanned file that `grep` cannot read counts as holding no needle, because the error is dropped; the generic scans drop errors the same way [INFERRED: from the code]. Found and probed at Stage 6. The same holds for a folder that cannot be read inside a scanned root (the examined count falls by the files in it and the status stays `fetched`) and for a scanned file in UTF-16. [SOURCE: the Stage 7 probes on #9801] | Outside the card, whose criteria are about the needle list. Sweep finding: a scanned file or folder that cannot be read or searched belongs in the population record |
+| F-9 | Letter case: a needle in a different case from the text is not found. The 2026-12-04 notice on #8467 left "case handling" with this card. Check 25 matches case-sensitively by documented choice, while the other readers of the list ignore case. [SOURCE: `core/config/localized-context-needles.txt.example`] | Not changed: the second criterion keeps today's behaviour for a list with a needle. Sweep finding |
 
 At Stage 13, mark #8467 as closed through the pull request's Issue References block; the two leftovers travel on F-1 and F-2, so the merge orphans neither.
 
@@ -429,10 +431,12 @@ At Stage 13, mark #8467 as closed through the pull request's Issue References bl
 | DEV-5 | 6 | Group NP does not delete its own temp sandbox, where group DP does. The delete-guard hook refused the cleanup line while the group was being written, so the group leaves a few small synthetic fixtures to the system's temp cleanup and says so in its header. No arm depends on it. **Accepted by the hub 2026-12-22:** the fixtures are synthetic and a few hundred bytes, and a refused line is not re-added another way |
 | DEV-6 | 6 | Three arms assert slightly more than the arm table asks, and none asserts less. NP-3 runs a zero-byte list as well as a comments-only one, and checks that no line prints the list's content. NP-4 also covers mode `off` and the marker in the warn-log row. NP-1 and NP-2 start from a stale marker, so a pass that ran must clear it |
 | DEV-7 | 6 | The not-evaluated line also names the command that generates the list, as the existing WARN for an unreadable list does. The catalog row's issue-increment count reads 2, not 1, because the tail now holds the DC2-DC6 enforce increment that `flag_warn_or_issue` held |
+| DEV-8 | 7 | Stage 7 repairs, on the release branch before QA. **F-01:** `test_warn_log_json_escape.sh` pins how many places in `deploy.sh` call the JSON-escape helper, and `_c25_report` is the fourteenth, so A7 and A8 read 14 and A9 reads 12. The file joins the File Change Matrix. Planning did not name it, and Stage 6 missed it by reading the runtime-suite map as having no row for `deploy.sh`; row 2, `core/deploy/**`, covers it. **F-02:** new arm NP-8 reads the parsed body of `cmd_check` and requires one bare call to the needle pass before the first report, and the gate-coverage register row names it. **F-03:** the needle now holds a dot, and NP-2 scans a near miss that only a pattern would match |
+| DEV-9 | 7 | The repair mutations ran in place on the committed branch, one at a time, each restored and compared by hash, not in a scratch copy. The script guard admits `deploy.sh` at its repository path, and a copy elsewhere would have passed only because the guard reads the path as written |
 
 ## Verification Evidence
 
-Stage 6 rows. Stage 7 owns the falsification run and the full deploy check on the head.
+Stage 6 rows, then the Stage 7 rows. The full deploy check on an install whose list holds needles is still open.
 
 | Check | Result | Reading |
 |---|---|---|
@@ -448,8 +452,14 @@ Stage 6 rows. Stage 7 owns the falsification run and the full deploy check on th
 | Emitter contract and Check 56 suites | PASS | 19 of 19 and 8 of 8, the same as on the baseline. The contract's census of `flag_warn_or_issue` reads 209 call sites, 210 before, because Check 25's DC2-DC6 line now prints from its own helper |
 | Required subset, commit-message, issue-reference, link and PV-7 vocabulary checks | PASS | Each exits 0 with zero findings |
 | Gate-declaration suite and posture reconciler | PASS | 52 of 52 workflow declarations agree with their triggers. The reconciler's self-test passes all 40 arms and its live read is RECONCILED. Both need PyYAML, read from the user site through `PYTHONPATH`, as the install-tests workflow does |
+| Stage 7, falsification | PASS | 22 mutations in scratch copies of the head; 17 turn an arm red. Of the five that did not, three were the caller (F-02), one was pattern matching (F-03) and one changes no printed line. [SOURCE: the Stage 7 report on #9801] |
+| Stage 7, base against head with one needle | PASS | The printed section and the warn-log rows are identical in `warn`, `enforce` and `off`, and with a needle that matches nothing [SOURCE: the Stage 7 report on #9801] |
+| Stage 7, other suites | FAIL, then repaired | `test_warn_log_json_escape.sh` read 8 of 11 on the head Stage 7 tested. After the repair it reads 11 of 11 |
+| Repair, NP-8 by mutation | PASS | NP-8 alone turns red when the call is deleted, moved below the report, commented out, run in a subshell, redirected or doubled, and when a report comes before it. The shipped code is green |
+| Repair, NP-2 by mutation | PASS | NP-2 alone turns red when needles are matched as basic or as extended patterns. The shipped code is green |
+| Repair, stated limit | as stated | Sending `warn` to the silent branch in Check 25 still turns no arm red. Group NP's header names the dispatch as something it cannot see |
 
-The end-to-end runs used a sandboxed instance directory and a synthetic list. Each was stopped once Check 25 had printed, so no exit code is claimed.
+The Stage 6 end-to-end runs used a sandboxed instance directory and a synthetic list. Each was stopped once Check 25 had printed, so no exit code is claimed.
 
 ## Deployment Execution Log
 
@@ -486,7 +496,8 @@ CHEAP / HIGH confidence — `git revert` of the merge commit restores the previo
   - `core/deploy/deploy.sh` — the two helpers, Check 25's calls to them, and self-test group NP
   - `core/standards/gate-efficacy-standard.md` — one gate-coverage register row and one Version History row
   - `core/process-catalog/` — the Check 25 row, one generated view, and line anchors on 17 pages
-- **Carried forward:** follow-ups F-1 to F-8 (§ Follow-ups). The project-key pass below the needle pass still skips silently by design (F-3), and a list that counts a needle but can never match it still reads as searched (F-4).
+  - `core/deploy/tests/test_warn_log_json_escape.sh` — its pinned count of escape call sites
+- **Carried forward:** follow-ups F-1 to F-9 (§ Follow-ups). The project-key pass below the needle pass still skips silently by design (F-3), and a list that counts a needle but can never match it still reads as searched (F-4).
 
 ### Cross-references
 
