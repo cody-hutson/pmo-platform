@@ -5140,7 +5140,7 @@ done
   && ok "V6236-AC1 COMMAND READ — verb-initial prose is flagged because the executor reads its words as a command, and a span no backtick closes is prose to the lint as it is to the handlers" \
   || bad "V6236-AC1 COMMAND READ — CIAC-20 '$(lint_of "$LOUT_F" CIAC-20)', CIAC-19 '$(lint_of "$LOUT_F" CIAC-19)' (want FLAG unbackticked-command and FLAG no-runnable-command)"
 
-# --- V6236-AC1, the regression fixture: the lint flags exactly the CIACs the grader misgrades. ---
+# --- V6236-AC1, the regression fixture: the lint flags exactly the CIACs the grader cannot grade. ---
 lint_run "$VERIFY" "$FIX_LINTM"; LOUT_M="$LINT_OUT"; LRC_M="$LINT_RC"
 vrp_run "$VERIFY" "$FIX_LINTM"; J21M="$VRP_JSON"
 G21_LINT="$(lint_of "$LOUT_M" CIAC-1)|$(lint_of "$LOUT_M" CIAC-2)|$(lint_of "$LOUT_M" CIAC-3)|$(lint_of "$LOUT_M" CIAC-4)"

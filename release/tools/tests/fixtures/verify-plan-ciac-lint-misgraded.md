@@ -1,8 +1,8 @@
 <!-- repo-integrity: allow-issue-ref — limb 1: synthetic fixture ids, not repo issues -->
 <!-- Test FIXTURE for verify-release-plan.sh: the #N tokens below are synthetic release-plan test data, not references to real work items. -->
-# vTEST Release Plan — the CIAC authoring lint (regression: shapes a shape-only lint read clean and the grader misgrades)
+# vTEST Release Plan — the CIAC authoring lint (regression: shapes a shape-only lint read clean, three of which the grader cannot grade)
 
-> Arm V6236-AC1, the regression fixture: the four cross-issue criterion shapes the Stage-5 review found a shape-only lint would read clean while the grader applies a different predicate. Each is one count-mode command naming its input, one span, no shell syntax. The grader reads no comparator in CIAC-1, CIAC-3 and CIAC-4, so it grades the exit status: a zero that holds reads FAIL, and a count that misses its claim reads PASS. The lint derives its clean reading from the grader's own readers, so it flags those three, and reads CIAC-2 clean because the grader reads its emphasised comparator. Every probe reads the flag-set twin, which carries none of these tokens but CIAC-4's.
+> Arm V6236-AC1, the regression fixture: the four cross-issue criterion shapes the Stage-5 review found a shape-only lint would read clean though the grader cannot grade three of them. Each is one count-mode command naming its input, one span, no shell syntax. The grader reads no comparator in CIAC-1, CIAC-3 and CIAC-4, so it grades none of them: each is an ERROR `count-without-comparator`, which gives the count and no verdict on the claim. The lint derives its clean reading from the grader's own readers, so it flags those three, and reads CIAC-2 clean because the grader reads its emphasised comparator. Every probe reads the flag-set twin, which carries none of these tokens but CIAC-4's.
 
 ## Cross-Issue Acceptance Criteria
 

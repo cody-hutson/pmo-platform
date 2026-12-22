@@ -12,10 +12,11 @@ record" stub left when the plan was hub-authored directly rather than
 transcribed from a spoke comment. It carries NONE of Survival-Set rows 1-5.
 
 Paired with prov-label-absent.md it is the demonstration that a delta-only
-mechanism is vacuous. Comment 0, plan 0, set-difference empty — PROV-DELTA
-PASSES, honestly and correctly, because nothing was lost between the surfaces.
-Nothing was lost because nothing was ever there.
+mechanism cannot find this failure. The comment holds none of the elements, so
+there is nothing to compare, and PROV-DELTA reads ERROR
+prov-comment-no-elements. It once read PASS here, because nothing compared
+looked the same as nothing lost.
 
-A check built only on that comparison reports CLEAN on the exact release that
-failed. PROV-PRESENCE reads the plan alone and FAILs here, which is why the
+That ERROR says no comparison was made. It does not say that the plan carries no
+label. PROV-PRESENCE reads the plan alone and FAILs here, which is why the
 absolute limb is not optional decoration on top of the delta.

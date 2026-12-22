@@ -263,6 +263,10 @@ release/tools/tests/fixtures/verify-plan-expected-count.md  ADD
 release/tools/tests/fixtures/verify-plan-expected-count-control.md  ADD
 release/tools/tests/fixtures/verify-plan-ciac-lint.md  EDIT
 release/tools/tests/fixtures/verify-plan-multi-limb.md  EDIT
+release/tools/tests/fixtures/verify-plan-ciac-lint-misgraded.md  EDIT
+release/tools/tests/fixtures/verify-plan-not-my-runner.md  EDIT
+release/tools/tests/fixtures/prov-comment-thin.txt  EDIT
+release/tools/tests/fixtures/prov-label-absent.md  EDIT
 release/references/pipeline/stage-04-planning.md  EDIT
 release/ADRs/ADR-252-a-rows-comparator-may-come-from-its-expected-cell.md  ADD
 release/ADRs/ADR-207-a-rows-grading-route-is-declared-in-its-method-cell.md  EDIT
@@ -270,7 +274,7 @@ release/ADRs/ADR-208-a-method-the-verifier-cannot-run-is-reported-unrunnable.md 
 release/ADRs/README.md  EDIT
 ```
 
-Every row is unconditional. Stage 5 resolved each conditional row of the Stage 4 draft:
+Every row is unconditional. The last four fixture rows were added at Stage 6 (§ Deviation Log, row 2). Stage 5 resolved each conditional row of the Stage 4 draft:
 
 | Stage 4 row | Resolution | Reason |
 |---|---|---|
@@ -460,6 +464,16 @@ One row per acceptance criterion, in each card's own order. The arm labels are a
 
 ---
 
+## Deviation Log
+
+Where the delivered work differs from the approved Stage 5 designs. All three were found at Stage 6.
+
+| # | Approved at Stage 5 | Delivered | Why |
+|---|---|---|---|
+| 1 | The script as built at Stage 5 | The same script and one rule more: in a table row, a cross-issue id keeps its letter. This is the only difference | The table reader dropped the letter that the declared-id scan keeps, so a row named `CIAC-40a` gave a record named `CIAC-40` and an ERROR for `CIAC-40a`. It failed safe, and no recorded plan has such a row, but the card asks for a record under each declared id. Both readers now use one letter rule; arms under `V7646-AC5` hold it |
+| 2 | Two fixtures reworded, `verify-plan-ciac-lint.md` and `verify-plan-multi-limb.md` | Four more: `verify-plan-ciac-lint-misgraded.md`, `verify-plan-not-my-runner.md`, `prov-comment-thin.txt` and `prov-label-absent.md` | Each described a reading the new build no longer gives. No arm read the old wording |
+| 3 | The Stage 4 reference text as worded in the designs | Five passages worded differently | The approved wording did not match what the approved build does. The before and after are in the Stage 6 comment on #9821 |
+
 ## Change Description
 
 ### Outcome
@@ -495,7 +509,7 @@ The plan verifier records PASS only for something it read and compared, and it n
 - **Recorded plans:** measured at Stage 5 over 261 plans, 228 records change verdict and 16 plans would exit 3 where they exited 0 if they were graded again. Each is named in the Stage 5 revision comments.
 - **Suite run time:** three new arm groups lengthen a suite that a required macOS job runs; Stage 7 reads that job's duration before and after.
 - **Neighbouring cards:** #7837, #7838, #8158, #8324 and #6224 are not absorbed. #8158 adds its spelling to the one head-close alternation, and #8324 widens the section lookup.
-- **Follow-ups named at Stage 6:** a lettered id in a table row loses its letter and reads ERROR (no recorded plan has one), and four fixture notes outside the change matrix still describe the old readings.
+- **Found and finished at Stage 6:** a table row named with a lettered id keeps its letter, in the grader and in the authoring lint, and four more fixture notes state the readings the verifier now gives (§ Deviation Log). Stage 6 leaves no follow-up of its own; the three for Stage 13 are in § Recommendations, item 5.
 
 ### Cross-references
 
