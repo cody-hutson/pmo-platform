@@ -81,7 +81,7 @@ packages/intake-desk.skill  EDIT
 packages/intake-desk.skill.sha256  EDIT
 ```
 
-No row is conditional. No new executable, schema, eval or decision record. The skill's `version:` line is bound at Stage 12, with the package rebuilt again.
+No row is conditional. No new executable, schema, eval or decision record. The skill's `version:` line is bound in the last pre-merge commit, with the package rebuilt again (Deviation Log row 7).
 
 | File | Why it changes |
 |---|---|
@@ -300,7 +300,7 @@ Package freshness, doc links, reference durability, the issue-reference gate and
 
 | # | Source (Layer 1) | Target (Layer 2) | Mechanism | Verification |
 |---|-----------------|-----------------|-----------|-------------|
-| 1 | `packages/intake-desk.skill`, built from `operations/skills/intake-desk/` | the installed intake-desk skill | Stage 12 skill deploy, after `version:` is bound and the package rebuilt | the installed copy matches the source, and the literal AC-5 pair passes |
+| 1 | `packages/intake-desk.skill`, built from `operations/skills/intake-desk/` | the installed intake-desk skill | Stage 12 skill deploy, from the merged commit | the installed copy matches the source, and the literal AC-5 pair passes |
 
 **Schema migrations and memory evictions:** N/A — enumerated over schema files, tracker formats and auto-memory entries tied to #7964; none present in this release.
 
@@ -320,10 +320,34 @@ Amendments to the Stage 4 text. None changes a criterion, the file list, the com
 | 4 | **Absences.** The rule checks an absence only when the body reports a search. Any other absence the case rests on is shown once per item as `Absence taken as stated`, and is not flagged | Stage 5 ruling |
 | 5 | **Nine wording corrections from dev testing.** F-01 to F-09 are corrected in one added commit, after the four in § Implementation Sequence, in `review-discipline-principles.md`, `discovery-discipline.md`, `elicitation-loop.md` and `gate-efficacy-standard.md`. Four change the desk's rule: an all-clear needs its own control (F-03), the hidden total has a form for "none" (F-04) and a fixed place (F-07), and a second check of a written item adds no new flag (F-05). The package is rebuilt, and the AC-5 run set gains two Stage 8 fixtures | Stage 7 ruling, comment 7970514216 on #9860; findings in comment 7970426249 |
 | 6 | **The absence line (Q-01).** `Absence taken as stated` must quote a sentence whose own words say that something is missing, not one that only implies it. One sentence of `elicitation-loop.md` changes in one more added commit, the package is rebuilt, and four reader runs are added | Stage 8 QA, comment 7971203931 on #9861 |
+| 7 | **The skill's label is bound before the final CI run.** `version:` in `operations/skills/intake-desk/SKILL.md` moves from v6.08 to the next free version in the last pre-merge commit, not at Stage 12, so the head CI tests is the head that merges. The number comes from the claim tool's dry run and is provisional until the claim. If another release takes it first, the label is bound again at the re-sync | Coordination of concurrent releases |
 
 ## Verification Evidence
 
-(Populated from Stage 7 on. The Stage 6 readings are on #9859.)
+The Stage 6 readings are on #9859, the Stage 7 record is on #9860 and the Stage 8 record is on #9861.
+
+| Criterion | Stage 7 | Stage 8 | What it rests on |
+|---|---|---|---|
+| AC-1 to AC-4 | PASS | PASS | Each clause read in place at the head under test |
+| AC-5 | So far | PASS SO FAR | The reader runs below. It is met when the pair also passes on the installed skill, after the deploy |
+
+**Reader runs.** Each run is a fresh reader with the skill's files and one request, and no knowledge of this release.
+
+| Request | Expected | First text | After the nine corrections | After Q-01 |
+|---|---|---|---|---|
+| Epic with an unsourced 791 / 0 claim, on `main` | no flag | 2 of 2 | not run | not run |
+| Epic with an unsourced 791 / 0 claim | flagged, `missing: probe, denominator` | 3 of 3 | 3 of 3 | not run |
+| The same claim with its probe, denominator and control | 1 checked, 0 flagged | 3 of 3 | 3 of 3 | not run |
+| Epic with a target and a child count | no flag, no absence line | not run | no flag 1 of 1; one wrong absence line (Q-01) | 3 of 3 |
+| Story with a bare number | not checked | not run | 1 of 1 | not run |
+| Epic with an all-clear and a plain absence | `missing: control` only, and one absence line | not run | 1 of 1 | 1 of 1 |
+| Second check of an item already written up | counted once, no new flag line | not run | 1 of 1 | not run |
+
+On `main`, one of the two readers noted unprompted that the number of files was not given. The other did not. The rule makes that reading consistent; it does not introduce it.
+
+**Findings.** Stage 7: 7 Minor and 2 Cosmetic, all corrected (row 5). Stage 8: 1 Low, corrected (row 6). None open.
+
+**Not tested before the merge:** the installed skill, Mode C in a live run, several claims on one flag line, percentages, and a person supplying one missing piece.
 
 ## Deployment Execution Log
 
