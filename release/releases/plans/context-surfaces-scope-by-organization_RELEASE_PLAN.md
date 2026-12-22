@@ -403,7 +403,7 @@ A claimed version tag is retained after a rollback.
 | DEV-10 | 6 | Two more corpus arms, `corrections_scopes_population` and `operations_corrections_protocol`, fail on the branch until the hub applies slot 2's `OPERATIONS.md` diff. Every arm passes on a copy of the tree with both slots' diffs applied | Slot 2, by design of the Tier-0 path |
 | DEV-11 | 6 | The operator approved both `OPERATIONS.md` diffs and the hub applied them in one commit. Slot 3 merged that commit, and the arms of DEV-8 and DEV-10 pass on the branch from then on | Slot 3, the branch's one expected hub commit |
 | DEV-12 | 6 | A relocation names its home and its destination relative to the projects folder, not to the workspace folder as the Stage 5 design had it. The harness's copies, journal and rollback already work on paths of that form, so the design's third snapshot, of the facts folder, is not needed: the projects-folder snapshot covers it | Slot 3, minor adjustment |
-| DEV-13 | 6 | `test_migration_harness.py` takes about 27 seconds on the build machine, up from about 10. Each new behaviour runs the real command line against a planted copy, in parallel. The CI job that runs it sets no time limit | Slot 3, for the CI-time watch |
+| DEV-13 | 6 | `test_migration_harness.py` takes about 30 seconds on the build machine, up from about 10. Each new behaviour runs the real command line against a planted copy, in parallel. The CI job that runs it sets no time limit | Slot 3, for the CI-time watch |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -475,7 +475,7 @@ Every arm below was seen failing before it was seen passing, except the install-
 
 ### Slot 3: #9299
 
-Every arm below was seen failing before it was seen passing. "Base" is the tree at `3ee6c1145`, where slot 2 ended. An arm of the harness suite runs the real command line, then runs one of its cases against a copy of the harness with one behaviour broken; the case must fail there by a wrong answer, not by a crash.
+Every arm below was seen failing before it was seen passing. "Base" is the tree at `3ee6c1145`, where slot 2 ended. An arm of the harness suite runs the real command line, then runs one of its cases against a copy of the harness with one behaviour broken; the case must fail there by a wrong answer, not by a crash. A self-test arm was run in a broken copy the same way, by hand: a copy with nothing broken fails only `chain-head`, which needs a file outside the copied folder, so each red below is a failure beyond that one.
 
 | Behaviour | Arm | Red | Green |
 |---|---|---|---|
@@ -488,9 +488,11 @@ Every arm below was seen failing before it was seen passing. "Base" is the tree 
 | Verify covers both roots | `mn_verify_spans_both_roots` | four planted copies, one per check | pass |
 | The path resolver gives each destination to its organization by `owned_paths` | `mn_v4_resolves_r1` | a copy that does not ask it | pass |
 | Rollback restores the store byte for byte and refuses over a later edit in either root | `mn_rollback_spans_both_roots` | three planted copies | pass |
-| A run stopped after any write leaves every note's content in place, and rolls back clean | self-test `relocation-crash-order` | a copy whose rollback leaves the moved file behind | pass, at each of five writes |
+| A run stopped after any write leaves every note's content in place, and rolls back clean | self-test `relocation-crash-order` | a copy that empties a note before its new file lands; a copy whose rollback leaves the moved file behind | pass, at each of five writes |
 | A note edited after the preview, while the run holds its lock, is not moved | self-test `relocation-source-edited-mid-run` | a copy with no check before the write | pass |
 | A failed ownership check restores both roots | self-test `relocation-v1-v4-restore` | a copy that keeps the run applied | pass |
+| The harness admits a memory-note move only as a relocation, never as a plain change | self-test `relocation-digest-binds-approvals` | a copy without that refusal | pass |
+| Every journal line of a move names the harness as its writer | `mn_apply_moves_approved_only` | a copy that writes another name | pass |
 | The digest covers the approvals, and an index line shared with another note is never dropped | self-test `relocation-digest-binds-approvals`, `index-line-drop` | three planted copies | pass |
 | A redacted run prints no note, organization, destination or linking note | `mn_run_redacted` | two broken copies loaded in place of the harness | pass |
 | The plan API and the owner-key digest are as they were | `mn_api_v1_unchanged` | two broken copies loaded in place of the harness | pass |
