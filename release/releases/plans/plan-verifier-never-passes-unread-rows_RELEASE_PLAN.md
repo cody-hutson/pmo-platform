@@ -272,9 +272,10 @@ release/ADRs/ADR-253-a-rows-comparator-may-come-from-its-expected-cell.md  ADD
 release/ADRs/ADR-207-a-rows-grading-route-is-declared-in-its-method-cell.md  EDIT
 release/ADRs/ADR-208-a-method-the-verifier-cannot-run-is-reported-unrunnable.md  EDIT
 release/ADRs/README.md  EDIT
+core/ADRs/README.md  EDIT
 ```
 
-Every row is unconditional. The last four fixture rows were added at Stage 6 (§ Deviation Log, row 2). Stage 5 resolved each conditional row of the Stage 4 draft:
+Every row is unconditional. The last four fixture rows were added at Stage 6 (§ Deviation Log, row 2), and the last row when main was merged in (row 11). Stage 5 resolved each conditional row of the Stage 4 draft:
 
 | Stage 4 row | Resolution | Reason |
 |---|---|---|
@@ -466,7 +467,7 @@ One row per acceptance criterion, in each card's own order. The arm labels are a
 
 ## Deviation Log
 
-Where the delivered work differs from the approved Stage 5 designs. Rows 1 to 3 were found at Stage 6; rows 4 to 10 come from the repair pass after dev testing.
+Where the delivered work differs from the approved Stage 5 designs. Rows 1 to 3 were found at Stage 6; rows 4 to 10 come from the repair pass after dev testing, and row 11 from the merge of main.
 
 | # | Approved at Stage 5 | Delivered | Why |
 |---|---|---|---|
@@ -480,6 +481,7 @@ Where the delivered work differs from the approved Stage 5 designs. Rows 1 to 3 
 | 8 | Two readable cells that disagree are an ERROR in a per-issue row | In a scope row too | A scope row did not read its Expected cell |
 | 9 | `test` and a quiet search keep the exit-status claim | A count comparator beside one of them is ERROR `comparator-without-count`, in the grader and in the lint | Neither prints a count, so `expect 0` read PASS whatever the file held. No recorded row is graded this way |
 | 10 | 228 records move and 16 plans leave exit 0 | 229 and 17 | The figures of § Risk Register, R3. One of the 229 is the row of item 6 |
+| 11 | Engineering sets the decision record's number | Main took that number during the build, so the record moved to the next free one when main was merged in. The renumber log in `core/ADRs/README.md` gains the line that says so, and the file is an EDIT row | The number is bound at the last sync before the merge. It moves again if main takes this one first |
 
 ## Change Description
 
