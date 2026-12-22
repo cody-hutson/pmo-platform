@@ -39,10 +39,10 @@ A split cell counts once under each class it names.
 | C-194 | deploy-check | code-enforce · code-warn | code-enforce (deadline arm) / code-warn (evidence arm) |
 | C-199 | deploy-check | code-enforce · code-warn | code-enforce (map-closure arm) / code-warn (byte-parity arm) |
 | C-325 | prose-rule | code-enforce · prose-only | code-enforce (leak half) / prose-only (presence half) |
-| C-474 | hook-registration | code-enforce · code-warn | code-enforce (-001, -002, -003, -008, -009, -010) / code-warn |
-| C-475 | hook-registration | code-enforce · code-warn | code-enforce (-001, -002, -003, -008, -009, -010) / code-warn |
-| C-476 | hook-registration | code-enforce · code-warn | code-enforce (-001, -002, -003, -008, -009, -010) / code-warn |
-| C-477 | hook-registration | code-enforce · code-warn | code-enforce (-001, -002, -003, -008, -009, -010) / code-warn |
+| C-474 | hook-registration | code-enforce · code-warn | code-enforce (ownership and high arms) / code-warn (dial arm) |
+| C-475 | hook-registration | code-enforce · code-warn | code-enforce (ownership and high arms) / code-warn (dial arm) |
+| C-476 | hook-registration | code-enforce · code-warn | code-enforce (ownership and high arms) / code-warn (dial arm) |
+| C-477 | hook-registration | code-enforce · code-warn | code-enforce (ownership and high arms) / code-warn (dial arm) |
 
 ## Citations
 
