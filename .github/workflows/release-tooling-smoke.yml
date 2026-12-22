@@ -1171,6 +1171,19 @@ jobs:
         # annotates an unwired suite.
         run: python3 core/deploy/tools/tests/test_organization_fan_out.py
 
+      - name: Session handoff index — end to end on fixture copies
+        # Invokes core/deploy/tools/tests/test_build_handoff_index.py, which runs the handoff
+        # index's writer (core/deploy/tools/build-handoff-index.py) on temp copies of the
+        # two-organization composer fixture.
+        #
+        # What rots without it: a session reads one organization's handoff and no other's
+        # because this tool names the file. Each arm holds a state, a refusal, an exit or the
+        # one-time split, and runs planted copies of the tool that must break it. Not
+        # redundant with --self-test, which tests the states as functions: this suite runs
+        # the command line, exit codes included. Hermetic, stdlib-only (Python 3.9 floor).
+        # Arm D only annotates an unwired suite.
+        run: python3 core/deploy/tools/tests/test_build_handoff_index.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22

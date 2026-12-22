@@ -1,0 +1,651 @@
+#!/usr/bin/env python3
+"""test_build_handoff_index.py — drives build-handoff-index.py's CLI end to end.
+
+Every arm works on a temp copy of the committed two-organization composer fixture, placed at
+<tmp>/ws/projects; `owned_paths` is added to the copy only. An arm asserts a behaviour and,
+beside it, runs planted copies of the tool (one clause changed each), which must break that
+behaviour: an arm whose planted copy still passes FAILs. What the arms hold:
+
+  * homes: a listed handoff resolves to its own organization at rung owned-paths, before the
+    folder exists too, and an organization with no entry under projects/ is listed with no
+    handoff home (home); each path the index lists agrees with the path resolver's own CLI
+    (r1_parity); a refused home stops the tool and is never named where it must not be
+    (refused_home);
+  * the index: one row per organization chain, sorted, with no served organization and no
+    time in it (index); --check, and repeated --apply (check, idempotent);
+  * the state decides, never the caller: fewer than two organizations (inert); an active
+    organization without a home, so SESSION_STATE.md stays the shared handoff and that
+    organization is named (shared); every one homed and the split not run (unsplit);
+    and after the split (served, served_no_home, served_passthrough);
+  * the split: previewed, archived, never over an existing handoff, and refused while the
+    file mentions a project of another organization (split, split_by_project,
+    split_refusals);
+  * the seams: the same organizations as the per-run resolver, a missing composer binding as
+    exit 2 (org_set_parity), and a child exit outside the per-run resolver's set as exit 2,
+    never as "stale" (child_exit).
+
+Synthetic values only. Every subprocess runs with PMO_*, CLAUDE_WORKSPACE_ROOT and CLAUDECODE
+removed and sandboxed leak-risk paths set. Stdlib-only; Python 3.9 floor. Prints PASS <arm> or
+FAIL <arm>: <diagnostic>, and exits 1 on any failure. Run it directly:
+
+    python3 core/deploy/tools/tests/test_build_handoff_index.py
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TESTS_DIR = Path(__file__).resolve().parent
+TOOLS_DIR = TESTS_DIR.parent
+TOOL = TOOLS_DIR / "build-handoff-index.py"
+RUN_RESOLVER = TOOLS_DIR / "resolve-run-organization.py"
+PATH_RESOLVER = TOOLS_DIR / "resolve-path-organization.py"
+FIXTURE = TESTS_DIR / "fixtures" / "portfolio-composer-two-organization"
+TOOL_FILES = (TOOL.name, RUN_RESOLVER.name, PATH_RESOLVER.name, "compose-portfolio.py",
+              "_frontmatter.py")
+STATE = "projects/_config/SESSION_STATE.md"
+HANDOFF_A, HANDOFF_B = "projects/org-a/_config/HANDOFF.md", "projects/org-b/_config/HANDOFF.md"
+BODY_A = "# Session state\n\nLast Updated: 2026-07-01 (Wednesday)\n\n## Project A\n\nproj-a: next step.\n"
+ARMS = []
+
+
+def arm(fn):
+    ARMS.append(fn)
+    return fn
+
+
+def expect(problems: list, cond, msg: str) -> None:
+    if not cond:
+        problems.append(msg)
+
+
+def write(ws: Path, rel: str, text: str) -> Path:
+    path = ws / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def edit_record(ws: Path, oid: str, *, owned=None, state=None, supersedes=None) -> None:
+    path = ws / "projects" / "_config" / f"{oid}.md"
+    text = path.read_text(encoding="utf-8")
+    if state:
+        text = re.sub(r"^lifecycle_state: .*$", f"lifecycle_state: {state}", text, count=1,
+                      flags=re.M)
+    extra = "".join([f"supersedes: {supersedes}\n" if supersedes else "",
+                     "owned_paths:\n" + "".join(f'  - "{o}"\n' for o in owned) if owned else ""])
+    path.write_text(text.replace(f"organization_id: {oid}\n", f"organization_id: {oid}\n" + extra, 1),
+                    encoding="utf-8")
+
+
+def add_org(ws: Path, oid: str, **kw) -> None:
+    src = (FIXTURE / "_config" / "org-b.md").read_text(encoding="utf-8")
+    write(ws, f"projects/_config/{oid}.md", src.replace("org-b", oid))
+    edit_record(ws, oid, **kw)
+
+
+def workspace(tmp: Path, name: str, *, a=("projects/org-a",), b=("projects/org-b",),
+              state=None, orgs=2) -> Path:
+    """A fixture copy; `a`/`b` are the two organizations' owned_paths, `state` the text of
+    SESSION_STATE.md (None leaves it absent), `orgs` how many Organization records stay."""
+    ws = (tmp / name / "ws").resolve()
+    shutil.copytree(FIXTURE, ws / "projects")
+    (ws / "inst").mkdir()
+    for oid, owned in (("org-a", a), ("org-b", b)):
+        edit_record(ws, oid, owned=owned)
+    for oid in ("org-b", "org-a")[:2 - orgs]:
+        (ws / "projects" / "_config" / f"{oid}.md").unlink()
+    if orgs < 2:
+        for port in ("port-a", "port-b"):
+            path = ws / "projects" / "_config" / port / "portfolio-record.md"
+            path.write_text(re.sub(r"^owner_org_id: .*\n", "", path.read_text(encoding="utf-8"),
+                                   flags=re.M), encoding="utf-8")
+    if state is not None:
+        write(ws, STATE, state)
+    return ws
+
+
+def split_workspace(tmp: Path, name: str, **kw) -> Path:
+    """A workspace whose index is written; each organization's handoff holds a sentinel."""
+    ws = workspace(tmp, name, **kw)
+    rc, _out, err = run(ws, "--apply")
+    if rc != 0:
+        raise AssertionError(f"could not write the index: exit {rc} {err.strip()}")
+    write(ws, HANDOFF_A, "SENTINEL-A\n")
+    write(ws, HANDOFF_B, "SENTINEL-B\n")
+    return ws
+
+
+def run(ws: Path, *args, tool: Path = TOOL) -> tuple:
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("PMO_") and k not in ("CLAUDE_WORKSPACE_ROOT", "CLAUDECODE")}
+    env["PMO_LOCALIZED_NEEDLES"] = str(ws / "inst" / "needles.txt")
+    env["PMO_PEOPLE_ROSTER"] = str(ws / "inst" / "roster.yaml")
+    cmd = [sys.executable, str(tool)] + [str(a) for a in args] + ["--root", str(ws / "projects")]
+    if tool.name != RUN_RESOLVER.name:
+        cmd += ["--workspace-root", str(ws)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def planted(tmp: Path, *edits, name: str = TOOL.name) -> Path:
+    """The tool in a copy of the tools folder, with each (old, new) applied to `name` (or
+    `name` replaced whole by a single string). An anchor that is gone fails the arm."""
+    tools = tmp / f"planted-{len(list(tmp.glob('planted-*')))}" / "deploy" / "tools"
+    tools.mkdir(parents=True)
+    for rel in TOOL_FILES:
+        shutil.copy2(TOOLS_DIR / rel, tools / rel)
+    shutil.copy2(TOOLS_DIR.parent / "lib-instance-path.sh", tools.parent / "lib-instance-path.sh")
+    text = (tools / name).read_text(encoding="utf-8")
+    for change in edits:
+        if isinstance(change, str):
+            text = change
+            continue
+        if text.count(change[0]) != 1:
+            raise AssertionError(f"planted edit: {text.count(change[0])} matches for {change[0]!r}")
+        text = text.replace(*change)
+    (tools / name).write_text(text, encoding="utf-8")
+    return tools / TOOL.name
+
+
+def digest(ws: Path) -> str:
+    h = hashlib.sha256()
+    for path in sorted((ws / "projects").rglob("*")):
+        h.update(path.relative_to(ws).as_posix().encode())
+        if path.is_file():
+            h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+def rows(text: str) -> list:
+    """The index's table rows as cell lists, header and rule excluded."""
+    table = [[c.strip() for c in line.strip().strip("|").split("|")]
+             for line in text.splitlines() if line.startswith("|")]
+    return table[2:]
+
+
+def same(p: list, label: str, got, want) -> None:
+    expect(p, got == want, f"{label}: {got!r}, want {want!r}")
+
+
+def breaks(p: list, label: str, got, want) -> None:
+    expect(p, got != want, f"sensitivity: the planted copy still gives {want!r} for {label}")
+
+
+# --------------------------------------------------------------------------- #
+# Homes and the index.
+# --------------------------------------------------------------------------- #
+
+@arm
+def home(tmp: Path) -> list:
+    p = []
+    ws = workspace(tmp, "one-home", b=("work/org-b",))
+    before = digest(ws)
+    want = [["org-a", "active", HANDOFF_A], ["org-b", "active", "no handoff home"]]
+    rc, out, err = run(ws)
+    same(p, "rows", (rc, rows(out)), (0, want))
+    expect(p, not (ws / "projects" / "org-a").exists() and digest(ws) == before,
+           "printing the index changed the workspace")
+    rc, out, _e = run(ws, ws / HANDOFF_A, tool=PATH_RESOLVER)
+    same(p, "the path resolver on the listed handoff", (rc, out.rstrip("\n").split("\t")),
+         (0, ["resolved", "-", "org-a", "active", "owned-paths"]))
+    rc, out, _e = run(ws, ws / HANDOFF_B, tool=PATH_RESOLVER)
+    same(p, "control: an organization with no home owns no such path", (rc, out.split("\t")[0]),
+         (10, "neutral"))
+    bad = planted(tmp, ('path = home / cp.CONFIG_DIRNAME / HANDOFF_NAME',
+                        'path = self.root / cp.CONFIG_DIRNAME / oid / HANDOFF_NAME'))
+    breaks(p, "a handoff outside the home", run(ws, tool=bad)[0], 0)
+    return p
+
+
+@arm
+def index(tmp: Path) -> list:
+    p = []
+    ws = split_workspace(tmp, "index")
+    add_org(ws, "org-c", state="closed", owned=("projects/org-c",))
+    add_org(ws, "org-d", owned=("projects/org-d",), supersedes="org-c")
+    add_org(ws, "org-e", state="archived")
+    want = [["org-a", "active", HANDOFF_A], ["org-b", "active", HANDOFF_B],
+            ["org-d", "active", "projects/org-d/_config/HANDOFF.md"],
+            ["org-e", "archived", "no handoff home"]]
+    rc, out, _e = run(ws)
+    same(p, "one row per chain, sorted", (rc, rows(out)), (0, want))
+    head = [line for line in out.splitlines() if line.startswith("|")][0]
+    same(p, "columns", head, "| Organization | Lifecycle | Handoff file |")
+    expect(p, not re.search(r"\d{4}-\d{2}-\d{2}|\d{2}:\d{2}", out), "the index holds a time")
+    run(ws, "--apply")
+    first = (ws / STATE).read_bytes()
+    for args in (("--org", "org-a"), ("--org", "org-b"), ()):
+        run(ws, "--served", *args)
+        same(p, f"index bytes after --served {args}", (ws / STATE).read_bytes(), first)
+        same(p, f"index text after --served {args}", run(ws)[1].encode(), first)
+    bad = planted(tmp, ('        return 0, path', '        write_atomic(self.state_file, '
+                        'self.index_text() + "served: " + org + "\\n")\n        return 0, path'))
+    run(ws, "--served", "--org", "org-a", tool=bad)
+    breaks(p, "a stored served organization", (ws / STATE).read_bytes(), first)
+    return p
+
+
+@arm
+def r1_parity(tmp: Path) -> list:
+    p = []
+    ws = split_workspace(tmp, "parity", a=("work/org-a", "projects/area/org-a"))
+    listed = rows((ws / STATE).read_text(encoding="utf-8"))
+    same(p, "listed", [r[2] for r in listed], ["projects/area/org-a/_config/HANDOFF.md", HANDOFF_B])
+    for oid, _state, rel in listed:
+        rc, out, _e = run(ws, ws / rel, "--json", tool=PATH_RESOLVER)
+        got = json.loads(out)
+        same(p, f"{oid}: the path resolver", (rc, got["rung"], got["organization_id"]),
+             (0, "owned-paths", oid))
+    # A handoff whose own key names another organization is not that organization's.
+    write(ws, HANDOFF_B, "---\nowner_org_id: org-a\n---\nmoved\n")
+    rc, out, err = run(ws)
+    same(p, "a handoff keyed to another organization", (rc, out), (2, ""))
+    bad = planted(tmp, ('if (res.cls, res.rung, res.organization_id) != '
+                        '("resolved", "owned-paths", oid):', "if False:"))
+    breaks(p, "a handoff keyed to another organization", run(ws, tool=bad)[0], 2)
+    return p
+
+
+@arm
+def refused_home(tmp: Path) -> list:
+    p = []
+    ws = workspace(tmp, "refused", b=("projects/_config",), state=BODY_A)
+    before = digest(ws)
+    for mode in ((), ("--check",), ("--apply",), ("--served", "--org", "org-a"),
+                 ("--split-to", "org-a"), ("--split-to", "org-a", "--apply")):
+        rc, out, err = run(ws, *mode)
+        same(p, f"{mode or 'default'}: exit", rc, 2)
+        expect(p, "program-config" in err, f"{mode or 'default'}: no reason in {err!r}")
+        named = "org-b" in out + err
+        expect(p, named == (mode[:1] not in (("--check",), ("--served",))),
+               f"{mode or 'default'}: organization named: {named}")
+    same(p, "the workspace after six refusals", digest(ws), before)
+    # Once the index exists, another organization's refused home does not stop a session.
+    ws = split_workspace(tmp, "refused-later")
+    text = (ws / "projects/_config/org-b.md").read_text(encoding="utf-8")
+    write(ws, "projects/_config/org-b.md", text.replace('"projects/org-b"', '"projects"'))
+    same(p, "org-a's session", run(ws, "--served", "--org", "org-a")[0], 2)
+    write(ws, "projects/_config/org-b.md", text.replace('"projects/org-b"', '"projects/_config"'))
+    same(p, "org-a's session, org-b's home refused",
+         run(ws, "--served", "--org", "org-a")[:2], (0, HANDOFF_A + "\n"))
+    same(p, "org-b's own session", run(ws, "--served", "--org", "org-b")[:2], (2, ""))
+    return p
+
+
+@arm
+def check(tmp: Path) -> list:
+    p = []
+    ws = split_workspace(tmp, "check")
+
+    def state(tool=TOOL):
+        rc, out, err = run(ws, "--check", tool=tool)
+        expect(p, not re.search(r"org-[ab]\b", out + err), f"--check names an organization: "
+                                                           f"{out + err!r}")
+        return rc
+    same(p, "current", state(), 0)
+    text = (ws / STATE).read_text(encoding="utf-8")
+    write(ws, STATE, text + " ")
+    same(p, "one byte more", state(), 1)
+    bad = planted(tmp, ("current = self.state_file.read_bytes() == text.encode(\"utf-8\")",
+                        "current = True"))
+    breaks(p, "one byte more", state(bad), 1)
+    (ws / STATE).unlink()
+    same(p, "no file yet", state(), 1)
+    write(ws, STATE, text)
+    edit_record(ws, "org-b", state="closed")
+    same(p, "a lifecycle change", state(), 1)
+    return p
+
+
+@arm
+def idempotent(tmp: Path) -> list:
+    p = []
+    ws = workspace(tmp, "idempotent")
+    same(p, "first --apply", run(ws, "--apply")[0], 0)
+    first, tree = (ws / STATE).read_bytes(), digest(ws)
+    same(p, "second --apply", run(ws, "--apply")[0], 0)
+    same(p, "bytes", (ws / STATE).read_bytes(), first)
+    same(p, "tree, so no temporary file is left", digest(ws), tree)
+    edit_record(ws, "org-b", state="closed")
+    run(ws, "--apply")
+    same(p, "control: a changed record changes the index", (ws / STATE).read_bytes() != first, True)
+    same(p, "--check after it", run(ws, "--check")[0], 0)
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# The four states, and --served in each.
+# --------------------------------------------------------------------------- #
+
+@arm
+def inert(tmp: Path) -> list:
+    """Zero organizations (the per-run resolver exits 10) and one (it exits 0): the same."""
+    p = []
+    for n in (0, 1):
+        ws = workspace(tmp, f"orgs-{n}", orgs=n, state=BODY_A)
+        same(p, f"{n}: control, the per-run resolver", run(ws, tool=RUN_RESOLVER)[0], 0 if n else 10)
+        before = digest(ws)
+        same(p, f"{n}: --served", run(ws, "--served")[:2], (0, STATE + "\n"))
+        same(p, f"{n}: --served, an id no record carries",
+             run(ws, "--served", "--org", "org-x")[:2], (13, ""))
+        same(p, f"{n}: default prints no index", run(ws)[:2], (0, ""))
+        same(p, f"{n}: --check", run(ws, "--check")[0], 0)
+        same(p, f"{n}: --apply", run(ws, "--apply")[0], 0)
+        same(p, f"{n}: --split-to", run(ws, "--split-to", "org-a", "--apply")[0], 2)
+        same(p, f"{n}: the workspace is unchanged", digest(ws), before)
+        bad = planted(tmp, ('if answer.get("rung") == "inert":', 'if code == 0 and answer.get("rung") == "inert":'))
+        if n == 0:
+            breaks(p, "0: --served, read by exit code", run(ws, "--served", tool=bad)[:2],
+                   (0, STATE + "\n"))
+    bad = planted(tmp, ('nothing written; {STATE_NAME} is the handoff")\n            return EXIT_OK',
+                        'nothing written; {STATE_NAME} is the handoff")'))
+    run(ws, "--apply", tool=bad)
+    breaks(p, "1: --apply writes no index", digest(ws), before)
+    return p
+
+
+@arm
+def shared(tmp: Path) -> list:
+    """An active organization without a home: SESSION_STATE.md stays the shared handoff, with
+    no stop, and --check and --served name that organization."""
+    p = []
+    ws = workspace(tmp, "shared", b=("work/org-b",), state=BODY_A)
+    before = digest(ws)
+    for args in ((), ("--org", "org-a"), ("--org", "org-b"), ("--project", "proj-b")):
+        rc, out, err = run(ws, "--served", *args)
+        same(p, f"--served {args}", (rc, out), (0, STATE + "\n"))
+        expect(p, "org-b" in err and "org-a" not in err, f"--served {args}: names {err!r}")
+    rc, out, err = run(ws, "--check")
+    same(p, "--check", rc, 0)
+    expect(p, "org-b" in err and "org-a" not in err, f"--check names {err!r}")
+    same(p, "--served, an id no record carries", run(ws, "--served", "--org", "org-x")[:2], (13, ""))
+    same(p, "--served, a project path that does not exist",
+         run(ws, "--served", "--project", "proj-x")[:2], (3, ""))
+    for mode in (("--apply",), ("--split-to", "org-a"), ("--split-to", "org-a", "--apply")):
+        rc, out, err = run(ws, *mode)
+        same(p, f"{mode}: exit", rc, 2)
+        expect(p, "org-b" in err and "owned_paths" in err, f"{mode}: does not name the step: {err!r}")
+    same(p, "the workspace is unchanged", digest(ws), before)
+    bad = planted(tmp, ("if not self.active or self.homeless():", "if not self.active:"))
+    breaks(p, "--served before every home", run(ws, "--served", tool=bad)[0], 0)
+    # The per-run resolver's own stop (no shared record carries a key) is not a handoff stop.
+    for port in ("port-a", "port-b"):
+        path = ws / "projects/_config" / port / "portfolio-record.md"
+        path.write_text(re.sub(r"^owner_org_id: .*\n", "", path.read_text(encoding="utf-8"),
+                               flags=re.M), encoding="utf-8")
+    same(p, "control: the per-run resolver stops", run(ws, tool=RUN_RESOLVER)[0], 2)
+    same(p, "--served through that stop", run(ws, "--served")[:2], (0, STATE + "\n"))
+    # A closed organization needs no home.
+    ws = workspace(tmp, "closed-without-home", b=("work/org-b",), state=BODY_A)
+    edit_record(ws, "org-b", state="closed")
+    same(p, "only a closed organization lacks a home", run(ws, "--served")[0], 5)
+    edit_record(ws, "org-a", state="closed")
+    same(p, "no active organization", run(ws, "--served")[:2], (0, STATE + "\n"))
+    return p
+
+
+@arm
+def unsplit(tmp: Path) -> list:
+    p = []
+    ws = workspace(tmp, "unsplit", state=BODY_A)
+    before = digest(ws)
+    for args in ((), ("--org", "org-a")):
+        rc, out, err = run(ws, "--served", *args)
+        same(p, f"--served {args}", (rc, out), (5, ""))
+        expect(p, "--split-to" in err, f"--served {args} does not name the split: {err!r}")
+    same(p, "--check", run(ws, "--check")[0], 5)
+    rc, _out, err = run(ws, "--apply")
+    same(p, "--apply", rc, 2)
+    expect(p, "--split-to" in err, f"--apply does not name the split: {err!r}")
+    same(p, "the workspace is unchanged", digest(ws), before)
+    bad = planted(tmp, ('return "split" if shape == "absent" else "unsplit"', 'return "split"'))
+    breaks(p, "--served before the split", run(ws, "--served", "--org", "org-a", tool=bad)[0], 5)
+    run(ws, "--apply", tool=bad)
+    breaks(p, "--apply over a handoff", digest(ws), before)
+    return p
+
+
+@arm
+def served(tmp: Path) -> list:
+    p = []
+    ws = split_workspace(tmp, "served")
+    for oid, rel, text in (("org-a", HANDOFF_A, "SENTINEL-A\n"), ("org-b", HANDOFF_B, "SENTINEL-B\n")):
+        rc, out, err = run(ws, "--served", "--org", oid)
+        same(p, oid, (rc, out, err), (0, rel + "\n", ""))
+        same(p, f"{oid}: that file", (ws / out.strip()).read_text(encoding="utf-8"), text)
+    same(p, "by project", run(ws, "--served", "--project", "proj-b")[:2], (0, HANDOFF_B + "\n"))
+    same(p, "control: the per-run resolver with nothing named", run(ws, tool=RUN_RESOLVER)[0], 30)
+    rc, out, err = run(ws, "--served")
+    same(p, "nothing named", (rc, out), (30, ""))
+    expect(p, "org-a" not in err and "org-b" not in err, f"nothing named: names {err!r}")
+    bad = planted(tmp, ('org = answer["organization_id"] if code == 0 else None',
+                        'org = answer["organization_id"] or self.active[0]'))
+    breaks(p, "nothing named", run(ws, "--served", tool=bad)[:2], (30, ""))
+    # A stale index misroutes no session: records are read live.
+    write(ws, STATE, (ws / STATE).read_text(encoding="utf-8").replace(HANDOFF_A, HANDOFF_B))
+    same(p, "a stale index", run(ws, "--served", "--org", "org-a")[:2], (0, HANDOFF_A + "\n"))
+    return p
+
+
+@arm
+def served_no_home(tmp: Path) -> list:
+    p = []
+    ws = split_workspace(tmp, "no-home")
+    add_org(ws, "org-c")
+    rc, out, _e = run(ws, "--served", "--org", "org-c")
+    same(p, "an organization added later, without a home", (rc, out), (4, ""))
+    same(p, "control: org-a", run(ws, "--served", "--org", "org-a")[:2], (0, HANDOFF_A + "\n"))
+    rc, _out, err = run(ws, "--check")
+    same(p, "--check", rc, 1)
+    expect(p, "org-c" in err and "org-a" not in err, f"--check names {err!r}")
+    same(p, "--apply", run(ws, "--apply")[0], 0)
+    same(p, "its row", rows((ws / STATE).read_text(encoding="utf-8"))[2],
+         ["org-c", "active", "no handoff home"])
+    same(p, "--check after it", run(ws, "--check")[0], 0)
+    bad = planted(tmp, ("return EXIT_NO_HOME, None", "return 0, self.state_file"))
+    breaks(p, "org-c", run(ws, "--served", "--org", "org-c", tool=bad)[:2], (4, ""))
+    return p
+
+
+@arm
+def served_passthrough(tmp: Path) -> list:
+    """Every other per-run answer keeps its own exit, with no path on stdout."""
+    p = []
+    ws = split_workspace(tmp, "passthrough")
+    add_org(ws, "org-c", state="closed", owned=("projects/org-c",))
+    write(ws, "projects/proj-c/PROJECT.md", "---\nentity_type: Project\nproject_id: proj-c\n---\n")
+    cells = [(("--org", "org-c"), 31), (("--org", "org-x"), 13), (("--project", "proj-c"), 11),
+             (("--org", "org-a", "--project", "proj-b"), 33), (("--project", "proj-x"), 3), ((), 30)]
+    for args, code in cells:
+        same(p, f"control: the per-run resolver {args}", run(ws, *args, tool=RUN_RESOLVER)[0], code)
+        same(p, f"--served {args}", run(ws, "--served", *args)[:2], (code, ""))
+    bad = planted(tmp, ("return code, None      # the per-run resolver's own answer",
+                        "return 0, None"))
+    for args, code in cells[:4]:
+        breaks(p, f"--served {args}", run(ws, "--served", *args, tool=bad)[0], code)
+    for oid in ("org-a", "org-b"):
+        edit_record(ws, oid, state="closed")
+    same(p, "no active organization", run(ws, "--served")[:2], (32, ""))
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# The split.
+# --------------------------------------------------------------------------- #
+
+def archives(ws: Path) -> list:
+    return sorted((ws / "projects/_config").glob(".SESSION_STATE.md.pre-split-*"))
+
+
+@arm
+def split(tmp: Path) -> list:
+    p = []
+    ws = workspace(tmp, "split", state=BODY_A)
+    (ws / STATE).chmod(0o600)
+    before = digest(ws)
+    rc, out, err = run(ws, "--split-to", "org-a")
+    same(p, "preview: exit", rc, 0)
+    expect(p, re.search(r"projects/proj-a\s+org-a\b", out) and HANDOFF_A in out
+           and "proj-b" not in out, f"preview: {out!r} {err!r}")
+    same(p, "preview writes nothing", digest(ws), before)
+    rc, _out, err = run(ws, "--split-to", "org-a", "--apply")
+    same(p, "apply: exit", (rc, len(archives(ws))), (0, 1))
+    if rc == 0:
+        same(p, "archive", archives(ws)[0].read_text(encoding="utf-8"), BODY_A)
+        same(p, "org-a's handoff", (ws / HANDOFF_A).read_text(encoding="utf-8"), BODY_A)
+        same(p, "permissions kept", [oct(f.stat().st_mode & 0o777) for f in
+                                     (archives(ws)[0], ws / HANDOFF_A, ws / STATE)], ["0o600"] * 3)
+        expect(p, not (ws / HANDOFF_B).exists(), "org-b was given a handoff")
+        same(p, "index", (ws / STATE).read_text(encoding="utf-8"), run(ws)[1])
+        same(p, "--check", run(ws, "--check")[0], 0)
+        same(p, "--served", run(ws, "--served", "--org", "org-a")[:2], (0, HANDOFF_A + "\n"))
+        rc, out, _e = run(ws, archives(ws)[0], tool=PATH_RESOLVER)
+        same(p, "the archive resolves neutral", (rc, out.split("\t")[0]), (10, "neutral"))
+    ws2 = workspace(tmp, "split-planted", state=BODY_A)
+    bad = planted(tmp, ("write_new(archive, body, mode)", "pass"))
+    run(ws2, "--split-to", "org-a", "--apply", tool=bad)
+    breaks(p, "an archive before the write", len(archives(ws2)), 1)
+    return p
+
+
+@arm
+def split_by_project(tmp: Path) -> list:
+    """Refused while the file mentions a project that is not the target's: by folder name,
+    project_id or project_name, an archived project included, and one no organization owns."""
+    p = []
+    cases = {"by folder name": ("proj-b: waiting.\n", "proj-b", "org-b"),
+             "by project_name, in another case": ("PROJECT B is waiting.\n", "proj-b", "org-b"),
+             "by project_id, inside a longer name": ("see proj-b-notes\n", "proj-b", "org-b"),
+             "an archived project": ("old-b is closed.\n", "Archive/old-b", "org-b"),
+             "a project no organization owns": ("proj-c: waiting.\n", "proj-c", "unassigned")}
+    bad = planted(tmp, ("blocked = [m for m in mentioned if m[1] != oid]", "blocked = []"))
+    for label, (line, rel, owner) in cases.items():
+        ws = workspace(tmp, label.replace(" ", "-").replace(",", ""), state=BODY_A + line)
+        write(ws, "projects/Archive/old-b/PROJECT.md",
+              "---\nentity_type: Project\nproject_id: old-b\nportfolio_id: port-b\n---\n")
+        write(ws, "projects/proj-c/PROJECT.md", "---\nentity_type: Project\nproject_id: proj-c\n---\n")
+        before = digest(ws)
+        for mode in ((), ("--apply",)):
+            rc, out, _e = run(ws, "--split-to", "org-a", *mode)
+            same(p, f"{label} {mode}: exit", rc, 2)
+            expect(p, re.search(rf"projects/{re.escape(rel)}\s+{owner}\b", out)
+                   and re.search(r"projects/proj-a\s+org-a\b", out), f"{label} {mode}: {out!r}")
+        same(p, f"{label}: the workspace is unchanged", digest(ws), before)
+        breaks(p, label, run(ws, "--split-to", "org-a", "--apply", tool=bad)[0], 2)
+    ws = workspace(tmp, "no-project", state="# Session state\n\nNo project is named here.\n")
+    same(p, "control: a file that names no project goes to the target",
+         run(ws, "--split-to", "org-b", "--apply")[0], 0)
+    return p
+
+
+@arm
+def split_refusals(tmp: Path) -> list:
+    p = []
+    ws = workspace(tmp, "existing", state=BODY_A)
+    write(ws, HANDOFF_A, "SENTINEL-A\n")
+    before = digest(ws)
+    same(p, "an existing handoff", run(ws, "--split-to", "org-a", "--apply")[0], 2)
+    same(p, "an existing handoff: unchanged", digest(ws), before)
+    same(p, "an id no record carries", run(ws, "--split-to", "org-x", "--apply")[0], 2)
+    bad = planted(tmp, ("if target.exists():", "if False:"),
+                  ('with open(path, "xb") as fh:', 'with open(path, "wb") as fh:'))
+    run(ws, "--split-to", "org-a", "--apply", tool=bad)
+    breaks(p, "an existing handoff", (ws / HANDOFF_A).read_text(encoding="utf-8"), "SENTINEL-A\n")
+    ws = workspace(tmp, "closed", state=BODY_A)
+    add_org(ws, "org-c", state="closed", owned=("projects/org-c",))
+    same(p, "a closed organization", run(ws, "--split-to", "org-c", "--apply")[0], 2)
+    ws = split_workspace(tmp, "already")
+    same(p, "already split", run(ws, "--split-to", "org-a", "--apply")[0], 2)
+    ws = workspace(tmp, "nothing")
+    same(p, "no file to split", run(ws, "--split-to", "org-a", "--apply")[0], 2)
+    for tree in ("closed", "already", "nothing"):
+        same(p, f"{tree}: no archive", archives(tmp / tree / "ws"), [])
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# Seams.
+# --------------------------------------------------------------------------- #
+
+@arm
+def org_set_parity(tmp: Path) -> list:
+    p = []
+    ws = split_workspace(tmp, "org-set")
+    add_org(ws, "org-c", state="closed")
+    add_org(ws, "org-d", supersedes="org-c")
+    got = json.loads(run(ws, "--json", tool=RUN_RESOLVER)[1])
+    listed = rows(run(ws)[1])
+    same(p, "organizations", len(listed), got["organization_count"])
+    same(p, "active", [r[0] for r in listed if r[1] == "active"], got["active_organizations"])
+    gone = planted(tmp, ("def organization_heads(", "def organization_heads_renamed("),
+                   name="compose-portfolio.py")
+    rc, out, err = run(ws, tool=gone)
+    same(p, "a composer without its chain-head binding", (rc, out), (2, ""))
+    expect(p, "organization_heads" in err, f"the missing binding is not named: {err!r}")
+    return p
+
+
+@arm
+def child_exit(tmp: Path) -> list:
+    """An exit the per-run resolver does not define, 1 included, or an unreadable answer, is a
+    fault (2), never "stale" (1) and never a served file."""
+    p = []
+    ws = split_workspace(tmp, "child")
+    for label, body in (("exit 1", "raise SystemExit(1)\n"), ("exit 7", "raise SystemExit(7)\n"),
+                        ("exit 0 with no answer", "print('not json')\n")):
+        tool = planted(tmp, body, name=RUN_RESOLVER.name)
+        same(p, label, run(ws, "--served", tool=tool)[:2], (2, ""))
+    (ws / STATE).unlink()
+    (ws / STATE).mkdir()
+    same(p, "a fault of this tool's own", run(ws, "--check")[0], 2)
+    bad = planted(tmp, ('return EXIT_REFUSED\n\n\nif __name__', 'raise\n\n\nif __name__'))
+    breaks(p, "a fault of this tool's own", run(ws, "--check", tool=bad)[0], 2)
+    return p
+
+
+@arm
+def usage(tmp: Path) -> list:
+    p = []
+    ws = workspace(tmp, "usage")
+    same(p, "two modes", run(ws, "--check", "--apply")[0], 2)
+    same(p, "--org without --served", run(ws, "--org", "org-a")[0], 2)
+    same(p, "an empty --org", run(ws, "--served", "--org", "")[0], 2)
+    same(p, "no such folder", run(ws / "absent", "--check")[0], 3)
+    env = dict(os.environ)
+    proc = subprocess.run([sys.executable, str(TOOL), "--served", "--root", str(ws / "projects"),
+                           "--workspace-root", str(ws / "inst")], capture_output=True, text=True,
+                          env=env, timeout=60)
+    same(p, "--root outside the workspace", (proc.returncode, proc.stdout), (2, ""))
+    proc = subprocess.run([sys.executable, str(TOOL), "--check"], capture_output=True, text=True,
+                          env=env, timeout=60)
+    same(p, "no --root", proc.returncode, 2)
+    proc = subprocess.run([sys.executable, str(TOOL), "--self-test"], capture_output=True, text=True,
+                          env=env, timeout=120)
+    same(p, "--self-test", proc.returncode, 0)
+    return p
+
+
+def main() -> int:
+    failed = 0
+    for fn in ARMS:
+        with tempfile.TemporaryDirectory(prefix="test-build-handoff-index-") as tmp:
+            try:
+                problems = fn(Path(tmp).resolve())
+            except Exception as exc:   # a crash in an arm is that arm's failure
+                problems = [f"raised {type(exc).__name__}: {exc}"]
+        failed += bool(problems)
+        print(f"FAIL {fn.__name__}: " + " | ".join(problems) if problems else f"PASS {fn.__name__}")
+    print(f"test_build_handoff_index: {len(ARMS) - failed}/{len(ARMS)} arms pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
