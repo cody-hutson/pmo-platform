@@ -19,7 +19,8 @@ behaviour: an arm whose planted copy still passes FAILs. What the arms hold:
     and after the split (served, served_no_home, served_passthrough);
   * the split: previewed, archived, never over an existing handoff, and refused while the
     file mentions a project of another organization, however it writes the name (split,
-    split_by_project, split_by_written_form, split_refusals);
+    split_by_project, split_by_written_form, split_refusals), and undone when the index
+    cannot be written (split_write_fails);
   * the seams: the same organizations as the per-run resolver, a missing composer binding as
     exit 2 (org_set_parity), and a child exit outside the per-run resolver's set as exit 2,
     never as "stale" (child_exit);
@@ -59,6 +60,7 @@ TOOL_FILES = (TOOL.name, RUN_RESOLVER.name, PATH_RESOLVER.name, "compose-portfol
 STATE = "projects/_config/SESSION_STATE.md"
 HANDOFF_A, HANDOFF_B = "projects/org-a/_config/HANDOFF.md", "projects/org-b/_config/HANDOFF.md"
 BODY_A = "# Session state\n\nLast Updated: 2026-07-01 (Wednesday)\n\n## Project A\n\nproj-a: next step.\n"
+NO_PROJECT = "# Session state\n\nNo project is named here.\n"
 ARMS = []
 
 
@@ -555,7 +557,7 @@ def split_by_project(tmp: Path) -> list:
                    and re.search(r"projects/proj-a\s+org-a\b", out), f"{label} {mode}: {out!r}")
         same(p, f"{label}: the workspace is unchanged", digest(ws), before)
         breaks(p, label, run(ws, "--split-to", "org-a", "--apply", tool=bad)[0], 2)
-    ws = workspace(tmp, "no-project", state="# Session state\n\nNo project is named here.\n")
+    ws = workspace(tmp, "no-project", state=NO_PROJECT)
     same(p, "control: a file that names no project goes to the target",
          run(ws, "--split-to", "org-b", "--apply")[0], 0)
     return p
@@ -622,15 +624,41 @@ def split_refusals(tmp: Path) -> list:
                   ('with open(path, "xb") as fh:', 'with open(path, "wb") as fh:'))
     run(ws, "--split-to", "org-a", "--apply", tool=bad)
     breaks(p, "an existing handoff", (ws / HANDOFF_A).read_text(encoding="utf-8"), "SENTINEL-A\n")
-    ws = workspace(tmp, "closed", state=BODY_A)
+    # The text names no project, so nothing but the organization's own state can refuse it.
+    ws = workspace(tmp, "closed", state=NO_PROJECT)
     add_org(ws, "org-c", state="closed", owned=("projects/org-c",))
-    same(p, "a closed organization", run(ws, "--split-to", "org-c", "--apply")[0], 2)
+    before = digest(ws)
+    rc, _out, err = run(ws, "--split-to", "org-c", "--apply")
+    same(p, "a closed organization", (rc, "names no active organization" in err), (2, True))
+    same(p, "a closed organization: unchanged", digest(ws), before)
+    bad = planted(tmp, ("if oid not in self.active:", "if oid is None:"))
+    breaks(p, "a closed organization", run(ws, "--split-to", "org-c", tool=bad)[0], 2)
     ws = split_workspace(tmp, "already")
     same(p, "already split", run(ws, "--split-to", "org-a", "--apply")[0], 2)
     ws = workspace(tmp, "nothing")
     same(p, "no file to split", run(ws, "--split-to", "org-a", "--apply")[0], 2)
     for tree in ("closed", "already", "nothing"):
         same(p, f"{tree}: no archive", archives(tmp / tree / "ws"), [])
+    return p
+
+
+@arm
+def split_write_fails(tmp: Path) -> list:
+    """When the index cannot be written, the new handoff is taken away again: SESSION_STATE.md
+    is still the handoff, the archive stays, and the same split runs once the fault is gone."""
+    p = []
+    fault = ("    fd, tmp = tempfile.mkstemp(", "    raise OSError('planted')\n    fd, tmp = tempfile.mkstemp(")
+    ws = workspace(tmp, "write-fails", state=BODY_A)
+    rc, _out, _err = run(ws, "--split-to", "org-a", "--apply", tool=planted(tmp, fault))
+    same(p, "the failed split", (rc, (ws / HANDOFF_A).exists(), (ws / STATE).read_text(encoding="utf-8")),
+         (2, False, BODY_A))
+    same(p, "its archive", [a.read_text(encoding="utf-8") for a in archives(ws)], [BODY_A])
+    same(p, "--served after it", run(ws, "--served", "--org", "org-a")[:2], (5, ""))
+    same(p, "the same split again", run(ws, "--split-to", "org-a", "--apply")[0], 0)
+    ws = workspace(tmp, "write-fails-planted", state=BODY_A)
+    run(ws, "--split-to", "org-a", "--apply",
+        tool=planted(tmp, fault, ("            target.unlink()\n", "            pass\n")))
+    breaks(p, "a half-made split", (ws / HANDOFF_A).exists(), False)
     return p
 
 

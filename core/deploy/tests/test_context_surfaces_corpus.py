@@ -18,7 +18,10 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
     word, and every organization segment of it is for operations-rooted sessions only;
   * served_handoff_answers: both say what a session does with each answer, and only an unsplit
     workspace stops it;
-  * organization_home_rule: the memory contract states the home once, for the same sessions;
+  * handoff_index_never_hand_edited: the index has one writer, the tool, and the charter names
+    the command to run in place of an edit;
+  * organization_home_rule: the memory contract states the home once, for the same sessions, and
+    each text that says where a home is points there or keeps the clause on an older record;
   * operations_session_steps: the operations protocol's drift checks and session-end step use
     the served handoff;
   * platform_sessions_open_no_handoff: the platform session's own read lists name the index and
@@ -78,6 +81,7 @@ RUN_RESOLVER = "core/deploy/tools/resolve-run-organization.py"
 SERVED = "core/deploy/tools/build-handoff-index.py --served"
 OPS_ONLY = "operations-rooted sessions only"
 BOUNDARY_RECORD = "core/ADRs/ADR-245-organization-boundary.md"
+ONE_RECORD = "`projects/_config/` holds at most one Organization record"
 # § 5 of the inventory is frozen: a change to it goes through the change route the section
 # names, and moves this pin in the same commit.
 SECTION_5_SHA256 = "644d2cf122d2cee3e280aaa9d72c2e3bdc997e946b87a079a0eb4d4877ea5b75"
@@ -289,8 +293,10 @@ def session_start_sentence(tree: Tree) -> list:
 @arm
 def served_handoff_answers(tree: Tree) -> list:
     """What a session does with each `--served` exit, in the charter and in the inventory's
-    table. Only an unsplit workspace stops a session; nothing named is a question to ask."""
-    lead = "**Served handoff:**"
+    table. Only an unsplit workspace stops a session; nothing named is a question to ask. Where
+    the tool cannot run, the Organization records are counted before the file is taken for one."""
+    lead, no_tool = "**Served handoff:**", "Where the tool cannot run"
+    counted = (f"`SESSION_STATE.md` is the handoff if {ONE_RECORD}", "f it holds more")
 
     def check(pair: tuple) -> list:
         line, rows = line_of(pair[0], lead), section(pair[1], 11).splitlines()
@@ -304,6 +310,9 @@ def served_handoff_answers(tree: Tree) -> list:
             row = next((r for r in rows if r.startswith(f"| {code} |")), "")
             if action not in row:
                 out.append(f"the inventory's exit {code} row does not say {action!r}")
+        for where, text in (("the charter", line[line.find(no_tool):] if no_tool in line else ""),
+                            ("the inventory", line_of("\n".join(rows), no_tool))):
+            out += [f"{where}, with no tool, does not say {w!r}" for w in counted if w not in text]
         return out
 
     charter, inventory = live = (tree.text(CHARTER), tree.text(INVENTORY))
@@ -316,31 +325,79 @@ def served_handoff_answers(tree: Tree) -> list:
         "a missing home stops": (charter, inventory.replace(
             "| 4 | state `split`, and the served organization has no home | reads no organization's "
             "file", "| 4 | state `split`, and the served organization has no home | stops", 1)),
+        "no count in the charter": (charter.replace(f" if {ONE_RECORD}", "", 1), inventory),
+        "no count in the inventory": (charter, inventory.replace(f" if {ONE_RECORD}", "", 1)),
+    })
+    return problems
+
+
+@arm
+def handoff_index_never_hand_edited(tree: Tree) -> list:
+    """The index has one writer, the tool: the inventory's artifact row and the charter's
+    session-end line both say so, and the charter names the command to run instead."""
+    row, end = "| handoff index |", "**Session end:**"
+    wanted = ((INVENTORY, row, ("`build-handoff-index.py --apply`, and nothing else",
+                                "never edited by hand")),
+              (CHARTER, end, ("Where `SESSION_STATE.md` is the handoff index, never edit it by hand",
+                              "`--apply` when it exits 1")))
+
+    def check(texts: dict) -> list:
+        return [f"{rel} {lead!r} does not say {w!r}" for rel, lead, said in wanted
+                for w in said if w not in line_of(texts[rel], lead)]
+
+    live = {rel: tree.text(rel) for rel in (INVENTORY, CHARTER)}
+    problems = check(live)
+    planted(problems, check, live, {
+        "the inventory allows a hand edit": {**live, INVENTORY: live[INVENTORY].replace(
+            line_of(live[INVENTORY], row), line_of(live[INVENTORY], row).replace(
+                ", never edited by hand", ""), 1)},
+        "the inventory names another writer": {**live, INVENTORY: live[INVENTORY].replace(
+            "`build-handoff-index.py --apply`, and nothing else", "any session", 1)},
+        "the charter allows a hand edit": {**live, CHARTER: live[CHARTER].replace(
+            "never edit it by hand: run", "you may run", 1)},
     })
     return problems
 
 
 @arm
 def organization_home_rule(tree: Tree) -> list:
-    lead = "**The organization home.**"
+    lead, older = "**The organization home.**", "else in the newest predecessor record that has one"
+    register, guide = "core/standards/instance-data-placement-standard.md", "docs/organizations.md"
+    pointer = "`{}core/disciplines/memory-architecture.md` § 2 defines"
+    # Whatever else says where a home is: it leaves the rule to § 2, or carries the older record.
+    wanted = {
+        (MEMORY, lead): ("`owned_paths`", "under `projects/`", "`_config/HANDOFF.md`",
+                         "`_config/CORRECTIONS.md`", "`organization-facts/", "`organization_home()`",
+                         "zero or one organization", OPS_ONLY, older),
+        (CHARTER, "| Organization-scoped |"): (pointer.format("pmo-platform/"),),
+        (register, "| S-50 |"): (pointer.format(""),),
+        (guide, "**Each organization keeps its own session handoff.**"): (
+            "when that record lists none, the newest record it superseded that does",),
+        (guide, "6. Give each organization you already had a home"): (
+            "It names each active organization that has no home", "Add a folder for those and for no other"),
+    }
 
-    def check(text: str) -> list:
-        rule = line_of(text, lead)
-        if not rule:
-            return [f"{MEMORY} has no {lead} paragraph"]
-        wanted = ("`owned_paths`", "under `projects/`", "`_config/HANDOFF.md`",
-                  "`_config/CORRECTIONS.md`", "`organization-facts/", "`organization_home()`",
-                  "zero or one organization", OPS_ONLY)
-        return [f"the home paragraph does not say {w}" for w in wanted if w not in rule]
+    def check(texts: dict) -> list:
+        return [f"{rel} {at!r} does not say {w!r}" for (rel, at), said in wanted.items()
+                for w in said if w not in block_of(texts[rel], at)]
 
-    live = tree.text(MEMORY)
-    rule = line_of(live, lead)
+    live = {rel: tree.text(rel) for rel, _at in wanted}
     problems = check(live)
+
+    def swap(rel: str, old: str, new: str) -> dict:
+        return {**live, rel: live[rel].replace(old, new, 1)}
+
+    rule = line_of(live[MEMORY], lead)
     planted(problems, check, live, {
-        "read in every session": live.replace(rule, rule.replace(OPS_ONLY, "every session"), 1),
-        "no paragraph": live.replace(rule, "", 1),
-        "no word on zero or one": live.replace(
-            rule, rule.replace("zero or one organization", "any number"), 1),
+        "read in every session": swap(MEMORY, rule, rule.replace(OPS_ONLY, "every session")),
+        "no paragraph": swap(MEMORY, rule, ""),
+        "no word on zero or one": swap(
+            MEMORY, rule, rule.replace("zero or one organization", "any number")),
+        "a superseded record's folder is dropped": swap(MEMORY, f", {older}", ""),
+        "the charter restates half of it": swap(CHARTER, " § 2 defines", " § 2 mentions"),
+        "the register restates half of it": swap(register, " § 2 defines", " § 2 mentions"),
+        "the guide restates half of it": swap(guide, ", the newest record it superseded that does", ""),
+        "every organization gets a folder": swap(guide, "those and for no other", "each one"),
     })
     return problems
 
