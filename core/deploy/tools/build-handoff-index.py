@@ -270,13 +270,25 @@ class Workspace:
         """The active organizations with no home."""
         return [o for o in self.active if self.handoff(o) is None]
 
+    def shape(self) -> str:
+        """What SESSION_STATE.md is: `absent`, the `index` or a `handoff`."""
+        if not self.state_file.exists():
+            return "absent"
+        text = self.state_file.read_text(encoding="utf-8", errors="replace")
+        return "index" if text.startswith(HEADER_MARK) else "handoff"
+
     def state(self) -> str:
+        """The one place that decides the state, for every mode. Refuses when the file is the
+        index and fewer than two organizations are counted: then no file is the handoff."""
         if len(self.current) <= 1:
+            try:
+                left = self.shape() == "index"
+            except OSError:         # a file that cannot be read is not known to be the index
+                left = False
+            if left:
+                raise Refusal(INDEX_LEFT)
             return "inert"
-        shape = "absent"
-        if self.state_file.exists():
-            text = self.state_file.read_text(encoding="utf-8", errors="replace")
-            shape = "index" if text.startswith(HEADER_MARK) else "handoff"
+        shape = self.shape()
         if shape == "index":
             return "split"
         if not self.active or self.homeless():
@@ -423,10 +435,10 @@ class Workspace:
     def served(self, organization, project) -> tuple:
         """(exit code, the handoff file or None)."""
         code, answer = self.ask_run_resolver(organization, project)
+        state = self.state()
         if answer.get("rung") == "inert":
             return 0, self.state_file
         unread = answer.get("rung") == "named" and answer.get("class") == "unreadable"
-        state = self.state()
         if code != EXIT_PATH and not unread:
             if state == "shared":
                 # The shared handoff does not depend on which organization is served.
@@ -475,6 +487,14 @@ class Workspace:
 SPLIT_PENDING = (f"{STATE_NAME} is still a handoff and every active organization has a home: "
                  "the split has not been run. The operator runs --split-to <organization_id> "
                  "(preview), then the same with --apply")
+INDEX_LEFT = (f"{STATE_NAME} is still the index of several organizations' handoffs, but fewer "
+              "than two organizations are counted, so it is no handoff and none can be named. "
+              "Nothing was written. Either an Organization record under _config/ is missing or "
+              "cannot be read: put it right, then run this again. Or the workspace went back to "
+              "one organization, by a rollback or because one record supersedes the other: copy "
+              f"that organization's handoff over {STATE_NAME}, whose table says where the handoff "
+              'is. The steps are in docs/organizations.md, "Going back to one organization after '
+              'the split"')
 
 
 def note(message: str) -> None:
