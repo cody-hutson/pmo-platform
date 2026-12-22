@@ -79,7 +79,9 @@ computed over root-relative POSIX paths, sorted, with the root itself excluded.
      created), writes a same-directory temp named with TEMP_PREFIX, copies the
      mode, asserts the copy's sha equals the planned before-sha, reads the live
      file's sha again, and os.replace()s it (journaled `changed`). A live file
-     that changed since its copy stops the run and is left as found.
+     that changed before that last read stops the run and is left as found. An edit
+     in the instant between that read and the replace can be lost, and verify does
+     not see it: no other writer takes the lock.
 A memory-note plan has no creates and no changes. Step 2 re-hashes MEMORY.md and every
 listed note too, and checks that no destination exists; the intent adds the two other
 roots, each move, MEMORY.md's before- and after-sha and the memory store's own
@@ -1493,7 +1495,7 @@ class _TrackerConfig:
                                  f"that line, so this tool cannot tell where the block's keys end, and "
                                  f"it adds nothing. Put the array on one line and preview again, or move "
                                  f"the block's other keys above it and add the organization line there by "
-                                 f"hand: refused"]
+                                 f"hand if it has none: refused"]
         fields = self.rows[hits[0]].split("\t")
         if len(fields) != 5:
             return None, False, [f"{where}: a value in its block holds a tab, so the tracker reader's "
@@ -2300,7 +2302,24 @@ def _set_aside_path(root: Path, rel: str, run_id: str) -> Path:
 # --------------------------------------------------------------------------- #
 
 class _RunAbort(Exception):
-    """A write found the tree other than the plan expected; the run stops."""
+    """A write found the tree other than the plan expected; the run stops. `unnamed` is a
+    later edit's text without the file's name: a redacted run prints that, since it says what
+    to do before the rollback, and withholds any other text."""
+
+    def __init__(self, text: str, unnamed: str = ""):
+        super().__init__(text)
+        self.unnamed = unnamed
+
+
+def _edited(name: str, how: str) -> _RunAbort:
+    """The stop for a later edit of `name`: `how` it was found, and the way back."""
+    how = f"changed under the run, {how} first, or the rollback refuses"
+    return _RunAbort(f"{name} {how}", f"a file {how}")
+
+
+# No file holds the bytes from before the edit, so only the edit's own writer can undo it.
+_BEFORE_ITS_COPY = ("before the run had copied it, so no copy holds the earlier bytes: take the "
+                    "later edit out by hand")
 
 
 class _TreeMoved(Exception):
@@ -2380,16 +2399,14 @@ def _replace_with_copy(root: Path, rel: str, run_id: str, before_sha: str, after
             os.fsync(fh.fileno())
         shutil.copymode(path, tmp)
         if _sha_file(copy) != before_sha:
-            raise _RunAbort(f"{rel} changed under the run: its copy does not match the planned "
-                            f"before-sha")
+            raise _edited(rel, _BEFORE_ITS_COPY)
         if _FAULT["before_replace"]:
             raise _SimulatedCrash("before replace")
         # Another writer takes no lock, so an edit can land after the copy. This read narrows
         # that window and does not close it: an edit between this line and the replace is lost.
         if _sha_file(path) != before_sha:
-            raise _RunAbort(f"{rel} changed under the run, after its copy was made. The later edit is "
-                            f"left as found: save it elsewhere and put its copy back as {rel} first, "
-                            f"or the rollback refuses")
+            raise _edited(rel, "after its copy was made. The later edit is left as found: save it "
+                               "elsewhere and put its copy back in its place")
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -2482,7 +2499,7 @@ def _move_notes(root: Path, run_id: str, producer: str, intent: dict, step) -> N
         source, dest = store / r["note"], root / r["dest_rel"]
         data = source.read_bytes()
         if _sha(data) != r["before_sha"]:       # before the write: a rollback sets aside only these bytes
-            raise _RunAbort(f"{MEMORY_PREFIX}{r['note']} changed under the run")
+            raise _edited(MEMORY_PREFIX + r["note"], _BEFORE_ITS_COPY)
         _make_parents(root, r["dest_rel"], run_id, producer)
         _write_new(dest, data, like=source)
         _append(root, "relocated-in", run_id, producer, path=r["dest_rel"], sha=_sha_file(dest))
@@ -2499,7 +2516,9 @@ def _move_notes(root: Path, run_id: str, producer: str, intent: dict, step) -> N
         if os.path.lexists(copy):
             raise _RunAbort(f"{copy.name} already exists")
         if _sha_file(store / r["note"]) != r["before_sha"]:
-            raise _RunAbort(f"{MEMORY_PREFIX}{r['note']} changed under the run")
+            raise _edited(MEMORY_PREFIX + r["note"], "after it was written to the organization's home. "
+                          "The file there holds the earlier bytes: save the later edit elsewhere and "
+                          "put them back")
         os.rename(store / r["note"], copy)
         _append(root, "relocated-out", run_id, producer, path=MEMORY_PREFIX + r["note"],
                 to=MEMORY_PREFIX + copy.name)
@@ -3292,7 +3311,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     except _TreeMoved as exc:
         return tree_moved([str(exc)])
     except _RunAbort as exc:
-        why = "a write found the tree other than the plan expected (its text is withheld)"
+        why = exc.unnamed or "a write found the tree other than the plan expected (its text is withheld)"
         return done(EXIT_FINDINGS, f"run {run_id} stopped: {why if say.redact else exc}; roll "
                                    f"it back with --rollback {run_id}")
     except _SimulatedCrash:

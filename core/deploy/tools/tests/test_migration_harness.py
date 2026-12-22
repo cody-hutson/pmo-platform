@@ -39,6 +39,9 @@ that shows the arm can pass:
   * an edit that lands under the lock, before the intent is written, is compared with the plan
     and never taken as the state it was made on: exit 3 with nothing written, for all three
     (edit_before_the_intent_is_refused);
+  * a run stopped by a later edit says the way back, in a redacted run too and without the
+    file's name; the rollback refuses until it is followed, and then puts every file back
+    (a_stopped_run_says_the_way_back);
   * the memory store is a root class of its own: each of its limb's tests refuses with
     its own text, and neither root class admits the other's root (mn_root_class);
   * a preview lists every note, moves none that is not named, and writes nothing
@@ -1156,6 +1159,65 @@ def edit_before_the_intent_is_refused(tmp: Path, a: Arm):
                         "the operator config, after the re-hash")}})
 
 
+@arm
+def a_stopped_run_says_the_way_back(tmp: Path, a: Arm):
+    """Each stop for an edit under the run says what to do before the rollback. The case does
+    what the message says and no more."""
+    by_hand, copy_back = "take the later edit out by hand first", "put its copy back in its place first"
+    from_home = "The file there holds the earlier bytes: save the later edit elsewhere and put them back first"
+    # when the edit lands: (the call it follows or precedes, what the message says to do)
+    before_copy, before_move = ("_load_run", by_hand), ("_load_run", by_hand)
+    after_copy, after_dest = ("shutil.copymode", copy_back), ("_write_new", from_home)
+
+    def stopped(name, when, *, note=False, redact=False):
+        def case(tool):
+            ws, live = for_plan(tmp, name)
+            live = ws.store / NOTE_ORG if note else live
+            hook, says = when
+            was, before = tree_hash(ws.home), live.read_bytes()
+            res = ws.ask(tool, f"LIVE, done, real = Path({str(live)!r}), [], H.{hook}\n"
+                         "def edited(*args, **kw):\n    got = real(*args, **kw)\n"
+                         f"    if not done and ({hook!r} != 'shutil.copymode' or Path(args[0]) == LIVE):\n"
+                         "        done.append(LIVE.write_bytes(LIVE.read_bytes() + b'\\n# later\\n'))\n    return got\n"
+                         f"H.{hook} = edited\nplan = H.admit({PLANS[name]})\n"
+                         f"res = H.apply(plan, plan_digest=H.digest(plan), redact={redact})\n"
+                         "out = {'exit': res['exit'], 'said': ' '.join(res['findings']), 'run': res['run_id']}\n")
+            bad = [] if res["exit"] == 1 and "changed under the run" in res["said"] and says in res["said"] \
+                else [f"it does not say {says!r}: {res}"]
+            if redact and [x for x in (name, NOTE_ORG, "org-a", "memory:", "config:", str(ws.home)) if x in res["said"]]:
+                bad.append(f"the redacted message carries a name: {res}")
+            if live.read_bytes() != before + b"\n# later\n":
+                bad.append("the later edit is not on disk")
+            rc, out = ws.run(tool, "--rollback", res["run"])
+            rc, out = ws.run(tool, "--rollback", res["run"], "--apply", "--plan", digest_of(out))
+            if rc != 1 or "a foreign edit" not in out:
+                bad.append(f"the rollback does not refuse before the way back is taken: exit {rc}, {out}")
+            holders = [f for f in ws.home.rglob("*") if f.is_file() and f.read_bytes() == before]
+            want = {by_hand: [], copy_back: [live.with_name(f".{live.name}.pre-migration-{res['run']}")],
+                    from_home: [ws.home / "ws/projects" / DEST]}[says]
+            if holders != want:
+                bad.append(f"the earlier bytes are in {holders}, not {want}")
+            live.write_bytes(holders[0].read_bytes() if holders else live.read_bytes().replace(b"\n# later\n", b""))
+            rc, out = ws.run(tool, "--rollback", res["run"])
+            rc, out = ws.run(tool, "--rollback", res["run"], "--apply", "--plan", digest_of(out))
+            now = tree_hash(ws.home)
+            if rc != 0 or {k: now.get(k) for k in was} != was:
+                bad.append(f"the way back does not lead back: exit {rc}, {out}")
+            return bad
+        return case
+
+    probed(a, tmp, {
+        **{f"{name}, before its copy": stopped(name, before_copy) for name in PLANS},
+        **{f"{name}, after its copy": stopped(name, after_copy) for name in PLANS},
+        "a note, before it moves": stopped("MEMORY.md", before_move, note=True),
+        "a note, once it is in the home": stopped("MEMORY.md", after_dest, note=True),
+        "redacted: MEMORY.md, after its copy": stopped("MEMORY.md", after_copy, redact=True),
+        "redacted: a record, before its copy": stopped("person-a.md", before_copy, redact=True),
+        "redacted: a note, once it is in the home": stopped("MEMORY.md", after_dest, note=True, redact=True)}, {
+        "a redacted run withholds it": ("redacted: MEMORY.md, after its copy", "why = exc.unnamed or ", "why = "),
+        "a redacted run prints the name": ("redacted: MEMORY.md, after its copy", "why = exc.unnamed or ", "why = str(exc) or ")})
+
+
 BOUND = ("        population, stored = _snapshot(root), _store_population(plan)\n"
          "        moved = [rel for rel, sha in plan.consulted if _sha_file(root / rel) != sha]\n")
 
@@ -1997,13 +2059,14 @@ def cr_multi_line_array_refused(tmp: Path, a: Arm):
     key: exit 1 with the file as it was. The message's two ways out both work."""
     x = '[trackers.x]\nplatform = "github"\n'
     says = "opens an array and does not end it on that line"
+    way = "move the block's other keys above it and add the organization line there by hand if it has none"
 
     def stops(text):
         def case(tool):
             ws = OneConfig(tmp, text)
             tree = tree_hash(ws.home)
             rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x")
-            bad = [] if rc == 1 and says in out else [f"exit {rc}, {out}"]
+            bad = [] if rc == 1 and says in out and way in out else [f"exit {rc}, {out}"]
             rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x", "--apply", "--plan", digest_of(out))
             return bad + ([] if rc == 1 and tree_hash(ws.home) == tree else [f"apply: exit {rc}, {out}"]) + leaks(out, ws.home)
         return case
