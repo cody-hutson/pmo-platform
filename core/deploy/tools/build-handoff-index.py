@@ -172,6 +172,12 @@ def decoded(text: str) -> str:
     return urllib.parse.unquote(html.unescape(text))
 
 
+def spaced(text: str) -> str:
+    """Superscripts, fractions and circled numbers, each as a space: Python counts Unicode's
+    "other number" class as part of a word, and a footnote mark on a name is not part of it."""
+    return "".join(" " if unicodedata.category(c) == "No" else c for c in text)
+
+
 def composed(text: str) -> str:
     """Accents composed: a Mac stores a folder name with them decomposed."""
     return unicodedata.normalize("NFC", text)
@@ -352,7 +358,7 @@ class Workspace:
         text's readings. `owner` is the organization the path resolver gives, or its class when
         it gives none."""
         cp, out = load(COMPOSER_FILE), []
-        texts = readings(text, untagged, decoded, untagged, composed, str.lower, str.casefold)
+        texts = readings(text, untagged, decoded, untagged, spaced, composed, str.lower, str.casefold)
         for record in sorted(self.root.rglob("PROJECT.md")):
             if record.parent == self.root or not cp.is_corpus_path(record, self.root):
                 continue

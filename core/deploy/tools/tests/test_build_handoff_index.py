@@ -23,7 +23,8 @@ behaviour: an arm whose planted copy still passes FAILs. What the arms hold:
     cannot be written (split_write_fails);
   * no name a plain search finds is missed: two thousand drawn names, with percent signs and
     character codes in them, are each found where the text has them as recorded
-    (every_recorded_name_is_found);
+    (every_recorded_name_is_found), and a superscript, fraction or circled number that touches
+    a name does not hide it (a_raised_number_beside_a_name);
   * the seams: the same organizations as the per-run resolver, a missing composer binding as
     exit 2 (org_set_parity), and a child exit outside the per-run resolver's set as exit 2,
     never as "stale" (child_exit);
@@ -637,7 +638,11 @@ def split_by_written_form(tmp: Path) -> list:
              "a comment between the words": ("Kappa Works", "Kappa <!-- was\nLambda --> Works is waiting"),
              "a tag and a character code": ("Sigma Works", "Sigma&nbsp;<b>Works</b> is waiting"),
              "a tag written as character codes": ("Omega Works", "Omega&lt;br&gt;Works is waiting"),
-             "decomposed where the record is composed": ("Cr\u00e8me Depot", "Cre\u0300me Depot is waiting")}
+             "decomposed where the record is composed": ("Cr\u00e8me Depot", "Cre\u0300me Depot is waiting"),
+             "a letter that case-folds to two": ("Strasse Depot", "Stra\u00dfe Depot is waiting"),
+             "a comment that holds a >": ("Rho Works", "Rho<!-- x > y -->Works is waiting"),
+             "a comment that holds a > and runs over lines": ("Tau Works", "Tau<!-- x >\ny -->Works is waiting"),
+             "a superscript after it": ("Phi Lab", "Phi Lab\u00b9 is waiting")}
     symbols = {"one word and a symbol": ("C#", "The C# port is waiting"),
                "one letter and a symbol": ("Q+", "Q+: waiting")}
     bare = {"one word and a symbol": "Vitamin C is waiting", "one letter and a symbol": "The Q in the title"}
@@ -663,6 +668,9 @@ def split_by_written_form(tmp: Path) -> list:
         if cases is names:
             for step, label in ((UNTAGGED, "a line-break tag"), (UNTAGGED, "a comment between the words"),
                                 (DECODED, "a tag and a character code"),
+                                (CASE_FOLDED, "a letter that case-folds to two"),
+                                (COMMENT, "a comment that holds a >"),
+                                (OVER_LINES, "a comment that holds a > and runs over lines"),
                                 (COMPOSED, "decomposed where the record is composed")):
                 breaks(p, f"{label}, without {step[0]!r}", ask(names[label][1], tool=planted(tmp, step))[0], 2)
     return p
@@ -672,6 +680,9 @@ def split_by_written_form(tmp: Path) -> list:
 UNTAGGED = ("    return TAG.sub(\" \", text)\n", "    return text\n")
 DECODED = ("    return urllib.parse.unquote(html.unescape(text))\n", "    return text\n")
 COMPOSED = ("    return unicodedata.normalize(\"NFC\", text)\n", "    return text\n")
+CASE_FOLDED = ("composed, str.lower, str.casefold)\n", "composed, str.lower)\n")
+COMMENT = ('r"<!--.*?-->|<[^<>]*>"', 'r"<[^<>]*>"')
+OVER_LINES = ('<[^<>]*>", re.S)', '<[^<>]*>")')
 AS_WRITTEN = ("        found |= {step(t) for t in found}\n", "        found = {step(t) for t in found}\n")
 
 
@@ -752,6 +763,49 @@ def every_recorded_name_is_found(tmp: Path) -> list:
     replaced = finder(planted(tmp, AS_WRITTEN))
     expect(p, not all(replaced(n, t) for n, t in held[:200]),
            "sensitivity: the planted copy that replaces the text by its decoded form misses nothing")
+    return p
+
+
+@arm
+def a_raised_number_beside_a_name(tmp: Path) -> list:
+    """Python counts Unicode's "other number" class (superscripts, fractions, circled numbers) as
+    part of a word, and a plain search does not. Each character of the class, touching a name on
+    either side, leaves it a mention, written as itself or as a code. A letter or a digit there
+    still makes it another name, and a recorded name that ends in such a character is still found."""
+    p, name, found = [], "Quark Lab", finder()
+    raised = [c for c in map(chr, range(sys.maxunicode + 1)) if unicodedata.category(c) == "No"]
+    expect(p, len(raised) > 800 and {"\u00b9", "\u00bd", "\u2460"} <= set(raised) and all(c.isalnum() for c in raised),
+           f"control: the class has {len(raised)} characters, or Python does not count one as part of a word")
+    sides = {"after": "Waiting on Quark Lab{} for a date.", "before": "Waiting on {}Quark Lab for a date."}
+
+    def missed(search, marks):
+        return [f"U+{ord(c):04X} {side}" for c in marks for side, text in sides.items()
+                if not search(name, text.format(c))]
+
+    lost = missed(found, raised)
+    expect(p, not lost, f"{len(lost)} of {2 * len(raised)} mentions missed, the first {lost[:3]}")
+    for code in ("&sup1;", "&#185;", "%C2%B9"):
+        for side, text in sides.items():
+            expect(p, found(name, text.format(code)), f"{code} {side} the name hides it")
+    own = ("Quark Lab\u00b2", "Quark Lab\u00b2 is waiting")
+    expect(p, found(*own), "a recorded name that ends in such a character is not found as written")
+    others = {"a letter": "Quark Labs is waiting", "a digit": "Quark Lab2 is waiting"}
+    for label, text in others.items():
+        expect(p, not found(name, text), f"control: {label} after the name, and it still matches")
+    if p:
+        return p                # the planted copies below change the step these cases look for
+    first = "untagged, decoded, untagged, spaced, composed,"
+    absent = finder(planted(tmp, (first, "untagged, decoded, untagged, composed,")))
+    same(p, "sensitivity: mentions missed without the step", len(missed(absent, raised)), 2 * len(raised))
+    early = finder(planted(tmp, (first, "spaced, untagged, decoded, untagged, composed,")))
+    same(p, "sensitivity: the step before decoding finds the character and misses its code",
+         (early(name, "\u00b9Quark Lab"), early(name, "%C2%B9Quark Lab")), (True, False))
+    replaced = finder(planted(tmp, AS_WRITTEN))
+    expect(p, not replaced(*own), "sensitivity: a step that replaces the text still finds the recorded name")
+    wide = finder(planted(tmp, ('unicodedata.category(c) == "No"', "not c.isalpha()")))
+    expect(p, wide(name, others["a digit"]), "sensitivity: a step that takes digits too does not match Quark Lab2")
+    unbound = finder(planted(tmp, ("(?![^\\W_])", "")))
+    expect(p, unbound(name, others["a letter"]), "sensitivity: no boundary, and Quark Labs still does not match")
     return p
 
 
