@@ -9,7 +9,7 @@
 
 One workspace can hold work for more than one organization — an employer, the clients you serve, and your own work. This page explains how the platform knows which organization owns a record, and what it does with a record whose owner it cannot place.
 
-If your workspace serves one organization, nothing here changes how it behaves, except that an agent cannot edit an Organization record or an owner key, or apply the organization tools to your projects folder ([Catching crossings](#catching-crossings)).
+If your workspace serves one organization, nothing here changes how it behaves, except that an agent cannot edit an Organization record or an owner key, apply the organization tools to your projects folder, or show or accept a finding of the sweep ([Catching crossings](#catching-crossings)).
 
 This page describes the rules of the model. [What the boundary does today](#what-the-boundary-does-today) says which of them the platform enforces.
 
@@ -105,12 +105,12 @@ A header is always a line of its own, and nothing follows a needle on its line: 
 4. Check: run `deploy.sh --check` and read its Check 84 line.
 5. If a CI job scans for these names, update its `PII_NEEDLES` secret from the generated list. Check 84 cannot read that copy, so nothing tells you when it falls behind.
 
-**Where the data flows.** The list has one writer and seven readers: the commit hook, the push guard, the CI job, the tracker-filing guard, the write guard, Check 25's needle pass and the intake-desk scan.
+**Where the data flows.** The list has one writer and eight readers: the commit hook, the push guard, the CI job, the tracker-filing guard, the write guard, the organization-crossing sweep, Check 25's needle pass and the intake-desk scan.
 
 | Producer | Artifact | Consumer | Crossing (STRIDE) | Control and fail mode |
 |---|---|---|---|---|
 | records (`protection`) | — | generator | Tampering: a hand-edited record | the value check add-organization uses (`_text_problem`); exit 3 with an id-free class token |
-| generator | list (0600) | 7 readers | Disclosure: a list in git; an id in output | work-tree refusal; gitignore; no organization id, path or value in any generator output |
+| generator | list (0600) | 8 readers | Disclosure: a list in git; an id in output | work-tree refusal; gitignore; no organization id, path or value in any generator output |
 | generator | backup (0600), only on information loss | operator | Disclosure: a backup in a repo | the same refusal; `O_EXCL\|O_NOFOLLOW` |
 | operator | `PII_NEEDLES` | CI job | Drift: an unsynced copy | re-synced by the operator after each regeneration (runbook step 5); a named residual, since no check can read it |
 | records ↔ list | — | Check 84 | Denial: missing entry, stale list | FAIL at the committed `enforce` (the operator may dial `warn`); zero records NOT-EVAL |
@@ -121,6 +121,8 @@ A header is always a line of its own, and nothing follows a needle on its line: 
 | an agent's write | an owner key, an Organization record, a project's portfolio | write guard | Tampering: ownership changed outside its tools | refused at every dial setting but `off` |
 | write guard | warn log, block log | operator | Disclosure: a name in a log | a rule, a fixed reason and cause, and a digest; no organization, entry, path or command |
 | scan core, resolver, list | — | write guard | Denial: a part missing, failing or unreadable | reported as not checked, never as clean: a row at `warn`, a refusal at `enforce` |
+| files at rest | report, warn log | operator, and the agent that starts a scheduled run | Disclosure: a name or a path in a report | keyed ids and counts; no organization, entry or path. Showing a finding is refused in an agent session |
+| operator | accepted findings, access journal (0700 folder) | sweep | Tampering: a real crossing accepted to hide it | refused in an agent session; each acceptance is journaled first, and one with no journal line is counted and warned on |
 
 ### People on the roster
 
@@ -172,13 +174,13 @@ A list filled by hand before your organizations existed keeps its entries in the
 
 ## Catching crossings
 
-A crossing is one organization's content landing in another's records. Two guards stop an agent from making one. The tracker-filing guard reads what an agent files to a tracker ([What the boundary does today](#what-the-boundary-does-today)). The write guard, described here, reads what an agent writes to a file. Neither reads what you write in your own editor.
+A crossing is one organization's content landing in another's records. Two guards stop an agent from making one: the tracker-filing guard reads what an agent files to a tracker ([What the boundary does today](#what-the-boundary-does-today)), and the write guard reads what an agent writes to a file. Neither reads what you write in your own editor, or what a shell command writes. The sweep finds those afterwards: it reads the files already on disk and reports each crossing in them. It changes no file.
 
 ### The write guard
 
 Before an agent's write lands, the write guard (`core/hooks/block-org-write-guard.sh`) works out which organization owns the file, then looks for any other organization's protection entries in what the write adds. If Organization A owns a project's risk log and an agent adds a line naming Example Client, a `high` entry of Organization B, the write is refused. What the file already held is not reported, so an old crossing does not block a new, unrelated edit.
 
-**What matches an entry.** Its words, in order, in any case, with only space between them. A double space, a tab or a no-break space does not hide a name, and neither does a wrap onto the next line, inside a list item or a block quote too. A blank line, a new list item or a new heading between two words does separate them. A name split by markup, by a hyphen or by an abbreviation is another spelling: add each odd spelling you meet to the organization's `protection` as an entry of its own. Both guards look for another organization's entries this way.
+**What matches an entry.** Its words, in order, in any case, with only space between them. A double space, a tab or a no-break space does not hide a name, and neither does a wrap onto the next line, inside a list item or a block quote too. A blank line, a new list item or a new heading between two words does separate them. A name split by markup, by a hyphen or by an abbreviation is another spelling: add each odd spelling you meet to the organization's `protection` as an entry of its own. Both guards and the sweep look for another organization's entries this way.
 
 The first and the last word of an entry may be part of a longer word: the entry `Example Co` also matches "an example cost report". A short or ordinary `high` entry therefore refuses text that has nothing to do with the organization. Record a fuller form instead, such as `Example Co Ltd` ([Aliases](#aliases)). For one match you have checked and know to be false, add a phrase from the line to the allowlist (**After a refusal**, below).
 
@@ -196,31 +198,72 @@ It also refuses the changes that decide who owns what, because those belong to t
 | Changes a project's `portfolio_id` so that the project's organization changes | two or more | Refused |
 | Creates an Organization record, or changes one's frontmatter | any number | Refused |
 | Runs the migration harness or the add-organization tool with `--apply` on your projects folder | any number | Refused |
+| Shows or accepts a finding of [the sweep](#the-sweep) | any number | Refused |
 | Writes something the guard could not check | two or more; one when a part of the guard is missing | Follows the dial |
 
 **The dial.** `.claude/hooks/.org-write-guard-mode` holds `warn`, `enforce` or `off`. It ships at `warn`: a write that follows the dial goes through and leaves a row in the guard's log. At `enforce` it is refused. `off` stops the whole guard, the refusals above included.
 
-**After a refusal.** The message says why, names no organization, and gives the next step. Where that step is yours, such as keying a record, editing an Organization record, moving a project or applying a run, the agent hands you the command or the change. If the refused text is not another organization's content, add a phrase from that line to `.claude/scope-segregation-allowlist.txt`; both guards then pass every line that holds the phrase.
+**After a refusal.** The message says why, names no organization, and gives the next step. Where that step is yours, such as keying a record, editing an Organization record, moving a project, applying a run or accepting a finding, the agent hands you the command or the change. If the refused text is not another organization's content, add a phrase from that line to `.claude/scope-segregation-allowlist.txt`; both guards and the sweep then pass every line that holds the phrase.
 
 **Before it can compare anything,** the needle list must say whose entry is whose. A list filled by hand before your organizations existed has no organization headers, so the guard reports each write as not checked, never as clean. [Migrate the list](#migrating-an-existing-list) first.
 
-**What it does not see.** It reads an agent's file writes and the two tools' apply commands, nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. The guard's own header lists its twelve gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
+**What it does not see.** It reads an agent's file writes, the two tools' apply commands and the sweep's show and accept commands, nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. [The sweep](#the-sweep) finds what such a write leaves in your projects folder; a document outside your workspace it does not. The guard's own header lists its thirteen gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
 
-### Reviewing the guard's log
+### The sweep
 
-At `warn`, each write the guard would have refused is one row in `.claude/hooks/org-write-guard-warn-log.jsonl`. A row holds the time, the rule, the tool, a reason, a cause and a digest, and never an organization, an entry or a path. Refusals go to `.claude/hooks/block-log.jsonl`.
+The sweep (`core/deploy/tools/sweep-organization-crossings.py`) looks for what the guards never saw. `deploy.sh --check` runs it as Check 86, and you can schedule it weekly as the routine `organization-crossing-sweep`. With fewer than two organizations it has nothing to compare: it says it is inert, and stops. To run it yourself:
 
-**When.** At the end of the three-day shakedown after the guard is installed, at each release's Stage 13 close, and before you set the dial to `enforce`.
+```bash
+python3 core/deploy/tools/sweep-organization-crossings.py --root <projects folder> --workspace-root <workspace folder>
+```
+
+It reads every file under your projects folder, archived projects included, and every folder an Organization record lists in `owned_paths`. It matches entries the way the guards do. Its report names no organization, entry or file: an organization is an id that starts with `p-`, and a finding one that starts with `f-`. [The sweep's standard](../core/standards/organization-crossing-sweep.md) explains every row.
+
+| Finding | What it found | What you do |
+|---|---|---|
+| `crossing` | another organization's entry in a file an active or closed organization owns | Move or reword the text. Accept it only when the match is false |
+| `neutral-exposure` | an organization's `high` entry in a record that belongs to none, such as an initiative or a shared page | Accept it if the record is shared with that organization. Otherwise take the entry out |
+| `mixed` | `high` entries of two or more organizations in a file no organization can be shown to own | Give the file an owner, or split it. Accept it if it is meant to name them all |
+
+**What Check 86 says.**
+
+| Line | Meaning |
+|---|---|
+| `OK` | every file was read, and nothing new was found |
+| `WARN` | a new finding, a record that needs a key, or an accepted finding the access journal cannot explain. While the check is at `warn`, none of these fails `deploy.sh --check` |
+| `NOT-EVAL` | part of the work was not done, so the result is not clean. `zero-files`: an organization has no file where the sweep looks. `list-absent`: there is no needle list yet, so [generate it](#protection). `list-untagged`: the list does not say whose entry is whose, so [migrate it](#migrating-an-existing-list). `deadline`: the run reached its three-minute limit |
+| `FAIL` | the report cannot be trusted: it is incomplete, or the sweep missed the entry it plants to test itself. At `enforce`, a new finding also reads `FAIL` |
+| `INFO … inert` | fewer than two organizations |
+
+**The first run** reports at once every neutral record and mixed file that was there before the sweep. Work through them in your own terminal, adding one of these to the command above:
+
+1. `--show <f-id>` prints the file and the line.
+2. `--accept <f-id>` accepts it, when the table above says to. You can give several ids. If it answers `baseline-home-absent`, run the platform update once: the update creates the folder that keeps what you accept.
+3. For a real crossing, fix the text. Never accept one to clear the report.
+
+`--accept-current` accepts everything a run would report now, real crossings included. Use it only when you have looked at every finding in the report.
+
+**Showing and accepting are yours alone.** An agent may run the sweep and hand you the command for a finding. The write guard refuses an agent that runs `--show` or `--accept` itself (`BLOCK-ORG-WRITE-012`), and the sweep refuses too. Each use adds a line to `access.log`, beside the accepted findings in `~/.local/state/pmo-platform/organization-sweep/`.
+
+An accepted finding stays accepted while its line is unchanged, and when its project is archived. It comes back when the line is edited, or when a new Organization record replaces its owner's.
+
+### Reviewing what they found
+
+At `warn`, each write the guard would have refused is one row in `.claude/hooks/org-write-guard-warn-log.jsonl`. A row holds the time, the rule, the tool, a reason, a cause and a digest, and never an organization, an entry or a path. Refusals go to `.claude/hooks/block-log.jsonl`. The sweep's findings are in its report.
+
+**When.** At the end of the three-day shakedown after the guard is installed, at each release's Stage 13 close, whenever Check 86 warns, and before you set either dial to `enforce`.
 
 **How.**
 
-1. Check that the guard was running: run `docs/scripts/validate-install.sh` and read its `INSTALL-HOOK-WIRING-REHOME` line. An empty log from sessions that loaded no hooks says nothing.
-2. Count the rows for each rule, split by reason and cause: `jq -r '[.rule, .reason, .cause] | join(" · ")' .claude/hooks/org-write-guard-warn-log.jsonl | sort | uniq -c`.
-3. Read the counts that watch known gaps: `unplaceable · outside-root` (the agent's memory store, and configuration kept outside the workspace), `neutral · program-corrections` (the corrections file no organization owns), and the rows of `.claude/hooks/bypass-log.jsonl` that name this hook.
-4. Take a sample of each rule's rows and judge each one, finding the write by its time: a true positive, a benign write, or a write a procedure required.
-5. Record one line per rule in its row of the flip-decision table (`core/standards/gate-efficacy-standard.md`, § Flip-decision status), adding the row with the first reading: `specificity reading YYYY-MM-DD: n sampled of N — TP n / benign n / mandated n`.
+1. Check that both were working. For the guard, run `docs/scripts/validate-install.sh` and read its `INSTALL-HOOK-WIRING-REHOME` line: an empty log from sessions that loaded no hooks says nothing. For the sweep, run it and read `CONTROL`, which must say `PASS`, and the `files=` count of each organization's `PARTITION` row: a count that fell sharply, or reads `zero-files`, means the sweep no longer looks where that organization's work is.
+2. Act on each of the sweep's findings, by the table in [The sweep](#the-sweep). A `CONFIG` row counts files whose record needs a key: preview the add-organization tool with a spec that lists your organizations by id alone ([Take on a client](#take-on-a-client)), and it names each record that has none.
+3. Count the guard's rows for each rule, split by reason and cause: `jq -r '[.rule, .reason, .cause] | join(" · ")' .claude/hooks/org-write-guard-warn-log.jsonl | sort | uniq -c`.
+4. Read the counts that watch known gaps. In the guard's log: `unplaceable · outside-root` (the agent's memory store, and configuration kept outside the workspace), `neutral · program-corrections` (the corrections file no organization owns), and the rows of `.claude/hooks/bypass-log.jsonl` that name this hook. In the sweep's report: the `RESIDUAL` and `NOT-EVALUATED` rows, and `fuzzy=` and `single=` on the neutral and unplaceable `PARTITION` rows.
+5. Read `access.log`. Each line should be something you remember doing, started from a terminal and not from an agent. `unjournaled=` on the sweep's `ACCESS` row should be 0.
+6. Take a sample of each guard rule's rows, finding each write by its time, and of the sweep's findings. Judge each one: a true positive, benign, or required by a procedure.
+7. Record one line for each guard rule and one for Check 86, in its row of the flip-decision table (`core/standards/gate-efficacy-standard.md`, § Flip-decision status): `specificity reading YYYY-MM-DD: n sampled of N — TP n / benign n / mandated n`.
 
-Set the dial to `enforce` when the sample shows the rules catch real crossings and stop no work you need. The decision is yours; nothing sets it for you.
+Set a dial to `enforce` when the sample shows that its rules catch real crossings and stop no work you need. The guard's dial is described above. Check 86's is a file named `organization-crossings.mode` in your instance folder, and with no file it warns. The decision is yours; nothing sets either one for you. Check 86 does ask for it: from 60 days after it shipped it says the decision is due, and from 90 days it fails until the decision is recorded.
 
 ## Changing live data safely
 
@@ -279,7 +322,7 @@ The tool records `protection` on the Organization. It does not build the protect
 
 ## What the boundary does today
 
-The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). It also composes the organization-level roll-up across the portfolios one organization owns, from the same selection, so the two never disagree. Scheduled tasks follow the per-organization rule because their instructions state it: a test checks the rule's call shape on a fixture, and nothing checks a task you register yourself. The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection` and from the people roster: a roster name it can attribute goes under its organization, and the rest go in the `neutral` block. Check 84 fails when an employer or client organization has no entry or the list is stale. The list's readers are named in [Protection](#protection); among them, the commit hook blocks on every entry. With two or more organizations, the tracker-filing guard also checks a filing bound for an organization's private tracker against the other organizations' entries. A `high` entry is refused at every setting of the guard's mode dial but `off` (`BLOCK-SCOPE-SEG-005`). A `fuzzy` entry follows the dial (`BLOCK-SCOPE-SEG-006`): under `enforce` the filing is refused, and under `warn`, the setting the dial ships at, a would-block is logged and the filing goes through. When the guard cannot place the destination's organization, it scans for every organization's entries (`BLOCK-SCOPE-SEG-006`). If it finds none, it fails closed (`BLOCK-SCOPE-SEG-007`). Both follow the same dial. Check 85 (`tracker-organization-policy`) reports a tracker whose organization binding is not that organization's chain head, names a closed or archived organization, or names one whose policy does not allow the tracker's connector; with two or more organizations, it also reports a tracker bound to none. It is advisory: no finding moves `deploy.sh --check`'s exit code. Apart from these, the composer and the migration harness, the skills that read shared records apply the per-run rule by the text of their instructions — no runtime guard checks that they do, and nothing enforces the per-run rule. The keying rules are enforced where a record is written by a tool or an agent. The migration harness applies them to the writes it makes, and refuses a key change that would move a record between organizations. The write guard refuses an agent's edit of an owner key or of an Organization record, an agent's new shared record with no owner, and an agent's write that carries another organization's `high` entry into a record; it logs the less certain cases until you set its dial to `enforce` ([Catching crossings](#catching-crossings)). Nothing stops your own hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
+The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). It also composes the organization-level roll-up across the portfolios one organization owns, from the same selection, so the two never disagree. Scheduled tasks follow the per-organization rule because their instructions state it: a test checks the rule's call shape on a fixture, and nothing checks a task you register yourself. The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection` and from the people roster: a roster name it can attribute goes under its organization, and the rest go in the `neutral` block. Check 84 fails when an employer or client organization has no entry or the list is stale. The list's readers are named in [Protection](#protection); among them, the commit hook blocks on every entry. With two or more organizations, the tracker-filing guard also checks a filing bound for an organization's private tracker against the other organizations' entries. A `high` entry is refused at every setting of the guard's mode dial but `off` (`BLOCK-SCOPE-SEG-005`). A `fuzzy` entry follows the dial (`BLOCK-SCOPE-SEG-006`): under `enforce` the filing is refused, and under `warn`, the setting the dial ships at, a would-block is logged and the filing goes through. When the guard cannot place the destination's organization, it scans for every organization's entries (`BLOCK-SCOPE-SEG-006`). If it finds none, it fails closed (`BLOCK-SCOPE-SEG-007`). Both follow the same dial. Check 85 (`tracker-organization-policy`) reports a tracker whose organization binding is not that organization's chain head, names a closed or archived organization, or names one whose policy does not allow the tracker's connector; with two or more organizations, it also reports a tracker bound to none. It is advisory: no finding moves `deploy.sh --check`'s exit code. Check 86 runs the sweep: with two or more organizations, it reads the files already on disk and warns when one organization's entry stands where it does not belong ([The sweep](#the-sweep)). It reports, and stops nothing. Apart from these, the composer and the migration harness, the skills that read shared records apply the per-run rule by the text of their instructions — no runtime guard checks that they do, and nothing enforces the per-run rule. The keying rules are enforced where a record is written by a tool or an agent. The migration harness applies them to the writes it makes, and refuses a key change that would move a record between organizations. The write guard refuses an agent's edit of an owner key or of an Organization record, an agent's new shared record with no owner, and an agent's write that carries another organization's `high` entry into a record; it logs the less certain cases until you set its dial to `enforce` ([Catching crossings](#catching-crossings)). Nothing stops your own hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
 
 ## Related
 
