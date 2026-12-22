@@ -193,7 +193,8 @@ releases_since_calibration = 0
 # Calibration policy: MEDIUM-confidence seed - set a per-portfolio value via a
 # Layer-2 override; recalibrate the seed from observed audit-window breadth data
 # if it proves mis-set. NOT tied to [calibration].releases_since_calibration (that
-# counter is the release-velocity loop; this is an audit-window threshold).
+# counter serves the seeds that keep the three-release review; this is an
+# audit-window threshold).
 # Valid: a positive integer (count of concurrent active workstreams).
 # Default: 5
 concurrency_ceiling = 5

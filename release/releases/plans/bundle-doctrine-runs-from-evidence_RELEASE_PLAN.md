@@ -140,6 +140,8 @@ release/governance/release-process.md  EDIT
 release/references/pipeline/stage-03-bundle.md  EDIT
 release/references/pipeline/stage-13-close.md  EDIT
 release/references/how-to/hub-spoke-bridge.md  EDIT
+core/schemas/platform-config-schema.md  EDIT
+release/tools/compute-release-velocity.sh  EDIT
 core/specs/terminology-glossary.md  EDIT
 core/standards/gate-efficacy-standard.md  EDIT
 core/process-catalog/engineering-harness/flip-gate-to-enforce.md  EDIT
@@ -496,10 +498,41 @@ N/A — enumerated over skill copies, schema migrations and memory evictions. Th
 | 4 | 6 | Three process-catalog pages added, for line citations only | The new register rows move the lines those pages cite. The catalog's own resolver rewrote them |
 | 5 | 6 | One more commit than planned: "one of these forms" became "either of these forms" | The count-structure check read "one" as a stated count above a list of two |
 | 6 | 6 | `main` merged into the branch before testing | `main` moved during the build and four files conflicted. Both history rows were kept, and the citations were resolved again |
+| 7 | 7 | Two more files added, one comment each: `platform-config-schema.md` and `compute-release-velocity.sh` | This release made both comments false. The operator rules on them at Stage 9 with the two files added at Stage 5 |
+| 8 | 7 | The entry and the dispositions leave out a card that is not Approved | As built, an unapproved card read as a milestone of one. Stage 3 takes only Approved cards |
 
 ## Verification Evidence
 
-(Populated from Stage 7 on.)
+#### Recalibration look
+
+The first look, taken at Stage 7 on 2026-12-22 with the recipe in `release-velocity-tracking.md` § 9. Every weight stands. The next look counts from the `since:` line.
+
+```text
+rows read: 128 | not read, by first missing part: {'N/A': 10, 'files': 5, 'class': 1, 'delivered': 2, 'planned': 22}
+
+since: 0 routine rows
+  deferral rows out: weights {'routine': 1.0, 'novel': 1.15, 'cross-cutting': 1.3, 'hotfix': 0.9} p {} rows and median {'novel': (22, 1.5), 'cross-cutting': (11, 1.73), 'hotfix': (2, 3.25)}
+  deferral rows in:  weights {'routine': 1.0, 'novel': 1.15, 'cross-cutting': 1.3, 'hotfix': 0.9} p {} rows and median {'novel': (22, 1.5), 'cross-cutting': (11, 1.73), 'hotfix': (2, 3.25)}
+  fewer than ten routine rows: every weight stands, and no control can run
+
+before: 13 routine rows
+  deferral rows out: weights {'routine': 1.0, 'novel': 1.15, 'cross-cutting': 1.3, 'hotfix': 0.9} p {'novel': 0.2919, 'cross-cutting': 0.7247} rows and median {'routine': (13, 1.12), 'novel': (49, 1.42), 'cross-cutting': (26, 1.23), 'hotfix': (2, 1.73)}
+  deferral rows in:  weights {'routine': 1.0, 'novel': 1.15, 'cross-cutting': 1.3, 'hotfix': 0.9} p {'novel': 0.2886, 'cross-cutting': 0.8938} rows and median {'routine': (14, 1.17), 'novel': (49, 1.42), 'cross-cutting': (28, 1.23), 'hotfix': (2, 1.73)}
+  single-class:      {'routine': 1.0, 'novel': 1.15, 'cross-cutting': 1.3, 'hotfix': 0.9}
+  planted effect:    {'routine': 1.0, 'novel': 1.2, 'cross-cutting': 1.35, 'hotfix': 0.9}
+  shuffled labels:   a weight moves in 37 of 500 runs
+
+pooled: 13 routine rows
+  deferral rows out: weights {'routine': 1.0, 'novel': 1.15, 'cross-cutting': 1.3, 'hotfix': 0.9} p {'novel': 0.2048, 'cross-cutting': 0.0982} rows and median {'routine': (13, 1.12), 'novel': (71, 1.5), 'cross-cutting': (37, 1.55), 'hotfix': (4, 2.62)}
+  deferral rows in:  weights {'routine': 1.0, 'novel': 1.15, 'cross-cutting': 1.3, 'hotfix': 0.9} p {'novel': 0.1995, 'cross-cutting': 0.1127} rows and median {'routine': (14, 1.17), 'novel': (71, 1.5), 'cross-cutting': (39, 1.55), 'hotfix': (4, 2.62)}
+  single-class:      {'routine': 1.0, 'novel': 1.15, 'cross-cutting': 1.3, 'hotfix': 0.9}
+  planted effect:    {'routine': 1.0, 'novel': 1.2, 'cross-cutting': 1.35, 'hotfix': 0.9}
+  shuffled labels:   a weight moves in 39 of 500 runs
+```
+
+#### Stage 7
+
+PASS at `33239a025`, by a reader with no part in the design or the build. All 17 criteria, 7 cross-issue criteria and 4 release-level probes pass. #4933's first two criteria and #6856's first pass on the readings in operator decisions 2 to 4, not on their literal words. Milestones #388 and #254 fail the cohesion test, #461 passes, and the 16-item list fails both parts. Two minor and two cosmetic defects were found and fixed.
 
 ## Deployment Execution Log
 

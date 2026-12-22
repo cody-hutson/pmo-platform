@@ -53,8 +53,8 @@
 # read via `gh issue list --milestone`, so a Phase-A2-dispositioned member is in
 # neither the delivered set NOR the planned set — `planned` silently shrinks to
 # equal `delivered` on every governed close, and the ratio pins to 1.00 forever.
-# A constant feeds the § 6 capacity-weight recalibration, which cannot move a
-# weight. That is a quieter defect than the zero it replaces.
+# A release that deferred work would then pass as a full delivery in the § 9
+# recalibration. That is a quieter defect than the zero it replaces.
 #
 # So `planned` is recovered rather than read: over the terminal-status
 # population (issues carrying a terminal not-delivered status: label — a bounded

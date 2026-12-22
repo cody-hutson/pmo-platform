@@ -110,7 +110,7 @@ Start here when you hold a list of cards and no capability is named yet. When th
 - **In:** a [candidate work-item set](../../../core/specs/terminology-glossary.md#term-candidate-work-item-set).
 - **Out:** one or more [candidate grouping hypotheses](../../../core/specs/terminology-glossary.md#term-candidate-grouping-hypothesis). Each names its members and why they cohere, and lists every excluded item with its reason.
 
-1. **Read each card.** Note what its user will be able to do, its size class, its Dependencies section, and every other candidate its text names. Leave out any card that Stage 3 Phase A1.1 excludes, and any parent card whose children hold the work: its children are the candidates.
+1. **Read each card.** Note what its user will be able to do, its size class, its Dependencies section, and every other candidate its text names. Leave out any card that is not Approved or that Stage 3 Phase A1 excludes, A1.1 included, and any parent card whose children hold the work: its children are the candidates.
 2. **List the relations.** A relation is a written statement, on a card or in the grouping hypothesis, that says what one candidate needs from another or gives to it. A decision two cards share joins them only when one of the two makes it. A shared file, label, epic or theme is a place to look for a relation. It is not one itself. A statement that names only a parent joins no cards until one of its children says what it takes.
 3. **Group by relation.** Cards that relations join, directly or through another card, form one grouping. Name the one capability the grouping delivers. Take out any member that capability does not need, and write down why.
 4. **Stop** when every candidate sits in one grouping or is excluded with a reason, and every grouping can answer Step 1. Never add a card to reach a number of cards or points.
@@ -309,8 +309,8 @@ A grouping here is one that passed the cohesion test or ships under a recorded f
 |---|---|
 | is in a grouping that is not above the band, or that the operator kept above it at gate G3-15 | **Single bundle.** One milestone, unless Step 5 merges a small one with its neighbour |
 | is in a grouping that is above the band | **Epic-equivalent container.** § 4 cuts the grouping into several milestones, and Stage 3 Phase A5.1 picks the container that tracks them. A grouping too small for A5.1 to detect needs no container: the declared dependency between its milestones tracks it |
-| is in no grouping, is not excluded by Stage 3 Phase A1.1, and either answers Step 1 alone or is a gating-only card the operator keeps | **Standalone item.** A milestone of one (Step 5) |
-| fits no row above, which includes every card Stage 3 Phase A1.1 excludes | **Leave unbundled.** It stays in the backlog with the reason recorded. This is not a recommendation to remove it (§ 12) |
+| is in no grouping, is Approved, is not excluded by Stage 3 Phase A1, and either answers Step 1 alone or is a gating-only card the operator keeps | **Standalone item.** A milestone of one (Step 5) |
+| fits no row above, which includes every card that is not Approved or that Stage 3 Phase A1 excludes | **Leave unbundled.** It stays in the backlog with the reason recorded. This is not a recommendation to remove it (§ 12) |
 
 A candidate that raises no clustering signal is in no grouping, so it takes one of the last two rows.
 
@@ -407,7 +407,7 @@ Stage 3 Phase B3 milestone-description authoring populates these fields, consoli
 |---|---|---|---|
 | **Outcome (AFTER + BEFORE)** | [`release-outcome-statement-template.md`](../specs/release-outcome-statement-template.md) | REQUIRED | `### Release Outcome Statement` H3 with `**AFTER**` + `**BEFORE**` (1-3 sentences each) + `**Limb owners:**` (each AFTER limb → its owning work item); OPTIONAL `**Actor(s):**` + `**Success Indicator:**` |
 | **Release Class** | [`release-class-taxonomy.md`](../specs/release-class-taxonomy.md) | REQUIRED | `## Release Class` H2 with `Class:` field (enum: routine / novel / cross-cutting / hotfix) + non-empty `Rationale` sub-field |
-| **Scope (tickets + sub-slices)** | This doctrine § 3 Step 2 + § 4 | REQUIRED | Ticket list (`#N`) + pts, as one `effective_pts:` line (§ 3 Step 5) + one `Cohesion:` line when there are two or more tickets (§ 3 *Cohesion test*) + sub-slice list (when tight-merge applied) |
+| **Scope (tickets + sub-slices)** | This doctrine § 3 Step 2 + § 4 | REQUIRED | Ticket list (`#N`) + pts, as one `effective_pts:` line (§ 3 Step 5, in the form the Re-Classification Protocol of `release-class-taxonomy.md` gives) + one `Cohesion:` line when there are two or more tickets (§ 3 *Cohesion test*) + sub-slice list (when tight-merge applied) |
 | **Internal sequence** | This doctrine § 3 Step 6 | REQUIRED | Ordered ticket list with layer annotations (foundation → infra → skill-core → eval) |
 | **Dep Exceptions** | G3-07 | CONDITIONAL — only when ≥1 cross-milestone dep exception registered | `## Dependency Exceptions` block with per-exception rationale + authorizer + date |
 | **A6 New-Track Placement Rationale** | This doctrine § 6 + `release-process.md § Stage 3 A6` | CONDITIONAL — only when A6 fires (new version-prefix track) | `## New-Track Placement Rationale (recorded YYYY-MM-DD)` section with 4-table format |
