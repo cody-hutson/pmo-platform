@@ -28,7 +28,7 @@ ADR-245 made the owning organization the partition for shared records, and its i
 Five forces shape it:
 
 - **Three readers need the same answer.** The new guard, the tracker-filing guard and the at-rest sweep must agree on which entries count against a destination. A copy in each would drift, and drift in a security control is silent.
-- **A hook runs on every write.** An install with no organization must not pay for one, and the cost must not grow with the number of organizations.
+- **A hook runs on every write.** An install with no organization must not pay for the comparison, and the cost must not grow with the number of organizations.
 - **The agent can set anything the guard can read.** A marker that says "this is the migration harness" could be set by an agent too.
 - **Records already exist without owner keys.** An operator who adds a second organization has a backlog to key. Refusing every write into those records would stop work on the day the boundary starts.
 - **Prose did not hold.** The rule that an agent never applies the harness to live data was written in three places and enforced in none.
@@ -83,11 +83,11 @@ Five forces shape it:
 - A name that belongs to one organization is caught before it reaches another's record, not at the next sweep.
 - The guard, the filing guard and the sweep give one answer, and a fixture that runs all readers on the same data fails when they differ.
 - Ownership changes only through a tool that previews, journals, verifies and rolls back.
-- An install with no organization or one sees no new cost on an ordinary write.
+- An install with no organization or one starts no Python for an ordinary write.
 
 **Negative:**
 
-- At two or more organizations every write inside the workspace starts one Python process.
+- Every file write and every shell command waits for the guard's shell half, on an install with no organization too. At two or more organizations every write inside the workspace also waits for one Python process.
 - An agent can no longer key a record, edit an Organization record or apply the harness for the operator. Those steps are handed over.
 - An operator's own hand edit is outside every tool event, so it is neither refused nor journaled.
 - At the shipped `warn`, a fuzzy entry, an unowned existing record and an unplaceable destination are logged and allowed. The log has value only if it is read, so the review and its cadence ship with the guard in `docs/organizations.md`.

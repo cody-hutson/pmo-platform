@@ -152,7 +152,7 @@ p_bash()  { "$JQ" -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}';
 p_panel() { "$JQ" -nc --arg c "$1" --arg d "${2:-}" '{tool_name:"mcp__terminal__run_in_terminal",tool_input:({command:$c} + (if $d == "" then {} else {cwd:$d} end))}'; }
 
 # The settings an arm runs under. arm() puts the defaults back afterwards.
-defaults() { WORLD=w4; HOOKS=full; CASE_LIST="$LIST"; CASE_CWD=""; CASE_ENV=""; }
+defaults() { WORLD=w4; HOOKS=full; CASE_LIST="$LIST"; CASE_CWD=""; CASE_ENV=""; CASE_RAW=""; }
 defaults
 ALL_OUTPUT="${SB}/all-output"; : > "$ALL_OUTPUT"
 rows() { "$JQ" -r '"\(.rule | sub("BLOCK-ORG-WRITE-"; "")) \(.reason) \(.cause)"' "$1"; }
@@ -164,7 +164,8 @@ arm() {
   local name="$1" mode="$2" want="$3" payload="$4" rc=0 got n
   local h="${SB}/${HOOKS}/.claude/hooks" ws="${SB}/${WORLD}"
   local warned="${h}/org-write-guard-warn-log.jsonl" blocked="${h}/block-log.jsonl"
-  payload="$(printf '%s' "$payload" | "$JQ" -c --arg d "${CASE_CWD:-$ws}" '. + {cwd:$d}')"
+  # CASE_RAW sends the payload as it is spelled; jq would turn a JSON escape into its letter.
+  if [ -z "$CASE_RAW" ]; then payload="$(printf '%s' "$payload" | "$JQ" -c --arg d "${CASE_CWD:-$ws}" '. + {cwd:$d}')"; fi
   : > "$warned"; : > "$blocked"
   [ "$mode" = - ] || printf '%s' "$mode" > "${h}/.org-write-guard-mode"
   # shellcheck disable=SC2086
@@ -299,6 +300,13 @@ arm "[9-create] a new record" warn "2 009 org-record create" "$(p_write "${OPS4}
 arm "[9-create-folder] a new record in its own folder" warn "2 009 org-record create" "$(p_write "${OPS4}/_config/org-e/record.md" "$(org_text org-e active)")"
 arm "[9-near-miss] a new record with the other spelling" warn "2 009 org-record create" "$(p_write "${OPS4}/_config/org-e.md" $'---\nentity_type: organisation\norganization_id: org-e\n---\n')"
 WORLD=w0; arm "[9-create-zero] the first record" warn "2 009 org-record create" "$(p_write "${SB}/w0/projects/_config/org-a.md" "$(org_text org-a active)")"
+RAW='{"tool_name":"Write","cwd":"@","tool_input":{"file_path":"@/projects/_config/org-a.md","content":"---\nentity_type: \u004frgani\u007aation\norgani\u007aation_id: org-a\n---\n"}}'
+RAW="${RAW//@/${SB}/w0}"
+CASE_RAW=1; WORLD=w0; arm "[9-create-zero-escaped] the first record, its words spelled with JSON escapes" warn "2 009 org-record create" "$RAW"
+for page in wdot:.org-a.md wcase:org-a.MD; do
+  mk_world "${page%%:*}" ""; put "${SB}/${page%%:*}/projects/_config/${page##*:}" "$(org_text org-a active)"
+  WORLD="${page%%:*}"; arm "[9-uncounted-${page%%:*}] a record the count does not read, by an Edit that names no organization" warn "2 009 org-record change" "$(p_edit "${SB}/${page%%:*}/projects/_config/${page##*:}" "lifecycle_state: active" "lifecycle_state: closed")"
+done
 WORLD=w1; arm "[9-one-org] the only record" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/org-a.md" "lifecycle_state: active" "lifecycle_state: closed")"
 WORLD=w1; arm "[9-one-org-retype] a Portfolio made an Organization by its type alone" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/port-a.md" "Portfolio" "Organization")"
 arm "[9-body] the text below the frontmatter" enforce 0 "$(p_edit "$RECORD" "About this organization." "About it.")"

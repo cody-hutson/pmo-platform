@@ -34,9 +34,10 @@
 # unseen. A command is evaluated wherever the session is rooted; -011's own test of the
 # --root value is its scope.
 #
-# COST. A workspace with no Organization record starts no Python for an ordinary write. Every
-# evaluated write starts exactly one process of the scan core. A write outside the workspace
-# starts one only when a text match says an entry may be there.
+# COST. The shell half runs on every matched call, whatever the number of organizations. Below two
+# organizations an ordinary write starts no Python, and with none it leaves before its destination
+# is worked out. Every evaluated write starts exactly one process of the scan core. A write
+# outside the workspace starts one only when a text match says an entry may be there.
 #
 # FAILURE. A scan core that is missing, fails or answers badly is -007, on the dial: a row at
 # warn, a refusal at enforce, never a silent allow. -011 needs no part of the scan core.
@@ -506,6 +507,56 @@ fi
 # FILE WRITES
 # ==========================================================================
 
+# survey — one read of what every step below needs: TOOL_INPUT, the call's input as parsed text,
+# and CANDIDATES, the number of files that may be Organization records, "unknown", or "" when the
+# library that counts them is missing. No _config folder is no record, and needs no library.
+survey() {
+  TOOL_INPUT="$(printf '%s' "$INPUT" | "$JQ" -c '.tool_input')"
+  CANDIDATES=0
+  if [ ! -e "${OPS}/_config" ]; then return 0; fi
+  CANDIDATES=""
+  if [ -r "$ORG_SCAN_LIB" ] && "${BASH:-/bin/bash}" -n "$ORG_SCAN_LIB" 2>/dev/null; then
+    # shellcheck source=lib/org-scan.sh disable=SC1090,SC1091
+    . "$ORG_SCAN_LIB" 2>/dev/null || true
+  fi
+  if command -v org_candidates >/dev/null 2>&1 && command -v org_scan_invoke >/dev/null 2>&1; then
+    CANDIDATES="$(org_candidates "$OPS")"
+  fi
+}
+
+# names_organization — the call's input holds the word, in either spelling and any case. It is
+# asked of the parsed text, where a JSON escape has already become its letter.
+names_organization() {
+  local rc=1
+  shopt -s nocasematch
+  if [[ "$TOOL_INPUT" == *organization* || "$TOOL_INPUT" == *organisation* ]]; then rc=0; fi
+  shopt -u nocasematch
+  return "$rc"
+}
+
+# uncounted_page — _config holds a page in a record's place that the count does not read: a
+# dot-name, or another case of .md. Rule -009 judges such a page, so the count says nothing of it.
+uncounted_page() {
+  local cfg="${OPS}/_config" counted
+  shopt -s nullglob
+  set -- "$cfg"/*.md "$cfg"/*/*.md
+  counted=$#
+  shopt -s dotglob nocaseglob
+  set -- "$cfg"/*.md "$cfg"/*/*.md
+  shopt -u nullglob dotglob nocaseglob
+  [ "$#" != "$counted" ]
+}
+
+# --- THE SHORT WAY OUT. With no organization only -009 can fire, and only for a write that names
+# one or that lands on a page the count did not read, so any other write leaves before its
+# destination is worked out. A session rooted elsewhere keeps the order below: its scope test
+# comes first and costs less than the count. ---
+SURVEYED=no
+if [[ "${CWD}/" == "${WS}/"* ]]; then
+  survey; SURVEYED=yes
+  if [ "$CANDIDATES" = 0 ] && ! names_organization && ! uncounted_page; then exit 0; fi
+fi
+
 DEST="$(input_field '.tool_input.file_path // .tool_input.notebook_path // empty | tostring')"
 if [ -z "$DEST" ]; then exit 0; fi       # the tool refuses a call that names no file
 DEST="$(abs_path "$DEST" "${CWD:-$PWD}")"
@@ -530,7 +581,7 @@ if command -v scope_guard_in_scope >/dev/null 2>&1 && ! scope_guard_in_scope "$C
   if ! path_under "$DEST" "$(scope_guard_root)"; then exit 0; fi
 fi
 
-TOOL_INPUT="$(printf '%s' "$INPUT" | "$JQ" -c '.tool_input')"
+if [ "$SURVEYED" = no ]; then survey; fi
 
 # Where the destination is: in the projects folder, elsewhere in the workspace, or outside.
 if path_under "$DEST" "$OPS"; then CLASS=ops
@@ -552,18 +603,7 @@ file_has() {
   [ "$rc" != 1 ]
 }
 
-# --- HOW MANY ORGANIZATIONS. No _config folder is no record, and needs no library. ---
-CANDIDATES=0
-if [ -e "${OPS}/_config" ]; then
-  if [ -r "$ORG_SCAN_LIB" ] && "${BASH:-/bin/bash}" -n "$ORG_SCAN_LIB" 2>/dev/null; then
-    # shellcheck source=lib/org-scan.sh disable=SC1090,SC1091
-    . "$ORG_SCAN_LIB" 2>/dev/null || true
-  fi
-  if ! command -v org_candidates >/dev/null 2>&1 || ! command -v org_scan_invoke >/dev/null 2>&1; then
-    unavailable
-  fi
-  CANDIDATES="$(org_candidates "$OPS")"
-fi
+if [ -z "$CANDIDATES" ]; then unavailable; fi
 
 # --- BELOW TWO ORGANIZATIONS only the ownership fields matter: the owner key, once an
 # organization exists, and an Organization record, at any count. Everything else is allowed
@@ -574,12 +614,7 @@ needs_field_check() {
     if [[ "$TOOL_INPUT" == *owner_org_id* ]] || file_has '^owner_org_id[[:space:]]*:'; then return 0; fi
   fi
   if ! path_under "$DEST" "${OPS}/_config"; then return 1; fi
-  shopt -s nocasematch
-  if [[ "$TOOL_INPUT" == *organization* || "$TOOL_INPUT" == *organisation* ]]; then
-    shopt -u nocasematch
-    return 0
-  fi
-  shopt -u nocasematch
+  if names_organization; then return 0; fi
   file_has 'entity_type:.*organi[sz]ation'
 }
 
