@@ -159,21 +159,51 @@ def write_atomic(path: Path, text: str) -> None:
 # A project's name, as a handoff writes it.
 # --------------------------------------------------------------------------- #
 
-def as_read(text: str) -> str:
-    """`text` with its HTML entities and percent-codes decoded and its accents composed, so a
-    name in a link's address, or in a folder name a Mac stored decomposed, reads the same."""
-    return unicodedata.normalize("NFC", urllib.parse.unquote(html.unescape(text)))
+TAG = re.compile(r"<!--.*?-->|<[^<>]*>", re.S)
 
 
-def name_pattern(name: str):
-    """What finds `name` in a text as_read() gave, in any case. Between its words stands any run
-    of characters that are neither letter nor digit: a line break with its indent, quote mark
-    or bullet, a hyphen, an underscore, emphasis. A letter or digit at either end makes it
-    another word. It finds too much rather than too little: a mention it misses would move
-    one organization's text into another's handoff."""
-    name = unicodedata.normalize("NFC", name)
-    words = re.findall(r"[^\W_]+", name) or [re.escape(name)]
-    return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(words) + r"(?![^\W_])", re.I)
+def untagged(text: str) -> str:
+    """HTML tags and comments, each as a space."""
+    return TAG.sub(" ", text)
+
+
+def decoded(text: str) -> str:
+    """HTML entities and percent-codes, decoded."""
+    return urllib.parse.unquote(html.unescape(text))
+
+
+def composed(text: str) -> str:
+    """Accents composed: a Mac stores a folder name with them decomposed."""
+    return unicodedata.normalize("NFC", text)
+
+
+def readings(text: str, *steps) -> set:
+    """`text` as written, and what each step makes of it and of every reading before it. A step
+    adds readings and takes none away, so what the text as written matches stays matched."""
+    found = {text}
+    for step in steps:
+        found |= {step(t) for t in found}
+    return found
+
+
+def name_pattern(names):
+    """What finds one of `names` in a reading of a text, in any case. Each name is taken as
+    written and decoded, and matches in two ways: as it stands; and, with two or more words, as
+    its words with any run of characters between them that are neither letter nor digit: a line
+    break with its indent, quote mark or bullet, a hyphen, an underscore, emphasis. A letter or
+    digit next to one at either end makes it another word. It finds too much rather than too
+    little: a mention it misses would move one organization's text into another's handoff."""
+    before, after, ways = r"(?<![^\W_])", r"(?![^\W_])", set()
+    for written in names:
+        for name in readings(written, decoded, str.strip, composed, str.lower, str.casefold):
+            words = re.findall(r"[^\W_]+", name)
+            if not words and name != written:
+                continue            # a code for a mark or a space: it would match anywhere
+            ways.add((before if name[0].isalnum() else "") + re.escape(name)
+                     + (after if name[-1].isalnum() else ""))
+            if len(words) > 1:
+                ways.add(before + r"[\W_]+".join(words) + after)
+    return re.compile("|".join(sorted(ways)), re.I)
 
 
 # --------------------------------------------------------------------------- #
@@ -318,16 +348,19 @@ class Workspace:
 
     def mentioned_projects(self, text: str) -> list:
         """[(project folder, owner)] for every project `text` names by folder name, id,
-        project_id or project_name, however it writes the name (name_pattern). `owner` is the
-        organization the path resolver gives, or its class when it gives none."""
-        cp, out, text = load(COMPOSER_FILE), [], as_read(text)
+        project_id or project_name, however it writes the name (name_pattern), in any of the
+        text's readings. `owner` is the organization the path resolver gives, or its class when
+        it gives none."""
+        cp, out = load(COMPOSER_FILE), []
+        texts = readings(text, untagged, decoded, untagged, composed, str.lower, str.casefold)
         for record in sorted(self.root.rglob("PROJECT.md")):
             if record.parent == self.root or not cp.is_corpus_path(record, self.root):
                 continue
             keys, _status = cp.read_frontmatter(record)
             names = {record.parent.name, *((keys.get(k) or "").strip()
                                            for k in ("id", "project_id", "project_name"))} - {""}
-            if any(name_pattern(n).search(text) for n in names):
+            pattern = name_pattern(names)
+            if any(pattern.search(t) for t in texts):
                 res = self._ask("resolve_path", record, None)
                 out.append((self.rel(record.parent), res.organization_id or res.cls))
         return out
@@ -360,6 +393,9 @@ class Workspace:
             print(f"    {folder}  {owner}{'' if owner == oid else '   <- blocks the split'}")
         if not mentioned:
             print("    none")
+        if not write:
+            print("  names are found by their spelling only: a project the file does not name is "
+                  "not listed, so read the file yourself too before --apply")
         if blocked:
             raise Refusal(f"{len(blocked)} mentioned project(s) are not {oid}'s. Move each "
                           "one's part into its own organization's handoff, or take it out, "
