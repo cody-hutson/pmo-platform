@@ -711,11 +711,13 @@ def unusable_list(box):
 
 @arm("S-15")
 def dispatcher_stop(box):
-    """A stop answer from the run resolver: the exit is reported and nothing is scanned."""
+    """A stop answer from the run resolver: the exit is reported, nothing is scanned, and the
+    report still names the surfaces no run reads."""
     box.write("projects/_config/org-a.md", org("org-a", state="retired"))
     r = box.sweep().says(4)
     expect(r.has("NOT-EVALUATED", "dispatcher-stop:2", "-") and not r.rows("PARTITION")
            and not r.rows("DENOM"), f"{r.out!r}")
+    expect([f[1] for f in r.rows("RESIDUAL")] == ["out-of-root"], f"{r.rows('RESIDUAL')}")
 
 
 @arm("S-15-cannot-run")
@@ -893,9 +895,7 @@ def not_text(box):
     (box.root / "proj-a/linked").symlink_to(box.tmp)
     (box.root / "proj-a/image.bin").write_bytes(b"\0" + B_HIGH.encode() + b"\n")
     big = box.root / "proj-a/big.md"
-    with open(big, "wb") as handle:
-        handle.write(B_HIGH.encode() + b"\n")
-        handle.truncate(8 * 1024 * 1024 + 1)
+    big.write_text(B_HIGH + "\n" + "x" * (8 * 1024 * 1024), encoding="ascii")
     r = box.sweep().says(0)
     expect(r.denom("symlink") == 2 and r.denom("not-text") == 2, f"{r.rows('DENOM')}")
     expect(r.denom("walked") == r.denom("scanned") + 4, f"{r.rows('DENOM')}")
@@ -1089,7 +1089,8 @@ def deadline(box):
     up: at the dispatcher, and in a spoke."""
     r = box.sweep("--budget-seconds", 0).says(4)
     expect(r.has("NOT-EVALUATED", "deadline", str(r.denom("walked"))), f"{r.out!r}")
-    expect(not r.has("NOT-EVALUATED", "conservation", "-") and r.denom("scanned") == 0, f"{r.out!r}")
+    expect(not r.has("NOT-EVALUATED", "conservation", "-") and r.denom("scanned") == 0
+           and r.denom("active") == 0, f"files were placed after the deadline: {r.out!r}")
     with module(box) as mod:
         inner = mod.spawn
 
