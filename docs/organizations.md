@@ -227,7 +227,7 @@ The sweep (`core/deploy/tools/sweep-organization-crossings.py`) looks for what t
 python3 core/deploy/tools/sweep-organization-crossings.py --root <projects folder> --workspace-root <workspace folder>
 ```
 
-It reads every file under your projects folder, archived projects included, and every folder an Organization record lists in `owned_paths`. It matches entries the way the guards do. Its report names no organization, entry or file: an organization is an id that starts with `p-`, and a finding one that starts with `f-`. [The sweep's standard](../core/standards/organization-crossing-sweep.md) explains every row.
+It reads, as text, every file under your projects folder, archived projects included, and every folder an Organization record lists in `owned_paths`. It does not search a file that is not text, such as an image or a PDF, or a very large one. The report counts those as `not-text`. It matches entries the way the guards do. Its report names no organization, entry or file: an organization is an id that starts with `p-`, and a finding one that starts with `f-`. [The sweep's standard](../core/standards/organization-crossing-sweep.md) explains every row.
 
 | Finding | What it found | What you do |
 |---|---|---|
@@ -239,11 +239,11 @@ It reads every file under your projects folder, archived projects included, and 
 
 | Line | Meaning |
 |---|---|
-| `OK` | every file was read, and nothing new was found |
+| `OK` | every file it reads as text was read, and nothing new was found. The line says how many files that was, and how many it did not read because they are not text |
 | `WARN` | a new finding, a record that needs a key, or an accepted finding the access journal cannot explain. While the check is at `warn`, none of these fails `deploy.sh --check` |
-| `NOT-EVAL` | part of the work was not done, so the result is not clean. `zero-files`: an organization has no file where the sweep looks. `list-absent`: there is no needle list yet, so [generate it](#protection). `list-untagged`: the list does not say whose entry is whose, so [migrate it](#migrating-an-existing-list). `deadline`: the run reached its three-minute limit |
+| `NOT-EVAL` | part of the work was not done, so the result is not clean: a file or a folder could not be read, for one. `zero-files`: an organization has no file where the sweep looks. `list-absent`: there is no needle list yet, so [generate it](#protection). `list-untagged`: the list does not say whose entry is whose, so [migrate it](#migrating-an-existing-list). `deadline`: the run reached its three-minute limit. `dispatcher-stop`: the sweep could not settle which organizations there are, so check that each Organization record opens and is well formed |
 | `FAIL` | the report cannot be trusted: it is incomplete, or the sweep missed the entry it plants to test itself. At `enforce`, a new finding also reads `FAIL` |
-| `INFO … inert` | fewer than two organizations |
+| `INFO … inert` | fewer than two organizations, and no record that may be another one's |
 
 **The first run** reports at once every neutral record and mixed file that was there before the sweep. Work through them in your own terminal, adding one of these to the command above:
 
