@@ -964,6 +964,10 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-58 | 7, W1 | The write guard reads the names of the files and folders a write creates, by the rule it reads text with. A hyphen, an underscore or a dot counts as a space. A hit in a name has no digest, because the path is the protected text | Operator, same comment; arms `[n-*]`, `[int1-name]` |
 | DEV-59 | 7, W1 | One matching rule serves every tracker, private or public. At a public tracker the line scan runs first and still refuses on its own. A scan core that gives no answer is `BLOCK-SCOPE-SEG-003`, on the filing guard's dial | Operator, same comment; the suite's section PUBLIC |
 | DEV-60 | 7, W1 | Three arms the plan names were missing and are added: a `--root` that starts with `~`, a superseded organization counted with its successor, and another organization's entry that contains one of the record's own | Stage 7 test of #9290, comment 7966036010 on #9697; arms `[11-root-tilde]`, `[2-successor-*]`, `[2-own-longer]` |
+| DEV-61 | 7, W2 | The sweep reads the names of files and of the folders above them, by the guard's rule. A folder is judged once in each partition, however many files it holds. A PDF or an Office file is checked by its name; its inside is counted as `not-text` and not read. An accepted name stays accepted when its project is archived, and a rename ends the finding | Operator, 2026-12-22, comment 7966446548 on #9697; arms S-NAME and its twelve siblings, OX-14 |
+| DEV-62 | 7, W2 | The sweep takes its record count from the shared record reader and no longer has a rule of its own. It keeps one check the reader cannot make: a file in a record's place that cannot be read, whatever its name. This replaces the second half of DEV-52: a damaged record beside two good ones now stops the run, as it stops every other reader | DEV-56's rule; arms S-16-inert, the S-16 forms, S-15-third, S-R9 |
+| DEV-63 | 7, W2 | A protection list with a header that is not well formed is not evaluated, with the reason `list-malformed`. The well-formed blocks are still searched, and a finding in them is still reported | Follows DEV-57; arm S-8-malformed, OX-14 |
+| DEV-64 | 7, W2 | A `FINDING` row does not say whether a line or a name carries the entry; `--show` does. The standard says so | Hub determination, 2026-12-22 |
 
 ## Verification Evidence
 
@@ -1047,11 +1051,11 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59 at the end of W2, and 94 of 94 after Stage 7. Every arm was seen red under a planted fault, or on the tool as it was before its correction |
+| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59 at the end of W2, and 121 of 121 after Stage 7. Every arm was seen red under a planted fault, or on the tool as it was before its correction |
 | Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
 | Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, each seen red under one of sixteen planted faults |
 | `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool |
-| Self-test group OX, `deploy.sh --self-test` | exit 0, with OX-13 added after Stage 7. Each OX arm was seen red under a planted fault |
+| Self-test group OX, `deploy.sh --self-test` | exit 0, with OX-13 and OX-14 added after Stage 7. Each OX arm was seen red under a planted fault |
 | Check 86's own block, lifted from `deploy.sh` onto a sandbox workspace | A planted crossing warns at the committed setting and fails at `enforce`. `off` skips the check, and a missing tool is a failure |
 | Instance-path suite, `core/deploy/tests/test_lib_instance_path.sh` | 588 of 588 |
 | Fan-out suite, `core/deploy/tools/tests/test_organization_fan_out.py` | 14 arms, 21 of 21 mutants red |
@@ -1135,8 +1139,8 @@ Two rules that keep an agent from choosing or writing an owner rest on sentences
 
 An agent's writes now stay inside the organization a record belongs to, and what is already on disk is checked.
 
-- **A write guard (#9290)** reads each file an agent writes. At two or more organizations it refuses another organization's protected names, writes to a closed organization's records, new shared records with no owner, and a project's move to another organization's portfolio. At any number it keeps Organization records and the two tools that assign ownership for the operator.
-- **An at-rest sweep (#9291)** reads what is already there and lists what it finds, for the operator to show or accept. Deploy check 86 reports how recent the last complete sweep is.
+- **A write guard (#9290)** reads each file an agent writes. It reads the names of the files and folders the write creates, too. At two or more organizations it refuses another organization's protected names, writes to a closed organization's records, new shared records with no owner, and a project's move to another organization's portfolio. At any number it keeps Organization records and the two tools that assign ownership for the operator.
+- **An at-rest sweep (#9291)** reads what is already there, names of files and folders included, and lists what it finds, for the operator to show or accept. Deploy check 86 reports how recent the last complete sweep is.
 - **New content (#9292)** arrives under an organization or is held: the file router, the project initiator and the document index each name the owner or say why there is none.
 
 With one organization, new content is filed as before. The guard's clearest rules refuse from the first day. Its other rules start in warn mode, where they log and allow, and a sweep finding is a warning in Check 86. The operator decides when either blocks. Check 86 asks for that decision after 60 days, and fails from day 90 until one is recorded.
