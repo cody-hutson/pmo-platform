@@ -259,6 +259,8 @@ def ac4_template_keying_command(tmp: Path) -> list:
     expect(p, body, f"no section {KEYING!r}")
     found = [c for c in commands(body, "migration-harness.py") if "--set-key" in c]
     expect(p, len(found) == 1, f"{len(found)} --set-key command(s), expected 1")
+    expect(p, all("--set-key <organization_id> _pmo/people/<person_id>.md" in c for c in found),
+           f"the command does not name the organization and the record: {found}")
     expect(p, not KEY_WITH_VALUE.search(queue_text()), "the template tells someone to hand-write a key")
     expect(p, "No agent creates the record, writes its owner key or adds its roster entry" in body,
            "the section does not say the agent stops at the draft")
@@ -395,7 +397,8 @@ def fm1_template_four_steps(tmp: Path) -> list:
     text = [t for _n, t in steps]
     expect(p, "Save the drafted page" in text[0] and "`unassigned`" in text[0], "step 1 is not the save")
     expect(p, "--set-key" in text[1], "step 2 is not the keying")
-    expect(p, "people roster" in text[2] and "`person_id`" in text[2], "step 3 is not the roster entry")
+    expect(p, text[2].startswith("Add the person's entry to the people roster under the same `person_id`"),
+           "step 3 is not the roster entry")
     base = "python3 core/deploy/generate-protection-needles.py"
     expect(p, commands(text[3], "generate-protection-needles.py") == [base, f"{base} --apply", f"{base} --check"],
            f"step 4 runs {commands(text[3], 'generate-protection-needles.py')}")
