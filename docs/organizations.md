@@ -55,7 +55,7 @@ New content meets the same rule on its way in, so you will see three kinds of ho
 - **A person you confirmed but have not keyed.** In the people clarification queue, a confirmed new person's row reads `unassigned` until you have keyed the record. The queue template gives you the four steps, from saving the page to regenerating the protection list (`operations/templates/people-graph-clarification-queue-template.md`, § Keying at two or more organizations).
 - **A system or vendor a new project needs.** Project setup drafts the page and hands you two steps: save it with no owner, then key it with the migration harness. Until you do, the record is unassigned and [the sweep](#the-sweep) counts it on its `CONFIG` row. That row is a reminder that a key is owed, not a fault.
 
-No agent writes an owner key, in any of the three.
+No agent writes an owner key, in any of the three. [The review](#reviewing-what-they-found) is where you check that none of them is forgotten.
 
 ## How a record is keyed
 
@@ -259,7 +259,7 @@ An accepted finding stays accepted while its line is unchanged, and when its pro
 
 ### Reviewing what they found
 
-At `warn`, each write the guard would have refused is one row in `.claude/hooks/org-write-guard-warn-log.jsonl`. A row holds the time, the rule, the tool, a reason, a cause and a digest, and never an organization, an entry or a path. Refusals go to `.claude/hooks/block-log.jsonl`. The sweep's findings are in its report.
+At `warn`, each write the guard would have refused is one row in `.claude/hooks/org-write-guard-warn-log.jsonl`. A row holds the time, the rule, the tool, a reason, a cause and a digest, and never an organization, an entry or a path. Refusals go to `.claude/hooks/block-log.jsonl`. The sweep's findings are in its report. The same review covers what waits for an owner ([Unassigned](#unassigned)).
 
 **When.** At the end of the three-day shakedown after the guard is installed, at each release's Stage 13 close, whenever Check 86 warns, and before you set either dial to `enforce`.
 
@@ -267,11 +267,12 @@ At `warn`, each write the guard would have refused is one row in `.claude/hooks/
 
 1. Check that both were working. For the guard, run `docs/scripts/validate-install.sh` and read its `INSTALL-HOOK-WIRING-REHOME` line: an empty log from sessions that loaded no hooks says nothing. For the sweep, run it and read `CONTROL`, which must say `PASS`, and the `files=` count of each organization's `PARTITION` row: a count that fell sharply, or reads `zero-files`, means the sweep no longer looks where that organization's work is.
 2. Act on each of the sweep's findings, by the table in [The sweep](#the-sweep). A `CONFIG` row counts files whose record needs a key: preview the add-organization tool with a spec that lists your organizations by id alone ([Take on a client](#take-on-a-client)), and it names each record that has none.
-3. Count the guard's rows for each rule, split by reason and cause: `jq -r '[.rule, .reason, .cause] | join(" · ")' .claude/hooks/org-write-guard-warn-log.jsonl | sort | uniq -c`.
-4. Read the counts that watch known gaps. In the guard's log: `unplaceable · outside-root` (the agent's memory store, and configuration kept outside the workspace), `neutral · program-corrections` (the corrections file no organization owns), and the rows of `.claude/hooks/bypass-log.jsonl` that name this hook. In the sweep's report: the `RESIDUAL` and `NOT-EVALUATED` rows, and `fuzzy=` and `single=` on the neutral and unplaceable `PARTITION` rows.
-5. Read `access.log`. Each line should be something you remember doing, started from a terminal and not from an agent. `unjournaled=` on the sweep's `ACCESS` row should be 0.
-6. Take a sample of each guard rule's rows, finding each write by its time, and of the sweep's findings. Judge each one: a true positive, benign, or required by a procedure.
-7. Record one line for each guard rule and one for Check 86, in its row of the flip-decision table (`core/standards/gate-efficacy-standard.md`, § Flip-decision status): `specificity reading YYYY-MM-DD: n sampled of N — TP n / benign n / mandated n`.
+3. Clear what waits for an owner: the items still in an `_inbox/` folder that the file router listed under `NOT PLACED (no organization)`, the rows of the people clarification queue that read `unassigned`, and the system and vendor pages project setup handed you, which the sweep's `CONFIG` row counts until they are keyed. [Unassigned](#unassigned) says what clears each. Nothing else reminds you of a held file or a queue row.
+4. Count the guard's rows for each rule, split by reason and cause: `jq -r '[.rule, .reason, .cause] | join(" · ")' .claude/hooks/org-write-guard-warn-log.jsonl | sort | uniq -c`.
+5. Read the counts that watch known gaps. In the guard's log: `unplaceable · outside-root` (the agent's memory store, and configuration kept outside the workspace), `neutral · program-corrections` (the corrections file no organization owns), `unplaceable · conflicting` and `unplaceable · unresolved` (a folder two records claim, or a project whose portfolio has no record: the file router can still file there, because it asks the run-level resolver), and the rows of `.claude/hooks/bypass-log.jsonl` that name this hook. In the sweep's report: the `RESIDUAL` and `NOT-EVALUATED` rows, and `fuzzy=` and `single=` on the neutral and unplaceable `PARTITION` rows. If you keep a document index, rebuild it in full when an owner key, a project's portfolio or an Organization record has changed since the last rebuild, and read its `owners` line: `unassigned`, `unreadable` and `error` count the files a query for one organization leaves out.
+6. Read `access.log`. Each line should be something you remember doing, started from a terminal and not from an agent. `unjournaled=` on the sweep's `ACCESS` row should be 0.
+7. Take a sample of each guard rule's rows, finding each write by its time, and of the sweep's findings. Judge each one: a true positive, benign, or required by a procedure.
+8. Record one line for each guard rule and one for Check 86, in its row of the flip-decision table (`core/standards/gate-efficacy-standard.md`, § Flip-decision status): `specificity reading YYYY-MM-DD: n sampled of N — TP n / benign n / mandated n`.
 
 Set a dial to `enforce` when the sample shows that its rules catch real crossings and stop no work you need. The guard's dial is described above. Check 86's setting is a default in `deploy.sh`, and its row in the flip-decision table says how to change it; a file named `organization-crossings.mode` in your instance folder, holding `warn`, `enforce` or `off`, overrides it on your install. The decision is yours; nothing sets either one for you. Check 86 does ask for it: from 60 days after it shipped it says the decision is due, and from 90 days it fails until the decision is recorded.
 

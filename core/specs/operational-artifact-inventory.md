@@ -263,7 +263,7 @@ hits=[p for p in pop if pat.search(open(p,encoding="utf-8",errors="replace").rea
 print(len(pop),len(hits)); print("\n".join(hits))
 ```
 
-- **Counts at the last reconciliation:** 387 files searched, 30 hits; when this section was written they were 375 and 25. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 30.
+- **Counts at the last reconciliation:** 388 files searched, 33 hits; when this section was written they were 375 and 25. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 33.
 - **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
 - **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
 - A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.
@@ -300,7 +300,7 @@ print(len(pop),len(hits)); print("\n".join(hits))
 
 **Near-misses.** Each of these hits was read, and none reads a shared record:
 
-- `core/deploy/deploy.sh`: the skills mirror map; the configuration reader's portfolio rung, which counts composed `PORTFOLIO.md` files rather than records; a layout check; Check 85's count of Organization records; and the synthetic Organization records that the Check 84 and Check 85 self-tests write. It reads no shared record itself: Check 84 runs the protection generator, and the generator's row covers that read.
+- `core/deploy/deploy.sh`: the skills mirror map; the configuration reader's portfolio rung, which counts composed `PORTFOLIO.md` files rather than records; a layout check; Check 85's count of Organization records; and the synthetic Organization records that the self-tests of Checks 84, 85 and 86 write. It reads no shared record itself: Check 84 runs the protection generator and Check 86 runs the sweep, and each tool's row covers its read.
 - `core/deploy/lib-instance-path.sh`: resolves the roster's path and reads no record.
 - `core/deploy/lib-leak-risk-modes.sh`: its match is the phrase "people roster" in its list of leak-risk files. It resolves the roster's path only to read and set the file's mode, and never reads the file's contents.
 - `core/hooks/block-external-seam-shape.sh`: its match is the phrase "the destination system records".

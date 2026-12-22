@@ -348,11 +348,13 @@ Inside the release this is commit order on one branch, never a merge conflict.
 | #9793 (open, no milestone) | #9290 | `core/hooks/block-scope-segregation.sh` | Second to land re-reads its lines |
 | #9792 (open, no milestone) | #9290, #9291 | `core/deploy/deploy.sh` | Check 86 goes after Check 85's block and before the summary. #9792 extends Check 85 or takes the number after 86, so the positions do not collide |
 | #9791 and #9792 (open, no milestone) | all three | `docs/organizations.md` | Second to land re-reads its lines. If #9791 ships later, it makes the roster step in #9292's keying hand-off redundant |
-| `context-surfaces-scope-by-organization` (in flight) | all three | the files in § In-Flight Release Roster | Second to merge reconciles. Both change the path resolver and its test: it adds `organization_home()`, #9291 adds `run_context`. Both rebuild `packages/ppm-agent.skill` |
-| `needle-pass-refuses-an-empty-needle-file` (in flight) | #9290, #9291 | `core/deploy/deploy.sh` | Separate regions: it edits Check 25, hoists two helpers and adds self-test group NP; this release adds Check 86 and self-test group OX. Both groups append at the tail of the self-test, so the second to land places its group after the first |
-| the same release | #9291 | `core/standards/gate-efficacy-standard.md` | Each adds one coverage row and one Version History row; #9291 also adds a flip-decision row. Second to land re-reads the row positions |
+| `context-surfaces-scope-by-organization` (in flight) | all three | the files in § In-Flight Release Roster | Second to merge reconciles, and it expects ten conflicts. In `resolve-path-organization.py` both sides stay: that release adds `organization_home()`, #9291 adds `run_context()`, and `_self_test()` must run both releases' functions. `packages/ppm-agent.skill` is rebuilt, never merged by hand. After that merge, the guard and the sweep are tested on the per-organization handoff and corrections files it adds |
+| `needle-pass-refuses-an-empty-needle-file` (merged, v7.02.1) | #9290, #9291 | `core/deploy/deploy.sh` | Reconciled in the sync of W1 |
+| the same release | #9291 | `core/standards/gate-efficacy-standard.md` | Reconciled: both sides' rows stay |
 | the same release | #9290 | `core/deploy/tests/test_generate_protection_needles.py` | It reads this test and does not edit it. Arm P-D asserts two substrings of `deploy.sh` that its change must keep. **W1's refactor keeps both of those assertions** |
-| the same release | W4 | 17 of the 32 process-catalog pages in § Generated files | Source-line pins only. Second to land re-runs the pin tool, then the build |
+| `bundle-doctrine-runs-from-evidence` (merged, v7.03) | #9291, W4 | `core/standards/gate-efficacy-standard.md`, three process-catalog pages, `packages/release-hub.skill` | Reconciled in the W4 sync: both sides' register rows stay, the pages take main's copy with their source lines resolved again, and the package is rebuilt |
+| the same release | #9290 | the decision-record number | Main claimed 252, so the write guard's record is 253 |
+| `plan-verifier-never-passes-unread-rows` (in flight) | none | none | No shared file. It adds a decision record too, so the second of the two to merge takes the next free number. If it merges first, this plan is graded again with its verifier before Stage 9 |
 | `install-wires-what-it-ships` (#5750, not started) | #9291 | `update.sh`, `docs/scripts/setup-workspace.sh` | Merge order follows the coordinator |
 
 #9794, #9795 and #9796 share no file with this release. The full map across open milestones is in the milestone description, § Parallelization Map. Its one hard edge is downstream: this release blocks `organizations-close-cleanly`.
@@ -591,8 +593,8 @@ file-router's organization block and the queue template's keying section are Tie
 | R3 | **Sweep runtime.** Check 86 runs inside an already long check | Med | Med | Advisory; stops at 180 seconds; at most 120 seconds on the timing fixture; no walk below two organizations | W2, Stage 7 |
 | R4 | **False refusals** by a floor-class hook | Med | High | Shared entries are excluded, fuzzy entries warn, and a warn-log review ships with a cadence. No existing dial is flipped | W1, Stage 7 |
 | R5 | **Sweep noise.** The first run raises every historical match at once | High | Low | The accepted-findings baseline. The operator accepts by id from a terminal | W2 |
-| R6 | **Version slot.** `context-surfaces-scope-by-organization` also computes `v7.03` for a minor | Med | Low | The Stage 12 claim is atomic. Compare the tool's answer with the remote's tags first; re-stamp after a lost claim | Stage 12 |
-| R7 | **Decision-record number.** 252 is free today | Med | Low | Detect at Commit 0 and again at Stage 12 A.5.7. A number taken on `main` after that is residual MF-1 of ADR-250 | W1, Stage 12 |
+| R6 | **Version slot.** Two other releases are in flight and either may claim `v7.04` first | Med | Low | The Stage 12 claim is atomic. Compare the tool's answer with the remote's tags first; re-stamp after a lost claim | Stage 12 |
+| R7 | **Decision-record number.** 252 went to another release, so the record is 253. `plan-verifier-never-passes-unread-rows` carries a new record too | Med | Low | Detect again at each sync and at Stage 12 A.5.7. A number taken on `main` after that is residual MF-1 of ADR-250 | Stage 12 |
 | R8 | **Check number.** Other work may take 86 | Low | Low | Re-read its absence at Commit 0, in W2 and at Stage 12 | W2 |
 | R9 | **file-router is shared with #6436** | Med | Med | The skill text says #6436 inherits the keying rule | W3 |
 | R10 | **Refactoring a recent floor-class hook,** `block-scope-segregation.sh` | Med | High | The fixture-and-core commit lands first with the six existing readers green. The follow-ups of the milestone that built the hook were read before the scope-lock | W1 |
@@ -637,7 +639,7 @@ file-router's organization block and the queue template's keying section are Tie
 **Stage 8**
 
 - All 19 criteria. New: #9290 AC-6 to AC-8, #9291 AC-5 and AC-6, #9292 AC-5. Reworded since Stage 4: #9290 AC-1, AC-3 and AC-5; #9291 AC-1, AC-2 and AC-4; #9292 AC-1, AC-2 and AC-4.
-- Twelve residuals in the guard's header and five in the sweep's, each with a monitoring criterion.
+- Thirteen residuals in the guard's header (W2 added the last) and five in the sweep's, each with a monitoring criterion.
 
 **Stage 9**
 
@@ -683,7 +685,7 @@ Suites named below:
 | #9290 | AC-2 | declared, verification deferred to the guard suite: arms 2-block, 2-warn-fuzzy, 2-enforce-fuzzy, 2-warn-neutral, 2-warn-unplaceable, 2-outside-root, 2-list-untagged, 2-pre-existing, 2-notebook, 2-inert, 2-long | A high-confidence entry of another organization is refused. Fuzzy entries, and hits at neutral or unplaceable destinations, warn and are logged |
 | #9290 | AC-3 | declared, verification deferred to the guard suite: arms 3a, 3a-enforce, 3a-create, 3a-create-page, 3a-create-project-chain, 3a-create-system, 3a-create-inherited, 3a-create-anchor, 3a-create-one-org and the Portfolio create arm; 3b-closed, 3b-archived, 3b-active, 3b-one-org; 3c-add, 3c-change, 3c-clear, 3c-one-org; controls 3c-noop, 3c-quoted, 3c-empty, 3c-platform, 3c-zero-org | An agent's ownerless shared create is refused. A write into an existing ownerless record warns, and is refused under enforce. A closed or archived organization takes no write. An owner-key edit is refused |
 | #9290 | AC-4 | declared, verification deferred to the parity fixture: arms S-1 to S-8 for the shared entry, with P-1 to P-4 and P-D still green for the six existing readers | Every reader agrees on every shared-entry case. Red with the exclusion removed |
-| #9290 | AC-5 | declared, verification deferred to a Stage 8 read of the header of `core/hooks/block-org-write-guard.sh` and of `docs/organizations.md` | Twelve residuals, each with a monitoring criterion. The warn-log review states its cadence: at the end of the three-day shakedown, at each Stage 13 close, and before any flip to enforce |
+| #9290 | AC-5 | declared, verification deferred to a Stage 8 read of the header of `core/hooks/block-org-write-guard.sh` and of `docs/organizations.md` | Thirteen residuals, each with a monitoring criterion. The warn-log review states its cadence: at the end of the three-day shakedown, at each Stage 13 close, and before any flip to enforce |
 | #9290 | AC-6 | declared, verification deferred to the guard suite: arms 9-owned-paths, 9-list-item, 9-create, 9-create-zero, 9-near-miss, 9-one-org, 9-hand-close, 9-protection, controls 9-body, 9-portfolio-record; arms 10-rehome, 10-write, 10-multiedit, 10-clear, 10-unresolved, controls 10-same-org, 10-one-org, 10-create, 10-other-field | Any frontmatter change to an Organization record is refused at any count. A project's move to another organization is refused; a move inside one is allowed |
 | #9290 | AC-7 | declared, verification deferred to the guard suite: arms 11-apply, 11-direct, 11-abs, 11-abbrev, 11-split, 11-nested, 11-rollback, 11-addorg, 11-case, 11-root-var, 11-root-rel, 11-root-cd, 11-root-anc, 11-root-desc, 11-out-session, 11-zero-org, 11-verify-apply, 11-module-missing, 11-sandbox-var, 11-terminal-panel, 11-long; controls 11-preview, 11-dry-run, 11-verify, 11-self-test, 11-sandbox, 11-tests, 11-read, 11-placeholder, 11-off, 11-bypass, 11-fork | An agent's apply on the live projects folder is refused in every listed spelling. Previews, verification, self-tests and applies to a scratch folder pass |
 | #9290 | AC-8 | declared, verification deferred to the guard suite: arms 6-out-session-write, 6-out-session-key, 6-symlink, 6-case-variant, 6-dotdot, controls 6-out-out, 6-sibling | A session rooted outside the workspace that writes inside it is judged as an inside session. One that writes outside it is not |
@@ -757,15 +759,14 @@ Lint result on this file: `CIAC-LINT-SUMMARY declared=6 parsed=6 clean=2 declare
 
 ### In-Flight Release Roster
 
-**Measured at:** `25f17a880` · `2026-12-22T03:53:07Z` · **Population:** n=2 sibling(s)
+**Measured at:** `6ecc4f99f` · `2026-12-22T18:44:25Z` · **Population:** n=2 sibling(s)
 
 | Slug | PR | Head SHA | Bump-class | Carried label | Recomputed next-free | EDITSET ∩ FCM |
 |---|---|---|---|---|---|---|
-| `context-surfaces-scope-by-organization` | — | `c46a147de` | `UNRESOLVABLE` | `v7.03` | `UNRESOLVABLE` | Changed on its branch today, 11: `.github/workflows/release-tooling-smoke.yml`, `core/config/allowlists/script-execution-allowlist.txt`, `core/deploy/allowlists/selftest-coverage-manifest.txt`, `core/deploy/tools/README.md`, `core/deploy/tools/resolve-path-organization.py`, `core/deploy/tools/tests/test_resolve_path_organization.py`, `core/process-catalog/definitions/controls-register.tsv`, `core/specs/operational-artifact-inventory.md`, `core/standards/instance-data-placement-standard.md`, `docs/module-apis.md`, `docs/organizations.md`. Planned and not yet changed: `core/deploy/deploy.sh`, `docs/platform-config-reference.md`, and the generated `packages/ppm-agent.skill` with its hash |
-| `needle-pass-refuses-an-empty-needle-file` | — | `ad641d8e8` | patch | — | `v7.02.1` | Planned: `core/deploy/deploy.sh`, `core/standards/gate-efficacy-standard.md`, and 17 of the 32 catalog pages in § Generated files. Its branch holds only its plan |
+| `context-surfaces-scope-by-organization` | #9846, draft | `f0974e1c9` | `UNRESOLVABLE` | — | `UNRESOLVABLE` | 15, of which the ten marked * conflict: `.github/workflows/release-tooling-smoke.yml`*, `core/config/allowlists/script-execution-allowlist.txt`*, `core/deploy/allowlists/selftest-coverage-manifest.txt`, `core/deploy/deploy.sh`, `core/deploy/tools/README.md`*, `core/deploy/tools/resolve-path-organization.py`*, `core/deploy/tools/tests/test_resolve_path_organization.py`, `core/process-catalog/definitions/controls-register.tsv`, `core/specs/operational-artifact-inventory.md`*, `core/standards/instance-data-placement-standard.md`*, `docs/module-apis.md`*, `docs/organizations.md`*, `docs/platform-config-reference.md`, `packages/ppm-agent.skill`* and its hash* |
+| `plan-verifier-never-passes-unread-rows` | — | `91788ca09` | `UNRESOLVABLE` | — | `UNRESOLVABLE` | none |
 
-- The first sibling's plan leaves its bump class to its own Stage 9, so its slot cannot be computed. The label is the version it stamped on one skill. If it is a minor, it takes `v7.03`.
-- Both computed slots are free on the remote today.
+- Neither sibling's bump class is settled, so neither slot can be computed. `v7.03` is taken, so the next free minor is `v7.04`, for whichever release claims first.
 - This table is a measurement, not a verdict. Stage 9 A6.6 measures again.
 
 ## Version, Class and Stamps
@@ -774,7 +775,7 @@ Lint result on this file: `CIAC-LINT-SUMMARY declared=6 parsed=6 clean=2 declare
 
 - **Mode:** `versioned`, trigger WV-1.
 - **Recorded bump class: major,** provisional `v8.00`. `release/governance/RELEASE_PROTOCOL.md` § Bump-Class Guide has the row "Skill behavioral change (new mode, altered processing logic)", and #9292 alters how file-router processes an item.
-- **Proposed for the operator's Stage 9 call: minor,** `v7.03`.
+- **Proposed for the operator's Stage 9 call: minor,** `v7.04`, the next free one since `v7.03` was claimed on 2026-12-22.
   - At zero or one organization, filing is unchanged.
   - At two or more, file-router adds an owner and a hold. It refuses no input it accepts today and removes no output field.
   - The operator took the same override, for the same row, in `readers-select-by-organization`.
@@ -932,7 +933,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-36 | 6, W2 | `agent-handoff-framework.md` § 12 changes in five places, not one sentence: the class table's cell, the rule for tasks that place files, the state and consumer lists, and the frontmatter. The first two are what arm S-14 reads | #9291's design; arm S-14 |
 | DEV-37 | 6, W2 | In `docs/organizations.md` the guard's review section becomes one section for the guard and the sweep, "Reviewing what they found". The protection list now has eight readers, so that count and the table of data flows change with it | The brief for W2: reconciled, not appended |
 | DEV-38 | 6, W2 | The sweep's `baseline-stale` count is 0 on any run that is not EVALUATED. Before, each pass judged only the files handed to it, so when the dispatcher ran out of time or could not read a folder, an accepted finding in a file it never placed was counted as gone. The count changes no verdict | The hub's check of W2; arm S-T1 |
-| DEV-39 | 6, W3 | file-router, project-initiator and the clarification queue template take `version: v7.02`, the release line this branch stands on. The design named the next major. A skill's version follows its own field semantics and never takes the token of a release that is not yet claimed | `core/standards/version-field-semantics.md`; § W3 |
+| DEV-39 | 6, W3 | file-router, project-initiator and the clarification queue template read `version: v7.02` until Stage 9. The design named the next major. On `main` the line names the release an edit is expected to ship in, so the three take that number once the operator has chosen major or minor, in the commit that records the Stage 9 decisions, under a sanctioned editor session | `core/standards/version-field-semantics.md`; the version lines `main` has taken since October |
 | DEV-40 | 6, W3 | The index builder opens the path resolver's `run_context` once per build. The design called one of the resolver's private functions to the same end. The context landed with W2 and is the public way to answer for many files | W2's `run_context`; arm R-CTX in the path-resolver suite |
 | DEV-41 | 6, W3 | `--organization` also refuses an index built before the owner column existed, with the exit and the message of an index nobody classified. The design covered only a column that is empty in every row. `--update-file` on such an index exits 3 and asks for a rebuild; it would otherwise fail part way, at the exit that means dangling edges | Arms fm3_not_evaluated_refused and ac2_update_file_old_index |
 | DEV-42 | 6, W3 | For a move to another organization's portfolio, project-initiator hands the operator the move, not a command. No tool performs it: the migration harness refuses to change a key that names another organization | ADR-245 item 6; arm fm4_portfolio_move_two_acts |
@@ -940,6 +941,8 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-44 | 6, W3 | Project setup's System and Vendor hand-off says that the sweep reports the unkeyed page on its `CONFIG` row, and that this is the signal to expect | The brief for W3 |
 | DEV-45 | 6, W3 | A workspace root that is missing or unreadable no longer ends an index build. `--rebuild` and `--update-file` store NULL, print one line that names `--workspace-root`, and complete. As first built, a stale `CLAUDE_WORKSPACE_ROOT` ended both at exit 1, the exit that means dangling edges | Arm ac2_missing_workspace_root |
 | DEV-46 | 6, W3 | `--rebuild` builds the new index beside the old one and puts it in place only when it is whole. Before, it deleted the old index first, so a rebuild that failed left an index with no rows, which answers every query with nothing. The design did not cover this. The deletion predates this release; the owner lookup added new ways to fail after it | Arm ac2_failed_rebuild_keeps_the_index |
+| DEV-47 | 6, W4 | The hub did W4 itself, after a sync with `main` and not before it. The § 10 counts and the packages are read from the tree the pull request will carry, and what was left was one guide section, one inventory paragraph and this plan | § W4 |
+| DEV-48 | 6, W4 | `docs/organizations.md`'s review gains a step for content that waits for an owner, two causes of an unplaceable write, and the document index's `owners` line. CIAC-6 asks for the holds, and the new-content residuals had no monitor in the guide | CIAC-6 |
 
 ## Verification Evidence
 
@@ -1081,6 +1084,16 @@ Two rules that keep an agent from choosing or writing an owner rest on sentences
 | Rebuild time, 2,011 synthetic files, two organizations | 2.3 s, against 0.8 s with no Organization record, at a load average of 39. The schema's target is 10 s |
 
 **Skipping a keying step.** On a temporary tree, a new person with no roster entry leaves the generator's `--check` at exit 0: the list is current, because the generator was never given the name. The queue template says so in its third step. With the entry added and the list not regenerated, `--check` exits 1 and says `STALE`.
+
+### W4: release-wide
+
+| Item | Result |
+|---|---|
+| Sync with `main` at `6ecc4f99f` | Six files conflicted. The register keeps both sides' rows. The three catalog pages differed only in source lines on each side. The release-hub package is rebuilt |
+| Decision record | 252 to 253; `renumber-adr.py --detect` reads BINDS. Citations by token are stamped at Stage 12 |
+| Inventory § 10 recipe | 388 files, 33 hits, each named in the table or the near-misses |
+| Script-execution allowlist | Twenty-eight groups named, twenty-eight rowed |
+| CIAC-6 | `docs/organizations.md` § Reviewing what they found covers the guard's log, the sweep's report and the unassigned holds |
 
 ## Deployment Execution Log
 
