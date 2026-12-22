@@ -23555,7 +23555,10 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     # accepted finding with no journal line is a finding; a withheld partition and a reason are
     # two NOT-EVAL lines; the by-design rows are one INFO line.
     _ox_x="${_ox_ok/state=EVALUATED/state=NOT-EVALUATED}"
-    _ox_x="${_ox_x/state=EVALUATED$'\t'reason=-/state=NOT-EVALUATED$'\t'reason=zero-files}"$'\nCONFIG\tunplaceable\tclass=unassigned\treason=-\trung=project-link\tfiles=3\nACCESS\tadmitted=1\tunjournaled=2\nRESIDUAL\tgit-ignored\ttrees=1\nRESIDUAL\tNOT-EVALUATED\tout-of-root\tsurfaces=operator-configuration,memory-store\nNOT-EVALUATED\tdeadline\t3'
+    _ox_x="${_ox_x/state=EVALUATED$'\t'reason=-/state=NOT-EVALUATED$'\t'reason=zero-files}"
+    _ox_x+=$'\nCONFIG\tunplaceable\tclass=unassigned\treason=-\trung=project-link\tfiles=3'
+    _ox_x+=$'\nACCESS\tadmitted=1\tunjournaled=2\nRESIDUAL\tgit-ignored\ttrees=1'
+    _ox_x+=$'\nRESIDUAL\tNOT-EVALUATED\tout-of-root\tsurfaces=operator-configuration,memory-store\nNOT-EVALUATED\tdeadline\t3'
     _ox_tail warn 4 "$_ox_x"
     _ox_want "OX-11 the other rows under warn" 0 1  2 'WARN:' 1 'rung=project-link files=3' 1 'unjournaled=2' 2 'NOT-EVAL:' 1 'reason=zero-files' 1 'by design: git-ignored trees=1; out-of-root' 0 'FAIL:' 0 'OK:'
     _ox_tail enforce 4 "$_ox_x"
