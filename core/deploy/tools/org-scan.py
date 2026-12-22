@@ -40,8 +40,8 @@ decides).
 What `write` scans is what the write introduces: the lines the file holds after it and did not
 hold before, counted as a multiset. Text already at rest is not this module's finding.
 
-It has no --self-test: core/deploy/tests/test_generate_protection_needles.py and the guards'
-own suites run it.
+It carries no built-in test: core/deploy/tests/test_generate_protection_needles.py and the
+guards' own suites run it.
 """
 from __future__ import annotations
 
