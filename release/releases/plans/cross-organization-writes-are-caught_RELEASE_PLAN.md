@@ -945,6 +945,11 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-48 | 6, W4 | `docs/organizations.md`'s review gains a step for content that waits for an owner, two causes of an unplaceable write, and the document index's `owners` line. CIAC-6 asks for the holds, and the new-content residuals had no monitor in the guide | CIAC-6 |
 | DEV-49 | 7, W3 | `--update-file` exits 5 when Organization records exist and it could not look up the owner of its file: the workspace root cannot be used, the run resolver stops, the lookup fails for that file, or its project's `PROJECT.md` cannot be read. The row still stores NULL. One stderr line says why, and the output gives the class as `owner=` and lists any dangling edges. Before, the update ended as a clean one, and later queries left the file out without a word. A file the records give no owner stays at exit 0. A rebuild now counts a file whose `PROJECT.md` cannot be read as `error`, where it counted it `unassigned` | Stage 7; arms ac2_update_file_owner_not_looked_up, ac2_update_file_no_owner_is_an_answer and ac2_update_file_dangling_edges |
 | DEV-50 | 7, W3 | A drafted System, Vendor or Person page never takes an id that is in use. Shared ids are unique across organizations and the agent reads only the served organization's pages, so the draft could carry an id another page already had, and the operator's save would replace that page. The agent now checks for a file of that name, by name only, and chooses another id. The save step stops at a file that is already there | Stage 7; ADR-245 item 5; arms fm4_system_id_taken, fm4_vendor_id_taken and ac4_person_id_taken |
+| DEV-51 | 7, W2 | Only what is no longer there counts as gone. Every other failure to look at, list, open or read is counted, and the run is not evaluated. It covers the five places the Stage 7 test named and three more the builder's audit found | S-R1 to S-R8, S-R10, S-R11 |
+| DEV-52 | 7, W2 | The sweep counts the Organization records itself before it says there is nothing to compare, and before it fans out. A record that may be another organization's makes the run not evaluated | S-R9, the S-15-third and S-16 arms |
+| DEV-53 | 7, W2 | The time budget covers listing folders and repositories. A listing that runs out of time counts as `deadline` | S-T1, S-T3, S-T4 |
+| DEV-54 | 7, W2 | Exit 0 and `OK` mean that every file read as text was read and nothing new was found. Check 86's `OK` line gives the files read and the `not-text` count | OX-3, OX-6 |
+| DEV-55 | 7, W2 | Eleven behaviours that had no arm each have one | S-4-one, S-J2, S-J3, S-KEY-two, S-HOME, S-D2, S-W1-file, S-W4-sibling, S-W6, S-C2, OX-13 |
 
 ## Verification Evidence
 
@@ -1027,11 +1032,11 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59. Every arm was seen red under a planted fault |
+| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59 at the end of W2, and 94 of 94 after Stage 7. Every arm was seen red under a planted fault, or on the tool as it was before its correction |
 | Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
 | Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, each seen red under one of sixteen planted faults |
 | `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool |
-| Self-test group OX, `deploy.sh --self-test` | exit 0. Each OX arm was seen red under a planted fault |
+| Self-test group OX, `deploy.sh --self-test` | exit 0, with OX-13 added after Stage 7. Each OX arm was seen red under a planted fault |
 | Check 86's own block, lifted from `deploy.sh` onto a sandbox workspace | A planted crossing warns at the committed setting and fails at `enforce`. `off` skips the check, and a missing tool is a failure |
 | Instance-path suite, `core/deploy/tests/test_lib_instance_path.sh` | 588 of 588 |
 | Fan-out suite, `core/deploy/tools/tests/test_organization_fan_out.py` | 14 arms, 21 of 21 mutants red |
