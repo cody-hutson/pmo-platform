@@ -496,11 +496,11 @@ INDEX_LEFT = (f"{STATE_NAME} is still the index of several organizations' handof
               "than two organizations are counted, so it is no handoff and none can be named. "
               "Nothing was written. Either an Organization record under _config/ is missing or "
               "cannot be read: put it right, then run this again. Or the workspace went back to "
-              "one organization, by a rollback or because one record supersedes the other: copy "
-              f"that organization's handoff over {STATE_NAME}, whose table says where the handoff "
-              f"is, or, if that organization has none yet, move {STATE_NAME} out of the projects "
-              'folder. The steps are in docs/organizations.md, "Going back to one organization '
-              'after the split"')
+              "one organization, by a rollback or because one record supersedes the other. If that "
+              f"organization has a handoff, move it over {STATE_NAME}, whose table says where it "
+              "is, so that it takes the index's place. If it has none yet, move "
+              f"{STATE_NAME} itself out of the projects folder. The steps are in "
+              'docs/organizations.md, "Going back to one organization after the split"')
 
 
 def note(message: str) -> None:

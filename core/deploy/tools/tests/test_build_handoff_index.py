@@ -390,9 +390,9 @@ LEFT_BEHIND = (
     "but fewer than two organizations are counted, so it is no handoff and none can be named. "
     "Nothing was written. Either an Organization record under _config/ is missing or cannot be "
     "read: put it right, then run this again. Or the workspace went back to one organization, by a "
-    "rollback or because one record supersedes the other: copy that organization's handoff over "
-    "SESSION_STATE.md, whose table says where the handoff is, or, if that organization has none "
-    "yet, move SESSION_STATE.md out of the projects folder. The steps are in "
+    "rollback or because one record supersedes the other. If that organization has a handoff, move "
+    "it over SESSION_STATE.md, whose table says where it is, so that it takes the index's place. If "
+    "it has none yet, move SESSION_STATE.md itself out of the projects folder. The steps are in "
     f'docs/organizations.md, "{GOING_BACK}"\n')
 EVERY_MODE = ((), ("--check",), ("--apply",), ("--split-to", "org-a"),
               ("--split-to", "org-a", "--apply"), ("--served",), ("--served", "--org", "org-a"),
@@ -478,29 +478,76 @@ def way_back(p: list) -> str:
     return "".join(steps)
 
 
+# The two steps as the refusal and the runbook word them: the handoff takes the index's place, or
+# there is none and the index itself goes. The verb is read, not assumed: the arm does what it says.
+INTO_PLACE = re.compile(r"\b(copy|move) (?:that organization's handoff|it|(?:your remaining "
+                        r"organization's|its) `_config/HANDOFF\.md`) over `?SESSION_STATE\.md\b")
+OUT = re.compile(r"\b[Ii]f (?:that organization|it) has (?:none|no handoff) yet, move `?(SESSION_STATE"
+                 r"\.md)`? (?:itself )?out of the projects folder")
+OTHERS_HOME = "if its record lists no `owned_paths`, its handoff is the one in the other's home"
+
+
+def its_handoff(guide: str, ws: Path, stays: str, other: str) -> str:
+    """Where the handoff of the organization that stays is, by the index's table and `guide`."""
+    listed = {r[0]: r[2] for r in rows((ws / STATE).read_text(encoding="utf-8"))}
+    if listed[stays] != "no handoff home":
+        return listed[stays]
+    return listed[other] if OTHERS_HOME in guide else ""
+
+
 @arm
 def the_way_back(tmp: Path) -> list:
-    """The copy and the repaired record, taken from the refusal's words, the runbook it names
-    and the index's own table, and from nothing else."""
+    """The handoff put in the index's place, and the record put right, by the refusal's words,
+    the runbook it names and the index's own table alone. Then forward again: a second
+    organization is taken on and the split runs, so the way back left nothing in its way."""
     p = []
-    copy = re.search(r"copy your remaining organization's `([^`]+)` over `([^`]+)`", way_back(p))
-    if not copy:
-        return p + ["the paragraph names no copy to make"]
-    # (how, the organization that stays, its handoff, the other's id afterwards)
-    cases = ((left_behind(tmp, "deleted", "org-b"), "org-a", "SENTINEL-A\n", ("org-b", 13)),
-             (left_behind(tmp, "superseded", superseded=True), "org-b", "SENTINEL-B\n", ("org-a", 0)))
-    for ws, stays, text, (other, code) in cases:
+    guide = way_back(p)
+    step = INTO_PLACE.search(guide)
+    if not step:
+        return p + ["the runbook does not say how the handoff takes the index's place"]
+    no_home = split_workspace(tmp, "superseded, no owned_paths", b=("projects/org-b",))
+    record = no_home / "projects/_config/org-b.md"
+    record.write_text(record.read_text(encoding="utf-8").replace(
+        'owned_paths:\n  - "projects/org-b"\n', "", 1), encoding="utf-8")
+    same(p, "the index lists org-b with no home", (run(no_home, "--apply")[0], rows(
+        (no_home / STATE).read_text(encoding="utf-8"))[1][2]), (0, "no handoff home"))
+    edit_record(no_home, "org-b", supersedes="org-a")
+    expect(p, not its_handoff(guide.replace(OTHERS_HOME, ""), no_home, "org-b", "org-a"),
+           "sensitivity: without its clause the runbook still says where that handoff is")
+    # (the workspace, who stays, its handoff and text, the other id and its exit, who comes next)
+    cases = ((left_behind(tmp, "deleted", "org-b"),
+              "org-a", HANDOFF_A, "SENTINEL-A\n", "org-b", 13, "org-b"),
+             (left_behind(tmp, "superseded", superseded=True),
+              "org-b", HANDOFF_B, "SENTINEL-B\n", "org-a", 0, "org-c"),
+             (no_home, "org-b", HANDOFF_A, "SENTINEL-A\n", "org-a", 0, "org-c"))
+    for ws, stays, rel, text, other, code, second in cases:
         label = ws.parent.name
-        same(p, f"{label}: before the copy", run(ws, "--served"), (2, "", LEFT_BEHIND))
-        listed = {r[0]: r[2] for r in rows((ws / STATE).read_text(encoding="utf-8"))}[stays]
-        expect(p, listed.endswith("/" + copy.group(1)), f"{label}: the table lists {listed!r}")
-        shutil.copyfile(ws / listed, (ws / STATE).with_name(copy.group(2)))
+        rc, _out, says = run(ws, "--served")
+        said = INTO_PLACE.search(says)
+        same(p, f"{label}: the refusal and the runbook name one step",
+             (rc, said and said.group(1)), (2, step.group(1)))
+        found = its_handoff(guide, ws, stays, other)
+        same(p, f"{label}: where its handoff is", found, rel)
+        if found != rel:
+            continue
+        put = os.replace if step.group(1) == "move" else shutil.copyfile
+        put(ws / found, ws / STATE)
         for args in ((), ("--org", stays)):
-            same(p, f"{label}: --served {args} after the copy", run(ws, "--served", *args),
+            same(p, f"{label}: --served {args} on the way back", run(ws, "--served", *args),
                  (0, STATE + "\n", ""))
         same(p, f"{label}: the handoff it names", (ws / STATE).read_text(encoding="utf-8"), text)
         same(p, f"{label}: the other id", run(ws, "--served", "--org", other)[0], code)
-        same(p, f"{label}: --check after the copy", run(ws, "--check")[0], 0)
+        same(p, f"{label}: --check on the way back", run(ws, "--check")[0], 0)
+        add_org(ws, second, owned=(f"projects/{second}",))
+        same(p, f"{label}: forward again, the split is due", run(ws, "--check")[0], 5)
+        rc, _out, err = run(ws, "--split-to", stays, "--apply")
+        same(p, f"{label}: forward again, the split", (rc, err), (0, ""))
+        for oid, want in ((stays, rel), (second, f"projects/{second}/_config/HANDOFF.md")):
+            same(p, f"{label}: forward again, {oid}", run(ws, "--served", "--org", oid)[:2],
+                 (0, want + "\n"))
+        same(p, f"{label}: forward again, its text", (ws / rel).read_text(encoding="utf-8")
+             if (ws / rel).exists() else None, text)
+        same(p, f"{label}: forward again, --check", run(ws, "--check")[0], 0)
     # The other way out: the record is put right.
     ws = split_workspace(tmp, "record")
     record = ws / "projects/_config/org-b.md"
@@ -517,8 +564,8 @@ def the_way_back(tmp: Path) -> list:
 @arm
 def no_handoff_yet(tmp: Path) -> list:
     """The organization that stays has written no handoff since the split, so there is nothing
-    to copy. The refusal's words and the runbook's lead out of that too, its first handoff is
-    written, and the workspace then takes a second organization and splits again."""
+    to put in the index's place. The refusal's words and the runbook's lead out of that too, its
+    first handoff is written, and the workspace then takes a second organization and splits."""
     p = []
     ws = workspace(tmp, "none-yet")
     clean = {f for f in (ws / "projects").rglob("*") if f.is_file()}
@@ -527,10 +574,7 @@ def no_handoff_yet(tmp: Path) -> list:
     rc, _out, says = run(ws, "--served")
     listed = {r[0]: r[2] for r in rows((ws / STATE).read_text(encoding="utf-8"))}["org-a"]
     same(p, "before the move", (rc, listed, (ws / listed).exists()), (2, HANDOFF_A, False))
-    refusal = re.search(r"if that organization has none yet, move (\S+) out of the projects folder",
-                        says)
-    step = re.search(r"If that organization has no handoff yet, move `([^`]+)` out of the projects "
-                     "folder instead", way_back(p))
+    refusal, step = OUT.search(says), OUT.search(way_back(p))
     if not (refusal and step):
         return p + [f"no way out in {what}" for what, found in
                     (("the refusal", refusal), ("the runbook", step)) if not found]
