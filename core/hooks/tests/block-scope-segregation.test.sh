@@ -486,6 +486,63 @@ run "[dest:unmapped] MCP edit verb (fields.description) carrying org-b's entry �
 run "[dest:unmapped] control: the same comment with no entry → SEG-001" \
   "$(p_mcp 'mcp__jira__addCommentToJiraIssue' '{"cloudId":"cloud-x","issueIdOrKey":"PROJ-1","commentBody":"generic status update"}')" enforce 2 "BLOCK-SCOPE-SEG-001"
 
+echo "===== ORGANIZATIONS: a name split by spacing or one line break (#9290, D-S34) ====="
+# The same rule as the write guard and the sweep. H1 and H2 are the two words of org-b's high
+# entry, F1 and F2 the two halves of its fuzzy one.
+H1="${E_HIGH%% *}"; H2="${E_HIGH#* }"; F1="${E_FUZZY% *}"; F2="${E_FUZZY##* }"
+NBSP=$'\xc2\xa0'
+mcp_priv() { # title body — an MCP filing to the bound private tracker
+  p_mcp 'mcp__github__create_issue' "$("$JQ" -n --arg t "$1" --arg b "$2" '{repo:"owner/private-repo",title:$t,body:$b}')"
+}
+mcp_unmapped() { # body — an MCP comment no tracker places
+  p_mcp 'mcp__jira__addCommentToJiraIssue' "$("$JQ" -n --arg b "$1" '{cloudId:"cloud-x",issueIdOrKey:"PROJ-1",commentBody:$b}')"
+}
+split_case() { # name text — org-b's high name split this way, refused on both paths under warn
+  printf '%s\n' "$2" > "${ORGW}/split.md"
+  run "[dest:private] [form:body-inline] $1 → SEG-005" "$(p_bash "gh issue comment 1 ${PRIV} --body \"$2\"")" warn 2 "$SEG5"
+  run "[dest:private] [form:body-file-quoted] $1 → SEG-005" "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/split.md\"")" warn 2 "$SEG5"
+  run "[dest:private] [form:mcp] $1 → SEG-005" "$(mcp_priv "weekly status" "$2")" warn 2 "$SEG5"
+}
+split_case "wrapped onto the next line" "kickoff for ${H1}"$'\n'"${H2} today"
+split_case "a double space" "kickoff for ${H1}  ${H2} today"
+split_case "a no-break space" "kickoff for ${H1}${NBSP}${H2} today"
+run "[dest:private] a blank line between the two words → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"kickoff for ${H1}"$'\n\n'"${H2} today\"")" enforce 0
+run "[dest:private] a wrapped fuzzy name → SEG-006 (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"invoice from ${F1}"$'\n'"${F2} today\"")" enforce 2 "$SEG6_BLOCK"
+run "[dest:private] a wrapped fuzzy name → SEG-006 would-block (warn)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"invoice from ${F1}"$'\n'"${F2} today\"")" warn 0 "$SEG6_WARN"
+run "[dest:unmapped] a wrapped high name → SEG-006 (enforce)" \
+  "$(mcp_unmapped "kickoff for ${H1}"$'\n'"${H2} today")" enforce 2 "$SEG6_BLOCK"
+run "[dest:unmapped] a wrapped high name → SEG-006 would-block (warn)" \
+  "$(mcp_unmapped "kickoff for ${H1}"$'\n'"${H2} today")" warn 0 "$SEG6_WARN"
+
+echo "===== ORGANIZATIONS: a filing's sources are read apart (#9290) ====="
+printf '%s rollout\n' "$H2" > "${ORGW}/second-half.md"
+"$JQ" -n --arg t "${H2} rollout" --arg b "kickoff for ${H1}" '{title:$t,body:$b}' > "${ORGW}/split.json"
+run "[dest:private] [form:body-inline] a title and a body that join into the name → allow" \
+  "$(p_bash "gh issue create ${PRIV} --title \"kickoff for ${H1}\" --body \"${H2} rollout\"")" enforce 0
+run "[dest:private] [form:body-file-quoted] a title and a body file that join into the name → allow" \
+  "$(p_bash "gh issue create ${PRIV} --title \"kickoff for ${H1}\" --body-file \"${ORGW}/second-half.md\"")" enforce 0
+run "[dest:private] [form:body-inline] two bodies in one command that join into the name → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"kickoff for ${H1}\" && gh issue comment 2 ${PRIV} --body \"${H2} rollout\"")" enforce 0
+run "[dest:private] [form:mcp] a title and a body that join into the name → allow" \
+  "$(mcp_priv "kickoff for ${H1}" "${H2} rollout")" enforce 0
+run "[dest:private] [form:mcp] a title of two lines and a body that join into the name → allow" \
+  "$(mcp_priv "weekly"$'\n'"kickoff for ${H1}" "${H2} rollout")" enforce 0
+run "[dest:private] a wrapped name in the body behind a title → SEG-005 (the cut is at the source)" \
+  "$(p_bash "gh issue create ${PRIV} --title \"weekly status\" --body \"kickoff for ${H1}"$'\n'"${H2} rollout\"")" enforce 2 "$SEG5"
+run "[dest:private] [form:api-input] named limit: a JSON payload is one source, its body then its title, and the two still join → SEG-005" \
+  "$(p_bash "gh api repos/owner/private-repo/issues --input \"${ORGW}/split.json\"")" enforce 2 "$SEG5"
+# Counts that do not add up are not used: the filing is read joined, never skipped.
+cp "${HDIR}/lib/hosted-body.sh" "${SB}/hosted-body.counts"
+printf 'eval "_hbx_$(declare -f hosted_body_extract)"\nhosted_body_extract() { _hbx_hosted_body_extract "$@"; HB_SOURCES="${HB_SOURCES}9"; return 0; }\n' >> "${HDIR}/lib/hosted-body.sh"
+run "[dest:private] source counts that do not add up: read joined, a title and a body that join → SEG-005" \
+  "$(p_bash "gh issue create ${PRIV} --title \"kickoff for ${H1}\" --body \"${H2} rollout\"")" enforce 2 "$SEG5"
+run "[dest:private] source counts that do not add up: a clean filing → allow" \
+  "$(p_bash "gh issue create ${PRIV} --title \"weekly status\" --body \"all on track\"")" enforce 0
+cp "${SB}/hosted-body.counts" "${HDIR}/lib/hosted-body.sh"
+
 echo "===== ORGANIZATIONS: the shared tracker parser (CD-1 parity) ====="
 # Inline comments are read by every arm above: the binding and the scope lines carry one.
 seed_prefix_trackers() { # first second — owner/repo (org-a) and owner/repo-b (org-b), in the given order

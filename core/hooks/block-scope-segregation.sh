@@ -65,11 +65,17 @@
 #   signal at two or more while the resolver reports one or none is a count disagreement, a
 #   not-evaluated case (SEG-007 count-disagreement). Organization ids are compared, never
 #   printed: no reason, warn-log row or block-log row names one.
+#   An entry matches by the rule in org-scan.py's header, the write guard's rule too (#9290),
+#   so a name split by spacing or by one line break is found. The scan core is handed the
+#   filing's sources with a blank line between them, so a name is not read across a title and
+#   a body.
 #
 # NAMED LIMITS: a stale list that still names a superseded id beside its head counts both
 #   ids; the stale list is Check 84's finding. The MCP destination and content field unions
 #   are best-effort per server. A verb whose destination or body field is outside them is
-#   unplaceable or unread.
+#   unplaceable or unread. The reader gives a `gh api --input` payload as one source, its
+#   body and then its title, so a name can still match from the end of that body to the start
+#   of that title, and the filing is refused.
 #
 # NOT REACHED: a nested operand the reader cannot read (tagged nested-unread, never
 #   reported); nesting deeper than 3; gh run inside a script the command runs. gh project
@@ -494,6 +500,11 @@ fi
 CONTENT=""
 NE_WHAT=""
 HB_STATUS=not-evaluated; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""
+# The content-bearing fields of an MCP filing, in order, the empty ones dropped.
+readonly MCP_FIELDS='.tool_input // {} |
+      [ .title, .body, .description, .text, .comment, .commentBody, .summary, .name,
+        ( .fields // {} | .summary ), ( .fields // {} | .description | tostring ) ]
+      | map(select(. != null and . != ""))'
 case "$TOOL_NAME" in
   Bash)
     # Reader gate (DD-5; ADR-078 D6/D7). Missing, syntactically broken (bash -n), or
@@ -536,11 +547,7 @@ case "$TOOL_NAME" in
     fi
     ;;
   mcp__*)
-    CONTENT="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r '
-      .tool_input // {} |
-      [ .title, .body, .description, .text, .comment, .commentBody, .summary, .name,
-        ( .fields // {} | .summary ), ( .fields // {} | .description | tostring ) ]
-      | map(select(. != null and . != "")) | join("\n")' 2>/dev/null || true)"
+    CONTENT="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r "$MCP_FIELDS"' | join("\n")' 2>/dev/null || true)"
     [ "$CONTENT" = "null" ] && CONTENT=""
     ;;
 esac
@@ -620,6 +627,37 @@ workspace_root() {
   fi
 }
 
+# fields_apart — set FILING_TEXT to CONTENT with a blank line after each source but the last. The
+# scan core matches a name across one line break, and CONTENT holds one between two sources, so a
+# title that ends in half a name and a body that starts with the other half would read as one.
+# The line counts are the reader's own rows (HB_SOURCES); for MCP they are taken from the fields
+# the read joined, the last one counting as the rest. Counts that do not add up to CONTENT's
+# lines are not used, and the text stays joined: that reading can only match more. CONTENT is
+# left as it is, so the public branch's verdicts do not change.
+FILING_TEXT=""
+fields_apart() {
+  local _fa_rows="$HB_SOURCES" _fa_out="" _fa_rc=""
+  FILING_TEXT="$CONTENT"
+  case "$TOOL_NAME" in
+    mcp__*)
+      _fa_rows="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r "$MCP_FIELDS"' | (.[:-1][] | tostring | split("\n") | length), "-"' 2>/dev/null || true)" ;;
+  esac
+  case "$_fa_rows" in *$'\n'*) ;; *) return 0 ;; esac
+  { _fa_rc=0; _fa_out="$(FIELD_ROWS="$_fa_rows" LC_ALL=C "$AWK" '
+      BEGIN {
+        n = split(ENVIRON["FIELD_ROWS"], row, "\n")
+        for (i = 1; i <= n; i++) {
+          sub(/^.*\t/, "", row[i])
+          if (row[i] !~ /^[1-9][0-9]*$/ && !(i == n && row[i] == "-")) bad = 1
+          if (i < n) { at += row[i]; cut[at] = 1 }
+        }
+      }
+      { print }
+      NR in cut { print "" }
+      END { exit bad || at >= NR || (row[n] != "-" && at + row[n] != NR) }' 2>/dev/null)" || _fa_rc=$?; } <<< "$CONTENT" || true
+  if [ "$_fa_rc" = 0 ]; then FILING_TEXT="$_fa_out"; fi
+}
+
 # org_filing_scan BINDING — ask the scan core about this filing. Sets OS_VERDICT, OS_RULE and
 # OS_CAUSE, and ORG_EVIDENCE_DIGEST on a hit:
 #   allow            zero or one organization, the signals agreeing (OS_REASON none), or a bound
@@ -649,7 +687,8 @@ org_filing_scan() {
   if command -v org_scan_invoke >/dev/null 2>&1; then
     _of_cand="$(org_candidates "$_of_ops")"
     if [ "$_of_cand" = 0 ]; then OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; return 0; fi
-    if org_scan_invoke "$CONTENT" filing --root "$_of_ops" --workspace-root "$_of_ws" \
+    fields_apart
+    if org_scan_invoke "$FILING_TEXT" filing --root "$_of_ops" --workspace-root "$_of_ws" \
          --needles="$NEEDLE_FILE" --allowlist="$ALLOWLIST" --candidates "$_of_cand" --binding="$1"; then
       if [ "$OS_DIGEST" != "-" ]; then ORG_EVIDENCE_DIGEST="$OS_DIGEST"; fi
       return 0

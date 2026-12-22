@@ -41,8 +41,9 @@ THE MATCHING RULE. An entry matches where its words stand in order, in any case,
 whitespace between them: a run of spaces, tabs or no-break spaces that holds at most one line
 break, and the block-quote markers that open the next line. A blank line, a new list item or a
 new heading between two words is not whitespace. A name split by markup, a hyphen or an
-abbreviation is another spelling, and needs its own entry. `filing` alone still compares an
-entry's spacing as it is written, on one line (FILING_SPACED).
+abbreviation is another spelling, and needs its own entry. Text that is made of separate
+fields, such as a title and a body, comes with a blank line between them, so no entry is read
+across two.
 
 What `write` reports is what the write introduces. It matches over the finished text and keeps a
 hit when a line it spans is new and the lines it spans, taken together, stand there more often
@@ -212,25 +213,23 @@ def _heads(entries, root):
     return out
 
 
-def scan_set(entries, head, *, root, spaced=True):
+def scan_set(entries, head, *, root):
     """[(confidence, value)] a scan checks for a destination owned by `head`: every entry whose
     organization is neither `head` nor neutral, less the shared values. A value is shared when
     it appears under two or more distinct organizations, or, with a head, when it contains or
     is contained in one of the head's own entries. An empty head is the every-organization scan.
-    `spaced` is match_lines' own argument, and a caller gives both the same: entries that match
-    the same text have to compare as the same value here.
 
-    The comparison folds ASCII letters only, so two values that differ by the case of an
-    accented letter are two values here, and both are scanned for."""
+    Values are compared with their spacing evened, as match_lines compares them with a text: two
+    entries that match the same text are one value here. The comparison folds ASCII letters only,
+    so two values that differ by the case of an accented letter are two values here, and both are
+    scanned for."""
     heads = _heads(entries, root)
     rows, owners = [], {}
     for org, conf, value in entries:
         owner = heads.get(org, NEUTRAL) if org != NEUTRAL else NEUTRAL
-        key = value.translate(_ASCII_LOWER)
-        if spaced:
-            key = _even(key)
-            if not key:
-                continue                              # no word in it, so it matches nothing
+        key = _even(value.translate(_ASCII_LOWER))
+        if not key:
+            continue                                  # no word in it, so it matches nothing
         rows.append((owner, conf, value, key))
         if owner != NEUTRAL:
             owners.setdefault(key, set()).add(owner)
@@ -305,49 +304,41 @@ def _wrapped_hits(lines, needles, allowlist):
     return out
 
 
-def _match_each_line(lines, needles, allowlist, spaced):
+def _match_each_line(lines, needles, allowlist):
     """match_lines' second half: `needles` is [(confidence, value, folded value)]."""
     out = []
     for i, line in enumerate(lines):
         if not line or any(a in line for a in allowlist):
             continue
-        folded = _even(_fold(line)) if spaced else _fold(line)
+        folded = _even(_fold(line))
         out.extend(Hit(i, conf, value) for conf, value, key in needles if key in folded)
-    if spaced:
-        out.extend(_wrapped_hits(lines, needles, allowlist))
-        out.sort(key=lambda hit: (hit.index, hit.value))
+    out.extend(_wrapped_hits(lines, needles, allowlist))
+    out.sort(key=lambda hit: (hit.index, hit.value))
     return out
 
 
-def match_lines(lines, needles, allowlist=(), spaced=True):
-    """[Hit] for every place one of `needles` ([(confidence, value)]) occurs, in line order and
-    then value order. A Hit is the tuple (index, confidence, value). A wrapped entry's Hit is the
-    same tuple, `index` the first line it spans, with the last one in `.last`; evidence_digest
-    takes the Hit and digests every line of it.
+def match_lines(lines, needles, allowlist=()):
+    """[Hit] for every place one of `needles` ([(confidence, value)]) occurs, by the matching rule
+    in this module's header, in line order and then value order. A Hit is the tuple (index,
+    confidence, value). A wrapped entry's Hit is the same tuple, `index` the first line it spans,
+    with the last one in `.last`; evidence_digest takes the Hit and digests every line of it.
 
     An allowlisted substring exempts each line that holds it, and a wrapped entry when one of its
     lines holds it or when the lines do once they are joined and evenly spaced.
 
-    `spaced` is the matching rule in this module's header. False compares an entry with one line
-    at a time, its spacing as written.
-
     One check of the whole text comes first and settles the common case: when no value occurs
     anywhere, the answer is [] and no line is read on its own. The check drops every line break
     and quote marker, so it can say a value may occur and be wrong, never the reverse."""
-    whole = _fold("\n".join(lines))
-    live = [(conf, value, _fold(value)) for conf, value in needles if value]
-    if spaced:
-        def flat(text):
-            return _even(text.replace(">", " "))
-        whole = flat(whole)
-        live = [(conf, value, _even(key)) for conf, value, key in live
-                if _even(key) and flat(key) in whole]
-    else:
-        live = [needle for needle in live if needle[2] in whole]
+    def flat(text):
+        return _even(_fold(text).replace(">", " "))
+
+    whole = flat("\n".join(lines))
+    live = [(conf, value, _even(_fold(value))) for conf, value in needles
+            if _even(value) and flat(value) in whole]
     if not live:
         return []
     live.sort(key=lambda n: n[1])
-    return _match_each_line(lines, live, allowlist, spaced)
+    return _match_each_line(lines, live, allowlist)
 
 
 def _first(rows):
@@ -373,7 +364,6 @@ def evidence_digest(lines, hit):
 ALLOW, ALWAYS, DIAL = "allow", "always", "dial"
 NONE = "-"
 _SEG_CROSS, _SEG_DIAL, _SEG_UNPLACED = "SEG-005", "SEG-006", "SEG-007"
-FILING_SPACED = False    # True gives a filing the matching rule in this module's header
 
 
 def _filing_placement(binding, *, root, named, candidates):
@@ -413,8 +403,7 @@ def evaluate_filing(content, binding, *, root, needles, allowlist, candidates=No
         return ALLOW, NONE, "none", NONE, NONE
     lines = content.split("\n")
     head = detail if state == "bound" else None
-    hits = match_lines(lines, scan_set(entries, head, root=root, spaced=FILING_SPACED),
-                       read_allowlist(allowlist), spaced=FILING_SPACED)
+    hits = match_lines(lines, scan_set(entries, head, root=root), read_allowlist(allowlist))
     hit = _first([(h.confidence, evidence_digest(lines, h)) for h in hits])
     if hit is not None:
         conf, digest = hit

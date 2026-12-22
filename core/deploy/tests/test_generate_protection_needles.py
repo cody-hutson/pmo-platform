@@ -14,9 +14,10 @@ fixture.
              guard, the CI block (fixture secret), the filing guard at a public destination,
              the Check 25 pipeline and the intake-desk pipeline.
   P-S        one generated list read by every organization-aware reader (the filing guard at a
-             bound private destination, and the scan core on its own) at a destination one of
-             three organizations owns: the shared-value rule, the case fold and the allowlist
-             give one answer everywhere.
+             bound private destination, the write guard at one organization's record, and the
+             scan core on its own) at a destination one of three organizations owns: the
+             shared-value rule, the case fold, the allowlist and a wrapped entry give one
+             answer everywhere.
   P-F        the scan core's match: a text with no entry in it is settled by one whole-text
              check, and that check never disagrees with the line-by-line match.
   P-D        drift guard: the reader text the parity limbs reproduce is still there, and the
@@ -966,6 +967,8 @@ PS_CASES = (
      "status: \u00e9COLE eXEMPLE, on track", True),
     ("S-7", "another organization's entry on an allowlisted line",
      f"status: {PS_ALLOWED}, on track", False),
+    ("S-8", "another organization's entry wrapped over two lines",
+     "status: OrgB Only\nEntry, on track", True),
 )
 
 
@@ -1109,10 +1112,6 @@ def arm_pf():
     report("P-F5 the rule and the module agree on generated texts, some with the entry and some "
            "without", not differ and min(seen) > 500, f"misses={seen[0]} hits={seen[1]} "
            f"differ={len(differ)} first={differ[:1]!r}")
-    report("P-F6 with spaced=False an entry is compared with one line at a time, as written",
-           [len(core.match_lines(text.split("\n"), [("high", name)], spaced=False))
-            for text in (f"The {name}.", "The OrgB  Only Entry.", "The OrgB Only\nEntry.")]
-           == [1, 0, 0])
     report("P-F7 an entry with no word in it matches nothing",
            core.match_lines(["a line of text"], [("high", "\u00a0")]) == [])
 

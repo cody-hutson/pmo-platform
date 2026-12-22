@@ -565,7 +565,7 @@ Graded at Stage 8. INT-2 between #9290 and #9291 on the parity fixture is retire
   - Neutral entries never enter a cross-organization scan.
   - The scan core's verdict table covers every resolver exit code.
   - The scan core finds the resolver at its deployed path first.
-  - The filing guard's behavior is unchanged.
+  - The filing guard's behavior is unchanged but for two stated differences at two or more organizations: the case of an accented letter, and a name split by spacing or one line break (DEV-27).
   - The statements of `C-458` to `C-460` are unchanged.
 - For #9292 (its own INT-1 to INT-5, as its addendum amends them):
   - The router's exit-code handling matches the merged resolver.
@@ -682,7 +682,7 @@ Suites named below:
 | #9290 | AC-1 | `grep -c -F 'MultiEdit' core/settings.json.template` at least 1 [READER-GRADED — Stage 8 also reads the NotebookEdit, Bash and terminal-panel groups, the guard's class in its registry shard, and its name in Check 60's security set; arm 1-matchers in the guard suite] | At least 1. It reads 0 on `25f17a880`; control, same command and file: `Write` reads 1 |
 | #9290 | AC-2 | declared, verification deferred to the guard suite: arms 2-block, 2-warn-fuzzy, 2-enforce-fuzzy, 2-warn-neutral, 2-warn-unplaceable, 2-outside-root, 2-list-untagged, 2-pre-existing, 2-notebook, 2-inert, 2-long | A high-confidence entry of another organization is refused. Fuzzy entries, and hits at neutral or unplaceable destinations, warn and are logged |
 | #9290 | AC-3 | declared, verification deferred to the guard suite: arms 3a, 3a-enforce, 3a-create, 3a-create-page, 3a-create-project-chain, 3a-create-system, 3a-create-inherited, 3a-create-anchor, 3a-create-one-org and the Portfolio create arm; 3b-closed, 3b-archived, 3b-active, 3b-one-org; 3c-add, 3c-change, 3c-clear, 3c-one-org; controls 3c-noop, 3c-quoted, 3c-empty, 3c-platform, 3c-zero-org | An agent's ownerless shared create is refused. A write into an existing ownerless record warns, and is refused under enforce. A closed or archived organization takes no write. An owner-key edit is refused |
-| #9290 | AC-4 | declared, verification deferred to the parity fixture: arms S-1 to S-7 for the shared entry, with P-1 to P-4 and P-D still green for the six existing readers | Every reader agrees on every shared-entry case. Red with the exclusion removed |
+| #9290 | AC-4 | declared, verification deferred to the parity fixture: arms S-1 to S-8 for the shared entry, with P-1 to P-4 and P-D still green for the six existing readers | Every reader agrees on every shared-entry case. Red with the exclusion removed |
 | #9290 | AC-5 | declared, verification deferred to a Stage 8 read of the header of `core/hooks/block-org-write-guard.sh` and of `docs/organizations.md` | Twelve residuals, each with a monitoring criterion. The warn-log review states its cadence: at the end of the three-day shakedown, at each Stage 13 close, and before any flip to enforce |
 | #9290 | AC-6 | declared, verification deferred to the guard suite: arms 9-owned-paths, 9-list-item, 9-create, 9-create-zero, 9-near-miss, 9-one-org, 9-hand-close, 9-protection, controls 9-body, 9-portfolio-record; arms 10-rehome, 10-write, 10-multiedit, 10-clear, 10-unresolved, controls 10-same-org, 10-one-org, 10-create, 10-other-field | Any frontmatter change to an Organization record is refused at any count. A project's move to another organization is refused; a move inside one is allowed |
 | #9290 | AC-7 | declared, verification deferred to the guard suite: arms 11-apply, 11-direct, 11-abs, 11-abbrev, 11-split, 11-nested, 11-rollback, 11-addorg, 11-case, 11-root-var, 11-root-rel, 11-root-cd, 11-root-anc, 11-root-desc, 11-out-session, 11-zero-org, 11-verify-apply, 11-module-missing, 11-sandbox-var, 11-terminal-panel, 11-long; controls 11-preview, 11-dry-run, 11-verify, 11-self-test, 11-sandbox, 11-tests, 11-read, 11-placeholder, 11-off, 11-bypass, 11-fork | An agent's apply on the live projects folder is refused in every listed spelling. Previews, verification, self-tests and applies to a scratch folder pass |
@@ -920,7 +920,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-24 | 6, W1 | The warn-log review sits in a new section of `docs/organizations.md`, § Catching crossings, where that page's own section order reserves the place | #9290's build; #9291's fourth criterion names the same section |
 | DEV-25 | 6, W1 | The "+ 1" surface, `ghsa-g9g6-primitive-fail-closed.test.sh`, needed no edit. The suite passes as it is, 68 of 68 | § File Change Matrix, its CONDITIONAL row |
 | DEV-26 | 6, W1 | Both organization guards start the scan core with Python's `-E` switch and with a compiled-file folder of its own, `__pycache__` beside the core. The design named neither. The switch keeps every `PYTHON*` variable of the session out of the core. On macOS's own Python the switch alone makes a call take about three times as long, and the folder takes that cost away. The user's shared compiled-file cache is neither read nor written | #9290's build, for risk R2; hub determination D-S31, comment 7940270592 on #9694. Arms 7-python-path, 7-cache and 7-cache-unwritable in the guard suite, and 18-compiled in the refresh suite |
-| DEV-27 | 6, W1 | An entry matches when its words appear in order with only whitespace between them, at most one line break included. The design compared one line at a time with the spacing as written, so a name wrapped onto the next line, or holding a double, tab or no-break space, passed unseen. A blank line, a new list item or a new heading separates the words. The guard matches over the finished text, and an entry counts when at least one of the lines it sits on is new. The filing guard keeps its shipped matching, behind the one constant `FILING_SPACED` in the scan core, until the operator decides. No file is added and no size changes | Hub determination D-S34, comment 7941579956 on #9694. The `[2-…]` spacing arms in the guard suite, and P-F4 to P-F7 in the parity fixture |
+| DEV-27 | 6, W1 | An entry matches when its words appear in order with only whitespace between them, at most one line break included. The design compared one line at a time with the spacing as written, so a name wrapped onto the next line, or holding a double, tab or no-break space, passed unseen. A blank line, a new list item or a new heading separates the words. The guard matches over the finished text, and an entry counts when at least one of the lines it sits on is new. The operator decided that the filing guard matches the same way, so one rule serves both guards and the sweep. That guard hands the scan core a filing's title and body apart, so a name is not matched across the two; the hook's header names the one exception. The public branch's verdicts do not change. No file is added and no size changes | Hub determination D-S34, comment 7941579956 on #9694, and the operator's decision, comment 7953895750 there. The `[2-…]` spacing arms in the guard suite, P-F4, P-F5, P-F7 and S-8 in the parity fixture, and the split-name and read-apart arms in the `block-scope-segregation` suite |
 
 ## Verification Evidence
 
@@ -951,7 +951,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 | AC-1 | `grep -c -F 'MultiEdit' core/settings.json.template` reads 1. Arms 1-matchers, 1-only and 1-class | PASS |
 | AC-2 | The eleven arms the plan names, all in the guard suite and green | PASS |
 | AC-3 | The arms the plan names, all in the guard suite and green. The Portfolio create arm is 3a-create-portfolio | PASS |
-| AC-4 | Parity fixture: arms S-1 to S-7 green, with P-1 to P-4 and P-D | PASS |
+| AC-4 | Parity fixture: arms S-1 to S-8 green, with P-1 to P-4 and P-D | PASS |
 | AC-5 | Twelve residuals in the guard's header and in its registry shard, each with a monitor. The review and its three-part cadence are in `docs/organizations.md` § Catching crossings | Written; Stage 8 reads it |
 | AC-6 | The nineteen arms the plan names, all in the guard suite and green | PASS |
 | AC-7 | The arms the plan names, all in the guard suite and green | PASS |
@@ -961,7 +961,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 |---|---|
 | Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 231 of 231. Every arm was seen red under a planted fault |
 | Parity fixture | 95 of 95 |
-| `block-scope-segregation` suite | 122 of 122 |
+| `block-scope-segregation` suite | 145 of 145 |
 | `ghsa-xxjm-long-input-matchers`, from the CI layout | 41 of 41, both organization results included |
 | `ghsa-g9g6-primitive-fail-closed` · `path-leak-hyphen-spelling` · `hook-fail-closed` · `scope-guard` | 68 of 68 · 14 of 14 · 79 of 79 · 23 of 23 |
 | `check-hook-dep-hardening.sh` | exit 0 |
