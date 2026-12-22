@@ -10,7 +10,7 @@ consumers: the document-ecosystem index builder (rebuilt from frontmatter); heal
 
 ## Purpose
 
-Defines the SQLite database schema for the document ecosystem's queryable index. This database is a **disposable cache** rebuilt entirely from frontmatter metadata on source files. It exists to make file metadata queryable — the files themselves remain the source of truth.
+Defines the SQLite database schema for the document ecosystem's queryable index. This database is a **disposable cache** rebuilt entirely from the source files: their frontmatter metadata and, for one column, the records that say which organization owns them. It exists to make file metadata queryable — the files themselves remain the source of truth.
 
 **Architecture:** C17 Phase 1 (YAML frontmatter + SQLite index). Phase 2 (Kuzu graph) and Phase 3 (GraphRAG) are future scope.
 **Grounding:** C17 (files-as-source-of-truth, FTS5, three-phase artifact linking); frontmatter field definitions in `schemas/frontmatter-schema.md`
@@ -29,7 +29,7 @@ Defines the SQLite database schema for the document ecosystem's queryable index.
 1. **Files are source of truth** (C17). Every row in every table is derivable from frontmatter + file content. Deleting the database and rebuilding must produce an identical result.
 2. **FTS5 for full-text search** (C17). All text-searchable file content is indexed via SQLite's FTS5 extension for fast keyword search across the corpus.
 3. **Recursive CTEs for graph traversal**. Blast radius, impact propagation, and transitive dependency queries use recursive common table expressions.
-4. **No data that isn't in frontmatter**. If a field isn't in a file's frontmatter (or derivable from the file system), it doesn't belong in the index.
+4. **No data that isn't in frontmatter**. If a field isn't in a file's frontmatter (or derivable from the file system), it doesn't belong in the index. One column comes from other files' frontmatter: `owner_org_id` is resolved from the Organization, Portfolio and `PROJECT.md` records that place the file, never from the file's own key.
 
 ---
 
@@ -78,7 +78,9 @@ CREATE TABLE files (
     trigger_source  TEXT,                            -- What triggered this synthesis
     validation_state TEXT CHECK (validation_state IN (
         'pending', 'passed', 'failed'
-    ))
+    )),
+    -- Owning organization
+    owner_org_id    TEXT                             -- The per-path resolver's answer for a file inside a project: its organization's chain head. NULL when that resolver cannot place the file, when the file is in no project, and in every row when there is no Organization record or the run-level resolver stops
 );
 ```
 
@@ -93,7 +95,19 @@ CREATE INDEX idx_files_trust ON files(trust_category);
 CREATE INDEX idx_files_folder ON files(folder);
 CREATE INDEX idx_files_filename ON files(filename);
 CREATE INDEX idx_files_managed_by ON files(managed_by);
+CREATE INDEX idx_files_owner_org ON files(owner_org_id);
 ```
+
+**Owner column data flow:**
+
+| Step | Producer | Reads | Returns | Consumer |
+|---|---|---|---|---|
+| 1 | `resolve-run-organization.py` binding API, once per build | Organization, Portfolio and shared records under `--root` | whether any organization exists, or the stop | the builder: with no organization, or on a stop, every row reads NULL |
+| 2 | `resolve-path-organization.py` binding API, once per file inside a project | the file's `PROJECT.md`, its Portfolio record and the Organization records | the file's organization, or why it has none | the builder |
+| 3 | `build-doc-index.py` row builder | step 2's answer | `files.owner_org_id`: a chain head, or NULL | the index |
+| 4 | `build-doc-index.py --query <name> --organization <id>` | the per-run resolver's answer for `<id>`, then `owner_org_id`, through a temporary view that stands in for `files` | the rows of one active organization | the caller |
+
+The column is a snapshot of the records at build time. Rebuild in full after any owner-key or portfolio change.
 
 ---
 
@@ -401,7 +415,7 @@ Drop all tables, scan all files, rebuild from frontmatter. Guarantees index matc
 1. Drop all tables and recreate schema
 2. Scan `projects/` recursively for `.md` files with YAML frontmatter
 3. Scan `projects/` recursively for `.meta.yml` sidecar files
-4. For each file with metadata: insert into `files` table, populate domain-specific columns
+4. For each file with metadata: insert into `files` table, populate domain-specific columns and the owner column
 5. For each relationship in frontmatter: resolve target filename to `file_id`, insert into `relationships`
 6. For each Domain C file: populate `synthesis_scope` from frontmatter array
 7. Rebuild FTS5 index from file content
@@ -415,7 +429,7 @@ On file change, update only that file's rows. Faster but may drift if changes ar
 
 **Steps:**
 1. Reparse frontmatter from changed file
-2. Update `files` row (or insert if new)
+2. Update `files` row (or insert if new), and look its owner up again
 3. Delete and reinsert `relationships` rows for this file
 4. Delete and reinsert `synthesis_scope` rows for this file (if Domain C)
 5. Update FTS5 entry
@@ -430,6 +444,7 @@ On file change, update only that file's rows. Faster but may drift if changes ar
 | Health check detects inconsistency | Full rebuild |
 | File processed by any skill | Incremental update for that file |
 | Navigation page refresh | No rebuild (reads existing index) |
+| An owner key, a project's portfolio or an Organization record changed | Full rebuild (an incremental update looks up the owner of the one file it updates) |
 
 ---
 
@@ -444,6 +459,8 @@ This schema is **materialized** by `core/deploy/tools/build-doc-index.py` — a 
 | Full rebuild | `build-doc-index.py --rebuild --db <path> --root <corpus>` | Drop + rebuild all tables from frontmatter. **Deterministic** — files sorted by relative POSIX path so `file_id` is a pure function of corpus content; two rebuilds are byte-identical (verified via `--dump-canonical` + SHA-256). Never synthesizes a build-time timestamp. |
 | Incremental update | `build-doc-index.py --update-file <file> --db <path> --root <corpus>` | Updates one file's rows in place (preserving `file_id` so inbound FKs + the `lifecycle_events` audit trail stay valid); appends a `lifecycle_events` row iff the state changed. This is the **capability** the "File processed by any skill" trigger consumes — the event source that *calls* it is out of this tool's scope, owned by the lifecycle-automation epic (no watcher ships here). |
 | Query | `build-doc-index.py --query <name> --db <path> [--param k=v]` | Runs a named reference query (`blast-radius`, `orphan`, `staleness`, `portfolio-rollup`, `cross-project-deps`, `domain-c-staleness`, `frontmatter-completeness`). |
+| Query, one organization | `build-doc-index.py --query <name> --db <path> --organization <id> --root <corpus>` | Runs the same query over the rows one active organization owns; a row whose owner is NULL is in no organization's answer. The per-run resolver decides at query time whether `<id>` is served, and an id another record supersedes reads its successor's rows. Exit 2 when the value is not an id, or `--query` or `--root` is missing. Exit 4, with nothing on stdout, when the resolver does not answer an active organization, or when no row of the index carries an owner, so that an index nobody classified never reads as an organization that owns nothing. |
+| Workspace root | `--workspace-root <path>`, with `--rebuild` and `--update-file` | The folder the owner lookup resolves `owned_paths` and instance paths against. Default: `$CLAUDE_WORKSPACE_ROOT`, else the parent of `--root`. When it does not hold `--root`, every owner reads NULL and one line on stderr says so. |
 | Self-test | `build-doc-index.py --self-test` | Fixture-based AC1–AC4 + FMF-2/FMF-3 assertions (see the tool README). |
 
 **Edge / project resolution note.** A `relationships[]` `target` resolves to `files.file_id` by exact `filename`. A `BELONGS_TO` edge whose `target` is a **project name** (the shape the relationship-edge population emits) resolves to that project's governance-root representative node (`folder IN ('01-governance', '1-Governance')` — the legacy or the ADR-080 governance bin, union-aware for the migration window) — because `relationships.target_file_id` must reference a real file, a project name cannot be stored directly. A target resolving to neither a file nor a project representative is a dangling **WARN** (row skipped, never fabricated).

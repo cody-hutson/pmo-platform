@@ -209,13 +209,15 @@ def expect(problems: list, cond, msg: str) -> None:
 
 
 def section(text: str, heading: str) -> str:
-    """The body under one exact heading, up to the next heading of its level or above."""
+    """The body under one exact heading, up to the next heading of its level or above. A `#`
+    line in a code fence is a comment, not a heading."""
     level = len(heading) - len(heading.lstrip("#"))
     m = re.search(rf"(?m)^{re.escape(heading)}[ \t]*$", text)
     if not m:
         return ""
     body = text[m.end():]
-    end = re.search(rf"(?m)^#{{1,{level}}} ", body)
+    prose = re.sub(r"(?ms)^```.*?^```", lambda f: " " * len(f.group()), body)
+    end = re.search(rf"(?m)^#{{1,{level}}} ", prose)
     return body[:end.start()] if end else body
 
 
