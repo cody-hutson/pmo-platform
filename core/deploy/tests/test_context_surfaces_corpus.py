@@ -861,6 +861,8 @@ def organization_fact_home_restatements(tree: Tree) -> list:
         if rel and "/ADRs/" not in rel and not rel.startswith("release/releases/"):
             live[rel] = tree.text(rel)
     problems = check(live)
+    if problems:                        # a text to plant in is not there; say which, not where
+        return problems
     plants = {}
     for (rel, lead), said in wanted.items():
         at = live[rel].index(said[0], live[rel].index("\n" + lead))
