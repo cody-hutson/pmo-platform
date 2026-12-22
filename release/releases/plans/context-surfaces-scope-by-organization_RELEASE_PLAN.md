@@ -404,7 +404,7 @@ A claimed version tag is retained after a rollback.
 | DEV-11 | 6 | The operator approved both `OPERATIONS.md` diffs and the hub applied them in one commit. Slot 3 merged that commit, and the arms of DEV-8 and DEV-10 pass on the branch from then on | Slot 3, the branch's one expected hub commit |
 | DEV-12 | 6 | A relocation names its home and its destination relative to the projects folder, not to the workspace folder as the Stage 5 design had it. The harness's copies, journal and rollback already work on paths of that form, so the design's third snapshot, of the facts folder, is not needed: the projects-folder snapshot covers it | Slot 3, minor adjustment |
 | DEV-13 | 6 | `test_migration_harness.py` takes about 30 seconds on the build machine, up from about 10. Each new behaviour runs the real command line against a planted copy, in parallel. The CI job that runs it sets no time limit | Slot 3, for the CI-time watch |
-| DEV-14 | 6 | The served-tracker filter, `tracker_config_emit_served`, has no test arm. The build session's permission check refused the step that added the `consumer_tracker_*` arms to `test_resolve_run_organization.py`, and the step was not tried again. Its behaviour is unproven, the configuration reference's table of its answers included, and #9300's AC-2 is open until those arms are written and seen failing, then passing | Slot 4, open: needs permission for that step. Taking the function out instead also means taking its text out of the template, the reference and the guide, and the `operator_config_served_rule_stated` arm |
+| DEV-14 | 6 | The served-tracker filter, `tracker_config_emit_served`, was pushed before its tests. The build session's permission check refused the step that added the `consumer_tracker_*` arms to `test_resolve_run_organization.py`, and the slot stopped there. The operator then approved that step. The nine arms were added, each was seen failing on broken copies of the reader and passing on the real one, and the function needed no change | Slot 4, resolved by operator approval, 2026-12-22 |
 | DEV-15 | 6 | A tracker's key is a `ConfigEdit` on the plan, not a plain change as the Stage 5 design had it, following slot 3's relocation record. The harness refuses a plain change of this class. Each write class names a set of root classes, and this one names the projects folder for its journal and lock alone | Slot 4, by hub determination |
 | DEV-16 | 6 | The design expected the run to restore `operator.toml` when another writer's byte lands in it before the check. Every other class leaves such an edit as found and reports it, so this one does too. A wrong write of the run's own is restored. Both cases have an arm | Slot 4 |
 | DEV-17 | 6 | The rule for `[trackers].default_id` at two or more organizations is held, so neither the template nor the configuration reference states it | Slot 4, by hub determination |
@@ -521,9 +521,9 @@ Every arm below was seen failing before it was seen passing. "Base" is the tree 
 
 ### Slot 4: #9300
 
-AC-1 and AC-3 are met. **AC-2 is not proven:** the filter it asks for is written, and no arm has run on it (DEV-14).
+AC-1, AC-2 and AC-3 are met. AC-2's arms came last, after the operator approved the step that adds them (DEV-14).
 
-"Base" is the tree at `b0a17c4e7`, where the slot merged `main`. There the harness refuses both new flags as unrecognized. Each `cr_` arm runs the real command line, or the harness loaded by path, then runs one of its cases against a copy of the harness with one behaviour broken; the case must fail there by a wrong answer, not by a crash. All 43 planted breaks did. The self-test arms were run in broken copies by hand, where a copy with nothing broken fails only `chain-head`.
+"Base" is the tree at `b0a17c4e7`, where the slot merged `main`. There the harness refuses both new flags as unrecognized. Each `cr_` arm runs the real command line, or the harness loaded by path, then runs one of its cases against a copy of the harness with one behaviour broken; the case must fail there by a wrong answer, not by a crash. All 43 planted breaks did. The self-test arms were run in broken copies by hand, where a copy with nothing broken fails only `chain-head`. Each `consumer_tracker_` arm feeds the resolver's real answers to a copy of the tracker reader at its deployed path, then to copies with one behaviour broken. A broken copy whose awk does not parse is refused, and all 33 gave a wrong answer.
 
 | Behaviour | Arm | Red | Green |
 |---|---|---|---|
@@ -543,11 +543,19 @@ AC-1 and AC-3 are met. **AC-2 is not proven:** the filter it asks for is written
 | The template and the reference say when every tracker carries the key, and what the served read does without it | `operator_config_served_rule_stated` | fails on the base; three planted texts | pass |
 | The template ships no live tracker | `operator_config_ships_no_live_trackers` | three planted texts; the base already passes | pass |
 | The reference, the guide, the register, the tools list and the Check 85 remedy agree on the step and its flags | `tracker_key_step_stated` | fails on the base; seven planted texts | pass |
-| The served read's answers: named, none, inert, un-migrated, superseded, malformed, and no organization printed | none | not run | **unproven** |
+| The served read prints only the served organization's trackers, at each rung, while the existing emit still prints every block | `consumer_tracker_served_named` | five broken copies | pass |
+| It prints none when a run must choose, exit 30, or at any other stop | `consumer_tracker_choose_none` | two broken copies | pass |
+| At one organization or none it prints every block | `consumer_tracker_inert_all` | four broken copies | pass |
+| Status 2 means that blocks exist and none carries the key, and nothing else | `consumer_tracker_unmigrated_status` | four broken copies | pass |
+| A tracker keyed to a superseded id is served to its successor | `consumer_tracker_superseded_chain` | three broken copies | pass |
+| A malformed answer, or one whose exit status does not fit it, prints nothing | `consumer_tracker_line_shape` | eight broken copies | pass |
+| A missing, unreadable or trackerless file, an empty column, a shifted row and the default path | `consumer_tracker_file_edges` | four broken copies | pass |
+| It prints no organization | `consumer_tracker_no_org_printed` | two broken copies | pass |
+| The copy where the hook publish map deploys it answers as the tracked file does | `consumer_tracker_deployed_path` | one broken copy | pass |
 
-- **Suites:** `test_migration_harness.py` 41 of 41, 29 at the base; harness self-test 32 of 32, 29 at the base; corpus test 23 of 23, 19 at the base. Unchanged: `test_add_organization.py` 33 of 33, `test_resolve_run_organization.py` 61 of 61, the filing guard's suite 122 of 122.
+- **Suites:** `test_migration_harness.py` 41 of 41, 29 at the base; harness self-test 32 of 32, 29 at the base; corpus test 23 of 23, 19 at the base; `test_resolve_run_organization.py` 70 of 70, 61 at the base. Unchanged: `test_add_organization.py` 33 of 33, the filing guard's suite 122 of 122.
 - **Compatibility:** the harness's plan API is still version 1. One owner-key preview by the base harness and by this one gives the same text and digest. The V1 frontmatter comparison is byte-identical to the base. The tracker reader's program and its existing functions are unchanged, and no consumer calls the filter.
-- **Where AC-2's arms belong:** in `test_resolve_run_organization.py`, on a copy of the reader placed at its deployed destination inside the test. This is the named exception to reading a fresh deployment: the hook CI layout reaches neither the resolver nor its fixtures.
+- **Where AC-2's arms run:** in `test_resolve_run_organization.py`, on a copy of the reader placed at its deployed destination inside the test. This is the named exception to reading a fresh deployment: the hook CI layout reaches neither the resolver nor its fixtures.
 - **Reader search:** the inventory's section 10 search reads 385 files and 29 hits, as before the slot. No new hit, so no new row.
 - **Tier-A artifact:** the served tracker read's data flow is in `docs/platform-config-reference.md`.
 - **Generated outputs:** process catalog current, 487 of 487 citations resolve; changed documents carry no broken link.
