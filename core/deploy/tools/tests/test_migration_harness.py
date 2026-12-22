@@ -1222,6 +1222,10 @@ def a_stopped_run_says_the_way_back(tmp: Path, a: Arm):
         "a redacted run prints the name": ("redacted: MEMORY.md, after its copy", "why = exc.unnamed or ", "why = str(exc) or ")})
 
 
+# the harness's lines that a planted break of the way back alters
+LOST = 'what = "went missing" if cur is None else "changed"'
+SAVE = 'save = ": " if cur is None else ". The later edit is left as found: save it elsewhere and "'
+PLACED = 'what = "changed" if rel in placed else "appeared"'
 OTHER = "_pmo/people/person-z.md"
 CREATE = "_config/org-n.md"
 CREATES = (f"H.Plan(ROOT, 'add-organization.py', (), (), (), (({CREATE!r}, b'---\\nentity_type: Organization\\n"
@@ -1231,17 +1235,25 @@ CREATES = (f"H.Plan(ROOT, 'add-organization.py', (), (), (), (({CREATE!r}, b'---
 @arm
 def a_file_gone_or_in_the_way_says_the_way_back(tmp: Path, a: Arm):
     """A planned file deleted or emptied once the intent is written interrupts the run; a file
-    that appears where the run is about to create one stops it. Each case reads the message,
-    does what it says and no more, and then rolls back."""
-    by_hand, copy_back = "no copy holds the earlier bytes: put them back by hand", "put its copy back in its place"
-    from_home, away = "The file there holds the earlier bytes: put them back", "left as found: move it elsewhere"
+    that appears where the run is about to create one stops it. Each case holds the message to
+    its whole instruction, does what it says and no more, and then rolls back."""
+    copied_, homed_ = "after its copy was made", "after it was written to the organization's home. The file there holds the earlier bytes: "
+    no_copy = "and no copy holds the earlier bytes: put them back by hand"
+    by_hand, by_hand_emptied = (f"{what} under the run, {no_copy}" for what in ("went missing", "changed"))
+    copy_back = f"went missing under the run, {copied_}: put its copy back in its place"
+    copy_back_edited = (f"changed under the run, {copied_}. The later edit is left as found: save it elsewhere and "
+                        "put its copy back in its place")
+    from_home = f"went missing under the run, {homed_}put them back"
+    from_home_edited = f"changed under the run, {homed_}save the later edit elsewhere and put them back"
+    in_the_way = "appeared under the run, before its create. It is left as found: move it elsewhere"
+    appeared, moved_edited = (f"{what} under the run, and is left as found: move it elsewhere" for what in ("appeared", "changed"))
     gone, emptied = "{}.unlink()", "{}.write_bytes(b'')"
     edited, put = "{0}.write_bytes({0}.read_bytes() + b'\\n# later\\n')", "{0}.write_text('Another writer.\\n')"
     # when the files go: (the call it follows, the call's own test)
     intent, load, copied = ("_append", "args[1] == 'intent'"), ("_load_run", "True"), ("shutil.copy2", "Path(args[0]) == LIVE")
     homed = ("_sha_file", f"args[0] == LIVE and (ROOT / {DEST!r}).exists()")
-    clause = re.compile(r"(memory:\S+|config:\S+|a file|\S+) (?:went missing|changed|appeared) under the run, "
-                        r"(.*?) first, or the rollback refuses")
+    clause = re.compile(r"(memory:\S+|config:\S+|a file|\S+) ((?:went missing|changed|appeared) under the run, .*?)"
+                        r" first, or the rollback refuses")
 
     def lost(name, when, how, says, *, note=False, redact=False, reason=""):
         def case(tool):
@@ -1252,7 +1264,7 @@ def a_file_gone_or_in_the_way_says_the_way_back(tmp: Path, a: Arm):
     def met(rel, plan, *, redact=False):
         def case(tool):
             ws = TwoOrgs(tmp)
-            return told(ws, tool, plan, ("_make_parents", "True"), [(ws.root / rel, put, away)], redact, want=1)
+            return told(ws, tool, plan, ("_make_parents", "True"), [(ws.root / rel, put, in_the_way)], redact, want=1)
         return case
 
     def both(name, when, *files, plan=None):
@@ -1287,8 +1299,7 @@ def a_file_gone_or_in_the_way_says_the_way_back(tmp: Path, a: Arm):
         for name, how in clause.findall(said):
             kind, _sep, rel = name.rpartition(":")
             steps.append((files[0][0] if name == "a file" else roots.get(kind, ws.root) / rel, how))
-        if sorted(live for live, _how in steps) != sorted(f[0] for f in files) or \
-                [says for live, _how, says in files if not dict(steps).get(live, "").endswith(says)]:
+        if sorted(steps) != sorted((live, says) for live, _how, says in files):
             bad.append(f"it does not say {[(f[0].name, f[2]) for f in files]}: {said}")
 
         def back():
@@ -1302,11 +1313,11 @@ def a_file_gone_or_in_the_way_says_the_way_back(tmp: Path, a: Arm):
                 bad.append(f"control: the rollback does not refuse before {live.name} is seen to: exit {rc}, {out}")
             if live not in [f[0] for f in files]:
                 bad.append(f"it sends the reader to {live}, which the case never touched")
-            elif how.endswith(away):
+            elif how.endswith("move it elsewhere"):
                 live.rename(ws.home / f"elsewhere-{n}.md")
             elif how.endswith("by hand"):
                 live.write_bytes(was[live])
-            elif how.endswith(copy_back):
+            elif how.endswith("put its copy back in its place"):
                 live.write_bytes(live.with_name(f".{live.name}.pre-migration-{res['run']}").read_bytes())
             elif how.endswith("put them back"):
                 live.write_bytes((ws.root / DEST).read_bytes())
@@ -1342,23 +1353,23 @@ def a_file_gone_or_in_the_way_says_the_way_back(tmp: Path, a: Arm):
         "operator.toml gone, right after the intent": lost("operator.toml", intent, gone, by_hand),
         "operator.toml gone, before its copy": lost("operator.toml", load, gone, by_hand),
         "operator.toml gone, after its copy": lost("operator.toml", copied, gone, copy_back),
-        "operator.toml emptied, before its copy": lost("operator.toml", load, emptied, by_hand, reason=shorter),
+        "operator.toml emptied, before its copy": lost("operator.toml", load, emptied, by_hand_emptied, reason=shorter),
         "a file at a note's destination": met(DEST, move),
         "a file at a declared create": met(CREATE, CREATES),
         "a record gone, and another edited after its replace": both(
-            "person-a.md", ("_append", "args[1] == 'changed'"), ("root", OTHER, gone, by_hand), ("root", PERSON, edited, copy_back),
+            "person-a.md", ("_append", "args[1] == 'changed'"), ("root", OTHER, gone, by_hand), ("root", PERSON, edited, copy_back_edited),
             plan=f"H.build_key_plan(ROOT, 'org-a', [{PERSON!r}, {OTHER!r}])"),
         "MEMORY.md gone, and the moved file edited": both(
-            index, homing, ("store", index, gone, by_hand), ("root", DEST, edited, away)),
+            index, homing, ("store", index, gone, by_hand), ("root", DEST, edited, moved_edited)),
         "MEMORY.md gone, and the note edited in its old place": both(
-            index, homing, ("store", index, gone, by_hand), ("store", NOTE_ORG, edited, "save the later edit elsewhere and put them back")),
+            index, homing, ("store", index, gone, by_hand), ("store", NOTE_ORG, edited, from_home_edited)),
         "MEMORY.md gone, and a file at the destination": both(
-            index, intent, ("store", index, gone, by_hand), ("root", DEST, "{0}.parent.mkdir(parents=True); " + put, away)),
+            index, intent, ("store", index, gone, by_hand), ("root", DEST, "{0}.parent.mkdir(parents=True); " + put, appeared)),
         "redacted: a record gone, before its copy": lost("person-a.md", load, gone, by_hand, redact=True),
         "redacted: a note gone, once it is in the home": lost(index, homed, gone, from_home, note=True, redact=True),
         "redacted: MEMORY.md gone, after its copy": lost(index, copied, gone, copy_back, redact=True),
-        "redacted: operator.toml emptied, before its copy": lost("operator.toml", load, emptied, by_hand, redact=True,
-                                                                 reason=shorter),
+        "redacted: operator.toml emptied, before its copy": lost("operator.toml", load, emptied, by_hand_emptied,
+                                                                 redact=True, reason=shorter),
         "redacted: a file at a note's destination": met(DEST, move, redact=True),
         "redacted: a file at a declared create": met(CREATE, CREATES, redact=True),
         "control: a write the OS refuses, no file gone": refused}, {
@@ -1370,6 +1381,19 @@ def a_file_gone_or_in_the_way_says_the_way_back(tmp: Path, a: Arm):
                                        "elif _sha_file(_copy_path(base, name, run_id)) == before[rel]:", "elif False:"),
         "the home is not looked for": ("a note gone, once it is in the home",
                                        "elif rel in moved and _sha_file(root / moved[rel]) == before[rel]:", "elif False:"),
+        "a lost file is said to have changed": ("a record gone, before its copy", LOST, 'what = "changed"'),
+        "an edited file is said to be gone": ("MEMORY.md gone, and the note edited in its old place", LOST,
+                                              'what = "went missing"'),
+        "a later edit is not saved before its copy goes back": ("a record gone, and another edited after its replace", SAVE,
+                                                                'save = ": "'),
+        "a lost file has a later edit to save": ("a record gone, after its copy", SAVE,
+                                                 SAVE.replace('": " if cur is None else ', "")),
+        "a later edit is not saved before the home's bytes go back": (
+            "MEMORY.md gone, and the note edited in its old place",
+            '("" if cur is None else "save the later edit elsewhere and ")', '""'),
+        "an edited new file is said to have appeared": ("MEMORY.md gone, and the moved file edited", PLACED, 'what = "appeared"'),
+        "a file in the way is said to have changed": ("MEMORY.md gone, and a file at the destination", PLACED,
+                                                      'what = "changed"'),
         "a redacted run prints the name": ("redacted: a record gone, before its copy",
                                            "way.unnamed if say.redact else str(way)", "str(way)"),
         "the reason is Python's own": ("operator.toml emptied, before its copy", "    except IndexError:\n", "    except KeyError:\n"),
