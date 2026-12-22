@@ -292,7 +292,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | VERIFIED | 2026-12-13 |
 | v7.02 | macos-ci-tests-each-tree-once | #9129, #9139, #9130, #9116, #8838, #9135, #9119, #9688 | #9679 | `3dadfdb44590517d395ee0273aa3777bd686ce1f` | `v7.02` | VERIFIED | 2026-12-18 |
 | v7.02.1 | needle-pass-refuses-an-empty-needle-file | #8467 | #9809 | `b788761b68fd7fe38dec6ca49a0219954b58ed98` | `v7.02.1` | VERIFIED | 2026-12-22 |
-| v7.03 | bundle-doctrine-runs-from-evidence | #5870, #4933, #6856 | #9852 | `57a317671ed64773c38d1b5a0ddbc3b33b6620ca` | `v7.03` | DEPLOYED | 2026-12-22 |
+| v7.03 | bundle-doctrine-runs-from-evidence | #5870, #4933, #6856 | #9852 | `57a317671ed64773c38d1b5a0ddbc3b33b6620ca` | `v7.03` | VERIFIED | 2026-12-22 |
 
 #### Deployment Log v7.03
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back.** Paths are repository-relative.
@@ -335,7 +335,21 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-22 15:07 UTC (Tuesday). The `Date` cell is the merge's `mergedAt`, `2026-12-22T15:07:42Z`. The claim returned at `15:18:08Z`, the version-binding row followed at `15:18:35Z`, and the deploy's rows read `15:18:44Z` and `15:18:45Z`.
 **Cycle-Time:** 1h14m — (T_GO=2026-12-22T14:04:01Z; T_DEPLOY=2026-12-22T15:18:45Z; mechanism: compute-cycle-time.sh)
+**Velocity:** planned 14 pts / delivered 14 pts (1.00); files-changed 25; allocation 0/0/14 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy are complete and read back.
+**Outcome:** PARTIAL
+**Outcome rationale:** QC4-06 PARTIALLY-ATTAINED: files per point is not shown to track what the class weights encode, a limit the operator accepted at the Stage 9 GO
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 16/16 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.03
+
+**Synthesized at:** 2026-12-22T16:54:08Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.03`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-22T15:25:43Z`
+
+**Surprise:** files per point ranks the classes like the weights only with two point rubrics pooled
+**Would-change:** finish the design lock, ADR stamp and change description before asking for GO, as early asking cost a second GO
+**Watch-for:** first new bundles carry a Cohesion and an effective_pts line
 
 #### Deployment Log v7.02.1
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Nothing is owed by this merge.** Paths are repository-relative.
