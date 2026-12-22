@@ -2,7 +2,7 @@
 name: file-router
 description: >
   Classifies, routes, and triggers processing for new files arriving in the PMO workspace. Uses three-layer classification (content analysis, project identification, filename patterns) with confidence thresholds. Triggers: "route this", "file this", "where does this go", "classify this", "I have a new transcript", "I just uploaded this", "what folder does this go in."
-version: v5.14
+version: v7.02
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -133,6 +133,7 @@ Each direction fires the shared 3-step pipeline:
   1. Run Layer-2 scoring across **all** active PROJECT.md files (existing capability).
   2. If the winning project ≠ the active project **and** the gap to the second-place project is ≥ the existing 10-point tie bar (see the multi-project tie failure mode), resolve to `<winning-project>/<closed-set bin per classification>` — the file routes to the *other* project's folder structure, not the active project's (AC-4).
   3. If the top-two gap is < 10 points, this is a tie → do not auto-resolve; present both projects and ask (same tie discipline as inbound multi-project routing).
+  4. With two or more organizations, the source project and the resolved project must belong to the same organization: § Which organization this run serves, step 5, checks both before the approval gate, and the file is held where it is when either check fails.
 - **Gate:** confidence-threshold (this is an inbound-family, Layer-2-scored decision) — **AND** a cross-project write is a **new approval gate this skill owns**: a write into another project's tree is **always approval-gated**, even into that project's 4-Evidence/ or _generated/ auto-write folders. "Auto-write" is scoped to the *active* project; a cross-project placement is a higher-stakes routing decision (it contaminates another project's downstream if wrong). This is the one greenfield gate file-router adds — there is no pre-existing owner for a cross-project-out approval, so file-router owns it here. See § Confidence & Approval Gate.
 - **Edge emission (`BELONGS_TO`):** at Target-Resolution→write (after the cross-project approval is granted), emit a `BELONGS_TO` edge (target = the **resolved winning project**, i.e., the *other* project this file routes into — not the active project) into the routed file's carrier — see § `BELONGS_TO` Edge Emission below. Cross-project is the second direction where a fresh project binding is decided, so it emits.
 - **Lifecycle state driven:** Context machine — `Context-Captured → Context-Structured` **in the target project's tree** (mechanism 1 at cross-project altitude; the resolver decides *which project's* Context machine advances). Citation: [`context-lifecycle-model.md` §5](../../../core/disciplines/context-lifecycle-model.md).
@@ -237,11 +238,34 @@ Each project follows this **closed-set** folder structure. Route files only into
 
 **Closed-set discipline:** the five content bins (`1-Governance`, `2-Delivery`, `3-Operations`, `4-Evidence`, `5-Reference`) plus the two transient control folders (`_inbox`, `_generated`) are the entire routing target set — the same closed set the project scaffold creates and the `folder` enum in [`core/schemas/frontmatter-schema.md`](../../../core/schemas/frontmatter-schema.md) validates. Each bin also carries a `README.md` + `manifest.yml` orientation card (see § Bin Manifests) copied from `operations/templates/project-bins/`; those are a derived *view* for humans — routing **authority** stays in this file.
 
+### Which organization this run serves
+
+This skill files content into places that belong to an organization: a project's folders, and folders an Organization record claims with `owned_paths`. With two or more organizations a run serves one of them, and files an item only where the resolvers say that organization owns the destination, by the rules in `core/standards/portfolio-writeback-contract.md` § 8.6 and `core/schemas/entity-field-schemas.md` § 3.0d. It never works the answer out from the item's content.
+
+1. **One run-level call.** This skill finds the resolvers under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and runs `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder>` from that checkout, adding `--org <organization_id>` when the request names an organization. A request names an organization only when it gives an `organization_id`, or the exact name of an Organization record, which is passed as that record's `organization_id`; a client, vendor or other party company the request mentions is never passed as `--org`. When the resolver can run, always call it, and act on its exit code:
+   - Exit 0 at rung `inert` (one organization), or exit 10 (zero organizations, also rung `inert`): route as the rest of this skill says. No later step here applies.
+   - Exit 0 at any other rung: this run serves the `organization_id` the answer names.
+   - Exit 30 (two or more active organizations, none named): an interactive run asks the operator which organization it serves, listing `active_organizations`, and serves the one chosen. A scheduled run never asks: it files nothing and says so in its run summary (`core/standards/agent-handoff-framework.md` § 12).
+   - Any other exit: file nothing and report the resolver's reason. Un-migrated data stops at exit 2, and that message names the add-organization tool. A stop is never read as "no organization named", and the run never falls back to another organization.
+2. **When the resolver cannot run** — none of the three locations holds it, or it cannot be started — count the Organization-record candidates as contract § 8.1 defines them: the records whose `entity_type` is `Organization`, plus every record whose type key is a near-miss of it. At most one candidate: route unchanged. Two or more, or a count this skill cannot read: file nothing and hand the operator step 1's command, in the workspace charter's Hook-Blocked → User-Side Handoff shape.
+3. **Each item, after its destination is chosen and before it moves:**
+   - **A destination inside a project** (any folder with a `PROJECT.md` above it, that project's `_inbox/`, `_inbox/_unsorted/` and `_generated/` included): run `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org <served organization_id> --project <absolute destination folder>`, both flags in the one call. When the folder does not exist yet, name its nearest existing ancestor. File the item only on exit 0. Exit 33 means the project belongs to another organization: hold the item for that organization's own run.
+   - **A destination in no project** (`Non-Project/` at the workspace root, or any other folder outside a project): run `python3 core/deploy/tools/resolve-path-organization.py <absolute destination file> --root <projects folder> --workspace-root <workspace root> --payload <item> --json`. File the item only on exit 0 when `organization_id` is the served organization and `lifecycle_state` is `active`; the exit code alone does not say either. Exit 10 means no organization claims the folder: hold the item, so the operator can add an `owned_paths` entry. Exit 20 marks a leak-risk destination: never write there.
+   - **The `Transcripts/` staging folder at the projects root** holds transcripts whose project is not known yet. It takes no call and counts as organization-neutral.
+4. **An item whose own frontmatter carries `owner_org_id`** and whose destination is inside a project is held: a project's files carry no key.
+5. **A cross-project move (Direction 4)** makes step 3's call on the source project and on the destination, and moves only when both answer exit 0.
+6. **A held item stays where it is**, unmoved, and is listed under `NOT PLACED (no organization)` in the summary with its reason: the answer's class and exit code. A hold is a designed outcome, not a guess put off: a later run files the item once its destination resolves to the organization that run serves.
+7. **As the placement step of the ambient intake sweep**, this skill takes none of the steps above: it writes nothing and returns only the destination. The sweep's dispatcher makes the call for each placed file (`core/standards/c2-intake-sweep-path-a.md` § 11).
+8. **This skill never writes `owner_org_id`.** Only the migration harness writes it. This skill creates no Person record; if it gains Person creation, that follows `operations/templates/people-graph-clarification-queue-template.md` § Keying at two or more organizations.
+9. **Report off the stakeholder surface.** With two or more organizations each routed line in the summary carries `org: <organization_id>`. At zero or one organization, omit it.
+
+With zero or one organization none of these checks runs and nothing is held: the run is the run it is without Organization records.
+
 ## Single Inbox & Daily Sweep
 
 **One drop point.** Every arriving file lands in the project's `_inbox/` — the single documented drop point. There is no second per-project arrival folder. (A cross-project ambient dump exists at the operator-instance inbox for files whose project is not yet known; file-router's Layer-2 project identification resolves those and routes them into the winning project's `_inbox/` → bins. The two coexist: `_inbox/` is the drop point when the project is known; the operator-instance inbox is the cross-project ambient dump. Both feed one classifier.)
 
-**Post-sweep, the inbox is empty except `_unsorted/`.** After a sweep run, every confidently-classified file has been routed into a bin and removed from `_inbox/`; what remains sits in `_inbox/_unsorted/` — the no-match / low-confidence hold. Files there are **held and flagged, never guessed** into a bin (this is the SHIPPED "never guess when uncertain → managed queue" behavior, re-homed from the legacy `_unclassified/` queue). A file is placed in a bin only on a confident classification; otherwise it waits in `_unsorted/` for operator review.
+**Post-sweep, the inbox holds only its holds.** After a sweep run, every confidently-classified file whose destination resolves has been routed into a bin and removed from `_inbox/`. Two kinds of file remain. In `_inbox/_unsorted/` sits the no-match / low-confidence hold: files there are **held and flagged, never guessed** into a bin (the SHIPPED "never guess when uncertain → managed queue" behavior, re-homed from the legacy `_unclassified/` queue); a file is placed in a bin only on a confident classification, otherwise it waits in `_unsorted/` for operator review. With two or more organizations, a confidently-classified file whose destination resolves to no organization stays where it arrived, unmoved, and is counted under `NOT PLACED (no organization)` (§ Which organization this run serves, step 6; on the ambient sweep, `core/standards/c2-intake-sweep-path-a.md` § 11 keeps it `Context-Captured` and counts it in each organization's run-record).
 
 **file-router is step 3 of the daily sweep (AC-6 cadence).** The daily cadence is the SHIPPED ambient-intake sweep — the scheduled task that runs the OPERATIONS.md Daily Processing Cycle intake steps over the inbox. file-router does **not** own or register a scheduler; it is invoked as the **File Classification** step of that sweep (the step that classifies + routes + stamps each inbox file). Binding to the registered cadence — never a hardcoded schedule — keeps the sweep single-sourced in the ambient-intake mechanism. See [`../../../core/governance/OPERATIONS.md`](../../../core/governance/OPERATIONS.md) § Daily Processing Cycle.
 
@@ -275,6 +299,7 @@ Rules:
 - **`folder`** is the resolved bin's **closed-set enum value** — the capitalized form (`1-Governance` … `5-Reference`, or `_generated`), which the `folder` enum validates. Never the deprecated legacy `0N-…` value.
 - **Idempotent:** identity/provenance fields (`type`, `project`, `created_date`, `created_by`) are written once and not churned on re-encounter; volatile fields (`lifecycle_changed`) refresh. Do not double-stamp a file that already carries file-router frontmatter.
 - The stamp and the `BELONGS_TO` edge are **one write** — see § `BELONGS_TO` Edge Emission.
+- **No owner key:** file-router never writes `owner_org_id` into a stamp or a sidecar (§ Which organization this run serves, steps 4 and 8).
 
 ## Raw→Tracked Extraction Trigger
 
@@ -303,7 +328,7 @@ Each project bin carries a `README.md` + `manifest.yml` orientation card, copied
 
 After routing a transcript to the correct project folder:
 
-1. **Save** transcript to appropriate sub-folder in 4-Evidence/Transcripts/
+1. Resolve the destination's organization (§ Which organization this run serves, step 3), then **save** the transcript to the appropriate sub-folder in 4-Evidence/Transcripts/
 2. **Register** — produce a Transcript Register entry using the standard schema:
    - Transcript ID: TR-### (auto-incremented from existing register)
    - Date, Meeting Type, Project, Participants, Tags, Summary (3-sentence format), File Path
@@ -312,13 +337,13 @@ After routing a transcript to the correct project folder:
 
 ### For Jira Exports
 
-1. Route to 2-Delivery/Testing/Jira Export/ (or appropriate sub-folder)
+1. Resolve the destination's organization (§ Which organization this run serves, step 3), then route to 2-Delivery/Testing/Jira Export/ (or appropriate sub-folder)
 2. Note the export date and scope in the routing summary
 3. Prompt: "Jira export available for Delivery Engine analysis. Process now?"
 
 ### For All Other Files
 
-1. Route to the target folder per classification. On the routing write for a Direction-1 (Inbound) or Direction-4 (Cross-project) route, emit the `BELONGS_TO` edge per § `BELONGS_TO` Edge Emission (target = resolved project).
+1. Resolve the destination's organization (§ Which organization this run serves, step 3), then route to the target folder per classification. On the routing write for a Direction-1 (Inbound) or Direction-4 (Cross-project) route, emit the `BELONGS_TO` edge per § `BELONGS_TO` Edge Emission (target = resolved project).
 2. Produce a routing summary: file type, confidence, evidence, target location
 3. If the file type suggests operational updates (email about a decision, FDD revision, etc.),
    note the potential downstream processing
@@ -383,7 +408,7 @@ For files from sources that serve multiple projects (Google Drive transcripts, s
 2. If clear single-project match (≥90%): route to that project
 3. If multiple projects match: present matches with scores, ask user
 4. If no project matches but content is project-related: route to `_inbox/_unsorted/` with note
-5. If content is not project-related (1:1s, general meetings, personal): route to `Non-Project/` folder or discard per user preference
+5. If content is not project-related (1:1s, general meetings, personal): route to `Non-Project/` folder or discard per user preference. With two or more organizations, `Non-Project/` takes the item only when § Which organization this run serves, step 3, files it there
 
 ## Batch Processing
 
@@ -408,7 +433,7 @@ Date: [YYYY-MM-DD]
 Files processed: [count]
 
 HIGH CONFIDENCE (auto-routed):
-- [filename] → [project]/[folder] (confidence: [X]%, evidence: [brief]) [+BELONGS_TO → [project]]
+- [filename] → [project]/[folder] (confidence: [X]%, evidence: [brief]) [+BELONGS_TO → [project]] [org: <organization_id>]
 
 MEDIUM CONFIDENCE (proposed):
 - [filename] → [project]/[folder]? (confidence: [X]%, evidence: [brief])
@@ -418,12 +443,17 @@ LOW CONFIDENCE (queued):
 - [filename] → _inbox/_unsorted/ (attempted: [classification], confidence: [X]%)
   Missing signal: [what would help classify]
 
+NOT PLACED (no organization): [count]
+- [filename]: stays at [current location] (destination: [project]/[folder], reason: [class], exit [code])
+
 DOWNSTREAM TRIGGERS:
 - [filename]: Ready for PPM Agent processing
 - [filename]: Ready for Delivery Engine analysis
 
 ROUTING RULE UPDATES PROPOSED: [count, if any]
 ```
+
+The `NOT PLACED (no organization)` section and the `org:` field appear only with two or more organizations (§ Which organization this run serves, steps 6 and 9). An item held at exit 33 is listed there too: another organization's run files it.
 
 ## Reversibility Discipline
 
@@ -448,7 +478,7 @@ is CHEAP. Every decision-class item must carry a **reversibility tier** paired w
 
 **Tier vocabulary (undo threshold + stakeholder impact):**
 
-- **CHEAP** (undo in hours) — a HIGH-confidence auto-route into an auto-write folder (4-Evidence/, _generated/) that is easily moved by editing the filesystem; a LOW-confidence file parked in `_inbox/_unsorted/` awaiting review; a MEDIUM-confidence route proposed to the user but not yet executed; a downstream-trigger prompt not yet acted on. State the tier. Proceed.
+- **CHEAP** (undo in hours) — a HIGH-confidence auto-route into an auto-write folder (4-Evidence/, _generated/) that is easily moved by editing the filesystem; a LOW-confidence file parked in `_inbox/_unsorted/` awaiting review; an item held under `NOT PLACED (no organization)`, which was never moved; a MEDIUM-confidence route proposed to the user but not yet executed; a downstream-trigger prompt not yet acted on. State the tier. Proceed.
 - **MODERATE** (undo in days, minor data loss acceptable) — a MEDIUM-confidence proposed route the user approves that commits the file to a project folder and notifies downstream consumers (PPM Agent, Tracker Manager); a transcript registration via TRACKER_UPDATE to the Transcript Register; a downstream-trigger acceptance that initiates PPM Agent processing or Delivery Engine analysis. State the tier, surface the key assumption in ≤1 sentence, invite single-reviewer pass.
 - **EXPENSIVE** (undo in weeks, stakeholder impact) — a routing-rule update proposal promoted via GitHub Issue and approved, which then changes future classification behavior for a class of files across the workspace; a high-confidence auto-route to an approval-required folder (1-Governance/, 2-Delivery/) that seeds a stakeholder-visible artifact; a persistent misclassification pattern that shapes how the PPM Agent reasons across multiple projects. State the tier, document rationale (≥2 sentences), state rollback plan (revert rule update, manual re-classification of affected files), name the affected cohort (workspace owner, downstream skills, project stakeholders).
 - **IRREVERSIBLE** (cannot undo) — a routing decision whose downstream consumption has already produced external-facing communication (e.g., a transcript routed, registered, and then surfaced in an exec rollup before anyone notices the misclassification); a routing rule accepted into `references/routing-patterns.md` that has already shaped classification of many subsequent files. State the tier, document rationale, state rollback is infeasible or name the counter-commitment (correction notice, rule revert + manual re-classification sweep), name the sign-off authority (operator), pair with explicit downside description.
@@ -618,6 +648,27 @@ structural conformance and content quality.
   later the operator finds an unprocessed transcript in the folder that no stall flag
   ever surfaced — because the stall detection watches the register the transcript
   never entered.
+
+### Organization inferred from content when the destination does not resolve — PROC
+
+- **Signature (observable signal):** An item whose destination answers anything but
+  exit 0 is filed anyway, under an organization read from its vocabulary, a name in it,
+  or the project it "obviously" belongs to — the FILE ROUTING SUMMARY shows it routed,
+  and nothing is listed under `NOT PLACED (no organization)`.
+- **Conditional:** do NOT file an item when two or more organizations exist and § Which
+  organization this run serves, step 3, does not allow it, because the item lands under
+  an organization the records do not support, every reader of that organization then
+  treats it as its own, and the at-rest sweep can only report the crossing afterwards.
+- **Root cause:** A hold reads like a failure to finish. The classifier has already
+  named a folder with high confidence, so the resolver's answer feels like a technicality
+  to route around, when it is the only evidence of who owns the destination.
+- **Mitigation:** Hold the item unmoved, list it under `NOT PLACED (no organization)` with
+  the answer's class and exit code, and leave the fix to the operator: an owner key on
+  the Portfolio record, an `owned_paths` entry, or a run for the organization that
+  owns the project (exit 33).
+- **Principal response vs. junior response:** Principal holds the item, names the missing
+  record, and lets a later run file it. Junior files it where it "clearly" belongs, and
+  one organization's content sits in another's project until a sweep finds it.
 
 ### Promotion executed as a move by file-router instead of gate-and-delegate — PROC
 
