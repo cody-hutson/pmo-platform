@@ -84,6 +84,7 @@
 
 - [ ] **CIAC-1 (#981 × #982 on `fixture`):** a search that states no comparator. *Method:* `grep -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` finds the lines.
 - [ ] **CIAC-2 (#981 × #982 on `fixture`):** a count that states no comparator. *Method:* `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` finds the lines.
+- [ ] **CIAC-3 (#981 × #982 on `fixture`):** a count that states no comparator, in a method of two commands. *Method:* `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md`, then `python3 tools/check.py`.
 
 ## Fixture data (read by the commands above; not a criterion)
 
