@@ -7,11 +7,14 @@
 # Sourced by:
 #   core/hooks/block-scope-segregation.sh  — the filing guard: destination → tracker row
 #   core/deploy/deploy.sh                  — Check 85, tracker-organization-policy
+#   core/deploy/tools/migration-harness.py — the plan and the verify of its
+#                                            tracker-organization class
 #
 # THE CONTRACT
 #   tracker_config_path
-#     Prints ${PMO_PLATFORM_CONFIG_ROOT:-$HOME/.config/pmo-platform}/operator.toml. Both
-#     consumers take the config path from here, so they always read the same file.
+#     Prints ${PMO_PLATFORM_CONFIG_ROOT:-$HOME/.config/pmo-platform}/operator.toml. The
+#     filing guard and Check 85 take the config path from here, so they always read the same
+#     file; the migration harness is given its config root and has no default.
 #
 #   tracker_config_emit [FILE]
 #     Prints one tab-separated row per [trackers.<id>] block, in file order:
@@ -40,8 +43,10 @@
 #   Escape sequences inside a basic string are not interpreted.
 #
 # PRIVACY. This file prints only what the config holds, and only to its caller. An
-#   organization value can name a real company, so neither consumer echoes that field: the
-#   filing guard reads it into a variable, and Check 85 reports counts and ordinals.
+#   organization value can name a real company, so the filing guard and Check 85 never echo
+#   that field: the guard reads it into a variable, and Check 85 reports counts and ordinals.
+#   The migration harness prints the organization its operator named, never one it read in
+#   this file, and a redacted run prints none.
 #
 # Every awk call runs under LC_ALL=C, through the absolute path below. Bash 3.2 compatible.
 

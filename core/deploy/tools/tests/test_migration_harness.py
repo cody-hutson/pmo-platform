@@ -55,13 +55,33 @@ that shows the arm can pass:
   * a memory-note run applied redacted prints no note name, organization or
     destination (mn_run_redacted);
   * the plan API is still version 1 and its operator-tree calls answer as before
-    (mn_api_v1_unchanged).
+    (mn_api_v1_unchanged);
+  * a tracker with no organization key gains one line in operator.toml, on the digest of
+    the config and the records previewed; the journal and the lock stay under --root
+    (cr_dry_run_apply_verify), and the line lands inside its own block whatever the
+    block's shape (cr_line_lands_in_its_block);
+  * a tracker that carries a key keeps it: the same organization plans nothing, another
+    one is a stop (cr_keyed_block_unchanged);
+  * an organization or a tracker the class cannot use is a stop with its own text and no
+    write (cr_refusals), and so is a harness tree with no tracker reader
+    (cr_reader_missing);
+  * a config root is refused, with its own text, for each thing it must not be, and no
+    root class admits another's root (cr_root_class_refusals); the command line refuses
+    each combination that names no one act (cr_usage);
+  * rollback puts operator.toml back byte for byte with its mode, and refuses over a later
+    edit (cr_rollback_byte_for_byte);
+  * V1 judges the bytes and the tracker reader's rows: it restores a run whose own write
+    was wrong, and leaves another writer's edit as found (cr_v1_restores_on_unplanned_edit);
+    verify covers the config, its copy and the projects tree (cr_verify_reads_the_config);
+  * the edit is a ConfigEdit and never a Change (cr_plain_change_refused);
+  * a run applied redacted prints no tracker, organization or path, and a refused write
+    prints no machine path (cr_run_redacted).
 
-The mn_ arms run each of their cases on the harness, then plant one break at a time in a
+The mn_ and cr_ arms run each of their cases on the harness, then plant one break at a time in a
 copy of the tools folder and run the case that break must fail. An arm fails if a planted
 copy passes its case, or crashes instead of answering.
 
-The CLI keys and clears owner keys, and moves memory notes. Creates and initiative-sponsor acts reach
+The CLI keys and clears owner keys, moves memory notes and keys trackers. Creates and initiative-sponsor acts reach
 the engine through its API, as the add-organization tool's do, so those arms build
 their plan through the API (the harness loaded by path) and verify and roll back
 through the CLI.
@@ -210,6 +230,7 @@ def copies(root: Path) -> list:
 
 
 TOOL_FILES = (HARNESS.name, "resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py")
+READER = Path("hooks/lib/tracker-config.sh")      # beneath core/
 FIXTURE = TOOLS_DIR / "tests" / "fixtures" / "portfolio-composer-two-organization"
 NOTE_ORG, NOTE_K5 = "org-a-fiscal-calendar.md", "k5-prefers-short-briefs.md"
 LINE_ORG = "- [Organization A fiscal calendar](org-a-fiscal-calendar.md) - year end\n"
@@ -291,6 +312,8 @@ def planted(tmp: Path, old: str, new: str, name: str = HARNESS.name) -> Path:
     for rel in TOOL_FILES:
         shutil.copy2(TOOLS_DIR / rel, tools / rel)
     shutil.copy2(TOOLS_DIR.parent / "lib-instance-path.sh", tools.parent / "lib-instance-path.sh")
+    (tools.parents[1] / READER.parent).mkdir(parents=True)
+    shutil.copy2(TOOLS_DIR.parents[1] / READER, tools.parents[1] / READER)
     text = (tools / name).read_text(encoding="utf-8")
     if text.count(old) != 1:
         raise AssertionError(f"planted break: {text.count(old)} matches for {old!r}")
@@ -1473,6 +1496,545 @@ def mn_api_v1_unchanged(tmp: Path, a: Arm):
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     a.check(H.digest(keyed) == hashlib.sha256(blob.encode()).hexdigest(),
             "the digest of an owner-key plan carries something new")
+
+
+CONFIG = """[identity]
+operator_name = "Example Operator"   # kept
+
+[trackers.work]
+platform     = "github"
+identifier   = "example/work"
+organization = "org-b"        # kept too
+
+[trackers.personal]
+platform   = "github"
+identifier = "example/personal"
+# organization = "org-b"
+scope      = "public"
+
+[trackers]
+default_id = "personal"
+
+[trackers.bare]"""
+KEY_A = 'organization = "org-a"\n'
+CONFIG_KEYED = CONFIG.replace('scope      = "public"\n', 'scope      = "public"\n' + KEY_A)
+SET_PERSONAL = ("--set-tracker-organization", "org-a", "personal")
+
+
+class OneConfig:
+    """A projects root of two active organizations, one superseded and one inactive, and a
+    config root beside it whose operator.toml is `text`. HOME is the folder that holds both."""
+
+    def __init__(self, tmp: Path, text: str = CONFIG):
+        self.home = Path(tempfile.mkdtemp(prefix="case-", dir=tmp))
+        self.root, self.folder = self.home / "projects", self.home / "config"
+        shutil.copytree(FIXTURE, self.root)
+        write(self.root / "_config/org-a-old.md", _org("org-a-old", "closed", "employer", "Organization A former"))
+        write(self.root / "_config/org-c.md", _org("org-c", "closed", "client", "Example Client C"))
+        record = self.root / "_config/org-a.md"
+        record.write_text(record.read_text().replace("relationship:", "supersedes: org-a-old\nrelationship:"))
+        self.folder.mkdir()
+        self.file = self.folder / "operator.toml"
+        self.file.write_bytes(text.encode("utf-8"))
+        self.file.chmod(0o600)
+
+    def run(self, tool: Path, *args, folder=None, root=None) -> tuple:
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE" and not k.startswith("PMO_")}
+        env["HOME"] = str(self.home)
+        cmd = [sys.executable, str(tool), "--root", str(root or self.root), *args]
+        if "--set-tracker-organization" in args:
+            cmd += ["--config-root", str(folder or self.folder)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(self.home), timeout=300)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def apply(self, tool: Path, *action) -> tuple:
+        """Preview, then apply on the previewed digest: (exit, output, run id)."""
+        rc, out = self.run(tool, *action)
+        if rc == 0:
+            rc, out = self.run(tool, *action, "--apply", "--plan", digest_of(out))
+        return rc, out, run_id_of(out)
+
+    def copy(self, run_id: str) -> Path:
+        return self.folder / f".operator.toml.pre-migration-{run_id}"
+
+    def ask(self, tool: Path, body: str) -> dict:
+        """What `body` puts in `out`, run in a process that has the harness at `tool` loaded
+        as H, and ROOT and FOLDER as the two roots."""
+        script = ("import importlib.util, json, sys\nfrom pathlib import Path\n"
+                  "spec = importlib.util.spec_from_file_location('harness_asked', sys.argv[1])\n"
+                  "H = importlib.util.module_from_spec(spec)\nsys.modules['harness_asked'] = H\n"
+                  "spec.loader.exec_module(H)\nROOT, FOLDER, out = Path(sys.argv[2]), Path(sys.argv[3]), {}\n"
+                  + body + "\nprint('ANSWER ' + json.dumps(out))\n")
+        proc = subprocess.run([sys.executable, "-c", script, str(tool), str(self.root), str(self.folder)],
+                              capture_output=True, text=True, cwd=str(self.home), timeout=300)
+        if not proc.stdout.startswith("ANSWER ") and "\nANSWER " not in proc.stdout:
+            raise AssertionError(f"the harness did not answer: {proc.stderr}")
+        return json.loads(proc.stdout.rsplit("ANSWER ", 1)[1])
+
+
+@arm
+def cr_dry_run_apply_verify(tmp: Path, a: Arm):
+    def cycle(tool):
+        ws, bad = OneConfig(tmp), []
+        before, tree = ws.file.read_bytes(), tree_hash(ws.home)
+        rc, out = ws.run(tool, *SET_PERSONAL)
+        if rc != 0 or "tracker personal  set organization: org-a, after line 13" not in out:
+            bad.append(f"preview: exit {rc}, {out}")
+        if tree_hash(ws.home) != tree:
+            bad.append("the preview wrote something")
+        rc, out, run_id = ws.apply(tool, *SET_PERSONAL)
+        if rc != 0 or ws.file.read_text() != CONFIG_KEYED:
+            return bad + [f"apply: exit {rc}, the file is not the planned one: {out}"]
+        if (ws.file.stat().st_mode & 0o777) != 0o600:
+            bad.append("the mode did not survive")
+        if not ws.copy(run_id).is_file() or ws.copy(run_id).read_bytes() != before:
+            bad.append("no copy with the bytes from before")
+        added = set(tree_hash(ws.home)) - set(tree)
+        if added != {f"config/{ws.copy(run_id).name}", f"projects/{JOURNAL}"}:
+            bad.append(f"the run left {sorted(added)}")
+        changed = [e for e in journal(ws.root, run_id) if e["event"] == "changed"]
+        if [e["path"] for e in changed] != ["config:operator.toml"]:
+            bad.append(f"the journal's changed events: {changed}")
+        rc, out = ws.run(tool, "--verify", run_id)
+        if rc != 0 or "planned 1 = touched 1; no other change" not in out:
+            bad.append(f"verify: exit {rc}, {out}")
+        return bad
+
+    def refused(edit, *given):
+        """The digest gate: an apply on the digest from before `edit`, or on none."""
+        def case(tool):
+            ws = OneConfig(tmp)
+            _rc, out = ws.run(tool, *SET_PERSONAL)
+            stale = digest_of(out)
+            edit(ws)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, *SET_PERSONAL, "--apply", *(given or ("--plan", stale)))
+            return [] if rc == 3 and tree_hash(ws.home) == tree else [f"exit {rc}, {out}"]
+        return case
+
+    def add_line(path_of):
+        return lambda ws: path_of(ws).write_bytes(path_of(ws).read_bytes() + b"\n# a later line\n")
+
+    probed(a, tmp, {
+        "the cycle": cycle, "no digest": refused(lambda _ws: None, "--plan", "0" * 64),
+        "the config edited since": refused(add_line(lambda ws: ws.file)),
+        "a record edited since": refused(add_line(lambda ws: ws.root / "_config/org-b.md"))}, {
+        "the line goes in after the header": ("the cycle", "                block[1] = n\n", "                pass\n"),
+        "the write keeps no copy": ("the cycle", "    _replace_with_copy(folder, CONFIG_FILE, run_id, config[\"before_sha\"], after)\n",
+                                    "    (folder / CONFIG_FILE).write_bytes(after)\n"),
+        "the digest leaves the config out": ("the config edited since", "payload[\"config\"] = [plan.config_sha,", "payload[\"config\"] = [None,"),
+        "the records are not consulted": ("a record edited since", "    for _oid, (rel, _state, _tgt) in sorted(config.orgs.items()):\n        view.consult(rel)\n    edits, bound", "    edits, bound")})
+
+
+@arm
+def cr_line_lands_in_its_block(tmp: Path, a: Arm):
+    head = '[trackers.x]\n'
+    keys = 'platform = "github"\nidentifier = "example/x"\n'
+    shapes = {
+        "after the last key it reads": (head + keys + '\n# about y\n[trackers.y]\nscope = "public"\n',
+                                        head + keys + KEY_A + '\n# about y\n[trackers.y]\nscope = "public"\n'),
+        "a header alone": (head + '\n[other]\na = 1\n', head + KEY_A + '\n[other]\na = 1\n'),
+        "no final newline": (head + keys[:-1], head + keys + KEY_A[:-1]),
+        "a header alone with no final newline": (head[:-1], head + KEY_A[:-1]),
+        "CRLF": ((head + keys + '\n[other]\n').replace("\n", "\r\n"),
+                 (head + keys + KEY_A + '\n[other]\n').replace("\n", "\r\n")),
+        "CRLF with no final newline": ((head + keys).replace("\n", "\r\n")[:-2],
+                                       (head + keys + KEY_A).replace("\n", "\r\n")[:-2]),
+        "a quoted id": ('[trackers."x"]\n' + keys, '[trackers."x"]\n' + keys + KEY_A),
+        "a comment that names the key": (head + keys + '# organization = "org-b"\n',
+                                         head + keys + KEY_A + '# organization = "org-b"\n')}
+
+    def lands(was, want):
+        def case(tool):
+            ws = OneConfig(tmp, was)
+            rc, out, run_id = ws.apply(tool, "--set-tracker-organization", "org-a", "x")
+            now = ws.file.read_bytes().decode()
+            if rc != 0 or now != want:
+                return [f"exit {rc}, {now!r} is not {want!r}: {out}"]
+            rc, out = ws.run(tool, "--verify", run_id)
+            return [] if rc == 0 else [f"verify: exit {rc}, {out}"]
+        return case
+
+    def two_at_once(tool):
+        ws = OneConfig(tmp)
+        rc, out, _run = ws.apply(tool, *SET_PERSONAL, "bare")
+        want = CONFIG_KEYED + "\n" + KEY_A[:-1]
+        return [] if rc == 0 and ws.file.read_text() == want else [f"exit {rc}, {ws.file.read_text()!r}: {out}"]
+
+    probed(a, tmp, {**{name: lands(*pair) for name, pair in shapes.items()}, "two trackers in one run": two_at_once}, {
+        "every line ends in LF": ("CRLF", "        eol = b\"\\r\\n\" if (above", "        eol = b\"\\n\" if (above"),
+        "a last line without an ending is run on": (
+            "no final newline", "key + eol if above.endswith(b\"\\n\") else eol + key", "key + eol"),
+        "V1 reads the last line's new ending as an edit": (
+            "no final newline", "        less = re.sub(rb\"\\r?\\n\\Z\", b\"\", less)     # the ending", "        pass     # the ending"),
+        "edits go in from the top": ("two trackers in one run", "key=lambda e: e.after_line, reverse=True)", "key=lambda e: e.after_line)")})
+
+
+@arm
+def cr_keyed_block_unchanged(tmp: Path, a: Arm):
+    def same(tool):
+        ws = OneConfig(tmp)
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-b", "work")
+        bad = [] if rc == 0 and "tracker work  carries the organization already: unchanged" in out \
+            and "nothing to change" in out else [f"exit {rc}, {out}"]
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-b", "work", "--apply", "--plan", digest_of(out))
+        return bad + ([] if rc == 0 and ws.file.read_text() == CONFIG else [f"apply: exit {rc}, {out}"])
+
+    def another(tool):
+        ws = OneConfig(tmp)
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "work", "personal")
+        bad = [] if rc == 1 and "it carries another organization" in out else [f"exit {rc}, {out}"]
+        if "org-b" in out:
+            bad.append("the refusal prints the other organization")
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "work", "personal", "--apply", "--plan", digest_of(out))
+        return bad + ([] if rc != 0 and ws.file.read_text() == CONFIG else [f"apply: exit {rc}, {out}"])
+
+    def beside(tool):
+        ws = OneConfig(tmp)
+        rc, out, _run = ws.apply(tool, "--set-tracker-organization", "org-b", "work", "personal")
+        want = CONFIG_KEYED.replace("org-a", "org-b")
+        return [] if rc == 0 and ws.file.read_text() == want else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {"the same organization": same, "another organization": another,
+                    "beside one that gains it": beside}, {
+        "a carried key is not read": ("the same organization", "        if carried == organization_id:\n", "        if False:\n"),
+        "another organization is not named as the reason": ("another organization", "        if carried:\n            return", "        if False:\n            return"),
+        "a carried key is written again": ("beside one that gains it", "            return None, True, []\n",
+                                           "            return ConfigEdit(tracker_id, organization_id, after_line), False, []\n")})
+
+
+@arm
+def cr_refusals(tmp: Path, a: Arm):
+    x = '[trackers.x]\nplatform = "github"\n'
+
+    def stops(want, organization="org-a", tracker="x", text=x):
+        def case(tool):
+            ws = OneConfig(tmp, text)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, "--set-tracker-organization", organization, tracker)
+            bad = [] if rc == 1 and want in out else [f"exit {rc}, {out}"]
+            rc, out = ws.run(tool, "--set-tracker-organization", organization, tracker, "--apply", "--plan", digest_of(out))
+            return bad + ([] if rc != 0 and tree_hash(ws.home) == tree else [f"apply: exit {rc}, {out}"]) + leaks(out, ws.home)
+        return case
+
+    def control(tool):
+        rc, out, _run = OneConfig(tmp, x).apply(tool, "--set-tracker-organization", "org-a", "x")
+        return [] if rc == 0 else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "control": control,
+        "not an id": stops("is not an organization id", organization='org-a" x'),
+        "neutral": stops("'neutral' is no organization", organization="neutral"),
+        "unknown": stops("resolves to no Organization", organization="org-z"),
+        "superseded": stops("is superseded: name its chain head, org-a", organization="org-a-old"),
+        "not active": stops("organization org-c is closed, not active", organization="org-c"),
+        "no such tracker": stops("sees no [trackers.<id>] block", tracker="y"),
+        "one id twice": stops("header appears 2 times", text=x + x),
+        "a key with no value": stops("reads no value", text=x + 'organization = ""\n'),
+        "a key in quotes": stops("reads no value", text=x + '"organization" = "org-b"\n'),
+        "a tab in a value": stops("holds a tab", text=x + 'identifier = "a\tb"\n'),
+        "a multi-line string": stops("multi-line string", text=x + 'note = """\n[trackers.y]\n"""\n')}, {
+        "any id": ("not an id", "if not isinstance(organization_id, str) or not _SLUG_RE.match(organization_id):", "if False:"),
+        "neutral passes": ("neutral", "        if organization_id == NEUTRAL:\n", "        if False:\n"),
+        "a superseded id passes": ("superseded", "        if head != organization_id:\n", "        if False:\n"),
+        "an inactive organization passes": ("not active", "        if self.orgs[head][1] != \"active\":\n", "        if False:\n"),
+        "the first of two blocks is taken": ("one id twice", "        if len(hits) != 1:\n", "        if not hits:\n"),
+        "an empty key is passed over": ("a key with no value", "        if has_key:\n", "        if False:\n"),
+        "a shifted row is read": ("a tab in a value", "        if len(fields) != 5:\n", "        if False:\n"),
+        "a multi-line string is read as keys": ("a multi-line string", "        if _MULTILINE_RE.search(data):\n", "        if False:\n")})
+
+
+@arm
+def cr_reader_missing(tmp: Path, a: Arm):
+    others = "".join(f"{x}\\t\\t\\t\\t\\n" for x in "abc")
+
+    def case(tool, text, want):
+        ws = OneConfig(tmp)
+        own = planted(tmp, "API_VERSION = 1\n", "API_VERSION = 1\n") if tool == HARNESS else tool
+        reader = own.parents[2] / READER
+        reader.unlink() if text is None else reader.write_text(text)
+        rc, out = ws.run(own, *SET_PERSONAL)
+        return [] if rc == 1 and want in out and ws.file.read_text() == CONFIG else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "gone": lambda tool: case(tool, None, "is not in this tool's tree"),
+        "broken": lambda tool: case(tool, "return 3\n", "did not run"),
+        "other trackers": lambda tool: case(tool, f"tracker_config_emit() {{ printf '{others}'; }}\n",
+                                            "does not see the trackers")}, {
+        "a failed reader is an empty config": ("broken", "    if proc.returncode != 0 or proc.stderr:\n", "    if False:\n"),
+        "the two readings are not compared": ("other trackers", "        if [b[0] for b in self.blocks] != [row.split(\"\\t\", 1)[0] for row in self.rows]:\n",
+                                              "        if False:\n")})
+
+
+@arm
+def cr_root_class_refusals(tmp: Path, a: Arm):
+    def refuses(make, want):
+        def case(tool):
+            ws = OneConfig(tmp)
+            folder = make(ws, tool)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, *SET_PERSONAL, folder=folder)
+            bad = [] if rc == 2 and want in out else [f"exit {rc}, {out}"]
+            return bad + leaks(out, ws.home, folder) + ([] if tree_hash(ws.home) == tree else ["it wrote something"])
+        return case
+
+    def beside(ws, name, folder=False):
+        """A folder that holds operator.toml and `name`."""
+        other = write(ws.home / "other/operator.toml", CONFIG).parent
+        (other / name).mkdir() if folder else write(other / name, "")
+        return other
+
+    def linked(ws, _tool):
+        (ws.home / "linked").mkdir()
+        (ws.home / "linked/operator.toml").symlink_to(ws.file)
+        return ws.home / "linked"
+
+    def in_root(ws, _tool):
+        return write(ws.root / "conf/operator.toml", CONFIG).parent
+
+    def in_repository(_ws, tool):
+        return tool.parents[1]
+
+    def root_is_a_config_root(tool):
+        ws = OneConfig(tmp)
+        rc, out = ws.run(tool, "--set-key", "org-a", "proj-a/PROJECT.md", root=ws.folder)
+        return [] if rc == 2 and "is not a projects root" in out else [f"exit {rc}, {out}"]
+
+    def control(tool):
+        rc, out = OneConfig(tmp).run(tool, *SET_PERSONAL)
+        return [] if rc == 0 else [f"the fixture config root does not preview: exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "in the repository": refuses(in_repository, "inside the platform repository"),
+        "no operator config": refuses(lambda ws, _tool: ws.home, "holds no operator.toml file"),
+        "a linked operator config": refuses(linked, "holds no operator.toml file"),
+        "a memory store": refuses(lambda ws, _tool: beside(ws, "MEMORY.md"), "it is a memory store"),
+        "a projects root": refuses(lambda ws, _tool: beside(ws, "_config", folder=True), "it is a projects root"),
+        "inside --root": refuses(in_root, "are separate folders"),
+        "--root is a config root": root_is_a_config_root, "control": control}, {
+        "no repository test": ("in the repository", "if any(_inside(r, repository) for repository in _repository_roots()):", "if False:"),
+        "no operator-config test": ("no operator config", "    if not config:\n        return (", "    if False:\n        return ("),
+        "a link counts": ("a linked operator config", "stat.S_ISREG(os.lstat(r / CONFIG_FILE).st_mode)", "(r / CONFIG_FILE).is_file()"),
+        "no memory-store test": ("a memory store", "if os.path.lexists(r / MEMORY_INDEX):", "if False:"),
+        "no projects-root test": ("a projects root", "if os.path.lexists(r.joinpath(CONFIG_DIR)):", "if False:"),
+        "no separate-folder test": ("inside --root", "if _inside(o, r) or _inside(r, o):", "if False:")})
+
+
+@arm
+def cr_usage(tmp: Path, a: Arm):
+    def refuses(want, *args):
+        def case(tool):
+            ws = OneConfig(tmp)
+            tree = tree_hash(ws.home)
+            proc = subprocess.run([sys.executable, str(tool), "--root", str(ws.root),
+                                   *(str(ws.folder) if x == "CONFIG" else x for x in args)],
+                                  capture_output=True, text=True, cwd=str(ws.home), timeout=300)
+            out = proc.stdout + proc.stderr
+            return ([] if proc.returncode == 2 and want in out else [f"exit {proc.returncode}, {out}"]) + \
+                   ([] if tree_hash(ws.home) == tree else ["it wrote something"])
+        return case
+
+    alone = "--config-root goes only with --set-tracker-organization"
+    probed(a, tmp, {
+        "--config-root alone": refuses(alone, "--config-root", "CONFIG"),
+        "with an owner key": refuses(alone, "--config-root", "CONFIG", "--set-key", "org-a", "proj-a/PROJECT.md"),
+        "with --verify": refuses(alone, "--config-root", "CONFIG", "--verify", "x"),
+        "with --rollback": refuses(alone, "--config-root", "CONFIG", "--rollback", "x"),
+        "no config root": refuses("needs --config-root, which has no default", *SET_PERSONAL),
+        "no tracker": refuses("takes ORG and one or more TRACKER_IDs", "--config-root", "CONFIG", *SET_PERSONAL[:2]),
+        "with a memory store": refuses("go only with --relocate-note", "--config-root", "CONFIG", *SET_PERSONAL,
+                                       "--memory-root", "CONFIG", "--workspace-root", "CONFIG"),
+        "two acts": refuses("not allowed with argument", "--config-root", "CONFIG", *SET_PERSONAL, "--set-key", "org-a", "x")}, {
+        "--config-root is ignored": ("with an owner key", "    if args.config_root is not None and not trackers:\n", "    if False:\n"),
+        "no trackers is no act": ("no tracker", "    if trackers and len(trackers) < 2:\n", "    if False:\n"),
+        "the store is ignored": ("with a memory store", "    if (keyed or trackers) and notes:\n", "    if keyed and notes:\n")})
+
+
+@arm
+def cr_rollback_byte_for_byte(tmp: Path, a: Arm):
+    def applied(tool):
+        ws = OneConfig(tmp)
+        tree = tree_hash(ws.home)
+        rc, out, run_id = ws.apply(tool, *SET_PERSONAL)
+        if rc != 0:
+            raise AssertionError(f"apply: exit {rc}, {out}")
+        return ws, tree, run_id
+
+    def roll_back(ws, tool, run_id):
+        rc, out = ws.run(tool, "--rollback", run_id)
+        if rc == 0:
+            rc, out = ws.run(tool, "--rollback", run_id, "--apply", "--plan", digest_of(out))
+        return rc, out
+
+    def clean(tool):
+        ws, tree, run_id = applied(tool)
+        ws.file.chmod(0o640)
+        rc, out = roll_back(ws, tool, run_id)
+        now = tree_hash(ws.home)
+        bad = [] if rc == 0 and {k: now.get(k) for k in tree} == tree else [f"exit {rc}, not byte for byte: {out}"]
+        if (ws.file.stat().st_mode & 0o777) != 0o600:
+            bad.append("the mode is not the one from before the run")
+        if set(now) - set(tree) - {f"projects/{JOURNAL}", f"config/{ws.copy(run_id).name}"}:
+            bad.append(f"the rollback left {sorted(set(now) - set(tree))}")
+        rc, out, _run = ws.apply(tool, *SET_PERSONAL)
+        return bad + ([] if rc == 0 else [f"the same edit does not apply again: exit {rc}, {out}"])
+
+    def later_edit(tool):
+        ws, _tree, run_id = applied(tool)
+        _rc, out = ws.run(tool, "--rollback", run_id)
+        stale = digest_of(out)
+        ws.file.write_text(ws.file.read_text() + "\n# a later line\n")
+        tree, bad = tree_hash(ws.folder), []
+        rc, out = ws.run(tool, "--rollback", run_id, "--apply", "--plan", stale)
+        if rc != 3 or tree_hash(ws.folder) != tree:
+            bad.append(f"on the digest from before the edit: exit {rc}, {out}")
+        rc, out = roll_back(ws, tool, run_id)
+        if rc != 1 or "a foreign edit" not in out or tree_hash(ws.folder) != tree:
+            bad.append(f"on a fresh digest: exit {rc}, {out}")
+        return bad
+
+    def recorded_root(tool):
+        ws, _tree, run_id = applied(tool)
+        write(ws.folder / "MEMORY.md", "# Memory\n")
+        rc, out = ws.run(tool, "--rollback", run_id)
+        return [] if rc == 2 and "it is a memory store" in out else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {"no later edit": clean, "a later edit": later_edit, "the recorded root is no config root": recorded_root}, {
+        "the config is not rolled back": ("no later edit", " + _classify_config(run_id, intent)\n", "\n"),
+        "a later edit is overwritten": ("a later edit", "    elif cur == config[\"after_sha\"] and \\\n            _sha_file(", "    elif _sha_file("),
+        "the recorded root is trusted": ("the recorded root is no config root", "    if intent.get(\"config\"):            # so is", "    if False:            # so is")})
+
+
+@arm
+def cr_v1_restores_on_unplanned_edit(tmp: Path, a: Arm):
+    run_one = ("plan = H.admit(H.build_tracker_plan(FOLDER, ROOT, 'org-a', ['personal']))\n"
+               "res = H.apply(plan, plan_digest=H.digest(plan))\n"
+               "out = {k: res[k] for k in ('exit', 'rolled_back', 'findings')}\n")
+    # The writer changes a byte outside the planned line.
+    writer = ("real = H._with_tracker_keys\n"
+              "H._with_tracker_keys = lambda data, edits: real(data, edits).replace(b'# kept\\n', b'# lost\\n')\n")
+    # The scan names a line in the next block, so the bytes are the planned ones.
+    scan = ("real = H._tracker_blocks\n"
+            "H._tracker_blocks = lambda data: [(b[0], b[1] + 3, b[2]) if b[0] == 'personal' else b for b in real(data)]\n")
+    foreign = ("H._FAULT['before_verify'] = lambda root: (FOLDER / 'operator.toml').write_bytes(\n"
+               "    (FOLDER / 'operator.toml').read_bytes() + b'\\n# a later line\\n')\n")
+
+    def after(plant, want, restored):
+        def case(tool):
+            ws = OneConfig(tmp)
+            res = ws.ask(tool, plant + run_one)
+            now = ws.file.read_text()
+            if want is None:
+                return [] if res["exit"] == 0 and now == CONFIG_KEYED else [str(res)]
+            bad = [] if res["exit"] == 1 and any(f.startswith("V1: ") and want in f for f in res["findings"]) else [str(res)]
+            if res["rolled_back"] is not restored or (now == CONFIG) is not restored:
+                bad.append(f"rolled back is {res['rolled_back']}, back to its bytes is {now == CONFIG}")
+            return bad
+        return case
+
+    probed(a, tmp, {
+        "control: no fault": after("", None, False),
+        "the run's own write is wrong": after(writer, "differs from its copy", True),
+        "the key lands in the next block": after(scan, "the tracker reader does not return", True),
+        "another writer's edit": after(foreign, "differs from its copy", False)}, {
+        "V1 is not run for the class": ("the run's own write is wrong", "\"tracker-organization\": _v1_tracker_organization,", "\"tracker-organization\": lambda *_args: [],"),
+        "V1 does not read the bytes": ("the run's own write is wrong", "    if not _only_keys_added(base, current, edits):\n", "    if False:\n"),
+        "V1 does not ask the reader": ("the key lands in the next block", "    if now != want or not planned.keys()", "    if False and not planned.keys()")})
+
+
+@arm
+def cr_verify_reads_the_config(tmp: Path, a: Arm):
+    def after(edit, want=None):
+        def case(tool):
+            ws = OneConfig(tmp)
+            rc, out, run_id = ws.apply(tool, *SET_PERSONAL)
+            if rc != 0:
+                return [f"apply: exit {rc}, {out}"]
+            edit(ws, run_id)
+            rc, out = ws.run(tool, "--verify", run_id)
+            return [] if (rc == 1 and want in out if want else rc == 0) else [f"exit {rc}, {out}"]
+        return case
+
+    probed(a, tmp, {
+        "the config edited": after(lambda ws, _r: write(ws.file, CONFIG_KEYED + "\n# more\n"), "V1: config:operator.toml differs"),
+        "the key taken out": after(lambda ws, _r: write(ws.file, CONFIG), "V1: config:operator.toml: the tracker reader"),
+        "the copy edited": after(lambda ws, r: write(ws.copy(r), "x = 1\n"), "V3: config:.operator.toml.pre-migration-"),
+        "a record edited": after(lambda ws, _r: write(ws.root / "proj-a/new.md", "New.\n"), "V2: proj-a/new.md appeared"),
+        "another file in the config root": after(lambda ws, _r: write(ws.folder / "platform-config.toml", "x = 1\n"))}, {
+        "V3 skips the config": ("the copy edited", "        if _sha_file(copy) != intent[\"config\"][\"before_sha\"]:\n", "        if False:\n"),
+        "verify skips the config": ("the config edited", "    config = [intent[\"config\"]] if intent.get(\"config\") else []\n", "    config = []\n")})
+
+
+@arm
+def cr_plain_change_refused(tmp: Path, a: Arm):
+    change = "H.Change('_config/org-a.md', 'set', 'organization', 'org-a', 'tracker-organization', '')"
+    plan = "plan = H.build_tracker_plan(FOLDER, ROOT, 'org-a', ['personal'])\n"
+
+    def refused(body, want):
+        def case(tool):
+            ws = OneConfig(tmp)
+            tree = tree_hash(ws.home)
+            res = ws.ask(tool, plan + body + "plan = H.admit(plan)\nres = H.apply(plan, plan_digest=H.digest(plan))\n"
+                         "out = {'stops': plan.stops, 'exit': res['exit']}\n")
+            return [] if any(want in s for s in res["stops"]) and res["exit"] != 0 and tree_hash(ws.home) == tree else [str(res)]
+        return case
+
+    probed(a, tmp, {
+        "a plain Change": refused(f"plan = H.Plan(ROOT, H.PRODUCER, (H.Act('x', ({change},)),), (), ())\n", "never as a Change"),
+        "a Change beside the edit": refused(f"plan = H.dataclasses.replace(plan, acts=(H.Act('x', ({change},)),))\n", "carries no Change"),
+        "another producer": refused("plan = H.dataclasses.replace(plan, producer='other.py')\n", "producer 'other.py' is not"),
+        "another line": refused("plan = H.dataclasses.replace(plan, config_edits=(H.dataclasses.replace(\n"
+                                "    plan.config_edits[0], after_line=5),))\n", "the planned line is not the one")}, {
+        "the class is admitted as a Change": ("a plain Change", "        if c.write_class == \"tracker-organization\":\n", "        if False:\n"),
+        "the edit is not judged": ("another line", "    stops.extend(_tracker_stops(plan))\n", "")})
+    fields = H.Plan(tmp, "migration-harness.py", (), (), ())
+    a.check((fields.config_edits, fields.config_root, fields.config_sha, fields.config_bound) == ((), None, None, ()),
+            "a five-field Plan no longer builds with nothing to edit")
+
+
+@arm
+def cr_run_redacted(tmp: Path, a: Arm):
+    body = ("import contextlib, io\nplan = H.admit(H.build_tracker_plan(FOLDER, ROOT, 'org-a', TRACKERS))\n"
+            "out = {'text': H.preview(plan, redact=True), 'plain': H.preview(plan), 'run': None}\n"
+            "res = H.apply(plan, plan_digest=H.digest(plan), redact=True)\n"
+            "out['text'] += '\\n'.join(res['lines'] + res['findings'])\nout['run'] = res['run_id']\nout['exit'] = res['exit']\n")
+    secret = ("org-a", "org-b", "personal", "work", "operator.toml", "example/")
+
+    def printed(trackers, want_exit, plain):
+        def case(tool):
+            ws = OneConfig(tmp)
+            res = ws.ask(tool, f"TRACKERS = {trackers!r}\n" + body)
+            bad = [] if res["exit"] == want_exit and plain in res["plain"] else [f"control: {res}"]
+            text = res["text"]
+            if "operator config: record 1\n" not in text:
+                bad.append(f"the config is not named by its label: {text}")
+            if res["run"]:
+                ws.file.write_text(CONFIG)
+                ws.copy(res["run"]).write_text("x = 1\n")
+                for flag in ("--verify", "--rollback"):
+                    text += ws.run(tool, flag, res["run"])[1]
+            return bad + [f"the redacted output carries {x!r}: {text}" for x in secret if x in text] + leaks(text, ws.home)
+        return case
+
+    def refused_write(tool):
+        ws = OneConfig(tmp)
+        _rc, out = ws.run(tool, *SET_PERSONAL)
+        ws.folder.chmod(0o500)
+        try:
+            if not unwritable(ws.folder):
+                return []          # root: the plant does not bite
+            rc, out = ws.run(tool, *SET_PERSONAL, "--apply", "--plan", digest_of(out))
+        finally:
+            ws.folder.chmod(0o700)
+        bad = [] if rc == 1 and ws.file.read_text() == CONFIG and "config:." in out else [f"exit {rc}, {out}"]
+        return bad + leaks(out, ws.home)
+
+    probed(a, tmp, {"a run": printed(["personal"], 0, "tracker personal"),
+                    "a stop": printed(["work"], 1, "it carries another organization"),
+                    "a refused write": refused_write}, {
+        "the preview names the trackers": ("a run", "    if say.redact:\n        return out + [f\"  {len(plan.config_edits)}", "    if False:\n        return out + [f\"  {len(plan.config_edits)}"),
+        "the config is not labelled": ("a run", "                + ([CONFIG_KEY] if plan.config_root is not None else [])):\n", "                ):\n"),
+        "an error names no root": ("a refused write", "        return CONFIG_PREFIX + full.name\n", "        return raw\n")})
 
 
 def main() -> int:

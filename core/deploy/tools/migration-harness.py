@@ -2,14 +2,16 @@
 # selftest-runner: macos
 """migration-harness.py — the migration harness: the one writer of organization
 ownership in the operations tree, and the one mover of a note out of the operator's
-memory store into an organization's home. Previews, applies, verifies and rolls back
-a change to live records, and refuses every write its authority table does not name.
+memory store into an organization's home. It also adds a tracker's organization key to
+the operator config. Previews, applies, verifies and rolls back a change to live records,
+and refuses every write its authority table does not name.
 
 AUTHORITY (core/schemas/entity-field-lifecycle-matrix.md; writes as automation
 under CW-BASE § 3.1, every journal event carrying `writer: migration harness`).
 WRITE_ROOTS names the root classes each row writes to: `memory-note` writes to the
-operator tree and to the memory store, `anchor` to none, and every other row to the
-operator tree (validate_root, ROOT below):
+operator tree and to the memory store, `tracker-organization` to the operator tree (its
+journal and lock alone) and to the config root, `anchor` to none, and every other row to
+the operator tree (validate_root, ROOT below):
   owner-key   CW-7   owner_org_id per entity schema § 3.0d. SET on an unkeyed
                      ADOPTER_TYPES record or a Project fallback, or on a shared
                      page (`neutral` there only). CLEAR only where org(record) is
@@ -42,6 +44,13 @@ operator tree (validate_root, ROOT below):
                      organizations hold and every active one has a home. The home is
                      organization_home()'s answer (resolve-path-organization.py);
                      there is no home rule here.
+  tracker-organization  ADR-245 item 10; the tracker contract in
+                     core/config/operator.toml.template. One `organization` line, as a
+                     ConfigEdit and never a Change, added to a [trackers.<id>] block of
+                     <config-root>/operator.toml that has none, and naming a current
+                     chain head that is `active`. A key that is there is never changed
+                     or removed. The operator config is no record of the entity model,
+                     so the lifecycle matrix has no row for this class.
   anchor      CW-8   refused (no producer here performs the two-act move).
 Every other field, record class, file or producer: refused.
 
@@ -79,6 +88,11 @@ steps 4 to 6, and in an order that leaves each note's content in one place at le
      (`changed`); a run whose notes have no line leaves it alone;
   c. renames each note in the store to `.<note>.pre-migration-<run-id>`, which is its
      copy (`relocated-out`).
+A tracker-organization plan has no creates, no changes and no moves. Step 2 re-hashes
+operator.toml too; the intent adds the config root, operator.toml's before- and after-sha
+and each edit; the journal and the lock stay in the projects root. In place of steps 4 to
+6, operator.toml gains every planned line in one copy and one replace, as in step 6
+(`changed`).
 Then it verifies:
   V1  each planned file equals its copy plus that path's planned edits, and
       _frontmatter.read_frontmatter returns the planned value for each planned
@@ -86,12 +100,15 @@ Then it verifies:
       frontmatter_end moves only by the planned line delta. V1 is chosen by write
       class (V1_BY_CLASS): a moved note equals its source byte for byte at its
       destination and is gone from the store, and MEMORY.md equals its copy less the
-      moved notes' lines;
+      moved notes' lines; operator.toml equals its copy once the planned lines are taken
+      out of it, and the tracker reader (core/hooks/lib/tracker-config.sh) returns the
+      planned organization on each planned tracker and every other row as it was;
   V2  no file outside the plan changed and no file appeared beyond the declared
       creates. Paths whose (size, mtime_ns, inode) are unchanged keep their
       recorded sha; the sha stays authoritative. OS metadata (.DS_Store, ._*),
       the harness's own files and its temps are not in the population. For a
-      memory-note run the store's direct children are a second population;
+      memory-note run the store's direct children are a second population. A config
+      root is not walked, since other tools write there;
   V3  the copies are intact;
   V4  (memory-note) the path resolver gives each destination to the approved
       organization by its owned_paths.
@@ -110,14 +127,14 @@ ROLLBACK classifies each planned file against its intent:
                                                   then set it aside
   a moved note absent from the store           -> restore it from its copy
   a moved note still or again at its before-sha -> nothing to do
-  MEMORY.md                                    -> as a changed file
+  MEMORY.md, operator.toml                     -> as a changed file
   a destination at the note's sha              -> set it aside
   a destination that is absent                 -> nothing to do
   anything else                                -> a foreign edit: the whole
                                                   rollback refuses (exit 1)
 A copy that no longer matches its before-sha cannot restore, and reads as a foreign
-edit. --verify and --rollback read the memory store's folder from the run's intent and
-judge it by its root rule again before they use it.
+edit. --verify and --rollback read the memory store's folder, or the config root, from the
+run's intent and judge it by its root rule again before they use it.
 "Set aside" renames the file to `.<name>.rolled-back-<run-id>`. Nothing is
 deleted, and folders the run created stay. The terminal `rolled-back` event is
 written only once every planned file reads its before state.
@@ -141,10 +158,19 @@ admit() derives every field again and refuses a difference. The digest covers al
 (home_rel through dest_rel), and the intent journals the whole record, which is what
 --verify and --rollback read.
 
+CONFIG EDIT RECORD. One `ConfigEdit` per tracker that gains the key. Its data flow:
+  field            set from                                  read by
+  tracker_id       the operator, --set-tracker-organization  the preview, V1
+  organization_id  the operator, as the chain head           the added line, V1
+  after_line       operator.toml, at the preview             the added line, V1
+admit() derives every field again and refuses a difference. The digest covers all three,
+operator.toml's sha and the trackers that carry the key already.
+
 OPERATOR ACTS. `--apply` and `--rollback ... --apply` are operator acts. A
 platform session never runs them on a live projects tree or a live memory store
 (core/rules/operations-bridge.md, rules 1-2). An agent names a note for the operator's
-run; it never moves one.
+run; it never moves one. Nor does a platform session run `--apply` on a live config root:
+the operator config is the operator's own file.
 
 The lock excludes only a second harness run. Agents and Cowork take no lock; the
 behavioural convention in core/disciplines/concurrency-safeguards.md keeps them
@@ -161,6 +187,11 @@ beneath the home folder; one with no MEMORY.md file; one that holds _config/; on
 holds operator.toml or platform-config.toml; one that is, holds or lies inside --root
 or --workspace-root. So each root class refuses the other's root. No refusal names a
 path, and output names a file in the store `memory:<name>`.
+--config-root is the folder that holds operator.toml. It has no default and goes only with
+--set-tracker-organization. Refused (exit 2), in this order: a folder inside the platform
+repository or a linked worktree; one with no operator.toml file; one that holds MEMORY.md;
+one that holds _config/; one that is, holds or lies inside --root. So it refuses the other
+two classes' roots, and they refuse it. Output names the file `config:operator.toml`.
 
 EXIT (the deploy-tool gate convention, as stamp-node-frontmatter.py states it):
   0 clean · 1 findings (a stop; verify or rollback failed) · 2 usage ·
@@ -184,6 +215,7 @@ API (load by path: importlib.util.spec_from_file_location). API_VERSION = 1.
   build_relocation_plan(root, memory_root, workspace_root, approvals) -> Plan
                                  # approvals: (note, organization_id) pairs; none lists
                                  # the store's notes and plans no move
+  build_tracker_plan(config_root, projects_root, organization_id, tracker_ids) -> Plan
   admit(plan) -> Plan            # authority table; refusals become stops
   preview(plan, *, redact=False, labels=None) -> str
                                  # last line: "plan digest: <64 hex>"; redact=True
@@ -224,6 +256,7 @@ import re
 import secrets
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import urllib.parse
@@ -245,20 +278,23 @@ ORG_FIELDS_HARNESS = ("organization_name", "relationship", "end_date", "owned_pa
                       "protection", "policy", "lifecycle_state")
 ORG_FIELDS_LOCKED = ("organization_id", "operator_person_id", "start_date")
 WRITE_CLASSES = ("owner-key", "org-field", "initiative-sponsor", "create", "memory-note",
-                 "anchor")   # "anchor" is always refused
+                 "tracker-organization", "anchor")   # "anchor" is always refused
 INITIATIVE_TYPE = "Strategic Initiative"
 INITIATIVE_OPEN_STATES = ("proposed", "active")
 CREATE_PRODUCER = "add-organization.py"
 OPERATOR_TREE = "operator-tree"
 MEMORY_STORE = "memory-store"
+CONFIG_ROOT = "config-root"
 # The root classes each write class writes to. Each root class has one limb in
-# ROOT_LIMBS, and a write class that names no root class is refused.
+# ROOT_LIMBS, and a write class that names no root class is refused. A class's journal and
+# lock are in the operator tree, so tracker-organization names it for those alone.
 WRITE_ROOTS = {
     "owner-key": frozenset({OPERATOR_TREE}),
     "org-field": frozenset({OPERATOR_TREE}),
     "initiative-sponsor": frozenset({OPERATOR_TREE}),
     "create": frozenset({OPERATOR_TREE}),
     "memory-note": frozenset({OPERATOR_TREE, MEMORY_STORE}),
+    "tracker-organization": frozenset({OPERATOR_TREE, CONFIG_ROOT}),
     "anchor": frozenset(),
 }
 # WRITE_ROOTS seen from the operator tree: the write classes that write there.
@@ -266,6 +302,9 @@ ROOT_CLASS = {cls: OPERATOR_TREE for cls, roles in WRITE_ROOTS.items() if OPERAT
 FACTS_DIR = "organization-facts"      # an organization's facts, in its home
 MEMORY_INDEX = "MEMORY.md"            # the memory store's index, and the mark of a store
 MEMORY_PREFIX = "memory:"             # how a file in the memory store is named in output
+CONFIG_FILE = "operator.toml"         # the one file a config root's class writes
+CONFIG_PREFIX = "config:"             # how a file in the config root is named in output
+CONFIG_KEY = CONFIG_PREFIX + CONFIG_FILE
 TEMP_PREFIX = ".migration-harness-"
 OS_METADATA = (".DS_Store",)          # plus every name that begins "._"
 
@@ -336,6 +375,16 @@ class Relocation:
 
 
 @dataclasses.dataclass(frozen=True)
+class ConfigEdit:
+    """One `organization` line added to one [trackers.<id>] block of the operator config.
+    Built by build_tracker_plan(); admit() derives it again from the file and the records
+    and refuses any difference."""
+    tracker_id: str
+    organization_id: str                        # a current, active chain head
+    after_line: int                             # the line it goes in after, from 1
+
+
+@dataclasses.dataclass(frozen=True)
 class Plan:
     root: Path
     producer: str                               # this tool's or the caller's basename
@@ -349,6 +398,11 @@ class Plan:
     workspace_root: Optional[Path] = None
     memory_files: Tuple[Tuple[str, str], ...] = ()   # (name, sha256): MEMORY.md and every note listed
     withheld: Tuple[str, ...] = ()              # why no move is offered, one reason each
+    # The tracker-organization class only; empty in every other plan.
+    config_edits: Tuple[ConfigEdit, ...] = ()
+    config_root: Optional[Path] = None
+    config_sha: Optional[str] = None            # the operator config's sha256 at the preview
+    config_bound: Tuple[str, ...] = ()          # named trackers that carry the organization already
 
 
 # --------------------------------------------------------------------------- #
@@ -633,8 +687,36 @@ def _limb_memory_store(r: Path, others=()) -> Optional[str]:
     return None
 
 
+def _limb_config_root(r: Path, others=()) -> Optional[str]:
+    """The folder that holds the operator config. Five tests in order, each with its own
+    text, and none names a path."""
+    if any(_inside(r, repository) for repository in _repository_roots()):
+        return ("--config-root is inside the platform repository's work tree or one of its "
+                "worktrees: the operator config is never kept in a repository "
+                "(instance-data-placement-standard.md § Protections)")
+    try:
+        config = stat.S_ISREG(os.lstat(r / CONFIG_FILE).st_mode)
+    except OSError:
+        config = False
+    if not config:
+        return (f"--config-root holds no {CONFIG_FILE} file (a link is not one), so it is not an "
+                f"operator config folder")
+    if os.path.lexists(r / MEMORY_INDEX):
+        return f"--config-root holds {MEMORY_INDEX}, so it is a memory store, not an operator config folder"
+    if os.path.lexists(r.joinpath(CONFIG_DIR)):
+        return (f"--config-root holds a {CONFIG_DIR}/ folder, so it is a projects root, not an "
+                f"operator config folder")
+    for other in others:
+        o = Path(other).resolve()
+        if _inside(o, r) or _inside(r, o):
+            return ("--config-root is, holds or lies inside --root: the operator config and the "
+                    "projects folder are separate folders")
+    return None
+
+
 # One limb per root class, taking the resolved root and the run's other roots.
-ROOT_LIMBS = {OPERATOR_TREE: _limb_operator_tree, MEMORY_STORE: _limb_memory_store}
+ROOT_LIMBS = {OPERATOR_TREE: _limb_operator_tree, MEMORY_STORE: _limb_memory_store,
+              CONFIG_ROOT: _limb_config_root}
 
 
 def validate_root(root, write_class, role=OPERATOR_TREE, *, others=()) -> Optional[str]:
@@ -1251,6 +1333,205 @@ def _relocation_stops(plan: Plan) -> list:
 
 
 # --------------------------------------------------------------------------- #
+# The tracker-organization producer. The operator config is read through the platform's one
+# tracker reader (core/hooks/lib/tracker-config.sh). The scan here only finds the line a key
+# goes in after, and the plan stops when the two do not see the same trackers.
+# --------------------------------------------------------------------------- #
+
+_CONFIG_LINE_RE = re.compile(rb"[^\n]*\n|[^\n]+")
+_SECTION_RE = re.compile(rb"[ \t]*\[")
+_TRACKER_RE = re.compile(rb"[ \t]*\[trackers\.([^\]]+)\]")
+_TRACKER_KEY_RE = re.compile(rb"[ \t]*(?:platform|identifier|scope)[ \t]*=")
+_TRACKER_ORG_RE = re.compile(rb"[ \t]*[\"']?organization[\"']?[ \t]*=")
+_MULTILINE_RE = re.compile(rb"(?m)^[ \t]*[^ \t#\n][^\n]*(?:\"\"\"|''')")
+
+
+def _tracker_rows(path: Path) -> list:
+    """The tracker reader's rows for one file, as it prints them: id, platform, identifier,
+    scope and organization, tab-separated. A reader that is missing or fails is a stop,
+    never a skip."""
+    lib = Path(__file__).resolve().parents[2] / "hooks" / "lib" / "tracker-config.sh"
+    if not lib.is_file():
+        raise HarnessStop("the tracker reader core/hooks/lib/tracker-config.sh is not in this "
+                          "tool's tree, so no tracker can be read or verified")
+    proc = subprocess.run(["/bin/bash", "-c", '. "$1" && tracker_config_emit "$2"', "_", str(lib),
+                           str(path)], capture_output=True, env={"PATH": "/usr/bin:/bin"}, check=False)
+    if proc.returncode != 0 or proc.stderr:
+        raise HarnessStop("the tracker reader core/hooks/lib/tracker-config.sh did not run")
+    return proc.stdout.decode("utf-8", errors="replace").split("\n")[:-1]
+
+
+def _tracker_blocks(data: bytes) -> list:
+    """[(tracker id, the line a key goes in after, whether an organization key is there)] for
+    each [trackers.<id>] block in file order, lines numbered from 1. A key goes in after the
+    block's last platform, identifier or scope line, or after its header when it has none."""
+    blocks, block = [], None
+    for n, line in enumerate(_CONFIG_LINE_RE.findall(data), 1):
+        if _SECTION_RE.match(line):
+            m = _TRACKER_RE.match(line)
+            block = None
+            if m:
+                block = [re.sub(rb"[\"']", b"", m.group(1)).decode("utf-8", errors="replace"), n, False]
+                blocks.append(block)
+        elif block is not None:
+            if _TRACKER_KEY_RE.match(line):
+                block[1] = n
+            elif _TRACKER_ORG_RE.match(line):
+                block[2] = True
+    return [tuple(b) for b in blocks]
+
+
+def _organization_line(edit: ConfigEdit) -> bytes:
+    return f'organization = "{edit.organization_id}"'.encode("utf-8")
+
+
+def _with_tracker_keys(data: bytes, edits) -> bytes:
+    """The operator config with each edit's `organization` line added and every other byte
+    kept. The new line takes the ending of the line it follows; after a last line that has
+    no ending, it has none either."""
+    lines = _CONFIG_LINE_RE.findall(data)
+    for e in sorted(edits, key=lambda e: e.after_line, reverse=True):
+        above, key = lines[e.after_line - 1], _organization_line(e)
+        eol = b"\r\n" if (above if above.endswith(b"\n") else lines[0]).endswith(b"\r\n") else b"\n"
+        lines.insert(e.after_line, key + eol if above.endswith(b"\n") else eol + key)
+    return b"".join(lines)
+
+
+def _only_keys_added(base: bytes, data: bytes, edits) -> bool:
+    """Whether `data` is `base` plus the planned lines. It takes those lines out of `data`
+    again and never calls the writer, so a fault in the writer shows here."""
+    lines, edits = _CONFIG_LINE_RE.findall(data), sorted(edits, key=lambda e: e.after_line)
+    for k, e in reversed(list(enumerate(edits))):
+        if e.after_line + k >= len(lines) or \
+                re.sub(rb"\r?\n\Z", b"", lines.pop(e.after_line + k)) != _organization_line(e):
+            return False
+    less = b"".join(lines)
+    if not base.endswith(b"\n") and edits[-1].after_line == len(_CONFIG_LINE_RE.findall(base)):
+        less = re.sub(rb"\r?\n\Z", b"", less)     # the ending the last line gained
+    return less == base
+
+
+class _TrackerConfig:
+    """What decides a tracker-organization plan, read once: the operator config, the trackers
+    the reader sees in it, and the Organization records."""
+
+    def __init__(self, root: Path, config_root: Path):
+        self.orgs, self.heads = _organizations(root)
+        data = (config_root / CONFIG_FILE).read_bytes()
+        self.sha = _sha(data)
+        if _MULTILINE_RE.search(data):
+            raise HarnessStop(f"{CONFIG_KEY}: it holds a multi-line string, which the tracker reader "
+                              f"cannot tell from a key or a section; add the key by hand")
+        self.blocks = _tracker_blocks(data)
+        self.rows = _tracker_rows(config_root / CONFIG_FILE)
+        if [b[0] for b in self.blocks] != [row.split("\t", 1)[0] for row in self.rows]:
+            raise HarnessStop(f"{CONFIG_KEY}: the tracker reader does not see the trackers this "
+                              f"tool's scan of the file does; add the key by hand")
+
+    def _organization_refusal(self, organization_id) -> Optional[str]:
+        """Why a tracker cannot be given to `organization_id`, or None."""
+        if not isinstance(organization_id, str) or not _SLUG_RE.match(organization_id):
+            return f"{organization_id!r} is not an organization id"
+        if organization_id == NEUTRAL:
+            return f"{NEUTRAL!r} is no organization, and a tracker belongs to one"
+        head = self.heads.get(organization_id)
+        if head is None:
+            return f"{organization_id!r} resolves to no Organization"
+        if head != organization_id:
+            return f"organization {organization_id} is superseded: name its chain head, {head}"
+        if self.orgs[head][1] != "active":
+            return f"organization {head} is {self.orgs[head][1] or 'unset'}, not active, so it takes no tracker"
+        return None
+
+    def judge(self, tracker_id: str, organization_id: str) -> tuple:
+        """(the ConfigEdit that gives `tracker_id` its key, or None; whether the tracker
+        carries the organization already; the stops)."""
+        bad = self._organization_refusal(organization_id)
+        if bad:
+            return None, False, [f"{CONFIG_KEY}: {bad}: refused"]
+        where = f"{CONFIG_KEY}: tracker {tracker_id!r}"
+        hits = [i for i, block in enumerate(self.blocks) if block[0] == tracker_id]
+        if len(hits) != 1:
+            return None, False, [f"{where}: " + (
+                f"its [trackers.<id>] header appears {len(hits)} times" if hits else
+                "the tracker reader sees no [trackers.<id>] block with that id") + ": refused"]
+        _tid, after_line, has_key = self.blocks[hits[0]]
+        fields = self.rows[hits[0]].split("\t")
+        if len(fields) != 5:
+            return None, False, [f"{where}: a value in its block holds a tab, so the tracker reader's "
+                                 f"row for it cannot be split; correct that line by hand first: refused"]
+        carried = fields[4]
+        if carried == organization_id:
+            return None, True, []
+        if carried:
+            return None, False, [f"{where}: it carries another organization, and this class adds "
+                                 f"a missing key but never changes one: refused"]
+        if has_key:
+            return None, False, [f"{where}: it has an organization key from which the tracker reader "
+                                 f"reads no value; correct that line by hand first: refused"]
+        return ConfigEdit(tracker_id, organization_id, after_line), False, []
+
+
+def build_tracker_plan(config_root, projects_root, organization_id, tracker_ids) -> Plan:
+    """The tracker-organization plan: `organization = "<organization_id>"` added to each named
+    [trackers.<id>] block of <config_root>/operator.toml that has no such key. A tracker that
+    carries the organization already is listed and stays. admit() judges the plan."""
+    root, config_root = Path(projects_root).resolve(), Path(config_root).resolve()
+    plan = Plan(root, PRODUCER, (), (), (), config_root=config_root)
+    try:
+        config = _TrackerConfig(root, config_root)
+    except HarnessStop as exc:
+        return dataclasses.replace(plan, stops=(str(exc),))
+    except OSError as exc:
+        return dataclasses.replace(plan, stops=(f"the operator config cannot be read: "
+                                                f"{_error_text(exc, root, None, config_root)}",))
+    view = _View(root)
+    for _oid, (rel, _state, _tgt) in sorted(config.orgs.items()):
+        view.consult(rel)
+    edits, bound, stops = [], [], []
+    for tracker_id in dict.fromkeys(tracker_ids):
+        edit, carried, bad = config.judge(tracker_id, organization_id)
+        stops.extend(bad)
+        if edit is not None:
+            edits.append(edit)
+        elif carried:
+            bound.append(tracker_id)
+    return dataclasses.replace(plan, stops=tuple(dict.fromkeys(stops)), consulted=view.consulted_tuple(),
+                               config_edits=tuple(edits), config_sha=config.sha, config_bound=tuple(bound))
+
+
+def _tracker_stops(plan: Plan) -> list:
+    """admit()'s judgement of the tracker-organization class: each edit is derived again, and
+    a plan that says anything else is refused."""
+    if not plan.config_edits:
+        return []
+    if plan.producer != PRODUCER:
+        return [f"tracker-organization: producer {plan.producer!r} is not {PRODUCER}: refused"]
+    if plan.creates or plan.relocations or any(a.changes for a in plan.acts):
+        return ["tracker-organization: a plan that edits the operator config carries no Change, no "
+                "create and no move: refused"]
+    if plan.config_root is None:
+        return ["tracker-organization: the plan names no config root: refused"]
+    config_root = Path(plan.config_root).resolve()
+    try:
+        config = _TrackerConfig(Path(plan.root).resolve(), config_root)
+    except HarnessStop as exc:
+        return [str(exc)]
+    except OSError as exc:
+        return [f"the operator config cannot be read: {_error_text(exc, plan.root, None, config_root)}"]
+    stops = []
+    for e in plan.config_edits:
+        derived, _carried, bad = config.judge(e.tracker_id, e.organization_id)
+        stops.extend(bad)
+        if derived != e and not bad:
+            stops.append(f"{CONFIG_KEY}: tracker {e.tracker_id!r}: the planned line is not the one the "
+                         f"operator config gives; preview again: refused")
+    if len({e.tracker_id for e in plan.config_edits}) != len(plan.config_edits):
+        stops.append(f"{CONFIG_KEY}: one tracker is edited twice in one plan: refused")
+    return stops
+
+
+# --------------------------------------------------------------------------- #
 # The authority table.
 # --------------------------------------------------------------------------- #
 
@@ -1378,6 +1659,10 @@ def admit(plan: Plan) -> Plan:
         if c.write_class == "memory-note":
             stops.append(f"{where}: memory-note moves a whole note as a Relocation, never as a "
                          f"Change: refused")
+            continue
+        if c.write_class == "tracker-organization":
+            stops.append(f"{where}: tracker-organization adds a line to the operator config as a "
+                         f"ConfigEdit, never as a Change: refused")
             continue
         if c.op not in ("set", "clear") or (c.op == "clear") != (c.value is None):
             stops.append(f"{where}: op {c.op!r} with value {c.value!r} is not a set or a clear")
@@ -1557,6 +1842,7 @@ def admit(plan: Plan) -> Plan:
                          f"protection entry (V-ORG-08): refused")
 
     stops.extend(_relocation_stops(plan))
+    stops.extend(_tracker_stops(plan))
 
     # The writer itself: every path's edits must render.
     for rel, edits in _edits_by_path(plan).items():
@@ -1586,7 +1872,9 @@ def digest(plan: Plan) -> str:
     """sha256 over the canonical plan: its acts and changes in order, its stops, its
     declared creates (path and sha256), and the consulted (path, sha256) pairs sorted.
     Root-relative POSIX paths only; the root itself is excluded. A memory-note plan adds
-    each approved move, and the name and sha256 of MEMORY.md and of every note listed."""
+    each approved move, and the name and sha256 of MEMORY.md and of every note listed. A
+    tracker-organization plan adds the operator config's sha256, each edit, and the trackers
+    that stay."""
     payload = {
         "api": API_VERSION,
         "producer": plan.producer,
@@ -1604,23 +1892,27 @@ def digest(plan: Plan) -> str:
                                    list(r.index_lines), list(r.inbound_links)]
                                   for r in plan.relocations]
         payload["memory_files"] = sorted([n, s] for n, s in plan.memory_files)
-    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if plan.config_root is not None:
+        payload["config"] = [plan.config_sha, [list(dataclasses.astuple(e)) for e in plan.config_edits],
+                             list(plan.config_bound)]
+    blob =json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 def _is_empty(plan: Plan) -> bool:
-    return not plan.creates and not plan.relocations and not any(a.changes for a in plan.acts)
+    return not (plan.creates or plan.relocations or plan.config_edits or any(a.changes for a in plan.acts))
 
 
 def _record_labels(plan: Plan, labels=None) -> dict:
     """{path: label} for every path the plan creates, changes or moves: the caller's label
     where `labels` gives one, otherwise "record <n>", numbered from 1 in the order the
-    preview first shows the path (creates, each act's changes, then each note moved and
-    its destination)."""
+    preview first shows the path (creates, each act's changes, each note moved and its
+    destination, then the operator config)."""
     given = dict(labels or {})
     out = {}
     for rel in ([rel for rel, _d in plan.creates] + [c.path for a in plan.acts for c in a.changes]
-                + [p for r in plan.relocations for p in (MEMORY_PREFIX + r.note, r.dest_rel)]):
+                + [p for r in plan.relocations for p in (MEMORY_PREFIX + r.note, r.dest_rel)]
+                + ([CONFIG_KEY] if plan.config_root is not None else [])):
         if rel not in out:
             out[rel] = given.get(rel) or f"record {sum(1 for r in out if r not in given) + 1}"
     return out
@@ -1643,10 +1935,12 @@ class _Say:
     """How a run's lines name files. Plain (the default): as given. Redacted: a planned
     record by its label, the lock and journal by name, any other file by a fixed token,
     and no value or free text; a path with no label fails closed to the token.
-    `memory_root` is the run's memory store, if it has one."""
+    `memory_root` is the run's memory store and `config_root` its operator config folder, if
+    it has one."""
 
-    def __init__(self, redact=False, labels=None, memory_root=None):
+    def __init__(self, redact=False, labels=None, memory_root=None, config_root=None):
         self.memory_root = memory_root
+        self.config_root = config_root
         self.redact = bool(redact)
         self.labels = dict(labels or {}) if self.redact else {}
 
@@ -1667,10 +1961,10 @@ class _Say:
         """_error_text(); redacted, the OS's message for the errno with each file said
         by file(), and any other error by its class name."""
         if not self.redact:
-            return _error_text(exc, root, self.memory_root)
+            return _error_text(exc, root, self.memory_root, self.config_root)
         if not isinstance(exc, OSError):
             return f"{type(exc).__name__} (its text is withheld)"
-        names = [self.file(_shown(f, root, self.memory_root))
+        names = [self.file(_shown(f, root, self.memory_root, self.config_root))
                  for f in (exc.filename, exc.filename2) if f is not None]
         text = os.strerror(exc.errno) if isinstance(exc.errno, int) else type(exc).__name__
         return f"{text}: {' -> '.join(names)}" if names else text
@@ -1694,7 +1988,8 @@ class _Say:
 
 def _run_say(intent: dict) -> _Say:
     """The redaction a run's intent records, if any."""
-    return _Say(intent.get("redact"), intent.get("labels"), intent.get("memory_root"))
+    return _Say(intent.get("redact"), intent.get("labels"), intent.get("memory_root"),
+                intent.get("config_root"))
 
 
 def _relocation_lines(plan: Plan, say: _Say) -> list:
@@ -1722,6 +2017,21 @@ def _relocation_lines(plan: Plan, say: _Say) -> list:
     out.extend(f"no move is offered: {why}" for why in (() if say.redact else plan.withheld))
     if say.redact and plan.withheld:
         out.append("no move is offered (the reason is withheld)")
+    return out
+
+
+def _tracker_lines(plan: Plan, say: _Say) -> list:
+    """The operator config as the preview shows it: each tracker named, and what becomes of
+    it."""
+    out = [f"operator config: {say.record(CONFIG_KEY)}"]
+    if say.redact:
+        return out + [f"  {len(plan.config_edits)} tracker(s) gain an organization key (names "
+                      f"withheld)  [tracker-organization]",
+                      f"  {len(plan.config_bound)} tracker(s) carry it already and stay unchanged"]
+    out.extend(f"  tracker {e.tracker_id}  set organization: {e.organization_id}, after line "
+               f"{e.after_line}  [tracker-organization]" for e in plan.config_edits)
+    out.extend(f"  tracker {tracker_id}  carries the organization already: unchanged"
+               for tracker_id in plan.config_bound)
     return out
 
 
@@ -1763,6 +2073,8 @@ def preview(plan: Plan, *, redact: bool = False, labels=None) -> str:
                 out.append(f"  {c.path}  set {c.field}: {c.value}  [{c.write_class}] {c.reason}")
     if plan.memory_root is not None:
         out.extend(_relocation_lines(plan, say))
+    if plan.config_root is not None:
+        out.extend(_tracker_lines(plan, say))
     for s in plan.stops:
         out.append(say.stop(s))
     if _is_empty(plan) and not plan.stops:
@@ -1845,6 +2157,10 @@ def _load_run(root: Path, run_id: str) -> tuple:
                                 others=(root, intent["workspace_root"]))
         if refusal:
             raise UsageError(f"the memory store run {run_id} recorded: {refusal}")
+    if intent.get("config"):            # so is the operator config folder
+        refusal = validate_root(intent["config_root"], "tracker-organization", CONFIG_ROOT, others=(root,))
+        if refusal:
+            raise UsageError(f"the operator config folder run {run_id} recorded: {refusal}")
     return intent, events
 
 
@@ -1954,10 +2270,10 @@ class _RollbackStopped(Exception):
         self.restored, self.set_aside = restored, set_aside
 
 
-def _shown(path, root: Path, memory_root=None) -> str:
+def _shown(path, root: Path, memory_root=None, config_root=None) -> str:
     """A path as the operator reads it: relative to the root, `memory:<name>` for a file
-    in the run's memory store, or its basename when it lies outside both. Never an
-    absolute machine path."""
+    in the run's memory store, `config:<name>` for one in its operator config folder, or its
+    basename when it lies outside them all. Never an absolute machine path."""
     raw = os.fsdecode(path)
     full = Path(os.path.abspath(raw))
     try:
@@ -1966,15 +2282,18 @@ def _shown(path, root: Path, memory_root=None) -> str:
         pass
     if memory_root is not None and full.parent == Path(memory_root):
         return MEMORY_PREFIX + full.name
+    if config_root is not None and full.parent == Path(config_root):
+        return CONFIG_PREFIX + full.name
     return Path(raw).name
 
 
-def _error_text(exc: BaseException, root: Path, memory_root=None) -> str:
+def _error_text(exc: BaseException, root: Path, memory_root=None, config_root=None) -> str:
     """An error's text for the operator, every path in it as _shown() gives it. An OS
     error is rebuilt from its message and the file(s) it names, never from str(),
     which carries the absolute path; any other error has the root cut from its text."""
     if isinstance(exc, OSError):
-        names = [_shown(f, root, memory_root) for f in (exc.filename, exc.filename2) if f is not None]
+        names = [_shown(f, root, memory_root, config_root)
+                 for f in (exc.filename, exc.filename2) if f is not None]
         text = exc.strerror or type(exc).__name__
         return f"{text}: {' -> '.join(names)}" if names else text
     return str(exc).replace(str(root) + os.sep, "").replace(str(root), ".")
@@ -2116,6 +2435,37 @@ def _move_notes(root: Path, run_id: str, producer: str, intent: dict, step) -> N
         step()
 
 
+def _config_moved(plan: Plan) -> list:
+    """The operator config, when it is not the file the plan read."""
+    if not plan.config_edits or _sha_file(plan.config_root / CONFIG_FILE) == plan.config_sha:
+        return []
+    return [CONFIG_KEY]
+
+
+def _config_intent(plan: Plan) -> dict:
+    """What a tracker-organization run adds to its intent; nothing for any other run. The
+    before-sha is the previewed file's, so the write refuses any other content."""
+    if not plan.config_edits:
+        return {}
+    after = _with_tracker_keys((plan.config_root / CONFIG_FILE).read_bytes(), plan.config_edits)
+    return {"config_root": str(plan.config_root),
+            "config": {"before_sha": plan.config_sha, "after_sha": _sha(after),
+                       "edits": [dataclasses.asdict(e) for e in plan.config_edits]}}
+
+
+def _planned_edits(intent: dict) -> list:
+    return [ConfigEdit(**e) for e in intent["config"]["edits"]]
+
+
+def _write_config(root: Path, run_id: str, producer: str, intent: dict, step) -> None:
+    """The tracker-organization write: one copy and one replace of the operator config."""
+    folder, config = Path(intent["config_root"]), intent["config"]
+    after = _with_tracker_keys((folder / CONFIG_FILE).read_bytes(), _planned_edits(intent))
+    _replace_with_copy(folder, CONFIG_FILE, run_id, config["before_sha"], after)
+    _append(root, "changed", run_id, producer, path=CONFIG_KEY, after_sha=config["after_sha"])
+    step()
+
+
 # --------------------------------------------------------------------------- #
 # Verify.
 # --------------------------------------------------------------------------- #
@@ -2216,10 +2566,35 @@ def _v1_index(run_id: str, intent: dict) -> list:
     return []
 
 
+def _v1_tracker_organization(_root: Path, run_id: str, _config: dict, intent: dict) -> list:
+    """V1 for the operator config: less the planned lines it is its copy, byte for byte, and
+    the tracker reader returns each row as it was, with the organization on the planned ones."""
+    folder, edits = Path(intent["config_root"]), _planned_edits(intent)
+    copy = _copy_path(folder, CONFIG_FILE, run_id)
+    try:
+        base, current = copy.read_bytes(), (folder / CONFIG_FILE).read_bytes()
+    except OSError:
+        return [f"V1: {CONFIG_KEY} or its copy cannot be read"]
+    diags = []
+    if not _only_keys_added(base, current, edits):
+        diags.append(f"V1: {CONFIG_KEY} differs from its copy plus the planned lines")
+    try:
+        was, now = _tracker_rows(copy), _tracker_rows(folder / CONFIG_FILE)
+    except HarnessStop as exc:
+        return diags + [f"V1: {CONFIG_KEY}: {exc}"]
+    planned = {e.tracker_id: e.organization_id for e in edits}
+    want = [row + planned.get(row.split("\t", 1)[0], "") for row in was]
+    if now != want or not planned.keys() <= {row.split("\t", 1)[0] for row in was}:
+        diags.append(f"V1: {CONFIG_KEY}: the tracker reader does not return the planned organization "
+                     f"on each planned tracker and every other row as it was")
+    return diags
+
+
 # V1 by write class: predicate(root, run id, the intent's entry, the intent). A class whose
 # files the frontmatter reader cannot judge brings its own.
 V1_BY_CLASS = {"owner-key": _v1_frontmatter, "org-field": _v1_frontmatter,
                "initiative-sponsor": _v1_frontmatter, "create": _v1_frontmatter,
+               "tracker-organization": _v1_tracker_organization,
                "memory-note": _v1_memory_note}
 
 
@@ -2249,7 +2624,8 @@ def _foreign(base: Path, population: dict, now: dict, planned: set, created: set
 
 def _v2(root: Path, intent: dict) -> list:
     """V2: the foreign paths (changed, removed or appeared outside the plan), in the
-    projects root and, for a memory-note run, in the memory store."""
+    projects root and, for a memory-note run, in the memory store. A config root is not
+    walked: other tools write there, and its one planned file is V1's."""
     relocations = intent.get("relocations", [])
     out = _foreign(root, intent.get("population", {}), _walk(root),
                    {f["path"] for f in _intent_files(intent)},
@@ -2288,6 +2664,13 @@ def _v3(root: Path, run_id: str, intent: dict, events: list, at=None) -> list:
                          f"{MEMORY_PREFIX}{name}")
             if at is not None:
                 at.append(MEMORY_PREFIX + name)
+    if intent.get("config"):
+        copy = _copy_path(Path(intent["config_root"]), CONFIG_FILE, run_id)
+        if _sha_file(copy) != intent["config"]["before_sha"]:
+            diags.append(f"V3: {CONFIG_PREFIX}{copy.name} no longer matches the before-sha of "
+                         f"{CONFIG_KEY}")
+            if at is not None:
+                at.append(CONFIG_KEY)
     return diags
 
 
@@ -2313,6 +2696,8 @@ def _touched(root: Path, intent: dict) -> int:
             n += cur is not None and cur != f["before_sha"]
     for r in intent.get("relocations", []):
         n += not os.path.lexists(Path(intent["memory_root"]) / r["note"])
+    if intent.get("config"):
+        n += _sha_file(Path(intent["config_root"]) / CONFIG_FILE) not in (None, intent["config"]["before_sha"])
     return n
 
 
@@ -2334,6 +2719,11 @@ def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
     found = _v1_index(run_id, intent)
     v1.extend(found)
     v1_at.extend([MEMORY_PREFIX + MEMORY_INDEX] * len(found))
+    config = [intent["config"]] if intent.get("config") else []
+    for c in config:
+        found = V1_BY_CLASS["tracker-organization"](root, run_id, c, intent)
+        v1.extend(found)
+        v1_at.extend([CONFIG_KEY] * len(found))
     v4_at = []
     foreign = _v2(root, intent)
     v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign]
@@ -2341,7 +2731,8 @@ def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
     return {"v1": v1, "v2": v2, "v3": v3, "foreign": [rel for rel, _how in foreign],
             "v4": _v4(root, intent, v4_at),
             "v1_at": v1_at, "v2_how": [how for _rel, how in foreign], "v3_at": v3_at, "v4_at": v4_at,
-            "planned": len(_intent_files(intent)) + len(intent.get("relocations", [])), "touched": _touched(root, intent)}
+            "planned": len(_intent_files(intent)) + len(intent.get("relocations", [])) + len(config),
+            "touched": _touched(root, intent)}
 
 
 def verify(root, run_id) -> dict:
@@ -2400,7 +2791,25 @@ def _classify_rollback(root: Path, run_id: str, intent: dict) -> list:
         else:
             action = "foreign"
         out.append((rel, action, cur))
-    return out + _classify_notes(root, run_id, intent)
+    return out + _classify_notes(root, run_id, intent) + _classify_config(run_id, intent)
+
+
+def _classify_config(run_id: str, intent: dict) -> list:
+    """_classify_rollback() for a tracker-organization run: the operator config, as a changed
+    file."""
+    config = intent.get("config")
+    if not config:
+        return []
+    folder = Path(intent["config_root"])
+    cur = _sha_file(folder / CONFIG_FILE)
+    if cur == config["before_sha"]:
+        action = "nothing"
+    elif cur == config["after_sha"] and \
+            _sha_file(_copy_path(folder, CONFIG_FILE, run_id)) == config["before_sha"]:
+        action = "restore"
+    else:
+        action = "foreign"
+    return [(CONFIG_KEY, action, cur)]
 
 
 def _classify_notes(root: Path, run_id: str, intent: dict) -> list:
@@ -2428,9 +2837,12 @@ def _classify_notes(root: Path, run_id: str, intent: dict) -> list:
 
 def _located(root: Path, intent: dict, rel: str) -> tuple:
     """(folder, path under it) of a file a rollback names. A store file is `memory:<name>`
-    with no folder part, and every destination has one, so the two cannot be confused."""
+    with no folder part, and every destination has one, so the two cannot be confused. A
+    tracker-organization run names the operator config alone."""
     if intent.get("relocations") and rel.startswith(MEMORY_PREFIX) and "/" not in rel:
         return Path(intent["memory_root"]), rel[len(MEMORY_PREFIX):]
+    if intent.get("config") and rel == CONFIG_KEY:
+        return Path(intent["config_root"]), CONFIG_FILE
     return root, rel
 
 
@@ -2508,6 +2920,9 @@ def _at_before_state(root: Path, intent: dict) -> list:
     for name, before in _store_writes(intent):
         if _sha_file(Path(intent["memory_root"]) / name) != before:
             off.append(MEMORY_PREFIX + name)
+    if intent.get("config") and \
+            _sha_file(Path(intent["config_root"]) / CONFIG_FILE) != intent["config"]["before_sha"]:
+        off.append(CONFIG_KEY)
     off += [r["dest_rel"] for r in intent.get("relocations", []) if os.path.lexists(root / r["dest_rel"])]
     return off
 
@@ -2610,13 +3025,15 @@ def _write_classes(plan: Plan) -> list:
         classes.add("create")
     if plan.relocations:
         classes.add("memory-note")
+    if plan.config_edits:
+        classes.add("tracker-organization")
     return sorted(classes)
 
 
 def _plan_root_refusal(plan: Plan) -> Optional[str]:
     """The first root the plan's write classes may not use, each class judged on every
     root class it writes to."""
-    roots = {OPERATOR_TREE: plan.root, MEMORY_STORE: plan.memory_root}
+    roots = {OPERATOR_TREE: plan.root, MEMORY_STORE: plan.memory_root, CONFIG_ROOT: plan.config_root}
     for cls in _write_classes(plan):
         roles = WRITE_ROOTS.get(cls, ())
         for role in [r for r in ROOT_LIMBS if r in roles] or [OPERATOR_TREE]:
@@ -2644,9 +3061,9 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
 
     root = Path(plan.root).resolve()
     plan = dataclasses.replace(plan, root=root, **{
-        name: Path(getattr(plan, name)).resolve() for name in ("memory_root", "workspace_root")
+        name: Path(getattr(plan, name)).resolve() for name in ("memory_root", "workspace_root", "config_root")
         if getattr(plan, name) is not None})
-    say = _Say(redact, _record_labels(plan, labels) if redact else None, plan.memory_root)
+    say = _Say(redact, _record_labels(plan, labels) if redact else None, plan.memory_root, plan.config_root)
     refusal = _plan_root_refusal(plan)
     if refusal:
         return done(EXIT_USAGE, refusal)
@@ -2686,7 +3103,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
                                    f"--rollback {pending[0]}")
         moved = [rel for rel, sha in plan.consulted if _sha_file(root / rel) != sha]
         moved += [rel for rel in creates if os.path.lexists(root / rel)]
-        moved += _store_moved(plan)
+        moved += _store_moved(plan) + _config_moved(plan)
         if moved:
             what = f"{len(set(moved))} record(s)" if say.redact else ", ".join(sorted(set(moved)))
             return done(EXIT_GATE, f"apply refused: the tree moved since the plan was made "
@@ -2710,7 +3127,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
                                                      else c.value, c.write_class, c.reason]
                                                     for c in a.changes]} for a in plan.acts],
                 population=population, agent_session=bool(os.environ.get("CLAUDECODE")),
-                **_relocation_intent(plan),
+                **_relocation_intent(plan), **_config_intent(plan),
                 **({"redact": True, "labels": say.labels} if say.redact else {}))
         intent_written = True
         intent, _ = _load_run(root, run_id)
@@ -2737,6 +3154,8 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
             step()
         if plan.relocations:
             _move_notes(root, run_id, plan.producer, intent, step)
+        if plan.config_edits:
+            _write_config(root, run_id, plan.producer, intent, step)
 
         if callable(_FAULT["before_verify"]):
             _FAULT["before_verify"](root)
@@ -2826,17 +3245,31 @@ def _relocation_plan_or_usage(root: Path, args) -> Plan:
     return build_relocation_plan(root, memory_root, workspace_root, approvals)
 
 
+def _tracker_plan_or_usage(root: Path, args) -> Plan:
+    """The tracker-organization plan the arguments ask for. The config root is judged before
+    the operator config is read."""
+    config_root = Path(args.config_root).expanduser().resolve()
+    refusal = validate_root(config_root, "tracker-organization", CONFIG_ROOT, others=(root,))
+    if refusal:
+        raise UsageError(refusal)
+    organization_id, *tracker_ids = args.set_tracker_organization
+    return build_tracker_plan(config_root, root, organization_id, tracker_ids)
+
+
 def main(argv=None) -> int:
     """One action per run; --dry-run is the default and excludes --apply:
       --root PATH --set-key ORG RECORD...  [--dry-run | --apply --plan DIGEST]
       --root PATH --clear-key RECORD...    [--dry-run | --apply --plan DIGEST]
       --root PATH --memory-root PATH --workspace-root PATH [--relocate-note NOTE=ORG]...
                                            [--dry-run | --apply --plan DIGEST]
+      --root PATH --config-root PATH --set-tracker-organization ORG TRACKER_ID...
+                                           [--dry-run | --apply --plan DIGEST]
       --root PATH --verify RUN_ID
       --root PATH --rollback RUN_ID        [--dry-run | --apply --plan DIGEST]
       --self-test
     RECORD paths are relative to --root. NOTE is a file name in the memory store, and with
-    no --relocate-note the preview is the list of notes.
+    no --relocate-note the preview is the list of notes. TRACKER_ID is the <id> of a
+    [trackers.<id>] block in the config root's operator.toml.
     --apply and --rollback RUN_ID --apply are operator acts (see OPERATOR ACTS)."""
     parser = argparse.ArgumentParser(
         prog="migration-harness.py",
@@ -2847,11 +3280,14 @@ def main(argv=None) -> int:
     action.add_argument("--clear-key", nargs="+", metavar="RECORD")
     action.add_argument("--relocate-note", action="append", metavar="NOTE=ORG",
                         help="move one memory note to ORG's home (repeat per note)")
+    action.add_argument("--set-tracker-organization", nargs="+", metavar="ARG",
+                        help="ORG TRACKER_ID...: add the organization key to trackers that have none")
     action.add_argument("--verify", metavar="RUN_ID")
     action.add_argument("--rollback", metavar="RUN_ID")
     action.add_argument("--self-test", action="store_true")
     parser.add_argument("--memory-root", help="the auto-memory store (no default)")
     parser.add_argument("--workspace-root", help="the workspace that holds --root (no default)")
+    parser.add_argument("--config-root", help="the folder that holds operator.toml (no default)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
@@ -2870,10 +3306,19 @@ def main(argv=None) -> int:
 
     keyed = args.set_key or args.clear_key or args.verify or args.rollback
     notes = args.memory_root or args.workspace_root or args.relocate_note
-    if not (keyed or notes):
-        return usage("one of --set-key, --clear-key, --memory-root with --workspace-root, --verify, "
-                     "--rollback or --self-test is required")
-    if keyed and notes:
+    trackers = args.set_tracker_organization
+    if args.config_root is not None and not trackers:
+        return usage("--config-root goes only with --set-tracker-organization (--verify and "
+                     "--rollback read it from the run)")
+    if trackers and not args.config_root:
+        return usage("--set-tracker-organization needs --config-root, which has no default")
+    if trackers and len(trackers) < 2:
+        return usage("--set-tracker-organization takes ORG and one or more TRACKER_IDs")
+    if not (keyed or notes or trackers):
+        return usage("one of --set-key, --clear-key, --memory-root with --workspace-root, "
+                     "--set-tracker-organization with --config-root, --verify, --rollback or "
+                     "--self-test is required")
+    if (keyed or trackers) and notes:
         return usage("--memory-root and --workspace-root go only with --relocate-note or on their "
                      "own (--verify and --rollback read them from the run)")
     if notes and not (args.memory_root and args.workspace_root):
@@ -2932,6 +3377,8 @@ def main(argv=None) -> int:
             return usage(refusal)
         if notes:
             plan = admit(_relocation_plan_or_usage(root, args))
+        elif trackers:
+            plan = admit(_tracker_plan_or_usage(root, args))
         else:
             if args.set_key is not None:
                 organization_id, records, clear = args.set_key[0], args.set_key[1:], False
@@ -3043,6 +3490,16 @@ def _st_person(pid: str, extra: str = "") -> bytes:
 def _st_org(oid: str, extra: str = "", et: str = ORG_TYPE) -> bytes:
     return (f"---\nentity_type: {et}\norganization_id: {oid}\nlifecycle_state: active\n"
             f"relationship: self\nprotection: []\n{extra}---\n").encode("utf-8")
+
+
+def _st_config(base: Path) -> Path:
+    """A config root whose operator.toml has two trackers with no organization key."""
+    folder = base / "config-root"
+    folder.mkdir()
+    (folder / CONFIG_FILE).write_bytes(
+        b'[trackers.one]\nplatform = "github"\nidentifier = "example/one"\n# a comment\n\n'
+        b'[trackers.two]\nplatform = "github"\nidentifier = "example/two"\n')
+    return folder.resolve()
 
 
 def _st_reset_faults() -> None:
@@ -3698,6 +4155,108 @@ def _self_test() -> int:
             expect(p, validate_root(root, "memory-note") is None and
                    validate_root(store, "memory-note", MEMORY_STORE, others=(root, ws)) is None,
                    "control: each limb refused its own root")
+        return p
+
+    @arm("config-root-limb")
+    def _(tmp):
+        p = []
+        root, store, ws = _st_memory(tmp)
+        folder = _st_config(tmp)
+
+        def refusal(path, others=(root,)):
+            return validate_root(path, "tracker-organization", CONFIG_ROOT, others=others) or ""
+
+        expect(p, refusal(folder) == "", f"control: a valid config root was refused ({refusal(folder)!r})")
+        expect(p, "platform repository" in refusal(Path(__file__).resolve().parent),
+               "a folder inside this checkout was not refused by the repository test")
+        (tmp / "empty").mkdir()
+        expect(p, f"no {CONFIG_FILE}" in refusal(tmp / "empty"), "a folder with no operator config was admitted")
+        (tmp / "empty" / CONFIG_FILE).symlink_to(folder / CONFIG_FILE)
+        expect(p, f"no {CONFIG_FILE}" in refusal(tmp / "empty"), "a linked operator config was admitted")
+        for name, want in ((MEMORY_INDEX, "memory store"), (CONFIG_DIR, "projects root")):
+            other = tmp / f"with-{name}"
+            (other / name).mkdir(parents=True)
+            (other / CONFIG_FILE).write_text("")
+            expect(p, want in refusal(other), f"a config root that holds {name} was not refused by its own test")
+        for name, others in (("equal", (folder,)), ("inside", (folder.parent,)), ("holding", (folder / "sub",))):
+            expect(p, "separate folders" in refusal(folder, others), f"a config root {name} --root was admitted")
+        with _st_home(tmp):
+            expect(p, validate_root(folder, "memory-note", MEMORY_STORE, others=(root, ws)) is not None,
+                   "the memory-store limb admits a config root")
+            (folder / MEMORY_INDEX).write_text("# Memory\n")
+            expect(p, "operator config" in (validate_root(folder, "memory-note", MEMORY_STORE, others=(root, ws)) or ""),
+                   "the memory-store limb's operator-config test does not hold")
+        expect(p, validate_root(folder, "owner-key") is not None, "the operator-tree limb admits a config root")
+        for path, name in ((store, "memory store"), (root, "projects root")):
+            expect(p, refusal(path, ()) != "", f"the config-root limb admits a {name}")
+        expect(p, "does not write to" in (validate_root(folder, "owner-key", CONFIG_ROOT) or ""),
+               "owner-key was admitted on a config root")
+        return p
+
+    @arm("tracker-organization-authority")
+    def _(tmp):
+        p = []
+        root, _store, _ws = _st_memory(tmp)
+        folder = _st_config(tmp)
+        plan = build_tracker_plan(folder, root, "org-a", ["one", "two"])
+        expect(p, admit(plan).stops == (), f"control: the plan stops: {admit(plan).stops}")
+        change = Change("_config/org-a.md", "set", "organization", "org-a", "tracker-organization", "")
+        act = Act("x", (change,))
+        edit = plan.config_edits[0]
+        for name, bad, want in (
+                ("a plain Change", Plan(root, PRODUCER, (act,), (), ()), "never as a Change"),
+                ("another producer", dataclasses.replace(plan, producer="other.py"), "is not " + PRODUCER),
+                ("a Change beside the edit", dataclasses.replace(plan, acts=(act,)), "carries no Change"),
+                ("no config root", dataclasses.replace(plan, config_root=None), "names no config root"),
+                ("another line", dataclasses.replace(plan, config_edits=(
+                    dataclasses.replace(edit, after_line=edit.after_line - 1),)), "preview again"),
+                ("another value", dataclasses.replace(plan, config_edits=(
+                    dataclasses.replace(edit, organization_id='org-a"\nx = "y'),)), "is not an organization id"),
+                ("one tracker twice", dataclasses.replace(plan, config_edits=(edit, edit)), "edited twice")):
+            stops = admit(bad).stops
+            expect(p, any(want in s for s in stops), f"{name} was not refused by its own test: {stops}")
+        return p
+
+    @arm("tracker-organization-v1")
+    def _(tmp):
+        p = []
+        real = globals()["_with_tracker_keys"]
+
+        def next_block(data, edits):
+            return real(data, [dataclasses.replace(e, after_line=e.after_line + 3) for e in edits])
+
+        def comment_lost(data, edits):
+            return real(data, edits).replace(b"# a comment\n", b"# a commenT\n")
+
+        def foreign(folder):
+            with open(folder / CONFIG_FILE, "ab") as fh:
+                fh.write(b"# a later edit\n")
+
+        for name, writer, plant, verdict, undone in (
+                ("control", None, None, None, False),
+                ("key in the next block", next_block, None, "V1: config:operator.toml", True),
+                ("a comment changed", comment_lost, None, "differs from its copy", True),
+                ("a foreign edit", None, foreign, "differs from its copy", False)):
+            (tmp / name).mkdir()
+            root, _store, _ws = _st_memory(tmp / name)
+            folder = _st_config(tmp / name)
+            before = (folder / CONFIG_FILE).read_bytes()
+            globals()["_with_tracker_keys"] = writer or real
+            if plant:
+                _FAULT["before_verify"] = lambda _r, plant=plant, folder=folder: plant(folder)
+            try:
+                res = _st_apply(build_tracker_plan(folder, root, "org-a", ["one"]))
+            finally:
+                globals()["_with_tracker_keys"] = real
+                _st_reset_faults()
+            now = (folder / CONFIG_FILE).read_bytes()
+            if verdict is None:
+                expect(p, res["exit"] == 0 and now != before, f"{name}: exit {res['exit']}, {res['findings']}")
+                continue
+            expect(p, res["exit"] == EXIT_FINDINGS and any(verdict in f for f in res["findings"]),
+                   f"{name}: exit {res['exit']}, {res['findings']}")
+            expect(p, res["rolled_back"] is undone and (now == before) is undone,
+                   f"{name}: rolled back is {res['rolled_back']}, back to its bytes is {now == before}")
         return p
 
     @arm("index-line-drop")
