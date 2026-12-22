@@ -36,6 +36,9 @@ that shows the arm can pass:
     path, an organization id or a value (dr4b_run_id_modes_redacted);
   * an edit that lands between a file's copy and its replace stops the run and stays on
     disk, for a record, MEMORY.md and operator.toml (edit_before_the_replace_stops_the_run);
+  * an edit that lands under the lock, before the intent is written, is compared with the plan
+    and never taken as the state it was made on: exit 3 with nothing written, for all three
+    (edit_before_the_intent_is_refused);
   * the memory store is a root class of its own: each of its limb's tests refuses with
     its own text, and neither root class admits the other's root (mn_root_class);
   * a preview lists every note, moves none that is not named, and writes nothing
@@ -247,6 +250,11 @@ LINE_ORG = "- [Organization A fiscal calendar](org-a-fiscal-calendar.md) - year 
 LINE_K5 = "- [Short briefs](k5-prefers-short-briefs.md) - lead with the decision\n"
 DEST = "org-a-home/organization-facts/" + NOTE_ORG
 MOVE = ("--relocate-note", f"{NOTE_ORG}=org-a")
+PERSON = "_pmo/people/person-a.md"
+# One plan of each write class, by the file it writes; ask() evaluates it.
+PLANS = {"person-a.md": f"H.build_key_plan(ROOT, 'org-a', [{PERSON!r}])",
+         "MEMORY.md": f"H.build_relocation_plan(ROOT, STORE, WS, [({NOTE_ORG!r}, 'org-a')])",
+         "operator.toml": "H.build_tracker_plan(FOLDER, ROOT, 'org-a', ['personal'])"}
 
 
 def write(path: Path, text: str) -> Path:
@@ -1056,14 +1064,9 @@ def dr4b_run_id_modes_redacted(tmp: Path, a: Arm):
 def edit_before_the_replace_stops_the_run(tmp: Path, a: Arm):
     """An edit that lands between the copy and the replace: the run stops, and the edit stays.
     copymode() runs between the two, so the edit goes in there."""
-    person = "_pmo/people/person-a.md"
-
     def edited(name, plan, later):
         def case(tool):
-            ws = OneConfig(tmp) if name == "operator.toml" else TwoOrgs(tmp)
-            write(ws.root / person, "---\nentity_type: Person\nperson_id: person-a\n---\n# Person A\n")
-            live = {"operator.toml": ws.home / "config" / name, "MEMORY.md": ws.home / "home/mem" / name,
-                    "person-a.md": ws.root / person}[name]
+            ws, live = for_plan(tmp, name)
             before = live.read_bytes()
             res = ws.ask(tool, f"LATER = {later!r}\nreal = H.shutil.copymode\n"
                          f"def edit_first(src, dst, **kw):\n"
@@ -1089,13 +1092,80 @@ def edit_before_the_replace_stops_the_run(tmp: Path, a: Arm):
             return bad
         return case
 
-    plans = {"person-a.md": f"H.build_key_plan(ROOT, 'org-a', [{person!r}])",
-             "MEMORY.md": f"H.build_relocation_plan(ROOT, STORE, WS, [({NOTE_ORG!r}, 'org-a')])",
-             "operator.toml": "H.build_tracker_plan(FOLDER, ROOT, 'org-a', ['personal'])"}
-    probed(a, tmp, {**{f"{name} edited": edited(name, plan, b"\n# later\n") for name, plan in plans.items()},
-                    **{f"control: {name} not edited": edited(name, plan, b"") for name, plan in plans.items()}}, {
+    probed(a, tmp, {**{f"{name} edited": edited(name, plan, b"\n# later\n") for name, plan in PLANS.items()},
+                    **{f"control: {name} not edited": edited(name, plan, b"") for name, plan in PLANS.items()}}, {
         f"{name} is not read again": (f"{name} edited", "        if _sha_file(path) != before_sha:\n", "        if False:\n")
-        for name in plans})
+        for name in PLANS})
+
+
+@arm
+def edit_before_the_intent_is_refused(tmp: Path, a: Arm):
+    """Under its lock the run hashes both roots for its intent and compares every file the plan
+    read with the plan. An edit that lands during the first, or right after the second, is never
+    taken as the state the plan was made on: a line of MEMORY.md would go by a number that is
+    another line's by then."""
+    def landing(when, name, edit, *, on=None, want=(3, "the tree moved since the plan was made")):
+        """`edit` maps the bytes of `on` (the file the plan writes, by default) to the later ones."""
+        def case(tool):
+            ws, live = for_plan(tmp, name)
+            live = on(ws) if on else live
+            later = edit(live.read_bytes())
+            tree = tree_hash(ws.home)
+            res = ws.ask(tool, f"LIVE, LATER, done = Path({str(live)!r}), {later!r}, []\nreal = H.{when}\n"
+                         "def then_edited(arg):\n    got = real(arg)\n"
+                         "    if not done:\n        done.append(LIVE.write_bytes(LATER))\n    return got\n"
+                         f"H.{when} = then_edited\nplan = H.admit({PLANS[name]})\n"
+                         "res = H.apply(plan, plan_digest=H.digest(plan))\n"
+                         "out = {'exit': res['exit'], 'said': ' '.join(res['findings']), 'edited': len(done)}\n")
+            bad = [] if (res["exit"], res["edited"]) == (want[0], 1) and want[1] in res["said"] else [str(res)]
+            tree[live.relative_to(ws.home).as_posix()] = hashlib.sha256(later).hexdigest()
+            now = tree_hash(ws.home)
+            if want[0] == 3 and now != tree:
+                bad.append(f"written: {sorted(k for k in now.keys() | tree.keys() if now.get(k) != tree.get(k))}")
+            return bad
+        return case
+
+    def note(ws):
+        return ws.store / NOTE_K5
+
+    snapshot, rehash = "_snapshot", "_config_moved"         # the last read of each
+    above = (lambda data: data.replace(b"# Memory\n", b"# Memory\n- [New](new.md) - a later line\n"))
+    gone = (lambda data: data.replace(b"# Memory\n\n", b"# Memory\n"))
+    more = (lambda data: data + b"\n# later\n")
+    same = (lambda data: data)
+    probed(a, tmp, {
+        "a line added above, during the snapshot": landing(snapshot, "MEMORY.md", above),
+        "a line removed above, during the snapshot": landing(snapshot, "MEMORY.md", gone),
+        "a line added above, after the re-hash": landing(rehash, "MEMORY.md", above),
+        "a line removed above, after the re-hash": landing(rehash, "MEMORY.md", gone),
+        "a planned record, after the re-hash": landing(rehash, "person-a.md", more),
+        "the operator config, after the re-hash": landing(rehash, "operator.toml", more),
+        "a record the plan only read, during the snapshot": landing(
+            snapshot, "person-a.md", more, on=lambda ws: ws.root / "_config/org-b.md"),
+        "a note that stays, during the snapshot": landing(snapshot, "MEMORY.md", more, on=note),
+        "a note that stays, after the re-hash": landing(
+            rehash, "MEMORY.md", more, on=note, want=(1, f"V2: memory:{NOTE_K5} changed outside the plan")),
+        **{f"control: {name} not edited": landing(rehash, name, same, want=(0, "")) for name in PLANS}}, {
+        "the snapshot comes after the re-hash": ("a record the plan only read, during the snapshot", BOUND,
+                                                 "".join(BOUND.splitlines(True)[::-1])),
+        "the store's population comes after it": (
+            "a note that stays, after the re-hash", "                **stored, **_relocation_intent(plan),",
+            "                **_store_population(plan), **_relocation_intent(plan),"),
+        **{f"{case} is trusted": (case, "    if _sha(data) != sha:\n", "    if False:\n")
+           for case in ("a line added above, after the re-hash", "a planned record, after the re-hash",
+                        "the operator config, after the re-hash")}})
+
+
+BOUND = ("        population, stored = _snapshot(root), _store_population(plan)\n"
+         "        moved = [rel for rel, sha in plan.consulted if _sha_file(root / rel) != sha]\n")
+
+
+def for_plan(tmp: Path, name: str) -> tuple:
+    """(a workspace for PLANS[name], the file that plan writes)."""
+    ws = OneConfig(tmp) if name == "operator.toml" else TwoOrgs(tmp)
+    write(ws.root / PERSON, "---\nentity_type: Person\nperson_id: person-a\n---\n# Person A\n")
+    return ws, {"operator.toml": ws.home / "config" / name, "MEMORY.md": ws.home / "home/mem" / name,
+                "person-a.md": ws.root / PERSON}[name]
 
 
 @arm
@@ -1505,8 +1575,8 @@ def mn_apply_moves_approved_only(tmp: Path, a: Arm):
         "the source stays": ("one note named", "        os.rename(store / r[\"note\"], copy)\n",
                              "        shutil.copy2(store / r[\"note\"], copy)\n"),
         "the mode is lost": ("one note named", "        _write_new(dest, data, like=source)", "        _write_new(dest, data)"),
-        "an untouched index is rewritten": ("a note with no index line", "\"after_sha\": _sha(_without_lines(index, lines))} if lines else None,",
-                                            "\"after_sha\": _sha(_without_lines(index, lines))},"),
+        "an untouched index is rewritten": ("a note with no index line", "\"after_sha\": _sha(_without_lines(index, lines))} if lines else None}",
+                                            "\"after_sha\": _sha(_without_lines(index, lines))}}"),
         "the digest leaves the store out": ("another note edited since the preview",
                                             "        payload[\"memory_files\"] = sorted([n, s] for n, s in plan.memory_files)\n", "")})
 
