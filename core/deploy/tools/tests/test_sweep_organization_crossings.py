@@ -1070,8 +1070,7 @@ def git_leaves_something_out(box):
 @arm("S-R3")
 def unread_file(box):
     """A file that cannot be opened, whatever the error, or that is no longer a regular file, is
-    counted unread. Controls: the same file is a finding, and one that is gone is no failure. The
-    file is not a `.md` one, which the run resolver would open itself."""
+    counted unread. Controls: the same file is a finding, and one that is gone is no failure."""
     note = box.write("projects/proj-a/notes/old.txt", f"{B_HIGH}\n")
     with module(box) as mod:
         inside(box, mod).says(1, "control:")
@@ -1240,6 +1239,29 @@ DAMAGED = {
 }
 
 
+def third_record(name):
+    def check(box):
+        """Two organizations are readable and a third one's record is damaged: the run goes on
+        without the third, and it is not a clean one. Control: whole, the crossing in the third
+        one's own folder is found."""
+        record = box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",)))
+        box.write("work/org-c/brief.md", f"{B_HIGH}\n")
+        box.sweep().says(1, "control:")
+        DAMAGED[name](record)
+        r = box.sweep()
+        unread(r, "organization-records", "-", f"{name}:")
+        expect(len(r.named("PARTITION", kind="active", state="EVALUATED")) == 2, f"{r.out!r}")
+        planted(box)
+        r = box.sweep().says(1, "with a finding:")
+        expect(r.has("NOT-EVALUATED", "organization-records", "-"), f"{r.rows('NOT-EVALUATED')}")
+    return check
+
+
+for _name in DAMAGED:
+    if not _name.startswith("locked"):                 # the walk counts one that cannot be opened
+        arm(f"S-15-third-{_name}")(third_record(_name))
+
+
 def damaged_record(name):
     def check(box):
         """With its second record damaged the workspace may still hold two organizations: never
@@ -1268,13 +1290,16 @@ for _name in DAMAGED:
 @arm("S-16-inert")
 def still_inert(box):
     """Nothing to compare stays inert: one organization, one that was renamed and so has two
-    records, one whose only record is damaged, and none, with two empty files where records go."""
+    records, one beside a page that quotes a record, one whose only record is damaged, and none,
+    with two empty files where records go."""
     record = box.root / "_config/org-b.md"
     record.unlink()
     expect(box.sweep().says(5, "one:").named("SCOPE", state="INERT", organizations=1), "one")
     box.write("projects/_config/org-c.md", org("org-c", supersedes="org-a"))
     expect(box.sweep().says(5, "renamed:").named("SCOPE", state="INERT", organizations=1), "renamed")
     (box.root / "_config/org-c.md").unlink()
+    box.write("projects/_config/guide.md", rec(entity_type="Initiative") + org("org-x"))
+    box.sweep().says(5, "a page that quotes a record:")
     only = box.root / "_config/org-a.md"
     only.write_text("\n" + only.read_text())
     expect(box.sweep().says(5, "only one, damaged:").named("SCOPE", organizations=0), "damaged")

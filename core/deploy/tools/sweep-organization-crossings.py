@@ -53,7 +53,9 @@ prints a path and a line.
              Only what is not there counts as gone. Any other failure to look at, list, open or
              read something is on one of these rows. `file-unreadable` also counts an entry whose
              kind could not be read, and `deadline` each folder, or repository, whose listing the
-             time ran out for: neither is in `walked`
+             time ran out for: neither is in `walked`. `organization-records` beside
+             partitions says that a record may be one more organization's: the run went on
+             without that organization
 
 EXIT. 0 every file it reads as text was read, and nothing new was found · 1 new findings ·
 2 usage, configuration, a refusal or an internal error, the class on stderr · 3 a shipped
@@ -923,8 +925,8 @@ def spoke_answer(rc, stdout) -> list:
 
 def organization_record_candidates(root) -> int:
     """§ 12's count of the records, taken without the run resolver: the `.md` files in `_config` and
-    in its folders whose first lines hold a type key that says Organization, in either spelling. An
-    empty file counts beside one of those, because it may be a record that lost its text. Raises
+    in its folders whose first type key, in their first lines, says Organization in either spelling.
+    An empty file counts beside one of those, because it may be a record that lost its text. Raises
     OSError when a folder or a file cannot be read. An undercount is the unsafe direction, so
     anything that looks like the word counts."""
     def held(folder):
@@ -939,8 +941,9 @@ def organization_record_candidates(root) -> int:
         text = (_unless_gone(Path.read_bytes, Path(path)) or b"").replace(b"\0", b"").decode(
             "utf-8", "replace").replace("\ufeff", "")
         empty += not text.strip()
-        count += any(re.match(r"\s*entity_type\s*:.*organi[sz]ation", line, re.I)
-                     for line in text.splitlines()[:200])
+        kind = next((line for line in text.splitlines()[:200]
+                     if re.match(r"\s*entity_type\s*:", line, re.I)), "")
+        count += bool(re.search(r"organi[sz]ation", kind, re.I))
     return count + empty if count else 0
 
 
@@ -988,8 +991,9 @@ def report(root, workspace_root, *, home, budget=DEFAULT_BUDGET) -> tuple:
 def _report(root, workspace_root, home, deadline) -> tuple:
     answer, code, action = ask_run_resolver(root)
     known = answer.organization_count if answer is not None else 0
+    unsettled = action != "stop" and another_organization(root, answer)
     if action in ("unchanged", "count"):
-        if another_organization(root, answer):
+        if unsettled:
             return EXIT_NOT_EVALUATED, stopped_report("dispatcher-stop:cannot-run", known, home)
         return EXIT_INERT, [row("SCOPE", "state=INERT", f"organizations={known}", "partitions=0",
                                 f"baseline={'present' if home.present else 'absent'}")]
@@ -999,10 +1003,10 @@ def _report(root, workspace_root, home, deadline) -> tuple:
         found = survey(root, workspace_root, answer.active_organizations, deadline=deadline)
     except NotEvaluated as exc:
         return EXIT_NOT_EVALUATED, stopped_report(exc.args[0], known, home)
-    return _fan_out(root, workspace_root, home, deadline, answer, found)
+    return _fan_out(root, workspace_root, home, deadline, answer, found, unsettled)
 
 
-def _fan_out(root, workspace_root, home, deadline, answer, found) -> tuple:
+def _fan_out(root, workspace_root, home, deadline, answer, found, unsettled) -> tuple:
     base = ["--spoke", "--root", str(root), "--workspace-root", str(workspace_root)]
     unowned = [f"closed\t{head}\t{f}" for head in sorted(found.closed) for f in found.closed[head]]
     unowned += [f"neutral\t{tag}\t{f}" for tag, f in found.neutral]
@@ -1066,6 +1070,8 @@ def _fan_out(root, workspace_root, home, deadline, answer, found) -> tuple:
     failed = [c for c in controls if c.split("\t")[1] == "FAIL"]
     if failed:
         reasons.add("control")
+    if unsettled:                                      # its folders were not walked, nor its names
+        reasons.add("organization-records")            # taken for its own; the rest was read
     if not conserved or size["new"] != len(findings):
         reasons.add("conservation")
     counted = {"owned-path-outside-workspace": found.left["owned-path-outside-workspace"],

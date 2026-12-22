@@ -74,7 +74,7 @@ No row holds a path, a matched word or an organization's id. A partition is `p-`
 | `CONFIG` | files no organization can be shown to own. Give the record a key |
 | `ACCESS` | how many times a finding was shown or accepted, and how many accepted findings no such act recorded |
 | `RESIDUAL` | what a run leaves unread by design |
-| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose. `dispatcher-stop` means the organizations could not be settled, so nothing was walked: check the Organization records |
+| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose. `dispatcher-stop` means the organizations could not be settled, so nothing was walked. `organization-records` beside partitions means the run went on, but a record may be one more organization's. For both, check the Organization records |
 
 | Exit | Meaning |
 |---|---|
