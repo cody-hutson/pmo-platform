@@ -320,7 +320,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - **The Stage 9 condition:** 67 of 67 check runs completed as success or skipped, and all 26 required contexts reported. The heaviest job used 40% of its time limit.
   - **A.4:** the plan declares no merge strategy, so the default merge commit applies, and the repository allows merge commits.
   - **A.5 and B1.0:** 0 commits on `main` past the head, with `main` at `aaed8325`, the base the go was pinned to.
-  - **A.5.6:** the dry run read `v7.02.1` (control: `--bump minor` reads `v7.03`), and origin held no `v7.02.1` tag, so `version-freeness = FREE`.
+  - **A.5.6:** the dry run read `v7.02.1`, and origin held no `v7.02.1` tag, so `version-freeness = FREE`. The control, `--bump minor`, read `v7.03`; it finished at `08:22:42Z`, after the merge and before the claim.
   - **A.5.7:** not applicable; the release adds no ADR. The stamp check reads 0 residual tokens and 0 in link position, over 22 in-scope files.
   - **A.5.8:** the citation, generated-output and page-validation checks exited 0, so `process-catalog repair = not needed`. The staleness report exited 1, which decides nothing. The plan declares no publication hold, and the release adds no file under the catalog root.
   - **A.6, A.7 and B0:** `MERGEABLE` / `CLEAN` and `isDraft=false`, and no open pull request had the release branch as its base.
