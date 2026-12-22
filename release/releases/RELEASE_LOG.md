@@ -292,6 +292,50 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | VERIFIED | 2026-12-13 |
 | v7.02 | macos-ci-tests-each-tree-once | #9129, #9139, #9130, #9116, #8838, #9135, #9119, #9688 | #9679 | `3dadfdb44590517d395ee0273aa3777bd686ce1f` | `v7.02` | VERIFIED | 2026-12-18 |
 | v7.02.1 | needle-pass-refuses-an-empty-needle-file | #8467 | #9809 | `b788761b68fd7fe38dec6ca49a0219954b58ed98` | `v7.02.1` | VERIFIED | 2026-12-22 |
+| v7.03 | bundle-doctrine-runs-from-evidence | #5870, #4933, #6856 | #9852 | `57a317671ed64773c38d1b5a0ddbc3b33b6620ca` | `v7.03` | DEPLOYED | 2026-12-22 |
+
+#### Deployment Log v7.03
+**Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back.** Paths are repository-relative.
+
+- **(1) The merge.** It carries 25 changed paths to `main` (2 added, 23 modified), measured at `57a31767` against its first parent `f142bef0`. The two added files are this release's plan and ADR-252. The rest are the bundle-composition doctrine, the velocity standard, the stage and governance texts that cite them, the config template's comments, two skills with their packages, and three process-catalog pages re-pointed to moved lines.
+- **(2) Phase B4, the release-stamped deploy.**
+  - Run from a worktree detached at `origin/main`, which read the merge commit. The B4.1 ancestry check exits 0. The B4.2 join key is `bundle-doctrine-runs-from-evidence`, with an event-log count of 42.
+  - Seven of the 25 paths sit under a skill root or `packages/`. They give two targets, `release-hub` and `release-planner`, and 0 non-members against the deploy roster of 55.
+  - `bash core/deploy/deploy.sh --deploy --release bundle-doctrine-runs-from-evidence release-hub release-planner` exited 0. The run did not report `Deploy mode: user-local only`.
+  - It wrote five `deployment-status` rows, all `resolved`: one `deploy-rules-mirror`, two `deploy-skill` and two `deploy-package`.
+  - Both installed skills match their sources. `release-planner` also holds the three template references the deploy injects. All 9 rules-mirror files are byte-identical to their sources.
+- **(3) No other carrier is owed.** One path is under `core/config/`: the config template, where only comments changed. It is not one of the 21 registered composition surfaces. No path is under `core/hooks/`, `core/rules/` or `harness/`.
+
+**Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
+- **The merge.** PR #9852 merged at `57a317671ed64773c38d1b5a0ddbc3b33b6620ca` (parents `f142bef0` / `17a66620`).
+  - It used `gh pr merge --merge --match-head-commit`, pinned to the GO head `17a66620`, with no `--admin` and no `--auto`.
+  - It verified as `MERGED` with a non-null merge commit. The three member cards read `CLOSED/COMPLETED` after it.
+  - The merge commit's tree (`60a1040d`) equals the tested head's, and the first parent is an ancestor of the head, so the merge is identical-tree.
+- **The pre-merge state, on head `17a66620`:** 66 of 66 checks passed, 26 of 26 required. The heaviest job used 55% of its time limit.
+  - **A.4:** no merge strategy is declared, and the repository allows merge commits.
+  - **A.5 and B1.0:** 0 commits on `main` past the head.
+  - **A.5.6:** the dry run read `v7.03`, and origin held no `v7.03` tag.
+  - **A.5.7:** ADR-252 bound with no renumber. Its three deferred citations were stamped, and the check reads 0 residual tokens.
+  - **A.5.8:** `process-catalog repair = not needed`.
+  - **A.6, A.7 and B0:** `MERGEABLE` / `CLEAN`, `isDraft=false`, and no open pull request based on the release branch.
+  - **Late steps, disclosed.** The operator gave the first GO on `5daf2b13`, before the ADR stamp and the plan's Change Description were done. Both landed in `17a66620`, and the operator confirmed the GO for that commit before the merge.
+- **Phase B1.1:** one open pull request on `main`, #9846, a draft. The sweep exited 0:
+  - `dark-branch sweep: base=main mode=push before=f142bef after=57a3176 status=fetched open=1 clear=1 newly-dark=0 still-dark=0 dark-unattributed=0 clear-disagrees=0 clear-unchecked=0 census-dark=0 not-evaluated=0`
+  - `state=none-new`
+- **Phase B1.2:** the three process-catalog commands exited 0 on the merge commit's tree: 48 pages, 0 differing generated files, 487 of 487 citations current, 0 page-validation errors (7 warnings). So `repair owed at B5: no`.
+  - **The push-run read, last taken at `15:19:43Z`.** Of the 26 required contexts, 16 have a check run on the merge commit. 11 had completed `success`, and 5 were in progress and are recorded `not-read`: the macOS install regression suite, hook test harness, hook timing arms, shell harness and close-out automation smoke.
+  - The other 10 have no run. Nine belong to workflows triggered only by pull requests, which is expected. The tenth, `Hook harness phase join`, waits on the two macOS hook jobs and is recorded `not-read`.
+  - None of the 11 completed checks carries a selection annotation.
+- **The version claim.** `claim-version.sh` claimed **`v7.03`** for bump class `minor` by atomic ref-CAS, with no collision. That equals the dry run.
+  - The tag object `8d7fc7fd` is signed and annotated, and peels to the merge commit on `origin`. The host reads it `verified=true, reason=valid`.
+  - **Re-version ledger input:** none.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `a401beb7` renamed the plan to `release/releases/plans/v7/v7.03_RELEASE_PLAN.md` and resolved its placeholders.
+- **The version-binding row (B3.1)** is written and read back: the slug's count went from 41 to 42. The event-record integrity cutover was already bound, so B3.2 was a no-op.
+- **Phase B5.5, the GitHub Release, is left to the Stage 13 backstop.** No release note for `v7.03` is on the merged tree yet.
+
+**Timestamp:** 2026-12-22 15:07 UTC (Tuesday). The `Date` cell is the merge's `mergedAt`, `2026-12-22T15:07:42Z`. The claim returned at `15:18:08Z`, the version-binding row followed at `15:18:35Z`, and the deploy's rows read `15:18:44Z` and `15:18:45Z`.
+**Cycle-Time:** 1h14m — (T_GO=2026-12-22T14:04:01Z; T_DEPLOY=2026-12-22T15:18:45Z; mechanism: compute-cycle-time.sh)
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy are complete and read back.
 
 #### Deployment Log v7.02.1
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Nothing is owed by this merge.** Paths are repository-relative.
