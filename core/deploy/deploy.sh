@@ -7804,7 +7804,7 @@ _population_report() {
 #   c23_files, and adds each hit to the DC1 tallies and to c23_output. Sets
 #   C25_NEEDLE_MARKER, the inline DEGRADED annotation _c25_report appends to every verdict
 #   line, by the state of the list:
-#     one needle or more    the match runs. No emit, and the marker is empty.
+#     one needle or more    the match runs; a match error is dropped. No emit, no marker.
 #     readable, no needle   there is nothing to match with, so the pass did not run: EXACTLY
 #                           ONE NOT-EVALUATED emit through flag_not_evaluated (no mode
 #                           branch, no ISSUES increment), and the marker.
@@ -12742,8 +12742,8 @@ sys.stdout.write("".join(out) + "|")
     done
 
     # DC1 needle pass — operator/coworker needles, counted as DC1. Defined at top level,
-    # beside _population_report. When it cannot run it sets C25_NEEDLE_MARKER, so the
-    # verdict below never reads as if the names had been searched for.
+    # beside _population_report. When the list is unreadable or holds no needle it sets
+    # C25_NEEDLE_MARKER, so the verdict below says that the names were not searched for.
     _c25_needle_pass
 
     # DC3 key pass — gitignored operator project keys (one per line). Builds a
@@ -23040,8 +23040,11 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   #
   # WHAT THIS GROUP CANNOT SEE: the rest of the caller's inline code — whether a condition
   # around the call lets it run, the dial read and its dispatch, and the WARN line an
-  # unreadable list gets before the pass. Nor does it see a scanned file the match itself
-  # could not read.
+  # unreadable list gets before the pass. NP-8 reads the call's own line and its order
+  # against the reports, and nothing that surrounds it. So it passes a call inside a subshell
+  # or a redirected { … } group that holds other commands, a call inside a here-document,
+  # which never runs, and a call moved above the lines that zero the tallies. Nor does the
+  # group see a match that errors, on a scanned file or on a badly encoded list entry.
   echo "self-test: starting assertion group NP (operator/coworker needle pass, Check 25)" >&2
 
   _np_pass() {
@@ -23167,7 +23170,8 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     # Without that call the arms above still pass, and a corpus that holds a name reads as
     # clean. The read is bash's own parsed body, which carries no comment, so the name in
     # prose never stands in for the call. Bare, because a call in a subshell loses the tallies
-    # and a redirected one loses the NOT-EVAL line. An empty read fails the arm.
+    # and a redirected one loses the NOT-EVAL line; the arm sees either only on the call's own
+    # line. An empty read fails the arm.
     local _np_body _np_calls
     _np_body="$(declare -f cmd_check 2>/dev/null || true)"
     _np_calls="$(/usr/bin/grep -E '^[[:space:]]*(_c25_needle_pass;?$|_c25_report([[:space:];]|$))' <<<"$_np_body" || true)"
