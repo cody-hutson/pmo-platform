@@ -3510,6 +3510,43 @@ EOF
   info "Operations-tier scaffold complete (${seeded} seeded, ${preserved} preserved)"
 }
 
+# --- Section 15g: organization-sweep home ---
+# The at-rest organization sweep (core/standards/organization-crossing-sweep.md) keeps its
+# accepted findings, its id key and its access journal in one install-level folder outside the
+# workspace. Created once, empty and owner-only; never regenerated, because what the operator
+# accepted lives in it. It needs the resolver and nothing else: no instance folder, no roster.
+# Where the resolver names no home (a sandboxed config root with no XDG_STATE_HOME) there is
+# nothing to create, and the sweep runs without accepted findings.
+scaffold_organization_sweep_home() {
+  local lib="${SOURCE_REPO}/core/deploy/lib-instance-path.sh" home
+  if [ ! -f "${lib}" ]; then
+    warn "Instance-path resolver not found at ${lib}; skipping the organization-sweep home"
+    return 0
+  fi
+  # shellcheck source=/dev/null
+  source "${lib}"
+  if ! home="$(pmo_install_state_path_for "${WORKSPACE_ROOT}" organization-sweep 2>/dev/null)"; then
+    if [ "${DRY_RUN}" -eq 1 ]; then
+      info "[dry-run] would skip the organization-sweep home: the resolver names none here"
+    fi
+    return 0
+  fi
+  if [ -d "${home}" ]; then
+    info "PRESERVED (operator-state): ${home}"
+    return 0
+  fi
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would mkdir -p: ${home}"
+    return 0
+  fi
+  if ! ( umask 077; mkdir -p "${home}" ); then
+    warn "Could not create the organization-sweep home (continuing): ${home}"
+    return 0
+  fi
+  printf 'rmdir-if-empty:%s\n' "${home}" >> "${ROLLBACK_OPS_FILE}"
+  info "CREATED: ${home}"
+}
+
 # --- Section 16: Hook behavioral verification (CD-5 absorption) ---
 verify_hooks_invokable() {
   local sample_hook="${WORKSPACE_ROOT}/.claude/hooks/block-destructive.sh"
@@ -3955,6 +3992,7 @@ fresh_install() {
   apply_leak_risk_modes
   # Call site 1 of 2. The twin is in rebootstrap() — see that call site's note.
   scaffold_operations_tiers
+  scaffold_organization_sweep_home
   if run_verification_gate; then
     write_state_file "true"
     INSTALL_COMPLETE=1
@@ -4004,6 +4042,7 @@ rebootstrap() {
   # explanation, which is the failure this capability exists to prevent. Re-bootstrap is
   # the flow an existing operator takes; fresh-install alone reaches new clones only.
   scaffold_operations_tiers
+  scaffold_organization_sweep_home
   if run_verification_gate; then
     write_state_file "true"
     INSTALL_COMPLETE=1

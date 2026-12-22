@@ -691,6 +691,33 @@ scaffold_ambient_dirs() {
   done
 }
 
+# --- Phase 2.5g: organization-sweep home ---
+# The at-rest organization sweep keeps its accepted findings, its id key and its access journal
+# in one install-level folder outside the workspace. setup-workspace.sh creates it at install;
+# this creates it on an install that predates it. Create-once, owner-only, never regenerated.
+#
+# Not part of scaffold_ambient_dirs, which returns early when no instance folder resolves: this
+# home does not depend on one. It needs the path resolver and nothing else.
+scaffold_organization_sweep_home() {
+  local home
+  info "Phase 2.5g: organization-sweep home (create-once; never regenerated)"
+  if ! home="$(pmo_install_state_path_for "${WORKSPACE_ROOT}" organization-sweep 2>/dev/null)"; then
+    if [ "${DRY_RUN}" -eq 1 ]; then
+      info "[dry-run] would skip the organization-sweep home: the resolver names none here"
+    fi
+    return 0
+  fi
+  if [ -d "${home}" ]; then
+    info "PRESERVED (operator data, never regenerated): ${home}"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would create the organization-sweep home → ${home}"
+  elif ( umask 077; mkdir -p "${home}" ); then
+    info "Created the organization-sweep home → ${home}"
+  else
+    warn "Could not create the organization-sweep home (continuing): ${home}"
+  fi
+}
+
 # --- Phase 2.5d: operator settings-overlay scaffold (ADR-121 §Decision 7) ---
 # Create-once ONLY: write an empty {} to <ws>/.claude/settings.local.json if and only
 # if it does NOT already exist. update.sh must NEVER regenerate this file (it is pure
@@ -1328,6 +1355,8 @@ else
   # same reason: --surfaces-only regenerates composition surfaces, it does not
   # scaffold operator-instance state.
   scaffold_ambient_dirs
+  # Not a member of surfaces_only_flow either, for the same reason.
+  scaffold_organization_sweep_home
   scaffold_settings_local
   regenerate_managed_sections
   redeploy_skills

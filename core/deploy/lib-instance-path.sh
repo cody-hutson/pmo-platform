@@ -628,12 +628,15 @@ pmo_analysis_path_for() {
 #   working  telemetry               S-45             pmo_telemetry_path_for <root>                        — (exit 2)                    <D>/local-state/telemetry     cfg operator_instance_working_state_telemetry_path   none   no
 #   working  analysis                S-20             pmo_analysis_path_for <root>                         — (exit 2)                    <D>/analysis                  cfg operator_instance_analysis_path   none   no
 #   install  usage-store             S-06, S-38       toml operator_instance_finops_store_path › <root>/pmo-instance/finops   — (no such form)   $XS/pmo-platform/telemetry   cfg operator_instance_finops_store_path   none   —
+#   install  organization-sweep      S-50             $XS/pmo-platform/organization-sweep          — (no such form)              $XS/pmo-platform/organization-sweep   none               none                     —
 #   leak     needles                 S-08             ${PMO_LOCALIZED_NEEDLES:-$(pmo_instance_path_for <root>)/localized-context-needles.txt}   _pmo_today_needles   $LR/localized-context-needles.txt   PMO_LOCALIZED_NEEDLES   PMO_INSTANCE_PATH   —
 #   leak     roster                  S-09             _pmo_today_roster_for <root>                         _pmo_today_roster             $LR/people-roster.yaml        PMO_PEOPLE_ROSTER          PMO_INSTANCE_PATH        —
 #   leak     home                    S-10, S-15, S-33 $(pmo_instance_path_for <root>)                      $(pmo_instance_path)          $LR                           none                       PMO_INSTANCE_PATH        —
 #
 #   $LR = ${XDG_DATA_HOME:-$HOME/.local/share}/pmo-platform/pmo-private
 #   $XS = ${XDG_STATE_HOME:-$HOME/.local/state}
+#   organization-sweep has one home on both arms, so both run the governed arm's two
+#   refusals: no usable XDG_STATE_HOME beside a set config root, and a home in a work tree.
 #   An XDG value that is empty or not absolute is ignored, as the XDG convention
 #   treats one. The embargoed arm (--run-class leak-risk) is
 #   $LR/embargoed/<repository>/<release-runs|event-log|registers>.
@@ -1096,11 +1099,12 @@ _pmo_leak_risk_home() {
   _b="$(_pmo_xdg_base "${XDG_DATA_HOME:-}" .local/share)"
   printf '%s\n' "${_b%/}/pmo-platform/pmo-private"
 }
-_pmo_install_state_home() {
+_pmo_install_state_root() {
   local _b
   _b="$(_pmo_xdg_base "${XDG_STATE_HOME:-}" .local/state)"
-  printf '%s\n' "${_b%/}/pmo-platform/telemetry"
+  printf '%s\n' "${_b%/}/pmo-platform"
 }
+_pmo_install_state_home() { printf '%s\n' "$(_pmo_install_state_root)/telemetry"; }
 
 # Private. The sandbox-parity refusal: a set config root with the matching XDG base
 # unusable. Usage: _pmo_cfgroot_xdg_ok data|state
@@ -1296,7 +1300,7 @@ _pmo_pu_engine() {
     esac
   done
   case "${_cls}:${_member}" in
-    leak:needles|leak:roster|leak:home|install:usage-store) ;;
+    leak:needles|leak:roster|leak:home|install:usage-store|install:organization-sweep) ;;
     *) _pmo_lib_err "unknown ${_cls}-class member '${_member}' — a member the placement standard does not register resolves to no home"; return 2 ;;
   esac
   if [[ "$_home" != "today" ]]; then
@@ -1321,6 +1325,7 @@ _pmo_pu_engine() {
           roster)      _res="${PMO_PEOPLE_ROSTER:-}"; [[ -n "$_res" ]] || { _b="$(_pmo_leak_risk_home)"; _res="${_b}/people-roster.yaml"; } ;;
           home)        _res="$(_pmo_leak_risk_home)" ;;
           usage-store) _res="$(_pmo_cfg_key operator_instance_finops_store_path)"; [[ -n "$_res" ]] || _res="$(_pmo_install_state_home)" ;;
+          organization-sweep) _res="$(_pmo_install_state_root)/organization-sweep" ;;
         esac
         _pmo_refuse_in_tree "$_res" || return 3
         return 0
@@ -1336,6 +1341,9 @@ _pmo_pu_engine() {
     for:usage-store)
       _v="$(_pmo_instance_toml_key operator_instance_finops_store_path)"
       printf '%s\n' "${_v:-${_root}/pmo-instance/finops}" ;;
+    for:organization-sweep)
+      _pmo_cfgroot_xdg_ok state || return 3
+      _pmo_refuse_in_tree "$(_pmo_install_state_root)/organization-sweep" || return 3 ;;
   esac
 }
 
