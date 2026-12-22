@@ -1,0 +1,106 @@
+---
+title: "ADR-252 — A write is checked against the other organizations' protection entries before it lands"
+status: Proposed
+date: 2026-12-21
+release: cross-organization-writes-are-caught
+deciders: "Workspace owner (Stage 4 plan gate; Collective Review scope lock and plan amendments) + Stage 5 Solutioning spoke (design and addendum) + independent adversarial design reviews + Stage 6 Engineering spoke (authorship)"
+tags: [architecture, hooks, organization, confidentiality, partition, write-guard, reversibility-cheap]
+supersedes: none
+source_observations:
+  - "Before this record, one hook compared content with another organization's protection entries, and it read filings to a tracker only. A file write into an organization's record was compared with nothing."
+  - "Before this record, the rule that only the migration harness writes an owner key, and that only the operator applies it to live data, was text. No control refused an agent's edit of the key or an agent's apply."
+  - "The filing guard held its own bash copy of the entry list's grammar, the placement logic and the shared-entry rule, so a second guard and a sweep would each have added another copy."
+  - "Measured on the authoring machine at Stage 5, starting Python cost about 37 ms and one resolver call about 170 to 190 ms, so a design that called the resolver once per organization grew with the number of organizations."
+---
+
+# ADR-252 — A write is checked against the other organizations' protection entries before it lands
+
+## Status
+
+**Proposed.** Ratification is the workspace owner's, at this release's Stage 13 close, and it is recorded in this file's frontmatter `status:` field, where it must be verified. The founding organization-boundary record (ADR-245) must read Accepted first, because this record extends it.
+
+**Numbering provenance.** The number is the next free one `release/tools/renumber-adr.py --detect` reported immediately before this file was created. A branch claim is detection-only: the number binds at the Stage-12 claim, which renumbers this record if the mainline claimed the number first. Until then, citations elsewhere in the release use this record's slug token.
+
+## Context
+
+ADR-245 made the owning organization the partition for shared records, and its item 8 decided that a write guard enforces it: the write layer is the boundary, and reads stay open. This record settles how that guard works, where item 8 left a choice, and one clause of item 8 it changes.
+
+Five forces shape it:
+
+- **Three readers need the same answer.** The new guard, the tracker-filing guard and the at-rest sweep must agree on which entries count against a destination. A copy in each would drift, and drift in a security control is silent.
+- **A hook runs on every write.** An install with no organization must not pay for one, and the cost must not grow with the number of organizations.
+- **The agent can set anything the guard can read.** A marker that says "this is the migration harness" could be set by an agent too.
+- **Records already exist without owner keys.** An operator who adds a second organization has a backlog to key. Refusing every write into those records would stop work on the day the boundary starts.
+- **Prose did not hold.** The rule that an agent never applies the harness to live data was written in three places and enforced in none.
+
+## Decision
+
+**A file write is compared with the protection entries of every organization except the one that owns its destination, before it lands. The fields that decide ownership can be changed only by the tools that own them, and only the operator applies those tools to live data.** The guard is `core/hooks/block-org-write-guard.sh`; its rule registry is its shard under `core/rules/bypass-mode-readiness/`.
+
+1. **One scan core.** `core/deploy/tools/org-scan.py` owns the entry list's header grammar, the set of entries that count against a destination, the shared-entry rule and the matching. `core/hooks/lib/org-scan.sh` holds the two answers that need no Python (how many organizations there may be, and the call itself). Both guards call the core and the sweep imports it. No hook parses the list.
+2. **One process per evaluated write.** The core places the destination, reads the list and matches in a single process, whatever the number of organizations. An install with no Organization record starts none for an ordinary write.
+3. **Introduced lines only.** The guard rebuilds the text the file will hold and scans the lines the file does not hold now. What a file already carries is the sweep's subject. This is the line between the write-time control and the at-rest control.
+4. **The owner key has no runtime exception.** Any write that adds, changes or clears `owner_org_id` is refused. The harness is the only writer by construction, because its file writes are not tool calls the guard sees. There is no marker, environment variable or allowlist entry that says "this is the harness".
+5. **An Organization record's whole frontmatter belongs to its tools.** Creating one, turning another record into one, or changing any of its fields is refused at every organization count, zero included. The text below the frontmatter stays open.
+6. **A project does not change organization through a field edit.** A `portfolio_id` change that changes the project's organization is refused, because ADR-245 item 6 makes that move two acts. A change between two portfolios of one organization is allowed.
+7. **An operator act is refused to an agent, from any channel the guard is registered on.** A command that applies the migration harness or the add-organization tool to the live projects folder, or to a root the command text does not settle, is refused, from the shell and from the terminal panel. Previews and applies on a scratch copy are open. The acts are a table with one line per act, so a later tool adds a line and not a mechanism.
+8. **Missing ownership: a create is refused, an existing record is on the dial.** At two or more organizations, creating a Person, System, Vendor, Portfolio or shared page with no owner is refused. A write into an existing record with no owner follows the mode dial. **This amends ADR-245 item 8 for existing records with no owner only:** item 8 says the guard fails closed on an unkeyed shared destination, and for an existing one it now does so when the dial reads `enforce`. Item 8 stands unchanged for creates.
+9. **Two tiers and a dial of the guard's own.** The class is security / floor. The rules a verified fact decides (a key edit, a closed or archived organization, a high-confidence entry, an unowned create, an Organization record, a project move, an operator act) always refuse. The rules that rest on a fuzzy entry, on missing ownership or on a destination nothing can place follow `.org-write-guard-mode`, which ships at `warn`. The guard does not read the shared mode file, because promoting that file promotes unrelated hooks with it. Each flip follows the warn-log review ADR-245 item 12 requires.
+10. **A rule starts at the organization count that gives it meaning.** The comparison rules start at two. The key edit starts at one, where the first key is written. Organization records and operator acts are guarded at zero, because the first Organization record is itself such an act. A count that cannot be read is treated as two.
+11. **Scope is the session or the destination.** A file write is evaluated when either the working directory or the destination is inside the workspace. The operator-act rule takes its scope from the command's own `--root`.
+12. **Failure is a finding.** A scan core that is missing, fails or answers badly is a would-block at `warn` and a refusal at `enforce`, never a silent pass. The rules that need it degrade to that row together, the always tier included; the operator-act rule needs none of it.
+13. **Nothing the guard writes identifies an organization.** A message or a log row carries a rule, a reason and a cause from a fixed vocabulary, and a digest.
+14. **What it does not see is stated, with a monitor for each.** The hook's header and the shard carry the residuals: the five ADR-245 item 8 names, and seven this design adds.
+
+## Alternatives Considered
+
+**For the scan core:**
+
+- **A bash library both guards source.** Rejected. It would call the resolver once per organization on every write, and the sweep would have to shell out for each one.
+- **A Python module with each hook's own bash around it.** Rejected in favour of the chosen form, which adds the small library so that both hooks count organizations and call the core the same way.
+- **A copy in each reader.** Rejected. Three copies of a security rule drift.
+
+**For where the guard lives:**
+
+- **Extend the tracker-filing guard to file writes.** Rejected. It would put two subjects under one mode file, so neither could be promoted on its own evidence.
+- **Put the operator-act rule in the destructive-command hook.** Rejected. That hook judges a script by its path, not by its options, and the rule would sit apart from the key-edit rule it completes.
+
+**For recognizing the harness:** a marker, an environment variable or an allowlist entry. Rejected. Anything the guard can read, the agent can set.
+
+**For records with no owner:**
+
+- **Fail closed on every one, as item 8 reads.** Rejected. It stops ordinary work on the whole keying backlog the day a second organization is added, and pushes the operator to turn the guard off.
+- **Admit and report every one, creates included.** Rejected. Each admitted create grows the backlog the keying step exists to drain.
+
+**For the operator-act rule:** a list of permitted options. Rejected. The add-organization tool has no preview option, only the absence of `--apply`, so a permitted list would refuse every preview.
+
+**For what to scan:** the whole file after the edit. Rejected. One entry already in a file would block every later edit of it, whoever wrote the entry.
+
+## Consequences
+
+**Positive:**
+
+- A name that belongs to one organization is caught before it reaches another's record, not at the next sweep.
+- The guard, the filing guard and the sweep give one answer, and a fixture that runs all readers on the same data fails when they differ.
+- Ownership changes only through a tool that previews, journals, verifies and rolls back.
+- An install with no organization or one sees no new cost on an ordinary write.
+
+**Negative:**
+
+- At two or more organizations every write inside the workspace starts one Python process.
+- An agent can no longer key a record, edit an Organization record or apply the harness for the operator. Those steps are handed over.
+- An operator's own hand edit is outside every tool event, so it is neither refused nor journaled.
+- At the shipped `warn`, a fuzzy entry, an unowned existing record and an unplaceable destination are logged and allowed. The log has value only if it is read, so the review and its cadence ship with the guard in `docs/organizations.md`.
+- A shell write is not seen. The sweep is its monitor.
+- An apply on a scratch folder whose path the command text does not settle is refused, and has to be spelled as a literal folder outside the projects folder.
+
+## Reversibility
+
+**CHEAP · Confidence HIGH.** The guard's mode file set to `off` stops every rule at once. Removing its registrations removes it from the session, and reverting the commits restores the filing guard's own scan. The guard writes no record, so nothing has to be migrated back.
+
+## Related ADRs
+
+- ADR-245 — extended: item 8's write guard is built here, items 1, 2 and 6 gain a runtime control, and item 12's review ships with the guard. Item 8 is amended for existing records with no owner only.
+- ADR-130 — the dependency-guard posture the guard follows as a mode-capable hook: deny at `enforce`, degrade with a notice at `warn` and `off`, judged on a mode read before the helper is sourced.
+- ADR-030 — the registry shard and its generated index.
+- ADR-181 — in-release citations use this record's slug token until the Stage-12 claim.
