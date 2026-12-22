@@ -2,7 +2,7 @@
 name: project-initiator
 description: >
   Manages the full project lifecycle — scaffolding new projects, migrating existing ones onto the current target states, and closing completed ones. Modes: Initiation (creates folder structure, populates PROJECT.md, updates PORTFOLIO.md) · Closure (finalizes trackers, produces closure summary, archives) · Migration (moves an existing project onto the entity-first target states). Triggers: "new project", "start project", "kick off [project]", "close project", "archive project", "project closure", "wrap up [project]", "migrate this project", "move this project onto the new structure", "this project is on the old folder layout."
-version: v6.06
+version: v7.02
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -28,7 +28,7 @@ never fabricate stakeholders, dates, technical details, or scope items.
 **Template-protocol consumption.** When scaffolding a project from a template (e.g., `project-md-template.md`), consult `core/standards/template-protocol.md` for the T1-T5 trigger evaluation and the lifecycle state machine. New project-scaffolding templates must pass P1-P5 promotion gates before canonical placement under `operations/templates/`. See [`OPERATIONS.md § Template Protocol`](../../OPERATIONS.md).
 
 - **Which `PORTFOLIO.md`.** A project registers with, and closes out of, its own portfolio — the one its `portfolio_id` names; with one active portfolio, that portfolio when the project names it or names none; with no active Portfolio record, the install's one unscoped file, unless the projects name two or more portfolios, when the skill stops and names the Portfolio records to create (`portfolio-writeback-contract.md` § Portfolio scoping). In this skill `PORTFOLIO.md` means that portfolio's composed file — `projects/_config/<portfolio_id>/PORTFOLIO.md`, or `projects/_config/PORTFOLIO.md` with no active Portfolio record — and every mention below reads that way. A project is never written into another portfolio's file, and while `projects/_config/PORTFOLIO.md` exists beside an active Portfolio record the skill stops and names the move rather than registering anywhere.
-- **Portfolio move.** Moving a project to another portfolio is a re-registration, not a closure of the project: change `portfolio_id` in its `PROJECT.md`; remove it from the old portfolio's composed file with Step B6's items 1–3 and 5 only (the `Active Projects` count, its Health Summary row, its detail section, its dependencies), and record no closure there — no `## Closed Projects` row and no archive step, because the project is not closed, and no other closure step runs; add it to the new portfolio's composed file (Steps 5 and 5a); then have ppm-agent re-emit its rollup. Until the rollup is re-emitted, the composer holds it out of both portfolios.
+- **Portfolio move.** Moving a project to another portfolio is a re-registration, not a closure of the project: change `portfolio_id` in its `PROJECT.md`; remove it from the old portfolio's composed file with Step B6's items 1–3 and 5 only (the `Active Projects` count, its Health Summary row, its detail section, its dependencies), and record no closure there — no `## Closed Projects` row and no archive step, because the project is not closed, and no other closure step runs; add it to the new portfolio's composed file (Steps 5 and 5a); then have ppm-agent re-emit its rollup. Until the rollup is re-emitted, the composer holds it out of both portfolios. With two or more organizations these steps serve only a move between two portfolios of the served organization, both in the answer's `portfolios` (§ Which organization this run serves). A move to a portfolio of another organization is two acts the operator runs, never an edit of `portfolio_id` (`core/ADRs/ADR-245-organization-boundary.md`, Decision item 6): change nothing, and report the project, its portfolio and the requested one. The migration harness refuses this move, so hand over the move itself, not a command.
 
 ### Which organization this run serves
 
@@ -194,7 +194,12 @@ The cross-project shared-entity store `projects/_pmo/` is the **SSOT** for share
 1. **Bootstrap if missing.** If `projects/_pmo/` (or any of its six subfolders `people/` · `systems/` · `vendors/` · `workstreams/` · `decisions/` · `dependencies/`) does not exist, create it. This is workspace-level infrastructure (the `_`-prefix carve-out in Step 1 R-a) — it is created **once** and reused by every project; a second project does not re-scaffold it, it links into it. (Q1: `dependencies/` carries `storage_tier: portfolio-level` frontmatter — a view over the §3.15 `_config/` home, not a relocation.)
 2. **Link, do not duplicate.** When the new project references a shared entity that already has a `_pmo/` page (a Person already in `people/`, a System already in `systems/`), **link to the existing page by its id** (`person_id` / `system_id` / …) — never create a second page for the same entity. The id is the dedup anchor (`person_id` is globally unique, V-PER-02). With two or more organizations this holds **within the served organization** only (§ Which organization this run serves): link only to pages of that organization, and a person known only in another organization is never linked — route the name per item 3, to be added as a new Person of this organization (`core/ADRs/ADR-245-organization-boundary.md`, Decision item 5).
 3. **Never auto-create a Person.** If the project names a person with **no** existing `_pmo/people/` page, do **NOT** auto-create the Person entity. Route the unresolved name to the **operator clarification queue** (`operations/templates/people-graph-clarification-queue-template.md`) for the operator to add as a Person (or record as external) — this is the Tier-1 (Recommend) gate, mirroring the ADR-040 resolve-by-name migration (zero-match → clarification queue; never silently dropped, never first-match auto-picked). Person creation is operator-confirmed, not scaffold-automatic.
-4. **Entity-page templates.** New entity pages are authored from the entity-page templates (`operations/templates/{person,system,vendor,workstream,decision,dependency}-entity-template.md`), each conforming to its frozen §3.10–§3.16 field schema. Alias/rename-safety follows the `aliases:` convention (`people-coverage-graph.md §2.3`).
+4. **Entity-page templates.** New entity pages are authored from the entity-page templates (`operations/templates/{person,system,vendor,workstream,decision,dependency}-entity-template.md`), each conforming to its frozen §3.10–§3.16 field schema. Alias/rename-safety follows the `aliases:` convention (`people-coverage-graph.md §2.3`) — with two or more organizations, a System or Vendor page is drafted under item 5, never written by this skill.
+5. **With two or more organizations, never create a System or Vendor page.** A System or Vendor the project names that has no page of the served organization is not created by this skill, and this skill never writes `owner_org_id`: only the migration harness writes it. Draft the page from its entity-page template, leaving the template's empty `owner_org_id:` line empty, present the draft in the run summary, and hand the operator two steps:
+   1. Save the draft as `_pmo/systems/<system_id>.md`, or for a Vendor `_pmo/vendors/<vendor_id>.md`. Until step 2 the record is unassigned: it is excluded from every organization's output, and the run summary lists it. The at-rest sweep reports it on a `CONFIG` row as well, which is the intended signal that a key is owed (`docs/organizations.md` § Catching crossings).
+   2. Key it to the served organization from the platform checkout: `python3 core/deploy/tools/migration-harness.py --root <projects folder> --set-key <organization_id> <record path>`, where `<record path>` is the step-1 path relative to the projects folder. Read the preview, then run the same command with `--apply --plan <digest>`, using the `plan digest:` it printed.
+
+   The project links the page by its id (item 2) once it is keyed. A person follows item 3. With zero or one organization this item does not apply, and item 4 governs.
 
 #### Step 2c: Copy the Bin Orientation Cards
 
@@ -404,7 +409,7 @@ Present the user with:
 4. User Setup Checklist (actionable)
 5. Recommended next steps
 6. Any `ASSUMPTION – CONFIRM` items that need verification
-7. `_pmo/` shared-entity store: bootstrapped (if first project) or linked; entities linked by id; any names routed to the Person clarification queue (Step 2b)
+7. `_pmo/` shared-entity store: bootstrapped (if first project) or linked; entities linked by id; any names routed to the Person clarification queue (Step 2b); with two or more organizations, the System and Vendor pages handed to the operator to create and key (Step 2b item 5), by count
 8. Routing-target registration verdict from Step 5b — `Routing target registered ✓ — N of 4 Layer-2 signal categories populated` — naming any unpopulated category and its proposed value
 9. Bin orientation cards: 11 copied — or the count copied, naming any that failed (Step 2c)
 
@@ -809,6 +814,11 @@ Those steps are cited, never restated.
 **Never auto-create a Person.** A named person with no existing shared-entity page routes to the
 operator clarification queue for the operator to add or record as external — the same Tier-1 gate Mode A
 Step 2b applies at scaffold time. Zero-match is never a silent drop and never a first-match auto-pick.
+
+**With two or more organizations, never create a System or Vendor page.** An extracted System or Vendor
+with no page of the served organization follows Mode A Step 2b item 5: draft it and hand the operator its
+two steps. D6 leaves its row inline until the page exists and is keyed, and D8 reports it as a target
+state not reached, its reason the pending create-and-key.
 
 Reversibility: **MODERATE**.
 
