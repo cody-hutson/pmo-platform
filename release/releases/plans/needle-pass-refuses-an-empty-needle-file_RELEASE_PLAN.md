@@ -425,10 +425,30 @@ At Stage 13, mark #8467 as closed through the pull request's Issue References bl
 | DEV-2 | 4 | The description's "rebase over ms381" sentence is stale (§ Registered Exceptions). **Applied 2026-12-22:** it now says this release goes first |
 | DEV-3 | 4 | The card's Documentation Impact reads "None". One catalog row, the catalog's line anchors and one gate-coverage register row do change; they are in the File Change Matrix |
 | DEV-4 | 4 | The card's Affected Files names `core/deploy/tests/` for the arm. The arm lands in `deploy.sh`'s own self-test instead, because only a hoisted helper driven by that self-test executes the check's own code |
+| DEV-5 | 6 | Group NP does not delete its own temp sandbox, where group DP does. The delete-guard hook refused the cleanup line while the group was being written, so the group leaves a few small synthetic fixtures to the system's temp cleanup and says so in its header. No arm depends on it; adding the line is the hub's call |
+| DEV-6 | 6 | Three arms assert slightly more than the arm table asks, and none asserts less. NP-3 runs a zero-byte list as well as a comments-only one, and checks that no line prints the list's content. NP-4 also covers mode `off` and the marker in the warn-log row. NP-1 and NP-2 start from a stale marker, so a pass that ran must clear it |
+| DEV-7 | 6 | The not-evaluated line also names the command that generates the list, as the existing WARN for an unreadable list does. The catalog row's issue-increment count reads 2, not 1, because the tail now holds the DC2-DC6 enforce increment that `flag_warn_or_issue` held |
 
 ## Verification Evidence
 
-*(blank at creation; populated after execution)*
+Stage 6 rows. Stage 7 owns the falsification run and the full deploy check on the head.
+
+| Check | Result | Reading |
+|---|---|---|
+| Red on unchanged behaviour (Commit 1) | as planned | The self-test exits 1. NP-3, NP-4, NP-5 and NP-6 fail and no other arm does. NP-0, NP-1, NP-2 and NP-7 pass. The same self-test on the baseline exits 0 |
+| Green on the fix (Commit 2) | PASS | The self-test exits 0 and prints the group NP summary line. Local run: bash 3.2 and BSD grep |
+| Check 25 end to end, comments-only list | PASS | One `NOT-EVAL` line with `needles=0`; the WARN line carries the marker; one `evaluated:false` row |
+| The same list with the check's dial at `enforce` | PASS | The DC2-DC6 line is a FAIL line and carries the marker |
+| Check 25 end to end, a list path that does not exist | PASS | The existing WARN, no `NOT-EVAL` line, and the marker on the verdict line |
+| Check 25 end to end, one needle that matches nothing | PASS | No new line and no marker |
+| Check 25 end to end, one needle present in the corpus | PASS | 12 DC1 findings, no marker. An independent python count over the same 487 files also reads 12 lines |
+| P-D substrings survive | PASS | `test_generate_protection_needles.py`: 80 of 80, arm P-D included; the suite is not edited |
+| Catalog citations and generated output | PASS | `anchors resolve --check`: 487 of 487 current, moved=0, gone=0. `build --check`: differing=0. Page validation: errors=0 |
+| Emitter contract and Check 56 suites | PASS | 19 of 19 and 8 of 8, the same as on the baseline. The contract's census of `flag_warn_or_issue` reads 209 call sites, 210 before, because Check 25's DC2-DC6 line now prints from its own helper |
+| Required subset, commit-message, issue-reference, link and PV-7 vocabulary checks | PASS | Each exits 0 with zero findings |
+| Gate-declaration suite and posture reconciler | PASS | 52 of 52 workflow declarations agree with their triggers. The reconciler's self-test passes all 40 arms and its live read is RECONCILED. Both need PyYAML, read from the user site through `PYTHONPATH`, as the install-tests workflow does |
+
+The end-to-end runs used a sandboxed instance directory and a synthetic list. Each was stopped once Check 25 had printed, so no exit code is claimed.
 
 ## Deployment Execution Log
 
@@ -436,4 +456,41 @@ At Stage 13, mark #8467 as closed through the pull request's Issue References bl
 
 ## Change Description
 
-*(appended by the Stage 6 spoke at PR creation)*
+### Outcome
+
+Check 25 of the deploy check no longer reads as if it had searched for the operator's private names when it had none to search for. A readable needle list with zero needles now prints one not-evaluated line that names the count and the list's path, and every verdict line of the check says that it covers the generic patterns only. A list that cannot be read gets the same marker beside its existing WARN, and a list with one needle or more behaves as before.
+
+### Issues resolved
+
+| # | Outcome | Status |
+|---|---|---|
+| #8467 | Check 25 reports a needle pass that did not run, and self-test group NP holds that behaviour on every pull request | DONE |
+
+### Key decisions
+
+- **D-ReleaseClass:** `hotfix` — one card correcting shipped behaviour, with no new surface (§ Operator Decisions).
+- **D-Version:** versioned, bump class patch; the number binds at the Stage-12 claim.
+- **D-C Branch Topology:** SINGLE — one card, one branch, one pull request.
+- **Marker, not a withheld verdict:** the generic patterns were scanned, so the check is a partial measurement, and the gate standard gives a partial measurement a marked verdict.
+
+### Reversibility
+
+CHEAP / HIGH confidence — `git revert` of the merge commit restores the previous behaviour; no stored data or configuration changes shape.
+
+### Downstream impact
+
+- **What changes for the operator:** on an install whose list holds needles, nothing. On an install with an empty or missing list, the Check 25 verdict line is longer and says what was not searched. The not-evaluated line never moves the exit status.
+- **What this enables next:** `_c25_needle_pass` and `_c25_report` are top-level functions, so a later change to Check 25 can be driven by the self-test.
+- **Affected surfaces:**
+  - `core/deploy/deploy.sh` — the two helpers, Check 25's calls to them, and self-test group NP
+  - `core/standards/gate-efficacy-standard.md` — one gate-coverage register row and one Version History row
+  - `core/process-catalog/` — the Check 25 row, one generated view, and line anchors on 17 pages
+- **Carried forward:** follow-ups F-1 to F-7 (§ Follow-ups). The project-key pass below the needle pass still skips silently by design (F-3), and a list that counts a needle but can never match it still reads as searched (F-4).
+
+### Cross-references
+
+- Release plan: § Header, at the top of this file
+- Milestone: `needle-pass-refuses-an-empty-needle-file` (milestone 452)
+- Planning sub-task: #9789
+- Engineering sub-task: #9800
+- User-facing release note: `release/releases/notes/`, named by version at the Stage-12 claim
