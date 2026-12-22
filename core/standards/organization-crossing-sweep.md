@@ -38,27 +38,34 @@ This is class 3 work under the [per-organization fan-out rule](/core/standards/a
 | One pass per active organization | that organization's files only | that organization |
 | One protection pass | the files no active organization owns: a closed organization's, neutral ones, and ones nothing can place | no organization, so it asks for none |
 
-With fewer than two organizations there is nothing to compare. The run says `INERT`, walks nothing and exits 5. It says so only when no other record may be a second organization's. A record that cannot be read, or that looks like an Organization record and was not taken as one, leaves the run not evaluated instead.
+With fewer than two organizations there is nothing to compare. The run says `INERT`, walks nothing and exits 5. It says so only when no other file may be a second organization's record.
+
+Which files may be is not the sweep's to decide. The record reader's one rule is the [write-back contract](/core/standards/portfolio-writeback-contract.md)'s (§ 8.1): an empty tracker file or a note with text is nothing, and beside another record a damaged one stops the run, not evaluated, before any file is placed. The sweep adds one case the reader passes over: a file in a record's place that cannot be read, whatever it is called, because a record is found by its type and not by its name.
 
 ## What it reads
 
 - Every file under the projects root, and every folder an Organization record owns, whatever the organization's state. Each file is read once, as text.
-- A file that is not text, such as an image or a PDF, or that is very large, is counted as `not-text` and not searched. That does not withhold the result, so read the count beside it.
+- The name of each of those files, and of each folder above it, down from the outermost of those folders that holds it.
+- A file that is not text, such as an image, a PDF or an Office file, or that is very large, is counted as `not-text`. Its name is read and its inside is not. That does not withhold the result, so read the count beside it.
 - An owned folder that is a git repository is read through git: tracked files, and untracked ones git does not ignore.
 
 What it leaves unread is in § Residuals, and every report counts it.
 
 ## What counts as a finding
 
-Which entries a file is checked for, and what matches one, is the scan core's rule (`core/deploy/tools/org-scan.py`). The guards ask the same code, so the sweep and the guards never disagree about a name.
+Which entries a file is checked for, and what matches one, is the scan core's rule (`core/deploy/tools/org-scan.py`). The guards ask the same code, so the sweep and the guards never disagree about an entry. In the name of a file or a folder a run of hyphens, underscores, dots or spaces is one space, and a capital letter separates nothing.
 
 | Kind | Where | One finding for |
 |---|---|---|
-| `crossing` | a file an active or closed organization owns | each entry of another organization, `high` or `fuzzy`, and the line or lines it stands on |
-| `neutral-exposure` | a neutral record, such as an initiative or a shared page | each organization whose `high` entry the record carries |
-| `mixed` | a file nothing places, or one that cannot be placed | the file, when `high` entries of two or more organizations stand in it |
+| `crossing` | a file an active or closed organization owns, or a name there | each entry of another organization, `high` or `fuzzy`, and the line or lines it stands on, or the name |
+| `neutral-exposure` | a neutral record, such as an initiative or a shared page, or a name there | each organization whose `high` entry the record, or the name, carries |
+| `mixed` | a file nothing places, or one that cannot be placed, or a name there | the file, or the name, when `high` entries of two or more organizations stand in it |
 
-An entry that is not reported in the last two kinds of file is counted instead. A file that cannot be placed is also a configuration row, because the records need a key.
+**A name is judged on its own, as a line of the same partition is.** A file's text, its name and each folder above it are separate findings. A folder is judged once in each partition that has a file under it, however many files that is, so a folder with files of two organizations is checked for each one's entries apart. Among the files no organization owns, a folder counts as a record when a record is under it.
+
+A `FINDING` row does not say whether a line or a name carries the entry. `--show` does.
+
+An entry that is not reported in the last two kinds of place is counted instead. A file that cannot be placed is also a configuration row, because the records need a key.
 
 ## Reading a report
 
@@ -74,7 +81,7 @@ No row holds a path, a matched word or an organization's id. A partition is `p-`
 | `CONFIG` | files no organization can be shown to own. Give the record a key |
 | `ACCESS` | how many times a finding was shown or accepted, and how many accepted findings no such act recorded |
 | `RESIDUAL` | what a run leaves unread by design |
-| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose. `dispatcher-stop` means the organizations could not be settled, so nothing was walked. `organization-records` beside partitions means the run went on, but a record may be one more organization's. For both, check the Organization records |
+| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose. `list-malformed` means a header line of the list is not well formed, so entries may be missing from the search. The well-formed blocks are searched all the same, and a finding in them is reported. `dispatcher-stop` and `organization-records` mean the organizations could not be settled, so nothing was searched: check the Organization records |
 
 | Exit | Meaning |
 |---|---|
@@ -90,13 +97,15 @@ A run stops itself at its time budget, whether it is listing folders or reading 
 
 Some findings are right as they stand: an initiative that names both organizations it serves, for one. The operator accepts those, and later runs count them without reporting them.
 
-**Showing and accepting are the operator's acts, in their own terminal.** `--show <f-id>` prints the file and the line. `--accept <f-id>` and `--accept-current` record an acceptance. An agent runs none of them: the write guard refuses the command (`BLOCK-ORG-WRITE-012`), and the tool refuses inside an agent session or without a terminal. The agent hands the operator the command instead. Each act the tool allows is written to an access journal first, with the names of the processes that started it.
+**Showing and accepting are the operator's acts, in their own terminal.** `--show <f-id>` prints the file and the line, or the path down to the name that carries the entry. `--accept <f-id>` and `--accept-current` record an acceptance. An agent runs none of them: the write guard refuses the command (`BLOCK-ORG-WRITE-012`), and the tool refuses inside an agent session or without a terminal. The agent hands the operator the command instead. Each act the tool allows is written to an access journal first, with the names of the processes that started it.
 
 **What an acceptance covers.** One organization, one file, one entry and the text of its line. Moving the line inside the file changes nothing. Editing the line raises the finding again. For a neutral record it covers one organization's entries in that record, so accepting it means the record is shared with that organization; a second organization's entry is a new finding.
 
+For a name, an acceptance covers the path down to that name in place of the text, and nothing about what the file or folder holds. Renaming the file or folder ends the finding. Under a new name that still carries the entry it is a new one.
+
 **Closing a project raises nothing again,** because the `Archive/` folder is left out of the path an acceptance covers. A new Organization record that supersedes the owner does raise the accepted findings again: the owner has changed, so the decision is the operator's to make once more.
 
-**A real crossing is fixed, not accepted,** by moving or rewording the text in the record. A false match, where the text is an ordinary word and not the other organization's content, is accepted.
+**A real crossing is fixed, not accepted,** by moving or rewording the text in the record, or by renaming the file or folder. A false match, where the text is an ordinary word and not the other organization's content, is accepted.
 
 ## Per-organization state
 
@@ -122,7 +131,7 @@ What the sweep does not see, and what shows it.
 | # | Residual | Monitor |
 |---|---|---|
 | 1 | The operator's configuration and the agent memory store, both outside the workspace | every report names them on a `RESIDUAL` row, read at each review |
-| 2 | Entries that are counted and not reported: a `fuzzy` entry outside an organization's own files, and one organization's entries in a file nothing places, the program-wide corrections file among them | `fuzzy=` and `single=` on the neutral and unplaceable partitions |
+| 2 | Entries that are counted and not reported: a `fuzzy` entry outside an organization's own files, and one organization's entries in a file nothing places, the program-wide corrections file among them, or in a name there | `fuzzy=` and `single=` on the neutral and unplaceable partitions |
 | 3 | What the walk leaves unread: a symlink's target, a git-ignored file in an organization's own repository, the platform's working trees and state folders, a root outside the workspace, and the content of a file that is not text | each has its own count on a `RESIDUAL`, `DENOM` or `NOT-EVALUATED` row |
 | 4 | An agent path neither gate on showing and accepting sees: a spelling the hook cannot read together with removal of the agent-session marker, or the terminal-panel tool under a new name | the process names on each journal line, and the `ACCESS` row |
 | 5 | An acceptance written into a file by hand | `unjournaled=` on the `ACCESS` row, which Check 86 warns on. It does not catch one that also forges a journal line |
