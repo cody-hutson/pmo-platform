@@ -21,6 +21,24 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.01] - 2026-12-19
+
+The outbound guard now refuses or logs the GitHub write spellings the last release left open, and logs unreadable calls as possible writes.
+
+[Full notes](release/releases/notes/v7.01_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.01)
+
+## [v7.00] - 2026-12-19
+
+Epics are now composed by one written method: the planner proposes them with reasons, the executor files exactly what was approved.
+
+[Full notes](release/releases/notes/v7.00_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.00)
+
+## [v7.02] - 2026-12-19
+
+macOS CI runs the hook test harness once per run, times hook checks only when a hook input changes, and drops one macOS job.
+
+[Full notes](release/releases/notes/v7.02_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.02)
+
 ## [v6.07.1] - 2026-12-11
 
 The path-leak scan now flags a username written in the hyphen-encoded home-path form, as it flags the slash form.

@@ -1,6 +1,6 @@
 ---
 title: ADR-249 — BLOCK-EGRESS-007 refuses or records every residual spelling of a gh api write, and reads a command word or subcommand built at run time
-status: Proposed
+status: Accepted — operator-ratified at the egress-residual-spellings-refused-or-recorded Stage 13 Close ratification beat (Phase A13), 2026-12-13
 date: 2026-12-11
 release: egress-residual-spellings-refused-or-recorded
 deciders: "Workspace owner (operator) — the run-time determination's whole class adopted at the release's Collective Review scope lock, its residual left to the Stage 9 plan review; the release hub's determinations under that lock (the gate's three alternatives, the keep rule's first word after any leading redirections, the widened attached-group rewrite with its measured composition, the in-segment target of process substitution, the host-computed transport threshold and the numeric Linux ratio); the Stage 5 Solutioning spoke and its adversarial review, which proposed the decisions and their amendments"
@@ -18,7 +18,7 @@ source_observations:
 
 ## Status
 
-**Proposed** — authored at Stage 6 Engineering for the `egress-residual-spellings-refused-or-recorded` release. Ratification is the release's Stage 13 Close ratification beat, which performs the `Proposed → Accepted` transition in this file's frontmatter.
+**Accepted** — operator-ratified at the `egress-residual-spellings-refused-or-recorded` Stage 13 Close ratification beat (Phase A13), 2026-12-13, as one record of a decision rendered per record. Authored at Stage 6 Engineering for that release as `Proposed`. The ratification is recorded in this file's frontmatter `status:` field, which is where it must be verified, and is never inferred from milestone closure.
 
 **Partially supersedes ADR-234.** ADR-234's decisions 3, 4, 6 and 7, and the two sentences of its Residuals paragraph that list the spellings the rule admitted with no record, are superseded by this record. ADR-234's decisions 1, 2, 5, 8, 9 and 10 stand, and so do its Residuals paragraph's prefix-graduation sentence and its cost-residual sentence. This record extends ADR-234's decisions 9 and 10 without superseding them. ADR-234 keeps its `Accepted` status and carries the reciprocal `superseded_by` pointer.
 

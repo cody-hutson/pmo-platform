@@ -26,9 +26,9 @@ generated_by: build-process-catalog.py
 | C-212 | The reconciler's self-test passes and the declared set is readable; performs the live branch-protection read | code-enforce | ci-run | `.github/workflows/gate-posture-reconciliation.yml` | 2 pages |
 | C-213 | Declared-required contexts and live required_status_checks.contexts do not diverge (UNREGISTERED / HELD-AND-REGISTERED / UNDECLARED) | code-enforce | ci-run | `.github/workflows/gate-posture-reconciliation.yml` | 3 pages |
 | C-214 | The core/deploy shell test suites pass (incl. the G1 resolver fixtures — Check 22 integrity arm) | code-enforce | merge-gate | `.github/workflows/install-tests.yml` | 4 pages |
-| C-215 | Every core/hooks/tests/*.test.sh passes via test-runner.sh in a sandboxed deployed layout | code-enforce | merge-gate | `.github/workflows/install-tests.yml` | 3 pages |
+| C-215 | Every core/hooks/tests/*.test.sh passes via test-runner.sh in a sandboxed deployed layout; a run that leaves units out reports each selection (timing arms on a pull request, the whole harness on an identical-tree push) | code-enforce | merge-gate | `.github/workflows/install-tests.yml` | 3 pages |
 | C-216 | Install / onboarding / update regression suites pass | code-enforce | merge-gate | `.github/workflows/install-tests.yml` | 4 pages |
-| C-217 | Install/QA passes on the three OS runners (3 contexts) | code-enforce | merge-gate | `.github/workflows/install-tests.yml` | 4 pages |
+| C-217 | Install/QA passes on the Ubuntu and Windows runners (2 contexts) | code-enforce | merge-gate | `.github/workflows/install-tests.yml` | 4 pages |
 | C-218 | No broken outbound link in the Check-14 scan scope (same engine, scope list and base allowlist as Check 14) | code-warn | ci-run | `.github/workflows/link-check.yml` | — |
 | C-219 | Every deployed-skill reference resolves from a reconstructed runtime root | code-warn | ci-run | `.github/workflows/link-check.yml` | — |
 | C-220 | No changed file references the operator-local memory store | code-enforce | merge-gate | `.github/workflows/operator-memory-ref.yml` | — |

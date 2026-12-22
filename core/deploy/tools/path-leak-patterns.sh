@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # path-leak-patterns.sh — shared path-leak detection primitive (#529).
 #
-# Sourced by (the four BEHAVIORAL consumers — each one evaluates the predicate):
+# Consumed by (the BEHAVIORAL consumers — each one evaluates the predicate; the first
+# three source this file, the rest run its --scan-file arm):
 #   - core/deploy/deploy.sh Check 43 (path-portability) — the tracked-file surface.
 #   - core/hooks/block-gh-path-leak.sh (#1137) — the gh issue/PR-ops surface.
 #   - core/hooks/block-scope-segregation.sh (ADR-091) — the tracker-filing surface.
 #   - the release-hub pre-spawn brief scan — via --scan-file, over one rendered brief.
+#   - the intake-desk Mode C self-scan — via --scan-file, over one rendered body file.
+#   - core/skills/finops-usage-extractor/scripts/rank-command-templates.sh — via
+#     --scan-file, over each file it renders.
 #
 # Seam contract (per the Stage-5 + adversarial review): the regex CONSTANTS and the
-# path_leak_line_is_exempt() PREDICATE are SHARED across all four surfaces. Each
+# path_leak_line_is_exempt() PREDICATE are SHARED across every consumer surface. Each
 # consumer supplies its OWN corpus (which lines to scan) and its OWN file-/surface-
 # allowlist.
 #
@@ -24,7 +28,7 @@
 #                  personal/analysis/..., personal/harness/...) with no
 #                  $HOME/~//Users prefix. This is the originating-leak class that the
 #                  MACHINE/RAWROOT patterns miss; promoted into the shared primitive
-#                  per the operator's scope-lock so BOTH surfaces catch it.
+#                  per the operator's scope-lock so EVERY consuming surface catches it.
 #
 #                  BOTH-FORMS WINDOW: CLOSED. The operator-instance home relocated
 #                  from the personal namespace to the workspace-root leaf
@@ -39,7 +43,7 @@
 #
 #                  WHAT THAT COSTS, STATED PLAINLY. A member removal NARROWS what this
 #                  predicate flags. A bare legacy-form path is no longer detected as
-#                  operator-local by either consuming surface, so an instance that has
+#                  operator-local by any consuming surface, so an instance that has
 #                  NOT migrated is no longer protected on that form. Re-opening the
 #                  window is a one-member addition and is safe at any time; that is the
 #                  correct response if an un-migrated instance is discovered.
@@ -115,8 +119,8 @@ path_leak_line_is_exempt() {
 }
 
 # path_leak_scan_line <line> → 0 if the line carries a NON-EXEMPT leak, else 1.
-# The single entry point both consumers call (so the match-then-exempt orchestration
-# lives in one place, per the adversarial CD-2 simplification).
+# The single entry point every consumer reaches, directly or through --scan-file (so the
+# match-then-exempt orchestration lives in one place, per the adversarial CD-2 simplification).
 #
 # ACTIVE classes: MACHINE + INSTANCE_REL — the machine-specific leak classes.
 # RAWROOT ($HOME/Claude, ~/Claude) is intentionally EXCLUDED from the active scan:
