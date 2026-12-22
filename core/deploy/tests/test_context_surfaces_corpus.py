@@ -26,7 +26,14 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
   * release_records_leave_the_handoff: the release steps and the version protocol name the record
     they write, and no longer write the session handoff;
   * gap_detection_reads_the_served_handoff: the artifact staleness checks measure the served
-    organization's handoff, never the index.
+    organization's handoff, never the index;
+  * corrections_scopes_population: every tracked text that lists two corrections scopes, or a
+    read order through CORRECTIONS.md, names the organization scope or is a near-miss with a
+    reason, so a new surface cannot join with two;
+  * corrections_scope_contract: the memory contract, the charter and the inventory give the
+    scopes in the decision record's order, and say when an organization's file is in use;
+  * operations_corrections_protocol: the graduation protocol covers the three scopes, and leaves
+    an organization's file to the operator's own review.
 
 To add an arm: write a function taking a Tree, decorate it with @arm, give it planted texts.
 
@@ -50,6 +57,7 @@ OPERATIONS = "core/governance/OPERATIONS.md"
 RUN_RESOLVER = "core/deploy/tools/resolve-run-organization.py"
 SERVED = "core/deploy/tools/build-handoff-index.py --served"
 OPS_ONLY = "operations-rooted sessions only"
+BOUNDARY_RECORD = "core/ADRs/ADR-245-organization-boundary.md"
 # § 5 of the inventory is frozen: a change to it goes through the change route the section
 # names, and moves this pin in the same commit.
 SECTION_5_SHA256 = "644d2cf122d2cee3e280aaa9d72c2e3bdc997e946b87a079a0eb4d4877ea5b75"
@@ -99,6 +107,17 @@ def planted(problems: list, check, live, plants: dict) -> None:
             problems.append(f"planted {name!r} changed nothing: its anchor moved")
         elif not check(text):
             problems.append(f"planted {name!r} still passes")
+
+
+def planted_adds(problems: list, check, live, plants: dict) -> None:
+    """For a check the live text can already fail: each planted text must add a problem of its
+    own. `plants` maps a name to (planted text, words the new problem holds)."""
+    before = set(check(live))
+    for name, (text, words) in plants.items():
+        if text == live:
+            problems.append(f"planted {name!r} changed nothing: its anchor moved")
+        elif not any(words in p for p in set(check(text)) - before):
+            problems.append(f"planted {name!r} adds no problem that names {words!r}")
 
 
 @arm
@@ -412,6 +431,216 @@ def gap_detection_reads_the_served_handoff(tree: Tree) -> list:
             for row in rows}
         plants["the index is not ruled out"] = live.replace(index, "Measure the handoff index", 1)
         planted(problems, check, live, plants)
+    return problems
+
+
+# Which corrections scopes a text names. The organization words are tied to corrections: a text
+# that names only an organization's handoff does not name its corrections.
+SCOPES = {
+    "platform-wide": r"projects/_config/CORRECTIONS\.md|platform-wide|program (?:file|tier)",
+    "organization": r"organization-scoped\b|organization(?:'s)? (?:own )?"
+                    r"(?:corrections\b|redirects?\b|scope\b|file\b|`CORRECTIONS\.md`)",
+    "project": r"[\[<]Project[\]>]/CORRECTIONS\.md|project(?:-scoped| file| scope| tier)",
+}
+CONTEXT_FILE = r"\b(?:SESSION_STATE|SWAP_HANDOFF|CLAUDE|OPERATIONS|RELEASE_PROTOCOL|PROJECT)\.md"
+# Places that must name the organization scope whether or not the search below finds them.
+PINNED = {
+    CHARTER: ("- **Operations-branch context set.**",),
+    "core/disciplines/knowledge-architecture.md": ("| **K5** |",),
+    "core/standards/instance-data-placement-standard.md": ("| S-18 |",),
+    "operations/CLAUDE.md.template": ("4. `_config/CORRECTIONS.md`",),
+    "operations/templates/operations-tiers/_config/README.md": ("**What does not:**",),
+}
+BUDGET = "core/skills/context-budget-auditor/SKILL.md"
+NEAR_MISSES = {
+    (BUDGET, "You are the **introspection/measurement"): "it lists what the auditor measures",
+    (BUDGET, "| CLAUDE.md chain |"): "it lists what the auditor measures",
+    ("release/skills/build-reviewer/references/dimension-packs/pmo-platform-dimensions.md",
+     "- CLAUDE.md → RELEASE_PROTOCOL.md"):
+        "it names the order of the context-file tiers, not the files a session opens",
+    (INVENTORY, "| **structural-state-file → `CORRECTIONS.md`**"):
+        "its arrows are the moves of a correction's lifecycle, which every scope shares",
+}
+
+
+def blocks(text: str) -> list:
+    """Each table row, list item, heading and paragraph as one line. A line that opens with bold
+    words starts a paragraph, so one paragraph's words never answer for the next one's."""
+    out, current = [], []
+    for line in text.splitlines() + [""]:
+        if current and (not line.strip() or re.match(r"\||#|\*\*|\s*(?:[-*]|\d+\.) ", line)):
+            out.append(" ".join(" ".join(current).split()))
+            current = []
+        if line.strip():
+            current.append(line)
+    return out
+
+
+def block_of(text: str, lead: str) -> str:
+    return next((b for b in blocks(text) if b.startswith(lead)), "")
+
+
+def names_scope(block: str, scope: str) -> bool:
+    return bool(re.search(SCOPES[scope], block, re.I))
+
+
+@arm
+def corrections_scopes_population(tree: Tree) -> list:
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=str(tree.root), check=True,
+                            capture_output=True, text=True, timeout=60).stdout.split("\0")
+    live = {}
+    for rel in listed:
+        # Outside: tests, which hold planted text, and the records of closed releases.
+        if not rel or "/tests/" in rel or rel.startswith("release/releases/"):
+            continue
+        try:
+            text = tree.text(rel)
+        except UnicodeDecodeError:      # a package or an image
+            continue
+        if "CORRECTIONS" in text:
+            live[rel] = text
+
+    def lists_two(block: str) -> bool:
+        return "CORRECTIONS" in block and sum(names_scope(block, s) for s in SCOPES) > 1
+
+    def read_order(block: str) -> bool:
+        steps = block.split("→")
+        return (any("CORRECTIONS.md" in s for s in steps)
+                and sum(bool(re.search(CONTEXT_FILE, s)) for s in steps) > 1)
+
+    def check(texts: dict) -> list:
+        out, seen, lists, orders = [], set(), 0, 0
+        for rel, text in texts.items():
+            for block in blocks(text):
+                two, order = lists_two(block), read_order(block)
+                lists, orders = lists + two, orders + order
+                near = [k for k in NEAR_MISSES if k[0] == rel and block.startswith(k[1])]
+                if two or order:
+                    seen.update(near)
+                    if not near and not names_scope(block, "organization"):
+                        out.append(f"{rel}: no organization scope in {block[:50]!r}")
+        out += [f"{rel}: no organization scope at {lead!r}"
+                for rel, leads in PINNED.items() for lead in leads
+                if not any(b.startswith(lead) and names_scope(b, "organization")
+                           for b in blocks(texts.get(rel, "")))]
+        out += [f"near-miss not found: {k}" for k in NEAR_MISSES if k not in seen]
+        return out + [f"no {what} found" for n, what in ((lists, "list of scopes"),
+                                                         (orders, "read order")) if not n]
+
+    def without(rel: str, lead: str) -> tuple:
+        """The live texts, with the organization words gone from each block that `lead` opens."""
+        lines, inside = live[rel].split("\n"), False
+        for i, line in enumerate(lines):
+            inside = line.startswith(lead) or (
+                inside and bool(line.strip()) and not re.match(r"\||\d+\. ", line))
+            if inside:
+                lines[i] = re.sub(r"organization", "other", line, flags=re.I)
+        return {**live, rel: "\n".join(lines)}, rel
+
+    new = "core/new-surface.md"
+    plants = {
+        "a new list of two scopes": ({**live, new: "Read `projects/_config/CORRECTIONS.md`, then "
+                                                   "`[Project]/CORRECTIONS.md`."}, new),
+        "a new read order": ({**live, new: "CLAUDE.md → CORRECTIONS.md → PROJECT.md"}, new),
+        "only the handoff is the organization's": ({**live, new: (
+            "Read the served organization's handoff, `projects/_config/CORRECTIONS.md` and "
+            "`[Project]/CORRECTIONS.md`.")}, new),
+        "a near-miss gone": ({**live, BUDGET: ""}, "near-miss not found"),
+        "no population of lists": ({}, "no list of scopes"),
+        "no population of orders": ({}, "no read order"),
+    }
+    leads = [(MEMORY, "| **`projects/_config/CORRECTIONS.md`**"), (CHARTER, "| 1.7 (Corrections)"),
+             (CHARTER, "| Program-scoped (ops config)"), (CHARTER, "**Corrections management:**"),
+             (CHARTER, "**Session start:**"), (INVENTORY, "**CORRECTIONS three-scope note.**")]
+    for rel, lead in leads + [(rel, lead) for rel in PINNED for lead in PINNED[rel]]:
+        plants[f"{rel} {lead!r} drops it"] = without(rel, lead)
+    problems = check(live)
+    planted_adds(problems, check, live, plants)
+    return problems
+
+
+def scope_order(tree: Tree) -> str:
+    """The order the organization-boundary decision record gives the three corrections scopes."""
+    m = re.search(r"corrections in three scopes \(([^)]+)\)", tree.text(BOUNDARY_RECORD))
+    return m.group(1) if m else "no order in the decision record"
+
+
+@arm
+def corrections_scope_contract(tree: Tree) -> list:
+    order, scan = scope_order(tree), "no scheduled scan reads it"
+    wanted = {
+        (MEMORY, "| **`projects/_config/CORRECTIONS.md`**"): (
+            order, "once the home is in use", "platform-engineering sessions: the platform-wide "
+            "file only", "every project of one organization but not for another"),
+        (MEMORY, "**When a home is in use.**"): (
+            "`core/deploy/tools/build-handoff-index.py --served` names a file in it",
+            "the `CORRECTIONS.md` beside its handoff", "`--served` names "
+            "`projects/_config/SESSION_STATE.md` (with zero or one organization",
+            "reads no organization corrections and no organization facts"),
+        (MEMORY, "Reads are governed by"): (order,),
+        (CHARTER, "| 1.7 (Corrections)"): (order, "once its home is in use", OPS_ONLY),
+        (CHARTER, "**Corrections management:**"): (
+            order, "every project of that organization but not for another organization",
+            "When unsure → the narrower file", "`build-handoff-index.py --served` names a file in "
+            "that organization's home", "While `--served` names `SESSION_STATE.md`, or names no "
+            "file, read and write no organization corrections", "The operator reviews an "
+            "organization file", scan),
+        (INVENTORY, "**CORRECTIONS three-scope note.**"): (order, "until then, and with zero or "
+                                                           "one organization"),
+        (INVENTORY, "Every file grows `append-correction`"): (
+            "The operator reviews an organization file", scan, "the narrower file"),
+    }
+
+    def check(texts: dict) -> list:
+        return [f"{rel} {lead!r} does not say {words!r}" for (rel, lead), said in wanted.items()
+                for words in said if words not in block_of(texts[rel], lead)]
+
+    live = {rel: tree.text(rel) for rel in (MEMORY, CHARTER, INVENTORY)}
+    problems = check(live)
+
+    def swap(rel: str, old: str, new: str) -> dict:
+        return {**live, rel: live[rel].replace(old, new)}
+
+    planted(problems, check, live, {
+        "the organization wins over its project": swap(
+            CHARTER, order, "organization > project > platform-wide"),
+        "a home is in use as soon as it exists": swap(MEMORY, "names a file in it", "runs"),
+        "a shared handoff still reads them": swap(
+            CHARTER, "read and write no organization corrections", "read organization corrections"),
+        "platform sessions read all three": swap(
+            MEMORY, "platform-engineering sessions: the platform-wide file only",
+            "platform-engineering sessions: all three"),
+        "unsure goes to every session": swap(
+            CHARTER, "When unsure → the narrower file", "When unsure → the platform-wide file"),
+        "the scheduled scan reads it": swap(CHARTER, scan, "the scheduled scan reads it"),
+    })
+    return problems
+
+
+@arm
+def operations_corrections_protocol(tree: Tree) -> list:
+    purpose, rule = "This protocol is a **thin CORRECTIONS-specific binding", "Governs **all three"
+    order = scope_order(tree)
+
+    def check(text: str) -> list:
+        out = []
+        for lead, wanted in ((purpose, ("organization file",)),
+                             (rule, (order, "organization file", "once its home is in use",
+                                     "The operator reviews an organization file",
+                                     "no scheduled scan reads it"))):
+            out += [f"{lead!r} does not say {w!r}" for w in wanted if w not in block_of(text, lead)]
+        return out
+
+    live = tree.text(OPERATIONS)
+    problems = check(live)
+    if problems:    # the planted texts below are edits of the text these problems say is missing
+        return problems
+    planted(problems, check, live, {
+        "the scheduled scan reads it": live.replace(
+            "The operator reviews an organization file", "The scan reads an organization file", 1),
+        "another order": live.replace(order, "platform-wide > organization > project"),
+        "a two-scope rule": live.replace(rule, "Governs **both", 1),
+    })
     return problems
 
 
