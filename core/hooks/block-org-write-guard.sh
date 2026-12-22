@@ -27,6 +27,7 @@
 #   -010 always  a project's portfolio_id changes so that its organization changes      2
 #   -011 always  a command applies the migration harness or the add-organization tool   0
 #                to the live projects folder
+#   -012 always  a command shows or accepts a finding of the at-rest sweep              0
 # Order for a file write: -001, -009, -010, -002, -008, -003, -004, -005, -006, -007.
 #
 # WHAT MATCHES AN ENTRY. Its words in order, in any case, with only whitespace between them: any
@@ -38,7 +39,7 @@
 # SCOPE. A file write is evaluated when the session's working directory OR the destination is
 # inside the governed workspace, so a session rooted elsewhere cannot write into a record
 # unseen. A command is evaluated wherever the session is rooted; -011's own test of the
-# --root value is its scope.
+# --root value is its scope, and -012 has none.
 #
 # COST. The shell half runs on every matched call, whatever the number of organizations. Below two
 # organizations an ordinary write starts no Python, and with none it leaves before its destination
@@ -46,7 +47,7 @@
 # outside the workspace starts one only when a text match says an entry may be there.
 #
 # FAILURE. A scan core that is missing, fails or answers badly is -007, on the dial: a row at
-# warn, a refusal at enforce, never a silent allow. -011 needs no part of the scan core.
+# warn, a refusal at enforce, never a silent allow. -011 and -012 need no part of the scan core.
 #
 # NOTHING THIS HOOK WRITES names an organization, an entry's value, a path or a command. A row
 # carries the rule, a reason and a cause from a fixed vocabulary, and a digest.
@@ -85,6 +86,10 @@
 #   12 Placement moves the field compare does not see: a Portfolio state change that re-homes the
 #      projects carrying no portfolio_id, or a new PROJECT.md that claims a folder of files.
 #      Monitor: the sweep's cross-organization findings.
+#   13 An agent that shows or accepts a sweep finding through a spelling -012 cannot read (a script
+#      file, an alias, a copied or renamed tool, an import of the module) and removes the
+#      agent-session marker the sweep itself refuses on. Monitor: the process names on each line
+#      of the sweep's access journal, and the ACCESS row of its report.
 #
 # Matcher scope: Write, Edit, MultiEdit, NotebookEdit, Bash, mcp__terminal__run_in_terminal.
 #   Registered after the hooks already on the shared matchers.
@@ -285,6 +290,9 @@ rule_text() {
     011)
       WHAT="--apply of the migration harness or the add-organization tool on the live projects folder is an operator act (docs/organizations.md § Changing live data safely)"
       REMEDY="preview without --apply; for a scratch run, pass a literal folder outside the projects folder as --root; otherwise hand the operator the apply command to run in their terminal" ;;
+    012)
+      WHAT="revealing or accepting a sweep finding is the operator's act: it shows text an agent session must not read, or clears it"
+      REMEDY="hand the operator the command, to run in their own terminal. A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document or bracket" ;;
   esac
 }
 
@@ -461,6 +469,58 @@ op_root_is_live() {
   return 1
 }
 
+# op_may_run — agrees unless the text shows that COMMAND runs neither the tool nor a shell that
+# could: every simple command in it starts with one of a few programs that only read or write
+# text. A search for the option, or a commit message about it, is such a line. Whatever this
+# reading does not settle counts as a run: another program, a substitution, a bracket, a
+# here-document, a comment, an open quote. So an unknown wrapper (script, expect, xargs) is
+# refused without being listed. lib/command-position.awk is not read here: by its own rule an
+# exit that allows must not trust its output.
+op_may_run() {
+  OP_CAUSE="reveal"
+  # shellcheck disable=SC2016
+  [ "$(printf '%s' "$COMMAND" | LC_ALL=C "$AWK" '
+    function run() { ran = 1; exit }
+    function word_end() {                              # judge a word where a program is expected
+      if (w == "") return
+      if (need == "program") {
+        if (w == "git") need = "verb"
+        else if (index(" grep cat head tail wc cd echo printf ", " " w " ")) need = ""
+        else run()
+      } else if (need == "verb") {
+        if (w == "-C") need = "folder"
+        else if (index(" add commit diff log show status ", " " w " ")) need = ""
+        else run()
+      } else if (need == "folder") need = "verb"
+      w = ""
+    }
+    BEGIN { RS = "\001"; need = "program" }
+    {
+      n = length($0)
+      if (NR > 1 || n > 32768) run()
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1); after = substr($0, i + 1, 1)
+        if (q == "\047") { if (c == q) q = ""; continue }
+        if (c == "`" || (c == "$" && after !~ /[A-Za-z0-9_ ]/)) run()
+        if (c == "\\") { w = w c; i++; continue }     # a quoted part keeps a word off the lists
+        if (q != "") { if (c == q) q = ""; continue }
+        if (c == "\"" || c == "\047") { q = c; w = w "\\"; continue }
+        if (index("(){}", c) || (c == "#" && w == "")) run()
+        if (c == " " || c == "\t") { word_end(); continue }
+        if (index(";|&\n", c)) { word_end(); need = "program"; continue }
+        if (c == "<" || c == ">") {
+          word_end()
+          if (need != "" || (c == "<" && after == "<")) run()
+          if (after == "&") i++
+          continue
+        }
+        w = w c
+      }
+      word_end()
+    }
+    END { if (!ran && q == "" && need == "") print "mention" }')" != mention ]
+}
+
 # operator_act RULE TOOLS OPTIONS SCOPE — one act. It fires when the command names one of TOOLS
 # (file names, matched without case because the disk is), spells one of OPTIONS (see
 # has_option), and SCOPE, a function that may set OP_CAUSE, agrees.
@@ -482,8 +542,9 @@ operator_act() {
 
 # The table: one line per act, and one rule_text entry for each rule it names.
 operator_acts() {
-  #            rule  tools                                      options         scope
-  operator_act 011   "migration-harness.py add-organization.py" "--a:--apply"   op_root_is_live
+  #            rule  tools                                      options           scope
+  operator_act 011   "migration-harness.py add-organization.py" "--a:--apply"     op_root_is_live
+  operator_act 012   "sweep-organization-crossings.py" "--s:--show --a:--accept-current" op_may_run
 }
 
 if [ "$TOOL_NAME" = Bash ] || [ "$TOOL_NAME" = mcp__terminal__run_in_terminal ]; then
