@@ -46,6 +46,9 @@ arm can pass:
     only when needed (malformed_portfolio_lazy);
   * one backup rule in two implementations (backup_parity: runs when
     core/deploy/lib-leak-risk-modes.sh exists, else prints a named SKIP, never a PASS);
+  * a run over many paths (run_context_equality, R-CTX): inside a run_context block every
+    path answers as it does outside one, each directory is listed once and each shared
+    record read once, owned_paths is _owned_paths' answer, and nothing outlives the block;
   * stderr and JSON notices carry class tokens only (output_class_tokens_only);
   * the self-test in the deployed layout: no schema in either place fails ownership-table,
     the schema beside the resolver passes, and a repository-shaped copy is read first
@@ -1222,6 +1225,94 @@ def malformed_portfolio_lazy(tmp: Path) -> list:
     rc, out, err = run(ws, root, root / "proj-b/x.md")
     expect(p, rc == 2 and err.strip() == "RESOLVER-ERROR class=portfolio-scope",
            f"project path: {rc} {err!r}")
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# run_context: many paths, one run.
+# --------------------------------------------------------------------------- #
+
+@arm
+def run_context_equality(tmp: Path) -> list:
+    """R-CTX, through the module as the sweep loads it, with the leak-risk homes read from the
+    instance-path library. Control: the plain calls list some directory more than once, so
+    the count can tell a memo from none."""
+    p = []
+    ws, root = sandbox(tmp)
+    write(root, "_config/org-c.md", org("org-c", state="closed", owned=("work/org-c",)))
+    write(root, "_config/org-d.md", org("org-d", owned=("projects/home-d",)))
+    for rel, text in {
+            "proj-b/01-Governance/x.md": "x\n", "proj-b/keyed.md": rec(owner_org_id="org-a"),
+            "home-d/proj-c/PROJECT.md": project("proj-c", "port-b"), "home-d/proj-c/x.md": "x\n",
+            "home-d/loose.md": "x\n", "proj-u/PROJECT.md": project("proj-u", "port-a # moved"),
+            "proj-u/x.md": "x\n", "_pmo/terms.md": rec(title="T", owner_org_id="org-a"),
+            "_pmo/terms-n.md": rec(title="T", owner_org_id="neutral"),
+            "_pmo/terms-u.md": rec(title="T"),
+            "_pmo/people/p.md": rec(entity_type="Person", owner_org_id="org-ghost"),
+            "loose/si.md": rec(entity_type="Strategic Initiative"),
+            "loose/plain.md": "plain\n"}.items():
+        write(root, rel, text)
+    for rel in ("work/org-a/a.md", "work/org-b/b.md", "work/org-c/c.md", "inst/needles.txt",
+                "inst/roster.yaml.bak"):
+        write(ws, rel, "x\n")
+    resolver = load("_test_resolver_run_context", RESOLVER)
+    paths = sorted(q for q in ws.rglob("*") if q.is_file()) + [ws / "not/yet.md"]
+    keep = dict(os.environ)
+    real, listed, reads = os.listdir, [], []
+    real_walk = resolver._organizations
+
+    def listing(folder="."):
+        listed.append(str(folder))
+        return real(folder)
+
+    def walk(cp, r):
+        reads.append(1)
+        return real_walk(cp, r)
+
+    def answers(**kw) -> list:
+        listed.clear()
+        reads.clear()
+        got = []
+        for path in paths:
+            try:
+                got.append(tuple(resolver.resolve_path(path, root=root, workspace_root=ws, **kw)))
+            except (resolver.ResolverConfigError, resolver.ResolverPathError) as exc:
+                got.append((type(exc).__name__,) + exc.args)
+        return got
+
+    os.environ.clear()
+    os.environ.update(env_for(ws))
+    os.listdir, resolver._organizations = listing, walk
+    try:
+        plain = answers()
+        repeats = len(listed) - len(set(listed))
+        expect(p, repeats > 0 and len(reads) > 1,
+               f"control: plain calls repeat {repeats} listings and {len(reads)} record walks")
+        cp = resolver._composer()
+        orgs, heads, _count, _notices = real_walk(cp, root)
+        with resolver.run_context(root=root, workspace_root=ws) as ctx:
+            inside = answers(context=ctx)
+            again = sorted({d for d in listed if listed.count(d) > 1})
+            expect(p, not again, f"{len(again)} directories listed more than once in a block")
+            expect(p, len(reads) == 1, f"{len(reads)} Organization walks in a block, want 1")
+            expect(p, ctx.owned_paths == resolver._owned_paths(cp, root, ws, orgs, heads),
+                   "owned_paths is not _owned_paths' answer")
+            expect(p, len(ctx.owned_paths) == 4, f"{len(ctx.owned_paths)} owned folders, want 4")
+    finally:
+        os.listdir, resolver._organizations = real, real_walk
+        os.environ.clear()
+        os.environ.update(keep)
+    differs = [q.name for q, a, b in zip(paths, plain, inside) if a != b]
+    expect(p, not differs, f"answers differ inside a block: {differs}")
+    rungs = {a[4] for a in plain if len(a) > 4}
+    want = {"leak-risk", "owned-paths", "owned-paths+project-chain", "project-chain",
+            "project-chain+frontmatter", "destination-frontmatter", "none"}
+    expect(p, want <= rungs, f"the tree reaches no {sorted(want - rungs)}")
+    try:
+        resolver.resolve_path(paths[0], root=root, workspace_root=ws, context=ctx)
+        p.append("a closed block still answers")
+    except resolver.ResolverConfigError:
+        pass
     return p
 
 
