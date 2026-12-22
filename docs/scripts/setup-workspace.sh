@@ -3025,7 +3025,8 @@ install_hooks() {
   # org-scan.py, which loads resolve-path-organization.py; the resolver loads
   # compose-portfolio.py and _frontmatter.py. Each finds the next in its own directory, so all
   # of them land side by side. A MISSING core or resolver at two or more organizations is
-  # SEG-007 resolver-unavailable. The schema lands beside them
+  # SEG-007 resolver-unavailable. block-org-write-guard.sh asks the same core about each write
+  # and reports a missing part as BLOCK-ORG-WRITE-007. The schema lands beside them
   # too: the resolver's --self-test reads its ownership table, and every flow runs that
   # self-test after this function (assert_resolver_self_test). Sourced, called or read
   # helpers, not registered hooks. Reached by every flow (fresh / rebootstrap / refresh-hooks).
@@ -3044,7 +3045,7 @@ install_hooks() {
   local orgscansh_src="${SOURCE_REPO}/core/hooks/lib/org-scan.sh"
   local orgscansh_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/org-scan.sh"
   if [ ! -r "${orgscansh_src}" ]; then
-    warn "org-scan.sh not found at ${orgscansh_src}; block-scope-segregation cannot run its organization scans"
+    warn "org-scan.sh not found at ${orgscansh_src}; block-scope-segregation and block-org-write-guard cannot run their organization scans"
   elif [ "${DRY_RUN}" -eq 1 ]; then
     info "[dry-run] would co-deploy org-scan.sh → ${orgscansh_dst}"
   else
@@ -3056,7 +3057,7 @@ install_hooks() {
   local orgscanpy_src="${SOURCE_REPO}/core/deploy/tools/org-scan.py"
   local orgscanpy_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/org-scan.py"
   if [ ! -r "${orgscanpy_src}" ]; then
-    warn "org-scan.py not found at ${orgscanpy_src}; block-scope-segregation cannot run its organization scans"
+    warn "org-scan.py not found at ${orgscanpy_src}; block-scope-segregation and block-org-write-guard cannot run their organization scans"
   elif [ "${DRY_RUN}" -eq 1 ]; then
     info "[dry-run] would co-deploy org-scan.py → ${orgscanpy_dst}"
   else
@@ -3068,7 +3069,7 @@ install_hooks() {
   local orgresolver_src="${SOURCE_REPO}/core/deploy/tools/resolve-path-organization.py"
   local orgresolver_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/resolve-path-organization.py"
   if [ ! -r "${orgresolver_src}" ]; then
-    warn "resolve-path-organization.py not found at ${orgresolver_src}; block-scope-segregation will refuse a private filing as resolver-unavailable when two or more organizations exist"
+    warn "resolve-path-organization.py not found at ${orgresolver_src}; when two or more organizations exist, block-scope-segregation will refuse a private filing as resolver-unavailable and block-org-write-guard cannot place a write"
   elif [ "${DRY_RUN}" -eq 1 ]; then
     info "[dry-run] would co-deploy resolve-path-organization.py → ${orgresolver_dst}"
   else
@@ -3133,6 +3134,8 @@ install_hooks() {
   # matches the hook's in-script default; the in-script default is the operative posture,
   # since a template that is never installed carries no posture at all.
   install_mode_template_if_missing ".gh-path-leak-mode.template" ".gh-path-leak-mode"
+  # block-org-write-guard.sh reads its own mode file too, for the same reason.
+  install_mode_template_if_missing ".org-write-guard-mode.template" ".org-write-guard-mode"
   # block-autonomy-ceiling.sh likewise reads its own .autonomy-mode. Its template was
   # tracked but had no install call site, so a fresh install never received it and the
   # hook fell through to its in-script `enforce` default -- contradicting the WARN-MODE-

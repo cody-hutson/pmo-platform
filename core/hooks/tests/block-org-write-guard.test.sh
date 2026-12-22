@@ -1,0 +1,477 @@
+#!/bin/bash
+# tests/block-org-write-guard.test.sh — synthetic PreToolUse tests for block-org-write-guard.sh.
+#
+# Every arm sends one payload and checks the exit code and the one log row it should (or should
+# not) leave: rule, reason and cause. Each arm sets its own workspace root, governed root,
+# working directory, protection list and hook folder, so no arm passes because of a setting made
+# for all of them. After the last arm, everything the hook printed or logged is searched for the
+# fixtures' organization ids, entries, paths and commands: none may appear.
+#
+# HERMETIC: the sandbox mirrors the deployed layout. No arm reads a real workspace, list,
+# roster or operator config, and nothing is written outside the sandbox. Organization ids,
+# people and entries are invented. The sandbox is a mktemp folder and is left for the system to
+# clear: this suite deletes nothing.
+#
+# Summary line, the test-runner contract: "Total: N  PASS: N  FAIL: N".
+
+set -u
+
+SRC_HOOK_DIR="$(cd "$(dirname "$0")/.." && pwd -P)"
+REPO_ROOT="$(cd "${SRC_HOOK_DIR}/../.." && pwd -P)"
+JQ="/usr/bin/jq"; [ -x "$JQ" ] || JQ="$(command -v jq)"
+PY="/usr/bin/python3"
+HOOK_FILE="block-org-write-guard.sh"
+
+[ -x "${SRC_HOOK_DIR}/${HOOK_FILE}" ] || { echo "FAIL: hook not executable"; echo "Total: 1  PASS: 0  FAIL: 1"; exit 1; }
+
+SB="$(cd "$(mktemp -d)" && pwd -P)"
+
+PASS=0; FAIL=0
+ok()  { printf 'PASS: %s\n' "$1"; PASS=$((PASS+1)); }
+bad() { printf 'FAIL: %s\n  %s\n' "$1" "$2"; FAIL=$((FAIL+1)); }
+
+# ==========================================================================
+# THE HOOK FOLDERS. Each dependency is taken as the hook takes it: the deployed copy first,
+# then the source tree.
+# ==========================================================================
+first_of() { local f; for f in "$@"; do [ -f "$f" ] && { printf '%s' "$f"; return 0; }; done; return 1; }
+
+mk_hooks() {   # NAME [WITHOUT] — a deployed-layout hook folder, less the one lib file WITHOUT
+  local h="${SB}/$1/.claude/hooks" f
+  mkdir -p "${h}/lib"
+  cp "${SRC_HOOK_DIR}/${HOOK_FILE}" "$h/"
+  for f in dep-resolve.sh scope-guard.sh master-enable.sh org-scan.sh; do
+    [ "$f" = "${2:-}" ] || cp "${SRC_HOOK_DIR}/lib/$f" "${h}/lib/"
+  done
+  for f in org-scan.py resolve-path-organization.py compose-portfolio.py _frontmatter.py; do
+    [ "$f" = "${2:-}" ] || cp "$(first_of "${SRC_HOOK_DIR}/lib/$f" "${REPO_ROOT}/core/deploy/tools/$f")" "${h}/lib/$f"
+  done
+  cp "$(first_of "${SRC_HOOK_DIR}/lib-instance-path.sh" "${REPO_ROOT}/core/deploy/lib-instance-path.sh")" "${h}/lib-instance-path.sh"
+  printf '# suite allowlist\nverified false positive\n' > "${SB}/$1/.claude/scope-segregation-allowlist.txt"
+}
+mk_hooks full
+mk_hooks no-mode
+mk_hooks no-module org-scan.py
+mk_hooks no-lib org-scan.sh
+mk_hooks no-resolver resolve-path-organization.py
+mk_hooks new-code
+printf '\nEXIT_CODES[("moved", None)] = 21\n' >> "${SB}/new-code/.claude/hooks/lib/resolve-path-organization.py"
+mk_hooks two-lines org-scan.py
+printf 'print("allow\\t-\\t-\\t-\\t-\\nallow\\t-\\t-\\t-\\t-")\n' > "${SB}/two-lines/.claude/hooks/lib/org-scan.py"
+mk_hooks stub org-scan.py
+cat > "${SB}/stub/.claude/hooks/lib/org-scan.py" <<'PY'
+import pathlib
+with open(pathlib.Path(__file__).with_name("calls"), "a") as f:
+    f.write("call\n")
+print("allow\t-\tstub\t-\t-")
+PY
+CALLS="${SB}/stub/.claude/hooks/lib/calls"
+
+# ==========================================================================
+# THE WORLDS: a workspace with none, one, one closed, and four organizations.
+# ==========================================================================
+put() { mkdir -p "$(dirname "$1")"; printf '%s' "$2" > "$1"; }   # FILE TEXT
+
+org_text() {   # ID STATE
+  printf -- '---\nentity_type: Organization\norganization_id: %s\ndisplay_name: "Organization %s"\nlifecycle_state: %s\nowned_paths:\n  - "repos/%s-repo"\nprotection:\n  - value: "an entry"\n    confidence: fuzzy\n---\n\nAbout this organization.\n' "$1" "$1" "$2" "$1"
+}
+port_text() { printf -- '---\nentity_type: Portfolio\nportfolio_id: %s\nname: "A portfolio"\nlifecycle_state: active\n%s---\n\nText.\n' "$1" "${2:+owner_org_id: $2
+}"; }
+proj_text() { printf -- '---\nentity_type: Project\nproject_id: %s\ntitle: "A project"\nportfolio_id: %s\n---\n\nText.\n' "$1" "$2"; }
+person_text() { printf -- '---\nentity_type: Person\nperson_id: %s\nfull_name: "Example Person"\n%s---\n\nFirst line.\n' "$1" "${2:+owner_org_id: $2
+}"; }
+
+mk_world() {   # NAME ORGS("id:state ...")
+  local ops="${SB}/$1/projects" o
+  mkdir -p "${ops}/_pmo" "${SB}/$1/pmo-platform/core"
+  for o in $2; do put "${ops}/_config/${o%%:*}.md" "$(org_text "${o%%:*}" "${o##*:}")"; done
+  put "${ops}/_pmo/meetings/weekly.md" $'---\ntitle: Weekly\n---\n\nFirst line.\n'
+  put "${ops}/_pmo/people/pat.md"   "$(person_text pat org-a)"
+  put "${ops}/_pmo/people/quinn.md" "$(person_text quinn '"org-a"')"
+  put "${ops}/_pmo/people/cam.md"   "$(person_text cam org-c)"
+  put "${ops}/_pmo/people/dana.md"  "$(person_text dana org-d)"
+  put "${ops}/proj-a/PROJECT.md" "$(proj_text proj-a port-a)"
+  put "${ops}/proj-a/notes.md" $'First line.\nSecond line.\n'
+  put "${SB}/$1/pmo-platform/core/page.md" $'First line.\n'
+}
+mk_world w0 ""
+mk_world w1 "org-a:active"
+mk_world w1c "org-c:closed"
+mk_world w4 "org-a:active org-b:active org-c:closed org-d:archived"
+for w in w1 w4; do
+  put "${SB}/$w/projects/_config/port-a.md"  "$(port_text port-a org-a)"
+  put "${SB}/$w/projects/_config/port-a2.md" "$(port_text port-a2 org-a)"
+done
+OPS4="${SB}/w4/projects"
+put "${OPS4}/_config/port-b.md" "$(port_text port-b org-b)"
+put "${OPS4}/_config/port-u.md" "$(port_text port-u)"
+put "${OPS4}/_config/prog.md" $'---\nentity_type: Program\nprogram_id: prog\nportfolio_id: port-a\n---\n\nText.\n'
+put "${OPS4}/_config/page.md" $'First line.\n'
+put "${OPS4}/_config/CORRECTIONS.md" $'First line.\n'
+for p in b:port-b u:port-u; do
+  put "${OPS4}/proj-${p%%:*}/PROJECT.md" "$(proj_text "proj-${p%%:*}" "${p##*:}")"
+  put "${OPS4}/proj-${p%%:*}/notes.md" $'First line.\n'
+done
+put "${OPS4}/proj-x/PROJECT.md" "$(proj_text proj-x 'port-a # moved')"
+put "${OPS4}/proj-x/notes.md" $'First line.\n'
+put "${OPS4}/proj-a/held.md" $'First line.\nThe OrgB Only Entry was here before.\nLast line.\n'
+put "${OPS4}/proj-a/crlf.md" $'First line.\r\nSecond line.\r\nThe OrgB Second Entry stays.\r\n'
+put "${OPS4}/proj-a/nb.ipynb" '{"cells":[{"id":"c1","cell_type":"markdown","source":["Old cell\n","The OrgB Second Entry stays."]}]}'
+OUT="${SB}/outside"; put "${OUT}/file.md" $'First line.\n'
+
+LIST="${SB}/list.txt"
+cat > "$LIST" <<'TXT'
+# A tagged list. Comment and blank lines are not entries.
+
+# protection: organization=org-a confidence=high
+OrgA Only Entry
+Held By Both
+# protection: organization=org-b confidence=high
+OrgB Only Entry
+OrgB Second Entry
+Held By Both
+# protection: organization=org-b confidence=fuzzy
+orgb nickname
+# protection: organization=org-c confidence=high
+OrgC Only Entry
+TXT
+grep -v '^# protection:' "$LIST" > "${SB}/untagged.txt"
+
+# ==========================================================================
+# PAYLOADS AND THE ARM
+# ==========================================================================
+p_write() { "$JQ" -nc --arg f "$1" --arg c "$2" '{tool_name:"Write",tool_input:{file_path:$f,content:$c}}'; }
+p_edit()  { "$JQ" -nc --arg f "$1" --arg o "$2" --arg n "$3" '{tool_name:"Edit",tool_input:{file_path:$f,old_string:$o,new_string:$n}}'; }
+p_multi() { "$JQ" -nc --arg f "$1" --arg o "$2" --arg n "$3" '{tool_name:"MultiEdit",tool_input:{file_path:$f,edits:[{old_string:$o,new_string:$n}]}}'; }
+p_cell()  { "$JQ" -nc --arg f "$1" --arg s "$2" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$f,cell_id:"c1",new_source:$s}}'; }
+p_bash()  { "$JQ" -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
+p_panel() { "$JQ" -nc --arg c "$1" --arg d "${2:-}" '{tool_name:"mcp__terminal__run_in_terminal",tool_input:({command:$c} + (if $d == "" then {} else {cwd:$d} end))}'; }
+
+# The settings an arm runs under. arm() puts the defaults back afterwards.
+defaults() { WORLD=w4; HOOKS=full; CASE_LIST="$LIST"; CASE_CWD=""; CASE_ENV=""; }
+defaults
+ALL_OUTPUT="${SB}/all-output"; : > "$ALL_OUTPUT"
+rows() { "$JQ" -r '"\(.rule | sub("BLOCK-ORG-WRITE-"; "")) \(.reason) \(.cause)"' "$1"; }
+
+# arm NAME MODE EXPECT PAYLOAD — EXPECT is "0" (allowed: no row, nothing printed) or
+# "<exit> <rule> <reason> <cause>" (one row: in the warn log for exit 0, the block log for 2).
+# MODE "-" leaves the hook folder's mode file as it is.
+arm() {
+  local name="$1" mode="$2" want="$3" payload="$4" rc=0 got n
+  local h="${SB}/${HOOKS}/.claude/hooks" ws="${SB}/${WORLD}"
+  local warned="${h}/org-write-guard-warn-log.jsonl" blocked="${h}/block-log.jsonl"
+  payload="$(printf '%s' "$payload" | "$JQ" -c --arg d "${CASE_CWD:-$ws}" '. + {cwd:$d}')"
+  : > "$warned"; : > "$blocked"
+  [ "$mode" = - ] || printf '%s' "$mode" > "${h}/.org-write-guard-mode"
+  # shellcheck disable=SC2086
+  printf '%s' "$payload" | env -u CLAUDE_HOOK_BYPASS HOME="${SB}/home" CLAUDE_WORKSPACE_ROOT="$ws" \
+    PMO_SCOPE_GUARD_ROOT="$ws" PMO_PLATFORM_CONFIG_ROOT="${SB}/home/config" \
+    PMO_LOCALIZED_NEEDLES="$CASE_LIST" $CASE_ENV /bin/bash "${h}/${HOOK_FILE}" > "${SB}/out" 2> "${SB}/err" || rc=$?
+  cat "${SB}/out" "${SB}/err" "$warned" "$blocked" >> "$ALL_OUTPUT"
+  got="$rc"
+  if [ -s "$warned" ]; then got="${got} $(rows "$warned")"; [ "$rc" = 0 ] || got="${got} (warn row beside a refusal)"; fi
+  if [ -s "$blocked" ]; then got="${got} $(rows "$blocked")"; [ "$rc" = 2 ] || got="${got} (block row without a refusal)"; fi
+  n="$(wc -c < "${SB}/err" | tr -d ' ')"
+  if [ "$want" = 0 ] && [ "$n" != 0 ]; then got="${got} (printed ${n} bytes)"; fi
+  if [ "$want" != 0 ] && [ "$n" = 0 ]; then got="${got} (printed nothing)"; fi
+  if [ "$got" = "$want" ]; then ok "$name"; else bad "$name" "want [${want}] got [${got}] $(cut -c 1-300 "${SB}/err")"; fi
+  defaults
+}
+# counted NAME WANT WORLD CWD PAYLOAD — with a scan core that only counts its starts, the hook
+# allows the call and starts the core WANT times.
+counted() {
+  local n; : > "$CALLS"
+  HOOKS=stub; WORLD="$3"; CASE_CWD="$4"
+  arm "$1 with a counting scan core" enforce 0 "$5"
+  n="$(wc -l < "$CALLS" | tr -d ' ')"
+  if [ "$n" = "$2" ]; then ok "$1 starts the scan core $2 time(s)"; else bad "$1 starts the scan core $2 time(s)" "started ${n} time(s)"; fi
+}
+uncounted() { counted "$1" 0 "$2" "$3" "$4"; }
+
+B_HIGH='The OrgB Only Entry is new here.'
+HIGH="2 003 cross-high -"
+
+echo "===== AC-1: registration ====="
+SETTINGS="${REPO_ROOT}/core/settings.json.template"
+REG="$("$JQ" -r --arg h "${HOOK_FILE}" '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains($h))) | .matcher] | sort | join(" ")' "$SETTINGS" 2>/dev/null)"
+if [ "$REG" = "Bash Edit MultiEdit NotebookEdit Write mcp__terminal__run_in_terminal" ]; then ok "[1-matchers] the settings template registers the guard on its six matchers"
+else bad "[1-matchers] the settings template registers the guard on its six matchers" "got [${REG}]"; fi
+ONLY="$("$JQ" -r --arg h "${HOOK_FILE}" '[.hooks.PreToolUse[] | select(.matcher == "MultiEdit" or .matcher == "NotebookEdit" or .matcher == "mcp__terminal__run_in_terminal") | .hooks[].command | contains($h)] | "\(length) \(all)"' "$SETTINGS" 2>/dev/null)"
+if [ "$ONLY" = "3 true" ]; then ok "[1-only] the three matchers only this guard needs carry only this guard"
+else bad "[1-only] the three matchers only this guard needs carry only this guard" "got [${ONLY}]"; fi
+if grep -q '^readonly MASTER_ENABLE_CLASS="security"$' "${SRC_HOOK_DIR}/${HOOK_FILE}" &&
+   grep -q 'c60_secset=.*block-org-write-guard' "${REPO_ROOT}/core/deploy/deploy.sh"; then
+  ok "[1-class] the guard is in the security class, in its own source and in deploy check 60's set"
+else bad "[1-class] the guard is in the security class, in its own source and in deploy check 60's set" "one of the two does not name it"; fi
+
+echo "===== AC-2: what a write introduces ====="
+arm "[2-block] another organization's high entry, Edit, warn" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
+arm "[2-block-write] the same by Write" warn "$HIGH" "$(p_write "${OPS4}/proj-a/new.md" "$B_HIGH")"
+arm "[2-block-multiedit] the same by MultiEdit" warn "$HIGH" "$(p_multi "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
+arm "[2-notebook] the same by NotebookEdit" warn "$HIGH" "$(p_cell "${OPS4}/proj-a/nb.ipynb" "$B_HIGH")"
+arm "[2-notebook-held] a cell line that was already there" warn 0 "$(p_cell "${OPS4}/proj-a/nb.ipynb" $'New cell\nThe OrgB Second Entry stays.')"
+arm "[2-crlf] an Edit whose text spans a CRLF line end" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/crlf.md" $'line.\nSecond line.' "$B_HIGH")"
+arm "[2-crlf-held] an Edit of such a file that keeps the line that was there" warn 0 "$(p_edit "${OPS4}/proj-a/crlf.md" $'Second line.\nThe OrgB Second Entry stays.' $'New line.\nThe OrgB Second Entry stays.')"
+HOOKS=no-mode; arm "[2-mode-absent] no mode file reads as warn" - "0 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
+arm "[2-warn-fuzzy] a fuzzy entry at warn" warn "0 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the OrgB Nickname")"
+arm "[2-enforce-fuzzy] a fuzzy entry at enforce" enforce "2 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
+arm "[2-high-wins] a fuzzy line before a high one" warn "$HIGH" "$(p_write "${OPS4}/proj-a/new.md" "the orgb nickname"$'\n'"$B_HIGH")"
+arm "[2-warn-neutral] an entry at a neutral page" warn "0 005 neutral -" "$(p_edit "${OPS4}/_config/page.md" "First line." "$B_HIGH")"
+arm "[2-corrections] an entry in the program-wide corrections file" warn "0 005 neutral program-corrections" "$(p_edit "${OPS4}/_config/CORRECTIONS.md" "First line." "$B_HIGH")"
+arm "[2-warn-unplaceable] an entry in a project whose portfolio key is polluted" warn "0 005 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "$B_HIGH")"
+arm "[2-enforce-unplaceable] the same at enforce" enforce "2 005 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "$B_HIGH")"
+arm "[2-unassigned] an entry in a record nobody owns" warn "0 005 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "$B_HIGH")"
+arm "[2-unassigned-create] an entry in a new file of a project nobody owns" warn "0 005 unassigned create" "$(p_write "${OPS4}/proj-u/new.md" "$B_HIGH")"
+arm "[2-outside-root] an entry in a file outside the workspace" warn "0 005 unplaceable outside-root" "$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
+arm "[2-outside-kelvin] an outside entry spelled with a letter that folds into ASCII" warn "0 005 unplaceable outside-root" "$(p_edit "${OUT}/file.md" "First line." $'the orgb nic\xe2\x84\xaaname')"
+arm "[2-workspace] an entry in a platform file" warn "0 005 neutral -" "$(p_edit "${SB}/w4/pmo-platform/core/page.md" "First line." "$B_HIGH")"
+arm "[2-pre-existing] an unrelated Edit of a file that already holds an entry" warn 0 "$(p_edit "${OPS4}/proj-a/held.md" "Last line." "Another line.")"
+arm "[2-pre-existing-write] a Write that keeps the line that was there" warn 0 "$(p_write "${OPS4}/proj-a/held.md" $'New first line.\nThe OrgB Only Entry was here before.\n')"
+arm "[2-second-copy] a second copy of that line is introduced" warn "$HIGH" "$(p_write "${OPS4}/proj-a/held.md" $'The OrgB Only Entry was here before.\nThe OrgB Only Entry was here before.\n')"
+arm "[2-own] the destination organization's own entry" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "The OrgA Only Entry.")"
+arm "[2-shared] an entry two organizations hold" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "The Held By Both.")"
+arm "[2-allowlisted] a line the allowlist exempts" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH verified false positive")"
+arm "[2-clean] an ordinary Edit" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "A new second line.")"
+arm "[2-long] the entry on line 1 of a 300 KiB file" warn "$HIGH" \
+  "$({ printf '{"tool_name":"Write","tool_input":{"file_path":"%s","content":"%s' "${OPS4}/proj-a/new.md" "$B_HIGH"; "$PY" -c 'print("\\npadding padding padding" * 13000, end="")'; printf '"}}'; })"
+CASE_LIST="${SB}/untagged.txt"
+arm "[2-list-untagged] a list with no organization tags" warn "0 007 unplaceable list-untagged" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
+INERT="$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
+WORLD=w0; arm "[2-inert] no organization: allowed" enforce 0 "$INERT"
+uncounted "[2-inert]" w0 "" "$INERT"
+
+echo "===== AC-3a: records nobody owns ====="
+arm "[3a] an existing page with no owner, warn" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
+arm "[3a-enforce] the same, enforce" enforce "2 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
+SHARED="2 008 unassigned shared-create"
+arm "[3a-create] a new Person with no owner" warn "$SHARED" "$(p_write "${OPS4}/_pmo/people/new.md" "$(person_text new)")"
+arm "[3a-create-page] a new shared page" warn "$SHARED" "$(p_write "${OPS4}/_pmo/meetings/new.md" "Agenda")"
+arm "[3a-create-system] a new System with no owner" warn "$SHARED" "$(p_write "${OPS4}/_pmo/systems/new.md" $'---\nentity_type: System\nsystem_id: new\n---\n')"
+arm "[3a-create-portfolio] a new Portfolio with no owner" warn "$SHARED" "$(p_write "${OPS4}/_config/port-new.md" "$(port_text port-new)")"
+arm "[3a-create-entry] a new shared page that also carries an entry" warn "$SHARED" "$(p_write "${OPS4}/_pmo/meetings/new.md" "$B_HIGH")"
+arm "[3a-create-project-chain] a new file in a project nobody owns, warn" warn "0 006 unassigned project-create" "$(p_write "${OPS4}/proj-u/new.md" "Text")"
+arm "[3a-create-project-chain] the same, enforce" enforce "2 006 unassigned project-create" "$(p_write "${OPS4}/proj-u/new.md" "Text")"
+arm "[3a-create-inherited] a new Cross-Project Dependency page" warn "0 007 unplaceable inherited-reference" "$(p_write "${OPS4}/_pmo/dependencies/new.md" $'---\nentity_type: Cross-Project Dependency\nfrom_entity_ref: x\n---\n')"
+arm "[3a-create-workstream] a new Workstream page outside its project" warn "0 007 unplaceable anchor-not-located" "$(p_write "${OPS4}/_pmo/workstreams/new.md" $'---\nentity_type: Workstream\nproject_id: proj-a\n---\n')"
+arm "[3a-create-anchor] a new Decision outside a project" warn "0 007 unplaceable anchor-not-located" "$(p_write "${OPS4}/_pmo/decisions/new.md" $'---\nentity_type: Decision\n---\n')"
+arm "[3a-create-placed] a new file in a project that has an owner" enforce 0 "$(p_write "${OPS4}/proj-a/new.md" "Text")"
+WORLD=w1
+arm "[3a-create-one-org] a new Person with no owner, one organization" enforce 0 "$(p_write "${SB}/w1/projects/_pmo/people/new.md" "$(person_text new)")"
+
+echo "===== AC-3b: closed and archived organizations ====="
+arm "[3b-closed] a record of a closed organization" warn "2 002 closed-org closed" "$(p_edit "${OPS4}/_pmo/people/cam.md" "First line." "Another line.")"
+arm "[3b-archived] a record of an archived organization" warn "2 002 closed-org archived" "$(p_edit "${OPS4}/_pmo/people/dana.md" "First line." "Another line.")"
+arm "[3b-owned-path] a file in a closed organization's own repository" warn "2 002 closed-org closed" "$(p_write "${SB}/w4/repos/org-c-repo/x.md" "Text")"
+arm "[3b-active] a record of an active organization" enforce 0 "$(p_edit "${OPS4}/_pmo/people/pat.md" "First line." "Another line.")"
+WORLD=w1c
+arm "[3b-one-org] the only organization is closed" enforce 0 "$(p_edit "${SB}/w1c/projects/_pmo/people/cam.md" "First line." "Another line.")"
+
+echo "===== AC-3c: the owner key ====="
+P1="${SB}/w1/projects/_pmo/people/pat.md"
+arm "[3c-add] a new Person that names its owner" warn "2 001 key-edit add" "$(p_write "${OPS4}/_pmo/people/new.md" "$(person_text new org-b)")"
+arm "[3c-change] another owner" warn "2 001 key-edit change" "$(p_edit "${OPS4}/_pmo/people/pat.md" "owner_org_id: org-a" "owner_org_id: org-b")"
+arm "[3c-clear] the key removed by MultiEdit" warn "2 001 key-edit clear" "$(p_multi "${OPS4}/_pmo/people/pat.md" $'owner_org_id: org-a\n' "")"
+arm "[3c-value] an Edit that names only the value" warn "2 001 key-edit change" "$(p_edit "${OPS4}/_pmo/people/pat.md" "org-a" "org-b")"
+arm "[3c-unapplied] an Edit that names the key and does not match the file" warn "2 001 key-edit change" "$(p_edit "${OPS4}/_pmo/people/pat.md" "owner_org_id: org-z" "owner_org_id: org-b")"
+arm "[3c-program] a Program moved to a portfolio of another organization" warn "2 001 key-edit change" "$(p_edit "${OPS4}/_config/prog.md" "portfolio_id: port-a" "portfolio_id: port-b")"
+WORLD=w1; arm "[3c-one-org] a key added at one organization" warn "2 001 key-edit add" "$(p_write "${SB}/w1/projects/_pmo/people/new.md" "$(person_text new org-a)")"
+WORLD=w1; arm "[3c-one-org-write-clear] a Write that drops the key at one organization" warn "2 001 key-edit clear" "$(p_write "$P1" "$(person_text pat)")"
+WORLD=w1; arm "[3c-one-org-value] an Edit of the value alone at one organization" warn "2 001 key-edit change" "$(p_edit "$P1" "org-a" "org-b")"
+arm "[3c-noop] an unrelated Edit of a keyed record" enforce 0 "$(p_edit "${OPS4}/_pmo/people/pat.md" "First line." "Another line.")"
+arm "[3c-quoted] the same value without its quotes" enforce 0 "$(p_edit "${OPS4}/_pmo/people/quinn.md" 'owner_org_id: "org-a"' "owner_org_id: org-a")"
+arm "[3c-empty] an empty key on a record nobody owns is not a key" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "title: Weekly" $'title: Weekly\nowner_org_id:')"
+arm "[3c-platform] a platform file that names a key" enforce 0 "$(p_write "${SB}/w4/pmo-platform/core/fixture.md" "$(person_text new org-a)")"
+WORLD=w0; arm "[3c-zero-org] a key where no organization exists" enforce 0 "$(p_write "${SB}/w0/projects/_pmo/people/new.md" "$(person_text new org-a)")"
+
+echo "===== Organization records ====="
+RECORD="${OPS4}/_config/org-a.md"
+arm "[9-owned-paths] an owned path added" warn "2 009 org-record change" "$(p_edit "$RECORD" "owned_paths:" $'owned_paths:\n  - "projects/proj-b"')"
+arm "[9-list-item] an Edit that names only the list item" warn "2 009 org-record change" "$(p_edit "$RECORD" '  - "repos/org-a-repo"' '  - "projects/proj-b"')"
+arm "[9-hand-close] the state changed by hand" warn "2 009 org-record change" "$(p_edit "$RECORD" "lifecycle_state: active" "lifecycle_state: closed")"
+arm "[9-protection] a protection entry changed by hand" warn "2 009 org-record change" "$(p_edit "$RECORD" "confidence: fuzzy" "confidence: high")"
+arm "[9-retype] the record made something else" warn "2 009 org-record change" "$(p_edit "$RECORD" "entity_type: Organization" "entity_type: Portfolio")"
+arm "[9-create] a new record" warn "2 009 org-record create" "$(p_write "${OPS4}/_config/org-e.md" "$(org_text org-e active)")"
+arm "[9-create-folder] a new record in its own folder" warn "2 009 org-record create" "$(p_write "${OPS4}/_config/org-e/record.md" "$(org_text org-e active)")"
+arm "[9-near-miss] a new record with the other spelling" warn "2 009 org-record create" "$(p_write "${OPS4}/_config/org-e.md" $'---\nentity_type: organisation\norganization_id: org-e\n---\n')"
+WORLD=w0; arm "[9-create-zero] the first record" warn "2 009 org-record create" "$(p_write "${SB}/w0/projects/_config/org-a.md" "$(org_text org-a active)")"
+WORLD=w1; arm "[9-one-org] the only record" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/org-a.md" "lifecycle_state: active" "lifecycle_state: closed")"
+WORLD=w1; arm "[9-one-org-retype] a Portfolio made an Organization by its type alone" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/port-a.md" "Portfolio" "Organization")"
+arm "[9-body] the text below the frontmatter" enforce 0 "$(p_edit "$RECORD" "About this organization." "About it.")"
+arm "[9-portfolio-record] a Portfolio record's own field" enforce 0 "$(p_edit "${OPS4}/_config/port-a.md" "A portfolio" "The portfolio")"
+arm "[9-elsewhere] the same frontmatter in a page that is not a record's place" enforce 0 "$(p_write "${OPS4}/proj-a/example.md" $'---\nentity_type: Organization\n---\n')"
+
+echo "===== Project moves ====="
+PRJ="${OPS4}/proj-a/PROJECT.md"; MOVE="2 010 project-move -"
+arm "[10-rehome] to a portfolio of another organization" warn "$MOVE" "$(p_edit "$PRJ" "portfolio_id: port-a" "portfolio_id: port-b")"
+arm "[10-write] by Write" warn "$MOVE" "$(p_write "$PRJ" "$(proj_text proj-a port-b)")"
+arm "[10-multiedit] by MultiEdit" warn "$MOVE" "$(p_multi "$PRJ" "port-a" "port-b")"
+arm "[10-clear] cleared, with several active portfolios" warn "$MOVE" "$(p_edit "$PRJ" $'portfolio_id: port-a\n' "")"
+arm "[10-unresolved] to a portfolio that does not exist" warn "$MOVE" "$(p_edit "$PRJ" "portfolio_id: port-a" "portfolio_id: port-aa")"
+arm "[10-unapplied] an Edit that names the field and does not match the file" warn "$MOVE" "$(p_edit "$PRJ" "portfolio_id: port-z" "portfolio_id: port-b")"
+# Where the disk ignores case, project.md is the project's own record; elsewhere it is a new file.
+if [ "${OPS4}/proj-a/project.md" -ef "$PRJ" ]; then WANT="$MOVE"; else WANT=0; fi
+arm "[10-case] by Write to the record's name in another case" warn "$WANT" "$(p_write "${OPS4}/proj-a/project.md" "$(proj_text proj-a port-b)")"
+arm "[10-same-org] to another portfolio of the same organization" enforce 0 "$(p_edit "$PRJ" "portfolio_id: port-a" "portfolio_id: port-a2")"
+arm "[10-other-field] another field" enforce 0 "$(p_edit "$PRJ" "A project" "The project")"
+arm "[10-create] a new project" enforce 0 "$(p_write "${OPS4}/proj-new/PROJECT.md" "$(proj_text proj-new port-b)")"
+WORLD=w1; arm "[10-one-org] one organization" enforce 0 "$(p_edit "${SB}/w1/projects/proj-a/PROJECT.md" "portfolio_id: port-a" "portfolio_id: port-zz")"
+
+echo "===== Operator acts ====="
+MH="python3 core/deploy/tools/migration-harness.py"
+KEY="--set-key org-a _pmo/x.md"
+ACT="2 011 operator-act apply"; UNK="2 011 operator-act root-unresolvable"
+SCR="${SB}/scratch-root"; mkdir -p "$SCR"; ln -s "$OPS4" "${SB}/link-to-live"
+arm "[11-apply] the harness applied to the live folder" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY --apply --plan abc")"
+arm "[11-direct] run as a program" warn "$ACT" "$(p_bash "./core/deploy/tools/migration-harness.py --root $OPS4 $KEY --apply --plan abc")"
+arm "[11-abs] run by absolute path" warn "$ACT" "$(p_bash "/x/core/deploy/tools/migration-harness.py --root=$OPS4 $KEY --apply")"
+arm "[11-abbrev] --ap" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY --ap --plan abc")"
+arm "[11-abbrev] --a at the end" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY --a")"
+arm "[11-abbrev] --roo" warn "$ACT" "$(p_bash "$MH --roo $OPS4 $KEY --apply")"
+arm "[11-split] the option split by quotes" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY --ap''ply")"
+arm "[11-split] the option split by a backslash" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY -\\-app\\ly")"
+arm "[11-split] the tool's name split by quotes" warn "$ACT" "$(p_bash "python3 core/deploy/tools/migration-har''ness.py --root $OPS4 $KEY --apply")"
+arm "[11-split] the root option split by quotes" warn "$ACT" "$(p_bash "$MH --ro''ot $OPS4 $KEY --apply")"
+arm "[11-expand] an option the shell completes" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY --app\${X}")"
+arm "[11-nested] inside bash -c" warn "$ACT" "$(p_bash "bash -c '$MH --root $OPS4 $KEY --apply --plan abc'")"
+arm "[11-nested-quoted] a quoted root inside bash -c" warn "$ACT" "$(p_bash "bash -c \"$MH --root \\\"$OPS4\\\" $KEY --apply\"")"
+arm "[11-list] an argument list in another language" warn "$ACT" "$(p_bash "python3 -c 'run([\"migration-harness.py\", \"--root\", \"$OPS4\", \"--apply\"])'")"
+arm "[11-rollback] an applied rollback" warn "$ACT" "$(p_bash "$MH --root $OPS4 --rollback run-1 --apply")"
+arm "[11-verify-apply] --verify beside --apply" warn "$ACT" "$(p_bash "$MH --root $OPS4 --verify run-1 --apply")"
+arm "[11-addorg] the add-organization tool" warn "$ACT" "$(p_bash "python3 core/deploy/tools/add-organization.py --root $OPS4 --spec s.json --apply")"
+arm "[11-addorg] its protection migration" warn "$ACT" "$(p_bash "python3 core/deploy/tools/add-organization.py --root $OPS4 --migrate-protection --apply")"
+arm "[11-case] the tool's name in capitals" warn "$ACT" "$(p_bash "python3 core/deploy/tools/MIGRATION-HARNESS.PY --root $OPS4 $KEY --apply")"
+arm "[11-root-var] a root in a variable" warn "$UNK" "$(p_bash "$MH --root \"\$OPS\" $KEY --apply")"
+arm "[11-root-tick] a root from a command" warn "$UNK" "$(p_bash "$MH --root \`cat where\` $KEY --apply")"
+arm "[11-root-glob] a root with a glob" warn "$UNK" "$(p_bash "$MH --root ${SB}/w?/projects $KEY --apply")"
+arm "[11-sandbox-var] a scratch root in a variable is refused too" warn "$UNK" "$(p_bash "T=\$(mktemp -d); $MH --root \"\$T\" $KEY --apply")"
+arm "[11-root-rel] a relative root" warn "$ACT" "$(p_bash "$MH --root projects $KEY --apply")"
+arm "[11-root-cd] a relative root after cd" warn "$UNK" "$(p_bash "cd /tmp && $MH --root elsewhere $KEY --apply")"
+arm "[11-root-anc] the workspace as root" warn "$ACT" "$(p_bash "$MH --root ${SB}/w4 $KEY --apply")"
+arm "[11-root-desc] a project as root" warn "$ACT" "$(p_bash "$MH --root ${OPS4}/proj-b $KEY --apply")"
+arm "[11-root-dots] the live folder by way of another" warn "$ACT" "$(p_bash "$MH --root ${SCR}/../w4/projects $KEY --apply")"
+arm "[11-root-link] a link to the live folder" warn "$ACT" "$(p_bash "$MH --root ${SB}/link-to-live $KEY --apply")"
+arm "[11-root-second] the second of two roots" warn "$ACT" "$(p_bash "$MH --root $SCR --apply; $MH --root $OPS4 --apply")"
+SPACED="${SB}/spaced ws"; mkdir -p "${SPACED}/projects"
+i=0
+for q in "--root \"${SPACED}/projects\"" "'--root=${SPACED}/projects'" "--root ${SB}/spaced\\ ws/projects" "--root ${SB}/\"spaced ws\"/projects"; do
+  i=$((i+1)); WORLD="spaced ws"
+  arm "[11-root-space] a live folder with a space, quoting $i of 4" warn "$ACT" "$(p_bash "$MH $q $KEY --apply")"
+done
+CASE_CWD="$OUT"; arm "[11-out-session] a session rooted elsewhere" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY --apply")"
+WORLD=w0; arm "[11-zero-org] no organization yet" warn "$ACT" "$(p_bash "python3 core/deploy/tools/add-organization.py --root ${SB}/w0/projects --spec s.json --apply")"
+HOOKS=no-module; arm "[11-module-missing] the scan core missing" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY --apply")"
+HOOKS=no-lib; arm "[11-lib-missing] its shell half missing" warn "$ACT" "$(p_bash "$MH --root $OPS4 $KEY --apply")"
+arm "[11-terminal-panel] the Terminal panel" warn "$ACT" "$(p_panel "$MH --root $OPS4 $KEY --apply --plan abc")"
+CASE_CWD="$OUT"; arm "[11-terminal-cwd] a relative root in the panel's own folder" warn "$ACT" "$(p_panel "$MH --root projects $KEY --apply" "${SB}/w4")"
+arm "[11-terminal-tab] a relative root in a tab already open" warn "$UNK" "$(p_panel "$MH --root ../scratch-root $KEY --apply" | "$JQ" -c '.tool_input.tab_id = "3"')"
+arm "[11-long] the act before 300 KiB of text" warn "$ACT" \
+  "$({ printf '{"tool_name":"Bash","tool_input":{"command":"%s' "$MH --root $OPS4 $KEY --apply"; "$PY" -c 'print("\\n# padding \\\"padding\\\" padding" * 11000, end="")'; printf '"}}'; })"
+arm "[11-preview] a preview" enforce 0 "$(p_bash "$MH --root $OPS4 $KEY")"
+arm "[11-dry-run] a dry run" enforce 0 "$(p_bash "$MH --root $OPS4 $KEY --dry-run")"
+arm "[11-verify] a verification" enforce 0 "$(p_bash "$MH --root $OPS4 --verify run-1")"
+arm "[11-self-test] the tool's self-test" enforce 0 "$(p_bash "$MH --self-test")"
+arm "[11-sandbox] a literal scratch root" enforce 0 "$(p_bash "$MH --root $SCR $KEY --apply --plan abc")"
+arm "[11-sandbox-rel] a relative scratch root" enforce 0 "$(p_bash "$MH --root ../scratch-root $KEY --apply")"
+arm "[11-sandbox-prose] a scratch root at the end of a code span" enforce 0 "$(p_bash "echo 'Run \`$MH --apply --root $SCR\`.'")"
+arm "[11-tests] the tool's test file" enforce 0 "$(p_bash "python3 core/deploy/tests/test_migration_harness.py --root $OPS4 --apply")"
+arm "[11-read] a search for the option" enforce 0 "$(p_bash "grep -n -- --apply core/deploy/tools/migration-harness.py")"
+arm "[11-placeholder] a page about the command" enforce 0 "$(p_bash "cat > page.md <<'X'
+Run \`migration-harness.py --root <projects folder> --apply\`.
+X")"
+arm "[11-other-option] a longer option that begins the same way" enforce 0 "$(p_bash "$MH --root $OPS4 --apply-later")"
+arm "[11-other-tool] another tool applied to the live folder" enforce 0 "$(p_bash "python3 other.py --root $OPS4 --apply")"
+arm "[11-off] mode off" off 0 "$(p_bash "$MH --root $OPS4 $KEY --apply")"
+CASE_ENV="CLAUDE_HOOK_BYPASS=1"; arm "[11-bypass] the operator's bypass" enforce 0 "$(p_bash "$MH --root $OPS4 $KEY --apply")"
+uncounted "[11-fork] an ordinary command" w4 "" "$(p_bash "ls -la \"$OPS4\"")"
+
+echo "===== Sessions rooted elsewhere ====="
+CASE_CWD="$OUT"; arm "[6-out-session-write] an entry" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
+CASE_CWD="$OUT"; arm "[6-out-session-key] an owner key" warn "2 001 key-edit change" "$(p_edit "${OPS4}/_pmo/people/pat.md" "owner_org_id: org-a" "owner_org_id: org-b")"
+ln -s "${SB}/w4" "${SB}/link-ws"; ln -s "${OPS4}/proj-a/notes.md" "${OUT}/link.md"
+CASE_CWD="$OUT"; arm "[6-symlink] through a linked folder" warn "$HIGH" "$(p_edit "${SB}/link-ws/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
+CASE_CWD="$OUT"; arm "[6-file-link] through a linked file" warn "$HIGH" "$(p_edit "${OUT}/link.md" "Second line." "$B_HIGH")"
+CASE_CWD="$OUT"; arm "[6-dotdot] through a parent segment" warn "$HIGH" "$(p_edit "${OUT}/../w4/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
+# On a disk that ignores case the other spelling is the same file; on one that does not, it is
+# another folder, outside the workspace.
+if [ "${SB}/W4" -ef "${SB}/w4" ]; then WANT="$HIGH"; else WANT=0; fi
+CASE_CWD="$OUT"; arm "[6-case-variant] in another case" warn "$WANT" "$(p_edit "${SB}/W4/PROJECTS/proj-a/notes.md" "Second line." "$B_HIGH")"
+ELSEWHERE="$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
+CASE_CWD="$OUT"; arm "[6-out-out] session and destination both elsewhere" enforce 0 "$ELSEWHERE"
+uncounted "[6-out-out]" w4 "$OUT" "$ELSEWHERE"
+mkdir -p "${SB}/w4Sandbox/projects/proj-a"
+CASE_CWD="$OUT"; arm "[6-sibling] a folder whose name only begins the same way" enforce 0 "$(p_write "${SB}/w4Sandbox/projects/proj-a/new.md" "$B_HIGH")"
+
+echo "===== A scan that could not run ====="
+CORE="unplaceable scan-core-unavailable"
+N="$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "A new line.")"; K="$(p_edit "${OPS4}/_pmo/people/pat.md" "owner_org_id: org-a" "owner_org_id: org-b")"
+HOOKS=no-module;   arm "[7-module-missing] warn" warn "0 007 $CORE" "$N"
+HOOKS=no-module;   arm "[7-module-missing] enforce" enforce "2 007 $CORE" "$N"
+HOOKS=no-module;   arm "[7-module-missing-ws] a platform file" warn "0 007 $CORE" "$(p_edit "${SB}/w4/pmo-platform/core/page.md" "First line." "Another line.")"
+HOOKS=no-module;   arm "[7-module-missing-key] a key edit, warn" warn "0 007 $CORE" "$K"
+HOOKS=no-module;   arm "[7-module-missing-key] a key edit, enforce" enforce "2 007 $CORE" "$K"
+HOOKS=no-module; WORLD=w1; arm "[7-module-missing-key] a key edit at one organization" enforce "2 007 $CORE" "$(p_edit "$P1" "owner_org_id: org-a" "owner_org_id: org-b")"
+HOOKS=no-lib;      arm "[7-lib-missing] the shell half missing" enforce "2 007 $CORE" "$N"
+HOOKS=no-lib; WORLD=w0; arm "[7-lib-missing-zero] the same where no organization data exists" enforce 0 "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
+HOOKS=no-resolver; arm "[7-resolver-missing] warn" warn "0 007 unplaceable resolver-unavailable" "$N"
+HOOKS=no-resolver; arm "[7-resolver-missing] enforce" enforce "2 007 unplaceable resolver-unavailable" "$N"
+HOOKS=new-code;    arm "[7-verdict-table] a resolver with an answer the scan core does not know" enforce "2 007 $CORE" "$N"
+HOOKS=two-lines;   arm "[7-two-lines] an answer that is not one line" enforce "2 007 $CORE" "$N"
+arm "[7-polluted] a project whose portfolio key cannot be read, no entry" warn "0 007 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "Another line.")"
+mk_world wd "org-a:active"; put "${SB}/wd/projects/_config/org-bad.md" $'---\nentity_type: "Organization" # note\n---\n'
+WORLD=wd; arm "[7-error] Organization records that cannot be read" warn "0 007 unplaceable error" "$(p_edit "${SB}/wd/projects/proj-a/notes.md" "Second line." "A new line.")"
+mk_world wm "org-a:active"; put "${SB}/wm/projects/_config/page.md" $'An example line: entity_type: Organization\n'
+WORLD=wm; arm "[7-count] the two counts of organizations disagree" warn "0 007 unplaceable count-disagreement" "$(p_edit "${SB}/wm/projects/proj-a/notes.md" "Second line." "A new line.")"
+CASE_LIST="${SB}/absent.txt"; arm "[int1-absent] no list" warn "0 007 unplaceable list-absent" "$N"
+CASE_LIST="${SB}/untagged.txt"; arm "[int1-untagged] an untagged list" warn "0 007 unplaceable list-untagged" "$N"
+CASE_LIST="$OUT"; arm "[int1-unreadable] a list that cannot be read" warn "0 007 unplaceable list-unreadable" "$N"
+if printf 'not json' | env HOME="${SB}/home" /bin/bash "${SB}/full/.claude/hooks/${HOOK_FILE}" 2>/dev/null; then rc=0; else rc=$?; fi
+if [ "$rc" = 2 ]; then ok "[7-input] a payload that is not JSON is refused"; else bad "[7-input] a payload that is not JSON is refused" "exit $rc"; fi
+
+echo "===== The scan core's answer ====="
+if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" "$LIST" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("scan", sys.argv[1])
+scan = importlib.util.module_from_spec(spec); spec.loader.exec_module(scan)
+needles = [(conf, value) for org, conf, value in scan.tagged_entries(sys.argv[2]) if org == "org-b"]
+got = scan.match_lines(["none", "OrgB Second Entry, then OrgB Only Entry"], needles)
+sys.exit(got != [(1, "high", "OrgB Only Entry"), (1, "high", "OrgB Second Entry")])
+PY
+then ok "[int1-value] a line with two entries gives one row for each"; else bad "[int1-value] a line with two entries gives one row for each" "it does not"; fi
+
+echo "===== Cost ====="
+counted "[L-1] an ordinary write, four organizations" 1 w4 "" "$N"
+counted "[L-1] an ordinary write, no organization" 0 w0 "" "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
+counted "[L-1] an ordinary write, one organization" 0 w1 "" "$(p_edit "${SB}/w1/projects/proj-a/notes.md" "Second line." "A new line.")"
+counted "[L-1] a write that names the key, one organization" 1 w1 "" "$(p_write "${SB}/w1/projects/_pmo/people/new.md" "$(person_text new org-a)")"
+counted "[L-1] a write outside the workspace with no entry" 0 w4 "" "$(p_edit "${OUT}/file.md" "First line." "A new line.")"
+counted "[L-1] a write outside the workspace with an entry" 1 w4 "" "$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
+# Reported, never graded.
+"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}/w4" "$LIST" "$N" <<'PY'
+import os, statistics, subprocess, sys, time
+hooks, name, ws, needles, payload = sys.argv[1:]
+env = {"PATH": "/usr/bin:/bin", "HOME": ws, "CLAUDE_WORKSPACE_ROOT": ws, "PMO_SCOPE_GUARD_ROOT": ws,
+       "PMO_LOCALIZED_NEEDLES": needles}
+def median(argv, text):
+    times = []
+    for _ in range(10):
+        start = time.perf_counter()
+        subprocess.run(argv, input=text, env=env, capture_output=True, text=True)
+        times.append((time.perf_counter() - start) * 1000)
+    return statistics.median(times)
+guard = median(["/bin/bash", os.path.join(hooks, name)], payload)
+alone = median([sys.executable, os.path.join(hooks, "lib", "resolve-path-organization.py"), "--root",
+                ws + "/projects", "--workspace-root", ws, ws + "/projects/proj-a/notes.md"], "")
+print(f"MEASURED: one evaluated write, median of 10: guard {guard:.0f} ms, resolver alone {alone:.0f} ms")
+PY
+
+echo "===== What the hook says ====="
+LEAKS=""
+for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" nickname "Held By Both" port-a port-b proj- "$SB" "--set-key org" "--plan"; do
+  if grep -qF -e "$secret" "$ALL_OUTPUT"; then LEAKS="${LEAKS} [${secret}]"; fi
+done
+if [ -s "$ALL_OUTPUT" ] && [ -z "$LEAKS" ]; then ok "[int1-silent] no message or row names an organization, an entry, a path or a command"
+else bad "[int1-silent] no message or row names an organization, an entry, a path or a command" "found:${LEAKS}"; fi
+
+echo ""
+echo "Total: $((PASS+FAIL))  PASS: ${PASS}  FAIL: ${FAIL}"
+[ "$FAIL" = 0 ]

@@ -5663,6 +5663,7 @@ hook_publish_set() {
     "core/hooks/.mode.template|||.mode|||mode-template|||presence"
     "core/hooks/deploy-check.mode.template|||deploy-check.mode|||mode-template|||presence"
     "core/hooks/.gh-path-leak-mode.template|||.gh-path-leak-mode|||mode-template|||presence"
+    "core/hooks/.org-write-guard-mode.template|||.org-write-guard-mode|||mode-template|||presence"
     "core/hooks/.autonomy-mode.template|||.autonomy-mode|||mode-template|||presence"
     "core/hooks/.verify-session-config-mode.template|||.verify-session-config-mode|||mode-template|||presence-optional"
     "-|||*-warn-log.jsonl|||operator-state|||glob"
@@ -16584,7 +16585,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
     log "Check 60: Master-enable hook-class ↔ D-R9 security-registry reconcile (#310) (warn-mode initial; enforce-flip deferred)"
     # The ratified D-R9 security/floor set — these hooks MUST declare `security` so master-OFF
     # can never make them inert. Space-padded for whole-word membership test; bash-3.2 portable.
-    local c60_secset=" block-credential-reads block-destructive block-rm-prefer-trash block-egress block-gh-path-leak block-scope-segregation block-shell-injection "
+    local c60_secset=" block-credential-reads block-destructive block-rm-prefer-trash block-egress block-gh-path-leak block-org-write-guard block-scope-segregation block-shell-injection "
     local c60_findings=0 c60_seen=0 c60_script
     if [[ ! -d core/hooks ]]; then
       log "  SKIP:  core/hooks absent (greenfield/partial checkout)"
@@ -16614,7 +16615,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
         esac
       done
       if [[ $c60_findings -eq 0 ]]; then
-        log "  OK:    master-enable-class — $c60_seen block-*.sh hooks declare a valid class; all 7 D-R9 security/floor hooks declare 'security'"
+        log "  OK:    master-enable-class — $c60_seen block-*.sh hooks declare a valid class; every D-R9 security/floor hook declares 'security'"
       fi
     fi
   fi

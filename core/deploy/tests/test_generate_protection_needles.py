@@ -991,15 +991,31 @@ class OrgReaders:
             "[identity]\noperator_name = \"Suite Operator\"\n"
             "[trackers.mine]\nplatform = \"github-issues\"\nidentifier = \"owner/private-repo\"\n"
             f"scope = \"private\"\norganization = \"{PS_HEAD}\"\n", encoding="utf-8")
+        for name in ("block-org-write-guard.sh", "lib/scope-guard.sh", "lib/master-enable.sh"):
+            shutil.copy2(HOOKS / name, self.hooks / name)
+        (self.hooks / ".org-write-guard-mode").write_text("enforce", encoding="utf-8")
+        self.record = self.ws / "projects" / "_pmo" / "people" / "someone.md"
+        self.record.parent.mkdir(parents=True)
+        self.record.write_text(f"---\nentity_type: Person\nperson_id: someone\n"
+                               f"owner_org_id: {PS_HEAD}\n---\n\nA line.\n", encoding="utf-8")
         self.registry = (("filing guard, bound private destination", self.filing_guard),
+                         ("write guard, one organization's record", self.write_guard),
                          ("scan core", self.scan_core))
 
     def filing_guard(self, body):
-        payload = json.dumps({"tool_name": "Bash", "tool_input": {
-            "command": f'gh issue create --repo owner/private-repo --title T --body "{body}"'}})
-        rc, _out, err = run(["/bin/bash", self.hooks / "block-scope-segregation.sh"], SBX,
-                            env_for(self.ws), stdin=payload)
-        return Readers._verdict(rc, 2, flagged="BLOCK-SCOPE-SEG-005" in err)
+        return self._guard("block-scope-segregation.sh", "BLOCK-SCOPE-SEG-005", "Bash", {
+            "command": f'gh issue create --repo owner/private-repo --title T --body "{body}"'})
+
+    def write_guard(self, body):
+        return self._guard("block-org-write-guard.sh", "BLOCK-ORG-WRITE-003", "Edit", {
+            "file_path": str(self.record), "old_string": "A line.", "new_string": body})
+
+    def _guard(self, hook, rule, tool, tool_input):
+        """One guard's answer, asked as a session rooted in the workspace asks it."""
+        payload = json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": str(self.ws)})
+        rc, _out, err = run(["/bin/bash", self.hooks / hook], SBX,
+                            env_for(self.ws, PMO_SCOPE_GUARD_ROOT=self.ws), stdin=payload)
+        return Readers._verdict(rc, 2, flagged=rule in err)
 
     def scan_core(self, body):
         rc, out, _err = run([PY, self.hooks / "lib" / "org-scan.py", "filing",

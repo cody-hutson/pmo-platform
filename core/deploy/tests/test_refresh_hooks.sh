@@ -11,14 +11,14 @@
 #      primitives (positional-issueref.awk and fragile-ref-patterns.sh), because the
 #      co-deploy list in setup-workspace.sh is enumerated per named file, so each primitive
 #      is a separate way for the list to be incomplete
-#   3. the operator's mode files are preserved (install-if-missing) -- ALL FOUR that
+#   3. the operator's mode files are preserved (install-if-missing) -- ALL FIVE that
 #      setup-workspace.sh installs through install_mode_template_if_missing (.mode,
-#      deploy-check.mode, .gh-path-leak-mode, .autonomy-mode), one named assertion per
+#      deploy-check.mode, .gh-path-leak-mode, .org-write-guard-mode, .autonomy-mode), one named assertion per
 #      file, each seeded with a value DERIVED to differ from ITS OWN shipped template
 #      default, so "preserved" and "overwritten from the template" leave observably
 #      different state. Do not re-hardcode any of these seeds: a literal equal to that
 #      file's template default makes its assertion pass in both directions, which is
-#      how .mode shipped uncovered -- and the other three shipped with no assertion at
+#      how .mode shipped uncovered -- and three others shipped with no assertion at
 #      all, in this suite or any other (#6111).
 #   4. an operator-EDITED hook (diverged from its recorded baseline) is preserved, not clobbered
 #   5. a true no-op (all hooks match source) emits ZERO "REFRESHED" (so update.sh's EX_NOCHANGE
@@ -163,8 +163,8 @@ report_hist() {
 
 # Operator mode-file seeds -- the install-if-missing preserve COHORT.
 #
-# setup-workspace.sh installs FOUR mode defaults through install_mode_template_if_missing,
-# and --refresh-hooks routes through that same install path, so all four carry the
+# setup-workspace.sh installs FIVE mode defaults through install_mode_template_if_missing,
+# and --refresh-hooks routes through that same install path, so all five carry the
 # IDENTICAL preserve-vs-overwrite contract. Each member gets its own seed here and its own
 # named assertion in Case 1-3.
 #
@@ -173,7 +173,7 @@ report_hist() {
 # the template" leave byte-equivalent state and the assertion passes either way. Derive each
 # seed from its own shipped template at run time rather than hardcoding it, so a future
 # change to any template default cannot silently re-create that collapse. Legal mode values
-# are the closed set {warn, enforce, off} for all four readers; prefer the fail-closed
+# are the closed set {warn, enforce, off} for all five readers; prefer the fail-closed
 # member unless it IS that file's default.
 #
 # `seed != default` is NOT left as an argument about the derivation -- Case 1-3 asserts it,
@@ -196,6 +196,11 @@ GHLMODE_TEMPLATE="${REPO_ROOT}/core/hooks/.gh-path-leak-mode.template"
 GHLMODE_DEFAULT="$(mode_default_of "${GHLMODE_TEMPLATE}")"
 GHLMODE_SEED="$(mode_seed_for "${GHLMODE_DEFAULT}")"
 readonly GHLMODE_TEMPLATE GHLMODE_DEFAULT GHLMODE_SEED
+
+OWGMODE_TEMPLATE="${REPO_ROOT}/core/hooks/.org-write-guard-mode.template"
+OWGMODE_DEFAULT="$(mode_default_of "${OWGMODE_TEMPLATE}")"
+OWGMODE_SEED="$(mode_seed_for "${OWGMODE_DEFAULT}")"
+readonly OWGMODE_TEMPLATE OWGMODE_DEFAULT OWGMODE_SEED
 
 AUTOMODE_TEMPLATE="${REPO_ROOT}/core/hooks/.autonomy-mode.template"
 AUTOMODE_DEFAULT="$(mode_default_of "${AUTOMODE_TEMPLATE}")"
@@ -227,7 +232,7 @@ restore() { bash "${SETUP}" --restore-hooks --workspace-root "$1" --source-repo 
 # COUNT is the unit every #5662 recovery arm reports in, so it is derived once here.
 n_bundle_files() { find "$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
 
-printf '\nCase 1-3: stale hook refreshed · missing hook libs co-deployed (awk + constants) · all FOUR mode files preserved\n'
+printf '\nCase 1-3: stale hook refreshed · missing hook libs co-deployed (awk + constants) · all FIVE mode files preserved\n'
 # Fixture precondition. install_mode_template_if_missing returns early when its SOURCE is
 # absent, so a deleted or renamed template would leave .mode untouched and make the
 # preserve assertion below pass VACUOUSLY. Assert the template exists so that vacancy is
@@ -255,14 +260,14 @@ printf '\nCase 1-3: stale hook refreshed · missing hook libs co-deployed (awk +
   && report "mode template present (fixture precondition)" 1 \
   || report "mode template present (fixture precondition)" 0 "absent: ${MODE_TEMPLATE}"
 
-# The same precondition for the other three cohort members. Their templates are a
+# The same precondition for the other four cohort members. Their templates are a
 # SEPARATE way for the same vacancy to arise -- install_mode_template_if_missing returns
 # early per template, so a renamed deploy-check.mode.template leaves .mode's precondition
 # green while deploy-check.mode's preserve assertion below passes for the wrong reason.
-# One arm rather than three: this is a fixture-validity check, and it names the missing
-# member in its detail, so attribution is preserved without three more output lines.
+# One arm rather than four: this is a fixture-validity check, and it names the missing
+# member in its detail, so attribution is preserved without four more output lines.
 missing_tpl=""
-for t in "${DCMODE_TEMPLATE}" "${GHLMODE_TEMPLATE}" "${AUTOMODE_TEMPLATE}"; do
+for t in "${DCMODE_TEMPLATE}" "${GHLMODE_TEMPLATE}" "${OWGMODE_TEMPLATE}" "${AUTOMODE_TEMPLATE}"; do
   [ -f "${t}" ] || missing_tpl="${missing_tpl} $(basename "${t}")"
 done
 [ -z "${missing_tpl}" ] \
@@ -283,6 +288,7 @@ check_seed_distinct() {   # <mode file> <template default> <derived seed>
 check_seed_distinct ".mode"               "${MODE_DEFAULT}"     "${MODE_SEED}"
 check_seed_distinct "deploy-check.mode"   "${DCMODE_DEFAULT}"   "${DCMODE_SEED}"
 check_seed_distinct ".gh-path-leak-mode"  "${GHLMODE_DEFAULT}"  "${GHLMODE_SEED}"
+check_seed_distinct ".org-write-guard-mode" "${OWGMODE_DEFAULT}" "${OWGMODE_SEED}"
 check_seed_distinct ".autonomy-mode"      "${AUTOMODE_DEFAULT}" "${AUTOMODE_SEED}"
 [ -z "${seed_collapse}" ] \
   && report "every cohort seed DIFFERS from its own template default (AC-3)" 1 \
@@ -290,14 +296,15 @@ check_seed_distinct ".autonomy-mode"      "${AUTOMODE_DEFAULT}" "${AUTOMODE_SEED
        "collapsed:${seed_collapse} — preserve and overwrite leave identical bytes for these"
 
 WS="${SBX}/ws1"; deploy_ws "${WS}"
-# Seed the other three cohort members into THIS workspace only -- deliberately NOT into
+# Seed the other four cohort members into THIS workspace only -- deliberately NOT into
 # deploy_ws, which builds the fixture for every case in this file. In every OTHER case
-# these three are legitimately absent, and that absence is what exercises
+# these four are legitimately absent, and that absence is what exercises
 # install_mode_template_if_missing's INSTALL branch: the `cp` and the `rm-file` rollback op
 # it records, which Cases 9d / 11 / 12 read. Seeding them globally would retire that
 # coverage to buy nothing here, since the preserve contract is only asserted in this case.
 printf '%s\n' "${DCMODE_SEED}"   > "${WS}/.claude/hooks/deploy-check.mode"
 printf '%s\n' "${GHLMODE_SEED}"  > "${WS}/.claude/hooks/.gh-path-leak-mode"
+printf '%s\n' "${OWGMODE_SEED}"  > "${WS}/.claude/hooks/.org-write-guard-mode"
 printf '%s\n' "${AUTOMODE_SEED}" > "${WS}/.claude/hooks/.autonomy-mode"
 printf '#!/bin/bash\n# STALE\nexit 0\n' > "${WS}/.claude/hooks/block-gh-path-leak.sh"   # stale
 rm -f "${WS}/.claude/hooks/lib/positional-issueref.awk"                                 # never-deployed
@@ -329,23 +336,23 @@ grep -q 'path_leak_scan_line' "${WS}/.claude/hooks/block-gh-path-leak.sh" && rep
 # CLOSED without it, so its absence is the widest-blast-radius entry in the co-deploy list.
 [ -f "${WS}/.claude/hooks/lib/command-position.awk" ] && report "never-deployed command-position.awk co-deployed" 1 || report "never-deployed command-position.awk co-deployed" 0
 # Mode-file preserve cohort -- the enumeration this assertion's siblings owed, now paid.
-# setup-workspace.sh installs FOUR mode defaults install-if-missing (.mode,
-# deploy-check.mode, .gh-path-leak-mode, .autonomy-mode) and --refresh-hooks routes
-# through that same install path, so all four carry the identical preserve-vs-overwrite
-# contract. Until #6111 only .mode was asserted, and the other three appeared in this
+# setup-workspace.sh installs FIVE mode defaults install-if-missing (.mode,
+# deploy-check.mode, .gh-path-leak-mode, .org-write-guard-mode, .autonomy-mode) and
+# --refresh-hooks routes through that same install path, so all five carry the identical
+# preserve-vs-overwrite contract. Until #6111 only .mode was asserted, and three others appeared in this
 # comment and nowhere else -- no preserve assertion in this suite or any other, so a
 # regression clobbering an operator's chosen posture in any of them was undetectable.
-# (Two of the three DO carry an assertion in test_install_end_to_end.sh, but of a
+# (Two of those three DO carry an assertion in test_install_end_to_end.sh, but of a
 # DIFFERENT contract -- that a fresh install LANDS the template default -- which is
 # satisfied precisely by the overwrite this cohort exists to forbid.)
 #
 # Each member carries its OWN named assertion below rather than one cohort arm, so a
-# clobber is attributable to the file it happened to instead of reddening all four.
+# clobber is attributable to the file it happened to instead of reddening all five.
 #
 # STILL A PER-FILE ENUMERATION, and that is the known limitation -- the same shape as the
 # co-deploy list noted at the top of this file. A mode template added in a later release
 # is invisible here until someone adds its name; the durable remedy is a single assertion
-# driven from the tracked mode-template set, tracked separately. A fifth tracked template,
+# driven from the tracked mode-template set, tracked separately. A sixth tracked template,
 # .verify-session-config-mode, has no install call site at all, so it carries no preserve
 # contract to assert; that is a different defect and is likewise tracked separately.
 [ "$(cat "${WS}/.claude/hooks/.mode")" = "${MODE_SEED}" ] \
@@ -360,6 +367,10 @@ grep -q 'path_leak_scan_line' "${WS}/.claude/hooks/block-gh-path-leak.sh" && rep
   && report ".gh-path-leak-mode preserved (operator choice)" 1 \
   || report ".gh-path-leak-mode preserved (operator choice)" 0 \
        "seeded ${GHLMODE_SEED}, found $(cat "${WS}/.claude/hooks/.gh-path-leak-mode"); template default is ${GHLMODE_DEFAULT}"
+[ "$(cat "${WS}/.claude/hooks/.org-write-guard-mode")" = "${OWGMODE_SEED}" ] \
+  && report ".org-write-guard-mode preserved (operator choice)" 1 \
+  || report ".org-write-guard-mode preserved (operator choice)" 0 \
+       "seeded ${OWGMODE_SEED}, found $(cat "${WS}/.claude/hooks/.org-write-guard-mode"); template default is ${OWGMODE_DEFAULT}"
 [ "$(cat "${WS}/.claude/hooks/.autonomy-mode")" = "${AUTOMODE_SEED}" ] \
   && report ".autonomy-mode preserved (operator choice)" 1 \
   || report ".autonomy-mode preserved (operator choice)" 0 \
@@ -368,7 +379,7 @@ grep -q 'path_leak_scan_line' "${WS}/.claude/hooks/block-gh-path-leak.sh" && rep
 printf '\nCase 4: operator-edited hook preserved (not clobbered)\n'
 WS="${SBX}/ws2"; deploy_ws "${WS}"
 
-# CONFINEMENT GUARD for the three cohort seeds written into ws1 above. Those three writes
+# CONFINEMENT GUARD for the four cohort seeds written into ws1 above. Those writes
 # are deliberately NOT in deploy_ws, because their ABSENCE everywhere else is what exercises
 # install_mode_template_if_missing's INSTALL branch -- the `cp` and the `rm-file` rollback op
 # Cases 9d / 11 / 12 consume. Until this arm, that rationale lived in a comment and was
@@ -401,16 +412,16 @@ WS="${SBX}/ws2"; deploy_ws "${WS}"
 #
 # SHAPE: the fixture-validity form the cohort precondition above uses -- one arm, offending
 # member named in the detail -- plus the anti-vacuity form Case 9d uses. The anti-vacuity
-# limb is load-bearing rather than decorative: "the three are absent" is satisfied EQUALLY by
+# limb is load-bearing rather than decorative: "the others are absent" is satisfied EQUALLY by
 # a deploy_ws that built nothing at all, so this asserts the one mode file deploy_ws IS
-# contracted to seed (.mode) is present FIRST, and only then reads the other three's absence.
+# contracted to seed (.mode) is present FIRST, and only then reads the others' absence.
 seeded_cohort=""
-for cm in deploy-check.mode .gh-path-leak-mode .autonomy-mode; do
+for cm in deploy-check.mode .gh-path-leak-mode .org-write-guard-mode .autonomy-mode; do
   [ -e "${WS}/.claude/hooks/${cm}" ] && seeded_cohort="${seeded_cohort} ${cm}"
 done
 if [ ! -f "${WS}/.claude/hooks/.mode" ]; then
   report "cohort seeds confined to Case 1-3 (INSTALL branch stays live elsewhere)" 0 \
-    "vacuity control: deploy_ws left no .mode in ${WS} — the workspace was not built, so the absence of the other three proves nothing"
+    "vacuity control: deploy_ws left no .mode in ${WS} — the workspace was not built, so the absence of the others proves nothing"
 elif [ -z "${seeded_cohort}" ]; then
   report "cohort seeds confined to Case 1-3 (INSTALL branch stays live elsewhere)" 1
 else

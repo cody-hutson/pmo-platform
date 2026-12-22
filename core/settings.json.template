@@ -129,6 +129,10 @@
           {
             "type": "command",
             "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-scope-segregation.sh"
+          },
+          {
+            "type": "command",
+            "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-org-write-guard.sh"
           }
         ]
       },
@@ -154,6 +158,10 @@
           {
             "type": "command",
             "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-autonomy-ceiling.sh"
+          },
+          {
+            "type": "command",
+            "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-org-write-guard.sh"
           }
         ]
       },
@@ -175,6 +183,28 @@
           {
             "type": "command",
             "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-autonomy-ceiling.sh"
+          },
+          {
+            "type": "command",
+            "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-org-write-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-org-write-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-org-write-guard.sh"
           }
         ]
       },
@@ -193,6 +223,15 @@
           {
             "type": "command",
             "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-egress.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__terminal__run_in_terminal",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[CLAUDE_WORKSPACE_ROOT]/.claude/hooks/block-org-write-guard.sh"
           }
         ]
       },

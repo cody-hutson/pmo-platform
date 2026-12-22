@@ -711,7 +711,7 @@ else
 fi
 # The organization-scan core the filing guard and the write guard share (#9290): the shell
 # half they source, and the Python half it runs, which loads the resolver below from its own
-# directory. WITHOUT either, an organization scan answers resolver-unavailable here.
+# directory. WITHOUT either, no organization scan can run here.
 ORGSCANSH_SRC="${HOOKS_SRC}/lib/org-scan.sh"
 if [ -f "${ORGSCANSH_SRC}" ]; then
   layout_put copy ".claude/hooks/lib/org-scan.sh" "core/hooks/lib/org-scan.sh"
@@ -886,7 +886,7 @@ log "setup-ci-layout: materialized ${hook_read_copied} of ${hook_read_total} ins
 printf 'enforce' | layout_put stdin ".claude/hooks/.mode" -
 
 # 4b) Sandbox .gh-path-leak-mode (enforce), so the layout mirrors the deployed shape
-#     for the one hook that reads its own mode file rather than the shared one. The
+#     for a hook that reads its own mode file rather than the shared one. The
 #     seed is enforce for the same reason .mode is — the per-case tests set their own
 #     value — and it is deliberately NOT the hook's shipped default. The shipped
 #     default is exercised by REMOVING this file: with the shared .mode seeded at
@@ -895,6 +895,10 @@ printf 'enforce' | layout_put stdin ".claude/hooks/.mode" -
 #     shared file. Seeding both at the shipped default would make that case agree with
 #     itself and prove nothing.
 printf 'enforce' | layout_put stdin ".claude/hooks/.gh-path-leak-mode" -
+
+# 4b-ii) Sandbox .org-write-guard-mode (enforce), by the same rule as 4b:
+#     block-org-write-guard.sh reads its own mode file.
+printf 'enforce' | layout_put stdin ".claude/hooks/.org-write-guard-mode" -
 
 # 4c) Sandbox .autonomy-mode (enforce), for the same reason and by the same rule as
 #     4b: block-autonomy-ceiling.sh reads its own mode file, so the layout must carry

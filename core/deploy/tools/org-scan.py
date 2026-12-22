@@ -8,12 +8,19 @@ value rule: a value two organizations both hold, or one that overlaps an entry o
 destination's own organization, is not a cross-organization finding.
 
 Callers:
+  - block-org-write-guard.sh, for a Write, Edit, MultiEdit or NotebookEdit (`write`);
   - block-scope-segregation.sh, for a filing to a scope:private tracker (`filing`).
-It is reached through core/hooks/lib/org-scan.sh, which forks it once per evaluated call.
+Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call.
+tagged_entries, scan_set and match_lines are also its library interface: a tool that reads files
+at rest imports them rather than carrying a copy of any rule.
 
 Placement is never decided here. resolve-path-organization.py, loaded by path from this file's
 own folder, owns every organization answer; this module only reads what it returns.
 
+  org-scan.py write  --root <projects-root> --workspace-root <ws> --needles <list>
+                     --allowlist <file> --tool <Write|Edit|MultiEdit|NotebookEdit>
+                     --destination <path> [--candidates <n>|unknown]
+                                                       (stdin: the tool input, as JSON)
   org-scan.py filing --root <projects-root> --workspace-root <ws> --needles <list>
                      --allowlist <file> --binding <value> [--candidates <n>|unknown]
                                                        (stdin: the text to be filed)
@@ -30,6 +37,9 @@ organization id, an entry's value or a path.
 Verdicts: `allow`, `always` (refused whatever the dial says) and `dial` (the caller's mode file
 decides).
 
+What `write` scans is what the write introduces: the lines the file holds after it and did not
+hold before, counted as a multiset. Text already at rest is not this module's finding.
+
 It has no --self-test: core/deploy/tests/test_generate_protection_needles.py and the guards'
 own suites run it.
 """
@@ -38,8 +48,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import json
 import re
 import sys
+from collections import Counter, namedtuple
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -73,6 +85,31 @@ class ResolverUnavailable(Exception):
     """The resolver could not be loaded, or failed in a way it does not declare."""
 
 
+class VerdictTableMismatch(Exception):
+    """The loaded resolver has an answer VERDICT_TABLE does not name, or the reverse. Raised
+    before any verdict: a new resolver answer is never read as one of the old ones."""
+
+
+class ReconstructError(Exception):
+    """The text a write leaves could not be worked out from the tool input and the file."""
+
+
+# Every answer resolve_path can give (its EXIT_CODES keys), and what it is here.
+PLACED, NEUTRAL_PLACE, UNASSIGNED = "placed", "neutral", "unassigned"
+UNPLACEABLE, KEY_DIFFERS, LEAK_RISK, ERROR = "unplaceable", "key-differs", "leak-risk", "error"
+VERDICT_TABLE = {
+    ("resolved", None): PLACED,
+    ("neutral", None): NEUTRAL_PLACE,
+    ("unassigned", None): UNASSIGNED,
+    ("unreadable", "polluted"): UNPLACEABLE,
+    ("unreadable", "unresolved"): UNPLACEABLE,
+    ("unreadable", "conflicting"): UNPLACEABLE,
+    ("unreadable", "payload-key-differs"): KEY_DIFFERS,
+    ("unreadable", "neutral"): UNPLACEABLE,
+    ("leak-risk", None): LEAK_RISK,
+}
+
+
 # --------------------------------------------------------------------------- #
 # The resolver, loaded once by path from this file's folder.
 # --------------------------------------------------------------------------- #
@@ -96,6 +133,8 @@ def _resolver():
             sys.modules.pop("_org_scan_resolver", None)
     if _LOADED["module"] is None:
         raise ResolverUnavailable("resolver")
+    if set(_LOADED["module"].EXIT_CODES) != set(VERDICT_TABLE):
+        raise VerdictTableMismatch("resolver")
     return _LOADED["module"]
 
 
@@ -119,11 +158,12 @@ def _read_list(path):
     """([(organization, confidence, value)], {non-neutral organizations the headers name}).
     An entry before any header, or after a `# protection:` line that fails the grammar, is
     neutral. The `generated` marker line is not required: a header is judged on its own."""
-    p = Path(path) if path else None
-    if p is None or not p.is_file():
+    if not path:
         raise NeedleListAbsent("list-absent")
     try:
-        text = p.read_bytes().decode("utf-8", "surrogateescape")
+        text = Path(path).read_bytes().decode("utf-8", "surrogateescape")
+    except (FileNotFoundError, NotADirectoryError):
+        raise NeedleListAbsent("list-absent")
     except OSError:
         raise NeedleListError("list-unreadable")
     entries, named, org, conf = [], set(), NEUTRAL, HIGH
@@ -315,6 +355,361 @@ def evaluate_filing(content, binding, *, root, needles, allowlist, candidates=No
 
 
 # --------------------------------------------------------------------------- #
+# The write evaluation, part 1: the text before and after.
+# --------------------------------------------------------------------------- #
+
+def _replace(text, old, new, every):
+    if old == "":
+        # The tools take an empty old text only to fill a file that is missing or empty.
+        if text:
+            raise ReconstructError("empty-old-text")
+        return new
+    if old not in text:
+        raise ReconstructError("old-text-absent")
+    return text.replace(old, new) if every else text.replace(old, new, 1)
+
+
+def _text_field(tool_input, name):
+    value = tool_input.get(name)
+    if not isinstance(value, str):
+        raise ReconstructError(name)
+    return value
+
+
+def _edits(tool, tool_input):
+    """[(old text, new text, replace every occurrence)] of an Edit or a MultiEdit."""
+    rows = [tool_input] if tool == "Edit" else tool_input.get("edits")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise ReconstructError("edits")
+    return [(_text_field(r, "old_string"), _text_field(r, "new_string"),
+             r.get("replace_all") in (True, "true")) for r in rows]
+
+
+def post_edit_text(tool, tool_input, current):
+    """The text the file holds after the write, given what it holds now (None: no file). For a
+    NotebookEdit, the text of the cell it writes. Raises ReconstructError when the input does
+    not apply to the current text."""
+    if tool == "Write":
+        return _text_field(tool_input, "content")
+    if tool == "NotebookEdit":
+        if tool_input.get("edit_mode") == "delete":
+            return ""
+        return _text_field(tool_input, "new_source")
+    if tool not in ("Edit", "MultiEdit"):
+        raise ReconstructError("tool")
+    text = current or ""
+    for old, new, every in _edits(tool, tool_input):
+        text = _replace(text, old, new, every)
+    return text
+
+
+def _cell_text(tool_input, current):
+    """The text of the notebook cell a NotebookEdit replaces; "" for an insert, or when no such
+    cell can be read, in which case everything it writes counts as introduced."""
+    if tool_input.get("edit_mode") == "insert" or not current:
+        return ""
+    try:
+        cells = json.loads(current)["cells"]
+        cell = next(c for c in cells if c.get("id") == tool_input.get("cell_id"))
+        source = cell["source"]
+        return "".join(source) if isinstance(source, list) else str(source)
+    except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+        return ""
+
+
+def introduced_lines(before, after):
+    """The lines of `after` that `before` does not account for, in order: each line of `before`
+    accounts for one equal line of `after`."""
+    held = Counter(before.split("\n"))
+    out = []
+    for line in after.split("\n"):
+        if held[line] > 0:
+            held[line] -= 1
+        else:
+            out.append(line)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# The write evaluation, part 2: the fields that place a record.
+# --------------------------------------------------------------------------- #
+
+def _scalars(text):
+    """(top-level frontmatter keys, status) of a text, by the resolver's own payload reader."""
+    return _resolver()._scalars_from_text(text or "")
+
+
+def key_value(text):
+    """A record's `owner_org_id` as the platform's one frontmatter reader gives it, quotes
+    stripped. "" when the key is absent, empty, or in no frontmatter block."""
+    return (_scalars(text)[0].get(_resolver().OWNER_KEY) or "").strip()
+
+
+_ORG_TYPE = re.compile(r"organi[sz]ation", re.I)
+
+
+def _is_org_record(text):
+    """The text's `entity_type` is Organization, exactly or as a near-miss (a quoted value, a
+    trailing comment, another case, the other spelling)."""
+    raw = _scalars(text)[0].get("entity_type")
+    return bool(raw) and bool(
+        _ORG_TYPE.fullmatch(_resolver()._composer()._normalized_entity_type(raw).strip()))
+
+
+def _frontmatter_block(text):
+    res = _resolver()
+    end = res.frontmatter_end(text=text or "")
+    return [] if end is None else res.frontmatter_lines(text=text)[1:end]
+
+
+def org_record_change(dest, post_text):
+    """(changed, create): whether the write changes the frontmatter of an Organization record,
+    or of a file that becomes or stops being one, and whether it creates the file. The question
+    is asked of the record, never of the words in the tool input, so an edit that names only a
+    list item is seen. The caller decides whether `dest` is where a record can live."""
+    current = _read_text(dest)
+    before = current or ""
+    if not (_is_org_record(before) or _is_org_record(post_text)):
+        return False, False
+    return _frontmatter_block(before) != _frontmatter_block(post_text), current is None
+
+
+def project_move(dest, post_text, *, root, workspace_root):
+    """(moved, cause): whether the write changes the `portfolio_id` of an existing project's
+    own PROJECT.md so that the project's organization changes. Both states are judged from the
+    record's own scalars by the resolver's rule for a project, so clearing the key, or naming a
+    portfolio that does not exist, is a move when the answer differs. A change that leaves the
+    organization as it was is not one, and neither is a new PROJECT.md."""
+    res = _resolver()
+    r, _ws = res._roots(root, workspace_root)
+    path = res._normalize(dest)
+    cp = res._composer()
+    orgs, heads, count, _notices = res._organizations(cp, r)
+    if count < 2 or not path.is_file():
+        return False, NONE
+    project = cp.project_organization(path, r, {}, orgs, heads)[2]
+    if not res._is_project_record(project, path, res._case_insensitive(r)):
+        return False, NONE
+    before, after = _scalars(_read_text(path))[0], _scalars(post_text)[0]
+    if (before.get("portfolio_id") or "").strip() == (after.get("portfolio_id") or "").strip():
+        return False, NONE
+    try:
+        records = cp.discover_portfolio_records(r)
+    except cp.PortfolioScopeError:
+        raise res.ResolverConfigError("portfolio-scope")
+    ctx = {"orgs": orgs, "heads": heads, "records": records,
+           "pkeys": cp.portfolio_owner_keys(r, records)}
+    moved = res._project_row(cp, before, ctx) != res._project_row(cp, after, ctx)
+    return moved, "project-move" if moved else NONE
+
+
+# --------------------------------------------------------------------------- #
+# The write evaluation, part 3: the destination's picture.
+# --------------------------------------------------------------------------- #
+
+# cls: a VERDICT_TABLE value, or "error". reason and cause are the log tokens of the row the
+# destination gets when nothing hit (`cause` alone separates the unassigned cases). org_count is
+# the resolver's, or None when it gave none.
+Picture = namedtuple("Picture", "cls head lifecycle reason cause org_count")
+
+
+def _destination_class(dest, root, workspace_root):
+    """("ops" | "ws" | "out", path under the projects root or None): under the projects root,
+    elsewhere in the workspace, or outside it. Symlinks and on-disk case are resolved first."""
+    res = _resolver()
+    path, r, ws = (res._normalize(p) for p in (dest, root, workspace_root))
+    ci = res._case_insensitive(ws)
+    if res._contains(r, path, ci):
+        return "ops", "/".join(path.parts[len(r.parts):])
+    return ("ws" if res._contains(ws, path, ci) else "out"), None
+
+
+def _create_cause(res, answer, rel, payload_text):
+    """What an unkeyed new record is: in a shared destination, in a container that has no key,
+    or of a type whose anchor the resolver cannot follow from the record alone."""
+    if answer.reason in ("anchor-not-located", "inherited-reference"):
+        return UNPLACEABLE, answer.reason
+    if answer.rung in ("destination-frontmatter", "payload-frontmatter") and rel is not None:
+        scalars, status = _scalars(payload_text)
+        if (res.OWNERSHIP_CLASSES.get((scalars.get("entity_type") or "").strip()) == "keyed"
+                or res._composer().shared_record_class(rel, scalars, status) == "shared-page"):
+            return UNASSIGNED, "shared-create"
+    return UNASSIGNED, "project-create"
+
+
+def picture(dest, *, root, workspace_root, payload_text):
+    """The Picture of `dest`: the resolver's answer, and the reason and cause a log row gives
+    for it. `payload_text` is what the write leaves there, or None for a file at rest. An error
+    the resolver declares, or any failure inside it, is class "error"; a resolver that cannot
+    be loaded raises ResolverUnavailable."""
+    res = _resolver()
+    try:
+        kind, rel = _destination_class(dest, root, workspace_root)
+        a = res.resolve_path(dest, root=root, workspace_root=workspace_root,
+                             payload_text=payload_text)
+        cls = VERDICT_TABLE.get((a.cls, a.reason), VERDICT_TABLE.get((a.cls, None), ERROR))
+        reason, cause = NONE, NONE
+        if cls == PLACED:
+            if a.lifecycle_state in ("closed", "archived"):
+                reason, cause = "closed-org", a.lifecycle_state
+        elif cls == NEUTRAL_PLACE:
+            reason = "neutral"
+            if kind == "out":
+                reason, cause = UNPLACEABLE, "outside-root"
+            elif rel == "_config/CORRECTIONS.md":
+                cause = "program-corrections"
+        elif cls == UNASSIGNED:
+            if res._normalize(dest).exists():
+                reason, cause = UNASSIGNED, "existing"
+            else:
+                reason, cause = _create_cause(res, a, rel, payload_text)
+        elif cls == KEY_DIFFERS:
+            reason, cause = "key-edit", "change"
+        elif cls == UNPLACEABLE:
+            reason, cause = UNPLACEABLE, ("unreadable-neutral" if a.reason == "neutral"
+                                          else a.reason)
+        elif cls == ERROR:
+            reason, cause = UNPLACEABLE, ERROR
+        return Picture(cls, a.organization_id, a.lifecycle_state, reason, cause,
+                       a.organization_count)
+    except Exception:                                 # noqa: BLE001 - every failure is "error"
+        return Picture(ERROR, None, None, UNPLACEABLE, ERROR, None)
+
+
+# --------------------------------------------------------------------------- #
+# The write evaluation, part 4: the rules, first match wins.
+# --------------------------------------------------------------------------- #
+
+_TIER = {"001": ALWAYS, "002": ALWAYS, "003": ALWAYS, "004": DIAL, "005": DIAL, "006": DIAL,
+         "007": DIAL, "008": ALWAYS, "009": ALWAYS, "010": ALWAYS}
+
+
+def _read_text(path):
+    """The file's text, or None when there is no file."""
+    try:
+        return Path(path).read_bytes().decode("utf-8", "surrogateescape")
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def _after(tool, tool_input, current):
+    """(before, after, text a fallback scans). `after` is None when the write could not be
+    reconstructed; the third item is then every new text the input carries, all of it treated
+    as introduced. A file with CRLF line ends is also tried with LF ones, as the tools do."""
+    if tool == "NotebookEdit":
+        return _cell_text(tool_input, current), post_edit_text(tool, tool_input, current), ""
+    for text in dict.fromkeys((current or "", (current or "").replace("\r\n", "\n"))):
+        try:
+            return text, post_edit_text(tool, tool_input, text), ""
+        except ReconstructError:
+            pass
+    return current or "", None, "\n".join(new for _old, new, _every in _edits(tool, tool_input))
+
+
+def _names(tool_input, word):
+    return word in json.dumps(tool_input, ensure_ascii=False)
+
+
+def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, allowlist,
+                   candidates=None):
+    """The verdict row for one Write-family call. `candidates` is the caller's own count of
+    Organization records, "unknown" when it could not count, or None when it did not."""
+    def row(rule, reason, cause, digest=None):
+        return _TIER[rule], rule, reason, cause, digest or _digest(str(dest))
+
+    def allow(reason):
+        return ALLOW, NONE, reason, NONE, NONE
+
+    try:
+        res = _resolver()
+        kind, rel = _destination_class(dest, root, workspace_root)
+        current = _read_text(dest)
+        before, after, fallback = _after(tool, tool_input, current)
+        record = kind == "ops" and tool != "NotebookEdit"
+
+        # The owner key: added, changed or cleared by anything but the migration harness.
+        if record and candidates != 0:
+            if after is None:
+                if _names(tool_input, res.OWNER_KEY):
+                    return row("001", "key-edit", "change")
+            else:
+                old, new = key_value(before), key_value(after)
+                if old != new:
+                    return row("001", "key-edit",
+                               "add" if not old else "clear" if not new else "change")
+
+        # An Organization record, where the composer reads one.
+        parts = rel.split("/") if rel is not None else []
+        if (record and len(parts) in (2, 3) and parts[0].lower() == "_config"
+                and parts[-1].lower().endswith(".md")):
+            if after is None:
+                changed, create = _is_org_record(before) or _is_org_record(fallback), False
+            else:
+                changed, create = org_record_change(dest, after)
+            if changed:
+                return row("009", "org-record", "create" if create else "change")
+
+        if candidates in (0, 1):
+            return allow("one-organization")
+
+        # A project's own record, moved to a portfolio of another organization.
+        if record and parts[-1:] == ["PROJECT.md"]:
+            try:
+                if after is None:
+                    moved = current is not None and _names(tool_input, "portfolio_id")
+                else:
+                    moved = project_move(dest, after, root=root, workspace_root=workspace_root)[0]
+            except (res.ResolverConfigError, res.ResolverPathError):
+                moved = False                         # the picture below reports it as an error
+            if moved:
+                return row("010", "project-move", NONE)
+    except ResolverUnavailable:
+        return row("007", UNPLACEABLE, "resolver-unavailable")
+
+    pic = picture(dest, root=root, workspace_root=workspace_root,
+                  payload_text=after if record else None)
+    if pic.cls == LEAK_RISK:
+        return allow(LEAK_RISK)
+    if pic.org_count is not None and pic.org_count <= 1:
+        if candidates is None:
+            return allow("one-organization")
+        # The caller counted two or more, or could not count; the resolver counts at most one.
+        pic = Picture(ERROR, None, None, UNPLACEABLE, "count-disagreement", pic.org_count)
+    if pic.cls == KEY_DIFFERS:
+        return row("001", pic.reason, pic.cause)
+    if pic.reason == "closed-org":
+        return row("002", pic.reason, pic.cause)
+    if pic.cause == "shared-create":
+        return row("008", pic.reason, pic.cause)
+
+    list_error, entries = None, []
+    try:
+        entries = tagged_entries(needles)
+    except NeedleListError as exc:
+        list_error = exc.args[0]
+    lines = introduced_lines(before, after) if after is not None else fallback.split("\n")
+    placed = pic.cls == PLACED
+    hit = _first_hit(match_lines(lines, scan_set(entries, pic.head if placed else None, root=root),
+                                 read_allowlist(allowlist)))
+    if hit is not None:
+        digest = evidence_digest(lines[hit[1]])
+        if placed:
+            return (row("003", "cross-high", NONE, digest) if hit[0] == HIGH
+                    else row("004", "cross-fuzzy", NONE, digest))
+        cause = "create" if pic.cause == "project-create" else pic.cause
+        return row("005", pic.reason, cause, digest)
+    if kind != "ops":
+        return allow(pic.cls)
+    if pic.cls == UNASSIGNED and pic.reason == UNASSIGNED:
+        return row("006", pic.reason, pic.cause)
+    if pic.reason == UNPLACEABLE:
+        return row("007", pic.reason, pic.cause)
+    if list_error is not None:
+        return row("007", UNPLACEABLE, list_error)
+    return allow(pic.cls)
+
+
+# --------------------------------------------------------------------------- #
 # Command line.
 # --------------------------------------------------------------------------- #
 
@@ -329,18 +724,26 @@ def _candidates(text):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="org-scan.py", add_help=True)
     sub = ap.add_subparsers(dest="command", required=True)
-    filing = sub.add_parser("filing")
-    for p in (filing,):
+    write, filing = sub.add_parser("write"), sub.add_parser("filing")
+    for p in (write, filing):
         p.add_argument("--root", required=True)
         p.add_argument("--workspace-root", required=True)
         p.add_argument("--needles", required=True)
         p.add_argument("--allowlist", required=True)
         p.add_argument("--candidates", type=_candidates, default=None)
+    write.add_argument("--tool", required=True,
+                       choices=("Write", "Edit", "MultiEdit", "NotebookEdit"))
+    write.add_argument("--destination", required=True)
     filing.add_argument("--binding", required=True)
     args = ap.parse_args(argv)
     text = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
-    row = evaluate_filing(text, args.binding, root=args.root, needles=args.needles,
-                          allowlist=args.allowlist, candidates=args.candidates)
+    if args.command == "write":
+        row = evaluate_write(args.tool, json.loads(text), args.destination, root=args.root,
+                             workspace_root=args.workspace_root, needles=args.needles,
+                             allowlist=args.allowlist, candidates=args.candidates)
+    else:
+        row = evaluate_filing(text, args.binding, root=args.root, needles=args.needles,
+                              allowlist=args.allowlist, candidates=args.candidates)
     if len(row) != 5 or not all(isinstance(f, str) and f and "\t" not in f for f in row):
         return 1
     print("\t".join(row))
