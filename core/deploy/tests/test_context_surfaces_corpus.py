@@ -45,7 +45,15 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
   * organization_fact_home_restatements: every other text that says where K2 and K3 values live names
     the organization's home, and none still calls them charter parameters;
   * memory_note_authority: the lifecycle matrix, the placement register and the guide state what the
-    harness's memory-note step does, and that the operator runs it.
+    harness's memory-note step does, and that the operator runs it;
+  * operator_config_tracker_blocks_keyed: every example tracker in the operator config template
+    carries an organization key;
+  * operator_config_served_rule_stated: the template and the configuration reference say that with
+    two or more organizations every tracker carries the key, and what the served read does without it;
+  * operator_config_ships_no_live_trackers: the template ships no tracker section that is not a
+    comment, so a fresh install has none;
+  * tracker_key_step_stated: the reference, the guide, the placement register, the tools list and the
+    Check 85 remedy agree on the harness step that adds the key, and name only flags it takes.
 
 To add an arm: write a function taking a Tree, decorate it with @arm, give it planted texts.
 
@@ -918,6 +926,131 @@ def memory_note_authority(tree: Tree) -> list:
         "a flag the harness lacks": swap(guide, "--relocate-note <note file>", "--move <note file>"),
         "the harness drops a flag": swap(tool, '"--memory-root"', '"--store"'),
     })
+    return problems
+
+
+CONFIG_TEMPLATE = "core/config/operator.toml.template"
+CONFIG_REFERENCE = "docs/platform-config-reference.md"
+
+
+def example_trackers(text: str) -> dict:
+    """{id: lines} of each commented [trackers.<id>] example, up to the next section or blank
+    comment line."""
+    return {m.group(1): m.group(2) for m in re.finditer(
+        r"^# \[trackers\.([a-z-]+)\]\n((?:# (?!\[).+\n)*)", text, re.M)}
+
+
+def unwrapped(comment: str) -> str:
+    """Comment lines as one line of prose."""
+    return " ".join(re.sub(r"^#", " ", comment, flags=re.M).split())
+
+
+@arm
+def operator_config_tracker_blocks_keyed(tree: Tree) -> list:
+    def check(text: str) -> list:
+        found = example_trackers(text)
+        out = [] if len(found) >= 2 else [f"the template shows {len(found)} example trackers, not two or more"]
+        return out + [f"the example tracker {tid!r} has no organization key" for tid, lines in found.items()
+                      if not re.search(r"^# organization = \"org-[a-z]\"", lines, re.M)]
+
+    live = tree.text(CONFIG_TEMPLATE)
+    problems = check(live)
+    plants = {f"{tid} loses its key": live.replace(lines, re.sub(r"^# organization = .*\n", "", lines, flags=re.M), 1)
+              for tid, lines in example_trackers(live).items() if "# organization" in lines}
+    plants["one example is left"] = live.replace("# [trackers.personal]", "# personal", 1)
+    planted(problems, check, live, plants)
+    return problems
+
+
+@arm
+def operator_config_served_rule_stated(tree: Tree) -> list:
+    wanted = {CONFIG_TEMPLATE: ("With two or more, give every tracker block the key",
+                                "tracker_config_emit_served", "leaves out a block without it",
+                                "docs/platform-config-reference.md"),
+              CONFIG_REFERENCE: ("With two or more organizations, give every tracker the key",
+                                 "a block with no key is left out", "No consumer calls it yet",
+                                 "name=served-tracker-read;")}
+
+    def check(texts: dict) -> list:
+        field = re.search(r"^#   organization .*?(?=^#\n)", texts[CONFIG_TEMPLATE], re.M | re.S)
+        said = {CONFIG_TEMPLATE: unwrapped(field.group(0)) if field else "",
+                CONFIG_REFERENCE: " ".join(texts[CONFIG_REFERENCE].split())}
+        return [f"{rel} does not say {w!r}" for rel, words in wanted.items() for w in words if w not in said[rel]]
+
+    live = {rel: tree.text(rel) for rel in wanted}
+    problems = check(live)
+    planted(problems, check, live, {
+        "the template drops the rule": {**live, CONFIG_TEMPLATE: live[CONFIG_TEMPLATE].replace(
+            "give every tracker block the", "you may give a block the", 1)},
+        "the reference serves a block with no key": {**live, CONFIG_REFERENCE: live[CONFIG_REFERENCE].replace(
+            "a block with no key is left out", "a block with no key is served", 1)},
+        "the reference claims a consumer": {**live, CONFIG_REFERENCE: live[CONFIG_REFERENCE].replace(
+            "No consumer calls it yet", "The filing guard calls it", 1)}})
+    return problems
+
+
+@arm
+def operator_config_ships_no_live_trackers(tree: Tree) -> list:
+    def check(text: str) -> list:
+        sections = re.findall(r"^[ \t]*\[+([^\]]+)\]", text, re.M)
+        out = [] if {"identity", "projects"} <= set(sections) else ["the template's own sections are not found"]
+        return out + [f"[{s}] is live in the template" for s in sections if s.split(".")[0].strip() == "trackers"]
+
+    live = tree.text(CONFIG_TEMPLATE)
+    problems = check(live)
+    planted(problems, check, live, {
+        "a live tracker": live.replace("# [trackers.work]", "[trackers.work]", 1),
+        "a live default": live.replace("# [trackers]\n", "[trackers]\n", 1),
+        "no section is read": live.replace("[projects]", "(projects)")})
+    return problems
+
+
+@arm
+def tracker_key_step_stated(tree: Tree) -> list:
+    guide, register = "docs/organizations.md", "core/standards/instance-data-placement-standard.md"
+    tools, tool, deploy = ("core/deploy/tools/README.md", "core/deploy/tools/migration-harness.py",
+                           "core/deploy/deploy.sh")
+    heading = "### Adding the key to an existing tracker"
+    wanted = {
+        (guide, "10. "): ("platform-config-reference.md#adding-the-key-to-an-existing-tracker",),
+        (guide, "**What it keeps.**"): ("beside `operator.toml`",),
+        (guide, "**What it refuses.**"): ("never changes one that is there",),
+        (guide, "3. **Verify.**"): ("no other file in your config folder",),
+        (register, "| S-48 |"): ("`operator.toml`", "S-29's class", "`--config-root`"),
+        (tools, "| `migration-harness.py` |"): ("`--config-root <dir>`", "`--set-tracker-organization ORG TRACKER_ID...`",
+                                                 "`tracker-organization` class"),
+    }
+
+    def check(texts: dict) -> list:
+        out = [f"{rel} {lead!r} does not say {w!r}" for (rel, lead), said in wanted.items()
+               for w in said if w not in block_of(texts[rel], lead)]
+        step = re.search(rf"^{re.escape(heading)}$.*?(?=^##+ |\Z)", texts[CONFIG_REFERENCE], re.M | re.S)
+        step = step.group(0) if step else ""
+        for flag in set(re.findall(r"--[a-z][a-z-]+", step)) or {"no flag"}:
+            if f'"{flag}"' not in texts[tool]:
+                out.append(f"the step names {flag}, which the harness does not take")
+        if "never changes one" not in step:
+            out.append("the step does not say that a key is never changed")
+        remedy = re.search(r'organizations exist; set its organization key[^"]*"', texts[deploy])
+        if not remedy or CONFIG_REFERENCE not in remedy.group(0) or "migration harness" not in remedy.group(0):
+            out.append("the Check 85 remedy for an unbound tracker does not name the step")
+        return out
+
+    live = {rel: tree.text(rel) for rel in (guide, register, tools, tool, deploy, CONFIG_REFERENCE)}
+    problems = check(live)
+
+    def swap(rel: str, old: str, new: str) -> dict:
+        return {**live, rel: live[rel].replace(old, new, 1)}
+
+    planted(problems, check, live, {
+        "the step's heading moves": swap(CONFIG_REFERENCE, heading, "### Keying a tracker"),
+        "a flag the harness lacks": swap(CONFIG_REFERENCE, "--set-tracker-organization <", "--bind-tracker <"),
+        "the harness drops a flag": swap(tool, '"--config-root"', '"--config"'),
+        "the step changes a key": swap(CONFIG_REFERENCE, "never changes one", "changes one"),
+        "a client's trackers are forgotten": swap(guide, "10. Give each tracker", "Give each tracker"),
+        "the copy has no home": swap(register, "S-29's class", "no class"),
+        "the remedy stops short": swap(deploy, " (the migration harness's config-root class sets it: "
+                                       "docs/platform-config-reference.md)", "")})
     return problems
 
 

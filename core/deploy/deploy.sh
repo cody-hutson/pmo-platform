@@ -8446,7 +8446,7 @@ for i, (_tid, plat, _ident, _scope, org) in enumerate(trackers, 1):
     if not org:
         if count >= 2:
             rows.append(f"ADV\tunbound\t{who} is bound to no organization while {count} "
-                        f"organizations exist; set its organization key to its chain head")
+                        f"organizations exist; set its organization key to its chain head (the migration harness's config-root class sets it: docs/platform-config-reference.md)")
         continue
     bound += 1
     res = resolve(org)
