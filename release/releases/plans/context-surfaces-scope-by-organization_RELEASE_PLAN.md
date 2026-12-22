@@ -2,7 +2,7 @@
 title: Release Plan — context-surfaces-scope-by-organization (the session handoff, corrections, organization facts and operator config each gain a per-organization scope)
 type: release-plan
 plan_type: release
-status: OPEN
+status: ACTIVE
 release: versioned (WV-1); the bump class is the operator's call at Stage 9 and is not stated here; the concrete number binds only at the Stage-12 atomic claim
 milestone: context-surfaces-scope-by-organization
 release_class: novel (proposed; the operator renders it at Stage 9)
@@ -26,7 +26,7 @@ reversibility: MODERATE / Confidence HIGH — four cards on one branch, one pull
 | **Bump Class** | The operator's call at Stage 9. Not stated here. The number binds only at the Stage-12 atomic claim |
 | **Date Created** | 2026-12-22 (Tuesday, UTC): this file. The Stage 4 plan it transcribes was posted 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Executing: Stage 6, slot 2 of 4 |
+| **Status** | Executing: Stage 6, slot 3 of 4 |
 | **Branch** | `release/context-surfaces-scope-by-organization` |
 | **PR** | Not opened yet. The hub opens the milestone's one pull request after the last Stage 6 slot |
 | **Milestone** | `context-surfaces-scope-by-organization` |
@@ -401,6 +401,9 @@ A claimed version tag is retained after a rollback.
 | DEV-8 | 6 | The corpus test's `operations_session_steps` arm fails on the branch until the hub applies the approved `OPERATIONS.md` diff. It passes on a copy of the tree with the diff applied | Slot 1, by design of the Tier-0 path |
 | DEV-9 | 6 | The `weekly-status-rollup` package is not rebuilt in slot 2, for the reason in DEV-7. The hub rebuilds it with the others after the last slot | Slot 2, held step |
 | DEV-10 | 6 | Two more corpus arms, `corrections_scopes_population` and `operations_corrections_protocol`, fail on the branch until the hub applies slot 2's `OPERATIONS.md` diff. Every arm passes on a copy of the tree with both slots' diffs applied | Slot 2, by design of the Tier-0 path |
+| DEV-11 | 6 | The operator approved both `OPERATIONS.md` diffs and the hub applied them in one commit. Slot 3 merged that commit, and the arms of DEV-8 and DEV-10 pass on the branch from then on | Slot 3, the branch's one expected hub commit |
+| DEV-12 | 6 | A relocation names its home and its destination relative to the projects folder, not to the workspace folder as the Stage 5 design had it. The harness's copies, journal and rollback already work on paths of that form, so the design's third snapshot, of the facts folder, is not needed: the projects-folder snapshot covers it | Slot 3, minor adjustment |
+| DEV-13 | 6 | `test_migration_harness.py` takes about 27 seconds on the build machine, up from about 10. Each new behaviour runs the real command line against a planted copy, in parallel. The CI job that runs it sets no time limit | Slot 3, for the CI-time watch |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -469,6 +472,42 @@ Every arm below was seen failing before it was seen passing, except the install-
 - **Generated outputs:** process catalog current, 487 of 487 citations resolve; self-test coverage reconciles clean; changed documents carry no broken link.
 - **Plan verification:** 31 records: 9 PASS, 0 FAIL, 22 SKIP, 0 ERROR.
 - **CI only:** the install suites, `test_gate_efficacy_declarations.py`, `test_compose.py`, the hook harness, the canonical-structure check and the package-freshness gate.
+
+### Slot 3: #9299
+
+Every arm below was seen failing before it was seen passing. "Base" is the tree at `3ee6c1145`, where slot 2 ended. An arm of the harness suite runs the real command line, then runs one of its cases against a copy of the harness with one behaviour broken; the case must fail there by a wrong answer, not by a crash.
+
+| Behaviour | Arm | Red | Green |
+|---|---|---|---|
+| The memory store is a root class of its own, and each class refuses the other's root | `mn_root_class`; self-test `memory-store-limb`, `limbs-mutually-exclusive` | six planted copies, one per refusal; three more for the self-test arms | pass |
+| The dry run lists every note and classifies none | `mn_preview_lists_every_note` | four planted copies | pass |
+| At one or fewer organizations no move is offered | `mn_one_organization` | a copy with no organization count offers one | pass |
+| No move is offered until every active organization has a home, and the dry run names those without | `mn_every_active_organization_has_a_home` | a copy satisfied by one home; a copy that asks closed organizations too | pass |
+| A note is refused when its organization, its name, its destination, its index line or its own owner key does not allow the move | `mn_refusals` | seven planted copies | pass |
+| Only the named notes move, byte for byte, each with its index lines, and only on the digest of the store previewed | `mn_apply_moves_approved_only` | five planted copies | pass |
+| Verify covers both roots | `mn_verify_spans_both_roots` | four planted copies, one per check | pass |
+| The path resolver gives each destination to its organization by `owned_paths` | `mn_v4_resolves_r1` | a copy that does not ask it | pass |
+| Rollback restores the store byte for byte and refuses over a later edit in either root | `mn_rollback_spans_both_roots` | three planted copies | pass |
+| A run stopped after any write leaves every note's content in place, and rolls back clean | self-test `relocation-crash-order` | a copy whose rollback leaves the moved file behind | pass, at each of five writes |
+| A note edited after the preview, while the run holds its lock, is not moved | self-test `relocation-source-edited-mid-run` | a copy with no check before the write | pass |
+| A failed ownership check restores both roots | self-test `relocation-v1-v4-restore` | a copy that keeps the run applied | pass |
+| The digest covers the approvals, and an index line shared with another note is never dropped | self-test `relocation-digest-binds-approvals`, `index-line-drop` | three planted copies | pass |
+| A redacted run prints no note, organization, destination or linking note | `mn_run_redacted` | two broken copies loaded in place of the harness | pass |
+| The plan API and the owner-key digest are as they were | `mn_api_v1_unchanged` | two broken copies loaded in place of the harness | pass |
+| The placement table homes K2 values and K3 organization facts in the organization's home | `ka_placement_organization_home` | fails on the base; six planted texts | pass |
+| The charter's workspace-owner section is the operator's identity line only | `template_workspace_owner_identity_only` | three planted texts; the base already passes | pass |
+| The memory store is K5 only, and an organization's fact goes to its facts folder, which no agent writes | `organization_facts_leave_memory` | fails on the base; seven planted texts | pass |
+| No text still homes K2 or K3 values in the charter, or an organization's accounts in memory | `organization_fact_home_restatements` | fails on the base; thirteen planted texts | pass |
+| The authority note, the register row and the runbook match the harness | `memory_note_authority` | fails on the base; six planted texts | pass |
+
+- **Suites:** `test_migration_harness.py` 29 of 29, 18 at the base; harness self-test 29 of 29, 22 at the base; `test_add_organization.py` 33 of 33, unchanged; corpus test 19 of 19.
+- **Compatibility:** the harness's plan API is still version 1. One keying run, applied and rolled back by the base harness and by this one, gives the same digest, preview, output and journal lines. The V1 frontmatter comparison is byte-identical to the base.
+- **Reader search:** the inventory's section 10 search reads 385 files and 29 hits, as before the slot. No new hit, so no new row.
+- **Identity tokens:** the 8 files that carried the charter's role-title or organization token at the base still carry it. The corpus test now names both tokens too, in the arm that pins them.
+- **Tier-A artifacts:** the memory-move process flow is in `docs/organizations.md`, the relocation record's data flow is in the harness docstring, and the knowledge-architecture concept model is refreshed in place.
+- **Generated outputs:** process catalog current, 487 of 487 citations resolve; changed documents carry no broken link.
+- **Skills:** none changed.
+- **CI only:** the install suites, `test_compose.py`, the hook harness, the canonical-structure check and the package-freshness gate.
 
 ## Deployment Execution Log
 
