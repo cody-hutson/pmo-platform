@@ -68,9 +68,9 @@ or more organizations).
 
 ## Keying at two or more organizations
 
-With two or more Organization records, a confirmed `add-as-new` creates one Person record per organization the person works in, each with its own `person_id`, never linked to the others. No agent creates the record, writes its owner key or adds its roster entry. The agent drafts the page and hands the operator four steps:
+With two or more Organization records, a confirmed `add-as-new` creates one Person record per organization the person works in, each with its own `person_id`, never linked to the others. No agent creates the record, writes its owner key or adds its roster entry. The agent drafts the page. An id is unique across all organizations, so before the draft is handed over, check whether the folder already holds a file of that name, by name only and without opening it. If it does, choose another id, and say so. The draft goes to the operator with four steps:
 
-1. Save the drafted page as `_pmo/people/<person_id>.md`, leaving the template's empty `owner_org_id:` line empty. The row's status reads `unassigned`: the Person is held, excluded from every organization's output, and reported here.
+1. Save the drafted page as `_pmo/people/<person_id>.md`, leaving the template's empty `owner_org_id:` line empty. If a file of that name is already there, stop: do not save over it, and ask for a draft under another id. The row's status reads `unassigned`: the Person is held, excluded from every organization's output, and reported here.
 2. Key it through the migration harness, from the platform checkout:
    `python3 core/deploy/tools/migration-harness.py --root <projects folder> --set-key <organization_id> _pmo/people/<person_id>.md`
    then, after reading the preview, the same command with `--apply --plan <digest>` using the `plan digest:` it printed.

@@ -11,14 +11,20 @@ state them and runs them, as written, on a fixture copy:
 
   * the queue template (ac4_*): its `unassigned` status, its disposition, its keying command,
     one record per organization, and a Person held until it is keyed;
+  * an id another organization's page already has (*_id_taken): the draft gets another id,
+    the save stops, and that page is byte-identical afterwards;
   * the four keying steps (fm1_*): a Person keyed to an organization ends in that
     organization's block of the protection list, and does not when a step is skipped;
   * System and Vendor pages (fm4_*): the hand-off in project-initiator's Step 2b, its Mode D
     pointer, the two steps run, and nothing changed at one organization;
   * the add-organization tool's own Person path (ac4_addorg_*, regression only).
 
-WHAT NO ARM HERE PROVES. fm4_d5_follows_step2b, fm4_schema_handoffs and
-fm4_portfolio_move_two_acts read sentences. No arm shows that an agent stops at the draft.
+HOW A SENTENCE IS READ. A rule no command carries is asserted as the whole sentence that
+decides it, so a reversed rule fails its arm whatever words the reversal keeps.
+
+WHAT NO ARM HERE PROVES. fm4_d5_follows_step2b, fm4_schema_handoffs,
+fm4_portfolio_move_two_acts and ac4_operator_runs_every_step read sentences only. No arm
+shows that an agent stops at the draft, or that anyone looks before saving.
 
 Commands are run from the checkout's root with every placeholder filled, so a command the
 documents misspell fails its arm. Every tree is a temp copy of the two-organization fixture
@@ -57,9 +63,14 @@ PROJECT_SCHEMA = REPO / "core" / "schemas" / "project-schema.md"
 
 KEY = "owner_org_id"
 KEYING = "## Keying at two or more organizations"
-TWO_OR_MORE = "two or more organizations"
 KEY_WITH_VALUE = re.compile(r"owner_org_id:[ \t]*[a-z0-9]")
 EMPTY_KEY_LINE = "leaving the template's empty `owner_org_id:` line empty"
+# An id one organization's page already has: the drafting agent's rule, and the save step's.
+TAKEN_DRAFT = ("An id is unique across all organizations, so before the draft is handed over, check "
+               "whether the folder already holds a file of that name, by name only and without "
+               "opening it. If it does, choose another id, and say so.")
+TAKEN_SAVE = ("If a file of that name is already there, stop: do not save over it, and ask for a "
+              "draft under another id.")
 COMMAND = re.compile(r"`(python3 core/deploy/[^`]+)`")
 DIGEST = re.compile(r"^plan digest: ([0-9a-f]{64})$", re.MULTILINE)
 PERSON_ID, PERSON_NAME = "person-sample-001", "Sample Person"
@@ -165,6 +176,16 @@ def expect(problems: list, cond, msg: str) -> None:
         problems.append(msg)
 
 
+def says(text: str, sentence: str) -> bool:
+    """Whether the text holds the sentence whole, line breaks aside."""
+    return sentence in " ".join(text.split())
+
+
+def expect_says(problems: list, where_: str, text: str, *sentences) -> None:
+    for sentence in sentences:
+        expect(problems, says(text, sentence), f"{where_} does not say: {sentence[:90]}")
+
+
 def section(text: str, heading: str) -> str:
     """The body under the heading that starts with `heading`, up to the next of its level."""
     level = len(heading) - len(heading.lstrip("#"))
@@ -218,6 +239,25 @@ def save_path(text: str, folder: str, slot: str, value: str) -> str:
     return f"_pmo/{folder}/{value}.md"
 
 
+def drafted_id(text: str, folder: Path, wanted: str) -> str:
+    """The id the agent drafts under, by the text's rule for a name the folder already holds.
+    A text without the rule drafts the id it wanted."""
+    got, n = wanted, 1
+    while says(text, TAKEN_DRAFT) and (folder / f"{got}.md").exists():
+        n += 1
+        got = f"{wanted}-{n}"
+    return got
+
+
+def operator_saves(text: str, root: Path, rel: str, page: str) -> bool:
+    """The save step, by the text's rule for a file already there. A text without the rule
+    saves over it."""
+    if says(text, TAKEN_SAVE) and (root / rel).exists():
+        return False
+    write(root, rel, page)
+    return True
+
+
 def key_by_text(ws: Path, root: Path, text: str, org: str, rel: str, **subs) -> None:
     """Preview, read the digest, apply: the keying steps as the document writes them."""
     command = set_key(text)
@@ -238,6 +278,27 @@ def key_person(ws: Path, root: Path, pid: str, name: str, org: str) -> str:
     return rel
 
 
+def id_taken(tmp: Path, text: str, folder: str, slot: str, value: str, page) -> list:
+    """org-b's page already has the id org-a's draft would take. The agent's look gives the
+    draft another id, and it is saved and keyed there. Had nobody looked, the save step stops.
+    After both, org-b's page is byte-identical and still org-b's."""
+    ws, root = sandbox(tmp)
+    rel = save_path(text, folder, slot, value)
+    taken = write(root, rel, keyed(page(value), "org-b"))
+    before, p = taken.read_bytes(), []
+    mine = drafted_id(text, taken.parent, value)
+    expect(p, mine != value, "the draft takes an id that org-b's page already has")
+    for pid in dict.fromkeys((mine, value)):
+        to = save_path(text, folder, slot, pid)
+        if operator_saves(text, root, to, page(pid)):
+            key_by_text(ws, root, text, "org-a", to, **{slot: pid})
+            expect(p, where(ws, root, to) == (0, "org-a"), f"the draft answers {where(ws, root, to)}")
+            expect(p, pid != value, "the save step saves over org-b's page")
+    expect(p, taken.read_bytes() == before, "org-b's page is not the page it was")
+    expect(p, where(ws, root, rel) == (0, "org-b"), f"org-b's page answers {where(ws, root, rel)}")
+    return p
+
+
 # --------------------------------------------------------------------------- #
 # AC-4: the clarification queue and the add-organization tool.
 # --------------------------------------------------------------------------- #
@@ -245,12 +306,13 @@ def key_person(ws: Path, root: Path, pid: str, name: str, org: str) -> str:
 @arm
 def ac4_template_unassigned_status(tmp: Path) -> list:
     p, text = [], queue_text()
-    flow = section(text, "## Queue items").split("\n|", 1)[0]
-    expect(p, "`unassigned`" in flow and TWO_OR_MORE in flow,
-           "the status flow does not put `unassigned` before `confirmed` at two or more")
+    expect_says(p, "the status flow", section(text, "## Queue items").split("\n|", 1)[0],
+                "At two or more organizations a confirmed `add-as-new` passes through `unassigned`, "
+                "between `pending` and `confirmed`, until its Person is keyed")
     row = re.search(r"(?m)^\| `status` \|.*$", text)
-    expect(p, row and "`unassigned`" in row.group(0) and TWO_OR_MORE in row.group(0),
-           "the status field's values do not carry `unassigned`")
+    expect_says(p, "the status field", row.group(0) if row else "",
+                "at two or more organizations also `unassigned`: confirmed and saved, but not yet "
+                "keyed to an organization")
     return p
 
 
@@ -263,16 +325,35 @@ def ac4_template_keying_command(tmp: Path) -> list:
     expect(p, all("--set-key <organization_id> _pmo/people/<person_id>.md" in c for c in found),
            f"the command does not name the organization and the record: {found}")
     expect(p, not KEY_WITH_VALUE.search(queue_text()), "the template tells someone to hand-write a key")
-    expect(p, "No agent creates the record, writes its owner key or adds its roster entry" in body,
-           "the section does not say the agent stops at the draft")
     return p
 
 
 @arm
+def ac4_operator_runs_every_step(tmp: Path) -> list:
+    """Reads sentences: the agent stops at the draft, every step is the operator's, and an
+    existing Person is a match only inside its own organization."""
+    p = []
+    expect_says(p, "the keying section", keying(),
+                "No agent creates the record, writes its owner key or adds its roster entry.",
+                "The draft goes to the operator with four steps:",
+                "All four steps are the operator's. `map-to-existing` names only a Person of the "
+                "same organization. A match in another organization is `add-as-new` for this one.")
+    return p
+
+
+@arm
+def ac4_person_id_taken(tmp: Path) -> list:
+    return id_taken(tmp, keying(), "people", "person_id", PERSON_ID,
+                    lambda pid: person_page(pid, PERSON_NAME))
+
+
+@arm
 def ac4_disposition_names_org(tmp: Path) -> list:
-    row = re.search(r"(?m)^\| `proposed_disposition` \|.*$", queue_text())
-    ok = row and "`add-as-new <organization_id>`" in row.group(0) and TWO_OR_MORE in row.group(0)
-    return [] if ok else ["the add-as-new disposition does not name the organization"]
+    row, p = re.search(r"(?m)^\| `proposed_disposition` \|.*$", queue_text()), []
+    expect_says(p, "the disposition field", row.group(0) if row else "",
+                "At two or more organizations, `add-as-new <organization_id>` names the "
+                "organization the new Person belongs to")
+    return p
 
 
 @arm
@@ -304,8 +385,10 @@ def ac4_one_record_per_org(tmp: Path) -> list:
     ids = {"org-a": "person-sample-a", "org-b": "person-sample-b"}
     rels = {org: key_person(ws, root, pid, PERSON_NAME, org) for org, pid in ids.items()}
     p = []
-    expect(p, "one Person record per organization" in keying() and "never linked" in keying(),
-           "the section does not say one record per organization, never linked")
+    expect_says(p, "the keying section", keying(),
+                "With two or more Organization records, a confirmed `add-as-new` creates one Person "
+                "record per organization the person works in, each with its own `person_id`, never "
+                "linked to the others.")
     for org, other in (("org-a", "org-b"), ("org-b", "org-a")):
         expect(p, where(ws, root, rels[org]) == (0, org), f"{org}: {where(ws, root, rels[org])}")
         expect(p, ids[other] not in (root / rels[org]).read_text(encoding="utf-8"),
@@ -396,8 +479,10 @@ def fm1_template_four_steps(tmp: Path) -> list:
     if p:
         return p
     text = [t for _n, t in steps]
-    expect(p, "Save the drafted page" in text[0] and "`unassigned`" in text[0], "step 1 is not the save")
-    expect(p, EMPTY_KEY_LINE in " ".join(text[0].split()), "step 1 does not keep the owner line empty")
+    expect_says(p, "step 1", text[0],
+                f"Save the drafted page as `_pmo/people/<person_id>.md`, {EMPTY_KEY_LINE}.", TAKEN_SAVE,
+                "The row's status reads `unassigned`: the Person is held, excluded from every "
+                "organization's output, and reported here.")
     expect(p, "--set-key" in text[1], "step 2 is not the keying")
     expect(p, text[2].startswith("Add the person's entry to the people roster under the same `person_id`"),
            "step 3 is not the roster entry")
@@ -477,25 +562,35 @@ def fm1_control_no_regeneration(tmp: Path) -> list:
 @arm
 def fm4_step2b_handoff_present(tmp: Path) -> list:
     p, item = [], step2b_item(5)
-    expect(p, item.startswith("5. **With two or more organizations"), "no conditioned item 5 in Step 2b")
-    expect(p, "System or Vendor" in item and "never writes `owner_org_id`" in item,
-           "item 5 does not withhold the create and the key")
-    expect(p, EMPTY_KEY_LINE in " ".join(item.split()), "item 5 does not keep the draft's owner line empty")
+    expect_says(p, "item 5", item,
+                "5. **With two or more organizations, never create a System or Vendor page.** A System "
+                "or Vendor the project names that has no page of the served organization is not "
+                "created by this skill, and this skill never writes `owner_org_id`: only the "
+                "migration harness writes it.",
+                f"Draft the page from its entity-page template, {EMPTY_KEY_LINE}.", TAKEN_DRAFT,
+                "Present the draft in the run summary, and hand the operator two steps:", TAKEN_SAVE)
     found = [c for c in commands(item, "migration-harness.py") if "--set-key" in c]
     expect(p, len(found) == 1, f"{len(found)} --set-key command(s), expected 1")
     expect(p, not KEY_WITH_VALUE.search(initiator()), "the skill tells someone to hand-write a key")
-    expect(p, "item 5" in step2b_item(4), "item 4 still authors every page with no exception")
-    expect(p, "Step 2b item 5" in section(initiator(), "### Step 8:"),
-           "the summary does not list the pages handed over")
+    expect_says(p, "item 4", step2b_item(4),
+                "with two or more organizations, a System or Vendor page is drafted under item 5, "
+                "never written by this skill.")
+    expect_says(p, "Step 8", section(initiator(), "### Step 8:"),
+                "with two or more organizations, the System and Vendor pages handed to the operator "
+                "to create and key (Step 2b item 5), by count")
     return p
 
 
 @arm
 def fm4_d5_follows_step2b(tmp: Path) -> list:
-    body = section(initiator(), "### Step D5:")
-    para = next((b for b in body.split("\n\n") if "System or Vendor" in b), "")
-    ok = para.startswith("**With two or more organizations") and "Step 2b item 5" in " ".join(para.split())
-    return [] if ok else ["Step D5 does not send a System or Vendor to Step 2b item 5"]
+    p = []
+    expect_says(p, "Step D5", section(initiator(), "### Step D5:"),
+                "**With two or more organizations, never create a System or Vendor page.** An "
+                "extracted System or Vendor with no page of the served organization follows Mode A "
+                "Step 2b item 5: draft it and hand the operator its two steps. D6 leaves its row "
+                "inline until the page exists and is keyed, and D8 reports it as a target state not "
+                "reached, its reason the pending create-and-key.")
+    return p
 
 
 def _page_keyed(tmp: Path, folder: str, slot: str, value: str, page: str) -> list:
@@ -510,19 +605,34 @@ def _page_keyed(tmp: Path, folder: str, slot: str, value: str, page: str) -> lis
     return p
 
 
+def system_page(sid: str) -> str:
+    return fill("system-entity-template.md", SYSTEM_ID=sid, SYSTEM_NAME="Sample System",
+                OWNER_PERSON_ID="person-org-a-operator")
+
+
+def vendor_page(vid: str) -> str:
+    return fill("vendor-entity-template.md", VENDOR_ID=vid, VENDOR_NAME="Sample Vendor",
+                VENDOR_CATEGORY="vendor", CONTACT_PERSON_ID="person-org-a-operator")
+
+
 @arm
 def fm4_system_keyed_via_harness(tmp: Path) -> list:
-    return _page_keyed(tmp, "systems", "system_id", "sys-sample",
-                       fill("system-entity-template.md", SYSTEM_ID="sys-sample",
-                            SYSTEM_NAME="Sample System", OWNER_PERSON_ID="person-org-a-operator"))
+    return _page_keyed(tmp, "systems", "system_id", "sys-sample", system_page("sys-sample"))
 
 
 @arm
 def fm4_vendor_keyed_via_harness(tmp: Path) -> list:
-    return _page_keyed(tmp, "vendors", "vendor_id", "ven-sample",
-                       fill("vendor-entity-template.md", VENDOR_ID="ven-sample",
-                            VENDOR_NAME="Sample Vendor", VENDOR_CATEGORY="vendor",
-                            CONTACT_PERSON_ID="person-org-a-operator"))
+    return _page_keyed(tmp, "vendors", "vendor_id", "ven-sample", vendor_page("ven-sample"))
+
+
+@arm
+def fm4_system_id_taken(tmp: Path) -> list:
+    return id_taken(tmp, step2b_item(5), "systems", "system_id", "sys-sample", system_page)
+
+
+@arm
+def fm4_vendor_id_taken(tmp: Path) -> list:
+    return id_taken(tmp, step2b_item(5), "vendors", "vendor_id", "ven-sample", vendor_page)
 
 
 @arm
@@ -547,12 +657,20 @@ def fm4_one_org_unchanged(tmp: Path) -> list:
 def fm4_schema_handoffs(tmp: Path) -> list:
     """Reads sentences: M2, S2 and S3 of the project schema's protocols."""
     p, text = [], PROJECT_SCHEMA.read_text(encoding="utf-8")
-    for name in ("M2", "S2", "S3"):
+    two_steps = "keys it to its organization with the two steps `project-initiator` Step 2b item 5 states"
+    for name, *rules in (
+            ("M2", "with two or more organizations, a System or Vendor with no page of the served "
+                   "organization is drafted for the operator to create and key, never written by the "
+                   "executor (`project-initiator` Step 2b item 5)."),
+            ("S2", "With two or more organizations the executor stops at the draft: the operator saves "
+                   f"the Portfolio record unkeyed and {two_steps}, using the record's own path."),
+            ("S3", "With two or more organizations the operator has one Person record per organization "
+                   "(`core/ADRs/ADR-245-organization-boundary.md`, Decision item 5), and the executor "
+                   f"stops at the draft: the operator saves each record unkeyed and {two_steps}.",
+                   "A Person the add-organization tool already created is not drafted again.")):
         m = re.search(rf"(?m)^- \*\*{name} — .*$", text)
         body = m.group(0) if m else ""
-        expect(p, TWO_OR_MORE in body, f"{name} has no rule at two or more organizations")
-        expect(p, "operator" in body[body.find(TWO_OR_MORE):] and "Step 2b item 5" in body,
-               f"{name} does not hand the steps to the operator")
+        expect_says(p, name, body, *rules)
         expect(p, not KEY_WITH_VALUE.search(body), f"{name} tells someone to hand-write a key")
     return p
 
@@ -581,9 +699,14 @@ def fm4_portfolio_move_two_acts(tmp: Path) -> list:
     """Reads sentences: a move to another organization's portfolio is the operator's."""
     m = re.search(r"(?m)^- \*\*Portfolio move\.\*\*.*$", initiator())
     body, p = (m.group(0) if m else ""), []
-    expect(p, "another organization" in body and "two acts" in body and "the operator runs" in body,
-           "the Portfolio move does not say a cross-organization move is two acts the operator runs")
-    expect(p, "ADR-245" in body, "the move does not name the decision it follows")
+    expect_says(p, "the Portfolio move", body,
+                "With two or more organizations these steps serve only a move between two portfolios "
+                "of the served organization, both in the answer's `portfolios` (§ Which organization "
+                "this run serves).",
+                "A move to a portfolio of another organization is two acts the operator runs, never an "
+                "edit of `portfolio_id` (`core/ADRs/ADR-245-organization-boundary.md`, Decision item "
+                "6): change nothing, and report the project, its portfolio and the requested one. The "
+                "migration harness refuses this move, so hand over the move itself, not a command.")
     expect(p, "change `portfolio_id` in its `PROJECT.md`" in body, "control: the move's own steps are gone")
     return p
 
