@@ -524,12 +524,13 @@ survey() {
   fi
 }
 
-# names_organization — the call's input holds the word, in either spelling and any case. It is
-# asked of the parsed text, where a JSON escape has already become its letter.
-names_organization() {
-  local rc=1
+# holds TEXT WORD… — TEXT holds one of the words, in any case. The callers pass the call's input
+# as parsed text, where a JSON escape has already become its letter.
+holds() {
+  local text="$1" word rc=1
+  shift
   shopt -s nocasematch
-  if [[ "$TOOL_INPUT" == *organization* || "$TOOL_INPUT" == *organisation* ]]; then rc=0; fi
+  for word in "$@"; do if [[ "$text" == *"$word"* ]]; then rc=0; fi; done
   shopt -u nocasematch
   return "$rc"
 }
@@ -549,12 +550,14 @@ uncounted_page() {
 
 # --- THE SHORT WAY OUT. With no organization only -009 can fire, and only for a write that names
 # one or that lands on a page the count did not read, so any other write leaves before its
-# destination is worked out. A session rooted elsewhere keeps the order below: its scope test
-# comes first and costs less than the count. ---
+# destination is worked out. A write that names _config keeps the order below, where a missing
+# scan core is still reported. So does a session rooted elsewhere: its scope test comes first and
+# costs less than the count. ---
 SURVEYED=no
 if [[ "${CWD}/" == "${WS}/"* ]]; then
   survey; SURVEYED=yes
-  if [ "$CANDIDATES" = 0 ] && ! names_organization && ! uncounted_page; then exit 0; fi
+  if [ "$CANDIDATES" = 0 ] && ! holds "${CWD} ${TOOL_INPUT}" organization organisation _config &&
+     ! uncounted_page; then exit 0; fi
 fi
 
 DEST="$(input_field '.tool_input.file_path // .tool_input.notebook_path // empty | tostring')"
@@ -614,7 +617,7 @@ needs_field_check() {
     if [[ "$TOOL_INPUT" == *owner_org_id* ]] || file_has '^owner_org_id[[:space:]]*:'; then return 0; fi
   fi
   if ! path_under "$DEST" "${OPS}/_config"; then return 1; fi
-  if names_organization; then return 0; fi
+  if holds "$TOOL_INPUT" organization organisation; then return 0; fi
   file_has 'entity_type:.*organi[sz]ation'
 }
 

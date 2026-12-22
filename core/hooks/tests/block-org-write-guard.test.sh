@@ -438,6 +438,8 @@ KEPT="$(find "${CACHE}${SB}/full/.claude/hooks/lib" -name 'resolve-path-organiza
 STRAY="$(find "${SB}/home" -name '*.pyc' 2>/dev/null || true)"
 if [ -n "$KEPT" ] && [ -z "$STRAY" ]; then ok "[7-cache] compiled files land beside the scan core and none in the user's home"
 else bad "[7-cache] compiled files land beside the scan core and none in the user's home" "beside the core: ${KEPT:-none}; in the home: $(printf '%s' "$STRAY" | grep -c .)"; fi
+put "${SB}/w0/projects/_config/note.txt" $'An example line: entity_type: Organization\n'
+WORLD=w0; HOOKS=no-module; arm "[7-zero-config] no organization, no scan core, a page in _config that quotes a record" warn "0 007 unplaceable scan-core-unavailable" "$(p_edit "${SB}/w0/projects/_config/note.txt" "An example" "Another example")"
 HOOKS=no-cache; arm "[7-cache-unwritable] a compiled-file folder that cannot be made" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
 arm "[7-polluted] a project whose portfolio key cannot be read, no entry" warn "0 007 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "Another line.")"
 mk_world wd "org-a:active"; put "${SB}/wd/projects/_config/org-bad.md" $'---\nentity_type: "Organization" # note\n---\n'
