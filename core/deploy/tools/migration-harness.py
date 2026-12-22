@@ -49,7 +49,8 @@ the operator tree (validate_root, ROOT below):
                      ConfigEdit and never a Change, added to a [trackers.<id>] block of
                      <config-root>/operator.toml that has none, and naming a current
                      chain head that is `active`. A key that is there is never changed
-                     or removed. The operator config is no record of the entity model,
+                     or removed. A block where a value opens an array and does not end
+                     it on that line gets no key: refused. The operator config is no record of the entity model,
                      so the lifecycle matrix has no row for this class.
   anchor      CW-8   refused (no producer here performs the two-act move).
 Every other field, record class, file or producer: refused.
@@ -75,8 +76,9 @@ computed over root-relative POSIX paths, sorted, with the root itself excluded.
      copy, one temp file and one replace. It copies the file beside itself as
      `.<name>.pre-migration-<run-id>` (a file created in step 5 is copied as
      created), writes a same-directory temp named with TEMP_PREFIX, copies the
-     mode, asserts the copy's sha equals the planned before-sha, and
-     os.replace()s it (journaled `changed`).
+     mode, asserts the copy's sha equals the planned before-sha, reads the live
+     file's sha again, and os.replace()s it (journaled `changed`). A live file
+     that changed since its copy stops the run and is left as found.
 A memory-note plan has no creates and no changes. Step 2 re-hashes MEMORY.md and every
 listed note too, and checks that no destination exists; the intent adds the two other
 roots, each move, MEMORY.md's before- and after-sha and the memory store's own
@@ -113,7 +115,9 @@ Then it verifies:
   V4  (memory-note) the path resolver gives each destination to the approved
       organization by its owned_paths.
 A V1, V3 or V4 failure restores the run's own files (ROLLBACK below), journals
-`verify-failed` and exits 1. A V2-only failure exits 1, keeps the run applied,
+`verify-failed` and exits 1. A moved note whose own place in the store reads as a foreign
+edit cannot go back there, so its moved file stays, and the message names the file that
+holds the note's content. A V2-only failure exits 1, keeps the run applied,
 journals `verify-failed` with `kept: true` and the foreign paths, and names them.
 The copy idiom is repair-warn-log-escapes.py's, keyed by run id.
 
@@ -153,6 +157,7 @@ RELOCATION RECORD. One `Relocation` per approved note. Its data flow:
   dest_rel         home_rel, organization-facts/, note the move, V1, V2, V4, rollback
   before_sha       the note, at the preview            the lock's re-check, V1, V3, rollback
   index_lines      MEMORY.md, at the preview           the MEMORY.md edit, V1
+  other_lines      MEMORY.md, at the preview           the preview only
   inbound_links    the notes that stay                 the preview only
 admit() derives every field again and refuses a difference. The digest covers all of them
 (home_rel through dest_rel), and the intent journals the whole record, which is what
@@ -249,6 +254,7 @@ import contextlib
 import dataclasses
 import datetime
 import hashlib
+import html
 import importlib.util
 import json
 import os
@@ -259,6 +265,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.parse
 from pathlib import Path
 from typing import Optional, Tuple, Union
@@ -371,6 +378,7 @@ class Relocation:
     dest_rel: str                               # <home_rel>/organization-facts/<note>
     before_sha: str
     index_lines: Tuple[int, ...]                # MEMORY.md lines that go with the note, from 1
+    other_lines: Tuple[int, ...]                # ones that may name it in another form; they stay
     inbound_links: Tuple[str, ...]              # store files that stay and link it; never edited
 
 
@@ -1140,6 +1148,23 @@ def _index_lines(index: bytes, note: str, names: set) -> tuple:
     return tuple(lines), tuple(shared)
 
 
+def _as_read(text: str) -> str:
+    """`text` with HTML entities and percent-escapes decoded, in one Unicode form and one case."""
+    return unicodedata.normalize("NFC", html.unescape(urllib.parse.unquote(text)).casefold())
+
+
+def _other_lines(index: bytes, names: set, lines: tuple) -> tuple:
+    """MEMORY.md's line numbers, from 1, that may name the note and are not in `lines`, the ones
+    that go with it: the words of one of its `names` in order, whatever stands between them,
+    and not as part of a longer hyphenated name."""
+    words = [re.findall(r"[^\W_]+", _as_read(name)) for name in names]
+    forms = [re.compile(r"(?<![^\W_])(?<![^\W_][-_])" + r"[\W_]+".join(map(re.escape, w)) + r"(?![-_]?[^\W_])")
+             for w in words if w]
+    return tuple(n for n, raw in enumerate(index.splitlines(keepends=True), 1)
+                 if n not in lines and any(f.search(_as_read(raw.decode("utf-8", errors="replace")))
+                                           for f in forms))
+
+
 def _without_lines(index: bytes, numbers) -> bytes:
     """MEMORY.md without the numbered lines, every other byte kept."""
     drop = set(numbers)
@@ -1254,6 +1279,7 @@ class _MemoryMove:
         names = {note[:-len(".md")], (scalars.get("name") or "").strip()} - {""}
         index = self.files.get(MEMORY_INDEX, b"")
         lines, shared = _index_lines(index, note, names)
+        other = _other_lines(index, names, lines)
         if shared:
             stops.append(f"{where}: {MEMORY_INDEX} line {', '.join(map(str, shared))} links another "
                          f"note too: give each note its own line first")
@@ -1265,7 +1291,7 @@ class _MemoryMove:
                 .decode("utf-8", errors="replace")
             if note in _linked_notes(text) or names & _wikilinks(text):
                 inbound.append(name)
-        return Relocation(note, head, self.homes[head], dest_rel, _sha(data), lines,
+        return Relocation(note, head, self.homes[head], dest_rel, _sha(data), lines, other,
                           tuple(inbound)), stops
 
 
@@ -1343,6 +1369,7 @@ _SECTION_RE = re.compile(rb"[ \t]*\[")
 _TRACKER_RE = re.compile(rb"[ \t]*\[trackers\.([^\]]+)\]")
 _TRACKER_KEY_RE = re.compile(rb"[ \t]*(?:platform|identifier|scope)[ \t]*=")
 _TRACKER_ORG_RE = re.compile(rb"[ \t]*[\"']?organization[\"']?[ \t]*=")
+_STRING_OR_COMMENT_RE = re.compile(rb"\"(?:\\.|[^\"\\])*\"|'[^']*'|#[^\n]*")
 _MULTILINE_RE = re.compile(rb"(?m)^[ \t]*[^ \t#\n][^\n]*(?:\"\"\"|''')")
 
 
@@ -1362,22 +1389,26 @@ def _tracker_rows(path: Path) -> list:
 
 
 def _tracker_blocks(data: bytes) -> list:
-    """[(tracker id, the line a key goes in after, whether an organization key is there)] for
-    each [trackers.<id>] block in file order, lines numbered from 1. A key goes in after the
-    block's last platform, identifier or scope line, or after its header when it has none."""
+    """[(tracker id, the line a key goes in after, whether an organization key is there, whether
+    a value opens an array and does not end it on its line)] for each [trackers.<id>] block in
+    file order, lines numbered from 1. A key goes in after the block's last platform, identifier
+    or scope line, or after its header when it has none. After an array that spans lines, this
+    scan cannot tell where the block's keys end."""
     blocks, block = [], None
     for n, line in enumerate(_CONFIG_LINE_RE.findall(data), 1):
         if _SECTION_RE.match(line):
             m = _TRACKER_RE.match(line)
             block = None
             if m:
-                block = [re.sub(rb"[\"']", b"", m.group(1)).decode("utf-8", errors="replace"), n, False]
+                block = [re.sub(rb"[\"']", b"", m.group(1)).decode("utf-8", errors="replace"), n, False, False]
                 blocks.append(block)
         elif block is not None:
             if _TRACKER_KEY_RE.match(line):
                 block[1] = n
             elif _TRACKER_ORG_RE.match(line):
                 block[2] = True
+            bare = _STRING_OR_COMMENT_RE.sub(b"", line)
+            block[3] = block[3] or bare.count(b"[") > bare.count(b"]")
     return [tuple(b) for b in blocks]
 
 
@@ -1455,7 +1486,13 @@ class _TrackerConfig:
             return None, False, [f"{where}: " + (
                 f"its [trackers.<id>] header appears {len(hits)} times" if hits else
                 "the tracker reader sees no [trackers.<id>] block with that id") + ": refused"]
-        _tid, after_line, has_key = self.blocks[hits[0]]
+        _tid, after_line, has_key, open_array = self.blocks[hits[0]]
+        if open_array and not has_key:
+            return None, False, [f"{where}: a value in its block opens an array and does not end it on "
+                                 f"that line, so this tool cannot tell where the block's keys end, and "
+                                 f"it adds nothing. Put the array on one line and preview again, or move "
+                                 f"the block's other keys above it and add the organization line there by "
+                                 f"hand: refused"]
         fields = self.rows[hits[0]].split("\t")
         if len(fields) != 5:
             return None, False, [f"{where}: a value in its block holds a tab, so the tracker reader's "
@@ -1889,13 +1926,13 @@ def digest(plan: Plan) -> str:
     }
     if plan.memory_root is not None:
         payload["relocations"] = [[r.note, r.organization_id, r.dest_rel, r.before_sha,
-                                   list(r.index_lines), list(r.inbound_links)]
+                                   list(r.index_lines), list(r.other_lines), list(r.inbound_links)]
                                   for r in plan.relocations]
         payload["memory_files"] = sorted([n, s] for n, s in plan.memory_files)
     if plan.config_root is not None:
         payload["config"] = [plan.config_sha, [list(dataclasses.astuple(e)) for e in plan.config_edits],
                              list(plan.config_bound)]
-    blob =json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
@@ -2009,8 +2046,13 @@ def _relocation_lines(plan: Plan, say: _Say) -> list:
         where, dest = say.record(MEMORY_PREFIX + name), say.record(r.dest_rel)
         out.append(f"  {where}  → {'(organization withheld)' if say.redact else r.organization_id} "
                    f"{dest}  [memory-note]")
-        out.append(f"      {MEMORY_INDEX} loses line {', '.join(map(str, r.index_lines))}"
-                   if r.index_lines else f"      {MEMORY_INDEX} has no line for it")
+        if r.index_lines:
+            out.append(f"      {MEMORY_INDEX} loses line {', '.join(map(str, r.index_lines))}")
+        if r.other_lines:
+            out.append(f"      {MEMORY_INDEX} line {', '.join(map(str, r.other_lines))} may name this note in "
+                       f"another form; the move leaves it, so check it by hand")
+        if not (r.index_lines or r.other_lines):
+            out.append(f"      {MEMORY_INDEX} has no line for it")
         if r.inbound_links:
             out.append(f"      {len(r.inbound_links)} file(s) that stay link it and are not changed"
                        + ("" if say.redact else ": " + ", ".join(r.inbound_links)))
@@ -2337,6 +2379,12 @@ def _replace_with_copy(root: Path, rel: str, run_id: str, before_sha: str, after
                             f"before-sha")
         if _FAULT["before_replace"]:
             raise _SimulatedCrash("before replace")
+        # Another writer takes no lock, so an edit can land after the copy. This read narrows
+        # that window and does not close it: an edit between this line and the replace is lost.
+        if _sha_file(path) != before_sha:
+            raise _RunAbort(f"{rel} changed under the run, after its copy was made. The later edit is "
+                            f"left as found: save it elsewhere and put its copy back as {rel} first, "
+                            f"or the rollback refuses")
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -2835,6 +2883,24 @@ def _classify_notes(root: Path, run_id: str, intent: dict) -> list:
     return out
 
 
+def _note_holders(root: Path, run_id: str, intent: dict, foreign: list) -> dict:
+    """{moved file: (note, the file that holds the note's content, or None)} for each note among
+    `foreign`: its place in the store is another writer's, so a restore cannot put it back."""
+    out = {}
+    for r in intent.get("relocations", []):
+        if MEMORY_PREFIX + r["note"] not in foreign:
+            continue
+        copy = _copy_path(Path(intent["memory_root"]), r["note"], run_id)
+        holder = None
+        for rel, folder, name in ((r["dest_rel"], root, r["dest_rel"]),
+                                  (MEMORY_PREFIX + copy.name, copy.parent, copy.name)):
+            if _sha_file(folder / name) == r["before_sha"]:
+                holder = rel
+                break
+        out[r["dest_rel"]] = (MEMORY_PREFIX + r["note"], holder)
+    return out
+
+
 def _located(root: Path, intent: dict, rel: str) -> tuple:
     """(folder, path under it) of a file a rollback names. A store file is `memory:<name>`
     with no folder part, and every destination has one, so the two cannot be confused. A
@@ -3036,7 +3102,7 @@ def _plan_root_refusal(plan: Plan) -> Optional[str]:
     roots = {OPERATOR_TREE: plan.root, MEMORY_STORE: plan.memory_root, CONFIG_ROOT: plan.config_root}
     for cls in _write_classes(plan):
         roles = WRITE_ROOTS.get(cls, ())
-        for role in [r for r in ROOT_LIMBS if r in roles] or [OPERATOR_TREE]:
+        for role in [r for r in ROOT_LIMBS if r in roles] or (OPERATOR_TREE,):
             if roots[role] is None:
                 return f"write class {cls!r} writes to a {role!r} root, and the plan names none: refused"
             others = [r for other, r in roots.items() if other != role] + [plan.workspace_root]
@@ -3164,9 +3230,14 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
         v1, v2, v3, v4 = say.verdicts(v)
         if v["v1"] or v["v3"] or v["v4"]:
             actions = _classify_rollback(root, run_id, intent)
-            safe = [a for a in actions if a[1] != "foreign"]
-            restored, set_aside = _perform_rollback(root, run_id, intent, safe, plan.producer, say)
             left = [rel for rel, a, _c in actions if a == "foreign"]
+            held = _note_holders(root, run_id, intent, left)
+            safe = [a for a in actions if a[1] != "foreign" and a[0] not in held]
+            restored, set_aside = _perform_rollback(root, run_id, intent, safe, plan.producer, say)
+            holds = "".join(f"; the content of {say.record(note)} is in "
+                            + ("no file of this run" if rel is None else
+                               f"the copy of {say.record(note)}" if say.redact and rel not in held else
+                               say.record(rel)) for note, rel in held.values())
             res["rolled_back"] = not left
             _append(root, "verify-failed", run_id, plan.producer, kept=False,
                     findings=v["v1"] + v["v3"] + v["v4"], restored=restored, set_aside=set_aside, left=left)
@@ -3174,7 +3245,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
             msgs.append(f"verify failed: the run's own files were put back ({len(restored)} "
                         f"restored, {len(set_aside)} set aside" +
                         (f"; left as found: {', '.join(say.record(r) for r in left)}" if left
-                         else "") + ")")
+                         else "") + holds + ")")
             return done(EXIT_FINDINGS, *msgs)
         if v["v2"]:
             _append(root, "verify-failed", run_id, plan.producer, kept=True, foreign=v["foreign"],

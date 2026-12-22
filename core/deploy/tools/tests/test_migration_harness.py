@@ -34,10 +34,16 @@ that shows the arm can pass:
   * a run applied redacted, as the add-organization migration applies it, prints
     redacted in --verify and --rollback too: its record by its label, never its
     path, an organization id or a value (dr4b_run_id_modes_redacted);
+  * an edit that lands between a file's copy and its replace stops the run and stays on
+    disk, for a record, MEMORY.md and operator.toml (edit_before_the_replace_stops_the_run);
   * the memory store is a root class of its own: each of its limb's tests refuses with
     its own text, and neither root class admits the other's root (mn_root_class);
   * a preview lists every note, moves none that is not named, and writes nothing
     (mn_preview_lists_every_note);
+  * the preview gives the number of each MEMORY.md line that names a note in another form
+    than its exact link, and the move leaves that line
+    (mn_preview_names_a_line_in_another_form); a redacted preview prints no name for it, nor
+    for an organization without a home (mn_redacted_preview);
   * no move is offered with one organization or none (mn_one_organization), nor until
     every active organization has a home, the ones without named
     (mn_every_active_organization_has_a_home);
@@ -52,6 +58,9 @@ that shows the arm can pass:
     its organization's by owned_paths (mn_v4_resolves_r1);
   * rollback puts the store back byte for byte, sets the destination aside and refuses
     over a later edit in either root (mn_rollback_spans_both_roots);
+  * when verify fails and the note's own place in the store is another writer's, the moved
+    file stays and the message names the file that holds the content
+    (mn_failed_verify_keeps_the_note);
   * a memory-note run applied redacted prints no note name, organization or
     destination (mn_run_redacted);
   * the plan API is still version 1 and its operator-tree calls answer as before
@@ -63,7 +72,8 @@ that shows the arm can pass:
   * a tracker that carries a key keeps it: the same organization plans nothing, another
     one is a stop (cr_keyed_block_unchanged);
   * an organization or a tracker the class cannot use is a stop with its own text and no
-    write (cr_refusals), and so is a harness tree with no tracker reader
+    write (cr_refusals), so is a tracker block with an array that spans lines
+    (cr_multi_line_array_refused), and so is a harness tree with no tracker reader
     (cr_reader_missing);
   * a config root is refused, with its own text, for each thing it must not be, and no
     root class admits another's root (cr_root_class_refusals); the command line refuses
@@ -245,6 +255,22 @@ def write(path: Path, text: str) -> Path:
     return path
 
 
+def asked(tool: Path, body: str, home: Path, env=None, **paths) -> dict:
+    """What `body` puts in `out`, run in a process that has the harness at `tool` loaded as H
+    and each of `paths` bound to its name."""
+    script = ("import importlib.util, json, sys\nfrom pathlib import Path\n"
+              "spec = importlib.util.spec_from_file_location('harness_asked', sys.argv[1])\n"
+              "H = importlib.util.module_from_spec(spec)\nsys.modules['harness_asked'] = H\n"
+              "spec.loader.exec_module(H)\nout = {}\n"
+              + "".join(f"{name} = Path(sys.argv[{n}])\n" for n, name in enumerate(paths, 2))
+              + body + "\nprint('ANSWER ' + json.dumps(out))\n")
+    proc = subprocess.run([sys.executable, "-c", script, str(tool), *map(str, paths.values())],
+                          capture_output=True, text=True, env=env, cwd=str(home), timeout=300)
+    if not proc.stdout.startswith("ANSWER ") and "\nANSWER " not in proc.stdout:
+        raise AssertionError(f"the harness did not answer: {proc.stderr}")
+    return json.loads(proc.stdout.rsplit("ANSWER ", 1)[1])
+
+
 class TwoOrgs:
     """A workspace of two organizations with a home each, and a memory store with one
     organization note and one K5 note. HOME is the folder that holds both. `homes` gives
@@ -272,15 +298,22 @@ class TwoOrgs:
             raise AssertionError(f"fixture edit: {text.count(old)} matches for {old!r}")
         path.write_text(text.replace(old, new), encoding="utf-8")
 
-    def run(self, tool: Path, *args, root=None, store=None) -> tuple:
+    def env(self) -> dict:
         env = {k: v for k, v in os.environ.items()
                if not k.startswith("PMO_") and k not in ("CLAUDE_WORKSPACE_ROOT", "CLAUDECODE")}
         env.update(HOME=str(self.home), PMO_LOCALIZED_NEEDLES=str(self.ws / "inst" / "needles.txt"),
                    PMO_PEOPLE_ROSTER=str(self.ws / "inst" / "roster.yaml"))
+        return env
+
+    def ask(self, tool: Path, body: str) -> dict:
+        """asked(), with ROOT, STORE and WS as the three roots."""
+        return asked(tool, body, self.home, self.env(), ROOT=self.root, STORE=self.store, WS=self.ws)
+
+    def run(self, tool: Path, *args, root=None, store=None) -> tuple:
         cmd = [sys.executable, str(tool), "--root", str(root or self.root), *args]
         if not {"--verify", "--rollback"} & set(args):
             cmd += ["--memory-root", str(store or self.store), "--workspace-root", str(self.ws)]
-        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(self.home),
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=self.env(), cwd=str(self.home),
                               timeout=300)
         return proc.returncode, proc.stdout + proc.stderr
 
@@ -1020,6 +1053,52 @@ def dr4b_run_id_modes_redacted(tmp: Path, a: Arm):
 
 
 @arm
+def edit_before_the_replace_stops_the_run(tmp: Path, a: Arm):
+    """An edit that lands between the copy and the replace: the run stops, and the edit stays.
+    copymode() runs between the two, so the edit goes in there."""
+    person = "_pmo/people/person-a.md"
+
+    def edited(name, plan, later):
+        def case(tool):
+            ws = OneConfig(tmp) if name == "operator.toml" else TwoOrgs(tmp)
+            write(ws.root / person, "---\nentity_type: Person\nperson_id: person-a\n---\n# Person A\n")
+            live = {"operator.toml": ws.home / "config" / name, "MEMORY.md": ws.home / "home/mem" / name,
+                    "person-a.md": ws.root / person}[name]
+            before = live.read_bytes()
+            res = ws.ask(tool, f"LATER = {later!r}\nreal = H.shutil.copymode\n"
+                         f"def edit_first(src, dst, **kw):\n"
+                         f"    if Path(src).name == {name!r}:\n"
+                         f"        Path(src).write_bytes(Path(src).read_bytes() + LATER)\n"
+                         f"    return real(src, dst, **kw)\n"
+                         f"H.shutil.copymode = edit_first\nplan = H.admit({plan})\n"
+                         f"res = H.apply(plan, plan_digest=H.digest(plan))\n"
+                         f"out = {{k: res[k] for k in ('exit', 'findings')}}\n")
+            if not later:
+                return [] if res["exit"] == 0 else [str(res)]
+            bad = [] if res["exit"] == 1 and any("changed under the run" in f for f in res["findings"]) else [str(res)]
+            if live.read_bytes() != before + later:
+                bad.append("the later edit is not on disk")
+            if [n for n in os.listdir(live.parent) if n.startswith(H.TEMP_PREFIX)] or (ws.root / LOCK).exists():
+                bad.append("the stopped run left a temp file or its lock")
+            if name == "MEMORY.md" and not bad:    # what the message says to do, with a note moved
+                run_id = run_id_of(" ".join(res["findings"]))
+                live.write_bytes((live.parent / f".{name}.pre-migration-{run_id}").read_bytes())
+                rc, out = ws.roll_back(tool, run_id)
+                if "put its copy back" not in " ".join(res["findings"]) or rc != 0 or live.read_bytes() != before:
+                    bad.append(f"the message's own remedy: exit {rc}, {out}")
+            return bad
+        return case
+
+    plans = {"person-a.md": f"H.build_key_plan(ROOT, 'org-a', [{person!r}])",
+             "MEMORY.md": f"H.build_relocation_plan(ROOT, STORE, WS, [({NOTE_ORG!r}, 'org-a')])",
+             "operator.toml": "H.build_tracker_plan(FOLDER, ROOT, 'org-a', ['personal'])"}
+    probed(a, tmp, {**{f"{name} edited": edited(name, plan, b"\n# later\n") for name, plan in plans.items()},
+                    **{f"control: {name} not edited": edited(name, plan, b"") for name, plan in plans.items()}}, {
+        f"{name} is not read again": (f"{name} edited", "        if _sha_file(path) != before_sha:\n", "        if False:\n")
+        for name in plans})
+
+
+@arm
 def mn_root_class(tmp: Path, a: Arm):
     def store_with(name=None, folder=False):
         def make(case, _tool):
@@ -1118,6 +1197,114 @@ def mn_preview_lists_every_note(tmp: Path, a: Arm):
         "links are listed": ("no note named", "if stat.S_ISREG(os.lstat(memory_root / name).st_mode):", "if (memory_root / name).is_file():"),
         "inbound links go unnamed": ("one note named", "            if note in _linked_notes(text) or names & _wikilinks(text):", "            if False:"),
         "the index line goes unnamed": ("one note named", "        if note in files:\n            lines.append(n)", "        if False:\n            lines.append(n)")})
+
+
+@arm
+def mn_preview_names_a_line_in_another_form(tmp: Path, a: Arm):
+    """A line of MEMORY.md that names the note, but not by a link to its exact file name, stays.
+    The preview gives its number; it never reads as no line."""
+    capitals = "- [Calendar](Org-A-Fiscal-Calendar.md) - year end\n"
+    plain = "- org-a-fiscal-calendar: year end\n"
+    forms = ("- [[org-a-fiscal-calendar]]\n[cal]: org-a-fiscal-calendar.md\n"
+             "<a href='org-a-fiscal-calendar.md'>year end</a>\n- [C](Org%2DA%2DFiscal%2DCalendar.md)\n"
+             "- Org A fiscal calendar, year end\n- Year end A (fixture)\n")
+    warns, none = "may name this note in another form", "MEMORY.md has no line for it"
+
+    def shown(lines, want, unwanted, left=None):
+        """`left`: what MEMORY.md's lines are after an apply, when the case makes one."""
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            write(ws.store / "MEMORY.md", "# Memory\n\n" + lines)
+            write(ws.store / NOTE_ORG, "---\nname: Year end A (fixture)\n---\nThe year ends in June.\n")
+            rc, out = ws.run(tool, *MOVE)
+            bad = [] if rc == 0 and all(w in out for w in want) and not [w for w in unwanted if w in out] \
+                else [f"exit {rc}, {out}"]
+            if left is not None:
+                rc, out = ws.run(tool, *MOVE, "--apply", "--plan", digest_of(out))
+                if rc != 0 or (ws.store / "MEMORY.md").read_text() != "# Memory\n\n" + left:
+                    bad.append(f"apply: exit {rc}, or it took out more than the exact links: {out}")
+            return bad
+        return case
+
+    probed(a, tmp, {
+        "other capitals": shown(capitals, [f"MEMORY.md line 3 {warns}"], [none, "loses"], capitals),
+        "a plain name": shown(plain, [f"MEMORY.md line 3 {warns}"], [none, "loses"]),
+        "the other forms": shown(forms, [f"MEMORY.md line 3, 4, 5, 6, 7, 8 {warns}"], [none, "loses"]),
+        "beside an exact link": shown(LINE_ORG + LINE_K5 + capitals, ["MEMORY.md loses line 3", f"MEMORY.md line 5 {warns}"],
+                                      [none], LINE_K5 + capitals),
+        "control: an exact link": shown(LINE_ORG + LINE_K5, ["MEMORY.md loses line 3"], [none, warns]),
+        "control: a longer name": shown("- old-org-a-fiscal-calendar\n- [Old](org-a-fiscal-calendar-old.md)\n", [none], [warns, "loses"])}, {
+        "only the exact link is looked for": ("a plain name", "        other = _other_lines(index, names, lines)\n", "        other = ()\n"),
+        "capitals count": ("other capitals", ".casefold()", ""),
+        "a line that goes is listed too": ("control: an exact link", "if n not in lines and any(", "if any("),
+        "part of a longer name counts": ("control: a longer name", "(?![-_]?[^\\W_])", "")})
+
+
+@arm
+def mn_failed_verify_keeps_the_note(tmp: Path, a: Arm):
+    """A verify that fails while the note's own place in the store is another writer's: the
+    moved file stays where it is, and the message names the file that holds the content."""
+    copy_gone = "next(STORE.glob('.' + NOTE + '.pre-migration-*')).unlink()"
+    note_again = "(STORE / NOTE).write_text('Another note.\\n')"
+    moved_edited = "(ROOT / DEST).write_text('Edited.\\n')"
+    shared_home = ("rec = ROOT / '_config/org-b.md'\n"
+                   "    rec.write_text(rec.read_text().replace('projects/org-b-home', 'projects/org-a-home'))")
+
+    def failed(plant, holder, *, redact=False):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            note = (ws.store / NOTE_ORG).read_bytes()
+            res = ws.ask(tool, f"NOTE, DEST = {NOTE_ORG!r}, {DEST!r}\n"
+                         "plan = H.admit(H.build_relocation_plan(ROOT, STORE, WS, [(NOTE, 'org-a')]))\n"
+                         f"def plant(root):\n    {plant}\nH._FAULT['before_verify'] = plant\n"
+                         f"res = H.apply(plan, plan_digest=H.digest(plan), redact={redact})\n"
+                         "out = {k: res[k] for k in ('exit', 'rolled_back', 'run_id')}\nout['said'] = ' '.join(res['findings'])\n")
+            dest, back = ws.root / DEST, ws.store / NOTE_ORG
+            copy = ws.store / f".{NOTE_ORG}.pre-migration-{res['run_id']}"
+            if holder is None:
+                ok = res["rolled_back"] and back.read_bytes() == note and not dest.exists() and "the content of" not in res["said"]
+                return [] if ok and res["exit"] == 1 else [f"control: {res}"]
+            held, name = {"moved": (dest, DEST), "copy": (copy, f"memory:{copy.name}")}[holder]
+            bad = [] if held.is_file() and held.read_bytes() == note else [f"the content is not in {name}: {res}"]
+            said = "the content of record 1 is in record 2" if redact else f"the content of memory:{NOTE_ORG} is in {name}"
+            if res["exit"] != 1 or res["rolled_back"] or said not in res["said"]:
+                bad.append(f"the message does not say {said!r}: {res}")
+            if redact and [x for x in (NOTE_ORG, "org-a", "memory:") if x in res["said"]]:
+                bad.append(f"the redacted message carries a name: {res}")
+            return bad
+        return case
+
+    probed(a, tmp, {
+        "the copy deleted": failed(copy_gone, "moved"), "a note of that name written": failed(note_again, "moved"),
+        "the moved file edited too": failed(f"{note_again}; {moved_edited}", "copy"),
+        "the copy deleted, redacted": failed(copy_gone, "moved", redact=True),
+        "control: nothing of another writer's": failed(shared_home, None)}, {
+        "the moved file is set aside": ("the copy deleted", "a[0] not in held]", "True]"),
+        "the message names no file": ("a note of that name written", " + holds + \")\")\n", " + \")\")\n"),
+        "an edited moved file is named": ("the moved file edited too", "            if _sha_file(folder / name) == r[\"before_sha\"]:\n", "            if True:\n")})
+
+
+@arm
+def mn_redacted_preview(tmp: Path, a: Arm):
+    """A redacted preview gives a reason or a line by its number, never by a name."""
+    def shown(want, plain, homes=None, index=LINE_ORG):
+        def case(tool):
+            ws = TwoOrgs(tmp, homes=homes)
+            write(ws.store / "MEMORY.md", index)
+            res = ws.ask(tool, f"plan = H.build_relocation_plan(ROOT, STORE, WS, [({NOTE_ORG!r}, 'org-a')])\n"
+                         "out = {'text': H.preview(plan, redact=True), 'plain': H.preview(plan)}\n")
+            bad = [] if plain in res["plain"] else [f"control: the plain preview does not say {plain!r}: {res['plain']}"]
+            secret = [x for x in (NOTE_ORG[:-3], "Org-A", "org-a", "org-b", NOTE_K5, str(ws.home)) if x in res["text"]]
+            return bad + ([] if want in res["text"] and not secret else [f"it carries {secret}: {res['text']}"])
+        return case
+
+    probed(a, tmp, {
+        "an active organization without a home": shown("no move is offered (the reason is withheld)", "no home yet for org-b",
+                                                       homes={"org-b": None}),
+        "a line in another form": shown("MEMORY.md line 1 may name this note in another form", "memory:" + NOTE_ORG,
+                                        index="- Org-A-Fiscal-Calendar, year end\n")}, {
+        "the reasons are printed": ("an active organization without a home", "(() if say.redact else plan.withheld)", "plan.withheld"),
+        "the line is printed by the note's name": ("a line in another form", "may name this note in", "may name {name} in")})
 
 
 @arm
@@ -1558,18 +1745,8 @@ class OneConfig:
         return self.folder / f".operator.toml.pre-migration-{run_id}"
 
     def ask(self, tool: Path, body: str) -> dict:
-        """What `body` puts in `out`, run in a process that has the harness at `tool` loaded
-        as H, and ROOT and FOLDER as the two roots."""
-        script = ("import importlib.util, json, sys\nfrom pathlib import Path\n"
-                  "spec = importlib.util.spec_from_file_location('harness_asked', sys.argv[1])\n"
-                  "H = importlib.util.module_from_spec(spec)\nsys.modules['harness_asked'] = H\n"
-                  "spec.loader.exec_module(H)\nROOT, FOLDER, out = Path(sys.argv[2]), Path(sys.argv[3]), {}\n"
-                  + body + "\nprint('ANSWER ' + json.dumps(out))\n")
-        proc = subprocess.run([sys.executable, "-c", script, str(tool), str(self.root), str(self.folder)],
-                              capture_output=True, text=True, cwd=str(self.home), timeout=300)
-        if not proc.stdout.startswith("ANSWER ") and "\nANSWER " not in proc.stdout:
-            raise AssertionError(f"the harness did not answer: {proc.stderr}")
-        return json.loads(proc.stdout.rsplit("ANSWER ", 1)[1])
+        """asked(), with ROOT and FOLDER as the two roots."""
+        return asked(tool, body, self.home, ROOT=self.root, FOLDER=self.folder)
 
 
 @arm
@@ -1745,6 +1922,52 @@ def cr_refusals(tmp: Path, a: Arm):
 
 
 @arm
+def cr_multi_line_array_refused(tmp: Path, a: Arm):
+    """A tracker block where a value opens an array and does not end it on that line gets no
+    key: exit 1 with the file as it was. The message's two ways out both work."""
+    x = '[trackers.x]\nplatform = "github"\n'
+    says = "opens an array and does not end it on that line"
+
+    def stops(text):
+        def case(tool):
+            ws = OneConfig(tmp, text)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x")
+            bad = [] if rc == 1 and says in out else [f"exit {rc}, {out}"]
+            rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x", "--apply", "--plan", digest_of(out))
+            return bad + ([] if rc == 1 and tree_hash(ws.home) == tree else [f"apply: exit {rc}, {out}"]) + leaks(out, ws.home)
+        return case
+
+    def gains(was, want):
+        def case(tool):
+            ws = OneConfig(tmp, was)
+            rc, out, _run = ws.apply(tool, "--set-tracker-organization", "org-a", "x")
+            return [] if rc == 0 and ws.file.read_text() == want else [f"exit {rc}, {ws.file.read_text()!r}: {out}"]
+        return case
+
+    def by_hand(tool):
+        ws = OneConfig(tmp, x + KEY_A + 'pairs = [\n  ["a", "b"],\n]\n')
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x")
+        return [] if rc == 0 and "carries the organization already: unchanged" in out else [f"exit {rc}, {out}"]
+
+    nested = x + 'pairs = [\n  ["a", "b"],\n]\norganization = "org-b"\n'
+    one_line = x + 'pairs = [["a", "b"], ["c[", "d"]]   # [\nnote = "a[b"\nliteral = \'c[\'\n# more = [\n'
+    elsewhere = x + '\n[trackers.y]\nlabels = [\n  "a",\n]\n\n[other]\npairs = [\n  ["a"],\n]\n'
+    probed(a, tmp, {
+        "a nested array, an organization key after it": stops(nested),
+        "a flat array": stops(x + 'labels = [\n  "a",\n  "b",\n]\n'),
+        "an array in an inline table": stops(x + 'extra = { labels = [\n  "a",\n] }\n'),
+        "a comment that closes it": stops(x + 'labels = [   # ]\n  "a",\n]\n'),
+        "way out: the array on one line": gains(one_line, x + KEY_A + one_line[len(x):]),
+        "way out: the key by hand above it": by_hand,
+        "control: an array in another block": gains(elsewhere, x + KEY_A + elsewhere[len(x):])}, {
+        "an open array is not seen": ("a nested array, an organization key after it", "        if open_array and not has_key:\n", "        if False:\n"),
+        "a key above the array is refused": ("way out: the key by hand above it", "if open_array and not has_key:", "if open_array:"),
+        "a comment is read as the array's end": ("a comment that closes it", "|#[^\\n]*\")", "\")"),
+        "a string is read as an array": ("way out: the array on one line", "\\\"(?:\\\\.|[^\\\"\\\\])*\\\"|", "")})
+
+
+@arm
 def cr_reader_missing(tmp: Path, a: Arm):
     others = "".join(f"{x}\\t\\t\\t\\t\\n" for x in "abc")
 
@@ -1915,7 +2138,7 @@ def cr_v1_restores_on_unplanned_edit(tmp: Path, a: Arm):
               "H._with_tracker_keys = lambda data, edits: real(data, edits).replace(b'# kept\\n', b'# lost\\n')\n")
     # The scan names a line in the next block, so the bytes are the planned ones.
     scan = ("real = H._tracker_blocks\n"
-            "H._tracker_blocks = lambda data: [(b[0], b[1] + 3, b[2]) if b[0] == 'personal' else b for b in real(data)]\n")
+            "H._tracker_blocks = lambda data: [(b[0], b[1] + 3, *b[2:]) if b[0] == 'personal' else b for b in real(data)]\n")
     foreign = ("H._FAULT['before_verify'] = lambda root: (FOLDER / 'operator.toml').write_bytes(\n"
                "    (FOLDER / 'operator.toml').read_bytes() + b'\\n# a later line\\n')\n")
 

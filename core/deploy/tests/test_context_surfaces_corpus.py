@@ -18,7 +18,10 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
     word, and every organization segment of it is for operations-rooted sessions only;
   * served_handoff_answers: both say what a session does with each answer, and only an unsplit
     workspace stops it;
-  * organization_home_rule: the memory contract states the home once, for the same sessions;
+  * handoff_index_never_hand_edited: the index has one writer, the tool, and the charter names
+    the command to run in place of an edit;
+  * organization_home_rule: the memory contract states the home once, for the same sessions, and
+    each text that says where a home is points there or keeps the clause on an older record;
   * operations_session_steps: the operations protocol's drift checks and session-end step use
     the served handoff;
   * platform_sessions_open_no_handoff: the platform session's own read lists name the index and
@@ -74,10 +77,13 @@ INVENTORY = "core/specs/operational-artifact-inventory.md"
 MEMORY = "core/disciplines/memory-architecture.md"
 CHARTER = "core/CLAUDE.md.template"
 OPERATIONS = "core/governance/OPERATIONS.md"
+REGISTER = "core/standards/instance-data-placement-standard.md"
+GUIDE = "docs/organizations.md"
 RUN_RESOLVER = "core/deploy/tools/resolve-run-organization.py"
 SERVED = "core/deploy/tools/build-handoff-index.py --served"
 OPS_ONLY = "operations-rooted sessions only"
 BOUNDARY_RECORD = "core/ADRs/ADR-245-organization-boundary.md"
+ONE_RECORD = "`projects/_config/` holds at most one Organization record"
 # § 5 of the inventory is frozen: a change to it goes through the change route the section
 # names, and moves this pin in the same commit.
 SECTION_5_SHA256 = "644d2cf122d2cee3e280aaa9d72c2e3bdc997e946b87a079a0eb4d4877ea5b75"
@@ -289,8 +295,10 @@ def session_start_sentence(tree: Tree) -> list:
 @arm
 def served_handoff_answers(tree: Tree) -> list:
     """What a session does with each `--served` exit, in the charter and in the inventory's
-    table. Only an unsplit workspace stops a session; nothing named is a question to ask."""
-    lead = "**Served handoff:**"
+    table. Only an unsplit workspace stops a session; nothing named is a question to ask. Where
+    the tool cannot run, the Organization records are counted before the file is taken for one."""
+    lead, no_tool = "**Served handoff:**", "Where the tool cannot run"
+    counted = (f"`SESSION_STATE.md` is the handoff if {ONE_RECORD}", "f it holds more")
 
     def check(pair: tuple) -> list:
         line, rows = line_of(pair[0], lead), section(pair[1], 11).splitlines()
@@ -304,6 +312,9 @@ def served_handoff_answers(tree: Tree) -> list:
             row = next((r for r in rows if r.startswith(f"| {code} |")), "")
             if action not in row:
                 out.append(f"the inventory's exit {code} row does not say {action!r}")
+        for where, text in (("the charter", line[line.find(no_tool):] if no_tool in line else ""),
+                            ("the inventory", line_of("\n".join(rows), no_tool))):
+            out += [f"{where}, with no tool, does not say {w!r}" for w in counted if w not in text]
         return out
 
     charter, inventory = live = (tree.text(CHARTER), tree.text(INVENTORY))
@@ -316,31 +327,81 @@ def served_handoff_answers(tree: Tree) -> list:
         "a missing home stops": (charter, inventory.replace(
             "| 4 | state `split`, and the served organization has no home | reads no organization's "
             "file", "| 4 | state `split`, and the served organization has no home | stops", 1)),
+        "no count in the charter": (charter.replace(f" if {ONE_RECORD}", "", 1), inventory),
+        "no count in the inventory": (charter, inventory.replace(f" if {ONE_RECORD}", "", 1)),
+    })
+    return problems
+
+
+@arm
+def handoff_index_never_hand_edited(tree: Tree) -> list:
+    """The index has one writer, the tool: the inventory's artifact row and the charter's
+    session-end line both say so, and the charter names the command to run instead."""
+    row, end = "| handoff index |", "**Session end:**"
+    wanted = ((INVENTORY, row, ("`build-handoff-index.py --apply`, and nothing else",
+                                "never edited by hand")),
+              (CHARTER, end, ("Where `SESSION_STATE.md` is the handoff index, never edit it by hand",
+                              "`--apply` when it exits 1")))
+
+    def check(texts: dict) -> list:
+        return [f"{rel} {lead!r} does not say {w!r}" for rel, lead, said in wanted
+                for w in said if w not in line_of(texts[rel], lead)]
+
+    live = {rel: tree.text(rel) for rel in (INVENTORY, CHARTER)}
+    problems = check(live)
+    planted(problems, check, live, {
+        "the inventory allows a hand edit": {**live, INVENTORY: live[INVENTORY].replace(
+            line_of(live[INVENTORY], row), line_of(live[INVENTORY], row).replace(
+                ", never edited by hand", ""), 1)},
+        "the inventory names another writer": {**live, INVENTORY: live[INVENTORY].replace(
+            "`build-handoff-index.py --apply`, and nothing else", "any session", 1)},
+        "the charter allows a hand edit": {**live, CHARTER: live[CHARTER].replace(
+            "never edit it by hand: run", "you may run", 1)},
     })
     return problems
 
 
 @arm
 def organization_home_rule(tree: Tree) -> list:
-    lead = "**The organization home.**"
+    lead, older = "**The organization home.**", "else in the newest predecessor record that has one"
+    pointer = "`{}core/disciplines/memory-architecture.md` § 2 defines"
+    # Whatever else says where a home is: it leaves the rule to § 2, or carries the older record.
+    wanted = {
+        (MEMORY, lead): ("`owned_paths`", "under `projects/`", "`_config/HANDOFF.md`",
+                         "`_config/CORRECTIONS.md`", "`organization-facts/", "`organization_home()`",
+                         "zero or one organization", OPS_ONLY, older,
+                         "An organization with no such entry has no home"),
+        (CHARTER, "| Organization-scoped |"): (pointer.format("pmo-platform/"),),
+        (REGISTER, "| S-50 |"): (pointer.format(""),),
+        (GUIDE, "**Each organization keeps its own session handoff.**"): (
+            "when that record lists none, the newest record it superseded that does",),
+        (GUIDE, "6. Give each organization you already had a home"): (
+            "It names each active organization that has no home", "Add a folder for those and for no other"),
+    }
 
-    def check(text: str) -> list:
-        rule = line_of(text, lead)
-        if not rule:
-            return [f"{MEMORY} has no {lead} paragraph"]
-        wanted = ("`owned_paths`", "under `projects/`", "`_config/HANDOFF.md`",
-                  "`_config/CORRECTIONS.md`", "`organization-facts/", "`organization_home()`",
-                  "zero or one organization", OPS_ONLY)
-        return [f"the home paragraph does not say {w}" for w in wanted if w not in rule]
+    def check(texts: dict) -> list:
+        return [f"{rel} {at!r} does not say {w!r}" for (rel, at), said in wanted.items()
+                for w in said if w not in block_of(texts[rel], at)]
 
-    live = tree.text(MEMORY)
-    rule = line_of(live, lead)
+    live = {rel: tree.text(rel) for rel, _at in wanted}
     problems = check(live)
+
+    def swap(rel: str, old: str, new: str) -> dict:
+        return {**live, rel: live[rel].replace(old, new, 1)}
+
+    rule = line_of(live[MEMORY], lead)
     planted(problems, check, live, {
-        "read in every session": live.replace(rule, rule.replace(OPS_ONLY, "every session"), 1),
-        "no paragraph": live.replace(rule, "", 1),
-        "no word on zero or one": live.replace(
-            rule, rule.replace("zero or one organization", "any number"), 1),
+        "read in every session": swap(MEMORY, rule, rule.replace(OPS_ONLY, "every session")),
+        "no paragraph": swap(MEMORY, rule, ""),
+        "no word on zero or one": swap(
+            MEMORY, rule, rule.replace("zero or one organization", "any number")),
+        "no home becomes some home": swap(
+            MEMORY, "An organization with no such entry has no home", "Every organization has a home"),
+        "a superseded record's folder is dropped": swap(MEMORY, f", {older}", ""),
+        "the charter restates half of it": swap(CHARTER, " § 2 defines", " § 2 mentions"),
+        "the register restates half of it": swap(REGISTER, " § 2 defines", " § 2 mentions"),
+        "the guide restates half of it": swap(GUIDE, ", the newest record it superseded that does", ""),
+        "every organization gets a folder": swap(GUIDE, "those and for no other", "each one"),
     })
     return problems
 
@@ -456,18 +517,21 @@ def gap_detection_reads_the_served_handoff(tree: Tree) -> list:
 
 # Which corrections scopes a text names. The organization words are tied to corrections: a text
 # that names only an organization's handoff does not name its corrections.
+OWN_CORRECTIONS = r"(?:'s)? (?:own )?(?:corrections?\b|redirects?\b|`CORRECTIONS\.md`)"
 SCOPES = {
-    "platform-wide": r"projects/_config/CORRECTIONS\.md|platform-wide|program (?:file|tier)",
+    "platform-wide": r"projects/_config/CORRECTIONS\.md|(?:platform|workspace)-(?:wide|level)"
+                     r"|(?:platform|workspace)" + OWN_CORRECTIONS + r"|program (?:file|tier)",
     "organization": r"organization-scoped\b|organization(?:'s)? (?:own )?"
                     r"(?:corrections\b|redirects?\b|scope\b|file\b|`CORRECTIONS\.md`)",
-    "project": r"[\[<]Project[\]>]/CORRECTIONS\.md|project(?:-scoped| file| scope| tier)",
+    "project": r"[\[<]Project[\]>]/CORRECTIONS\.md|project(?:-scoped|-level| file| scope| tier)"
+               r"|project" + OWN_CORRECTIONS,
 }
 CONTEXT_FILE = r"\b(?:SESSION_STATE|SWAP_HANDOFF|CLAUDE|OPERATIONS|RELEASE_PROTOCOL|PROJECT)\.md"
 # Places that must name the organization scope whether or not the search below finds them.
 PINNED = {
     CHARTER: ("- **Operations-branch context set.**",),
     "core/disciplines/knowledge-architecture.md": ("| **K5** |",),
-    "core/standards/instance-data-placement-standard.md": ("| S-18 |",),
+    REGISTER: ("| S-18 |",),
     "operations/CLAUDE.md.template": ("4. `_config/CORRECTIONS.md`",),
     "operations/templates/operations-tiers/_config/README.md": ("**What does not:**",),
 }
@@ -508,6 +572,11 @@ def names_scope(block: str, scope: str) -> bool:
 def corrections_scopes_population(tree: Tree) -> list:
     listed = subprocess.run(["git", "ls-files", "-z"], cwd=str(tree.root), check=True,
                             capture_output=True, text=True, timeout=60).stdout.split("\0")
+
+    def about(text: str) -> bool:
+        """It speaks of corrections, whether or not it names a file."""
+        return bool(re.search(r"\bcorrections?\b", text, re.I))
+
     live = {}
     for rel in listed:
         # Outside: tests, which hold planted text, and the records of closed releases.
@@ -517,11 +586,15 @@ def corrections_scopes_population(tree: Tree) -> list:
             text = tree.text(rel)
         except UnicodeDecodeError:      # a package or an image
             continue
-        if "CORRECTIONS" in text:
+        if about(text):
             live[rel] = text
+    leads = [(MEMORY, "| **`projects/_config/CORRECTIONS.md`**"), (CHARTER, "| 1.7 (Corrections)"),
+             (CHARTER, "| Program-scoped (ops config)"), (CHARTER, "**Corrections management:**"),
+             (CHARTER, "**Session start:**"), (INVENTORY, "**CORRECTIONS three-scope note.**")]
+    leads += [(rel, lead) for rel in PINNED for lead in PINNED[rel]]
 
     def lists_two(block: str) -> bool:
-        return "CORRECTIONS" in block and sum(names_scope(block, s) for s in SCOPES) > 1
+        return about(block) and sum(names_scope(block, s) for s in SCOPES) > 1
 
     def read_order(block: str) -> bool:
         steps = block.split("→")
@@ -544,6 +617,8 @@ def corrections_scopes_population(tree: Tree) -> list:
                 if not any(b.startswith(lead) and names_scope(b, "organization")
                            for b in blocks(texts.get(rel, "")))]
         out += [f"near-miss not found: {k}" for k in NEAR_MISSES if k not in seen]
+        out += [f"{rel}: a listed file no longer speaks of corrections" for rel in dict.fromkeys(
+            rel for rel, _lead in leads) if rel not in texts]
         return out + [f"no {what} found" for n, what in ((lists, "list of scopes"),
                                                          (orders, "read order")) if not n]
 
@@ -565,16 +640,22 @@ def corrections_scopes_population(tree: Tree) -> list:
         "only the handoff is the organization's": ({**live, new: (
             "Read the served organization's handoff, `projects/_config/CORRECTIONS.md` and "
             "`[Project]/CORRECTIONS.md`.")}, new),
+        "each project's own file": ({**live, new: "Read `projects/_config/CORRECTIONS.md`, then each "
+                                                  "project's `CORRECTIONS.md`."}, new),
+        "a workspace-level file": ({**live, new: "The workspace-level `CORRECTIONS.md` comes first, "
+                                                 "then `[Project]/CORRECTIONS.md`."}, new),
+        "no file named": ({**live, new: "A correction is platform-wide or project-scoped."}, new),
+        "a listed file falls silent": ({rel: text for rel, text in live.items() if rel != REGISTER},
+                                       "a listed file no longer speaks of corrections"),
         "a near-miss gone": ({**live, BUDGET: ""}, "near-miss not found"),
         "no population of lists": ({}, "no list of scopes"),
         "no population of orders": ({}, "no read order"),
     }
-    leads = [(MEMORY, "| **`projects/_config/CORRECTIONS.md`**"), (CHARTER, "| 1.7 (Corrections)"),
-             (CHARTER, "| Program-scoped (ops config)"), (CHARTER, "**Corrections management:**"),
-             (CHARTER, "**Session start:**"), (INVENTORY, "**CORRECTIONS three-scope note.**")]
-    for rel, lead in leads + [(rel, lead) for rel in PINNED for lead in PINNED[rel]]:
-        plants[f"{rel} {lead!r} drops it"] = without(rel, lead)
     problems = check(live)
+    if any(rel not in live for rel, _lead in leads):    # nothing to plant in; the check names it
+        return problems
+    for rel, lead in leads:
+        plants[f"{rel} {lead!r} drops it"] = without(rel, lead)
     planted_adds(problems, check, live, plants)
     return problems
 
@@ -609,13 +690,30 @@ def corrections_scope_contract(tree: Tree) -> list:
                                                            "one organization"),
         (INVENTORY, "Every file grows `append-correction`"): (
             "The operator reviews an organization file", unread, "the narrower file"),
+        (MEMORY, "The corrections read follows"): ("follows the answer that found the handoff",),
+        (GUIDE, "**Corrections have three scopes.**"): (
+            "A project's corrections win over its organization's, and an organization's over the "
+            "platform-wide ones",),
+        (GUIDE, "9. Move each organization's own corrections"): (
+            "Do this only after the split", "create the organization's `_config/` folder and "
+            "`CORRECTIONS.md` first if they do not exist"),
     }
+    # The organization row of the corrections data flow, by cell: who reads the file, and how an
+    # entry leaves it.
+    flow = {3: "operations-rooted sessions that serve that organization", 4: unread}
+    leaves = "the operator's own review of the file"
 
     def check(texts: dict) -> list:
-        return [f"{rel} {lead!r} does not say {words!r}" for (rel, lead), said in wanted.items()
-                for words in said if words not in block_of(texts[rel], lead)]
+        out = [f"{rel} {lead!r} does not say {words!r}" for (rel, lead), said in wanted.items()
+               for words in said if words not in block_of(texts[rel], lead)]
+        row = cells(line_of(texts[MEMORY], "| organization |"))
+        if len(row) != 5:
+            return out + ["the corrections data flow has no five-cell organization row"]
+        out += [f"the organization row's cell {n + 1} does not say {w!r}"
+                for n, w in flow.items() if w not in row[n]]
+        return out + ([] if row[4].startswith(leaves) else [f"its last cell does not open with {leaves!r}"])
 
-    live = {rel: tree.text(rel) for rel in (MEMORY, CHARTER, INVENTORY)}
+    live = {rel: tree.text(rel) for rel in (MEMORY, CHARTER, INVENTORY, GUIDE)}
     problems = check(live)
 
     def swap(rel: str, old: str, new: str) -> dict:
@@ -633,6 +731,22 @@ def corrections_scope_contract(tree: Tree) -> list:
         "unsure goes to every session": swap(
             CHARTER, "When unsure → the narrower file", "When unsure → the platform-wide file"),
         "the scheduled review reads it": swap(CHARTER, unread, "the scheduled review reads it"),
+        "the corrections read has its own rule": swap(
+            MEMORY, "The corrections read follows the answer that found the handoff",
+            "The corrections read follows its own order"),
+        "every session reads the organization's file": swap(
+            MEMORY, "| operations-rooted sessions that serve that organization; the recurrence",
+            "| every session; the recurrence"),
+        "the scheduled review empties it": swap(
+            MEMORY, "| the operator's own review of the file, in an operations-rooted session that "
+            "serves the organization, on the scheduled review's cadence; the scheduled review does "
+            "not read it |", "| the scheduled review |"),
+        "the guide turns the order round": swap(
+            GUIDE, "A project's corrections win over its organization's, and an organization's over "
+            "the platform-wide ones", "The platform-wide ones win over an organization's"),
+        "the guide moves them before the split": swap(
+            GUIDE, "Do this only after the split", "Do this at any time"),
+        "the guide forgets the file may not exist": swap(GUIDE, " first if they do not exist", ""),
     })
     return problems
 
@@ -769,16 +883,14 @@ def ka_placement_organization_home(tree: Tree) -> list:
 
 @arm
 def template_workspace_owner_identity_only(tree: Tree) -> list:
-    tokens = {"[OPERATOR_NAME]", "[OPERATOR_ROLE_TITLE]", "[OPERATOR_ORGANIZATION]",
-              "[OPERATOR_FIRST_NAME]"}
+    identity = ("**[OPERATOR_NAME]** — [OPERATOR_ROLE_TITLE] at [OPERATOR_ORGANIZATION]. This workspace "
+                "is [OPERATOR_FIRST_NAME]'s operational hub across multiple work areas.")
 
     def check(text: str) -> list:
         found = re.search(r"^## Workspace Owner$\n(.*?)(?=^## |\Z)", text, re.M | re.S)
         lines = [ln for ln in (found.group(1) if found else "").splitlines() if ln.strip()]
-        if len(lines) != 1:
-            return [f"the workspace-owner section holds {len(lines)} lines, not the identity line"]
-        got = set(re.findall(r"\[[^\]]*\]", lines[0]))
-        return [] if got == tokens else [f"the identity line's tokens differ: {sorted(got ^ tokens)}"]
+        return [] if lines == [identity] else [
+            f"the workspace-owner section is not the identity sentence alone: {lines}"]
 
     live = tree.text(CHARTER)
     problems = check(live)
@@ -788,6 +900,8 @@ def template_workspace_owner_identity_only(tree: Tree) -> list:
             live.replace(owner, owner + "\n\nFiscal year: starts in July.", 1),
         "the organization token dropped": live.replace("[OPERATOR_ORGANIZATION]", "work", 1),
         "a token for an organization fact": live.replace(owner, owner + " [FISCAL_YEAR]", 1),
+        "an organization fact in plain words": live.replace(
+            owner, owner + " The organization's fiscal year starts in July.", 1),
     })
     return problems
 

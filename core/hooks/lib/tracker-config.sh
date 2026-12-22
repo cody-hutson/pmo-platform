@@ -43,7 +43,8 @@
 #     RC and ANSWER are the exit status and the one output line of
 #     core/deploy/tools/resolve-run-organization.py. The caller runs it, and this function
 #     applies its answer:
-#       RC 0 or 10, rung `inert` (one organization or none)  every block
+#       rung `inert`: RC 0, class `resolved` (one            every block
+#       organization), or RC 10, class `neutral` (none)
 #       RC 0, class `resolved`, rung named, anchor or        each block whose organization
 #       only-active                                          is in the answer's chain; a
 #                                                            block without one is left out
@@ -175,7 +176,8 @@ BEGIN {
   answer = ENVIRON["_TC_ANSWER"] ""
   mode = "none"; n = 0; keyed = 0
   if (split(answer, A, "\t") == 10 && index(answer, "\n") == 0) {
-    if ((rc == "0" || rc == "10") && A[5] == "inert") mode = "all"
+    if (((rc == "0" && A[1] == "resolved") || (rc == "10" && A[1] == "neutral")) && A[5] == "inert")
+      mode = "all"
     else if (rc == "0" && A[1] == "resolved" && A[8] != "-" &&
              (A[5] == "named" || A[5] == "anchor" || A[5] == "only-active")) {
       mode = "served"

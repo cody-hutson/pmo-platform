@@ -1075,10 +1075,34 @@ def consumer_tracker_inert_all(tmp: Path) -> list:
             (f"{k}, no block keyed", a, UNKEYED_CONFIG, 0, rows("one", "two")))])
 
     return prove(tmp, p, judge, {
-        "exit 10 is no answer": ('(rc == "0" || rc == "10")', '(rc == "0")'),
-        "one organization is no answer": ('(rc == "0" || rc == "10")', '(rc == "10")'),
+        "exit 10 is no answer": ('|| (rc == "10" && A[1] == "neutral")', ""),
+        "one organization is no answer": ('(rc == "0" && A[1] == "resolved") ||', ""),
         "a block with no key is left out": ('mode == "all" || (', '(mode == "all" && ORG[i] != "") || ('),
         "keys are asked for": ('mode == "served" && n > 0', 'n > 0')})
+
+
+@arm
+def consumer_tracker_inert_class(tmp: Path) -> list:
+    """Every block is served only on the two answers the resolver gives on that rung: class
+    `resolved` with exit 0, and class `neutral` with exit 10."""
+    p, none, one = [], ask(tree(tmp, SINGLE)), ask(one_org(tmp, name="one"))
+    expect(p, [(rc, answer(line).get("class"), answer(line).get("rung")) for rc, line in (none, one)]
+           == [("10", "neutral", "inert"), ("0", "resolved", "inert")], f"the resolver's inert answers: {none}, {one}")
+
+    def classed(rc: str, cls: str) -> tuple:
+        return rc, "\t".join([cls] + one[1].split("\t")[1:])
+
+    others = {f"exit {rc}, class {cls}": classed(rc, cls) for rc, cls in (
+        ("0", "neutral"), ("0", "inactive"), ("0", "-"), ("0", ""), ("10", "resolved"), ("10", "ambiguous"))}
+
+    def judge(reader: Reader) -> list:
+        every = rows("one", "two", "three", "four")
+        return reads(reader, [("control, exit 0", one, MIXED, 0, every), ("control, exit 10", none, MIXED, 0, every)]
+                     + [(k, a, MIXED, 1, []) for k, a in others.items()])
+
+    return prove(tmp, p, judge, {
+        "the class is not read with exit 0": ('(rc == "0" && A[1] == "resolved")', '(rc == "0")'),
+        "the class is not read with exit 10": ('(rc == "10" && A[1] == "neutral")', '(rc == "10")')})
 
 
 @arm
@@ -1143,9 +1167,9 @@ def consumer_tracker_line_shape(tmp: Path) -> list:
     return prove(tmp, p, judge, {
         "the fields are not counted": ('"\\t") == 10', '"\\t") >= 8'),
         "a second line is let through": (' && index(answer, "\\n") == 0', ""),
-        "the status is not read": ('rc == "0" && A[1]', "A[1]"),
+        "the status is not read": ('else if (rc == "0" && A[1]', "else if (A[1]"),
         "the status is read as a number": ('ENVIRON["_TC_RC"] ""', 'ENVIRON["_TC_RC"] + 0'),
-        "an inert line needs no status": ('(rc == "0" || rc == "10") && ', ""),
+        "an inert line needs no status": ('(rc == "0" && A[1] == "resolved") || (rc == "10" && ', '(A[1] == "resolved") || ('),
         "the class is not read": ('A[1] == "resolved" && ', ""),
         "an empty chain is served": ('A[8] != "-" &&', "1 &&"),
         "any rung is served": ('(A[5] == "named" ||', "(1 ||")})

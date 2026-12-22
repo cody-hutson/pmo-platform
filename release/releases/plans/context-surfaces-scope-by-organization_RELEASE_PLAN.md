@@ -26,9 +26,9 @@ reversibility: MODERATE / Confidence HIGH — four cards on one branch, one pull
 | **Bump Class** | The operator's call at Stage 9. Not stated here. The number binds only at the Stage-12 atomic claim |
 | **Date Created** | 2026-12-22 (Tuesday, UTC): this file. The Stage 4 plan it transcribes was posted 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Executing: Stage 6, slot 3 of 4 |
+| **Status** | Executing: Stage 7, Dev Testing, iteration 1 |
 | **Branch** | `release/context-surfaces-scope-by-organization` |
-| **PR** | Not opened yet. The hub opens the milestone's one pull request after the last Stage 6 slot |
+| **PR** | #9846, draft: the milestone's one pull request |
 | **Milestone** | `context-surfaces-scope-by-organization` |
 
 `domain_practice: { source: N/A — pipeline-internal release, date: 2026-12-17, domain: governance }`
@@ -137,6 +137,7 @@ core/schemas/entity-field-lifecycle-matrix.md  edit
 core/disciplines/applicability-framework.md  edit
 core/disciplines/architecture-evaluative-lens.md  edit
 core/standards/universal-vs-localized-context.md  edit
+core/standards/depersonalization-spec.md  edit
 # ── #9300 ──
 core/config/operator.toml.template  edit
 core/deploy/deploy.sh  edit
@@ -154,6 +155,8 @@ core/schemas/platform-config-schema.md  edit  CONDITIONAL:ORG-RUNG
 ```
 
 If ORG-RUNG fires, `core/governance/OPERATIONS.md` § Platform-Config Resolution Protocol is edited too. That path is already in the matrix under #9297.
+
+**Added at Stage 7.** `core/standards/depersonalization-spec.md` joined #9299's rows by operator decision on 2026-12-22 (Tuesday), "Add it (Recommended)", for one phrase in its section 2. The decision is recorded on #9721. The size is unchanged.
 
 **Writers of each shared file, in slot order:**
 
@@ -221,7 +224,7 @@ A skill's `version:` line never carries the placeholder: the claim tool refuses 
 | #9299 | AC-2 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | the workspace-owner section holds operator identity only; both identity tokens stay |
 | #9299 | AC-3 | declared, verification deferred to `core/deploy/tools/tests/test_migration_harness.py` | dry-run lists both notes, apply moves only the approved organization note, verify passes with the K5 note untouched; at one or fewer organizations no move is offered |
 | #9299 | AC-4 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | the § 10 search is re-run and every new hit has a row or a near-miss |
-| #9300 | AC-1 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | every organization-varying block carries the `organization` key |
+| #9300 | AC-1 | declared, verification deferred to `core/deploy/tests/test_context_surfaces_corpus.py` | every block that varies by organization carries the `organization` key, as `[trackers.<id>]` blocks do |
 | #9300 | AC-2 | declared, verification deferred to `core/deploy/tools/tests/test_resolve_run_organization.py` | the new function returns only the served chain's blocks and none on exit 30; the existing emit returns every block |
 | #9300 | AC-3 | declared, verification deferred to `core/deploy/tools/tests/test_migration_harness.py` | a keyless tracker block gains the key through its own record type; the same edit offered as a plain change is refused |
 
@@ -422,6 +425,7 @@ A claimed version tag is retained after a rollback.
 | DEV-20 | 6 | V1 for the tracker class removes the planned lines from the new file and compares the rest with the copy. The first form compared the file with the writer's own output, so it could not catch the writer's mistake | Slot 4 |
 | DEV-21 | 6 | The harness work was pushed before the filter, the reverse of the planned slice order, because the filter's test step was refused | Slot 4 |
 | DEV-22 | 6 | The hub rebuilt the `ppm-agent`, `release-executor`, `comms-writer` and `weekly-status-rollup` packages once, after the last slot. The freshness check named those four before the rebuild and none after it. DEV-7 and DEV-9 are settled | Hub, held step done |
+| DEV-23 | 7 | Dev Testing pass 1 failed #9297 on one Blocker and returned smaller findings on the other cards. Engineering fixed them together, in one commit per card's group of findings, so that the branch's checks run again only once. The iteration's comment on #9719 lists each finding with its red and green runs | Dev Testing, iteration 1 |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -453,7 +457,8 @@ Every arm below was seen failing before it was seen passing, except the install-
 | The path resolver computes an organization's home and refuses a path that is not one | three arms of `test_resolve_path_organization.py` | 36 of 39, function absent | 39 of 39 |
 | The index, its four states, the one-time split and the served answer | `test_build_handoff_index.py` | 0 of 18, tool absent | 19 of 19 |
 | A deployed charter names the tool, and the tool answers | the same suite's `reader` arm and its `--deployed` mode | exit 1 on the base charter | exit 0 on the branch charter |
-| The contract, the read order, the answers, the home rule and the reader inventory | six arms of `test_context_surfaces_corpus.py` | each fails on the base | pass |
+| The contract, the read order, the answers and the home rule | five arms of `test_context_surfaces_corpus.py` | each fails on the base | pass |
+| The reader inventory covers every hit of its own search | `shared_record_search` in the same suite | a planted reader with no row. The base passes, because its own inventory covers its own hits | pass |
 | Platform sessions open no organization's handoff | `platform_sessions_open_no_handoff` | names all three surfaces on the base | pass |
 | Release records leave the handoff | `release_records_leave_the_handoff` | names both surfaces on the base | pass |
 | Artifact staleness is measured on the served handoff | `gap_detection_reads_the_served_handoff` | fails on the base | pass |
