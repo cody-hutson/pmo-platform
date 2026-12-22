@@ -64,14 +64,14 @@ The release's subject is a security-class write guard and an at-rest disclosure 
 
 | Card | Surfaces | Criteria | Size | Points |
 |---|---|---|---|---|
-| #9290 | 31 + 1 | 8 | XL | 16 |
+| #9290 | 34 + 1 | 8 | XL | 16 |
 | #9291 | 27 | 6 | XL | 16 |
 | #9292 | 15 | 5 | L | 8 |
 | **Release** | | 19 | | **40 raw, 46 effective** (× 1.15, `novel`) |
 
 A surface is one tracked file a card adds or edits by hand. Generated files are not counted. The "+ 1" is one test file whose edit is not expected; § Options that did not fire says why.
 
-The operator accepted 27 + 1, 26 and 15 at the scope-lock. Five more surfaces were found afterwards, four for #9290 and one for #9291, and are counted here (§ Surfaces found after the scope-lock). They change no criterion, size or point value. Four Overrides keep the bundle whole:
+The operator accepted 27 + 1, 26 and 15 at the scope-lock. Five more surfaces were found afterwards, four for #9290 and one for #9291, and three joined #9290 at Stage 7. All are counted here (§ Surfaces found after the scope-lock). They change no criterion, size or point value. Four Overrides keep the bundle whole:
 
 - **Size band (G3-15).** 46 effective points is above the 15 to 25 target. The Override covers any recount from 23 to 46, and this release sits at its top.
 - **XL cards (G3-09).** #9290 and #9291 each stay one card.
@@ -153,6 +153,11 @@ core/hooks/.org-write-guard-mode.template                                     ad
 core/ADRs/ADR-253-organization-write-guard.md                                 add
 core/ADRs/README.md                                                           edit
 
+# W1 #9290 added at Stage 7: 3
+core/deploy/tools/compose-portfolio.py                                        edit
+core/standards/portfolio-writeback-contract.md                                edit
+core/deploy/tests/test_rehome_hook_wiring.sh                                  edit
+
 # W1 #9290 the "+ 1", not expected to fire
 core/hooks/tests/ghsa-g9g6-primitive-fail-closed.test.sh                      edit   CONDITIONAL: one copy line, only if the reason given below stops holding
 
@@ -207,7 +212,7 @@ core/deploy/tools/README.md                                                   ed
 
 | Card | Files added | Files edited | Surfaces |
 |---|---|---|---|
-| #9290 | 7 | 24 | 31, plus 1 not expected |
+| #9290 | 7 | 27 | 34, plus 1 not expected |
 | #9291 | 3 | 24 | 27 |
 | #9292 | 2 | 13 | 15 |
 
@@ -219,11 +224,16 @@ Found while this file was composed, and counted above. Each is needed to registe
 - **`core/deploy/allowlists/skip-doc-frontmatter-check.txt`** (W1, one row) lists the hook-registry shards by name, because a shard carries no frontmatter. Check 50 fails an unlisted one, and it enforces by default. With an existing shard's row removed, that shard is reported and the tool exits 1; with the row present it reads 0 findings.
 - **`core/config/platform-config.toml.template`** (W1, a comment at L311 to L313) and **`docs/platform-config-reference.md`** (W1, § Security scope) each name every hook that always enforces while the master switch is off. The new guard is one, so both lists would be false without it. A search of the tracked tree for the full seven-hook list found these two, `_cross-cutting.md` and Check 60's `c60_secset`; the last two were already in the matrix.
 
+Three more joined #9290 at Stage 7:
+
+- **`core/deploy/tools/compose-portfolio.py`** and **`core/standards/portfolio-writeback-contract.md`** (§ 8.1 and § 8.2) are the shared record reader and its contract. The operator put the reader's correction in this release on 2026-12-22 (comment 7966446548 on #9697). Unlike the five above, these two change behavior: DEV-56.
+- **`core/deploy/tests/test_rehome_hook_wiring.sh`** pins the list of hooks that are not re-homed. The guard is a new member, so the pin was wrong without it.
+
 #### Options that did not fire
 
 | Stage 4 option | Path | Why it does not fire |
 |---|---|---|
-| the "+ 1" | `core/hooks/tests/ghsa-g9g6-primitive-fail-closed.test.sh`, for #9290 | All seven of its filing-guard cases go to one tracker mapped as public. The hook reads the organizations, and so sources the new library, only for a private or an unmapped destination. W1 runs this one suite after the scan-core commit to confirm. If a case goes red, add the copy line; the accepted count already covers it |
+| the "+ 1" | `core/hooks/tests/ghsa-g9g6-primitive-fail-closed.test.sh`, for #9290 | All seven of its filing-guard cases go to one tracker mapped as public. The hook reads the organizations, and so sources the new library, only for a private or an unmapped destination. W1 runs this one suite after the scan-core commit to confirm. If a case goes red, add the copy line; the accepted count already covers it. Since Stage 7 the hook also sources the library for a public destination when a needle list exists. The suite gives it none, and passes unchanged |
 | MODE-FILE, second row | `core/standards/instance-data-placement-standard.md`, for #9290 | Placement row S-25 already covers hook mode files as a class. #9291 edits this file for its own reason |
 | GUARD-ALLOWLIST | an allowlist file of the guard's own; none is created | The guard reuses `core/config/allowlists/scope-segregation-allowlist.txt` |
 | STAMPER | `core/deploy/tools/stamp-node-frontmatter.py` | The index builder classifies archived and staged files in place and derives the owner, so nothing new is stamped |
@@ -298,7 +308,6 @@ core/ADRs/ADR-245-organization-boundary.md                                    re
 core/schemas/entity-field-schemas.md                                          read
 core/deploy/generate-protection-needles.py                                    read
 core/deploy/tools/resolve-run-organization.py                                 read
-core/deploy/tools/compose-portfolio.py                                        read
 # not edited, on purpose
 core/deploy/tools/migration-harness.py                                        NOT EDITED
 core/deploy/tools/stamp-node-frontmatter.py                                   NOT EDITED
@@ -556,7 +565,7 @@ Graded at Stage 8. INT-2 between #9290 and #9291 on the parity fixture is retire
 
 | Point | Cards | What must hold | Graded by |
 |---|---|---|---|
-| INT-1 | #9290 × #9291 | The sweep imports `tagged_entries`, `scan_set` and `match_lines`: once per organization per run, plus one every-organization set in the protection pass. It has no second line matcher | arm S-0; arms `[int1-value]`, `[int1-silent]`, `[int1-absent]`, `[int1-untagged]` |
+| INT-1 | #9290 × #9291 | The sweep imports `tagged_entries`, `scan_set` and `match_lines`: once per organization per run, plus one every-organization set in the protection pass. It has no second line matcher. Since Stage 7 the scan core also offers `read_list`, which says whether a header is malformed, and `match_name`, which reads the names in a path | arm S-0; arms `[int1-value]`, `[int1-silent]`, `[int1-absent]`, `[int1-untagged]`, `[int1-malformed]`, `[int1-name]` |
 | INT-6 | #9290 × #9292 | #9292's arms `ac4_*`, `fm1_*` and `fm4_*` run the harness with `--apply` on temporary roots, and stay green with the guard installed | `core/deploy/tools/tests/test_person_keying.py` |
 | INT-7 | #9290 × #9292 | An agent that follows project-initiator's Portfolio move into another organization is refused by `-010`; within one organization the move is unchanged | arms `[10-rehome]` and `[10-same-org]`, and a read of the skill text |
 
@@ -950,6 +959,11 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-53 | 7, W2 | The time budget covers listing folders and repositories. A listing that runs out of time counts as `deadline` | S-T1, S-T3, S-T4 |
 | DEV-54 | 7, W2 | Exit 0 and `OK` mean that every file read as text was read and nothing new was found. Check 86's `OK` line gives the files read and the `not-text` count | OX-3, OX-6 |
 | DEV-55 | 7, W2 | Eleven behaviours that had no arm each have one | S-4-one, S-J2, S-J3, S-KEY-two, S-HOME, S-D2, S-W1-file, S-W4-sibling, S-W6, S-C2, OX-13 |
+| DEV-56 | 7, W1 | The shared record reader names a damaged Organization record and a record folder it cannot read. With one record the defect is reported; with two or more the run stops, because the number of organizations is unknown. Every message names the file and the next step, and an ordinary note is never taken for a record. Contract § 8.1 states the rule | Operator, 2026-12-22, comment 7966446548 on #9697; self-test arm organization-damaged |
+| DEV-57 | 7, W1 | Both guards count organizations by the reader's own rule and by the organizations the protection list names, an organization and its successor as one. When the signs disagree, or the list cannot be used in full, the write or the filing is reported as not checked. A log row that cannot be written is said in the message | Operator, same comment; parity arms P-N1 to P-N4 |
+| DEV-58 | 7, W1 | The write guard reads the names of the files and folders a write creates, by the rule it reads text with. A hyphen, an underscore or a dot counts as a space. A hit in a name has no digest, because the path is the protected text | Operator, same comment; arms `[n-*]`, `[int1-name]` |
+| DEV-59 | 7, W1 | One matching rule serves every tracker, private or public. At a public tracker the line scan runs first and still refuses on its own. A scan core that gives no answer is `BLOCK-SCOPE-SEG-003`, on the filing guard's dial | Operator, same comment; the suite's section PUBLIC |
+| DEV-60 | 7, W1 | Three arms the plan names were missing and are added: a `--root` that starts with `~`, a superseded organization counted with its successor, and another organization's entry that contains one of the record's own | Stage 7 test of #9290, comment 7966036010 on #9697; arms `[11-root-tilde]`, `[2-successor-*]`, `[2-own-longer]` |
 
 ## Verification Evidence
 
@@ -988,9 +1002,10 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault |
-| Parity fixture | 95 of 95 |
-| `block-scope-segregation` suite | 145 of 145 |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 389 of 389 |
+| Parity fixture | 95 of 95. After Stage 7, 99 of 99 |
+| `block-scope-segregation` suite | 145 of 145. After Stage 7, 209 of 209 |
+| Record reader, `compose-portfolio.py --self-test`, after Stage 7 | OK, with the arm organization-damaged |
 | `ghsa-xxjm-long-input-matchers`, from the CI layout | 41 of 41, both organization results included |
 | `ghsa-g9g6-primitive-fail-closed` · `path-leak-hyphen-spelling` · `hook-fail-closed` · `scope-guard` | 68 of 68 · 14 of 14 · 79 of 79 · 23 of 23 |
 | `check-hook-dep-hardening.sh` | exit 0 |
