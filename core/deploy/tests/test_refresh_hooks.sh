@@ -522,12 +522,14 @@ mk_src_mirror() {
   cp "${REPO_ROOT}/core/hooks/".*.template "${dst}/core/hooks/" 2>/dev/null || true
   cp "${REPO_ROOT}/core/hooks/"*.template "${dst}/core/hooks/" 2>/dev/null || true
   cp "${REPO_ROOT}/core/deploy/tools/path-leak-patterns.sh" "${dst}/core/deploy/tools/" 2>/dev/null || true
-  # The organization resolver set the refresh co-deploys into lib/ and then self-tests there:
-  # the resolver, the two Python files it loads, and the schema its ownership-table arm reads.
+  # The organization-scan core (its shell half came with hooks/lib/ above), and the organization
+  # resolver set the refresh co-deploys into lib/ and then self-tests there: the resolver, the
+  # two Python files it loads, and the schema its ownership-table arm reads.
   # Not optional, so no error is suppressed: without them the refresh exits 74 and the
   # control arm below reports the mirror unusable.
   mkdir -p "${dst}/core/schemas"
-  cp "${REPO_ROOT}/core/deploy/tools/resolve-path-organization.py" \
+  cp "${REPO_ROOT}/core/deploy/tools/org-scan.py" \
+     "${REPO_ROOT}/core/deploy/tools/resolve-path-organization.py" \
      "${REPO_ROOT}/core/deploy/tools/compose-portfolio.py" \
      "${REPO_ROOT}/core/deploy/tools/_frontmatter.py" "${dst}/core/deploy/tools/"
   cp "${REPO_ROOT}/core/schemas/entity-field-schemas.md" "${dst}/core/schemas/"
@@ -694,6 +696,45 @@ if [ "${rc}" -eq 74 ] && [ "${refusal_seen}" = "yes" ] && [ "${arm_seen}" = "yes
 else
   report "9e: a deployed resolver whose self-test FAILs aborts the refresh (exit 74 + its refusal) and rolls back" 0 \
     "exit=${rc} refusal=${refusal_seen} ownership-table=${arm_seen} created=${created} still-present=${left}"
+fi
+
+# 9f — the deployed organization-scan core answers from where it landed. The scan core has no
+# self-test, so this arm runs the DEPLOYED org-scan.py once, over a fixture workspace with two
+# organizations and a tagged list, and requires the refusal only a working chain can give: the
+# core, the resolver, its composer and its frontmatter reader, all found in lib/.
+#
+# PLANT: the same refresh from a mirror without org-scan.py. A hook names the file in the
+# form the closure post-condition reads, so the refresh must exit 74 and NAME it.
+WS="${SBX}/ws6f"; deploy_ws "${WS}"
+rc=0
+OUT="$(bash "${SETUP}" --refresh-hooks --workspace-root "${WS}" --source-repo "${SRC_GOOD}" --config-root "${CFGROOT}" 2>&1)" || rc=$?
+mkdir -p "${SBX}/scan/projects/_config"
+for _o in org-a org-b; do
+  printf -- '---\nentity_type: Organization\norganization_id: %s\nlifecycle_state: active\n---\n' "${_o}" \
+    > "${SBX}/scan/projects/_config/organization-${_o}.md"
+done
+printf '# protection: organization=org-a confidence=high\nOwn Entry\n# protection: organization=org-b confidence=high\nExample Client\n' \
+  > "${SBX}/scan/needles.txt"
+: > "${SBX}/scan/allow.txt"
+row="$(printf 'a note about Example Client\n' | /usr/bin/python3 -E -s "${WS}/.claude/hooks/lib/org-scan.py" filing \
+  --root "${SBX}/scan/projects" --workspace-root "${SBX}/scan" --needles "${SBX}/scan/needles.txt" \
+  --allowlist "${SBX}/scan/allow.txt" --binding org-a --candidates 2 2>/dev/null | cut -f1-4)" || row="(no answer)"
+want="$(printf 'always\tSEG-005\tcross-high\thigh')"
+if [ "${rc}" -eq 0 ] && [ -f "${WS}/.claude/hooks/lib/org-scan.sh" ] && [ "${row}" = "${want}" ]; then
+  report "9f: the deployed organization-scan core refuses another organization's entry" 1
+else
+  report "9f: the deployed organization-scan core refuses another organization's entry" 0 "exit=${rc} answer=${row}"
+fi
+SRC_NOSCAN="${SBX}/src-noscan"; mk_src_mirror "${SRC_NOSCAN}"
+rm -f "${SRC_NOSCAN}/core/deploy/tools/org-scan.py"                  # <-- the planted failure
+WS="${SBX}/ws6f-plant"; deploy_ws "${WS}"
+rc=0
+OUT="$(bash "${SETUP}" --refresh-hooks --workspace-root "${WS}" --source-repo "${SRC_NOSCAN}" --config-root "${CFGROOT}" 2>&1)" || rc=$?
+named=no; grep -qE '^.*missing:.* org-scan\.py' <<<"${OUT}" && named=yes
+if [ "${rc}" -eq 74 ] && [ "${named}" = "yes" ]; then
+  report "9f-plant: a refresh without org-scan.py aborts (exit 74) and names it" 1
+else
+  report "9f-plant: a refresh without org-scan.py aborts (exit 74) and names it" 0 "exit=${rc} named=${named}"
 fi
 
 printf '\nCase 10: hook-library closure post-condition (PLANTED FAILURE + specificity)\n'

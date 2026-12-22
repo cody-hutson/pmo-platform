@@ -5654,6 +5654,8 @@ hook_publish_set() {
     "core/hooks/lib/hosted-body.sh|||lib/hosted-body.sh|||co-deployed-lib|||exact"
     "core/hooks/lib/memory-ref-patterns.sh|||lib/memory-ref-patterns.sh|||co-deployed-lib|||exact"
     "core/hooks/lib/tracker-config.sh|||lib/tracker-config.sh|||co-deployed-lib|||exact"
+    "core/hooks/lib/org-scan.sh|||lib/org-scan.sh|||co-deployed-lib|||exact"
+    "core/deploy/tools/org-scan.py|||lib/org-scan.py|||co-deployed-lib|||exact"
     "core/deploy/tools/resolve-path-organization.py|||lib/resolve-path-organization.py|||co-deployed-lib|||exact"
     "core/deploy/tools/compose-portfolio.py|||lib/compose-portfolio.py|||co-deployed-lib|||exact"
     "core/deploy/tools/_frontmatter.py|||lib/_frontmatter.py|||co-deployed-lib|||exact"

@@ -695,10 +695,11 @@ else
 fi
 
 # 1f''') Co-locate the tracker parser and the organization resolver at .claude/hooks/lib/,
-#        mirroring the deployed posture (setup-workspace.sh co-deploys all four there, and the
+#        mirroring the deployed posture (setup-workspace.sh co-deploys them all there, and the
 #        resolver's schema beside them, #9289).
-#        block-scope-segregation.sh sources tracker-config.sh and calls the resolver, which
-#        loads compose-portfolio.py and _frontmatter.py from its own directory. WITHOUT the
+#        block-scope-segregation.sh sources tracker-config.sh and, through the scan core,
+#        reaches the resolver, which loads compose-portfolio.py and _frontmatter.py from its
+#        own directory. WITHOUT the
 #        parser the CI sandbox would test the guard's missing-library posture (LIB-MISSING on
 #        every filing verb under enforce) instead of the rules. Same CI-fidelity class.
 TRACKERCFG_SRC="${HOOKS_SRC}/lib/tracker-config.sh"
@@ -707,6 +708,23 @@ if [ -f "${TRACKERCFG_SRC}" ]; then
   log "setup-ci-layout: co-located tracker parser -> ${HOOKS_DST}/lib/tracker-config.sh"
 else
   log "setup-ci-layout: WARNING tracker parser missing at ${TRACKERCFG_SRC}"
+fi
+# The organization-scan core the filing guard and the write guard share (#9290): the shell
+# half they source, and the Python half it runs, which loads the resolver below from its own
+# directory. WITHOUT either, an organization scan answers resolver-unavailable here.
+ORGSCANSH_SRC="${HOOKS_SRC}/lib/org-scan.sh"
+if [ -f "${ORGSCANSH_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/org-scan.sh" "core/hooks/lib/org-scan.sh"
+  log "setup-ci-layout: co-located organization-scan library -> ${HOOKS_DST}/lib/org-scan.sh"
+else
+  log "setup-ci-layout: WARNING organization-scan library missing at ${ORGSCANSH_SRC}"
+fi
+ORGSCANPY_SRC="${REPO_ROOT}/core/deploy/tools/org-scan.py"
+if [ -f "${ORGSCANPY_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/org-scan.py" "core/deploy/tools/org-scan.py"
+  log "setup-ci-layout: co-located organization-scan core -> ${HOOKS_DST}/lib/org-scan.py"
+else
+  log "setup-ci-layout: WARNING organization-scan core missing at ${ORGSCANPY_SRC}"
 fi
 ORGRESOLVER_SRC="${REPO_ROOT}/core/deploy/tools/resolve-path-organization.py"
 if [ -f "${ORGRESOLVER_SRC}" ]; then

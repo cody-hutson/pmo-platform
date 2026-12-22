@@ -44,10 +44,12 @@ cp "$PLP_SRC" "${HDIR}/path-leak-patterns.sh"
 NLP_SRC="${SRC_HOOK_DIR}/lib-instance-path.sh"
 [ -f "$NLP_SRC" ] || NLP_SRC="${REPO_ROOT}/core/deploy/lib-instance-path.sh"
 cp "$NLP_SRC" "${HDIR}/lib-instance-path.sh"
-# The tracker parser (#9289), and the path→organization resolver with its two Python
-# siblings, co-deployed into lib/ — the deployed copies first, then the source tree.
+# The tracker parser (#9289), the shell half of the organization-scan core (#9290), and that
+# core's Python half with the path→organization resolver and its two siblings, co-deployed
+# into lib/ — the deployed copies first, then the source tree.
 cp "${SRC_HOOK_DIR}/lib/tracker-config.sh" "${HDIR}/lib/tracker-config.sh"
-for _py in resolve-path-organization.py compose-portfolio.py _frontmatter.py; do
+cp "${SRC_HOOK_DIR}/lib/org-scan.sh"       "${HDIR}/lib/org-scan.sh"
+for _py in org-scan.py resolve-path-organization.py compose-portfolio.py _frontmatter.py; do
   _py_src="${SRC_HOOK_DIR}/lib/${_py}"
   [ -f "$_py_src" ] || _py_src="${REPO_ROOT}/core/deploy/tools/${_py}"
   cp "$_py_src" "${HDIR}/lib/${_py}"

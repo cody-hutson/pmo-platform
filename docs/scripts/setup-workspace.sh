@@ -3020,10 +3020,12 @@ install_hooks() {
   # block-scope-segregation.sh sources tracker-config.sh to read the [trackers.<id>] blocks and
   # resolve a filing's destination; deploy.sh Check 85 reads the same file through the same
   # parser. A MISSING parser fails toward the rule: under enforce the filing guard refuses every
-  # filing verb (LIB-MISSING). The guard calls resolve-path-organization.py at a private
-  # destination when Organization records exist; the resolver loads compose-portfolio.py and
-  # _frontmatter.py from its own directory, so all three land side by side. A MISSING resolver
-  # at two or more organizations is SEG-007 resolver-unavailable. The schema lands beside them
+  # filing verb (LIB-MISSING). At a private destination, when Organization records exist, the
+  # guard asks the organization-scan core (#9290): it sources org-scan.sh, which runs
+  # org-scan.py, which loads resolve-path-organization.py; the resolver loads
+  # compose-portfolio.py and _frontmatter.py. Each finds the next in its own directory, so all
+  # of them land side by side. A MISSING core or resolver at two or more organizations is
+  # SEG-007 resolver-unavailable. The schema lands beside them
   # too: the resolver's --self-test reads its ownership table, and every flow runs that
   # self-test after this function (assert_resolver_self_test). Sourced, called or read
   # helpers, not registered hooks. Reached by every flow (fresh / rebootstrap / refresh-hooks).
@@ -3038,6 +3040,30 @@ install_hooks() {
     record_write_rollback "${trackercfg_dst}"
     cp "${trackercfg_src}" "${trackercfg_dst}"
     info "INSTALLED: tracker-config.sh (shared tracker parser)"
+  fi
+  local orgscansh_src="${SOURCE_REPO}/core/hooks/lib/org-scan.sh"
+  local orgscansh_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/org-scan.sh"
+  if [ ! -r "${orgscansh_src}" ]; then
+    warn "org-scan.sh not found at ${orgscansh_src}; block-scope-segregation cannot run its organization scans"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy org-scan.sh → ${orgscansh_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgscansh_dst}"
+    cp "${orgscansh_src}" "${orgscansh_dst}"
+    info "INSTALLED: org-scan.sh (organization-scan library)"
+  fi
+  local orgscanpy_src="${SOURCE_REPO}/core/deploy/tools/org-scan.py"
+  local orgscanpy_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/org-scan.py"
+  if [ ! -r "${orgscanpy_src}" ]; then
+    warn "org-scan.py not found at ${orgscanpy_src}; block-scope-segregation cannot run its organization scans"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy org-scan.py → ${orgscanpy_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgscanpy_dst}"
+    cp "${orgscanpy_src}" "${orgscanpy_dst}"
+    info "INSTALLED: org-scan.py (organization-scan core)"
   fi
   local orgresolver_src="${SOURCE_REPO}/core/deploy/tools/resolve-path-organization.py"
   local orgresolver_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/resolve-path-organization.py"

@@ -10,10 +10,17 @@ fixture.
              input failures (exit 0 / 2 / 3), closed and archived organizations, carried
              entries, zero records and a missing instance folder.
   C-1..C-6   --check (the primitive Check 84 runs) and the no-identifier output contract.
-  P-1..P-4   one generated list read by the six readers: the commit hook, the push guard,
-             the CI block (fixture secret), the filing guard, the Check 25 pipeline and the
-             intake-desk pipeline.
-  P-D        drift guard: the reader text the parity limbs reproduce is still there.
+  P-1..P-4   one generated list read by every whole-list reader: the commit hook, the push
+             guard, the CI block (fixture secret), the filing guard at a public destination,
+             the Check 25 pipeline and the intake-desk pipeline.
+  P-S        one generated list read by every organization-aware reader (the filing guard at a
+             bound private destination, and the scan core on its own) at a destination one of
+             three organizations owns: the shared-value rule, the case fold and the allowlist
+             give one answer everywhere.
+  P-F        the scan core's match: a text with no entry in it is settled by one whole-text
+             check, and that check never disagrees with the line-by-line match.
+  P-D        drift guard: the reader text the parity limbs reproduce is still there, and the
+             tagged list's header grammar has one pattern, wherever it is written.
   R-1..R-11  the people roster: sed parity with the old extractor, the field forms, the six
              owner rules (rule 4 the owner_org_hint), a duplicate Person, the operator,
              tokens, the five-character floor, departed entries, roster-unassigned, no
@@ -54,6 +61,7 @@ DEPLOY = HERE.parent
 REPO = DEPLOY.parent.parent
 GEN = DEPLOY / "generate-protection-needles.py"
 ADD_ORG_PATH = DEPLOY / "tools" / "add-organization.py"
+ORG_SCAN = DEPLOY / "tools" / "org-scan.py"
 LIB = DEPLOY / "lib-instance-path.sh"
 HOOKS = REPO / "core" / "hooks"
 PATH_LEAK = DEPLOY / "tools" / "path-leak-patterns.sh"
@@ -372,10 +380,13 @@ def build_layouts():
     shutil.copy2(HOOKS / "block-scope-segregation.sh", FG_HOOKS / "block-scope-segregation.sh")
     shutil.copy2(HOOKS / "lib" / "dep-resolve.sh", FG_HOOKS / "lib" / "dep-resolve.sh")
     shutil.copy2(HOOKS / "lib" / "hosted-body.sh", FG_HOOKS / "lib" / "hosted-body.sh")
-    # The filing guard sources its tracker parser and fails closed under enforce without it,
-    # and calls the organization resolver, which loads its two siblings from its own directory.
-    shutil.copy2(HOOKS / "lib" / "tracker-config.sh", FG_HOOKS / "lib" / "tracker-config.sh")
-    for name in ("resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py"):
+    # The filing guard sources its tracker parser and fails closed under enforce without it. For
+    # an organization scan it sources org-scan.sh, which runs org-scan.py, which loads the
+    # organization resolver and its two siblings from its own directory.
+    for name in ("tracker-config.sh", "org-scan.sh"):
+        shutil.copy2(HOOKS / "lib" / name, FG_HOOKS / "lib" / name)
+    for name in ("org-scan.py", "resolve-path-organization.py", "compose-portfolio.py",
+                 "_frontmatter.py"):
         shutil.copy2(DEPLOY / "tools" / name, FG_HOOKS / "lib" / name)
     shutil.copy2(PATH_LEAK, FG_HOOKS / "path-leak-patterns.sh")
     shutil.copy2(LIB, FG_HOOKS / "lib-instance-path.sh")
@@ -765,8 +776,21 @@ _AWK_RUN_BLOCK = r'''
        print substr($0, ind + 1) }'''
 
 
+def read_all(registry, body):
+    """{reader name: verdict} for `body`, over a registry of (name, reader) rows. A reader is
+    one row: adding a consumer of the list adds a row, and every arm over that registry then
+    grades it."""
+    return {name: reader(body) for name, reader in registry}
+
+
 class Readers:
+    """The whole-list readers: each reads every entry of the list, whoever owns it."""
+
     def __init__(self, needles_text):
+        self.registry = (("commit hook", self.commit_hook), ("push guard", self.push_guard),
+                         ("CI block", lambda body: self.ci_block_run(body)[0]),
+                         ("filing guard", self.filing_guard), ("Check 25", self.check25),
+                         ("intake-desk", self.intake))
         self.needles_text = needles_text
         self.n = 0
         self.ci_block = TMP / "ci-run-block.sh"
@@ -858,12 +882,6 @@ class Readers:
                           TMP / f"needles-{self.n}.txt"], SBX, env_for(SBX))
         return self._verdict(rc, 0, clean_rc=1)
 
-    def all_six(self, body):
-        ci, _summary = self.ci_block_run(body)
-        return {"commit hook": self.commit_hook(body), "push guard": self.push_guard(body),
-                "CI block": ci, "filing guard": self.filing_guard(body),
-                "Check 25": self.check25(body), "intake-desk": self.intake(body)}
-
 
 def list_path_parity():
     return SBX / "pmo-instance" / LIST_NAME
@@ -889,15 +907,17 @@ def arm_parity():
         return
     report("P precondition: the CI run block was extracted from the workflow",
            "git-pre-push-pii.sh pii-base pii-base" in readers.ci_block.read_text(encoding="utf-8"))
+    total = len(readers.registry)
     cases = (
-        ("P-1", "AC-2 planted", f"Kickoff notes for {CLIENT_NAME} this week", 6, set()),
-        ("P-2", "case variant", f"kickoff notes for {CLIENT_NAME.lower()} this week", 5, {"Check 25"}),
+        ("P-1", "AC-2 planted", f"Kickoff notes for {CLIENT_NAME} this week", total, set()),
+        ("P-2", "case variant", f"kickoff notes for {CLIENT_NAME.lower()} this week", total - 1,
+         {"Check 25"}),
         ("P-3", "control body with no planted string", "Kickoff notes for the team this week", 0, None),
         ("P-4", "a body that is only a header line", header_line, 0, None),
     )
     for arm, what, body, want, unflagged in cases:
         try:
-            verdicts = readers.all_six(body)
+            verdicts = read_all(readers.registry, body)
         except SuiteError as exc:
             report(f"{arm} {what}", False, str(exc))
             continue
@@ -906,7 +926,7 @@ def arm_parity():
         ok = len(flagged) == want and not errors
         if unflagged is not None:
             ok = ok and set(verdicts) - flagged == unflagged
-        report(f"{arm} {what}: {want}/6 readers flag it", ok,
+        report(f"{arm} {what}: {want}/{total} readers flag it", ok,
                "; ".join(f"{k}={v}" for k, v in verdicts.items()))
     try:
         verdict, summary = readers.ci_block_run(cases[0][2], secret=False)
@@ -917,6 +937,130 @@ def arm_parity():
                "says the needle tier is dormant, so its flag above came from the secret",
                verdict == "clean" and "PII_NEEDLES secret is unset" in summary,
                f"verdict={verdict}; summary: {flat(summary)}")
+
+
+# --------------------------------------------------------------------------- #
+# P-S and P-F: the organization scans. Three organizations; the destination is the first one's.
+# --------------------------------------------------------------------------- #
+
+PS_HEAD, PS_B, PS_C = "org-a", "org-b", "org-c"
+PS_ALLOWED = "Permitted Phrase"
+PS_ENTRIES = {
+    PS_HEAD: ("OrgA Own Entry", "Everyone Holds This", "Harbor Annex Migration"),
+    PS_B: ("OrgB Only Entry", "Everyone Holds This", "Annex Migration", "Pair Holds This",
+           "\u00c9cole Exemple", PS_ALLOWED),
+    PS_C: ("OrgC Only Entry", "Pair Holds This"),
+}
+# (arm, what the text carries, the text, whether every organization-aware reader flags it)
+PS_CASES = (
+    ("S-1", "a value the destination's organization and another both hold",
+     "status: Everyone Holds This, on track", False),
+    ("S-2", "another organization's value contained in one of the destination's own entries",
+     "status: Annex Migration, on track", False),
+    ("S-3", "a value two other organizations both hold", "status: Pair Holds This, on track", False),
+    ("S-4", "a high entry only another organization holds",
+     "status: OrgB Only Entry, on track", True),
+    ("S-5", "the destination organization's own entry", "status: OrgA Own Entry, on track", False),
+    ("S-6", "another organization's entry in a different case, accented letter included",
+     "status: \u00e9COLE eXEMPLE, on track", True),
+    ("S-7", "another organization's entry on an allowlisted line",
+     f"status: {PS_ALLOWED}, on track", False),
+)
+
+
+class OrgReaders:
+    """The organization-aware readers: each scans for the entries of every organization but the
+    one that owns the destination."""
+
+    def __init__(self):
+        self.ws = make_ws("ps", [
+            (f"organization-{oid}.md",
+             org_record(oid, f"Organization {oid[-1].upper()}", "client",
+                        [entry("name", value, "high") for value in values]))
+            for oid, values in PS_ENTRIES.items()])
+        rc, out, err = gen(self.ws, "--apply")
+        if rc != 0:
+            raise SuiteError(f"the three-organization list was not generated: {flat(out + err, 200)}")
+        shutil.copytree(FG / ".claude", self.ws / ".claude")
+        self.hooks = self.ws / ".claude" / "hooks"
+        self.allowlist = self.ws / ".claude" / "scope-segregation-allowlist.txt"
+        self.allowlist.write_text(f"# suite allowlist\n{PS_ALLOWED}\n", encoding="utf-8")
+        config = self.ws / ".config" / "pmo-platform"
+        config.mkdir(parents=True)
+        (config / "operator.toml").write_text(
+            "[identity]\noperator_name = \"Suite Operator\"\n"
+            "[trackers.mine]\nplatform = \"github-issues\"\nidentifier = \"owner/private-repo\"\n"
+            f"scope = \"private\"\norganization = \"{PS_HEAD}\"\n", encoding="utf-8")
+        self.registry = (("filing guard, bound private destination", self.filing_guard),
+                         ("scan core", self.scan_core))
+
+    def filing_guard(self, body):
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {
+            "command": f'gh issue create --repo owner/private-repo --title T --body "{body}"'}})
+        rc, _out, err = run(["/bin/bash", self.hooks / "block-scope-segregation.sh"], SBX,
+                            env_for(self.ws), stdin=payload)
+        return Readers._verdict(rc, 2, flagged="BLOCK-SCOPE-SEG-005" in err)
+
+    def scan_core(self, body):
+        rc, out, _err = run([PY, self.hooks / "lib" / "org-scan.py", "filing",
+                             "--root", self.ws / "projects", "--workspace-root", self.ws,
+                             "--needles", list_path(self.ws), "--allowlist", self.allowlist,
+                             "--candidates", len(PS_ENTRIES), "--binding", PS_HEAD],
+                            SBX, env_for(self.ws), stdin=body + "\n")
+        verdict = out.rstrip("\n").split("\t")[:3]
+        return {("always", "SEG-005", "cross-high"): "flagged",
+                ("allow", "-", "bound"): "clean"}.get(tuple(verdict), f"error(exit {rc})")
+
+
+def arm_ps():
+    try:
+        readers = OrgReaders()
+    except SuiteError as exc:
+        report("P-S precondition: the organization-aware readers' fixture was built", False, str(exc))
+        return
+    text = list_path(readers.ws).read_text(encoding="utf-8")
+    held = {oid: block_of(text, hdr(oid, "high")) for oid in PS_ENTRIES}
+    report("P-S precondition: the generated list holds every fixture entry under its organization",
+           all(sorted(held[oid]) == sorted(values) for oid, values in PS_ENTRIES.items()),
+           f"entries per organization: {[len(v) for v in held.values()]}")
+    total = len(readers.registry)
+    for arm, what, body, flagged in PS_CASES:
+        verdicts = read_all(readers.registry, body)
+        want = "flagged" if flagged else "clean"
+        report(f"P-S {arm} {what}: {total if flagged else 0}/{total} organization-aware readers flag it",
+               set(verdicts.values()) == {want},
+               "; ".join(f"{k}={v}" for k, v in verdicts.items()))
+
+
+def arm_pf():
+    core = load("_pn_suite_org_scan", ORG_SCAN)
+    entered = []
+    inner = core._match_each_line
+
+    def counting(*args):
+        entered.append(1)
+        return inner(*args)
+
+    core._match_each_line = counting
+    needles = [("high", "OrgB Only Entry"), ("fuzzy", "\u039f\u0394\u039f\u03a3")]
+    lines = ["a line with no entry on it"] * 400
+    try:
+        none = core.match_lines(lines, needles)
+        report("P-F1 a text no entry occurs in is settled by the whole-text check: the answer is "
+               "empty and the line-by-line match is not entered", none == [] and not entered,
+               f"answer rows={len(none)}; line-by-line match entered {len(entered)} time(s)")
+        hit = core.match_lines(lines + ["here: orgb only entry"], needles)
+        report("P-F2 control: one line carrying an entry enters the line-by-line match once, and "
+               "that line is the answer",
+               hit == [(len(lines), "high", "OrgB Only Entry")] and len(entered) == 1,
+               f"answer rows={len(hit)}; line-by-line match entered {len(entered)} time(s)")
+    finally:
+        core._match_each_line = inner
+    # The capital sigma lowers to a different letter at the end of a word than inside one, so a
+    # fold that kept the two apart would miss the entry in the second text and not in the first.
+    texts = ["\u039f\u0394\u039f\u03a3 2", "\u039f\u0394\u039f\u03a3\u0391"]
+    report("P-F3 the fold does not depend on a letter's neighbours",
+           [len(core.match_lines([t], needles)) for t in texts] == [1, 1])
 
 
 def arm_pd():
@@ -934,8 +1078,18 @@ def arm_pd():
         "pii-push-scan.yml still has its run block, passing --needle-file":
             "git-pre-push-pii.sh pii-base pii-base" in block_text and "--needle-file" in block_text,
     }
+    # The header grammar: the generator that writes it, the scan core and Check 85 that read it.
+    # The filing guard holds no copy, since the scan core reads the list for it.
+    check85 = re.findall(r'^HDR = re\.compile\(r"(.*)"\)$', deploy, re.M)
+    grammar = load("_pn_suite_generator_pd", GEN).HEADER_RE.pattern
+    checks["the generator and the scan core hold one header pattern"] = (
+        load("_pn_suite_org_scan_pd", ORG_SCAN).HEADER_RE == grammar)
+    checks["deploy.sh Check 85 holds the generator's header pattern, once"] = check85 == [grammar]
+    checks["the filing guard holds no header pattern of its own"] = (
+        "# protection: organization=" not in
+        (HOOKS / "block-scope-segregation.sh").read_text(encoding="utf-8"))
     report("P-D drift guard: the reader text the Check 25, intake-desk and CI limbs reproduce is "
-           "unchanged", all(checks.values()), "; ".join(k for k, v in checks.items() if not v))
+           "unchanged, and the header grammar has one pattern", all(checks.values()), "; ".join(k for k, v in checks.items() if not v))
 
 
 # --------------------------------------------------------------------------- #
@@ -1628,6 +1782,8 @@ def main():
         arm_c5(g78)
         arm_c6()
         arm_parity()
+        arm_ps()
+        arm_pf()
         arm_pd()
         arm_r1()
         arm_r2()

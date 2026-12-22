@@ -191,16 +191,15 @@ NEEDLE_LIB="${HOOK_DIR}/lib-instance-path.sh"
 [ -f "$NEEDLE_LIB" ] || NEEDLE_LIB="${HOOK_DIR}/../deploy/lib-instance-path.sh"
 readonly NEEDLE_LIB
 
-# The path→organization resolver (#9288) — co-deployed into lib/ with its two Python
-# siblings (deployed layout), else the source layout. Called only on the private and
-# unmapped branches, and only when Organization records exist.
-RESOLVER="${HOOK_DIR}/lib/resolve-path-organization.py"
-[ -f "$RESOLVER" ] || RESOLVER="${HOOK_DIR}/../deploy/tools/resolve-path-organization.py"
-readonly RESOLVER
-readonly PYTHON3="/usr/bin/python3"
+# The organization-scan core (#9290): lib/org-scan.sh, which reaches org-scan.py and, through
+# it, the path→organization resolver (#9288), co-deployed into lib/ with its Python siblings.
+# Sourced lazily, on the private and unmapped branches only, and only when Organization
+# records can exist. It needs two more files beside it, named here in the deployed form
+# because the install's library-closure check reads what a hook needs from such references:
+#   ${HOOK_DIR}/lib/org-scan.py
+#   ${HOOK_DIR}/lib/resolve-path-organization.py
+readonly ORG_SCAN_LIB="${HOOK_DIR}/lib/org-scan.sh"
 readonly CUT="/usr/bin/cut"
-# The tagged list's block header (#9286): one organization and one confidence per block.
-readonly HEADER_RE='^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high|fuzzy)$'
 
 # --- ERROR HANDLERS ---
 log_error() {
@@ -288,6 +287,18 @@ digest() {
   "$PRINTF" '%s' "$1" | "$SHASUM" -a 256 | "$GREP" -oE '^[a-f0-9]+' | "$HEAD" -c 16
 }
 
+# evidence_digest_of EVIDENCE — what a log row records. The organization scans run in the scan
+# core, which returns the digest of the line it hit and never the line; ORG_EVIDENCE_DIGEST
+# holds it and is recorded as it is. Every other rule's evidence text is digested here.
+ORG_EVIDENCE_DIGEST=""
+evidence_digest_of() {
+  if [ -n "$ORG_EVIDENCE_DIGEST" ]; then
+    "$PRINTF" '%s' "$ORG_EVIDENCE_DIGEST"
+  else
+    digest "$1"
+  fi
+}
+
 log_warn() {
   local rule_id="$1"; local reason="$2"; local evidence_digest="$3"
   local ts; ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
@@ -303,7 +314,7 @@ log_warn() {
 log_block() {
   local rule_id="$1"; local evidence="$2"
   local ts; ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
-  local evidence_digest; evidence_digest="$(digest "$evidence")"
+  local evidence_digest; evidence_digest="$(evidence_digest_of "$evidence")"
   # shellcheck disable=SC2016
   "$JQ" -c -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "$rule_id" \
     --arg tool "$TOOL_NAME" --arg evidence_digest "$evidence_digest" \
@@ -318,7 +329,7 @@ apply_block() {
   local mode; mode="$(get_mode)"
   case "$mode" in
     warn)
-      log_warn "$rule_id" "$reason" "$(digest "$evidence")"
+      log_warn "$rule_id" "$reason" "$(evidence_digest_of "$evidence")"
       "$PRINTF" '[CLAUDE-HOOK:%s:%s] WARN (would-block, .scope-segregation-mode=warn): %s\n' "$HOOK_NAME" "$rule_id" "$reason" >&2
       exit 0
       ;;
@@ -551,8 +562,7 @@ line_is_allowlisted() {
 }
 
 # line_matches_needles LINE SET — 0 when LINE carries one of SET's newline-separated needles
-# (fixed-string, case-insensitive). SEG-004's needle clause, factored so the organization
-# scans reuse it. The line is fed by here-string, never piped into a short-circuiting grep
+# (fixed-string, case-insensitive). SEG-004's needle clause. The line is fed by here-string, never piped into a short-circuiting grep
 # (GHSA-xxjm-mhfm-xq5v). A here-string bash could not create, or a grep error, counts as a
 # match: this is a fail-closed scan, so an unevaluated line is never read as clean.
 line_matches_needles() {
@@ -562,25 +572,8 @@ line_matches_needles() {
   [ "$_lm_rc" != 1 ]
 }
 
-# scan_content_for SET — print the first non-allowlisted CONTENT line that carries one of SET's
-# needles, or nothing, by the builtin: no argv cap. Evidence only: callers digest it, never print it.
-scan_content_for() {
-  local _sc_line
-  [ -n "$1" ] || return 0
-  while IFS= read -r _sc_line || [ -n "$_sc_line" ]; do
-    [ -z "$_sc_line" ] && continue
-    line_is_allowlisted "$_sc_line" && continue
-    if line_matches_needles "$_sc_line" "$1"; then
-      builtin printf '%s' "$_sc_line"
-      return 0
-    fi
-  done <<EOF
-$CONTENT
-EOF
-}
-
-# evidence_of LINE — the digest input logged for an organization-scan hit: the line,
-# left-trimmed, its first 80 characters. Parameter expansion, not a pipe into head.
+# evidence_of LINE — the digest input logged for a needle hit: the line, left-trimmed, its
+# first 80 characters (the scan core's rule too). Parameter expansion, not a pipe into head.
 evidence_of() {
   local _ev="$1"
   _ev="${_ev#"${_ev%%[![:space:]]*}"}"
@@ -609,33 +602,10 @@ load_needles() {
 # ==========================================================================
 # THE ORGANIZATION SCANS (#9289) — used on the private and unmapped branches only
 # ==========================================================================
-# The tagged list's header grammar (#9286): a whole line `# protection: organization=<id>
-# confidence=<high|fuzzy>` opens a block. An entry before any header, or after a header that
-# fails the grammar, is neutral. Organization ids from the list, from the binding and from the
-# resolver are held in variables and compared; none is ever printed, logged or put in a reason.
-
-# list_tag_orgs — the distinct non-neutral organization ids the list's headers name.
-list_tag_orgs() {
-  [ -n "$NEEDLE_FILE" ] && [ -r "$NEEDLE_FILE" ] || return 0
-  _HDR_RE="$HEADER_RE" LC_ALL=C "$AWK" '
-    $0 ~ ENVIRON["_HDR_RE"] { split($0, p, /[= ]/); if (p[4] != "neutral" && !(p[4] in s)) { s[p[4]] = 1; print p[4] } }
-  ' "$NEEDLE_FILE" 2>/dev/null || true
-}
-
-# tagged_entries — "organization<TAB>confidence<TAB>value" for every entry in the list.
-tagged_entries() {
-  [ -n "$NEEDLE_FILE" ] && [ -r "$NEEDLE_FILE" ] || return 0
-  _HDR_RE="$HEADER_RE" LC_ALL=C "$AWK" '
-    BEGIN { org = "neutral"; conf = "high" }
-    /^# protection:/ {
-      if ($0 ~ ENVIRON["_HDR_RE"]) { split($0, p, /[= ]/); org = p[4]; conf = p[6] }
-      else { org = "neutral"; conf = "high" }
-      next
-    }
-    /^[[:space:]]*(#|$)/ { next }
-    { printf "%s\t%s\t%s\n", org, conf, $0 }
-  ' "$NEEDLE_FILE" 2>/dev/null || true
-}
+# The list's grammar, the shared-value rule and the match live in the scan core (org-scan.py),
+# which this guard and the write guard share. This hook asks it one question per filing and
+# keeps what is its own: the rule IDs, the dial and the wording. No answer holds an
+# organization id.
 
 # workspace_root — CLAUDE_WORKSPACE_ROOT when set; else the workspace this hook is deployed
 # in (${HOOK_DIR}/../..) when that directory exists; else $HOME/Claude. The convention of
@@ -650,178 +620,52 @@ workspace_root() {
   fi
 }
 
-# org_candidates OPS — the fast path, which needs no resolver: the number of files under
-# <OPS>/_config/*.md and <OPS>/_config/*/*.md holding a line that matches
-# entity_type:.*organi[sz]ation (case-insensitive). It is a superset of the resolver's
-# discovery, so it can report a false candidate, never a false zero. Prints "unknown" when
-# _config, a folder in it, or a file in it exists but cannot be listed or read: a read
-# failure is never taken for zero.
-org_candidates() {
-  local cfg="$1/_config" f d n=0 rc
-  if [ ! -e "$cfg" ]; then "$PRINTF" '0'; return 0; fi
-  if [ ! -d "$cfg" ] || [ ! -r "$cfg" ] || [ ! -x "$cfg" ]; then "$PRINTF" 'unknown'; return 0; fi
-  for d in "$cfg"/*/; do
-    [ -d "$d" ] || continue
-    if [ ! -r "$d" ] || [ ! -x "$d" ]; then "$PRINTF" 'unknown'; return 0; fi
-  done
-  for f in "$cfg"/*.md "$cfg"/*/*.md; do
-    [ -f "$f" ] || continue
-    if [ ! -r "$f" ]; then "$PRINTF" 'unknown'; return 0; fi
-    rc=0
-    "$GREP" -qiE 'entity_type:.*organi[sz]ation' "$f" 2>/dev/null || rc=$?
-    case "$rc" in
-      0) n=$((n + 1)) ;;
-      1) ;;
-      *) "$PRINTF" 'unknown'; return 0 ;;
-    esac
-  done
-  "$PRINTF" '%s' "$n"
-}
-
-# resolve_org VALUE — one resolver --org call (resolve-path-organization.py, #9288). Sets
-# R_RC to its exit code, or "unavailable" when the resolver or Python is missing or printed
-# nothing; R_COUNT to organization_count ("" when unknown); R_HEAD to organization_id. The
-# resolver's stderr is discarded and its organization_id is never echoed.
-R_RC=unavailable; R_COUNT=""; R_HEAD=""
-resolve_org() {
-  local _ro_out="" _ro_rc=0
-  R_RC=unavailable; R_COUNT=""; R_HEAD=""
-  [ -f "$RESOLVER" ] && [ -x "$PYTHON3" ] || return 0
-  _ro_out="$("$PYTHON3" -E -s "$RESOLVER" --org "$1" --root "$ORG_OPS" --workspace-root "$ORG_WS" --json 2>/dev/null)" || _ro_rc=$?
-  if [ -z "$_ro_out" ]; then
-    # No answer on stdout. A usage or path error (2, 3) leaves the count unknown; anything
-    # else means the resolver could not run.
-    case "$_ro_rc" in 2|3) R_RC="$_ro_rc" ;; esac
-    return 0
-  fi
-  R_COUNT="$("$PRINTF" '%s' "$_ro_out" | "$JQ" -r '.organization_count // empty | tostring' 2>/dev/null || true)"
-  case "$R_COUNT" in ''|*[!0-9]*) R_COUNT=""; return 0 ;; esac
-  R_HEAD="$("$PRINTF" '%s' "$_ro_out" | "$JQ" -r '.organization_id // empty' 2>/dev/null || true)"
-  R_RC="$_ro_rc"
-  return 0
-}
-
-# org_norm_map — "raw<TAB>head" for each organization a header names, each normalized through
-# its own resolver --org call (one fork per distinct id; INT-7). An id the resolver cannot
-# resolve maps to itself, so it still counts as an organization.
-org_norm_map() {
-  local _nm_raw
-  for _nm_raw in $(list_tag_orgs); do
-    resolve_org "$_nm_raw"
-    if [ "$R_RC" = 0 ] && [ -n "$R_HEAD" ]; then
-      "$PRINTF" '%s\t%s\n' "$_nm_raw" "$R_HEAD"
-    else
-      "$PRINTF" '%s\t%s\n' "$_nm_raw" "$_nm_raw"
-    fi
-  done
-}
-
-# org_scan_set HEAD — "confidence<TAB>value" for every needle an organization scan checks:
-# each entry whose normalized organization is neither HEAD nor neutral, minus the shared
-# values (ADR-245 item 8; FM-4). Shared means:
-#   - a value that appears, case-folded, under two or more distinct normalized organizations;
-#   - with a HEAD, an entry that, case-folded, is a substring of one of HEAD's own entries,
-#     or contains one.
-# A shared value is still in the full list, so it still blocks at a public destination. An
-# empty HEAD is the every-organization scan (the unplaceable and unmapped branches).
-org_scan_set() {
-  local _os_map
-  _os_map="$(org_norm_map)"
-  _OS_HEAD="$1" LC_ALL=C "$AWK" -F'\t' '
-    BEGIN { H = ENVIRON["_OS_HEAD"]; n = 0; h = 0 }
-    NR == FNR { if ($1 != "") m[$1] = $2; next }
-    {
-      o = ($1 == "neutral") ? "neutral" : (($1 in m) ? m[$1] : $1)
-      k = tolower($3)
-      n++; O[n] = o; C[n] = $2; V[n] = $3; K[n] = k
-      if (o != "neutral" && !((k, o) in seen)) { seen[k, o] = 1; cnt[k]++ }
-      if (H != "" && o == H) hv[++h] = k
-    }
-    END {
-      for (i = 1; i <= n; i++) {
-        if (O[i] == "neutral" || (H != "" && O[i] == H) || cnt[K[i]] >= 2) continue
-        sh = 0
-        for (j = 1; j <= h; j++) if (index(hv[j], K[i]) || index(K[i], hv[j])) { sh = 1; break }
-        if (!sh) printf "%s\t%s\n", C[i], V[i]
-      }
-    }' <("$PRINTF" '%s\n' "$_os_map") <(tagged_entries) 2>/dev/null || true
-}
-
-# set_of CONF ROWS — the values of ROWS (org_scan_set output) at confidence CONF.
-set_of() {
-  "$PRINTF" '%s\n' "$2" | LC_ALL=C "$AWK" -F'\t' -v c="$1" '$1 == c { sub(/^[^\t]*\t/, ""); print }' 2>/dev/null || true
-}
-
-# org_picture BINDING — read the organization picture for this filing. Sets ORG_WS, ORG_OPS,
-# ORG_CAND (the fast path's count, or "unknown") and:
-#   ORG_STATE  none  (zero or one organization, the signals agreeing: nothing to scan)
-#              bound (two or more organizations, the binding resolved to ORG_HEAD)
-#              unplaceable (ORG_REASON names why: binding-absent, binding-unresolvable,
-#              binding-neutral, resolver-unavailable, list-untagged or count-disagreement)
-org_picture() {
-  local _op_tags
-  ORG_STATE=none; ORG_HEAD=""; ORG_REASON=""
-  ORG_WS="$(workspace_root)"
+# org_filing_scan BINDING — ask the scan core about this filing. Sets OS_VERDICT, OS_RULE and
+# OS_CAUSE, and ORG_EVIDENCE_DIGEST on a hit:
+#   allow            zero or one organization, the signals agreeing (OS_REASON none), or a bound
+#                    destination with no cross-organization entry (OS_REASON bound)
+#   always SEG-005   a high entry of another organization, at a bound destination
+#   dial   SEG-006   a fuzzy one there, or any entry at a destination that cannot be placed
+#   dial   SEG-007   no hit, and OS_CAUSE names why the destination cannot be placed:
+#                    binding-absent, binding-unresolvable, binding-neutral,
+#                    resolver-unavailable, list-untagged or count-disagreement
+# A scan core that is missing or gave no answer is resolver-unavailable: nothing could place
+# the destination.
+org_filing_scan() {
+  local _of_ws _of_ops _of_cand
+  OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; ORG_EVIDENCE_DIGEST=""
+  _of_ws="$(workspace_root)"
   load_needles
   if command -v pmo_operations_path_for >/dev/null 2>&1; then
-    ORG_OPS="$(pmo_operations_path_for "$ORG_WS")"
+    _of_ops="$(pmo_operations_path_for "$_of_ws")"
   else
-    ORG_OPS="${ORG_WS}/projects"
+    _of_ops="${_of_ws}/projects"
   fi
-  ORG_CAND="$(org_candidates "$ORG_OPS")"
-  [ "$ORG_CAND" = 0 ] && return 0
-  if [ "$ORG_CAND" = unknown ]; then ORG_STATE=unplaceable; ORG_REASON=resolver-unavailable; return 0; fi
-  resolve_org "$1"
-  if [ "$R_RC" = unavailable ]; then ORG_STATE=unplaceable; ORG_REASON=resolver-unavailable; return 0; fi
-  if [ -z "$R_COUNT" ]; then
-    ORG_STATE=unplaceable
-    if [ -z "$1" ]; then ORG_REASON=binding-absent; else ORG_REASON=binding-unresolvable; fi
-    return 0
+  [ -e "${_of_ops}/_config" ] || return 0
+  if [ -f "$ORG_SCAN_LIB" ] && "${BASH:-/bin/bash}" -n "$ORG_SCAN_LIB" 2>/dev/null; then
+    # shellcheck source=/dev/null
+    . "$ORG_SCAN_LIB" 2>/dev/null || true
   fi
-  _op_tags="$(list_tag_orgs | "$GREP" -c . || true)"
-  if [ "$R_COUNT" -le 1 ]; then
-    # Count disagreement (CD-2): either cheap signal says two or more while the resolver says
-    # at most one, so the count is unknown, not one.
-    if [ "$ORG_CAND" -ge 2 ] || [ "${_op_tags:-0}" -ge 2 ]; then
-      ORG_STATE=unplaceable; ORG_REASON=count-disagreement
+  if command -v org_scan_invoke >/dev/null 2>&1; then
+    _of_cand="$(org_candidates "$_of_ops")"
+    if [ "$_of_cand" = 0 ]; then OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; return 0; fi
+    if org_scan_invoke "$CONTENT" filing --root "$_of_ops" --workspace-root "$_of_ws" \
+         --needles="$NEEDLE_FILE" --allowlist="$ALLOWLIST" --candidates "$_of_cand" --binding="$1"; then
+      if [ "$OS_DIGEST" != "-" ]; then ORG_EVIDENCE_DIGEST="$OS_DIGEST"; fi
+      return 0
     fi
-    return 0
   fi
-  if [ "$R_RC" = 0 ] && [ -n "$R_HEAD" ]; then
-    if [ "${_op_tags:-0}" -eq 0 ]; then ORG_STATE=unplaceable; ORG_REASON=list-untagged; return 0; fi
-    ORG_STATE=bound; ORG_HEAD="$R_HEAD"
-    return 0
-  fi
-  ORG_STATE=unplaceable
-  if [ -z "$1" ]; then
-    ORG_REASON=binding-absent
-  elif [ "$R_RC" = 15 ]; then
-    ORG_REASON=binding-neutral
-  else
-    ORG_REASON=binding-unresolvable
-  fi
-  return 0
+  log_error "ORG-SCAN-UNAVAILABLE: lib/org-scan.sh or org-scan.py is missing or gave no answer"
+  OS_VERDICT=dial; OS_RULE=SEG-007; OS_REASON=unplaceable; OS_CAUSE=resolver-unavailable
 }
 
-# every_org_scan — step 1 of the unplaceable and unmapped branches: scan for every
-# organization's non-neutral entries, shared values dropped. A hit → SEG-006 (the warn tier:
-# a hit at a destination that cannot be placed follows the dial). Returns when none hits.
-every_org_scan() {
-  local _eo_set _eo_hit _eo_conf=""
-  _eo_set="$(org_scan_set "")"
-  [ -n "$_eo_set" ] || return 0
-  _eo_hit="$(scan_content_for "$(set_of high "$_eo_set")")"
-  if [ -n "$_eo_hit" ]; then
-    _eo_conf=high
-  else
-    _eo_hit="$(scan_content_for "$(set_of fuzzy "$_eo_set")")"
-    [ -n "$_eo_hit" ] && _eo_conf=fuzzy
-  fi
-  [ -n "$_eo_hit" ] || return 0
+# unplaceable_hit CONF — step 1 of the unplaceable and unmapped branches: the scan for every
+# organization's non-neutral entries, shared values dropped, found one → SEG-006 (the warn
+# tier: a hit at a destination that cannot be placed follows the dial).
+unplaceable_hit() {
   apply_block "BLOCK-SCOPE-SEG-006" \
-    "an entry tagged for another organization (${_eo_conf}) bound for a destination whose organization cannot be placed ('${DEST_ID:-<none parsed>}') — one organization's private content must not reach another's tracker. Tool: ${TOOL_NAME}." \
-    "bind this tracker with organization = \"<organization id>\" in operator.toml [trackers.<id>], route the filing to the organization the entry belongs to, add a verified false-positive exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
-    "$(evidence_of "$_eo_hit")"
+    "an entry tagged for another organization (${1}) bound for a destination whose organization cannot be placed ('${DEST_ID:-<none parsed>}') — one organization's private content must not reach another's tracker. Tool: ${TOOL_NAME}." \
+    "bind this tracker with organization = \"<organization id>\" in operator.toml [trackers.<id>], route the filing to the organization the entry belongs to, add a verified false-positive exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional"
 }
 
 # unplaceable_block REASON — step 2 of the unplaceable branch: SEG-007, on the dial; under
@@ -840,30 +684,24 @@ if [ "$SCOPE" = "private" ]; then
   # PII is permitted on a private destination, and with one organization or none that is
   # the whole rule: exit 0, without consulting the read's status. With two or more, the
   # destination's own organization is the only one whose entries may reach it.
-  org_picture "$BINDING"
-  case "$ORG_STATE" in
-    none) exit 0 ;;
-    unplaceable)
-      every_org_scan
-      unplaceable_block "$ORG_REASON"
-      ;;
-  esac
+  org_filing_scan "$BINDING"
+  if [ "$OS_REASON" = none ]; then exit 0; fi
   # Bound (D5): the cross scan, high first, then fuzzy, then the read's completeness.
-  _x_set="$(org_scan_set "$ORG_HEAD")"
-  _x_hit="$(scan_content_for "$(set_of high "$_x_set")")"
-  if [ -n "$_x_hit" ]; then
+  if [ "$OS_RULE" = SEG-005 ]; then
     always_block "BLOCK-SCOPE-SEG-005" \
       "an entry tagged for another organization (high) bound for this organization's scope:private destination ('${DEST_ID}') — one organization's private content must not reach another's tracker. Tool: ${TOOL_NAME}." \
       "route the filing to the organization the entry belongs to, remove the entry, add a verified false-positive exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
-      "$(evidence_of "$_x_hit")" \
+      "" \
       "(always-enforce; another organization's entry → this organization's destination)"
   fi
-  _x_hit="$(scan_content_for "$(set_of fuzzy "$_x_set")")"
-  if [ -n "$_x_hit" ]; then
+  if [ "$OS_REASON" = unplaceable ]; then
+    [ "$OS_RULE" = SEG-006 ] && unplaceable_hit "$OS_CAUSE"
+    unplaceable_block "$OS_CAUSE"
+  fi
+  if [ "$OS_RULE" = SEG-006 ]; then
     apply_block "BLOCK-SCOPE-SEG-006" \
       "an entry tagged for another organization (fuzzy) bound for this organization's scope:private destination ('${DEST_ID}') — one organization's private content must not reach another's tracker. Tool: ${TOOL_NAME}." \
-      "route the filing to the organization the entry belongs to, remove the entry, add a verified false-positive exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
-      "$(evidence_of "$_x_hit")"
+      "route the filing to the organization the entry belongs to, remove the entry, add a verified false-positive exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional"
   fi
   # CD-3 on the bound private branch: an empty or incomplete read is not a clean result, so
   # it fails closed on the dial, after the scans (AT-2).
@@ -883,10 +721,8 @@ if [ -z "$SCOPE" ]; then
     # CD-3 (#9289): with two or more organizations, the every-organization scan runs first,
     # so an MCP comment or edit whose destination field is outside the declared trackers
     # still meets it. First exit wins: a hit reports SEG-006, not SEG-001.
-    org_picture ""
-    if [ "$ORG_STATE" != none ]; then
-      every_org_scan
-    fi
+    org_filing_scan ""
+    if [ "$OS_RULE" = SEG-006 ]; then unplaceable_hit "$OS_CAUSE"; fi
     # CD-1 — fail-closed routing default (fuzzy/destination-resolution layer,
     # mode-gated warn-first). The operator opted into segregation; an unmapped
     # filing target must not silently pass toward a public destination.
