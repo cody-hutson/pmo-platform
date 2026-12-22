@@ -49,7 +49,8 @@ the operator tree (validate_root, ROOT below):
                      ConfigEdit and never a Change, added to a [trackers.<id>] block of
                      <config-root>/operator.toml that has none, and naming a current
                      chain head that is `active`. A key that is there is never changed
-                     or removed. The operator config is no record of the entity model,
+                     or removed. A block where a value opens an array and does not end
+                     it on that line gets no key: refused. The operator config is no record of the entity model,
                      so the lifecycle matrix has no row for this class.
   anchor      CW-8   refused (no producer here performs the two-act move).
 Every other field, record class, file or producer: refused.
@@ -1368,6 +1369,7 @@ _SECTION_RE = re.compile(rb"[ \t]*\[")
 _TRACKER_RE = re.compile(rb"[ \t]*\[trackers\.([^\]]+)\]")
 _TRACKER_KEY_RE = re.compile(rb"[ \t]*(?:platform|identifier|scope)[ \t]*=")
 _TRACKER_ORG_RE = re.compile(rb"[ \t]*[\"']?organization[\"']?[ \t]*=")
+_STRING_OR_COMMENT_RE = re.compile(rb"\"(?:\\.|[^\"\\])*\"|'[^']*'|#[^\n]*")
 _MULTILINE_RE = re.compile(rb"(?m)^[ \t]*[^ \t#\n][^\n]*(?:\"\"\"|''')")
 
 
@@ -1387,22 +1389,26 @@ def _tracker_rows(path: Path) -> list:
 
 
 def _tracker_blocks(data: bytes) -> list:
-    """[(tracker id, the line a key goes in after, whether an organization key is there)] for
-    each [trackers.<id>] block in file order, lines numbered from 1. A key goes in after the
-    block's last platform, identifier or scope line, or after its header when it has none."""
+    """[(tracker id, the line a key goes in after, whether an organization key is there, whether
+    a value opens an array and does not end it on its line)] for each [trackers.<id>] block in
+    file order, lines numbered from 1. A key goes in after the block's last platform, identifier
+    or scope line, or after its header when it has none. After an array that spans lines, this
+    scan cannot tell where the block's keys end."""
     blocks, block = [], None
     for n, line in enumerate(_CONFIG_LINE_RE.findall(data), 1):
         if _SECTION_RE.match(line):
             m = _TRACKER_RE.match(line)
             block = None
             if m:
-                block = [re.sub(rb"[\"']", b"", m.group(1)).decode("utf-8", errors="replace"), n, False]
+                block = [re.sub(rb"[\"']", b"", m.group(1)).decode("utf-8", errors="replace"), n, False, False]
                 blocks.append(block)
         elif block is not None:
             if _TRACKER_KEY_RE.match(line):
                 block[1] = n
             elif _TRACKER_ORG_RE.match(line):
                 block[2] = True
+            bare = _STRING_OR_COMMENT_RE.sub(b"", line)
+            block[3] = block[3] or bare.count(b"[") > bare.count(b"]")
     return [tuple(b) for b in blocks]
 
 
@@ -1480,7 +1486,13 @@ class _TrackerConfig:
             return None, False, [f"{where}: " + (
                 f"its [trackers.<id>] header appears {len(hits)} times" if hits else
                 "the tracker reader sees no [trackers.<id>] block with that id") + ": refused"]
-        _tid, after_line, has_key = self.blocks[hits[0]]
+        _tid, after_line, has_key, open_array = self.blocks[hits[0]]
+        if open_array and not has_key:
+            return None, False, [f"{where}: a value in its block opens an array and does not end it on "
+                                 f"that line, so this tool cannot tell where the block's keys end, and "
+                                 f"it adds nothing. Put the array on one line and preview again, or move "
+                                 f"the block's other keys above it and add the organization line there by "
+                                 f"hand: refused"]
         fields = self.rows[hits[0]].split("\t")
         if len(fields) != 5:
             return None, False, [f"{where}: a value in its block holds a tab, so the tracker reader's "
@@ -1920,7 +1932,7 @@ def digest(plan: Plan) -> str:
     if plan.config_root is not None:
         payload["config"] = [plan.config_sha, [list(dataclasses.astuple(e)) for e in plan.config_edits],
                              list(plan.config_bound)]
-    blob =json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 

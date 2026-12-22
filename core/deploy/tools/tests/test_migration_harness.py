@@ -72,7 +72,8 @@ that shows the arm can pass:
   * a tracker that carries a key keeps it: the same organization plans nothing, another
     one is a stop (cr_keyed_block_unchanged);
   * an organization or a tracker the class cannot use is a stop with its own text and no
-    write (cr_refusals), and so is a harness tree with no tracker reader
+    write (cr_refusals), so is a tracker block with an array that spans lines
+    (cr_multi_line_array_refused), and so is a harness tree with no tracker reader
     (cr_reader_missing);
   * a config root is refused, with its own text, for each thing it must not be, and no
     root class admits another's root (cr_root_class_refusals); the command line refuses
@@ -1921,6 +1922,52 @@ def cr_refusals(tmp: Path, a: Arm):
 
 
 @arm
+def cr_multi_line_array_refused(tmp: Path, a: Arm):
+    """A tracker block where a value opens an array and does not end it on that line gets no
+    key: exit 1 with the file as it was. The message's two ways out both work."""
+    x = '[trackers.x]\nplatform = "github"\n'
+    says = "opens an array and does not end it on that line"
+
+    def stops(text):
+        def case(tool):
+            ws = OneConfig(tmp, text)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x")
+            bad = [] if rc == 1 and says in out else [f"exit {rc}, {out}"]
+            rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x", "--apply", "--plan", digest_of(out))
+            return bad + ([] if rc == 1 and tree_hash(ws.home) == tree else [f"apply: exit {rc}, {out}"]) + leaks(out, ws.home)
+        return case
+
+    def gains(was, want):
+        def case(tool):
+            ws = OneConfig(tmp, was)
+            rc, out, _run = ws.apply(tool, "--set-tracker-organization", "org-a", "x")
+            return [] if rc == 0 and ws.file.read_text() == want else [f"exit {rc}, {ws.file.read_text()!r}: {out}"]
+        return case
+
+    def by_hand(tool):
+        ws = OneConfig(tmp, x + KEY_A + 'pairs = [\n  ["a", "b"],\n]\n')
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x")
+        return [] if rc == 0 and "carries the organization already: unchanged" in out else [f"exit {rc}, {out}"]
+
+    nested = x + 'pairs = [\n  ["a", "b"],\n]\norganization = "org-b"\n'
+    one_line = x + 'pairs = [["a", "b"], ["c[", "d"]]   # [\nnote = "a[b"\nliteral = \'c[\'\n# more = [\n'
+    elsewhere = x + '\n[trackers.y]\nlabels = [\n  "a",\n]\n\n[other]\npairs = [\n  ["a"],\n]\n'
+    probed(a, tmp, {
+        "a nested array, an organization key after it": stops(nested),
+        "a flat array": stops(x + 'labels = [\n  "a",\n  "b",\n]\n'),
+        "an array in an inline table": stops(x + 'extra = { labels = [\n  "a",\n] }\n'),
+        "a comment that closes it": stops(x + 'labels = [   # ]\n  "a",\n]\n'),
+        "way out: the array on one line": gains(one_line, x + KEY_A + one_line[len(x):]),
+        "way out: the key by hand above it": by_hand,
+        "control: an array in another block": gains(elsewhere, x + KEY_A + elsewhere[len(x):])}, {
+        "an open array is not seen": ("a nested array, an organization key after it", "        if open_array and not has_key:\n", "        if False:\n"),
+        "a key above the array is refused": ("way out: the key by hand above it", "if open_array and not has_key:", "if open_array:"),
+        "a comment is read as the array's end": ("a comment that closes it", "|#[^\\n]*\")", "\")"),
+        "a string is read as an array": ("way out: the array on one line", "\\\"(?:\\\\.|[^\\\"\\\\])*\\\"|", "")})
+
+
+@arm
 def cr_reader_missing(tmp: Path, a: Arm):
     others = "".join(f"{x}\\t\\t\\t\\t\\n" for x in "abc")
 
@@ -2091,7 +2138,7 @@ def cr_v1_restores_on_unplanned_edit(tmp: Path, a: Arm):
               "H._with_tracker_keys = lambda data, edits: real(data, edits).replace(b'# kept\\n', b'# lost\\n')\n")
     # The scan names a line in the next block, so the bytes are the planned ones.
     scan = ("real = H._tracker_blocks\n"
-            "H._tracker_blocks = lambda data: [(b[0], b[1] + 3, b[2]) if b[0] == 'personal' else b for b in real(data)]\n")
+            "H._tracker_blocks = lambda data: [(b[0], b[1] + 3, *b[2:]) if b[0] == 'personal' else b for b in real(data)]\n")
     foreign = ("H._FAULT['before_verify'] = lambda root: (FOLDER / 'operator.toml').write_bytes(\n"
                "    (FOLDER / 'operator.toml').read_bytes() + b'\\n# a later line\\n')\n")
 
