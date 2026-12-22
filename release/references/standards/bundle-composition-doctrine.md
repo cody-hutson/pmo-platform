@@ -86,7 +86,7 @@ The frame-pluggability discipline allows the platform to switch to F2, F3, a hyb
 - Worked examples per documented composition shape (§ 8).
 - Sequence rules within a release bundle (§ 9).
 - Cutover semantics (§ 10) — REFLEXIVE-EXEMPT-ALL with substrate anchor.
-- Composition with sibling surfaces (§ 11) — boundary articulation per the source ticket's AC #5.
+- Composition with sibling surfaces (§ 11) — boundary articulation per the source ticket's fifth acceptance criterion.
 - Backlog-retention guardrails (§ 12) — the restraints on a recommendation to REMOVE work from the backlog.
 - Cross-reference catalog (§ 13).
 - Version history (§ 14).

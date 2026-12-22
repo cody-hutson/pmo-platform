@@ -2,7 +2,7 @@
 title: Release Plan — bundle-doctrine-runs-from-evidence
 type: release-plan
 plan_type: release
-status: APPROVED
+status: ACTIVE
 release: versioned (bump-class minor; the number binds only at the Stage-12 atomic claim)
 milestone: bundle-doctrine-runs-from-evidence
 release_class: novel
@@ -290,12 +290,12 @@ One branch, one pull request, one merge commit. One Stage 6 writer, commits in t
 
 Release-level: `deploy.sh --check`, doc links, reference durability, record-number integrity, package freshness. Full suites run on CI only. Four more probes cover the files Stage 5 added:
 
-| Probe | Expected | Baseline |
+| Verification Method | Expected Result | Baseline |
 |---|---|---|
-| `grep -c -F 'recalibration-look' release/references/pipeline/stage-13-close.md` | 1 | 0 |
-| `grep -c -F 'delivered-vs-planned ratio' release/governance/release-process.md` | 0 | 1 |
-| `grep -c -F 'N=3 recalibration' release/references/pipeline/stage-13-close.md` | 0 | 1 |
-| `grep -c -F 'N=3 recalibration' release/references/how-to/hub-spoke-bridge.md` | 0 | 1 |
+| `grep -c -F 'recalibration-look' release/references/pipeline/stage-13-close.md` expect 1 | expect 1 | 0 |
+| `grep -c -F 'delivered-vs-planned ratio' release/governance/release-process.md` expect 0 | expect 0 | 1 |
+| `grep -c -F 'N=3 recalibration' release/references/pipeline/stage-13-close.md` expect 0 | expect 0 | 1 |
+| `grep -c -F 'N=3 recalibration' release/references/how-to/hub-spoke-bridge.md` expect 0 | expect 0 | 1 |
 
 ## Quota Budget
 
@@ -533,6 +533,10 @@ pooled: 13 routine rows
 #### Stage 7
 
 PASS at `33239a025`, by a reader with no part in the design or the build. All 17 criteria, 7 cross-issue criteria and 4 release-level probes pass. #4933's first two criteria and #6856's first pass on the readings in operator decisions 2 to 4, not on their literal words. Milestones #388 and #254 fail the cohesion test, #461 passes, and the 16-item list fails both parts. Two minor and two cosmetic defects were found and fixed.
+
+#### Stage 8
+
+PASS at `95f59039c`, by a second reader with no part in the design, the build or Stage 7. All 17 criteria pass. From 14 mixed cards the entry rebuilt milestone #371 exactly and refused milestone #394 as a collection; the reader had seen milestone titles while choosing, so this was not blind. One minor and one cosmetic defect were found and fixed.
 
 ## Deployment Execution Log
 

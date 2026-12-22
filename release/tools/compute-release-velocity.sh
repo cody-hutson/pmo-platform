@@ -35,7 +35,7 @@
 #                          labels mapped to the 3 work-classes per the standard's
 #                          label -> work-class map.
 # Plus the milestone's declared Release Class (carried into the field so the
-# #290 recalibration half can group delivered-vs-planned BY class).
+# #290 recalibration half can group releases BY class).
 #
 # Points scale (reused verbatim from bundle-composition-doctrine.md § 3 Step 5;
 # NOT redefined here): XS=1 / S=2 / M=4 / L=8 / XL=16.
