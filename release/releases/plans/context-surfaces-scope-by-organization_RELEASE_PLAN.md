@@ -404,6 +404,12 @@ A claimed version tag is retained after a rollback.
 | DEV-11 | 6 | The operator approved both `OPERATIONS.md` diffs and the hub applied them in one commit. Slot 3 merged that commit, and the arms of DEV-8 and DEV-10 pass on the branch from then on | Slot 3, the branch's one expected hub commit |
 | DEV-12 | 6 | A relocation names its home and its destination relative to the projects folder, not to the workspace folder as the Stage 5 design had it. The harness's copies, journal and rollback already work on paths of that form, so the design's third snapshot, of the facts folder, is not needed: the projects-folder snapshot covers it | Slot 3, minor adjustment |
 | DEV-13 | 6 | `test_migration_harness.py` takes about 30 seconds on the build machine, up from about 10. Each new behaviour runs the real command line against a planted copy, in parallel. The CI job that runs it sets no time limit | Slot 3, for the CI-time watch |
+| DEV-14 | 6 | The served-tracker filter, `tracker_config_emit_served`, has no test arm. The build session's permission check refused the step that added the `consumer_tracker_*` arms to `test_resolve_run_organization.py`, and the step was not tried again. The function is in a commit of its own, so it can be reverted alone. Its behaviour is unproven, and #9300's AC-2 is open until those arms are written and seen failing, then passing | Slot 4, open: needs permission for that step |
+| DEV-15 | 6 | A tracker's key is a `ConfigEdit` on the plan, not a plain change as the Stage 5 design had it, following slot 3's relocation record. The harness refuses a plain change of this class. Each write class names a set of root classes, and this one names the projects folder for its journal and lock alone | Slot 4, by hub determination |
+| DEV-16 | 6 | The design expected the run to restore `operator.toml` when another writer's byte lands in it before the check. Every other class leaves such an edit as found and reports it, so this one does too. A wrong write of the run's own is restored. Both cases have an arm | Slot 4 |
+| DEV-17 | 6 | The rule for `[trackers].default_id` at two or more organizations is held, so neither the template nor the configuration reference states it | Slot 4, by hub determination |
+| DEV-18 | 6 | `test_migration_harness.py` takes about 80 seconds on the build machine, up from about 30, for 12 new arms and their 43 planted breaks. The CI job that runs it sets no time limit | Slot 4, for the CI-time watch |
+| DEV-19 | 6 | The operator config schema check did not run locally: the script allowlist holds no row for `check-operator-toml-schema.sh`. CI runs it. The template's uncommented lines are the same as before the slot | Slot 4, CI only |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -510,6 +516,41 @@ Every arm below was seen failing before it was seen passing. "Base" is the tree 
 - **Generated outputs:** process catalog current, 487 of 487 citations resolve; changed documents carry no broken link.
 - **Skills:** none changed.
 - **CI only:** the install suites, `test_compose.py`, the hook harness, the canonical-structure check and the package-freshness gate.
+
+### Slot 4: #9300
+
+AC-1 and AC-3 are met. **AC-2 is not proven:** the filter it asks for is written, and no arm has run on it (DEV-14).
+
+"Base" is the tree at `b0a17c4e7`, where the slot merged `main`. There the harness refuses both new flags as unrecognized. Each `cr_` arm runs the real command line, or the harness loaded by path, then runs one of its cases against a copy of the harness with one behaviour broken; the case must fail there by a wrong answer, not by a crash. All 43 planted breaks did. The self-test arms were run in broken copies by hand, where a copy with nothing broken fails only `chain-head`.
+
+| Behaviour | Arm | Red | Green |
+|---|---|---|---|
+| The preview writes nothing; the apply adds one line, on the digest of the config and the records previewed; the copy sits beside the file, the journal and lock under the projects folder | `cr_dry_run_apply_verify` | four planted copies | pass |
+| The line lands inside its own block: a header alone, no final newline, CRLF, a quoted id, a comment that names the key, two trackers at once | `cr_line_lands_in_its_block` | four planted copies | pass |
+| A key that is there stays: the same organization plans nothing, another one is refused | `cr_keyed_block_unchanged` | three planted copies | pass |
+| An organization that is unknown, superseded, inactive or `neutral`, a tracker that is absent or repeated, and a file the reader cannot place are refused with no write | `cr_refusals` | eight planted copies | pass |
+| A missing or failing tracker reader stops the plan | `cr_reader_missing` | two planted copies | pass |
+| A config root is refused for each thing it must not be, and no root class admits another's root | `cr_root_class_refusals`; self-test `config-root-limb` | six planted copies; two more for the self-test arm | pass |
+| The command line refuses each combination that names no one act | `cr_usage` | three planted copies | pass |
+| Rollback restores the bytes and the mode, and refuses over a later edit | `cr_rollback_byte_for_byte` | three planted copies | pass |
+| V1 judges the bytes and the reader's rows; it restores the run's own wrong write and leaves another writer's edit | `cr_v1_restores_on_unplanned_edit`; self-test `tracker-organization-v1` | three planted copies; two more for the self-test arm | pass |
+| Verify covers the config, its copy and the projects folder, and no other file in the config folder | `cr_verify_reads_the_config` | two planted copies | pass |
+| The edit is admitted only as a config edit, never as a plain change, and only as the harness derives it | `cr_plain_change_refused`; self-test `tracker-organization-authority` | two planted copies; three more for the self-test arm | pass |
+| A redacted run prints no tracker, organization or path, and a refused write prints no machine path | `cr_run_redacted` | three planted copies | pass |
+| Every example tracker in the template carries the key | `operator_config_tracker_blocks_keyed` | fails on the base; planted texts | pass |
+| The template and the reference say when every tracker carries the key, and what the served read does without it | `operator_config_served_rule_stated` | fails on the base; three planted texts | pass |
+| The template ships no live tracker | `operator_config_ships_no_live_trackers` | three planted texts; the base already passes | pass |
+| The reference, the guide, the register, the tools list and the Check 85 remedy agree on the step and its flags | `tracker_key_step_stated` | fails on the base; seven planted texts | pass |
+| The served read's answers: named, none, inert, un-migrated, superseded, malformed, and no organization printed | none | not run | **unproven** |
+
+- **Suites:** `test_migration_harness.py` 41 of 41, 29 at the base; harness self-test 32 of 32, 29 at the base; corpus test 23 of 23, 19 at the base. Unchanged: `test_add_organization.py` 33 of 33, `test_resolve_run_organization.py` 61 of 61, the filing guard's suite 122 of 122.
+- **Compatibility:** the harness's plan API is still version 1. One owner-key preview by the base harness and by this one gives the same text and digest. The V1 frontmatter comparison is byte-identical to the base. The tracker reader's program and its existing functions are unchanged, and no consumer calls the filter.
+- **Where AC-2's arms belong:** in `test_resolve_run_organization.py`, on a copy of the reader placed at its deployed destination inside the test. This is the named exception to reading a fresh deployment: the hook CI layout reaches neither the resolver nor its fixtures.
+- **Reader search:** the inventory's section 10 search reads 385 files and 29 hits, as before the slot. No new hit, so no new row.
+- **Tier-A artifact:** the served tracker read's data flow is in `docs/platform-config-reference.md`.
+- **Generated outputs:** process catalog current, 487 of 487 citations resolve; changed documents carry no broken link.
+- **Skills:** none changed. `OPERATIONS.md`: no edit needed.
+- **CI only:** the install suites, the hook harness, `deploy.sh --self-test`, the operator config schema check and the package-freshness gate.
 
 ## Deployment Execution Log
 
