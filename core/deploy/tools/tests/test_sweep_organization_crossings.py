@@ -45,6 +45,14 @@ A_HIGH, B_HIGH, A_FUZZY, B_FUZZY, SHARED = (
 ENTRIES = [("org-a", "high", A_HIGH), ("org-a", "fuzzy", A_FUZZY), ("org-b", "high", B_HIGH),
            ("org-b", "fuzzy", B_FUZZY), ("org-a", "high", SHARED), ("org-b", "high", SHARED)]
 ORG_IDS = ("org-a", "org-b", "org-c")
+# A command-line run with a change made to the loaded module first: python -c DRIVEN <sweep>
+# <change> <arguments>. For what only a real process shows, such as a traceback.
+DRIVEN = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("_sweep_driven", sys.argv.pop(1))
+mod = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+exec(sys.argv.pop(1))
+sys.exit(mod.main())"""
 
 ARMS = []
 
@@ -152,8 +160,11 @@ class Box:
         cmd = [sys.executable, str(SWEEP), "--root", str(self.root), "--workspace-root", str(self.ws)]
         return cmd + (["--baseline-dir", str(self.home)] if home else []) + [str(a) for a in args]
 
-    def sweep(self, *args, home=True, **extra):
-        proc = subprocess.run(self.argv(*args, home=home), capture_output=True, text=True,
+    def sweep(self, *args, home=True, change="", **extra):
+        cmd = self.argv(*args, home=home)
+        if change:
+            cmd[1:2] = ["-c", DRIVEN, str(SWEEP), change]
+        proc = subprocess.run(cmd, capture_output=True, text=True,
                               env=self.env(**extra), stdin=subprocess.DEVNULL, timeout=300)
         self.redacted(proc.stdout + proc.stderr)
         return Report(proc.returncode, proc.stdout, proc.stderr)
@@ -516,12 +527,27 @@ def state(box) -> tuple:
 
 @arm("S-4t-pipe")
 def gate_pipe(box):
-    """With no terminal, --show and --accept refuse and print nothing."""
-    fid, before = planted(box), None
+    """With no terminal, or one on stdin or on stdout alone, --show and --accept refuse and print
+    nothing."""
+    fid = planted(box)
     before = state(box)
-    for flags in (("--show", fid), ("--accept", fid), ("--accept-current",)):
-        r = box.sweep(*flags).says(2, flags[0])
-        expect("class=not-a-terminal" in r.err and r.out == "", f"{flags[0]}: {r.out!r} {r.err!r}")
+    master, slave = pty.openpty()
+    try:
+        for flags in (("--show", fid), ("--accept", fid), ("--accept-current",)):
+            r = box.sweep(*flags).says(2, flags[0])
+            expect("class=not-a-terminal" in r.err and r.out == "",
+                   f"{flags[0]}: {r.out!r} {r.err!r}")
+            for lone in ("stdin", "stdout"):
+                ends = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, lone: slave}
+                proc = subprocess.run(box.argv(*flags), stderr=subprocess.PIPE, env=box.env(),
+                                      timeout=300, **ends)
+                shown = proc.stdout or select.select([master], [], [], 0)[0]
+                expect(proc.returncode == 2 and b"class=not-a-terminal" in proc.stderr and not shown,
+                       f"{flags[0]}, a terminal on {lone} alone: exit {proc.returncode}, printed "
+                       f"{bool(shown)}, {proc.stderr!r}")
+    finally:
+        os.close(slave)
+        os.close(master)
     expect(state(box) == before, "something was accepted or journaled")
 
 
@@ -662,6 +688,16 @@ def closed_grammar(box):
     expect(len(r.named("PARTITION", reason="spoke-stopped")) == 4, f"{r.rows('PARTITION')}")
 
 
+@arm("S-5-error")
+def internal_error(box):
+    """An error nothing expects ends as one class token: no report, and no traceback, which would
+    print a path. sweep() checks the output for one."""
+    r = box.sweep(change="def broken(root, *a, **kw):\n"
+                         "    raise OSError(5, 'cannot read', root + '/proj-a/PROJECT.md')\n"
+                         "mod.survey = broken").says(2)
+    expect(r.out == "" and r.err == "SWEEP-ERROR class=internal\n", f"{r.out!r} {r.err!r}")
+
+
 # --------------------------------------------------------------------------- #
 # Not evaluated, inert, stopped.
 # --------------------------------------------------------------------------- #
@@ -761,7 +797,8 @@ def inert(box):
 @arm("S-17")
 def spoke_refusal(box):
     """A spoke whose organization the run resolver does not serve stops with no output, and the
-    dispatcher reports that partition stopped while its siblings answer."""
+    dispatcher reports that partition stopped while its siblings answer. What the spoke said on
+    stderr is not passed on: Check 86 reads both streams as the report."""
     box.write("projects/_config/org-b.md", org("org-b", state="closed"))
     proc = subprocess.run(box.argv("--spoke", "--org", "org-b", home=False), input=b"{}",
                           capture_output=True, env=box.env())
@@ -779,6 +816,11 @@ def spoke_refusal(box):
     expect(len(r.named("PARTITION", kind="active", reason="spoke-stopped")) == 1 and
            len(r.named("PARTITION", kind="active", state="EVALUATED")) == 1,
            f"{r.rows('PARTITION')}")
+    r = box.sweep(change="real = mod.spawn\n"
+                         "mod.spawn = lambda argv, data, left: real(\n"
+                         "    ['org-z' if a == 'org-b' else a for a in argv], data, left)").says(4)
+    expect(len(r.named("PARTITION", reason="spoke-stopped")) == 1 and r.err == "",
+           f"a real spoke: {r.rows('PARTITION')} {r.err!r}")
 
 
 # --------------------------------------------------------------------------- #
@@ -1002,7 +1044,9 @@ def git(tree, *args) -> None:
 @arm("S-W2")
 def working_trees(box):
     """The platform's own working trees are left out and counted. In an organization's repository
-    git names the files: a tracked one and a new one are read, an ignored one is not."""
+    git names the files: a tracked one and a new one are read, an ignored one is not. The
+    caller's GIT_DIR does not name another repository, and the repository's own configuration
+    starts no program."""
     box.write("projects/_config/org-a.md", org("org-a", owned=("work/org-a",)))
     common = box.ws / "pmo-platform/.git"
     (common / "worktrees/w1").mkdir(parents=True)
@@ -1024,6 +1068,22 @@ def working_trees(box):
     box.write("work/org-a/repo/src/new.md", f"new {B_HIGH}\n")
     r = box.sweep().says(1, "tracked and new files:")
     expect(len(r.rows("FINDING")) == 2, f"{r.rows('FINDING')}")
+    other = box.tmp / "other"                          # what a run started by a git hook inherits
+    other.mkdir()
+    git(other, "init", "-q")
+    (other / ".git/info").mkdir(exist_ok=True)
+    (other / ".git/info/exclude").write_text("*\n")
+    r = box.sweep(GIT_DIR=str(other / ".git")).says(1, "with the caller's GIT_DIR:")
+    expect(len(r.rows("FINDING")) == 2, f"with the caller's GIT_DIR: {r.rows('FINDING')}")
+    ran, monitor = box.tmp / "ran", box.tmp / "monitor"
+    monitor.write_text(f"#!/bin/sh\necho ran >> '{ran}'\nexit 1\n")
+    monitor.chmod(0o755)
+    git(repo, "config", "core.fsmonitor", str(monitor))
+    git(repo, "ls-files")
+    expect(ran.exists(), "control: git did not start the repository's file monitor")
+    ran.unlink()
+    box.sweep().says(1, "with a file monitor:")
+    expect(not ran.exists(), "the sweep started the repository's file monitor")
 
 
 @arm("S-W2-git")
@@ -1086,8 +1146,14 @@ def platform_state(box):
 @arm("S-T1")
 def deadline(box):
     """An expired budget counts every file it did not reach, exits 4, and the counts still add
-    up: at the dispatcher, and in a spoke."""
+    up: at the dispatcher, and in a spoke. An accepted finding whose line is gone is stale when
+    everything was read, and not when a file was left unread."""
+    box.accept(planted(box))
+    box.write("projects/proj-a/notes/old.md", "nothing to see\n")
+    r = box.sweep().says(0)
+    expect(r.denom("baseline-stale") == 1, f"control, read in full: {r.rows('DENOM')}")
     r = box.sweep("--budget-seconds", 0).says(4)
+    expect(r.denom("baseline-stale") == 0, f"stale at the dispatcher's deadline: {r.rows('DENOM')}")
     expect(r.has("NOT-EVALUATED", "deadline", str(r.denom("walked"))), f"{r.out!r}")
     expect(not r.has("NOT-EVALUATED", "conservation", "-") and r.denom("scanned") == 0
            and r.denom("active") == 0, f"files were placed after the deadline: {r.out!r}")
@@ -1101,6 +1167,7 @@ def deadline(box):
 
         with patched(mod, "spawn", late):
             r = inside(box, mod).says(4, "in the spokes:")
+    expect(r.denom("baseline-stale") == 0, f"stale at a spoke's deadline: {r.rows('DENOM')}")
     placed = sum(r.denom(k) for k in ("active", "closed", "neutral", "unplaceable"))
     expect(r.has("NOT-EVALUATED", "deadline", str(placed)) and placed == r.denom("walked")
            and not r.has("NOT-EVALUATED", "conservation", "-"), f"{r.out!r}")

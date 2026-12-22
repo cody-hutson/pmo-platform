@@ -40,7 +40,7 @@ prints a path and a line.
   DENOM      walked = active + closed + neutral + unplaceable + leak-risk + symlink + vanished,
              plus any file a deadline or placement-error row counts. `vanished` is the
              dispatcher's; a file gone between the hand-off and the scan is in its partition's
-             `files` and in no other count
+             `files` and in no other count. `baseline-stale` is 0 on a run that is not EVALUATED
   CONTROL    each process first matches a planted line and leaves a clean one alone, in memory
   PARTITION  one per active organization, per closed one with a file, and for neutral and
              unplaceable files. An active organization with no file reads NOT-EVALUATED, not clean
@@ -815,7 +815,6 @@ def partition_rows(part, key, home) -> list:
     pid = partition_id(key, part.name)
     accepted = home.accepted(pid)
     new = {d: f for d, f in part.findings.items() if d not in accepted}
-    whole = not part.count["deadline"] and not part.count["unreadable"]
     reason = "-"
     if part.kind == "active" and part.files == 0:
         reason = "zero-files"
@@ -832,11 +831,9 @@ def partition_rows(part, key, home) -> list:
         high = any(f.confidence == "high" for f in new[digest])
         out.append(row("FINDING", pid, finding_id(digest), f"kind={new[digest][0].kind}",
                        f"confidence={'high' if high else 'fuzzy'}"))
-    # A baseline line no finding matches is stale only when every file was read.
-    stale = len(accepted - set(part.findings)) if whole else 0
     out.append(row("TALLY", pid, *(f"{f}={part.count[f]}" for f in
                                    ("scanned", "not-text", "vanished", "unreadable", "deadline")),
-                   f"stale={stale}"))
+                   f"stale={len(accepted - set(part.findings))}"))
     return out
 
 
@@ -992,7 +989,7 @@ def _fan_out(root, workspace_root, home, deadline, answer, found) -> tuple:
             "leak-risk": found.leak_risk, "symlink": found.symlink, "vanished": found.vanished,
             "scanned": total["scanned"], "not-text": total["not-text"],
             "new": sum(int(p["new"]) for p in per),
-            "baselined": sum(int(p["baselined"]) for p in per), "baseline-stale": total["stale"]}
+            "baselined": sum(int(p["baselined"]) for p in per)}
     failed = [c for c in controls if c.split("\t")[1] == "FAIL"]
     if failed:
         reasons.add("control")
@@ -1007,6 +1004,9 @@ def _fan_out(root, workspace_root, home, deadline, answer, found) -> tuple:
     stops = [row("NOT-EVALUATED", r, "-") for r in sorted(reasons)]
     stops += [row("NOT-EVALUATED", r, n) for r, n in counted.items() if n]
     whole = not stops and all(p["state"] == "EVALUATED" for p in per)
+    # An accepted finding that no finding matches is gone only when everything was read. A spoke
+    # cannot tell: a file the dispatcher never placed was not handed to it.
+    size["baseline-stale"] = total["stale"] if whole else 0
     admitted, unjournaled = home.access()
     out = [row("SCOPE", f"state={'EVALUATED' if whole else 'NOT-EVALUATED'}",
                f"organizations={answer.organization_count}", f"partitions={len(partitions)}",
