@@ -7801,9 +7801,23 @@ _population_report() {
 #
 # _c25_needle_pass
 #   Matches every needle in $c23_needles, as a fixed string, against every file in
-#   c23_files, and adds each hit to the DC1 tallies and to c23_output.
+#   c23_files, and adds each hit to the DC1 tallies and to c23_output. Sets
+#   C25_NEEDLE_MARKER, the inline DEGRADED annotation _c25_report appends to every verdict
+#   line, by the state of the list:
+#     one needle or more    the match runs. No emit, and the marker is empty.
+#     readable, no needle   there is nothing to match with, so the pass did not run: EXACTLY
+#                           ONE NOT-EVALUATED emit through flag_not_evaluated (no mode
+#                           branch, no ISSUES increment), and the marker.
+#     unreadable            the pass did not run, and the caller has already printed the
+#                           WARN that says so: the marker alone, never a second finding for
+#                           one cause.
+#   On a not-run population (c23_proceed is 0) it does nothing: the population's terminal
+#   NOT-EVALUATED line has withheld the whole check.
+#   The emit names the count and the list's path, and never prints the list's content.
 _c25_needle_pass() {
   local _file _hits _line _lineno _text _nf_clean
+  C25_NEEDLE_MARKER=""
+  if [[ "${c23_proceed:-1}" -ne 1 ]]; then return 0; fi
   # DC1 needle pass — gitignored operator/coworker needles (names, org,
   # org-domain) via fixed-string match (no metachar escaping). Counts as DC1.
   _nf_clean=$(/usr/bin/grep -vE '^[[:space:]]*(#|$)' "$c23_needles" 2>/dev/null) || _nf_clean=""
@@ -7818,13 +7832,20 @@ _c25_needle_pass() {
         done <<< "$_hits"
       fi
     done
+  else
+    C25_NEEDLE_MARKER=" [DEGRADED — the DC1 operator/coworker needle pass did not run (see NOT-EVAL or WARN above); this verdict covers the generic patterns only; this is not a clean result]"
+    if [[ -r "$c23_needles" ]]; then
+      flag_not_evaluated "universal-vs-localized-context" "status=degraded — needles=0: the localized-context needle file ($c23_needles) is readable and holds no needle, so the DC1 operator/coworker needle pass did not run; the generic patterns were still scanned. Generate it from the Organization records with core/deploy/generate-protection-needles.py --apply (docs/organizations.md § Protection); this is not a clean result"
+    fi
   fi
   return 0
 }
 
 # _c25_report <mode>
 #   Prints the check's verdict: the OK line, or the DC1 FAIL line, the DC2-DC6 line and the
-#   ten-line excerpt. <mode> routes the DC2-DC6 line alone, exactly as flag_warn_or_issue
+#   ten-line excerpt. Every verdict line ends with the two markers that say what it covers:
+#   POP_MARKER for a degraded population, C25_NEEDLE_MARKER for a needle pass that did not
+#   run. <mode> routes the DC2-DC6 line alone, exactly as flag_warn_or_issue
 #   routes a check with no graduation clause — that emitter is defined inside cmd_check(),
 #   so it does not exist when the self-test runs. enforce: a FAIL line and one issue; warn:
 #   a WARN line and one warn-log row; any other mode: nothing. The caller resolves the dial
@@ -7835,7 +7856,7 @@ _c25_report() {
     # The clean token needs an examined population: on not-run the NOT-EVAL line above
     # stands in its place.
     if [[ $c23_proceed -eq 1 ]]; then
-      log "  OK:    no DC1-DC4 + DC6 candidate signatures in scope (${#c23_files[@]} file(s) scanned; signal-not-verdict)${POP_MARKER:-}"
+      log "  OK:    no DC1-DC4 + DC6 candidate signatures in scope (${#c23_files[@]} file(s) scanned; signal-not-verdict)${POP_MARKER:-}${C25_NEEDLE_MARKER:-}"
     fi
   else
     # DC1 (organizational identity / PII) hard-enforces regardless of
@@ -7844,12 +7865,12 @@ _c25_report() {
     # examples, accepted #N provenance refs per universal-vs-localized-context
     # §10.5.3). This is the DC1-only-enforce posture.
     if [[ ${c23_dc1_findings:-0} -gt 0 ]]; then
-      log "  FAIL:  universal-vs-localized-context — ${c23_dc1_findings} DC1 PII signature(s) (ENFORCED — organizational identity / PII must not enter the corpus)${POP_MARKER:-}"
+      log "  FAIL:  universal-vs-localized-context — ${c23_dc1_findings} DC1 PII signature(s) (ENFORCED — organizational identity / PII must not enter the corpus)${POP_MARKER:-}${C25_NEEDLE_MARKER:-}"
       ISSUES=$((ISSUES + 1))
     fi
     local _c23_other=$((c23_findings - ${c23_dc1_findings:-0}))
     if [[ $_c23_other -gt 0 ]]; then
-      _detail="$_c23_other DC2-DC6 candidate signature(s) across ${#c23_files[@]} file(s) — signal-not-verdict; see core/standards/universal-vs-localized-context.md §7 + §10${POP_MARKER:-}"
+      _detail="$_c23_other DC2-DC6 candidate signature(s) across ${#c23_files[@]} file(s) — signal-not-verdict; see core/standards/universal-vs-localized-context.md §7 + §10${POP_MARKER:-}${C25_NEEDLE_MARKER:-}"
       case "$_m" in
         enforce)
           log "  FAIL:  universal-vs-localized-context — $_detail"
@@ -12721,7 +12742,8 @@ sys.stdout.write("".join(out) + "|")
     done
 
     # DC1 needle pass — operator/coworker needles, counted as DC1. Defined at top level,
-    # beside _population_report.
+    # beside _population_report. When it cannot run it sets C25_NEEDLE_MARKER, so the
+    # verdict below never reads as if the names had been searched for.
     _c25_needle_pass
 
     # DC3 key pass — gitignored operator project keys (one per line). Builds a
