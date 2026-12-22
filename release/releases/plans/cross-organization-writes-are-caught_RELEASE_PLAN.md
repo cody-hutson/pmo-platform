@@ -1060,7 +1060,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 |---|---|
 | Index suite, `core/deploy/tools/tests/test_build_doc_index_owner.py` | 46 of 46. Each was red before the edit it grades, except one, which checks that the two resolvers still differ where the index's rule needs them to |
 | Keying suite, `core/deploy/tools/tests/test_person_keying.py` | 21 of 21. Before the edits, 17 were red; three of the others are regression arms, and one checks the preview's own row for an unkeyed Person |
-| Planted faults | 56, one at a time in the shipped file, each red in the arms named for it, all of them planted again at the last commit that changes a shipped file. Each file was restored from the commit and read byte-identical to it |
+| Planted faults | 56, one at a time in the shipped file, each red in the arms named for it, all of them planted again at the last commit that changes a file they touch. Each file was restored from the commit and read byte-identical to it |
 | Index builder, `--self-test` | exit 0 |
 | Migration harness suite · add-organization suite · corpus-walker parity | 18 of 18 · 33 of 33 · OK |
 | Path-resolver suite · run-resolver suite | 37 of 37 · 61 of 61 |
