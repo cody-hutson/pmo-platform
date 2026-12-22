@@ -447,7 +447,7 @@ Per `core/standards/failure-mode-standard.md`, every K1 standard documents ≥ 3
 | Point scale + rounding mode + recalibration consumer | `bundle-composition-doctrine.md § 3 Step 5` | Owns the `XS=1..XL=16` scale (reused), the round-half-up definitional home (taken by reference), and the release-class capacity weights (the heuristic half) |
 | Capacity weights config home | `core/config/platform-config.toml.template` `[bundling].release_class_capacity_weights` | The single numeric home for the weights |
 | Calibration threshold | `gate-evaluation-spec.md § Layer 3 Calibration` | The three-release review of the platform's other seeds; § 6 states why the capacity weights need ten `routine` releases |
-| Decision record | {{ADR:capacity-weights-recalibrate-from-files-per-point}} | Why the input is files changed per planned point, and why a noise test gates every move |
+| Decision record | ADR-252 | Why the input is files changed per planned point, and why a noise test gates every move |
 | Stage 3 allocation target | `release/references/pipeline/stage-03-bundle.md` A4 | The 60/20/20 *target* this instrument's allocation signal measures the *realized* counterpart of |
 | Label taxonomy | `core/specs/label-taxonomy.md` | The category-label + cluster-label sets the § 4 work-class map is grounded in |
 | Capture surface | `release/references/pipeline/stage-13-close.md` Phase B | Where the field is embedded (Stage 13 chore PR) |
