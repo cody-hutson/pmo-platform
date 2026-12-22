@@ -883,16 +883,14 @@ def ka_placement_organization_home(tree: Tree) -> list:
 
 @arm
 def template_workspace_owner_identity_only(tree: Tree) -> list:
-    tokens = {"[OPERATOR_NAME]", "[OPERATOR_ROLE_TITLE]", "[OPERATOR_ORGANIZATION]",
-              "[OPERATOR_FIRST_NAME]"}
+    identity = ("**[OPERATOR_NAME]** — [OPERATOR_ROLE_TITLE] at [OPERATOR_ORGANIZATION]. This workspace "
+                "is [OPERATOR_FIRST_NAME]'s operational hub across multiple work areas.")
 
     def check(text: str) -> list:
         found = re.search(r"^## Workspace Owner$\n(.*?)(?=^## |\Z)", text, re.M | re.S)
         lines = [ln for ln in (found.group(1) if found else "").splitlines() if ln.strip()]
-        if len(lines) != 1:
-            return [f"the workspace-owner section holds {len(lines)} lines, not the identity line"]
-        got = set(re.findall(r"\[[^\]]*\]", lines[0]))
-        return [] if got == tokens else [f"the identity line's tokens differ: {sorted(got ^ tokens)}"]
+        return [] if lines == [identity] else [
+            f"the workspace-owner section is not the identity sentence alone: {lines}"]
 
     live = tree.text(CHARTER)
     problems = check(live)
@@ -902,6 +900,8 @@ def template_workspace_owner_identity_only(tree: Tree) -> list:
             live.replace(owner, owner + "\n\nFiscal year: starts in July.", 1),
         "the organization token dropped": live.replace("[OPERATOR_ORGANIZATION]", "work", 1),
         "a token for an organization fact": live.replace(owner, owner + " [FISCAL_YEAR]", 1),
+        "an organization fact in plain words": live.replace(
+            owner, owner + " The organization's fiscal year starts in July.", 1),
     })
     return problems
 
