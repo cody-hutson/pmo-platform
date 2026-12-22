@@ -26,7 +26,7 @@ reversibility: MODERATE / Confidence HIGH — four cards on one branch, one pull
 | **Bump Class** | The operator's call at Stage 9. Not stated here. The number binds only at the Stage-12 atomic claim |
 | **Date Created** | 2026-12-22 (Tuesday, UTC): this file. The Stage 4 plan it transcribes was posted 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Executing: Stage 7, Dev Testing, iteration 4 |
+| **Status** | Executing: Dev Testing passed on 2026-12-22 (Tuesday), at its fifth pass. QA, the Stage 9 decision and the merge come next; the release log records them |
 | **Branch** | `release/context-surfaces-scope-by-organization` |
 | **PR** | #9846, draft: the milestone's one pull request |
 | **Milestone** | `context-surfaces-scope-by-organization` |
@@ -293,6 +293,20 @@ Merge order across the open release milestones is ready-first. One release pull 
 
 **Check numbers.** This milestone adds no `deploy.sh` check. Check 86 was still absent when this file was written; it belongs to another milestone.
 
+## Cross-PR Overlap Audit
+
+The Contention Map above holds the overlaps found at Stage 4. This section holds the commit they are checked against.
+
+### Baseline SHA
+
+| Baseline | `origin/main` | Read |
+|---|---|---|
+| Stage 4 plan and Stage 5 designs | `9b4fb863a2fb1d2b39d3a0f134794240ace784e1` | 2026-12-17 (Thursday) |
+| Engineering | `25f17a8807750bbad1b14b74794ef892771c6571` | 2026-12-22 (Tuesday) |
+| **GO baseline** | `6ecc4f99ff48dff7a4e59aead56bd82077bca42e` | 2026-12-22 (Tuesday) |
+
+The GO baseline is the `main` that this branch holds, and the Stage 9 decision is asked against it. If a commit reaches `main` before the merge, `git log 6ecc4f99ff48dff7a4e59aead56bd82077bca42e..origin/main --name-status --find-renames` shows whether it touches this release, and the decision is checked again if it does.
+
 ## Risk Register
 
 | ID | Risk | Likelihood · impact | Stage | Mitigation | Reversibility |
@@ -430,6 +444,7 @@ A claimed version tag is retained after a rollback.
 | DEV-25 | 7 | Another release claimed v7.03, so `weekly-status-rollup` and `release-executor` now carry v7.04, the next free minor version by the claim tool's dry run and the remote tags. The hub rebuilds both packages when it takes in the iteration's commits | Dev Testing, iteration 2, and the hub for the packages |
 | DEV-26 | 7 | Dev Testing pass 3 found no Blocker or Major in the work. It failed #9298 only because three commits of v7.03 release records had reached `main` during the pass. Three passes is the limit, so the operator was asked and authorized one more short round. It takes in `main` and three small findings: two on #9297, for a superscript, fraction or circled number that touches a project name and for three missing test cases, and one on #9299, for two stop messages of the migration harness that did not say how to recover. The iteration's own comment on #9719 lists each finding with its red and green runs | Operator, one more round; Dev Testing, iteration 3 |
 | DEV-27 | 7 | One more small fix, on #9297, before the push. After the handoff split, when an Organization record is missing or cannot be read, or the workspace goes back to one organization, `SESSION_STATE.md` is still the index, and the tool named it as the handoff with no warning. Every mode of the tool now refuses there, writes nothing and says what to do, also when the organization that stays has no handoff yet. A session that cannot run the tool tells the index from a handoff by its first line. This is past the round DEV-26 describes, so the operator was asked and authorized this change and no other. The iteration's own comment on #9719 lists the finding with its red and green runs | Operator, one more fix; Dev Testing, iteration 4 |
+| DEV-28 | 7 | The first CI run on the tested head failed one required check. The operator-memory-reference gate read a made-up project name in `test_build_handoff_index.py` as the name of a private memory file. The sample name was changed and tests the same thing; no tool changed. The same push after it adds this plan's GO baseline and the follow-ups below | The hub, from CI |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -439,6 +454,11 @@ A claimed version tag is retained after a rollback.
 - `OPERATIONS.md`: the gap between Rule 3 and the Pattern Review steps.
 - The frontmatter stamper reads files in an organization home's `_config/` and `organization-facts/` folders as orphans.
 - No operator command sets `owned_paths` on an existing Organization record, so the runbook in `docs/organizations.md` documents a hand edit as its one exception. `add-organization.py`'s adopt form could accept the field.
+- The one-time handoff split misses a project name that itself holds a raised character when another raised character touches it.
+- `add-organization.py --migrate-protection` does not say how to recover from an interrupted run, and one stop message of the migration harness does not say to save a later edit first.
+- With one organization, the handoff tool does not recognize an index that was saved again with a byte-order mark, a leading blank or another encoding.
+- `OPERATIONS.md`, session-start check (c), does not mention the case where `SESSION_STATE.md` is still the index.
+- `weekly-status-rollup` cites a "two-pass heuristic" that the decision discipline does not describe.
 
 ## Verification Evidence
 
