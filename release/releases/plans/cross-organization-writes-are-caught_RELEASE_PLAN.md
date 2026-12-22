@@ -1119,7 +1119,7 @@ An agent's writes now stay inside the organization a record belongs to, and what
 - **An at-rest sweep (#9291)** reads what is already there and lists what it finds, for the operator to show or accept. Deploy check 86 reports how recent the last complete sweep is.
 - **New content (#9292)** arrives under an organization or is held: the file router, the project initiator and the document index each name the owner or say why there is none.
 
-With one organization, new content is filed as before. The guard's clearest rules refuse from the first day. Its other rules start in warn mode, where they log and allow, and Check 86 only warns; the operator decides when either blocks.
+With one organization, new content is filed as before. The guard's clearest rules refuse from the first day. Its other rules start in warn mode, where they log and allow, and a sweep finding is a warning in Check 86. The operator decides when either blocks. Check 86 asks for that decision after 60 days, and fails from day 90 until one is recorded.
 
 ## Issue References
 
