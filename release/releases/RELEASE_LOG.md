@@ -287,7 +287,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v6.06 | readers-select-by-organization | #9293, #9294, #9295, #9296 | #9481 | `fadbd3f15786a42c91e61642d79553e800773a82` | `v6.06` | VERIFIED | 2026-12-06 |
 | v6.07 | one-resolver-and-release-tool-routing | #8020, #8021 | #9260 | `ebd4f86a5b3cf73edc61ebb2c69949d98b2c251e` | `v6.07` | VERIFIED | 2026-12-07 |
 | v6.07.1 | path-leak-scan-reads-every-home-path-spelling | #8135 | #9613 | `a48af038f100e68e20d47cf4e1ebf8b22fd029a0` | `v6.07.1` | VERIFIED | 2026-12-11 |
-| v6.08 | organization-protection-and-placement | #9286, #9287, #9288, #9289, #8332 | #9480 | `12d890c3e7a5e0299b7689ab56989dcf0a5f6db7` | `v6.08` | DEPLOYED | 2026-12-12 |
+| v6.08 | organization-protection-and-placement | #9286, #9287, #9288, #9289, #8332 | #9480 | `12d890c3e7a5e0299b7689ab56989dcf0a5f6db7` | `v6.08` | VERIFIED | 2026-12-12 |
 | v7.00 | epics-compose-by-a-codified-method | #6389 | #9624 | `94bce221b2bcdd33519002f626a863aee9502ea1` | `v7.00` | VERIFIED | 2026-12-12 |
 | v7.01 | egress-residual-spellings-refused-or-recorded | #8650, #9625, #9630 | #9672 | `81adf28b7fff50b11f86ccf99f4a6ae6bc58a676` | `v7.01` | VERIFIED | 2026-12-13 |
 | v7.02 | macos-ci-tests-each-tree-once | #9129, #9139, #9130, #9116, #8838, #9135, #9119, #9688 | #9679 | `3dadfdb44590517d395ee0273aa3777bd686ce1f` | `v7.02` | VERIFIED | 2026-12-18 |
@@ -583,7 +583,20 @@ The day of the week is computed from the date.
 
 The day of the week is computed from the date.
 **Cycle-Time:** N/A (no gate-outcome/plan-review-go event for v6.08). The value is the tool's own, from `compute-cycle-time.sh --version v6.08` read with the stamped deploy's rows and this row in place: the deploy anchor resolves, and the GO anchor finds no Stage-9 operator row in the event log, where the Stage-9 GO was recorded outside it.
-**Result:** PARTIAL — the merge, the version claim, the plan stamp and the release-stamped deploy are complete and read back. The five steps of item 3 are owed, four of them operator-side, and the version-binding row is held for the hub.
+**Velocity:** planned 64 pts / delivered 64 pts (1.00); files-changed 111; allocation 56/8/0 pts (feature/debt/protocol-slack); class cross-cutting; mechanism: compute-release-velocity.sh
+**Result:** PARTIAL → SUCCESS (the five steps of item 3 completed after Stage 12, with no retry: the hook-bundle refresh, the allowlist and composition-surface refresh, the protection list, the `PII_NEEDLES` secret and the intake-desk re-deploy. The Stage 12 hand-off on #9446 records each one. The version-binding row was appended on 2026-12-12). As recorded at Stage 12: the merge, the version claim, the plan stamp and the release-stamped deploy are complete and read back. The five steps of item 3 are owed, four of them operator-side, and the version-binding row is held for the hub.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 124/124 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v6.08
+
+**Synthesized at:** 2026-12-22T03:07:27Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v6.08`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-22T02:56:35Z`
+
+**Surprise:** Merging left two sibling release PRs conflicting, and five operator steps were owed after DEPLOYED merged.
+**Would-change:** Write the plan-review-go row when Stage 9's verdict is routed, not only the sub-task comment.
+**Watch-for:** List every post-deploy operator step in the Stage 12 hand-off.
 
 #### Deployment Log v6.07.1
 **Files deployed:** **The merge, the version claim with its plan stamp, and the release-stamped deploy are complete and read back.** The release-stamped deploy, held from the Stage-12 executor's run, was run by the hub with no targets (item 3). One operator-side step outside this deploy, the hook-bundle refresh named by the plan's Operational Deployment Manifest, ran after the merge and was read back (item 2). Paths are repository-relative.
