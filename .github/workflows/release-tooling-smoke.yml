@@ -1171,6 +1171,19 @@ jobs:
         # annotates an unwired suite.
         run: python3 core/deploy/tools/tests/test_organization_fan_out.py
 
+      - name: Organization-crossing sweep — end to end on a two-organization sandbox
+        # Invokes core/deploy/tools/tests/test_sweep_organization_crossings.py, which runs
+        # the at-rest sweep on trees it builds in a temp dir, with synthetic entries only.
+        #
+        # What rots without it: the sweep is the one control that sees a crossing the write
+        # guard never did. Its arms hold the conservation of its counts, the three kinds of
+        # finding, the redaction of every row, the accepted-findings file and its journal, the
+        # refusal to show or accept in an agent session, and the handoff framework's
+        # dispatcher table. Not redundant with --self-test, which tests the matching in memory
+        # on the Ubuntu runner: this suite runs the command, its child processes and a
+        # pseudo-terminal, on APFS. Hermetic, stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tools/tests/test_sweep_organization_crossings.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22
