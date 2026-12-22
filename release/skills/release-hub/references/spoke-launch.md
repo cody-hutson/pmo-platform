@@ -113,7 +113,7 @@ Repair a hit by rewriting the path into a sanctioned § Output path form and re-
 
 **What this guard does not cover, stated so no reader assumes otherwise.**
 
-- **It is hub conformance, not an interlock.** As currently configured, the `PreToolUse` matcher set in `core/settings.json.template` is `Bash` / `Write` / `Edit` / `Read` / `WebFetch` / `mcp__.*` — none of which covers the `Agent` tool, so no wired hook sees a brief. That is a statement about the configuration, not about what the matcher field can express; wiring an `Agent`-tool matcher has not been tested and is not foreclosed.
+- **It is hub conformance, not an interlock.** As currently configured, no `PreToolUse` matcher in `core/settings.json.template` covers the `Agent` tool, so no wired hook sees a brief. That is a statement about the configuration, not about what the matcher field can express; wiring an `Agent`-tool matcher has not been tested and is not foreclosed.
 - **It sees the brief, not the output.** A path a spoke discovers and posts itself is downstream of this scan. `core/hooks/block-gh-path-leak.sh` is the backstop on that surface, subject to its own four-condition coverage boundary.
 - **It cannot see a form the detector does not model.** The permitted vocabulary is the set-complement of the primitive's active classes; a form in neither set falls through. `analysis-workspace-standard.md` § 6.1 names the known instance and the rule for it.
 
