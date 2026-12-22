@@ -56,6 +56,8 @@ mk_hooks no-lib org-scan.sh
 mk_hooks no-resolver resolve-path-organization.py
 mk_hooks new-code
 printf '\nEXIT_CODES[("moved", None)] = 21\n' >> "${SB}/new-code/.claude/hooks/lib/resolve-path-organization.py"
+mk_hooks no-cache
+printf 'a file where the compiled-file folder would go\n' > "${SB}/no-cache/.claude/hooks/lib/__pycache__"
 mk_hooks two-lines org-scan.py
 printf 'print("allow\\t-\\t-\\t-\\t-\\nallow\\t-\\t-\\t-\\t-")\n' > "${SB}/two-lines/.claude/hooks/lib/org-scan.py"
 mk_hooks stub org-scan.py
@@ -134,6 +136,8 @@ Held By Both
 orgb nickname
 # protection: organization=org-c confidence=high
 OrgC Only Entry
+# protection: organization=neutral confidence=high
+Neutral Only Entry
 TXT
 grep -v '^# protection:' "$LIST" > "${SB}/untagged.txt"
 
@@ -230,6 +234,7 @@ arm "[2-pre-existing-write] a Write that keeps the line that was there" warn 0 "
 arm "[2-second-copy] a second copy of that line is introduced" warn "$HIGH" "$(p_write "${OPS4}/proj-a/held.md" $'The OrgB Only Entry was here before.\nThe OrgB Only Entry was here before.\n')"
 arm "[2-own] the destination organization's own entry" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "The OrgA Only Entry.")"
 arm "[2-shared] an entry two organizations hold" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "The Held By Both.")"
+arm "[2-neutral-entry] an entry of the list's neutral block" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "The Neutral Only Entry.")"
 arm "[2-allowlisted] a line the allowlist exempts" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH verified false positive")"
 arm "[2-clean] an ordinary Edit" enforce 0 "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "A new second line.")"
 arm "[2-long] the entry on line 1 of a 300 KiB file" warn "$HIGH" \
@@ -418,6 +423,14 @@ HOOKS=new-code;    arm "[7-verdict-table] a resolver with an answer the scan cor
 HOOKS=two-lines;   arm "[7-two-lines] an answer that is not one line" enforce "2 007 $CORE" "$N"
 put "${SB}/hostile/json.py" $'raise SystemExit(3)\n'
 CASE_ENV="PYTHONPATH=${SB}/hostile"; arm "[7-python-path] a session PYTHONPATH that holds another json module" enforce 0 "$N"
+# The core's compiled files: in the folder beside it, under each module's own path, and nowhere in
+# the user's home. A folder that cannot be made is a slower call with the same answer.
+CACHE="${SB}/full/.claude/hooks/lib/__pycache__"
+KEPT="$(find "${CACHE}${SB}/full/.claude/hooks/lib" -name 'resolve-path-organization.*.pyc' 2>/dev/null || true)"
+STRAY="$(find "${SB}/home" -name '*.pyc' 2>/dev/null || true)"
+if [ -n "$KEPT" ] && [ -z "$STRAY" ]; then ok "[7-cache] compiled files land beside the scan core and none in the user's home"
+else bad "[7-cache] compiled files land beside the scan core and none in the user's home" "beside the core: ${KEPT:-none}; in the home: $(printf '%s' "$STRAY" | grep -c .)"; fi
+HOOKS=no-cache; arm "[7-cache-unwritable] a compiled-file folder that cannot be made" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
 arm "[7-polluted] a project whose portfolio key cannot be read, no entry" warn "0 007 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "Another line.")"
 mk_world wd "org-a:active"; put "${SB}/wd/projects/_config/org-bad.md" $'---\nentity_type: "Organization" # note\n---\n'
 WORLD=wd; arm "[7-error] Organization records that cannot be read" warn "0 007 unplaceable error" "$(p_edit "${SB}/wd/projects/proj-a/notes.md" "Second line." "A new line.")"
@@ -468,7 +481,7 @@ PY
 
 echo "===== What the hook says ====="
 LEAKS=""
-for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" nickname "Held By Both" port-a port-b proj- "$SB" "--set-key org" "--plan"; do
+for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" "Neutral Only" nickname "Held By Both" port-a port-b proj- "$SB" "--set-key org" "--plan"; do
   if grep -qF -e "$secret" "$ALL_OUTPUT"; then LEAKS="${LEAKS} [${secret}]"; fi
 done
 if [ -s "$ALL_OUTPUT" ] && [ -z "$LEAKS" ]; then ok "[int1-silent] no message or row names an organization, an entry, a path or a command"

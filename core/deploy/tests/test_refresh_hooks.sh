@@ -1768,6 +1768,9 @@ done
 hist_cap="$(awk -F= '/^readonly HOOK_HISTORY_WALK_CAP=/ { print $2; exit }' "${SETUP}")"
 WS="${SBX}/ws18T"; deploy_ws "${WS}"
 fx_git show "${M_REV}:${M_REL}" > "${WS}/.claude/hooks/${M_HOOK}" 2>/dev/null
+# The compiled files a hook's Python call leaves beside the scan core, for the arm after this one.
+mkdir -p "${WS}/.claude/hooks/lib/__pycache__/a/lib"
+printf 'compiled' > "${WS}/.claude/hooks/lib/__pycache__/a/lib/_frontmatter.cpython-39.pyc"
 OUT18t=""
 if [ -z "${c79_missing}" ] && [ -n "${hist_cap}" ]; then
   OUT18t="$(unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; _c79_compute_verdict "${SRC_M}" "${WS}/.claude/hooks" "${SETUP}" "${hist_cap}" 2>&1)"
@@ -1780,6 +1783,16 @@ case "${M_REV:+built}:${t_line}" in
     report "18-twin: the deploy checker's classifier ALSO reads the merge-only version as STALE (no opposite verdicts)" 0 \
       "not extracted from deploy.sh:${c79_missing:- none}; cap=${hist_cap:-<unread>}; drift note: ${t_line:-none} — the installer and the deploy check now disagree about one deployed file" ;;
 esac
+
+# The same run of the check, read for the compiled files: the publish map has a row for them, so
+# the check counts every deployed file as known and names none of them.
+c79_denom="$(grep -oE 'deployed_unclassified=[0-9]+' <<<"${OUT18t}")" || c79_denom=""
+if [ "${c79_denom}" = "deployed_unclassified=0" ] && ! grep -q '__pycache__' <<<"${OUT18t}"; then
+  report "18-compiled: the deploy checker reads the scan core's compiled files as neither unknown nor drifted" 1
+else
+  report "18-compiled: the deploy checker reads the scan core's compiled files as neither unknown nor drifted" 0 \
+    "${c79_denom:-no denominator line}; named: $(grep -c '__pycache__' <<<"${OUT18t}")"
+fi
 
 printf '\n======================================================================\n'
 printf 'test_refresh_hooks.sh: %d passed, %d failed, %d skipped (bash %s)\n' \

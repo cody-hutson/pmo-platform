@@ -5670,6 +5670,7 @@ hook_publish_set() {
     "-|||block-log.jsonl|||operator-state|||exact"
     "-|||allowlist-additions.log|||operator-state|||exact"
     "-|||*.mode|||operator-state|||glob"
+    "-|||lib/__pycache__/**|||operator-state|||glob"
     "core/hooks/tests/**|||-|||not-deployed|||glob"
     "core/hooks/testdata/**|||-|||not-deployed|||glob"
   )
