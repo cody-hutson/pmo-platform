@@ -21,6 +21,9 @@ behaviour: an arm whose planted copy still passes FAILs. What the arms hold:
     file mentions a project of another organization, however it writes the name (split,
     split_by_project, split_by_written_form, split_refusals), and undone when the index
     cannot be written (split_write_fails);
+  * no name a plain search finds is missed: two thousand drawn names, with percent signs and
+    character codes in them, are each found where the text has them as recorded
+    (every_recorded_name_is_found);
   * the seams: the same organizations as the per-run resolver, a missing composer binding as
     exit 2 (org_set_parity), and a child exit outside the per-run resolver's set as exit 2,
     never as "stale" (child_exit);
@@ -39,13 +42,17 @@ FAIL <arm>: <diagnostic>, and exits 1 on any failure. Run it directly:
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
+import unicodedata
 from pathlib import Path
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -58,6 +65,7 @@ CHARTER = TOOLS_DIR.parents[1] / "CLAUDE.md.template"
 TOOL_FILES = (TOOL.name, RUN_RESOLVER.name, PATH_RESOLVER.name, "compose-portfolio.py",
               "_frontmatter.py")
 STATE = "projects/_config/SESSION_STATE.md"
+READ_IT = "read the file yourself too before --apply"
 HANDOFF_A, HANDOFF_B = "projects/org-a/_config/HANDOFF.md", "projects/org-b/_config/HANDOFF.md"
 BODY_A = "# Session state\n\nLast Updated: 2026-07-01 (Wednesday)\n\n## Project A\n\nproj-a: next step.\n"
 NO_PROJECT = "# Session state\n\nNo project is named here.\n"
@@ -513,6 +521,9 @@ def split(tmp: Path) -> list:
     expect(p, re.search(r"projects/proj-a\s+org-a\b", out) and HANDOFF_A in out
            and "proj-b" not in out, f"preview: {out!r} {err!r}")
     same(p, "preview writes nothing", digest(ws), before)
+    same(p, "the preview that lists a project says how it finds names", out.count(READ_IT), 1)
+    mute = planted(tmp, (READ_IT, ""))
+    breaks(p, "how it finds names", run(ws, "--split-to", "org-a", tool=mute)[1].count(READ_IT), 1)
     rc, _out, err = run(ws, "--split-to", "org-a", "--apply")
     same(p, "apply: exit", (rc, len(archives(ws))), (0, 1))
     if rc == 0:
@@ -555,9 +566,13 @@ def split_by_project(tmp: Path) -> list:
             same(p, f"{label} {mode}: exit", rc, 2)
             expect(p, re.search(rf"projects/{re.escape(rel)}\s+{owner}\b", out)
                    and re.search(r"projects/proj-a\s+org-a\b", out), f"{label} {mode}: {out!r}")
+            same(p, f"{label} {mode}: says how it finds names", out.count(READ_IT), 0 if mode else 1)
         same(p, f"{label}: the workspace is unchanged", digest(ws), before)
         breaks(p, label, run(ws, "--split-to", "org-a", "--apply", tool=bad)[0], 2)
     ws = workspace(tmp, "no-project", state=NO_PROJECT)
+    out = run(ws, "--split-to", "org-b")[1]
+    same(p, "the preview that lists none says how it finds names",
+         ("    none\n" in out, out.count(READ_IT)), (True, 1))
     same(p, "control: a file that names no project goes to the target",
          run(ws, "--split-to", "org-b", "--apply")[0], 0)
     return p
@@ -566,8 +581,9 @@ def split_by_project(tmp: Path) -> list:
 @arm
 def split_by_written_form(tmp: Path) -> list:
     """Refused, with nothing changed, however the file writes the name: its words broken over
-    lines, or joined or set off by any punctuation. A longer word that contains the name is
-    no mention, and the target's own project never blocks."""
+    lines, or joined or set off by any punctuation, with a tag, a comment or a character code in
+    it, or a percent sign in the name itself. A longer word that contains the name is no mention,
+    nor is the bare word of a name like C#, and the target's own project never blocks."""
     p = []
     forms = {"wrapped": "Waiting on Project\nB for a date.", "wrapped, CRLF": "Waiting on Project\r\nB.",
              "wrapped and indented": "- Waiting on Project\n  B for a date.",
@@ -608,6 +624,134 @@ def split_by_written_form(tmp: Path) -> list:
         breaks(p, label, ask(others[label], tool=unbound)[0], 0)
     same(p, "control: the target's own project, wrapped", ask("Waiting on Project\nA.")[:2],
          (0, [("proj-a", "org-a")]))
+
+    # Names that only the display name can match: every folder and id here is unrelated to it.
+    # label: (the name as the record has it, what the text says)
+    names = {"percent signs around it": ("%Beta App%", "%Beta App% is waiting"),
+             "a percent sign in it": ("80%Data Hub", "The 80%Data Hub is waiting"),
+             "the start of a character code in it": ("Risk&regulatory", "Risk&regulatory is waiting"),
+             "a character code in it": ("Ops&amp;Field", "Ops&amp;Field is waiting"),
+             "a character code in it, decoded in the text": ("Yard&amp;Dock", "Yard & Dock is waiting"),
+             "a line-break tag": ("Gamma Works", "Gamma<br>Works is waiting"),
+             "a tag around one word": ("Delta Works", "<b>Delta</b> Works is waiting"),
+             "a comment between the words": ("Kappa Works", "Kappa <!-- was\nLambda --> Works is waiting"),
+             "a tag and a character code": ("Sigma Works", "Sigma&nbsp;<b>Works</b> is waiting"),
+             "a tag written as character codes": ("Omega Works", "Omega&lt;br&gt;Works is waiting"),
+             "decomposed where the record is composed": ("Cr\u00e8me Depot", "Cre\u0300me Depot is waiting")}
+    symbols = {"one word and a symbol": ("C#", "The C# port is waiting"),
+               "one letter and a symbol": ("Q+", "Q+: waiting")}
+    bare = {"one word and a symbol": "Vitamin C is waiting", "one letter and a symbol": "The Q in the title"}
+
+    def recorded(name, cases):
+        """A workspace with one org-b project for each case: {label: its folder}."""
+        out, folders = workspace(tmp, name, state=BODY_A), {}
+        for n, (label, (display, _line)) in enumerate(cases.items(), 1):
+            folders[label] = f"unrelated-{n}"
+            record = write(out, f"projects/unrelated-{n}/PROJECT.md", "---\nentity_type: Project\n"
+                           f'project_id: other-{n}\nproject_name: "{display}"\nportfolio_id: port-b\n---\n')
+            same(p, f"control: the record reader on {display!r}",
+                 module().load("compose-portfolio.py").read_frontmatter(record)[0].get("project_name"), display)
+        return out, folders
+
+    for title, cases in (("names", names), ("symbols", symbols)):
+        ws, folders = recorded(title, cases)
+        for label, (_display, line) in cases.items():
+            same(p, label, ask(line, "--apply"),
+                 (2, [("proj-a", "org-a"), (folders[label], "org-b")], True))
+        for label, line in (bare if cases is symbols else {}).items():
+            same(p, f"control: {label}, the word alone", ask(line)[:2], (0, [("proj-a", "org-a")]))
+        if cases is names:
+            for step, label in ((UNTAGGED, "a line-break tag"), (UNTAGGED, "a comment between the words"),
+                                (DECODED, "a tag and a character code"),
+                                (COMPOSED, "decomposed where the record is composed")):
+                breaks(p, f"{label}, without {step[0]!r}", ask(names[label][1], tool=planted(tmp, step))[0], 2)
+    return p
+
+
+# One reading of the text each, taken out of a planted copy.
+UNTAGGED = ("    return TAG.sub(\" \", text)\n", "    return text\n")
+DECODED = ("    return urllib.parse.unquote(html.unescape(text))\n", "    return text\n")
+COMPOSED = ("    return unicodedata.normalize(\"NFC\", text)\n", "    return text\n")
+AS_WRITTEN = ("        found |= {step(t) for t in found}\n", "        found = {step(t) for t in found}\n")
+
+
+def module(tool: Path = TOOL):
+    """The tool, loaded by path, for what its command line would take a run each to ask."""
+    spec = importlib.util.spec_from_file_location("_handoff_index_under_test", tool)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def finder(tool: Path = TOOL):
+    """found(name, text): whether mentioned_projects() lists a project that only its
+    project_name can match. The record is answered from memory; the search is the tool's own."""
+    mod, held = module(tool), {}
+    composer = types.SimpleNamespace(is_corpus_path=lambda *_a: True, read_frontmatter=lambda _r: (held, "ok"))
+    mod.load = lambda _filename: composer
+    ws = object.__new__(mod.Workspace)
+    ws.root = types.SimpleNamespace(rglob=lambda _pattern: [Path("/x/unrelated-0/PROJECT.md")])
+    ws.rel, ws._ask = str, lambda *_a: types.SimpleNamespace(organization_id="org-b", cls="resolved")
+
+    def found(name, text):
+        held["project_name"] = name
+        return bool(ws.mentioned_projects(text))
+    return found
+
+
+def drawn_names(count: int, seed: int = 9297) -> list:
+    """`count` different names of one to four words. Between and beside the words stand
+    punctuation, percent signs, whole and broken character codes, and tags."""
+    draw = random.Random(seed)
+    words = ["Beta", "app", "Data", "Hub", "regulatory", "C", "7", "80", "Caf\u00e9", "Cafe\u0301",
+             "Stra\u00dfe", "copy", "amp", "de", "Fe", "\u0130zmir", "\u03a3igma", "x2"]
+    marks = [" ", " ", "  ", "-", "_", "%", "&", "%20", "%2", "%C3%A9", "%zz", "&amp;", "&reg", "&#x23;", "&#x26",
+             "&nbsp;", "&lt;", "<", ">", "<br>", "<!--", "-->", "#", "+", "*", ".", "/", "\\", "(", ")", "[", "]",
+             "|", "^", "$", "?", "'", '"', "\u2122", "\u00a0", "\u0301", "\u0345", ": ", " & "]
+    names = {}
+    while len(names) < count:
+        parts = [draw.choice(marks) if draw.random() < 0.4 else ""]
+        for n in range(draw.randint(1, 4)):
+            parts += ["".join(draw.choice(marks) for _ in range(draw.randint(1, 2)))] if n else []
+            parts.append(draw.choice(words))
+        parts.append(draw.choice(marks) if draw.random() < 0.4 else "")
+        names["".join(parts).strip()] = None        # as the tool strips a recorded name
+    return list(names)
+
+
+@arm
+def every_recorded_name_is_found(tmp: Path) -> list:
+    """The rule, not examples of it: what a plain, case-insensitive, whole-word search for the
+    literal name finds, the tool finds. Each drawn name is written into a text exactly as
+    recorded, and again in capitals."""
+    p, names = [], drawn_names(2000)
+    frames = ("Waiting on {} for a date.", "- **{}**: next step", "see [{}](x.md)", "50%{}%", "&{};", "<{}>",
+              "<!-- {} -->", "{}", "100% {} & more", "`{}`\n")
+    texts = [(n, frames[i % len(frames)].format(form)) for i, n in enumerate(names) for form in (n, n.upper())]
+
+    def plain(name, text):
+        """The plain search, by itself: no letter or digit may touch the name at an end that
+        is one."""
+        name, text = name.casefold(), text.casefold()
+        at = text.find(name)
+        while at >= 0:
+            before, after = text[at - 1:at], text[at + len(name):][:1]
+            if not (name[0].isalnum() and before.isalnum()) and not (name[-1].isalnum() and after.isalnum()):
+                return True
+            at = text.find(name, at + 1)
+        return False
+
+    held = [(n, t) for n, t in texts if plain(n, t)]
+    as_recorded = {n for n, t in held if n in t}
+    same(p, "control: the names the plain search itself finds as recorded", len(as_recorded), len(names))
+    found = finder()
+    missed = [(n, t) for n, t in held if not found(n, t)]
+    expect(p, not missed, f"{len(missed)} of {len(held)} texts missed, in {len({n for n, _t in missed})} of "
+           f"{len(names)} names, the first {missed[:3]!r}")
+    expect(p, not found("Beta App", "Alphabeta Apple is waiting"), "control: it finds a name that is not there")
+    replaced = finder(planted(tmp, AS_WRITTEN))
+    expect(p, not all(replaced(n, t) for n, t in held[:200]),
+           "sensitivity: the planted copy that replaces the text by its decoded form misses nothing")
     return p
 
 

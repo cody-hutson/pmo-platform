@@ -61,9 +61,10 @@ computed over root-relative POSIX paths, sorted, with the root itself excluded.
 `--apply --plan <digest>` then, in this order:
   1. recomputes the plan and refuses (exit 3) unless the digest matches;
   2. then takes the lock (_config/.migration-harness.lock, O_CREAT|O_EXCL, never
-     auto-stolen) and, under it, re-hashes every consulted path and every change
-     target, and checks that no declared create's path exists (exit 3 on any
-     mismatch);
+     auto-stolen) and, under it, takes the population snapshot, then re-hashes every
+     consulted path and every change target, and checks that no declared create's path
+     exists (exit 3 on any mismatch). A file read once more for the intent is compared
+     with the plan again: the before-state is always the previewed one;
   3. appends a write-ahead, fsynced `intent` to
      _config/.migration-harness-journal.jsonl. It holds each planned file's
      before-sha and expected after-sha, each declared create, the population
@@ -78,7 +79,9 @@ computed over root-relative POSIX paths, sorted, with the root itself excluded.
      created), writes a same-directory temp named with TEMP_PREFIX, copies the
      mode, asserts the copy's sha equals the planned before-sha, reads the live
      file's sha again, and os.replace()s it (journaled `changed`). A live file
-     that changed since its copy stops the run and is left as found.
+     that changed before that last read stops the run and is left as found. An edit
+     in the instant between that read and the replace can be lost, and verify does
+     not see it: no other writer takes the lock.
 A memory-note plan has no creates and no changes. Step 2 re-hashes MEMORY.md and every
 listed note too, and checks that no destination exists; the intent adds the two other
 roots, each move, MEMORY.md's before- and after-sha and the memory store's own
@@ -1492,7 +1495,7 @@ class _TrackerConfig:
                                  f"that line, so this tool cannot tell where the block's keys end, and "
                                  f"it adds nothing. Put the array on one line and preview again, or move "
                                  f"the block's other keys above it and add the organization line there by "
-                                 f"hand: refused"]
+                                 f"hand if it has none: refused"]
         fields = self.rows[hits[0]].split("\t")
         if len(fields) != 5:
             return None, False, [f"{where}: a value in its block holds a tab, so the tracker reader's "
@@ -2299,7 +2302,28 @@ def _set_aside_path(root: Path, rel: str, run_id: str) -> Path:
 # --------------------------------------------------------------------------- #
 
 class _RunAbort(Exception):
-    """A write found the tree other than the plan expected; the run stops."""
+    """A write found the tree other than the plan expected; the run stops. `unnamed` is a
+    later edit's text without the file's name: a redacted run prints that, since it says what
+    to do before the rollback, and withholds any other text."""
+
+    def __init__(self, text: str, unnamed: str = ""):
+        super().__init__(text)
+        self.unnamed = unnamed
+
+
+def _edited(name: str, how: str) -> _RunAbort:
+    """The stop for a later edit of `name`: `how` it was found, and the way back."""
+    how = f"changed under the run, {how} first, or the rollback refuses"
+    return _RunAbort(f"{name} {how}", f"a file {how}")
+
+
+# No file holds the bytes from before the edit, so only the edit's own writer can undo it.
+_BEFORE_ITS_COPY = ("before the run had copied it, so no copy holds the earlier bytes: take the "
+                    "later edit out by hand")
+
+
+class _TreeMoved(Exception):
+    """A file read for the intent is not the one the plan read; nothing is written yet."""
 
 
 class _RollbackStopped(Exception):
@@ -2375,16 +2399,14 @@ def _replace_with_copy(root: Path, rel: str, run_id: str, before_sha: str, after
             os.fsync(fh.fileno())
         shutil.copymode(path, tmp)
         if _sha_file(copy) != before_sha:
-            raise _RunAbort(f"{rel} changed under the run: its copy does not match the planned "
-                            f"before-sha")
+            raise _edited(rel, _BEFORE_ITS_COPY)
         if _FAULT["before_replace"]:
             raise _SimulatedCrash("before replace")
         # Another writer takes no lock, so an edit can land after the copy. This read narrows
         # that window and does not close it: an edit between this line and the replace is lost.
         if _sha_file(path) != before_sha:
-            raise _RunAbort(f"{rel} changed under the run, after its copy was made. The later edit is "
-                            f"left as found: save it elsewhere and put its copy back as {rel} first, "
-                            f"or the rollback refuses")
+            raise _edited(rel, "after its copy was made. The later edit is left as found: save it "
+                               "elsewhere and put its copy back in its place")
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -2435,19 +2457,37 @@ def _store_moved(plan: Plan) -> list:
             + [r.dest_rel for r in plan.relocations if os.path.lexists(plan.root / r.dest_rel)])
 
 
-def _relocation_intent(plan: Plan) -> dict:
-    """What a memory-note run adds to its intent; nothing for any other run."""
+def _planned_bytes(path: Path, sha: str, name: str) -> bytes:
+    """The bytes of a file the run will write, which must be the ones the plan read. Each use
+    of them rests on the plan (a line number, an edit judged against them), so bytes read
+    again are compared with it and never become the before-state by being read."""
+    data = path.read_bytes()
+    if _sha(data) != sha:
+        raise _TreeMoved(name)
+    return data
+
+
+def _store_population(plan: Plan) -> dict:
+    """The memory store's files, for the intent of a memory-note run; nothing for any other."""
     if not plan.relocations:
         return {}
     store = plan.memory_root
-    lines = sorted({n for r in plan.relocations for n in r.index_lines})
-    index = (store / MEMORY_INDEX).read_bytes()
-    return {"memory_root": str(store), "workspace_root": str(plan.workspace_root),
-            "relocations": [dataclasses.asdict(r) for r in plan.relocations],
-            "index": {"lines": lines, "before_sha": _sha(index),
-                      "after_sha": _sha(_without_lines(index, lines))} if lines else None,
-            "memory_population": {name: [size, mtime, ino, _sha_file(store / name)]
+    return {"memory_population": {name: [size, mtime, ino, _sha_file(store / name)]
                                   for name, (size, mtime, ino) in _walk_store(store).items()}}
+
+
+def _relocation_intent(plan: Plan) -> dict:
+    """What a memory-note run adds to its intent, beside the store's population; nothing for
+    any other run. MEMORY.md's before-sha is the previewed file's, as its line numbers are."""
+    if not plan.relocations:
+        return {}
+    lines = sorted({n for r in plan.relocations for n in r.index_lines})
+    was = dict(plan.memory_files)[MEMORY_INDEX]
+    index = _planned_bytes(plan.memory_root / MEMORY_INDEX, was, MEMORY_PREFIX + MEMORY_INDEX)
+    return {"memory_root": str(plan.memory_root), "workspace_root": str(plan.workspace_root),
+            "relocations": [dataclasses.asdict(r) for r in plan.relocations],
+            "index": {"lines": lines, "before_sha": was,
+                      "after_sha": _sha(_without_lines(index, lines))} if lines else None}
 
 
 def _move_notes(root: Path, run_id: str, producer: str, intent: dict, step) -> None:
@@ -2459,7 +2499,7 @@ def _move_notes(root: Path, run_id: str, producer: str, intent: dict, step) -> N
         source, dest = store / r["note"], root / r["dest_rel"]
         data = source.read_bytes()
         if _sha(data) != r["before_sha"]:       # before the write: a rollback sets aside only these bytes
-            raise _RunAbort(f"{MEMORY_PREFIX}{r['note']} changed under the run")
+            raise _edited(MEMORY_PREFIX + r["note"], _BEFORE_ITS_COPY)
         _make_parents(root, r["dest_rel"], run_id, producer)
         _write_new(dest, data, like=source)
         _append(root, "relocated-in", run_id, producer, path=r["dest_rel"], sha=_sha_file(dest))
@@ -2476,7 +2516,9 @@ def _move_notes(root: Path, run_id: str, producer: str, intent: dict, step) -> N
         if os.path.lexists(copy):
             raise _RunAbort(f"{copy.name} already exists")
         if _sha_file(store / r["note"]) != r["before_sha"]:
-            raise _RunAbort(f"{MEMORY_PREFIX}{r['note']} changed under the run")
+            raise _edited(MEMORY_PREFIX + r["note"], "after it was written to the organization's home. "
+                          "The file there holds the earlier bytes: save the later edit elsewhere and "
+                          "put them back")
         os.rename(store / r["note"], copy)
         _append(root, "relocated-out", run_id, producer, path=MEMORY_PREFIX + r["note"],
                 to=MEMORY_PREFIX + copy.name)
@@ -2495,7 +2537,8 @@ def _config_intent(plan: Plan) -> dict:
     before-sha is the previewed file's, so the write refuses any other content."""
     if not plan.config_edits:
         return {}
-    after = _with_tracker_keys((plan.config_root / CONFIG_FILE).read_bytes(), plan.config_edits)
+    after = _with_tracker_keys(_planned_bytes(plan.config_root / CONFIG_FILE, plan.config_sha, CONFIG_KEY),
+                               plan.config_edits)
     return {"config_root": str(plan.config_root),
             "config": {"before_sha": plan.config_sha, "after_sha": _sha(after),
                        "edits": [dataclasses.asdict(e) for e in plan.config_edits]}}
@@ -3149,6 +3192,11 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     edits = _edits_by_path(plan)
     creates = {rel: data for rel, data in plan.creates}
 
+    def tree_moved(names) -> dict:
+        what = f"{len(set(names))} record(s)" if say.redact else ", ".join(sorted(set(names)))
+        return done(EXIT_GATE, f"apply refused: the tree moved since the plan was made "
+                               f"({what}); preview again")
+
     run_id = _new_run_id()
     res["run_id"] = run_id
     try:
@@ -3167,16 +3215,17 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
         if pending:
             return done(EXIT_GATE, f"apply refused: run {pending[0]} was interrupted and awaits "
                                    f"--rollback {pending[0]}")
+        # The populations first: hashing both roots takes the longest, and an edit that lands
+        # meanwhile is then seen by the re-hash, not recorded as how the roots were before.
+        population, stored = _snapshot(root), _store_population(plan)
         moved = [rel for rel, sha in plan.consulted if _sha_file(root / rel) != sha]
         moved += [rel for rel in creates if os.path.lexists(root / rel)]
         moved += _store_moved(plan) + _config_moved(plan)
         if moved:
-            what = f"{len(set(moved))} record(s)" if say.redact else ", ".join(sorted(set(moved)))
-            return done(EXIT_GATE, f"apply refused: the tree moved since the plan was made "
-                                   f"({what}); preview again")
-        files = []      # computed under the lock, from the bytes the re-hash just bound
+            return tree_moved(moved)
+        files, consulted = [], dict(plan.consulted)
         for rel in list(creates) + [r for r in edits if r not in creates]:
-            before = creates[rel] if rel in creates else (root / rel).read_bytes()
+            before = creates[rel] if rel in creates else _planned_bytes(root / rel, consulted[rel], rel)
             after = _apply_edits(before, edits.get(rel, []))
             files.append({"path": rel, "created": rel in creates,
                           "created_sha": _sha(before) if rel in creates else None,
@@ -3184,7 +3233,6 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
                           "edits": [[f, o, list(v) if isinstance(v, tuple) else v]
                                     for f, o, v in edits.get(rel, [])],
                           "_after": after})
-        population = _snapshot(root)
         _append(root, "intent", run_id, plan.producer, plan_digest=plan_digest,
                 files=[{k: v for k, v in f.items() if k != "_after"} for f in files],
                 creates=[{"path": rel, "sha": _sha(data)} for rel, data in plan.creates],
@@ -3193,7 +3241,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
                                                      else c.value, c.write_class, c.reason]
                                                     for c in a.changes]} for a in plan.acts],
                 population=population, agent_session=bool(os.environ.get("CLAUDECODE")),
-                **_relocation_intent(plan), **_config_intent(plan),
+                **stored, **_relocation_intent(plan), **_config_intent(plan),
                 **({"redact": True, "labels": say.labels} if say.redact else {}))
         intent_written = True
         intent, _ = _load_run(root, run_id)
@@ -3260,8 +3308,10 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
         res["lines"].append(f"run {run_id}: planned {v['planned']} = touched {v['touched']}; "
                             f"no other change")
         return res
+    except _TreeMoved as exc:
+        return tree_moved([str(exc)])
     except _RunAbort as exc:
-        why = "a write found the tree other than the plan expected (its text is withheld)"
+        why = exc.unnamed or "a write found the tree other than the plan expected (its text is withheld)"
         return done(EXIT_FINDINGS, f"run {run_id} stopped: {why if say.redact else exc}; roll "
                                    f"it back with --rollback {run_id}")
     except _SimulatedCrash:

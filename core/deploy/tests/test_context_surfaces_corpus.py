@@ -37,6 +37,9 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
     scopes in the decision record's order, and say when an organization's file is in use;
   * operations_corrections_protocol: the graduation protocol covers the three scopes, and leaves
     an organization's file to the operator's own review;
+  * operations_say_who_reads_and_what_is_a_home: the protocol says that the memory contract names
+    the sessions that read each corrections file, not that every session does, and the portfolio
+    check does not count a folder kept for an organization's home as a project;
   * recurrence_stays_in_its_organization: with two or more organizations the weekly roll-up reads
     one organization's projects, and proposes a recurrence to that organization's file only;
   * ka_placement_organization_home: the placement table homes the K2 values and the K3 organization
@@ -775,6 +778,36 @@ def operations_corrections_protocol(tree: Tree) -> list:
         "another order": live.replace(order, "platform-wide > organization > project"),
         "a two-scope rule": live.replace(rule, "Governs **both", 1),
     })
+    return problems
+
+
+@arm
+def operations_say_who_reads_and_what_is_a_home(tree: Tree) -> list:
+    contract = "`core/disciplines/memory-architecture.md` § 2"
+    said = {    # each line, by how it starts: (what it says, the older wording that was wrong)
+        "This protocol is a **thin CORRECTIONS-specific binding": (
+            "is read at session start (`memory-architecture.md` § 2 names which sessions read each "
+            "file) yet", "is read at every session start yet"),
+        "Governs **all three": (
+            f"each file is read at session start by the sessions {contract} names):",
+            "read at every session start per CLAUDE.md):"),
+        "   - **(d) Portfolio accuracy:**": (
+            f"`Archive/`, and any folder kept for an organization's home, which {contract} defines).",
+            "`Archive/`)."),
+    }
+
+    def check(text: str) -> list:
+        return [f"{lead.strip(' -')!r} does not say {now!r}" for lead, (now, _was) in said.items()
+                if now not in line_of(text, lead)] + \
+               [f"{lead.strip(' -')!r} still says {was!r}" for lead, (_now, was) in said.items()
+                if was in line_of(text, lead)]
+
+    live = tree.text(OPERATIONS)
+    problems = check(live)
+    if problems:    # the planted texts below are edits of the text these problems say is missing
+        return problems
+    planted(problems, check, live, {f"the older wording of {lead.strip(' -')!r}": live.replace(now, was, 1)
+                                    for lead, (now, was) in said.items()})
     return problems
 
 
