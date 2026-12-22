@@ -404,12 +404,14 @@ A claimed version tag is retained after a rollback.
 | DEV-11 | 6 | The operator approved both `OPERATIONS.md` diffs and the hub applied them in one commit. Slot 3 merged that commit, and the arms of DEV-8 and DEV-10 pass on the branch from then on | Slot 3, the branch's one expected hub commit |
 | DEV-12 | 6 | A relocation names its home and its destination relative to the projects folder, not to the workspace folder as the Stage 5 design had it. The harness's copies, journal and rollback already work on paths of that form, so the design's third snapshot, of the facts folder, is not needed: the projects-folder snapshot covers it | Slot 3, minor adjustment |
 | DEV-13 | 6 | `test_migration_harness.py` takes about 30 seconds on the build machine, up from about 10. Each new behaviour runs the real command line against a planted copy, in parallel. The CI job that runs it sets no time limit | Slot 3, for the CI-time watch |
-| DEV-14 | 6 | The served-tracker filter, `tracker_config_emit_served`, has no test arm. The build session's permission check refused the step that added the `consumer_tracker_*` arms to `test_resolve_run_organization.py`, and the step was not tried again. The function is in a commit of its own, so it can be reverted alone. Its behaviour is unproven, and #9300's AC-2 is open until those arms are written and seen failing, then passing | Slot 4, open: needs permission for that step |
+| DEV-14 | 6 | The served-tracker filter, `tracker_config_emit_served`, has no test arm. The build session's permission check refused the step that added the `consumer_tracker_*` arms to `test_resolve_run_organization.py`, and the step was not tried again. Its behaviour is unproven, the configuration reference's table of its answers included, and #9300's AC-2 is open until those arms are written and seen failing, then passing | Slot 4, open: needs permission for that step. Taking the function out instead also means taking its text out of the template, the reference and the guide, and the `operator_config_served_rule_stated` arm |
 | DEV-15 | 6 | A tracker's key is a `ConfigEdit` on the plan, not a plain change as the Stage 5 design had it, following slot 3's relocation record. The harness refuses a plain change of this class. Each write class names a set of root classes, and this one names the projects folder for its journal and lock alone | Slot 4, by hub determination |
 | DEV-16 | 6 | The design expected the run to restore `operator.toml` when another writer's byte lands in it before the check. Every other class leaves such an edit as found and reports it, so this one does too. A wrong write of the run's own is restored. Both cases have an arm | Slot 4 |
 | DEV-17 | 6 | The rule for `[trackers].default_id` at two or more organizations is held, so neither the template nor the configuration reference states it | Slot 4, by hub determination |
 | DEV-18 | 6 | `test_migration_harness.py` takes about 80 seconds on the build machine, up from about 30, for 12 new arms and their 43 planted breaks. The CI job that runs it sets no time limit | Slot 4, for the CI-time watch |
 | DEV-19 | 6 | The operator config schema check did not run locally: the script allowlist holds no row for `check-operator-toml-schema.sh`. CI runs it. The template's uncommented lines are the same as before the slot | Slot 4, CI only |
+| DEV-20 | 6 | V1 for the tracker class removes the planned lines from the new file and compares the rest with the copy. The first form compared the file with the writer's own output, so it could not catch the writer's mistake | Slot 4 |
+| DEV-21 | 6 | The harness work was pushed before the filter, the reverse of the planned slice order, because the filter's test step was refused | Slot 4 |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -549,7 +551,7 @@ AC-1 and AC-3 are met. **AC-2 is not proven:** the filter it asks for is written
 - **Reader search:** the inventory's section 10 search reads 385 files and 29 hits, as before the slot. No new hit, so no new row.
 - **Tier-A artifact:** the served tracker read's data flow is in `docs/platform-config-reference.md`.
 - **Generated outputs:** process catalog current, 487 of 487 citations resolve; changed documents carry no broken link.
-- **Skills:** none changed. `OPERATIONS.md`: no edit needed.
+- **Skills:** no skill file changed. The package builder's list of affected skills was not obtained: it printed nothing in several minutes and was stopped. `OPERATIONS.md`: no edit needed.
 - **CI only:** the install suites, the hook harness, `deploy.sh --self-test`, the operator config schema check and the package-freshness gate.
 
 ## Deployment Execution Log
