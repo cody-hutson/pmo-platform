@@ -87,10 +87,10 @@ One branch, `release/bundle-doctrine-runs-from-evidence`. One Stage 6 writer.
 | 0 | all | The release plan, with the release-version placeholder in the Header version cell and the survival set |
 | 1 | #5870, #6856 | Doctrine § 4: trigger, algorithm step 1, step 4 end case. The two restatements in `release-process.md` A9 and `stage-03-bundle.md` |
 | 2 | #5870 | Doctrine § 3 entry block, disposition rule, cohesion test. § 8 worked deliberation. § 11 rows. Glossary consumers |
-| 3 | #4933 | Velocity standard § 9 and its restatements. Doctrine § 3 Step 5 recalibration text. Config comments. The new decision record, ADR-027's pointer and the index |
+| 3 | #4933 | Velocity standard § 6, § 9 and their restatements. Doctrine § 3 Step 5 recalibration text. Config comments. The velocity paragraph in `release-process.md`. The look step in `stage-13-close.md` and its chip line in `hub-spoke-bridge.md`. The new decision record, ADR-027's pointer and the index |
 | 4 | #6856 | `release-process.md` A7: the churn clause |
-| 5 | #5870 | `release-planner` Mode A Step 4 and the `release-hub` group 6 sub-check, inside a pmo-skill-editor session. The gate-efficacy row |
-| 6 | all | Version and date fields, § 14 history row, both packages rebuilt |
+| 5 | #5870 | `release-planner` Mode A Step 4 and version, the `release-hub` group 6 sub-checks and version, inside a pmo-skill-editor session. Both packages rebuilt. The gate-efficacy rows |
+| 6 | all | Doctrine date and § 14 row, the velocity standard's version, the gate-efficacy history row |
 
 **Commit-0 survival set:** domain_practice label · File Change Matrix · CIACs · Verification Plan · release-version placeholder · Stage Applicability Matrix · Release Class · this sequence · baseline pin `aaed83256`.
 
@@ -111,10 +111,10 @@ One branch, `release/bundle-doctrine-runs-from-evidence`. One Stage 6 writer.
 
 | Fixture | Real set | Expected |
 |---|---|---|
-| Convenience batch, must fail | Milestone #388 `deploy-checks-hardening-batch`: 8 members, 0 recorded edges, and 6 of the 8 name the same script [SOURCE] | Fails limb 1, although six members share one script. It proves that a shared file does not stand in for an edge |
+| Convenience batch, must fail | Milestone #388 `deploy-checks-hardening-batch`: 8 members, 0 recorded edges, and 6 of the 8 name the same script [SOURCE] | Fails limb 1, although six members share one script. It proves that a shared file does not stand in for an edge. Six of the eight name one shared source, so those six may ship as a declared batch |
 | Loose tail batch, must fail | Milestone #254 `105-knowledge-corpus-tail-closeout`: 3 members, 0 edges, three unrelated subjects | Fails. Each item goes to standalone or unbundled |
-| Sound milestone, must pass | Milestone #461 `readers-select-by-organization`: 4 members, 6 linked pairs, 3 of them native. One member is a resolver, an enabler for the other three | Passes, with the enabler declared |
-| Cohesive but component-shaped, must fail on the member limb | The 16-item list in #5870's comment of 2026-08-30. I searched for its milestone and found no match, so the reader works from the comment | Passes edges, fails the member limb |
+| Sound milestone, must pass | Milestone #461 `readers-select-by-organization`: 4 members, 5 firm linked pairs and one marked to confirm, 3 of them native. One member is a resolver, an enabler for the other three | Passes, with the enabler declared |
+| Cohesive but component-shaped, must fail on the member limb | The 16-item list in #5870's comment of 2026-08-30. I searched for its milestone and found no match, so the reader works from the comment | Fails the member limb on the comment's own words: no item says what its user can see once it lands. It states 4 relations, so it is short on edges too |
 | § 4 arithmetic | 16 XS; 5 XL; 8 tickets above band; one in-band bundle; one fully linked bundle above band | No · yes · yes · no · the end-case rule |
 | Recalibration | The procedure in § 9, run as written on the release log | The vectors in § Design Inputs, "The replacement signal for #4933", both control arms, and the shuffled rate |
 
@@ -138,21 +138,23 @@ release/references/standards/release-velocity-tracking.md  EDIT
 core/config/platform-config.toml.template  EDIT
 release/governance/release-process.md  EDIT
 release/references/pipeline/stage-03-bundle.md  EDIT
+release/references/pipeline/stage-13-close.md  EDIT
+release/references/how-to/hub-spoke-bridge.md  EDIT
 core/specs/terminology-glossary.md  EDIT
 core/standards/gate-efficacy-standard.md  EDIT
 core/ADRs/ADR-252-capacity-weights-recalibrate-from-files-per-point.md  ADD
 core/ADRs/ADR-027-release-bundle-risk-weight-keys-on-release-class.md  EDIT
 core/ADRs/README.md  EDIT
 release/skills/release-planner/SKILL.md  EDIT
-release/skills/release-hub/references/milestone-readiness-checklist.md  EDIT  CONDITIONAL:5870-cohesion-runner
-release/skills/release-hub/SKILL.md  EDIT  CONDITIONAL:5870-release-hub-version-field
+release/skills/release-hub/references/milestone-readiness-checklist.md  EDIT
+release/skills/release-hub/SKILL.md  EDIT
 packages/release-planner.skill  EDIT
 packages/release-planner.skill.sha256  EDIT
-packages/release-hub.skill  EDIT  CONDITIONAL:5870-cohesion-runner
-packages/release-hub.skill.sha256  EDIT  CONDITIONAL:5870-cohesion-runner
+packages/release-hub.skill  EDIT
+packages/release-hub.skill.sha256  EDIT
 ```
 
-The record number 252 is provisional. Fields to update: the doctrine's `version`, `last-updated` and § 14 row; the velocity standard's `version` and history row; the gate-efficacy history row; `release-planner`'s `version`. The conditional rows wait on Stage 5, because #5870 leaves the gate question there. The version-field row fires only if the runner row does and the release re-labels `release-hub`, as earlier releases did. The gate-efficacy edit is unconditional: § 9 and A7 need their rows either way.
+The record number 252 is provisional. Fields to update: the doctrine's `last-updated` and § 14 row; the velocity standard's `version` (its history is kept in git); the gate-efficacy history row; the `version` of `release-planner` and `release-hub`. Stage 5 confirmed the runner, so no row is conditional.
 
 Only two packages carry an edited file [SOURCE: every file in all 55 packages compared by content hash; it finds the two expected files and no other]. No eval or schema row changes. No new executable, so no allowlist row.
 
@@ -223,13 +225,13 @@ Every overlap is additive text or a rebuilt package. Whoever merges second re-sy
 | # | Risk | Type | Rating | Mitigation · owner |
 |---|---|---|---|---|
 | R1 | The new signal is read as stronger than it is, and a later run moves weights on noise | Quality | MODERATE | The noise test, the 10-release minimum and the 0.05 cap. The standard prints the shuffled rate next to the vector · Stage 5 |
-| R2 | Repeated looks. One look on random labels moves a weight 7.9% of the time; looking after every 3 releases compounds that | Quality | MODERATE | Stage 5 sets a minimum number of new records between looks · Stage 5 |
+| R2 | Repeated looks. One look on random labels moves a weight 7.9% of the time; looking after every 3 releases compounds that | Quality | MODERATE | A look is due only after ten more `routine` releases than the last recorded look counted · settled at Stage 5 |
 | R3 | The rule says "no change" for a long time. At today's effect size it has about a 23% chance of firing. It needs about four times today's record (52 routine releases) for 86%, and there are 13 routine releases, none since 2026-10-22 | Value | HIGH likelihood, low harm | State it in § 9. Cost per planned point is a candidate, judged by the same noise test, not a promised successor *[plan approval, 2026-12-22]* · Stage 5 |
 | R4 | The cohesion test is applied as a hard gate and stops sound work, because edges are often not written down | Adoption | HIGH if made a gate | Keep it as a required, recorded evaluation (§ Design Inputs, "Cohesion: hard predicate or guidance") · Stage 5 |
 | R5 | Shapes 3 and 4 in § 8 are zero-edge batches by design, so they contradict the new test | Consistency | MODERATE | Stage 5 settles the wording; recommendation in § Design Inputs, "Cohesion: hard predicate or guidance" |
 | R6 | A baselined count preamble is touched and the count check fails | Regression | LOW | Do not edit doctrine L54, or velocity standard L16 and L31 |
 | R7 | A sibling merges first and moves the shared rows, package or record number | Contention | LOW | Re-sync before Stage 9 and Stage 12 · hub |
-| R8 | The signal changes meaning. All 13 routine rows predate the 2026-10-22 rubric. Since then a point is itself a count of files, so the ratio drifts toward measuring sizing error | Quality | MODERATE | § 9 prints the medians before and after that date, and switches to later rows only once routine has 10 of them · Stage 5 |
+| R8 | The signal changes meaning. All 13 routine rows predate the 2026-10-22 rubric. Since then a point is itself a count of files, so the ratio drifts toward measuring sizing error | Quality | MODERATE | § 9 never pools rows from the two sides of that date. It prints the medians for each side, and only later rows can move a weight · settled at Stage 5 |
 
 ## Delivery Strategy
 
@@ -281,7 +283,14 @@ One branch, one pull request, one merge commit. One Stage 6 writer, commits in t
 | #6856 | AC-3 | `grep -c -F 'triggers nothing' release/references/standards/bundle-composition-doctrine.md` at least 1 [READER-GRADED — an in-band bundle, 16 XS included, triggers nothing] | at least 1 |
 | #6856 | AC-4 | `grep -c -F 'measures identity, not size' release/governance/release-process.md` at least 1 [READER-GRADED — A7 routes a band breach to § 4 whatever the delta reads] | at least 1 |
 
-Release-level: `deploy.sh --check`, doc links, reference durability, record-number integrity, package freshness. Full suites run on CI only.
+Release-level: `deploy.sh --check`, doc links, reference durability, record-number integrity, package freshness. Full suites run on CI only. Four more probes cover the files Stage 5 added:
+
+| Probe | Expected | Baseline |
+|---|---|---|
+| `grep -c -F 'recalibration-look' release/references/pipeline/stage-13-close.md` | 1 | 0 |
+| `grep -c -F 'delivered-vs-planned ratio' release/governance/release-process.md` | 0 | 1 |
+| `grep -c -F 'N=3 recalibration' release/references/pipeline/stage-13-close.md` | 0 | 1 |
+| `grep -c -F 'N=3 recalibration' release/references/how-to/hub-spoke-bridge.md` | 0 | 1 |
 
 ## Quota Budget
 
@@ -342,7 +351,7 @@ Order in every vector: routine / novel / cross-cutting / hotfix. A second null, 
 6. Record the population, the vector with and without deferral rows, the single-class control and the shuffled rate.
 7. `hotfix` stays at its seed until it has 10 releases. It has 4.
 
-8. Print the medians before and after 2026-10-22. Use all rows until routine has 10 later ones, then only later rows. I added this step after the runs; it changes none of the vectors above.
+8. Never pool rows merged before and after 2026-10-22. Print the medians for each side. The earlier rows were judged once, at the first look; only later rows can move a weight.
 
 It ships as a short recipe in § 9, run for real at Stage 7. No new tool.
 
@@ -448,7 +457,7 @@ Of 295 past milestones with two or more members, only 95 (32%) record the N-1 ed
 - **The criterion's case**, no edge and no common surface, fails limb 1. So does a batch that shares only a file.
 - **On failure:** cut at the weakest edge, route the pieces through the dispositions, or record an operator override.
 - **Shapes 3 and 4** [for Stage 5]: keep them, but as declared batches with a measurable AFTER, never as a capability slice.
-- **Runner:** `release-hub` Mode R group 6, through a new sub-check `cohesion-test-performed`. It asks whether the test ran and was recorded, not whether it passed. The register row gains one pointer.
+- **Runner:** `release-hub` Mode R group 6, through a new sub-check `cohesion-test-performed`. It asks whether the test ran and was recorded, not whether it passed. A missing record is reported and blocks nothing. The register gains two rows, one for the cohesion test and one for A7's size line.
 
 ### Folding
 
@@ -463,13 +472,24 @@ Seven spokes, as in the matrix above. Stage 5 runs as two because #4933's decisi
 - **This milestone would fail its own new test.** It has 3 members and 1 recorded edge where Rule 14 asks for 2. The rules apply forward only, so nothing changes here [SOURCE].
 - The doctrine's § 11 intro says nine siblings and lists ten. Reconcile it in commit 2 when the two rows land.
 
+## Tier-A Activated Design Artifacts
+
+| Card | Artifact path | Flow class | Trigger | Tier |
+|---|---|---|---|---|
+| #5870 | `release/references/standards/bundle-composition-doctrine.md` § 3 *Dispositions*, marker name `bundle-candidate-disposition` | decision-tree | process-flow row of `design-artifact-standard.md` § 7: the table routes through gate G3-15 and `release-planner` cites it as canonical | A — new |
+| #5870, #6856 | Tier-B: NOT ACTIVATED. The doctrine's `size-class-assignment` and `release-process.md`'s `ciac-verdict-reading` depict edited files, and no edit falls inside either region | — | — | — |
+
 ## Operational Deployment Manifest
 
 N/A — enumerated over skill copies, schema migrations and memory evictions. The two skill packages deploy through the standard Stage 13 skill deployment; no schema migration and no memory eviction is present in this release.
 
 ## Deviation Log
 
-None yet.
+| # | Stage | Change from the approved plan | Why |
+|---|---|---|---|
+| 1 | 5 | Two files added: `stage-13-close.md` and `hub-spoke-bridge.md` | Both described the old recalibration method, and the first names who takes a look |
+| 2 | 5 | Two stricter rules in the design were taken out before the build: a missing record that fails readiness, and a bundle that needs two members that deliver | Neither is in the approved plan, and no acceptance criterion needs either |
+| 3 | 5 | The signal's class order matches the seed weights only when rows from both sides of 2026-10-22 are pooled. Before that date the medians read routine 1.12, cross-cutting 1.23, novel 1.42, and no routine release has closed since | Found at Stage 5, after the plan was approved. The approved rule, that weights stand until the evidence is clear, is unchanged |
 
 ## Verification Evidence
 
