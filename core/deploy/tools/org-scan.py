@@ -11,8 +11,8 @@ Callers:
   - block-org-write-guard.sh, for a Write, Edit, MultiEdit or NotebookEdit (`write`);
   - block-scope-segregation.sh, for a filing to a scope:private tracker (`filing`).
 Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call.
-tagged_entries, scan_set and match_lines are also its library interface: a tool that reads files
-at rest imports them rather than carrying a copy of any rule.
+tagged_entries, read_list, scan_set, match_lines and match_name are also its library interface: a
+tool that reads files at rest imports them rather than carrying a copy of any rule.
 
 Placement is never decided here. resolve-path-organization.py, loaded by path from this file's
 own folder, owns every organization answer; this module only reads what it returns.
@@ -51,10 +51,17 @@ whitespace. A name split by markup, a hyphen or an abbreviation is another spell
 its own entry. Text that is made of separate fields, such as a title and a body, comes with a
 blank line between them, so no entry is read across two.
 
+In the name of a file or a folder the same rule holds, with one more kind of space: a run of
+hyphens, underscores, dots or spaces is one space, in the name and in the entry. Capital letters
+separate nothing. Each name in a path is read on its own, so no entry is read across a slash.
+
 What `write` reports is what the write introduces. It matches over the finished text and keeps a
 hit when a line it spans is new and the lines it spans, taken together, stand there more often
 than before. Lines are counted, so text already at rest is not this module's finding, and a write
-that only deletes or reorders lines introduces nothing.
+that only deletes or reorders lines introduces nothing. A name is introduced when the write creates
+it: a new file's name, and the name of each folder that does not exist yet. A hit in a name has no
+digest, because the path is itself the protected text. No digest of a path that holds an entry is
+ever given.
 
 It carries no built-in test: core/deploy/tests/test_generate_protection_needles.py and the
 guards' own suites run it.
@@ -66,8 +73,10 @@ import bisect
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import sys
+import unicodedata
 from collections import Counter, namedtuple
 from pathlib import Path
 
@@ -392,6 +401,35 @@ def match_lines(lines, needles, allowlist=()):
     return _match_each_line(lines, live, allowlist)
 
 
+_NAME_GAP = re.compile(r"[-_.\s]+")
+
+
+def _name_words(text):
+    """A file or folder name, or an entry, as words. Composed, because a file system can hold an
+    accented letter as a letter and an accent."""
+    return _NAME_GAP.sub(" ", unicodedata.normalize("NFC", text)).strip()
+
+
+def match_name(path, needles, allowlist=()):
+    """[Hit] for every name in `path`, the path of a file or a folder relative to where the caller
+    looks, that carries one of `needles` ([(confidence, value)]), by the rule in this module's
+    header. `index` is the name's place in the path, 0 for the first, and the value is the
+    entry's own. An allowlisted substring exempts a name that holds it, as the name is written or
+    as words. The matching itself is match_lines', so a name and a text can only agree.
+
+    evidence_digest is not for these: the path is the protected text."""
+    names = ["" if any(a in name for a in allowlist) else _name_words(name)
+             for name in path.split("/")]
+    values = {}
+    for conf, value in needles:
+        values.setdefault((conf, _name_words(value)), []).append(value)
+    # A blank line after each name keeps an entry from being read across two.
+    lines = [line for name in names for line in (name, "")]
+    return [Hit(hit.index // 2, hit.confidence, value)
+            for hit in match_lines(lines, list(values), allowlist)
+            for value in values[hit.confidence, hit.value]]
+
+
 def _first(rows):
     """The (confidence, digest) that decides: the first high one anywhere, else the first fuzzy
     one. None when nothing hit."""
@@ -531,6 +569,23 @@ def _cell_text(tool_input, current):
         return "".join(source) if isinstance(source, list) else str(source)
     except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
         return ""
+
+
+def created_names(dest, *, root, workspace_root):
+    """The names a write to `dest` creates, as one relative path: the first name that does not
+    exist yet and all below it; "" when the file exists. The projects folder, the workspace and
+    what stands above them are never in it. A destination outside both has no such base, and
+    there only what does not exist is left as well."""
+    res = _resolver()
+    path = res._normalize(dest)
+    first = 1
+    for base in (res._normalize(workspace_root), res._normalize(root)):
+        if res._contains(base, path, res._case_insensitive(base)):
+            first = len(base.parts)
+    for i in range(first, len(path.parts)):
+        if not os.path.lexists(Path(*path.parts[:i + 1])):
+            return "/".join(path.parts[i:])
+    return ""
 
 
 def introduced_hits(before, after, needles, allowlist):
@@ -738,8 +793,16 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
                    candidates=None):
     """The verdict row for one Write-family call. `candidates` is the caller's own count of
     Organization records, "unknown" when it could not count, or None when it did not."""
+    listed, list_error = _list_state(needles)
+
     def row(rule, reason, cause, digest=None):
-        return _TIER[rule], rule, reason, cause, digest or _digest(str(dest))
+        """Without a digest of its own a row gets the destination's, unless its path holds an
+        entry or the list cannot say that it does not."""
+        if digest is None:
+            entries = [(conf, value) for _org, conf, value in listed.entries]
+            digest = (NONE if not entries or match_name(str(dest), entries)
+                      else _digest(str(dest)))
+        return _TIER[rule], rule, reason, cause, digest
 
     def allow(reason):
         return ALLOW, NONE, reason, NONE, NONE
@@ -750,7 +813,6 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
         current = _read_text(dest)
         before, after, fallback = _after(tool, tool_input, current)
         record = kind == "ops" and tool != "NotebookEdit"
-        listed, list_error = _list_state(needles)
         # At most one organization, when the list does not name two.
         at_most_one = candidates in (0, 1) and not _names_several(listed.named, root)
 
@@ -818,7 +880,10 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
         values = scan_set(listed.entries, pic.head if placed else None, root=root)
     exempt = read_allowlist(allowlist)
     texts = [(before, after)] if after is not None else [("", new) for new in fallback]
-    hit = _first([row for old, new in texts for row in introduced_hits(old, new, values, exempt)])
+    hit = _first([row for old, new in texts for row in introduced_hits(old, new, values, exempt)]
+                 + [(h.confidence, NONE) for h in match_name(
+                     created_names(dest, root=root, workspace_root=workspace_root),
+                     values, exempt)])
     if hit is not None:
         conf, digest = hit
         if placed:

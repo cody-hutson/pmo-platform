@@ -310,6 +310,94 @@ INERT="$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
 WORLD=w0; arm "[2-inert] no organization: allowed" enforce 0 "$INERT"
 uncounted "[2-inert]" w0 "" "$INERT"
 
+echo "===== Names: the file and the folders a write creates ====="
+# Every path in this section that carries an entry is also listed here, one on each line. "What the
+# hook says" checks that no output holds one, or a digest of one.
+NAMED="${SB}/named-paths"; : > "$NAMED"
+named() { printf '%s\n' "$1" >> "$NAMED"; p_write "$1" "${2:-Text}"; }   # PATH [TEXT]
+sha16() { printf '%s' "$1" | /usr/bin/shasum -a 256 | cut -c 1-16; }
+# digested NAME WANT — the row the arm before this one left has the digest WANT.
+digested() {
+  local got; got="$(cat "${SB}/full/.claude/hooks/org-write-guard-warn-log.jsonl" "${SB}/full/.claude/hooks/block-log.jsonl" | "$JQ" -r .evidence_digest)"
+  if [ "$got" = "$2" ]; then ok "$1"; else bad "$1" "digest [${got}]"; fi
+}
+A4="${OPS4}/proj-a"
+IN_NAME="the name of a file or folder this write creates carries a protected entry"
+put "${A4}/OrgB-Second-Entry/old.md" $'First line.\n'
+put "${A4}/OrgB-Second-Entry.md" $'First line.\n'
+put "${OPS4}/proj-u/OrgB-Second-Entry.md" $'First line.\n'
+put "${OUT}/OrgB-Second-Entry/old.md" $'First line.\n'
+printf '%s\n' "${A4}/OrgB-Second-Entry.md" "${OPS4}/proj-u/OrgB-Second-Entry.md" "${A4}/OrgB-Only-Entry-2.md" >> "$NAMED"
+arm "[n-file] a new file named after another organization" warn "$HIGH" "$(named "${A4}/OrgB Only Entry.md")"
+says "[n-file-said] the refusal says that the name is what carries it" "$IN_NAME"
+digested "[n-file-digest] and its row has no digest" "-"
+arm "[n-hyphen] its words split by hyphens" warn "$HIGH" "$(named "${A4}/orgb-only-entry.md")"
+arm "[n-underscore] by underscores" warn "$HIGH" "$(named "${A4}/OrgB_Only_Entry.md")"
+arm "[n-dot] by dots" warn "$HIGH" "$(named "${A4}/OrgB.Only.Entry.md")"
+arm "[n-run] by runs of all of them" warn "$HIGH" "$(named "${A4}/2026-01-02 OrgB-_ Only..Entry--notes.md")"
+arm "[n-inside-word] its first and last words inside longer words" warn "$HIGH" "$(named "${A4}/MyOrgB-Only-Entryway.md")"
+arm "[n-capitals] capital letters separate nothing" enforce 0 "$(named "${A4}/OrgBOnlyEntry.md")"
+arm "[n-folder] a new folder named after it" warn "$HIGH" "$(named "${A4}/OrgB-Only-Entry/notes.md")"
+arm "[n-folder-deep] the same between two other new folders" warn "$HIGH" "$(named "${A4}/new/OrgB-Only-Entry/deep/notes.md")"
+arm "[n-across] its words in two names of one path" enforce 0 "$(named "${A4}/OrgB Only/Entry.md")"
+arm "[n-folder-held] an ordinary new file in a folder that has the name already" enforce 0 "$(named "${A4}/OrgB-Second-Entry/new.md")"
+arm "[n-folder-held-new] a new name in that folder" warn "$HIGH" "$(named "${A4}/OrgB-Second-Entry/OrgB-Only-Entry.md")"
+if [ "${A4}/orgb-second-entry" -ef "${A4}/OrgB-Second-Entry" ]; then WANT=0; else WANT="$HIGH"; fi
+arm "[n-folder-case] the same folder in another case" warn "$WANT" "$(named "${A4}/orgb-second-entry/new.md")"
+arm "[n-file-held] an Edit of a file that has the name already" enforce 0 "$(p_edit "${A4}/OrgB-Second-Entry.md" "First line." "Another line.")"
+arm "[n-file-held-write] a Write over it" enforce 0 "$(named "${A4}/OrgB-Second-Entry.md")"
+arm "[n-edit-create] an Edit that creates the file" warn "$HIGH" "$(p_edit "${A4}/OrgB-Only-Entry-2.md" "" "Text")"
+arm "[n-own] the project's own organization's name" enforce 0 "$(named "${A4}/OrgA-Only-Entry/OrgA_Only_Entry.md")"
+arm "[n-shared] a name two organizations hold" enforce 0 "$(named "${A4}/Held-By-Both.md")"
+arm "[n-fuzzy] a fuzzy entry, warn" warn "0 004 cross-fuzzy -" "$(named "${A4}/orgb-nickname.md")"
+digested "[n-fuzzy-digest] and its row has no digest" "-"
+arm "[n-fuzzy] a fuzzy entry, enforce" enforce "2 004 cross-fuzzy -" "$(named "${A4}/orgb-nickname.md")"
+arm "[n-both] a fuzzy name on a file whose text has a high entry" warn "$HIGH" "$(named "${A4}/orgb-nickname.md" "$B_HIGH")"
+says "[n-both-said] the refusal is the text's" "the text this write introduces carries a protected entry"
+arm "[n-both-name] a high name on a file whose text has a fuzzy one" warn "$HIGH" "$(named "${A4}/OrgB-Only-Entry.md" "the orgb nickname")"
+digested "[n-both-name-digest] and its row has no digest" "-"
+arm "[n-unassigned] a new file of a project nobody owns" warn "0 005 unassigned create" "$(named "${OPS4}/proj-u/OrgB-Only-Entry.md")"
+arm "[n-platform] a new platform file" warn "0 005 neutral -" "$(named "${SB}/w4/pmo-platform/core/OrgB-Only-Entry.md")"
+says "[n-platform-said] the message says that the name is what carries it" "$IN_NAME"
+arm "[n-platform-enforce] the same, enforce" enforce "2 005 neutral -" "$(named "${SB}/w4/pmo-platform/core/OrgB-Only-Entry.md")"
+arm "[n-outside] a new file outside the workspace" warn "$OUTSIDE" "$(named "${OUT}/OrgB-Only-Entry.md")"
+arm "[n-outside-folder] a new folder outside it" warn "$OUTSIDE" "$(named "${OUT}/new/OrgB_Only_Entry/notes.md")"
+arm "[n-outside-held] an ordinary new file in an outside folder that has the name already" enforce 0 "$(named "${OUT}/OrgB-Second-Entry/new.md")"
+printf '# protection: organization=org-b confidence=high\nCaf\xc3\xa9 Only Entry\n' > "${SB}/accent.txt"
+CASE_LIST="${SB}/accent.txt"; arm "[n-accent] an accented letter spelled as a letter and an accent" warn "$HIGH" "$(named "${A4}/"$'Cafe\xcc\x81-Only-Entry.md')"
+CASE_LIST="${SB}/accent.txt"; arm "[n-accent-outside] the same outside the workspace" warn "$OUTSIDE" "$(named "${OUT}/"$'Cafe\xcc\x81-Only-Entry.md')"
+arm "[n-allow] a name the allowlist exempts" enforce 0 "$(named "${A4}/OrgB-Only-Entry-verified-false-positive.md")"
+arm "[n-allow-folder] an exempt folder does not exempt the file in it" warn "$HIGH" "$(named "${A4}/verified false positive/OrgB-Only-Entry.md")"
+WORLD=w1; arm "[n-one-org] one organization" enforce 0 "$(named "${SB}/w1/projects/proj-a/OrgB-Only-Entry.md")"
+uncounted "[n-one-org]" w1 "" "$(named "${SB}/w1/projects/proj-a/OrgB-Only-Entry.md")"
+# A row that another rule leaves takes a digest of the path, unless the path holds an entry or
+# nothing can say that it does not.
+arm "[n-plain-row] a page nobody owns, with an ordinary path" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
+digested "[n-plain-row-digest] has the digest of its path" "$(sha16 "${OPS4}/_pmo/meetings/weekly.md")"
+arm "[n-held-row] a file nobody owns that has the name already" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/proj-u/OrgB-Second-Entry.md" "First line." "Another line.")"
+digested "[n-held-row-digest] has none" "-"
+arm "[n-neutral-row] a new file with a name from the neutral block" warn "0 006 unassigned project-create" "$(named "${OPS4}/proj-u/Neutral-Only-Entry.md")"
+digested "[n-neutral-row-digest] has none" "-"
+CASE_LIST="${SB}/absent.txt"; arm "[n-no-list-row] a new file with an entry's name and no list" warn "0 007 unplaceable list-absent" "$(named "${A4}/OrgB-Only-Entry.md")"
+digested "[n-no-list-row-digest] has none" "-"
+HOOKS=no-module; arm "[n-no-core-row] a scan core that is missing" warn "0 007 unplaceable scan-core-unavailable" "$(named "${A4}/OrgB-Only-Entry.md")"
+if [ "$("$JQ" -r .evidence_digest "${SB}/no-module/.claude/hooks/org-write-guard-warn-log.jsonl")" = - ]; then ok "[n-no-core-row-digest] has none"; else bad "[n-no-core-row-digest] has none" "it has one"; fi
+if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" "$SB" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("scan", sys.argv[1])
+scan = importlib.util.module_from_spec(spec); spec.loader.exec_module(scan)
+needles = [("high", "OrgB Only Entry"), ("fuzzy", "orgb-only"), ("high", "OrgB  Only.Entry")]
+got = scan.match_name("a/b OrgB_Only-Entry.md/none/orgb.only", needles)
+want = [(1, "high", "OrgB  Only.Entry"), (1, "high", "OrgB Only Entry"), (1, "fuzzy", "orgb-only"), (3, "fuzzy", "orgb-only")]
+# A workspace that is not there yet, under a folder named after an entry: only what lies below it.
+gone = sys.argv[2] + "/OrgB-Only-Entry/ws"
+made = [scan.created_names(gone + path, root=gone + "/projects", workspace_root=gone)
+        for path in ("/projects/new/file.md", "/other/file.md", "/projects")]
+sys.exit(sorted(got) != sorted(want) or [h.index for h in got] != [1, 1, 1, 3]
+         or made != ["new/file.md", "other/file.md", ""] or scan.match_name("", needles) != [])
+PY
+then ok "[int1-name] a path gives one row for each entry in each of its names, and none for the part above the workspace"; else bad "[int1-name] a path gives one row for each entry in each of its names, and none for the part above the workspace" "it does not"; fi
+
 echo "===== AC-3a: records nobody owns ====="
 arm "[3a] an existing page with no owner, warn" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
 arm "[3a-enforce] the same, enforce" enforce "2 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
@@ -719,12 +807,29 @@ PY
 echo "===== What the hook says ====="
 LEAKS=""
 for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" "Neutral Only" nickname "Held By Both" \
-              "OrgA  Only" "OrgB  Only" "Entry and more" "Entry Holdings" $'nic\xe2\x84\xaaname' $'\xce\x9f\xce\x94\xce\x9f\xce\xa3' $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82' \
+              "OrgA  Only" "OrgB  Only" OrgB- OrgB_ OrgB. orgb- OrgA- OrgBOnly Held- Neutral- $'Caf\xc3' $'Cafe\xcc' "Entry and more" "Entry Holdings" $'nic\xe2\x84\xaaname' $'\xce\x9f\xce\x94\xce\x9f\xce\xa3' $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82' \
               port-a port-b proj- "$SB" "--set-key org" "--plan"; do
   if grep -qF -e "$secret" "$ALL_OUTPUT"; then LEAKS="${LEAKS} [${secret}]"; fi
 done
 if [ -s "$ALL_OUTPUT" ] && [ -z "$LEAKS" ]; then ok "[int1-silent] no message or row names an organization, an entry, a path or a command"
 else bad "[int1-silent] no message or row names an organization, an entry, a path or a command" "found:${LEAKS}"; fi
+
+if "$PY" - "$NAMED" "$ALL_OUTPUT" "$SB" <<'PY'
+import hashlib, re, sys
+paths = [p for p in open(sys.argv[1], encoding="utf-8").read().split("\n") if p]
+said = open(sys.argv[2], encoding="utf-8", errors="replace").read()
+spelled = set()
+for path in paths:
+    names = path[len(sys.argv[3]) + 1:].split("/")
+    for part in {path, *names, *("/".join(names[i:]) for i in range(len(names)))}:
+        spelled |= {part, part.rsplit(".", 1)[0], re.sub(r"[-_.\s]+", " ", part).strip()}
+digests = {hashlib.sha256(t.encode()).hexdigest()[:16] for t in spelled}
+# "Entry" alone is a word every message has; an entry's name here has two words or more.
+held = [t for t in spelled if re.search("entry|nickname|held", t, re.I) and re.search(r"\w[-_.\s]+\w", t)
+        and t.lower() in said.lower()]
+sys.exit(len(paths) < 30 or bool(held) or any(d in said for d in digests))
+PY
+then ok "[n-silent] no message or row holds a name an entry is in, or a digest of its path"; else bad "[n-silent] no message or row holds a name an entry is in, or a digest of its path" "one does"; fi
 
 echo ""
 echo "Total: $((PASS+FAIL))  PASS: ${PASS}  FAIL: ${FAIL}"

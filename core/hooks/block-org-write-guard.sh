@@ -37,6 +37,10 @@
 # and last words may be part of a longer word. A name split by markup, a hyphen or an
 # abbreviation is another spelling, and needs its own entry.
 #
+# NAMES COUNT TOO. The name of a file the write creates, and of each folder that does not exist
+# yet, is read by the same rule, and there a hyphen, an underscore or a dot is a space as well. A
+# name that exists already is not this write's, so an entry in it stops nothing below it.
+#
 # HOW MANY ORGANIZATIONS. Two signs are read before any Python starts: the files that are an
 # Organization record or a damaged one, by the test the platform's record readers use, and the
 # organizations the protection list names. Two or more by either sign and the write is evaluated.
@@ -58,7 +62,8 @@
 # message, which is printed either way. -011 and -012 need no part of the scan core.
 #
 # NOTHING THIS HOOK WRITES names an organization, an entry's value, a path or a command. A row
-# carries the rule, a reason and a cause from a fixed vocabulary, and a digest.
+# carries the rule, a reason and a cause from a fixed vocabulary, and a digest. The digest is `-`
+# for a hit in a name, and wherever the path it would be taken from holds an entry.
 #
 # RESIDUALS. What this guard does not see, and what shows it happening:
 #   1  Shell writes. Monitor: the at-rest sweep reads every file under the projects root and each
@@ -265,9 +270,14 @@ log_row() {
     2>/dev/null >> "$file"
 }
 
-# rule_text RULE CAUSE — sets WHAT (what was refused) and REMEDY (what to do instead).
+# rule_text RULE CAUSE DIGEST — sets WHAT (what was refused) and REMEDY (what to do instead). The
+# scan core gives a hit in a file or folder name no digest, and only such a hit.
 rule_text() {
   local fp="add a verified false positive to .claude/scope-segregation-allowlist.txt"
+  local where="the text this write introduces" out="take that organization's content out"
+  if [ "$3" = - ]; then
+    where="the name of a file or folder this write creates"; out="choose a name without it"
+  fi
   case "$1" in
     001)
       WHAT="this write touches a record's owner_org_id (${2}), the key that says which organization owns the record. Only the migration harness writes it"
@@ -276,11 +286,11 @@ rule_text() {
       WHAT="the destination belongs to an organization that is ${2}. Its records are read-only"
       REMEDY="write to a record of an active organization. If this organization should take writes again, that is the operator's change to its Organization record" ;;
     003|004)
-      WHAT="the text this write introduces carries a protected entry of another organization, and this record belongs to a different one"
-      REMEDY="take the other organization's content out, write it to a record that organization owns, or ${fp}" ;;
+      WHAT="${where} carries a protected entry of another organization, and this record belongs to a different one"
+      REMEDY="${out}, write it to a record that organization owns, or ${fp}" ;;
     005)
-      WHAT="the text this write introduces carries a protected entry of an organization, and no organization can be shown to own the destination (${2})"
-      REMEDY="write it to a record that organization owns, take the content out, or ${fp}" ;;
+      WHAT="${where} carries a protected entry of an organization, and no organization can be shown to own the destination (${2})"
+      REMEDY="write it to a record that organization owns, ${out}, or ${fp}" ;;
     006)
       WHAT="this record has no owning organization while two or more organizations exist (${2})"
       REMEDY="hand the operator the keying step for the record or its portfolio (docs/organizations.md § Changing live data safely)" ;;
@@ -313,7 +323,7 @@ readonly UNLOGGED=$'This is the only record of it: the log row could not be writ
 decide() {
   local id="BLOCK-ORG-WRITE-$2" posture="" unlogged=""
   WHAT="this write was refused"; REMEDY="see docs/organizations.md § Protection"
-  rule_text "$2" "$4"
+  rule_text "$2" "$4" "$5"
   if [ "$1" = dial ] && [ "$LIB_GUARD_MODE" = warn ]; then
     if ! log_row "$WARN_LOG" "$id" "$3" "$4" "$5"; then unlogged="$UNLOGGED"; fi
     "$PRINTF" '[CLAUDE-HOOK:%s:%s] WARN (would-block, .org-write-guard-mode=warn): %s.\nInstead: %s.\n%s' \
@@ -680,7 +690,7 @@ else CLASS=out; fi
 # unavailable — the scan core is missing or gave no answer.
 unavailable() {
   log_error "ORG-SCAN-UNAVAILABLE: lib/org-scan.sh or org-scan.py is missing or gave no answer"
-  decide dial 007 unplaceable scan-core-unavailable "$(digest "$DEST")"
+  decide dial 007 unplaceable scan-core-unavailable -     # no digest: the path may hold a name
 }
 
 # file_has PATTERN — the file at the destination holds a line matching PATTERN. A file that
@@ -707,9 +717,10 @@ needs_field_check() {
   file_has 'entity_type:.*organi[sz]ation|^organization_id[[:space:]]*:'
 }
 
-# written_text — every string of the call's input and, for an Edit or a MultiEdit, the text it
-# leaves in the file, in which a name can be half old and half new. The file is read as it is and
-# with LF line ends, as the scan core reads it. Fails when either cannot be worked out.
+# written_text — every string of the call's input, the path included, and, for an Edit or a
+# MultiEdit, the text it leaves in the file, in which a name can be half old and half new. The file
+# is read as it is and with LF line ends, as the scan core reads it. Fails when either cannot be
+# worked out.
 written_text() {
   local file=/dev/null
   case "$TOOL_NAME" in Edit|MultiEdit) if [ -f "$DEST" ]; then file="$DEST"; fi ;; esac
@@ -727,10 +738,11 @@ written_text() {
 # nothing to do with an organization. It may say yes wrongly and never no wrongly: with no list
 # it can use, it says yes and the scan core reports the list. Entries and
 # text are compared with all but their ASCII letters and digits taken out, so no spacing, line
-# break or quote marker hides an entry. Any reading it cannot settle that way is a yes.
+# break or quote marker hides an entry, and no hyphen or dot in a name. Any reading it cannot
+# settle that way is a yes, a path with an accented letter included: it has two spellings.
 may_carry_entry() {
   local entries text rc="" k=$'\xe2\x84\xaa' i=$'\xc4\xb0'
-  if [ "$OS_LIST" != ok ]; then return 0; fi
+  if [ "$OS_LIST" != ok ] || [[ "$DEST" == *[^[:ascii:]]* ]]; then return 0; fi
   entries="$("$GREP" -vE '^[[:space:]]*(#|$)' "$NEEDLES" 2>/dev/null || true)"
   if [ -z "$entries" ]; then return 1; fi
   text="$(written_text 2>/dev/null)" || return 0
