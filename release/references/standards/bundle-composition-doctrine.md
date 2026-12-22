@@ -261,7 +261,7 @@ Target **≤2 external deps** per slice. If more, reconsider slice boundary — 
 
 ## 4. Tight-Merge Mechanics
 
-For oversized parents (>15 tickets after Step 1-4): split the parent into sub-slices via Step 1 re-application per sub-capability. **Only merge sub-slices back into a single milestone when they have internal dep edges** (verified via graph). Loose sub-slices (no internal deps) become separate milestones.
+When § 3 Step 5 says *split* — effective points above the upper bound of `[bundling].release_size_target_pts` (25 today), whatever the ticket count — split the parent into sub-slices by re-applying Step 1 per sub-capability. More than 15 tickets is a prompt to check that the bundle still reads as one capability. On its own it triggers nothing. **Only merge sub-slices back into a single milestone when they have internal dep edges** (verified via graph). Loose sub-slices (no internal deps) become separate milestones.
 
 **Worked example: Foundation.**
 
@@ -272,10 +272,11 @@ For oversized parents (>15 tickets after Step 1-4): split the parent into sub-sl
 
 **Algorithm:**
 
-1. After Step 1-4, if total tickets > 15: re-apply Step 1 per sub-capability → emit candidate sub-slices.
+1. When Step 5 says *split*: re-apply Step 1 per sub-capability → emit candidate sub-slices.
 2. For each pair of candidate sub-slices `(Sa, Sb)`: count dep edges where source ∈ Sa AND target ∈ Sb (or vice versa).
 3. Build sub-slice merge-graph: nodes = sub-slices; edges = sub-slice pairs with ≥1 internal dep edge.
 4. Connected components in the merge-graph = tight-merge groups; each component lands as ONE milestone. Singleton sub-slices land as separate milestones.
+5. Re-run Step 5 on each resulting milestone. Not above the band: done. Still above it: cut it into parts. Each part passes the cohesion test (§ 3) or is one card that can stand alone (*Dispositions*), is not above the band, and keeps Step 7's external-dep limit. The parts can also be delivered in some order, with no part waiting on one that waits on it. Where several cuts qualify, take the one the fewest relations cross, and declare each crossed relation as a cross-milestone dependency. When no cut qualifies, stop and take gate G3-15's breach options to the operator. The agent never approves the overrun itself.
 
 **Composes with:** [`fission-convention.md`](../protocols/fission-convention.md). Fission is the **work-item-decomposition** counterpart (oversize ticket → child tickets); tight-merge is the **milestone-composition** counterpart (oversize milestone → sub-slices with internal-dep-aware re-merge). Both share the "split when scope exceeds capacity; rejoin only when dep edges justify" principle.
 
