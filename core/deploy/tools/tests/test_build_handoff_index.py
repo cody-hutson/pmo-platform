@@ -18,8 +18,8 @@ behaviour: an arm whose planted copy still passes FAILs. What the arms hold:
     organization is named (shared); every one homed and the split not run (unsplit);
     and after the split (served, served_no_home, served_passthrough);
   * the split: previewed, archived, never over an existing handoff, and refused while the
-    file mentions a project of another organization (split, split_by_project,
-    split_refusals);
+    file mentions a project of another organization, however it writes the name (split,
+    split_by_project, split_by_written_form, split_refusals);
   * the seams: the same organizations as the per-run resolver, a missing composer binding as
     exit 2 (org_set_parity), and a child exit outside the per-run resolver's set as exit 2,
     never as "stale" (child_exit);
@@ -558,6 +558,54 @@ def split_by_project(tmp: Path) -> list:
     ws = workspace(tmp, "no-project", state="# Session state\n\nNo project is named here.\n")
     same(p, "control: a file that names no project goes to the target",
          run(ws, "--split-to", "org-b", "--apply")[0], 0)
+    return p
+
+
+@arm
+def split_by_written_form(tmp: Path) -> list:
+    """Refused, with nothing changed, however the file writes the name: its words broken over
+    lines, or joined or set off by any punctuation. A longer word that contains the name is
+    no mention, and the target's own project never blocks."""
+    p = []
+    forms = {"wrapped": "Waiting on Project\nB for a date.", "wrapped, CRLF": "Waiting on Project\r\nB.",
+             "wrapped and indented": "- Waiting on Project\n  B for a date.",
+             "wrapped in a quote": "> Waiting on Project\n> B for a date.",
+             "wrapped over two bullets": "* Project\n* B", "two spaces": "Project  B",
+             "a no-break space": "Project\u00a0B", "hyphenated": "see Project-B",
+             "underscored": "see project_b_notes", "the id with a space": "Proj B is waiting",
+             "emphasized": "_Project B_ is waiting", "emphasized by word": "**Project** *B* is waiting",
+             "in a link's address": "[notes](../Project%20B/notes.md)", "an HTML space": "Project&nbsp;B",
+             "by the record's id": "b-delivery is waiting"}
+    others = {"a longer last word": "Project Bravo is waiting", "a longer first word": "Subproject B is waiting",
+              "a longer id": "see proj-b2", "the words apart": "Project plan B is waiting"}
+    ws = workspace(tmp, "forms", state=BODY_A)
+    # A name with an accent, stored decomposed as a folder copied from a Mac can be.
+    write(ws, "projects/proj-e/PROJECT.md", "---\nentity_type: Project\nproject_id: proj-e\n"
+          "project_name: Cafe\u0301 Rollout\nportfolio_id: port-b\n---\n")
+    forms["composed where the record is decomposed"] = "Caf\u00e9 Rollout is waiting"
+    literal = planted(tmp, ("[\\W_]+\".join(", " \".join("))
+    unbound = planted(tmp, ("(?<![^\\W_])", ""), ("(?![^\\W_])", ""))
+
+    def ask(line, *mode, tool=TOOL):
+        write(ws, STATE, BODY_A + line + "\n")
+        before = digest(ws)
+        rc, out, _e = run(ws, "--split-to", "org-a", *mode, tool=tool)
+        kept = digest(ws) == before
+        for path in (ws / HANDOFF_A, *archives(ws)):     # a split that ran, so the next form can
+            path.unlink(missing_ok=True)
+        return rc, re.findall(r"projects/(\S+)\s+(org-\w+)\b", out), kept
+
+    for label, line in forms.items():
+        folder = "proj-e" if "decomposed" in label else "proj-b"
+        same(p, label, ask(line, "--apply"), (2, [("proj-a", "org-a"), (folder, "org-b")], True))
+    for label in ("wrapped", "wrapped in a quote", "hyphenated"):
+        breaks(p, label, ask(forms[label], tool=literal)[0], 2)
+    for label, line in others.items():
+        same(p, f"control: {label}", ask(line)[:2], (0, [("proj-a", "org-a")]))
+    for label in ("a longer last word", "a longer first word"):
+        breaks(p, label, ask(others[label], tool=unbound)[0], 0)
+    same(p, "control: the target's own project, wrapped", ask("Waiting on Project\nA.")[:2],
+         (0, [("proj-a", "org-a")]))
     return p
 
 

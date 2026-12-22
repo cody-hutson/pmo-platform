@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import html
 import importlib.util
 import json
 import os
@@ -67,6 +68,8 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import unicodedata
+import urllib.parse
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
@@ -150,6 +153,27 @@ def write_atomic(path: Path, text: str) -> None:
     except BaseException:
         os.unlink(tmp)
         raise
+
+
+# --------------------------------------------------------------------------- #
+# A project's name, as a handoff writes it.
+# --------------------------------------------------------------------------- #
+
+def as_read(text: str) -> str:
+    """`text` with its HTML entities and percent-codes decoded and its accents composed, so a
+    name in a link's address, or in a folder name a Mac stored decomposed, reads the same."""
+    return unicodedata.normalize("NFC", urllib.parse.unquote(html.unescape(text)))
+
+
+def name_pattern(name: str):
+    """What finds `name` in a text as_read() gave, in any case. Between its words stands any run
+    of characters that are neither letter nor digit: a line break with its indent, quote mark
+    or bullet, a hyphen, an underscore, emphasis. A letter or digit at either end makes it
+    another word. It finds too much rather than too little: a mention it misses would move
+    one organization's text into another's handoff."""
+    name = unicodedata.normalize("NFC", name)
+    words = re.findall(r"[^\W_]+", name) or [re.escape(name)]
+    return re.compile(r"(?<![^\W_])" + r"[\W_]+".join(words) + r"(?![^\W_])", re.I)
 
 
 # --------------------------------------------------------------------------- #
@@ -293,17 +317,17 @@ class Workspace:
         return EXIT_OK
 
     def mentioned_projects(self, text: str) -> list:
-        """[(project folder, owner)] for every project `text` names by folder name,
-        project_id or project_name, in any case. `owner` is the organization the path
-        resolver gives, or its class when it gives none."""
-        cp, out = load(COMPOSER_FILE), []
+        """[(project folder, owner)] for every project `text` names by folder name, id,
+        project_id or project_name, however it writes the name (name_pattern). `owner` is the
+        organization the path resolver gives, or its class when it gives none."""
+        cp, out, text = load(COMPOSER_FILE), [], as_read(text)
         for record in sorted(self.root.rglob("PROJECT.md")):
             if record.parent == self.root or not cp.is_corpus_path(record, self.root):
                 continue
             keys, _status = cp.read_frontmatter(record)
             names = {record.parent.name, *((keys.get(k) or "").strip()
-                                           for k in ("project_id", "project_name"))} - {""}
-            if any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text, re.I) for n in names):
+                                           for k in ("id", "project_id", "project_name"))} - {""}
+            if any(name_pattern(n).search(text) for n in names):
                 res = self._ask("resolve_path", record, None)
                 out.append((self.rel(record.parent), res.organization_id or res.cls))
         return out
