@@ -35,7 +35,17 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
   * operations_corrections_protocol: the graduation protocol covers the three scopes, and leaves
     an organization's file to the operator's own review;
   * recurrence_stays_in_its_organization: with two or more organizations the weekly roll-up reads
-    one organization's projects, and proposes a recurrence to that organization's file only.
+    one organization's projects, and proposes a recurrence to that organization's file only;
+  * ka_placement_organization_home: the placement table homes the K2 values and the K3 organization
+    facts in the organization's home, and only operator identity in the charter;
+  * template_workspace_owner_identity_only: the charter's workspace-owner section is the operator's
+    identity line and nothing else;
+  * organization_facts_leave_memory: the memory contract homes an organization's facts in its facts
+    folder, which no agent writes, and keeps the memory store for K5;
+  * organization_fact_home_restatements: every other text that says where K2 and K3 values live names
+    the organization's home, and none still calls them charter parameters;
+  * memory_note_authority: the lifecycle matrix, the placement register and the guide state what the
+    harness's memory-note step does, and that the operator runs it.
 
 To add an arm: write a function taking a Tree, decorate it with @arm, give it planted texts.
 
@@ -686,6 +696,225 @@ def recurrence_stays_in_its_organization(tree: Tree) -> list:
         "a platform-wide entry without a home": live.replace(
             "say why, and propose nothing", "say why, and propose a platform-wide entry", 1),
         "no failure mode": live.replace(failure, "### Another failure mode — OUT", 1),
+    })
+    return problems
+
+
+KNOWLEDGE = "core/disciplines/knowledge-architecture.md"
+OWNER_SECTION = "§ Workspace Owner"
+
+
+def cells(row: str) -> list:
+    return [c.strip() for c in row.strip().strip("|").split(" | ")]
+
+
+@arm
+def ka_placement_organization_home(tree: Tree) -> list:
+    facts = "**An organization's facts.**"
+
+    def check(text: str) -> list:
+        found = re.search(r"^## §3 Placement Model.*?(?=^## |\Z)", text, re.M | re.S)
+        part = found.group(0) if found else ""
+        k1, k2, k3 = (cells(line_of(part, f"| **K{n}** |")) for n in (1, 2, 3))
+        if len(k1) != 6 or "`core/`" not in k1[1]:      # the table parses as it always did
+            return ["§ 3's K1 row does not read as a six-cell row homed in `core/`"]
+        if len(k2) != 6 or len(k3) != 6:
+            return ["§ 3's K2 or K3 row does not read as six cells"]
+        out = [f"the K2 home does not say {w!r}" for w in
+               ("the organization's home", "under `projects/`", "`owned_paths`") if w not in k2[1]]
+        out += ["the K2 values are still homed in the charter"] * (OWNER_SECTION in k2[1])
+        homes = dict(re.findall(r"\*\*([^*]+?):?\*\*([^*]*)", k3[1]))
+        for name, wanted in (("Operator identity", OWNER_SECTION),
+                             ("Facts a record carries", "keyed by `owner_org_id`"),
+                             ("Every other organization fact", "the organization's home"),
+                             ("Project facts", "`projects/[Project]/PROJECT.md`")):
+            if wanted not in homes.get(name, ""):
+                out.append(f"the K3 home of {name!r} is not {wanted!r}")
+        out += [f"the K3 home of {name!r} is the charter" for name, home in homes.items()
+                if OWNER_SECTION in home and name != "Operator identity"]
+        said = block_of(part, facts)
+        return out + [f"{facts} does not say {w!r}" for w in (
+            "no `owned_paths` entry, or with none under `projects/`, has no home and keeps no "
+            "organization facts", "With zero or one organization there is no home either",
+            "a memory note that holds an organization's fact stays where it is",
+            "`organization-facts/`", "the home of K5 only") if w not in said]
+
+    live = tree.text(KNOWLEDGE)
+    problems = check(live)
+    # § 1 has a table of the same tiers, above § 3's.
+    k2, k3 = (line_of(live[live.index("## §3 "):], f"| **K{n}** |") for n in (2, 3))
+    planted(problems, check, live, {
+        "the K2 values back in the charter": live.replace(
+            k2, k2.replace("the organization's home", f"`CLAUDE.md` {OWNER_SECTION}"), 1),
+        "the K2 home not in the record": live.replace(k2, k2.replace("`owned_paths`", "list"), 1),
+        "organization facts back in the charter": live.replace(k3, k3.replace(
+            "the organization's home, as for K2", f"`CLAUDE.md` {OWNER_SECTION}"), 1),
+        "record facts without an owner": live.replace(
+            k3, k3.replace("keyed by `owner_org_id`", "unkeyed"), 1),
+        "an organization with no home keeps facts": live.replace(
+            "keeps no organization facts", "keeps its facts in the charter", 1),
+        "one organization is left out": live.replace(
+            "With zero or one organization there is no home either", "Otherwise there is a home", 1),
+    })
+    return problems
+
+
+@arm
+def template_workspace_owner_identity_only(tree: Tree) -> list:
+    tokens = {"[OPERATOR_NAME]", "[OPERATOR_ROLE_TITLE]", "[OPERATOR_ORGANIZATION]",
+              "[OPERATOR_FIRST_NAME]"}
+
+    def check(text: str) -> list:
+        found = re.search(r"^## Workspace Owner$\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        lines = [ln for ln in (found.group(1) if found else "").splitlines() if ln.strip()]
+        if len(lines) != 1:
+            return [f"the workspace-owner section holds {len(lines)} lines, not the identity line"]
+        got = set(re.findall(r"\[[^\]]*\]", lines[0]))
+        return [] if got == tokens else [f"the identity line's tokens differ: {sorted(got ^ tokens)}"]
+
+    live = tree.text(CHARTER)
+    problems = check(live)
+    owner = line_of(live, "**[OPERATOR_NAME]**")
+    planted(problems, check, live, {
+        "an organization fact beside the identity":
+            live.replace(owner, owner + "\n\nFiscal year: starts in July.", 1),
+        "the organization token dropped": live.replace("[OPERATOR_ORGANIZATION]", "work", 1),
+        "a token for an organization fact": live.replace(owner, owner + " [FISCAL_YEAR]", 1),
+    })
+    return problems
+
+
+@arm
+def organization_facts_leave_memory(tree: Tree) -> list:
+    row, rule = "| **`organization-facts/` in an organization home**", "4. **No unrequested save.**"
+    store = "| **`~/.claude/memory/`** store"
+
+    def check(text: str) -> list:
+        out = []
+        for lead, wanted in (
+                (row, ("once the home is in use", "for each memory note the operator names")),
+                (store, ("**K5 only:**",)),
+                (rule, ("An organization's fact is not a memory entry.",
+                        "Once the organization's home is in use",
+                        "even when the operator asked for it to be remembered",
+                        "No agent writes that folder",
+                        "Until the home is in use, (a) and (b) decide")),
+                ("The contract **generalizes**", ("`organization-facts/` in an organization's home",))):
+            out += [f"{lead!r} does not say {w!r}" for w in wanted if w not in block_of(text, lead)]
+        got = cells(line_of(text, row))
+        if len(got) != 8 or got[6] != "**operator-write-only**" or "agent" in got[3].lower() \
+                or "Claude" in got[3]:
+            out.append("the facts folder is not operator-write-only, or its writers include an agent")
+        return out
+
+    live = tree.text(MEMORY)
+    problems = check(live)
+    facts = line_of(live, row)
+    planted(problems, check, live, {
+        "an agent writes the folder": live.replace(facts, facts.replace(
+            "| operator; the migration", "| Claude Code (operations); the migration", 1), 1),
+        "the folder is auto-write": live.replace(
+            facts, facts.replace("**operator-write-only**", "**auto-write**"), 1),
+        "no row": live.replace(facts + "\n", "", 1),
+        "memory holds anything": live.replace("**K5 only:**", "", 1),
+        "an asked-for fact goes to memory": live.replace(
+            "even when the operator asked", "unless the operator asked", 1),
+        "an agent may write it": live.replace("No agent writes that folder", "Write that folder", 1),
+        "a fact with no home in use is dropped": live.replace(
+            "Until the home is in use, (a) and (b) decide", "Otherwise, do not keep it", 1),
+    })
+    return problems
+
+
+@arm
+def organization_fact_home_restatements(tree: Tree) -> list:
+    home = "organization's home"
+    wanted = {
+        (KNOWLEDGE, "How the org actually works"): (home,),
+        (KNOWLEDGE, "| **People**"): (home,),
+        (KNOWLEDGE, "| Local / situated"): (home, "organization facts (K3), not K5"),
+        (CHARTER, "- **Single-source-of-truth for knowledge.**"): (home, "and not in memory"),
+        ("core/disciplines/applicability-framework.md", "| **Org scale**"): (home,),
+        ("core/disciplines/applicability-framework.md", "| **Regulatory posture**"): (home,),
+        ("core/disciplines/applicability-framework.md", "**K2/K3-mediation statement:**"): (home,),
+        ("core/disciplines/architecture-evaluative-lens.md", "| **K2–K5**"): (home, "K5 only"),
+        ("core/standards/universal-vs-localized-context.md", "The **authoring consequence**"): (home,),
+        ("core/standards/universal-vs-localized-context.md", "- **Q3"): (home,),
+        ("core/standards/universal-vs-localized-context.md", "**(b) Localized context"):
+            ("operator identity",),
+    }
+    # The old home, in the wordings the corpus used for it.
+    old = re.compile(r"\*values\* are (?:parameters consumed from )?CLAUDE\.md|Workspace Owner parameters"
+                     r"|Workspace Owner for K2/K3|accounts/systems|identity, accounts,")
+
+    def check(texts: dict) -> list:
+        out = [f"{rel} {lead!r} does not say {w!r}" for (rel, lead), said in wanted.items()
+               for w in said if w not in block_of(texts[rel], lead)]
+        return out + [f"{rel}: the old home, {m.group(0)!r}" for rel, text in texts.items()
+                      for m in old.finditer(text)]
+
+    live = {}
+    for rel in subprocess.run(["git", "ls-files", "-z", "--", "*.md", "*.template"],
+                              cwd=str(tree.root), check=True, capture_output=True, text=True,
+                              timeout=60).stdout.split("\0"):
+        # Outside: decision records and closed releases, which say what was true when written.
+        if rel and "/ADRs/" not in rel and not rel.startswith("release/releases/"):
+            live[rel] = tree.text(rel)
+    problems = check(live)
+    plants = {}
+    for (rel, lead), said in wanted.items():
+        at = live[rel].index(said[0], live[rel].index("\n" + lead))
+        plants[f"{rel} {lead!r} drops it"] = {
+            **live, rel: live[rel][:at] + "charter" + live[rel][at + len(said[0]):]}
+    plants["a new text with the old home"] = {
+        **live, "core/new-surface.md": "K2 *values* are CLAUDE.md parameters."}
+    plants["accounts back in memory"] = {**live, CHARTER: live[CHARTER].replace(
+        "the operator's own accounts", "accounts", 1)}
+    planted(problems, check, live, plants)
+    return problems
+
+
+@arm
+def memory_note_authority(tree: Tree) -> list:
+    matrix, register = ("core/schemas/entity-field-lifecycle-matrix.md",
+                        "core/standards/instance-data-placement-standard.md")
+    guide, steps = "docs/organizations.md", "### Move organization facts out of memory"
+    tool = "core/deploy/tools/migration-harness.py"
+    wanted = {
+        (matrix, "**The organization's home.**"): (
+            "`memory-note` class", "the operator runs it", "every active one must have a home",
+            "An agent never moves or copies a memory note"),
+        (register, "| S-51 |"): ("| Tool-owned |", ".pre-migration-<run-id>", "`--memory-root`"),
+        (guide, "Do this once, after the handoff split"): ("never judges one",),
+        (guide, "2. List the notes:"): (
+            "offers no move", "split it first", "`python3 core/deploy/tools/migration-harness.py"),
+        (guide, "7. Delete the copies"): ("still holds those facts",),
+        (guide, "The folder is yours to write."): ("it does not save the fact to memory",),
+    }
+
+    def check(texts: dict) -> list:
+        out = [f"{rel} {lead!r} does not say {w!r}" for (rel, lead), said in wanted.items()
+               for w in said if w not in block_of(texts[rel], lead)]
+        found = re.search(rf"^{re.escape(steps)}$.*?(?=^##+ |\Z)", texts[guide], re.M | re.S)
+        # Every flag the runbook names is one the harness takes.
+        for flag in set(re.findall(r"--[a-z][a-z-]+", found.group(0) if found else "")) or {"no flag"}:
+            if f'"{flag}"' not in texts[tool]:
+                out.append(f"the runbook names {flag}, which the harness does not take")
+        return out
+
+    live = {rel: tree.text(rel) for rel in (matrix, register, guide, tool)}
+    problems = check(live)
+
+    def swap(rel: str, old: str, new: str) -> dict:
+        return {**live, rel: live[rel].replace(old, new, 1)}
+
+    planted(problems, check, live, {
+        "an agent may move a note": swap(matrix, "An agent never moves or copies", "An agent moves"),
+        "the copies have no row": swap(register, "| S-51 |", "| S-0 |"),
+        "a mixed note moves whole": swap(guide, "split it first", "move it"),
+        "the copies are forgotten": swap(guide, "still holds those facts", "is clean"),
+        "a flag the harness lacks": swap(guide, "--relocate-note <note file>", "--move <note file>"),
+        "the harness drops a flag": swap(tool, '"--memory-root"', '"--store"'),
     })
     return problems
 

@@ -1425,6 +1425,8 @@ def mn_rollback_spans_both_roots(tmp: Path, a: Arm):
 @arm
 def mn_run_redacted(tmp: Path, a: Arm):
     ws = TwoOrgs(tmp)
+    # A note that stays and links the one that moves: the plain preview names it.
+    write(ws.store / "links-it.md", f"See [the calendar]({NOTE_ORG}).\n")
     home = os.environ.get("HOME")
     os.environ["HOME"] = str(ws.home)
     try:
@@ -1440,8 +1442,9 @@ def mn_run_redacted(tmp: Path, a: Arm):
         rc, text = ws.run(HARNESS, *args)
         a.check(rc == (1 if args[0] == "--verify" else 0), f"{args[0]}: exit {rc}")
         out += text
-    secret = [NOTE_ORG, NOTE_K5, "org-a", DEST, str(ws.home)]
+    secret = [NOTE_ORG, NOTE_K5, "links-it.md", "org-a", DEST, str(ws.home)]
     a.check(not [x for x in secret if x in out], f"the redacted output carries {[x for x in secret if x in out]}: {out}")
+    a.check(plan.relocations[0].inbound_links == ("links-it.md",), "control: nothing links the note that moves")
     a.check(NOTE_ORG in H.preview(plan) and "record 1" in shown, "control: the plain preview names the note")
 
 

@@ -128,6 +128,19 @@ refuses (exit 3): preview again. Each restore and each set-aside first re-reads
 its file, and the rollback stops at a file that no longer reads what that
 classification found (exit 1), leaving the file as found.
 
+RELOCATION RECORD. One `Relocation` per approved note. Its data flow:
+  field            set from                            read by
+  note             the operator, --relocate-note       the move, V1, V3, rollback
+  organization_id  the operator, as the chain head     V4
+  home_rel         organization_home()                 dest_rel
+  dest_rel         home_rel, organization-facts/, note the move, V1, V2, V4, rollback
+  before_sha       the note, at the preview            the lock's re-check, V1, V3, rollback
+  index_lines      MEMORY.md, at the preview           the MEMORY.md edit, V1
+  inbound_links    the notes that stay                 the preview only
+admit() derives every field again and refuses a difference. The digest covers all of them
+(home_rel through dest_rel), and the intent journals the whole record, which is what
+--verify and --rollback read.
+
 OPERATOR ACTS. `--apply` and `--rollback ... --apply` are operator acts. A
 platform session never runs them on a live projects tree or a live memory store
 (core/rules/operations-bridge.md, rules 1-2). An agent names a note for the operator's
