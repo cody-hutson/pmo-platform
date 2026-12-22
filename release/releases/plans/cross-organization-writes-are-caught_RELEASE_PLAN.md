@@ -931,6 +931,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-35 | 6, W2 | The folder for accepted findings is created by a function of its own in the installer and in the update, which a fresh install, a re-bootstrap and an update each call. The update's existing folder function stops early when no instance folder resolves. The resolver gives the folder one place on both of its layouts, and refuses it inside a git work tree. Both scripts hand the resolver a config root named by `--config-root`, which it otherwise reads from the environment only; without that, an install sandboxed by the flag alone made the folder in the real per-user home | The hub's determination on the baseline's home; the `--config-root` arms in the instance-path suite |
 | DEV-36 | 6, W2 | `agent-handoff-framework.md` § 12 changes in five places, not one sentence: the class table's cell, the rule for tasks that place files, the state and consumer lists, and the frontmatter. The first two are what arm S-14 reads | #9291's design; arm S-14 |
 | DEV-37 | 6, W2 | In `docs/organizations.md` the guard's review section becomes one section for the guard and the sweep, "Reviewing what they found". The protection list now has eight readers, so that count and the table of data flows change with it | The brief for W2: reconciled, not appended |
+| DEV-38 | 6, W2 | The sweep's `baseline-stale` count is 0 on any run that is not EVALUATED. Before, each pass judged only the files handed to it, so when the dispatcher ran out of time or could not read a folder, an accepted finding in a file it never placed was counted as gone. The count changes no verdict | The hub's check of W2; arm S-T1 |
 
 ## Verification Evidence
 
@@ -1013,7 +1014,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 58 of 58. Every arm was seen red under a planted fault |
+| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59. Every arm was seen red under a planted fault |
 | Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
 | Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, each seen red under one of sixteen planted faults |
 | `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool |
