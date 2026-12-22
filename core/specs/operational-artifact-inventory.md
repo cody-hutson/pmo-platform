@@ -304,7 +304,7 @@ print(len(pop),len(hits)); print("\n".join(hits))
 - `core/deploy/lib-instance-path.sh`: resolves the roster's path and reads no record.
 - `core/deploy/lib-leak-risk-modes.sh`: its match is the phrase "people roster" in its list of leak-risk files. It resolves the roster's path only to read and set the file's mode, and never reads the file's contents.
 - `core/hooks/block-external-seam-shape.sh`: its match is the phrase "the destination system records".
-- `core/hooks/lib/org-scan.sh`: its match is its count of Organization records (an `entity_type:` line under `_config/`), which both organization guards take before they start the scan core. It reads no other record.
+- `core/hooks/lib/org-scan.sh`: its match is its count of Organization records, damaged ones included, which both organization guards take before they start the scan core. For that count it reads the frontmatter of the pages in `_config/`, and it acts on no other record.
 - `core/deploy/tools/stamp-node-frontmatter.py`: guards that exclude `_pmo/` pages.
 - `core/deploy/tools/README.md`: tool documentation.
 - `release/skills/build-reviewer/references/dimension-packs/pmo-platform-dimensions.md` and `release/skills/pmo-skill-refiner/references/pmo-platform-context.md`: they describe the Layer-2 read rules and read nothing themselves.

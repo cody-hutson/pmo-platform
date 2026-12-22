@@ -61,6 +61,8 @@ mk_hooks no-lib org-scan.sh
 mk_hooks no-resolver resolve-path-organization.py
 mk_hooks new-code
 printf '\nEXIT_CODES[("moved", None)] = 21\n' >> "${SB}/new-code/.claude/hooks/lib/resolve-path-organization.py"
+mk_hooks no-log
+mkdir "${SB}/no-log/.claude/hooks/org-write-guard-warn-log.jsonl" "${SB}/no-log/.claude/hooks/block-log.jsonl"
 mk_hooks no-cache
 printf 'a file where the compiled-file folder would go\n' > "${SB}/no-cache/.claude/hooks/lib/__pycache__"
 mk_hooks two-lines org-scan.py
@@ -150,6 +152,13 @@ OrgC Only Entry
 Neutral Only Entry
 TXT
 grep -v '^# protection:' "$LIST" > "${SB}/untagged.txt"
+# The list of an install with one organization. It holds the other entries too, so an arm there
+# proves that nothing was looked for, not that nothing was listed.
+ONE_LIST="${SB}/one.txt"
+printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\nOrgB Only Entry\n# protection: organization=org-a confidence=fuzzy\norgb nickname\n' > "$ONE_LIST"
+# Lists with one header line that fails the grammar, each in its own way.
+printf '# protection: organization=org-b confidence=high\nOrgB Only Entry\n# protection: organization=org-c confidence=High\nOrgC Only Entry\n' > "${SB}/malformed.txt"
+printf '# protection: organization=org-b confidence=high\nOrgB Only Entry\n  #Protection :organization=org-c confidence=high\nOrgC Only Entry\n' > "${SB}/malformed-near.txt"
 # Organization B holds Organization A's own name with another spacing, and each holds an entry
 # with no word in it.
 printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n\xc2\xa0\n# protection: organization=org-b confidence=high\nOrgA  Only Entry\n\xc2\xa0\nOrgB Only Entry\n' > "${SB}/spacing.txt"
@@ -168,7 +177,8 @@ p_bash()  { "$JQ" -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}';
 p_panel() { "$JQ" -nc --arg c "$1" --arg d "${2:-}" '{tool_name:"mcp__terminal__run_in_terminal",tool_input:({command:$c} + (if $d == "" then {} else {cwd:$d} end))}'; }
 
 # The settings an arm runs under. arm() puts the defaults back afterwards.
-defaults() { WORLD=w4; HOOKS=full; CASE_LIST="$LIST"; CASE_CWD=""; CASE_ENV=""; CASE_RAW=""; }
+# With no list named, the world with four organizations gets the full one and any other ONE_LIST.
+defaults() { WORLD=w4; HOOKS=full; CASE_LIST=""; CASE_CWD=""; CASE_ENV=""; CASE_RAW=""; }
 defaults
 ALL_OUTPUT="${SB}/all-output"; : > "$ALL_OUTPUT"
 rows() { "$JQ" -r '"\(.rule | sub("BLOCK-ORG-WRITE-"; "")) \(.reason) \(.cause)"' "$1"; }
@@ -180,6 +190,7 @@ arm() {
   local name="$1" mode="$2" want="$3" payload="$4" rc=0 got n
   local h="${SB}/${HOOKS}/.claude/hooks" ws="${SB}/${WORLD}"
   local warned="${h}/org-write-guard-warn-log.jsonl" blocked="${h}/block-log.jsonl"
+  if [ -z "$CASE_LIST" ]; then if [ "$WORLD" = w4 ]; then CASE_LIST="$LIST"; else CASE_LIST="$ONE_LIST"; fi; fi
   # CASE_RAW sends the payload as it is spelled; jq would turn a JSON escape into its letter.
   if [ -z "$CASE_RAW" ]; then payload="$(printf '%s' "$payload" | "$JQ" -c --arg d "${CASE_CWD:-$ws}" '. + {cwd:$d}')"; fi
   : > "$warned"; : > "$blocked"
@@ -208,6 +219,8 @@ counted() {
   if [ "$n" = "$2" ]; then ok "$1 starts the scan core $2 time(s)"; else bad "$1 starts the scan core $2 time(s)" "started ${n} time(s)"; fi
 }
 uncounted() { counted "$1" 0 "$2" "$3" "$4"; }
+# says NAME TEXT — the arm before this one printed TEXT.
+says() { if grep -qF -e "$2" "${SB}/err"; then ok "$1"; else bad "$1" "printed: $(cut -c 1-300 "${SB}/err")"; fi; }
 
 B_HIGH='The OrgB Only Entry is new here.'
 HIGH="2 003 cross-high -"
@@ -339,6 +352,7 @@ arm "[3c-quoted] the same value without its quotes" enforce 0 "$(p_edit "${OPS4}
 arm "[3c-empty] an empty key on a record nobody owns is not a key" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "title: Weekly" $'title: Weekly\nowner_org_id:')"
 arm "[3c-platform] a platform file that names a key" enforce 0 "$(p_write "${SB}/w4/pmo-platform/core/fixture.md" "$(person_text new org-a)")"
 WORLD=w0; arm "[3c-zero-org] a key where no organization exists" enforce 0 "$(p_write "${SB}/w0/projects/_pmo/people/new.md" "$(person_text new org-a)")"
+WORLD=w0; CASE_LIST="$LIST"; arm "[3c-zero-doubt] a key where no record exists and the list names organizations" warn "2 001 key-edit add" "$(p_write "${SB}/w0/projects/_pmo/people/new.md" "$(person_text new org-a)")"
 
 echo "===== Organization records ====="
 RECORD="${OPS4}/_config/org-a.md"
@@ -359,13 +373,27 @@ RAW='{"tool_name":"Write","cwd":"@","tool_input":{"file_path":"@/linked-folder/o
 RAW="${RAW//@/${SB}/wnone}"
 CASE_RAW=1; WORLD=wnone; arm "[9-create-zero-escaped] the first record, its words spelled with JSON escapes" warn "2 009 org-record create" "$RAW"
 WORLD=wnone; arm "[9-create-zero-spelling] the first record, by the other spelling alone" warn "2 009 org-record create" "$(p_write "${SB}/wnone/linked-folder/org-a.md" $'---\nentity_type: organisation\n---\n')"
-for page in wdot:.org-a.md wcase:org-a.MD; do
+for page in wdot:.org-a.md wcase:org-a.MD wfolder:Old_Records/org-a.md; do
   W="${page%%:*}"; REC="${page##*:}"
   mk_world "$W" ""; put "${SB}/${W}/projects/_config/${REC}" "$(org_text org-a active)"
   ln -s "${SB}/${W}/projects/_config/${REC}" "${SB}/${W}/linked-page.md"; ln -s "${SB}/${W}/projects/_config" "${SB}/${W}/linked-folder"
   WORLD="$W"; arm "[9-uncounted-${W}] a record the count does not read, by an Edit through a link to it" warn "2 009 org-record change" "$(p_edit "${SB}/${W}/linked-page.md" "lifecycle_state: active" "lifecycle_state: closed")"
   WORLD="$W"; arm "[9-uncounted-${W}-folder] the same through a link to its folder" warn "2 009 org-record change" "$(p_edit "${SB}/${W}/linked-folder/${REC}" "lifecycle_state: active" "lifecycle_state: closed")"
 done
+# A damaged record is still a record, and its repair is the operator's.
+org_late() { printf '\n'; org_text "$1" active; }
+org_untyped() { org_text "$1" active | grep -v '^entity_type:'; }
+for form in late untyped; do
+  mk_world "w9-${form}" "org-a:active"; put "${SB}/w9-${form}/projects/_config/org-b.md" "$("org_${form}" org-b)"
+  WORLD="w9-${form}"; arm "[9-damaged-${form}] a field of a damaged record" warn "2 009 org-record change" "$(p_edit "${SB}/w9-${form}/projects/_config/org-b.md" "lifecycle_state: active" "lifecycle_state: closed")"
+done
+# With no other record it is the only sign of an organization, and the Edit does not say the word.
+mk_world w9-only ""; put "${SB}/w9-only/projects/_config/org-b.md" "$(org_untyped org-b)"
+WORLD=w9-only; arm "[9-damaged-only] the same where it is the only record" warn "2 009 org-record change" "$(p_edit "${SB}/w9-only/projects/_config/org-b.md" "lifecycle_state: active" "lifecycle_state: closed")"
+says "[9-remedy] the refusal says whose edit the repair is" "Repairing a damaged Organization record is the operator's edit, by hand."
+arm "[9-blank-line] a blank line put above a good record" warn "2 009 org-record change" "$(p_edit "$RECORD" $'---\nentity_type: Organization' $'\n---\nentity_type: Organization')"
+WORLD=w9-late; arm "[9-more-blank] another blank line above a damaged one" warn "2 009 org-record change" "$(p_edit "${SB}/w9-late/projects/_config/org-b.md" $'---\nentity_type: Organization' $'\n---\nentity_type: Organization')"
+WORLD=w9-late; arm "[9-damaged-body] the text below a damaged record's frontmatter" warn "0 007 unplaceable error" "$(p_edit "${SB}/w9-late/projects/_config/org-b.md" "About this organization." "About it.")"
 WORLD=w1; arm "[9-one-org] the only record" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/org-a.md" "lifecycle_state: active" "lifecycle_state: closed")"
 WORLD=w1; arm "[9-one-org-retype] a Portfolio made an Organization by its type alone" warn "2 009 org-record change" "$(p_edit "${SB}/w1/projects/_config/port-a.md" "Portfolio" "Organization")"
 arm "[9-body] the text below the frontmatter" enforce 0 "$(p_edit "$RECORD" "About this organization." "About it.")"
@@ -531,7 +559,8 @@ HOOKS=no-module;   arm "[7-module-missing-key] a key edit, warn" warn "0 007 $CO
 HOOKS=no-module;   arm "[7-module-missing-key] a key edit, enforce" enforce "2 007 $CORE" "$K"
 HOOKS=no-module; WORLD=w1; arm "[7-module-missing-key] a key edit at one organization" enforce "2 007 $CORE" "$(p_edit "$P1" "owner_org_id: org-a" "owner_org_id: org-b")"
 HOOKS=no-lib;      arm "[7-lib-missing] the shell half missing" enforce "2 007 $CORE" "$N"
-HOOKS=no-lib; WORLD=w0; arm "[7-lib-missing-zero] the same where no organization data exists" enforce 0 "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
+HOOKS=no-lib; WORLD=w0; CASE_LIST="${SB}/absent.txt"; arm "[7-lib-missing-zero] the same where no organization data exists" enforce 0 "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
+HOOKS=no-lib; WORLD=w0; arm "[7-lib-missing-list] the same where only the list shows an organization" enforce "2 007 $CORE" "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
 HOOKS=no-resolver; arm "[7-resolver-missing] warn" warn "0 007 unplaceable resolver-unavailable" "$N"
 HOOKS=no-resolver; arm "[7-resolver-missing] enforce" enforce "2 007 unplaceable resolver-unavailable" "$N"
 HOOKS=new-code;    arm "[7-verdict-table] a resolver with an answer the scan core does not know" enforce "2 007 $CORE" "$N"
@@ -551,11 +580,89 @@ HOOKS=no-cache; arm "[7-cache-unwritable] a compiled-file folder that cannot be 
 arm "[7-polluted] a project whose portfolio key cannot be read, no entry" warn "0 007 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "Another line.")"
 mk_world wd "org-a:active"; put "${SB}/wd/projects/_config/org-bad.md" $'---\nentity_type: "Organization" # note\n---\n'
 WORLD=wd; arm "[7-error] Organization records that cannot be read" warn "0 007 unplaceable error" "$(p_edit "${SB}/wd/projects/proj-a/notes.md" "Second line." "A new line.")"
-mk_world wm "org-a:active"; put "${SB}/wm/projects/_config/page.md" $'An example line: entity_type: Organization\n'
-WORLD=wm; arm "[7-count] the two counts of organizations disagree" warn "0 007 unplaceable count-disagreement" "$(p_edit "${SB}/wm/projects/proj-a/notes.md" "Second line." "A new line.")"
+# ordinary WORLD — an ordinary write to a project's page there.
+ordinary() { p_edit "${SB}/$1/projects/proj-a/notes.md" "Second line." "A new line."; }
+COUNT="0 007 unplaceable count-disagreement"
+
+# One good record beside a damaged one: the number of organizations is unknown.
+org_empty() { :; }
+org_utf16() { org_text "$1" active | "$PY" -c 'import sys; sys.stdout.buffer.write(sys.stdin.read().encode("utf-16"))'; }
+for form in late untyped empty utf16 dead locked; do
+  W="wd-${form}"; mk_world "$W" "org-a:active"; F="${SB}/${W}/projects/_config/org-b.md"
+  case "$form" in
+    dead) ln -s "${SB}/nowhere" "$F" ;;
+    locked) org_text org-b active > "$F"; chmod 000 "$F"; if [ -r "$F" ]; then continue; fi ;;   # root reads any file
+    *) "org_${form}" org-b > "$F" ;;
+  esac
+  WORLD="$W"; arm "[7-damaged-${form}] one record beside a damaged one" warn "0 007 unplaceable error" "$(ordinary "$W")"
+done
+WORLD=wd-empty; arm "[7-damaged-enforce] the same at enforce" enforce "2 007 unplaceable error" "$(ordinary wd-empty)"
+WORLD=wd-empty; arm "[7-damaged-hit] an entry of an organization, the record beside the good one empty" warn "0 005 unplaceable error" "$(p_edit "${SB}/wd-empty/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
+
+# Ordinary pages beside one record are not records, whatever they are called or quote.
+mk_world wn "org-a:active"
+put "${SB}/wn/projects/_config/weekly-notes.md" $'Agenda.\n\n- One\n'
+put "${SB}/wn/projects/_config/shape-of-a-record.md" $'# Example\n\n---\nentity_type: Organization\norganization_id: org-z\n---\n'
+put "${SB}/wn/projects/_config/legacy/meeting-log.md" $'\n\nAn example line: entity_type: Organization\n'
+put "${SB}/wn/projects/_config/legacy/stray.md" $'One stray \xff byte.\n'
+put "${SB}/wn/projects/_config/CORRECTIONS.md" ""
+put "${SB}/wn/projects/_config/releases/org-b.md" ""
+WORLD=wn; arm "[7-plain-notes] one record beside ordinary pages" enforce 0 "$(ordinary wn)"
+uncounted "[7-plain-notes]" wn "" "$(ordinary wn)"
+
+# The list as the second sign: a record can be missing outright.
+mk_world wz ""
+for W in w1 wz; do
+  WORLD="$W"; CASE_LIST="$LIST"; arm "[7-count-${W}] a list that names more organizations than there are records" warn "$COUNT" "$(ordinary "$W")"
+done
+WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-enforce] the same at enforce" enforce "2 007 unplaceable count-disagreement" "$(ordinary w1)"
+WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-hit] an entry, the number of organizations in doubt" warn "0 005 unplaceable count-disagreement" "$(p_edit "${SB}/w1/projects/proj-a/notes.md" "Second line." "The Held By Both.")"
+WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-outside] an ordinary write outside the workspace, the number in doubt" enforce 0 "$(p_edit "${OUT}/file.md" "First line." "A new line.")"
+WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-outside-hit] an outside write with an entry, the number in doubt" warn "0 005 unplaceable count-disagreement" "$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
+
+# A renamed organization: two records and two tags, one organization.
+mk_world wren "org-old:archived"
+put "${SB}/wren/projects/_config/org-a.md" "$(org_text org-a active | sed 's/^lifecycle_state:/supersedes: org-old\n&/')"
+printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n# protection: organization=org-old confidence=high\nOrgA Old Entry\n' > "${SB}/renamed.txt"
+WORLD=wren; arm "[7-renamed] two records of one organization" enforce 0 "$(ordinary wren)"
+WORLD=wren; CASE_LIST="${SB}/renamed.txt"; arm "[7-renamed-tags] and a list that names both" enforce 0 "$(p_edit "${SB}/wren/projects/proj-a/notes.md" "Second line." "The OrgA Old Entry.")"
+WORLD=wren; CASE_LIST="$LIST"; arm "[7-renamed-more] and a list that names others" warn "$COUNT" "$(ordinary wren)"
+WORLD=wren; arm "[7-renamed-key] an owner key there" warn "2 001 key-edit change" "$(p_edit "${SB}/wren/projects/_pmo/people/pat.md" "owner_org_id: org-a" "owner_org_id: org-old")"
+
+# A record folder that leads nowhere holds an unknown number of records.
+mk_world wlink ""; ln -s "${SB}/nowhere" "${SB}/wlink/projects/_config"
+WORLD=wlink; arm "[7-config-link] _config is a dead link" warn "0 007 unplaceable error" "$(ordinary wlink)"
+
+# A list that cannot be used says nothing about a text, wherever the text goes.
 CASE_LIST="${SB}/absent.txt"; arm "[int1-absent] no list" warn "0 007 unplaceable list-absent" "$N"
 CASE_LIST="${SB}/untagged.txt"; arm "[int1-untagged] an untagged list" warn "0 007 unplaceable list-untagged" "$N"
 CASE_LIST="$OUT"; arm "[int1-unreadable] a list that cannot be read" warn "0 007 unplaceable list-unreadable" "$N"
+CASE_LIST="${SB}/malformed.txt"; arm "[int1-malformed] a list with a header that fails the grammar" warn "0 007 unplaceable list-malformed" "$N"
+CASE_LIST="${SB}/malformed-near.txt"; arm "[int1-malformed-near] a list with a line meant as a header" warn "0 007 unplaceable list-malformed" "$N"
+PLATFORM="$(p_edit "${SB}/w4/pmo-platform/core/page.md" "First line." "Another line.")"
+ELSE="$(p_edit "${OUT}/file.md" "First line." "Another line.")"
+for pair in absent.txt:list-absent untagged.txt:list-untagged outside:list-unreadable malformed.txt:list-malformed malformed-near.txt:list-malformed; do
+  L="${SB}/${pair%%:*}"; WANT="0 007 unplaceable ${pair##*:}"
+  CASE_LIST="$L"; arm "[7-list-ws] ${pair}, a platform file" warn "$WANT" "$PLATFORM"
+  CASE_LIST="$L"; arm "[7-list-out] ${pair}, a file outside the workspace" warn "$WANT" "$ELSE"
+done
+CASE_LIST="${SB}/absent.txt"; arm "[7-list-out-enforce] no list, a file outside the workspace, enforce" enforce "2 007 unplaceable list-absent" "$ELSE"
+CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-hit] an entry of a well-formed block of a malformed list" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
+WORLD=w1; CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-one] a malformed list at one organization" enforce 0 "$(ordinary w1)"
+
+# A row that cannot be written is said in the message, which names no path.
+for pair in warn:0 enforce:2; do
+  H="${SB}/no-log/.claude/hooks"; rc=0; printf '%s' "${pair%%:*}" > "${H}/.org-write-guard-mode"
+  printf '%s' "$N" | "$JQ" -c --arg d "${SB}/w4" '. + {cwd:$d}' | env -u CLAUDE_HOOK_BYPASS HOME="${SB}/home" CLAUDE_WORKSPACE_ROOT="${SB}/w4" \
+    PMO_SCOPE_GUARD_ROOT="${SB}/w4" PMO_PLATFORM_CONFIG_ROOT="${SB}/home/config" PMO_LOCALIZED_NEEDLES="${SB}/absent.txt" \
+    /bin/bash "${H}/${HOOK_FILE}" > "${SB}/out" 2> "${SB}/err" || rc=$?
+  cat "${SB}/out" "${SB}/err" >> "$ALL_OUTPUT"
+  if [ "$rc" = "${pair##*:}" ]; then ok "[7-no-log] a log that cannot be written, ${pair%%:*}"; else bad "[7-no-log] a log that cannot be written, ${pair%%:*}" "exit $rc"; fi
+  says "[7-no-log-said] the message says so, ${pair%%:*}" "the log row could not be written"
+done
+arm "[7-logged] control: a row that was written" warn "0 006 unassigned existing" "$(p_edit "${OPS4}/_pmo/meetings/weekly.md" "First line." "Another line.")"
+if grep -qF "could not be written" "${SB}/err"; then bad "[7-logged-said] and the message does not say otherwise" "it does"; else ok "[7-logged-said] and the message does not say otherwise"; fi
+
 if printf 'not json' | env HOME="${SB}/home" /bin/bash "${SB}/full/.claude/hooks/${HOOK_FILE}" 2>/dev/null; then rc=0; else rc=$?; fi
 if [ "$rc" = 2 ]; then ok "[7-input] a payload that is not JSON is refused"; else bad "[7-input] a payload that is not JSON is refused" "exit $rc"; fi
 

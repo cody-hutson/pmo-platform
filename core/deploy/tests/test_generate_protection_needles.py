@@ -20,6 +20,9 @@ fixture.
              answer everywhere.
   P-F        the scan core's match: a text with no entry in it is settled by one whole-text
              check, and that check never disagrees with the line-by-line match.
+  P-N        the two halves that read how many organizations there are, the shell's survey and the
+             composer with the scan core: one table of record files, generated files, record
+             folders and list headers gets one answer from both.
   P-D        drift guard: the reader text the parity limbs reproduce is still there, and the
              tagged list's header grammar has one pattern, wherever it is written.
   R-1..R-11  the people roster: sed parity with the old extractor, the field forms, the six
@@ -1116,6 +1119,167 @@ def arm_pf():
            core.match_lines(["a line of text"], [("high", "\u00a0")]) == [])
 
 
+PN_RECORD = "---\nentity_type: Organization\norganization_id: org-x\nlifecycle_state: active\n---\n\nText.\n"
+_PN_TYPE = "entity_type: Organization\n"
+
+
+def _pn_typed(line):
+    return PN_RECORD.replace(_PN_TYPE, line)
+
+
+# (what the file is, its content); None stands for a dead link. Each is tried under a slug name
+# and under a name that is not one.
+PN_FILES = (
+    ("a record", PN_RECORD), ("a record with CRLF line ends", PN_RECORD.replace("\n", "\r\n")),
+    ("a record with CR line ends", PN_RECORD.replace("\n", "\r")),
+    ("a record with a Unicode line separator", PN_RECORD.replace("\n", "\u2028")),
+    ("a blank line before the fence", "\n" + PN_RECORD),
+    ("blanks, tabs and blank lines before it", " \n\t\n\f\n" + PN_RECORD),
+    ("a byte-order mark before it", "\ufeff" + PN_RECORD),
+    ("both before it", "\ufeff\n\n" + PN_RECORD),
+    ("text before it", "Text\n" + PN_RECORD),
+    ("a no-break space line before it", "\u00a0\n" + PN_RECORD),
+    ("a separator character before it", "\x1c" + PN_RECORD),
+    ("an indented fence", "  " + PN_RECORD), ("four dashes", "-" + PN_RECORD),
+    ("a fence never closed", "---\n" + _PN_TYPE),
+    ("the British spelling", _pn_typed("entity_type: ORGANISATION\n")),
+    ("late, in the British spelling", "\n" + _pn_typed("entity_type: organisation\n")),
+    ("a quoted type", _pn_typed("entity_type: 'Organization'\n")),
+    ("a quoted type and a comment", _pn_typed('entity_type: "Organization" # note\n')),
+    ("a comment for a type", _pn_typed("entity_type: # Organization\n")),
+    ("a longer word", _pn_typed("entity_type: Organizations\n")),
+    ("another type", _pn_typed("entity_type: Person\n")),
+    ("another type, late", "\n" + _pn_typed("entity_type: Person\n")),
+    ("two types, a record's second", _pn_typed("entity_type: Person\n" + _PN_TYPE)),
+    ("an id and no type", _pn_typed("")), ("an id and an empty type", _pn_typed("entity_type:\n")),
+    ("an id and no type, late", "\n" + _pn_typed("")),
+    ("an indented id", _pn_typed("").replace("organization_id", "  organization_id")),
+    ("a type below the block", "---\ntitle: x\n---\n" + _PN_TYPE + "organization_id: x\n"),
+    ("a note that quotes a record", "A note.\n\n" + PN_RECORD), ("a note", "Agenda.\n\n- One\n"),
+    ("the two fields and no fence", _PN_TYPE + "organization_id: x\n"),
+    ("an empty file", ""), ("blank lines", " \n\n"), ("a byte-order mark alone", "\ufeff"),
+    ("a no-break space alone", "\u00a0\n"), ("a separator character alone", "\x1c"),
+    ("a record saved as UTF-16", PN_RECORD.encode("utf-16")), ("a note with a NUL", b"Text\0 more\n"),
+    ("a record with a NUL below it", PN_RECORD.encode() + b"\0"),
+    ("another type with a NUL", _pn_typed("entity_type: Person\n").encode() + b"\0"),
+    ("a note with one stray byte", b"One \xff byte\n"), ("a dead link", None))
+# (where a good record stands, what a survey should say)
+PN_PLACES = (("_config/x.md", "1"), ("_config/a-folder/x.md", "1"), ("_config/releases/x.md", "0"),
+             ("_config/A_Folder/x.md", "0"), ("_config/a-folder/deeper/x.md", "0"),
+             ("_config/.x.md", "0"), ("_config/x.txt", "0"), ("elsewhere/x.md", "0"),
+             ("_config as a file", "unknown"), ("_config as a dead link", "unknown"),
+             ("_config/a-folder as a dead link", "unknown"), ("no _config", "0"))
+_PN_HEADER = "# protection: organization=org-a confidence=high"
+PN_LISTS = (
+    ("no file", None), ("an empty file", ""), ("no header", "An Entry\n"),
+    ("one header", _PN_HEADER + "\nAn Entry\n"),
+    ("one organization in two headers", _PN_HEADER + "\nA\n" + _PN_HEADER.replace("high", "fuzzy") + "\nB\n"),
+    ("two organizations", _PN_HEADER + "\nA\n" + _PN_HEADER.replace("org-a", "org-b") + "\nB\n"),
+    ("the neutral header alone", _PN_HEADER.replace("org-a", "neutral") + "\nA\n"),
+    ("the generated line", "# protection-list: generated v1\n" + _PN_HEADER + "\nA\n"),
+    ("a comment about protection", "# Protection entries: see the guide\n" + _PN_HEADER + "\nA\n"),
+) + tuple((f"a good header, then {line!r}", f"{_PN_HEADER}\nA\n{line}\nB\n") for line in (
+    _PN_HEADER.replace("high", "High"), _PN_HEADER.replace("org-a", "Org-B"), _PN_HEADER + " ",
+    _PN_HEADER + "\r", " " + _PN_HEADER, _PN_HEADER.replace("# p", "#p"), "# Protection: organization=org-b",
+    _PN_HEADER.replace("# protection:", "#\tPROTECTION :"), "# protection:", "protection: organization=org-b"))
+
+
+def pn_survey(pairs):
+    """[(count, tags, list state)] of the shell half's survey for each (projects folder, list)."""
+    script = ('set -euo pipefail; . "$1"; shift; while [ "$#" != 0 ]; do org_survey "$1" "$2"; '
+              'echo "$OS_COUNT $OS_NAMED $OS_LIST"; shift 2; done')
+    rc, out, err = run(["/bin/bash", "-c", script, "survey", HOOKS / "lib" / "org-scan.sh",
+                        *(part for pair in pairs for part in pair)], SBX, env_for(SBX))
+    if rc != 0 or len(out.splitlines()) != len(pairs):
+        raise SuiteError(f"the survey failed (exit {rc}): {flat(err, 200)}")
+    return [tuple(line.split()) for line in out.splitlines()]
+
+
+def pn_composer(root):
+    """The composer's count for a folder that holds one file at most, as the survey spells it."""
+    notices = []
+    try:
+        records = ADD_ORG.composer().discover_organization_records(root, notices=notices)
+    except ADD_ORG.composer().PortfolioScopeError:
+        return "unknown"
+    return "1" if records or notices else "0"
+
+
+def arm_pn():
+    base = TMP / "pn"
+
+    def place(name, content):
+        path = base / name
+        path.parent.mkdir(parents=True)
+        if content is None:
+            path.symlink_to(base / "nowhere")
+        else:
+            path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+
+    files = []                                         # (what, projects folder)
+    for i, (what, content) in enumerate(PN_FILES):
+        for stem in ("a-record", "A_Record"):
+            root = f"file-{i}-{stem}"
+            place(f"{root}/_config/{stem}.md", content)
+            files.append((f"{what}, named {stem}", base / root))
+    shell = [row[0] for row in pn_survey([(root, "") for _what, root in files])]
+    composer = [pn_composer(root) for _what, root in files]
+    wrong = [f"{what}: shell {a}, composer {b}" for (what, _r), a, b in zip(files, shell, composer) if a != b]
+    report(f"P-N1 the shell's count and the composer's agree on {len(files)} files, some a record or a "
+           "damaged one and some not", not wrong and min(shell.count("0"), shell.count("1")) >= 20,
+           f"0: {shell.count('0')}, 1: {shell.count('1')}; {wrong[:4]}")
+
+    rng, batches = random.Random(9290), []
+    atoms = ["---", "\n", "\n", "\n", "entity_type: ", "Organization", "organisation", "Person", "organization_id: x\n", "entity_type: Organization\n",
+             " ", "\t", "\ufeff", "\r\n", "\r", "\f", "\u2028", "\u00a0", "#", '"', "text", ": ", "\x1c"]
+    for i in range(6):
+        root = base / f"batch-{i}"
+        for j in range(60):
+            text = rng.choice(("", "\n", "\ufeff", "---\n", "---\n", "---\n", "\n---\n"))
+            text += "".join(rng.choice(atoms) for _ in range(rng.randint(0, 9)))
+            place(f"batch-{i}/_config/f{j}/{'a-name' if j % 2 else 'A_Name'}.md", text)
+        batches.append(root)
+    shell = [row[0] for row in pn_survey([(root, "") for root in batches])]
+    composer = [str(sum(ADD_ORG.composer()._organization_candidate(p) is not None for p in root.glob("_config/*/*.md")))
+                for root in batches]
+    report("P-N2 and on 360 generated files", shell == composer and sum(map(int, composer)) >= 30,
+           f"shell {shell}, composer {composer}")
+
+    wrong = []
+    for i, (where, want) in enumerate(PN_PLACES):
+        root = base / f"place-{i}"
+        root.mkdir()
+        if where.endswith("as a file"):
+            (root / where.split()[0]).write_text("x\n", encoding="utf-8")
+        elif where.endswith("as a dead link"):
+            (root / where.split()[0]).parent.mkdir(exist_ok=True)
+            (root / where.split()[0]).symlink_to(base / "nowhere")
+        elif where != "no _config":
+            place(f"place-{i}/{where}", PN_RECORD)
+        got = (pn_survey([(root, "")])[0][0], pn_composer(root))
+        if got != (want, want):
+            wrong.append(f"{where}: wanted {want}, shell and composer {got}")
+    report(f"P-N3 and on where a record is read, in {len(PN_PLACES)} places", not wrong, "; ".join(wrong))
+
+    core = load("_pn_suite_org_scan_pn", ORG_SCAN)
+    rows, folder = [], base / "a-list-that-is-a-folder"
+    folder.mkdir()
+    lists = [("a folder", folder)]
+    for i, (what, content) in enumerate(PN_LISTS):
+        lists.append((what, base / f"list-{i}.txt"))
+        if content is not None:
+            lists[-1][1].write_bytes(content.encode("utf-8"))
+    for (what, path), (_n, named, state) in zip(lists, pn_survey([(base / "none", p) for _w, p in lists])):
+        listed, cause = core._list_state(path)
+        want = (str(len(listed.named)), "ok" if cause is None else cause[len("list-"):])
+        rows.append((what, (named, state), want))
+    wrong = [row for row in rows if row[1] != row[2]]
+    seen = {row[2][1] for row in rows}
+    report(f"P-N4 the shell and the scan core read {len(lists)} lists the same way: how many "
+           "organizations the headers name, and whether the list can be used",
+           not wrong and seen == {"ok", "absent", "unreadable", "untagged", "malformed"}, f"{wrong[:3]} {seen}")
+
+
 def arm_pd():
     deploy = DEPLOY_SH.read_text(encoding="utf-8")
     skill = SKILL.read_text(encoding="utf-8")
@@ -1132,7 +1296,8 @@ def arm_pd():
             "git-pre-push-pii.sh pii-base pii-base" in block_text and "--needle-file" in block_text,
     }
     # The header grammar: the generator that writes it, the scan core and Check 85 that read it.
-    # The filing guard holds no copy, since the scan core reads the list for it.
+    # The filing guard holds no copy, since the scan core reads the list for it. The shell half's
+    # copy, in awk, is held by P-N.
     check85 = re.findall(r'^HDR = re\.compile\(r"(.*)"\)$', deploy, re.M)
     grammar = load("_pn_suite_generator_pd", GEN).HEADER_RE.pattern
     checks["the generator and the scan core hold one header pattern"] = (
@@ -1837,6 +2002,7 @@ def main():
         arm_parity()
         arm_ps()
         arm_pf()
+        arm_pn()
         arm_pd()
         arm_r1()
         arm_r2()

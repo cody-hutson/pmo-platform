@@ -2,8 +2,9 @@
 # lib/org-scan.sh — the shell half of the organization-scan core (org-scan.py). SOURCE it.
 #
 # WHAT IT GIVES A GUARD:
-#   org_candidates OPS         the number of files under OPS/_config that may be Organization
-#                              records, or "unknown". No resolver, no Python.
+#   org_survey OPS [LIST]      one read of the two cheap signs of how many organizations there
+#                              are. Sets OS_COUNT, OS_PAGES, OS_NAMED and OS_LIST (see below). No
+#                              resolver, no Python.
 #   org_scan_invoke TEXT ARG…  one org-scan.py call, TEXT on its stdin. Returns 0 and sets
 #                              OS_VERDICT OS_RULE OS_REASON OS_CAUSE OS_DIGEST; returns 1 when
 #                              the module is missing, failed or gave no usable line. The caller
@@ -18,40 +19,163 @@
 # NOTHING HERE PRINTS an organization id, an entry's value, a path or a command. The module's
 # stderr is discarded for the same reason: a traceback can carry any of them.
 
-: "${GREP:=/usr/bin/grep}"
-: "${PRINTF:=/usr/bin/printf}"
+: "${AWK:=/usr/bin/awk}"
+: "${CAT:=/bin/cat}"
+: "${TR:=/usr/bin/tr}"
 
 _OS_DIR="${BASH_SOURCE[0]%/*}"
 _OS_PYTHON3="/usr/bin/python3"
 _OS_MODULE="${_OS_DIR}/org-scan.py"
 [ -f "$_OS_MODULE" ] || _OS_MODULE="${_OS_DIR}/../../deploy/tools/org-scan.py"
 
-# org_candidates OPS — the fast path, which needs no resolver: the number of files under
-# <OPS>/_config/*.md and <OPS>/_config/*/*.md holding a line that matches
-# entity_type:.*organi[sz]ation (case-insensitive). It is a superset of the resolver's
-# discovery, so it can report a false candidate, never a false zero. Prints "unknown" when
-# _config, a folder in it, or a file in it exists but cannot be listed or read: a read
-# failure is never taken for zero.
-org_candidates() {
-  local cfg="$1/_config" f d n=0 rc
-  if [ ! -e "$cfg" ]; then "$PRINTF" '0'; return 0; fi
-  if [ ! -d "$cfg" ] || [ ! -r "$cfg" ] || [ ! -x "$cfg" ]; then "$PRINTF" 'unknown'; return 0; fi
-  for d in "$cfg"/*/; do
-    [ -d "$d" ] || continue
-    if [ ! -r "$d" ] || [ ! -x "$d" ]; then "$PRINTF" 'unknown'; return 0; fi
-  done
-  for f in "$cfg"/*.md "$cfg"/*/*.md; do
-    [ -f "$f" ] || continue
-    if [ ! -r "$f" ]; then "$PRINTF" 'unknown'; return 0; fi
-    rc=0
-    "$GREP" -qiE 'entity_type:.*organi[sz]ation' "$f" 2>/dev/null || rc=$?
-    case "$rc" in
-      0) n=$((n + 1)) ;;
-      1) ;;
-      *) "$PRINTF" 'unknown'; return 0 ;;
-    esac
-  done
-  "$PRINTF" '%s' "$n"
+# org_survey OPS [LIST] — OPS is the projects folder, LIST the protection list's path.
+#   OS_COUNT  the number of files under <OPS>/_config that are an Organization record or a damaged
+#             one; "unknown" when a folder or a file there cannot be read, which is never zero
+#   OS_PAGES  the number of *.md names it looked at
+#   OS_NAMED  the number of organization tags the list's block headers name
+#   OS_LIST   ok, absent, unreadable, untagged, or malformed: a header line fails the grammar
+#
+# THE COUNT is the composer's own test (organization_text_defect and _organization_candidate in
+# compose-portfolio.py; contract § 8.1) in the places the composer reads: _config/*.md and
+# _config/<slug>/*.md, never releases/. The parity suite holds the two equal over one table of
+# files. The names are judged by the shell. One awk then reads every page as far as its
+# frontmatter goes, and the list, so a page adds no process. A slug-named page that shows no type
+# is also searched for a NUL byte, which awk cannot see on every system.
+#
+# No range such as a-z: outside the C locale it can hold a capital.
+_OS_SLUG='^[abcdefghijklmnopqrstuvwxyz0123456789][abcdefghijklmnopqrstuvwxyz0123456789-]*$'
+# One letter for each page, in the order given: c a record or a damaged one, o another type,
+# b blank, t anything else. Then the number of tags, and 1 for a malformed header. Bytes, not
+# characters: BLANK and BREAK spell out what the composer's strip() and splitlines() go by.
+# shellcheck disable=SC2016
+_OS_SURVEY='
+  function trim(s) { sub("^" BLANK "+", "", s); sub(BLANK "+$", "", s); return s }
+  function bare(s,   q) {
+    q = substr(s, 1, 1)
+    if ((q == "\"" || q == "\047") && substr(s, length(s)) == q) s = substr(s, 2, length(s) - 2)
+    return trim(s)
+  }
+  function names_one(v) {
+    sub(BLANK "+#.*$", "", v); v = trim(v)
+    if (length(v) > 1) v = bare(v)
+    v = tolower(v)
+    return v == "organization" || v == "organisation"
+  }
+  function line(s,   key, at) {
+    if (state == "start") {
+      if (first && trim(s) == "---") { state = "block"; first = 0; return }
+      first = 0
+      while (sub(/^([ \t\r\f\v]|\357\273\277)+/, "", s)) ;
+      if (s != "") { state = trim(s) == "---" ? "block" : "done"; late = 1 }
+    } else if (state == "block") {
+      if (index(s, "---") && trim(s) == "---") { state = "done"; return }
+      at = index(s, ":")
+      if (!at || s ~ ("^" BLANK)) return
+      key = trim(substr(s, 1, at - 1))
+      if (key == "entity_type" && !typed) { typed = 1; type = bare(trim(substr(s, at + 1))) }
+      if (key == "organization_id") id = 1
+    }
+  }
+  function page_end() {
+    if (!open) return
+    open = 0
+    if (state == "start") pages = pages "b"
+    else if (type != "") pages = pages (names_one(type) ? "c" : late ? "t" : "o")
+    else pages = pages (id && !late ? "c" : "t")
+  }
+  BEGIN {
+    BLANK = "([ \t\r\f\v\034-\037]|\302\205|\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200)"
+    BREAK = "\r|\v|\f|\034|\035|\036|\302\205|\342\200\250|\342\200\251"
+  }
+  FNR == 1 { page_end(); open = part == "page"; state = "start"; first = 1; late = typed = id = 0; type = "" }
+  part == "page" {
+    if (state == "done") { nextfile; next }
+    sub(/\r$/, "")
+    if ($0 !~ BREAK) line($0)
+    else {
+      n = split($0, piece, BREAK); pos = 0
+      for (i = 1; i <= n; i++) {
+        line(piece[i])
+        # Only an ASCII break may stand before a fence.
+        pos += length(piece[i]) + 1
+        if (state == "start" && i < n && !index("\r\v\f", substr($0, pos, 1))) state = "done"
+      }
+    }
+    next
+  }
+  tolower($0) ~ /^[ \t]*#[ \t]*protection[ \t]*:/ {
+    if ($0 !~ /^# protection: organization=[a-z0-9][a-z0-9-]* confidence=(high|fuzzy)$/) { bad = 1; next }
+    split($0, piece, /[= ]/)
+    if (piece[4] != "neutral" && !(piece[4] in tag)) { tag[piece[4]] = 1; named++ }
+  }
+  END { page_end(); printf "%s %d %d", pages, named, bad }
+'
+
+# _os_has_nul FILE… — one of the files holds a NUL byte.
+_os_has_nul() {
+  local _os_byte
+  IFS= read -r -d '' _os_byte < <("$CAT" -- "$@" 2>/dev/null | LC_ALL=C "$TR" -d '\001-\377' 2>/dev/null)
+}
+
+OS_COUNT=unknown; OS_PAGES=0; OS_NAMED=0; OS_LIST=absent
+org_survey() {
+  local cfg="$1/_config" list="${2:-}" entry page name slug n=0 unread="" out="" letters i
+  local pages=() slugs=() plain=()
+  OS_COUNT=unknown; OS_PAGES=0; OS_NAMED=0; OS_LIST=absent
+  if [ -n "$list" ] && [ -e "$list" ]; then
+    if [ -f "$list" ] && [ -r "$list" ]; then OS_LIST=untagged; else OS_LIST=unreadable; fi
+  fi
+  if [ -d "$cfg" ] && [ -r "$cfg" ] && [ -x "$cfg" ]; then
+    for entry in "$cfg" "$cfg"/*; do
+      if [ "$entry" != "$cfg" ]; then
+        name="${entry##*/}"
+        if [ "$name" = releases ] || ! [[ "$name" =~ $_OS_SLUG ]]; then continue; fi
+        if [ ! -d "$entry" ]; then
+          if [ ! -e "$entry" ] && [ -L "$entry" ]; then unread=1; fi
+          continue
+        fi
+        if [ ! -r "$entry" ] || [ ! -x "$entry" ]; then unread=1; continue; fi
+      fi
+      for page in "$entry"/*.md; do
+        if [ ! -e "$page" ] && [ ! -L "$page" ]; then continue; fi
+        OS_PAGES=$((OS_PAGES + 1))
+        name="${page##*/}"; slug=""
+        if [[ "${name%.md}" =~ $_OS_SLUG ]]; then slug=1; fi
+        if [ -f "$page" ] && [ -r "$page" ] && [ -s "$page" ]; then
+          pages+=("$page"); slugs+=("$slug")
+        elif [ -f "$page" ] || [ ! -e "$page" ]; then
+          # Empty, unreadable, or a dead link: the name is all there is to go by. A file that is
+          # there and cannot be read is unknown under any other name.
+          if [ -n "$slug" ]; then n=$((n + 1))
+          elif [ -f "$page" ] && [ ! -r "$page" ]; then unread=1; fi
+        fi
+      done
+    done
+  elif [ -e "$cfg" ] || [ -L "$cfg" ] || { [ -d "$1" ] && [ ! -x "$1" ]; }; then unread=1
+  fi
+  if [ "$OS_LIST" != untagged ]; then list=""; fi
+  if [ "${#pages[@]}" != 0 ] || [ -n "$list" ]; then
+    out="$(LC_ALL=C "$AWK" "$_OS_SURVEY" part=page ${pages[@]+"${pages[@]}"} part=list ${list:+"$list"} 2>/dev/null)" || out=""
+    letters="${out%% *}"; out="${out#* }"
+    # A short answer is a failed read, of the pages or of the list.
+    if [ -z "$out" ] || [ "${#letters}" != "${#pages[@]}" ]; then
+      if [ -n "$list" ]; then OS_LIST=unreadable; fi
+      return 0
+    fi
+    OS_NAMED="${out% *}"
+    if [ "${out#* }" = 1 ]; then OS_LIST=malformed
+    elif [ "$OS_NAMED" != 0 ]; then OS_LIST=ok; fi
+    for ((i = 0; i < ${#letters}; i++)); do
+      case "${letters:i:1}${slugs[i]}" in
+        c*|b1) n=$((n + 1)) ;;
+        t1) plain+=("${pages[i]}") ;;
+      esac
+    done
+    if [ "${#plain[@]}" != 0 ] && _os_has_nul "${plain[@]}"; then
+      for page in "${plain[@]}"; do if _os_has_nul "$page"; then n=$((n + 1)); fi; done
+    fi
+  fi
+  if [ -z "$unread" ]; then OS_COUNT="$n"; fi
 }
 
 # org_scan_invoke TEXT ARG… — see the header. The text goes on stdin by here-string, never as

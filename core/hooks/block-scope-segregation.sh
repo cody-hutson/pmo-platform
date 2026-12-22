@@ -60,22 +60,22 @@
 #   private branch's organization scan reads the same text (#9289). The MCP surface reads its
 #   content fields, the comment field (commentBody) included.
 #
-# ORGANIZATIONS (#9289): the count comes from a fast path that needs no resolver (a grep of
-#   the operations root's _config/ for Organization records), then the resolver. Either cheap
-#   signal at two or more while the resolver reports one or none is a count disagreement, a
-#   not-evaluated case (SEG-007 count-disagreement). Organization ids are compared, never
-#   printed: no reason, warn-log row or block-log row names one.
+# ORGANIZATIONS (#9289): two signs of the count need no resolver: the files in the operations
+#   root's _config/ that are an Organization record or a damaged one, and the organizations the
+#   protection list names (lib/org-scan.sh, org_survey). Then the resolver. A sign that says
+#   more than the resolver does, or records it cannot read, is a count disagreement, a
+#   not-evaluated case (SEG-007 count-disagreement). A superseded organization and its
+#   successor are one. Organization ids are compared, never printed: no reason, warn-log row or
+#   block-log row names one.
 #   An entry matches by the rule in org-scan.py's header, the write guard's rule too (#9290),
 #   so a name split by spacing or by one line break is found. The scan core is handed the
 #   filing's sources with a blank line between them, so a name is not read across a title and
 #   a body.
 #
-# NAMED LIMITS: a stale list that still names a superseded id beside its head counts both
-#   ids; the stale list is Check 84's finding. The MCP destination and content field unions
-#   are best-effort per server. A verb whose destination or body field is outside them is
-#   unplaceable or unread. The reader gives a `gh api --input` payload as one source, its
-#   body and then its title, so a name can still match from the end of that body to the start
-#   of that title, and the filing is refused.
+# NAMED LIMITS: the MCP destination and content field unions are best-effort per server. A verb
+#   whose destination or body field is outside them is unplaceable or unread. The reader gives
+#   a `gh api --input` payload as one source, its body and then its title, so a name can still
+#   match from the end of that body to the start of that title, and the filing is refused.
 #
 # NOT REACHED: a nested operand the reader cannot read (tagged nested-unread, never
 #   reported); nesting deeper than 3; gh run inside a script the command runs. gh project
@@ -666,11 +666,12 @@ fields_apart() {
 #   dial   SEG-006   a fuzzy one there, or any entry at a destination that cannot be placed
 #   dial   SEG-007   no hit, and OS_CAUSE names why the destination cannot be placed:
 #                    binding-absent, binding-unresolvable, binding-neutral,
-#                    resolver-unavailable, list-untagged or count-disagreement
+#                    resolver-unavailable, list-untagged, list-malformed or
+#                    count-disagreement
 # A scan core that is missing or gave no answer is resolver-unavailable: nothing could place
 # the destination.
 org_filing_scan() {
-  local _of_ws _of_ops _of_cand
+  local _of_ws _of_ops
   OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; ORG_EVIDENCE_DIGEST=""
   _of_ws="$(workspace_root)"
   load_needles
@@ -679,17 +680,19 @@ org_filing_scan() {
   else
     _of_ops="${_of_ws}/projects"
   fi
-  [ -e "${_of_ops}/_config" ] || return 0
+  # With no _config and no list that holds a block header, nothing shows an organization.
+  [ -e "${_of_ops}/_config" ] || [ -L "${_of_ops}/_config" ] ||
+    { [ -f "$NEEDLE_FILE" ] && "$GREP" -q '^# protection:' "$NEEDLE_FILE" 2>/dev/null; } || return 0
   if [ -f "$ORG_SCAN_LIB" ] && "${BASH:-/bin/bash}" -n "$ORG_SCAN_LIB" 2>/dev/null; then
     # shellcheck source=/dev/null
     . "$ORG_SCAN_LIB" 2>/dev/null || true
   fi
   if command -v org_scan_invoke >/dev/null 2>&1; then
-    _of_cand="$(org_candidates "$_of_ops")"
-    if [ "$_of_cand" = 0 ]; then OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; return 0; fi
+    org_survey "$_of_ops" "$NEEDLE_FILE"
+    if [ "$OS_COUNT" = 0 ] && [ "$OS_NAMED" -lt 2 ]; then OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; return 0; fi
     fields_apart
     if org_scan_invoke "$FILING_TEXT" filing --root "$_of_ops" --workspace-root "$_of_ws" \
-         --needles="$NEEDLE_FILE" --allowlist="$ALLOWLIST" --candidates "$_of_cand" --binding="$1"; then
+         --needles="$NEEDLE_FILE" --allowlist="$ALLOWLIST" --candidates "$OS_COUNT" --binding="$1"; then
       if [ "$OS_DIGEST" != "-" ]; then ORG_EVIDENCE_DIGEST="$OS_DIGEST"; fi
       return 0
     fi

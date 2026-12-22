@@ -266,7 +266,7 @@ printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_HIGH" > "
   printf '# protection: organization=%s confidence=high\n%s\n%s\n' "$OB" "$E_HIGH" "$E_BONLY"; } > "$TAGGED_FM4"
 
 # seed_org ID [blank|bom] — one synthetic Organization record; a defect form breaks its
-# frontmatter so the resolver cannot read it while the fast path still counts it.
+# frontmatter, so it is a damaged record: counted, and named when the records are read.
 seed_org() {
   mkdir -p "$ORGDIR"
   { case "${2:-}" in blank) printf '\n' ;; bom) printf '\357\273\277' ;; esac
@@ -415,6 +415,40 @@ run "[dest:private] org-b record behind a UTF-8 BOM, clean → SEG-007 count-dis
 clear_orgs; seed_org "$OA"; seed_org "$OB"
 run "[dest:private] control: both records well formed, org-b high → SEG-005" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" enforce 2 "$SEG5"
+
+echo "===== ORGANIZATIONS: the signs of how many there are (#9290) ====="
+# Two signs need no resolver: the record files and the organizations the list names. OR is a
+# superseded organization, org-a its successor. The control above holds the two-record case.
+OR="org""-old"
+TAGGED_REN="${SB}/tagged-renamed.txt"
+TAGGED_BAD="${SB}/tagged-malformed.txt"
+printf '# protection: organization=%s confidence=high\n%s\n# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_OWN" "$OR" "$E_GROUP" > "$TAGGED_REN"
+printf '# protection: organization=%s confidence=high\n%s\n# protection: organization=%s confidence=Fuzzy\n%s\n' "$OB" "$E_HIGH" "$OB" "$E_FUZZY" > "$TAGGED_BAD"
+P_CLEAN="$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")"
+P_HIGH="$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")"
+clear_orgs; seed_org "$OA"
+run "[dest:private] one record, a list that names two organizations, clean → SEG-007 count-disagreement (enforce)" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+run "[dest:private] one record, a list that names two organizations, clean → SEG-007 would-block (warn)" "$P_CLEAN" warn 0 "${SEG7_WARN}.*count-disagreement"
+clear_orgs
+run "[dest:private] no record folder, a list that names two organizations, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+run "[dest:private] no record folder, a list that names two organizations, org-b high → SEG-006" "$P_HIGH" enforce 2 "$SEG6_BLOCK"
+CUR_NEEDLES="$TAGGED_ONE"
+run "[dest:private] no record folder, a list that names one organization → allow" "$P_HIGH" enforce 0
+seed_org "$OA"; : > "${ORGDIR}/organization-${OB}.md"
+run "[dest:private] an empty record beside a good one, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+clear_orgs; mkdir -p "${SB}/Claude/projects"; ln -s "${SB}/nowhere" "$ORGDIR"
+run "[dest:private] a record folder that is a dead link, clean → SEG-007 resolver-unavailable" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*resolver-unavailable"
+clear_orgs; seed_org "$OR"; seed_org "$OA"
+/usr/bin/sed -i.bak "s/^lifecycle_state:/supersedes: ${OR}\\
+&/" "${ORGDIR}/organization-${OA}.md"; /bin/rm -f "${ORGDIR}/organization-${OA}.md.bak"
+CUR_NEEDLES="$TAGGED_REN"
+run "[dest:private] a superseded organization and its successor, each with a record and a tag → one organization → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/group.md\"")" enforce 0
+clear_orgs; seed_org "$OA"; seed_org "$OB"
+CUR_NEEDLES="$TAGGED_BAD"
+run "[dest:private] a list with a malformed header, clean → SEG-007 list-malformed (enforce)" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*list-malformed"
+run "[dest:private] a list with a malformed header, clean → SEG-007 would-block (warn)" "$P_CLEAN" warn 0 "${SEG7_WARN}.*list-malformed"
+run "[dest:private] a list with a malformed header, an entry of a well-formed block → SEG-005" "$P_HIGH" warn 2 "$SEG5"
 
 echo "===== ORGANIZATIONS: shared values and containment overlaps (FM-4) ====="
 CUR_NEEDLES="$TAGGED_FM4"
@@ -567,9 +601,10 @@ clear_orgs
   printf '[trackers.docs]\nplatform = "github-issues"\nidentifier = "owner/app-docs"\nscope = "public"\n'; } > "$OPTOML"
 run "[dest:public] parity: a private owner/app listed first does not capture owner/app-docs → SEG-004" \
   "$(p_bash "gh issue create --repo owner/app-docs --title T --body \"call ${PH}\"")" enforce 2 "BLOCK-SCOPE-SEG-004"
+CUR_NEEDLES="$TAGGED_ONE"
 run "[dest:private] parity: owner/app itself still resolves private → allow" \
   "$(p_bash "gh issue create --repo owner/app --title T --body \"call ${PH}\"")" enforce 0
-seed_org "$OA"; seed_org "$OB"
+CUR_NEEDLES="$TAGGED"; seed_org "$OA"; seed_org "$OB"
 seed_org_trackers "$BIND_A"
 
 echo "===== ORGANIZATIONS: the hoisted read's error model and source identity (W5-C8332) ====="
@@ -602,7 +637,7 @@ run_fm10() {
   local rc=0 err ok=1
   printf 'enforce' > "${FMW}/.scope-segregation-mode"
   env -u CLAUDE_WORKSPACE_ROOT HOME="${SB}/fm10-home" PMO_PLATFORM_CONFIG_ROOT="${SB}/.config/pmo-platform" \
-    PMO_LOCALIZED_NEEDLES="$TAGGED" /bin/bash "${FMW}/block-scope-segregation.sh" <<< "$2" >/dev/null 2>"${SB}/err" || rc=$?
+    PMO_LOCALIZED_NEEDLES="$CUR_NEEDLES" /bin/bash "${FMW}/block-scope-segregation.sh" <<< "$2" >/dev/null 2>"${SB}/err" || rc=$?
   err="$(/bin/cat "${SB}/err")"
   /bin/cat "${SB}/err" >> "$ORG_ERR_ALL"
   [ "$rc" != "$3" ] && ok=0
@@ -612,9 +647,10 @@ run_fm10() {
 }
 run_fm10 "[dest:private] FM-10: root from the deployed hook's folder, records there, org-b high → SEG-005" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" 2 "$SEG5"
-clear_orgs
+clear_orgs; CUR_NEEDLES="$TAGGED_ONE"
 run_fm10 "[dest:private] FM-10 control: the same filing with no records → allow" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" 0
+CUR_NEEDLES="$TAGGED"
 seed_org "$OA"; seed_org "$OB"
 
 echo "===== ORGANIZATIONS: no organization id in any output (D-CR-X1, 9289/INT-10) ====="
@@ -627,7 +663,7 @@ assert_absent() {
     printf 'PASS: %s\n' "$1"; PASS=$((PASS+1))
   fi
 }
-for _id in "$OA" "$OB" "$OC"; do
+for _id in "$OA" "$OB" "$OC" "$OR"; do
   assert_absent "INT-10: the organization arms' stderr names no organization id (${_id:0:4}…)" "$ORG_ERR_ALL" "$_id"
   assert_absent "INT-10: the warn log names no organization id (${_id:0:4}…)" "${HDIR}/scope-segregation-warn-log.jsonl" "$_id"
   assert_absent "INT-10: the block log names no organization id (${_id:0:4}…)" "${HDIR}/block-log.jsonl" "$_id"
