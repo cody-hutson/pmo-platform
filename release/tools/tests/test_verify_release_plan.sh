@@ -221,6 +221,15 @@ set -euo pipefail
 #        temp stub root. Fourteen seeded failures, each proved to apply at exactly
 #        its sites. G16's M1 reads its false second command only, since the
 #        one-command window is a second defence for its null, which G22 pins.
+#  (G23) A CROSS-ISSUE CRITERION IS READ FROM ITS ONE METHOD MARKER, WHOLE, OR REPORTED
+#        (V7646-AC1..AC5, V7646-S1) — the clause opens at the marker and not at the first
+#        "method" word, runs over the lines that follow it, and is an ERROR naming why when
+#        it cannot be read whole; a command the entry names after its clause is named as
+#        one that did not run; every id the section declares has a record under its own
+#        name, a table row included, and prose has none; and a table row is graded from
+#        its whole method cell. The lint reads the same fixture the same way, a control
+#        twin reads as it always did, and five recorded plans replay. Thirty-five seeded
+#        failures, each proved to apply at exactly its sites.
 #
 # Offline + deterministic: fixtures are committed under tests/fixtures/ and all
 # methods are fast local greps against the repo tree (no deploy.sh --check here —
@@ -2476,14 +2485,14 @@ vrp_run "$MUT_PATH" "$FIX_EMPTYM"; JM_EM="$VRP_JSON"; RCM_EM="$VRP_RC"
   && ok "G11-M6 mutation detected — without the arm the empty-method row vanishes with no record and the run exits 0" \
   || bad "G11-M6 SURVIVED — AC-2 family '$(family_of "$JM_EM" AC-2)' rc=$RCM_EM"
 
-# M7 — DROP THE -F FROM THE CIAC DE-DUPE. The cascade the delimiter change
-# creates: `!seen[$1]++` keyed on awk default whitespace no longer isolates the
-# id, so the de-dupe silently stops de-duplicating.
-m6234 g11-m7-dedupe-fs-dropped 's@awk -F"\$REC_FS" .!seen\[\$1\]\+\+.@awk "!seen[\$1]++"@'
+# M7 — DROP THE -F FROM THE CHECK THAT EVERY DECLARED CIAC HAS A RECORD. The cascade
+# the delimiter change creates: read on awk default whitespace, a record's first field
+# no longer isolates its id, so every id reads as unread and gets a second record.
+m6234 g11-m7-declared-fs-dropped 's@awk -F"\$REC_FS" (.NF \{ print \$1 \}.)@awk \1@'
 vrp_run "$MUT_PATH" "$FIX_CIACPAR"; JM_CP="$VRP_JSON"
-[ "$(grep -c '"id":"CIAC-' <<<"$JM_CP" || true)" != "$(grep -c '"id":"CIAC-' <<<"$J_CP" || true)" ] \
-  && ok "G11-M7 mutation detected — without -F the de-dupe key runs past the id and the CIAC record count changes" \
-  || bad "G11-M7 SURVIVED — CIAC record count unchanged ($(grep -c '"id":"CIAC-' <<<"$JM_CP" || true)); the -F cascade is untested"
+[ "$(grep -c '"id":"CIAC-' <<<"$J_CP" || true)" = 2 ] && [ "$(grep -c '"id":"CIAC-' <<<"$JM_CP" || true)" = 4 ] \
+  && ok "G11-M7 mutation detected — without -F the key runs past the id, so both declared ids read as unread and the CIAC records go from 2 to 4" \
+  || bad "G11-M7 SURVIVED — CIAC records $(grep -c '"id":"CIAC-' <<<"$J_CP" || true) and, mutated, $(grep -c '"id":"CIAC-' <<<"$JM_CP" || true) (want 2 and 4); the -F cascade is untested"
 
 rm -rf "$MUTD4"
 
@@ -3166,7 +3175,7 @@ G14_NC="$(grep -c -F '| AC-' "$REPO_ROOT/$FIX_CINERTCTL" || true)"
 
 # --- G14-1..G14-4: (a) the shipped tool carries no class-hint path. ---
 PVP_BODY="$(sed -n '/^parse_verification_plan()/,/^}/p' "$VERIFY")"
-PCI_BODY="$(sed -n '/^parse_ciac()/,/^}/p' "$VERIFY")"
+PCI_BODY="$(sed -n '/^parse_ciac_forms()/,/^}/p' "$VERIFY")"
 [ "$(grep -c '' <<<"$PVP_BODY")" -ge 150 ] || bad "G14 V6180-AC5a the per-issue parser body did not extract; the zero below would be vacuous"
 G14_HINT="$(grep -c -F 'predicate-class hint' "$VERIFY" || true)"
 [ "$G14_HINT" = "0" ] \
@@ -4922,6 +4931,8 @@ FIX_LINT="release/tools/tests/fixtures/verify-plan-ciac-lint.md"
 FIX_LINTC="release/tools/tests/fixtures/verify-plan-ciac-lint-control.md"
 FIX_LINTM="release/tools/tests/fixtures/verify-plan-ciac-lint-misgraded.md"
 FIX_SPAN="release/tools/tests/fixtures/verify-plan-span-syntax.md"
+FIX_MARK="release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md"
+FIX_MARKC="release/tools/tests/fixtures/verify-plan-ciac-marker-clause-control.md"
 REAL6236B="release/releases/plans/v4/v4.43_RELEASE_PLAN.md"
 LINT_OUT=""
 LINT_RC=0
@@ -4976,7 +4987,7 @@ grep -q -F "$(printf 'CIAC-LINT-SET\tCIAC-1 CIAC-2 CIAC-3 CIAC-4 CIAC-5 CIAC-6 C
 
 # --- V6236-AC1, the flag set: each entry carries one defect, and the lint names it. ---
 lint_run "$VERIFY" "$FIX_LINT"; LOUT_F="$LINT_OUT"; LRC_F="$LINT_RC"
-G21_WANT='CIAC-1=CLEAN -|CIAC-2=FLAG not-runnable:python3|CIAC-3=FLAG no-runnable-command|CIAC-4=FLAG method-clause-displaced|CIAC-5=FLAG multi-limb|CIAC-6=FLAG stdin-reader:grep|CIAC-7=FLAG bare-verb:grep|CIAC-8=FLAG multi-limb|CIAC-9=FLAG multi-comparator|CIAC-10=FLAG no-method|CIAC-11=FLAG ciac-unparsed|CIAC-12=FLAG declared-without-evidence|CIAC-13=CLEAN -|CIAC-14=FLAG shell-operator:||CIAC-15=FLAG unterminated-quote:"|CIAC-16=FLAG no-threshold:grep|CIAC-17=FLAG no-comparator:cat|CIAC-18=FLAG no-operand:test|CIAC-19=FLAG no-runnable-command|CIAC-20=FLAG unbackticked-command|CIAC-21=FLAG evidence-misses-spanned-issue:#972|CIAC-22=FLAG declared-without-evidence'
+G21_WANT='CIAC-1=CLEAN -|CIAC-2=FLAG not-runnable:python3|CIAC-3=FLAG no-runnable-command|CIAC-4=CLEAN -|CIAC-5=FLAG multi-limb|CIAC-6=FLAG stdin-reader:grep|CIAC-7=FLAG bare-verb:grep|CIAC-8=FLAG multi-limb|CIAC-9=FLAG multi-comparator|CIAC-10=CLEAN -|CIAC-11=CLEAN -|CIAC-12=FLAG declared-without-evidence|CIAC-13=CLEAN -|CIAC-14=FLAG shell-operator:||CIAC-15=FLAG unterminated-quote:"|CIAC-16=FLAG no-threshold:grep|CIAC-17=FLAG no-comparator:cat|CIAC-18=FLAG no-operand:test|CIAC-19=FLAG no-runnable-command|CIAC-20=FLAG unbackticked-command|CIAC-21=FLAG evidence-misses-spanned-issue:#972|CIAC-22=FLAG declared-without-evidence'
 G21_BAD=""
 G21_N=0
 for g21i in $(seq 1 22); do
@@ -4984,9 +4995,9 @@ for g21i in $(seq 1 22); do
   G21_N=$((G21_N + 1))
   [ "$(lint_of "$LOUT_F" "CIAC-$g21i")" = "$G21_EXP" ] || G21_BAD="$G21_BAD CIAC-$g21i=[$(lint_of "$LOUT_F" "CIAC-$g21i")] want [$G21_EXP];"
 done
-[ "$LRC_F" -eq 3 ] && [ "$G21_N" -eq 22 ] && [ -z "$G21_BAD" ] && [ "$(lint_sum "$LOUT_F")" = "declared=22 parsed=21 clean=2 declared-deferral=0 flagged=20" ] \
-  && ok "V6236-AC1 FLAGS — the lint names each entry's defect, 20 flags over 22 entries, and exits 3: a refused tool, prose, a displaced clause, several commands, a stdin reader, a bare verb, comparators that disagree, a wrapped method, an unbolded id, a bare declaration, a pipeline, an unterminated quote, a count with no comparator the grader reads, a reader whose exit is not its claim, a primary with no operand, an unclosed span, verb-initial prose, a declaration missing a spanned issue, and a reason in place of a surface" \
-  || bad "V6236-AC1 FLAGS — rc=$LRC_F, summary '$(lint_sum "$LOUT_F")', mismatches:${G21_BAD:- none} (want rc 3 and declared=22 parsed=21 clean=2 declared-deferral=0 flagged=20)"
+[ "$LRC_F" -eq 3 ] && [ "$G21_N" -eq 22 ] && [ -z "$G21_BAD" ] && [ "$(lint_sum "$LOUT_F")" = "declared=22 parsed=22 clean=5 declared-deferral=0 flagged=17" ] \
+  && ok "V6236-AC1 FLAGS — the lint names each entry's defect, 17 flags over 22 entries, and exits 3, and reads clean the three whose form the grader now reads (a 'method' word ahead of the marker, a method on the next line, an unbolded id): a refused tool, prose, several commands, a stdin reader, a bare verb, comparators that disagree, a bare declaration, a pipeline, an unterminated quote, a count with no comparator the grader reads, a reader whose exit is not its claim, a primary with no operand, an unclosed span, verb-initial prose, a declaration missing a spanned issue, and a reason in place of a surface" \
+  || bad "V6236-AC1 FLAGS — rc=$LRC_F, summary '$(lint_sum "$LOUT_F")', mismatches:${G21_BAD:- none} (want rc 3 and declared=22 parsed=22 clean=5 declared-deferral=0 flagged=17)"
 [ "$(lint_of "$LOUT_F" CIAC-13)" = "CLEAN -" ] \
   && ok "V6236-AC1 DEFERRAL READ — a deferral phrase inside the probe is the probe's own pattern: the lint reads the deferral outside every span led by an allowlisted verb, as the executor does, so CIAC-13 lints CLEAN" \
   || bad "V6236-AC1 DEFERRAL READ — CIAC-13 reads '$(lint_of "$LOUT_F" CIAC-13)' (want CLEAN -)"
@@ -5020,11 +5031,11 @@ else
 fi
 
 # --- V6236-AC1 RUNS NOTHING: no runner in the lint's bodies, and no trace from a lint run. ---
-G21_BODIES="$(sed -n -e '/^_ciac_lint_say()/,/^}/p' -e '/^_ciac_lint_entry()/,/^}/p' -e '/^_ciac_lint_evidence()/,/^}/p' -e '/^_ciac_lint_one()/,/^}/p' -e '/^ciac_lint()/,/^}/p' "$VERIFY")"
+G21_BODIES="$(sed -n -e '/^ciac_declared_ids()/,/^}/p' -e '/^clause_leftover()/,/^}/p' -e '/^_ciac_lint_say()/,/^}/p' -e '/^_ciac_lint_evidence()/,/^}/p' -e '/^_ciac_lint_one()/,/^}/p' -e '/^ciac_lint()/,/^}/p' "$VERIFY")"
 G21_RUNNERS="$(grep -c -E 'eval_free_run|handle_integration|handle_per_issue|grade_limbs|dispatch_check|deploy_check_exit_code|EVENT_WRITER|DEPLOY_CHECK' <<<"$G21_BODIES" || true)"
 G21_SENS="$(sed -n '/^handle_integration()/,/^}/p' "$VERIFY" | grep -c -F 'eval_free_run' || true)"
 [ "$(wc -l <<<"$G21_BODIES" | tr -d ' ')" -ge 60 ] && [ "$G21_RUNNERS" = 0 ] && [ "$G21_SENS" -ge 1 ] \
-  && ok "V6236-AC1 RUNS NOTHING — the lint's five bodies name no runner, no dispatch and no delegation target (sensitivity: the cross-issue handler's body names eval_free_run $G21_SENS time(s))" \
+  && ok "V6236-AC1 RUNS NOTHING — the lint's six bodies name no runner, no dispatch and no delegation target (sensitivity: the cross-issue handler's body names eval_free_run $G21_SENS time(s))" \
   || bad "V6236-AC1 RUNS NOTHING — the lint's bodies name a runner $G21_RUNNERS time(s), or were not read ($(wc -l <<<"$G21_BODIES" | tr -d ' ') lines), or the sensitivity arm read $G21_SENS"
 G21_ONE="$(grep -c -E "IFS='\`'|split\([^)]*\"\`\"|tr '\`'" <<<"$G21_BODIES" || true)"
 G21_CALLS="$(grep -c -E 'method_spans|method_limbs|extract_command' <<<"$G21_BODIES" || true)"
@@ -5135,13 +5146,16 @@ if [ "$MUT_TOOK" = 1 ]; then
     && ok "V6236-AC1 M1 detected — without the lint's verb check the refused tool is no longer named ($G21_G)" \
     || bad "V6236-AC1 M1 SURVIVED — CIAC-2 '$G21_G'"
 fi
-# M2 — the lint's declared-id scan blanked: an entry the grading parser never reads goes unnoticed.
-m21 "V6236-AC1 M2" g21-m2-id-scan-blanked 1 's/if \(match\(s, \/\^CIAC-\[0-9\]\+\/\)\) print substr\(s, RSTART, RLENGTH\)/if (match(s, \/^CIAC-[0-9]+\/)) print ""/'
+# M2 — the declared-id scan blanked: an entry the grading parser never reads goes unnoticed. Read on
+# the marker fixture, which holds three such entries: a row under no method column, a quoted line, a fence.
+m21 "V6236-AC1 M2" g21-m2-id-scan-blanked 1 "s/; print id \\} \\}'\$/; print \"\" } }'/"
 if [ "$MUT_TOOK" = 1 ]; then
-  lint_run "$MUT_PATH" "$FIX_LINT"
-  [ -z "$(lint_of "$LINT_OUT" CIAC-11)" ] && [ "$(lint_sum "$LINT_OUT")" = "declared=21 parsed=21 clean=2 declared-deferral=0 flagged=19" ] \
-    && ok "V6236-AC1 M2 detected — without the independent id scan the unbolded CIAC-11 is silently absent: 21 declared and 19 flagged" \
-    || bad "V6236-AC1 M2 SURVIVED — CIAC-11 '$(lint_of "$LINT_OUT" CIAC-11)', summary '$(lint_sum "$LINT_OUT")'"
+  lint_run "$VERIFY" "$FIX_MARK"; G21_G="$(lint_of "$LINT_OUT" CIAC-29)|$(lint_of "$LINT_OUT" CIAC-30)|$(lint_of "$LINT_OUT" CIAC-31)"
+  lint_run "$MUT_PATH" "$FIX_MARK"
+  [ "$G21_G" = "FLAG ciac-unparsed|FLAG ciac-unparsed|FLAG ciac-unparsed" ] && [ "$(lint_of "$LINT_OUT" CIAC-29)$(lint_of "$LINT_OUT" CIAC-30)$(lint_of "$LINT_OUT" CIAC-31)" = "" ] \
+     && [ "$(lint_sum "$LINT_OUT")" = "declared=36 parsed=37 clean=22 declared-deferral=0 flagged=15" ] \
+    && ok "V6236-AC1 M2 detected — without the independent id scan the three entries the parser never reads are silently absent: 36 declared and 15 flagged, where the shipped lint flags all three" \
+    || bad "V6236-AC1 M2 SURVIVED — shipped '$G21_G', mutated CIAC-29 '$(lint_of "$LINT_OUT" CIAC-29)', CIAC-30 '$(lint_of "$LINT_OUT" CIAC-30)', CIAC-31 '$(lint_of "$LINT_OUT" CIAC-31)', summary '$(lint_sum "$LINT_OUT")'"
 fi
 # M3 — the lint reads the deferral on the raw cell: the probe's own pattern reads as a declaration.
 m21 "V6236-AC1 M3" g21-m3-deferral-on-raw-cell 1 's/  outside="\$\(method_outside_verb_spans "\$method"\)"/  outside="$method"/'
@@ -5675,6 +5689,285 @@ if [ "$MUT_TOOK" = 1 ]; then
       && ok "V6848-AC2u M18 detected — with an option led by a letter only, (n)'s gzip -9 reads PASS beside the probe, while g++ -c is still named" \
       || bad "V6848-AC2u M18 SURVIVED — #991 AC-25 $(g22_fv "$JM22_18" '#991' AC-25), AC-26 $(g22_fv "$JM22_18" '#991' AC-26)"
   fi
+fi
+
+# ===========================================================================
+# G23 — A CROSS-ISSUE CRITERION IS READ FROM ITS ONE METHOD MARKER, WHOLE, OR REPORTED
+#       (V7646-AC1..AC5, V7646-S1).
+#
+# The parser opened a method clause at the first "method" word on an entry's own line, so a
+# predicate that used the word was graded on the wrong text, a clause that ran on to the next
+# line read as empty, and an entry whose id was not bold left no record at all. The clause is
+# now anchored on its marker and read whole, every id the section declares has a record, and
+# what cannot be read whole is an ERROR that says why.
+#
+# Each entry of the fixture carries one shape, and the control twin carries the one-line form
+# that reads as it always did. Every record of an id is compared, never the first alone, so an
+# extra record is as visible as a missing one. The lint is read on the same fixture: it and the
+# grader read one parser. Each seeded failure removes one rule, is proved to apply at exactly
+# its sites, and names the reading it moves to. The mutants live in a folder of G22's, which is
+# removed at the end of the suite.
+# ===========================================================================
+echo
+echo "G23 — #7646: a cross-issue criterion is read from its one method marker, whole, or reported (V7646-AC1/AC2/AC3/AC4/AC5, V7646-S1)"
+MUTD23="$MUTD22/g23"; mkdir "$MUTD23"
+# g23_all <json> <id> — "verdict/observed" of EVERY record with that id, in order, joined by
+# " & "; empty when the id has no record.
+g23_all() {
+  local l
+  l="$(grep -F "\"id\":\"$2\"" <<<"$1" || true)"
+  sed -n -E 's/.*"observed":"(([^"\\]|\\.)*)","verdict":"([A-Z]*)".*/\3\/\1/p' <<<"$l" | awk '{ printf "%s%s", (NR > 1 ? " & " : ""), $0 }'
+}
+# g23_lint <lint-output> <id> — "<status> <flag>" of every lint line with that id, joined the same way.
+g23_lint() { awk -F'\t' -v id="$2" '$1 == "CIAC-LINT" && $2 == id { printf "%s%s %s", (n++ ? " & " : ""), $3, $4 }' <<<"$1"; }
+# g23_is <label> <json> <id> <want> <what> — every record of one id against its exact reading.
+g23_is() {
+  local got; got="$(g23_all "$2" "$3")"
+  if [ "$got" = "$4" ]; then ok "$1 — $5"; else bad "$1 — $3 reads '$got' (want '$4')"; fi
+}
+# m23 <label> <stem> <sites> <sed-expr>... — m22's contract: the mutant in MUT_PATH, and
+# MUT_TOOK only when it applied at exactly <sites> lines.
+m23() {
+  local label="$1" stem="$2" want="$3" n e args
+  shift 3
+  args=(); for e in "$@"; do args+=(-e "$e"); done
+  MUT_PATH="$MUTD23/$stem.sh"
+  sed -E "${args[@]}" "$VERIFY" > "$MUT_PATH"
+  chmod +x "$MUT_PATH"
+  n="$(awk 'NR == FNR { a[FNR] = $0; next } a[FNR] != $0 { n++ } END { print n + 0 }' "$VERIFY" "$MUT_PATH")"
+  if [ "$n" -eq "$want" ]; then
+    MUT_TOOK=1; ok "$label — mutation applied at exactly $want site(s): the mutant differs from the shipped tool in $n line(s)"
+  else
+    MUT_TOOK=0; bad "$label — mutation applied at $n site(s), expected exactly $want; its arm is not graded"
+  fi
+}
+G23_P3='PASS/co-occurrence count=3 (== 3)'
+G23_F2='FAIL/co-occurrence count=3 (wanted == 2)'
+G23_NOMARK='SKIP/no-method-marker (this criterion carries no Method marker, so no method is designated: nothing was run and nothing was graded)'
+G23_DD='SKIP/documented-decision-method (no runnable command)'
+G23_CALPHA="\`grep -c -E 'MARK[-]ALPHA' $FIX_MARK\`"
+G23_COMEGA="\`grep -c -E 'MARK[-]OMEGA' $FIX_MARK\`"
+G23_NAMES="ERROR/criterion-unreadable:method-marker-absent (this criterion carries no Method marker, so no method is designated, and it names $G23_CALPHA, which did not run: nothing was graded)"
+G23_LEFT="UNRUNNABLE/partial-execution: co-occurrence count=3 (== 3); after its method clause ended the entry also names $G23_COMEGA, which did not run — a command that did not run is not a pass"
+# g23_why <why> — the reading of a declared criterion whose method could not be read whole.
+g23_why() { printf 'ERROR/criterion-unreadable:%s (this criterion is declared, and its method could not be read whole, so nothing was graded)' "$1"; }
+
+vrp_run "$VERIFY" "$FIX_MARK"; J23="$VRP_JSON"; RC23="$VRP_RC"
+vrp_run "$VERIFY" "$FIX_MARKC"; J23C="$VRP_JSON"; RC23C="$VRP_RC"
+lint_run "$VERIFY" "$FIX_MARK"; L23="$LINT_OUT"; LRC23="$LINT_RC"
+lint_run "$VERIFY" "$FIX_MARKC"; L23C="$LINT_OUT"; LRC23C="$LINT_RC"
+
+# --- G23-0: DENOMINATOR FIRST — both fixtures still plant what the arms grade, and the counted strings. ---
+G23_DEN="$(grep -c -F '(#981 × #982 on `fixture`):' "$REPO_ROOT/$FIX_MARK" || true)/$(grep -c -E '^[|] CIAC-[0-9]+ ' "$REPO_ROOT/$FIX_MARK" || true)/$(grep -c -E '^MARK-ALPHA ' "$REPO_ROOT/$FIX_MARK" || true)/$(grep -c -F 'MARK-OMEGA' "$REPO_ROOT/$FIX_MARK" || true)/$(grep -c -F '**CIAC-' "$REPO_ROOT/$FIX_MARKC" || true)"
+[ "$G23_DEN" = "33/5/3/0/4" ] \
+  && ok "G23-0 SENSITIVITY — the fixture still holds 32 entries and one prose line that open on an id and an issue span, and 5 table rows, its data section holds the counted string on 3 lines and the absent one on 0, and the control twin declares 4 entries" \
+  || bad "G23-0 the fixtures declare $G23_DEN (want 33/5/3/0/4); the arms below would grade the wrong population"
+
+# --- V7646-AC1: the marker, not the word "method" ahead of it, opens the clause. ---
+g23_is "V7646-AC1" "$J23" CIAC-1 "$G23_P3" "an entry whose predicate uses the word 'method' ahead of the marker is graded from the marker's clause: one record, PASS count=3 (== 3)"
+g23_is "V7646-AC1 CONTROL" "$J23C" CIAC-1 "$G23_P3" "the one-line entry with nothing ahead of its marker reads the same"
+[ "$(g23_all "$J23C" CIAC-2)" = "PASS/integration-method-succeeded" ] && [ "$(g23_all "$J23C" CIAC-3)" = "PASS/co-occurrence count=3 (>= 1)" ] \
+   && [ "$(g23_all "$J23C" CIAC-4)" = "SKIP/declared-deferred" ] && [ "$RC23C" -eq 0 ] \
+   && [ "$LRC23C" -eq 0 ] && [ "$(lint_sum "$L23C")" = "declared=4 parsed=4 clean=3 declared-deferral=1 flagged=0" ] \
+  && ok "V7646-AC1 CONTROL — the twin's other entries read as they always did (a file test PASSes, a control command after the graded mark is not named, a declaration is the named SKIP), the run exits 0 and the lint flags nothing" \
+  || bad "V7646-AC1 CONTROL — CIAC-2 '$(g23_all "$J23C" CIAC-2)', CIAC-3 '$(g23_all "$J23C" CIAC-3)', CIAC-4 '$(g23_all "$J23C" CIAC-4)', rc $RC23C, lint rc $LRC23C '$(lint_sum "$L23C")'"
+
+# --- V7646-AC2: a clause is read whole, wherever its marker stands, or reported unreadable. ---
+g23_is "V7646-AC2 next line" "$J23" CIAC-2 "$G23_F2" "a marker on the line after the predicate is read, and a missed bound FAILs"
+g23_is "V7646-AC2 continued" "$J23" CIAC-3 "$G23_P3" "a clause that runs on over two more lines is read whole: the command from one, the comparator from the next"
+g23_is "V7646-AC2 nested" "$J23" CIAC-4 "$G23_P3" "a marker in a nested item is the entry's marker"
+g23_is "V7646-AC2 blank line" "$J23" CIAC-5 "$G23_P3" "a marker after a blank line, indented under its entry, is the entry's marker"
+g23_is "V7646-AC2 fence" "$J23" CIAC-6 "$(g23_why fence-in-clause)" "a fenced block inside the clause is reported, never read as an empty method"
+g23_is "V7646-AC2 open span" "$J23" CIAC-7 "$(g23_why unclosed-span)" "a code span the joined clause never closes is reported"
+g23_is "V7646-AC2 empty" "$J23" CIAC-8 "$(g23_why method-clause-empty)" "a marker with nothing after it is reported"
+[ "$(g23_all "$J23" CIAC-9)" = "$G23_LEFT" ] && [ "$(g23_all "$J23" CIAC-10)" = "$G23_LEFT" ] && [ "$(g23_all "$J23" CIAC-11)" = "$G23_LEFT" ] \
+  && ok "V7646-AC2 command after the clause — a command in the next list item, after a blank line, or on a quoted line is named as one that did not run, and the entry's PASS takes the can't-run outcome" \
+  || bad "V7646-AC2 command after the clause — CIAC-9 '$(g23_all "$J23" CIAC-9)', CIAC-10 '$(g23_all "$J23" CIAC-10)', CIAC-11 '$(g23_all "$J23" CIAC-11)'"
+g23_is "V7646-AC2 after the graded mark" "$J23" CIAC-12 "$G23_P3" "a control command after the graded mark is not part of the entry's method, and is not named"
+g23_is "V7646-AC2 ends at a sibling item" "$J23" CIAC-14 "$G23_P3" "a list item beside the entry is not part of it: its command is not named"
+g23_is "V7646-AC2 ends at a heading" "$J23" CIAC-35 "$G23_P3" "a heading ends the entry above it: the command under the heading is not named"
+g23_is "V7646-AC2 ends at a table row" "$J23" CIAC-36 "$G23_P3" "a table row ends the entry above it: the command in the row is not named"
+g23_is "V7646-AC2 ends at a paragraph" "$J23" CIAC-24 "$G23_NOMARK" "a paragraph after a blank line is not part of the entry above it: its marker designates nothing there"
+
+# --- V7646-AC3: every id the section declares has a record, under its own name, and prose has none. ---
+g23_is "V7646-AC3 unbolded" "$J23" CIAC-14 "$G23_P3" "a list item whose id is not bold is an entry, and it is graded"
+[ "$(g23_all "$J23" CIAC-13a)" = "$G23_P3" ] && [ "$(g23_all "$J23" CIAC-13b)" = "$G23_F2" ] && [ -z "$(g23_all "$J23" CIAC-13)" ] \
+  && ok "V7646-AC3 lettered — two lettered ids are two criteria, each under its own id: CIAC-13a PASSes, CIAC-13b FAILs, and no record is named CIAC-13" \
+  || bad "V7646-AC3 lettered — CIAC-13a '$(g23_all "$J23" CIAC-13a)', CIAC-13b '$(g23_all "$J23" CIAC-13b)', CIAC-13 '$(g23_all "$J23" CIAC-13)'"
+g23_is "V7646-AC3 ordered item" "$J23" CIAC-15 "$G23_P3" "an ordered list item opens an entry"
+g23_is "V7646-AC3 bold head" "$J23" CIAC-16 "$G23_P3" "a bold head whose id is followed by words opens an entry when the head closes on a colon"
+[ "$(g23_all "$J23" CIAC-1)" = "$G23_P3" ] && [ "$(g23_all "$J23" CIAC-2)" = "$G23_F2" ] && [ -z "$(g23_all "$J23" CIAC-99)" ] \
+  && ok "V7646-AC3 prose — a bold sentence that opens with an id, a line naming a bold id in its middle, a line with no list mark and no emphasis, and an id inside a sentence add no record" \
+  || bad "V7646-AC3 prose — CIAC-1 '$(g23_all "$J23" CIAC-1)', CIAC-2 '$(g23_all "$J23" CIAC-2)', CIAC-99 '$(g23_all "$J23" CIAC-99)'"
+g23_is "V7646-AC3 table with no method column" "$J23" CIAC-29 "$(g23_why ciac-unparsed)" "a row under a header that names no method column is declared, and reported"
+[ "$(g23_all "$J23" CIAC-30)" = "$(g23_why ciac-unparsed)" ] && [ "$(g23_all "$J23" CIAC-31)" = "$(g23_why ciac-unparsed)" ] \
+  && ok "V7646-AC3 scan — an id on a quoted line and an id inside a fenced block are declared, and reported: neither is silently absent" \
+  || bad "V7646-AC3 scan — CIAC-30 '$(g23_all "$J23" CIAC-30)', CIAC-31 '$(g23_all "$J23" CIAC-31)'"
+[ "$(g23_all "$J23" CIAC-32)" = "$G23_P3" ] && [ "$(g23_all "$J23" CIAC-33)" = "$G23_DD" ] && [ "$(g23_all "$J23" CIAC-34)" = "$(g23_why method-clause-empty)" ] \
+  && ok "V7646-AC3 fence character — a tilde line inside a block opened with backticks closes nothing, so the three entries after the block read as written: PASS, SKIP, ERROR" \
+  || bad "V7646-AC3 fence character — CIAC-32 '$(g23_all "$J23" CIAC-32)', CIAC-33 '$(g23_all "$J23" CIAC-33)', CIAC-34 '$(g23_all "$J23" CIAC-34)'"
+# The ids the grader emits against the ids the lint's own scan declares, as sets.
+G23_EMIT="$(sed -n 's/.*"id":"\(CIAC-[0-9]*[a-z]*\)".*/\1/p' <<<"$J23" | sort -u | tr '\n' ' ')"
+G23_DECL="$(awk -F'\t' '$1 == "CIAC-LINT-SET" { print $2 }' <<<"$L23" | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+[ "$G23_EMIT" = "$G23_DECL" ] && [ "$(wc -w <<<"$G23_EMIT" | tr -d ' ')" = 39 ] && [ "$RC23" -eq 3 ] \
+  && ok "V7646-AC3 count — the grader emits a record for each of the 39 ids the lint's own scan declares, and for no other; the unread ones reach the exit (3)" \
+  || bad "V7646-AC3 count — emitted '$G23_EMIT', declared '$G23_DECL', rc $RC23 (want the same 39 ids and rc 3)"
+
+# --- V7646-S1: which marker designates the method. ---
+g23_is "V7646-S1 qualified label" "$J23" CIAC-17 "$G23_P3" "a label with a word ahead of 'method' designates the method"
+[ "$(g23_all "$J23" CIAC-18)" = "$G23_P3" ] && [ "$(g20_fv "$J23" "$G20_CIAC" CIAC-18 method)" = "$G23_CALPHA expect 3" ] \
+  && ok "V7646-S1 bracketed label — a label with a bracket after 'method' designates the method, and the bracket is no part of the emitted method" \
+  || bad "V7646-S1 bracketed label — CIAC-18 '$(g23_all "$J23" CIAC-18)', method '$(g20_fv "$J23" "$G20_CIAC" CIAC-18 method)'"
+g23_is "V7646-S1 open label" "$J23" CIAC-37 "$G23_P3" "the emphasised word Method with a dash after it designates the method"
+g23_is "V7646-S1 plain marker" "$J23" CIAC-38 "$G23_P3" "the word Method and a colon, with no emphasis, designates the method"
+g23_is "V7646-S1 mention" "$J23" CIAC-19 "$G23_NAMES" "a label that only mentions a method designates none, so the command it stands beside is reported as one that did not run"
+g23_is "V7646-S1 two markers" "$J23" CIAC-20 "$(g23_why method-marker-ambiguous)" "two markers of two kinds are not chosen between"
+g23_is "V7646-S1 masked" "$J23" CIAC-21 "$G23_P3" "a marker quoted inside a code span is not a marker"
+g23_is "V7646-S1 quoted line" "$J23" CIAC-22 "$G23_P3" "a marker on a quoted line is a note, not a marker"
+g23_is "V7646-S1 no marker, a command" "$J23" CIAC-23 "$G23_NAMES" "an entry with no marker that names a command the verifier would run is reported, naming the command"
+g23_is "V7646-S1 no marker, no command" "$J23" CIAC-24 "$G23_NOMARK" "an entry with no marker that names no command is the named SKIP"
+
+# --- V7646-AC5: a table row is graded from its whole method cell, and each row is a record. ---
+g23_is "V7646-AC5" "$J23" CIAC-26 "FAIL/co-occurrence count=3 (wanted <= 2) & FAIL/co-occurrence count=0 (wanted == 1)" "two rows for one id are two records, and each is graded on the comparator that stands outside its code span"
+G23_CELLS="$(grep -F '"id":"CIAC-26"' <<<"$J23" | sed -n 's/.*"method":"\([^"]*\)".*/\1/p' || true)"
+[ "$G23_CELLS" = "$G23_CALPHA at most 2"$'\n'"$G23_COMEGA expect 1" ] \
+  && ok "V7646-AC5 cell — each record's method is the whole cell, backticks and comparator kept" \
+  || bad "V7646-AC5 cell — the emitted methods read '$G23_CELLS'"
+
+# --- The lint reads each entry as the grader does. ---
+G23_BAD=""; G23_N=0
+G23_LWANT='1=CLEAN -|2=CLEAN -|3=CLEAN -|4=CLEAN -|5=CLEAN -|6=FLAG fence-in-clause|7=FLAG unclosed-span|8=FLAG method-clause-empty|9=FLAG command-after-clause|10=FLAG command-after-clause|11=FLAG command-after-clause|12=CLEAN -|13a=CLEAN -|13b=CLEAN -|14=CLEAN -|15=CLEAN -|16=CLEAN -|17=CLEAN -|18=CLEAN -|19=FLAG method-marker-absent|20=FLAG method-marker-ambiguous|21=CLEAN -|22=CLEAN -|23=FLAG method-marker-absent|24=FLAG method-marker-absent|25=FLAG unbackticked-command|26=CLEAN - & CLEAN -|27=FLAG unbackticked-command|28=FLAG no-method|29=FLAG ciac-unparsed|30=FLAG ciac-unparsed|31=FLAG ciac-unparsed|32=CLEAN -|33=FLAG no-runnable-command|34=FLAG method-clause-empty|35=CLEAN -|36=CLEAN -|37=CLEAN -|38=CLEAN -'
+while IFS= read -r g23w; do
+  G23_N=$((G23_N + 1))
+  [ "$(g23_lint "$L23" "CIAC-${g23w%%=*}")" = "${g23w#*=}" ] || G23_BAD="$G23_BAD CIAC-${g23w%%=*}=[$(g23_lint "$L23" "CIAC-${g23w%%=*}")] want [${g23w#*=}];"
+done <<< "$(tr '|' '\n' <<<"$G23_LWANT")"
+[ -z "$G23_BAD" ] && [ "$G23_N" -eq 39 ] && [ "$LRC23" -eq 3 ] && [ "$(lint_sum "$L23")" = "declared=39 parsed=40 clean=22 declared-deferral=0 flagged=18" ] \
+  && ok "V7646 LINT — the authoring lint names each unreadable entry by the reason the grader gives, flags a command after the clause, and reads the other entries clean: 18 flags over 40 records of 39 ids" \
+  || bad "V7646 LINT — $G23_N ids read, rc $LRC23, summary '$(lint_sum "$L23")', mismatches:${G23_BAD:- none}"
+[ "$(g23_lint "$L23" CIAC-25)" = "$(g23_lint "$L23" CIAC-27)" ] && [ "$(g13_verdict "$J23" CIAC-25)" = ERROR ] && [ "$(g13_verdict "$J23" CIAC-27)" = ERROR ] \
+  && ok "V7646-AC5 LINT — the same unbackticked words are flagged in a table row as in a list item, and the grader, which runs them, reads ERROR for both" \
+  || bad "V7646-AC5 LINT — CIAC-25 '$(g23_lint "$L23" CIAC-25)' $(g13_verdict "$J23" CIAC-25), CIAC-27 '$(g23_lint "$L23" CIAC-27)' $(g13_verdict "$J23" CIAC-27)"
+
+# --- V7646-AC4: recorded plans whose readings move, each because the old one read less than the criterion. ---
+# One row per plan: the plan, then each id with the opening of its new reading ("none" = no
+# record). Each reason holds whatever the tree now contains, so the replay cannot rot with it.
+g23_plan() {
+  local plan="$1" want got id bad=""; shift
+  vrp_run "$VERIFY" "release/releases/plans/$plan"
+  for want in "$@"; do
+    id="${want%%=*}"; want="${want#*=}"; got="$(g23_all "$VRP_JSON" "$id")"
+    case "${got:-none}" in "$want"*) : ;; *) bad="$bad $id reads '${got:-none}' (want '$want…');" ;; esac
+  done
+  if [ -z "$bad" ] && grep -q '"verdict":"' <<<"$VRP_JSON"; then ok "V7646-AC4 replay — $plan: $# recorded criteria read as the design lists them"; else bad "V7646-AC4 replay — $plan:${bad:- no records}"; fi
+}
+g23_plan v3.89-template-system-governance-wave-1_RELEASE_PLAN.md 'CIAC-1=ERROR/criterion-unreadable:method-marker-absent' 'CIAC-2=ERROR/criterion-unreadable:method-marker-absent'
+g23_plan v3.91_RELEASE_PLAN.md 'CIAC-1=SKIP/no-method-marker' 'CIAC-2=SKIP/no-method-marker' 'CIAC-3=SKIP/no-method-marker'
+g23_plan v3/v3.99_RELEASE_PLAN.md 'CIAC-3=ERROR/criterion-unreadable:fence-in-clause'
+g23_plan v4/v4.37_RELEASE_PLAN.md 'CIAC-3=none' 'CIAC-3a=SKIP/documented-decision-method' 'CIAC-3b=SKIP/documented-decision-method'
+g23_plan v4/v4.42_RELEASE_PLAN.md 'CIAC-5=ERROR/criterion-unreadable:method-marker-ambiguous'
+[ "$VRP_RC" -eq 3 ] \
+  && ok "V7646-AC4 replay — v4.42 is a plan whose run now fails: its fifth criterion carries two markers, and the old run passed it by as a method with no command" \
+  || bad "V7646-AC4 replay — v4.42 exits $VRP_RC (want 3)"
+
+# --- Seeded failures: one rule removed at a time, over the same fixture. ---
+# g23_kill <label> <stem> <sites> <ids> <want> <stands> <what> <sed-expr>... — on the mutant every
+# id in <ids> reads exactly <want>, and <stands>, an entry the rule does not touch, reads as it does green.
+g23_kill() {
+  local label="V7646-$1" stem="g23-$2" sites="$3" ids="$4" want="$5" stands="$6" what="$7" id got bad=""
+  shift 7
+  m23 "$label" "$stem" "$sites" "$@"
+  [ "$MUT_TOOK" = 1 ] || return 0
+  vrp_run "$MUT_PATH" "$FIX_MARK"
+  mutant_ran "$label" || return 0
+  for id in $ids; do got="$(g23_all "$VRP_JSON" "$id")"; [ "$got" = "$want" ] || bad="$bad $id reads '$got' (want '$want');"; done
+  [ "$(g23_all "$VRP_JSON" "$stands")" = "$(g23_all "$J23" "$stands")" ] || bad="$bad $stands moved too: '$(g23_all "$VRP_JSON" "$stands")';"
+  if [ -z "$bad" ]; then ok "$label detected — $what"; else bad "$label SURVIVED —$bad"; fi
+}
+G23_LIMBS='UNRUNNABLE/partial-execution: limbs run 1 of 2: limb 1 grep PASS count=3 (== 3); limb 2 grep did not run (only the designated command runs) — a command that did not run is not a pass'
+G23_UNP="$(g23_why ciac-unparsed)"; G23_AMB="$(g23_why method-marker-ambiguous)"
+g23_kill "AC1 M1" m1-first-word 2 CIAC-1 'UNRUNNABLE/partial-execution: limbs run 1 of 2: limb 1 python3 did not run (outside the verb set); limb 2 grep PASS count=3 (== 3) — a command that did not run is not a pass' CIAC-3 \
+  "anchored on the first 'method' word again, the entry is graded on the text ahead of its marker" 's/^      K1 = .*$/      K1 = "method[*:]*"/' 's/if \(nm > 1\) \{ rec/if (nm > 99) { rec/'
+g23_kill "AC2 M2" m2-own-line-only 1 "CIAC-2 CIAC-4 CIAC-5" "$G23_NAMES" CIAC-3 \
+  "read on the entry's own line alone, a marker on a later line is not found" 's/for \(i = 1; i <= n; i\+\+\) if \(!FN\[i\] && L\[i\] !~/for (i = 1; i <= 1; i++) if (!FN[i] \&\& L[i] !~/'
+g23_kill "AC2 M3" m3-no-continuation 1 CIAC-3 "$(g23_why method-clause-empty)" CIAC-2 \
+  "with the clause ended at its marker's line, the lines that carry the command are lost" 's/^(        )(joined = 1; gi = index)/\1break; \2/'
+g23_kill "AC2 M4" m4-fence-ends-clause 1 CIAC-6 "$G23_DD; after its method clause ended the entry also names $G23_CALPHA, which did not run" CIAC-3 \
+  "with a fence read as the end of the clause, the entry is a SKIP and its command never graded" 's/if \(FN\[k\]\) \{ unb = "fence-in-clause"; break \}/if (FN[k]) break/'
+g23_kill "AC2 M5" m5-open-span 1 CIAC-7 "$G23_DD" CIAC-3 \
+  "with the open span not counted, the entry is a SKIP that reads as a documented decision" 's/if \(nb % 2 == 1\) unb/if (nb < 0) unb/'
+g23_kill "AC2 M6" m6-empty-clause 1 "CIAC-8 CIAC-34" "$G23_DD" CIAC-6 \
+  "with an empty clause accepted, a marker with nothing after it reads as a documented decision" 's/if \(unb == "" && method == ""\) unb/if (0) unb/'
+g23_kill "AC2 M7" m7-leftover-unnamed 1 "CIAC-9 CIAC-10 CIAC-11" "$G23_P3" CIAC-23 \
+  "with the commands after the clause not named, the three entries PASS beside a command that never ran" 's/if \[ -n "\$left" \]; then verdict_observed="\$\(leftover_outcome/if false; then verdict_observed="$(leftover_outcome/'
+g23_kill "AC2 M8" m8-clause-runs-on 1 "CIAC-9 CIAC-10 CIAC-11" "$G23_LIMBS" CIAC-3 \
+  "with no blank line, list item or quoted line ending the clause, the later command is read as a second limb of the method" 's/if \(L\[k\] == "" \|\| L\[k\] ~ LI \|\| L\[k\] ~ .*\) break$/if (0) break/'
+g23_kill "AC2 M9" m9-graded-mark 1 CIAC-12 "$G23_LIMBS" CIAC-3 \
+  "with the graded mark not ending the clause, the control command after it is read as part of the method" 's/gi = index\(substr\(M\[mi\], mcol\), "\*Graded"\)/gi = 0/'
+g23_kill "AC2 M10" m10-sibling-item 1 CIAC-14 "$G23_LEFT" CIAC-9 \
+  "with a list item beside the entry read into it, that item's command is named against the entry" 's/if \(!gap && cur_bul && ind <= cur_ind && line ~ LI\) \{ flush\(\); next \}//'
+g23_kill "AC2 M11" m11-heading 1 CIAC-35 "$G23_LIMBS" CIAC-36 \
+  "with a heading read into the entry above it, the command under the heading joins the method" 's/if \(line ~ \/\^#\+\[ \\t\]\/ \|\| line/if (line/'
+g23_kill "AC2 M12" m12-table-row 1 CIAC-36 "$G23_LIMBS" CIAC-35 \
+  "with a table row read into the entry above it, the command in the row joins the method" 's/if \(line ~ (\/\^#\+\[ \\t\]\/) \|\| line ~ .*\) \{ flush/if (line ~ \1) { flush/'
+g23_kill "AC2 M13" m13-paragraph 1 CIAC-24 "$G23_P3" CIAC-5 \
+  "with a paragraph after a blank line read into the entry above it, that paragraph's marker grades an entry that has none" 's/if \(gap && \(!cur_bul \|\| ind <= cur_ind\)\) \{ flush\(\); next \}//'
+g23_kill "AC3 M14" m14-bold-only 1 CIAC-14 "$G23_UNP" CIAC-15 \
+  "with emphasis required, the unbolded list item is not read" 's/\(!OP_BUL && !bold\)/!bold/'
+g23_kill "AC3 M15" m15-prose-opens 1 CIAC-2 "ERROR/criterion-unreadable:method-marker-absent (this criterion carries no Method marker, so no method is designated, and it names $G23_COMEGA, which did not run: nothing was graded) & $G23_F2" CIAC-14 \
+  "with neither a list mark nor emphasis required, the prose line that opens on an id is a second record" 's/ \|\| \(!OP_BUL && !bold\)//'
+g23_kill "AC3 M16" m16-letter-dropped 1 "CIAC-13a CIAC-13b" "$G23_UNP" CIAC-14 \
+  "with the letter not read as part of the id, neither lettered entry is read" 's/match\(s, \/\^CIAC-\[0-9\]\+\[a-z\]\?\/\)/match(s, \/^CIAC-[0-9]+\/)/'
+g23_kill "AC3 M17" m17-ordered-item 1 CIAC-15 "$G23_UNP" CIAC-14 \
+  "with only bullets read as list marks, the ordered item is not read" 's/^      LI = .*$/      LI = "^[ \\t]*[-*+][ \\t]"/'
+g23_kill "AC3 M18" m18-bold-head 1 CIAC-16 "$G23_UNP" CIAC-1 \
+  "with every id followed by a word read as prose, the bold head is not read" 's/ && !\(bold == 2 && r ~ .*\)\) return ""$/) return ""/'
+g23_kill "AC3 M19" m19-bold-sentence 1 CIAC-1 "$G23_NOMARK & $G23_P3" CIAC-16 \
+  "with an id followed by a word read as an entry, the bold sentence is a second record" 's/^      if \(r ~ \/\^ \[a-z\]\/ .*return ""$//'
+g23_kill "AC3 M20" m20-undeclared 1 "CIAC-29 CIAC-30 CIAC-31" "" CIAC-14 \
+  "with no record given to a declared id the parser did not read, three criteria leave no trace" 's/ : ;; \*\) printf .* "ciac-unparsed" ;; esac$/ : ;; *) : ;; esac/'
+g23_kill "AC3 M21" m21-scan-skips-quotes 1 CIAC-30 "" CIAC-31 \
+  "with quoted lines left out of the scan, the id declared on one leaves no trace" 's/^  awk '"'"'\{ s = \$0; sub/  awk '"'"'\/^>\/ { next } { s = $0; sub/'
+g23_kill "AC3 M22" m22-scan-reads-sentences 1 CIAC-99 "$G23_UNP" CIAC-30 \
+  "with an id read out of the middle of a sentence, prose declares a criterion" 's/ && substr\(s, 1, RSTART - 1\) !~ \/\[A-Za-z\]\/\)/)/'
+g23_kill "AC3 M23" m23-any-fence-closes 1 "CIAC-32 CIAC-33 CIAC-34 CIAC-35" "$G23_UNP" CIAC-31 \
+  "with a fence closed by either character, every entry after the block is hidden" 's/else if \(substr\(trim\(line\), 1, 1\) == fch\) infence = 0/else infence = 0/'
+g23_kill "S1 M24" m24-one-word-label 1 CIAC-17 "$G23_NAMES" CIAC-18 \
+  "with no word allowed ahead of 'method' in a label, the qualified label designates nothing" 's/^(      K1 = "\[\*_\]\+)\(\[a-z\]\[a-z0-9-\]\*\[ \\t\]\+\)\?\(\[a-z\]\[a-z0-9-\]\*\[ \\t\]\+\)\?/\1/'
+g23_kill "S1 M25" m25-mention-designates 1 CIAC-19 "$G23_P3" CIAC-23 \
+  "with any words allowed after 'method', a label that only mentions one designates the command beside it" 's/^(      K1 = .*methods\?).*$/\1[^:]*:[*_]+"/'
+g23_kill "S1 M26" m26-no-open-label 1 CIAC-37 "$G23_NAMES" CIAC-38 \
+  "with the open label not read, the entry designates nothing" 's/^      K2 = .*$/      K2 = "@@@"/'
+g23_kill "S1 M27" m27-no-plain-marker 1 CIAC-38 "$G23_NAMES" CIAC-37 \
+  "with the plain marker not read, the entry designates nothing" 's/^      K3 = .*$/      K3 = "@@@"/'
+g23_kill "S1 M28" m28-first-marker-wins 1 CIAC-20 "$G23_P3" CIAC-21 \
+  "with the first of two markers chosen, the entry PASSes on one of its two methods" 's/if \(nm > 1\) \{ rec/if (nm > 99) { rec/'
+g23_kill "S1 M29" m29-spans-unmasked 1 CIAC-21 "$G23_AMB" CIAC-22 \
+  "with code spans not masked, the quoted marker is counted as a second one" 's/M\[n\] = f \? "" : mask\(l\)/M[n] = f ? "" : l/'
+g23_kill "S1 M30" m30-quoted-marker 1 CIAC-22 "$G23_AMB" CIAC-21 \
+  "with quoted lines read for markers, the note's marker is counted as a second one" 's/ && L\[i\] !~ \/\^\[ \\t\]\*>\/\) markers/) markers/'
+g23_kill "S1 M31" m31-unmarked-command 1 "CIAC-19 CIAC-23" "$G23_NOMARK" CIAC-9 \
+  "with an unmarked entry's command not named, the entry is a SKIP that says nothing of it" 's/if \[ -n "\$left" \]; then verdict_observed="\$\(printf/if false; then verdict_observed="$(printf/'
+g23_kill "AC5 M32" m32-first-span-only 1 CIAC-26 "PASS/integration-method-succeeded & FAIL/integration-method-exit-1" CIAC-1 \
+  "with a table cell cut to its first code span, the comparator is lost: a count of 3 against 'at most 2' PASSes" 's/^      rec\(id, issues, "integration", method, pred\)$/      if (match(method, \/`[^`]*`\/)) method = substr(method, RSTART + 1, RLENGTH - 2); rec(id, issues, "integration", method, pred)/'
+g23_kill "AC5 M33" m33-one-row-an-id 1 CIAC-26 "FAIL/co-occurrence count=3 (wanted <= 2)" CIAC-27 \
+  "with one row kept for an id, the second row leaves no trace" 's/^      rec\(id, issues, "integration", method, pred\)$/      if (!seen[id]++) rec(id, issues, "integration", method, pred)/'
+# M34 — the bracket no longer part of a label: the verdict stands and the emitted method shows it.
+m23 "V7646-S1 M34" g23-m34-bracket-in-method 1 's/\(\[ \\t\]\*\\\\\(\[\^\)\]\*\\\\\)\)\?//'
+if [ "$MUT_TOOK" = 1 ]; then
+  vrp_run "$MUT_PATH" "$FIX_MARK"
+  if mutant_ran "V7646-S1 M34"; then
+    G23_M34="$(g20_fv "$VRP_JSON" "$G20_CIAC" CIAC-18 method)"
+    case "$G23_M34" in "(amended):"*) ok "V7646-S1 M34 detected — with the bracket not read as part of the label, it stands at the head of the emitted method" ;;
+      *) bad "V7646-S1 M34 SURVIVED — CIAC-18's method reads '$G23_M34'" ;; esac
+  fi
+fi
+# M35 — a table row exempt from the lint's unbackticked rule again.
+m23 "V7646-AC5 M35" g23-m35-table-exempt 1 's/^  if \[ -z "\$spans" \]; then _ciac_lint_say FLAG unbackticked-command/  if [ -z "$spans" ] \&\& [ "${entry#CIAC-}" != "$entry" ]; then _ciac_lint_say FLAG unbackticked-command/'
+if [ "$MUT_TOOK" = 1 ]; then
+  lint_run "$MUT_PATH" "$FIX_MARK"
+  [ "$(g23_lint "$LINT_OUT" CIAC-25)" = "FLAG unbackticked-command" ] && [ "$(g23_lint "$LINT_OUT" CIAC-27)" = "CLEAN -" ] \
+    && ok "V7646-AC5 M35 detected — with a table row exempt, the row lints clean while the same words in a list item are flagged" \
+    || bad "V7646-AC5 M35 SURVIVED — CIAC-25 '$(g23_lint "$LINT_OUT" CIAC-25)', CIAC-27 '$(g23_lint "$LINT_OUT" CIAC-27)'"
 fi
 rm -rf "$MUTD22" "$SEAMD22" "$G22D"
 

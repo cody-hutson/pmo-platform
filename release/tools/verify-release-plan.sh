@@ -138,6 +138,10 @@ readonly CLI_VERSION="0.3.0"
 # `matcher-exit-1` and `no-comparator:<verb>` ride existing ERROR records -- VALUES in
 # existing fields. The markdown block renders a record with no issue value under a
 # `(plan)` header: a presenter change that moves no stream byte and no JSON value.
+# NO BUMP IS OWED for anchoring a cross-issue method on its marker, or for giving every
+# declared cross-issue id a record. Rows move between EXISTING verdicts, and the reasons
+# (`criterion-unreadable:<why>`, `no-method-marker`) are VALUES in the existing observed
+# field: the counters becoming correct, by the precedent above.
 # NO BUMP IS OWED for the CIAC authoring lint (--ciac-lint): a separate mode that runs no
 # command and emits no Verification Evidence record, so every field, value and exit of a
 # normal run is unchanged. The CLI version moves instead, because the mode is new surface.
@@ -562,8 +566,9 @@ VERDICTS
   ERROR       could not read the row, or tried to evaluate it and could not:
               an unreadable table row, an empty method cell, a command with
               an unterminated quote, a probe whose input could not be read, a
-              command naming no operand, or a command with no comparator
-              whose exit status is not its claim
+              command naming no operand, a command with no comparator
+              whose exit status is not its claim, or a cross-issue criterion
+              that is declared and whose method could not be read whole
 
 READER SEMANTICS (one table, per verb, read by every reader of a result)
   verb  exit 1      operand         count read as          no comparator
@@ -615,15 +620,27 @@ CIAC AUTHORING LINT (--ciac-lint) - Stage 4, gate criterion G4-06
             AC-k); the Stage 9 operator grades it from that evidence
   FLAG      no permitted party grades it as written. The flag is the first
             the grading path meets, with its remedy:
-    ciac-unparsed              the grading parser never reads it: write the id
-                               bold, **CIAC-N (...):**, on one line
+    ciac-unparsed              the section declares the id and the grading
+                               parser reads no entry for it: open the entry on
+                               its own line, as a list item or in bold,
+                               **CIAC-N (...):**, outside any fenced block
     parity-error               the table row lacks its header's field count:
                                escape a literal pipe inside the cell
-    no-method                  the entry's line carries no method: keep
-                               *Method:* on the entry's own line
-    method-marker-absent       add a *Method:* marker
-    method-clause-displaced    a "method" word earlier on the line opens the
-                               clause: reword it
+    no-method                  the table row's method cell is empty
+    method-marker-absent       the entry carries no marker, so the grader runs
+                               nothing: it reads ERROR when the entry names a
+                               command, SKIP when it names none: add *Method:*
+    method-marker-ambiguous    more than one marker (*Method:*, *Verification
+                               method:*, *Method (...):*, *Method* --, a plain
+                               Method:), and none is chosen: keep one
+    method-clause-empty        nothing follows the marker
+    fence-in-clause            a fenced block inside the clause: write the
+                               command in backticks on the marker's line
+    unclosed-span              a backtick the joined clause never closes
+    command-after-clause       the entry names a command after its clause ended
+                               and before *Graded*; it would not run, and the
+                               grader reads no PASS beside it: move it into the
+                               clause, or after *Graded*
     declared-without-evidence  the declaration names no evidence surface
     evidence-misses-spanned-issue:<#N>
                                a per-issue criterion is named for some spanned
@@ -2977,79 +2994,195 @@ dispatch_check() {
 #   (ii) a table row form (Identifier | ... | Method | ...) as some plans author.
 # Emits TAB-separated: ciac_id \t issues \t family(integration) \t method \t predicate
 # ===========================================================================
+ciac_declared_ids() {
+  # The independent id scan, deliberately LOOSER than the parser and sharing none of its rules:
+  # the first CIAC-<n> on a section line with no letter before it, fenced lines included. What
+  # the parser misses for any reason of form -- a list marker, a symbol, a link, a quoted line,
+  # a fence that never closed -- this still declares, and the id reads ERROR ciac-unparsed.
+  awk '{ s = $0; sub(/\[[xX]\]/, "", s)
+      if (match(s, /CIAC-[0-9]+/) && substr(s, 1, RSTART - 1) !~ /[A-Za-z]/) { id = substr(s, RSTART, RLENGTH); r = substr(s, RSTART + RLENGTH); if (r ~ /^[a-z]([^A-Za-z0-9]|$)/) id = id substr(r, 1, 1); print id } }'
+}
+
 parse_ciac() {
+  local file="$1" recs body decl id NL=$'\n'
+  recs="$(parse_ciac_forms "$file")"
+  [ -z "$recs" ] || printf '%s\n' "$recs"
+  body="$(_extract_section "$file" "Cross-Issue Acceptance Criteria")"
+  [ -n "$body" ] || return 0
+  decl="$(printf '%s\n' "$body" | ciac_declared_ids | sort -t- -k2,2n -k2,2 -u)"
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    # KEPT ON ONE LINE ON PURPOSE: one substitution stops a declared id with no record from getting one.
+    case "$NL$(printf '%s\n' "$recs" | awk -F"$REC_FS" 'NF { print $1 }')$NL" in *"$NL$id$NL"*) : ;; *) printf '%s%s%s%s%s%s%s%s%s\n' "$id" "$REC_FS" "" "$REC_FS" "ciac-unreadable" "$REC_FS" "" "$REC_FS" "ciac-unparsed" ;; esac
+  done <<< "$decl"
+}
+
+# clause_leftover <text> -- the commands among the code spans an entry holds after its method
+# clause ended: each span the executor would run (method_limbs, class runnable), backticked.
+clause_leftover() {
+  [ -n "${1//[[:space:]]/}" ] || return 0
+  method_limbs "$1" | awk -F'\t' '$2 == "runnable" { printf "%s`%s`", (n++ ? " · " : ""), $6 }'
+}
+
+# leftover_outcome <verdict TAB observed> <commands> -- a command the entry names after its
+# method clause ended did not run, and the record says so: a PASS beside it takes the can't-run
+# outcome, as a designated PASS beside any command that did not run does, and every other
+# verdict stands with the command named.
+leftover_outcome() {
+  local v="${1%%$'\t'*}" o="${1#*$'\t'}"
+  if [ "$v" = "$VERDICT_PASS" ]; then printf '%s\t%s' "$VERDICT_PARTIAL_SLOT" "partial-execution: $o; after its method clause ended the entry also names $2, which did not run — a command that did not run is not a pass"
+  else printf '%s\t%s' "$v" "$o; after its method clause ended the entry also names $2, which did not run"; fi
+}
+
+parse_ciac_forms() {
   local file="$1" body
   # _extract_section prefix-matches the heading, so a parenthetical suffix
   # ("Cross-Issue Acceptance Criteria (dog-food …)") still resolves.
   body="$(_extract_section "$file" "Cross-Issue Acceptance Criteria")"
   if [ -z "$body" ]; then return 0; fi
 
-  # (i) scaffold-bullet form.
+  # (i) entry form: one entry-opening grammar, the whole entry read, the method anchored on
+  #     its marker. Emits a sixth field: the code spans the entry holds after its clause.
   printf '%s\n' "$body" | awk -v RFS="$REC_FS" '
     function trim(s){ gsub(/^[ \t]+|[ \t]+$/,"",s); return s }
-    function rec(a, b, c, d, e) {
-      printf "%s%s%s%s%s%s%s%s%s\n", a, RFS, b, RFS, c, RFS, d, RFS, e
+    function rec(a, b, c, d, e, f) {
+      printf "%s%s%s%s%s%s%s%s%s%s%s\n", a, RFS, b, RFS, c, RFS, d, RFS, e, RFS, f
     }
-    /\*\*CIAC-[0-9]+/ {
-      line = $0
-      # id
-      match(line, /CIAC-[0-9]+/); id = substr(line, RSTART, RLENGTH)
-      # issues spanned: capture the #N tokens inside the parenthetical head only
-      # (the text up to the ")**" that closes the CIAC identifier), de-duplicated,
-      # so #N tokens repeated in the predicate prose do not double-count.
-      head = line
+    function indent(l,   t){ t = l; sub(/[^ \t].*$/, "", t); gsub(/\t/, "    ", t); return length(t) }
+    # mask(l): the line with the inside of every closed code span blanked, its length kept, so
+    # entry syntax quoted inside a span -- a marker, *Graded -- is never read as entry syntax.
+    function mask(l,   o, a, b, s) {
+      o = ""
+      while ((a = index(l, "`")) > 0 && (b = index(substr(l, a + 1), "`")) > 0) {
+        s = sprintf("%" (b - 1) "s", ""); gsub(/ /, "x", s)
+        o = o substr(l, 1, a) s "`"; l = substr(l, a + b + 1)
+      }
+      return o l
+    }
+    # ENTRY OPENING. An entry opens on a line whose first token, after an optional list marker
+    # (a bullet or an ordered item), an optional checkbox and optional emphasis, is CIAC-N --
+    # and that is a list item or emphasised. A flush, unemphasised line that starts with an id
+    # is prose, and so is an id followed by a lower-case word ("CIAC-5 is restated ...") unless
+    # the bold head closes on a colon (**CIAC-4 covers both files:**).
+    function opener(l,   s, bold, r, nxt) {
+      OP_BUL = (l ~ LI)
+      s = l; bold = 0
+      if (OP_BUL) { sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", s); sub(/^\[[ xX]\][ \t]+/, "", s) }
+      else sub(/^[ \t]+/, "", s)
+      if (s ~ /^(\*\*|__)/) { bold = 2; s = substr(s, 3) } else if (s ~ /^[*_]/) { bold = 1; s = substr(s, 2) }
+      if (!match(s, /^CIAC-[0-9]+[a-z]?/) || (!OP_BUL && !bold)) return ""
+      r = substr(s, RLENGTH + 1); nxt = substr(r, 1, 1)
+      if (nxt ~ /[A-Za-z0-9\/-]/ || nxt == "\047" || index(r, "\342\200\231") == 1) return ""
+      if (r ~ /^ [a-z]/ && !(bold == 2 && r ~ /^[^*_]*:(\*\*|__)/)) return ""
+      return substr(s, 1, RLENGTH)
+    }
+    function add(l, f) { n++; L[n] = l; FN[n] = f; M[n] = f ? "" : mask(l) }
+    # markers(i, kind): every marker of one kind on line i, read on the masked line. A marker
+    # found is blanked, so no later kind reads it again.
+    function markers(i, kind,   re) {
+      re = (kind == 1) ? K1 : ((kind == 2) ? K2 : K3)
+      while (match((kind == 1) ? tolower(M[i]) : M[i], re)) {
+        nm++; if (nm == 1) { mi = i; mcol = (kind == 2) ? RSTART + 7 : RSTART + RLENGTH }
+        M[i] = substr(M[i], 1, RSTART - 1) sprintf("%" RLENGTH "s", "") substr(M[i], RSTART + RLENGTH)
+      }
+    }
+    function flush(   i, k, j, kind, head, hp, tmp, tok, issues, method, ent, gi, graded, unb, joined, c, t, nb, left, seen_iss) {
+      if (!cur) return
+      cur = 0
+      head = L[1]
       hp = index(head, ")**")
       if (hp > 0) head = substr(head, 1, hp)
       issues = ""
-      delete seen_iss
       tmp = head
       while (match(tmp, /#[0-9]+/)) {
         tok = substr(tmp, RSTART, RLENGTH)
         if (!(tok in seen_iss)) { seen_iss[tok] = 1; issues = issues (issues=="" ? "" : ",") tok }
         tmp = substr(tmp, RSTART+RLENGTH)
       }
-      # method: capture the FULL clause after *Method:* — backticked command
-      # PLUS any trailing "≥ N" threshold that sits outside the backticks — so
-      # the shell command/threshold extractors see both. Fall back to the first
-      # backticked span on the line if there is no *Method:* marker.
-      method = ""
-      mstart = 0
-      if (match(line, /[Mm]ethod:?\*{0,2}[ ]*/)) {
-        mstart = RSTART + RLENGTH
-        rest = substr(line, mstart)
-        # Trim at the *Graded …* clause marker if present, else at end of line.
-        gi = index(rest, "*Graded")
-        if (gi > 0) rest = substr(rest, 1, gi - 1)
-        method = trim(rest)
-        # Drop a trailing period left after trimming the Graded clause.
-        sub(/\.[ ]*$/, "", method)
-      } else if (match(line, /`[^`]*`/)) {
-        method = substr(line, RSTART, RLENGTH)   # keep the backticks
+      ent = ""
+      for (i = 1; i <= n; i++) if (!FN[i] && L[i] != "") ent = ent (ent == "" ? "" : " ") trim(L[i])
+      sub(/^([-*+]|[0-9]+[.)])?[ \t]*(\[[ xX]\])?[ \t*_]*/, "", ent)
+      # THE MARKER. Three kinds, and none outranks another:
+      #   1 a label   -- emphasis, up to two words, "method" or "methods" in any case, an optional
+      #                  bracket, and a colon closing the label: *Method:*, *Verification method:*,
+      #                  *Method (amended):*, **METHODS:**
+      #   2 an open label -- emphasis, the capitalised word Method, then a bracket or a dash
+      #   3 a plain marker -- the capitalised word Method and a colon, outside emphasis
+      # A label that only mentions a method (**Method restated at the pre-PR pass:**) is none of
+      # them. A quoted line is a note, and its markers are not read. One marker designates the
+      # method; none leaves the criterion undesignated; two or more, of any kinds, are not chosen
+      # between.
+      mi = 0; nm = 0
+      for (kind = 1; kind <= 3; kind++) for (i = 1; i <= n; i++) if (!FN[i] && L[i] !~ /^[ \t]*>/) markers(i, kind)
+      # No marker: the dispatcher still needs every command the entry names, to say it did not run.
+      if (nm == 0) { rec(cur_id, issues, "ciac-undesignated", "", "method-marker-absent", spans_from(1)); return }
+      if (nm > 1) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-ambiguous"); return }
+      # WHERE THE CLAUSE ENDS: the *Graded marker, a blank line, the next list item, a quoted
+      # line, the end of the entry (the next entry, a heading or a table row). A fenced block
+      # inside the clause leaves it unbounded.
+      unb = ""; joined = 0; graded = 0; left = ""
+      method = substr(L[mi], mcol); gi = index(substr(M[mi], mcol), "*Graded")
+      if (gi > 0) { method = substr(method, 1, gi - 1); graded = 1 }
+      else for (k = mi + 1; k <= n; k++) {
+        if (FN[k]) { unb = "fence-in-clause"; break }
+        if (L[k] == "" || L[k] ~ LI || L[k] ~ /^[ \t]*>/) break
+        joined = 1; gi = index(M[k], "*Graded")
+        if (gi > 0) { method = method " " trim(substr(L[k], 1, gi - 1)); graded = 1; break }
+        method = method " " trim(L[k])
       }
-      # DO NOT RESOLVE THE PIPE ESCAPE HERE, and this is load-bearing rather
-      # than an omission. The escape is resolved by the SPLITTER, at exactly the
-      # point where a split created it — never on a string that was never split.
-      #
-      # This form is LINE-BASED: a bullet is never divided on pipes, so a `\|`
-      # inside it was never a markdown escape. It is verbatim matcher syntax and
-      # it belongs to the matcher. Resolving it here was drafted, implemented,
-      # and then falsified by measurement against the live corpus: of the 5 CIAC
-      # bullet methods carrying `\|`, 4 are BRE patterns (`grep -n "a\|b"`) in
-      # which `\|` IS the alternation operator, and the 5th is an ERE pattern
-      # deliberately matching a LITERAL pipe (it searches for a shell pipeline).
-      # All 5 are correct as authored; a blanket substitution broke all 5, and
-      # turned three passing cross-issue criteria on a real plan into failures.
-      #
-      # The table forms are the opposite case and are healed, correctly: a cell
-      # IS split on pipes, so an author who needs a literal pipe there has no
-      # choice but to escape it, and the escape is unambiguously markdown.
-      # predicate: strip the leading list-marker for a short text.
-      pred = line
-      sub(/^[-*[ \]]*/, "", pred)
-      rec(id, issues, "integration", method, trim(pred))
+      sub(/^:?[*_]*:?[ \t]*/, "", method); method = trim(method)
+      sub(/\.[ ]*$/, "", method)
+      if (unb == "" && joined) { t = method; nb = gsub(/`/, "", t); if (nb % 2 == 1) unb = "unclosed-span" }
+      if (unb == "" && method == "") unb = "method-clause-empty"
+      if (unb != "") { rec(cur_id, issues, "ciac-unreadable", method, unb); return }
+      # WHAT THE ENTRY HOLDS AFTER THE CLAUSE, up to *Graded: its code spans and its fenced
+      # lines, for the dispatcher to name any command among them as one that did not run.
+      if (!graded) left = spans_from(k)
+      rec(cur_id, issues, "integration", method, ent, left)
     }
+    # spans_from(j0): the code spans and the fenced lines the entry holds from line j0 up to *Graded.
+    function spans_from(j0,   j, c, gi, t, out) {
+      out = ""
+      for (j = j0; j <= n; j++) {
+        if (FN[j]) { c = trim(L[j]); if (c !~ /^(```|~~~)/ && index(c, "`") == 0) out = out " `" c "`"; continue }
+        gi = index(M[j], "*Graded"); t = (gi > 0) ? substr(L[j], 1, gi - 1) : L[j]
+        while (match(t, /`[^`]+`/)) { out = out " " substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) }
+        if (gi > 0) break
+      }
+      return out
+    }
+    BEGIN {
+      LI = "^[ \t]*([-*+]|[0-9]+[.)])[ \t]"
+      K1 = "[*_]+([a-z][a-z0-9-]*[ \t]+)?([a-z][a-z0-9-]*[ \t]+)?methods?([ \t]*\\([^)]*\\))?[ \t]*(:[*_]+|[*_]+:)"
+      K2 = "[*_]Method[*_]*[ \t]*(\\(|—|–)"
+      K3 = "(^|[^A-Za-z`*_])Method:"
+    }
+    {
+      line = $0
+      # A fence closes only on the character that opened it, so a ~~~ line inside a ``` block
+      # closes nothing.
+      if (line ~ /^[ \t]*(```|~~~)/) {
+        if (cur) add(line, 1)
+        if (!infence) { infence = 1; fch = substr(trim(line), 1, 1) } else if (substr(trim(line), 1, 1) == fch) infence = 0
+        next
+      }
+      if (infence) { if (cur) add(line, 1); next }
+      id = opener(line)
+      if (id != "") {
+        flush()
+        cur = 1; n = 0; add(line, 0); cur_id = id; cur_bul = OP_BUL; cur_ind = indent(line); gap = 0
+        next
+      }
+      if (!cur) next
+      if (line ~ /^#+[ \t]/ || line ~ /^[ \t]*\|/) { flush(); next }
+      if (line ~ /^[ \t]*$/) { gap = 1; add("", 0); next }
+      ind = indent(line)
+      if (gap && (!cur_bul || ind <= cur_ind)) { flush(); next }
+      if (!gap && cur_bul && ind <= cur_ind && line ~ LI) { flush(); next }
+      gap = 0; add(line, 0)
+    }
+    END { flush() }
   '
-
   # (ii) table-row form: rows whose first cell contains CIAC-N with a Method cell.
   printf '%s\n' "$body" | awk -v RFS="$REC_FS" "$AWK_HEAL_FIELDS"'
     function trim(s){ gsub(/^[ \t]+|[ \t]+$/,"",s); return s }
@@ -3088,16 +3221,12 @@ parse_ciac() {
       while (match(tmp, /#[0-9]+/)) { issues = issues (issues==""?"":",") substr(tmp,RSTART,RLENGTH); tmp = substr(tmp,RSTART+RLENGTH) }
       method = (col_method<=n)? trim(F[col_method]) : ""
       pred   = (col_pred>0 && col_pred<=n)? trim(F[col_pred]) : ""
-      # Pull a backticked command out of the method cell if present.
-      m2 = method
-      if (match(method, /`[^`]*`/)) { m2 = substr(method, RSTART+1, RLENGTH-2) }
-      rec(id, issues, "integration", m2, pred)
+      # The whole method cell is the method: its first backticked span alone would drop the
+      # comparator and every further command the cell names.
+      rec(id, issues, "integration", method, pred)
     }
-  ' | awk -F"$REC_FS" '!seen[$1]++'   # de-dupe: bullet form wins if both matched an id.
-  # The -F is LOAD-BEARING, not decoration. This de-dupe keys on $1, and with a
-  # tab delimiter it worked only because tab is awk default whitespace. 0x1F is
-  # not whitespace, so without -F the key would run to the first SPACE inside
-  # the record and the de-dupe would silently stop de-duplicating.
+  '
+  # Every row is a record: a second row for one id is a second record, never dropped.
 }
 
 # ===========================================================================
@@ -3130,28 +3259,15 @@ parse_ciac() {
 # criterion -- one for each issue the CIAC spans, because one issue's criterion cannot
 # vouch for a predicate over several. A path or an arm label covers the release.
 #
-# The id scan is deliberately independent of parse_ciac, so an entry the grading parser
-# never reads is flagged rather than silently absent, and the lint prints the ids the plan
-# declares: a Stage 9 reader needs that set to tell "no CIAC declared" from "no record
-# emitted".
+# The id scan (ciac_declared_ids) is deliberately independent of the entry parser and
+# looser than it, and the grader reads the same scan: an id the section declares and the
+# parser reads no entry for is flagged here and reads ERROR ciac-unparsed there, never
+# silently absent. The lint prints the ids the plan declares: a Stage 9 reader needs that
+# set to tell "no CIAC declared" from "no record emitted".
 # ===========================================================================
 
 # _ciac_lint_say <status> <flag> -- one lint reading, "<status> TAB <flag>".
 _ciac_lint_say() { printf '%s\t%s' "$1" "$2"; }
-
-# _ciac_lint_entry <entry> -- the parser hazard a bullet entry's own line carries, or
-# nothing. parse_ciac opens the Method clause at the FIRST "method" word on the line, so a
-# word ahead of the marker displaces the clause, and an entry with no marker is read from
-# its first backticked span. A table row (an entry that is not the bullet's own line) has
-# its Method column and carries neither hazard.
-_ciac_lint_entry() {
-  local a m
-  case "$1" in CIAC-[0-9]*) ;; *) return 0 ;; esac
-  a="$(awk '{ print (match($0, /[Mm]ethod/) ? RSTART : 0) }' <<<"$1")"
-  m="$(awk '{ print (match($0, /[Mm]ethod[*_]*:/) ? RSTART : 0) }' <<<"$1")"
-  if [ "$m" -eq 0 ]; then printf 'method-marker-absent'; elif [ "$a" -lt "$m" ]; then printf 'method-clause-displaced'; fi
-  return 0
-}
 
 # _ciac_lint_evidence <declaration> <issues> -- the flag a declaration earns, or nothing
 # when it names an evidence surface. <declaration> is the text after the declared form's
@@ -3181,10 +3297,8 @@ _ciac_lint_evidence() {
 # limb: the grader reads such a row as the partially run outcome, which QA Checkpoint
 # 3.5 reads NOT MET (unverified), so the claim a reader grades is its own declared CIAC.
 _ciac_lint_one() {
-  local method="$1" entry="$2" issues="$3" hz outside decl ev limbs cmd spans lead tool specs syn why p cl rs=0 NL=$'\n' T=$'\t'
+  local method="$1" entry="$2" issues="$3" outside decl ev limbs cmd spans lead tool specs syn why p cl rs=0 NL=$'\n' T=$'\t'
   if [ -z "${method//[[:space:]]/}" ]; then _ciac_lint_say FLAG no-method; return 0; fi
-  hz="$(_ciac_lint_entry "$entry")"
-  if [ -n "$hz" ]; then _ciac_lint_say FLAG "$hz"; return 0; fi
   outside="$(method_outside_verb_spans "$method")"
   case "$outside" in
     *DEFERRED*|*declared,\ verification\ deferred*|*deferred\ to\ #*)
@@ -3207,10 +3321,10 @@ _ciac_lint_one() {
     if [ -n "$p" ]; then _ciac_lint_say FLAG "bare-verb:$p"; else _ciac_lint_say FLAG no-runnable-command; fi
     return 0
   fi
-  # A bullet whose method carries no span has its command read from the clause's own words
-  # (extract_command's bare-string reading, which a table cell stripped of its backticks
-  # needs): the grader runs those words.
-  case "$entry" in CIAC-[0-9]*) if [ -z "$spans" ]; then _ciac_lint_say FLAG unbackticked-command; return 0; fi ;; esac
+  # A method that carries no span has its command read from its own words (extract_command's
+  # bare-string reading), in a bullet entry and in a table row alike: the grader runs those
+  # words, so the lint flags them. KEPT ON ONE LINE ON PURPOSE: one substitution exempts a table row again.
+  if [ -z "$spans" ]; then _ciac_lint_say FLAG unbackticked-command; return 0; fi
   lead="${cmd#"${cmd%%[![:space:]]*}"}"; lead="${lead%%[[:space:]]*}"
   if ! is_runnable_verb "$lead"; then
     if specs="$(scope_spec_of "$cmd" "$method")"; then
@@ -3242,14 +3356,13 @@ _ciac_lint_one() {
 # print is KEPT ON ONE LINE ON PURPOSE: the suite's mutation arm G21 M2 blanks it by one
 # substitution. Both loops take the FD-0 body form.
 ciac_lint() {
-  local file="$1" body declared records parsed ids id issues fam method entry res status flag idset=""
+  local file="$1" body declared records parsed ids id issues fam method entry left res status flag idset=""
   local n_decl=0 n_parsed=0 n_clean=0 n_decld=0 n_flag=0 NL=$'\n' T=$'\t'
   body="$(_extract_section "$file" "Cross-Issue Acceptance Criteria")"
-  declared="$(printf '%s\n' "$body" | awk '{ s = $0; sub(/^[ \t]*[-*+][ \t]+/, "", s); sub(/^\[[ xX]\][ \t]+/, "", s); sub(/^\|[ \t]*/, "", s); sub(/^[*_ \t]+/, "", s)
-      if (match(s, /^CIAC-[0-9]+/)) print substr(s, RSTART, RLENGTH) }')"
+  declared="$(printf '%s\n' "$body" | ciac_declared_ids)"
   records="$(parse_ciac "$file" || true)"
   parsed="$(printf '%s\n' "$records" | awk -F"$REC_FS" 'NF { print $1 }')"
-  ids="$(printf '%s\n%s\n' "$declared" "$parsed" | awk 'NF' | sort -t- -k2,2n -u)"
+  ids="$(printf '%s\n%s\n' "$declared" "$parsed" | awk 'NF' | sort -t- -k2,2n -k2,2 -u)"
   while IFS= read -r id; do {
     [ -n "$id" ] || continue
     n_decl=$((n_decl + 1)); idset="${idset:+$idset }$id"
@@ -3259,11 +3372,14 @@ ciac_lint() {
     esac
   } </dev/null; done <<< "$ids"
   if [ -n "$records" ]; then
-    while IFS="$REC_FS" read -r id issues fam method entry; do {
+    while IFS="$REC_FS" read -r id issues fam method entry left; do {
       [ -n "$id" ] || continue
       n_parsed=$((n_parsed + 1))
-      if [ "$fam" = parity-error ]; then res="FLAG${T}parity-error"
+      if [ "$fam" = ciac-unreadable ] || [ "$fam" = ciac-undesignated ]; then res="FLAG${T}${entry}"
+      elif [ "$fam" = parity-error ]; then res="FLAG${T}parity-error"
       else res="$(_ciac_lint_one "$method" "$entry" "$issues")"; fi
+      # The grader names a command the entry holds after its clause as not run, and reads no PASS beside it.
+      if [ "$res" = "CLEAN${T}-" ] && [ -n "$(clause_leftover "$left")" ]; then res="FLAG${T}command-after-clause"; fi
       status="${res%%"$T"*}"; flag="${res#*"$T"}"
       case "$status" in
         CLEAN)    n_clean=$((n_clean + 1)) ;;
@@ -4969,14 +5085,26 @@ main() {
   if [ -n "$ciac_records" ]; then
     ci_total="$(printf '%s\n' "$ciac_records" | awk 'END { print NR }')"
     # FD-0: the body runs on the null device; only `read` consumes the stream.
-    while IFS="$REC_FS" read -r id issue family method expected; do {
+    while IFS="$REC_FS" read -r id issue family method expected left; do {
       ci_read=$((ci_read + 1))
       [ -z "$id" ] && continue
       # family is "integration", or "parity-error" for a row the parser refused
       # to index; group CIAC rows under an "integration" pseudo-issue label
       # carrying the spanned issues for the evidence table.
+      if [ "$family" = "ciac-undesignated" ]; then
+        family="integration"
+        verdict_observed="$(printf '%s\t%s' "$VERDICT_SKIP" "no-method-marker (this criterion carries no Method marker, so no method is designated: nothing was run and nothing was graded)")"
+        # KEPT ON ONE LINE ON PURPOSE: one substitution lets an entry with no marker that names a command read SKIP again.
+        left="$(clause_leftover "$left")"; if [ -n "$left" ]; then verdict_observed="$(printf '%s\t%s' "$VERDICT_ERROR" "criterion-unreadable:method-marker-absent (this criterion carries no Method marker, so no method is designated, and it names $left, which did not run: nothing was graded)")"; fi
+      elif [ "$family" = "ciac-unreadable" ]; then
+        family="integration"
+        verdict_observed="$(printf '%s\t%s' "$VERDICT_ERROR" "criterion-unreadable:$expected (this criterion is declared, and its method could not be read whole, so nothing was graded)")"
+      else
       if [ "$family" != "parity-error" ]; then family="integration"; fi
       verdict_observed="$(dispatch_check "$family" "$method" "$expected" "$plan_version")"
+      # KEPT ON ONE LINE ON PURPOSE: one substitution stops a command after the clause from being named.
+      left="$(clause_leftover "$left")"; if [ -n "$left" ]; then verdict_observed="$(leftover_outcome "$verdict_observed" "$left")"; fi
+      fi
       verdict="$(printf '%s' "$verdict_observed" | cut -f1)"
       observed="$(printf '%s' "$verdict_observed" | cut -f2)"
       # Emit under a stable "CIAC (integration)" issue bucket so the evidence
