@@ -1359,7 +1359,8 @@ def missing_entries(box):
     """Every other way to have nothing to check for reads NOT-EVALUATED empty-scan-set: another
     organization should have an entry and has none, or has one the list does not hold, or may have
     one because its record does not say whose organization it is, or is only named somewhere, or all
-    the entries are shared. Control before each: the clean pair of S-7-own."""
+    the entries are shared. Control before each: the clean pair of S-7-own. A module of the
+    generator's that is missing is a broken run, not a missing entry."""
     config = box.root / "_config"
 
     def record(oid, **kv):
@@ -1406,6 +1407,16 @@ def missing_entries(box):
         with patched(records, "read_records_full", broken):
             r = inside(box, mod).says(4, "records that cannot be read:")
         expect(r.named("PARTITION", reason="empty-scan-set"), f"{r.rows('PARTITION')}")
+
+        def missing():
+            raise records.InputFailure("resolver")
+
+        with patched(records, "_load_dependencies", missing):
+            try:
+                got = inside(box, mod).rc
+            except mod.SweepError as exc:
+                got = (exc.token, exc.code)
+        expect(got == ("dependency", 3), f"a missing module: {got}")
 
 
 @arm("S-8")

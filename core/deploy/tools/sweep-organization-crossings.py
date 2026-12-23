@@ -918,11 +918,14 @@ def only_listed(root, path):
     otherwise. The other ones are every record's, a closed one's included, and every id the list or
     a page in a record's place shows. The generator that writes the list reads the relationship and
     the entries, so an entry a record holds and the list does not yet counts too. In doubt, None."""
+    source = _load("../generate-protection-needles.py")
+    try:
+        source._load_dependencies()
+    except source.InputFailure:
+        raise SweepError("dependency", EXIT_DEPENDENCY)
     try:
         listed = core().read_list(path)
         head, = set(core()._heads(listed.entries, root).values())
-        source = _load("../generate-protection-needles.py")
-        source._load_dependencies()
         _count, heads, _records, head_of = source.read_records_full(root)
         shown = {head_of.get(org, org) for org in core().organizations_shown(root, listed.named)}
         quiet = {h for h, of in heads.items() if of["relationship"] == OWN and not of["entries"]}
