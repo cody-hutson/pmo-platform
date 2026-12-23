@@ -226,7 +226,8 @@ recurrence axis (same correction active in ≥2 projects now), complementary to 
 (a correction that has driven ≥2 course-corrections over time). This sub-block detects
 the signal and **routes it into that existing intake path** — it does NOT author a
 parallel `improvement.yml` mechanism. With two or more organizations, the signal is read
-within one organization and goes to that organization's corrections file instead (step 6).
+within one organization, reported to the operator outside the document, and proposed for that
+organization's corrections file instead (step 6).
 
 **Procedure (per weekly run):**
 1. Enumerate each active project's `[Project]/CORRECTIONS.md` (best-effort; a project
@@ -251,17 +252,19 @@ within one organization and goes to that organization's corrections file instead
    LITERAL-body operator gate and the human-in-the-loop write posture).
 6. **With two or more organizations, route to the served organization's corrections file.**
    A correction that recurs across one organization's projects is shown to hold for that
-   organization, not for any other, so log no graduation candidate. Surface the candidate in
-   Section 3 output and propose its one-line rule as an entry for that organization's
-   corrections file; the operator adds it, and this roll-up writes no corrections file. The
-   workspace `CLAUDE.md` § Session Management, **Corrections scope**, says which file that is
-   and when it is in use.
+   organization, not for any other, so log no graduation candidate. Report the whole candidate
+   and the file it is for to the operator with the Section-6 human checkpoint,
+   beside the document and never in it (`portfolio-writeback-contract.md` § 8.6).
+   Section 3 carries nothing about it. Propose its one-line rule as an entry for that
+   organization's corrections file; the operator adds it, and this roll-up writes no
+   corrections file. The workspace `CLAUDE.md` § Session Management, **Corrections scope**,
+   says which file that is and when it is in use.
    - If that file already carries entries with the same `(domain, theme)`, still emit the
-     candidate, and say so beside it: "the organization's file already carries [n] entries
-     in this theme". Those entries add nothing to the project span.
-   - If that organization has no home, or its file is not in use yet, report the recurrence,
-     say why, and propose nothing: a platform-wide entry would carry one organization's rule
-     into every other organization's sessions.
+     candidate, and say so beside it in the same report: "the organization's file already
+     carries [n] entries in this theme". Those entries add nothing to the project span.
+   - If that organization has no home, or its file is not in use yet, name the recurrence in
+     the same report, say why, and propose nothing: a platform-wide entry would carry one
+     organization's rule into every other organization's sessions.
 
 **Single-project rule (no false positive):** a `(domain, theme)` group whose entries all
 come from **one** project has project-span 1 < 2 → does NOT fire. A correction unique to
@@ -443,6 +446,8 @@ Approve these changes to PORTFOLIO.md? (Or provide corrections)
 ```
 Wait for user confirmation before writing. If running as a scheduled task, produce the
 summary and changes as a draft — flag for approval at next interaction.
+
+**With two or more organizations, the Section 3.x report goes here** (step 6 there): add it to this summary, beside the document and never in it. On a scheduled run it waits with the draft for the next interaction.
 
 **The organization-level roll-up passes this checkpoint in its own form** (§ Organization-Level Roll-Up): present `📊 Organization Roll-Up: [N] member rollups across [K] portfolios — staged under [project_id]`, then the composer's standard-error line verbatim, then ask `Stage the organization-level roll-up? (Or provide corrections)`. Nothing goes to PORTFOLIO.md.
 
@@ -956,10 +961,10 @@ structural conformance and content quality.
 - **Mitigation:** enumerate only the served organization's projects (step 1), and take step 6
   instead of step 5. When the organization has no corrections file in use, report the
   recurrence and propose nothing.
-- **Principal response vs. junior response:** Principal writes "recurs in 2 of Organization A's
-  projects — proposed for Organization A's corrections file [CHEAP · confidence: HIGH]" and
-  logs no graduation candidate. Junior counts two projects, files a platform guardrail, and
-  Organization A's rule reaches the next client's sessions.
+- **Principal response vs. junior response:** Principal tells the operator, outside the document,
+  "recurs in 2 of Organization A's projects — proposed for Organization A's corrections file
+  [CHEAP · confidence: HIGH]" and logs no graduation candidate. Junior counts two projects, files
+  a platform guardrail, and Organization A's rule reaches the next client's sessions.
 
 ## Generation Schedule
 
