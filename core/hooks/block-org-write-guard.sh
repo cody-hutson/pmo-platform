@@ -538,13 +538,13 @@ op_names_live() {
 }
 
 # memory_store — the folder autoMemoryDirectory names in the user settings file, or the user's
-# agent folder when it names none. A settings file that is there and gives no answer prints
-# nothing. One key is read, and nothing else from the file is kept or shown.
+# agent folder when it names none. When the file is there and is not one JSON document, or the key
+# holds something that is no folder's path, it prints nothing. One key is read, and nothing else
+# from the file is kept or shown.
 memory_store() {
   local agent="${HOME:-}/.claude" file="${HOME:-}/.claude/settings.json" named
   if [ ! -e "$file" ] && [ ! -L "$file" ]; then printf '%s' "$agent"; return 0; fi
-  named="$("$JQ" -rs 'if length == 1 then .[0].autoMemoryDirectory // "" else error end |
-    if type == "string" then . else error end' "$file" 2>/dev/null)" || return 0
+  named="$("$JQ" -rs 'if length == 1 then .[0].autoMemoryDirectory // "" else error end' "$file" 2>/dev/null)" || return 0
   # shellcheck disable=SC2088
   case "$named" in
     '') printf '%s' "$agent" ;;

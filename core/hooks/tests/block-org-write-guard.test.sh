@@ -713,6 +713,22 @@ done
 says "[11-memory-unread-said] the message says what could not be read" "the live memory store cannot be known"
 CASE_ENV="HOME=${SB}/home-broken"; arm "[11-memory-unread] such settings, and a preview" enforce 0 "$(p_bash "$MM ${COPY}/memory")"
 CASE_ENV="HOME=${SB}/home-broken"; arm "[11-memory-unread] such settings, and an apply that names no store" enforce 0 "$(p_bash "$MC ${COPY}/config --apply")"
+# watched NAME WANT EXPECT PAYLOAD — the settings file is a pipe, so its writer runs only when
+# something opens the file. WANT says whether the hook did. The writer is stopped by its own id.
+OPENED="${SB}/settings-opened"; mkdir -p "${SB}/home-pipe/.claude"; mkfifo "${SB}/home-pipe/.claude/settings.json"
+watched() {
+  local writer got=unopened; : > "$OPENED"
+  { exec 3> "${SB}/home-pipe/.claude/settings.json"; echo opened > "$OPENED"; printf '{"other": 1}' >&3; } 2>/dev/null &
+  writer=$!
+  CASE_ENV="HOME=${SB}/home-pipe"; arm "$1" enforce "$3" "$4"
+  kill "$writer" 2>/dev/null; wait "$writer" 2>/dev/null
+  if [ -s "$OPENED" ]; then got=opened; fi
+  if [ "$got" = "$2" ]; then ok "$1: the settings file is $2"; else bad "$1: the settings file is $2" "it was ${got}"; fi
+}
+watched "[11-settings] an apply that names a store" opened 0 "$(p_bash "$MM ${COPY}/memory --apply")"
+watched "[11-settings] a preview that names one" unopened 0 "$(p_bash "$MM ${COPY}/memory")"
+watched "[11-settings] an apply that names none" unopened 0 "$(p_bash "$MC ${COPY}/config --apply")"
+watched "[11-settings] the other tool" unopened 0 "$(p_bash "python3 core/deploy/tools/add-organization.py --root $SCR --spec s.json --apply")"
 CASE_ENV="HOME="; arm "[11-memory-homeless] no home folder" warn "$(CLASS memory-live-unknown)" "$(p_bash "$MM ${COPY}/memory --apply")"
 CASE_ENV="HOME="; arm "[11-config-homeless] no home folder" warn "$(CLASS config-live-unknown)" "$(p_bash "$MC ${COPY}/config --apply")"
 arm "[11-memory-var] a store in a variable" warn "$(CLASS memory-unresolvable)" "$(p_bash "$MM \"\$M\" --apply")"
