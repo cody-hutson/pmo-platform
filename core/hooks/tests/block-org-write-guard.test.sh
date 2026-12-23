@@ -737,6 +737,18 @@ arm "[11-memory-var] a store in a variable" warn "$(CLASS memory-unresolvable)" 
 arm "[11-memory-cd] a relative one after cd" warn "$(CLASS memory-unresolvable)" "$(p_bash "cd ${COPY} && $MM memory --apply")"
 arm "[11-memory-rollback] an applied rollback" warn "$(CLASS memory-apply)" "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --rollback run-1 --apply")"
 arm "[11-memory-preview] a preview" enforce 0 "$(p_bash "$MM ~/.claude/memory")"
+# A rollback restores every folder its run changed, so no --root makes it a scratch run.
+for o in "--rollback run-1 --apply" "--rollback=run-1 --apply --plan abc" "--rol run-1 --apply" "--roll''back run-1 --a"; do
+  arm "[11-rollback-copy] a rollback applied in a copy: $o" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY $o")"
+done
+says "[11-rollback-copy-said] the message says why a copy is no scratch run" "it restores every folder its run changed"
+arm "[11-rollback-nested] inside bash -c" warn "$(CLASS rollback)" "$(p_bash "bash -c \"$MH --root $COPY --rollback run-1 --apply\"")"
+arm "[11-rollback-panel] the Terminal panel" warn "$(CLASS rollback)" "$(p_panel "$MH --root $COPY --rollback run-1 --apply")"
+WORLD=w0; HOOKS=no-lib; arm "[11-rollback-zero-org] no organization yet, and no scan library" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY --rollback run-1 --apply")"
+arm "[11-rollback-preview] its preview" enforce 0 "$(p_bash "$MH --root $COPY --rollback run-1")"
+arm "[11-rollback-search] a search for the two options" enforce 0 "$(p_bash "grep -n -e --rollback -e --apply core/deploy/tools/migration-harness.py")"
+arm "[11-rollback-message] a commit message about one" enforce 0 "$(p_bash "git commit -m 'migration-harness.py: say what --rollback run-1 --apply writes'")"
+arm "[11-rollback-other-tool] another tool with those options" enforce 0 "$(p_bash "python3 other.py --root $COPY --rollback run-1 --apply")"
 arm "[11-memory-verify] a verification" enforce 0 "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --verify run-1")"
 arm "[11-memory-copy] an apply on copies" enforce 0 "$(p_bash "$MM ${COPY}/memory --apply --plan abc")"
 arm "[11-memory-prose] a page about the two options" enforce 0 "$(p_bash "cat > page.md <<'X'

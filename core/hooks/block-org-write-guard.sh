@@ -28,7 +28,7 @@
 #   -010 always  a project's portfolio_id changes so that its organization changes      2
 #   -011 always  a command applies the migration harness or the add-organization tool   0
 #                to the live projects folder, or the harness to the live operator config
-#                folder or the live memory store
+#                folder or the live memory store; or it applies a rollback, on any folder
 #   -012 always  a command shows or accepts a finding of the at-rest sweep              0
 # Order for a file write: -001, -009, -010, -002, -008, -003, -004, -005, -006, -007.
 #
@@ -332,6 +332,10 @@ rule_text() {
       case "$2" in
         config-*) class="operator config folder"; option="--config-root" ;;
         memory-*) class="memory store"; option="--memory-root" ;;
+        rollback)
+          WHAT="--apply of a rollback is an operator act: it restores every folder its run changed, so a copy is no scratch run (docs/organizations.md § Changing live data safely)"
+          REMEDY="preview the rollback without --apply, or hand the operator the command to run in their terminal"
+          return 0 ;;
         *) tool="the migration harness or the add-organization tool" ;;
       esac
       WHAT="--apply of ${tool} on the live ${class} is an operator act (docs/organizations.md § Changing live data safely)"
@@ -616,6 +620,13 @@ op_may_run() {
     END { if (!ran && q == "" && need == "") print "mention" }')" != mention ]
 }
 
+# op_rollback_applies — the command applies a rollback, wherever its --root is. A rollback
+# restores every folder its run changed, so a copy of the projects folder is no scratch run.
+op_rollback_applies() {
+  if has_option --a:--apply && op_may_run; then OP_CAUSE="rollback"; return 0; fi
+  return 1
+}
+
 # operator_act RULE TOOLS OPTIONS SCOPE — one act. It fires when the command names one of TOOLS
 # (file names, matched without case because the disk is), spells one of OPTIONS (see
 # has_option), and SCOPE, a function that may set OP_CAUSE, agrees.
@@ -640,6 +651,7 @@ operator_acts() {
   #            rule  tools                                      options           scope
   operator_act 011   "migration-harness.py add-organization.py" "--a:--apply"     op_root_is_live
   operator_act 011   "migration-harness.py"                     "--a:--apply"     op_other_folder_is_live
+  operator_act 011   "migration-harness.py"                     "--rol:--rollback" op_rollback_applies
   operator_act 012   "sweep-organization-crossings.py" "--s:--show --a:--accept-current" op_may_run
 }
 
