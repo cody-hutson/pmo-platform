@@ -26,7 +26,7 @@ reversibility: MODERATE / Confidence HIGH — four cards on one branch, one pull
 | **Bump Class** | The operator's call at Stage 9. Not stated here. The number binds only at the Stage-12 atomic claim |
 | **Date Created** | 2026-12-22 (Tuesday, UTC): this file. The Stage 4 plan it transcribes was posted 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Executing: Dev Testing passed on 2026-12-22 (Tuesday), at its fifth pass. QA, the Stage 9 decision and the merge come next; the release log records them |
+| **Status** | Executing: Dev Testing passed again on 2026-12-23 (Wednesday), at its sixth pass, after one fix round that QA's findings opened. A second QA pass on that round, the Stage 9 decision and the merge come next; the release log records them |
 | **Branch** | `release/context-surfaces-scope-by-organization` |
 | **PR** | #9846, draft: the milestone's one pull request |
 | **Milestone** | `context-surfaces-scope-by-organization` |
@@ -186,8 +186,8 @@ core/standards/portfolio-writeback-contract.md       READ
 ## Stamp Manifest
 
 - This file's Header **Version** cell, which alone carries the double-brace release-version placeholder.
-- `version:` in `operations/skills/weekly-status-rollup/SKILL.md` (today v6.06), a slot-2 skill edit.
-- `version:` in `release/skills/release-executor/SKILL.md` (v7.00 at the base), a slot-1 skill edit. Both lines carry v7.04, the next free minor version; the slots stamped v7.03, which another release has since claimed. If Stage 9 sets another bump class, or the claim takes another number, restamp both lines and rebuild both packages.
+- `version:` in `operations/skills/weekly-status-rollup/SKILL.md` (v6.06 at the base), a slot-2 skill edit.
+- `version:` in `release/skills/release-executor/SKILL.md` (v7.00 at the base), a slot-1 skill edit. Both lines carry v7.05, the next free minor version; the slots stamped v7.03, which another release has since claimed. DEV-25 and DEV-30 record the two restamps. If Stage 9 sets another bump class, or the claim takes another number, restamp both lines and rebuild both packages.
 
 A skill's `version:` line never carries the placeholder: the claim tool refuses it there, because the field is the skill's own version. `ppm-agent` (v6.06) and `comms-writer` are in the matrix for a reference file and a package rebuild; neither SKILL.md is on a card's change list. The Stage 4 manifest's other conditional skills did not fire: `context-budget-auditor`, `build-reviewer` and `pmo-skill-refiner` have no matrix row.
 
@@ -303,9 +303,9 @@ The Contention Map above holds the overlaps found at Stage 4. This section holds
 |---|---|---|
 | Stage 4 plan and Stage 5 designs | `9b4fb863a2fb1d2b39d3a0f134794240ace784e1` | 2026-12-17 (Thursday) |
 | Engineering | `25f17a8807750bbad1b14b74794ef892771c6571` | 2026-12-22 (Tuesday) |
-| **GO baseline** | `6ecc4f99ff48dff7a4e59aead56bd82077bca42e` | 2026-12-22 (Tuesday) |
+| **GO baseline** | `eb12a14a8b9e2ab63ad523d1ebc0772d57c8f412` | 2026-12-23 (Wednesday) |
 
-The GO baseline is the `main` that this branch holds, and the Stage 9 decision is asked against it. If a commit reaches `main` before the merge, `git log 6ecc4f99ff48dff7a4e59aead56bd82077bca42e..origin/main --name-status --find-renames` shows whether it touches this release, and the decision is checked again if it does.
+The GO baseline is the `main` that this branch holds, and the Stage 9 decision is asked against it. What `main` gained since the previous GO baseline shares no file with this release. If a commit reaches `main` before the merge, `git log eb12a14a8b9e2ab63ad523d1ebc0772d57c8f412..origin/main --name-status --find-renames` shows whether it touches this release, and the decision is checked again if it does.
 
 ## Risk Register
 
@@ -446,6 +446,7 @@ A claimed version tag is retained after a rollback.
 | DEV-27 | 7 | One more small fix, on #9297, before the push. After the handoff split, when an Organization record is missing or cannot be read, or the workspace goes back to one organization, `SESSION_STATE.md` is still the index, and the tool named it as the handoff with no warning. Every mode of the tool now refuses there, writes nothing and says what to do, also when the organization that stays has no handoff yet. A session that cannot run the tool tells the index from a handoff by its first line. This is past the round DEV-26 describes, so the operator was asked and authorized this change and no other. The iteration's own comment on #9719 lists the finding with its red and green runs | Operator, one more fix; Dev Testing, iteration 4 |
 | DEV-28 | 7 | The first CI run on the tested head failed one required check. The operator-memory-reference gate read a made-up project name in `test_build_handoff_index.py` as the name of a private memory file. The sample name was changed and tests the same thing; no tool changed. The same push after it adds this plan's GO baseline and the follow-ups below | The hub, from CI |
 | DEV-29 | 8 | QA passed and found one Major defect, in a new test, and three Minor ones. The fix rounds were used up, so the operator was asked and authorized one more, for these four and no other. The `--deployed` option of two tests wrote fixture files into the workspace it was given; it now builds them in a temporary folder. With two or more organizations, the weekly roll-up put a recurring correction in Section 3, which leadership reads; it now goes to the operator, outside the document. The organizations guide now says to move a changed home's handoff and corrections too, and the configuration reference gives the order for keying trackers of two organizations. The same round corrects the Change Description, which said that nothing changes with one organization or none. The two tests gain one arm each, the roll-up's arm gains six planted texts, and each guide's words were followed on synthetic data. The iteration's own comment on #9724 lists each finding with its red and green runs | Operator, one more round; QA, then Dev Testing, iteration 5 |
+| DEV-30 | 8 | Another release claimed v7.04, so `weekly-status-rollup` and `release-executor` now carry v7.05, the next free minor version by the claim tool's dry run and the remote tags. Both packages are rebuilt with them. `main` was merged in at `eb12a14a8`, the commit the `v7.04` tag names | The hub, before the second QA pass |
 
 ## Release Follow-Ups (held for the filing step)
 
@@ -516,7 +517,7 @@ Every arm below was seen failing before it was seen passing, except the install-
 - **Corpus test:** 11 of 14 arms pass on the branch; 14 of 14 pass on a copy with both slots' `OPERATIONS.md` diffs applied.
 - **Tier-A artifact:** the corrections data flow is in section 4 of `core/disciplines/memory-architecture.md`. It points at the inventory's section 11 for the answers instead of listing them a second time.
 - **Runbook:** the one-time move and its undo were walked on a synthetic split workspace. After the move only the served organization's sessions follow the entry; after the undo the platform-wide file is byte-identical.
-- **Skill edit:** `weekly-status-rollup` through `pmo-skill-editor` Mode A, version v7.03 at the slot, restamped v7.04.
+- **Skill edit:** `weekly-status-rollup` through `pmo-skill-editor` Mode A, version v7.03 at the slot, restamped v7.05.
 - **Generated outputs:** process catalog current, 487 of 487 citations resolve; self-test coverage reconciles clean; changed documents carry no broken link.
 - **Plan verification:** 31 records: 9 PASS, 0 FAIL, 22 SKIP, 0 ERROR.
 - **CI only:** the install suites, `test_gate_efficacy_declarations.py`, `test_compose.py`, the hook harness, the canonical-structure check and the package-freshness gate.
@@ -608,7 +609,7 @@ AC-1, AC-2 and AC-3 are met. AC-2's arms came last, after the operator approved 
 
 ## Change Description
 
-**What changes for a person who works for two or more organizations.** Each organization keeps its own session handoff, corrections and facts, in a home folder of its own under the projects folder. A session reads those files only for the organization it serves. With one organization or none, a session reads what it read before, with two exceptions that hold at every count: platform release records stay out of the handoff, and an `--org` value that names no Organization record reads no handoff.
+**What changes for a person who works for two or more organizations.** Each organization keeps its own session handoff, corrections and facts, in a home folder of its own under the projects folder. A session reads those files only for the organization it serves. With one organization or none, a session reads what it read before, with two exceptions that hold at every count: platform release records stay out of the handoff, and an `--org` value that names no Organization record is served no handoff, and the session writes none.
 
 | Card | What the platform does now | Where |
 |---|---|---|
