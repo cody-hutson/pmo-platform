@@ -27,7 +27,8 @@
 #   -009 always  the frontmatter of an Organization record changes, or one is created   0
 #   -010 always  a project's portfolio_id changes so that its organization changes      2
 #   -011 always  a command applies the migration harness or the add-organization tool   0
-#                to the live projects folder
+#                to the live projects folder, or the harness to the live operator config
+#                folder or the live memory store
 #   -012 always  a command shows or accepts a finding of the at-rest sweep              0
 # Order for a file write: -001, -009, -010, -002, -008, -003, -004, -005, -006, -007.
 #
@@ -55,7 +56,8 @@
 # SCOPE. A file write is evaluated when the session's working directory OR the destination is
 # inside the governed workspace, so a session rooted elsewhere cannot write into a record
 # unseen. A command is evaluated wherever the session is rooted; -011's own test of the
-# --root value is its scope, and -012 has none.
+# folders the command names (--root, and the harness's --config-root and --memory-root) is its
+# scope, and -012 has none.
 #
 # COST. The shell half runs on every matched call, whatever the number of organizations. Below two
 # organizations an ordinary write starts no Python, and with none it leaves before its destination
@@ -326,8 +328,21 @@ rule_text() {
       WHAT="this write moves a project to another organization by changing its portfolio_id. That move is two acts, never a field edit (ADR-245 item 6)"
       REMEDY="a portfolio change within one organization is allowed; hand the operator the move" ;;
     011)
-      WHAT="--apply of the migration harness or the add-organization tool on the live projects folder is an operator act (docs/organizations.md § Changing live data safely)"
-      REMEDY="preview without --apply; for a scratch run, pass a literal folder outside the projects folder as --root; otherwise hand the operator the apply command to run in their terminal" ;;
+      local tool="the migration harness" class="projects folder" option="--root"
+      case "$2" in
+        config-*) class="operator config folder"; option="--config-root" ;;
+        memory-*) class="memory store"; option="--memory-root" ;;
+        *) tool="the migration harness or the add-organization tool" ;;
+      esac
+      WHAT="--apply of ${tool} on the live ${class} is an operator act (docs/organizations.md § Changing live data safely)"
+      REMEDY="preview without --apply; for a scratch run, pass a literal folder outside the live ${class} as ${option}; otherwise hand the operator the apply command to run in their terminal"
+      case "$2" in
+        *-live-unknown)
+          WHAT="--apply of ${tool} is an operator act on the live ${class}, and the live ${class} cannot be known: there is no home folder, or the user settings file gives no answer"
+          REMEDY="preview without --apply, or hand the operator the apply command to run in their terminal" ;;
+        *-unresolvable)
+          WHAT="--apply of ${tool} names a folder that cannot be told from the live ${class}, and an apply there is an operator act (docs/organizations.md § Changing live data safely)" ;;
+      esac ;;
     012)
       WHAT="revealing or accepting a sweep finding is the operator's act: it shows text an agent session must not read, or clears it"
       REMEDY="hand the operator the command, to run in their own terminal. A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document or bracket" ;;
@@ -424,29 +439,35 @@ COMMAND=""; BARE=""; COMMAND_BASE=""; OP_CAUSE=""
 # TEXT, and a grep that failed prints no count, which reads as a match.
 text_has() { [ "$(printf '%s\n' "$1" | "$GREP" -cE -e "$2")" != 0 ]; }
 
-# has_option SPEC — COMMAND spells the option SPEC names. SPEC is <shortest>:<full>: argparse
-# accepts any prefix the tool's other options leave unambiguous. A word that begins with the
-# shortest form and carries a character the shell expands counts too.
-has_option() {
+# option_re SPEC — a pattern for each spelling of the option SPEC names. SPEC is
+# <shortest>:<full>: argparse accepts any prefix the tool's other options leave unambiguous.
+option_re() {
   local min="${1%%:*}" full="${1#*:}" re tail="" rest i
   re="$min"; rest="${full#"$min"}"
   for ((i = 0; i < ${#rest}; i++)); do re="${re}(${rest:i:1}"; tail="${tail})?"; done
-  re="(^|[^[:alnum:]_-])(${re}${tail}([^[:alnum:]_-]|\$)|${min}[^[:space:]]*[\$\`{*?[])"
+  printf '%s' "${re}${tail}"
+}
+
+# has_option SPEC — COMMAND spells the option SPEC names. A word that begins with the shortest
+# form and carries a character the shell expands counts too.
+has_option() {
+  local re
+  re="(^|[^[:alnum:]_-])($(option_re "$1")([^[:alnum:]_-]|\$)|${1%%:*}[^[:space:]]*[\$\`{*?[])"
   text_has "$COMMAND" "$re" || text_has "$BARE" "$re"
 }
 
-# root_values TEXT — each value a --root option (or --roo, which argparse also takes) may
-# carry, one per line. A value is read three ways, because a command can nest one shell's
-# quoting in another's: up to the next separator, up to the quote that opened it, and as one
-# shell word. A reading that is only a fragment costs a refusal, never an escape.
-root_values() {
+# option_values TEXT SPEC — each value the option SPEC names may carry in TEXT, one per line. A
+# value is read three ways, because a command can nest one shell's quoting in another's: up to
+# the next separator, up to the quote that opened it, and as one shell word. A reading that is
+# only a fragment costs a refusal, never an escape.
+option_values() {
   # shellcheck disable=SC2016
-  printf '%s' "$1" | "$AWK" '
+  printf '%s' "$1" | "$AWK" -v option="$(option_re "$2")" '
     BEGIN { RS = "\001"; quotes = "\"" "\047" }
     function emit(v) { sub(/\n.*/, "", v); sub(/\\+$/, "", v); if (v != "") print v }
     {
       s = $0
-      while (match(s, /--root?/)) {
+      while (match(s, option)) {
         before = RSTART > 1 ? substr(s, RSTART - 1, 1) : ""
         s = substr(s, RSTART + RLENGTH)
         if (before ~ /[A-Za-z0-9_-]/ || substr(s, 1, 1) ~ /[A-Za-z0-9_-]/) continue
@@ -476,18 +497,21 @@ root_values() {
     }'
 }
 
-# op_root_is_live — the command names the live projects folder, a folder in it, or one that
-# holds it, as --root; or names a root this hook cannot know. Sets OP_CAUSE.
-op_root_is_live() {
-  local v values
-  values="$(root_values "$COMMAND"; root_values "$BARE")"
+# op_names_live SPEC CLASS FOLDER... — the command gives the option SPEC names a live FOLDER, a
+# folder in one, or one that holds one; or a value this hook cannot know. A FOLDER that is empty
+# is a live folder nobody can name, and then no value is known to be another. CLASS says which
+# folder it is in OP_CAUSE.
+op_names_live() {
+  local spec="$1" class="$2" live="$2-apply" v values folder; shift 2
+  if [ "$class" = root ]; then live="apply"; fi
+  values="$(option_values "$COMMAND" "$spec"; option_values "$BARE" "$spec")"
   local IFS=$'\n'
   set -f
   for v in $values; do
     # One backtick after a path closes a code span in prose. Any other is a command to run.
     case "$v" in \`*|*\`*\`*) ;; *) v="${v%%\`*}" ;; esac
     case "$v" in ''|-*) continue ;; esac
-    OP_CAUSE="root-unresolvable"
+    OP_CAUSE="${class}-unresolvable"
     case "$v" in *[\$\`*?[\{]*) return 0 ;; esac
     # shellcheck disable=SC2088
     case "$v" in
@@ -497,16 +521,47 @@ op_root_is_live() {
     case "$v" in
       /*) ;;
       *)
-        # A relative root is read from the folder the command starts in, which a cd changes.
+        # A relative folder is read from the one the command starts in, which a cd changes.
         if [ -z "$COMMAND_BASE" ]; then return 0; fi
         if text_has "$BARE" '(^|[^[:alnum:]_./-])(cd|pushd|chdir)([^[:alnum:]_-]|$)'; then return 0; fi ;;
     esac
-    OP_CAUSE="apply"
     v="$(abs_path "$v" "$COMMAND_BASE")"
-    if path_under "$v" "$OPS" || path_under "$OPS" "$v"; then return 0; fi
+    for folder in "$@"; do
+      OP_CAUSE="${class}-live-unknown"
+      if [ -z "$folder" ]; then return 0; fi
+      OP_CAUSE="$live"
+      if path_under "$v" "$folder" || path_under "$folder" "$v"; then return 0; fi
+    done
   done
   set +f
   return 1
+}
+
+# memory_store — the folder autoMemoryDirectory names in the user settings file, or the user's
+# agent folder when it names none. A settings file that is there and gives no answer prints
+# nothing. One key is read, and nothing else from the file is kept or shown.
+memory_store() {
+  local agent="${HOME:-}/.claude" file="${HOME:-}/.claude/settings.json" named
+  if [ ! -e "$file" ] && [ ! -L "$file" ]; then printf '%s' "$agent"; return 0; fi
+  named="$("$JQ" -rs 'if length == 1 then .[0].autoMemoryDirectory // "" else error end |
+    if type == "string" then . else error end' "$file" 2>/dev/null)" || return 0
+  # shellcheck disable=SC2088
+  case "$named" in
+    '') printf '%s' "$agent" ;;
+    '~/'*) printf '%s' "${HOME:-}${named#\~}" ;;
+    /*) printf '%s' "$named" ;;
+  esac
+}
+
+# The scopes of BLOCK-ORG-WRITE-011: the projects folder, for both tools; and the harness's two
+# other folders. The settings file is read only when the command names a memory store.
+op_root_is_live() { op_names_live --roo:--root root "$OPS"; }
+op_other_folder_is_live() {
+  local home="${HOME:-}"
+  if op_names_live --co:--config-root config "${home:+${home}/.config/pmo-platform}" \
+       "${PMO_PLATFORM_CONFIG_ROOT:-${home}/.config/pmo-platform}"; then return 0; fi
+  has_option --m:--memory-root &&
+    op_names_live --m:--memory-root memory "${home:+${home}/.claude}" "$(memory_store)"
 }
 
 # op_may_run — the scope of BLOCK-ORG-WRITE-012. It agrees unless the text shows that COMMAND
@@ -584,6 +639,7 @@ operator_act() {
 operator_acts() {
   #            rule  tools                                      options           scope
   operator_act 011   "migration-harness.py add-organization.py" "--a:--apply"     op_root_is_live
+  operator_act 011   "migration-harness.py"                     "--a:--apply"     op_other_folder_is_live
   operator_act 012   "sweep-organization-crossings.py" "--s:--show --a:--accept-current" op_may_run
 }
 
