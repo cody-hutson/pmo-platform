@@ -1320,8 +1320,8 @@ def check_sample_block(version: str) -> list[str]:
         return [
             f"{ADVISORY_PREFIX}: NOTE-SAMPLE-BLOCK-MISPLACED — {version} ({name}) carries its only "
             f"fenced block(s) inside the Section 6a span; §2.8 requires the sample block outside "
-            f"Section 6a (Section 6b, or its own section after 6a) because a fence terminates the "
-            f"bullet check 11 scans (release-notes-standard.md §2.8 / §3.2 check 14)"
+            f"Section 6a (Section 6b, or its own section after 6a) because check 11 reads any line "
+            f"inside a bullet that begins with '- ' as a new bullet (release-notes-standard.md §2.8 / §3.2 check 14)"
         ]
 
     return []
