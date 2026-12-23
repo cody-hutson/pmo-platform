@@ -3483,18 +3483,23 @@ parse_ciac_forms() {
       return substr(s, 1, RLENGTH)
     }
     # EVERY OTHER LINE THAT NAMES AN ID. names(i): the first id line i names outside a code span,
-    # wherever on the line it stands; a fenced line has no spans. Such a line is judged by itself:
+    # wherever on the line it stands; a fenced line has no spans. names(i, not): an id other than
+    # that one where the line names any, the first in emphasis ahead of the first in plain text. Such a line is judged by itself:
     # with a method marker in its block that nothing reads, a criterion was written there that this
     # reader does not grade, so it is one ERROR record that quotes the line, whether or not the id
     # has another record. The word "method:" counts here in any case (LW), though it marks no
     # entry. With neither, the line is a note. What stands ahead of the id, and how it is
     # emphasised, is not asked.
-    function names(i,   m, id, r) {
-      m = seen(i)
-      if (!match(m, /CIAC-[0-9]+/)) return ""
-      id = substr(m, RSTART, RLENGTH); r = substr(m, RSTART + RLENGTH)
-      if (r ~ /^[a-z]([^A-Za-z0-9]|$)/) id = id substr(r, 1, 1)
-      return id
+    function names(i, not,   m, id, r, c, first) {
+      m = seen(i); first = ""
+      while (match(m, /CIAC-[0-9]+/)) {
+        id = substr(m, RSTART, RLENGTH); r = substr(m, RSTART + RLENGTH); c = substr(m, RSTART - 1, 1)
+        if (r ~ /^[a-z]([^A-Za-z0-9]|$)/) id = id substr(r, 1, 1)
+        if (id != not && (not == "" || c == "*" || c == "_")) return id
+        if (first == "" || first == not) first = id
+        m = r
+      }
+      return first
     }
     # own(i): line i is text an entry reads for its marker. A fenced or a quoted line and a table
     # row are not: each is judged by itself, also when it stands inside an entry.
@@ -3534,10 +3539,11 @@ parse_ciac_forms() {
     # the entry has its marker. A line with an id in emphasis (**CIAC-1A (#1):**) is written as a
     # criterion, so there the word "method:" in any case counts too; beside an id in plain text it
     # is a word of the entry. KEPT ON ONE LINE ON PURPOSE.
-    function apart(k, id, had,   other) {
-      if (!own(k) || names(k) == "") return 0
-      other = (names(k) != id)
-      return (had || other) && unread(k, other, seen(k) ~ /[*_]CIAC-[0-9]/)
+    function apart(k, id, had,   x, other) {
+      if (!own(k) || (x = names(k, id)) == "") return 0
+      other = (x != id)
+      if (!(had || other) || !unread(k, other, seen(k) ~ ("[*_]" ((had || names(k) != id) ? "CIAC-[0-9]" : x "([^0-9a-z]|$)")))) return 0
+      N[k] = x; return 1
     }
     # unread(i, all): a method marker stands in the block of line i and nothing reads it: no entry
     # (E[k]) and no graded table row (R[k]). The block is the text line i opens, and all of the
@@ -3686,7 +3692,7 @@ parse_ciac_forms() {
       for (i = 1; i <= NR; i++) {
         if (O[i] != "") grade_entry(i)
         # KEPT ON ONE LINE ON PURPOSE: one substitution lets a line that names an id leave no record.
-        else if (!E[i] && !R[i] && (id = names(i)) != "" && unread(i, 1, 1)) rec(id, issues_of(B[i]), "ciac-unreadable", "", "ciac-unparsed", heading(B[i]))
+        else if (!E[i] && !R[i] && (id = (i in N) ? N[i] : names(i)) != "" && unread(i, 1, 1)) rec(id, issues_of(B[i]), "ciac-unreadable", "", "ciac-unparsed", heading(B[i]))
       }
     }
   '
