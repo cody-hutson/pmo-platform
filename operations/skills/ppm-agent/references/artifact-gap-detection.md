@@ -59,7 +59,7 @@ An artifact that exists but hasn't been updated is potentially worse than a miss
 | **Living Documents** (RAID Log, trackers) | >5 business days without update | Last modified date older than threshold | Flag: "STALE: [Artifact] last updated [date]. Review for currency." |
 | **Baselined Documents** (Project Plan) | >20 business days without review note | No review annotation in the period | Flag: "REVIEW DUE: [Artifact] not reviewed since [date]." |
 | **Point-in-Time Snapshots** (Status Reports) | Missed cadence (e.g., weekly report not produced) | Expected snapshot date passed without creation | Flag: "MISSING SNAPSHOT: [Artifact] expected [date], not found." |
-| **Context Files** (PROJECT.md) | >2 business days without update during active processing | SESSION_STATE.md fresher than PROJECT.md during active phase | Flag: "DRIFT RISK: PROJECT.md may be stale relative to session state." |
+| **Context Files** (PROJECT.md) | >2 business days without update during active processing | The served organization's session handoff fresher than PROJECT.md during active phase | Flag: "DRIFT RISK: PROJECT.md may be stale relative to session state." |
 
 ### Staleness Escalation
 
@@ -111,6 +111,6 @@ For each phase gate review, generate an inventory comparison:
 
 Gap detection runs at three points during standard processing:
 
-1. **Session start:** Check governance artifacts (PROJECT.md, RAID Log, SESSION_STATE.md) for staleness
+1. **Session start:** Check governance artifacts (PROJECT.md, RAID Log, the served organization's session handoff) for staleness. The handoff is the one file this session read at its start under the charter's Session Management section. Never measure the handoff index, which a tool rebuilds, or another organization's handoff.
 2. **Daily processing:** Check operational artifacts (Daily Status Log, trackers) for currency
 3. **Gate approach:** Run full phase checklist when a gate review is imminent (within 5 business days)

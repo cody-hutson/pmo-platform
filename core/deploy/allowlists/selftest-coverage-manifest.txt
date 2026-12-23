@@ -61,6 +61,7 @@ core/deploy/tools/add-organization.py
 core/deploy/tools/backfill-relationship-edges.py
 core/deploy/tools/build-doc-index.py
 core/deploy/tools/build-element-inventory.py
+core/deploy/tools/build-handoff-index.py
 core/deploy/tools/build-hook-registry.py
 core/deploy/tools/build-process-catalog.py
 core/deploy/tools/check-adr-flip.py

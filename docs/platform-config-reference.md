@@ -109,8 +109,45 @@ organization = "org-a"   # the Organization record this tracker belongs to
 - **When it matters.** With one Organization record or none, the binding changes nothing. With two or more, the scope-segregation filing guard refuses another organization's high-confidence protection entries bound for this tracker's `scope: private` destination, and fails closed (under enforce) when the destination's organization cannot be placed: an unbound tracker, a value no record carries as its id, or `neutral`.
 - **The connector check.** A tracker's connector id is its `platform` value. `deploy.sh --check` Check 85 (`tracker-organization-policy`) reports, as advisory findings that never move the exit code, a bound tracker whose connector id is not in its organization head's `policy.allowed_connector_ids`, a binding to a superseded, closed or archived record, and an unbound tracker when two or more organizations exist. `allowed_connector_ids` draws from one connector-id set, defined at [`core/schemas/entity-field-schemas.md`](../core/schemas/entity-field-schemas.md) § 3.20 (the `policy` row): the tracker `platform` values (`github-issues`, `github-projects`, `jira`, `linear`, `asana`, `azure-boards`) and the non-tracker connectors `confluence`, `gdrive`, `sharepoint` and `smartsheet`. Check 85 checks tracker-bound connector ids only; the four non-tracker connectors are not checked. A policy with no `allowed_connector_ids` never reads as allowing, and an empty list allows nothing.
 - **A trailing comment is allowed.** An unquoted `# …` after a value on a tracker line is a comment, so `organization = "org-a"   # employer` binds `org-a`.
-- **Where the file is read from.** The filing guard and Check 85 read one file through one parser: `${PMO_PLATFORM_CONFIG_ROOT}/operator.toml` when `PMO_PLATFORM_CONFIG_ROOT` is set, else `~/.config/pmo-platform/operator.toml`. A config root that holds no `operator.toml` reads as no trackers configured.
-- **Keep it out of tracked files.** An organization id can name a real company. The value lives only in this gitignored file, and neither the filing guard nor Check 85 prints it: Check 85 names a tracker by its position and connector id, and an organization by its relationship and lifecycle state.
+- **Where the file is read from.** The filing guard and Check 85 read one file through one parser: `${PMO_PLATFORM_CONFIG_ROOT}/operator.toml` when `PMO_PLATFORM_CONFIG_ROOT` is set, else `~/.config/pmo-platform/operator.toml`. A config root that holds no `operator.toml` reads as no trackers configured. The served read and the migration harness, both below, use the same parser; the harness reads the folder its `--config-root` names.
+- **Keep it out of tracked files.** An organization id can name a real company. The value lives only in this gitignored file, and neither the filing guard nor Check 85 prints it: Check 85 names a tracker by its position and connector id, and an organization by its relationship and lifecycle state. The served read prints no organization, and the migration harness prints none that it reads in this file.
+
+### Adding the key to an existing tracker
+
+With two or more organizations, give every tracker the key. Type the line yourself, or have the migration harness add it, which shows you the change first and can undo it:
+
+```bash
+python3 core/deploy/tools/migration-harness.py --root <projects folder> --config-root <config folder> \
+  --set-tracker-organization <organization id> <tracker id> [<tracker id>...]
+```
+
+`<config folder>` is the folder that holds `operator.toml`, and `<tracker id>` is the `<id>` of a `[trackers.<id>]` block. The command previews: it names each tracker and the line its key goes in after, writes nothing, and ends with a plan digest. Run it again with `--apply --plan <digest>` to write, and keep the run id it prints. [Changing live data safely](organizations.md#changing-live-data-safely) describes applying, verifying and rolling back. One run keys trackers for one organization, and every run changes the same file. So with trackers in two organizations, check each run with `--verify <run-id>` before you start the next, and undo them newest first: once a later run is in the file, an earlier one no longer verifies or rolls back.
+
+- **It adds a missing key and never changes one.** A tracker that carries the organization already stays as it is. One that carries another organization, or an empty key, is refused.
+- **It refuses** an organization that no record carries, that is superseded or that is not active; a tracker the file does not hold, or holds twice; a tracker whose block has an array that does not end on the line it starts on, because the harness cannot tell where that block's keys end (put the array on one line, or move the block's other keys above it and add the `organization` line there by hand if it has none); and a file with a multi-line string, which the parser cannot tell from a key.
+- **It refuses a config folder** that holds no `operator.toml`, or that lies inside the platform repository or the projects folder.
+- **What it leaves.** A copy of the file as it was, `.operator.toml.pre-migration-<run-id>`, beside it. The run's journal and lock are in the projects folder.
+
+### Served tracker read
+<!-- design-artifact: flow-class=data-flow; name=served-tracker-read; depicts=core/hooks/lib/tracker-config.sh,core/deploy/tools/resolve-run-organization.py,core/deploy/tools/migration-harness.py -->
+
+`tracker_config_emit_served` in `core/hooks/lib/tracker-config.sh` prints the trackers one run may use. It takes the exit code and the output line of the per-run resolver ([Which organization a run serves](organizations.md#which-organization-a-run-serves)) and applies that answer; it decides nothing about organizations itself. No consumer calls it yet: the filing guard and Check 85 read every block.
+
+| The resolver's answer | Trackers printed | Status |
+|---|---|---|
+| One organization or none | every block | 0 |
+| The organization this run serves | each block that names it, or an id it supersedes; a block with no key is left out | 0 |
+| The organization this run serves, when no block in the file carries the key | none | 2: add the keys, as above |
+| Any stop, such as two active organizations and none named | none | 1 |
+
+Each printed row holds the tracker's `id`, `platform`, `identifier` and `scope`, separated by tabs, and never its organization.
+
+| Step | Producer | Artifact | Consumer |
+|---|---|---|---|
+| 1 | you, or the migration harness with `--config-root` | `operator.toml`, with an `organization` key in each `[trackers.<id>]` block | the parser, `tracker_config_emit` |
+| 2 | the parser | one five-column row for each block, its organization last | the served read, the filing guard, Check 85, and the harness when it plans and verifies |
+| 3 | the per-run resolver, `resolve-run-organization.py` | its exit code and one ten-field answer line | the served read |
+| 4 | the served read | the four-column rows this run may use, and a status | whatever calls it |
 
 ## 4. platform-config.toml fields (platform behavior)
 

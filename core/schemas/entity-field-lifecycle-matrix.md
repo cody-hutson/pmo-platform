@@ -391,6 +391,8 @@ The Artifact's Axis-1 *delegates to Axis-2* — `lifecycle_state` mirrors the ba
 | `policy` | ⚪ C | A | L | A | migration harness |
 | `lifecycle_state` | **C** (=`active`) | **A** | **A** | **A** | migration harness |
 
+**The organization's home.** An organization's home ([`memory-architecture.md` § 2](../disciplines/memory-architecture.md#contract-table)) holds files, so nothing in it is a cell of this block. The migration harness's `memory-note` class is the one automated writer of its `organization-facts/` folder, and the operator runs it. It moves one whole note at a time out of the operator's memory store, byte for byte, and only a note the operator named with the organization it belongs to, on the digest of the preview the operator saw. The organization must be `active`, and with two or more organizations every active one must have a home; with zero or one, or while an active one has none, no move is offered. An agent never moves or copies a memory note into an organization's home: it names the note for the operator's run.
+
 ---
 
 ## 7. Cross-References
