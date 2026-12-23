@@ -6,10 +6,11 @@
 # keeps control of its own flow. The house form of the other release/tools/lib/
 # libraries (frontmatter-strip.sh, platform-toggle.sh).
 #
-# WHY A LIBRARY. Two tools classify host responses: the pre-launch gate's host-API
-# evaluator (release/tools/host-api-axis-verdict.sh) and the close-out automation
-# (release/tools/automated-closeout.sh). Two copies of one binding drift, so the
-# binding lives here once and both tools source it. The evaluator fails closed when
+# WHY A LIBRARY. Three tools classify host responses with it: the pre-launch gate's
+# host-API evaluator (release/tools/host-api-axis-verdict.sh), the close-out automation
+# (release/tools/automated-closeout.sh) and the release-body drift check
+# (release/tools/check-release-body-drift.sh). Separate copies of one binding drift, so
+# the binding lives here once and all three source it. The evaluator fails closed when
 # it cannot source this file; a consumer that sources it tolerantly must treat an
 # absent classifier as "could not classify", never as "answered".
 #
@@ -18,7 +19,7 @@
 # binding and does not restate the rule's rationale. Its load-bearing sentence: the
 # class is decided by the refusal reason, never by the fact of failure.
 #
-# ─── THE CONTRACT (fixed; both consumers key on these spellings) ────────────────────
+# ─── THE CONTRACT (fixed; every consumer keys on these spellings) ───────────────────
 #
 #   host_refusal_class <rest|graphql> <out-file> <err-file> <rc>
 #       <out-file>, <err-file> and <rc> are the stdout, stderr and exit status of ONE

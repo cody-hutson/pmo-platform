@@ -526,11 +526,20 @@ gh release view "v<X.Y>" --repo {REPO} --json body --jq '.body' \
   || true   # no match = pass
 # (3) Posted BODY == frontmatter-stripped in-repo note (release-notes-standard.md §5.1
 # enforced-transform invariant). Single source of the equality logic; detective-only
-# (it never re-emits). Exit 0 = match; 1 = DRIFT (re-emit per §5.6); 2 = N/A (gh offline);
-# 3 = Surface 1 / note absent — unreachable on the mandated path, since phase 15.5 has
-# already converged Surface 1 by the time this runs.
-REPO={REPO} ./release/tools/check-release-body-drift.sh "v<X.Y>" \
-  || echo "WARN — Surface 1 body drifted from the in-repo note (§5.1); re-emit the body via the §5.6 deterministic transform (gh release edit --notes \"\$(sed '1,/^---\$/d; 1,/^---\$/d' ...)\") or release-executor Mode F"
+# (it never re-emits). Exit 0 = match; 1 = DRIFT (re-emit per §5.6); 2 = could not check
+# (gh or git gave no usable answer: offline, not signed in, out of quota, refused,
+# unreadable); 3 = Surface 1 / note absent — unreachable on the mandated path, since
+# phase 15.5 has already converged Surface 1 by the time this runs. On 2 and 3 the tool
+# prints the cause itself. Only 1 is a drift finding.
+drift_rc=0
+REPO={REPO} ./release/tools/check-release-body-drift.sh "v<X.Y>" || drift_rc=$?
+case "$drift_rc" in
+  0) ;;
+  1) echo "WARN — Surface 1 body drifted from the in-repo note (§5.1); re-emit the body via the §5.6 deterministic transform or release-executor Mode F" ;;
+  2) echo "COULD NOT CHECK — body drift not established either way (cause above); clear the cause and re-run" ;;
+  3) echo "MISSING — no published Release, or no note on origin/main, to compare (which one: above)" ;;
+  *) echo "COULD NOT CHECK — the drift check exited $drift_rc, which its contract does not define" ;;
+esac
 ```
 
 Surface 1 provenance verification is the check Stage 13 can structurally perform. The prior form asked whether Surface 1 existed and routed a missing Surface 1 to `release-executor` Mode F as a normal remedy — a question that is vacuously true after the backstop, and a remedy that reframed a Stage-12 omission as routine Stage-13 work. **A `CREATED` verdict is reported as a defect and is deliberately non-blocking**: the release's outputs are complete, and blocking a close on an upstream omission the backstop already repaired is the reflexive-pipeline-loop pathology this file's own exit-2/3 rationale names. Absence of the token resolves `UNVERIFIED`, never PASS — a provenance that could not be read establishes nothing. The three posted-surface assertions (posted-title equality, body-link resolvability, and body-source-of-record drift) are the posted-surface companion to the in-repo whole-body link-purity lint (release-notes-standard.md §3.2 check 13). Assertion (1) reads a witness token from the close-out record; assertions (2) and (3) read the LIVE Release page, which the structural Check 20 lint cannot see.

@@ -32,7 +32,7 @@
 # Asserts the §5.1 invariant for ONE release version: the published GitHub
 # Release body equals the frontmatter-stripped in-repo source-of-record note —
 #
-#     gh release view <version> --json body  ==  strip_frontmatter(<note>)
+#     body of the Release tagged <version>  ==  strip_frontmatter(<note>)
 #
 # This is the SINGLE source of the body-equality logic. Both callers — the
 # deploy.sh standing audit Check and automated-closeout.sh's post-emit
@@ -45,15 +45,31 @@
 # accepted Stage-5 design). Remediation is the operator's: re-emit via
 # `gh release edit` per §5.6, or release-executor Mode F.
 #
-# CAPABILITY-GUARDED. The compare needs TWO capabilities: a network read
-# (`gh release view` for the published body) and a git read (`git show
-# origin/main:<note>` for the canonical note). When EITHER is absent — gh
-# absent/unauthenticated, OR git unusable / origin/main unresolvable / a corrupt
-# object — the check resolves to N/A (exit 2) — NEVER FAIL — mirroring deploy.sh
-# Check 32/39's gh-guard SKIP semantics so a disconnected `deploy.sh --check` run
-# never red-fails on this check. The N/A reason names the actual failing subsystem
-# (gh vs git) on stderr UNCONDITIONALLY (survives --quiet), so a caller capturing
-# 2>&1 never mis-reports a git failure as "gh offline".
+# CAPABILITY-GUARDED. The compare needs TWO capabilities: a network read (one
+# GitHub REST read of the Release by its tag, for the published body) and a git
+# read (`git show origin/main:<note>` for the canonical note). When EITHER gives no
+# usable answer — gh absent, not signed in, out of quota, unreachable, refused, or
+# answered with something no body can be read from, OR git unusable / origin/main
+# unresolvable / a corrupt object — the check resolves to N/A (exit 2) — NEVER FAIL
+# — mirroring deploy.sh Check 32/39's gh-guard SKIP semantics so a disconnected
+# `deploy.sh --check` run never red-fails on this check. The N/A reason names the
+# actual failing subsystem (gh vs git, and for gh the cause) on stderr
+# UNCONDITIONALLY (survives --quiet), so a caller capturing 2>&1 never mis-reports
+# a git failure as "gh offline".
+#
+# ONE CLASSIFIED READ. The published body, its absence and every failure come from
+# the same `gh api -i` response, classified by lib/host-refusal-class.sh. A failed
+# read is therefore never read as an empty body (exit 1) or as a missing Release
+# (exit 3). There is no separate sign-in probe: `gh auth status` is itself a REST
+# request, so an exhausted quota would be reported as a sign-in problem.
+#
+# ABSENCE NEEDS AN ANSWER THAT COULD HAVE SHOWN PRESENCE. GitHub answers 404 both
+# for a tag with no published Release and for a repository it will not show, and the
+# two responses are identical. On a 404 the check reads the same repository's
+# Release list: a readable list that leaves the tag out means the Release is missing
+# (exit 3); anything else means absence was not established (exit 2), a 2xx that holds
+# no such list included. A draft Release has no published body, and
+# GitHub's by-tag read returns published Releases only, so a draft reads as missing.
 #
 # The published-body compare normalizes a single trailing newline on both sides
 # (GitHub strips a trailing newline from the Release body on round-trip); the
@@ -70,7 +86,8 @@
 #   <version>   release version key (e.g. v2.37) — resolves the note by NAME
 #               (<version>_RELEASE_NOTES.md) anywhere under release/releases/notes/
 #               (flat path first, then any subfolder) + the Release of that tag.
-#   REPO        optional owner/repo override (else resolved via gh repo view).
+#   REPO        optional owner/repo override (else gh reads it from the git remote
+#               of the directory it is run in, with no request).
 #   GH          optional gh path override (else resolved off the pinned PATH).
 #
 # Exit-code contract (consumed by all callers):
@@ -78,17 +95,20 @@
 #   1  — DRIFT    : published body != stripped note (the v2.26-class defect: an
 #                   ad-hoc / stale Release body diverged from the in-repo note);
 #                   a diff-summary is printed to stderr.
-#   2  — N/A      : a CAPABILITY needed to compare is absent (never FAIL) — gh
-#                   absent/unauthenticated (published body unreadable) OR git
-#                   unusable / origin/main unresolvable / a corrupt object (the
-#                   canonical note unreadable). The enum value is unchanged, but its
-#                   MEANING now spans gh AND git; the N/A message names the failing
-#                   subsystem on stderr unconditionally (see CAPABILITY-GUARDED).
+#   2  — N/A      : could not check (never FAIL, never a finding). A CAPABILITY
+#                   needed to compare is absent or gave no usable answer. gh side:
+#                   gh absent or not signed in; HOME unset; the REST quota exhausted; no
+#                   response; any refusal or server error; a 404 that does not
+#                   establish absence; an answer no body can be read from; the
+#                   classifier library absent or unable to run. git side: git
+#                   unusable / origin/main unresolvable / a corrupt object. The
+#                   one-line N/A message names the failing subsystem on stderr
+#                   unconditionally (see CAPABILITY-GUARDED).
 #   3  — MISSING  : the note is absent at the canonical location (origin/main), OR
-#                   the published Release does not exist. The exit-3 message
-#                   distinguishes "not on origin/main but present in the working
-#                   tree (Stage 13 chore PR has not landed)" from "not found
-#                   anywhere".
+#                   GitHub answered that the tag has no published Release. The
+#                   exit-3 message distinguishes "not on origin/main but present in
+#                   the working tree (Stage 13 chore PR has not landed)" from "not
+#                   found anywhere".
 #
 # NOTE RESOLUTION IS LAYOUT-INDEPENDENT. The note is resolved by FILENAME
 # (<version>_RELEASE_NOTES.md) anywhere under release/releases/notes/ — the flat
@@ -153,7 +173,10 @@ die()  { printf 'check-release-body-drift: %s\n' "$*" >&2; exit 3; }
 na()   { printf 'check-release-body-drift: %s\n' "$*" >&2; exit 2; }
 
 usage() {
-  /usr/bin/sed -n '2,52p' "$0" | /usr/bin/sed 's/^# \{0,1\}//'
+  # Title line through the exit-code contract, found by text: a line-number range
+  # goes stale each time the header grows, and stopped short of the contract.
+  /usr/bin/sed -n '/^# check-release-body-drift\.sh — /,/^# NOTE RESOLUTION IS /p' "$0" \
+    | /usr/bin/sed -e '$d' -e 's/^# \{0,1\}//'
   exit 0
 }
 
@@ -185,9 +208,21 @@ find_gh() {
 # self-test cases export a sandbox REPO_ROOT across `exec "$0"` (see the process
 # model note on the REPO_ROOT assignment below), so a REPO_ROOT-relative source
 # would break cases G/H/I/L.
-_CRBD_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd -P)"
+#
+# A missing library is exit 2. Each is tested for BEFORE it is sourced: under
+# `set -e`, bash 3.2 ends the run with exit 1 when a sourced file is missing, even
+# with a `||` after it, and every caller reads exit 1 as DRIFT.
+_CRBD_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd -P)" \
+  || na "N/A — release/tools/lib not found beside this script; could not check (never FAIL)"
+[[ -r "${_CRBD_LIB_DIR}/frontmatter-strip.sh" ]] \
+  || na "N/A — library lib/frontmatter-strip.sh is missing or unreadable; could not check (never FAIL)"
 # shellcheck source=lib/frontmatter-strip.sh
 . "${_CRBD_LIB_DIR}/frontmatter-strip.sh"
+# The refusal-reason classifier for the published-body read (one GitHub REST read).
+[[ -r "${_CRBD_LIB_DIR}/host-refusal-class.sh" ]] \
+  || na "N/A — library lib/host-refusal-class.sh is missing or unreadable, so no GitHub answer can be classified; could not check (never FAIL)"
+# shellcheck source=lib/host-refusal-class.sh
+. "${_CRBD_LIB_DIR}/host-refusal-class.sh"
 
 # ─── Normalize a single trailing newline (GitHub round-trip tolerance) ───────
 # printf '%s' drops a trailing newline; we compare the trimmed forms so a lone
@@ -302,30 +337,76 @@ NOTE
   local body_expected
   body_expected="$(strip_frontmatter "$note")"
 
-  # Stub gh: emits a canned `--json body` controlled by $STUB_BODY_FILE; honors
-  # $STUB_GH_OFFLINE (auth fails) and $STUB_RELEASE_MISSING (view fails).
+  # Stub gh: answers `gh api -i` in gh's own byte layout (status line LF, headers
+  # CRLF, blank line CRLF, body) and exit codes. $STUB_READ picks the answer to the
+  # by-tag read; the default is a Release whose body is $STUB_BODY_FILE.
+  # $STUB_GH_OFFLINE and $STUB_RELEASE_MISSING are the older names of two answers.
+  # The `auth` / `repo` / `release` arms model the calls this tool made before the
+  # single REST read, so the failed-read cases below still judge a return to them.
   local stubdir="$tmp/bin"
   /bin/mkdir -p "$stubdir"
   /bin/cat > "$stubdir/gh" <<'STUB'
 #!/usr/bin/env bash
-if [[ "${STUB_GH_OFFLINE:-0}" == "1" ]]; then
-  # `gh auth status` and any view both fail (offline/unauth).
-  exit 1
-fi
-case "$1 $2" in
-  "auth status") exit 0 ;;
+[[ -z "${STUB_LOG:-}" ]] || printf '%s\n' "$*" >> "$STUB_LOG"
+answer="${STUB_READ:-body}"
+[[ "${STUB_GH_OFFLINE:-0}" != "1" ]] || answer="offline"
+[[ "${STUB_RELEASE_MISSING:-0}" != "1" ]] || answer="missing"
+# gh colours the JSON when either variable forces it, and coloured JSON is not JSON.
+tint=""
+[[ -z "${GH_FORCE_TTY:-}" && "${CLICOLOR_FORCE:-0}" == "0" ]] || tint=$'\033[1;37m'
+
+respond() {  # respond <status> <extra-header|-> <json>; gh exits 1 on an HTTP error
+  printf 'HTTP/2.0 %s \nContent-Type: application/json; charset=utf-8\r\n' "$1"
+  [[ "$2" == "-" ]] || printf '%s\r\n' "$2"
+  printf '\r\n%s%s' "$tint" "$3"
+  [[ "$1" != 2* ]] || exit 0
+  printf 'gh: (HTTP %s)\n' "$1" >&2; exit 1
+}
+noresponse() { printf '%s\n' "$2" >&2; exit "$1"; }
+
+case "$1 ${2:-}" in
+  "auth status") [[ "${STUB_GH_OFFLINE:-0}" != "1" ]] || exit 1; exit 0 ;;
   "repo view")   printf 'acme/widget\n'; exit 0 ;;
+  "release view")
+    case "$answer" in
+      body)           [[ " $* " != *" --json "* ]] || /bin/cat "$STUB_BODY_FILE"; exit 0 ;;
+      null)           exit 0 ;;
+      notjson|nobody) [[ " $* " != *" --json "* ]] || exit 1; exit 0 ;;
+      *)              exit 1 ;;
+    esac ;;
+  "api -i") ;;
+  *) exit 97 ;;
 esac
-if [[ "$1" == "release" && "$2" == "view" ]]; then
-  if [[ "${STUB_RELEASE_MISSING:-0}" == "1" ]]; then exit 1; fi
-  # With --json body --jq .body, emit the staged body file.
-  if [[ "${3:-}" == *"--json"* || " $* " == *" --json "* ]]; then
-    /bin/cat "${STUB_BODY_FILE:?STUB_BODY_FILE unset}"
-    exit 0
-  fi
-  exit 0   # bare existence probe
+
+if [[ "${3:-}" == *"/releases?per_page=1" ]]; then   # the repository's Release list
+  case "$answer" in
+    hidden)       respond 404 - '{"message":"Not Found"}' ;;
+    missingquota) respond 403 'X-Ratelimit-Remaining: 0' '{"message":"API rate limit exceeded"}' ;;
+    missingproxy) respond 200 - '<html>proxy page</html>' ;;
+    missinglag)   respond 200 - '[{"tag_name":"v0.00","draft":false}]' ;;
+    missingdraft) respond 200 - '[{"tag_name":"v0.00","draft":true}]' ;;
+    *)            respond 200 - '[{"tag_name":"v9.99","draft":false}]' ;;
+  esac
 fi
-exit 0
+case "$answer" in
+  body) respond 200 - "$(/usr/bin/python3 -c 'import json, sys
+print(json.dumps({"tag_name": "t", "body": open(sys.argv[1], encoding="utf-8", newline="").read()}))' "$STUB_BODY_FILE")" ;;
+  null)                        respond 200 - '{"tag_name":"t","body":null}' ;;
+  notjson)                     respond 200 - '<html>proxy page</html>' ;;
+  nobody)                      respond 200 - '{"tag_name":"t"}' ;;
+  hidden|missing*)             respond 404 - '{"message":"Not Found"}' ;;
+  primary)     respond 403 'X-Ratelimit-Remaining: 0' '{"message":"API rate limit exceeded"}' ;;
+  secondary)   respond 403 'Retry-After: 60' '{"message":"You have exceeded a secondary rate limit"}' ;;
+  unspecified) respond 429 - '{"message":"Too many requests"}' ;;
+  badtoken)    respond 401 - '{"message":"Bad credentials"}' ;;
+  forbidden)   respond 403 - '{"message":"Resource not accessible"}' ;;
+  servererror) respond 502 - '<html>Bad Gateway</html>' ;;
+  offline)     noresponse 1 'Get "https://api.github.com/": dial tcp: connection refused' ;;
+  signedout)   noresponse 4 'To get started with GitHub CLI, please run:  gh auth login' ;;
+  noremote)    noresponse 1 'unable to expand placeholder in path: no git remotes found' ;;
+  killed)      /bin/ls "$TMPDIR" > "$STUB_LOG"; kill -TERM "$PPID"; exit 1 ;;
+esac
+exit 97
 STUB
   /bin/chmod +x "$stubdir/gh"
 
@@ -360,12 +441,14 @@ STUB
   /bin/cat "$note" > "$tmp/leak.txt"
   run_case "C drift (frontmatter leak)" 1 "STUB_BODY_FILE=$tmp/leak.txt"
 
-  # Case D — gh offline/unauth → N/A (exit 2), never FAIL
+  # Case D — gh gets no response → N/A (exit 2), never FAIL
   printf '%s' "$body_expected" > "$tmp/na.txt"
   run_case "D N/A (gh offline)" 2 "STUB_BODY_FILE=$tmp/na.txt" "STUB_GH_OFFLINE=1"
 
   # Case E — published Release missing → MISSING (exit 3)
   run_case "E missing (no Release)" 3 "STUB_BODY_FILE=$tmp/na.txt" "STUB_RELEASE_MISSING=1"
+  # A draft in the Release list is not a published Release: still MISSING.
+  run_case "E2 missing (a draft)" 3 "STUB_BODY_FILE=$tmp/na.txt" "STUB_READ=missingdraft"
 
   # Case F — note file absent → MISSING (exit 3)
   ( export PATH="$stubdir:$PATH" GH="$stubdir/gh" REPO="acme/widget" \
@@ -396,6 +479,134 @@ STUB
   # still be ordinary drift, not the vacuity branch — proving the guard is scoped to
   # the DOUBLE empty and has not swallowed the single-empty drift path.
   run_case "S2 single-empty (drift)" 1 "STUB_BODY_FILE=$tmp/empty_body.txt"
+  # A null body is a readable, empty one: still ordinary drift, never "could not check".
+  run_case "S3 null body (drift)" 1 "STUB_BODY_FILE=$tmp/match.txt" "STUB_READ=null"
+
+  # ─── Case R — THE READ ─────────────────────────────────────────────────────
+  # A failed or unreadable published-body read is exit 2 and names its cause on one
+  # line, in none of the words of exit 1 or exit 3. The cause is asserted, not only
+  # the exit: otherwise one wrong branch that always exits 2 would pass every case.
+  # The staged body MATCHES the note, so a failure taken for an answer shows as
+  # exit 0 or 1, never as a pass.
+  local engine="$0"
+  read_fails() {
+    # read_fails <label> <cause-text> <env-assignments...>
+    local label="$1" cause="$2" out="" rc=0; shift 2
+    out="$( export GH="$stubdir/gh" REPO="acme/widget" NOTES_DIR_OVERRIDE="$tmp/notes" \
+                   STUB_BODY_FILE="$tmp/match.txt" "$@"
+            exec "$engine" v0.00 --quiet 2>&1 )" || rc=$?
+    if [[ "$rc" -eq 2 && "$out" == *"$cause"* && "$out" != *$'\n'* \
+          && "$out" != *"no published GitHub Release"* && "$out" != *"DRIFT"* ]]; then
+      printf '  PASS  %-28s exit 2, names: %s\n' "$label" "$cause" >&2
+    else
+      printf '  FAIL  %-28s exit %s, want 2 naming "%s": %s\n' "$label" "$rc" "$cause" "$out" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  read_fails "R1 quota, primary"       "refused-quota primary, HTTP 403"     "STUB_READ=primary"
+  read_fails "R2 quota, secondary"     "refused-quota secondary, HTTP 403"   "STUB_READ=secondary"
+  read_fails "R3 quota, unspecified"   "refused-quota unspecified, HTTP 429" "STUB_READ=unspecified"
+  read_fails "R4 server error"         "failed-other, HTTP 502"              "STUB_READ=servererror"
+  read_fails "R5 rejected token"       "failed-other, HTTP 401"              "STUB_READ=badtoken"
+  read_fails "R6 forbidden, no quota"  "failed-other, HTTP 403"              "STUB_READ=forbidden"
+  read_fails "R7 no response"          "failed-transport"                    "STUB_READ=offline"
+  read_fails "R8 not signed in"        "not signed in"                       "STUB_READ=signedout"
+  read_fails "R9 no repository"        "could not tell which repository"     "STUB_READ=noremote"
+  read_fails "R10 body not JSON"       "no readable Release body"            "STUB_READ=notjson"
+  read_fails "R11 no body field"       "no readable Release body"            "STUB_READ=nobody"
+  # A 404 establishes absence only when the same repository answers with a Release
+  # list that leaves the tag out (Cases E and E2 are the arms where it does).
+  read_fails "R12 404, repo hidden"    "Release list could not be read"      "STUB_READ=hidden"
+  read_fails "R13 404, then quota"     "refused-quota primary"               "STUB_READ=missingquota"
+  read_fails "R20 404, list is a page" "not with a Release list"             "STUB_READ=missingproxy"
+  read_fails "R21 404, list shows tag" "not with a Release list"             "STUB_READ=missinglag"
+  read_fails "R14 no temp directory"   "no temporary directory"              "TMPDIR=$tmp/absent"
+  read_fails "R27 python3 cannot run"  "python3 could not run"               "PYTHONHOME=$tmp/absent"
+
+  # The classifier library absent, then present but unable to run: a copy of this
+  # script beside its own lib/, so nothing in the tree is touched.
+  /bin/mkdir -p "$tmp/copy/lib"
+  engine="$tmp/copy/check-release-body-drift.sh"
+  /bin/cp "$0" "$engine"
+  /bin/cp "${_CRBD_LIB_DIR}/frontmatter-strip.sh" "$tmp/copy/lib/"
+  read_fails "R15 classifier absent"   "host-refusal-class.sh is missing" "STUB_READ=body"
+  printf 'host_refusal_class() { return 2; }\n' > "$tmp/copy/lib/host-refusal-class.sh"
+  read_fails "R16 classifier not run"  "host-refusal-class.sh could not run" "STUB_READ=body"
+  /bin/rm -f "$tmp/copy/lib/frontmatter-strip.sh"
+  read_fails "R22 strip library absent" "frontmatter-strip.sh is missing" "STUB_READ=body"
+  /bin/rm -rf "$tmp/copy/lib"
+  read_fails "R23 no lib directory"    "release/tools/lib not found" "STUB_READ=body"
+  engine="$0"
+
+  # Case R17 — ONE request on the healthy path, to the REST endpoint, with the
+  # repository left to gh when REPO is unset and the tag percent-encoded.
+  /usr/bin/sed 's/v0\.00/v0.0+1/g' "$note" > "$tmp/notes/v0.0+1_RELEASE_NOTES.md"
+  strip_frontmatter "$tmp/notes/v0.0+1_RELEASE_NOTES.md" > "$tmp/plus_body.txt"
+  local _r_rc=0 _r_log="" _r_want='api -i repos/{owner}/{repo}/releases/tags/v0.0%2B1'
+  ( unset REPO
+    export GH="$stubdir/gh" NOTES_DIR_OVERRIDE="$tmp/notes" STUB_BODY_FILE="$tmp/plus_body.txt" STUB_LOG="$tmp/calls.txt"
+    exec "$0" "v0.0+1" --quiet ) || _r_rc=$?
+  _r_log="$(/bin/cat "$tmp/calls.txt" 2>/dev/null || true)"
+  if [[ "$_r_rc" -eq 0 && "$_r_log" == "$_r_want" ]]; then
+    printf '  PASS  %-28s exit 0, one gh call\n' "R17 one REST request" >&2
+  else
+    printf '  FAIL  %-28s exit %s, gh calls: %s\n' "R17 one REST request" "$_r_rc" "${_r_log//$'\n'/ ; }" >&2
+    failures=$((failures + 1))
+  fi
+
+  # Case R24 — a caller that forces colour and a terminal still gets a healthy read.
+  run_case "R24 forced colour and TTY" 0 "STUB_BODY_FILE=$tmp/match.txt" "CLICOLOR_FORCE=1" "GH_FORCE_TTY=1"
+
+  # Case R25 — HOME unset is "could not check", never DRIFT. GH is unset too, because
+  # only the search for gh reads HOME.
+  _r_rc=0
+  _r_log="$( unset HOME GH; export REPO="acme/widget" NOTES_DIR_OVERRIDE="$tmp/notes"
+             exec "$0" v0.00 --quiet 2>&1 )" || _r_rc=$?
+  if [[ "$_r_rc" -eq 2 && "$_r_log" == *"HOME is not set"* ]]; then
+    printf '  PASS  %-28s exit 2, names: HOME\n' "R25 HOME unset" >&2
+  else
+    printf '  FAIL  %-28s exit %s, want 2 naming HOME: %s\n' "R25 HOME unset" "$_r_rc" "$_r_log" >&2
+    failures=$((failures + 1))
+  fi
+
+  # Case R26 — both reads go to the repository REPO names. A 404 makes it two reads.
+  _r_rc=0
+  _r_want=$'api -i repos/acme/widget/releases/tags/v0.00\napi -i repos/acme/widget/releases?per_page=1'
+  ( export GH="$stubdir/gh" REPO="acme/widget" NOTES_DIR_OVERRIDE="$tmp/notes" \
+           STUB_READ="missing" STUB_LOG="$tmp/repo_calls.txt"
+    exec "$0" v0.00 --quiet ) 2>/dev/null || _r_rc=$?
+  _r_log="$(/bin/cat "$tmp/repo_calls.txt" 2>/dev/null || true)"
+  if [[ "$_r_rc" -eq 3 && "$_r_log" == "$_r_want" ]]; then
+    printf '  PASS  %-28s both reads name it\n' "R26 REPO is the one read" >&2
+  else
+    printf '  FAIL  %-28s exit %s, gh calls: %s\n' "R26 REPO is the one read" "$_r_rc" "${_r_log//$'\n'/ ; }" >&2
+    failures=$((failures + 1))
+  fi
+
+  # Case R18 — the temporary directory exists during the read and is gone after a
+  # TERM that lands mid-read.
+  /bin/mkdir -p "$tmp/tmpdir"; _r_rc=0
+  ( export GH="$stubdir/gh" REPO="acme/widget" NOTES_DIR_OVERRIDE="$tmp/notes" \
+           STUB_READ="killed" STUB_LOG="$tmp/during.txt" TMPDIR="$tmp/tmpdir"
+    exec "$0" v0.00 --quiet ) 2>/dev/null || _r_rc=$?
+  if [[ "$_r_rc" -gt 128 && "$(/bin/cat "$tmp/during.txt" 2>/dev/null || true)" == crbd.* \
+        && -z "$(/bin/ls "$tmp/tmpdir")" ]]; then
+    printf '  PASS  %-28s exit %s, nothing left behind\n' "R18 cleanup on TERM" "$_r_rc" >&2
+  else
+    printf '  FAIL  %-28s exit %s, left behind: %s\n' "R18 cleanup on TERM" "$_r_rc" "$(/bin/ls "$tmp/tmpdir")" >&2
+    failures=$((failures + 1))
+  fi
+
+  # Case R19 — --help prints the exit-code contract, all four members.
+  local _r_help=""
+  _r_help="$("$0" --help)" || true
+  if [[ "$_r_help" == *"0  — MATCH"* && "$_r_help" == *"1  — DRIFT"* && "$_r_help" == *"2  — N/A"* \
+        && "$_r_help" == *"3  — MISSING"* && "$_r_help" != *"NOTE RESOLUTION IS"* ]]; then
+    printf '  PASS  %-28s all four exits\n' "R19 --help contract" >&2
+  else
+    printf '  FAIL  %-28s the exit-code contract is not all printed\n' "R19 --help contract" >&2
+    failures=$((failures + 1))
+  fi
 
   # Case J — FOLDERED note in fixture mode. The note lives ONLY in a subfolder of
   # the search root — the live shape of notes/_unversioned/, and of the
@@ -551,7 +762,7 @@ STUB
     # → N/A (exit 2), and the reason names git/origin-main, NOT "gh offline". Proves
     # a git capability absence is not mis-reported as a gh failure — and that no
     # DRIFT_CANONICAL_REF knob is needed to exercise the guard (a remote-less repo is
-    # the fixture). gh is confirmed up (the stub's auth passes).
+    # the fixture). The stub's gh would answer the read (it stages a matching body).
     local norepo="$sbx/norepo"
     /bin/mkdir -p "$norepo"; $GIT init -q "$norepo" 2>/dev/null
     run_canon "K git-guard (no origin/main)" 2 "REPO_ROOT=$norepo" "STUB_BODY_FILE=$tmp/match.txt"
@@ -641,14 +852,12 @@ NOTE_REL="${NOTES_REL}/${VERSION}_RELEASE_NOTES.md"
 
 # ─── Resolve gh; N/A (exit 2) when absent ────────────────────────────────────
 
+# Tested first: under `set -u` an unset HOME ends find_gh with exit 1, which is DRIFT.
+[[ -n "${HOME:-}" ]] \
+  || na "N/A: ${VERSION} — HOME is not set, so gh cannot find its stored sign-in; body-drift check skipped (never FAIL)"
 GH="${GH:-$(find_gh)}"
 if [[ -z "$GH" || ! -x "$GH" ]]; then
   na "N/A: ${VERSION} — gh not on PATH; body-drift check skipped (never FAIL; mirrors Check 32/39 gh-guard)"
-fi
-
-# gh present but unauthenticated → N/A (distinguish from a real absent Release).
-if ! "$GH" auth status >/dev/null 2>&1; then
-  na "N/A: ${VERSION} — gh unauthenticated/offline; body-drift check skipped (never FAIL; mirrors Check 32/39 gh-guard)"
 fi
 
 # ─── Resolve the canonical note body (fixture mode | origin/main) ────────────
@@ -705,21 +914,83 @@ else
   fi
 fi
 
-# ─── Resolve repo (only after gh is confirmed usable) ────────────────────────
+# ─── Read the published Release: one REST read, classified ───────────────────
+# Every step here is guarded: under `set -e` an unguarded failure exits 1, and
+# exit 1 means DRIFT.
 
-REPO="${REPO:-$("$GH" repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || true)}"
+# rest_get <api-path> — ONE `gh api -i` read. Returns 0 only when GitHub answered,
+# with the response in $REST_TMP/out. Otherwise returns 1 with the HTTP status in
+# REST_STATUS (- when there was none) and the cause, named, in REST_WHY.
+rest_get() {
+  local rc=0 line="" class="" sub="" reason=""
+  # A caller's forced colour or forced terminal would put escape codes in the JSON.
+  GH_FORCE_TTY="" CLICOLOR_FORCE=0 "$GH" api -i "$1" >"$REST_TMP/out" 2>"$REST_TMP/err" || rc=$?
+  line="$(host_refusal_class rest "$REST_TMP/out" "$REST_TMP/err" "$rc" 2>/dev/null)" || line=""
+  IFS=$'\t' read -r class sub REST_STATUS reason <<<"$line" || true
+  case "$class" in
+    answered) return 0 ;;
+    refused-quota)
+      REST_WHY="GitHub REST quota refused the read (${class} ${sub}, HTTP ${REST_STATUS}): ${reason}" ;;
+    failed-transport)
+      if [[ "$(/bin/cat "$REST_TMP/err")" == *"unable to expand placeholder"* ]]; then
+        REST_WHY="gh could not tell which repository to read; set REPO=<owner>/<repo>"
+      else
+        REST_WHY="gh got no response from the GitHub REST API (${class}): ${reason}"
+      fi ;;
+    failed-other)
+      if [[ "$REST_STATUS" == "-" && "$rc" -eq 4 ]]; then
+        REST_WHY="gh is not signed in (${class}, gh exit 4); run gh auth login"
+      else
+        REST_WHY="GitHub REST read failed (${class}, HTTP ${REST_STATUS}): ${reason}"
+      fi ;;
+    *)
+      REST_STATUS="-"
+      REST_WHY="the refusal classifier lib/host-refusal-class.sh could not run (gh exit ${rc})" ;;
+  esac
+  return 1
+}
 
-# ─── MISSING (exit 3): published Release absent ──────────────────────────────
-# Distinguish absent-Release from gh-unreachable: auth already confirmed above,
-# so a non-zero `release view` here means the Release object does not exist.
+REST_STATUS="-"; REST_WHY=""
+REST_TMP="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/crbd.XXXXXX" 2>/dev/null)" \
+  || na "N/A: ${VERSION} — no temporary directory could be made for the GitHub read; could not check (never FAIL)"
+trap '/bin/rm -rf "$REST_TMP"' EXIT
 
-if ! "$GH" release view "$VERSION" ${REPO:+--repo "$REPO"} >/dev/null 2>&1; then
-  die "${VERSION} — no published GitHub Release for this tag (Surface 1 not emitted; re-emit via Mode F or §5.6)"
+# With REPO unset, gh fills {owner}/{repo} from the git remote itself, with no
+# request. The tag is percent-encoded, so no character in it can end the path early.
+if [[ -n "${REPO:-}" ]]; then _rest_repo="repos/${REPO}"; else _rest_repo='repos/{owner}/{repo}'; fi
+_rest_tag="$(/usr/bin/python3 -c 'import sys, urllib.parse as u; print(u.quote(sys.argv[1], safe=""))' "$VERSION" 2>/dev/null)" \
+  || na "N/A: ${VERSION} — /usr/bin/python3 could not run; could not check (never FAIL)"
+
+if ! rest_get "${_rest_repo}/releases/tags/${_rest_tag}"; then
+  if [[ "$REST_STATUS" != "404" ]]; then
+    na "N/A: ${VERSION} — published body unreadable: ${REST_WHY}; could not check (never FAIL)"
+  fi
+  # A 404 alone does not say WHAT is absent (see ABSENCE in the header).
+  if rest_get "${_rest_repo}/releases?per_page=1"; then
+    # Only a JSON list is an answer; a proxy page or a cut-off body shows nothing.
+    if host_response_body "$REST_TMP/out" | /usr/bin/python3 -c '
+import json, sys
+seen = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+shown = [r for r in seen if r["tag_name"] == sys.argv[1] and not r["draft"]]
+sys.exit(0 if isinstance(seen, list) and not shown else 1)
+' "$VERSION" 2>/dev/null; then
+      die "${VERSION} — no published GitHub Release for this tag (Surface 1 not emitted; re-emit via Mode F or §5.6)"
+    fi
+    REST_WHY="GitHub answered, but not with a Release list that leaves this tag out"
+  fi
+  na "N/A: ${VERSION} — GitHub answered 404 for the tag, and the repository's Release list could not be read to confirm it: ${REST_WHY}; could not check (never FAIL)"
 fi
 
 # ─── Compute equality: published body vs frontmatter-stripped note ───────────
+# A null body is an empty body. An answer that is not a Release object with a text
+# or null body is not a body at all → N/A, never a compare against nothing.
 
-PUBLISHED_BODY="$("$GH" release view "$VERSION" ${REPO:+--repo "$REPO"} --json body --jq .body 2>/dev/null || true)"
+PUBLISHED_BODY="$(host_response_body "$REST_TMP/out" | /usr/bin/python3 -c '
+import json, sys
+body = json.loads(sys.stdin.buffer.read().decode("utf-8"))["body"]
+sys.stdout.buffer.write(("" if body is None else body).encode("utf-8"))
+' 2>/dev/null)" \
+  || na "N/A: ${VERSION} — published body unreadable: GitHub answered (HTTP ${REST_STATUS}) but the response holds no readable Release body; could not check (never FAIL)"
 # CANONICAL_BODY was resolved above (origin/main in canonical mode, fixture file in
 # fixture mode) — do not re-read the working tree here.
 
