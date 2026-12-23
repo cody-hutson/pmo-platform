@@ -2595,7 +2595,7 @@ vrp_run "$MUT_PATH" "$FIX_NOACCTL"; JM_NOACC="$VRP_JSON"
   || bad "G11-M1b the mutant moved the control too, so G11-M1 is not attributable to the empty field"
 
 # M2 — REVERT THE WIDENING. The two dialects must stop indexing.
-m6234 g11-m2-widening-reverted 's@else if \(c ~ /verification method/ \|\| c ~ /method class/ \|\|@else if (c ~ /verification method/ ||@; s@ *c == "method" \|\| c == "command"\) *\{ h_method = i;   h_hits\+\+ \}@                   c == "method")                              { h_method = i;   h_hits++ }@'
+m6234 g11-m2-widening-reverted 's@else if \(c ~ /verification method/ \|\| c ~ /method class/ \|\|@else if (c ~ /verification method/ ||@; s@ *c == "method" \|\| c == "command"\) *\{ H\[i\] = 1;       h_hits\+\+ \}@                   c == "method")                              { H[i] = 1;       h_hits++ }@'
 vrp_run "$MUT_PATH" "$FIX_MCLASS"; JM_MC="$VRP_JSON"
 vrp_run "$MUT_PATH" "$FIX_CMDCOL"; JM_CC="$VRP_JSON"
 [ "$(rows_of "$JM_MC")" = "0" ] && [ "$(rows_of "$JM_CC")" = "0" ] \
@@ -5307,8 +5307,8 @@ if [ "$MUT_TOOK" = 1 ]; then
   lint_run "$VERIFY" "$FIX_MARK"; G21_G="$(lint_of "$LINT_OUT" CIAC-29)|$(lint_of "$LINT_OUT" CIAC-30)|$(lint_of "$LINT_OUT" CIAC-31)"
   lint_run "$MUT_PATH" "$FIX_MARK"
   [ "$G21_G" = "FLAG ciac-unparsed|FLAG ciac-unparsed|FLAG ciac-unparsed" ] && [ "$(lint_of "$LINT_OUT" CIAC-29)$(lint_of "$LINT_OUT" CIAC-30)$(lint_of "$LINT_OUT" CIAC-31)" = "" ] \
-     && [ "$(lint_sum "$LINT_OUT")" = "declared=59 parsed=68 clean=39 declared-deferral=0 flagged=29" ] \
-    && ok "V6236-AC1 M2 detected — without the independent id scan the entries the parser never reads are silently absent: 59 declared and 29 flagged, where the shipped lint declares 67 and flags those three among 37" \
+     && [ "$(lint_sum "$LINT_OUT")" = "declared=72 parsed=83 clean=45 declared-deferral=0 flagged=38" ] \
+    && ok "V6236-AC1 M2 detected — without the independent id scan the entries the parser never reads are silently absent: 72 declared and 38 flagged, where the shipped lint declares 81 and flags those three among 47" \
     || bad "V6236-AC1 M2 SURVIVED — shipped '$G21_G', mutated CIAC-29 '$(lint_of "$LINT_OUT" CIAC-29)', CIAC-30 '$(lint_of "$LINT_OUT" CIAC-30)', CIAC-31 '$(lint_of "$LINT_OUT" CIAC-31)', summary '$(lint_sum "$LINT_OUT")'"
 fi
 # M3 — the lint reads the deferral on the raw cell: the probe's own pattern reads as a declaration.
