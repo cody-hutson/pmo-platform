@@ -6,7 +6,7 @@ migrated-to-pmo-platform: "Phase 1 Cluster 3d"
 links:
   standard: release/references/standards/release-notes-standard.md
   canonical_note_pmo_original: pmo-platform/releases/notes/v2.01_RELEASE_NOTES.md (on {REPO})
-  canonical_note_pmo_platform: release/releases/notes/v2.01_RELEASE_NOTES.md (not yet migrated to pmo-platform; pending future-release-notes migration)
+  canonical_note_pmo_platform: none (release/releases/notes/v2.01_RELEASE_NOTES.md describes a later release that took the same version number)
 ---
 <!-- reference-durability: allow-link -->
 
@@ -14,16 +14,16 @@ links:
 
 This file back-casts the existing `v2.01_RELEASE_NOTES.md` canonical note through the three surface transforms defined in [`release-notes-standard.md § Part 5`](../release-notes-standard.md). v2.01 was chosen as the empirical anchor because it is already the canonical post-cutover release-notes worked example cited in §4.1 of the standard.
 
-> **Migration note (per the migration cluster, Stage 6):** The canonical-note artifact (`v2.01_RELEASE_NOTES.md`) is not yet present on the modular-monolith `{REPO}` tree — the modular-monolith reorg did not migrate the `releases/notes/` corpus. This worked example illustrates the standard's surface-transforms; readers consulting the canonical note SHOULD reference the pmo-platform copy at `pmo-platform/releases/notes/v2.01_RELEASE_NOTES.md` until the release-notes corpus is migrated to `release/releases/notes/` on the modular-monolith tree.
+> **Which v2.01 this is:** the release illustrated here shipped on 2026-05-17, before the platform's versions were renumbered. A later release, of 2026-06-16, now carries the number v2.01, and both `release/releases/notes/v2.01_RELEASE_NOTES.md` and the v2.01 row in `RELEASE_LOG.md` describe that one. The note illustrated here is not in this tree, so read the text quoted below.
 
 The three sections below show what each Surface 1 / Surface 2 / Surface 3 emit would look like if the dual-write mechanism had been active when v2.01 shipped on 2026-05-17.
 
 > **[Editorial note — the Surface-1 invocation shown below is a PRE-§5.1 idiom; do not copy it.]** This example was written against the v2.01-era emit and shows `gh release create --notes-file <note path>`. That invocation is now **forbidden**: `--notes-file` publishes the note's YAML frontmatter as raw text on the public Release page, which `release-notes-standard.md` §5.1 prohibits (see §5.5 and §5.6 for the sanctioned state machine). The current emit is `--notes "$BODY"` where `BODY="$(sed '1,/^---$/d; 1,/^---$/d' <note path>)"`. The historical invocation is **preserved verbatim below** because rewriting it would falsify the illustration of what the v2.01-era mechanism actually did — this note, not an edit, is the correction.
 
 **Reading guide:**
-- Surface 1 mirrors the canonical note body verbatim (excluding frontmatter); operators preview this by running `cat release/releases/notes/v2.01_RELEASE_NOTES.md | sed -n '/^---$/,/^---$/!p'` (drops YAML frontmatter).
+- Surface 1 mirrors the canonical note body verbatim (excluding frontmatter); operators preview this for any note by running `sed '1,/^---$/d; 1,/^---$/d' <note path>` (drops the YAML frontmatter and nothing else).
 - Surface 2 distills Section 6a bullets into Keep-a-Changelog format; the per-bullet shape is `**<Capability>.** <one-sentence WHAT>. *Why it matters:* <consequence>. ([#N](URL))`.
-- Surface 3 is what already lives in the in-repo `RELEASE_LOG.md` for v2.01; reproduced here for completeness of the back-cast.
+- Surface 3 is the `RELEASE_LOG.md` row and Deployment Log block for that release; shown here for completeness of the back-cast.
 
 ---
 
@@ -67,7 +67,7 @@ Operator emits this via `gh release create v2.01 --notes-file release/releases/n
 
 ## Surface 2 — CHANGELOG.md entry
 
-Operator emits this as a commit on the Stage 13 chore-PR branch. The entry appends a new `## [v2.01] - 2026-05-17` section under "Unreleased" at top-of-file. Per Part 5 §5.3 length convention, the entry distills Section 6a bullets only (5 bullets in v2.01); Section 6b never replicates to CHANGELOG.
+The close-out writes this entry as one summary line plus one line of links (§5.3); the entry below is one expanded by hand. Operator emits this as a commit on the Stage 13 chore-PR branch. The entry appends a new `## [v2.01] - 2026-05-17` section under "Unreleased" at top-of-file. Per Part 5 §5.3 length convention, the entry distills Section 6a bullets only (5 bullets in v2.01); Section 6b never replicates to CHANGELOG.
 
 ```markdown
 ## [v2.01] - 2026-05-17
@@ -94,7 +94,7 @@ Operator emits this as a commit on the Stage 13 chore-PR branch. The entry appen
 
 ## Surface 3 — Operator-instance RELEASE_LOG.md row + Deployment Log block
 
-Surface 3 emits at Stage 13 chore-PR branch as the `DEPLOYED → VERIFIED` transition. The visible-H4 Deployment Log block was authored at Stage 12 chore PR per the chore-PR convention; Stage 13 only transitions the row state. v2.01 already lives in the in-repo `RELEASE_LOG.md` (pre-extraction); the format below is what the post-extraction operator-instance file would mirror.
+Surface 3 emits at Stage 13 chore-PR branch as the `DEPLOYED → VERIFIED` transition. The visible-H4 Deployment Log block was authored at Stage 12 chore PR per the chore-PR convention; Stage 13 only transitions the row state. The v2.01 row now in `RELEASE_LOG.md` belongs to the later release of that number; the block below shows the format.
 
 **Tabular row (RELEASE_LOG row format):**
 

@@ -19,7 +19,7 @@ last-updated: 2026-06-14
 
 A **sub-task** is a GitHub sub-issue linked to a parent release issue, created at Engineering to decompose that issue into single-commit-sized units of implementable work. Sub-tasks are the unit at which a release issue becomes *executable*: the parent says *what capability lands*; its sub-tasks say *which file changes and logical units land it*, each closeable on its own commit.
 
-This standard is the **best-practices layer on top of** the decomposition protocol. The protocol — the one-sentence rule for *when* a sub-issue is created and the set of special sub-tasks always generated — is owned by [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2 and summarized here inline (§ 3, § 4). This doc adds the cross-cutting methodology the protocol does not carry: how sub-tasks flow through every downstream stage, what information they require at creation, how to write and track them, the `gh` tooling that operates on them, and the metrics that feed the Engineering eval set.
+This standard is the **best-practices layer on top of** the decomposition protocol. The protocol — the one-sentence rule for *when* a sub-issue is created and the set of special sub-tasks always generated — is owned by [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2 and summarized here inline (§ 3, § 4). This doc adds the cross-cutting methodology the protocol does not carry: how sub-tasks flow through every downstream stage, what information they require at creation, how to write and track them, the `gh` tooling that operates on them, and the metrics that show how well the decomposition worked.
 
 **In scope (this standard):**
 - Pipeline integration — how a sub-task is created, validated, referenced, and reconciled across stages (§ 3).
@@ -27,7 +27,7 @@ This standard is the **best-practices layer on top of** the decomposition protoc
 - Information requirements at creation (§ 5).
 - Writing best practices (§ 6) and tracking best practices (§ 7).
 - System and tool usage — the canonical `gh` / `gh api` sub-issue mechanics (§ 8).
-- Metrics and calibration that feed the Engineering eval set (§ 9).
+- Metrics and calibration (§ 9).
 
 **Out of scope (owned elsewhere, summarized not duplicated here):**
 - The Phase A2 decomposition *protocol mechanics* themselves — owned by [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2. This doc summarizes the rule; it does not restate the protocol or supersede it.
@@ -43,7 +43,7 @@ This standard applies whenever a release **decomposes an issue into sub-tasks** 
 | Stage 6 Engineering spoke | **Producer** — decomposes the parent issue, creates the sub-issues, writes their bodies, and closes each on completion. |
 | Stage 7 Dev Testing | **Validator** — checks that each closed sub-task's claimed change actually landed and verifies per the parent's acceptance criteria. |
 | Stage 8 QA Testing | **Reference consumer** — reads the sub-task trail as the per-change audit record while assessing the parent against acceptance criteria. |
-| Stage 13 Close | **Reconciler** — confirms every sub-task is closed (or its deferral is recorded) before the parent closes; reconciles planned-vs-actual sub-task count. |
+| Stage 13 Close | **Reconciler** — confirms every sub-task is closed (or its deferral is recorded) before the parent closes. |
 | Operator | Reviews the decomposition at the Phase A1–A2 checkpoint; renders scope-change decisions when sub-tasks are added mid-implementation. |
 | `pmo-qa-auditor` | Audit-trail consumer — the sub-task lifecycle is the evidence that work was decomposed, tracked, and closed cleanly. |
 
@@ -58,9 +58,9 @@ Sub-tasks are **cross-cutting**: they are created at one stage and read at four.
 | **Stage 6 — Engineering (created)** | The spoke decomposes the parent per the Phase A2 rule (summarized below), creates one sub-issue per unit linked to the parent, writes each body (§ 5), implements, and **closes each sub-task immediately on completion** (§ 7). |
 | **Stage 7 — Dev Testing (validated)** | DT independently verifies that each closed sub-task's change landed on the release branch and the parent's acceptance criteria are met. A sub-task whose change is missing or wrong becomes a Tier 1 finding routed back to Engineering. |
 | **Stage 8 — QA Testing (referenced)** | QA reads the sub-task trail as the per-change record while assessing the parent against acceptance criteria; the trail is reference evidence, not a re-decomposition surface. |
-| **Stage 13 — Close (reconciled)** | Close confirms every sub-task is closed before the parent closes; any sub-task deferred rather than completed is recorded per [`deferred-item-tracking.md`](deferred-item-tracking.md). Planned-vs-actual sub-task count is reconciled here (§ 9). |
+| **Stage 13 — Close (reconciled)** | Close confirms every sub-task is closed before the parent closes; any sub-task deferred rather than completed is recorded per [`deferred-item-tracking.md`](deferred-item-tracking.md). Reconciling the planned against the actual sub-task count here is intended (§ 9); no step does it yet. |
 
-**The decomposition rule (Phase A2, summarized inline per reference-durability).** Engineering creates **one sub-issue per file-level change or logical unit**. Three **special sub-tasks are always generated** regardless of the change set: a **sync** sub-task (deployed-copy sync), a **plan-update** sub-task (release-plan implementation notes / Change Description), and a **verification** sub-task (Layer 1 self-verification). The authoritative rule — including native-dependency mirroring when a parent's body dependencies also apply to a sub-task — is owned by [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2; this doc is the best-practices layer on top of it and does not restate the protocol in full.
+**The decomposition rule (Phase A2, summarized inline per reference-durability).** Engineering creates **one sub-issue per file-level change or logical unit**; a decomposition of five or fewer units that is doc-only or a single logical unit may instead be one checklist row each in the release PR body. Three **special sub-tasks are always generated** regardless of the change set: a **sync** sub-task (deployed-copy sync), a **plan-update** sub-task (release-plan implementation notes / Change Description), and a **verification** sub-task (Layer 1 self-verification). The authoritative rule — including native-dependency mirroring when a parent's body dependencies also apply to a sub-task — is owned by [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2; this doc is the best-practices layer on top of it and does not restate the protocol in full.
 
 **Sub-issue vs. body checklist (decision model, summarized).** A sub-issue is a *first-class, separately-trackable, separately-closeable* work item with its own number, lifecycle, and metadata; a parent-body checklist (`- [ ]`) is a *lightweight in-line marker* with no independent lifecycle. Use a sub-issue when the unit needs its own commit, its own closure event, and its own visibility in milestone rollups; use a body checklist for trivial, non-separately-tracked steps within a single sub-task. The full decision model lives in [`specs/ticket-information-architecture.md`](../specs/ticket-information-architecture.md) and is summarized at the container-selection threshold in § 4.
 
@@ -124,24 +124,21 @@ Tracking discipline is what makes the sub-task lifecycle trustworthy as audit ev
 
 ## § 8. System and Tool Usage
 
-GitHub sub-issues are operated through `gh` and the `gh api` sub-issue REST endpoint. The examples below are the canonical mechanics — they use **placeholder tokens** (`{REPO}`, `<PARENT>`, `<N>`, `v<X.Y>-<slug>`) for every issue number and identifier; substitute real values at invocation time, never commit a real issue number into this corpus.
+GitHub sub-issues are operated through `gh` and the `gh api` sub-issue REST endpoint. The examples below are the canonical mechanics — they use **placeholder tokens** (`{REPO}`, `<PARENT>`, `<N>`, `<slug>`) for every issue number and identifier; substitute real values at invocation time, never commit a real issue number into this corpus.
 
 ### Creating a sub-issue and linking it to its parent
 
 GitHub sub-issues use a dedicated REST endpoint (the sub-issue link is distinct
 from a body checklist). The two-step pattern: create the child issue, then link
-it to the parent by the parent's **internal issue id** (not its number).
+it to the parent by the child's **internal issue id** (not its number).
 
 ```bash
 # 1. Create the child issue (capture its number)
 gh issue create --repo {REPO} \
   --title "Stage 6 Engineering — <change-N>: <file> (<action>)" \
-  --label "sub-task" --milestone "v<X.Y>-<slug>" --assignee "@me"
+  --label "sub-task" --milestone "<slug>" --assignee "@me"
 
-# 2. Resolve the PARENT's internal id (the API id, not the #number)
-gh api repos/{REPO}/issues/<PARENT> --jq '.id'
-
-# 3. Link child → parent via the sub_issues endpoint (resolve the child id by number too)
+# 2. Link child → parent via the sub_issues endpoint (resolve the child id by number too)
 gh api --method POST repos/{REPO}/issues/<PARENT>/sub_issues \
   -F sub_issue_id="$(gh api repos/{REPO}/issues/<N> --jq '.id')"
 ```
@@ -163,7 +160,7 @@ gh issue close <N> --repo {REPO} \
 ### Milestone-level visibility (all release sub-tasks at a glance)
 
 ```bash
-gh issue list --repo {REPO} --milestone "v<X.Y>-<slug>" \
+gh issue list --repo {REPO} --milestone "<slug>" \
   --label "sub-task" --state all --json number,title,state
 ```
 
@@ -175,7 +172,7 @@ gh issue list --repo {REPO} --milestone "v<X.Y>-<slug>" \
 
 ## § 9. Metrics and Calibration
 
-Sub-task metrics feed the **Engineering (Stage 6) eval set**: they are the calibration signal for how well decomposition was planned and executed. The four named Stage 6 calibration fields (per [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) § 7 Stage-Transition Gate) plus two derived rates:
+Sub-task metrics are the calibration signal for how well decomposition was planned and executed. They are meant to feed an **Engineering (Stage 6) eval set**, which is intended and not built. The four named Stage 6 calibration fields (per [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) § 7 Stage-Transition Gate) plus two derived rates:
 
 | Metric | Definition | What it calibrates |
 |---|---|---|
@@ -186,7 +183,7 @@ Sub-task metrics feed the **Engineering (Stage 6) eval set**: they are the calib
 | **Completion rate** *(derived)* | Fraction of created sub-tasks closed by stage end (vs. deferred/reconciled at Stage 13). | In-stage execution completeness. |
 | **Deviation frequency** *(derived)* | Deviations per release (or per parent issue) over time. | Trend signal for planning maturity across releases. |
 
-These metrics are computed at Stage 6 (planned-vs-actual, deviation count), confirmed at Stage 7 (verification coverage, escape rate), and reconciled at Stage 13 (completion rate, final deviation frequency). They **feed the Engineering eval set** as calibration data — the eval set uses them to score decomposition quality and self-review effectiveness across releases.
+No tool computes these metrics. Escape rate is the only one a stage step calculates: Stage 7, Phase D. No stage spec has a step for the others. The intended order is Stage 6 (planned-vs-actual, deviation count), then Stage 7 (verification coverage, escape rate), then Stage 13 (completion rate, final deviation frequency). An Engineering eval set, once built, would use them as calibration data to score decomposition quality and self-review effectiveness across releases.
 
 ## § 10. Cutover + Version History
 

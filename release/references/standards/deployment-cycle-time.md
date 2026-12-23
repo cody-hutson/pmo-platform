@@ -4,7 +4,7 @@ purpose: K1 codified-knowledge standard defining how deployment cycle time (Stag
 type: standard
 parallel_to: gate-evaluation-spec.md (calibration-data surface for gate-boundary cycles; this standard's cycle is the disjoint deployment-cycle class)
 reversibility: CHEAP (forward-only metric; pre-cutover releases exempt; baseline establishes lazily)
-consumers: "release/governance/release-process.md Stage 12 § Phase B5 emit format; release-planner Mode B (capacity calibration); automated-closeout.sh (cycle-time read consumer); synthesize-release-learnings.sh (cross-release synthesizer); pmo-qa-auditor (decision-outcome review)"
+consumers: "release/governance/release-process.md Stage 12 § Phase B5 emit format; automated-closeout.sh (cycle-time read consumer); intended, not built: release-planner Mode B (capacity calibration), synthesize-release-learnings.sh (cross-release synthesizer), pmo-qa-auditor (decision-outcome review)"
 version: v12.12
 ---
 <!-- reference-durability: allow-link -->
@@ -15,7 +15,7 @@ version: v12.12
 
 Deployment cycle time = elapsed time between Stage 9 GO authorization and Stage 12 completion of skill / harness deploys. Establishes the baseline + variance signal the platform needs to detect Stage 9 → Stage 12 process-discipline drift and inform capacity planning.
 
-Prior to this standard, no machine-readable cycle-time metric existed for the deployment phase. Stage 9 GO was a free-form issue comment; Stage 12 completion was a `Timestamp:` line in the visible-H4 Deployment Log block. Computing the delta required manual inspection per release with no consistent reporting surface. This standard codifies the formula, the units, the RELEASE_LOG surfacing convention, and the N=3 baseline trigger so the metric is both produced consistently per release and consumed deterministically by downstream read-models (release-planner Mode B, automated-closeout.sh, release-synthesizer).
+Prior to this standard, no machine-readable cycle-time metric existed for the deployment phase. Stage 9 GO was a free-form issue comment; Stage 12 completion was a `Timestamp:` line in the visible-H4 Deployment Log block. Computing the delta required manual inspection per release with no consistent reporting surface. This standard codifies the formula, the units, the RELEASE_LOG surfacing convention, and the N=3 baseline trigger so the metric is both produced consistently per release and read by the close-out (`automated-closeout.sh`). § 8 names the other readers, which are intended and not built.
 
 **Scope:** Stage 9 GO timestamp → latest Stage 12 deploy-skill / deploy-harness event timestamp, derived from existing pipeline-event-log events. Content-only / governance-only releases that emit no deploy-skill or deploy-harness events record `Cycle-Time: N/A` and are excluded from baseline computation.
 
@@ -96,7 +96,7 @@ A release-stamped deploy of a content-only release is the **Excluded** case, not
 
 **Rationale:** Cycle-time measures the operator-experienced latency of Stage 12 propagation for content that actually deploys. Content-only releases exercise a different latency profile (merge-only) that this metric is not designed to characterize. Conflating both classes would distort the baseline and produce misleading post-baseline comparisons.
 
-**Explicit-N/A discipline:** `Cycle-Time: N/A` is not blank-fill. The field is present in every visible-H4 Deployment Log block; the value is `N/A` (with parenthetical reason) when source events are missing. Absence of the field on a post-cutover release is a Check 14 / Check 15 surfaceable defect.
+**Explicit-N/A discipline:** `Cycle-Time: N/A` is not blank-fill. The field is present in every visible-H4 Deployment Log block; the value is `N/A` (with parenthetical reason) when source events are missing. Absence of the field on a post-cutover release is a defect. The close-out reports it as `ABSENT` (§ 3.1) and does not block on it; no deploy check looks for the field.
 
 **Anchor-absence interaction:** both anchors are emitted — T_DEPLOY by the Phase B4 release-stamped deploy (`core/deploy/deploy.sh --deploy --release <slug>`, its targets named) for skill and harness deploys, T_GO by the Stage 9 Plan Review spec's Phase C1 step, which records the GO/NO-GO verdict and its `gate-outcome` row as one action. A release still reads `Cycle-Time: N/A` when an anchor is absent for it — a release whose Stage 12 did not run Phase B4 is the **None** cause above, and one whose change reached the runtime only through a carrier that writes no `deployment-status` row is the **Excluded** cause once Phase B4 has run — and its reason names the cause. An absent T_GO is reported at close by Check 61 (`deploy.sh --check-decision-emission`, advisory), which asserts at least one `plan-review-go` row per post-cutover VERIFIED release at any stage or under any actor; the stage-`9` `operator` identity is held by Phase C1's typed read-back and by the writer. An absent anchor is recorded, never backfilled: T_GO and T_DEPLOY are their rows' own timestamps, so a row written after the event anchors the metric on the wrong instant (FM1).
 
@@ -116,7 +116,7 @@ Per the platform's calibration discipline ([`gate-evaluation-spec.md § Layer 3 
 |---|---|---|
 | **Pre-baseline** | Count of non-N/A cycle-time values across closed post-cutover releases < 3 | Each release records its cycle-time; no baseline comparison rendered. Visible-H4 field carries the raw value only. |
 | **Baseline establishment** | Count reaches 3 (N=3) | Compute median + median absolute deviation (MAD) over the 3 most recent non-N/A values; record in `<OPERATOR_INSTANCE_EVALS_RESULTS_PATH>/cycle-time-baseline.md` (NEW; lazily created at the first release that crosses N=3). |
-| **Post-baseline** | Count ≥ 3 | Each new release's cycle-time is compared against the rolling-3 median; deviation reported in the visible-H4 block as `Cycle-Time: 47m (-12% vs 53m baseline)` or similar. |
+| **Post-baseline** | Count ≥ 3 | Each new release's cycle-time is compared against the rolling-3 median; deviation reported in the visible-H4 block as `Cycle-Time: 47m (-12% vs 53m baseline)` or similar. **In practice the field carries the raw value only:** the tool prints no deviation, and Stage 12 treats the suffix as optional. The comparison is left to a reader of the baseline file, where Stage 13 appends the value and recomputes the median. |
 
 **N=3 rationale:** Aligns with the platform-wide calibration threshold per [`gate-evaluation-spec.md § Layer 3 Calibration`](../../../core/schemas/gate-evaluation-spec.md) — "when ≥ 3 records exist: include historical comparison". The same N=3 minimum applies across Stage 7/8 calibration, doc-link maintenance shakedown windows, release-corpus-schema field promotion, and hub-spoke-bridge audit-class threshold calibration ([`hub-spoke-bridge.md`](../how-to/hub-spoke-bridge.md) `[CALIBRATE-AFTER-3]` precedent). Selecting N=3 for cycle-time baseline keeps the cycle-time metric within the established calibration discipline.
 
@@ -160,10 +160,10 @@ Reference implementation: [`release/tools/compute-cycle-time.sh`](../../tools/co
 
 | Consumer | Today | Future |
 |---|---|---|
-| `release-planner` Mode B (durable release plan authoring) | Reads `cycle-time-baseline.md` for capacity calibration (e.g., "expected GO-to-deploy: ~47m based on rolling-3 median; allocate operator time block") — wiring deferred until baseline establishes | Active downstream consumer post-N=3 |
+| `release-planner` Mode B (durable release plan authoring) | No mode of the skill reads cycle-time or its baseline | Intended, not built: read `cycle-time-baseline.md` for capacity calibration (e.g., "expected GO-to-deploy: ~47m based on rolling-3 median; allocate operator time block") |
 | `automated-closeout.sh` | Invokes `compute-cycle-time.sh` at `read_state`; carries its value, or its verbatim N/A reason, into the close-out report, JSON report and chore-PR body; reports read-only whether the Deployment Log field carries it | Active downstream consumer in same release — Stage 13 wrapper script |
-| `synthesize-release-learnings.sh` | MAY compose cycle-time into release-synthesis row payload | Active downstream consumer in same release — Stage 13 synthesizer |
-| `pmo-qa-auditor` (decision-outcome review) | Reads cycle-time as one signal in deployment-quality assessment | Active downstream consumer |
+| `synthesize-release-learnings.sh` | Does not read cycle-time | Intended, not built: compose cycle-time into the release-synthesis row payload |
+| `pmo-qa-auditor` (decision-outcome review) | No mode of the skill reads cycle-time | Intended, not built: one signal in deployment-quality assessment |
 | Future trend-detection automation | Post-baseline; not in current scope | Active downstream consumer after N=5–10 non-N/A values establish trend stability |
 
 ## 9. Cutover

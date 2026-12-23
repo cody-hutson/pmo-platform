@@ -60,7 +60,7 @@ type: note
 issues: ["#N", "#M"]
 pr: "#PRN"
 links:
-  plan: release/releases/plans/vX.Y_RELEASE_PLAN.md
+  plan: release/releases/plans/v<MAJOR>/vX.Y_RELEASE_PLAN.md
   log_anchor: "#vX-Y-slug"
 reversibility-tier: CHEAP | MODERATE | EXPENSIVE | IRREVERSIBLE
 themes: ["cluster:<name>", ...]
@@ -231,7 +231,7 @@ The lint's `--self-test` fails when a row is neither mapped nor excluded; when a
 
 ### 2.5 Voice rules
 
-These three rules govern how an agent (or skill) authors a release note. They are structural — not stylistic preferences. Violations are caught at Stage 9 Plan Review and Stage 13 Close lint.
+These three rules govern how an agent (or skill) authors a release note. They are structural — not stylistic preferences. The author applies them while drafting. The Stage 13 Close lint does not check voice, so a violation is caught only by a person reading the note.
 
 #### Rule 1 — Fabricate-or-omit
 
@@ -274,9 +274,9 @@ For any release shipping one of the following, a human gate at Stage 9 Plan Revi
 - Removal of a previously-available capability
 - New restriction (rate limit, permission, audit log)
 
-For purely-additive releases without state mutation, Stage 13 Close lint is sufficient — no separate human note-review gate.
+For purely-additive releases without state mutation there is no separate human note-review gate. The Stage 13 Close lint still runs, but it does not check voice, so the author's own read is the only check.
 
-The frontmatter `breaking: true` flag is the structural signal for Rule 3 activation; setting it triggers the Stage 9 review automatically.
+The frontmatter `breaking: true` flag records that Rule 3 applies. No script or gate reads the flag, and the close-out scaffold writes it as `false`. release-executor Mode E works the condition out from the closed issues and posts its draft on the release PR for the Stage 9 review; anyone else drafting the note sets the flag and asks for that review.
 
 ### 2.6 Specificity rule
 
@@ -315,7 +315,7 @@ The single most-criticized pattern in the release-notes literature is the "vario
 
 **A schema/format-changing release MUST include a fenced sample block in its release note** — one short, realistic instance of the new or changed shape, so a reader sees what it looks like instead of inferring it from prose.
 
-**Placement.** The sample block belongs in **Section 6b (Operator and engineering detail)**, immediately after the theme paragraph that introduces the shape. When the shape is one a Layer-A reader authors or reads directly (a user-editable file's frontmatter, a user-visible enum), the block MAY instead sit in its own short section placed after Section 6a and before Section 6b. It MUST NOT appear inside a Section 6a bullet — a fence at column zero terminates the bullet that the "Why it matters" check scans (§3.2 check 11).
+**Placement.** The sample block belongs in **Section 6b (Operator and engineering detail)**, immediately after the theme paragraph that introduces the shape. When the shape is one a Layer-A reader authors or reads directly (a user-editable file's frontmatter, a user-visible enum), the block MAY instead sit in its own short section placed after Section 6a and before Section 6b. It MUST NOT appear inside a Section 6a bullet — the "Why it matters" check reads any line inside it that begins with `- ` as a new bullet (§3.2 check 11).
 
 **Shape.** One sentence naming what the block shows, then the fence. Keep the block under about a dozen lines, and keep markdown links out of it (§3.2 check 13 scans the whole published body, fenced content included).
 
@@ -338,13 +338,13 @@ parallelism_posture:
 
 ### 3.1 Stage 9 Plan Review (human gate)
 
-When a release contains any Review-Surface trigger per Voice Rule 3 (or sets `breaking: true`), the operator reviews the draft note as part of the PR diff before merge. The note is treated as a release artifact, not a separate concern.
+When a release contains any Review-Surface trigger per Voice Rule 3 (or sets `breaking: true`), the operator reviews the draft note, posted as a comment on the release PR, before merge. The note is not in that PR's diff: the file is written at Stage 13. The note is treated as a release artifact, not a separate concern.
 
 ### 3.2 Stage 13 Close lint (mechanical)
 
-The §3.2 lint runs on **any Stage-13 close that authors a note, regardless of authoring path** — bound to the close *event*, not to a single skill. It runs via `lint_release_corpus.py --check note-content` on all three close paths: [release-executor Mode E](../../skills/release-executor/SKILL.md) (a pre-presentation self-lint, advisory), the [`automated-closeout.sh`](../../tools/automated-closeout.sh) close phase `phase_lint_release_notes` (the authoritative in-script close gate, inserted between note-scaffold and the chore commit), and the pure-hub-direct / Phase-B chore-PR close (verified at [`hub-spoke-bridge.md`](../how-to/hub-spoke-bridge.md) Procedure 7 Step 4 cmd #1b, which runs no script). On every path, **a finding for the release version blocks Milestone close** — the block fires before the milestone-close action (in-script on the script path, at the Step 4 gate on the hand-assembled path). A pre-existing finding for a *different* version does not block this close (audit-baseline discipline). The same structural checks 9-13 are ALSO run post-hoc, corpus-wide, by [deploy.sh Check 20](../../../core/deploy/deploy.sh) as a CI regression catch (warn-mode-initial); check 14 is advisory and Stage-13-invoked only — it is not part of the corpus-wide run. Note-presence drift across released versions is enforced by [deploy.sh Check 26](../../../core/deploy/deploy.sh) (per Check 26 AC#3). The Must-Have Checklist below is the content reference for all paths (also expressed as the [release-notes eval rubric](../../../core/skills/eval-writer/references/release-notes-eval-rubric.md)).
+The §3.2 lint runs on **any Stage-13 close that authors a note, regardless of authoring path** — bound to the close *event*, not to a single skill. It runs via `lint_release_corpus.py --check note-content` on all three close paths: [release-executor Mode E](../../skills/release-executor/SKILL.md) (which first checks its draft by reading these rules, advisory; the script runs when the close resumes), the [`automated-closeout.sh`](../../tools/automated-closeout.sh) close phase `phase_lint_release_notes` (the authoritative in-script close gate, inserted between note-scaffold and the chore commit), and the pure-hub-direct / Phase-B chore-PR close (verified at [`hub-spoke-bridge.md`](../how-to/hub-spoke-bridge.md) Procedure 7 Step 4 cmd #1b, which runs no script). On every path, **a finding for the release version blocks Milestone close** — the block fires before the milestone-close action (in-script on the script path, at the Step 4 gate on the hand-assembled path). A pre-existing finding for a *different* version does not block this close (audit-baseline discipline). The same structural checks 9-13 are ALSO run post-hoc, corpus-wide, by [deploy.sh Check 20](../../../core/deploy/deploy.sh) whenever `deploy.sh --check` is run (warn-mode-initial; no CI workflow runs that command); check 14 is advisory and Stage-13-invoked only — it is not part of the corpus-wide run. That every released version has a note is asserted by [deploy.sh Checks 32 and 48](../../../core/deploy/deploy.sh); the close-completeness workflow also runs Check 48 on pull requests that change the release records. Check 26 asks the same question of a release log and notes folder in the operator instance, not of the tracked ones, so do not rely on it for this corpus. The Must-Have Checklist below is the content reference for all paths (also expressed as the [release-notes eval rubric](../../../core/skills/eval-writer/references/release-notes-eval-rubric.md)).
 
-**Existing checks:**
+**Existing checks (applied by whoever drafts the note, as release-executor Mode E does at its Step 4; the lint implements none of the eight):**
 
 1. File exists at `release/releases/notes/vX.Y_RELEASE_NOTES.md` and version matches the Milestone version.
 2. ISO 8601 date present.
@@ -378,7 +378,7 @@ Check 14 needs no exempt set: it is flag-gated, so it can only evaluate a releas
 
 ### 3.3 Eval rubric
 
-The note is "verifiably helpful" per the research grounding. A binary pass/fail eval rubric owned by the [eval-writer skill](../../../core/skills/eval-writer/SKILL.md) scores notes against the Must-Have Checklist; the rubric file lives at [release-notes-eval-rubric.md](../../../core/skills/eval-writer/references/release-notes-eval-rubric.md). The rubric covers all 14 lint checks (existing checks 1-8 + checks 9-12 added at the cutover release + check 13 whole-body link purity + check 14 schema/format sample block). Check 14 is advisory — the rubric scores it and reports a FAIL, but it does not contribute to the lint's blocking exit status. [release-executor Mode E](../../skills/release-executor/SKILL.md) invokes the rubric pre-presentation per Mode E Step 4. Calibration corpus is the set of post-cutover notes under `release/releases/notes/` (per the `PRE_CUTOVER_EXEMPT_VERSIONS` set in `lint_release_corpus.py`).
+The note is "verifiably helpful" per the research grounding. A binary pass/fail eval rubric owned by the [eval-writer skill](../../../core/skills/eval-writer/SKILL.md) scores notes against the Must-Have Checklist; the rubric file lives at [release-notes-eval-rubric.md](../../../core/skills/eval-writer/references/release-notes-eval-rubric.md). The rubric covers all 14 lint checks (existing checks 1-8 + checks 9-12 added at the cutover release + check 13 whole-body link purity + check 14 schema/format sample block). Check 14 is advisory — the rubric scores it and reports a FAIL, but it does not contribute to the lint's blocking exit status. [release-executor Mode E](../../skills/release-executor/SKILL.md) applies §3.2 checks 1-12 to the draft at its Step 4, before presenting it; that step works from §3.2 and does not open the rubric file. Calibration corpus is the set of post-cutover notes under `release/releases/notes/` (per the `PRE_CUTOVER_EXEMPT_VERSIONS` set in `lint_release_corpus.py`).
 
 ---
 
@@ -516,7 +516,7 @@ The single `release/releases/notes/vX.Y_RELEASE_NOTES.md` file (authored once at
 | # | Surface | Location | Audience | Role | Privacy | Length target | Format |
 |---|---|---|---|---|---|---|---|
 | 1 | **GitHub Releases** | `https://github.com/<owner>/<repo>/releases/tag/v<X.Y>` (the published Release object; emit invocation per §5.5/§5.6 — never `--notes-file`) | Anyone with repo read access (public after Phase 4 public-flip) | **Canonical public surface** — discoverable via the Releases tab; queryable via `gh release list` | Public post-flip (private pre-flip) | Full (mirrors Sections 1–8 of `vX.Y_RELEASE_NOTES.md`) | GitHub-flavored Markdown; release-tag metadata + tag-target SHA |
-| 2 | **CHANGELOG.md** | `CHANGELOG.md` at repo root (created by the sibling CHANGELOG.md scaffold ticket) | Offline / raw-git readers; package-manager-style discovery | **In-repo fallback** — exists for users who cannot reach GitHub Releases UI (raw-git clones, archived snapshots, offline reviews) | Tracks repo privacy (public/private follows repo state) | Lightweight — 5-15 lines per release (capability headlines + Keep-a-Changelog labels); see §5.3 length convention notes | Plain markdown, [Keep-a-Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/); newest-first ordering |
+| 2 | **CHANGELOG.md** | `CHANGELOG.md` at repo root (created by the sibling CHANGELOG.md scaffold ticket) | Offline / raw-git readers; package-manager-style discovery | **In-repo fallback** — exists for users who cannot reach GitHub Releases UI (raw-git clones, archived snapshots, offline reviews) | Tracks repo privacy (public/private follows repo state) | Lightweight — one summary line and one line of links per release; see §5.3 length convention notes | Plain markdown, [Keep-a-Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/); newest-first ordering |
 | 3 | **RELEASE_LOG.md** | `<OPERATOR_INSTANCE_RELEASE_LOG_PATH>` — see footnote below | The operator and PMO platform engineering audit consumers | **Full pipeline-context audit trail** — release plan link, deployment log, verification evidence, decision-outcome capture | **Tracks repo privacy** — the log is tracked repository content, decided by ADR-231, which supersedes ADR-032 Decision 1's operator-instance home; no corpus migration is pending. The `corpus_home` selector naming that home is declared, not yet read | Full audit (~50-100 lines per release; includes Cycle-Time, Outcome, deployed-files manifest) | Tabular row + visible-H4 Deployment Log block per [`stage-12-execute.md § Phase B5`](../pipeline/stage-12-execute.md) emit format |
 
 **Surface roles (memorable framing):**
@@ -538,7 +538,7 @@ The single `release/releases/notes/vX.Y_RELEASE_NOTES.md` file (authored once at
 
 Do **not** re-implement this transform inline in a new caller, and in particular do not reach for the `sed`-address form this library replaced: that form yields an empty body on GNU userlands while returning the body on BSD, which is how a Stage-13 drift gate came to report "no drift" because it was comparing nothing against nothing.
 
-**Enforced deterministic emit (Surface 1 is never hand-assembled).** The published Release body MUST be the deterministic frontmatter-strip transform of the in-repo source-of-record note (`strip_frontmatter(vX.Y_RELEASE_NOTES.md)`) — never an ad-hoc draft string passed to `gh release create`. This is not a convention but an enforced invariant on a single mechanism: every emit path derives the body from the note by the same transform. The script path (`automated-closeout.sh` `phase_publish_github_release`) and the Stage-12 spoke emit both apply the shared `strip_frontmatter()` transform to the note; neither composes a body by hand, and neither carries its own copy of the transform. A standing drift gate verifies the invariant holds after the fact — `published Release body == strip_frontmatter(in-repo note)` — implemented once in `release/tools/check-release-body-drift.sh` (the single source of the equality logic) and surfaced by `deploy.sh` Check 47 (an **enforcing** standing audit gate — a divergence FAILS the check and counts as an issue, it is not logged and waved through; gh-guarded — offline ⇒ N/A) and by `automated-closeout.sh`'s post-emit verification phase, where a genuine divergence **blocks the close**: the canonical note is corrected first, then every surface re-emits from it per §5.6. The drift gate is **detective-only**: it flags a divergence, it never re-emits (auto-remediation would raise an autonomy-tier decision). Read *detective-only* as a statement about **remediation, not severity** — the gate detects and reports rather than repairing, and it does so in a failing, close-blocking posture; the two properties are independent, and collapsing them would misread the gate's autonomy tier. Both surfaces read the same cutoff variable (`RELEASE_BODY_DRIFT_CHECK_CUTOFF`), so the standing gate and the close gate can never disagree about the same release: a release outside the cutoff's range is reported without failing, and an operator can dial the standing gate down locally (or disable it via the cutoff's documented opt-out sentinel) without editing this standard. Why an enforced transform rather than a prompt-level mandate: a chip-prompt instruction to "emit from the note" does not *guarantee* the emit — the canonical incident (the v2.26 close) shipped a hand-assembled body that diverged from the in-repo note and stayed stale through a note-correction PR, undetected until the operator caught it. Binding the body to the transform on the mechanism, plus a standing detective gate, closes that gap; the prompt mandate alone did not.
+**Enforced deterministic emit (Surface 1 is never hand-assembled).** The published Release body MUST be the deterministic frontmatter-strip transform of the in-repo source-of-record note (`strip_frontmatter(vX.Y_RELEASE_NOTES.md)`) — never an ad-hoc draft string passed to `gh release create`. This is not a convention but an enforced invariant on a single mechanism: every emit path derives the body from the note by the same transform. The script path (`automated-closeout.sh` `phase_publish_github_release`) and the Stage-12 spoke emit both apply the shared `strip_frontmatter()` transform to the note; neither composes a body by hand, and neither carries its own copy of the transform. A standing drift gate verifies the invariant holds after the fact — `published Release body == strip_frontmatter(in-repo note)` — implemented once in `release/tools/check-release-body-drift.sh` (the single source of the equality logic) and surfaced by `deploy.sh` Check 47 (an **enforcing** standing audit gate — a divergence FAILS the check and counts as an issue, it is not logged and waved through; gh-guarded — when GitHub or git gives no usable answer (unreachable, not signed in, out of quota, refused or unreadable) the row is not evaluated (N/A), never drift) and by `automated-closeout.sh`'s post-emit verification phase, where a genuine divergence **blocks the close**: the canonical note is corrected first, then every surface re-emits from it per §5.6. The drift gate is **detective-only**: it flags a divergence, it never re-emits (auto-remediation would raise an autonomy-tier decision). Read *detective-only* as a statement about **remediation, not severity** — the gate detects and reports rather than repairing, and it does so in a failing, close-blocking posture; the two properties are independent, and collapsing them would misread the gate's autonomy tier. Both surfaces read the same cutoff variable (`RELEASE_BODY_DRIFT_CHECK_CUTOFF`), so the standing gate and the close gate can never disagree about the same release: a release outside the cutoff's range is reported without failing, and an operator can dial the standing gate down locally (or disable it via the cutoff's documented opt-out sentinel) without editing this standard. Why an enforced transform rather than a prompt-level mandate: a chip-prompt instruction to "emit from the note" does not *guarantee* the emit — the canonical incident (the v2.26 close) shipped a hand-assembled body that diverged from the in-repo note and stayed stale through a note-correction PR, undetected until the operator caught it. Binding the body to the transform on the mechanism, plus a standing detective gate, closes that gap; the prompt mandate alone did not.
 
 > **Footnote on `<OPERATOR_INSTANCE_RELEASE_LOG_PATH>`:** Readers use the in-repo `release/releases/RELEASE_LOG.md`. The release log is tracked repository content: ADR-231 records it under `release/releases/` in the repository whose releases it records, and supersedes ADR-032 Decision 1's operator-instance home, so no corpus migration is pending. The `operator.toml [adapters] corpus_home` selector names that home; its only value, `tracked`, is the default, and the release tooling does not read the selector yet. A home other than `tracked` for the log would be decided, with its path, by the change that teaches the corpus resolver to read the selector.
 
@@ -551,7 +551,7 @@ The dual-write mechanism is **NOT triple-authoring**. The operator (or `release-
 | Surface | Transform from `vX.Y_RELEASE_NOTES.md` |
 |---|---|
 | GitHub Releases (1) | Full file body verbatim (excluding YAML frontmatter; GitHub renders frontmatter as raw text). Title = `vX.Y — <headline>` (the H1 headline text, leading `# ` stripped, prefixed with the version and an em-dash). |
-| CHANGELOG.md (2) | Append a new `## [vX.Y] - YYYY-MM-DD` section at top-of-file under "Unreleased" containing 5-15 lines extracted from `vX.Y_RELEASE_NOTES.md` Section 6a using Keep-a-Changelog labels. Transform is **lossy by design** — operator-grade detail (Section 6b) stays in the canonical note + RELEASE_LOG. |
+| CHANGELOG.md (2) | Append a new `## [vX.Y] - YYYY-MM-DD` section at top-of-file under "Unreleased" containing the note's frontmatter `summary:` line and links to the full note and the Release. A note with no `summary:` gets the text `(see release notes)`. Transform is **lossy by design** — the Section 6a bullets and the operator-grade detail (Section 6b) stay in the canonical note. |
 | `<OPERATOR_INSTANCE_RELEASE_LOG_PATH>` (3) | Append row + visible-H4 Deployment Log block per [`stage-12-execute.md § Phase B5`](../pipeline/stage-12-execute.md) emit format and Stage 13 chore PR `DEPLOYED → VERIFIED` transition. **Already-codified mechanism;** dual-write does not modify it. |
 
 **Principle statement:**
@@ -563,16 +563,16 @@ The dual-write mechanism is **NOT triple-authoring**. The operator (or `release-
 | Surface | Length convention | Format constraint | Section-mapping from canonical note |
 |---|---|---|---|
 | **GitHub Releases** | Full — no truncation; mirrors entire `vX.Y_RELEASE_NOTES.md` body (Sections 1-8 + References) | GitHub-flavored Markdown; tag = `v<X.Y>`; title = `vX.Y — <headline>` (the H1 headline prefixed with the version and an em-dash); body = file contents excluding YAML frontmatter | All sections (1-8 + References) |
-| **CHANGELOG.md** | **5-15 lines per release** (median target 8 lines). Cap rule: ≤15 lines total across all change-type sections; releases requiring >15 lines apply the length-budget escape-hatch below. | Keep-a-Changelog 1.1.0: `## [vX.Y] - YYYY-MM-DD` H2 per release + `### Added/Changed/Deprecated/Removed/Fixed/Security` H3 per category present | **Section 6a only** (Layer-A user-facing bullets). Each Section 6a bullet → one CHANGELOG line under the applicable Keep-a-Changelog label. Section 6b never replicates to CHANGELOG. |
+| **CHANGELOG.md** | **One summary line plus one line of links**, written by the close-out. An operator may expand an entry by hand after it lands: **5-15 lines** (median target 8 lines), and the length-budget escape-hatch below when it needs more. | Keep-a-Changelog 1.1.0: `## [vX.Y] - YYYY-MM-DD` H2 per release; `### Added/Changed/Deprecated/Removed/Fixed/Security` H3 per category present in an expanded entry | **The `summary:` frontmatter field.** The close-out copies no Section 6a bullet. An expanded entry takes its lines from Section 6a, one per bullet, under the applicable Keep-a-Changelog label. Section 6b never replicates to CHANGELOG. |
 | **`<OPERATOR_INSTANCE_RELEASE_LOG_PATH>`** | Full audit — ~50-100 lines per release (existing convention) | Tabular row + visible-H4 Deployment Log block (existing format) | Cross-references the canonical note path; does not duplicate body content |
 
-**CHANGELOG line shape (one bullet per change, per existing standard's voice rules):**
+**CHANGELOG line shape in an entry expanded by hand (one bullet per change, per existing standard's voice rules):**
 
 ```
 - **<Capability>.** <one-sentence what>. *Why it matters:* <one-sentence consequence>. ([#N](https://github.com/{REPO}/issues/N))
 ```
 
-**Linked Issue references are MANDATORY in CHANGELOG.md** (provides traceability when raw-git readers cannot reach GitHub Releases). The line-shape uses fully-qualified GitHub URLs of the form `[#N](https://github.com/{REPO}/issues/N)` — readers seeing the literal placeholder `[#N](...)` in this standard MUST perform URL substitution at emit time (replace `N` with the actual issue number in both the link text and the URL).
+**Linked Issue references are MANDATORY in an entry expanded by hand** (provides traceability when raw-git readers cannot reach GitHub Releases). The line-shape uses fully-qualified GitHub URLs of the form `[#N](https://github.com/{REPO}/issues/N)` — readers seeing the literal placeholder `[#N](...)` in this standard MUST perform URL substitution at emit time (replace `N` with the actual issue number in both the link text and the URL).
 
 **Length-budget escape hatch.** The 5-15 line cap is a soft target; the per-bullet shape mandate (capability + WHAT + *Why it matters* beat + linked issue) typically produces 2-4 visual markdown lines per bullet, so a release with ≥6 bullets may exceed 15 lines. When that happens, the operator MUST choose one of:
 
@@ -580,7 +580,7 @@ The dual-write mechanism is **NOT triple-authoring**. The operator (or `release-
 2. **Link out** — write a single CHANGELOG entry pointing to the canonical note (`See [v<X.Y> release notes](release/releases/notes/v<X.Y>_RELEASE_NOTES.md) for full change list.`) and skip per-bullet enumeration entirely.
 3. **Drop the beat** — for the affected release ONLY, emit `**<Capability>.** <one-sentence WHAT>. ([#N](...))` without the *Why it matters* beat in CHANGELOG.md. The beat stays present in Surface 1 (GitHub Releases) at full length. This option preserves bullet cardinality at the cost of dropping the inherited §2.2 voice rule for CHANGELOG only; the operator must document the trade-off in the Stage 13 sub-task comment.
 
-The default is option 1 (Trim). Option 2 fires automatically when a release has >10 Section 6a bullets. Option 3 requires explicit operator authorization per release.
+The default is option 1 (Trim). Option 2 is the one to take when a release has >10 Section 6a bullets; nothing counts them, so the operator makes that call. Option 3 requires explicit operator authorization per release.
 
 ### 5.4 Stage 12 + Stage 13 emit sequence (D-DualWriteEmitSequence — Option A selected)
 
@@ -609,13 +609,13 @@ Stage 12 — Execute (existing per pipeline/stage-12-execute.md)
 Stage 13 — Close (existing per pipeline/stage-13-close.md)
 ├── Phase A — Verification (QC4-01..06; G-CL6; G-CL7; G-CL8)
 ├── Phase B — chore PR (existing per the chore-PR convention)
-│   ├── Commit 1: SURFACE 2 EMIT (NEW)
+│   ├── SURFACE 2 EMIT (NEW)
 │   │   Mechanism: edit CHANGELOG.md at repo root per §5.3 transform rule
 │   │   Output: Keep-a-Changelog entry under newest release H2
-│   ├── Commit 2: SURFACE 3 EMIT
+│   ├── SURFACE 3 EMIT
 │   │   Mechanism: edit RELEASE_LOG.md row state DEPLOYED → VERIFIED
 │   │   Output: visible-H4 Deployment Log block updated
-│   └── Commit 3: existing chore-PR scope (INDEX + DIGEST + RELEASE_NOTES per stage-13-close.md § Phase B)
+│   └── existing chore-PR scope (INDEX + DIGEST + RELEASE_NOTES per stage-13-close.md § Phase B)
 └── Phase C — Milestone close (Standing-GO Tier-1)
 ```
 
@@ -668,7 +668,7 @@ The §5.2 principle promises that "when content needs to change post-emit, the c
 
 1. **In-repo note (the source)** — corrected first; every other surface derives from it.
 2. **Surface 1 (GitHub Release body)** — re-emitted **always** (it is the full mirror of the note body).
-3. **Surface 2 (CHANGELOG.md)** — re-emitted **conditionally**, only when the correction touches the user-visible Section 6a bullets.
+3. **Surface 2 (CHANGELOG.md)** — re-emitted **conditionally**, only when the correction changes the note's `summary:` line, or a Section 6a bullet that an entry expanded by hand repeats.
 
 **Surface 3 (RELEASE_LOG.md) is NOT re-emitted by design** — it recorded the deployment *event* (timestamp, SHA, tag, deployed files), not the prose body, so a prose correction leaves it untouched. (Note: the issue framing's "all three surfaces" resolves to {note + Surface 1 + Surface 2}, NOT the standard's Surface 1/2/3 trio — RELEASE_LOG is deliberately excluded. The two "threes" are different sets; this rule names the correct one so the collision cannot recur.) The standing drift gate (`deploy.sh` Check 47 / `release/tools/check-release-body-drift.sh`) is the **verifier** that the Surface 1 re-emit actually landed — after the correction PR merges, the gate confirms `published Release body == strip_frontmatter(corrected note)`.
 
@@ -676,7 +676,7 @@ The concrete steps:
 
 1. **Author the correction.** Edit canonical `release/releases/notes/vX.Y_RELEASE_NOTES.md` on a `fix/release-notes-vX.Y` branch with PR (governed per "No ungoverned changes" — small commit, single-file scope; PR title `fix(release-notes): correct v<X.Y> <field>`).
 2. **Re-emit Surface 1 (GitHub Releases).** After PR merge, re-emit the Release body as the §5.1 deterministic transform of the corrected note — source `release/tools/lib/frontmatter-strip.sh`, then `gh release edit v<X.Y> --notes "$(strip_frontmatter release/releases/notes/vX.Y_RELEASE_NOTES.md)"` against the existing release object, refusing an empty result per S4. In practice, prefer `release/tools/reemit-release-bodies.sh`, which already carries that guard. Use `--notes "$BODY"` (the frontmatter-stripped body), NOT `--notes-file <path>` — `--notes-file` would publish the YAML frontmatter as raw text, violating the §5.1 enforced-transform invariant. This invocation is idempotent (see §5.5 State 1 → State 2 transition); no view-then-edit dance required because the release definitely exists. (`release-executor` Mode F exposes the same transform for a standalone re-emit.)
-3. **Re-emit Surface 2 (CHANGELOG.md) — conditional.** If the correction is user-visible (touches Section 6a bullets), edit CHANGELOG.md in a second commit on the same `fix/release-notes-vX.Y` branch to mirror the corrected wording. If the correction is operator-grade only (Section 6b), no CHANGELOG mutation needed (Section 6b never replicates to CHANGELOG per §5.3).
+3. **Re-emit Surface 2 (CHANGELOG.md) — conditional.** If the correction changes the `summary:` line, or a Section 6a bullet that an entry expanded by hand repeats, edit CHANGELOG.md in a second commit on the same `fix/release-notes-vX.Y` branch to mirror the corrected wording. If the correction is operator-grade only (Section 6b), no CHANGELOG mutation needed (Section 6b never replicates to CHANGELOG per §5.3).
 4. **Surface 3 (RELEASE_LOG.md) — no action.** The RELEASE_LOG entry recorded the deployment event (timestamp, SHA, tag, deployed files), not the prose body. RELEASE_LOG remains unchanged by post-VERIFIED prose corrections; the canonical note path is already cross-referenced.
 5. **Verify the re-emit landed.** Run `release/tools/check-release-body-drift.sh v<X.Y>` (or `deploy.sh --check` Check 47) — it asserts the published Release body now equals the frontmatter-stripped corrected note (exit 0 = clean; exit 1 = the Surface 1 re-emit was missed or stale). The check is detective-only; it confirms the re-emit, it does not perform it.
 
@@ -688,11 +688,11 @@ The existing standard's three voice rules (§2.5 Rules 1-3: fabricate-or-omit / 
 
 | Voice rule | GitHub Releases (Surface 1) | CHANGELOG.md (Surface 2) | RELEASE_LOG.md (Surface 3) |
 |---|---|---|---|
-| **Rule 1 — Fabricate-or-omit** | INHERITED — full note body emits verbatim; cannot fabricate at emit time | **TIGHTENED** — 15-line cap means more aggressive omission; operator may NOT pad CHANGELOG to look fuller; empty change-type label is omitted entirely | INHERITED — existing RELEASE_LOG convention |
-| **Rule 2 — Voice constraint** | INHERITED | INHERITED — CHANGELOG line shape preserves *Why it matters:* beat from Section 6a (unless escape-hatch option 3 fires per §5.3) | INHERITED — operator-grade voice acceptable per existing convention |
+| **Rule 1 — Fabricate-or-omit** | INHERITED — full note body emits verbatim; cannot fabricate at emit time | **TIGHTENED** — one summary line per release; an operator who expands an entry may NOT pad it to look fuller, and omits an empty change-type label entirely | INHERITED — existing RELEASE_LOG convention |
+| **Rule 2 — Voice constraint** | INHERITED | INHERITED — by the `summary:` line; an entry expanded by hand also keeps the *Why it matters:* beat from Section 6a (unless the operator takes escape-hatch option 3 per §5.3) | INHERITED — operator-grade voice acceptable per existing convention |
 | **Rule 3 — Review surface** | INHERITED + **AMPLIFIED** — public surface; any Voice-Rule-3 trigger (deprecation / breaking change / state-mutating default / removal / new restriction) MUST be reviewed at Stage 9 BEFORE merge | INHERITED — same Stage 9 gate covers CHANGELOG content because the note IS the source | INHERITED |
 
-**Banned-jargon list (§2.4) applies to Section 6a of canonical note → applies to CHANGELOG.md by derivation.** Section 6b operator-grade jargon stays in canonical note + RELEASE_LOG only; CHANGELOG never sees it (5-15 line cap structurally prevents it).
+**Banned-jargon list (§2.4) applies to Section 6a of canonical note, and to the `summary:` line that CHANGELOG.md carries.** The lint scans Section 6a only, so the author checks the `summary:` line. Section 6b operator-grade jargon stays in canonical note + RELEASE_LOG only.
 
 **Illustrative example.** See [`_examples/dual-write-illustrative-v2.01.md`](_examples/dual-write-illustrative-v2.01.md) for a worked back-cast of an example release through all three surface transforms — Surface 1 GitHub Release body, Surface 2 CHANGELOG.md entry, Surface 3 RELEASE_LOG row + visible-H4 Deployment Log block.
 
