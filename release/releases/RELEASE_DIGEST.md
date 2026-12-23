@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v7.04 (2026-12-23) — See which counts in an epic don't say how they were counted
+
 ### v7.03 (2026-12-22) — Group a plain list of cards into milestones that hold together
 
 ### v7.02.1 (2026-12-22) — The deploy check now says when its name search did not run

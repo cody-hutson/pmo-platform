@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.04] - 2026-12-23
+
+When you frame an epic, the intake desk flags claims that rest on a count but don't say how it was counted, or out of how many.
+
+[Full notes](release/releases/notes/v7.04_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.04)
+
 ## [v7.03] - 2026-12-22
 
 Milestones can now be formed from a plain list of cards, tested for whether they hold together, and split on points instead of card count.
