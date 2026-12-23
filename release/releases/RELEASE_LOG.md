@@ -294,7 +294,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.02.1 | needle-pass-refuses-an-empty-needle-file | #8467 | #9809 | `b788761b68fd7fe38dec6ca49a0219954b58ed98` | `v7.02.1` | VERIFIED | 2026-12-22 |
 | v7.03 | bundle-doctrine-runs-from-evidence | #5870, #4933, #6856 | #9852 | `57a317671ed64773c38d1b5a0ddbc3b33b6620ca` | `v7.03` | VERIFIED | 2026-12-22 |
 | v7.04 | framing-claims-carry-their-probe | #7964 | #9886 | `eb12a14a8b9e2ab63ad523d1ebc0772d57c8f412` | `v7.04` | VERIFIED | 2026-12-23 |
-| v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | DEPLOYED | 2026-12-23 |
+| v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | VERIFIED | 2026-12-23 |
 
 #### Deployment Log v7.05
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Four merged files are not installed by this deploy; item 3 names them.** Paths are repository-relative.
@@ -350,7 +350,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-23 04:03 UTC (Wednesday). The `Date` cell is the merge's `mergedAt`, `2026-12-23T04:03:00Z`. The tag was made at `04:48:33Z`, the version-binding row followed at `04:49:19Z`, and the deploy's rows run from `04:51:37Z` to `04:51:42Z`.
 **Cycle-Time:** 1h3m — (T_GO=2026-12-23T03:47:56Z; T_DEPLOY=2026-12-23T04:51:41Z; mechanism: compute-cycle-time.sh)
+**Velocity:** planned 40 pts / delivered 40 pts (1.00); files-changed 57; allocation 40/0/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` (item 3) has run, and all four of its files are read back.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 24/24 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.05
+
+**Synthesized at:** 2026-12-23T07:23:04Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.05`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-23T06:47:27Z`
+
+**Surprise:** 4 merged files reach an install only by a full update, and the plan had no manifest row for them
+**Would-change:** list files a skill deploy does not carry at Commit 0, and bind skill version labels once, after sibling claims
+**Watch-for:** no hook enforces the organization read rule
 
 #### Deployment Log v7.04
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back.** Paths are repository-relative.
