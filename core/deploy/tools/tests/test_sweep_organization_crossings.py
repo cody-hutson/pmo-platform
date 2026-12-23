@@ -847,6 +847,25 @@ def name_of_a_file_not_read(box):
         expect(len(r.rows("FINDING")) == n and r.denom("not-text") == 4 + n, f"{kind}: {r.out!r}")
 
 
+@arm("S-NOT-TEXT-pdf")
+def pdf_after_blanks(box):
+    """A PDF is not text when blanks, line breaks or a byte-order mark stand before its header
+    either: the entry inside it is no finding, and the file is counted. Control: a text that names
+    the header after a word, or that only starts with blanks, is read."""
+    body = b"%PDF-1.7\n" + B_HIGH.encode() + b"\n"
+    mark = b"\xef\xbb\xbf"
+    heads = (b"", b" ", b"\n", b"\r\n\t ", mark, mark + b"\n", b"\n" + mark)
+    for n, head in enumerate(heads, 1):
+        (box.root / f"proj-a/plan-{n}.pdf").write_bytes(head + body)
+        r = box.sweep().says(0, f"{head!r}:")
+        expect(r.denom("not-text") == n, f"{head!r}: {r.rows('DENOM')}")
+    for text in (b"on " + body, mark + b"\n " + B_HIGH.encode()):
+        path = box.root / "proj-a/plan.md"
+        path.write_bytes(text)
+        r = box.sweep().says(1, f"control, {text!r}:")
+        expect(r.denom("not-text") == len(heads), f"control, {text!r}: {r.rows('DENOM')}")
+
+
 @arm("S-NAME-apart")
 def name_and_text(box):
     """The entry in a file's name and the entry in its text are two findings, and no name's digest

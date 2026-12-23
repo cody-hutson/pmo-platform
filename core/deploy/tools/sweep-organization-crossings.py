@@ -140,7 +140,8 @@ EXIT_NOT_EVALUATED, EXIT_INERT = 4, 5
 DEFAULT_BUDGET = 180
 SPOKE_GRACE = 60                     # seconds past its budget before a silent spoke is stopped
 NOT_TEXT_PROBE, NOT_TEXT_MAX = 8192, 8 * 1024 * 1024
-PDF_HEAD = b"%PDF-"                  # a PDF need not hold a NUL byte near its start
+# A PDF need not hold a NUL byte near its start, and may have blanks or a byte-order mark there.
+PDF_HEAD = re.compile(rb"(?:\s|\xef\xbb\xbf)*%PDF-")
 NAMES_AT_ONCE = 1000                 # names matched between two looks at the deadline
 ARCHIVE = "Archive"
 OWN = "self"                         # the relationship of the operator's own organization
@@ -614,7 +615,7 @@ def read_lines(ws, rel, count):
             return None
         with os.fdopen(os.dup(fd), "rb") as handle:
             data = handle.read(NOT_TEXT_PROBE)
-            if b"\0" in data or data.startswith(PDF_HEAD) or info.st_size > NOT_TEXT_MAX:
+            if b"\0" in data or PDF_HEAD.match(data) or info.st_size > NOT_TEXT_MAX:
                 count["not-text"] += 1
                 return None
             data += handle.read(NOT_TEXT_MAX + 1)
