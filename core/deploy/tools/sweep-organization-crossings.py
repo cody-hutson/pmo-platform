@@ -70,8 +70,9 @@ prints a path and a line.
 EXIT. 0 every file it reads as text was read, and nothing new was found · 1 new findings ·
 2 usage, configuration, a refusal or an internal error, the class on stderr · 3 a shipped
 dependency is missing, or the baseline's home cannot be read, or on --show and --accept is
-missing · 4 not evaluated · 5 inert: fewer than two organizations, and no file that may be another
-one's record. Any other code is an error.
+missing · 4 not evaluated · 5 inert: fewer than two organizations, no file that may be another
+one's record, and no other one named by a header of the list or by an id on a page in a record's
+place. Any other code is an error.
 
 THE BASELINE. One file of keyed digests per partition, in the install-state home that
 lib-instance-path.sh names. Only --accept writes one. A digest covers the owning organization, the
@@ -496,6 +497,15 @@ class Survey:
                                + self.unplaced)
 
 
+def leak_risk(ws) -> tuple:
+    """(the leak-risk files, the workspace's own protection list, which is always the last one)."""
+    try:
+        floor = paths()._leak_risk_paths(ws)
+    except paths().ResolverPathError:
+        raise SweepError("dependency", EXIT_DEPENDENCY)
+    return floor, str(floor["needles"][-1])
+
+
 def survey(root, workspace_root, active, *, deadline=None) -> Survey:
     """Walk the roots and place each file with one resolve_path call. `active` is the run
     resolver's list of active organizations."""
@@ -505,8 +515,7 @@ def survey(root, workspace_root, active, *, deadline=None) -> Survey:
         with rpo.run_context(root=root, workspace_root=workspace_root) as ctx:
             out.ws, projects = ctx.workspace_root, ctx.root
             out.projects = os.path.relpath(projects, out.ws)
-            floor = rpo._leak_risk_paths(out.ws)
-            out.list_path = str(floor["needles"][-1])  # the workspace's own list, always the last
+            floor, out.list_path = leak_risk(out.ws)
             walk = Walk(out.ws, projects, deadline)
             walk.add_root(projects, owned=False)
             owned = sorted({f for f, _head in ctx.owned_paths}, key=lambda f: (len(f.parts), str(f)))
@@ -1036,15 +1045,24 @@ def spoke_answer(rc, stdout) -> list:
     return rows or None
 
 
-def may_hold_another(root, answer) -> bool:
+def may_hold_another(root, workspace_root, answer) -> bool:
     """May there be an organization nobody counted? The record reader (compose-portfolio.py) says
     which files are records and which damaged ones may be, and two such files with a defect
-    between them stop the run resolver, so `answer` settles all of that. Two things are left. When
-    the resolver could not run, its count is taken here from the reader itself: two or more
-    records. And the reader passes over a file it cannot read when the name is not a record's
-    usual one, but it finds a record by its type and never by its name. What cannot be looked at
-    says maybe."""
+    between them stop the run resolver, so `answer` settles all of that. Three things are left.
+    The scan core says whether two or more are shown, by the records, by the list's headers or by
+    an id on a page in a record's place: the guards ask the same function, so there is one answer.
+    A list that cannot be read names nobody, there and here. When the resolver could not run, its
+    count is taken here from the reader itself: two or more records. And the reader passes over a
+    file it cannot read when the name is not a record's usual one, but it finds a record by its
+    type and never by its name. What cannot be looked at says maybe."""
+    _floor, list_path = leak_risk(paths()._normalize(workspace_root))
     try:
+        named = core().read_list(list_path).named
+    except core().NeedleListError:
+        named = ()
+    try:
+        if core().several_organizations(root, named):
+            return True
         reader, root = runs().composer(), Path(root)
         if answer is None and len(reader.discover_organization_records(root)) > 1:
             return True
@@ -1093,7 +1111,7 @@ def _report(root, workspace_root, home, deadline) -> tuple:
     answer, code, action = ask_run_resolver(root)
     known = answer.organization_count if answer is not None else 0
     if action in ("unchanged", "count"):
-        if may_hold_another(root, answer):
+        if may_hold_another(root, workspace_root, answer):
             reason = "dispatcher-stop:cannot-run" if answer is None else "organization-records"
             return EXIT_NOT_EVALUATED, stopped_report(reason, known, home)
         return EXIT_INERT, [row("SCOPE", "state=INERT", f"organizations={known}", "partitions=0",

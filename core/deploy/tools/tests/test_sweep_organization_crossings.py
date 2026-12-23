@@ -1292,10 +1292,14 @@ def dispatcher_stop(box):
 def dispatcher_cannot_run(box):
     """The run resolver cannot run: the records are counted without it. Two stop the run, whether
     they are two organizations, one that was renamed, or a good record and a damaged one. One is
-    one unchanged run."""
+    one unchanged run, unless the list names another organization."""
     with module(box) as mod:
         def broken(root, **kw):
             raise RuntimeError("cannot run")
+
+        def inert(message):
+            r = inside(box, mod).says(5, message)
+            expect(r.named("SCOPE", state="INERT"), f"{message} {r.out!r}")
 
         with patched(mod.runs(), "resolve_run", broken):
             r = inside(box, mod)
@@ -1304,9 +1308,10 @@ def dispatcher_cannot_run(box):
             for name, record in (("renamed", org("org-b", supersedes="org-a")), ("damaged", "")):
                 box.write("projects/_config/org-b.md", record)
                 withheld(inside(box, mod), "dispatcher-stop:cannot-run", f"{name}:")
-            (box.root / "_config/org-b.md").unlink()
-            r = inside(box, mod)
-            expect(r.rc == 5 and r.named("SCOPE", state="INERT"), f"one: exit {r.rc} {r.out!r}")
+            one_organization(box)
+            inert("one:")
+            box.list([("org-a", "high", A_HIGH), ("org-b", "high", B_HIGH)])
+            withheld(inside(box, mod), "dispatcher-stop:cannot-run", "one, and another on the list:")
 
 
 @arm("S-15-owned")
@@ -1317,10 +1322,18 @@ def owned_paths_error(box):
     expect(r.has("NOT-EVALUATED", "owned-paths", "-") and not r.rows("PARTITION"), f"{r.out!r}")
 
 
+def one_organization(box) -> None:
+    """One organization with its own list and keys: nothing shows the second one any more."""
+    box.list([("org-a", "high", A_HIGH), ("org-a", "fuzzy", A_FUZZY)])
+    for page in ("org-b.md", "port-b/portfolio-record.md"):
+        with contextlib.suppress(FileNotFoundError):
+            (box.root / "_config" / page).unlink()
+
+
 @arm("S-16")
 def inert(box):
-    """One organization: INERT, exit 5, and nothing is walked."""
-    (box.root / "_config/org-b.md").unlink()
+    """One organization, and nothing that shows another: INERT, exit 5, and nothing is walked."""
+    one_organization(box)
     with module(box) as mod:
         def never(*a, **kw):
             raise Failed("walked below two organizations")
@@ -1329,6 +1342,48 @@ def inert(box):
             inside(box, mod).says(5)
     r = box.sweep().says(5)
     expect(r.named("SCOPE", state="INERT", organizations=1, partitions=0), f"{r.out!r}")
+
+
+@arm("S-16-shown")
+def another_is_shown(box):
+    """One record, and something else shows another organization: a header of the list, with or
+    without an entry under it, the owner a portfolio names, or an id on a page of any type. The
+    number is then unknown, so the run is not evaluated and nothing is walked. It is the answer the
+    guards act on, taken from the scan core. The list is the workspace's own, whatever list the
+    caller's environment names. Control before each: INERT."""
+    config = box.root / "_config"
+    both = [("org-a", "high", A_HIGH), ("org-b", "high", B_HIGH)]
+
+    def bare_header():
+        with open(box.needles, "a", encoding="utf-8") as handle:
+            handle.write("# protection: organization=org-b confidence=high\n")
+
+    cases = {
+        "a header of the list": lambda: box.list(both),
+        "a header with no entry": bare_header,
+        "a portfolio's owner": lambda: box.write("projects/_config/page.md", rec(
+            entity_type="Portfolio", portfolio_id="page", lifecycle_state="active",
+            owner_org_id="org-b")),
+        "an id on another page": lambda: box.write("projects/_config/page.md", rec(
+            entity_type="System", organization_id="org-b")),
+    }
+    for name, change in cases.items():
+        one_organization(box)
+        with contextlib.suppress(FileNotFoundError):
+            (config / "page.md").unlink()
+        box.sweep().says(5, f"control, before {name}:")
+        change()
+        withheld(box.sweep(), "organization-records", f"{name}:")
+    one_organization(box)
+    (config / "page.md").unlink()
+    elsewhere = box.tmp / "another-list.txt"
+    elsewhere.write_text(box.needles.read_text(), encoding="utf-8")
+    box.list(both)
+    withheld(box.sweep(PMO_LOCALIZED_NEEDLES=str(elsewhere)), "organization-records",
+             "the environment's list names one:")
+    (config / "org-a.md").unlink()
+    (config / "port-a/portfolio-record.md").unlink()
+    withheld(box.sweep(), "organization-records", "no record, and two on the list:")
 
 
 @arm("S-17")
@@ -1632,11 +1687,13 @@ def withheld(r, reason, message) -> None:
 @arm("S-R9")
 def unread_record(box):
     """Inert means that no file may be a second organization's record. One that cannot be read may
-    be, whatever it is called: a record is found by its type, not by its name. Controls: read, the
-    workspace has two and gives the finding, under each name; and beside the one record a readable
-    page of that name is nothing, and neither is an unreadable file where no record is read."""
-    planted(box)
-    record = box.root / "_config/org-b.md"
+    be, whatever it is called: a record is found by its type, not by its name. Nothing else shows the
+    second organization here. Controls: read, the workspace has two and gives the finding, under
+    each name; and beside the one record a readable page of that name is nothing, and neither is
+    an unreadable file where no record is read."""
+    one_organization(box)
+    record = box.write("projects/_config/org-b.md", org("org-b", owned=("work/org-b",)))
+    box.write("work/org-b/brief.md", f"{A_HIGH}\n")
     with module(box) as mod:
         for name, reason in (("org-b.md", "dispatcher-stop:2"),
                              ("Organization B.md", "organization-records")):
@@ -1769,20 +1826,28 @@ def third_record(box):
 @arm("S-16-inert")
 def still_inert(box):
     """Nothing to compare stays inert. One organization: alone, renamed so that it has two
-    records, beside the empty files an install keeps there, beside notes with text whatever they
-    are called, beside copies where no record is read, and with its only record damaged. None.
-    Two empty files that carry a record's usual name are not nothing."""
+    records, with both its names on the list, beside the empty files an install keeps there,
+    beside notes with text whatever they are called, beside copies where no record is read, with
+    no list or one that cannot be read, and with its only record damaged. None. Two empty files
+    that carry a record's usual name are not nothing."""
     def inert(message, count=1):
         r = box.sweep().says(5, message)
         expect(r.named("SCOPE", state="INERT", organizations=count, partitions=0),
                f"{message} {r.out!r}")
 
     config = box.root / "_config"
-    (config / "org-b.md").unlink()
+    one_organization(box)
     inert("one:")
     box.write("projects/_config/org-c.md", org("org-c", supersedes="org-a"))
     inert("renamed:")
+    box.list([("org-a", "high", A_HIGH), ("org-c", "high", A_HIGH)])
+    inert("renamed, with both names on the list:")
     (config / "org-c.md").unlink()
+    box.needles.write_bytes(b"# protection: organization=org-b confidence=high\n\0")
+    inert("a list that cannot be read:")
+    box.needles.unlink()
+    inert("no list:")
+    one_organization(box)
     for name in ("CORRECTIONS.md", "SESSION_STATE.md", "PORTFOLIO.md"):
         box.write(f"projects/_config/{name}", "")
         inert(f"an empty {name}:")

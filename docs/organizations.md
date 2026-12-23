@@ -223,7 +223,7 @@ It also refuses the changes that decide who owns what, because those belong to t
 
 ### The sweep
 
-The sweep (`core/deploy/tools/sweep-organization-crossings.py`) looks for what the guards never saw. `deploy.sh --check` runs it as Check 86, and you can schedule it weekly as the routine `organization-crossing-sweep`. With fewer than two organizations it has nothing to compare: it says it is inert, and stops. It says so only when no other file may be one more organization's record. When one may be, because it is damaged or cannot be read, the run is not evaluated instead. To run it yourself:
+The sweep (`core/deploy/tools/sweep-organization-crossings.py`) looks for what the guards never saw. `deploy.sh --check` runs it as Check 86, and you can schedule it weekly as the routine `organization-crossing-sweep`. With fewer than two organizations it has nothing to compare: it says it is inert, and stops. It says so only when nothing shows another one: no other file that may be a record because it is damaged or cannot be read, and no other organization named by a header of the needle list or by an id on a page beside the records. The guards count the same way. When something does show another one, the run is not evaluated instead. To run it yourself:
 
 ```bash
 python3 core/deploy/tools/sweep-organization-crossings.py --root <projects folder> --workspace-root <workspace folder>
@@ -245,7 +245,7 @@ It reads, as text, every file under your projects folder, archived projects incl
 | `WARN` | a new finding, a record that needs a key, or an accepted finding the access journal cannot explain. While the check is at `warn`, none of these fails `deploy.sh --check` |
 | `NOT-EVAL` | part of the work was not done, so the result is not clean. The line gives the reason, and the next table says what to do about it |
 | `FAIL` | the report cannot be trusted: it is incomplete, or the sweep missed the entry it plants to test itself. At `enforce`, a new finding also reads `FAIL` |
-| `INFO … inert` | fewer than two organizations, and no file that may be another one's record |
+| `INFO … inert` | fewer than two organizations, and nothing that shows another one |
 
 **What a `NOT-EVAL` reason asks of you.**
 
@@ -256,7 +256,7 @@ It reads, as text, every file under your projects folder, archived projects incl
 | `list-absent` | There is no needle list yet | [Generate it](#protection) |
 | `list-untagged` | The list does not say whose entry is whose | [Migrate it](#migrating-an-existing-list) |
 | `list-malformed` | A header line in the list is not well formed, so the entries below it count for no organization. The rest of the list was still used, so read the findings too | Correct the line, or [generate the list](#protection) again |
-| `dispatcher-stop`, `organization-records` | The sweep could not settle which organizations there are | Check that each Organization record opens and is well formed |
+| `dispatcher-stop`, `organization-records` | The sweep could not settle which organizations there are: a record is damaged or cannot be read, or the list or a page in `_config/` names an organization that has no record | Check that each Organization record opens and is well formed. If one is missing, restore it. [Generate the list](#protection) again only when that organization is really gone |
 | `deadline` | The run reached its three-minute limit | Run the sweep yourself with a longer one, such as `--budget-seconds 600` |
 | `file-unreadable`, `folder-unreadable`, `git-tree-unreadable` | A file, a folder or a repository could not be read | Make it readable for your account, and run again |
 

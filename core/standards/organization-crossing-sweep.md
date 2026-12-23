@@ -38,9 +38,11 @@ This is class 3 work under the [per-organization fan-out rule](/core/standards/a
 | One pass per active organization | that organization's files only | that organization |
 | One protection pass | the files no active organization owns: a closed organization's, neutral ones, and ones nothing can place | no organization, so it asks for none |
 
-With fewer than two organizations there is nothing to compare. The run says `INERT`, walks nothing and exits 5. It says so only when no other file may be a second organization's record.
+With fewer than two organizations there is nothing to compare. The run says `INERT`, walks nothing and exits 5. It says so only when nothing shows a second organization.
 
-Which files may be is not the sweep's to decide. The record reader's one rule is the [write-back contract](/core/standards/portfolio-writeback-contract.md)'s (§ 8.1): an empty tracker file or a note with text is nothing, and beside another record a damaged one stops the run, not evaluated, before any file is placed. The sweep adds one case the reader passes over: a file in a record's place that cannot be read, whatever it is called, because a record is found by its type and not by its name.
+Whether something does is the scan core's answer (`several_organizations` in `core/deploy/tools/org-scan.py`), and the guards act on the same one: the records, the headers of the protection list, and each `organization_id` or `owner_org_id` on a page in a record's place, compared by id. An organization and the one it replaced are one. When a header or a page names an organization that has no record, the number is unknown, and the run is not evaluated.
+
+Which files may be a record is not the sweep's to decide either. The record reader's one rule is the [write-back contract](/core/standards/portfolio-writeback-contract.md)'s (§ 8.1): an empty tracker file or a note with text is nothing, and beside another record a damaged one stops the run, not evaluated, before any file is placed. The sweep adds one case the reader passes over: a file in a record's place that cannot be read, whatever it is called, because a record is found by its type and not by its name.
 
 ## What it reads
 
@@ -81,7 +83,7 @@ No row holds a path, a matched word or an organization's id. A partition is `p-`
 | `CONFIG` | files no organization can be shown to own. Give the record a key |
 | `ACCESS` | how many times a finding was shown or accepted, and how many accepted findings no such act recorded |
 | `RESIDUAL` | what a run leaves unread by design |
-| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose. `list-malformed` means a header line of the list is not well formed, so entries may be missing from the search. The well-formed blocks are searched all the same, and a finding in them is reported. `dispatcher-stop` and `organization-records` mean the organizations could not be settled, so nothing was searched: check the Organization records |
+| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose. `list-malformed` means a header line of the list is not well formed, so entries may be missing from the search. The well-formed blocks are searched all the same, and a finding in them is reported. `dispatcher-stop` and `organization-records` mean the organizations could not be settled, so nothing was searched: a record is damaged or cannot be read, or the list or a page names an organization that has no record. Check the Organization records |
 
 | Exit | Meaning |
 |---|---|
