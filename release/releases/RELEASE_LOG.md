@@ -339,7 +339,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 - **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `d0f37ecb` renamed the plan to `release/releases/plans/v7/v7.04_RELEASE_PLAN.md` and resolved its placeholder.
 - **The version-binding row (B3.1)** is written and read back: the slug's count went from 10 to 11. The event-record integrity cutover was already bound, so B3.2 was a no-op.
 - **Phase B5.5, the GitHub Release, is left to the Stage 13 backstop.** No release note for `v7.04` is on the merged tree yet.
-- **Still owed by this release:** the fifth acceptance criterion of #7964, a pair of reader runs on the installed skill. The hub runs it after this deploy.
+- **The fifth acceptance criterion of #7964**, a pair of reader runs on the installed skill, was checked after this deploy. The hub's record on #9865, posted `2026-12-23T00:55:47Z`, reads both runs as passing.
 
 **Timestamp:** 2026-12-23 00:43 UTC (Wednesday). The `Date` cell is the merge's `mergedAt`, `2026-12-23T00:43:08Z`. The tag was made at `00:52:16Z`, the version-binding row followed at `00:52:55Z`, and the deploy's rows read `00:53:18Z` and `00:53:19Z`.
 **Cycle-Time:** 25m — (T_GO=2026-12-23T00:27:29Z; T_DEPLOY=2026-12-23T00:53:19Z; mechanism: compute-cycle-time.sh)
