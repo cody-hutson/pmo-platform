@@ -3399,7 +3399,7 @@ phase_inject_outcome_field() {
 #      core/skills/finops-usage-extractor/scripts/estimate-usage.sh requires
 #      UNBOLDED `planned <N> pts` AND `class <release-class>`; a row that bolds
 #      its numerals (`planned **28** pts`) is dropped as `unkeyable`: counted, and
-#      named only under --verbose. Two such rows exist in the corpus today, both
+#      named only under --verbose. Such rows exist in the corpus,
 #      hand-authored, and nothing told their authors. The conformance
 #      self-assert rejects a non-conformant line AT EMIT TIME rather than
 #      shipping a field that reads fine to a human and parses to nothing.

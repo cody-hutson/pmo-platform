@@ -214,7 +214,7 @@ links:
   log_anchor: "#vX-Y-slug"                            # required on both — fragment ID in RELEASE_LOG.md (slug derived from version key)
 ```
 
-The checked link runs one way, from the note to its plan. The Stage 13 close-out writes `links.plan` into the note it scaffolds, and the validator confirms that the value names a plan file that exists (§ Validation Discipline, Tier 1). Nothing writes `links.note`, and no check compares the two directions, so do not rely on a plan's `links.note` to find its note: use the note's `links.plan`.
+If a plan's `links.note` names a note, that note's `links.plan` MUST name the plan back. **No check enforces this.** The checked link runs one way, from the note to its plan: the Stage 13 close-out writes `links.plan` into the note it scaffolds, and the validator confirms that the value names a plan file that exists (§ Validation Discipline, Tier 1). Nothing writes `links.note`, and no check compares the two directions, so do not rely on a plan's `links.note` to find its note: use the note's `links.plan`.
 
 ## Worked example — release plan
 
@@ -302,7 +302,7 @@ Promote `components` to controlled vocabulary if drift bites within 5 post-cutov
 
 ### Tier 2 — Cross-reference symmetry (bidirectional)
 
-- No check compares a plan's `links.note` with the note's `links.plan`. What is checked is one direction, note to plan, by the `links.plan` rule in Tier 1.
+- For every `plan_X.links.note = note_Y`, `note_Y.links.plan` MUST name `plan_X`. No check compares them. What is checked is one direction, note to plan, by the `links.plan` rule in Tier 1.
 - No check compares a note's `links.log_anchor` with its RELEASE_LOG.md row. The row names no plan file, so there is nothing on that side to compare.
 
 ### Tier 3 — Type-discriminator coherence

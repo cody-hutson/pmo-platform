@@ -86,9 +86,9 @@ Stage 12 spoke runs all 5 checks; records per-check outcome in sub-task output.
 - **Equivalently:** re-run `core/deploy/deploy.sh --check` Check 7 (package freshness) filtered to release-touched skills
 - **Outcome enum:** PASS (True per skill) / FAIL-PARTIAL (≥1 False, others True) / FAIL-SYSTEMIC (all False)
 
-### Check 4 — Mirror-pair byte-identical (when release touches `core/rules/` ↔ `core/rules/`)
+### Check 4 — Mirror-pair byte-identical (when release touches `core/rules/`)
 
-- **Command:** `core/deploy/deploy.sh --check` Check 9 outcome. The pair it compares is a tracked source, such as `core/rules/<rule>.md`, and its deployed copy under `<deploy-root>/.claude/rules/`; the heading above names the source folder twice
+- **Command:** `core/deploy/deploy.sh --check` Check 9 outcome. The pair it compares is a tracked source, such as `core/rules/<rule>.md`, and its deployed copy under `<deploy-root>/.claude/rules/`
 - **Outcome enum:** PASS (all mirrors byte-identical) / FAIL-PARTIAL (≥1 mirror divergent, others identical) / FAIL-SYSTEMIC (every mirror divergent)
 
 ### Check 5 — Platform-consistency aggregator

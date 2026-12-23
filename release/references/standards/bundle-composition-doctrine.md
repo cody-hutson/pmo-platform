@@ -627,7 +627,7 @@ The doctrine composes with the sibling surfaces below by **referencing their can
 | Stage 3 / Stage 4 authoring | Stage 5 Phase A6.5 review |
 | Not one of the review's inputs | Reads each Stage 5 output, its parent issue and the release's sibling Stage 5 outputs |
 
-**Boundary:** doctrine prescribes; adversarial reviews. Stage 5 Phase A6.5 stress-tests each design before Engineering. The repository ships no agent file under the name in this heading, so the hub runs the review as a separate general-purpose session.
+**Boundary:** doctrine prescribes; adversarial reviews. Stage 5 Phase A6.5 stress-tests each design before Engineering. The repository ships no agent file under the name in this heading, although `hub-spoke-bridge.md` (Stage 5 Chip Pattern) tells the hub to launch one by that name; without that file the hub has to run the review as a separate general-purpose session.
 
 ### 11.6 Composition consumed by release-planner — `release-planner` SKILL
 

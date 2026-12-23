@@ -105,7 +105,7 @@ query_read_ok() {   # <status> <captured stdout+stderr> <what was read>
 }
 
 usage() {
-  /usr/bin/sed -n '4,70p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//'
+  /usr/bin/sed -n '4,75p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//'
   exit 0
 }
 

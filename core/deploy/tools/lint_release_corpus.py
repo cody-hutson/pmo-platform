@@ -1072,7 +1072,7 @@ def check_note_content() -> list[str]:
                     f"NOTE-PLAN-LINK-NO-FRONTMATTER: {rel} is at/above the ADR-092 links.plan "
                     f"floor but its frontmatter does not open with a '---' fence on line 1, so "
                     f"links.plan could not be read — the pointer is UNVERIFIED, not clean "
-                    f"(release-corpus-schema.md § Tier 1 / § Failure modes 'NO FRONTMATTER')"
+                    f"(release-corpus-schema.md § Tier 1 / § Failure modes 'links.plan unreadable')"
                 )
         elif pl_state == "absent":
             pl_absent += 1

@@ -143,7 +143,8 @@ The `**Outcome:**` field lands as an ADDITIVE sibling inside the visible-H4 `###
 **Query primitive (read pattern):**
 
 ```bash
-# Run from the repository root. Set VERSION to one Version cell of the release log's table.
+# Run from the repository root. Set VERSION to one Version cell of the release log's
+# table, without a trailing " (version-less)".
 
 # 1. Count the release's Stage 9 GO rows. --release turns the version into the
 #    milestone slug the event log is keyed on.
@@ -165,7 +166,7 @@ echo "$VERSION  ->  ${OUTCOME:-MISSING}"
 
 - D-AuditTrailReuse (A) mandates composition with existing capture.
 - Adding `release-synthesis/decision-outcome` as a new event_subtype requires a schema change per [`pipeline-event-log-schema.md § 3`](pipeline-event-log-schema.md) — out of scope for this standard's lightweight scoping.
-- The release log's table is a stable JOIN key: each row pairs one version, which the Outcome field sits under, with one milestone slug, which the GO row carries.
+- The release log's table is a stable JOIN key: each row pairs one version (for a version-less release, its slug), which the Outcome field sits under, with one milestone slug, which the GO row carries.
 - The 2-source pattern is operationally identical to the JOIN pattern already documented in (Worked Example: Cross-Surface JOIN in pipeline-event-log-schema.md § 6).
 - The RELEASE_LOG.md field IS the register per [`duplicate-source-discipline.md`](../../../core/standards/duplicate-source-discipline.md); a parallel duplicate in pipeline-event-log would violate the register-or-remove rule.
 

@@ -78,7 +78,7 @@ With the exact title, a zero-row result is the clean-close case (a title that ma
 | Surface | Content | Voice |
 |---|---|---|
 | Stage 13 sub-task comment | FULL enumeration: one row per deferred issue (number, title, reason, link to comment-trail). | Operator-readable record; complete audit. |
-| Stage 13 chore PR body | Compact summary: `Deferred items: <list with #N links>` OR `Deferred items: none (clean close)`. | Release-corpus-integrated; visible at PR review. |
+| Stage 13 chore PR body | Compact summary: `Deferred items: <list with #N links>` OR `Deferred items: none (clean close)`. The close-out script does not write the list: it writes a count of the issues still open on the milestone, which reads `none (clean close)` once A2.2 has detached the deferred ones, so when issues were deferred the spoke replaces that line with the list. | Release-corpus-integrated; visible at PR review. |
 
 The two surfaces serve different consumers — the sub-task comment is the durable audit-trail; the chore PR body integrates the disposition into the release-corpus narrative.
 
