@@ -44,7 +44,7 @@ Every matrix path is an internal platform artifact, so external sourcing does no
 
 ## Summary (30 seconds)
 
-- **Outcome.** At two or more organizations, a session reads only the served organization's handoff, corrections and facts, and finds which organization it serves from the per-run resolver rather than from a stored value. At zero or one organization nothing a session reads changes, apart from two deltas that hold at every count: platform release records leave the handoff, and an `--org` value naming no record reads no handoff.
+- **Outcome.** At two or more organizations, a session reads only the served organization's handoff, corrections and facts, and finds which organization it serves from the per-run resolver rather than from a stored value. At zero or one organization nothing a session reads changes, apart from two deltas that hold at every count: platform release records leave the handoff, and an `--org` value naming no record is served no handoff, and the session writes none.
 - **Scope.** Four cards, 40 raw / 46 effective points, under the operator's re-confirmed size Override. One branch, one pull request, fully serial.
 - **Sequence.** #9297, then #9298, then #9299, then #9300.
 - **Release Class (proposed):** `novel`, multiplier 1.15. The operator renders it at Stage 9.
@@ -461,6 +461,12 @@ A claimed version tag is retained after a rollback.
 - With one organization, the handoff tool does not recognize an index that was saved again with a byte-order mark, a leading blank or another encoding.
 - `OPERATIONS.md`, session-start check (c), does not mention the case where `SESSION_STATE.md` is still the index.
 - `weekly-status-rollup` cites a "two-pass heuristic" that the decision discipline does not describe.
+- When `weekly-status-rollup` stops before its approval checkpoint, it does not say where the recurrence report goes.
+- When an organization's correction graduates, its text is archived to a record that every organization shares, outside that organization's home.
+- Changing an organization's home: the guide does not cover a new home that does not exist yet or already has a `_config/`, and nothing reports a facts, corrections or handoff folder left outside every current home.
+- When the path resolver refuses an organization's home, its message does not say what is wrong or point to `owned_paths`.
+- `operational-artifact-inventory.md` § 11 says that an unknown `--org` "reads no handoff"; it is served none, and the session writes none.
+- No script-allowlist row covers the operator config schema check, so a session cannot run it before a push.
 
 ## Verification Evidence
 
