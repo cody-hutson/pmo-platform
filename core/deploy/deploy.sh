@@ -7948,7 +7948,7 @@ _c47_report() {
   local _na=$((_n2 + _n3 + _nu)) _m _rest _rows=""
   _m=$((_t - _na))
   _rest="$((_tot - _t - _xv - _xu)) row(s) not in scope (pre-cutoff) / ${_tot} total LOG data row(s)"
-  if [[ "$_n2" -gt 0 ]]; then _rows="exit 2 (a capability the drift engine needs was absent): ${_r2}"; fi
+  if [[ "$_n2" -gt 0 ]]; then _rows="exit 2 (could not check: something the drift engine needs was absent or gave no usable answer): ${_r2}"; fi
   if [[ "$_n3" -gt 0 ]]; then _rows="${_rows:+${_rows}; }exit 3 (no published Release or note to compare): ${_r3}"; fi
   if [[ "$_nu" -gt 0 ]]; then
     _rows="${_rows:+${_rows}; }undefined-exit (an exit outside the drift engine's 0/1/2/3 contract — an instrument failure, never drift): ${_ru}"
