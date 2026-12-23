@@ -923,14 +923,14 @@ def shown_name_is_printable(box):
     """--show prints a name's control characters as text, so a name cannot steer the operator's
     terminal or look like a second line. The names are a file's and a folder's."""
     box.write("projects/proj-a/notes/example-client \x1b[31mred\x07.md", "x\n")
-    box.write("projects/proj-a/example-client\nFINDING line/plain.md", "x\n")
+    box.write("projects/proj-a/example-client\nFINDING\tline/plain.md", "x\n")
     r = box.sweep().says(1)
     shown = []
     for finding in r.named("FINDING"):
         rc, out, err = box.terminal("--show", finding["id"])
         expect(rc == 0 and not set(out) - {"\n"} - set(map(chr, range(32, 127))), f"{rc} {out!r} {err!r}")
         shown.append(out.splitlines()[0].split("  ")[-1])
-    expect(sorted(shown) == ["projects/proj-a/example-client\\nFINDING line",
+    expect(sorted(shown) == ["projects/proj-a/example-client\\nFINDING\\tline",
                              "projects/proj-a/notes/example-client \\x1b[31mred\\x07.md"], f"{shown}")
 
 
@@ -2677,6 +2677,33 @@ def what_brings_an_accepted_finding_back(box):
         text("mixed", names=names)
         got = new(f"{how}:")
         expect(got == ["mixed"], f"{how}: {got}")
+
+
+@arm("S-BACK-replaced")
+def a_replaced_organization_brings_findings_back(box):
+    """A new Organization record that replaces one brings back every accepted finding that concerns
+    it: a crossing in its files, and a neutral-exposure or a mixed one that names it, in a text and
+    in a name. Control: a new record that replaces nobody brings none back."""
+    page = rec(title="T", owner_org_id="neutral")
+    for rel, text in (
+            ("projects/proj-a/note.md", f"{B_HIGH}\n"), ("projects/proj-a/example-client.md", "x\n"),
+            ("projects/_pmo/note.md", f"{page}{A_HIGH}\n"), ("projects/_pmo/sample-vendor.md", page),
+            ("projects/Transcripts/note.md", f"{A_HIGH}\n{B_HIGH}\n"),
+            ("projects/Transcripts/sample-vendor_example-client.md", "x\n")):
+        box.write(rel, text)
+    want = ["crossing"] * 2 + ["mixed"] * 2 + ["neutral-exposure"] * 2
+
+    def kinds(r):
+        return sorted(f["kind"] for f in r.named("FINDING"))
+
+    expect(kinds(box.sweep().says(1, "control:")) == want, "control")
+    box.accept()
+    box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",)))
+    box.write("work/org-c/brief.md", "x\n")
+    expect(box.sweep().says(0, "a third organization:").denom("baselined") == 6, "a third organization")
+    box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",), supersedes="org-a"))
+    got = kinds(box.sweep().says(1, "replaced:"))
+    expect(got == want, f"replaced: {got}")
 
 
 def unkeyed_project(box, body) -> None:

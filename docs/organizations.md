@@ -253,9 +253,9 @@ It reads, as text, every file under your projects folder, archived projects incl
 |---|---|---|
 | `zero-files` | An organization has no file where the sweep looks | Check that its portfolio and projects are keyed to it, and that its record lists its other folders in `owned_paths` |
 | `empty-scan-set` | There was no entry to look for in some files, and there should have been: another organization has none on the list, or shares all of its entries, or its record does not give its `relationship` | Add an entry of its own to that organization's record, or the `relationship` when that is missing, and [generate the list](#protection) again |
-| `spoke-stopped` | The process that reads one part of the files stopped, or gave an answer the sweep does not accept, so nothing it said was used | Run the sweep again. If the reason comes back, run the sweep with `--self-test` alone, which reads none of your files, and report what it prints |
+| `spoke-stopped` | The process that reads one part of the files gave no result the sweep could use. When the list is why, a `list-absent` or `list-untagged` line stands beside it | Act on that line first. With no such line, run the sweep again. If the reason comes back, run the sweep with `--self-test` alone, which reads none of your files, and report what it prints |
 | `list-absent` | There is no needle list yet | [Generate it](#protection) |
-| `list-untagged` | The list does not say whose entry is whose | [Migrate it](#migrating-an-existing-list) |
+| `list-untagged` | The list does not say whose entry is whose, or holds no organization's entry | [Migrate it](#migrating-an-existing-list). If no organization has an entry yet, add one to a record and [generate the list](#protection) |
 | `list-malformed` | A header line in the list is not well formed, so the entries below it count for no organization. The rest of the list was still used, so read the findings too | Correct the line, or [generate the list](#protection) again |
 | `dispatcher-stop`, `organization-records` | The sweep could not settle which organizations there are: a record is damaged or cannot be read, or the list or a page in `_config/` names an organization that has no record | Check that each Organization record opens and is well formed. If one is missing, restore it. [Generate the list](#protection) again only when that organization is really gone |
 | `deadline` | The run reached its three-minute limit | Run the sweep yourself with a longer one, such as `--budget-seconds 600` |
@@ -276,8 +276,9 @@ It reads, as text, every file under your projects folder, archived projects incl
 | You accepted | It covers | It comes back when |
 |---|---|---|
 | a `crossing` in a text | the file, the entry and the line | the line is edited, the file or a folder above it is renamed or moved, or the file's owner changes, as when a new Organization record replaces the old one |
-| a `neutral-exposure` or `mixed` finding in a text | the file and the organizations, whatever its lines say. Editing the line, or adding another one that names the same organizations, brings nothing back | the file or a folder above it is renamed or moved, another organization's entry is added, or a new Organization record replaces one of theirs. A `mixed` finding also comes back when one organization's entries are taken out and two or more are left |
-| any finding in a name | the path down to that name, and nothing about what the file or folder holds | the file or folder, or a folder above it, is renamed or moved and still carries the entry, or a new Organization record replaces one it concerns |
+| a `neutral-exposure` in a text | the file and one organization, whatever its lines say. Editing the line, or adding another one that names the same organization, brings nothing back. Another organization's entry in the file is a finding of its own | the file or a folder above it is renamed or moved, or a new Organization record replaces that organization's |
+| a `mixed` finding in a text | the file and the organizations it names, whatever its lines say. Editing the line brings nothing back | the file or a folder above it is renamed or moved, the file names one organization more, or one fewer with two or more left, or a new Organization record replaces one of theirs |
+| any finding in a name | the path down to that name, and nothing about what the file or folder holds | the file or folder, or a folder above it, is renamed or moved and still carries the entry, or its owner or the organizations it names change, as in the rows above |
 
 ### Reviewing what they found
 

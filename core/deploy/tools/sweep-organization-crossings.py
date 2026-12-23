@@ -1297,7 +1297,8 @@ def show(finding, *, root, workspace_root, home) -> int:
         lines = read_lines(ws, place.rel, Counter()) if place.spans else []
         if lines is None:
             raise SweepError("file-unreadable", EXIT_NOT_EVALUATED)
-        print(f"{finding}  {place.kind}  {_printable(place.rel)}")
+        rel = _printable(place.rel).replace("\t", "\\t")    # a tab is layout in a line only
+        print(f"{finding}  {place.kind}  {rel}")
         if not place.spans:
             print("  the last name in this path carries the entry")
         for first, last in place.spans:
