@@ -253,13 +253,16 @@ It reads, as text, every file under your projects folder, archived projects incl
 |---|---|---|
 | `zero-files` | An organization has no file where the sweep looks | Check that its portfolio and projects are keyed to it, and that its record lists its other folders in `owned_paths` |
 | `empty-scan-set` | There was no entry to look for in some files, and there should have been: another organization has none on the list, or shares all of its entries, or its record does not give its `relationship` | Add an entry of its own to that organization's record, or the `relationship` when that is missing, and [generate the list](#protection) again |
-| `spoke-stopped` | The process that reads one part of the files gave no result the sweep could use. When the list is why, a `list-absent` or `list-untagged` line stands beside it | Act on that line first. With no such line, run the sweep again. If the reason comes back, run the sweep with `--self-test` alone, which reads none of your files, and report what it prints |
+| `spoke-stopped` | The process that reads one part of the files gave no result the sweep could use. When the needle list is why, a line whose reason starts with `list-` stands beside it | Act on that line first. With no such line, run the sweep again. If the reason comes back, run the sweep with `--self-test` alone, which reads none of your files, and report what it prints |
 | `list-absent` | There is no needle list yet | [Generate it](#protection) |
 | `list-untagged` | The list does not say whose entry is whose, or holds no organization's entry | [Migrate it](#migrating-an-existing-list). If no organization has an entry yet, add one to a record and [generate the list](#protection) |
 | `list-malformed` | A header line in the list is not well formed, so the entries below it count for no organization. The rest of the list was still used, so read the findings too | Correct the line, or [generate the list](#protection) again |
 | `dispatcher-stop`, `organization-records` | The sweep could not settle which organizations there are: a record is damaged or cannot be read, or the list or a page in `_config/` names an organization that has no record | Check that each Organization record opens and is well formed. If one is missing, restore it. [Generate the list](#protection) again only when that organization is really gone |
+| `list-unreadable` | The list is there and cannot be read | Make it readable for your account, or [generate it](#protection) again |
+| `owned-paths`, `owned-path-outside-workspace` | An Organization record's `owned_paths` cannot be read, or lists a folder outside your workspace, which the sweep does not walk | Correct `owned_paths` in that record |
 | `deadline` | The run reached its three-minute limit | Run the sweep yourself with a longer one, such as `--budget-seconds 600` |
 | `file-unreadable`, `folder-unreadable`, `git-tree-unreadable` | A file, a folder or a repository could not be read | Make it readable for your account, and run again |
+| `control`, `conservation`, `placement-error` | The sweep did not pass its own checks, or could not work out where a file belongs | Run it again. If the reason comes back, report it |
 
 **The first run** reports at once every neutral record and mixed file that was there before the sweep, and every file and folder whose name carries another organization's entry. Work through them in your own terminal, adding one of these to the command above:
 
