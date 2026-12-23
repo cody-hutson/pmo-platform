@@ -2415,6 +2415,58 @@ def unclassified(box):
     expect(len(r.named("PARTITION", kind="neutral", single=0)) == 1, f"{r.rows('PARTITION')}")
 
 
+@arm("S-BACK")
+def what_brings_an_accepted_finding_back(box):
+    """An accepted finding in a text is held by its file's path: renaming the file, or moving it by
+    renaming a folder above it, brings each kind back. Editing the line brings back a crossing
+    alone, because the others cover the file and the organizations. A mixed one comes back when
+    the organizations change, up or down. Control before each change: nothing is new."""
+    box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",)))
+    box.write("work/org-c/brief.md", "x\n")
+    box.list(ENTRIES + [("org-c", "high", "Third Party")])
+    places = {"crossing": "projects/proj-a/deep/note.md", "neutral-exposure": "projects/_pmo/deep/note.md",
+              "mixed": "projects/Transcripts/deep/note.md"}
+    heads = {"neutral-exposure": rec(title="T", owner_org_id="neutral")}
+    named = {"crossing": (B_HIGH,), "neutral-exposure": (A_HIGH,), "mixed": (A_HIGH, B_HIGH)}
+
+    def text(kind, more="", names=None):
+        lines = "".join(f"with {name}{more}\n" for name in names or named[kind])
+        box.write(places[kind], heads.get(kind, "") + lines)
+
+    def new(message):
+        return sorted(f["kind"] for f in box.sweep().says(1, message).named("FINDING"))
+
+    for kind in places:
+        text(kind)
+    expect(new("control:") == sorted(places), "control")
+
+    def settle(message):
+        box.accept()
+        box.sweep().says(0, f"accepted, before {message}:")
+
+    settle("an edit")
+    for kind in places:
+        text(kind, more=" today")
+    got = new("edited:")
+    expect(got == ["crossing"], f"edited: {got}")
+    for how, change in (
+            ("renamed", lambda p: p.rename(p.with_name("other.md"))),
+            ("under a renamed folder", lambda p: p.parent.rename(p.parent.with_name("other")))):
+        settle(how)
+        for kind, rel in places.items():
+            made = change(box.ws / rel)
+            made = made if made.is_file() else made / Path(rel).name
+            places[kind] = made.relative_to(box.ws).as_posix()
+        got = new(f"{how}:")
+        expect(got == sorted(places), f"{how}: {got}")
+    for how, names in (("a third organization", (A_HIGH, B_HIGH, "Third Party")),
+                       ("two of the three", (A_HIGH, "Third Party"))):
+        settle(how)
+        text("mixed", names=names)
+        got = new(f"{how}:")
+        expect(got == ["mixed"], f"{how}: {got}")
+
+
 def unkeyed_project(box, body) -> None:
     box.write("projects/_config/port-u/portfolio-record.md",
               rec(entity_type="Portfolio", portfolio_id="port-u", lifecycle_state="active"))

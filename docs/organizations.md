@@ -241,10 +241,10 @@ It reads, as text, every file under your projects folder, archived projects incl
 
 | Line | Meaning |
 |---|---|
-| `OK` | every file it reads as text was read, and nothing new was found. The line says how many files that was, and how many it did not read because they are not text. It also says how many organizations had nothing to look for: one, when every other organization is your own (`self`) and has no entry, and that is as it should be |
+| `OK` | every file it reads as text was read, and nothing new was found. The line says how many files that was, and how many it did not read because they are not text. It also says how many organizations had nothing to look for: one, when every other organization is your own (`self`) and has no entry, and that is as it should be. In the sweep's own report that organization's `PARTITION` row reads `EVALUATED` with `no-entries` |
 | `WARN` | a new finding, a record that needs a key, or an accepted finding the access journal cannot explain. While the check is at `warn`, none of these fails `deploy.sh --check` |
 | `NOT-EVAL` | part of the work was not done, so the result is not clean. The line gives the reason, and the next table says what to do about it |
-| `FAIL` | the report cannot be trusted: it is incomplete, or the sweep missed the entry it plants to test itself. At `enforce`, a new finding also reads `FAIL` |
+| `FAIL` | the report cannot be trusted: it is incomplete, or the sweep missed the entry it plants to test itself. At `enforce`, a new finding also reads `FAIL`, and so does an accepted finding the access journal cannot explain |
 | `INFO … inert` | fewer than two organizations, and nothing that shows another one |
 
 **What a `NOT-EVAL` reason asks of you.**
@@ -253,6 +253,7 @@ It reads, as text, every file under your projects folder, archived projects incl
 |---|---|---|
 | `zero-files` | An organization has no file where the sweep looks | Check that its portfolio and projects are keyed to it, and that its record lists its other folders in `owned_paths` |
 | `empty-scan-set` | There was no entry to look for in some files, and there should have been: another organization has none on the list, or shares all of its entries | Add an entry of its own to that organization's record, and [generate the list](#protection) again |
+| `spoke-stopped` | The process that reads one part of the files stopped, or gave an answer the sweep does not accept, so nothing it said was used | Run the sweep again. If the reason comes back, run the sweep with `--self-test` alone, which reads none of your files, and report what it prints |
 | `list-absent` | There is no needle list yet | [Generate it](#protection) |
 | `list-untagged` | The list does not say whose entry is whose | [Migrate it](#migrating-an-existing-list) |
 | `list-malformed` | A header line in the list is not well formed, so the entries below it count for no organization. The rest of the list was still used, so read the findings too | Correct the line, or [generate the list](#protection) again |
@@ -270,7 +271,13 @@ It reads, as text, every file under your projects folder, archived projects incl
 
 **Showing and accepting are yours alone.** An agent may run the sweep and hand you the command for a finding. The write guard refuses an agent that runs `--show` or `--accept` itself (`BLOCK-ORG-WRITE-012`), and the sweep refuses too. Each use adds a line to `access.log`, beside the accepted findings in `~/.local/state/pmo-platform/organization-sweep/`.
 
-An accepted finding stays accepted while its line is unchanged, and when its project is archived. It comes back when the line is edited, or when a new Organization record replaces its owner's. An accepted name stays accepted while the file or folder keeps its name and its place. Under a new name that still carries the entry, it is a new finding.
+**When an accepted finding comes back.** Archiving a project brings none back. Otherwise it depends on what you accepted:
+
+| You accepted | It covers | It comes back when |
+|---|---|---|
+| a `crossing` in a text | the file, the entry and the line | the line is edited, the file or a folder above it is renamed or moved, or the file's owner changes, as when a new Organization record replaces the old one |
+| a `neutral-exposure` or `mixed` finding in a text | the file and the organizations, whatever its lines say. Editing the line, or adding another one that names the same organizations, brings nothing back | the file or a folder above it is renamed or moved, another organization's entry is added, or a new Organization record replaces one of theirs. A `mixed` finding also comes back when one organization's entries are taken out and two or more are left |
+| any finding in a name | the path down to that name, and nothing about what the file or folder holds | the file or folder, or a folder above it, is renamed or moved and still carries the entry, or a new Organization record replaces one it concerns |
 
 ### Reviewing what they found
 
