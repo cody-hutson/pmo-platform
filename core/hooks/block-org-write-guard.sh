@@ -111,7 +111,10 @@
 #      of the sweep's access journal, and the ACCESS row of its report.
 #   14 An organization whose record is gone or cannot be recognized as one, and that nothing else
 #      names any more: no header of the protection list, and no key of a page in a record's place.
-#      Monitor: deploy check 84, and the at-rest sweep.
+#      Or the whole _config folder is gone, and the list names one organization or none. Monitor:
+#      the number of organizations, lower than at the last warn-log review: organizations= on the
+#      SCOPE row of the at-rest sweep's report, and head(s) on the OK line of deploy check 84,
+#      which says there are no Organization records when the folder is gone.
 #
 # Matcher scope: Write, Edit, MultiEdit, NotebookEdit, Bash, mcp__terminal__run_in_terminal.
 #   Registered after the hooks already on the shared matchers.
