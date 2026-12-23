@@ -107,6 +107,12 @@
 | AC-99 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total == 3 |
 | AC-100 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 3; one per file<br>3 of them |
 | AC-101 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; n≤2 |
+| AC-102 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total ≤ **2** |
+| AC-103 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1 · pre-control: at most 2 |
+| AC-104 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; &le; 2 |
+| AC-105 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | &ge; 2 |
+| AC-106 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total &lt; 3 |
+| AC-107 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` | at least 1; total &gt; 1 |
 
 ### #982 — two columns that say Expected
 
@@ -116,6 +122,24 @@
 | AC-92 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` at least 1 | 0 | 3 |
 | AC-93 | `test -f release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 | 0 |
 | AC-94 | `grep -c -E 'EXP[-]ALPHA' release/tools/tests/fixtures/verify-plan-expected-count.md` and `grep -c -E 'EXP[-]OMEGA' release/tools/tests/fixtures/verify-plan-expected-count.md` | 0 | 3 |
+
+### #983 — two columns that say Method
+
+| AC | Verification method | Command | Expected result |
+|---|---|---|---|
+| AC-108 | `test -f NO-SUCH-FILE.md` | `test -f README.md` | the file is there |
+
+| AC | Verification method (first) | Verification method (second) | Expected result |
+|---|---|---|---|
+| AC-109 | `test -f NO-SUCH-FILE.md` | `test -f README.md` | the file is there |
+
+| AC | Verification method | Method | Expected result |
+|---|---|---|---|
+| AC-110 | `test -f NO-SUCH-FILE.md` | `test -f README.md` | the file is there |
+
+| AC | Verification method class | Method | Expected result |
+|---|---|---|---|
+| AC-111 | per-issue | `test -f README.md` | the file is there |
 
 ## Cross-Issue Acceptance Criteria (fixture-scoped)
 

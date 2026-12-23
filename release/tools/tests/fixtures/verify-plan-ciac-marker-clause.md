@@ -102,7 +102,7 @@ a tilde line closes nothing in a block opened with backticks
 ```
 
 - [ ] **CIAC-32 (#981 × #982 on `fixture`):** the first entry after that block. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
-- [ ] **CIAC-33 (#981 × #982 on `fixture`):** the second entry after that block, naming no command. *Method:* read the file by hand.
+- [ ] **CIAC-33 (#981 × #982 on `fixture`):** the second entry after that block; it names no command. *Method:* read the file by hand.
 - [ ] **CIAC-34 (#981 × #982 on `fixture`):** the third entry after that block. *Method:*
 - [ ] **CIAC-35 (#981 × #982 on `fixture`):** an entry that a heading ends. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 ### Notes on the entries
@@ -131,18 +131,23 @@ A refused heading whose id has no other record gives one record, not two:
 
 - [ ] **CIAC-54A (#981 × #982 on `fixture`):** the only entry for its number. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 
-These name an id, and none of them is a criterion of its own:
+The first entry is good. A line that names its id is reported when a method marker stands beside it, in a note and in a quote alike, and is a note when none does:
 
 - [ ] **CIAC-55 (#981 × #982 on `fixture`):** the entry that holds the id. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 - **D-S6-CIAC55 and D-S6-FM:** CIAC-55's *Method:* takes the declared form, as a decision note may say.
 - **CIAC-55 amended at review.** A note with no marker.
 
-> **CIAC-55A (#981 × #982 on `fixture`):** a quoted line is a note. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
+> **CIAC-55A (#981 × #982 on `fixture`):** a criterion in a quote. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
 
 ### Two ids under one heading
 
 - [ ] **CIAC-56 and CIAC-57 (#981 × #982 on `fixture`):** one entry grades its first id, and CIAC-98 in its text is a mention. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 - [ ] **CIAC-58/59 (#981 × #982 on `fixture`):** a slash is a limit, and the first id alone is named. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+- [ ] **CIAC-75 (#981) and CIAC-76 (#982):** a bracket after each of two ids. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+- [ ] **CIAC-77 (was CIAC-97):** an id inside a bracket is a mention. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+- [ ] **CIAC-78–79 (#981 × #982 on `fixture`):** a range with an en dash. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+- [ ] **CIAC-80—81 (#981 × #982 on `fixture`):** a range with an em dash. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+- [ ] **CIAC-82 – the plain form (#981 × #982 on `fixture`):** a dash after a space is punctuation. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 
 | ID | Predicate | Method |
 |---|---|---|
@@ -161,6 +166,16 @@ These name an id, and none of them is a criterion of its own:
 | 1 | CIAC-74 | the first limb | `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3 |
 | | | a note on the method of the next row | |
 | 2 | CIAC-74 | the method of the second limb | `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 2 |
+
+Where two headers name a method, the one that reads Method and nothing else is the column. Where none does, no row of the table is graded:
+
+| ID | Predicate | Method | Control method |
+|---|---|---|---|
+| CIAC-83 | the first command is the criterion's | `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 2 | `grep -c -E 'MARK[-]OMEGA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0 |
+
+| ID | Predicate | Method (first) | Method (second) |
+|---|---|---|---|
+| CIAC-84 | two commands, and no column named for one | `test -f NO-SUCH-FILE.md` | `test -f README.md` |
 
 A table that opens on a criterion has no header, so no column of it is a method:
 
@@ -186,6 +201,16 @@ A table that opens on a criterion has no header, so no column of it is a method:
 
   *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 
+### A marker belongs to the nearest line above it that names an id
+
+- [ ] **CIAC-85 (#981 × #982 on `fixture`):** its only marker stands in a fenced block.
+  ```
+  *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
+  ```
+- [ ] **CIAC-86 (#981 × #982 on `fixture`):** no marker of its own, and a line inside it names another id.
+  New: **CIAC-87 (#981 × #982 on `fixture`):** that line. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+- The `CIAC-96` tag stands ahead of **CIAC-88 (#981 × #982 on `fixture`):** an id inside a code span is not named. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
+
 ### Rules no arm watched
 
 - [ ] **CIAC-68 (#981 × #982 on `fixture`):** an open label with an en dash after it. *Method – `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.*
@@ -200,6 +225,21 @@ A table that opens on a criterion has no header, so no column of it is a method:
 ```
 
 - [ ] **CIAC-72 (#981 × #982 on `fixture`):** the entry after that block. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+
+### Two more fenced blocks
+
+````
+```
+## a heading inside a block, after a shorter fence line
+````
+
+- [ ] **CIAC-90 (#981 × #982 on `fixture`):** the entry after that block. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+
+~~~
+## a heading inside a block of tildes
+~~~
+
+- [ ] **CIAC-92 (#981 × #982 on `fixture`):** the entry after that block. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 
 ## Fixture data (read by the commands above; not a criterion)
 

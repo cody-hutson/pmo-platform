@@ -146,7 +146,9 @@ readonly CLI_VERSION="0.3.0"
 # `criterion-unreadable:<why>`, `no-method-marker`, `prov-comment-no-elements`) are VALUES
 # in the existing observed field: the counters becoming correct, by the precedent above. So are
 # `expected-columns-ambiguous:<verb>`, for a table with two Expected columns, and
-# `comparator-without-count:<verb>`, for a comparator on a command that prints no count.
+# `comparator-without-count:<verb>`, for a comparator on a command that prints no count. The
+# parser-assigned family `method-columns-ambiguous`, for a table with two method columns, is
+# dispatched as ERROR, by the precedent of `method-cell-empty`.
 # NO BUMP IS OWED for the CIAC authoring lint (--ciac-lint): a separate mode that runs no
 # command and emits no Verification Evidence record, so every field, value and exit of a
 # normal run is unchanged. The CLI version moves instead, because the mode is new surface.
@@ -608,8 +610,12 @@ READER SEMANTICS (one table, per verb, read by every reader of a result)
   in the cell ("at least 1; total at most 2"), up to a control clause: the
   word control and a colon, "0 · control: <command> → ≥1". The words that
   may follow a value are $EXPECTED_UNITS.
+  The entities &lt;, &gt;, &le; and &ge; are read as the signs they show.
   Where two headers of a table match Expected, neither column is read: a
   row that needs the value reads ERROR expected-columns-ambiguous:<verb>.
+  Where more than one header matches Method, the one that reads Method or
+  Verification Method and nothing else is read; where none does, or more
+  than one, every row of the table reads ERROR method-columns-ambiguous.
   A method comparator and a readable Expected value that reach opposite
   verdicts read ERROR comparator-conflict, on a scope row too. A comparator
   stated for test or for a quiet grep, which print no count, reads ERROR
@@ -650,18 +656,25 @@ CIAC AUTHORING LINT (--ciac-lint) - Stage 4, gate criterion G4-06
   FLAG      no permitted party grades it as written. The flag is the first
             the grading path meets, with its remedy:
     ciac-unparsed              the section declares the id and the grading
-                               parser reads no entry for it, or a heading that
-                               opens no entry stands over a method marker (one
-                               flag for each, beside any entry the id has):
+                               parser reads no entry for it, or a line that
+                               names an id and opens no entry has a method
+                               marker beside it that no entry reads (one flag
+                               for each line, beside any entry the id has):
                                open the entry on its own line, as a list item
                                or in bold, **CIAC-N (...):**, one id to an
-                               entry, outside any fenced block
+                               entry, outside any quote or fenced block, and
+                               write a note without the marker
     parity-error               the table row lacks its header's field count:
                                escape a literal pipe inside the cell
+    method-columns-ambiguous   more than one header of the table matches
+                               Method: name one of them Method, and no other
+                               Method or Verification Method
     no-method                  the table row's method cell is empty
     method-marker-absent       the entry carries no marker, so the grader runs
                                nothing: it reads ERROR when the entry names a
-                               command, SKIP when it names none: add *Method:*
+                               command, or has its marker on a quoted or fenced
+                               line, and SKIP when neither holds: add *Method:*
+                               on a line of the entry's own
     method-marker-ambiguous    more than one marker (*Method:*, *Verification
                                method:*, *Method (...):*, *Method* --, a plain
                                Method:), and none is chosen: keep one
@@ -1082,6 +1095,32 @@ function heal_fields(line, F,   raw, m, i, k, cur, pend, bs) {
 }
 '
 
+# ---------------------------------------------------------------------------
+# AWK_METHOD_PICK -- which header is the method column, for both table readers. H marks the cells
+# of a header row F that the reader matches as a method column. One match is the column. Of
+# several, it is the one that reads Method or Verification Method and nothing else, in any case
+# and under any emphasis; where none does, or more than one, which column holds the command is not
+# something a reader can tell: -1, METHOD_TWO names the headers, and every row of the table is an
+# ERROR. A double quote goes from those names, since the text travels in the expected field.
+# Keep this body apostrophe-free, as AWK_HEAL_FIELDS is.
+# ---------------------------------------------------------------------------
+readonly AWK_METHOD_PICK='
+function method_pick(F, H, n,   i, c, hits, matched, last, ex, exact, names) {
+  METHOD_TWO = ""
+  for (i = 1; i <= n; i++) {
+    c = tolower(F[i]); gsub(/[*_`]/, "", c); gsub(/^[ \t]+|[ \t]+$/, "", c); c = (c == "method" || c == "verification method")
+    if (!H[i] && !c) continue
+    hits++; if (H[i]) { matched++; last = i }
+    if (c) { ex++; exact = i }
+    c = F[i]; gsub(/^[ \t]+|[ \t]+$|"/, "", c); names = names (names == "" ? "" : " · ") c
+  }
+  if (!matched) return 0
+  # KEPT ON ONE LINE ON PURPOSE: one substitution reads the last of several matching headers.
+  if (hits > 1) { if (ex == 1) return exact; METHOD_TWO = names; return -1 }
+  return last
+}
+'
+
 # Parse the Verification-Plan per-issue tables into check records.
 # Emits TAB-separated: issue \t ac \t family \t method \t expected
 parse_verification_plan() {
@@ -1090,7 +1129,7 @@ parse_verification_plan() {
   body="$(_extract_section "$file" "Verification Plan")"
   if [ -z "$body" ]; then return 0; fi
 
-  printf '%s\n' "$body" | awk -v RFS="$REC_FS" -v TWO="$EXPECTED_COLUMNS" "$AWK_HEAL_FIELDS"'
+  printf '%s\n' "$body" | awk -v RFS="$REC_FS" -v TWO="$EXPECTED_COLUMNS" "$AWK_HEAL_FIELDS$AWK_METHOD_PICK"'
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     function lc(s)   { return tolower(s) }
     # THE RECORD SHAPE IS SINGLE-SOURCED HERE. Every emit goes through rec(),
@@ -1117,7 +1156,7 @@ parse_verification_plan() {
     function reset_cols() {
       flush_unindexable()
       have_issue_col = 0; col_issue = 0
-      col_ac = 0; col_method = 0; col_expected = 0; hdr_n = 0; two_expected = ""
+      col_ac = 0; col_method = 0; col_expected = 0; hdr_n = 0; two_expected = ""; two_method = ""
       block_row = 0
     }
     BEGIN { cur_issue = ""; reset_cols() }
@@ -1190,7 +1229,7 @@ parse_verification_plan() {
       if (block_row == 1) {
         h_issue = 0; h_ac = 0; h_pred = 0; h_method = 0; h_expected = 0; h_hits = 0; h_two = ""
         for (i = 1; i <= n; i++) {
-          c = lc(trim(F[i]))
+          c = lc(trim(F[i])); H[i] = 0
           if (c == "issue")                                   { h_issue = i;    h_hits++ }
           else if (c == "ac")                                 { h_ac = i;       h_hits++ }
           # WIDENED, AND DELIBERATELY BY CONTAINMENT FOR THE LONG FORMS. Two
@@ -1205,17 +1244,18 @@ parse_verification_plan() {
           # risk. Measured over all 77 corpus blocks: gains 59, loses 0, and
           # swallows 0 of the 27 correct-skip blocks.
           else if (c ~ /verification method/ || c ~ /method class/ ||
-                   c == "method" || c == "command")           { h_method = i;   h_hits++ }
+                   c == "method" || c == "command")           { H[i] = 1;       h_hits++ }
           # Two headers that match: neither column is read, and each is named. A double quote
           # goes, since this text travels in the expected field. KEPT ON ONE LINE ON PURPOSE.
           else if (c ~ /expected/)                            { if (h_expected) h_two = (h_two == "" ? trim(F[h_expected]) : h_two) " · " trim(F[i]); h_expected = i; h_hits++ }
           else if (c ~ /predicate/)                           { h_pred = i;     h_hits++ }
         }
+        h_method = method_pick(F, H, n)
         if (h_hits >= 1) {
           is_header = 1
           have_issue_col = (h_issue > 0) ? 1 : 0
           col_issue = h_issue; col_ac = h_ac
-          col_method = h_method; col_expected = h_expected; two_expected = h_two; gsub(/"/, "", two_expected)
+          col_method = h_method; two_method = METHOD_TWO; col_expected = h_expected; two_expected = h_two; gsub(/"/, "", two_expected)
           hdr_n = n
           # THE RESIDUAL, AND ITS DISCRIMINATOR. This header declares
           # verification content -- it names AC, Expected or Predicate -- yet
@@ -1258,7 +1298,7 @@ parse_verification_plan() {
             trim(substr($0, 1, 160)), ("fields=" n " header=" hdr_n))
         next
       }
-      method   = (col_method   <= n) ? trim(F[col_method])   : ""
+      method   = (col_method   <= n && col_method > 0) ? trim(F[col_method]) : ""
       expected = (col_expected <= n && col_expected > 0) ? trim(F[col_expected]) : ""
       if (two_expected != "") expected = TWO two_expected
       # A header cell naming a predicate is a SCHEMA WORD and nothing more: it
@@ -1269,6 +1309,11 @@ parse_verification_plan() {
       ac       = (col_ac       <= n && col_ac       > 0) ? trim(F[col_ac])       : ""
       issue    = have_issue_col && (col_issue <= n) ? trim(F[col_issue]) : cur_issue
       if (issue == "") issue = cur_issue
+      # Two headers that match the method column, and neither is the column (method_pick).
+      if (two_method != "") {
+        rec((issue == "" ? "(plan)" : issue), (ac == "" ? "ROW" : ac), "method-columns-ambiguous", trim(substr($0, 1, 160)), two_method)
+        next
+      }
       # An empty Method cell inside an INDEXED table is an unreadable
       # declaration, not an absence: the row asserts a check and names no way
       # to run it. Dropping it silently is the same defect as the unindexable
@@ -2157,6 +2202,8 @@ expected_comparator() {
   local re_int='^[0-9]+' re_zero='^(zero|none)' re_unit='^[[:space:]]+(hits|hit|matches|match|lines|line|occurrences|occurrence|rows|row)'
   local re_term='^(;|,|—|–|·)' re_dash='^-[[:space:]]' re_stop='^[.:]([[:space:]]|$)' re_or='^\([*_`[:space:]]*or([^a-z0-9]|$)'
   s="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  # KEPT ON ONE LINE ON PURPOSE: the four entities a table cell may write for a sign are read as that sign.
+  s="${s//&lt;/<}"; s="${s//&gt;/>}"; s="${s//&le;/≤}"; s="${s//&ge;/≥}"
   s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"
   while :; do case "$s" in '*'*|'_'*|'`'*) s="${s:1}" ;; *) break ;; esac; done
   while :; do case "$s" in *'*'|*'_'|*'`') s="${s%?}" ;; *) break ;; esac; done
@@ -3243,6 +3290,10 @@ dispatch_check() {
     method-cell-empty)
                     printf '%s\t%s\n' "$VERDICT_ERROR" \
                       "method-cell-empty ($expected) — the row declares a check and names no method to run it: $method" ;;
+    # A ROW of a table in which more than one header matches the method column.
+    method-columns-ambiguous)
+                    printf '%s\t%s\n' "$VERDICT_ERROR" \
+                      "method-columns-ambiguous (more than one column matches Method, and none is read: $expected) — nothing was graded: $method" ;;
     per-issue)      handle_per_issue "$method" "$expected" ;;
     scope)          handle_scope "$method" "$expected" ;;
     unrunnable)     handle_unrunnable "$method" ;;
@@ -3268,17 +3319,18 @@ dispatch_check() {
 ciac_declared_ids() {
   # The independent id scan, deliberately LOOSER than the parser and sharing none of its rules:
   # the first CIAC-<n> on a section line with no letter before it, fenced lines included, and
-  # each further id in the same head -- up to its first "(" or ":" on a list item or an
-  # emphasised line, or in the same table cell. An id declared here with no record from the
-  # parser reads ERROR ciac-unparsed. Not declared, by design: the second number of a range or
-  # a slash (CIAC-5/6), an id written ciac-2, CIAC 2 or CIAC-A, and an id with a word ahead of
-  # it, which the parser reports itself when its block holds a method marker (refused).
+  # each further id in the same head -- up to its colon on a list item or an emphasised line,
+  # brackets and what they hold set aside, or in the same table cell. An id declared here with
+  # no record from the parser reads ERROR ciac-unparsed. Not declared, by design: the second
+  # number of a range or a slash (CIAC-5/6), an id written ciac-2, CIAC 2 or CIAC-A, and an id
+  # with a word ahead of it, which the parser reports itself when a method marker stands in its
+  # block (names, unread).
   awk '
     function idat(s,   id, r) { id = substr(s, RSTART, RLENGTH); r = substr(s, RSTART + RLENGTH); if (r ~ /^[a-z]([^A-Za-z0-9]|$)/) id = id substr(r, 1, 1); return id }
     { s = $0; sub(/\[[xX]\]/, "", s)
       if (match(s, /CIAC-[0-9]+/) && substr(s, 1, RSTART - 1) !~ /[A-Za-z]/) { id = idat(s); print id } else next
       t = substr(s, RSTART + RLENGTH)
-      if (s ~ /^[ \t]*\|/) sub(/\|.*$/, "", t); else if (s ~ /^[ \t]*([-*+_]|[0-9]+[.)])/) sub(/[(:].*$/, "", t); else next
+      if (s ~ /^[ \t]*\|/) sub(/\|.*$/, "", t); else if (s ~ /^[ \t]*([-*+_]|[0-9]+[.)])/) { gsub(/`[^`]*`/, "", t); while (sub(/\([^()]*\)/, "", t)); sub(/[(:].*$/, "", t) } else next
       # KEPT ON ONE LINE ON PURPOSE: one substitution leaves a second id in one heading unnamed.
       while (match(t, /CIAC-[0-9]+/)) { print idat(t); t = substr(t, RSTART + RLENGTH) }
     }'
@@ -3344,8 +3396,10 @@ parse_ciac_forms() {
     # (a bullet or an ordered item), an optional checkbox and optional emphasis, is CIAC-N --
     # and that is a list item or emphasised. A flush, unemphasised line that starts with an id
     # is prose, and so is an id followed by a lower-case word ("CIAC-5 is restated ...") unless
-    # the bold head closes on a colon (**CIAC-4 covers both files:**). A line refused here that
-    # heads a block with a method marker is reported (refused, below).
+    # the bold head closes on a colon (**CIAC-4 covers both files:**). The number ends at a space,
+    # emphasis, a bracket or punctuation. Any other character straight after it -- a capital
+    # letter, a slash, an apostrophe, a hyphen or a dash of any length -- makes it another id or
+    # the start of a range. A line refused here that names an id is judged by itself (names, below).
     function opener(l,   s, bold, r) {
       OP_BUL = (l ~ LI)
       s = l; bold = 0
@@ -3354,29 +3408,67 @@ parse_ciac_forms() {
       if (s ~ /^(\*\*|__)/) { bold = 2; s = substr(s, 3) } else if (s ~ /^[*_]/) { bold = 1; s = substr(s, 2) }
       if (!match(s, /^CIAC-[0-9]+[a-z]?/) || (!OP_BUL && !bold)) return ""
       r = substr(s, RLENGTH + 1)
-      if (r ~ /^[A-Za-z0-9\/\047-]/ || index(r, "\342\200\231") == 1) return ""
+      if (r !~ /^([ \t*_(),.:;]|\+[^A-Za-z0-9]|$)/) return ""
       if (r ~ /^ [a-z]/ && !(bold == 2 && r ~ /^[^*_]*:(\*\*|__)/)) return ""
       return substr(s, 1, RLENGTH)
     }
-    # REFUSED ENTRY. refused(l): the id a line names in the place a heading names it, when opener()
-    # reads no entry there -- the first CIAC-N on the line stands inside its first emphasised run,
-    # or ahead of any. **CIAC-1A (...):**, **CIAC-1 amended (...).**, "New: **CIAC-2 (...):**" and
-    # an unbolded "- [ ] CIAC-1 second limb: ..." are such lines. The block one opens is read as
-    # far as the text of an entry is; a method marker in it says a criterion was written there, so
-    # it is one ERROR record that quotes the heading, whether or not the id has another record.
-    # With no marker it is prose, and has none. The id is the one ciac_declared_ids names.
-    function refused(l,   m, p, q, d, r, id) {
-      if (l ~ /^[ \t]*>/ || !match(l, /CIAC-[0-9]+/)) return ""
-      p = RSTART; id = substr(l, RSTART, RLENGTH); r = substr(l, RSTART + RLENGTH)
+    # EVERY OTHER LINE THAT NAMES AN ID. names(i): the first id line i names outside a code span,
+    # wherever on the line it stands; a fenced line has no spans. Such a line is judged by itself:
+    # with a method marker in its block that nothing reads, a criterion was written there that this
+    # reader does not grade, so it is one ERROR record that quotes the line, whether or not the id
+    # has another record. With no marker it is a note. What stands ahead of the id, and how it is
+    # emphasised, is not asked.
+    function names(i,   m, id, r) {
+      m = F[i] ? B[i] : mask(B[i])
+      if (!match(m, /CIAC-[0-9]+/)) return ""
+      id = substr(m, RSTART, RLENGTH); r = substr(m, RSTART + RLENGTH)
       if (r ~ /^[a-z]([^A-Za-z0-9]|$)/) id = id substr(r, 1, 1)
-      m = mask(l); OP_BUL = (l ~ LI)
-      if (OP_BUL) { match(m, LI); m = sprintf("%" RLENGTH "s", "") substr(m, RLENGTH + 1) }
-      if (!match(m, /(^|[^A-Za-z0-9*_])[*_]+[^ \t*_]/)) return id
-      q = RSTART; while (substr(m, q, 1) !~ /[*_]/) q++
-      if (p < q) return id
-      d = substr(m, q); match(d, /^[*_]+/); d = substr(d, 1, RLENGTH); q += RLENGTH
-      r = index(substr(m, q), d)
-      return (r == 0 || p < q + r - 1) ? id : ""
+      return id
+    }
+    # own(i): line i is text an entry reads for its marker. A fenced or a quoted line and a table
+    # row are not: each is judged by itself, also when it stands inside an entry.
+    function own(i) { return !F[i] && B[i] !~ /^[ \t]*[>|]/ }
+    # text_end(i, id): the last line of the text that line i opens. Fenced lines never end it. With
+    # an id, line i is an entry of that id, whose text also ends at a line that is a criterion of
+    # its own (apart).
+    function text_end(i, id,   k, line, cur_bul, cur_ind, ind, gap, part, seen) {
+      cur_bul = (B[i] ~ LI); cur_ind = indent(B[i]); gap = 0; seen = HM[i]
+      for (k = i + 1; k <= NR; k++) {
+        if (F[k]) continue
+        if (O[k] != "") break
+        line = B[k]
+        if (line ~ /^[ \t]*$/) { gap = 1; continue }
+        ind = indent(line)
+        # WHERE THE TEXT ENDS: the next entry; a heading; a table row, unless it is nested, which is
+        # indented under a list item; a paragraph at the margin of line i after a blank line; a list
+        # item beside it. Every other line is part of the text. Four rules, each KEPT ON ONE
+        # LINE ON PURPOSE: one substitution removes one.
+        part = 1
+        if (line ~ /^#+[ \t]/) part = 0
+        if (line ~ /^[ \t]*\|/ && (!cur_bul || ind <= cur_ind)) part = 0
+        if (gap && (!cur_bul || ind <= cur_ind)) part = 0
+        if (!gap && cur_bul && ind <= cur_ind && line ~ LI) part = 0
+        if (!part || (id != "" && apart(k, id, seen))) break
+        gap = 0; if (own(k) && HM[k]) seen = 1
+      }
+      return k - 1
+    }
+    # apart(k, id, seen): line k, inside an entry of that id, is a criterion of its own. A marker is
+    # read for the nearest line above it that names an id, so a line that names another id takes the
+    # markers in its block away from the entry, and so does one that names the same id again once
+    # the entry has its marker.
+    function apart(k, id, seen,   other) {
+      if (!own(k) || names(k) == "") return 0
+      other = (names(k) != id)
+      return (seen || other) && unread(k, other)
+    }
+    # unread(i, all): a method marker stands in the block of line i and nothing reads it: no entry
+    # (E[k]) and no graded table row (R[k]). The block is the text line i opens, and all of the
+    # quoted or fenced lines it stands among. With all = 0 only a marker on text counts.
+    function unread(i, all,   k, e) {
+      e = text_end(i, "")
+      for (k = F[i] ? F[i] : (Q[i] ? Q[i] : i); k <= e; k++) if (HM[k] && !E[k] && !R[k] && (all || own(k))) return 1
+      return 0
     }
     function add(l, f) { n++; L[n] = l; FN[n] = f; M[n] = f ? "" : mask(l) }
     # markers(i, kind): every marker of one kind on line i, read on the masked line. A marker
@@ -3388,19 +3480,23 @@ parse_ciac_forms() {
         M[i] = substr(M[i], 1, RSTART - 1) sprintf("%" RLENGTH "s", "") substr(M[i], RSTART + RLENGTH)
       }
     }
-    function flush(   refd, i, k, j, kind, head, hp, tmp, tok, issues, method, ent, gi, graded, unb, joined, c, t, nb, left, seen_iss) {
-      if (!cur) return
-      refd = (cur == 2); cur = 0
-      head = L[1]
-      hp = index(head, ")**")
-      if (hp > 0) head = substr(head, 1, hp)
-      issues = ""
-      tmp = head
-      while (match(tmp, /#[0-9]+/)) {
-        tok = substr(tmp, RSTART, RLENGTH)
-        if (!(tok in seen_iss)) { seen_iss[tok] = 1; issues = issues (issues=="" ? "" : ",") tok }
-        tmp = substr(tmp, RSTART+RLENGTH)
+    # issues_of(head): the issues a head line names, each once, up to the bracket that closes it.
+    function issues_of(head,   hp, tok, out, seen_iss) {
+      hp = index(head, ")**"); if (hp > 0) head = substr(head, 1, hp)
+      out = ""
+      while (match(head, /#[0-9]+/)) {
+        tok = substr(head, RSTART, RLENGTH)
+        if (!(tok in seen_iss)) { seen_iss[tok] = 1; out = out (out == "" ? "" : ",") tok }
+        head = substr(head, RSTART + RLENGTH)
       }
+      return out
+    }
+    # grade_entry(i): the record of the entry line i opens. Its text is loaded into L, and the lines
+    # it reads for its marker are its own (E), so no line inside it is reported for that marker.
+    function grade_entry(first,   i, k, j, kind, e, issues, method, ent, gi, graded, unb, joined, c, t, nb, left, hid, nid) {
+      cur_id = O[first]; e = text_end(first, cur_id); n = 0; hid = 0; nid = 0
+      for (k = first; k <= e; k++) { add((!F[k] && B[k] ~ /^[ \t]*$/) ? "" : B[k], F[k] ? 1 : 0); if (own(k)) E[k] = 1; else { hid += HM[k]; nid += (names(k) != "") } }
+      issues = issues_of(L[1])
       ent = ""
       for (i = 1; i <= n; i++) if (!FN[i] && L[i] != "") ent = ent (ent == "" ? "" : " ") trim(L[i])
       sub(/^([-*+]|[0-9]+[.)])?[ \t]*(\[[ xX]\])?[ \t*_]*/, "", ent)
@@ -3416,8 +3512,9 @@ parse_ciac_forms() {
       # more, of any kinds, are not chosen between.
       mi = 0; nm = 0
       for (kind = 1; kind <= 3; kind++) for (i = 1; i <= n; i++) if (!FN[i] && L[i] !~ /^[ \t]*[>|]/) markers(i, kind)
-      # KEPT ON ONE LINE ON PURPOSE: one substitution lets a refused heading leave no record.
-      if (refd) { if (nm > 0) rec(cur_id, issues, "ciac-unreadable", "", "ciac-unparsed", heading(L[1])); return }
+      # No marker on its text, and one on a fenced or quoted line or a nested row, under no id of its
+      # own: the method is there, and it is not read. KEPT ON ONE LINE ON PURPOSE.
+      if (nm == 0 && hid && !nid) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-absent"); return }
       # No marker: the dispatcher still needs every command the entry names, to say it did not run.
       if (nm == 0) { rec(cur_id, issues, "ciac-undesignated", "", "method-marker-absent", spans_from(1)); return }
       if (nm > 1) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-ambiguous"); return }
@@ -3467,45 +3564,37 @@ parse_ciac_forms() {
       K2 = "[*_]Method[*_]*[ \t]*(\\(|—|–)"
       K3 = "(^|[^A-Za-z`*_])Method:"
     }
-    {
-      line = $0
-      # A fence closes only on the character that opened it, so a ~~~ line inside a ``` block
-      # closes nothing.
-      if (line ~ /^[ \t]*(```|~~~)/) {
-        if (cur) add(line, 1)
-        if (!infence) { infence = 1; fch = substr(trim(line), 1, 1) } else if (substr(trim(line), 1, 1) == fch) infence = 0
-        next
+    { B[NR] = $0 }
+    END {
+      # WHAT EACH LINE IS: F the first line of the fenced block it stands in, Q the first of its run
+      # of quoted lines, O the id of the entry it opens, HM a method marker stands on it, R a row the
+      # table reader below gives a record: it names an id, under a header that names a method.
+      for (i = 1; i <= NR; i++) {
+        line = B[i]; row = (line ~ /^[ \t]*\|/)
+        if (row && was_row) R[i] = (meth && line ~ /CIAC-[0-9]+/)
+        else if (row) meth = (tolower(line) ~ /method/ && line !~ /\|[ \t*_`]*CIAC-[0-9]/)
+        was_row = row
+        # A fence closes only on the character that opened it, and on a line of at least that many,
+        # so a ~~~ line inside a ``` block, and a ``` line inside a longer one, close nothing.
+        if (line ~ /^[ \t]*(```|~~~)/) {
+          t = trim(line); c = substr(t, 1, 1); k = 1; while (substr(t, k + 1, 1) == c) k++
+          if (!infence) fs = i
+          F[i] = fs
+          if (!infence) { infence = 1; fch = c; flen = k } else if (c == fch && k >= flen) infence = 0
+        }
+        else if (infence) F[i] = fs
+        else { O[i] = opener(line); if (line ~ /^[ \t]*>/) Q[i] = Q[i - 1] ? Q[i - 1] : i }
+        m = F[i] ? line : mask(line); HM[i] = (tolower(m) ~ K1 || m ~ K2 || m ~ K3)
       }
-      if (infence) { if (cur) add(line, 1); next }
-      id = opener(line)
-      if (id != "") {
-        flush()
-        cur = 1; n = 0; add(line, 0); cur_id = id; cur_bul = OP_BUL; cur_ind = indent(line); gap = 0
-        next
+      for (i = 1; i <= NR; i++) {
+        if (O[i] != "") grade_entry(i)
+        # KEPT ON ONE LINE ON PURPOSE: one substitution lets a line that names an id leave no record.
+        else if (!E[i] && !R[i] && (id = names(i)) != "" && unread(i, 1)) rec(id, issues_of(B[i]), "ciac-unreadable", "", "ciac-unparsed", heading(B[i]))
       }
-      if (cur) {
-        if (line ~ /^[ \t]*$/) { gap = 1; add("", 0); next }
-        ind = indent(line)
-        # WHERE AN ENTRY ENDS: a heading; a table row, unless it is nested, which is indented
-        # under a list item; a paragraph at the margin of the entry after a blank line; a list
-        # item beside it. Every other line is the text of the entry. Four rules, each KEPT ON ONE
-        # LINE ON PURPOSE: one substitution removes one.
-        part = 1
-        if (line ~ /^#+[ \t]/) part = 0
-        if (line ~ /^[ \t]*\|/ && (!cur_bul || ind <= cur_ind)) part = 0
-        if (gap && (!cur_bul || ind <= cur_ind)) part = 0
-        if (!gap && cur_bul && ind <= cur_ind && line ~ LI) part = 0
-        if (part) { gap = 0; add(line, 0); next }
-        flush()
-      }
-      if (line ~ /^[ \t]*\|/) next
-      id = refused(line)
-      if (id != "") { cur = 2; n = 0; add(line, 0); cur_id = id; cur_bul = OP_BUL; cur_ind = indent(line); gap = 0 }
     }
-    END { flush() }
   '
   # (ii) table-row form: rows whose first cell contains CIAC-N with a Method cell.
-  printf '%s\n' "$body" | awk -v RFS="$REC_FS" "$AWK_HEAL_FIELDS"'
+  printf '%s\n' "$body" | awk -v RFS="$REC_FS" "$AWK_HEAL_FIELDS$AWK_METHOD_PICK"'
     function trim(s){ gsub(/^[ \t]+|[ \t]+$/,"",s); return s }
     function lc(s){ return tolower(s) }
     function rec(a, b, c, d, e) {
@@ -3515,7 +3604,7 @@ parse_ciac_forms() {
     # Per-table-block reset, for the same reason as parse_verification_plan: a
     # column map that outlives its table indexes later rows against a header
     # that is not theirs.
-    !/^[ \t]*\|/ { col_method = 0; col_pred = 0; hdr_n = 0; block_row = 0; next }
+    !/^[ \t]*\|/ { col_method = 0; col_pred = 0; hdr_n = 0; block_row = 0; two_method = ""; next }
     {
       block_row++
       # Heal escape-split cells BEFORE any column is read (see AWK_HEAL_FIELDS).
@@ -3526,7 +3615,7 @@ parse_ciac_forms() {
       is_header = 0
       head_row = (block_row == 1)
       if ($0 ~ /\|[ \t*_`]*CIAC-[0-9]/) head_row = 0
-      if (head_row) for (i=1;i<=n;i++){ c = lc(trim(F[i])); if (c ~ /method/){ col_method = i; is_header=1 } ; if (c ~ /predicate/){ col_pred = i; is_header=1 } }
+      if (head_row) { for (i=1;i<=n;i++){ c = lc(trim(F[i])); H[i] = (c ~ /method/); if (H[i]) is_header=1; if (c ~ /predicate/){ col_pred = i; is_header=1 } }; if ((pick = method_pick(F, H, n)) != 0) { col_method = pick; two_method = METHOD_TWO } }
       if (is_header) { hdr_n = n; next }
       if ($0 ~ /^[ \t]*\|[ \t:-]+\|/ && $0 ~ /-/) { s=$0; gsub(/[ \t|:-]/,"",s); if (s=="") next }
       # Only treat as CIAC table if a cell names CIAC-N.
@@ -3548,6 +3637,8 @@ parse_ciac_forms() {
       issues = ""
       tmp = rowline
       while (match(tmp, /#[0-9]+/)) { issues = issues (issues==""?"":",") substr(tmp,RSTART,RLENGTH); tmp = substr(tmp,RSTART+RLENGTH) }
+      # Two headers that match the method column, and neither is the column (method_pick).
+      if (two_method != "") { rec(id, issues, "method-columns-ambiguous", trim(substr(rowline, 1, 160)), two_method); next }
       method = (col_method<=n)? trim(F[col_method]) : ""
       pred   = (col_pred>0 && col_pred<=n)? trim(F[col_pred]) : ""
       # The whole method cell is the method: its first backticked span alone would drop the
@@ -3707,7 +3798,7 @@ ciac_lint() {
       [ -n "$id" ] || continue
       n_parsed=$((n_parsed + 1))
       if [ "$fam" = ciac-unreadable ] || [ "$fam" = ciac-undesignated ]; then res="FLAG${T}${entry}"
-      elif [ "$fam" = parity-error ]; then res="FLAG${T}parity-error"
+      elif [ "$fam" = parity-error ] || [ "$fam" = method-columns-ambiguous ]; then res="FLAG${T}$fam"
       else res="$(_ciac_lint_one "$method" "$entry" "$issues")"; fi
       # The grader names a command the entry holds after its clause as not run, and reads no PASS beside it.
       if [ "$res" = "CLEAN${T}-" ] && [ -n "$(clause_leftover "$left")" ]; then res="FLAG${T}command-after-clause"; fi
@@ -5383,8 +5474,8 @@ main() {
   # `table-unindexable` is a BLOCK-level diagnostic, not a per-issue row: it
   # grades no row and reports how many a table suppressed. Counting it here would
   # inflate the very denominator the roll-up exists to make honest, so it is
-  # excluded. `parity-error` and `method-cell-empty` ARE per-row records and stay
-  # counted.
+  # excluded. `parity-error`, `method-cell-empty` and `method-columns-ambiguous` ARE
+  # per-row records and stay counted.
   # KEPT ON ONE LINE ON PURPOSE, for the same reason handle_runtime_suite is:
   # the suite zeroes this counter with a single anchored substitution, and a
   # line-based mutator cannot reach a statement split across a continuation.
@@ -5414,7 +5505,7 @@ main() {
       # STRUCTURAL rather than aspirational: under REC_FS an empty field no longer
       # collapses, so the marker is read at the position it was written to.
       case "$_pending" in
-        parity-error|table-unindexable|method-cell-empty) family="$_pending" ;;
+        parity-error|table-unindexable|method-cell-empty|method-columns-ambiguous) family="$_pending" ;;
         *) family="$(classify_family "$method")" ;;
       esac
       verdict_observed="$(dispatch_check "$family" "$method" "$expected" "$plan_version")"
@@ -5437,8 +5528,8 @@ main() {
     while IFS="$REC_FS" read -r id issue family method expected left; do {
       ci_read=$((ci_read + 1))
       [ -z "$id" ] && continue
-      # family is "integration", or "parity-error" for a row the parser refused
-      # to index; group CIAC rows under an "integration" pseudo-issue label
+      # family is "integration", or "parity-error" or "method-columns-ambiguous" for a
+      # row the parser refused to index; group CIAC rows under an "integration" pseudo-issue label
       # carrying the spanned issues for the evidence table.
       if [ "$family" = "ciac-undesignated" ]; then
         family="integration"
@@ -5447,11 +5538,11 @@ main() {
         left="$(clause_leftover "$left")"; if [ -n "$left" ]; then verdict_observed="$(printf '%s\t%s' "$VERDICT_ERROR" "criterion-unreadable:method-marker-absent (this criterion carries no Method marker, so no method is designated, and it names $left, which did not run: nothing was graded)")"; fi
       elif [ "$family" = "ciac-unreadable" ]; then
         family="integration"
-        # A refused heading (ciac-unparsed with a sixth field) is quoted, so a reader can find it.
-        if [ -n "$left" ]; then verdict_observed="$(printf '%s\t%s' "$VERDICT_ERROR" "criterion-unreadable:$expected (this heading opens no entry, so the method under it was not graded: $left)")"
+        # A line that names an id and opens no entry (ciac-unparsed with a sixth field) is quoted, so a reader can find it.
+        if [ -n "$left" ]; then verdict_observed="$(printf '%s\t%s' "$VERDICT_ERROR" "criterion-unreadable:$expected (this line names an id and opens no entry, so the method beside it was not graded: $left)")"
         else verdict_observed="$(printf '%s\t%s' "$VERDICT_ERROR" "criterion-unreadable:$expected (this criterion is declared, and its method could not be read whole, so nothing was graded)")"; fi
       else
-      if [ "$family" != "parity-error" ]; then family="integration"; fi
+      case "$family" in parity-error|method-columns-ambiguous) : ;; *) family="integration" ;; esac
       verdict_observed="$(dispatch_check "$family" "$method" "$expected" "$plan_version")"
       # KEPT ON ONE LINE ON PURPOSE: one substitution stops a command after the clause from being named.
       left="$(clause_leftover "$left")"; if [ -n "$left" ]; then verdict_observed="$(leftover_outcome "$verdict_observed" "$left")"; fi
