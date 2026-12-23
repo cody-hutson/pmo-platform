@@ -675,7 +675,8 @@ load_org_scan() {
 
 # public_scan — the localized entries by the matching rule every tracker shares, for a public
 # destination. Sets OS_RULE to SEG-004 on a hit, with ORG_EVIDENCE_DIGEST, and to SEG-003 when
-# the scan did not run. An install with no list has no entry to look for, so nothing is missing.
+# the scan did not run, with OS_CAUSE: list-unreadable, or scan-core-unavailable. An install with
+# no list has no entry to look for, so nothing is missing.
 public_scan() {
   OS_RULE="-"
   if [ ! -e "$NEEDLE_FILE" ] && [ ! -L "$NEEDLE_FILE" ]; then return 0; fi
@@ -687,7 +688,7 @@ public_scan() {
     fi
   fi
   log_error "ORG-SCAN-UNAVAILABLE: lib/org-scan.sh or org-scan.py is missing or gave no answer"
-  OS_RULE=SEG-003
+  OS_RULE=SEG-003; OS_CAUSE=scan-core-unavailable
 }
 
 # org_filing_scan BINDING — ask the scan core about this filing. Sets OS_VERDICT, OS_RULE and
@@ -739,11 +740,19 @@ unplaceable_hit() {
 }
 
 # unplaceable_block REASON — step 2 of the unplaceable branch: SEG-007, on the dial; under
-# enforce it fails closed. REASON is a class token, never an organization id.
+# enforce it fails closed. REASON is a class token, never an organization id. When the number of
+# organizations is in doubt, the first step is the record that is missing: a list regenerated
+# without it no longer shows that organization.
 unplaceable_block() {
+  local what="the destination's organization cannot be placed while two or more organizations exist (${1})"
+  local remedy="bind the tracker with organization = \"<organization id>\" (a chain head that resolves) in operator.toml [trackers.<id>], regenerate the protection list from your Organization records, check that every Organization record parses"
+  if [ "$1" = count-disagreement ]; then
+    what="the Organization records show fewer organizations than the protection list or an owner key does (${1})"
+    remedy="first restore or repair the record of the organization that is missing, or correct an owner key that names none (python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> names a damaged record). Only when that organization is really gone, regenerate the protection list"
+  fi
   apply_block "BLOCK-SCOPE-SEG-007" \
-    "the destination's organization cannot be placed while two or more organizations exist (${1}), so another organization's entries cannot be ruled out (fail-closed). Destination hint: '${DEST_ID:-<none parsed>}', tool: ${TOOL_NAME}." \
-    "bind the tracker with organization = \"<organization id>\" (a chain head that resolves) in operator.toml [trackers.<id>], regenerate the protection list from your Organization records, check that every Organization record parses, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "${what}, so another organization's entries cannot be ruled out (fail-closed). Destination hint: '${DEST_ID:-<none parsed>}', tool: ${TOOL_NAME}." \
+    "${remedy}, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "${DEST_ID}:${TOOL_NAME}:${1}"
 }
 
@@ -886,13 +895,21 @@ if [ -n "$HIT_CLASS" ]; then
     "$EVIDENCE"
 fi
 
-# The scan core gave no answer, so the localized entries were checked by the line scan alone. On
-# a public destination that is a missing primitive like the one above: the same rule, on the dial.
+# The localized entries were not all checked by the full matching rule: the protection list is
+# there and cannot be used, or the scan core gave no answer and the line scan alone read it. On a
+# public destination that is a missing primitive like the one above: the same rule, on the dial.
 if [ "$OS_RULE" = SEG-003 ]; then
-  apply_block "BLOCK-SCOPE-SEG-003" \
-    "the organization-scan core is unavailable, so the localized entries were checked one line at a time and not by the full matching rule (fail-closed). Tool: ${TOOL_NAME}." \
-    "re-run docs/scripts/setup-workspace.sh to restore lib/org-scan.sh and lib/org-scan.py, check that the protection list can be read, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
-    "${DEST_ID}:${TOOL_NAME}:scan-core-missing"
+  case "$OS_CAUSE" in
+    list-*)
+      NS_WHAT="the protection list is there and cannot be read as text (${OS_CAUSE}), so the localized entries in it were not checked (fail-closed)"
+      NS_DO="make the list a UTF-8 text file that this account can read, or regenerate it from your Organization records" ;;
+    *)
+      NS_WHAT="the organization-scan core is unavailable (${OS_CAUSE}), so the localized entries were checked one line at a time and not by the full matching rule (fail-closed)"
+      NS_DO="re-run docs/scripts/setup-workspace.sh to restore lib/org-scan.sh and lib/org-scan.py" ;;
+  esac
+  apply_block "BLOCK-SCOPE-SEG-003" "${NS_WHAT}. Tool: ${TOOL_NAME}." \
+    "${NS_DO}, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "${DEST_ID}:${TOOL_NAME}:${OS_CAUSE}"
 fi
 
 # CD-3, the incomplete half (#8332 DD-4, Option A; ADR-091 CD-3). No needle in the text

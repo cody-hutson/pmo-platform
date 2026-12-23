@@ -980,7 +980,8 @@ def _names_in(folder: Path, root: Path) -> list:
     except OSError as exc:
         raise PortfolioScopeError(
             f"{folder.relative_to(root).as_posix()} is not a folder that can be read "
-            f"({exc.strerror}), so the Organization records are unknown (contract §8.1)")
+            f"({exc.strerror}), so the Organization records are unknown; make it a folder this "
+            f"account can read, or remove it if it holds no record (contract §8.1)")
     return names
 
 

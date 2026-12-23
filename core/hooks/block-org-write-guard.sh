@@ -305,7 +305,14 @@ rule_text() {
       REMEDY="hand the operator the keying step for the record or its portfolio (docs/organizations.md § Changing live data safely)" ;;
     007)
       WHAT="the write could not be checked for another organization's content (${2}), so it cannot be ruled out"
-      REMEDY="check that every Organization and Portfolio record parses and that the record's keys name one that exists, regenerate the protection list, or re-run docs/scripts/setup-workspace.sh when a part of the scan core is missing" ;;
+      REMEDY="check that every Organization and Portfolio record parses and that the record's keys name one that exists, regenerate the protection list, or re-run docs/scripts/setup-workspace.sh when a part of the scan core is missing"
+      case "$2" in
+        count-disagreement)
+          WHAT="the Organization records show fewer organizations than the protection list or an owner key does (${2}), so another organization's content in this write cannot be ruled out"
+          REMEDY="first have the operator restore or repair the record of the organization that is missing, or correct an owner key that names none. Only when that organization is really gone, regenerate the protection list" ;;
+        error)
+          REMEDY="hand the operator this command, which names a damaged Organization record and what is wrong with it: python3 core/deploy/tools/resolve-run-organization.py --root <projects folder>. The repair is the operator's, by hand" ;;
+      esac ;;
     008)
       WHAT="this write creates a shared record or shared page with no owning organization while two or more organizations exist"
       REMEDY="draft the record and hand the operator the create-and-key steps" ;;

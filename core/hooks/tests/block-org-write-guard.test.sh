@@ -739,6 +739,7 @@ HOOKS=no-cache; arm "[7-cache-unwritable] a compiled-file folder that cannot be 
 arm "[7-polluted] a project whose portfolio key cannot be read, no entry" warn "0 007 unplaceable polluted" "$(p_edit "${OPS4}/proj-x/notes.md" "First line." "Another line.")"
 mk_world wd "org-a:active"; put "${SB}/wd/projects/_config/org-bad.md" $'---\nentity_type: "Organization" # note\n---\n'
 WORLD=wd; arm "[7-error] Organization records that cannot be read" warn "0 007 unplaceable error" "$(p_edit "${SB}/wd/projects/proj-a/notes.md" "Second line." "A new line.")"
+says "[7-error-said] the message names the command that names the damaged file" "python3 core/deploy/tools/resolve-run-organization.py --root"
 # ordinary WORLD — an ordinary write to a project's page there.
 ordinary() { p_edit "${SB}/$1/projects/proj-a/notes.md" "Second line." "A new line."; }
 COUNT="0 007 unplaceable count-disagreement"
@@ -819,6 +820,9 @@ lose() {   # WORLD WAY — put org-b's record into WORLD in the state WAY names
 LOST="misspelled-type another-type words-after-type text-above heading-above comment-above odd-blank-above no-fence \
 long-fence indented-fields fields-in-body in-releases in-odd-folder too-deep outside-config as-txt as-capital-md \
 as-dot-name as-backup emptied-odd-name deleted"
+W=wlost-said; mk_world "$W" "org-a:active"
+WORLD="$W"; CASE_LIST="$B_LIST"; arm "[7-lost-said] a list that names an organization with no record" warn "$COUNT" "$(ordinary "$W")"
+says "[7-lost-said-first] the first step is the record, not the list" "Instead: first have the operator restore or repair the record"
 for way in $LOST; do
   W="wlost-${way}"; mk_world "$W" "org-a:active"; lose "$W" "$way"
   WORLD="$W"; CASE_LIST="$B_LIST"; arm "[7-lost-${way}] the list names only org-b" enforce "2 005 unplaceable count-disagreement" "$(p_edit "${SB}/${W}/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
@@ -920,6 +924,21 @@ sys.exit(got != [(0, "high", "OrgB Only Entry"), (2, "high", "OrgB Only Entry")]
          != [hashlib.sha256(text.encode()).hexdigest()[:16] for text in want])
 PY
 then ok "[int1-wrapped] a wrapped entry gives one row, its last line and a digest of both"; else bad "[int1-wrapped] a wrapped entry gives one row, its last line and a digest of both" "it does not"; fi
+# The caller's own count of the records is held against the records the resolver reads. One
+# organization, its one record, and a list that names it.
+SAYS_ONE=$'allow\t-\tone-organization\t-\t-'; SAYS_DOUBT=$'dial\t007\tunplaceable\tcount-disagreement'
+SAYS_FILING=$'allow\t-\tnone\t-\t-'; SAYS_FILING_DOUBT=$'dial\tSEG-007\tunplaceable\tcount-disagreement'
+for pair in "1:one" "2:doubt" "unknown:doubt"; do
+  if [ "${pair##*:}" = one ]; then W="$SAYS_ONE"; F="$SAYS_FILING"; else W="$SAYS_DOUBT"; F="$SAYS_FILING_DOUBT"; fi
+  got="$(p_edit "${SB}/w1/projects/proj-a/notes.md" "Second line." "A new line." | "$JQ" -c .tool_input |
+    "$PY" "${SB}/full/.claude/hooks/lib/org-scan.py" write --root "${SB}/w1/projects" --workspace-root "${SB}/w1" --needles "$ONE_LIST" \
+      --allowlist /dev/null --tool Edit --destination "${SB}/w1/projects/proj-a/notes.md" --candidates "${pair%%:*}" || true)"
+  case "$got" in "$W"*) ok "[int1-count] a write, the caller's count ${pair%%:*}" ;; *) bad "[int1-count] a write, the caller's count ${pair%%:*}" "got [${got}]" ;; esac
+  if [ "${pair%%:*}" = unknown ]; then continue; fi    # a filing with no count is resolver-unavailable
+  got="$(printf 'A clean text' | "$PY" "${SB}/full/.claude/hooks/lib/org-scan.py" filing --root "${SB}/w1/projects" \
+      --workspace-root "${SB}/w1" --needles "$ONE_LIST" --allowlist /dev/null --binding org-a --candidates "${pair%%:*}" || true)"
+  case "$got" in "$F"*) ok "[int1-count] a filing, the caller's count ${pair%%:*}" ;; *) bad "[int1-count] a filing, the caller's count ${pair%%:*}" "got [${got}]" ;; esac
+done
 
 echo "===== Cost ====="
 counted "[L-1] an ordinary write, four organizations" 1 w4 "" "$N"
