@@ -76,7 +76,7 @@ No edges [SOURCE: the three cards' Dependencies fields and native links]. Zero e
 | 4 | #4718, #4230 | Five sites in `dependency-analysis.md`; two lines in `release-executor/SKILL.md`; six edits in the release-notes rubric; three package rebuilds | Runs in the skill-edit session |
 | 5 | #4714, #4230 | `deploy.sh` wording, same line count | Two other releases edit this file, so it goes last and stays smallest |
 
-*[scope lock, 2026-12-22]* **D-Concurrency Posture:** P0, fully serial. **Branch topology:** SINGLE. **D-Version (recorded, not a question):** the latest tag is v7.04, so next free is provisionally v7.05. It binds at the Stage 12 claim, and another release may take it first.
+*[scope lock, 2026-12-22]* **D-Concurrency Posture:** P0, fully serial. **Branch topology:** SINGLE. **D-Version (recorded, not a question):** no number is written here. The next free one is read by a dry run just before the final push, and it binds at the Stage 12 claim. The `release-planner` label is a literal and is re-read at the same point.
 
 ## Stage Applicability Matrix
 
@@ -147,6 +147,7 @@ release/references/standards/solutioning-output-template.md  EDIT
 release/references/standards/sub-task-methodology.md  EDIT
 release/references/standards/triage-design-rereview.md  EDIT
 release/skills/release-executor/SKILL.md  EDIT
+release/skills/release-executor/references/close-out-checklist.md  EDIT
 release/skills/release-planner/references/dependency-analysis.md  EDIT
 release/tools/automated-closeout.sh  EDIT
 release/tools/check-event-record-integrity.sh  EDIT
@@ -163,7 +164,7 @@ release/skills/release-planner/SKILL.md  EDIT  CONDITIONAL:4718-skill-version-bu
 core/skills/eval-writer/SKILL.md  EDIT  CONDITIONAL:4230-skill-version-bump
 ```
 
-38 tracked files, three rebuilt packages and this plan. The two conditional rows are the skill-edit session's call. *[scope lock, 2026-12-22]*
+39 tracked files, three rebuilt packages and this plan. The checklist row was added at Stage 6 and waits for the operator's ruling at Stage 9 (Deviation Log). The two conditional rows were the skill-edit session's call: `release-planner` got a new label, `eval-writer` did not. *[scope lock, 2026-12-22]*
 
 **Read, not edited:** every tool and skill the corrected statements name. In the seven scripts of the matrix other than the engine, only comments and message text change.
 
@@ -349,8 +350,8 @@ AC5's outcome is met by either. Its *method* assumes two reads, existence and th
 | `capture-release-bodies.sh` (185–188) | Records it | Records it | Stays right |
 | `preflight-release-body-reemit.py` (553, 574) | Refuses | Refuses | Stays right |
 | `reemit-release-bodies.sh` (522–528) | Aborts, capability | Aborts, missing | Stays right |
-| **`hub-spoke-bridge.md:2517`** | **Prints "DRIFT"** | **Prints "DRIFT"** | **Contrary to AC4 today; must split the exits** |
-| **`stage-13-close.md:532`** | **Prints "WARN — body drifted"** | **Same** | **Contrary to AC4 today; must split the exits** |
+| **`hub-spoke-bridge.md:2520`** (2517 before the edit) | **Prints "DRIFT"** | **Prints "DRIFT"** | **Contrary to AC4 today; must split the exits** |
+| **`stage-13-close.md:535`** (532 before the edit) | **Prints "WARN — body drifted"** | **Same** | **Contrary to AC4 today; must split the exits** |
 
 **Documents that state what exit 2 means:** the engine header (must gain the refused and transport cases); `hub-spoke-bridge.md` 2515, 2577 and 2632 and `stage-13-close.md` near 528 ("gh offline", now too narrow); `gate-efficacy-standard.md:442` ("a capability needed to compare was absent", broad enough, at most a light edit); `release-notes-standard.md:541` ("offline ⇒ N/A", true but partial).
 
@@ -387,6 +388,9 @@ N/A — enumerated over skill copies, schema migrations and memory evictions. Th
 | 5 | `gate-efficacy-standard.md` is edited at line 352, not at 442 | Its reading of exit 2 at 442 is narrower than the new contract, not contradicted by it. Line 352 claims a Stage 7 re-check that does not exist |
 | 5 | The live step reads another repository instead of a made-up version | A version with no note stops the engine before it reads GitHub |
 | 5 | Scope: 13 standards to 20, plus 29 edits outside the folder | Operator decisions 6 and 7 |
+| 6 | Six commits, not five: `release-executor` and `deploy.sh` were built after another release that edits both had merged | Its merged text had to be read first. None of its changes touches or contradicts ours |
+| 6 | `compute-dora-metrics.sh`: the line range its `--help` prints moves from `4,68p` to `4,70p` | The header gained two lines above that point. Without this the help would lose its last two lines. The only code change in that file |
+| 6 | **Awaiting the operator's ruling at Stage 9:** `close-out-checklist.md` line 136 joins, in its own commit | It says the Deferred items line holds "a deferred list"; the skill it belongs to now says a count, which is what the script writes. Found at Stage 6, after the scope lock |
 
 **Minor design-review findings recorded, not taken:** an empty version or mistyped flag exits 3 (L6); close-out phase 15.6 words exit 2 as a missing capability (L7); `dependency-analysis.md:37` orders two issues on one file by size (L9); three event-log readers split rows on a bare pipe (L10). L11 is answered by the outside-line edits.
 
