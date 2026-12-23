@@ -133,7 +133,7 @@ output, reported every close-out regardless of whether anything was deferred.
     that preserves the originating-release link once the milestone is gone.
   - **A2.3 — Summarize the disposition in two surfaces:** the full enumeration (one row per
     deferred issue, with rationale) on the Stage-13 sub-task comment, and a compact
-    Deferred items line in the Stage-13 chore PR body — a count of the milestone's open issues, or "none (clean
+    Deferred items line in the Stage-13 chore PR body — a deferred list, or "none (clean
     close)".
 - **Deferred is not closed.** A deferred issue stays OPEN so the next release cycle's
   triage picks it up for re-evaluation. Closing a bundled-but-unshipped issue at Stage 13
