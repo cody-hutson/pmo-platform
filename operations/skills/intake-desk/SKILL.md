@@ -12,7 +12,7 @@ description: >
   interactive path invoked programmatically, not by a conversational phrase. Use when the user
   says "help me file this idea as an issue", "turn this into a work item", "log this idea", "is
   this intake-ready", or "help me write up this bug/story/initiative".
-version: v6.08
+version: v7.04
 license: BUSL-1.1
 ---
 <!-- reference-durability: allow-link -->
@@ -121,7 +121,10 @@ gate the loop reference defines (altitude gate → type-landing gate → clarity
    unclear field once before deferring it as an owned assumption.
 4. **Confirm and emit** — render the item body, run the 5-test, present it, obtain
    an explicit binary approval via AskUserQuestion, then emit per
-   `references/output-contract.md`.
+   `references/output-contract.md`. For a container, check the body's measured claims
+   against PV-0 to PV-3 of `core/disciplines/review-discipline-principles.md`, and
+   show the result beside the 5-test verdict, as `references/elicitation-loop.md`
+   § The 5-test rule (T1–T5) describes.
 
 ## Mode B — Triage-readiness check
 
