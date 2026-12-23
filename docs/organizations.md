@@ -252,7 +252,7 @@ It reads, as text, every file under your projects folder, archived projects incl
 | Reason | What it means | What you do |
 |---|---|---|
 | `zero-files` | An organization has no file where the sweep looks | Check that its portfolio and projects are keyed to it, and that its record lists its other folders in `owned_paths` |
-| `empty-scan-set` | There was no entry to look for in some files, and there should have been: another organization has none on the list, or shares all of its entries | Add an entry of its own to that organization's record, and [generate the list](#protection) again |
+| `empty-scan-set` | There was no entry to look for in some files, and there should have been: another organization has none on the list, or shares all of its entries, or its record does not give its `relationship` | Add an entry of its own to that organization's record, or the `relationship` when that is missing, and [generate the list](#protection) again |
 | `spoke-stopped` | The process that reads one part of the files stopped, or gave an answer the sweep does not accept, so nothing it said was used | Run the sweep again. If the reason comes back, run the sweep with `--self-test` alone, which reads none of your files, and report what it prints |
 | `list-absent` | There is no needle list yet | [Generate it](#protection) |
 | `list-untagged` | The list does not say whose entry is whose | [Migrate it](#migrating-an-existing-list) |
