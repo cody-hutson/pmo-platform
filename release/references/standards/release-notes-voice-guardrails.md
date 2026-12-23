@@ -25,7 +25,7 @@ The dictionary names the approved capability noun for recurring concepts and pai
 
 | Approved | Why approved | Banned alternative |
 |---|---|---|
-| "automated Stage 13 close-out" | Names the user-observable mechanism — operator invokes one command, the script runs Phases 5-16 | "the close fixing thing", "auto-closeout" (jargon for Layer A) |
+| "automated Stage 13 close-out" | Names the user-observable mechanism — operator invokes one command, the script runs the close-out phases | "the close fixing thing", "auto-closeout" (jargon for Layer A) |
 | "deployment cycle-time" | Mechanism-name discoverable in the `**Cycle-Time:**` field on every Deployment Log block | "cycle-time instrumentation" (operator-grade), "T_DEPLOY - T_GO" (formula leak) |
 | "decision outcome tracking" | User-observable in the `**Outcome:**` field on every Deployment Log block | "outcome instrumentation", "QC4 verification record" (operator-grade) |
 | "release-corpus navigation update" | Names the artifact category — INDEX + DIGEST + NOTES corpus | "INDEX update" (jargon for Layer A), "navigation hygiene" (vague) |

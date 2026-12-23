@@ -84,7 +84,7 @@ The schema above states the field; this sub-section states its **key grammar**, 
 **What this enum does NOT cover (intentional omissions for lightweight discipline):**
 
 - `FAILED` — overlaps with `ROLLBACK` (a deploy that "failed" gets rolled back; the rollback IS the terminal state) AND with `PARTIAL` (a partial-deploy "fails" some targets but ships others). Adding `FAILED` would force operator disambiguation at every non-SUCCESS outcome.
-- `PENDING` / `IN_PROGRESS` — the main-table `Status` column already tracks Stage 12 vs Stage 13 lifecycle state (`DEPLOYED` → `VERIFIED`). The Outcome field is terminal — captured ONLY when Stage 13 closes. A release with no Outcome row is "Stage 13 not yet complete."
+- `PENDING` / `IN_PROGRESS` — the main-table `State` column already tracks Stage 12 vs Stage 13 lifecycle state (`DEPLOYED` → `VERIFIED`). The Outcome field is terminal — captured ONLY when Stage 13 closes. A release with no Outcome row is "Stage 13 not yet complete."
 - `SUCCESS_WITH_CAVEATS` — Stage 9 already has a `PROCEED WITH CAVEATS` recommendation per [`gate-evaluation-spec.md`](../../../core/schemas/gate-evaluation-spec.md); that signal lives in the GO decision row, not the Outcome row. Stage 13 Outcome reflects deploy + 30-day-window correctness, not GO-time caveats.
 
 Extension of the enum requires governance change per the same closed-enum precedent governing [`pipeline-event-log-schema.md § 3`](pipeline-event-log-schema.md) — `improvement.yml` Issue + Stage 4/5 cycle.

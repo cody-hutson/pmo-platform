@@ -31,7 +31,7 @@ This standard is the **best-practices layer on top of** the decomposition protoc
 
 **Out of scope (owned elsewhere, summarized not duplicated here):**
 - The Phase A2 decomposition *protocol mechanics* themselves — owned by [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2. This doc summarizes the rule; it does not restate the protocol or supersede it.
-- The sub-issue-vs-body-checklist *decision model* — owned by [`specs/ticket-information-architecture.md`](../specs/ticket-information-architecture.md); summarized in § 3.
+- The sub-issue-vs-body-checklist *decision model* — owned by [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2 (its container-selection predicate); summarized in § 3.
 - The Stage 5→6 *boundary contract* (what a Stage 6 spoke receives) — owned by [`solutioning-output-template.md`](solutioning-output-template.md) and the stage-IO schema.
 
 ## § 2. When This Applies
@@ -62,7 +62,7 @@ Sub-tasks are **cross-cutting**: they are created at one stage and read at four.
 
 **The decomposition rule (Phase A2, summarized inline per reference-durability).** Engineering creates **one sub-issue per file-level change or logical unit**; a decomposition of five or fewer units that is doc-only or a single logical unit may instead be one checklist row each in the release PR body. Three **special sub-tasks are always generated** regardless of the change set: a **sync** sub-task (deployed-copy sync), a **plan-update** sub-task (release-plan implementation notes / Change Description), and a **verification** sub-task (Layer 1 self-verification). The authoritative rule — including native-dependency mirroring when a parent's body dependencies also apply to a sub-task — is owned by [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2; this doc is the best-practices layer on top of it and does not restate the protocol in full.
 
-**Sub-issue vs. body checklist (decision model, summarized).** A sub-issue is a *first-class, separately-trackable, separately-closeable* work item with its own number, lifecycle, and metadata; a parent-body checklist (`- [ ]`) is a *lightweight in-line marker* with no independent lifecycle. Use a sub-issue when the unit needs its own commit, its own closure event, and its own visibility in milestone rollups; use a body checklist for trivial, non-separately-tracked steps within a single sub-task. The full decision model lives in [`specs/ticket-information-architecture.md`](../specs/ticket-information-architecture.md) and is summarized at the container-selection threshold in § 4.
+**Sub-issue vs. body checklist (decision model, summarized).** A sub-issue is a *first-class, separately-trackable, separately-closeable* work item with its own number, lifecycle, and metadata; a parent-body checklist (`- [ ]`) is a *lightweight in-line marker* with no independent lifecycle. Use a sub-issue when the unit needs its own commit, its own closure event, and its own visibility in milestone rollups; use a body checklist for trivial, non-separately-tracked steps within a single sub-task. The full decision model lives in [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2 (its container-selection predicate) and is summarized at the container-selection threshold in § 4.
 
 **Provenance.** [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) § 9 Gap Summary names "sub-task methodology reference (P2)" as a known gap (gap G-EX5, surfaced during a Stage 6 execution); this standard closes it.
 
@@ -200,7 +200,7 @@ Applies to all releases going forward.
 | [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) Phase A2 | **Owns** the decomposition protocol this doc summarizes (one sub-issue per file-level change or logical unit; three always-generated special sub-tasks). |
 | [`pipeline/stage-06-engineering.md`](../pipeline/stage-06-engineering.md) § 9 Gap Summary | Names the sub-task-methodology gap (G-EX5) this doc closes. |
 | [`release-process.md`](../../governance/release-process.md) Stage 6 § | Cross-references this doc from the governance-level Stage 6 section. |
-| [`specs/ticket-information-architecture.md`](../specs/ticket-information-architecture.md) | Owns the sub-issue-vs-body-checklist decision model and the native-dependency mirror rule, summarized here. |
+| [`specs/ticket-information-architecture.md`](../specs/ticket-information-architecture.md) | Owns the native-dependency mirror rule, summarized here. |
 | [`solutioning-output-template.md`](solutioning-output-template.md) | Sister K1 standard; the Stage 5→6 output contract that hands the change spec to the Engineering spoke. |
 | [`bundle-composition-doctrine.md`](bundle-composition-doctrine.md) | Sibling cross-pipeline methodology standard (bundle composition). |
 | [`finding-disposition-framework.md`](finding-disposition-framework.md) | Sibling cross-stage methodology standard (finding disposition). |

@@ -210,11 +210,11 @@ The field records the **plan document's own working life** — whether the file 
 ```yaml
 links:
   plan: release/releases/plans/<filename>.md     # required on notes; null on plans
-  note: release/releases/notes/<filename>.md     # optional on plans; nothing writes it and no check reads it
+  note: release/releases/notes/<filename>.md     # required on plans once the note is authored at Stage 13, null before; nothing writes it and no check reads it
   log_anchor: "#vX-Y-slug"                            # required on both — fragment ID in RELEASE_LOG.md (slug derived from version key)
 ```
 
-If a plan's `links.note` names a note, that note's `links.plan` MUST name the plan back. **No check enforces this.** The checked link runs one way, from the note to its plan: the Stage 13 close-out writes `links.plan` into the note it scaffolds, and the validator confirms that the value names a plan file that exists (§ Validation Discipline, Tier 1). Nothing writes `links.note`, and no check compares the two directions, so do not rely on a plan's `links.note` to find its note: use the note's `links.plan`.
+If a plan's `links.note` names a note, that note's `links.plan` MUST name the plan back. **No check enforces this.** The checked link runs one way, from the note to its plan: the Stage 13 close-out writes `links.plan` into the note it scaffolds, and the validator confirms that the value names a plan file that exists (§ Validation Discipline, Tier 1). Nothing writes `links.note`, and no check compares the two directions, so do not rely on a plan's `links.note` to find its note: use the note's `links.plan`. Plans older than this schema are exempt until the historical backfill runs.
 
 ## Worked example — release plan
 
@@ -312,7 +312,7 @@ Promote `components` to controlled vocabulary if drift bites within 5 post-cutov
 
 ### Validator implementation
 
-The validator is `core/deploy/tools/lint_release_corpus.py`. Each rule above names the check that reads it, or says that none does. The checks do not all run in the same places. `note-content` runs in `deploy.sh` Checks 20 and 48, in the close-completeness workflow (which runs Check 48 on pull requests that change the release records), and in the Stage 13 close-out. `plan-identity` runs in the close-out and on pull requests. `schema` and `type-coherence` run only when someone calls the validator with that option or with none, as the release-executor's pre-merge schema step does; each reads only the files its own filename filter selects, and prints the same clean result when that is no file at all. Before you rely on a clean result, confirm that the filter selects the files you care about. Markdown links inside the release corpus are a separate surface, covered by the release-corpus link checker (`release/tools/check-release-links.py`).
+The validator is `core/deploy/tools/lint_release_corpus.py`. Each rule above names the check that reads it, or says that none does. The checks do not all run in the same places. `note-content` runs in `deploy.sh` Checks 20 and 48, in the close-completeness workflow (which runs Check 48 on pull requests that change the release records), and in the Stage 13 close-out. `plan-identity` runs in the close-out and on pull requests. `schema` and `type-coherence` run when someone calls the validator with that option or with none, as the release-executor's pre-merge schema step does. Each reads only the files its own filename filter selects, so before you rely on a clean result, confirm that the filter selects the files you care about. Markdown links inside the release corpus are a separate surface, covered by the release-corpus link checker (`release/tools/check-release-links.py`).
 
 ## Failure modes
 
