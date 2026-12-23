@@ -33,10 +33,12 @@ behaviour: an arm whose planted copy still passes FAILs. What the arms hold:
     exit 2 (org_set_parity), and a child exit outside the per-run resolver's set as exit 2,
     never as "stale" (child_exit);
   * the read order: a reader that does only what the charter's **Session start** line says
-    reads the index and the served organization's handoff, and no other's (reader).
+    reads the index and the served organization's handoff, and no other's (reader);
+  * the option below writes nothing in the workspace it is given (deployed_writes_nothing).
 
-With `--deployed <workspace>` it runs the reader alone, on that workspace's composed CLAUDE.md
-and with the fixture copied into its projects folder. The install suite calls it on its sandbox.
+With `--deployed <workspace>` it runs the reader alone, on that workspace's composed CLAUDE.md.
+It only reads the workspace: the fixture is built in a temp folder. The install suite calls it on
+its sandbox.
 
 Synthetic values only. Every subprocess runs with PMO_*, CLAUDE_WORKSPACE_ROOT and CLAUDECODE
 removed and sandboxed leak-risk paths set. Stdlib-only; Python 3.9 floor. Prints PASS <arm> or
@@ -46,8 +48,10 @@ FAIL <arm>: <diagnostic>, and exits 1 on any failure. Run it directly:
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import random
@@ -1164,6 +1168,38 @@ def misread(charter: str, ws: Path) -> list:
     return p
 
 
+def in_use(tmp: Path, name: str, charter: str, *more) -> Path:
+    """A workspace that holds `charter` and work of its own, each file with its own marker: an
+    index, a handoff at each path the fixture uses, corrections, a note, and each of `more`."""
+    ws = (tmp / name / "ws").resolve()
+    write(ws, "CLAUDE.md", charter)
+    write(ws, STATE, f"{module().HEADER}\nMINE: {STATE}\n")    # the tool replaces only an index
+    for rel in (HANDOFF_A, HANDOFF_B, "projects/_config/CORRECTIONS.md", "projects/note.txt", *more):
+        write(ws, rel, f"MINE: {rel}\n")
+    return ws
+
+
+def option(check, ws: Path) -> tuple:
+    """(exit code, each path of `ws` that the run added, removed or changed) for
+    `check(["--deployed", ws])`."""
+    def held() -> dict:
+        return {f.relative_to(ws).as_posix(): f.read_bytes() if f.is_file() else "a folder"
+                for f in ws.rglob("*")}
+    before = held()
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = check(["--deployed", str(ws)])
+    after = held()
+    return code, sorted(f for f in {**before, **after} if before.get(f) != after.get(f))
+
+
+def into_the_workspace(argv: list) -> int:
+    """The option as it once was: the fixture goes into the workspace it is given."""
+    ws = Path(argv[1])
+    seed(ws)
+    write_handoffs(ws)
+    return 1 if misread((ws / "CLAUDE.md").read_text(encoding="utf-8"), ws) else 0
+
+
 @arm
 def reader(tmp: Path) -> list:
     charter = CHARTER.read_text(encoding="utf-8")
@@ -1179,6 +1215,20 @@ def reader(tmp: Path) -> list:
         expect(p, text != line, f"planted {name!r} changed nothing")
         expect(p, misread(charter.replace(line, text, 1) if line else text, ws),
                f"sensitivity: a reader of {name!r} still reads org-a's handoff")
+    return p
+
+
+@arm
+def deployed_writes_nothing(tmp: Path) -> list:
+    """The option on a workspace in use: the exit code is the charter's, and no file changes."""
+    charter = CHARTER.read_text(encoding="utf-8")
+    p = []
+    same(p, "the installed charter", option(main, in_use(tmp, "good", charter)), (0, []))
+    same(p, "a charter that names no command",
+         option(main, in_use(tmp, "bad", charter.replace(" --served`", "`"))), (1, []))
+    _code, touched = option(into_the_workspace, in_use(tmp, "planted", charter))
+    expect(p, {STATE, HANDOFF_A, HANDOFF_B} <= set(touched),
+           f"sensitivity: an option that writes into the workspace shows only {touched!r}")
     return p
 
 
@@ -1205,10 +1255,11 @@ def usage(tmp: Path) -> list:
 
 
 def deployed(ws: Path) -> int:
-    """The reader on an installed workspace: its composed charter, the fixture's records."""
-    seed(ws)
-    write_handoffs(ws)
-    problems = misread((ws / "CLAUDE.md").read_text(encoding="utf-8"), ws)
+    """The reader on an installed workspace's composed charter. The fixture it reads is built in a
+    temp folder, so nothing is written in `ws`."""
+    charter = (ws / "CLAUDE.md").read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="test-build-handoff-index-") as tmp:
+        problems = misread(charter, split_workspace(Path(tmp).resolve(), "deployed"))
     print("FAIL deployed: " + " | ".join(problems) if problems else "PASS deployed")
     return 1 if problems else 0
 

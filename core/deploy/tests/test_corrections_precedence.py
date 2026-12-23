@@ -16,11 +16,12 @@ one clause changed, which must go wrong: a planted charter that still reads righ
     named, or an organization with no home, an organization file on disk is not read;
   * routing: a correction for every project of one organization goes to the file that organization's
     sessions read, and to no organization file while none is in use;
-  * anchor: the operations context anchor lists the corrections files in the charter's order.
+  * anchor: the operations context anchor lists the corrections files in the charter's order;
+  * deployed_writes_nothing: the option below writes nothing in the workspace it is given.
 
 With `--deployed <workspace>` it runs the conflict and anchor checks on the CLAUDE.md and
-projects/CLAUDE.md installed there, with the fixture copied into its projects folder. The install
-suite calls it on its sandbox.
+projects/CLAUDE.md installed there. It only reads the workspace: the fixture is built in a temp
+folder. The install suite calls it on its sandbox.
 
 Synthetic values only. Workspaces, and the environment the tools run in, come from the handoff
 index's own suite. Stdlib-only; Python 3.9 floor. Prints PASS <arm> or FAIL <arm>: <diagnostic>,
@@ -57,6 +58,7 @@ ANCHOR = ROOT / "operations" / "CLAUDE.md.template"
 DECISION = ROOT / "core" / "ADRs" / "ADR-245-organization-boundary.md"
 START, SCOPE = "**Session start:**", "**Corrections management:**"
 WIDE = "projects/_config/CORRECTIONS.md"
+INSTALLED = ("CLAUDE.md", "projects/CLAUDE.md")     # the charter and the anchor
 ORGANIZATION = {"org-a": "projects/org-a/_config/CORRECTIONS.md",
                 "org-b": "projects/org-b/_config/CORRECTIONS.md"}
 PROJECT = {"org-a": "projects/proj-a/CORRECTIONS.md", "org-b": "projects/proj-b/CORRECTIONS.md"}
@@ -305,15 +307,47 @@ def anchor(tmp: Path) -> list:
     return p
 
 
-def deployed(ws: Path) -> int:
-    """The conflict and anchor checks on an installed workspace's own charter and anchor. The
-    workspace may hold the fixture already: the index's suite seeds the same one."""
+def into_the_workspace(argv: list) -> int:
+    """The option as it once was: the fixture goes into the workspace it is given."""
+    ws = Path(argv[1])
     index.seed(ws)
     index.write_handoffs(ws)
     write_corrections(ws)
-    charter = (ws / "CLAUDE.md").read_text(encoding="utf-8")
-    p = misread(charter, ws)
-    p += anchor_misreads((ws / "projects" / "CLAUDE.md").read_text(encoding="utf-8"), charter, ws)
+    charter, text = ((ws / rel).read_text(encoding="utf-8") for rel in INSTALLED)
+    return 1 if misread(charter, ws) + anchor_misreads(text, charter, ws) else 0
+
+
+@arm
+def deployed_writes_nothing(tmp: Path) -> list:
+    """The option on a workspace in use: the exit code is the installed texts', and no file
+    changes."""
+    charter, text = (f.read_text(encoding="utf-8") for f in (CHARTER, ANCHOR))
+    mine = (*ORGANIZATION.values(), *PROJECT.values())
+
+    def in_use(name: str, its_charter: str, its_anchor: str) -> Path:
+        ws = index.in_use(tmp, name, its_charter, *mine)
+        index.write(ws, INSTALLED[1], its_anchor)
+        return ws
+
+    p = []
+    same(p, "the installed texts", index.option(main, in_use("good", charter, text)), (0, []))
+    same(p, "a charter with two scopes",
+         index.option(main, in_use("charter", two_scopes(charter), text)), (1, []))
+    same(p, "an empty anchor", index.option(main, in_use("anchor", charter, "")), (1, []))
+    _code, touched = index.option(into_the_workspace, in_use("planted", charter, text))
+    expect(p, {WIDE, index.STATE, index.HANDOFF_A, *mine} <= set(touched),
+           f"sensitivity: an option that writes into the workspace shows only {touched!r}")
+    return p
+
+
+def deployed(ws: Path) -> int:
+    """The conflict and anchor checks on an installed workspace's own charter and anchor. The
+    fixture they read is built in a temp folder, so nothing is written in `ws`."""
+    charter, text = ((ws / rel).read_text(encoding="utf-8") for rel in INSTALLED)
+    with tempfile.TemporaryDirectory(prefix="test-corrections-precedence-") as tmp:
+        split = index.split_workspace(Path(tmp).resolve(), "deployed")
+        write_corrections(split)
+        p = misread(charter, split) + anchor_misreads(text, charter, split)
     print("FAIL deployed: " + " | ".join(p) if p else "PASS deployed")
     return 1 if p else 0
 

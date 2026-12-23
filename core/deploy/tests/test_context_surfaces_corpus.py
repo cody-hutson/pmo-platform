@@ -41,7 +41,8 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
     the sessions that read each corrections file, not that every session does, and the portfolio
     check does not count a folder kept for an organization's home as a project;
   * recurrence_stays_in_its_organization: with two or more organizations the weekly roll-up reads
-    one organization's projects, and proposes a recurrence to that organization's file only;
+    one organization's projects, proposes a recurrence to that organization's file only, and
+    reports it to the operator, never in the document;
   * ka_placement_organization_home: the placement table homes the K2 values and the K3 organization
     facts in the organization's home, and only operator identity in the charter;
   * template_workspace_owner_identity_only: the charter's workspace-owner section is the operator's
@@ -822,6 +823,8 @@ def operations_say_who_reads_and_what_is_a_home(tree: Tree) -> list:
 
 @arm
 def recurrence_stays_in_its_organization(tree: Tree) -> list:
+    silent = "Section 3 carries nothing about it"
+    checkpoint = "**With two or more organizations, the Section 3.x"
     steps = {
         "1. Enumerate each active project's":
             ("enumerate only the projects of the served organization",
@@ -829,10 +832,13 @@ def recurrence_stays_in_its_organization(tree: Tree) -> list:
         "5. **Route via the intake path**": ("with two or more organizations, take step 6 instead",),
         "6. **With two or more organizations":
             ("log no graduation candidate", "an entry for that organization's corrections file",
-             "this roll-up writes no corrections file"),
-        "- If that file already carries": ("still emit the candidate",
+             "this roll-up writes no corrections file",
+             "to the operator with the Section-6 human checkpoint",
+             "beside the document and never in it", silent),
+        "- If that file already carries": ("still emit the candidate", "in the same report",
                                            "add nothing to the project span"),
-        "- If that organization has no home, or its file is not in use yet": ("propose nothing",),
+        "- If that organization has no home, or its file is not in use yet":
+            ("in the same report", "propose nothing"),
     }
     heading = "#### Section 3.x: Cross-Project Correction Recurrence"
     failure = "### Organization-specific recurrence routed to platform graduation — OUT"
@@ -842,6 +848,14 @@ def recurrence_stays_in_its_organization(tree: Tree) -> list:
         detector = found.group(0) if found else ""
         out = [f"step {lead!r} does not say {w!r}" for lead, wanted in steps.items()
                for w in wanted if w not in block_of(detector, lead)]
+        for lead in list(steps)[2:]:    # step 6 and its two cases name Section 3 to rule it out
+            if "Section 3" in block_of(detector, lead).replace(silent, ""):
+                out.append(f"step {lead!r} puts something in Section 3")
+        if "beside the document" not in block_of(text, checkpoint):
+            out.append("the Section-6 human checkpoint does not carry the report")
+        model = block_of(text[text.find(failure):], "- **Principal response vs. junior response:**")
+        if "tells the operator, outside the document," not in model:
+            out.append("the failure mode's model answer is not a reply to the operator")
         return out + ([] if failure in text.splitlines() else [f"no failure mode {failure!r}"])
 
     live = tree.text("operations/skills/weekly-status-rollup/SKILL.md")
@@ -859,6 +873,17 @@ def recurrence_stays_in_its_organization(tree: Tree) -> list:
         "a known theme dropped": live.replace("still emit the", "drop the", 1),
         "a platform-wide entry without a home": live.replace(
             "say why, and propose nothing", "say why, and propose a platform-wide entry", 1),
+        "the candidate in Section 3": live.replace(
+            silent, "surface the candidate in Section 3 output too", 1),
+        "the candidate in Section 3 as well": live.replace(
+            silent, silent + " but its first line in Section 3", 1),
+        "no word about the document": live.replace("beside the document and never in it ", "", 1),
+        "a known theme reported in Section 3": live.replace(
+            "beside it in the same report", "beside it in Section 3", 1),
+        "a checkpoint that does not carry it": live.replace(
+            checkpoint, "**The Section 3.x", 1),
+        "a model answer in the document": live.replace(
+            "tells the operator, outside the document,", "writes", 1),
         "no failure mode": live.replace(failure, "### Another failure mode — OUT", 1),
     })
     return problems
