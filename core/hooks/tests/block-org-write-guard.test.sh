@@ -643,6 +643,107 @@ arm "[11-off] mode off" off 0 "$(p_bash "$MH --root $OPS4 $KEY --apply")"
 CASE_ENV="CLAUDE_HOOK_BYPASS=1"; arm "[11-bypass] the operator's bypass" enforce 0 "$(p_bash "$MH --root $OPS4 $KEY --apply")"
 uncounted "[11-fork] an ordinary command" w4 "" "$(p_bash "ls -la \"$OPS4\"")"
 
+# The harness's two other folders: the operator config folder and the memory store. The folders
+# that are live here are in the arm's synthetic home, and every arm gives a scratch --root.
+CLASS() { printf '2 011 operator-act %s' "$1"; }   # CAUSE
+LIVE_CFG="${SB}/home/config"; TRK="--set-tracker-organization org-a trk"
+COPY="${SB}/copy"; mkdir -p "${COPY}/config" "${COPY}/memory" "${LIVE_CFG}/inner" "${SB}/home/.config/pmo-platform" "${SB}/home/.claude/memory"
+ln -s "$LIVE_CFG" "${SB}/link-to-config"
+MC="$MH --root $SCR $TRK --config-root"
+arm "[11-config] the harness applied to the live operator config folder" warn "$(CLASS config-apply)" "$(p_bash "$MC $LIVE_CFG --apply --plan abc")"
+says "[11-config-said] the message names the folder's class" "on the live operator config folder is an operator act"
+arm "[11-config-home] the config folder in the home folder, while the variable names another" warn "$(CLASS config-apply)" "$(p_bash "$MC ~/.config/pmo-platform --apply")"
+CASE_ENV="PMO_PLATFORM_CONFIG_ROOT="; arm "[11-config-default] the variable not set" warn "$(CLASS config-apply)" "$(p_bash "$MC ${SB}/home/.config/pmo-platform --apply")"
+CASE_ENV="PMO_PLATFORM_CONFIG_ROOT="; arm "[11-config-default] the variable's old folder is a folder like another" enforce 0 "$(p_bash "$MC $LIVE_CFG --apply")"
+for o in "--config-root=$LIVE_CFG" "--co $LIVE_CFG" "--config $LIVE_CFG" "--config-r=$LIVE_CFG" "--con''fig-root $LIVE_CFG" "'--config-root' '$LIVE_CFG'" \
+         "--config-root ${LIVE_CFG}/inner" "--config-root ${SB}/home" "--config-root ${COPY}/../home/config" "--config-root ${SB}/link-to-config" "--config-root ../home/config"; do
+  arm "[11-config-spelled] ${o//$SB/}" warn "$(CLASS config-apply)" "$(p_bash "$MH --root $SCR $TRK $o --apply")"
+done
+arm "[11-config-nested] inside bash -c" warn "$(CLASS config-apply)" "$(p_bash "bash -c \"$MC \\\"$LIVE_CFG\\\" --apply\"")"
+arm "[11-config-list] an argument list in another language" warn "$(CLASS config-apply)" "$(p_bash "python3 -c 'run([\"migration-harness.py\", \"--root\", \"$SCR\", \"--config-root\", \"$LIVE_CFG\", \"--apply\"])'")"
+arm "[11-config-second] the second of two" warn "$(CLASS config-apply)" "$(p_bash "$MC ${COPY}/config --apply; $MC $LIVE_CFG --apply")"
+arm "[11-config-rollback] an applied rollback" warn "$(CLASS config-apply)" "$(p_bash "$MH --root $SCR --config-root $LIVE_CFG --rollback run-1 --apply")"
+arm "[11-config-root-first] beside the live projects folder" warn "$ACT" "$(p_bash "$MH --root $OPS4 $TRK --config-root $LIVE_CFG --apply")"
+arm "[11-config-panel] the Terminal panel" warn "$(CLASS config-apply)" "$(p_panel "$MC $LIVE_CFG --apply")"
+WORLD=w0; HOOKS=no-lib; arm "[11-config-zero-org] no organization yet, and no scan library" warn "$(CLASS config-apply)" "$(p_bash "$MC $LIVE_CFG --apply")"
+arm "[11-config-var] a config folder in a variable" warn "$(CLASS config-unresolvable)" "$(p_bash "$MC \"\$C\" --apply")"
+says "[11-config-var-said] the message names the class of the folder it cannot tell" "a folder that cannot be told from the live operator config folder"
+arm "[11-config-cd] a relative one after cd" warn "$(CLASS config-unresolvable)" "$(p_bash "cd ${COPY} && $MC config --apply")"
+arm "[11-config-tilde] another user's home folder" warn "$(CLASS config-unresolvable)" "$(p_bash "$MC ~other/config --apply")"
+arm "[11-config-preview] a preview" enforce 0 "$(p_bash "$MC $LIVE_CFG")"
+arm "[11-config-verify] a verification" enforce 0 "$(p_bash "$MH --root $SCR --config-root $LIVE_CFG --verify run-1")"
+arm "[11-config-copy] an apply on copies" enforce 0 "$(p_bash "$MC ${COPY}/config --apply --plan abc")"
+arm "[11-config-copy] a relative copy" enforce 0 "$(p_bash "$MC ../copy/config --apply")"
+arm "[11-config-other-option] an option that begins with the same letter" enforce 0 "$(p_bash "$MH --root $SCR --clear-key ${LIVE_CFG}/x.md --apply")"
+arm "[11-config-other-tool] another tool with that option" enforce 0 "$(p_bash "python3 other.py --config-root $LIVE_CFG --apply")"
+
+# A home folder for each thing the user settings file can say about the memory store.
+settings_home() { mkdir -p "${SB}/home-$1/.claude" "${SB}/home-$1/notes-store/inner"; put "${SB}/home-$1/.claude/settings.json" "$2"; }   # NAME TEXT
+settings_home tilde '{"autoMemoryDirectory": "~/notes-store"}'
+settings_home abs   "{\"autoMemoryDirectory\": \"${SB}/home-abs/notes-store\", \"other\": 1}"
+settings_home none  '{"other": 1}'
+settings_home null  '{"autoMemoryDirectory": null}'
+settings_home empty '{"autoMemoryDirectory": ""}'
+settings_home broken '{"autoMemoryDirectory": "~/notes-store"'
+settings_home blank ''
+settings_home number '{"autoMemoryDirectory": 7}'
+settings_home relative '{"autoMemoryDirectory": "notes-store"}'
+settings_home list '["autoMemoryDirectory"]'
+settings_home two '{"other": 1} {"autoMemoryDirectory": "~/notes-store"}'
+mkdir -p "${SB}/home-folder/.claude/settings.json" "${SB}/home-dead/.claude"; ln -s nowhere "${SB}/home-dead/.claude/settings.json"
+MM="$MH --root $SCR --workspace-root $SB --relocate-note n.md=org-a --memory-root"
+arm "[11-memory] the harness applied to a store in the user's agent folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ${SB}/home/.claude/memory --apply --plan abc")"
+says "[11-memory-said] the message names the folder's class" "on the live memory store is an operator act"
+for o in "--memory-root ~/.claude" "--memory-root=${SB}/home/.claude/memory" "--m ~/.claude/memory" "--mem ~/.claude/memory" "--memory-root ~" "--mem''ory-root ~/.claude/memory" "--memory-root ../home/.claude/memory"; do
+  arm "[11-memory-spelled] ${o//$SB/}" warn "$(CLASS memory-apply)" "$(p_bash "$MH --root $SCR --workspace-root $SB --relocate-note n.md=org-a $o --apply")"
+done
+for h in tilde abs; do
+  for d in notes-store notes-store/inner .claude/memory; do
+    CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-named] a store the settings name ($h): $d" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/$d --apply")"
+  done
+  CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-named] the settings name another store ($h): a copy" enforce 0 "$(p_bash "$MM ${COPY}/memory --apply")"
+done
+for h in none null empty; do
+  CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-unnamed] settings that name no store ($h): the user's agent folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/.claude/memory --apply")"
+  CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-unnamed] settings that name no store ($h): a copy" enforce 0 "$(p_bash "$MM ~/notes-store --apply")"
+done
+for h in broken blank number relative list two folder dead; do
+  CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-unread] settings that give no answer ($h)" warn "$(CLASS memory-live-unknown)" "$(p_bash "$MM ${COPY}/memory --apply")"
+done
+says "[11-memory-unread-said] the message says what could not be read" "the live memory store cannot be known"
+CASE_ENV="HOME=${SB}/home-broken"; arm "[11-memory-unread] such settings, and a preview" enforce 0 "$(p_bash "$MM ${COPY}/memory")"
+CASE_ENV="HOME=${SB}/home-broken"; arm "[11-memory-unread] such settings, and an apply that names no store" enforce 0 "$(p_bash "$MC ${COPY}/config --apply")"
+# watched NAME WANT EXPECT PAYLOAD — the settings file is a pipe, so its writer runs only when
+# something opens the file. WANT says whether the hook did. The writer is stopped by its own id.
+OPENED="${SB}/settings-opened"; mkdir -p "${SB}/home-pipe/.claude"; mkfifo "${SB}/home-pipe/.claude/settings.json"
+watched() {
+  local writer got=unopened; : > "$OPENED"
+  { exec 3> "${SB}/home-pipe/.claude/settings.json"; echo opened > "$OPENED"; printf '{"other": 1}' >&3; } 2>/dev/null &
+  writer=$!
+  CASE_ENV="HOME=${SB}/home-pipe"; arm "$1" enforce "$3" "$4"
+  kill "$writer" 2>/dev/null; wait "$writer" 2>/dev/null
+  if [ -s "$OPENED" ]; then got=opened; fi
+  if [ "$got" = "$2" ]; then ok "$1: the settings file is $2"; else bad "$1: the settings file is $2" "it was ${got}"; fi
+}
+watched "[11-settings] an apply that names a store" opened 0 "$(p_bash "$MM ${COPY}/memory --apply")"
+watched "[11-settings] a preview that names one" unopened 0 "$(p_bash "$MM ${COPY}/memory")"
+watched "[11-settings] an apply that names none" unopened 0 "$(p_bash "$MC ${COPY}/config --apply")"
+watched "[11-settings] the other tool" unopened 0 "$(p_bash "python3 core/deploy/tools/add-organization.py --root $SCR --spec s.json --apply")"
+CASE_ENV="HOME="; arm "[11-memory-homeless] no home folder" warn "$(CLASS memory-live-unknown)" "$(p_bash "$MM ${COPY}/memory --apply")"
+CASE_ENV="HOME="; arm "[11-config-homeless] no home folder" warn "$(CLASS config-live-unknown)" "$(p_bash "$MC ${COPY}/config --apply")"
+CASE_ENV="PMO_PLATFORM_CONFIG_ROOT=home/config"; arm "[11-config-relative] the variable holds no full path" warn "$(CLASS config-live-unknown)" "$(p_bash "$MC ${COPY}/config --apply")"
+CASE_ENV="CLAUDE_WORKSPACE_ROOT=no/such"; arm "[11-root-relative] the workspace variable holds no full path" warn "$(CLASS root-live-unknown)" "$(p_bash "$MH --root ${COPY} $KEY --apply")"
+arm "[11-memory-var] a store in a variable" warn "$(CLASS memory-unresolvable)" "$(p_bash "$MM \"\$M\" --apply")"
+arm "[11-memory-cd] a relative one after cd" warn "$(CLASS memory-unresolvable)" "$(p_bash "cd ${COPY} && $MM memory --apply")"
+arm "[11-memory-rollback] an applied rollback" warn "$(CLASS memory-apply)" "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --rollback run-1 --apply")"
+arm "[11-memory-preview] a preview" enforce 0 "$(p_bash "$MM ~/.claude/memory")"
+arm "[11-memory-verify] a verification" enforce 0 "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --verify run-1")"
+arm "[11-memory-copy] an apply on copies" enforce 0 "$(p_bash "$MM ${COPY}/memory --apply --plan abc")"
+arm "[11-memory-prose] a page about the two options" enforce 0 "$(p_bash "cat > page.md <<'X'
+Run \`migration-harness.py --root <projects folder> --config-root <config folder> --apply\`, or give \`--memory-root <store>\`.
+X")"
+arm "[11-memory-map] the other tool's map option" enforce 0 "$(p_bash "python3 core/deploy/tools/add-organization.py --root $SCR --migrate-protection --map ~/.claude/map.json --apply")"
+
 SW="core/deploy/tools/sweep-organization-crossings.py"; SWEEP="python3 $SW --root $OPS4 --workspace-root ${SB}/w4"
 FID="f-0123456789abcdef"; REV="2 012 operator-act reveal"
 arm "[12-show] a finding shown" warn "$REV" "$(p_bash "$SWEEP --show $FID")"
@@ -973,7 +1074,7 @@ echo "===== What the hook says ====="
 LEAKS=""
 for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" "Neutral Only" nickname "Held By Both" \
               "OrgA  Only" "OrgB  Only" OrgB- OrgB_ OrgB. orgb- OrgA- OrgBOnly Held- Neutral- $'Caf\xc3' $'Cafe\xcc' "Cafe Only" $'CAFE\xcc' "Common-Tool" "Common Tool" "common tool" example.org Example.Org example.net "Entry and more" "Entry Holdings" $'nic\xe2\x84\xaaname' $'\xce\x9f\xce\x94\xce\x9f\xce\xa3' $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82' \
-              port-a port-b proj- "$SB" "--set-key org" "--plan"; do
+              port-a port-b proj- "$SB" "--set-key org" "--plan" notes-store "~/" "--config-root /" "--memory-root /"; do
   if grep -qF -e "$secret" "$ALL_OUTPUT"; then LEAKS="${LEAKS} [${secret}]"; fi
 done
 if [ -s "$ALL_OUTPUT" ] && [ -z "$LEAKS" ]; then ok "[int1-silent] no message or row names an organization, an entry, a path or a command"
