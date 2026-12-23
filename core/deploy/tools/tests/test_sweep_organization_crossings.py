@@ -48,6 +48,7 @@ REPO = TOOLS_DIR.parents[2]
 SWEEP = TOOLS_DIR / "sweep-organization-crossings.py"
 RESOLVER = TOOLS_DIR / "resolve-path-organization.py"
 FRAMEWORK = REPO / "core" / "standards" / "agent-handoff-framework.md"
+GUIDE = REPO / "docs" / "organizations.md"
 A_HIGH, B_HIGH, A_FUZZY, B_FUZZY, SHARED = (
     "Sample Vendor", "Example Client", "Samplish", "Examplish", "Common Tool")
 ENTRIES = [("org-a", "high", A_HIGH), ("org-a", "fuzzy", A_FUZZY), ("org-b", "high", B_HIGH),
@@ -1270,6 +1271,19 @@ def closed_grammar(box):
             r = inside(box, mod).says(4)
     box.redacted(r.out)
     expect(len(r.named("PARTITION", reason="spoke-stopped")) == 4, f"{r.rows('PARTITION')}")
+
+
+@arm("S-5-guide")
+def guide_names_every_reason(box):
+    """The operator's guide says what to do about every reason a part or a run was not evaluated,
+    and about no other."""
+    with module(box) as mod:
+        part = re.search(r"NOT-EVALUATED\\treason=\(([a-z|-]+)\)", mod.GRAMMAR["PARTITION"]).group(1)
+        want = set("|".join((mod._COUNTED, mod._STOPS, part, "dispatcher-stop")).split("|"))
+    table = GUIDE.read_text(encoding="utf-8").split("| Reason | What it means |", 1)[1].split("\n\n", 1)[0]
+    held = {token for line in table.splitlines()[2:] for token in
+            re.findall(r"`([a-z-]+)`", line.split("|")[1])}
+    expect(len(want) == 18 and held == want, f"missing {sorted(want - held)}, extra {sorted(held - want)}")
 
 
 @arm("S-5-error")
