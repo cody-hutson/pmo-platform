@@ -35,10 +35,12 @@
 # run of spaces, tabs or no-break spaces, with at most one line break. Quote markers after the
 # break do not separate the words. A blank line, a new list item or a new heading does. The first
 # and last words may be part of a longer word. A name split by markup, a hyphen or an
-# abbreviation is another spelling, and needs its own entry.
+# abbreviation is another spelling, and needs its own entry. An accented letter is one letter,
+# however the text or the list stores it.
 #
 # NAMES COUNT TOO. The name of a file the write creates, and of each folder that does not exist
-# yet, is read by the same rule, and there a hyphen, an underscore or a dot is a space as well. A
+# yet, is read by the same rule, and there a hyphen, an underscore or a dot is a space as well. An
+# entry with a dot between two letters or digits, such as a domain, is looked for with its dots. A
 # name that exists already is not this write's, so an entry in it stops nothing below it.
 #
 # HOW MANY ORGANIZATIONS. Two numbers are read before any Python starts: the files that are an
@@ -744,23 +746,26 @@ written_text() {
 
 # may_carry_entry — a fast text match for a write outside the workspace, where most writes have
 # nothing to do with an organization. It may say yes wrongly and never no wrongly: with no list
-# it can use, it says yes and the scan core reports the list. Entries and
-# text are compared with all but their ASCII letters and digits taken out, so no spacing, line
-# break or quote marker hides an entry, and no hyphen or dot in a name. Any reading it cannot
-# settle that way is a yes, a path with an accented letter included: it has two spellings.
+# it can use, it says yes and the scan core reports the list. The text includes the path as it was
+# sent and the file it leads to. Entries and text are compared with all but their ASCII letters
+# and digits taken out, so no spacing, line break or quote marker hides an entry, and no hyphen or
+# dot in a name. Any reading it cannot settle that way is a yes: a path with an accented letter, or
+# an accent stored as its own character, which are two spellings of one letter.
 may_carry_entry() {
   local entries text rc="" k=$'\xe2\x84\xaa' i=$'\xc4\xb0'
   if [ "$OS_LIST" != ok ] || [[ "$DEST" == *[^[:ascii:]]* ]]; then return 0; fi
   entries="$("$GREP" -vE '^[[:space:]]*(#|$)' "$NEEDLES" 2>/dev/null || true)"
   if [ -z "$entries" ]; then return 1; fi
-  text="$(written_text 2>/dev/null)" || return 0
+  text="$(written_text 2>/dev/null)"$'\n'"$DEST" || return 0
   # The two letters outside ASCII whose lower case is inside it, then an entry with nothing left.
   case "${text}${entries}" in *"$k"*|*"$i"*) return 0 ;; esac
   if LC_ALL=C "$GREP" -qv '[A-Za-z0-9]' <<< "$entries"; then return 0; fi
-  entries="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9\n' <<< "$entries")" || return 0
-  text="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9' <<< "$text")" || return 0
+  # \314 and \315 begin every accent, U+0300 to U+036F, that can follow an ASCII letter.
+  entries="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9\314\315\n' <<< "$entries")" || return 0
+  text="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9\314\315' <<< "$text")" || return 0
   # The text is one long line, on which awk's index is many times faster than grep.
-  { rc=0; LC_ALL=C "$AWK" 'NR == 1 { text = tolower($0); next }
+  { rc=0; LC_ALL=C "$AWK" 'index($0, "\314") || index($0, "\315") { hit = 1; exit }
+                           NR == 1 { text = tolower($0); next }
                            index(text, tolower($0)) { hit = 1; exit }
                            END { exit !hit }' || rc=$?; } <<< "${text}"$'\n'"${entries}" 2>/dev/null || true
   [ "$rc" != 1 ]

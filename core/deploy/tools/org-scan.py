@@ -57,12 +57,15 @@ whitespace between them: a run of spaces, tabs or no-break spaces that holds at 
 break, and the block-quote markers that open the next line. The first and last words may be part
 of a longer word. A blank line, a new list item or a new heading between two words is not
 whitespace. A name split by markup, a hyphen or an abbreviation is another spelling, and needs
-its own entry. Text that is made of separate fields, such as a title and a body, comes with a
-blank line between them, so no entry is read across two.
+its own entry. An accented letter is the same letter whether it is stored as one character or as
+a letter and an accent. Text that is made of separate fields, such as a title and a body, comes
+with a blank line between them, so no entry is read across two.
 
 In the name of a file or a folder the same rule holds, with one more kind of space: a run of
-hyphens, underscores, dots or spaces is one space, in the name and in the entry. Capital letters
-separate nothing. Each name in a path is read on its own, so no entry is read across a slash.
+hyphens, underscores, dots or spaces is one space, in the name and in the entry. An entry with a
+dot between two letters or digits, such as a domain, keeps its dots and is looked for in the name
+with its dots kept, so `example.org` is not in `Example organization.md`. Capital letters separate
+nothing. Each name in a path is read on its own, so no entry is read across a slash.
 
 What `write` reports is what the write introduces. It matches over the finished text and keeps a
 hit when a line it spans is new and the lines it spans, taken together, stand there more often
@@ -274,25 +277,40 @@ def scan_set(entries, head, *, root):
     it appears under two or more distinct organizations, or, with a head, when it contains or
     is contained in one of the head's own entries. An empty head is the every-organization scan.
 
-    Values are compared with their spacing evened, as match_lines compares them with a text: two
-    entries that match the same text are one value here. The comparison folds ASCII letters only,
-    so two values that differ by the case of an accented letter are two values here, and both are
+    A value is compared as match_name looks for it in a name, so two entries that match one file
+    name are one value here, and an organization's own file name is not refused because another
+    one spells the same entry with a hyphen. An entry of symbols alone is compared as it is
+    written, and hides nothing that has a word in it. The comparison folds ASCII letters only, so
+    two values that differ by the case of an accented letter are two values here, and both are
     scanned for."""
     heads = _heads(entries, root)
-    rows, owners = [], {}
-    for org, conf, value in entries:
-        owner = heads.get(org, NEUTRAL) if org != NEUTRAL else NEUTRAL
-        key = _even(value.translate(_ASCII_LOWER))
-        if not key:
-            continue                                  # no word in it, so it matches nothing
-        rows.append((owner, conf, value, key))
+    rows = [(heads.get(org, NEUTRAL) if org != NEUTRAL else NEUTRAL, conf, value)
+            for org, conf, value in entries if _even(value)]
+
+    def key(value, gap):
+        return _name_words(value, gap).translate(_ASCII_LOWER)
+
+    def gap_of(value):
+        gap = _name_gap(value)
+        return gap if key(value, gap) else _TEXT_GAP
+
+    owners, own = {}, {}
+    for owner, _conf, value in rows:
         if owner != NEUTRAL:
-            owners.setdefault(key, set()).add(owner)
-    own = [r[3] for r in rows if head and r[0] == head]
-    return [(conf, value) for owner, conf, value, key in rows
-            if owner != NEUTRAL and not (head and owner == head)
-            and len(owners[key]) < 2
-            and not any(key in k or k in key for k in own)]
+            gap = gap_of(value)
+            owners.setdefault((gap, key(value, gap)), set()).add(owner)
+    for gap in (_NAME_GAP, _DOMAIN_GAP, _TEXT_GAP):
+        own[gap] = [(k, bool(_WORD.search(k))) for k in
+                    (key(value, gap) for owner, _conf, value in rows if head and owner == head) if k]
+
+    def shared(value):
+        gap = gap_of(value)
+        mine = key(value, gap)
+        return len(owners[gap, mine]) > 1 or any(
+            mine in k or (word and k in mine) for k, word in own[gap])
+
+    return [(conf, value) for owner, conf, value in rows
+            if owner != NEUTRAL and not (head and owner == head) and not shared(value)]
 
 
 # --------------------------------------------------------------------------- #
@@ -358,10 +376,25 @@ def _count_agrees(candidates, named, root):
 # --------------------------------------------------------------------------- #
 
 def _fold(text):
-    """The one case fold every match uses: str.lower(), with the Greek final sigma made the
-    ordinary one. That letter is the only one lower() maps by its neighbours, so with it settled
-    folding a whole text and folding each of its lines give the same characters."""
-    return text.lower().replace("\u03c2", "\u03c3")
+    """The one fold every match uses: str.lower(), with the Greek final sigma made the ordinary
+    one, and each accented letter composed (NFC). That sigma is the only letter lower() maps by its
+    neighbours, and no letter composes across a line break, so folding a whole text and folding
+    each of its lines give the same characters."""
+    folded = text.lower()
+    if folded.isascii():
+        return folded
+    return unicodedata.normalize("NFC", folded.replace("\u03c2", "\u03c3"))
+
+
+def _composed(text):
+    return text if text.isascii() else unicodedata.normalize("NFC", text)
+
+
+def _exempt(text, allowlist):
+    """One of the allowlist's phrases stands in the text, as both are written or with the accented
+    letters of both composed."""
+    return any(a in text for a in allowlist) or (
+        not text.isascii() and any(_composed(a) in _composed(text) for a in allowlist))
 
 
 def read_allowlist(path):
@@ -411,7 +444,7 @@ def _wrapped_hits(lines, needles, allowlist):
                     bisect.bisect_right(starts, at + len(key) - 1) - 1)
             if span[0] < span[1] and span != previous:
                 held = lines[span[0]:span[1] + 1] + [" ".join(rests[span[0]:span[1] + 1])]
-                if not any(a in line for line in held for a in allowlist):
+                if not any(_exempt(line, allowlist) for line in held):
                     out.append(Hit(span[0], conf, value, span[1]))
             previous, at = span, text.find(key, at + 1)
     return out
@@ -421,7 +454,7 @@ def _match_each_line(lines, needles, allowlist):
     """match_lines' second half: `needles` is [(confidence, value, folded value)]."""
     out = []
     for i, line in enumerate(lines):
-        if not line or any(a in line for a in allowlist):
+        if not line or _exempt(line, allowlist):
             continue
         folded = _even(_fold(line))
         out.extend(Hit(i, conf, value) for conf, value, key in needles if key in folded)
@@ -443,7 +476,7 @@ def match_lines(lines, needles, allowlist=()):
     anywhere, the answer is [] and no line is read on its own. The check drops every line break
     and quote marker, so it can say a value may occur and be wrong, never the reverse."""
     def flat(text):
-        return _even(_fold(text).replace(">", " "))
+        return _even(_fold(text.replace(">", " ")))
 
     whole = flat("\n".join(lines))
     live = [(conf, value, _even(_fold(value))) for conf, value in needles
@@ -454,33 +487,47 @@ def match_lines(lines, needles, allowlist=()):
     return _match_each_line(lines, live, allowlist)
 
 
-_NAME_GAP = re.compile(r"[-_.\s]+")
+_WORD = re.compile(r"[^\W_]")                         # a letter or a digit
+_DOMAIN = re.compile(r"[^\W_]\.[^\W_]")
+# What stands between two words: in a name, in a name read for an entry that keeps its dots, and
+# in a text.
+_NAME_GAP, _DOMAIN_GAP, _TEXT_GAP = (re.compile(p) for p in (r"[-_.\s]+", r"[-_\s]+", r"\s+"))
 
 
-def _name_words(text):
-    """A file or folder name, or an entry, as words. Composed, because a file system can hold an
-    accented letter as a letter and an accent."""
-    return _NAME_GAP.sub(" ", unicodedata.normalize("NFC", text)).strip()
+def _name_gap(value):
+    """The gap an entry is looked for with in a name: one with a dot between two letters or
+    digits, such as a domain, keeps its dots."""
+    return _DOMAIN_GAP if _DOMAIN.search(_composed(value)) else _NAME_GAP
+
+
+def _name_words(text, gap=None):
+    """A file or folder name, or an entry, as words: with `gap`, or as an entry is looked for in a
+    name. Composed, because a file system can hold an accented letter as a letter and an accent."""
+    return (gap or _name_gap(text)).sub(" ", _composed(text)).strip()
 
 
 def match_name(path, needles, allowlist=()):
     """[Hit] for every name in `path`, the path of a file or a folder relative to where the caller
     looks, that carries one of `needles` ([(confidence, value)]), by the rule in this module's
-    header. `index` is the name's place in the path, 0 for the first, and the value is the
-    entry's own. An allowlisted substring exempts a name that holds it, as the name is written or
-    as words. The matching itself is match_lines', so a name and a text can only agree.
+    header, in the order of the names and then of the values. `index` is the name's place in the
+    path, 0 for the first, and the value is the entry's own. An allowlisted substring exempts a
+    name that holds it, as the name is written or as words. The matching itself is match_lines',
+    so a name and a text can only agree.
 
     evidence_digest is not for these: the path is the protected text."""
-    names = ["" if any(a in name for a in allowlist) else _name_words(name)
-             for name in path.split("/")]
-    values = {}
-    for conf, value in needles:
-        values.setdefault((conf, _name_words(value)), []).append(value)
-    # A blank line after each name keeps an entry from being read across two.
-    lines = [line for name in names for line in (name, "")]
-    return [Hit(hit.index // 2, hit.confidence, value)
-            for hit in match_lines(lines, list(values), allowlist)
-            for value in values[hit.confidence, hit.value]]
+    names = ["" if _exempt(name, allowlist) else name for name in path.split("/")]
+    out = []
+    for gap in (_NAME_GAP, _DOMAIN_GAP):
+        values = {}
+        for conf, value in needles:
+            if _name_gap(value) is gap:
+                values.setdefault((conf, _name_words(value, gap)), []).append(value)
+        # A blank line after each name keeps an entry from being read across two.
+        lines = [line for name in names for line in (_name_words(name, gap), "")] if values else []
+        out.extend(Hit(hit.index // 2, hit.confidence, value)
+                   for hit in match_lines(lines, list(values), allowlist)
+                   for value in values[hit.confidence, hit.value])
+    return sorted(out, key=lambda hit: (hit.index, hit.value))
 
 
 def _first(rows):

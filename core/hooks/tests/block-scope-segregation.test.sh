@@ -621,6 +621,14 @@ run "[dest:public] [form:mcp] a title and a body that join into the name → all
 run "[dest:public] [form:body-file-quoted] 90 KB of ordinary lines → allow" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/long.md\"")" enforce 0
 printf '%s\n' "kickoff for ${H1}" "${H2} today" >> "${ORGW}/long.md"
 run "[dest:public] [form:body-file-quoted] a wrapped name below them → SEG-004" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/long.md\"")" enforce 2 "$SEG4"
+# An accented letter is one letter, however the text or the list stores it.
+printf 'Caf\303\251 %s\n' "$H2" > "${SB}/accent-list.txt"; printf 'Cafe\314\201 %s\n' "$H2" > "${SB}/accent-apart-list.txt"
+CUR_NEEDLES="${SB}/accent-list.txt"
+run "[dest:public] an entry with an accent, the text stores it as its own character → SEG-004" "$(pub_body $'kickoff for Cafe\xcc\x81 '"${H2} today")" warn 2 "$SEG4"
+run "[dest:public] control: the words without the accent → allow" "$(pub_body "kickoff for Cafe ${H2} today")" enforce 0
+CUR_NEEDLES="${SB}/accent-apart-list.txt"
+run "[dest:public] the list stores it so, and the text does not → SEG-004" "$(pub_body $'kickoff for Caf\xc3\xa9 '"${H2} today")" warn 2 "$SEG4"
+CUR_NEEDLES="$TAGGED"
 seed_allowlist "${H1} ${H2} today"
 run "[dest:public] a wrapped name the allowlist exempts → allow" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} today")" enforce 0
 run "[dest:public] control: another wrapped line the allowlist does not hold → SEG-004" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} rollout")" enforce 2 "$SEG4"
@@ -656,6 +664,8 @@ printf '\357\273\277%s\n' "$E_HIGH" > "${SB}/bom-list.txt"; CUR_NEEDLES="${SB}/b
 run "[dest:public] an entry on the first line of a list that starts with a byte-order mark → SEG-004" "$(pub_body "kickoff for ${E_HIGH} today")" warn 2 "$SEG4"
 run "[dest:public] control: the same list, a clean filing → allow" "$(pub_body "generic status update")" enforce 0
 clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"
+printf '# protection: organization=%s confidence=high\nCaf\303\251 %s\n' "$OB" "$H2" > "${SB}/accent-tagged.txt"; CUR_NEEDLES="${SB}/accent-tagged.txt"
+run "[dest:private] org-b's entry with an accent, the text stores it as its own character → SEG-005" "$(p_bash "gh issue comment 1 ${PRIV} --body \"kickoff for Cafe"$'\xcc\x81'" ${H2} today\"")" enforce 2 "$SEG5"
 printf '\357\273\277# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_HIGH" > "${SB}/bom-tagged.txt"; CUR_NEEDLES="${SB}/bom-tagged.txt"
 run "[dest:private] a header on the first line of a list that starts with a byte-order mark, org-b high → SEG-005" "$P_HIGH" enforce 2 "$SEG5"
 CUR_NEEDLES="$TAGGED"

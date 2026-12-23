@@ -52,7 +52,7 @@ mk_hooks() {   # NAME [WITHOUT] — a deployed-layout hook folder, less the one 
     [ "$f" = "${2:-}" ] || cp "$(first_of "${SRC_HOOK_DIR}/lib/$f" "${REPO_ROOT}/core/deploy/tools/$f")" "${h}/lib/$f"
   done
   cp "$(first_of "${SRC_HOOK_DIR}/lib-instance-path.sh" "${REPO_ROOT}/core/deploy/lib-instance-path.sh")" "${h}/lib-instance-path.sh"
-  printf '# suite allowlist\nverified false positive\nOnly Entry Holdings\n' > "${SB}/$1/.claude/scope-segregation-allowlist.txt"
+  printf '# suite allowlist\nverified false positive\nOnly Entry Holdings\nCaf\xc3\xa9 Only Entry Hall\n2_OrgB-Only_\n' > "${SB}/$1/.claude/scope-segregation-allowlist.txt"
 }
 mk_hooks full
 mk_hooks no-mode
@@ -380,8 +380,48 @@ arm "[n-outside-held] an ordinary new file in an outside folder that has the nam
 printf '# protection: organization=org-b confidence=high\nCaf\xc3\xa9 Only Entry\n' > "${SB}/accent.txt"
 CASE_LIST="${SB}/accent.txt"; arm "[n-accent] an accented letter spelled as a letter and an accent" warn "$HIGH" "$(named "${A4}/"$'Cafe\xcc\x81-Only-Entry.md')"
 CASE_LIST="${SB}/accent.txt"; arm "[n-accent-outside] the same outside the workspace" warn "$OUTSIDE" "$(named "${OUT}/"$'Cafe\xcc\x81-Only-Entry.md')"
+# An accented letter is one letter, in a text as in a name, however the text or the list stores it.
+printf '# protection: organization=org-b confidence=high\nCafe\xcc\x81 Only Entry\n' > "${SB}/accent-apart.txt"
+APART=$'The Cafe\xcc\x81 Only Entry.'; WHOLE=$'The Caf\xc3\xa9 Only Entry.'
+CASE_LIST="${SB}/accent.txt"; arm "[2-accent-apart] a text that stores the accent as its own character" warn "$HIGH" "$(new_page "$APART")"
+digested "[2-accent-apart-digest] and its row digests the line as it is written" "$(sha16 "$APART")"
+CASE_LIST="${SB}/accent-apart.txt"; arm "[2-accent-whole] a list that does, and a text that does not" warn "$HIGH" "$(new_page "$WHOLE")"
+digested "[2-accent-whole-digest] and its row digests the line as it is written" "$(sha16 "$WHOLE")"
+CASE_LIST="${SB}/accent.txt"; arm "[2-accent-wrapped] the same, wrapped" warn "$HIGH" "$(new_page $'> The CAFE\xcc\x81\n> only entry.')"
+CASE_LIST="${SB}/accent.txt"; arm "[2-accent-outside] the same in a file outside the workspace" warn "$OUTSIDE" "$(p_edit "${OUT}/file.md" "First line." "$APART")"
+CASE_LIST="${SB}/accent-apart.txt"; arm "[2-accent-outside-list] and there with the list that stores it apart" warn "$OUTSIDE" "$(p_edit "${OUT}/file.md" "First line." "$WHOLE")"
+CASE_LIST="${SB}/accent.txt"; arm "[2-accent-allowed] a phrase of the allowlist that stores it the other way" enforce 0 "$(new_page $'The Cafe\xcc\x81 Only Entry Hall.')"
+CASE_LIST="${SB}/accent.txt"; arm "[2-accent-none] the words without the accent" enforce 0 "$(new_page "The Cafe Only Entry.")"
+arm "[2-accent-more] an entry whose last letter has an accent in the text" enforce 0 "$(new_page $'The OrgB Only Entry\xcc\x81.')"
+# An entry with a dot between two letters keeps its dots. Any other reads a dot as a space.
+printf '# protection: organization=org-b confidence=high\nexample.org\nOrgB Only Entry\n' > "${SB}/domain.txt"
+for name in "Example organization chart.md" "example-organizer.md" "example-org.md"; do
+  CASE_LIST="${SB}/domain.txt"; arm "[n-domain-other] ${name}, beside the entry example.org" enforce 0 "$(p_write "${A4}/${name}" "An Example organization chart.")"
+done
+for name in "notes example.org.md" "example.org/plan.md" "Example.Org-notes.md"; do
+  CASE_LIST="${SB}/domain.txt"; arm "[n-domain] ${name}" warn "$HIGH" "$(named "${A4}/${name}")"
+done
+CASE_LIST="${SB}/domain.txt"; arm "[n-domain-text] the same entry in a text" warn "$HIGH" "$(new_page "See www.example.org today.")"
+CASE_LIST="${SB}/domain.txt"; arm "[n-domain-words] an entry of words there, split by dots" warn "$HIGH" "$(named "${A4}/OrgB.Only.Entry.md")"
+# One name that two organizations spell differently is one value: neither's own file is refused.
+printf '# protection: organization=org-a confidence=high\nCommon-Tool\nexample.org\n--\n.\n# protection: organization=org-b confidence=high\nCommon Tool\nExample Org\nOrgB -- Only Entry\nexample.net\n' > "${SB}/spelled.txt"
+printf '%s\n' "org-a:proj-a" "org-b:proj-b" > "${SB}/both"
+while IFS=: read -r who proj; do
+  for name in "Common-Tool guide.md" "common tool guide.md"; do
+    CASE_LIST="${SB}/spelled.txt"; arm "[2-spelled-name] ${name}, in a project of ${who}" enforce 0 "$(p_write "${OPS4}/${proj}/${name}" "Text")"
+  done
+  CASE_LIST="${SB}/spelled.txt"; arm "[2-spelled-text] both spellings in a text there" enforce 0 "$(p_write "${OPS4}/${proj}/new.md" $'The Common-Tool.\nThe Common Tool.')"
+done < "${SB}/both"
+CASE_LIST="${SB}/spelled.txt"; arm "[2-spelled-domain] an organization's own domain, which another one's name resembles" enforce 0 "$(p_write "${A4}/example.org plan.md" "Text")"
+CASE_LIST="${SB}/spelled.txt"; arm "[2-spelled-domain-other] that domain in the other one's project" warn "$HIGH" "$(named "${OPS4}/proj-b/example.org plan.md")"
+CASE_LIST="${SB}/spelled.txt"; arm "[2-spelled-symbols] an entry of symbols alone hides no entry that has them in it" warn "$HIGH" "$(new_page "The OrgB -- Only Entry.")"
+CASE_LIST="${SB}/spelled.txt"; arm "[2-spelled-dot] nor does a dot" warn "$HIGH" "$(new_page "See example.net today.")"
 arm "[n-allow] a name the allowlist exempts" enforce 0 "$(named "${A4}/OrgB-Only-Entry-verified-false-positive.md")"
 arm "[n-allow-folder] an exempt folder does not exempt the file in it" warn "$HIGH" "$(named "${A4}/verified false positive/OrgB-Only-Entry.md")"
+arm "[n-allow-written] a phrase that is in the name only as the name is written" enforce 0 "$(named "${A4}/2_OrgB-Only_Entry-list.md")"
+arm "[n-allow-written-other] the same words written otherwise" warn "$HIGH" "$(named "${A4}/2 OrgB Only Entry list.md")"
+ln -s "${OUT}/OrgB-Only-Entry-3.md" "${OUT}/plain-link.md"; named "${OUT}/OrgB-Only-Entry-3.md" > /dev/null
+arm "[n-link] a link with an ordinary name to a new outside file that is named after it" warn "$OUTSIDE" "$(p_write "${OUT}/plain-link.md" "Text")"
 WORLD=w1; arm "[n-one-org] one organization" enforce 0 "$(named "${SB}/w1/projects/proj-a/OrgB-Only-Entry.md")"
 uncounted "[n-one-org]" w1 "" "$(named "${SB}/w1/projects/proj-a/OrgB-Only-Entry.md")"
 # A row that another rule leaves takes a digest of the path, unless the path holds an entry or
@@ -400,17 +440,28 @@ if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" "$SB" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("scan", sys.argv[1])
 scan = importlib.util.module_from_spec(spec); spec.loader.exec_module(scan)
-needles = [("high", "OrgB Only Entry"), ("fuzzy", "orgb-only"), ("high", "OrgB  Only.Entry")]
-got = scan.match_name("a/b OrgB_Only-Entry.md/none/orgb.only", needles)
-want = [(1, "high", "OrgB  Only.Entry"), (1, "high", "OrgB Only Entry"), (1, "fuzzy", "orgb-only"), (3, "fuzzy", "orgb-only")]
+needles = [("high", "OrgB Only Entry"), ("fuzzy", "orgb-only"), ("high", "OrgB  Only_Entry"), ("high", "b.example")]
+got = scan.match_name("a/b OrgB_Only-Entry.md/none/orgb.only b.example/b-example", needles)
+want = [(1, "high", "OrgB  Only_Entry"), (1, "high", "OrgB Only Entry"), (1, "fuzzy", "orgb-only"),
+        (3, "high", "b.example"), (3, "fuzzy", "orgb-only")]
 # A workspace that is not there yet, under a folder named after an entry: only what lies below it.
 gone = sys.argv[2] + "/OrgB-Only-Entry/ws"
 made = [scan.created_names(gone + path, root=gone + "/projects", workspace_root=gone)
         for path in ("/projects/new/file.md", "/other/file.md", "/projects")]
-sys.exit(sorted(got) != sorted(want) or [h.index for h in got] != [1, 1, 1, 3]
+sys.exit(got != want
          or made != ["new/file.md", "other/file.md", ""] or scan.match_name("", needles) != [])
 PY
 then ok "[int1-name] a path gives one row for each entry in each of its names, and none for the part above the workspace"; else bad "[int1-name] a path gives one row for each entry in each of its names, and none for the part above the workspace" "it does not"; fi
+# The sweep builds the name it tests itself with this way.
+if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("scan", sys.argv[1])
+scan = importlib.util.module_from_spec(spec); spec.loader.exec_module(scan)
+entries = ("OrgB Only Entry", "OrgB", "orgb-only", "b.example", "b.example Unit", "J.P. Sample", "Sampl\u00e9.org")
+sys.exit(not all(scan.match_name("x-" + "_".join(scan._name_words(entry).split()) + ".y", [("high", entry)])
+                 for entry in entries))
+PY
+then ok "[int1-name-words] the words of any entry, joined by underscores, make a name that carries it"; else bad "[int1-name-words] the words of any entry, joined by underscores, make a name that carries it" "one does not"; fi
 
 NAMES_TO="$(wc -c < "$ALL_OUTPUT")"
 echo "===== AC-3a: records nobody owns ====="
@@ -899,7 +950,7 @@ PY
 echo "===== What the hook says ====="
 LEAKS=""
 for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" "Neutral Only" nickname "Held By Both" \
-              "OrgA  Only" "OrgB  Only" OrgB- OrgB_ OrgB. orgb- OrgA- OrgBOnly Held- Neutral- $'Caf\xc3' $'Cafe\xcc' "Entry and more" "Entry Holdings" $'nic\xe2\x84\xaaname' $'\xce\x9f\xce\x94\xce\x9f\xce\xa3' $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82' \
+              "OrgA  Only" "OrgB  Only" OrgB- OrgB_ OrgB. orgb- OrgA- OrgBOnly Held- Neutral- $'Caf\xc3' $'Cafe\xcc' "Cafe Only" $'CAFE\xcc' "Common-Tool" "Common Tool" "common tool" example.org Example.Org example.net "Entry and more" "Entry Holdings" $'nic\xe2\x84\xaaname' $'\xce\x9f\xce\x94\xce\x9f\xce\xa3' $'\xce\xbf\xce\xb4\xce\xbf\xcf\x82' \
               port-a port-b proj- "$SB" "--set-key org" "--plan"; do
   if grep -qF -e "$secret" "$ALL_OUTPUT"; then LEAKS="${LEAKS} [${secret}]"; fi
 done
