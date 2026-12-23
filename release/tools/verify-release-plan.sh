@@ -3458,17 +3458,19 @@ parse_ciac_forms() {
     # apart(k, id, seen): line k, inside an entry of that id, is a criterion of its own. A marker is
     # read for the nearest line above it that names an id, so a line that names another id takes the
     # markers in its block away from the entry, and so does one that names the same id again once
-    # the entry has its marker.
+    # the entry has its marker. A line with an id in emphasis (**CIAC-1A (#1):**) is written as a
+    # criterion, so there the word "method:" in any case counts too; beside an id in plain text it
+    # is a word of the entry. KEPT ON ONE LINE ON PURPOSE.
     function apart(k, id, seen,   other) {
       if (!own(k) || names(k) == "") return 0
       other = (names(k) != id)
-      return (seen || other) && unread(k, other, 0)
+      return (seen || other) && unread(k, other, mask(B[k]) ~ /[*_]CIAC-[0-9]/)
     }
     # unread(i, all): a method marker stands in the block of line i and nothing reads it: no entry
     # (E[k]) and no graded table row (R[k]). The block is the text line i opens, and all of the
     # quoted or fenced lines it stands among. With all = 0 only a marker on text counts. With low,
     # the word "method:" in any case counts as a marker does (LW): asked of a line no entry reads,
-    # and never of where the text of an entry ends (apart).
+    # and, of where the text of an entry ends, only for a line with an id in emphasis (apart).
     function unread(i, all, low,   k, e) {
       e = text_end(i, "")
       for (k = F[i] ? F[i] : (Q[i] ? Q[i] : i); k <= e; k++) if ((HM[k] || (low && LW[k])) && !E[k] && !R[k] && (all || own(k))) return 1

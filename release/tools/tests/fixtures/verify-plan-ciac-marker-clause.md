@@ -222,6 +222,11 @@ A table that opens on a criterion has no header, so no column of it is a method:
   The method: of CIAC-94 is a mention in its text.
 - [ ] **CIAC-95 (#981 × #982 on `fixture`):** the word marks no entry. method: `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 
+- [ ] **CIAC-43 (#981 × #982 on `fixture`):** a line in emphasis stands straight under it. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3. *Graded at Stage 9.*
+**CIAC-43A (#981 × #982 on `fixture`):** that line. method: `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
+- [ ] **CIAC-44 (#981 × #982 on `fixture`):** a line in emphasis is indented under it. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+  **New** **CIAC-45 (#981 × #982 on `fixture`):** that line. method: `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
+
 ### Rules no arm watched
 
 - [ ] **CIAC-68 (#981 × #982 on `fixture`):** an open label with an en dash after it. *Method – `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.*
