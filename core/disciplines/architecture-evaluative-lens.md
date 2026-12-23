@@ -59,7 +59,7 @@ This lens is the **proactive, proposal-time twin** of the *retrospective* [`know
 | Classifier outcome | Scope | Ships where (per [`knowledge-architecture.md` §3](knowledge-architecture.md#placement-model)) |
 |---|---|---|
 | **K1** — universal | true-and-useful verbatim for any deployment | the corpus — `core/`, `release/skills/*/SKILL.md` (+ `references/`), `core/rules/` (Layer 1, git) |
-| **K2–K5** — install-specific | org / project / situational context only | operator-local — `operator.toml`, `CLAUDE.md §Workspace Owner`, `projects/`, the auto-memory store (never Layer 1) |
+| **K2–K5** — install-specific | org / project / situational context only | operator-local — `operator.toml`, `CLAUDE.md §Workspace Owner` (operator identity), the organization's home and the rest of `projects/`, the auto-memory store (K5 only) (never Layer 1) |
 
 The **parameterization seam** ([`knowledge-architecture.md` §3](knowledge-architecture.md#parameterization-seam)) is the boundary this lens guards: a K1 artifact references the K2–K5 *parameter* by pointer (the canonical "workspace owner (from CLAUDE.md)" pattern), never the literal value.
 

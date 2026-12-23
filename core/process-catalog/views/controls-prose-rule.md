@@ -60,7 +60,7 @@ generated_by: build-process-catalog.py
 | C-309 | Prefer decision tables, schemas, rule sets and parameterized templates over prose examples and point-in-time narratives in governance files | prose-only | — | `core/CLAUDE.md.template` | — |
 | C-310 | Reference the source of truth rather than embedding a value that will change (dates, versions, counts) | code-warn | — | `core/CLAUDE.md.template` | — |
 | C-311 | Whenever a gap, inconsistency, broken handoff, missing artifact or improvement is identified during ANY processing, route it through intake-desk Mode C (ambient auto-log) under the automation_level ceiling — never mention a signal without routing it | prose-only | — | `core/CLAUDE.md.template` | — |
-| C-312 | If SESSION_STATE.md Last Updated is older than 2 business days, flag it stale and recommend a full-state refresh | prose-only | — | `core/CLAUDE.md.template` | — |
+| C-312 | If the served handoff's Last Updated is older than 2 business days, flag it stale and recommend a full-state refresh | prose-only | — | `core/CLAUDE.md.template` | — |
 | C-313 | At session start, a session running in a platform worktree whose work is operational/non-code STOPs and recommends relaunch in the operations workspace (auto-generated claude/* branch is the signal) | prose-only | — | `core/CLAUDE.md.template` | — |
 | C-314 | All changes go through PRs; no direct commits to main | prose-only | — | `core/rules/git-workflow.md` | — |
 | C-315 | Branch names follow feature/#N-…, fix/…, release/`<slug>` (slug-primary, no version stem); lowercase hyphenated | code-warn | — | `core/rules/git-workflow.md` | — |

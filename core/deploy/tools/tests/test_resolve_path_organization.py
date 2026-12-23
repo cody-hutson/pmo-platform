@@ -49,7 +49,14 @@ arm can pass:
   * stderr and JSON notices carry class tokens only (output_class_tokens_only);
   * the self-test in the deployed layout: no schema in either place fails ownership-table,
     the schema beside the resolver passes, and a repository-shaped copy is read first
-    (deployed_layout_self_test).
+    (deployed_layout_self_test);
+  * the organization home (organization_home): the first owned_paths entry under the
+    projects folder, in authored order, of the chain head, else of the newest predecessor
+    that declares one, and none when every entry lies outside it (organization_home_rule);
+    none with fewer than two organizations (organization_home_inert); and each refused home:
+    in the platform repository, not resolving to its own organization, or covering the
+    program configuration folder (organization_home_refusals). Each of these arms also runs
+    planted copies of the resolver, one per clause, and fails when a copy still agrees.
 
 Every tree is a temp dir outside the checkout; the suite adds no fixture file. Synthetic
 values only. Every subprocess runs with PMO_*, CLAUDE_WORKSPACE_ROOT and CLAUDECODE removed
@@ -562,6 +569,195 @@ def organization_homes(tmp: Path) -> list:
     fields = check(p, ws, root, ws / "work/org-b/x.md", 0, "resolved", "org-b", "owned-paths",
                    label="closed organization")
     expect(p, len(fields) == 5 and fields[3] == "closed", f"closed: field 4 is {fields}")
+    return p
+
+
+# The organization home. The function is a binding, not a CLI answer, so these arms load
+# the resolver by path; `planted` is a copy with one clause changed, which must disagree.
+
+def _home_module(tmp: Path, *edit):
+    """The resolver as a module: the real file, or a copy laid out as the tools folder is,
+    with `edit` = (old, new) applied. A planted edit whose anchor is gone fails the arm."""
+    if not edit:
+        return load("_test_home_resolver", RESOLVER)
+    n = len(list(tmp.glob("planted-*")))
+    tools = tmp / f"planted-{n}" / "deploy" / "tools"
+    tools.mkdir(parents=True)
+    for src in (RESOLVER, COMPOSER, TOOLS_DIR / "_frontmatter.py"):
+        shutil.copy2(src, tools / src.name)
+    shutil.copy2(INSTANCE_LIB, tools.parent / INSTANCE_LIB.name)
+    text = RESOLVER.read_text(encoding="utf-8")
+    if text.count(edit[0]) != 1:
+        raise AssertionError(f"planted edit: {text.count(edit[0])} matches for {edit[0]!r}")
+    (tools / RESOLVER.name).write_text(text.replace(edit[0], edit[1]), encoding="utf-8")
+    return load(f"_test_home_resolver_planted_{tmp.name}_{n}", tools / RESOLVER.name)
+
+
+def _home(mod, ws: Path, root: Path, oid: str) -> str:
+    """The home relative to the workspace, `none`, or `refused <class> [<why>]`."""
+    try:
+        got = mod.organization_home(oid, root=root, workspace_root=ws, leak_risk={
+            "needles": ws / "inst" / "needles.txt", "roster": ws / "inst" / "roster.yaml"})
+    except mod.ResolverConfigError as exc:
+        return "refused " + " ".join(str(a) for a in exc.args)
+    return "none" if got is None else got.relative_to(ws).as_posix()
+
+
+def _home_cells(p: list, tmp: Path, cells: list, planted: list) -> None:
+    """`cells` is [(label, ws, root, organization_id, want)], judged with the real resolver;
+    `planted` is [(label, (old, new))]: each copy must miss the cell its label names."""
+    mod = _home_module(tmp)
+    for label, ws, root, oid, want in cells:
+        got = _home(mod, ws, root, oid)
+        expect(p, got == want, f"{label}: {got!r}, want {want!r}")
+    for label, edit in planted:
+        bad = _home_module(tmp, *edit)
+        hit = [c for c in cells if c[0] == label]
+        expect(p, len(hit) == 1, f"planted copy names no cell: {label}")
+        for _l, ws, root, oid, want in hit:
+            expect(p, _home(bad, ws, root, oid) != want,
+                   f"sensitivity: a planted copy still answers {want!r} for {label}")
+
+
+@arm
+def organization_home_rule(tmp: Path) -> list:
+    """The first entry under projects/, in authored order; the chain head before any
+    predecessor, the newest predecessor before an older one; an entry outside projects/
+    yields no home; an entry linked out of projects/ is outside it."""
+    p, cells = [], []
+
+    def tree(name: str, records: dict) -> tuple:
+        ws, root = sandbox(tmp / name, orgs=())
+        write(root, "_config/org-b.md", org("org-b", owned=("projects/org-b",)))
+        for oid, kw in records.items():
+            write(root, f"_config/{oid}.md", org(oid, **kw))
+        return ws, root
+
+    ws, root = tree("first", {"org-a": {"owned": ("work/org-a", "projects/zeta-a",
+                                                  "projects/alpha-a")}})
+    cells.append(("first entry under projects", ws, root, "org-a", "projects/zeta-a"))
+    ws, root = tree("outside", {"org-a": {"owned": ("work/org-a",)}})
+    cells.append(("only an entry outside projects", ws, root, "org-a", "none"))
+    cells.append(("control: the other organization", ws, root, "org-b", "projects/org-b"))
+    ws, root = tree("undeclared", {"org-a": {}})
+    cells.append(("no owned_paths", ws, root, "org-a", "none"))
+    chain = {"org-c": {"owned": ("projects/old-c",), "state": "archived"},
+             "org-d": {"owned": ("projects/new-d",), "supersedes": "org-c",
+                       "state": "archived"},
+             "org-a": {"owned": ("work/org-a",), "supersedes": "org-d"}}
+    ws, root = tree("chain", chain)
+    cells.append(("head has none under projects: the newest predecessor", ws, root, "org-a",
+                  "projects/new-d"))
+    cells.append(("a superseded id answers for its chain", ws, root, "org-c",
+                  "projects/new-d"))
+    chain = dict(chain, **{"org-a": {"owned": ("projects/head-a",), "supersedes": "org-d"}})
+    ws, root = tree("head", chain)
+    cells.append(("the head before a predecessor", ws, root, "org-a", "projects/head-a"))
+    chain["org-d"] = {"supersedes": "org-c", "state": "archived"}
+    chain["org-a"] = {"supersedes": "org-d"}
+    ws, root = tree("oldest", chain)
+    cells.append(("only the oldest declares one", ws, root, "org-a", "projects/old-c"))
+    ws, root = tree("linked", {"org-a": {"owned": ("projects/link-a",)}})
+    (ws / "elsewhere").mkdir()
+    (root / "link-a").symlink_to(ws / "elsewhere", target_is_directory=True)
+    cells.append(("an entry linked out of projects", ws, root, "org-a", "none"))
+    cells.append(("an id no record carries", ws, root, "org-x", "refused usage"))
+    ws, root = tree("malformed", {"org-a": {"owned": ("projects/../x",)}})
+    cells.append(("a malformed owned_paths", ws, root, "org-a", "refused owned-paths"))
+    _home_cells(p, tmp, cells, [
+        ("first entry under projects", ("home = under[0]", "home = sorted(under)[0]")),
+        ("only an entry outside projects",
+         ("under = [f for f in folders if _contains(root, f, ci)]", "under = folders")),
+        ("only the oldest declares one", ("cur = orgs[cur][2]", "cur = None")),
+        ("a superseded id answers for its chain",
+         ("owner = cur = heads[organization_id]", "owner = cur = organization_id")),
+    ])
+    return p
+
+
+@arm
+def organization_home_inert(tmp: Path) -> list:
+    """No organization home exists with fewer than two organizations, whatever the record
+    declares; a chain counts once. Control: a second organization gives the same record its
+    home."""
+    p = []
+    ws0, root0 = sandbox(tmp / "none", orgs=())
+    ws1, root1 = sandbox(tmp / "one", orgs=())
+    write(root1, "_config/org-a.md", org("org-a", owned=("projects/org-a",)))
+    ws2, root2 = sandbox(tmp / "chain", orgs=())
+    write(root2, "_config/org-c.md", org("org-c", state="archived"))
+    write(root2, "_config/org-a.md", org("org-a", owned=("projects/org-a",),
+                                         supersedes="org-c"))
+    ws3, root3 = sandbox(tmp / "two", orgs=())
+    write(root3, "_config/org-a.md", org("org-a", owned=("projects/org-a",)))
+    write(root3, "_config/org-b.md", org("org-b"))
+    _home_cells(p, tmp, [("no organization", ws0, root0, "org-a", "none"),
+                         ("one organization", ws1, root1, "org-a", "none"),
+                         ("one chain of two records", ws2, root2, "org-a", "none"),
+                         ("control: two organizations", ws3, root3, "org-a", "projects/org-a")],
+                [("one organization", ("if count <= 1:                    # no home",
+                                       "if count < 1:                     # no home")),
+                 ("one chain of two records",
+                  ("if count <= 1:                    # no home",
+                   "if len(orgs) <= 1:                # no home"))])
+    return p
+
+
+@arm
+def organization_home_refusals(tmp: Path) -> list:
+    """Three refusals, each beside a control that is admitted: a home in the platform
+    repository; one that does not resolve at rung owned-paths to its own organization; and
+    an entry equal to or containing the program configuration folder, wherever it stands in
+    the record. A folder inside the configuration folder is not refused. The repository rule
+    agrees with the migration harness's own on this checkout."""
+    p, cells = [], []
+
+    def tree(ws_parent: Path, a=("projects/org-a",), b=("projects/org-b",)) -> tuple:
+        ws, root = sandbox(ws_parent, orgs=())
+        write(root, "_config/org-a.md", org("org-a", owned=a))
+        write(root, "_config/org-b.md", org("org-b", owned=b))
+        return ws, root
+
+    write(tmp / "repo", "core/deploy/tools/" + RESOLVER.name, "# the repository's own copy\n")
+    ws, root = tree(tmp / "repo")
+    cells.append(("in the platform repository", ws, root, "org-a",
+                  "refused organization-home platform-repository"))
+    ws, root = tree(tmp / "plain")
+    cells.append(("control: a home of its own", ws, root, "org-a", "projects/org-a"))
+    ws, root = tree(tmp / "shared", b=("projects/org-a",))
+    cells.append(("another organization owns it too", ws, root, "org-a",
+                  "refused organization-home not-own"))
+    ws, root = tree(tmp / "chain-differs", a=("projects/proj-b/area",))
+    cells.append(("in a project of another organization", ws, root, "org-a",
+                  "refused organization-home not-own"))
+    for label, owned in (("the configuration folder", ("projects/_config",)),
+                         ("the projects folder", ("projects",)),
+                         ("a covering entry after the home", ("projects/org-a", "projects")),
+                         ("the workspace", ("projects/org-a", "."))):
+        ws, root = tree(tmp / label.replace(" ", "-"), a=owned)
+        cells.append((label, ws, root, "org-a", "refused organization-home program-config"))
+    ws, root = tree(tmp / "inside-config", a=("projects/_config/org-a",))
+    cells.append(("control: inside the configuration folder", ws, root, "org-a",
+                  "projects/_config/org-a"))
+    _home_cells(p, tmp, cells, [
+        ("in the platform repository", ("if _in_platform_repository(home):", "if False:")),
+        ("another organization owns it too",
+         ('if (res.cls, res.rung, res.organization_id) != ("resolved", "owned-paths", owner):',
+          "if False:")),
+        ("the configuration folder",
+         ("if any(_contains(f, config, ci) for f in folders):", "if False:")),
+        ("a covering entry after the home",
+         ("if any(_contains(f, config, ci) for f in folders):",
+          "if any(_contains(f, config, ci) for f in folders[:1]):")),
+        ("control: inside the configuration folder",
+         ("if any(_contains(f, config, ci) for f in folders):",
+          "if any(_contains(config, f, ci) or _contains(f, config, ci) for f in folders):")),
+    ])
+    mod, harness = _home_module(tmp), load("_test_home_harness", TOOLS_DIR / "migration-harness.py")
+    for path, want in ((REPO / "projects" / "org-a", True), (tmp / "plain", False)):
+        got = (mod._in_platform_repository(path), harness.in_platform_repository(path))
+        expect(p, got == (want, want), f"repository rule: (resolver, harness) = {got}, "
+                                       f"want {want} for both")
     return p
 
 

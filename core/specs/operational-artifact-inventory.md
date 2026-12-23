@@ -219,18 +219,25 @@ The table is keyed by **surface-class** (the §3 taxonomy values, with the `stru
 
 **Reading note.** The two named `structural-file` splits (SESSION_STATE / PORTFOLIO / CORRECTIONS / SWAP_HANDOFF) are broken out because they have divergent growth-patterns within the one `structural-file` §3 class (the §5.3 rows the first pass flagged `[ASSUMPTION – CONFIRM]` on `source_entity`) — this §8 resolves their *lifecycle* without touching those frozen §5.3 cells. The `lifecycle SSOT` column (col 6) names two homes per surface: the cross-surface memory contract row (the read/write authority) **and** the artifact's own over-time protocol (its lifecycle). Neither this section nor the contract copies the other's cells — the contract owns *who reads/writes under what authority*; this section owns *how a surface grows/cleans/retires*. Copying the lifecycle fields into the contract would itself be a shadow SSOT (the no-shadow invariant the contract's §3 forbids), so the contract references this lifecycle home and this section references the contract row.
 
-**CORRECTIONS two-tier note.** The `CORRECTIONS.md` row above governs **both tiers** of the two-tier
-corrections model, which share one lifecycle. The **program file** `projects/_config/CORRECTIONS.md`
-holds redirects that apply regardless of which project is active (platform-wide) and is read at session
-start after CLAUDE.md. The per-project **project file** `[Project]/CORRECTIONS.md` holds project-scoped
-redirects for the active project, is read at session start after that project's PROJECT.md, and
-overrides the program file on the same claim. Both tiers grow `append-correction`, and the same
-scheduled graduation/expiry review enumerates both — a correction in either tier graduates to the
-corpus or expires on the same terms, so neither tier accumulates un-reviewed. Tier placement is a
-scope test, not a lifecycle difference: a new correction belongs to the project file when it
-references a project's systems, people, cadence, or artifacts (it would not fire for a different
-project), and to the program file only when it holds regardless of the active project; when unsure,
-the narrower project file is the safer home.
+**CORRECTIONS three-scope note.** The `CORRECTIONS.md` row above governs all three scopes of the
+corrections model, which share one lifecycle. The **platform-wide file** `projects/_config/CORRECTIONS.md`
+holds redirects that apply whatever the organization or project, and is read at session start after
+CLAUDE.md. The **organization file** is `_config/CORRECTIONS.md` in an organization's home; it holds
+redirects for every project of that organization, and is read next, in operations-rooted sessions that
+serve that organization. `core/disciplines/memory-architecture.md` § 2 defines the home and says when it
+is in use; until then, and with zero or one organization, there is no organization file. The **project
+file** `[Project]/CORRECTIONS.md` holds redirects for one project, and is read after that project's
+PROJECT.md. On the same claim, project > organization > platform-wide.
+
+Every file grows `append-correction`, and a correction at any scope graduates to the corpus or expires
+on the same terms, so no scope accumulates un-reviewed. The scheduled graduation/expiry review enumerates
+the platform-wide file and the project files. The operator reviews an organization file in an
+operations-rooted session that serves that organization, on the same cadence; the scheduled review does
+not read it. Which file a new correction belongs to is a scope test, not a lifecycle difference: the
+project file when it references a project's systems, people, cadence, or artifacts (it would not fire
+for a different project); the organization file when it holds for every project of one organization but
+not for another; the platform-wide file only when it holds whatever the organization or project. When
+unsure, the narrower file is the safer home.
 
 **SESSION_STATE.md trim rule.** `SESSION_STATE.md` is `single-record-overwrite` — bounded to the *current* handoff. It is refreshed (overwritten) at session-end per the Session-End Checklist, **never accreted**. This binds to the existing CLAUDE.md staleness signal ("if `Last Updated` is older than 2 business days, flag and recommend a full-state refresh"): a stale SESSION_STATE is **refreshed in place, not appended to** — prior-session state is not retained in-file (the durable record is git history plus the project artifacts the handoff points at, mirroring the cross-surface contract's "metadata + pointers only" posture for the sibling SWAP_HANDOFF). No new trigger is invented — this reuses the 2-business-day staleness flag already in CLAUDE.md and the Session-End Checklist already in SESSION_STATE.md.
 
@@ -262,7 +269,7 @@ hits=[p for p in pop if pat.search(open(p,encoding="utf-8",errors="replace").rea
 print(len(pop),len(hits)); print("\n".join(hits))
 ```
 
-- **Counts at the last reconciliation:** 380 files searched, 28 hits; when this section was written they were 375 and 25. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 28.
+- **Counts at the last reconciliation:** 385 files searched, 29 hits; when this section was written they were 375 and 25. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 29.
 - **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
 - **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
 - A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.
@@ -282,6 +289,7 @@ print(len(pop),len(hits)); print("\n".join(hits))
 | `core/deploy/tools/compose-portfolio.py` | Portfolio; Person (the § 8.4 walk only) | direct | listed | contract § 8 | search hit |
 | `core/deploy/tools/resolve-run-organization.py` | Organization; Portfolio; Project (entity-field schema § 3.0d) | direct | listed; it implements the rule | contract § 8.6 | search hit |
 | `core/deploy/tools/resolve-path-organization.py` | Organization (`owned_paths`, chain heads); Portfolio and Project (the project chain); the owner key in the destination's and the payload's frontmatter, Person, System, Vendor and `_pmo/` pages included (entity-field schema § 3.0d) | direct, through the composer's binding API | listed; it implements the per-payload rule | ADR-245 Decision item 7, and entity-field schema § 3.0d | search hit |
+| `core/deploy/tools/build-handoff-index.py` | Organization (id, lifecycle, chain heads; `owned_paths` through the per-path resolver), and the ids and names of the projects the shared handoff mentions, at the one-time split only | direct, through the composer's binding API | listed; it names one organization's handoff to a session, and the organization comes from the per-run resolver | § 11 | search hit |
 | `core/deploy/tools/add-organization.py` | Person; Organization | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
 | `core/deploy/tools/migration-harness.py` | every keyed record | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
 | `core/deploy/generate-protection-needles.py` | Person (the roster's names and hints, and each Person record's `owner_org_id`), every organization; Organization (`protection`) | direct | listed; a protection read, exempt by ADR-245 Decision item 11 | none | search hit |
@@ -304,6 +312,108 @@ print(len(pop),len(hits)); print("\n".join(hits))
 - `release/skills/build-reviewer/references/dimension-packs/pmo-platform-dimensions.md` and `release/skills/pmo-skill-refiner/references/pmo-platform-context.md`: they describe the Layer-2 read rules and read nothing themselves.
 
 **The declared rows.** The same search over `operations/skills/change-management/` (15 files) and `operations/skills/pmo-technical-analyst/` (4 files) returns 0 hits, so neither skill has a read site today, although the entity model § 6 names each as a reader. Control: the same search over `operations/skills/ppm-agent/` returns 1 hit. A declared skill that gains a read site moves to an in-scope row and carries the "Which organization this run serves" block.
+
+## 11. Session Handoff and Its Index
+
+**This section is ADDITIVE — §1–§10 and the AC Build-Checklist are unchanged by it.** It is the contract for the session handoff: which file holds it, which file a session may read, who writes each one, and what changes when the workspace serves more than one organization. `core/deploy/tools/build-handoff-index.py` implements it. Organizations are counted by supersession chain, as `core/deploy/tools/resolve-run-organization.py` counts them.
+
+**Which file is the handoff.** The tool works out the state at every run, from the Organization records and from `projects/_config/SESSION_STATE.md` itself. Nothing stores it.
+
+| state | when | `SESSION_STATE.md` is | an organization's handoff is |
+|---|---|---|---|
+| `inert` | zero or one organization; the file is not an index | the handoff | `SESSION_STATE.md` |
+| `shared` | two or more; the file is not an index; an active organization has no home, or none is active | the one handoff, shared by every organization | `SESSION_STATE.md` |
+| `unsplit` | two or more; every active organization has a home; the file is still a handoff | a handoff waiting for the one-time split | not served until the split has run |
+| `split` | two or more; the file is an index, or every active organization has a home and the file does not exist yet | the handoff index | `_config/HANDOFF.md` in its home; none when it has no home |
+
+With zero or one organization the handoff stays `SESSION_STATE.md` and there is no index. If the file is still the index of an earlier split, it is no handoff: every mode refuses with exit 2, writes nothing, and says what to do. Either an Organization record is missing or cannot be read, and is put right; or the workspace went back to one organization, and that organization's handoff is moved over the file, or, if it has none yet, the file itself is moved out of the projects folder (`docs/organizations.md`, "Going back to one organization after the split"). Two rules hold at every count: platform release records stay out of the handoff (the last part of this section), and an `--org` value that names no Organization record reads no handoff.
+
+**The two artifacts.**
+
+| artifact | home | writer | lifecycle | layer |
+|---|---|---|---|---|
+| handoff index | `projects/_config/SESSION_STATE.md`, in state `split` | `build-handoff-index.py --apply`, and nothing else | `single-record-overwrite`: regenerated whole from the records, never edited by hand | Layer 2 |
+| organization handoff | `_config/HANDOFF.md` in the organization home | the operations-rooted session that served the organization, at session end | `single-record-overwrite`: the current handoff only; the § 8 trim rule applies to it as it does to `SESSION_STATE.md` | Layer 2 |
+
+**The organization home** is stated in `core/disciplines/memory-architecture.md` § 2 and computed by `organization_home()` in `core/deploy/tools/resolve-path-organization.py`. It refuses a home inside the platform repository, a home that does not resolve to its own organization, and a home that is `projects/_config/` or contains it. While one organization's home is refused, the tool exits 2 in every mode that reads the homes.
+
+**The index.** The first line is the generated-file header. The table has one row per organization, for the current record of each supersession chain, sorted by `organization_id`, with the columns *Organization*, *Lifecycle* and *Handoff file*. An organization with no home shows `no handoff home`. No field names a current, served or last-served organization, and there is no time in the file: the served organization is asked for at every run and stored nowhere.
+
+**Read order.** A session reads the handoff index `projects/_config/SESSION_STATE.md` first. An operations-rooted session then has `core/deploy/tools/resolve-run-organization.py` resolve the served organization, and reads the one file `core/deploy/tools/build-handoff-index.py --served` names, which is the served organization's handoff. It opens no other organization's handoff, and a platform-engineering session opens none. The charter states the rest of the session-start order (`core/CLAUDE.md.template` § Session Management).
+
+**What the session does with the answer.** The command runs from the platform repository, with `--org <organization_id>` or `--project <path>` when the run names one:
+
+```bash
+python3 core/deploy/tools/build-handoff-index.py --served --root <projects folder> --workspace-root <workspace folder>
+```
+
+| exit | meaning | the session |
+|---|---|---|
+| 0, with a path | this file is the handoff | reads it, unless it is `SESSION_STATE.md`, already read, and goes on |
+| 30 | two or more organizations are active and none was named | asks which one, reads no organization's file until one is named, then runs the command again with `--org` |
+| 5 | state `unsplit` | stops until the one-time split has run; this is the only stop |
+| 4 | state `split`, and the served organization has no home | reads no organization's file, says why, and goes on with the platform-wide and project files |
+| any other | no organization was served (the per-run resolver's 10 to 15 and 31 to 33), or the tool refused (2) or could not resolve a folder (3) | the same as 4 |
+
+Where the tool cannot run, `SESSION_STATE.md` is the handoff if `projects/_config/` holds at most one Organization record, as `core/standards/portfolio-writeback-contract.md` § 8.6 counts them. If it holds more, or the file is still the index (its first line says `GENERATED handoff index`), the session does the same as at 4.
+
+**Session end.** An operations-rooted session overwrites the file it was served, per that file's Session-End Update Checklist. A session that was served no file writes no handoff and says so in its summary. Where `SESSION_STATE.md` is the index, the session then runs `build-handoff-index.py --check`, and `--apply` when that exits 1.
+
+**Keeping the index current.** `--check` exits 0 when the index is current or there is none to compare, 1 when it is stale and 5 in state `unsplit`, and names each active organization that has no home. `--apply` regenerates the index in state `split`; it writes nothing in state `inert`, and refuses in `shared` and `unsplit`, where it would overwrite a handoff. Both refuse an index left with zero or one organization. A stale index misroutes no session, because `--served` reads the records and never the index.
+
+**The one-time split.** `--split-to <organization_id>` moves the handoff in `SESSION_STATE.md` to that organization's own file and writes the index. It waits until every active organization has a home: until then the file stays the shared handoff, no session stops, and `--check` and `--served` name the organizations without one. By default it previews, listing each project the file mentions with the organization that owns it. It refuses while any of those projects is not the target organization's, and it never writes over an existing handoff. With `--apply` it first archives the file, byte for byte, as `projects/_config/.SESSION_STATE.md.pre-split-<run-id>`; the operator removes the archive after checking the split. The steps are in `docs/organizations.md` § Take on a client.
+
+**At rest.** The index is organization-neutral to the per-path resolver, so `--check` is what covers it. An organization's handoff lies inside its `owned_paths`, so it resolves to that organization at rung `owned-paths`, before the file exists too.
+
+### Session handoff flow
+<!-- design-artifact: flow-class=agent-process; name=session-handoff-flow; depicts=core/deploy/tools/build-handoff-index.py,core/deploy/tools/resolve-run-organization.py,core/CLAUDE.md.template,core/governance/OPERATIONS.md -->
+
+```mermaid
+flowchart TD
+  S["Session start"] --> I["Read _config/SESSION_STATE.md: the handoff index, or the handoff itself"]
+  I --> P{"Operations-rooted session?"}
+  P -- "no" --> N["SWAP_HANDOFF.md, CLAUDE.md, corrections, OPERATIONS.md, PROJECT.md"]
+  P -- "yes" --> R{"build-handoff-index.py --served, which asks resolve-run-organization.py"}
+  R -- "0: SESSION_STATE.md (inert or shared)" --> H0["The handoff is already read"]
+  R -- "0: one organization's file (split)" --> H1["Read that organization's handoff, and no other"]
+  R -- "30: none named" --> Q["Ask which organization; read no organization's file"]
+  Q --> R
+  R -- "5: unsplit" --> X["Stop until the one-time split has run"]
+  R -- "4 or any other exit" --> NH["Read no organization's file; say why"]
+  H0 --> N
+  H1 --> N
+  NH --> N
+  E["Session end"] --> F{"Was a file served?"}
+  F -- "no" --> D0["Write no handoff; say so in the summary"]
+  F -- "yes" --> W["Overwrite the served file"]
+  W --> C{"Is SESSION_STATE.md the index?"}
+  C -- "no" --> D["Done"]
+  C -- "yes" --> K{"build-handoff-index.py --check"}
+  K -- "0" --> D
+  K -- "1" --> A["build-handoff-index.py --apply"]
+  A --> D
+```
+
+### Session handoff data
+<!-- design-artifact: flow-class=data-flow; name=session-handoff-data; depicts=core/deploy/tools/build-handoff-index.py,core/deploy/tools/resolve-path-organization.py,core/deploy/tools/resolve-run-organization.py,core/deploy/tools/add-organization.py -->
+
+| data | producer | store | consumer |
+|---|---|---|---|
+| Organization records (`owned_paths`, lifecycle, supersession chain) | `add-organization.py`; the operator | `projects/_config/` | `build-handoff-index.py` and both resolvers |
+| handoff index | `build-handoff-index.py --apply` | `projects/_config/SESSION_STATE.md`, in state `split` | every session at start; `--check` |
+| organization handoff | the operations-rooted session, at session end | `_config/HANDOFF.md` in the organization home | that organization's sessions only |
+| served organization | `resolve-run-organization.py`, at every run | not stored | `--served` |
+| pre-split archive | `--split-to <organization_id> --apply` | `projects/_config/.SESSION_STATE.md.pre-split-<run-id>` | the operator, to undo the split |
+
+### Platform release records
+
+No handoff and no index holds a platform release record, at any organization count. Each has its own home:
+
+| record | home |
+|---|---|
+| a skill's version | the `version:` field of its `SKILL.md`; `core/skills/registry.md` is the catalog that cites it |
+| a shipped release | the release log |
+| the state of a release in flight | the hub state (`core/standards/hub-session-continuity.md`) |
 
 ---
 
