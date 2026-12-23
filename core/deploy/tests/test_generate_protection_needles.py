@@ -1147,7 +1147,18 @@ PN_FILES = (
     ("a quoted type", _pn_typed("entity_type: 'Organization'\n")),
     ("a quoted type and a comment", _pn_typed('entity_type: "Organization" # note\n')),
     ("a comment for a type", _pn_typed("entity_type: # Organization\n")),
-    ("a longer word", _pn_typed("entity_type: Organizations\n")),
+    ("one quote after the type", _pn_typed('entity_type: Organization"\n')),
+    ("one quote before it", _pn_typed("entity_type: 'Organization\n")),
+    ("a quote after it, then a comment", _pn_typed('entity_type: Organization" # note\n')),
+    ("two kinds of quote, with blanks", _pn_typed("entity_type: \"' Organization '\"\n")),
+    ("curly quotes", _pn_typed("entity_type: \u201cOrganization\u201d\n")),
+    ("one curly quote", _pn_typed("entity_type: Organization\u2019\n")),
+    ("late, with a stray quote", "\n" + _pn_typed('entity_type: Organization"\n')),
+    ("the plural", _pn_typed("entity_type: Organizations\n")),
+    ("the British plural, one quote", _pn_typed('entity_type: "organisations\n')),
+    ("a longer word", _pn_typed("entity_type: Organizational\n")),
+    ("a quote inside the word", _pn_typed("entity_type: Organi'zation\n")),
+    ("quotes and no word", _pn_typed("entity_type: \"'\n")),
     ("another type", _pn_typed("entity_type: Person\n")),
     ("another type, late", "\n" + _pn_typed("entity_type: Person\n")),
     ("two types, a record's second", _pn_typed("entity_type: Person\n" + _PN_TYPE)),
@@ -1231,7 +1242,8 @@ def arm_pn():
 
     rng, batches = random.Random(9290), []
     atoms = ["---", "\n", "\n", "\n", "entity_type: ", "Organization", "organisation", "Person", "organization_id: x\n", "entity_type: Organization\n",
-             " ", "\t", "\ufeff", "\r\n", "\r", "\f", "\u2028", "\u00a0", "#", '"', "text", ": ", "\x1c"]
+             " ", "\t", "\ufeff", "\r\n", "\r", "\f", "\u2028", "\u00a0", "#", '"', "'", "\u201c", "\u2019",
+             "Organizations", "text", ": ", "\x1c"]
     for i in range(6):
         root = base / f"batch-{i}"
         for j in range(60):

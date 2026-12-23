@@ -694,7 +694,11 @@ COUNT="0 007 unplaceable count-disagreement"
 # One good record beside a damaged one: the number of organizations is unknown.
 org_empty() { :; }
 org_utf16() { org_text "$1" active | "$PY" -c 'import sys; sys.stdout.buffer.write(sys.stdin.read().encode("utf-16"))'; }
-for form in late untyped empty utf16 dead locked; do
+org_typed() { org_text "$1" active | sed "s/^entity_type: Organization\$/entity_type: $2/"; }
+org_stray() { org_typed "$1" 'Organization"'; }
+org_curly() { org_typed "$1" $'\xe2\x80\x9cOrganization\xe2\x80\x9d'; }
+org_plural() { org_typed "$1" Organizations; }
+for form in late untyped stray curly plural empty utf16 dead locked; do
   W="wd-${form}"; mk_world "$W" "org-a:active"; F="${SB}/${W}/projects/_config/org-b.md"
   case "$form" in
     dead) ln -s "${SB}/nowhere" "$F" ;;

@@ -55,12 +55,12 @@ _OS_SURVEY='
     if ((q == "\"" || q == "\047") && substr(s, length(s)) == q) s = substr(s, 2, length(s) - 2)
     return trim(s)
   }
-  function names_one(v) {
-    sub(BLANK "+#.*$", "", v); v = trim(v)
-    if (length(v) > 1) v = bare(v)
-    v = tolower(v)
-    return v == "organization" || v == "organisation"
+  function word(v) {                       # bare_word in the composer, in lower case
+    if (substr(v, 1, 1) == "#") return ""
+    sub(BLANK "+#.*$", "", v); sub("^" EDGE "+", "", v); sub(EDGE "+$", "", v)
+    return tolower(v)
   }
+  function names_one(v) { return word(v) ~ /^organi[sz]ations?$/ }
   function line(s,   key, at) {
     if (state == "start") {
       if (first && trim(s) == "---") { state = "block"; first = 0; return }
@@ -86,6 +86,7 @@ _OS_SURVEY='
   BEGIN {
     BLANK = "([ \t\r\f\v\034-\037]|\302\205|\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200)"
     BREAK = "\r|\v|\f|\034|\035|\036|\302\205|\342\200\250|\342\200\251"
+    EDGE = "(" BLANK "|\"|\047|\342\200[\230-\237])"
   }
   FNR == 1 { page_end(); open = part == "page"; state = "start"; first = 1; late = typed = id = 0; type = "" }
   part == "page" {
