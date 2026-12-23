@@ -683,6 +683,10 @@ CIAC AUTHORING LINT (--ciac-lint) - Stage 4, gate criterion G4-06
     fence-in-clause            a fenced block inside the clause: write the
                                command in backticks on the marker's line
     unclosed-span              a backtick the joined clause never closes
+    backticks-unpaired         a run of backticks in the entry has no partner of
+                               its own length, and a marker stands where it
+                               may be code: close the span, or write the stray
+                               backtick out of the text
     command-after-clause       the entry names a command after its clause ended
                                and before *Graded*; it would not run, and the
                                grader reads no PASS beside it: move it into the
@@ -1119,6 +1123,48 @@ function method_pick(F, H, n,   i, c, hits, matched, last, ex, exact, names) {
   # KEPT ON ONE LINE ON PURPOSE: one substitution reads the last of several matching headers.
   if (hits > 1) { if (ex == 1) return exact; METHOD_TWO = names; return -1 }
   return last
+}
+'
+
+# ---------------------------------------------------------------------------
+# AWK_CODE_SPANS -- which text stands in backticks, decided as Markdown decides it, for every
+# reader of the Cross-Issue Acceptance Criteria section (entries, declared ids, clauses). The
+# text is one paragraph, its lines joined by a newline.
+#   - A run of n backticks opens a span, and only the next run of exactly n closes it; a run
+#     that nothing closes is text, and is counted.
+#   - Outside a span a backslash takes the backtick after it out of the pairing, or a second
+#     backslash. Inside a span it is an ordinary character.
+# It sets CS_MASK, the text with the inside of every span blanked and its length kept; CS_LEFT,
+# the runs left without a partner; CS_SPANS, the spans, each in single backticks; and CS_PLAIN,
+# the text for method_spans, which splits on single backticks: as written when it holds single,
+# unescaped runs only, else with each span in single backticks. A backtick that is text, and one
+# inside a span, cannot be carried there: the first becomes the span `backtick`, and the second an
+# apostrophe in a span whose first word says so (grep-with-backtick), so no route runs a command
+# the author did not write. Keep this body apostrophe-free, as AWK_HEAL_FIELDS is.
+# ---------------------------------------------------------------------------
+readonly AWK_CODE_SPANS='
+function code_spans(s,   all, n, k, u, q, body, i, m, part, x) {
+  all = s; CS_MASK = ""; CS_PLAIN = ""; CS_SPANS = ""; CS_LEFT = 0
+  while (match(s, /[\\`]/)) {
+    x = substr(s, 1, RSTART - 1); CS_MASK = CS_MASK x; CS_PLAIN = CS_PLAIN x; s = substr(s, RSTART)
+    # KEPT ON ONE LINE ON PURPOSE: one substitution lets an escaped backtick open a span.
+    if (substr(s, 1, 1) == "\\") { x = match(s, /^.[\\`]/) ? substr(s, 1, 2) : "\\"; CS_MASK = CS_MASK x; CS_PLAIN = CS_PLAIN (x ~ /`/ ? "`backtick`" : x); s = substr(s, length(x) + 1); continue }
+    match(s, /^`+/); n = RLENGTH; q = substr(s, 1, n); s = substr(s, n + 1)
+    k = 0; u = s
+    # KEPT ON ONE LINE ON PURPOSE: one substitution lets a run of another length close the span.
+    while (match(u, /`+/)) { if (RLENGTH == n) { k += RSTART; break }; k += RSTART + RLENGTH - 1; u = substr(u, RSTART + RLENGTH) }
+    if (u !~ /`/) { CS_LEFT++; CS_MASK = CS_MASK q; CS_PLAIN = CS_PLAIN "`backtick`"; continue }
+    body = substr(s, 1, k - 1); s = substr(s, k + n)
+    m = split(body, part, "\n"); x = ""
+    for (i = 1; i <= m; i++) { u = sprintf("%" length(part[i]) "s", ""); gsub(/ /, "x", u); x = x (i > 1 ? "\n" : "") u }
+    CS_MASK = CS_MASK q x q
+    gsub(/\n/, " ", body); i = gsub(/`/, "\047", body)
+    CS_SPANS = CS_SPANS " `" body "`"
+    if (i) { sub(/^ +/, "", body); if (!sub(/^[A-Za-z0-9_.-]+/, "&-with-backtick", body)) body = "backtick " body }
+    CS_PLAIN = CS_PLAIN "`" body "`"
+  }
+  CS_MASK = CS_MASK s; CS_PLAIN = CS_PLAIN s
+  if (all !~ /``|\\`/) CS_PLAIN = all
 }
 '
 
@@ -3325,13 +3371,14 @@ ciac_declared_ids() {
   # no record from the parser reads ERROR ciac-unparsed. Not declared, by design: the second
   # number of a range or a slash (CIAC-5/6), an id written ciac-2, CIAC 2 or CIAC-A, and an id
   # with a word ahead of it, which the parser reports itself when a method marker stands in its
-  # block (names, unread).
-  awk '
+  # block (names, unread). A further id inside a code span is not declared either (code_spans);
+  # where a backtick of the head has no partner, every id in it is.
+  awk "$AWK_CODE_SPANS"'
     function idat(s,   id, r) { id = substr(s, RSTART, RLENGTH); r = substr(s, RSTART + RLENGTH); if (r ~ /^[a-z]([^A-Za-z0-9]|$)/) id = id substr(r, 1, 1); return id }
     { s = $0; sub(/\[[xX]\]/, "", s)
       if (match(s, /CIAC-[0-9]+/) && substr(s, 1, RSTART - 1) !~ /[A-Za-z]/) { id = idat(s); print id } else next
       t = substr(s, RSTART + RLENGTH)
-      if (s ~ /^[ \t]*\|/) sub(/\|.*$/, "", t); else if (s ~ /^[ \t]*([-*+_]|[0-9]+[.)])/) { gsub(/`[^`]*`/, "", t); while (sub(/\([^()]*\)/, "", t)); sub(/[(:].*$/, "", t) } else next
+      if (s ~ /^[ \t]*\|/) sub(/\|.*$/, "", t); else if (s ~ /^[ \t]*([-*+_]|[0-9]+[.)])/) { code_spans(t); if (!CS_LEFT) t = CS_MASK; while (sub(/\([^()]*\)/, "", t)); sub(/[(:].*$/, "", t) } else next
       # KEPT ON ONE LINE ON PURPOSE: one substitution leaves a second id in one heading unnamed.
       while (match(t, /CIAC-[0-9]+/)) { print idat(t); t = substr(t, RSTART + RLENGTH) }
     }'
@@ -3377,22 +3424,44 @@ parse_ciac_forms() {
 
   # (i) entry form: one entry-opening grammar, the whole entry read, the method anchored on
   #     its marker. Emits a sixth field: the code spans the entry holds after its clause.
-  printf '%s\n' "$body" | awk -v RFS="$REC_FS" '
+  printf '%s\n' "$body" | awk -v RFS="$REC_FS" "$AWK_CODE_SPANS"'
     function trim(s){ gsub(/^[ \t]+|[ \t]+$/,"",s); return s }
     function rec(a, b, c, d, e, f) {
       printf "%s%s%s%s%s%s%s%s%s%s%s\n", a, RFS, b, RFS, c, RFS, d, RFS, e, RFS, f
     }
     function indent(l,   t){ t = l; sub(/[^ \t].*$/, "", t); gsub(/\t/, "    ", t); return length(t) }
-    # mask(l): the line with the inside of every closed code span blanked, its length kept, so
-    # entry syntax quoted inside a span -- a marker, *Graded -- is never read as entry syntax.
-    function mask(l,   o, a, b, s) {
-      o = ""
-      while ((a = index(l, "`")) > 0 && (b = index(substr(l, a + 1), "`")) > 0) {
-        s = sprintf("%" (b - 1) "s", ""); gsub(/ /, "x", s)
-        o = o substr(l, 1, a) s "`"; l = substr(l, a + b + 1)
+    # CODE SPANS, once for the section (code_spans, the shared rule). K[i] is line i with the
+    # inside of every span blanked, its length kept, so entry syntax quoted in a span -- a marker,
+    # *Graded -- is never read as entry syntax. Spans pair inside one paragraph and may cross its
+    # line ends: a blank line, a list item, a heading or a rule, a fence, a table row, a deeper
+    # quote and an entry straight under a quote each start a new one; a line that carries a quote
+    # on without its sign does not.
+    # D[i]: the pairing of that paragraph is IN DOUBT, because a run of backticks is left over or
+    # a span runs over the opening of an entry. In doubt nothing is hidden: ids and markers are
+    # read on the raw line (seen), and an entry with a hidden marker is an ERROR.
+    # The lines of a fence inside a quote have no spans, as those of any fence.
+    function pair_spans(   i, l, d, depth, open, alone, qf, raw) {
+      qf = 0
+      for (i = 1; i <= NR + 1; i++) {
+        l = B[i]; d = 0; while (sub(/^[ \t]*>[ \t]?/, "", l)) d++
+        raw = (d && qf); if (!d) qf = 0; else if (l ~ /^[ \t]*(```+[^`]*|~~~.*)$/) { qf = !qf; raw = 1 }
+        raw = (raw || F[i]); alone = (i > NR || raw || l ~ /^[ \t]*$/ || l ~ /^[ \t]*\|/ || l ~ /^[ \t]*#+([ \t]|$)/ || l ~ /^[ \t]*(=+|--+|([*_-][ \t]*[*_-][ \t]*[*_-][*_ \t-]*))$/)
+        if (open && (alone || l ~ LI || d > depth || (d < depth && O[i] != ""))) { pair_block(open, i - 1); open = 0 }
+        if (alone) { if (raw) K[i] = B[i]; else if (i <= NR) pair_block(i, i) } else if (!open) { open = i; depth = d }
       }
-      return o l
     }
+    function pair_block(a, b,   i, s, m, doubt) {
+      s = B[a]; for (i = a + 1; i <= b; i++) s = s "\n" B[i]
+      P[a] = 1; code_spans(s); doubt = CS_LEFT; m = split(CS_MASK, PB, "\n")
+      for (i = a; i <= b; i++) { K[i] = PB[i - a + 1]; if (O[i] != "" && substr(K[i], 1, 1) == "x") doubt = 1 }
+      # KEPT ON ONE LINE ON PURPOSE: one substitution lets a backtick with no partner hide a marker.
+      if (doubt) for (i = a; i <= b; i++) D[i] = 1
+    }
+    # seen(i): line i as ids and markers are looked for on it: raw in a fence, which has no spans;
+    # raw in doubt, a backtick read as a space; else with its spans blanked.
+    function seen(i,   l) { if (F[i]) return B[i]; if (!D[i]) return K[i]; l = B[i]; gsub(/`/, " ", l); return l }
+    # marks(s): how many method markers stand on s.
+    function marks(s,   t) { t = tolower(s); return gsub(K1, "", t) + gsub(K2, "", s) + gsub(K3, "", s) }
     # ENTRY OPENING. An entry opens on a line whose first token, after an optional list marker
     # (a bullet or an ordered item), an optional checkbox and optional emphasis, is CIAC-N --
     # and that is a list item or emphasised. A flush, unemphasised line that starts with an id
@@ -3421,7 +3490,7 @@ parse_ciac_forms() {
     # entry. With neither, the line is a note. What stands ahead of the id, and how it is
     # emphasised, is not asked.
     function names(i,   m, id, r) {
-      m = F[i] ? B[i] : mask(B[i])
+      m = seen(i)
       if (!match(m, /CIAC-[0-9]+/)) return ""
       id = substr(m, RSTART, RLENGTH); r = substr(m, RSTART + RLENGTH)
       if (r ~ /^[a-z]([^A-Za-z0-9]|$)/) id = id substr(r, 1, 1)
@@ -3433,8 +3502,8 @@ parse_ciac_forms() {
     # text_end(i, id): the last line of the text that line i opens. Fenced lines never end it. With
     # an id, line i is an entry of that id, whose text also ends at a line that is a criterion of
     # its own (apart).
-    function text_end(i, id,   k, line, cur_bul, cur_ind, ind, gap, part, seen) {
-      cur_bul = (B[i] ~ LI); cur_ind = indent(B[i]); gap = 0; seen = HM[i]
+    function text_end(i, id,   k, line, cur_bul, cur_ind, ind, gap, part, had) {
+      cur_bul = (B[i] ~ LI); cur_ind = indent(B[i]); gap = 0; had = HM[i]
       for (k = i + 1; k <= NR; k++) {
         if (F[k]) continue
         if (O[k] != "") break
@@ -3450,21 +3519,21 @@ parse_ciac_forms() {
         if (line ~ /^[ \t]*\|/ && (!cur_bul || ind <= cur_ind)) part = 0
         if (gap && (!cur_bul || ind <= cur_ind)) part = 0
         if (!gap && cur_bul && ind <= cur_ind && line ~ LI) part = 0
-        if (!part || (id != "" && apart(k, id, seen))) break
-        gap = 0; if (own(k) && HM[k]) seen = 1
+        if (!part || (id != "" && apart(k, id, had))) break
+        gap = 0; if (own(k) && HM[k]) had = 1
       }
       return k - 1
     }
-    # apart(k, id, seen): line k, inside an entry of that id, is a criterion of its own. A marker is
+    # apart(k, id, had): line k, inside an entry of that id, is a criterion of its own. A marker is
     # read for the nearest line above it that names an id, so a line that names another id takes the
     # markers in its block away from the entry, and so does one that names the same id again once
     # the entry has its marker. A line with an id in emphasis (**CIAC-1A (#1):**) is written as a
     # criterion, so there the word "method:" in any case counts too; beside an id in plain text it
     # is a word of the entry. KEPT ON ONE LINE ON PURPOSE.
-    function apart(k, id, seen,   other) {
+    function apart(k, id, had,   other) {
       if (!own(k) || names(k) == "") return 0
       other = (names(k) != id)
-      return (seen || other) && unread(k, other, mask(B[k]) ~ /[*_]CIAC-[0-9]/)
+      return (had || other) && unread(k, other, seen(k) ~ /[*_]CIAC-[0-9]/)
     }
     # unread(i, all): a method marker stands in the block of line i and nothing reads it: no entry
     # (E[k]) and no graded table row (R[k]). The block is the text line i opens, and all of the
@@ -3476,7 +3545,7 @@ parse_ciac_forms() {
       for (k = F[i] ? F[i] : (Q[i] ? Q[i] : i); k <= e; k++) if ((HM[k] || (low && LW[k])) && !E[k] && !R[k] && (all || own(k))) return 1
       return 0
     }
-    function add(l, f) { n++; L[n] = l; FN[n] = f; M[n] = f ? "" : mask(l) }
+    function add(l, f, k) { n++; L[n] = l; FN[n] = f; M[n] = f ? "" : K[k]; BS[n] = P[k] }
     # markers(i, kind): every marker of one kind on line i, read on the masked line. A marker
     # found is blanked, so no later kind reads it again.
     function markers(i, kind,   re) {
@@ -3499,9 +3568,9 @@ parse_ciac_forms() {
     }
     # grade_entry(i): the record of the entry line i opens. Its text is loaded into L, and the lines
     # it reads for its marker are its own (E), so no line inside it is reported for that marker.
-    function grade_entry(first,   i, k, j, kind, e, issues, method, ent, gi, graded, unb, joined, c, t, nb, left, hid, nid) {
-      cur_id = O[first]; e = text_end(first, cur_id); n = 0; hid = 0; nid = 0
-      for (k = first; k <= e; k++) { add((!F[k] && B[k] ~ /^[ \t]*$/) ? "" : B[k], F[k] ? 1 : 0); if (own(k)) E[k] = 1; else { hid += HM[k]; nid += (names(k) != "") } }
+    function grade_entry(first,   i, k, j, kind, e, issues, method, ent, gi, graded, unb, joined, c, left, hid, nid, lost) {
+      cur_id = O[first]; e = text_end(first, cur_id); n = 0; hid = 0; nid = 0; lost = 0
+      for (k = first; k <= e; k++) { add((!F[k] && B[k] ~ /^[ \t]*$/) ? "" : B[k], F[k] ? 1 : 0, k); if (own(k)) { E[k] = 1; if (D[k] && marks(seen(k)) > marks(K[k])) lost = 1 } else { hid += HM[k]; nid += (names(k) != "") } }
       issues = issues_of(L[1])
       ent = ""
       for (i = 1; i <= n; i++) if (!FN[i] && L[i] != "") ent = ent (ent == "" ? "" : " ") trim(L[i])
@@ -3518,6 +3587,9 @@ parse_ciac_forms() {
       # more, of any kinds, are not chosen between.
       mi = 0; nm = 0
       for (kind = 1; kind <= 3; kind++) for (i = 1; i <= n; i++) if (!FN[i] && L[i] !~ /^[ \t]*[>|]/) markers(i, kind)
+      # A backtick with no partner, and a marker the pairing hides: which command the author
+      # designated is not something a reader can tell. KEPT ON ONE LINE ON PURPOSE.
+      if (lost) { rec(cur_id, issues, "ciac-unreadable", "", "backticks-unpaired"); return }
       # No marker on its text, and one on a fenced or quoted line or a nested row, under no id of its
       # own: the method is there, and it is not read. KEPT ON ONE LINE ON PURPOSE.
       if (nm == 0 && hid && !nid) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-absent"); return }
@@ -3539,7 +3611,8 @@ parse_ciac_forms() {
       }
       sub(/^:?[*_]*:?[ \t]*/, "", method); method = trim(method)
       sub(/\.[ ]*$/, "", method)
-      if (unb == "" && joined) { t = method; nb = gsub(/`/, "", t); if (nb % 2 == 1) unb = "unclosed-span" }
+      code_spans(method); method = CS_PLAIN
+      if (unb == "" && joined && CS_LEFT) unb = "unclosed-span"
       if (unb == "" && method == "") unb = "method-clause-empty"
       if (unb != "") { rec(cur_id, issues, "ciac-unreadable", method, unb); return }
       # WHAT THE ENTRY HOLDS AFTER THE CLAUSE, up to *Graded: its code spans and its fenced
@@ -3554,14 +3627,22 @@ parse_ciac_forms() {
       return l
     }
     # spans_from(j0): the code spans and the fenced lines the entry holds from line j0 up to *Graded.
-    function spans_from(j0,   j, c, gi, t, out) {
-      out = ""
+    # A paragraph at a time, as pair_spans pairs them; where a backtick has no partner, every
+    # piece between two backticks, since any of them may be the command.
+    function spans_from(j0,   j, c, gi, s, out) {
+      out = ""; s = ""
       for (j = j0; j <= n; j++) {
+        if (FN[j] || BS[j]) { out = out spans_of(s); s = "" }
         if (FN[j]) { c = trim(L[j]); if (c !~ /^(```|~~~)/ && index(c, "`") == 0) out = out " `" c "`"; continue }
-        gi = index(M[j], "*Graded"); t = (gi > 0) ? substr(L[j], 1, gi - 1) : L[j]
-        while (match(t, /`[^`]+`/)) { out = out " " substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) }
+        gi = index(M[j], "*Graded"); s = s (s == "" ? "" : "\n") ((gi > 0) ? substr(L[j], 1, gi - 1) : L[j])
         if (gi > 0) break
       }
+      return out spans_of(s)
+    }
+    function spans_of(s,   i, m, out) {
+      code_spans(s); if (!CS_LEFT) return CS_SPANS
+      # KEPT ON ONE LINE ON PURPOSE: one substitution lets a backtick with no partner hide a command.
+      m = split(s, PB, /`+/); out = CS_SPANS; for (i = 2; i <= m; i++) { gsub(/\n/, " ", PB[i]); if (PB[i] ~ /[^ \t]/) out = out " `" trim(PB[i]) "`" }
       return out
     }
     BEGIN {
@@ -3574,9 +3655,11 @@ parse_ciac_forms() {
     { B[NR] = $0 }
     END {
       # WHAT EACH LINE IS: F the first line of the fenced block it stands in, Q the first of its run
-      # of quoted lines, O the id of the entry it opens, HM a method marker stands on it, LW the word
-      # "method:" does, in any case and with or without emphasis, R a row the table reader below
-      # gives a record: it names an id, under a header that names a method.
+      # of quoted lines, O the id of the entry it opens, P that a paragraph starts on it, K its text
+      # with the code spans blanked, D that its backticks do not pair, HM a method marker stands on
+      # it, LW the word "method:" does, in any case and with or without emphasis, R a row the table
+      # reader below gives a record: it names an id, under a header that names a method.
+      # A backtick fence has no backtick after its opening run: such a line opens with a code span.
       for (i = 1; i <= NR; i++) {
         line = B[i]; row = (line ~ /^[ \t]*\|/)
         if (row && was_row) R[i] = (meth && line ~ /CIAC-[0-9]+/)
@@ -3584,7 +3667,7 @@ parse_ciac_forms() {
         was_row = row
         # A fence closes only on the character that opened it, and on a line of at least that many,
         # so a ~~~ line inside a ``` block, and a ``` line inside a longer one, close nothing.
-        if (line ~ /^[ \t]*(```|~~~)/) {
+        if (line ~ /^[ \t]*(```|~~~)/ && (infence || line !~ /^[ \t]*```+[^`]+`/)) {
           t = trim(line); c = substr(t, 1, 1); k = 1; while (substr(t, k + 1, 1) == c) k++
           if (!infence) fs = i
           F[i] = fs
@@ -3592,8 +3675,9 @@ parse_ciac_forms() {
         }
         else if (infence) F[i] = fs
         else { O[i] = opener(line); if (line ~ /^[ \t]*>/) Q[i] = Q[i - 1] ? Q[i - 1] : i }
-        m = F[i] ? line : mask(line); HM[i] = (tolower(m) ~ K1 || m ~ K2 || m ~ K3); LW[i] = (tolower(m) ~ K4)
       }
+      pair_spans()
+      for (i = 1; i <= NR; i++) { m = seen(i); HM[i] = (tolower(m) ~ K1 || m ~ K2 || m ~ K3); LW[i] = (tolower(m) ~ K4) }
       for (i = 1; i <= NR; i++) {
         if (O[i] != "") grade_entry(i)
         # KEPT ON ONE LINE ON PURPOSE: one substitution lets a line that names an id leave no record.
