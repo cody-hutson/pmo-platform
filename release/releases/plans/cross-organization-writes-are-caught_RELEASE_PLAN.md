@@ -565,7 +565,7 @@ Graded at Stage 8. INT-2 between #9290 and #9291 on the parity fixture is retire
 
 | Point | Cards | What must hold | Graded by |
 |---|---|---|---|
-| INT-1 | #9290 × #9291 | The sweep imports `tagged_entries`, `scan_set` and `match_lines`: once per organization per run, plus one every-organization set in the protection pass. It has no second line matcher. Since Stage 7 the scan core also offers `read_list`, which says whether a header is malformed, and `match_name`, which reads the names in a path | arm S-0; arms `[int1-value]`, `[int1-silent]`, `[int1-absent]`, `[int1-untagged]`, `[int1-malformed]`, `[int1-name]` |
+| INT-1 | #9290 × #9291 | The sweep imports `tagged_entries`, `scan_set` and `match_lines`: once per organization per run, plus one every-organization set in the protection pass. It has no second line matcher. Since Stage 7 the scan core also offers `read_list`, which says whether a header is malformed, `match_name`, which reads the names in a path, and `several_organizations`, which says whether more than one organization is shown | arm S-0; arms `[int1-value]`, `[int1-silent]`, `[int1-absent]`, `[int1-untagged]`, `[int1-malformed]`, `[int1-name]` |
 | INT-6 | #9290 × #9292 | #9292's arms `ac4_*`, `fm1_*` and `fm4_*` run the harness with `--apply` on temporary roots, and stay green with the guard installed | `core/deploy/tools/tests/test_person_keying.py` |
 | INT-7 | #9290 × #9292 | An agent that follows project-initiator's Portfolio move into another organization is refused by `-010`; within one organization the move is unchanged | arms `[10-rehome]` and `[10-same-org]`, and a read of the skill text |
 
@@ -970,6 +970,16 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-63 | 7, W2 | A protection list with a header that is not well formed is not evaluated, with the reason `list-malformed`. The well-formed blocks are still searched, and a finding in them is still reported | Follows DEV-57; arm S-8-malformed, OX-14 |
 | DEV-64 | 7, W2 | A `FINDING` row does not say whether a line or a name carries the entry; `--show` does. The standard says so | Hub determination, 2026-12-22 |
 | DEV-65 | 7, plan | The live-workspace check is a condition on the merge, not on the deploy. The post-merge hook installs the changed skills as soon as the primary checkout is fast-forwarded | Hub determination, 2026-12-23; § Operational Deployment Manifest, row 5 |
+| DEV-66 | 7, W1 | The signs of how many organizations there are are compared by the organizations they name, not by how many each names. The ids shown are those in the protection list's headers and in the `organization_id` and `owner_org_id` of every page in a record's place, joined by chain head with the records read. An id shown is a doubt only and makes no page a record. One public function of the scan core answers it: `several_organizations`. This carries DEV-57 further | Stage 7 re-test of #9290, 2026-12-23; hub determination; arms `[7-lost-*]`, P-N6, P-N7, P-N9 |
+| DEV-67 | 7, W1 | The word `Organization` in its plural, or with straight or curly quote marks at either end that are not one matching straight pair, is a near-miss, so its file is a damaged record. Contract § 8.1 says so | Stage 7 re-test of #9291, 2026-12-23; composer self-test, `[7-damaged-*]` |
+| DEV-68 | 7, W1 | A comment line that names `protection` and a colon, or holds `organization=` or `confidence=`, is meant as a header, and is malformed when it fails the grammar. Its entries belong to nobody. A list that is a dead link or holds a NUL byte is `list-unreadable`; a byte-order mark at its start is skipped | Both re-tests; arms P-N5, P-N8, `[7-malformed-own]` |
+| DEV-69 | 7, W1 | Check 85 asks the scan core how many organizations there are and keeps no rule of its own. A damaged record beside a good one is `records-unreadable`. A scan core that does not answer is a not-evaluated row | Hub determination; arm TO-8 |
+| DEV-70 | 7, W1 | An entry with a dot between two letters or digits, such as a domain, is looked for in a name with its dots, so `example.org` does not stop `Example organization chart.md` | Stage 7 re-test of #9290, 2026-12-23; arm `[n-domain-other]` |
+| DEV-71 | 7, W1 | Entries are compared with each other as names read them, so one name written two ways by two organizations is a shared one | Hub determination; arms `[2-spelled-*]` |
+| DEV-72 | 7, W1 | An accented letter is one letter, however the text, the name, the list or the allowlist stores it | Stage 7 re-test of #9291; arms `[2-accent-*]` |
+| DEV-73 | 7, W1 | Each not-checked message gives the first step for its own cause. For a disagreement about the count that is the missing record, and regenerating the list comes last. The filing guard's `BLOCK-SCOPE-SEG-003` row says whether the list or the scan core is the cause | Stage 7 re-test of #9290, 2026-12-23; the message arms of both suites |
+| DEV-74 | 7, W1 | Residual 14 is added to the guard's header and its registry shard: an organization whose record is gone and that nothing else names. Its monitors are Check 84 and the sweep | Stage 7 re-test of #9290, 2026-12-23; AC-5 |
+| DEV-75 | 7, W1 | Arms whose expected answer changed with DEV-66 to DEV-73: `[7-malformed-one]`, `[3b-one-org]`, `[int1-name]`, the `BLOCK-SCOPE-SEG-003` patterns, TO-8 and P-D | The rows above |
 
 ## Verification Evidence
 
@@ -1001,16 +1011,16 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 | AC-2 | The eleven arms the plan names, all in the guard suite and green | PASS |
 | AC-3 | The arms the plan names, all in the guard suite and green. The Portfolio create arm is 3a-create-portfolio | PASS |
 | AC-4 | Parity fixture: arms S-1 to S-8 green, with P-1 to P-4 and P-D | PASS |
-| AC-5 | Twelve residuals at the end of W1 (W2 added the thirteenth) in the guard's header and in its registry shard, each with a monitor. The review and its three-part cadence are in `docs/organizations.md` § Catching crossings | Written; Stage 8 reads it |
+| AC-5 | Twelve residuals at the end of W1 (W2 added the thirteenth, Stage 7 the fourteenth) in the guard's header and in its registry shard, each with a monitor. The review and its three-part cadence are in `docs/organizations.md` § Catching crossings | Written; Stage 8 reads it |
 | AC-6 | The nineteen arms the plan names, all in the guard suite and green | PASS |
 | AC-7 | The arms the plan names, all in the guard suite and green | PASS |
 | AC-8 | The seven arms the plan names, all in the guard suite and green | PASS |
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 389 of 389 |
-| Parity fixture | 95 of 95. After Stage 7, 99 of 99 |
-| `block-scope-segregation` suite | 145 of 145. After Stage 7, 209 of 209 |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 507 of 507 |
+| Parity fixture | 95 of 95. After Stage 7, 104 of 104 |
+| `block-scope-segregation` suite | 145 of 145. After Stage 7, 238 of 238 |
 | Record reader, `compose-portfolio.py --self-test`, after Stage 7 | OK, with the arm organization-damaged |
 | `ghsa-xxjm-long-input-matchers`, from the CI layout | 41 of 41, both organization results included |
 | `ghsa-g9g6-primitive-fail-closed` · `path-leak-hyphen-spelling` · `hook-fail-closed` · `scope-guard` | 68 of 68 · 14 of 14 · 79 of 79 · 23 of 23 |
