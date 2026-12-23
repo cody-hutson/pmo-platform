@@ -6224,6 +6224,32 @@ g23_cut "$VERIFY" "$MUTD23/spans.md"; G23_SJ="$VRP_JSON"
   && ok "V7646-AC3 backticks, the rest of the rule — a line that opens with a span in a run of three opens no fence; a command in a double run is graded, and one that holds a backtick is never run; a command behind a backtick with no partner is named; an id quoted in a double run is not declared, and one behind a backtick with no partner is; an entry that opens in the middle of a span is an ERROR, and so is a line in a block of four that quotes a block of three" \
   || bad "V7646-AC3 backticks, the rest of the rule — CIAC-451 to CIAC-460 read '$(g23_row "$G23_SJ" 451 460)' (want 'PPSNPBB.UU')"
 
+# --- V7646-AC3: a line that carries a quote on without its sign is quoted. ---
+# g23_lazy <plan> — CIAC-461, an entry with no marker above a quoted criterion, CIAC-462, that goes on
+# without the sign; 463 and 464, the same, where the entry's own method is in small letters. The rest is
+# the control: 465, an entry straight under a quote; 466 to 468, an entry whose marker stands behind a
+# quote in a nested item, after a blank line and after a nested table row; 469, an entry whose id a
+# heading under a quote names again.
+g23_lazy() {
+  local quote='  > a quoted note' good="*Method:* $G23_CALPHA expect 3."
+  { g23_head
+    printf -- '- [ ] **CIAC-461 %s:** a line.\n  > New: **CIAC-462 %s:** a quoted line\n  that goes on. %s\n' "$G23_SP" "$G23_SP" "$good"
+    printf -- '- [ ] **CIAC-463 %s:** a line. method: %s expect 0.\n  > New: **CIAC-464 %s:** a quoted line\n  that goes on. %s\n' "$G23_SP" "$G23_CALPHA" "$G23_SP" "$good"
+    printf '\n> a quoted note\n**CIAC-465 %s:** a good entry. %s\n\n' "$G23_SP" "$good"
+    printf -- '- [ ] **CIAC-466 %s:** a good entry.\n%s\n  - %s\n' "$G23_SP" "$quote" "$good"
+    printf -- '- [ ] **CIAC-467 %s:** a good entry.\n%s\n\n  %s\n' "$G23_SP" "$quote" "$good"
+    printf -- '- [ ] **CIAC-468 %s:** a good entry.\n%s\n  | a | b |\n  %s\n' "$G23_SP" "$quote" "$good"
+    printf -- '- [ ] **CIAC-469 %s:** a good entry. %s\n\n> a note. *Method:* read by hand.\n### CIAC-469, a title\n' "$G23_SP" "$good"
+  } > "$1"
+}
+g23_lazy "$MUTD23/lazy.md"; g23_cut "$VERIFY" "$MUTD23/lazy.md"; G23_ZJ="$VRP_JSON"
+[ "$(g23_row "$G23_ZJ" 461 464)" = EUEU ] \
+  && ok "V7646-AC3 a quote that goes on — an entry with no marker does not take the marker of a quoted criterion whose next line has no sign: the entry is an ERROR that names the command, and the quoted criterion is an ERROR of its own" \
+  || bad "V7646-AC3 a quote that goes on — CIAC-461 to CIAC-464 read '$(g23_row "$G23_ZJ" 461 464)' (want 'EUEU')"
+[ "$(g23_row "$G23_ZJ" 465 469)" = PPPPP ] \
+  && ok "V7646-AC3 a quote that goes on CONTROL — an entry straight under a quote is still an entry, a nested item, a blank line and a table row end the quote above the entry's marker, and a heading ends the quote above it" \
+  || bad "V7646-AC3 a quote that goes on CONTROL — CIAC-465 to CIAC-469 read '$(g23_row "$G23_ZJ" 465 469)' (want 'PPPPP')"
+
 # --- The lint reads each entry as the grader does. ---
 G23_BAD=""; G23_N=0
 G23_LWANT='1=CLEAN -|2=CLEAN -|3=CLEAN -|4=CLEAN -|5=CLEAN -|6=FLAG fence-in-clause|7=FLAG unclosed-span|8=FLAG method-clause-empty|9=FLAG command-after-clause|10=FLAG command-after-clause|11=FLAG command-after-clause|12=CLEAN -|13a=CLEAN -|13b=CLEAN -|14=CLEAN -|15=CLEAN -|16=CLEAN -|17=CLEAN -|18=CLEAN -|19=FLAG method-marker-absent|20=FLAG method-marker-ambiguous|21=CLEAN -|22=CLEAN -|23=FLAG method-marker-absent|24=FLAG method-marker-absent|25=FLAG unbackticked-command|26=CLEAN - & CLEAN -|27=FLAG unbackticked-command|28=FLAG no-method|29=FLAG ciac-unparsed|30=FLAG ciac-unparsed|31=FLAG ciac-unparsed|32=CLEAN -|33=FLAG no-runnable-command|34=FLAG method-clause-empty|35=CLEAN -|36=CLEAN -|37=CLEAN -|38=CLEAN -|40a=CLEAN -|40b=CLEAN -|41=CLEAN -|42=CLEAN -|43=CLEAN - & FLAG ciac-unparsed|44=CLEAN -|45=FLAG ciac-unparsed|50=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed|51=FLAG ciac-unparsed|52=FLAG ciac-unparsed|53=FLAG ciac-unparsed|54=FLAG ciac-unparsed|55=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed|56=CLEAN -|57=FLAG ciac-unparsed|58=FLAG ciac-unparsed|60=CLEAN -|61=FLAG ciac-unparsed|62=CLEAN - & CLEAN -|63=CLEAN -|64=FLAG ciac-unparsed|65=FLAG ciac-unparsed|66=FLAG command-after-clause|67=CLEAN -|68=CLEAN -|69=FLAG method-marker-absent|70=CLEAN -|71=FLAG ciac-unparsed|72=CLEAN -|73=FLAG command-after-clause|74=CLEAN - & CLEAN -|75=CLEAN -|76=FLAG ciac-unparsed|77=CLEAN -|78=FLAG ciac-unparsed|80=FLAG ciac-unparsed|82=CLEAN -|83=CLEAN -|84=FLAG method-columns-ambiguous|85=FLAG method-marker-absent|86=FLAG method-marker-absent|87=FLAG ciac-unparsed|88=FLAG ciac-unparsed|90=CLEAN -|92=CLEAN -|89=CLEAN - & FLAG ciac-unparsed|91=FLAG ciac-unparsed|93=CLEAN -|95=FLAG method-marker-absent'
@@ -6312,7 +6338,7 @@ G23_UNP="$(g23_why ciac-unparsed)"; G23_AMB="$(g23_why method-marker-ambiguous)"
 g23_kill "AC1 M1" m1-first-word 2 CIAC-1 'UNRUNNABLE/partial-execution: limbs run 1 of 2: limb 1 python3 did not run (outside the verb set); limb 2 grep PASS count=3 (== 3) — a command that did not run is not a pass' CIAC-3 \
   "anchored on the first 'method' word again, the entry is graded on the text ahead of its marker" 's/^      K1 = .*$/      K1 = "method[*:]*"/' 's/if \(nm > 1\) \{ rec/if (nm > 99) { rec/'
 g23_kill "AC2 M2" m2-own-line-only 1 "CIAC-2 CIAC-4 CIAC-5" "$G23_NAMES" CIAC-3 \
-  "read on the entry's own line alone, a marker on a later line is not found" 's/for \(i = 1; i <= n; i\+\+\) if \(!FN\[i\] && L\[i\] !~/for (i = 1; i <= 1; i++) if (!FN[i] \&\& L[i] !~/'
+  "read on the entry's own line alone, a marker on a later line is not found" 's/i <= n; i\+\+\) if \(OW\[i\]\) markers/i <= 1; i++) if (OW[i]) markers/'
 g23_kill "AC2 M3" m3-no-continuation 1 CIAC-3 "$(g23_why method-clause-empty)" CIAC-2 \
   "with the clause ended at its marker's line, the lines that carry the command are lost" 's/^(        )(joined = 1; gi = index)/\1break; \2/'
 g23_kill "AC2 M4" m4-fence-ends-clause 1 CIAC-6 "$G23_DD; after its method clause ended the entry also names $G23_CALPHA, which did not run" CIAC-3 \
@@ -6324,7 +6350,7 @@ g23_kill "AC2 M6" m6-empty-clause 1 "CIAC-8 CIAC-34" "$G23_DD" CIAC-6 \
 g23_kill "AC2 M7" m7-leftover-unnamed 1 "CIAC-9 CIAC-10 CIAC-11" "$G23_P3" CIAC-23 \
   "with the commands after the clause not named, the three entries PASS beside a command that never ran" 's/if \[ -n "\$left" \]; then verdict_observed="\$\(leftover_outcome/if false; then verdict_observed="$(leftover_outcome/'
 g23_kill "AC2 M8" m8-clause-runs-on 1 "CIAC-9 CIAC-10 CIAC-11" "$G23_LIMBS" CIAC-3 \
-  "with no blank line, list item or quoted line ending the clause, the later command is read as a second limb of the method" 's/if \(L\[k\] == "" \|\| L\[k\] ~ LI \|\| L\[k\] ~ .*\) break$/if (0) break/'
+  "with no blank line, list item or quoted line ending the clause, the later command is read as a second limb of the method" 's/if \(L\[k\] == "" \|\| L\[k\] ~ LI \|\| !OW\[k\]\) break$/if (0) break/'
 g23_kill "AC2 M9" m9-graded-mark 1 CIAC-12 "$G23_LIMBS" CIAC-3 \
   "with the graded mark not ending the clause, the control command after it is read as part of the method" 's/gi = index\(substr\(M\[mi\], mcol\), "\*Graded"\)/gi = 0/'
 g23_kill "AC2 M10" m10-sibling-item 1 CIAC-14 "$G23_LEFT" CIAC-9 \
@@ -6368,7 +6394,7 @@ g23_kill "S1 M28" m28-first-marker-wins 1 CIAC-20 "$G23_P3" CIAC-21 \
 g23_kill "S1 M29" m29-spans-unmasked 1 CIAC-21 "$G23_AMB" CIAC-22 \
   "with code spans not masked, the quoted marker is counted as a second one" 's/M\[n\] = f \? "" : K\[k\]/M[n] = f ? "" : l/'
 g23_kill "S1 M30" m30-quoted-marker 1 CIAC-22 "$G23_AMB" CIAC-21 \
-  "with quoted lines read for markers, the note's marker is counted as a second one" 's/( && L\[i\] !~ \/\^\[ \\t\]\*)\[>\|\]\/\) markers/\1[|]\/) markers/'
+  "with quoted lines read for markers, the note's marker is counted as a second one" 's/if \(OW\[i\]\) markers/if (OW[i] || L[i] ~ \/^[ \\t]*>\/) markers/'
 g23_kill "S1 M31" m31-unmarked-command 1 "CIAC-19 CIAC-23" "$G23_NOMARK" CIAC-9 \
   "with an unmarked entry's command not named, the entry is a SKIP that says nothing of it" 's/if \[ -n "\$left" \]; then (verdict_observed="\$\(printf .*carries no Method marker)/if false; then \1/'
 g23_kill "AC5 M32" m32-first-span-only 1 CIAC-26 "ERROR/count-without-comparator:grep (ran: count=3, but not graded — no comparator was read: the method states none in the comparator vocabulary; the exit status of a search says only whether it matched) & ERROR/count-without-comparator:grep (ran: count=0, but not graded — no comparator was read: the method states none in the comparator vocabulary; the exit status of a search says only whether it matched)" CIAC-1 \
@@ -6465,9 +6491,9 @@ g23_kill "AC3 M68" m68-plain-id-ends-an-entry 1 "CIAC-93 CIAC-94" "$G23_P3"$'\n'
 g23_kill "AC2 M48" m48-nested-table-ends 1 "CIAC-66 CIAC-73 CIAC-67" "$G23_P3"$'\n'"$G23_P3"$'\n'"$G23_NOMARK" CIAC-36 \
   "with every table row ending the entry above it, a nested table hides the command in it and the marker after it" 's/^(        if \(line ~ .*\\\|\/) && \(!cur_bul \|\| ind <= cur_ind\)\) part = 0$/\1) part = 0/'
 g23_kill "AC2 M49" m49-row-in-clause 1 CIAC-66 "$G23_LIMBS" CIAC-73 \
-  "with a nested table row not ending the clause, the command in it is read as part of the method" 's/(L\[k\] ~ LI \|\| L\[k\] ~ \/\^\[ \\t\]\*)\[>\|\]/\1[>]/'
+  "with a nested table row not ending the clause, the command in it is read as part of the method" 's/ \|\| !OW\[k\]\) break$/ || (!OW[k] \&\& L[k] !~ \/^[ \\t]*[|]\/)) break/'
 g23_kill "S1 M50" m50-marker-in-a-cell 1 CIAC-67 "$G23_AMB" CIAC-22 \
-  "with the rows of a nested table read for markers, the one in a cell is counted as a second" 's/( && L\[i\] !~ \/\^\[ \\t\]\*)\[>\|\]\/\) markers/\1[>]\/) markers/'
+  "with the rows of a nested table read for markers, the one in a cell is counted as a second" 's/if \(OW\[i\]\) markers/if (OW[i] || L[i] ~ \/^[ \\t]*[|]\/) markers/'
 g23_kill "S1 M51" m51-no-en-dash 1 CIAC-68 "$G23_NAMES" CIAC-37 \
   "with the en dash not read after an open label, the entry designates nothing" 's/^(      K2 = .*—)\|–/\1/'
 g23_kill "S1 M52" m52-any-words 1 CIAC-69 "$G23_P3" CIAC-17 \
@@ -6534,6 +6560,18 @@ g23_tick_kill "AC3 M89" m89-span-over-an-entry 1 spans 451 459 PPSNPBS.U \
   "with a span that runs over the opening of an entry not doubted, the entry is a SKIP that says it has no marker" 's/; if \(O\[i\] != "" && substr\(K\[i\], 1, 1\) == "x"\) doubt = 1 \}/ }/'
 g23_tick_kill "AC3 M90" m90-block-of-four 1 spans 451 460 PPSNPBB.UP \
   "with the opening run of four read as three and one more, the block is not seen, and a line quoted in it is graded" 's/```\+\[\^`\]\+`/```+[^`]*`/'
+g23_tick_kill "AC3 M91" m91-quote-ends-at-its-sign 1 lazy 461 469 P.P.PPPPP \
+  "with a line that has no sign read as the entry's own, both entries PASS on the quoted criterion's method" 's/ \|\| goes_on\(i\)\) Q\[i\]/) Q[i]/'
+g23_tick_kill "AC3 M92" m92-entry-in-the-quote 1 lazy 461 469 EUEUEPPPP \
+  "with an entry straight under a quote read as part of it, its marker is not its own" 's/return Q\[i - 1\] && O\[i\] == "" &&/return Q[i - 1] \&\&/'
+g23_tick_kill "AC3 M93" m93-item-in-the-quote 1 lazy 461 469 EUEUPEPPP \
+  "with a nested item read as part of the quote above it, the entry's marker is lost" 's/^(    function goes_on.*) && B\[i\] !~ LI \}$/\1 }/'
+g23_tick_kill "AC3 M94" m94-over-the-blank-line 1 lazy 461 469 EUEUPPEPP \
+  "with a quote that goes on over a blank line, the same" 's/^(    function goes_on.*\[ \\t\]\*\()\$\|/\1/'
+g23_tick_kill "AC3 M95" m95-row-in-the-quote 1 lazy 461 469 EUEUPPPEP \
+  "with a table row read as part of the quote above it, the same" 's/^(    function goes_on.*\(\$)\|\\\|/\1/'
+g23_tick_kill "AC3 M110" m110-heading-in-the-quote 1 lazy 461 469 'EUEUPPPP(PU)' \
+  "with a heading read as part of the quote above it, the marker in the quote is given to the id in the heading" 's/^(    function goes_on.*)\|#\+\[ \\t\]\)/\1)/'
 # ===========================================================================
 # G24 — A COUNT IS COMPARED WITH SOMETHING THE ROW STATES, OR IT IS NOT GRADED
 #       (V7899-AC1..AC4).

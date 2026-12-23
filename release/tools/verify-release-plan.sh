@@ -3498,7 +3498,11 @@ parse_ciac_forms() {
     }
     # own(i): line i is text an entry reads for its marker. A fenced or a quoted line and a table
     # row are not: each is judged by itself, also when it stands inside an entry.
-    function own(i) { return !F[i] && B[i] !~ /^[ \t]*[>|]/ }
+    function own(i) { return !F[i] && !Q[i] && B[i] !~ /^[ \t]*\|/ }
+    # goes_on(i): line i carries on the quote of the line above it without its sign, as Markdown
+    # reads it: not blank, and no block of its own -- a list item, a heading, a table row or the
+    # opening of an entry (a fence is seen before this is asked). KEPT ON ONE LINE ON PURPOSE.
+    function goes_on(i) { return Q[i - 1] && O[i] == "" && B[i] !~ /^[ \t]*($|\||#+[ \t])/ && B[i] !~ LI }
     # text_end(i, id): the last line of the text that line i opens. Fenced lines never end it. With
     # an id, line i is an entry of that id, whose text also ends at a line that is a criterion of
     # its own (apart).
@@ -3545,7 +3549,7 @@ parse_ciac_forms() {
       for (k = F[i] ? F[i] : (Q[i] ? Q[i] : i); k <= e; k++) if ((HM[k] || (low && LW[k])) && !E[k] && !R[k] && (all || own(k))) return 1
       return 0
     }
-    function add(l, f, k) { n++; L[n] = l; FN[n] = f; M[n] = f ? "" : K[k]; BS[n] = P[k] }
+    function add(l, f, k) { n++; L[n] = l; FN[n] = f; M[n] = f ? "" : K[k]; BS[n] = P[k]; OW[n] = own(k) }
     # markers(i, kind): every marker of one kind on line i, read on the masked line. A marker
     # found is blanked, so no later kind reads it again.
     function markers(i, kind,   re) {
@@ -3586,7 +3590,7 @@ parse_ciac_forms() {
       # read. One marker designates the method; none leaves the criterion undesignated; two or
       # more, of any kinds, are not chosen between.
       mi = 0; nm = 0
-      for (kind = 1; kind <= 3; kind++) for (i = 1; i <= n; i++) if (!FN[i] && L[i] !~ /^[ \t]*[>|]/) markers(i, kind)
+      for (kind = 1; kind <= 3; kind++) for (i = 1; i <= n; i++) if (OW[i]) markers(i, kind)
       # A backtick with no partner, and a marker the pairing hides: which command the author
       # designated is not something a reader can tell. KEPT ON ONE LINE ON PURPOSE.
       if (lost) { rec(cur_id, issues, "ciac-unreadable", "", "backticks-unpaired"); return }
@@ -3604,7 +3608,7 @@ parse_ciac_forms() {
       if (gi > 0) { method = substr(method, 1, gi - 1); graded = 1 }
       else for (k = mi + 1; k <= n; k++) {
         if (FN[k]) { unb = "fence-in-clause"; break }
-        if (L[k] == "" || L[k] ~ LI || L[k] ~ /^[ \t]*[>|]/) break
+        if (L[k] == "" || L[k] ~ LI || !OW[k]) break
         joined = 1; gi = index(M[k], "*Graded")
         if (gi > 0) { method = method " " trim(substr(L[k], 1, gi - 1)); graded = 1; break }
         method = method " " trim(L[k])
@@ -3655,10 +3659,11 @@ parse_ciac_forms() {
     { B[NR] = $0 }
     END {
       # WHAT EACH LINE IS: F the first line of the fenced block it stands in, Q the first of its run
-      # of quoted lines, O the id of the entry it opens, P that a paragraph starts on it, K its text
-      # with the code spans blanked, D that its backticks do not pair, HM a method marker stands on
-      # it, LW the word "method:" does, in any case and with or without emphasis, R a row the table
-      # reader below gives a record: it names an id, under a header that names a method.
+      # of quoted lines, a line that carries the quote on without its sign included, O the id of the
+      # entry it opens, P that a paragraph starts on it, K its text with the code spans blanked, D
+      # that its backticks do not pair, HM a method marker stands on it, LW the word "method:" does,
+      # in any case and with or without emphasis, R a row the table reader below gives a record: it
+      # names an id, under a header that names a method.
       # A backtick fence has no backtick after its opening run: such a line opens with a code span.
       for (i = 1; i <= NR; i++) {
         line = B[i]; row = (line ~ /^[ \t]*\|/)
@@ -3674,7 +3679,7 @@ parse_ciac_forms() {
           if (!infence) { infence = 1; fch = c; flen = k } else if (c == fch && k >= flen) infence = 0
         }
         else if (infence) F[i] = fs
-        else { O[i] = opener(line); if (line ~ /^[ \t]*>/) Q[i] = Q[i - 1] ? Q[i - 1] : i }
+        else { O[i] = opener(line); if (line ~ /^[ \t]*>/ || goes_on(i)) Q[i] = Q[i - 1] ? Q[i - 1] : i }
       }
       pair_spans()
       for (i = 1; i <= NR; i++) { m = seen(i); HM[i] = (tolower(m) ~ K1 || m ~ K2 || m ~ K3); LW[i] = (tolower(m) ~ K4) }
