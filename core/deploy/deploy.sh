@@ -8577,7 +8577,7 @@ _pc_report() {
 # guard reads them with, so the two consumers always read one file one way — resolves each
 # tracker's `organization` binding with resolve-path-organization.py --org, and reads the
 # bound chain head's `policy` through compose-portfolio.py, loaded by path from the
-# resolver's own directory.
+# resolver's own directory. org-scan.py, the scan core both guards ask, comes from there too.
 #
 # _c85_compute_verdict <operator-toml> <operations-root> <workspace-root> <resolver> <needle-list>
 # Echoes TAB-separated rows and nothing else; the caller renders them:
@@ -8593,10 +8593,12 @@ _pc_report() {
 # config order and its connector id, and an organization by its relationship and lifecycle
 # state — never an organization id, a record file, an identifier or a protection value. A
 # policy with no `allowed_connector_ids` is never read as allowing, and an empty list
-# allows nothing. The count disagreement is the filing guard's: the record-candidate count
-# or the tagged list's distinct organization count is 2 or more while the records count at
-# most one, so the count is unknown, not one. It never touches ISSUES, the warn log or the
-# console, and it always returns 0.
+# allows nothing. The count disagreement is the guards' own (org-scan.py,
+# several_organizations): the records count at most one organization, while the protection
+# list or a key of a page in the record folders names another, so the number is unknown, not
+# one. A damaged record beside a good one is no disagreement but records-unreadable: the
+# reader refuses the set. This emitter never touches ISSUES, the warn log or the console, and
+# it always returns 0.
 _c85_compute_verdict() {
   local _toml="$1" _ops="$2" _ws="$3" _res="$4" _nl="$5" _rows=""
   if ! declare -F tracker_config_emit >/dev/null; then
@@ -8623,8 +8625,6 @@ from pathlib import Path
 
 ops, ws, resolver, needles = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-HDR = re.compile(r"^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high|fuzzy)$")
-CAND = re.compile(r"entity_type:.*organi[sz]ation", re.I)
 
 
 def tok(value):
@@ -8636,14 +8636,20 @@ for line in os.environ.get("_C85_TRACKERS", "").splitlines():
     if line.strip():
         trackers.append((line.split("\t") + [""] * 5)[:5])
 
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, Path(resolver).resolve().parent / file)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 try:
-    spec = importlib.util.spec_from_file_location(
-        "_c85_compose_portfolio", Path(resolver).resolve().parent / "compose-portfolio.py")
-    cp = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = cp
-    spec.loader.exec_module(cp)
+    cp = load("_c85_compose_portfolio", "compose-portfolio.py")
+    scan = load("_c85_org_scan", "org-scan.py")
 except Exception:
-    print("NE\tresolver-unavailable\tthe organization record reader could not be loaded, so no binding was evaluated")
+    print("NE\tresolver-unavailable\tthe organization record reader or the scan core could not be loaded, so no binding was evaluated")
     sys.exit(0)
 try:
     orgs = cp.discover_organization_records(ops) if ops.is_dir() else {}
@@ -8654,30 +8660,16 @@ except Exception:
 count = len(set(heads.values()))
 
 
-def candidates():
-    cfg = ops / "_config"
-    if not cfg.exists():
-        return 0
+def several():
+    # A list that cannot be read names nobody here; the record folders' keys still count.
     try:
-        files = list(cfg.glob("*.md")) + [p for d in sorted(cfg.iterdir())
-                                         if d.is_dir() and not d.name.startswith(".")
-                                         for p in d.glob("*.md")]
-        n = 0
-        for p in files:
-            if p.is_file() and not p.name.startswith(".") and \
-                    CAND.search(p.read_text(encoding="utf-8", errors="replace")):
-                n += 1
-        return n
-    except OSError:
+        named = scan.read_list(needles).named
+    except scan.NeedleListError:
+        named = set()
+    try:
+        return scan.several_organizations(ops, named)
+    except Exception:
         return None
-
-
-def tagged():
-    try:
-        lines = Path(needles).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return 0
-    return len({m.group(1) for m in map(HDR.match, lines) if m and m.group(1) != "neutral"})
 
 
 def resolve(value):
@@ -8717,12 +8709,15 @@ def policy(head):
 
 
 rows, bound, told = [], 0, set()
-cands, tags = candidates(), tagged()
-if count <= 1 and (cands is None or cands >= 2 or tags >= 2):
-    rows.append("ADV\tcount-disagreement\trecord candidates=%s tagged organizations=%d resolver "
-                "organizations=%d: the organization count is unknown, not %d; read the "
-                "Organization records and the protection list" % (
-                    "unknown" if cands is None else cands, tags, count, count))
+more = count <= 1 and several()
+if more is None:
+    rows.append("NE\tresolver-unavailable\tthe scan core did not answer, so the number of "
+                "organizations was not checked")
+elif more:
+    rows.append(f"ADV\tcount-disagreement\tthe Organization records count {count}, and the "
+                f"protection list or a key in the record folders names another organization, so "
+                f"the number is unknown, not {count}; restore or repair that organization's "
+                f"record, and regenerate the protection list only when it is really gone")
 for i, (_tid, plat, _ident, _scope, org) in enumerate(trackers, 1):
     conn = tok(plat) if plat else "unset"
     who = f"tracker {i} (connector {conn})"
@@ -23221,16 +23216,40 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     if [[ "$(_dp_count "$_tot/out" $'ADV\tbinding-superseded\ttracker 1')" != "1" || "$(_dp_count "$_tot/out" $'ADV\thead-closed\ttracker 1')" != "1" || "$(_dp_count "$_tot/out" 'connector-not-allowed')" != "0" ]]; then _dp_fail "TO-7 a binding to a superseded record whose head is closed must give one binding-superseded and one head-closed row, and read the head's policy"; fi
     /bin/rm -f "$_to_cfg/rec-a2.md"
 
-    # TO-8 — the count disagreement (W5-CD2): org-b's record opens with a blank line, so the
-    # record reader sees one organization while two files are candidates. One row naming the
-    # three counts; the CONTROL (both records well formed) gives none.
+    # TO-8 — how many organizations there are (W5-CD2). org-b's record opens with a blank line,
+    # beside a good one: the reader refuses the set, so the one row is records-unreadable. The
+    # CONTROL (both records well formed) gives none. Then org-b's record is parked, so the
+    # records count one: a list that names both organizations, one that names org-b alone, and
+    # a Portfolio keyed to org-b each give one count-disagreement row. None comes from a
+    # renamed organization the list names twice, nor from a note that quotes a record.
     printf '\n' > "$_tot/blank"; /bin/cat "$_to_cfg/rec-b.md" >> "$_tot/blank"; /bin/cp "$_tot/blank" "$_to_cfg/rec-b.md"
     _to_toml '[trackers.t1]' 'platform = "github-issues"' 'identifier = "owner/private-repo"' 'scope = "private"' "organization = \"${_to_oa}\""
     _to_run; _to_ok "TO-8"
-    if [[ "$(_dp_count "$_tot/out" $'ADV\tcount-disagreement\trecord candidates=2 tagged organizations=0 resolver organizations=1')" != "1" ]]; then _dp_fail "TO-8 a record the reader cannot open beside a second candidate must give one count-disagreement row naming the three counts"; fi
+    if [[ "$(_dp_count "$_tot/out" $'NE\trecords-unreadable\t')" != "1" || "$(_dp_count "$_tot/out" $'\t')" != "1" ]]; then _dp_fail "TO-8 a damaged record beside a good one must give one records-unreadable row and no other"; fi
     _to_rec rec-b "$_to_ob" client active
-    _to_run
+    _to_run; _to_ok "TO-8"
     if [[ "$(_dp_count "$_tot/out" 'count-disagreement')" != "0" ]]; then _dp_fail "TO-8 CONTROL two well-formed records must give no count-disagreement row"; fi
+    _to_tag() { printf '# protection: organization=%s confidence=high\nAn Entry\n' "$1"; }
+    /bin/mv "$_to_cfg/rec-b.md" "$_tot/parked-b.md"
+    { _to_tag "$_to_oa"; _to_tag "$_to_ob"; } > "$_to_nl"
+    _to_run; _to_ok "TO-8"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tcount-disagreement\tthe Organization records count 1, and')" != "1" || "$(_dp_count "$_tot/out" $'\t')" != "2" ]]; then _dp_fail "TO-8 a list that names two organizations beside one record must give one count-disagreement row and the POP row"; fi
+    _to_tag "$_to_ob" > "$_to_nl"
+    _to_run; _to_ok "TO-8"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tcount-disagreement\t')" != "1" ]]; then _dp_fail "TO-8 a list that names only the organization without a record must give one count-disagreement row"; fi
+    _to_tag "$_to_oa" > "$_to_nl"
+    printf '%s\n' '---' 'entity_type: Portfolio' 'portfolio_id: port-b' "owner_org_id: ${_to_ob}" '---' > "$_to_cfg/port-b.md"
+    _to_run; _to_ok "TO-8"
+    if [[ "$(_dp_count "$_tot/out" $'ADV\tcount-disagreement\t')" != "1" ]]; then _dp_fail "TO-8 a Portfolio keyed to an organization without a record must give one count-disagreement row"; fi
+    /bin/mv "$_to_cfg/port-b.md" "$_tot/parked-port.md"
+    printf 'A record begins with these lines:\n\nentity_type: Organization\norganization_id: %s\n' "$_to_ob" > "$_to_cfg/a-note.md"
+    _to_run; _to_ok "TO-8"
+    if [[ "$(_dp_count "$_tot/out" 'count-disagreement')" != "0" || "$(_dp_count "$_tot/out" $'POP\t1\t1\t1')" != "1" ]]; then _dp_fail "TO-8 CONTROL a note that quotes a record beside one organization must give no count-disagreement row"; fi
+    _to_rec rec-a2 "${_to_oa}2" employer active "supersedes: ${_to_oa}" 'policy:' '  allowed_connector_ids: ["github-issues"]'
+    { _to_tag "$_to_oa"; _to_tag "${_to_oa}2"; } > "$_to_nl"
+    _to_run; _to_ok "TO-8"
+    if [[ "$(_dp_count "$_tot/out" 'count-disagreement')" != "0" || "$(_dp_count "$_tot/out" $'POP\t1\t1\t1')" != "1" ]]; then _dp_fail "TO-8 CONTROL a renamed organization the list names twice must give no count-disagreement row"; fi
+    /bin/mv "$_to_cfg/rec-a2.md" "$_tot/parked-a2.md"; /bin/mv "$_tot/parked-b.md" "$_to_cfg/rec-b.md"; : > "$_to_nl"
 
     # TO-9 — parser parity with the filing guard (9289/INT-11), over the guard suite's strings:
     # a trailing comment on organization and scope; the prefix sibling in both file orders; a
@@ -23616,7 +23635,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   echo "  close-out anchor consistency validated (group CO, Check 82): CO-1 a seeded post-declaration divergence writes one WARN line naming the version and the split, and one warn-log row / CO-2 the seed removed, with a pre-declaration divergence still in the input, prints the clean OK line and writes none / CO-3 enforce prints one FAIL line and raises one issue / CO-4 a surface not compared is one NOT-EVAL line and a DEGRADED OK / CO-5 an unresolved scope reads status=not-run / CO-6 every unreadable verdict fails closed with one issue and no OK line / CO-7 the deadline warns at review and fails at escalation / CO-8 the mode is exclusive" >&2
   echo "  enumeration ↔ population drift validated (group ED, Check 83): ED-0 the hoisted _ed_report / _ed_deadline are defined / ED-1 a list naming 2 of 3 members writes one WARN line naming the missing member and one warn-log row / ED-2 the same items under subset-of print the clean OK line and write none / ED-3 enforce prints one FAIL line and raises one issue / ED-4 an unbound marker is a finding: one WARN line and one warn-log row / ED-5 exit 1 naming nothing fails closed / ED-6 no DENOM record fails closed / ED-7 exit 0 beside a finding, an unknown row class, a DENOM count its rows contradict, an exit outside 0/1/3, exit 3 and an unknown mode each fail closed with one issue and no OK line / ED-8 a missing or failing CONTROL row fails closed once / ED-9 zero markers withholds the OK line and a degraded scope annotates it / ED-10 the deadline warns at review and fails at escalation" >&2
   echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-3b the OK line names the DENOM row's roster-unassigned count (2), and a row carrying 0 or 12 never reads 2 / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
-  echo "  tracker organization policy validated (group TO, Check 85): TO-0 the hoisted _c85_compute_verdict and the resolver are present / TO-1 a jira tracker bound to an organization allowing only github-issues is one connector-not-allowed row / TO-2 no policy is one no-policy row per run and one connector-unchecked row per connector / TO-3 a policy without allowed_connector_ids is one allowed-ids-absent row, never allowing / TO-4 an empty list flags every bound connector / TO-5 CONTROL an allowed, bound connector gives no row and POP 1/1/2 / TO-6 unbound, neutral and an unknown id at two organizations each give their own row / TO-7 a superseded binding with a closed head gives binding-superseded and head-closed / TO-8 a record the reader cannot open beside a second candidate is one count-disagreement row, the well-formed CONTROL none / TO-9 a trailing comment, the prefix sibling in both orders and owner/app before owner/app-docs read as the filing guard reads them / TO-10 no row carries an organization id / TO-11 TO-10's probe counts the id in the records / every arm returns 0 and leaves ISSUES unchanged" >&2
+  echo "  tracker organization policy validated (group TO, Check 85): TO-0 the hoisted _c85_compute_verdict and the resolver are present / TO-1 a jira tracker bound to an organization allowing only github-issues is one connector-not-allowed row / TO-2 no policy is one no-policy row per run and one connector-unchecked row per connector / TO-3 a policy without allowed_connector_ids is one allowed-ids-absent row, never allowing / TO-4 an empty list flags every bound connector / TO-5 CONTROL an allowed, bound connector gives no row and POP 1/1/2 / TO-6 unbound, neutral and an unknown id at two organizations each give their own row / TO-7 a superseded binding with a closed head gives binding-superseded and head-closed / TO-8 a damaged record beside a good one is one records-unreadable row; one record beside a list that names two organizations, a list that names only the other one, or a Portfolio keyed to it is one count-disagreement row each; two good records, a note that quotes a record and a renamed organization give none / TO-9 a trailing comment, the prefix sibling in both orders and owner/app before owner/app-docs read as the filing guard reads them / TO-10 no row carries an organization id / TO-11 TO-10's probe counts the id in the records / every arm returns 0 and leaves ISSUES unchanged" >&2
   echo "  operator/coworker needle pass validated (group NP, Check 25): NP-0 the hoisted _c25_needle_pass / _c25_report are defined / NP-1 one needle and a file that holds it is one DC1 finding naming file and line, unmarked / NP-2 the same list over a near miss only a pattern would match prints the unmarked OK line / NP-3 a list with zero needles, comments only or zero bytes, is one NOT-EVAL line with needles=0 and a marked OK line / NP-4 beside generic findings the FAIL and the DC2-DC6 lines are both marked, under warn and under enforce / NP-5 an unreadable list adds no second line and still marks the verdict / NP-6 a degraded population as well prints both markers / NP-7 on a not-run population the pass is silent and no OK line prints / NP-8 Check 25 itself calls the pass once, before its first report" >&2
   echo "  organization crossings validated (group OX, Check 86): OX-0 the hoisted _ox_report / _ox_deadline and the sweep are present / OX-1 a planted crossing under warn is one WARN line and one warn-log row, no issue / OX-2 the same report under enforce is one FAIL line and one issue / OX-3 the entry removed prints the clean OK line, with the files read and the not-text ones not read / OX-4 no projects root is NOT-EVALUATED / OX-5 one organization is inert, never OK / OX-6 a failed control arm is an issue on warn / OX-7 a report that cannot carry a verdict fails closed with one issue and repeats nothing / OX-8 no line or row holds an organization id, a name, the entry or a path / OX-9 the deadline at 59, 60, 89 and 90 days and a non-date / OX-10 a mode it does not know fails closed / OX-11 configuration, access, by-design and withheld rows each go where they belong / OX-12 its own dial at warn, and no place on the required subset / OX-13 a finding of each kind is one WARN line and one warn-log row / OX-14 an entry in a folder's name is one finding, and a list with a malformed header is NOT-EVAL beside it and alone" >&2
   echo "  version-freeness claimed-set column pinning validated (#3724 AC-N, group VF):" >&2

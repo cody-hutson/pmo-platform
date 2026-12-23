@@ -61,13 +61,13 @@
 #   private branch's organization scan reads the same text (#9289). The MCP surface reads its
 #   content fields, the comment field (commentBody) included.
 #
-# ORGANIZATIONS (#9289): two signs of the count need no resolver: the files in the operations
-#   root's _config/ that are an Organization record or a damaged one, and the organizations the
-#   protection list names (lib/org-scan.sh, org_survey). Then the resolver. A sign that says
-#   more than the resolver does, or records it cannot read, is a count disagreement, a
-#   not-evaluated case (SEG-007 count-disagreement). A superseded organization and its
-#   successor are one. Organization ids are compared, never printed: no reason, warn-log row or
-#   block-log row names one.
+# ORGANIZATIONS (#9289): two numbers need no resolver: the files in the operations root's
+#   _config/ that are an Organization record or a damaged one, and the organizations shown, by
+#   their id in the protection list's headers or in a key of a page in a record's place
+#   (lib/org-scan.sh, org_survey). Then the resolver. An organization shown that it does not
+#   read, or records it cannot read, is a count disagreement, a not-evaluated case (SEG-007
+#   count-disagreement). A superseded organization and its successor are one. Organization ids
+#   are compared, never printed: no reason, warn-log row or block-log row names one.
 # ONE MATCHING RULE FOR EVERY TRACKER (#9290): an entry matches by the rule in org-scan.py's
 #   header, the write guard's rule too, so a name split by spacing or by one line break is
 #   found, at a private destination and at a public one. The scan core is handed the filing's

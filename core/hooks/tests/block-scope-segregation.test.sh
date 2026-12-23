@@ -436,13 +436,41 @@ CUR_NEEDLES="$TAGGED_ONE"
 run "[dest:private] no record folder, a list that names one organization → allow" "$P_HIGH" enforce 0
 seed_org "$OA"; : > "${ORGDIR}/organization-${OB}.md"
 run "[dest:private] an empty record beside a good one, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+# A record of org-b that no reader counts, beside a good record of org-a. The organizations are
+# compared by the ids shown, never by how many each sign names.
+TAGGED_ONLY_B="${SB}/tagged-only-b.txt"; TAGGED_ONLY_A="${SB}/tagged-only-a.txt"
+printf '# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_HIGH" > "$TAGGED_ONLY_B"
+printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_OWN" > "$TAGGED_ONLY_A"
+seed_port() { # ID OWNER — one Portfolio record, keyed to OWNER
+  printf -- '---\nentity_type: Portfolio\nportfolio_id: %s\nlifecycle_state: active\nowner_org_id: %s\n---\n' "$1" "$2" > "${ORGDIR}/$1.md"
+}
+for way in missing another-type text-above no-fence as-txt in-releases; do
+  clear_orgs; seed_org "$OA"; mkdir -p "${ORGDIR}/releases"; REC="${ORGDIR}/organization-${OB}.md"
+  B_PAGE="---"$'\n'"entity_type: Organization"$'\n'"organization_id: ${OB}"$'\n'"lifecycle_state: active"$'\n'"---"
+  case "$way" in
+    another-type) printf '%s\n' "${B_PAGE/entity_type: Organization/entity_type: Company}" > "$REC" ;;
+    text-above)   printf 'A note.\n%s\n' "$B_PAGE" > "$REC" ;;
+    no-fence)     printf '%s\n' "${B_PAGE//---/}" > "$REC" ;;
+    as-txt)       printf '%s\n' "$B_PAGE" > "${REC%.md}.txt" ;;
+    in-releases)  printf '%s\n' "$B_PAGE" > "${ORGDIR}/releases/${REC##*/}" ;;
+  esac
+  CUR_NEEDLES="$TAGGED_ONLY_B"
+  run "[dest:private] org-b's record not counted (${way}), the list names only org-b, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+  run "[dest:private] org-b's record not counted (${way}), the list names only org-b, org-b high → SEG-006" "$P_HIGH" enforce 2 "$SEG6_BLOCK"
+  seed_port port-b "$OB"; CUR_NEEDLES="$TAGGED_ONLY_A"
+  run "[dest:private] org-b's record not counted (${way}), a Portfolio keyed to org-b, the list names only org-a → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+done
+clear_orgs; seed_org "$OA"; seed_port port-a "$OA"; seed_port port-n neutral; CUR_NEEDLES="$TAGGED_ONE"
+printf 'The fields:\nowner_org_id: org-y\norganization_id: org-z\n' > "${ORGDIR}/fields.md"
+run "[dest:private] one organization, its own tag and Portfolio key, a note that quotes the fields → allow" "$P_HIGH" enforce 0
 clear_orgs; mkdir -p "${SB}/Claude/projects"; ln -s "${SB}/nowhere" "$ORGDIR"
+CUR_NEEDLES="$TAGGED_ONE"
 run "[dest:private] a record folder that is a dead link, clean → SEG-007 resolver-unavailable" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*resolver-unavailable"
 clear_orgs; seed_org "$OR"; seed_org "$OA"
 /usr/bin/sed -i.bak "s/^lifecycle_state:/supersedes: ${OR}\\
 &/" "${ORGDIR}/organization-${OA}.md"; /bin/rm -f "${ORGDIR}/organization-${OA}.md.bak"
-CUR_NEEDLES="$TAGGED_REN"
-run "[dest:private] a superseded organization and its successor, each with a record and a tag → one organization → allow" \
+CUR_NEEDLES="$TAGGED_REN"; seed_port port-a "$OA"; seed_port port-o "$OR"
+run "[dest:private] a superseded organization and its successor, each with a record, a tag and a Portfolio key → one organization → allow" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/group.md\"")" enforce 0
 clear_orgs; seed_org "$OA"; seed_org "$OB"
 CUR_NEEDLES="$TAGGED_BAD"

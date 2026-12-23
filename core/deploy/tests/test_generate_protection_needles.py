@@ -1173,7 +1173,18 @@ PN_FILES = (
     ("a record saved as UTF-16", PN_RECORD.encode("utf-16")), ("a note with a NUL", b"Text\0 more\n"),
     ("a record with a NUL below it", PN_RECORD.encode() + b"\0"),
     ("another type with a NUL", _pn_typed("entity_type: Person\n").encode() + b"\0"),
-    ("a note with one stray byte", b"One \xff byte\n"), ("a dead link", None))
+    ("a note with one stray byte", b"One \xff byte\n"), ("a dead link", None)) + tuple(
+    (f"another page with {keys!r}", f"---\nentity_type: Portfolio\n{keys}---\n\nText.\n") for keys in (
+        "owner_org_id: org-y\n", "owner_org_id: 'org-y'  # its owner\n", "owner_org_id: \u201cORG-Y\u201d\n",
+        "owner_org_id: neutral\n", "owner_org_id: \"Neutral\"\n", "owner_org_id:\n", "owner_org_id: null\n",
+        "owner_org_id: ~\n", "owner_org_id: # none\n", "owner_org_id: \"\"\n", "owner_org_id: org y\n",
+        "owner_org_id: \u00d3rg\n", "organization_id: org-x\nowner_org_id: org-y\n",
+        "organization_id: org-x\nowner_org_id: Org-X\n", "owner_org_id:\nowner_org_id: org-y\n",
+        "owner_org_id: org-y\nowner_org_id: org-z\n", "  owner_org_id: org-y\n", "# owner_org_id: org-y\n",
+        "owner_org_id : org-y\n", "Owner_org_id: org-y\n", "---\nowner_org_id: org-y\n")) + (
+    ("another page, late", "\n---\nentity_type: Portfolio\nowner_org_id: org-y\n---\n"),
+    ("another page, its fence never closed", "---\nentity_type: Portfolio\nowner_org_id: org-y\n"),
+    ("a note that quotes the keys", "Keys:\nowner_org_id: org-y\norganization_id: org-z\n"))
 # (where a good record stands, what a survey should say)
 PN_PLACES = (("_config/x.md", "1"), ("_config/a-folder/x.md", "1"), ("_config/releases/x.md", "0"),
              ("_config/A_Folder/x.md", "0"), ("_config/a-folder/deeper/x.md", "0"),
@@ -1249,15 +1260,23 @@ def arm_pn():
             root = f"file-{i}-{stem}"
             place(f"{root}/_config/{stem}.md", content)
             files.append((f"{what}, named {stem}", base / root))
-    shell = [row[0] for row in pn_survey([(root, "") for _what, root in files])]
+    core = load("_pn_suite_org_scan_pn", ORG_SCAN)
+    survey = pn_survey([(root, "") for _what, root in files])
+    shell = [row[0] for row in survey]
     composer = [pn_composer(root) for _what, root in files]
     wrong = [f"{what}: shell {a}, composer {b}" for (what, _r), a, b in zip(files, shell, composer) if a != b]
     report(f"P-N1 the shell's count and the composer's agree on {len(files)} files, some a record or a "
            "damaged one and some not", not wrong and min(shell.count("0"), shell.count("1")) >= 20,
            f"0: {shell.count('0')}, 1: {shell.count('1')}; {wrong[:4]}")
+    shown = [str(len(core.organizations_shown(root))) for _what, root in files]
+    wrong = [f"{what}: shell {row[1]}, core {n}" for (what, _r), row, n in zip(files, survey, shown) if row[1] != n]
+    report("P-N6 the shell and the scan core find the same number of organization ids in them",
+           not wrong and min(shown.count(n) for n in "012") >= 2,
+           f"0: {shown.count('0')}, 1: {shown.count('1')}, 2: {shown.count('2')}; {wrong[:4]}")
 
-    rng, batches = random.Random(9290), []
-    atoms = ["---", "\n", "\n", "\n", "entity_type: ", "Organization", "organisation", "Person", "organization_id: x\n", "entity_type: Organization\n",
+    rng, batches, tagged = random.Random(9290), [], base / "a-tagged-list.txt"
+    tagged.write_text(_PN_HEADER.replace("org-a", "org-z") + "\nA\n", encoding="utf-8")
+    atoms = ["owner_org_id: ", "org-y", "neutral", "owner_org_id: org-z\n", "---", "\n", "\n", "\n", "entity_type: ", "Organization", "organisation", "Person", "organization_id: x\n", "entity_type: Organization\n",
              " ", "\t", "\ufeff", "\r\n", "\r", "\f", "\u2028", "\u00a0", "#", '"', "'", "\u201c", "\u2019",
              "Organizations", "text", ": ", "\x1c"]
     for i in range(6):
@@ -1267,11 +1286,18 @@ def arm_pn():
             text += "".join(rng.choice(atoms) for _ in range(rng.randint(0, 9)))
             place(f"batch-{i}/_config/f{j}/{'a-name' if j % 2 else 'A_Name'}.md", text)
         batches.append(root)
-    shell = [row[0] for row in pn_survey([(root, "") for root in batches])]
+    survey = pn_survey([(root, "") for root in batches])
+    shell = [row[0] for row in survey]
     composer = [str(sum(ADD_ORG.composer()._organization_candidate(p) is not None for p in root.glob("_config/*/*.md")))
                 for root in batches]
     report("P-N2 and on 360 generated files", shell == composer and sum(map(int, composer)) >= 30,
            f"shell {shell}, composer {composer}")
+    shown = [str(len(core.organizations_shown(root))) for root in batches]
+    report("P-N7 and the same number of ids in the generated files, alone and beside a list that names one",
+           [row[1] for row in survey] == shown and len(set(shown)) >= 3
+           and [row[1] for row in pn_survey([(root, tagged) for root in batches])]
+           == [str(len(core.organizations_shown(root, {"org-z"}))) for root in batches],
+           f"shell {[row[1] for row in survey]}, core {shown}")
 
     wrong = []
     for i, (where, want) in enumerate(PN_PLACES):
@@ -1289,7 +1315,6 @@ def arm_pn():
             wrong.append(f"{where}: wanted {want}, shell and composer {got}")
     report(f"P-N3 and on where a record is read, in {len(PN_PLACES)} places", not wrong, "; ".join(wrong))
 
-    core = load("_pn_suite_org_scan_pn", ORG_SCAN)
     rows, folder = [], base / "a-list-that-is-a-folder"
     folder.mkdir()
     lists = [("a folder", folder)]
@@ -1347,14 +1372,17 @@ def arm_pd():
         "pii-push-scan.yml still has its run block, passing --needle-file":
             "git-pre-push-pii.sh pii-base pii-base" in block_text and "--needle-file" in block_text,
     }
-    # The header grammar: the generator that writes it, the scan core and Check 85 that read it.
-    # The filing guard holds no copy, since the scan core reads the list for it. The shell half's
-    # copy, in awk, is held by P-N.
-    check85 = re.findall(r'^HDR = re\.compile\(r"(.*)"\)$', deploy, re.M)
+    # The header grammar: the generator that writes it and the scan core that reads it. The filing
+    # guard and Check 85 hold no copy, since the scan core reads the list for them. The shell
+    # half's copy, in awk, is held by P-N.
     grammar = load("_pn_suite_generator_pd", GEN).HEADER_RE.pattern
     checks["the generator and the scan core hold one header pattern"] = (
         load("_pn_suite_org_scan_pd", ORG_SCAN).HEADER_RE == grammar)
-    checks["deploy.sh Check 85 holds the generator's header pattern, once"] = check85 == [grammar]
+    check85 = deploy[deploy.index("\n_c85_compute_verdict() {"):]
+    check85 = check85[:check85.index("\n}\n")]
+    checks["deploy.sh Check 85 reads the list and counts through the scan core, with no pattern of its own"] = (
+        "scan.read_list(" in check85 and "scan.several_organizations(" in check85
+        and "# protection:" not in check85 and "organi[sz]ation" not in check85)
     checks["the filing guard holds no header pattern of its own"] = (
         "# protection: organization=" not in
         (HOOKS / "block-scope-segregation.sh").read_text(encoding="utf-8"))

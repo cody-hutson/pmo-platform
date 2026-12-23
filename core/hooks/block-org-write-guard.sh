@@ -41,10 +41,14 @@
 # yet, is read by the same rule, and there a hyphen, an underscore or a dot is a space as well. A
 # name that exists already is not this write's, so an entry in it stops nothing below it.
 #
-# HOW MANY ORGANIZATIONS. Two signs are read before any Python starts: the files that are an
-# Organization record or a damaged one, by the test the platform's record readers use, and the
-# organizations the protection list names. Two or more by either sign and the write is evaluated.
-# When the signs and the resolver disagree the number is in doubt, which is -007, never "one".
+# HOW MANY ORGANIZATIONS. Two numbers are read before any Python starts: the files that are an
+# Organization record or a damaged one, by the test the platform's record readers use; and the
+# organizations shown, which are the distinct ids in the protection list's headers and in the
+# organization_id and owner_org_id of every page in a record's place. Two or more by either and
+# the write is evaluated. The scan core then compares the ids with the records themselves, by
+# chain head, so a list that names one organization and a record of another are two. When they
+# and the resolver disagree the number is in doubt, which is -007, never "one". An id shown is a
+# doubt and nothing more: it makes no page a record.
 #
 # SCOPE. A file write is evaluated when the session's working directory OR the destination is
 # inside the governed workspace, so a session rooted elsewhere cannot write into a record
@@ -103,6 +107,9 @@
 #      file, an alias, a copied or renamed tool, an import of the module) and removes the
 #      agent-session marker the sweep itself refuses on. Monitor: the process names on each line
 #      of the sweep's access journal, and the ACCESS row of its report.
+#   14 An organization whose record is gone or cannot be recognized as one, and that nothing else
+#      names any more: no header of the protection list, and no key of a page in a record's place.
+#      Monitor: deploy check 84, and the at-rest sweep.
 #
 # Matcher scope: Write, Edit, MultiEdit, NotebookEdit, Bash, mcp__terminal__run_in_terminal.
 #   Registered after the hooks already on the shared matchers.
@@ -596,8 +603,8 @@ fi
 # ==========================================================================
 
 # survey — one read of what every step below needs: TOOL_INPUT, the call's input as parsed text;
-# NEEDLES, the protection list's path; and what lib/org-scan.sh reads from the two signs of how
-# many organizations there are. CANDIDATES is its count of record files, "unknown", or "" when
+# NEEDLES, the protection list's path; and what lib/org-scan.sh reads of how many organizations
+# there are: OS_NAMED, the ids shown, and CANDIDATES, the record files, "unknown", or "" when
 # that library is missing. With no _config and no list that holds a block header, nothing shows an
 # organization, and the library is not needed.
 survey() {
@@ -617,7 +624,8 @@ survey() {
   fi
 }
 
-# at_most_one — neither sign says two organizations or more.
+# at_most_one — neither number says two organizations or more. A record shows its own id, so one
+# record beside an id of another organization is two here.
 at_most_one() {
   case "$CANDIDATES" in 0|1) [ "$OS_NAMED" -lt 2 ] ;; *) return 1 ;; esac
 }

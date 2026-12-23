@@ -13,8 +13,9 @@ Callers:
     scope:public one (`public`).
 Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call. One
 matching rule, below, serves every tracker.
-tagged_entries, read_list, scan_set, match_lines and match_name are also its library interface: a
-tool that reads files at rest imports them rather than carrying a copy of any rule.
+tagged_entries, read_list, scan_set, match_lines, match_name and several_organizations are also its
+library interface: a tool that reads files at rest, or a deploy check, imports them rather than
+carrying a copy of any rule.
 
 Placement is never decided here. resolve-path-organization.py, loaded by path from this file's
 own folder, owns every organization answer; this module only reads what it returns.
@@ -33,9 +34,10 @@ own folder, owns every organization answer; this module only reads what it retur
 for, neutral and untagged ones included, at any number of organizations.
 
 `--candidates` is the caller's own count of record files (org-scan.sh, org_survey), taken without
-the resolver. It is held against the records the resolver read, and so are the organizations the
-list's headers name, compared by chain head. A sign that says more than the resolver does is a
-not-evaluated case. Left out, the resolver's count stands beside the list alone.
+the resolver. It is held against the records the resolver read. So is every id that shows an
+organization: the ones the list's headers name, and the ones the pages in a record's place carry
+(organizations_shown), compared by chain head. A sign that says more than the resolver does is a
+not-evaluated case. Left out, the resolver's count stands beside the ids shown alone.
 
 THE LIST. `named` in read_list's answer is the organizations the headers name, and `malformed`
 says that a line meant as a header fails the grammar, so its entries belong to nobody. A list
@@ -90,8 +92,8 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 RESOLVER_FILE = "resolve-path-organization.py"
 
-# The tagged list's block header: a whole line. The generator that writes the list and the
-# deploy check that reads it carry the same pattern; the parity suite holds the three equal.
+# The tagged list's block header: a whole line. The generator that writes the list carries the
+# same pattern, and the parity suite holds the two equal.
 HEADER_RE = r"^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high|fuzzy)$"
 _HEADER = re.compile(HEADER_RE)
 # A comment somebody meant as a header, read with its ASCII letters in lower case: `protection` and
@@ -246,24 +248,24 @@ def tagged_entries(path):
     return listed.entries
 
 
-def _chain_heads(tags, root):
-    """{organization tag: chain head}. A tag the resolver cannot resolve stands for itself, so
-    it still counts as an organization."""
-    out = {}
-    for org in set(tags) - {NEUTRAL}:
-        try:
-            r = _org_value(org, root)
-        except ResolverUnavailable:
-            r = None
-        out[org] = r.organization_id if (r is not None and r.cls == "resolved"
-                                         and r.organization_id) else org
-    return out
+def _records(root):
+    """({organization_id: record}, {organization_id: chain head}) as the resolver reads them, or
+    None when it cannot read them as one set."""
+    res = _resolver()
+    try:
+        return res._organizations(res._composer(), res._normalize(root))[:2]
+    except Exception:                                 # noqa: BLE001 - any failure is one answer
+        return None
 
 
 def _heads(entries, root):
-    """_chain_heads of the tags of `entries`, rows as tagged_entries returns them. The at-rest
-    sweep calls this one, so its argument stays the entries."""
-    return _chain_heads({e[0] for e in entries}, root)
+    """{organization tag: chain head} of `entries`, rows as tagged_entries returns them. A tag
+    no record carries stands for itself, so it still counts as an organization."""
+    try:
+        heads = (_records(root) or ({}, {}))[1]
+    except ResolverUnavailable:
+        heads = {}
+    return {org: heads.get(org, org) for org in {e[0] for e in entries} - {NEUTRAL}}
 
 
 def scan_set(entries, head, *, root):
@@ -294,28 +296,61 @@ def scan_set(entries, head, *, root):
 
 
 # --------------------------------------------------------------------------- #
-# The number of organizations: the resolver's, held against the two cheap signs of it.
+# The number of organizations: the records the resolver reads, held against every other sign of
+# one. The signs are compared by the organizations they name, never by how many each names: a list
+# that names one organization and a record of another are two.
 # --------------------------------------------------------------------------- #
 
-def _names_several(named, root):
-    """The list's headers name two or more organizations. A superseded one and its successor
-    are one, so the tags are compared by chain head."""
-    return len(named) >= 2 and len(set(_chain_heads(named, root).values())) >= 2
+def organizations_shown(root, tags=()):
+    """The ids that show an organization, whether or not a record carries them: `tags`, the
+    organizations the list's headers name; and `organization_id` and `owner_org_id` of every page
+    in a record's place, whatever that page says it is. Only an Organization record carries the
+    first key, and a Portfolio record names its owner in the second. `neutral` and a key with no
+    value are left out. A page that cannot be read shows nothing.
+
+    It is a sign of doubt and nothing more: it never makes a page a record. The shell half takes
+    the same set (org-scan.sh, OS_NAMED), and the parity suite holds the two equal."""
+    cp, ids = _resolver()._composer(), set(tags)
+    cfg = Path(root) / cp.CONFIG_DIRNAME
+    for page in cp._record_candidates(cfg, Path(root)) if cfg.is_dir() else ():
+        try:
+            keys = cp.page_keys(page.read_bytes().decode("utf-8", "replace"))
+        except OSError:
+            continue
+        ids |= {cp.bare_word(keys.get(field)).translate(_ASCII_LOWER)
+                for field in (cp.ORGANIZATION_ID_FIELD, cp.OWNER_KEY_FIELD)}
+    return ids - {NEUTRAL, "", "null", "~"}
+
+
+def several_organizations(root, tags=()):
+    """Whether two or more organizations are shown under `root`, the projects folder: by the
+    records the resolver reads, by `tags` (read_list's `named`), or by a key of a page in a
+    record's place (organizations_shown). They are compared by chain head, so a superseded
+    organization and its successor are one, and an id no record carries stands for itself. True
+    also when the records or their folder cannot be read, because the number is then unknown.
+
+    False is the only answer that shows one organization or none. A caller whose own count of the
+    records says one asks this before it acts on that count. Raises ResolverUnavailable when the
+    resolver cannot be loaded."""
+    root = _resolver()._normalize(root)
+    records = _records(root)
+    if records is None:
+        return True
+    try:
+        shown = organizations_shown(root, tags)
+    except OSError:
+        return True
+    heads = records[1]
+    return len({heads.get(org, org) for org in shown} | set(heads.values())) >= 2
 
 
 def _count_agrees(candidates, named, root):
     """The resolver counted at most one organization. Whether the caller's count of record files
-    and the list's headers say so too. A count of files is held against the records the resolver
+    and every id shown say so too. A count of files is held against the records the resolver
     read, never against the organizations: a superseded record is a file like any other."""
-    if candidates == "unknown" or _names_several(named, root):
+    if candidates == "unknown" or several_organizations(root, named):
         return False
-    if (candidates or 0) < 2:
-        return True
-    res = _resolver()
-    try:
-        return candidates <= len(res._organizations(res._composer(), Path(root))[0])
-    except res.ResolverConfigError:
-        return False
+    return (candidates or 0) < 2 or candidates <= len(_records(root)[0])
 
 
 # --------------------------------------------------------------------------- #
@@ -850,8 +885,8 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
         current = _read_text(dest)
         before, after, fallback = _after(tool, tool_input, current)
         record = kind == "ops" and tool != "NotebookEdit"
-        # At most one organization, when the list does not name two.
-        at_most_one = candidates in (0, 1) and not _names_several(listed.named, root)
+        # At most one organization, when nothing else shows another.
+        at_most_one = candidates in (0, 1) and not several_organizations(root, listed.named)
 
         # The owner key: added, changed or cleared by anything but the migration harness.
         if record and not (at_most_one and candidates == 0):
@@ -900,7 +935,7 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
     if pic.org_count is not None and pic.org_count <= 1:
         if _count_agrees(candidates, listed.named, root):
             return allow("one-organization")
-        # The resolver counts at most one, and the caller's count or the list says otherwise.
+        # The resolver counts at most one, and the caller's count or an id shown says otherwise.
         pic = Picture(ERROR, None, None, UNPLACEABLE, "count-disagreement", pic.org_count)
     if pic.cls == KEY_DIFFERS:
         return row("001", pic.reason, pic.cause)

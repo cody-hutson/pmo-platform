@@ -2,8 +2,8 @@
 # lib/org-scan.sh — the shell half of the organization-scan core (org-scan.py). SOURCE it.
 #
 # WHAT IT GIVES A GUARD:
-#   org_survey OPS [LIST]      one read of the two cheap signs of how many organizations there
-#                              are. Sets OS_COUNT, OS_PAGES, OS_NAMED and OS_LIST (see below). No
+#   org_survey OPS [LIST]      one read of the cheap signs of how many organizations there are.
+#                              Sets OS_COUNT, OS_PAGES, OS_NAMED and OS_LIST (see below). No
 #                              resolver, no Python.
 #   org_scan_invoke TEXT ARG…  one org-scan.py call, TEXT on its stdin. Returns 0 and sets
 #                              OS_VERDICT OS_RULE OS_REASON OS_CAUSE OS_DIGEST; returns 1 when
@@ -32,7 +32,10 @@ _OS_MODULE="${_OS_DIR}/org-scan.py"
 #   OS_COUNT  the number of files under <OPS>/_config that are an Organization record or a damaged
 #             one; "unknown" when a folder or a file there cannot be read, which is never zero
 #   OS_PAGES  the number of *.md names it looked at
-#   OS_NAMED  the number of organization tags the list's block headers name
+#   OS_NAMED  the number of organizations shown: the distinct ids in the list's block headers, and
+#             in organization_id and owner_org_id of every page it looked at, whatever the page
+#             says it is. `neutral` and a key with no value are left out. Raw ids: a superseded
+#             organization counts beside its successor, and the scan core then makes them one
 #   OS_LIST   ok, absent, unreadable, untagged, or malformed: a line meant as a header fails the
 #             grammar. A dead link is unreadable, and so is a file with a NUL byte in it.
 #
@@ -43,11 +46,15 @@ _OS_MODULE="${_OS_DIR}/org-scan.py"
 # frontmatter goes, and the list, so a page adds no process. A slug-named page that shows no type
 # is also searched for a NUL byte, which awk cannot see on every system.
 #
+# THE IDS are organizations_shown in org-scan.py: a sign that a record is missing or cannot be
+# read, and nothing more. No id makes a page a record, and none is printed.
+#
 # No range such as a-z: outside the C locale it can hold a capital.
 _OS_SLUG='^[abcdefghijklmnopqrstuvwxyz0123456789][abcdefghijklmnopqrstuvwxyz0123456789-]*$'
 # One letter for each page, in the order given: c a record or a damaged one, o another type,
-# b blank, t anything else. Then the number of tags, and 1 for a malformed header. Bytes, not
-# characters: BLANK and BREAK spell out what the composer's strip() and splitlines() go by.
+# b blank, t anything else. Then the number of ids shown, 1 when the list names an organization,
+# and 1 for a malformed header. Bytes, not characters: BLANK and BREAK spell out what the
+# composer's strip() and splitlines() go by.
 # shellcheck disable=SC2016
 _OS_SURVEY='
   function trim(s) { sub("^" BLANK "+", "", s); sub(BLANK "+$", "", s); return s }
@@ -62,6 +69,11 @@ _OS_SURVEY='
     return tolower(v)
   }
   function names_one(v) { return word(v) ~ /^organi[sz]ations?$/ }
+  function shows(v) {                      # one id, counted once wherever it stands
+    v = word(bare(trim(v)))
+    if (v == "" || v ~ /^(neutral|null|~)$/ || v in shown) return
+    shown[v] = 1; ids++
+  }
   function line(s,   key, at) {
     if (state == "start") {
       if (first && trim(s) == "---") { state = "block"; first = 0; return }
@@ -74,7 +86,8 @@ _OS_SURVEY='
       if (!at || s ~ ("^" BLANK)) return
       key = trim(substr(s, 1, at - 1))
       if (key == "entity_type" && !typed) { typed = 1; type = bare(trim(substr(s, at + 1))) }
-      if (key == "organization_id") id = 1
+      if (key == "organization_id" && !id) { id = 1; shows(substr(s, at + 1)) }
+      if (key == "owner_org_id" && !owner) { owner = 1; shows(substr(s, at + 1)) }
     }
   }
   function page_end() {
@@ -90,7 +103,7 @@ _OS_SURVEY='
     EDGE = "(" BLANK "|\"|\047|\342\200[\230-\237])"
     MEANT = "^" BLANK "*#((#|" BLANK ")*protection" BLANK "*:|.*(organi[sz]ation|confidence)" BLANK "*=)"
   }
-  FNR == 1 { page_end(); open = part == "page"; state = "start"; first = 1; late = typed = id = 0; type = "" }
+  FNR == 1 { page_end(); open = part == "page"; state = "start"; first = 1; late = typed = id = owner = 0; type = "" }
   part == "page" {
     if (state == "done") { nextfile; next }
     sub(/\r$/, "")
@@ -110,9 +123,9 @@ _OS_SURVEY='
   index($0, "#") && tolower($0) ~ MEANT {  # the same test as org-scan.py, _HEADER_MEANT
     if ($0 !~ /^# protection: organization=[a-z0-9][a-z0-9-]* confidence=(high|fuzzy)$/) { bad = 1; next }
     split($0, piece, /[= ]/)
-    if (piece[4] != "neutral" && !(piece[4] in tag)) { tag[piece[4]] = 1; named++ }
+    if (piece[4] != "neutral") { tagged = 1; shows(piece[4]) }
   }
-  END { page_end(); printf "%s %d %d", pages, named, bad }
+  END { page_end(); printf "%s %d %d %d", pages, ids, tagged, bad }
 '
 
 # _os_has_nul FILE… — one of the files holds a NUL byte.
@@ -168,9 +181,8 @@ org_survey() {
       if [ -n "$list" ]; then OS_LIST=unreadable; fi
       return 0
     fi
-    OS_NAMED="${out% *}"
-    if [ "${out#* }" = 1 ]; then OS_LIST=malformed
-    elif [ "$OS_NAMED" != 0 ]; then OS_LIST=ok; fi
+    OS_NAMED="${out%% *}"
+    case "${out#* }" in *" 1") OS_LIST=malformed ;; "1 "*) OS_LIST=ok ;; esac
     for ((i = 0; i < ${#letters}; i++)); do
       case "${letters:i:1}${slugs[i]}" in
         c*|b1) n=$((n + 1)) ;;

@@ -436,7 +436,8 @@ arm "[3b-closed] a record of a closed organization" warn "2 002 closed-org close
 arm "[3b-archived] a record of an archived organization" warn "2 002 closed-org archived" "$(p_edit "${OPS4}/_pmo/people/dana.md" "First line." "Another line.")"
 arm "[3b-owned-path] a file in a closed organization's own repository" warn "2 002 closed-org closed" "$(p_write "${SB}/w4/repos/org-c-repo/x.md" "Text")"
 arm "[3b-active] a record of an active organization" enforce 0 "$(p_edit "${OPS4}/_pmo/people/pat.md" "First line." "Another line.")"
-WORLD=w1c
+printf '# protection: organization=org-c confidence=high\nOrgC Only Entry\n' > "${SB}/only-c.txt"
+WORLD=w1c; CASE_LIST="${SB}/only-c.txt"
 arm "[3b-one-org] the only organization is closed" enforce 0 "$(p_edit "${SB}/w1c/projects/_pmo/people/cam.md" "First line." "Another line.")"
 
 echo "===== AC-3c: the owner key ====="
@@ -731,12 +732,73 @@ WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-hit] an entry, the number of organiza
 WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-outside] an ordinary write outside the workspace, the number in doubt" enforce 0 "$(p_edit "${OUT}/file.md" "First line." "A new line.")"
 WORLD=w1; CASE_LIST="$LIST"; arm "[7-count-outside-hit] an outside write with an entry, the number in doubt" warn "0 005 unplaceable count-disagreement" "$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
 
+# --- A record of org-b that no reader counts, beside a good record of org-a. Each way of losing
+# it is tried with a list that names only org-b, one that names only org-a while a Portfolio is
+# keyed to org-b, and one that names both. The organizations are compared by the ids shown, so
+# every one of them leaves the number in doubt.
+B_LIST="${SB}/only-b.txt"; AB_LIST="${SB}/both.txt"
+printf '# protection: organization=org-b confidence=high\nOrgB Only Entry\n' > "$B_LIST"
+{ cat "$ONE_LIST"; cat "$B_LIST"; } > "$AB_LIST"
+lose() {   # WORLD WAY — put org-b's record into WORLD in the state WAY names
+  local cfg="${SB}/$1/projects/_config" text; text="$(org_text org-b active)"
+  case "$2" in
+    misspelled-type)  put "${cfg}/org-b.md" "$(org_typed org-b Organisatoin)" ;;
+    another-type)     put "${cfg}/org-b.md" "$(org_typed org-b Company)" ;;
+    words-after-type) put "${cfg}/org-b.md" "$(org_typed org-b 'Organization record')" ;;
+    text-above)       put "${cfg}/org-b.md" "Our client."$'\n'"${text}" ;;
+    heading-above)    put "${cfg}/org-b.md" $'# Organization B\n\n'"${text}" ;;
+    comment-above)    put "${cfg}/org-b.md" $'<!-- a note -->\n'"${text}" ;;
+    odd-blank-above)  put "${cfg}/org-b.md" $'\xc2\xa0\n'"${text}" ;;
+    no-fence)         put "${cfg}/org-b.md" "$(grep -v '^---$' <<< "$text")" ;;
+    long-fence)       put "${cfg}/org-b.md" "-${text}" ;;
+    indented-fields)  put "${cfg}/org-b.md" "$(sed 's/^[a-z]/  &/' <<< "$text")" ;;
+    fields-in-body)   put "${cfg}/org-b.md" $'---\ntitle: B\n---\n'"$(grep -v '^---$' <<< "$text")" ;;
+    in-releases)      put "${cfg}/releases/org-b.md" "$text" ;;
+    in-odd-folder)    put "${cfg}/Old Records/org-b.md" "$text" ;;
+    too-deep)         put "${cfg}/old/records/org-b.md" "$text" ;;
+    outside-config)   put "${SB}/$1/projects/_pmo/org-b.md" "$text" ;;
+    as-txt)           put "${cfg}/org-b.txt" "$text" ;;
+    as-capital-md)    put "${cfg}/org-b.MD" "$text" ;;
+    as-dot-name)      put "${cfg}/.org-b.md" "$text" ;;
+    as-backup)        put "${cfg}/org-b.md.bak" "$text" ;;
+    emptied-odd-name) put "${cfg}/Organization B.md" "" ;;
+    deleted)          ;;
+  esac
+}
+LOST="misspelled-type another-type words-after-type text-above heading-above comment-above odd-blank-above no-fence \
+long-fence indented-fields fields-in-body in-releases in-odd-folder too-deep outside-config as-txt as-capital-md \
+as-dot-name as-backup emptied-odd-name deleted"
+for way in $LOST; do
+  W="wlost-${way}"; mk_world "$W" "org-a:active"; lose "$W" "$way"
+  WORLD="$W"; CASE_LIST="$B_LIST"; arm "[7-lost-${way}] the list names only org-b" enforce "2 005 unplaceable count-disagreement" "$(p_edit "${SB}/${W}/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
+  WORLD="$W"; CASE_LIST="$AB_LIST"; arm "[7-lost-${way}] the list names both" enforce "2 005 unplaceable count-disagreement" "$(p_edit "${SB}/${W}/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
+  put "${SB}/${W}/projects/_config/port-b.md" "$(port_text port-b org-b)"
+  WORLD="$W"; arm "[7-lost-${way}] the list names only org-a, a Portfolio is keyed to org-b" warn "$COUNT" "$(ordinary "$W")"
+done
+# One organization, however often it is named: the list, its Portfolio keys, and pages that quote the
+# fields. And none, with a list that names nobody.
+mk_world wsame "org-a:active"
+put "${SB}/wsame/projects/_config/port-a.md" "$(port_text port-a org-a)"
+put "${SB}/wsame/projects/_config/port-n.md" "$(port_text port-n neutral)"
+put "${SB}/wsame/projects/_config/port-e.md" $'---\nentity_type: Portfolio\nportfolio_id: port-e\nowner_org_id:\n---\n'
+put "${SB}/wsame/projects/_config/port-c.md" $'---\nentity_type: Portfolio\nportfolio_id: port-c\nowner_org_id: # none yet\n---\n'
+put "${SB}/wsame/projects/_config/port-q.md" "$(port_text port-q "'org-a' # its owner")"
+put "${SB}/wsame/projects/_config/fields.md" $'---\ntitle: The fields\n---\n\nowner_org_id: org-y\norganization_id: org-z\n'
+put "${SB}/wsame/projects/_config/fields-too.md" $'The fields:\n\n---\norganization_id: org-z\n---\n'
+put "${SB}/wsame/projects/_config/releases/plan.md" "$(port_text port-r org-r)"
+WORLD=wsame; arm "[7-same] one organization, its own tags and Portfolio keys, and notes that quote the fields" enforce 0 "$(ordinary wsame)"
+uncounted "[7-same]" wsame "" "$(ordinary wsame)"
+WORLD=w0; CASE_LIST="${SB}/untagged.txt"; arm "[7-none] no organization and an untagged list" enforce 0 "$(ordinary w0)"
+
 # A renamed organization: two records and two tags, one organization.
 mk_world wren "org-old:archived"
 put "${SB}/wren/projects/_config/org-a.md" "$(org_text org-a active | sed 's/^lifecycle_state:/supersedes: org-old\n&/')"
 printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n# protection: organization=org-old confidence=high\nOrgA Old Entry\n' > "${SB}/renamed.txt"
 WORLD=wren; arm "[7-renamed] two records of one organization" enforce 0 "$(ordinary wren)"
 WORLD=wren; CASE_LIST="${SB}/renamed.txt"; arm "[7-renamed-tags] and a list that names both" enforce 0 "$(p_edit "${SB}/wren/projects/proj-a/notes.md" "Second line." "The OrgA Old Entry.")"
+put "${SB}/wren/projects/_config/port-a.md" "$(port_text port-a org-a)"
+put "${SB}/wren/projects/_config/port-o.md" "$(port_text port-o org-old)"
+WORLD=wren; CASE_LIST="${SB}/renamed.txt"; arm "[7-renamed-ports] and a Portfolio keyed to each" enforce 0 "$(ordinary wren)"
 WORLD=wren; CASE_LIST="$LIST"; arm "[7-renamed-more] and a list that names others" warn "$COUNT" "$(ordinary wren)"
 WORLD=wren; arm "[7-renamed-key] an owner key there" warn "2 001 key-edit change" "$(p_edit "${SB}/wren/projects/_pmo/people/pat.md" "owner_org_id: org-a" "owner_org_id: org-old")"
 
@@ -761,7 +823,9 @@ for pair in absent.txt:list-absent untagged.txt:list-untagged outside:list-unrea
 done
 CASE_LIST="${SB}/absent.txt"; arm "[7-list-out-enforce] no list, a file outside the workspace, enforce" enforce "2 007 unplaceable list-absent" "$ELSE"
 CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-hit] an entry of a well-formed block of a malformed list" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
-WORLD=w1; CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-one] a malformed list at one organization" enforce 0 "$(ordinary w1)"
+{ cat "$ONE_LIST"; printf '# protection: organization=org-a confidence=High\nOrgA Second Entry\n'; } > "${SB}/malformed-one.txt"
+WORLD=w1; CASE_LIST="${SB}/malformed-one.txt"; arm "[7-malformed-one] a malformed list at one organization" enforce 0 "$(ordinary w1)"
+WORLD=w1; CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-other] a malformed list there that names another one" warn "$COUNT" "$(ordinary w1)"
 printf '# protection: organization=org-b confidence=high\nOrgB Only Entry\n  #Protection :organization=org-a confidence=high\nOrgA Only Entry\n' > "${SB}/malformed-own.txt"
 OWN="$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "The OrgA Only Entry.")"
 CASE_LIST="${SB}/malformed-own.txt"; arm "[7-malformed-own] an organization's own entry, below a line meant as its header" warn "0 007 unplaceable list-malformed" "$OWN"
