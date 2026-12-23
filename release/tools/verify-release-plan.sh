@@ -658,12 +658,13 @@ CIAC AUTHORING LINT (--ciac-lint) - Stage 4, gate criterion G4-06
     ciac-unparsed              the section declares the id and the grading
                                parser reads no entry for it, or a line that
                                names an id and opens no entry has a method
-                               marker beside it that no entry reads (one flag
-                               for each line, beside any entry the id has):
+                               marker, or the word "method:" in any case,
+                               beside it that no entry reads (one flag for
+                               each line, beside any entry the id has):
                                open the entry on its own line, as a list item
                                or in bold, **CIAC-N (...):**, one id to an
                                entry, outside any quote or fenced block, and
-                               write a note without the marker
+                               write a note without the marker or the word
     parity-error               the table row lacks its header's field count:
                                escape a literal pipe inside the cell
     method-columns-ambiguous   more than one header of the table matches
@@ -3416,7 +3417,8 @@ parse_ciac_forms() {
     # wherever on the line it stands; a fenced line has no spans. Such a line is judged by itself:
     # with a method marker in its block that nothing reads, a criterion was written there that this
     # reader does not grade, so it is one ERROR record that quotes the line, whether or not the id
-    # has another record. With no marker it is a note. What stands ahead of the id, and how it is
+    # has another record. The word "method:" counts here in any case (LW), though it marks no
+    # entry. With neither, the line is a note. What stands ahead of the id, and how it is
     # emphasised, is not asked.
     function names(i,   m, id, r) {
       m = F[i] ? B[i] : mask(B[i])
@@ -3460,14 +3462,16 @@ parse_ciac_forms() {
     function apart(k, id, seen,   other) {
       if (!own(k) || names(k) == "") return 0
       other = (names(k) != id)
-      return (seen || other) && unread(k, other)
+      return (seen || other) && unread(k, other, 0)
     }
     # unread(i, all): a method marker stands in the block of line i and nothing reads it: no entry
     # (E[k]) and no graded table row (R[k]). The block is the text line i opens, and all of the
-    # quoted or fenced lines it stands among. With all = 0 only a marker on text counts.
-    function unread(i, all,   k, e) {
+    # quoted or fenced lines it stands among. With all = 0 only a marker on text counts. With low,
+    # the word "method:" in any case counts as a marker does (LW): asked of a line no entry reads,
+    # and never of where the text of an entry ends (apart).
+    function unread(i, all, low,   k, e) {
       e = text_end(i, "")
-      for (k = F[i] ? F[i] : (Q[i] ? Q[i] : i); k <= e; k++) if (HM[k] && !E[k] && !R[k] && (all || own(k))) return 1
+      for (k = F[i] ? F[i] : (Q[i] ? Q[i] : i); k <= e; k++) if ((HM[k] || (low && LW[k])) && !E[k] && !R[k] && (all || own(k))) return 1
       return 0
     }
     function add(l, f) { n++; L[n] = l; FN[n] = f; M[n] = f ? "" : mask(l) }
@@ -3563,12 +3567,14 @@ parse_ciac_forms() {
       K1 = "[*_]+([a-z][a-z0-9-]*[ \t]+)?([a-z][a-z0-9-]*[ \t]+)?methods?([ \t]*\\([^)]*\\))?[ \t]*(:[*_]+|[*_]+:)"
       K2 = "[*_]Method[*_]*[ \t]*(\\(|—|–)"
       K3 = "(^|[^A-Za-z`*_])Method:"
+      K4 = "(^|[^a-z0-9_])_*methods?:"
     }
     { B[NR] = $0 }
     END {
       # WHAT EACH LINE IS: F the first line of the fenced block it stands in, Q the first of its run
-      # of quoted lines, O the id of the entry it opens, HM a method marker stands on it, R a row the
-      # table reader below gives a record: it names an id, under a header that names a method.
+      # of quoted lines, O the id of the entry it opens, HM a method marker stands on it, LW the word
+      # "method:" does, in any case and with or without emphasis, R a row the table reader below
+      # gives a record: it names an id, under a header that names a method.
       for (i = 1; i <= NR; i++) {
         line = B[i]; row = (line ~ /^[ \t]*\|/)
         if (row && was_row) R[i] = (meth && line ~ /CIAC-[0-9]+/)
@@ -3584,12 +3590,12 @@ parse_ciac_forms() {
         }
         else if (infence) F[i] = fs
         else { O[i] = opener(line); if (line ~ /^[ \t]*>/) Q[i] = Q[i - 1] ? Q[i - 1] : i }
-        m = F[i] ? line : mask(line); HM[i] = (tolower(m) ~ K1 || m ~ K2 || m ~ K3)
+        m = F[i] ? line : mask(line); HM[i] = (tolower(m) ~ K1 || m ~ K2 || m ~ K3); LW[i] = (tolower(m) ~ K4)
       }
       for (i = 1; i <= NR; i++) {
         if (O[i] != "") grade_entry(i)
         # KEPT ON ONE LINE ON PURPOSE: one substitution lets a line that names an id leave no record.
-        else if (!E[i] && !R[i] && (id = names(i)) != "" && unread(i, 1)) rec(id, issues_of(B[i]), "ciac-unreadable", "", "ciac-unparsed", heading(B[i]))
+        else if (!E[i] && !R[i] && (id = names(i)) != "" && unread(i, 1, 1)) rec(id, issues_of(B[i]), "ciac-unreadable", "", "ciac-unparsed", heading(B[i]))
       }
     }
   '

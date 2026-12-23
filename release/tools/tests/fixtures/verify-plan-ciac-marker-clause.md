@@ -211,6 +211,17 @@ A table that opens on a criterion has no header, so no column of it is a method:
   New: **CIAC-87 (#981 × #982 on `fixture`):** that line. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
 - The `CIAC-96` tag stands ahead of **CIAC-88 (#981 × #982 on `fixture`):** an id inside a code span is not named. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
 
+### The word method in small letters, outside emphasis
+
+- [ ] **CIAC-89 (#981 × #982 on `fixture`):** the entry that holds the id. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+- [ ] **CIAC-89A (#981 × #982 on `fixture`):** a line that opens no entry, and the word. method: `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
+- **CIAC-89 at review.** A note that names `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md`; a submethod: is another word.
+- **CIAC-89 in the record.** A note with the word in a code span alone: `method: read by hand`.
+- [ ] **New** **CIAC-91 (#981 × #982 on `fixture`):** a word ahead of it. method: `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 0.
+- [ ] **CIAC-93 (#981 × #982 on `fixture`):** a predicate may say method: and mean the word. *Method:* `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3. *Graded at Stage 9.*
+  The method: of CIAC-94 is a mention in its text.
+- [ ] **CIAC-95 (#981 × #982 on `fixture`):** the word marks no entry. method: `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.
+
 ### Rules no arm watched
 
 - [ ] **CIAC-68 (#981 × #982 on `fixture`):** an open label with an en dash after it. *Method – `grep -c -E 'MARK[-]ALPHA' release/tools/tests/fixtures/verify-plan-ciac-marker-clause.md` expect 3.*
