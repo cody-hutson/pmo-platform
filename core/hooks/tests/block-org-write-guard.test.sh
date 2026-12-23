@@ -731,6 +731,8 @@ watched "[11-settings] an apply that names none" unopened 0 "$(p_bash "$MC ${COP
 watched "[11-settings] the other tool" unopened 0 "$(p_bash "python3 core/deploy/tools/add-organization.py --root $SCR --spec s.json --apply")"
 CASE_ENV="HOME="; arm "[11-memory-homeless] no home folder" warn "$(CLASS memory-live-unknown)" "$(p_bash "$MM ${COPY}/memory --apply")"
 CASE_ENV="HOME="; arm "[11-config-homeless] no home folder" warn "$(CLASS config-live-unknown)" "$(p_bash "$MC ${COPY}/config --apply")"
+CASE_ENV="PMO_PLATFORM_CONFIG_ROOT=home/config"; arm "[11-config-relative] the variable holds no full path" warn "$(CLASS config-live-unknown)" "$(p_bash "$MC ${COPY}/config --apply")"
+CASE_ENV="CLAUDE_WORKSPACE_ROOT=no/such"; arm "[11-root-relative] the workspace variable holds no full path" warn "$(CLASS root-live-unknown)" "$(p_bash "$MH --root ${COPY} $KEY --apply")"
 arm "[11-memory-var] a store in a variable" warn "$(CLASS memory-unresolvable)" "$(p_bash "$MM \"\$M\" --apply")"
 arm "[11-memory-cd] a relative one after cd" warn "$(CLASS memory-unresolvable)" "$(p_bash "cd ${COPY} && $MM memory --apply")"
 arm "[11-memory-rollback] an applied rollback" warn "$(CLASS memory-apply)" "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --rollback run-1 --apply")"

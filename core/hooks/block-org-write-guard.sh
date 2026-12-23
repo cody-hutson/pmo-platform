@@ -338,7 +338,7 @@ rule_text() {
       REMEDY="preview without --apply; for a scratch run, pass a literal folder outside the live ${class} as ${option}; otherwise hand the operator the apply command to run in their terminal"
       case "$2" in
         *-live-unknown)
-          WHAT="--apply of ${tool} is an operator act on the live ${class}, and the live ${class} cannot be known: there is no home folder, or the user settings file gives no answer"
+          WHAT="--apply of ${tool} is an operator act on the live ${class}, and the live ${class} cannot be known: the home folder, an environment variable or the user settings file gives no full path for it"
           REMEDY="preview without --apply, or hand the operator the apply command to run in their terminal" ;;
         *-unresolvable)
           WHAT="--apply of ${tool} names a folder that cannot be told from the live ${class}, and an apply there is an operator act (docs/organizations.md § Changing live data safely)" ;;
@@ -498,9 +498,9 @@ option_values() {
 }
 
 # op_names_live SPEC CLASS FOLDER... — the command gives the option SPEC names a live FOLDER, a
-# folder in one, or one that holds one; or a value this hook cannot know. A FOLDER that is empty
-# is a live folder nobody can name, and then no value is known to be another. CLASS says which
-# folder it is in OP_CAUSE.
+# folder in one, or one that holds one; or a value this hook cannot know. A FOLDER that is not a
+# full path is a live folder nobody can name, and then no value is known to be another. CLASS
+# says which folder it is in OP_CAUSE.
 op_names_live() {
   local spec="$1" class="$2" live="$2-apply" v values folder; shift 2
   if [ "$class" = root ]; then live="apply"; fi
@@ -528,7 +528,7 @@ op_names_live() {
     v="$(abs_path "$v" "$COMMAND_BASE")"
     for folder in "$@"; do
       OP_CAUSE="${class}-live-unknown"
-      if [ -z "$folder" ]; then return 0; fi
+      case "$folder" in /*) ;; *) return 0 ;; esac
       OP_CAUSE="$live"
       if path_under "$v" "$folder" || path_under "$folder" "$v"; then return 0; fi
     done
