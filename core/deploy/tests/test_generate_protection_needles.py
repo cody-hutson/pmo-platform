@@ -1315,6 +1315,42 @@ def arm_pn():
             wrong.append(f"{where}: wanted {want}, shell and composer {got}")
     report(f"P-N3 and on where a record is read, in {len(PN_PLACES)} places", not wrong, "; ".join(wrong))
 
+    # The answer both guards, Check 85 and the sweep act on: whether two or more are shown.
+    good = PN_RECORD.replace("org-x", "org-a")
+    port = "---\nentity_type: Portfolio\nportfolio_id: port\nowner_org_id: {}\n---\n"
+    old, new = good.replace("org-a", "org-old"), good.replace("lifecycle", "supersedes: org-old\nlifecycle")
+    hurt = good.replace("Organization", "organization")
+    cases = (("nothing", {}, (), False),
+             ("no record, one tag", {}, ("org-a",), False),
+             ("no record, two tags", {}, ("org-a", "org-b"), True),
+             ("one record, no tag", {"org-a": good}, (), False),
+             ("one record, its own tag and key", {"org-a": good, "port": port.format("org-a")}, ("org-a",), False),
+             ("one record, another's tag alone", {"org-a": good}, ("org-b",), True),
+             ("one record, another's key", {"org-a": good, "port": port.format("org-b")}, ("org-a",), True),
+             ("one record, another page's own id", {"org-a": good, "b": PN_RECORD.replace("Organization", "Company")},
+              ("org-a",), True),
+             ("two records", {"org-a": good, "org-x": PN_RECORD}, (), True),
+             ("a renamed one, by both names", {"org-a": new, "org-old": old, "port": port.format("org-old")},
+              ("org-a", "org-old"), False),
+             ("a renamed one and another's tag", {"org-a": new, "org-old": old}, ("org-b",), True),
+             ("a damaged record, its own tag", {"org-a": hurt}, ("org-a",), False),
+             ("a damaged record, another's tag", {"org-a": hurt}, ("org-b",), True),
+             ("a damaged record beside a good one", {"org-a": good, "org-x": hurt}, (), True))
+    wrong = []
+    for i, (what, pages, tags, want) in enumerate(cases):
+        (base / f"shown-{i}" / "_config").mkdir(parents=True)
+        for name, content in pages.items():
+            (base / f"shown-{i}" / "_config" / f"{name}.md").write_text(content, encoding="utf-8")
+        got = core.several_organizations(base / f"shown-{i}", tags)
+        if got is not want:
+            wrong.append(f"{what}: {got}")
+    (base / "shown-file").mkdir()
+    (base / "shown-file" / "_config").write_text("x\n", encoding="utf-8")
+    if core.several_organizations(base / "shown-file") is not True:
+        wrong.append("a record folder that is a file: not in doubt")
+    report(f"P-N9 whether two or more organizations are shown, in {len(cases) + 1} projects folders",
+           not wrong, "; ".join(wrong))
+
     rows, folder = [], base / "a-list-that-is-a-folder"
     folder.mkdir()
     lists = [("a folder", folder)]

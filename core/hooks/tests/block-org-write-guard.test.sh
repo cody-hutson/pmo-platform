@@ -830,6 +830,9 @@ for way in $LOST; do
   put "${SB}/${W}/projects/_config/port-b.md" "$(port_text port-b org-b)"
   WORLD="$W"; arm "[7-lost-${way}] the list names only org-a, a Portfolio is keyed to org-b" warn "$COUNT" "$(ordinary "$W")"
 done
+# The page itself still shows the organization, when the list and every Portfolio name only org-a.
+W=wlost-page; mk_world "$W" "org-a:active"; lose "$W" another-type
+WORLD="$W"; CASE_LIST="$ONE_LIST"; arm "[7-lost-page] only the page's own organization_id names org-b" warn "$COUNT" "$(ordinary "$W")"
 # One organization, however often it is named: the list, its Portfolio keys, and pages that quote the
 # fields. And none, with a list that names nobody.
 mk_world wsame "org-a:active"
