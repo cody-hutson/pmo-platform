@@ -312,10 +312,11 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - Every installed file of the four skills matches its source, and the shared references the deploy injects match their canonical copies. `weekly-status-rollup` and `release-executor` read `version: v7.05`. All 9 rules-mirror files are byte-identical to their sources.
   - **One warning.** The deploy found five active Cowork sessions and wrote to the one with the fullest skill roster. It did not update the other four, and their versions were not checked.
   - **An unstamped deploy ran afterwards.** The hub reports that it fast-forwarded the primary checkout to `be30017b` at `04:52Z`, and that the post-merge hook re-installed three of the four skills and the rules mirror with no failure. That run carries no release identity and wrote no row for this release.
-- **(3) Owed, operator-side: four merged files that `deploy.sh --deploy` does not carry. State: pending.**
+- **(3) Four merged files that `deploy.sh --deploy` does not carry, propagated by the operator's `./update.sh`.**
   - **Three composition surfaces:** `core/CLAUDE.md.template`, `operations/CLAUDE.md.template` and `core/config/allowlists/script-execution-allowlist.txt`. They are the only ones of the 21 registered composition surfaces among the 57 paths. The allowlist gains the rows for `core/deploy/tools/build-handoff-index.py` and for three test files.
   - **One hook-bundle file:** `core/hooks/lib/tracker-config.sh`.
-  - **The step** is a full `./update.sh`, run by the operator in the primary checkout. It is tracked on #9730. This stage did not read the installed copies of the four.
+  - **The step.** The operator ran a full `./update.sh` in the primary checkout, and it finished at `2026-12-23T04:58:50Z`. It is tracked on #9730.
+  - **The read-back is the hub's**, taken at `04:59Z`, and covers three of the four files. All 30 deployed hook files match `main` at `be30017b`, `tracker-config.sh` included. Both composed instruction files hold every line of their templates that carries no token. The read-back does not name the allowlist, which the same run regenerates, so its installed copy is not confirmed here.
   - **The release plan had no manifest row for any of them.** Its Delivery Strategy names only the merge, `deploy.sh --deploy` and the operator's Layer-2 steps. The omission was found at Stage 12.
 
 **Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
@@ -349,7 +350,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-23 04:03 UTC (Wednesday). The `Date` cell is the merge's `mergedAt`, `2026-12-23T04:03:00Z`. The tag was made at `04:48:33Z`, the version-binding row followed at `04:49:19Z`, and the deploy's rows run from `04:51:37Z` to `04:51:42Z`.
 **Cycle-Time:** 1h3m — (T_GO=2026-12-23T03:47:56Z; T_DEPLOY=2026-12-23T04:51:41Z; mechanism: compute-cycle-time.sh)
-**Result:** PARTIAL — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` for the four files of item 3 is owed.
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` (item 3) has run, and three of its four files are read back; the allowlist's read-back is owed.
 
 #### Deployment Log v7.04
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back.** Paths are repository-relative.
