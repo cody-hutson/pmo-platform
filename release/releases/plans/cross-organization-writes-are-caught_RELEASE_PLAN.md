@@ -3,7 +3,7 @@ title: Release Plan — cross-organization-writes-are-caught (a write guard, an 
 type: release-plan
 plan_type: release
 status: ACTIVE
-release: versioned (WV-1, bump-class major with v8.00 provisional; minor with v7.04 is proposed for the operator's Stage 9 call; the number binds only at the Stage 12 atomic claim)
+release: versioned (WV-1, bump-class major with v8.00 provisional; minor, at the next free number, is proposed for the operator's Stage 9 call; the number binds only at the Stage 12 atomic claim)
 milestone: cross-organization-writes-are-caught
 release_class: novel
 reversibility: CHEAP / Confidence HIGH for the code (one merge commit, reverted as a unit); organization keys the operator writes and sweep findings the operator accepts stay after a revert, by design
@@ -17,7 +17,7 @@ This file states the plan as it stands at Engineering Commit 0. It folds in the 
 | Field | Value |
 |-------|-------|
 | **Version** | {{RELEASE_VERSION}} |
-| **Bump Class** | major, the recorded determination, with `v8.00` as the provisional slot. **Minor (`v7.04`) is proposed for the operator's Stage 9 call**, since another release has claimed `v7.03`. § D-Version gives the basis for each |
+| **Bump Class** | major, the recorded determination, with `v8.00` as the provisional slot. **Minor, at the next free number, is proposed for the operator's Stage 9 call.** `v7.04` was claimed by another release on 2026-12-23, and `context-surfaces-scope-by-organization`, merged the same day, claims the next. § D-Version gives the basis for each |
 | **Date Created** | 2026-12-22 (Tuesday, UTC). The Stage 4 plan it carries is dated 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
 | **Status** | Approved. Stage 4 plan approved 2026-12-17; scope locked 2026-12-22 |
@@ -602,7 +602,7 @@ file-router's organization block and the queue template's keying section are Tie
 | R3 | **Sweep runtime.** Check 86 runs inside an already long check | Med | Med | Advisory; stops at 180 seconds; at most 120 seconds on the timing fixture; no walk below two organizations | W2, Stage 7 |
 | R4 | **False refusals** by a floor-class hook | Med | High | Shared entries are excluded, fuzzy entries warn, and a warn-log review ships with a cadence. No existing dial is flipped | W1, Stage 7 |
 | R5 | **Sweep noise.** The first run raises every historical match at once | High | Low | The accepted-findings baseline. The operator accepts by id from a terminal | W2 |
-| R6 | **Version slot.** Two other releases are in flight and either may claim `v7.04` first | Med | Low | The Stage 12 claim is atomic. Compare the tool's answer with the remote's tags first; re-stamp after a lost claim | Stage 12 |
+| R6 | **Version slot.** `v7.04` is taken, and other releases may claim the next numbers first | Med | Low | The Stage 12 claim is atomic. Compare the tool's answer with the remote's tags first; re-stamp after a lost claim | Stage 12 |
 | R7 | **Decision-record number.** 252 went to another release, so the record is 253. `plan-verifier-never-passes-unread-rows` carries a new record too | Med | Low | Detect again at each sync and at Stage 12 A.5.7. A number taken on `main` after that is residual MF-1 of ADR-250 | Stage 12 |
 | R8 | **Check number.** Other work may take 86 | Low | Low | Re-read its absence at Commit 0, in W2 and at Stage 12 | W2 |
 | R9 | **file-router is shared with #6436** | Med | Med | The skill text says #6436 inherits the keying rule | W3 |
@@ -777,6 +777,7 @@ Lint result on this file: `CIAC-LINT-SUMMARY declared=6 parsed=6 clean=2 declare
 | `plan-verifier-never-passes-unread-rows` | — | `91788ca09` | `UNRESOLVABLE` | — | `UNRESOLVABLE` | none |
 
 - Neither sibling's bump class is settled, so neither slot can be computed. `v7.03` is taken, so the next free minor is `v7.04`, for whichever release claims first.
+- **Since that measurement (2026-12-23):** `framing-claims-carry-their-probe` merged and claimed `v7.04`. `context-surfaces-scope-by-organization` merged as `59373903f`, and this branch carries it. `plan-verifier-never-passes-unread-rows` is open as #9885.
 - This table is a measurement, not a verdict. Stage 9 A6.6 measures again.
 
 ## Version, Class and Stamps
@@ -785,7 +786,7 @@ Lint result on this file: `CIAC-LINT-SUMMARY declared=6 parsed=6 clean=2 declare
 
 - **Mode:** `versioned`, trigger WV-1.
 - **Recorded bump class: major,** provisional `v8.00`. `release/governance/RELEASE_PROTOCOL.md` § Bump-Class Guide has the row "Skill behavioral change (new mode, altered processing logic)", and #9292 alters how file-router processes an item.
-- **Proposed for the operator's Stage 9 call: minor,** `v7.04`, the next free one since `v7.03` was claimed on 2026-12-22.
+- **Proposed for the operator's Stage 9 call: minor,** at the next free number. `v7.04` was claimed on 2026-12-23. The number is read from the remote's tags for the Stage 9 briefing and binds at the Stage 12 claim.
   - At zero or one organization, filing is unchanged.
   - At two or more, file-router adds an owner and a hold. It refuses no input it accepts today and removes no output field.
   - The operator took the same override, for the same row, in `readers-select-by-organization`.
@@ -985,6 +986,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-78 | 7, W2 | The guide has a table of every `NOT-EVAL` reason with what to do about it, and one of what an acceptance covers and what brings a finding back. An arm holds the first table equal to the reasons the sweep can give | Stage 7 re-test of #9291, 2026-12-23; arms S-5-guide, S-BACK, S-BACK-replaced |
 | DEV-79 | 7, W2 | Six arms are added for names: accepted before an archive, more than one pass holds, in a closed organization, of an unplaceable file, with control characters, and with a split accent. A finding's digest folds accents as the match does | Stage 7 re-test of #9291, 2026-12-23; arms S-NAME-accept-unowned, S-NAME-many, S-NAME-closed, S-NAME-unplaceable, S-NAME-show-control, S-ACCENT-entry |
 | DEV-80 | 7, W2 | A PDF with blanks or a byte-order mark before its header is counted as `not-text` | Stage 7 re-test of #9291, 2026-12-23; arm S-NOT-TEXT-pdf |
+| DEV-81 | 7, sync | `main` is merged at `59373903f`, with `framing-claims-carry-their-probe` and `context-surfaces-scope-by-organization` in it. Fourteen files conflicted and both sides are kept in each. The sweep's accepted-findings home is registered as S-52, because `main` now uses S-50 and S-51. The script allowlist counts thirty-two groups, and the shared-record inventory 389 files and 33 hits. The ppm-agent package is rebuilt and the catalog's citations are resolved again | Hub determination, 2026-12-23; the re-test and the CI run read the merged tree |
 
 ## Verification Evidence
 
