@@ -620,7 +620,17 @@ for _part in org-scan.sh org-scan.py; do
 done
 CUR_NEEDLES="$SB"
 run "[dest:public] a list that is there and cannot be read → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_BLOCK"
-clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"; CUR_NEEDLES="$TAGGED"
+ln -s "${SB}/no-such-list.txt" "${SB}/dead-list.txt"; CUR_NEEDLES="${SB}/dead-list.txt"
+run "[dest:public] a list that is a dead link → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_BLOCK"
+python3 -c 'import sys; open(sys.argv[2], "wb").write(open(sys.argv[1], encoding="utf-8").read().encode("utf-16"))' "$NEEDLES" "${SB}/utf16-list.txt"; CUR_NEEDLES="${SB}/utf16-list.txt"
+run "[dest:public] a list saved as UTF-16 → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_BLOCK"
+printf '\357\273\277%s\n' "$E_HIGH" > "${SB}/bom-list.txt"; CUR_NEEDLES="${SB}/bom-list.txt"
+run "[dest:public] an entry on the first line of a list that starts with a byte-order mark → SEG-004" "$(pub_body "kickoff for ${E_HIGH} today")" warn 2 "$SEG4"
+run "[dest:public] control: the same list, a clean filing → allow" "$(pub_body "generic status update")" enforce 0
+clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"
+printf '\357\273\277# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_HIGH" > "${SB}/bom-tagged.txt"; CUR_NEEDLES="${SB}/bom-tagged.txt"
+run "[dest:private] a header on the first line of a list that starts with a byte-order mark, org-b high → SEG-005" "$P_HIGH" enforce 2 "$SEG5"
+CUR_NEEDLES="$TAGGED"
 
 echo "===== ORGANIZATIONS: a filing's sources are read apart (#9290) ====="
 printf '%s rollout\n' "$H2" > "${ORGW}/second-half.md"

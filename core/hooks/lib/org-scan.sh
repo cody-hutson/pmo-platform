@@ -33,7 +33,8 @@ _OS_MODULE="${_OS_DIR}/org-scan.py"
 #             one; "unknown" when a folder or a file there cannot be read, which is never zero
 #   OS_PAGES  the number of *.md names it looked at
 #   OS_NAMED  the number of organization tags the list's block headers name
-#   OS_LIST   ok, absent, unreadable, untagged, or malformed: a header line fails the grammar
+#   OS_LIST   ok, absent, unreadable, untagged, or malformed: a line meant as a header fails the
+#             grammar. A dead link is unreadable, and so is a file with a NUL byte in it.
 #
 # THE COUNT is the composer's own test (organization_text_defect and _organization_candidate in
 # compose-portfolio.py; contract § 8.1) in the places the composer reads: _config/*.md and
@@ -87,6 +88,7 @@ _OS_SURVEY='
     BLANK = "([ \t\r\f\v\034-\037]|\302\205|\302\240|\341\232\200|\342\200[\200-\212\250\251\257]|\342\201\237|\343\200\200)"
     BREAK = "\r|\v|\f|\034|\035|\036|\302\205|\342\200\250|\342\200\251"
     EDGE = "(" BLANK "|\"|\047|\342\200[\230-\237])"
+    MEANT = "^" BLANK "*#((#|" BLANK ")*protection" BLANK "*:|.*(organi[sz]ation|confidence)" BLANK "*=)"
   }
   FNR == 1 { page_end(); open = part == "page"; state = "start"; first = 1; late = typed = id = 0; type = "" }
   part == "page" {
@@ -104,7 +106,8 @@ _OS_SURVEY='
     }
     next
   }
-  tolower($0) ~ /^[ \t]*#[ \t]*protection[ \t]*:/ {
+  FNR == 1 { sub(/^(\357\273\277)+/, "") }
+  index($0, "#") && tolower($0) ~ MEANT {  # the same test as org-scan.py, _HEADER_MEANT
     if ($0 !~ /^# protection: organization=[a-z0-9][a-z0-9-]* confidence=(high|fuzzy)$/) { bad = 1; next }
     split($0, piece, /[= ]/)
     if (piece[4] != "neutral" && !(piece[4] in tag)) { tag[piece[4]] = 1; named++ }
@@ -120,11 +123,13 @@ _os_has_nul() {
 
 OS_COUNT=unknown; OS_PAGES=0; OS_NAMED=0; OS_LIST=absent
 org_survey() {
-  local cfg="$1/_config" list="${2:-}" entry page name slug n=0 unread="" out="" letters i
+  local cfg="$1/_config" list="${2:-}" entry page name slug n=0 unread="" out="" letters i byte
   local pages=() slugs=() plain=()
   OS_COUNT=unknown; OS_PAGES=0; OS_NAMED=0; OS_LIST=absent
-  if [ -n "$list" ] && [ -e "$list" ]; then
-    if [ -f "$list" ] && [ -r "$list" ]; then OS_LIST=untagged; else OS_LIST=unreadable; fi
+  if [ -n "$list" ] && { [ -e "$list" ] || [ -L "$list" ]; }; then
+    OS_LIST=unreadable
+    # The read ends at a NUL byte, or fails at the end of a file that has none.
+    if [ -f "$list" ] && [ -r "$list" ] && ! IFS= read -r -d '' byte < "$list"; then OS_LIST=untagged; fi
   fi
   if [ -d "$cfg" ] && [ -r "$cfg" ] && [ -x "$cfg" ]; then
     for entry in "$cfg" "$cfg"/*; do

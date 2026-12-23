@@ -752,7 +752,9 @@ CASE_LIST="${SB}/malformed.txt"; arm "[int1-malformed] a list with a header that
 CASE_LIST="${SB}/malformed-near.txt"; arm "[int1-malformed-near] a list with a line meant as a header" warn "0 007 unplaceable list-malformed" "$N"
 PLATFORM="$(p_edit "${SB}/w4/pmo-platform/core/page.md" "First line." "Another line.")"
 ELSE="$(p_edit "${OUT}/file.md" "First line." "Another line.")"
-for pair in absent.txt:list-absent untagged.txt:list-untagged outside:list-unreadable malformed.txt:list-malformed malformed-near.txt:list-malformed; do
+ln -s "${SB}/nowhere" "${SB}/dead-list.txt"; { cat "$LIST"; printf '\0'; } > "${SB}/nul-list.txt"
+for pair in absent.txt:list-absent untagged.txt:list-untagged outside:list-unreadable dead-list.txt:list-unreadable nul-list.txt:list-unreadable \
+            malformed.txt:list-malformed malformed-near.txt:list-malformed; do
   L="${SB}/${pair%%:*}"; WANT="0 007 unplaceable ${pair##*:}"
   CASE_LIST="$L"; arm "[7-list-ws] ${pair}, a platform file" warn "$WANT" "$PLATFORM"
   CASE_LIST="$L"; arm "[7-list-out] ${pair}, a file outside the workspace" warn "$WANT" "$ELSE"
@@ -760,6 +762,9 @@ done
 CASE_LIST="${SB}/absent.txt"; arm "[7-list-out-enforce] no list, a file outside the workspace, enforce" enforce "2 007 unplaceable list-absent" "$ELSE"
 CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-hit] an entry of a well-formed block of a malformed list" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
 WORLD=w1; CASE_LIST="${SB}/malformed.txt"; arm "[7-malformed-one] a malformed list at one organization" enforce 0 "$(ordinary w1)"
+printf '# protection: organization=org-b confidence=high\nOrgB Only Entry\n  #Protection :organization=org-a confidence=high\nOrgA Only Entry\n' > "${SB}/malformed-own.txt"
+OWN="$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "The OrgA Only Entry.")"
+CASE_LIST="${SB}/malformed-own.txt"; arm "[7-malformed-own] an organization's own entry, below a line meant as its header" warn "0 007 unplaceable list-malformed" "$OWN"
 
 # A row that cannot be written is said in the message, which names no path.
 for pair in warn:0 enforce:2; do

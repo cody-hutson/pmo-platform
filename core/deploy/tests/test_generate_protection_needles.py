@@ -1181,6 +1181,18 @@ PN_PLACES = (("_config/x.md", "1"), ("_config/a-folder/x.md", "1"), ("_config/re
              ("_config as a file", "unknown"), ("_config as a dead link", "unknown"),
              ("_config/a-folder as a dead link", "unknown"), ("no _config", "0"))
 _PN_HEADER = "# protection: organization=org-a confidence=high"
+# Lines somebody meant as a header, none of them one, and lines nobody did.
+PN_MEANT = (
+    _PN_HEADER.replace("high", "High"), _PN_HEADER.replace("org-a", "Org-B"), _PN_HEADER + " ",
+    _PN_HEADER + "\r", " " + _PN_HEADER, _PN_HEADER.replace("# p", "#p"), "# Protection: organization=org-b",
+    _PN_HEADER.replace("# protection:", "#\tPROTECTION :"), "# protection:", "#" + _PN_HEADER,
+    "### Protection: org-b", _PN_HEADER.replace("protection:", "protection"),
+    _PN_HEADER.replace("# ", "#\u00a0"), "\u00a0" + _PN_HEADER, "# organization=org-b", "# Organisation = org-b",
+    "# confidence=high", "# org-b CONFIDENCE\u00a0= high", _PN_HEADER.replace("protection", "protecton"),
+    "# # protection: organization=org-b", "  # note: organization=org-b")
+PN_NOT_MEANT = (
+    "protection: organization=org-b", "# Protection entries: see the guide", "# protection of organizations",
+    "# high confidence", "#", "# a list for one organization: org-b", "An entry with # confidence=high in it")
 PN_LISTS = (
     ("no file", None), ("an empty file", ""), ("no header", "An Entry\n"),
     ("one header", _PN_HEADER + "\nAn Entry\n"),
@@ -1189,10 +1201,14 @@ PN_LISTS = (
     ("the neutral header alone", _PN_HEADER.replace("org-a", "neutral") + "\nA\n"),
     ("the generated line", "# protection-list: generated v1\n" + _PN_HEADER + "\nA\n"),
     ("a comment about protection", "# Protection entries: see the guide\n" + _PN_HEADER + "\nA\n"),
-) + tuple((f"a good header, then {line!r}", f"{_PN_HEADER}\nA\n{line}\nB\n") for line in (
-    _PN_HEADER.replace("high", "High"), _PN_HEADER.replace("org-a", "Org-B"), _PN_HEADER + " ",
-    _PN_HEADER + "\r", " " + _PN_HEADER, _PN_HEADER.replace("# p", "#p"), "# Protection: organization=org-b",
-    _PN_HEADER.replace("# protection:", "#\tPROTECTION :"), "# protection:", "protection: organization=org-b"))
+    ("comments that name neither field", "# protected by organization, confidence high\n" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a first-line header", "\ufeff" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a comment", "\ufeff# A note\n" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a near-miss", "\ufeff" + _PN_HEADER.replace("# p", "#p") + "\nA\n"),
+    ("saved as UTF-16", (_PN_HEADER + "\nA\n").encode("utf-16")),
+    ("a NUL byte at the end", (_PN_HEADER + "\nA\n").encode() + b"\0"),
+    ("a stray byte in a header", _PN_HEADER.encode().replace(b"org-a", b"org-\xff") + b"\nA\n"),
+) + tuple((f"a good header, then {line!r}", f"{_PN_HEADER}\nA\n{line}\nB\n") for line in PN_MEANT + PN_NOT_MEANT)
 
 
 def pn_survey(pairs):
@@ -1280,7 +1296,9 @@ def arm_pn():
     for i, (what, content) in enumerate(PN_LISTS):
         lists.append((what, base / f"list-{i}.txt"))
         if content is not None:
-            lists[-1][1].write_bytes(content.encode("utf-8"))
+            lists[-1][1].write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+    lists.append(("a dead link", base / "a-dead-list.txt"))
+    lists[-1][1].symlink_to(base / "nowhere")
     for (what, path), (_n, named, state) in zip(lists, pn_survey([(base / "none", p) for _w, p in lists])):
         listed, cause = core._list_state(path)
         want = (str(len(listed.named)), "ok" if cause is None else cause[len("list-"):])
@@ -1290,6 +1308,28 @@ def arm_pn():
     report(f"P-N4 the shell and the scan core read {len(lists)} lists the same way: how many "
            "organizations the headers name, and whether the list can be used",
            not wrong and seen == {"ok", "absent", "unreadable", "untagged", "malformed"}, f"{wrong[:3]} {seen}")
+    pinned = {"a dead link": "list-unreadable", "saved as UTF-16": "list-unreadable",
+              "a NUL byte at the end": "list-unreadable", "no file": "list-absent",
+              "a byte-order mark before a first-line header": None, "a byte-order mark before a comment": None}
+    states = {what: core._list_state(path)[1] for what, path in lists}
+    report("P-N8 a list that is there and cannot be used is unreadable, never absent, and a byte-order mark "
+           "at its start changes nothing", all(states[what] == cause for what, cause in pinned.items()),
+           f"{ {what: states[what] for what in pinned} }")
+    # Below a line that was meant as a header and is not one, an entry is nobody's.
+    gen = load("_pn_suite_generator_pn", GEN)
+    plain = PN_NOT_MEANT + tuple(gen.GENERATED_COMMENTS) + (gen.MARKER,)
+    wrong = []
+    for line in PN_MEANT + plain:
+        path = base / "a-line.txt"
+        path.write_text(f"{_PN_HEADER}\nA\n{line}\nB\n", encoding="utf-8")
+        listed, meant = core.read_list(path), line in PN_MEANT
+        owner = "neutral" if meant else "org-a"
+        if (listed.malformed != meant or listed.entries[0] != ("org-a", "high", "A")
+                or listed.entries[-1] != (owner, "high", "B")
+                or len(listed.entries) != 2 + (not line.startswith("#") and not meant)):
+            wrong.append((line, listed))
+    report(f"P-N5 {len(PN_MEANT)} lines meant as a header leave the entries below them to nobody, and "
+           f"{len(plain)} others, the generator's own comments among them, change nothing", not wrong, f"{wrong[:3]}")
 
 
 def arm_pd():

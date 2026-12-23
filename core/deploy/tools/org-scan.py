@@ -37,8 +37,8 @@ the resolver. It is held against the records the resolver read, and so are the o
 list's headers name, compared by chain head. A sign that says more than the resolver does is a
 not-evaluated case. Left out, the resolver's count stands beside the list alone.
 
-THE LIST. `named` in read_list's answer is how many organizations the headers show, and
-`malformed` says that a header line fails the grammar, so its entries belong to nobody. A list
+THE LIST. `named` in read_list's answer is the organizations the headers name, and `malformed`
+says that a line meant as a header fails the grammar, so its entries belong to nobody. A list
 that is absent, unreadable, untagged or malformed is never a clean result: what the readable
 blocks find still wins, and with nothing found the verdict is a not-evaluated one.
 
@@ -94,9 +94,10 @@ RESOLVER_FILE = "resolve-path-organization.py"
 # deploy check that reads it carry the same pattern; the parity suite holds the three equal.
 HEADER_RE = r"^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high|fuzzy)$"
 _HEADER = re.compile(HEADER_RE)
-_HEADER_LIKE = "# protection:"
-# A line somebody meant as a header, near enough to say so when it fails the grammar.
-_HEADER_MEANT = re.compile(r"[ \t]*#[ \t]*protection[ \t]*:", re.I | re.A)
+# A comment somebody meant as a header, read with its ASCII letters in lower case: `protection` and
+# a colon come first after its `#` marks, or it holds `organization=` or `confidence=`. The shell
+# half carries the same test in awk, and the parity suite holds the two equal.
+_HEADER_MEANT = re.compile(r"\s*#(?:[#\s]*protection\s*:|.*(?:organi[sz]ation|confidence)\s*=)")
 _SKIP = re.compile(r"^[ \t\n\r\f\v]*(#|$)")
 NEUTRAL = "neutral"
 HIGH, FUZZY = "high", "fuzzy"
@@ -194,29 +195,33 @@ Listed = namedtuple("Listed", "entries named malformed")
 
 def read_list(path):
     """Listed(entries, named, malformed): [(organization, confidence, value)] in file order, the
-    non-neutral organizations the headers name, and whether any header line fails the grammar.
-    An entry before any header, or after a `# protection:` line that fails the grammar, is
+    non-neutral organizations the headers name, and whether any line meant as a header fails the
+    grammar. An entry before any header, or after a line that was meant as one and fails, is
     neutral, so with `malformed` True an entry may be missing from every scan and a scan that
     finds nothing has not shown the text clean. The `generated` marker line is not required: a
-    header is judged on its own."""
+    header is judged on its own. A byte-order mark at the start of the file is skipped.
+
+    A list that is there and cannot be used is never absent: a dead link is unreadable, and so is
+    a file with a NUL byte in it, which is not text."""
     if not path:
         raise NeedleListAbsent("list-absent")
     try:
-        text = Path(path).read_bytes().decode("utf-8", "surrogateescape")
-    except (FileNotFoundError, NotADirectoryError):
-        raise NeedleListAbsent("list-absent")
-    except OSError:
+        data = Path(path).read_bytes()
+    except OSError as exc:
+        if isinstance(exc, (FileNotFoundError, NotADirectoryError)) and not os.path.islink(path):
+            raise NeedleListAbsent("list-absent")
+        raise NeedleListError("list-unreadable")
+    if b"\0" in data:
         raise NeedleListError("list-unreadable")
     entries, named, malformed, org, conf = [], set(), False, NEUTRAL, HIGH
-    for line in text.split("\n"):
+    for line in data.decode("utf-8", "surrogateescape").lstrip("\ufeff").split("\n"):
         m = _HEADER.match(line)
-        malformed = malformed or (not m and bool(_HEADER_MEANT.match(line)))
-        if line.startswith(_HEADER_LIKE):
-            org, conf = (m.group(1), m.group(2)) if m else (NEUTRAL, HIGH)
-            if org != NEUTRAL:
-                named.add(org)
-            continue
-        if not _SKIP.match(line):
+        if m:
+            org, conf = m.groups()
+            named |= {org} - {NEUTRAL}
+        elif "#" in line and _HEADER_MEANT.match(line.translate(_ASCII_LOWER)):
+            org, conf, malformed = NEUTRAL, HIGH, True
+        elif not _SKIP.match(line):
             entries.append((org, conf, line))
     return Listed(entries, named, malformed)
 
