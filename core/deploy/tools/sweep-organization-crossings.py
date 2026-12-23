@@ -10,7 +10,8 @@ a dispatcher, one process per active organization, and one protection process.
 It carries no rule of its own about ownership or matching. resolve-run-organization.py says which
 organizations are active, resolve-path-organization.py places each file, and org-scan.py reads the
 protection list, picks the entries a place is checked for and matches them. All three are loaded
-by path from this file's folder.
+by path from this file's folder. generate-protection-needles.py, one folder up, is asked one thing
+more: whether an organization with nothing on the list has an entry in its record.
 
 WHAT IT READS. The projects root and every folder an Organization record owns, in any lifecycle
 state, each file once and as text. A file that is not text (a NUL byte near its start, a PDF, or
@@ -51,7 +52,10 @@ prints a path and a line.
              `files` and in no other count. `baseline-stale` is 0 on a run that is not EVALUATED
   CONTROL    each process first matches a planted line and leaves a clean one alone, in memory
   PARTITION  one per active organization, per closed one with a file, and for neutral and
-             unplaceable files. An active organization with no file reads NOT-EVALUATED, not clean
+             unplaceable files. An active organization with no file reads NOT-EVALUATED, not clean.
+             So does a partition with no entry to look for, `empty-scan-set`, with one exception:
+             `no-entries`, EVALUATED, for the one organization that has entries, when every other
+             one is the operator's own (`relationship: self`) and has none
   FINDING    one per finding the baseline does not hold
   CONFIG     files that cannot be placed, by the resolver's class, reason and rung
   ACCESS     admitted reveals and acceptances, and baseline lines with no journal line
@@ -66,8 +70,9 @@ prints a path and a line.
 EXIT. 0 every file it reads as text was read, and nothing new was found · 1 new findings ·
 2 usage, configuration, a refusal or an internal error, the class on stderr · 3 a shipped
 dependency is missing, or the baseline's home cannot be read, or on --show and --accept is
-missing · 4 not evaluated · 5 inert: fewer than two organizations, and no file that may be another
-one's record. Any other code is an error.
+missing · 4 not evaluated · 5 inert: fewer than two organizations, no file that may be another
+one's record, and no other one named by a header of the list or by an id on a page in a record's
+place. Any other code is an error.
 
 THE BASELINE. One file of keyed digests per partition, in the install-state home that
 lib-instance-path.sh names. Only --accept writes one. A digest covers the owning organization, the
@@ -135,9 +140,11 @@ EXIT_NOT_EVALUATED, EXIT_INERT = 4, 5
 DEFAULT_BUDGET = 180
 SPOKE_GRACE = 60                     # seconds past its budget before a silent spoke is stopped
 NOT_TEXT_PROBE, NOT_TEXT_MAX = 8192, 8 * 1024 * 1024
-PDF_HEAD = b"%PDF-"                  # a PDF need not hold a NUL byte near its start
+# A PDF need not hold a NUL byte near its start, and may have blanks or a byte-order mark there.
+PDF_HEAD = re.compile(rb"(?:\s|\xef\xbb\xbf)*%PDF-")
 NAMES_AT_ONCE = 1000                 # names matched between two looks at the deadline
 ARCHIVE = "Archive"
+OWN = "self"                         # the relationship of the operator's own organization
 AGENT_MARKER = "CLAUDECODE"
 
 # agent-handoff-framework.md § 12's dispatcher table. The suite parses that table and holds this
@@ -182,7 +189,7 @@ def _unless_gone(act, path):
 
 
 # --------------------------------------------------------------------------- #
-# The three modules this tool composes, each loaded once by path.
+# The modules this tool composes, each loaded once by path.
 # --------------------------------------------------------------------------- #
 
 _LOADED = {}
@@ -190,7 +197,7 @@ _LOADED = {}
 
 def _load(filename):
     if filename not in _LOADED:
-        name = "_sweep_" + filename[:-3].replace("-", "_")
+        name = "_sweep_" + Path(filename).stem.replace("-", "_")
         try:
             spec = importlib.util.spec_from_file_location(name, TOOLS / filename)
             module = importlib.util.module_from_spec(spec)
@@ -231,8 +238,8 @@ GRAMMAR = {
         "walked", "active", "closed", "neutral", "unplaceable", "leak-risk", "symlink", "vanished",
         "scanned", "not-text", "new", "baselined", "baseline-stale")),
     "CONTROL": r"(PASS|FAIL)\t(-|sensitivity|specificity|wrapped)",
-    "PARTITION": rf"{_P}\tkind=(active|closed|neutral|unplaceable)\tstate=(EVALUATED|NOT-EVALUATED)"
-                 r"\treason=(-|zero-files|empty-scan-set|spoke-stopped)"
+    "PARTITION": rf"{_P}\tkind=(active|closed|neutral|unplaceable)\tstate=(EVALUATED\treason="
+                 r"(-|no-entries)|NOT-EVALUATED\treason=(zero-files|empty-scan-set|spoke-stopped))"
                  rf"\tfiles={_N}\tnew={_N}\tbaselined={_N}\tset-high={_N}\tset-fuzzy={_N}"
                  rf"(\tfuzzy={_N}\tsingle={_N})?",
     "FINDING": rf"{_P}\t{_F}\tkind=(crossing|neutral-exposure|mixed)\tconfidence=(high|fuzzy)",
@@ -297,11 +304,13 @@ def digest_path(rel, projects) -> str:
 
 
 def crossing_digest(key, head, path, value, lines, hit) -> str:
-    """Over every line the hit spans, each evenly spaced and in lower case. A line break between
-    two of them is kept, so a wrapped entry never shares a digest with a one-line one, and two
-    hits that end on different lines are two findings."""
-    text = "\n".join(" ".join(line.split()).lower() for line in lines[hit.index:hit.last + 1])
-    return keyed(key, "", head, path, value.lower(), text)
+    """Over every line the hit spans, each evenly spaced and folded as the match folds it, so two
+    spellings of one accented letter are one finding. A line break between two of them is kept, so
+    a wrapped entry never shares a digest with a one-line one, and two hits that end on different
+    lines are two findings."""
+    fold = core()._fold
+    text = "\n".join(" ".join(fold(line).split()) for line in lines[hit.index:hit.last + 1])
+    return keyed(key, "", head, path, fold(value), text)
 
 
 # --------------------------------------------------------------------------- #
@@ -476,7 +485,7 @@ class Survey:
     Paths are relative to the workspace root."""
 
     def __init__(self):
-        self.ws = self.projects = self.list_path = None
+        self.ws = self.projects = self.list_path = self.only_listed = None
         self.roots = []                                # the walk's, the projects root first
         self.active, self.closed = {}, {}              # {head: [path]}
         self.neutral, self.unplaceable = [], []        # [(tag, path)], [((class, reason, rung), path)]
@@ -491,6 +500,15 @@ class Survey:
                                + self.unplaced)
 
 
+def leak_risk(ws) -> tuple:
+    """(the leak-risk files, the workspace's own protection list, which is always the last one)."""
+    try:
+        floor = paths()._leak_risk_paths(ws)
+    except paths().ResolverPathError:
+        raise SweepError("dependency", EXIT_DEPENDENCY)
+    return floor, str(floor["needles"][-1])
+
+
 def survey(root, workspace_root, active, *, deadline=None) -> Survey:
     """Walk the roots and place each file with one resolve_path call. `active` is the run
     resolver's list of active organizations."""
@@ -500,8 +518,7 @@ def survey(root, workspace_root, active, *, deadline=None) -> Survey:
         with rpo.run_context(root=root, workspace_root=workspace_root) as ctx:
             out.ws, projects = ctx.workspace_root, ctx.root
             out.projects = os.path.relpath(projects, out.ws)
-            floor = rpo._leak_risk_paths(out.ws)
-            out.list_path = str(floor["needles"][-1])  # the workspace's own list, always the last
+            floor, out.list_path = leak_risk(out.ws)
             walk = Walk(out.ws, projects, deadline)
             walk.add_root(projects, owned=False)
             owned = sorted({f for f, _head in ctx.owned_paths}, key=lambda f: (len(f.parts), str(f)))
@@ -598,7 +615,7 @@ def read_lines(ws, rel, count):
             return None
         with os.fdopen(os.dup(fd), "rb") as handle:
             data = handle.read(NOT_TEXT_PROBE)
-            if b"\0" in data or data.startswith(PDF_HEAD) or info.st_size > NOT_TEXT_MAX:
+            if b"\0" in data or PDF_HEAD.match(data) or info.st_size > NOT_TEXT_MAX:
                 count["not-text"] += 1
                 return None
             data += handle.read(NOT_TEXT_MAX + 1)
@@ -895,10 +912,33 @@ def protection_list(path) -> tuple:
     return listed.entries, "list-malformed" if listed.malformed else None
 
 
+def only_listed(root, path):
+    """The one organization with entries on the list, when every other one is the operator's own and
+    has none: its files then have nothing to be checked for, and no entry is missing. None
+    otherwise. The other ones are every record's, a closed one's included, and every id the list or
+    a page in a record's place shows. The generator that writes the list reads the relationship and
+    the entries, so an entry a record holds and the list does not yet counts too. In doubt, None."""
+    source = _load("../generate-protection-needles.py")
+    try:
+        source._load_dependencies()
+    except source.InputFailure:
+        raise SweepError("dependency", EXIT_DEPENDENCY)
+    try:
+        listed = core().read_list(path)
+        head, = set(core()._heads(listed.entries, root).values())
+        _count, heads, _records, head_of = source.read_records_full(root)
+        shown = {head_of.get(org, org) for org in core().organizations_shown(root, listed.named)}
+        quiet = {h for h, of in heads.items() if of["relationship"] == OWN and not of["entries"]}
+    except Exception:                                  # noqa: BLE001  not settled, so not said
+        return None
+    return head if head in heads and (shown | set(heads)) - {head} <= quiet else None
+
+
 def spoke_payload(home, found, answer, files) -> bytes:
     """What a spoke reads on stdin, NUL-separated: a header, then its files. Never on disk."""
     header = {"key": home.key.hex(), "home": str(home.folder) if home.present else None,
               "projects": found.projects, "roots": found.roots, "list": found.list_path,
+              "only-listed": found.only_listed,
               "exit": answer.exit_code, "active": answer.active_organizations}
     return b"\0".join([_bytes(json.dumps(header))] + [_bytes(f) for f in files])
 
@@ -947,7 +987,7 @@ def run_spoke(args, data) -> tuple:
         probe = scan.needles("")
     out = [row("CONTROL", *control(probe))] if probe else []
     for partition in found:
-        out += partition_rows(partition, key, home)
+        out += partition_rows(partition, key, home, header["only-listed"])
     for tag in sorted(config):
         cls, reason, rung = tag.split(" ")
         out.append(row("CONFIG", "unplaceable", f"class={cls}", f"reason={reason}",
@@ -957,7 +997,7 @@ def run_spoke(args, data) -> tuple:
     return EXIT_CLEAN, out
 
 
-def partition_rows(part, key, home) -> list:
+def partition_rows(part, key, home, only=None) -> list:
     pid = partition_id(key, part.name)
     accepted = home.accepted(pid)
     new = {d: f for d, f in part.findings.items() if d not in accepted}
@@ -965,8 +1005,9 @@ def partition_rows(part, key, home) -> list:
     if part.kind == "active" and part.files == 0:
         reason = "zero-files"
     elif part.files and part.high + part.fuzzy_set == 0:
-        reason = "empty-scan-set"
-    fields = [pid, f"kind={part.kind}", f"state={'EVALUATED' if reason == '-' else 'NOT-EVALUATED'}",
+        reason = "no-entries" if part.name == only else "empty-scan-set"
+    state = "EVALUATED" if reason in ("-", "no-entries") else "NOT-EVALUATED"
+    fields = [pid, f"kind={part.kind}", f"state={state}",
               f"reason={reason}", f"files={part.files}", f"new={len(new)}",
               f"baselined={len(part.findings) - len(new)}", f"set-high={part.high}",
               f"set-fuzzy={part.fuzzy_set}"]
@@ -1010,15 +1051,24 @@ def spoke_answer(rc, stdout) -> list:
     return rows or None
 
 
-def may_hold_another(root, answer) -> bool:
+def may_hold_another(root, workspace_root, answer) -> bool:
     """May there be an organization nobody counted? The record reader (compose-portfolio.py) says
     which files are records and which damaged ones may be, and two such files with a defect
-    between them stop the run resolver, so `answer` settles all of that. Two things are left. When
-    the resolver could not run, its count is taken here from the reader itself: two or more
-    records. And the reader passes over a file it cannot read when the name is not a record's
-    usual one, but it finds a record by its type and never by its name. What cannot be looked at
-    says maybe."""
+    between them stop the run resolver, so `answer` settles all of that. Three things are left.
+    The scan core says whether two or more are shown, by the records, by the list's headers or by
+    an id on a page in a record's place: the guards ask the same function, so there is one answer.
+    A list that cannot be read names nobody, there and here. When the resolver could not run, its
+    count is taken here from the reader itself: two or more records. And the reader passes over a
+    file it cannot read when the name is not a record's usual one, but it finds a record by its
+    type and never by its name. What cannot be looked at says maybe."""
+    _floor, list_path = leak_risk(paths()._normalize(workspace_root))
     try:
+        named = core().read_list(list_path).named
+    except core().NeedleListError:
+        named = ()
+    try:
+        if core().several_organizations(root, named):
+            return True
         reader, root = runs().composer(), Path(root)
         if answer is None and len(reader.discover_organization_records(root)) > 1:
             return True
@@ -1067,7 +1117,7 @@ def _report(root, workspace_root, home, deadline) -> tuple:
     answer, code, action = ask_run_resolver(root)
     known = answer.organization_count if answer is not None else 0
     if action in ("unchanged", "count"):
-        if may_hold_another(root, answer):
+        if may_hold_another(root, workspace_root, answer):
             reason = "dispatcher-stop:cannot-run" if answer is None else "organization-records"
             return EXIT_NOT_EVALUATED, stopped_report(reason, known, home)
         return EXIT_INERT, [row("SCOPE", "state=INERT", f"organizations={known}", "partitions=0",
@@ -1082,6 +1132,7 @@ def _report(root, workspace_root, home, deadline) -> tuple:
 
 
 def _fan_out(root, workspace_root, home, deadline, answer, found) -> tuple:
+    found.only_listed = only_listed(root, found.list_path)
     base = ["--spoke", "--root", str(root), "--workspace-root", str(workspace_root)]
     unowned = [f"closed\t{head}\t{f}" for head in sorted(found.closed) for f in found.closed[head]]
     unowned += [f"neutral\t{tag}\t{f}" for tag, f in found.neutral]
@@ -1246,7 +1297,8 @@ def show(finding, *, root, workspace_root, home) -> int:
         lines = read_lines(ws, place.rel, Counter()) if place.spans else []
         if lines is None:
             raise SweepError("file-unreadable", EXIT_NOT_EVALUATED)
-        print(f"{finding}  {place.kind}  {_printable(place.rel)}")
+        rel = _printable(place.rel).replace("\t", "\\t")    # a tab is layout in a line only
+        print(f"{finding}  {place.kind}  {rel}")
         if not place.spans:
             print("  the last name in this path carries the entry")
         for first, last in place.spans:

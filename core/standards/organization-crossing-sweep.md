@@ -38,9 +38,11 @@ This is class 3 work under the [per-organization fan-out rule](/core/standards/a
 | One pass per active organization | that organization's files only | that organization |
 | One protection pass | the files no active organization owns: a closed organization's, neutral ones, and ones nothing can place | no organization, so it asks for none |
 
-With fewer than two organizations there is nothing to compare. The run says `INERT`, walks nothing and exits 5. It says so only when no other file may be a second organization's record.
+With fewer than two organizations there is nothing to compare. The run says `INERT`, walks nothing and exits 5. It says so only when nothing shows a second organization.
 
-Which files may be is not the sweep's to decide. The record reader's one rule is the [write-back contract](/core/standards/portfolio-writeback-contract.md)'s (§ 8.1): an empty tracker file or a note with text is nothing, and beside another record a damaged one stops the run, not evaluated, before any file is placed. The sweep adds one case the reader passes over: a file in a record's place that cannot be read, whatever it is called, because a record is found by its type and not by its name.
+Whether something does is the scan core's answer (`several_organizations` in `core/deploy/tools/org-scan.py`), and the guards act on the same one: the records, the headers of the protection list, and each `organization_id` or `owner_org_id` on a page in a record's place, compared by id. An organization and the one it replaced are one. When a header or a page names an organization that has no record, the number is unknown, and the run is not evaluated.
+
+Which files may be a record is not the sweep's to decide either. The record reader's one rule is the [write-back contract](/core/standards/portfolio-writeback-contract.md)'s (§ 8.1): an empty tracker file or a note with text is nothing, and beside another record a damaged one stops the run, not evaluated, before any file is placed. The sweep adds one case the reader passes over: a file in a record's place that cannot be read, whatever it is called, because a record is found by its type and not by its name.
 
 ## What it reads
 
@@ -53,7 +55,7 @@ What it leaves unread is in § Residuals, and every report counts it.
 
 ## What counts as a finding
 
-Which entries a file is checked for, and what matches one, is the scan core's rule (`core/deploy/tools/org-scan.py`). The guards ask the same code, so the sweep and the guards never disagree about an entry. In the name of a file or a folder a run of hyphens, underscores, dots or spaces is one space, and a capital letter separates nothing.
+Which entries a file is checked for, and what matches one, is the scan core's rule (`core/deploy/tools/org-scan.py`). The guards ask the same code, so the sweep and the guards never disagree about an entry. In the name of a file or a folder a run of hyphens, underscores, dots or spaces is one space, and a capital letter separates nothing. An entry with a dot between two letters or digits, such as a domain, is looked for with its dots. An accented letter is one letter, however the text or the list stores it.
 
 | Kind | Where | One finding for |
 |---|---|---|
@@ -76,12 +78,12 @@ No row holds a path, a matched word or an organization's id. A partition is `p-`
 | `SCOPE` | whether the run was evaluated, and how many organizations it compared |
 | `DENOM` | the files walked, and where each one went. `scanned` were read as text, and `not-text` were not |
 | `CONTROL` | `PASS` when every pass first found a planted entry and left a clean line alone. On `FAIL`, believe nothing else in the report |
-| `PARTITION` | the files read for one organization, and its new and accepted findings. `NOT-EVALUATED` with `zero-files` means the organization has no file where the sweep looks. That is not a clean result |
+| `PARTITION` | the files read for one organization, and its new and accepted findings. `NOT-EVALUATED` is not a clean result. With `zero-files`, the organization has no file where the sweep looks. With `empty-scan-set`, there was no entry to look for in the files and there should have been: add an entry to the record of the organization that has none of its own, or the `relationship` when the record does not give it, and generate the list again. With `spoke-stopped`, the process that reads that part gave no result, or printed a row outside this set, so nothing it said was used. When a row whose reason starts with `list-` stands beside it, that is why, and that row comes first. Otherwise run the sweep again. `EVALUATED` with `no-entries` is clean: every other organization is the operator's own (`self`), which needs no entry and has none, so nothing was missing. The files are read and counted all the same, and the `OK` line of Check 86 says how many organizations that was |
 | `FINDING` | something to look at |
 | `CONFIG` | files no organization can be shown to own. Give the record a key |
 | `ACCESS` | how many times a finding was shown or accepted, and how many accepted findings no such act recorded |
 | `RESIDUAL` | what a run leaves unread by design |
-| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose. `list-malformed` means a header line of the list is not well formed, so entries may be missing from the search. The well-formed blocks are searched all the same, and a finding in them is reported. `dispatcher-stop` and `organization-records` mean the organizations could not be settled, so nothing was searched: check the Organization records |
+| `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose, or holds no organization's entry. `list-malformed` means a header line of the list is not well formed, so entries may be missing from the search. The well-formed blocks are searched all the same, and a finding in them is reported. `dispatcher-stop` and `organization-records` mean the organizations could not be settled, so nothing was searched: a record is damaged or cannot be read, or the list or a page names an organization that has no record. Check the Organization records |
 
 | Exit | Meaning |
 |---|---|
@@ -99,11 +101,17 @@ Some findings are right as they stand: an initiative that names both organizatio
 
 **Showing and accepting are the operator's acts, in their own terminal.** `--show <f-id>` prints the file and the line, or the path down to the name that carries the entry. `--accept <f-id>` and `--accept-current` record an acceptance. An agent runs none of them: the write guard refuses the command (`BLOCK-ORG-WRITE-012`), and the tool refuses inside an agent session or without a terminal. The agent hands the operator the command instead. Each act the tool allows is written to an access journal first, with the names of the processes that started it.
 
-**What an acceptance covers.** One organization, one file, one entry and the text of its line. Moving the line inside the file changes nothing. Editing the line raises the finding again. For a neutral record it covers one organization's entries in that record, so accepting it means the record is shared with that organization; a second organization's entry is a new finding.
+**What an acceptance covers.** For a `crossing`: one organization, one file, one entry and the text of its line. Moving the line inside the file changes nothing. Editing the line raises the finding again.
 
-For a name, an acceptance covers the path down to that name in place of the text, and nothing about what the file or folder holds. Renaming the file or folder ends the finding. Under a new name that still carries the entry it is a new one.
+For a `neutral-exposure` it covers one organization's entries in that record, whatever the lines say, so accepting it means the record is shared with that organization. Editing a line, or adding one with that organization's entry, raises nothing. A second organization's entry is a new finding.
 
-**Closing a project raises nothing again,** because the `Archive/` folder is left out of the path an acceptance covers. A new Organization record that supersedes the owner does raise the accepted findings again: the owner has changed, so the decision is the operator's to make once more.
+For a `mixed` finding it covers the file and the organizations found in it, whatever the lines say. Editing a line raises nothing. Any other set of organizations is a new finding.
+
+Each of these is held by the file's path. Renaming or moving the file, or a folder above it, raises the finding again.
+
+For a name, an acceptance covers the path down to that name in place of the text, with the organizations as above, and nothing about what the file or folder holds. Renaming the file or folder ends the finding. Under a new name that still carries the entry it is a new one.
+
+**Closing a project raises nothing again,** because the `Archive/` folder is left out of the path an acceptance covers. A new Organization record that supersedes the owner, or an organization a `neutral-exposure` or `mixed` finding is about, does raise the accepted findings again: the organization has changed, so the decision is the operator's to make once more.
 
 **A real crossing is fixed, not accepted,** by moving or rewording the text in the record, or by renaming the file or folder. A false match, where the text is an ordinary word and not the other organization's content, is accepted.
 

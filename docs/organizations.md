@@ -190,11 +190,11 @@ A crossing is one organization's content landing in another's records. Two guard
 
 Before an agent's write lands, the write guard (`core/hooks/block-org-write-guard.sh`) works out which organization owns the file, then looks for any other organization's protection entries in what the write adds. If Organization A owns a project's risk log and an agent adds a line naming Example Client, a `high` entry of Organization B, the write is refused. What the file already held is not reported, so an old crossing does not block a new, unrelated edit.
 
-**What matches an entry.** Its words, in order, in any case, with only space between them. A double space, a tab or a no-break space does not hide a name, and neither does a wrap onto the next line, inside a list item or a block quote too. A blank line, a new list item or a new heading between two words does separate them. A name split by markup, by a hyphen or by an abbreviation is another spelling: add each odd spelling you meet to the organization's `protection` as an entry of its own. Both guards and the sweep match this way, the filing guard at every tracker, private or public. A public tracker takes no entry of the list, whoever it belongs to.
+**What matches an entry.** Its words, in order, in any case, with only space between them. A double space, a tab or a no-break space does not hide a name, and neither does a wrap onto the next line, inside a list item or a block quote too. A blank line, a new list item or a new heading between two words does separate them. A name split by markup, by a hyphen or by an abbreviation is another spelling: add each odd spelling you meet to the organization's `protection` as an entry of its own. An accented letter is one letter, however the text or the list stores it. Both guards and the sweep match this way, the filing guard at every tracker, private or public. A public tracker takes no entry of the list, whoever it belongs to.
 
 The first and the last word of an entry may be part of a longer word: the entry `Example Co` also matches "an example cost report". A short or ordinary `high` entry therefore refuses text that has nothing to do with the organization. Record a fuller form instead, such as `Example Co Ltd` ([Aliases](#aliases)). For one match you have checked and know to be false, add a phrase from the line to the allowlist (**After a refusal**, below).
 
-**Names count too.** The write guard reads the name of each file and folder a write creates. The sweep reads the names that are there. Both use the same rule as for text, and what follows is the same as for a line. In a name, a hyphen, an underscore or a dot is a space as well, so `example-client_plan.docx` carries the entry `Example Client`. A capital letter separates nothing, so `ExampleClient.docx` does not. A file or folder that has the name already stops no write: the sweep reports it. To clear one, rename the file or folder, or accept the finding by its id ([The sweep](#the-sweep)). A PDF or an Office file is checked by its name only.
+**Names count too.** The write guard reads the name of each file and folder a write creates. The sweep reads the names that are there. Both use the same rule as for text, and what follows is the same as for a line. In a name, a hyphen, an underscore or a dot is a space as well, so `example-client_plan.docx` carries the entry `Example Client`. An entry with a dot between two letters or digits, such as a domain, is looked for with its dots. A capital letter separates nothing, so `ExampleClient.docx` does not. A file or folder that has the name already stops no write: the sweep reports it. To clear one, rename the file or folder, or accept the finding by its id ([The sweep](#the-sweep)). A PDF or an Office file is checked by its name only.
 
 It also refuses the changes that decide who owns what, because those belong to the tools in [Changing live data safely](#changing-live-data-safely) and [Runbooks](#runbooks), and to you.
 
@@ -219,11 +219,11 @@ It also refuses the changes that decide who owns what, because those belong to t
 
 **Before it can compare anything,** the needle list must say whose entry is whose. A list filled by hand before your organizations existed has no organization headers, so the guard reports each write as not checked, never as clean. [Migrate the list](#migrating-an-existing-list) first. The guard says the same of a list that is missing, cannot be read, or has a header line that is not well formed (`list-malformed`).
 
-**What it does not see.** It reads an agent's file writes, the two tools' apply commands and the sweep's show and accept commands, nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. [The sweep](#the-sweep) finds what such a write leaves in your projects folder; a document outside your workspace it does not. The guard's own header lists its thirteen gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
+**What it does not see.** It reads an agent's file writes, the two tools' apply commands and the sweep's show and accept commands, nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. [The sweep](#the-sweep) finds what such a write leaves in your projects folder; a document outside your workspace it does not. The guard's own header lists its fourteen gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
 
 ### The sweep
 
-The sweep (`core/deploy/tools/sweep-organization-crossings.py`) looks for what the guards never saw. `deploy.sh --check` runs it as Check 86, and you can schedule it weekly as the routine `organization-crossing-sweep`. With fewer than two organizations it has nothing to compare: it says it is inert, and stops. It says so only when no other file may be one more organization's record. When one may be, because it is damaged or cannot be read, the run is not evaluated instead. To run it yourself:
+The sweep (`core/deploy/tools/sweep-organization-crossings.py`) looks for what the guards never saw. `deploy.sh --check` runs it as Check 86, and you can schedule it weekly as the routine `organization-crossing-sweep`. With fewer than two organizations it has nothing to compare: it says it is inert, and stops. It says so only when nothing shows another one: no other file that may be a record because it is damaged or cannot be read, and no other organization named by a header of the needle list or by an id on a page beside the records. The guards count the same way. When something does show another one, the run is not evaluated instead. To run it yourself:
 
 ```bash
 python3 core/deploy/tools/sweep-organization-crossings.py --root <projects folder> --workspace-root <workspace folder>
@@ -241,11 +241,28 @@ It reads, as text, every file under your projects folder, archived projects incl
 
 | Line | Meaning |
 |---|---|
-| `OK` | every file it reads as text was read, and nothing new was found. The line says how many files that was, and how many it did not read because they are not text |
+| `OK` | every file it reads as text was read, and nothing new was found. The line says how many files that was, and how many it did not read because they are not text. It also says how many organizations had nothing to look for: one, when every other organization is your own (`self`) and has no entry, and that is as it should be. In the sweep's own report that organization's `PARTITION` row reads `EVALUATED` with `no-entries` |
 | `WARN` | a new finding, a record that needs a key, or an accepted finding the access journal cannot explain. While the check is at `warn`, none of these fails `deploy.sh --check` |
-| `NOT-EVAL` | part of the work was not done, so the result is not clean: a file or a folder could not be read, for one. `zero-files`: an organization has no file where the sweep looks. `list-absent`: there is no needle list yet, so [generate it](#protection). `list-untagged`: the list does not say whose entry is whose, so [migrate it](#migrating-an-existing-list). `list-malformed`: a header line in the list is not well formed, so the entries below it may count for the wrong organization or for none. Correct the line, or [generate the list](#protection) again. The rest of the list was still used, so read the findings too. `deadline`: the run reached its three-minute limit. `dispatcher-stop` or `organization-records`: the sweep could not settle which organizations there are, so check that each Organization record opens and is well formed |
-| `FAIL` | the report cannot be trusted: it is incomplete, or the sweep missed the entry it plants to test itself. At `enforce`, a new finding also reads `FAIL` |
-| `INFO … inert` | fewer than two organizations, and no file that may be another one's record |
+| `NOT-EVAL` | part of the work was not done, so the result is not clean. The line gives the reason, and the next table says what to do about it |
+| `FAIL` | the report cannot be trusted: it is incomplete, or the sweep missed the entry it plants to test itself. At `enforce`, a new finding also reads `FAIL`, and so does an accepted finding the access journal cannot explain |
+| `INFO … inert` | fewer than two organizations, and nothing that shows another one |
+
+**What a `NOT-EVAL` reason asks of you.**
+
+| Reason | What it means | What you do |
+|---|---|---|
+| `zero-files` | An organization has no file where the sweep looks | Check that its portfolio and projects are keyed to it, and that its record lists its other folders in `owned_paths` |
+| `empty-scan-set` | There was no entry to look for in some files, and there should have been: another organization has none on the list, or shares all of its entries, or its record does not give its `relationship` | Add an entry of its own to that organization's record, or the `relationship` when that is missing, and [generate the list](#protection) again |
+| `spoke-stopped` | The process that reads one part of the files gave no result the sweep could use. When the needle list is why, a line whose reason starts with `list-` stands beside it | Act on that line first. With no such line, run the sweep again. If the reason comes back, run the sweep with `--self-test` alone, which reads none of your files, and report what it prints |
+| `list-absent` | There is no needle list yet | [Generate it](#protection) |
+| `list-untagged` | The list does not say whose entry is whose, or holds no organization's entry | [Migrate it](#migrating-an-existing-list). If no organization has an entry yet, add one to a record and [generate the list](#protection) |
+| `list-malformed` | A header line in the list is not well formed, so the entries below it count for no organization. The rest of the list was still used, so read the findings too | Correct the line, or [generate the list](#protection) again |
+| `dispatcher-stop`, `organization-records` | The sweep could not settle which organizations there are: a record is damaged or cannot be read, or the list or a page in `_config/` names an organization that has no record | Check that each Organization record opens and is well formed. If one is missing, restore it. [Generate the list](#protection) again only when that organization is really gone |
+| `list-unreadable` | The list is there and cannot be read | Make it readable for your account, or [generate it](#protection) again |
+| `owned-paths`, `owned-path-outside-workspace` | An Organization record's `owned_paths` cannot be read, or lists a folder outside your workspace, which the sweep does not walk | Correct `owned_paths` in that record |
+| `deadline` | The run reached its three-minute limit | Run the sweep yourself with a longer one, such as `--budget-seconds 600` |
+| `file-unreadable`, `folder-unreadable`, `git-tree-unreadable` | A file, a folder or a repository could not be read | Make it readable for your account, and run again |
+| `control`, `conservation`, `placement-error` | The sweep did not pass its own checks, or could not work out where a file belongs | Run it again. If the reason comes back, report it |
 
 **The first run** reports at once every neutral record and mixed file that was there before the sweep, and every file and folder whose name carries another organization's entry. Work through them in your own terminal, adding one of these to the command above:
 
@@ -257,7 +274,14 @@ It reads, as text, every file under your projects folder, archived projects incl
 
 **Showing and accepting are yours alone.** An agent may run the sweep and hand you the command for a finding. The write guard refuses an agent that runs `--show` or `--accept` itself (`BLOCK-ORG-WRITE-012`), and the sweep refuses too. Each use adds a line to `access.log`, beside the accepted findings in `~/.local/state/pmo-platform/organization-sweep/`.
 
-An accepted finding stays accepted while its line is unchanged, and when its project is archived. It comes back when the line is edited, or when a new Organization record replaces its owner's. An accepted name stays accepted while the file or folder keeps its name and its place. Under a new name that still carries the entry, it is a new finding.
+**When an accepted finding comes back.** Archiving a project brings none back. Otherwise it depends on what you accepted:
+
+| You accepted | It covers | It comes back when |
+|---|---|---|
+| a `crossing` in a text | the file, the entry and the line | the line is edited, the file or a folder above it is renamed or moved, or the file's owner changes, as when a new Organization record replaces the old one |
+| a `neutral-exposure` in a text | the file and one organization, whatever its lines say. Editing the line, or adding another one that names the same organization, brings nothing back. Another organization's entry in the file is a finding of its own | the file or a folder above it is renamed or moved, or a new Organization record replaces that organization's |
+| a `mixed` finding in a text | the file and the organizations it names, whatever its lines say. Editing the line brings nothing back | the file or a folder above it is renamed or moved, the file names one organization more, or one fewer with two or more left, or a new Organization record replaces one of theirs |
+| any finding in a name | the path down to that name, and nothing about what the file or folder holds | the file or folder, or a folder above it, is renamed or moved and still carries the entry, or its owner or the organizations it names change, as in the rows above |
 
 ### Reviewing what they found
 

@@ -38,6 +38,7 @@ import sys
 import tempfile
 import threading
 import types
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -47,6 +48,7 @@ REPO = TOOLS_DIR.parents[2]
 SWEEP = TOOLS_DIR / "sweep-organization-crossings.py"
 RESOLVER = TOOLS_DIR / "resolve-path-organization.py"
 FRAMEWORK = REPO / "core" / "standards" / "agent-handoff-framework.md"
+GUIDE = REPO / "docs" / "organizations.md"
 A_HIGH, B_HIGH, A_FUZZY, B_FUZZY, SHARED = (
     "Sample Vendor", "Example Client", "Samplish", "Examplish", "Common Tool")
 ENTRIES = [("org-a", "high", A_HIGH), ("org-a", "fuzzy", A_FUZZY), ("org-b", "high", B_HIGH),
@@ -96,9 +98,15 @@ def rec(**kv) -> str:
     return "---\n" + "".join(f"{k}: {v}\n" for k, v in kv.items()) + "---\n# record\n"
 
 
-def org(oid, state="active", owned=(), supersedes=None) -> str:
+def org(oid, state="active", owned=(), supersedes=None, relationship=None, protection=()) -> str:
     lines = ["---", "entity_type: Organization", f"organization_id: {oid}",
              f"lifecycle_state: {state}", f'organization_name: "Organization {oid[-1].upper()}"']
+    if relationship:
+        lines.append(f"relationship: {relationship}")
+    if protection:
+        lines.append("protection:")
+        for value in protection:
+            lines += ["  - kind: name", f'    value: "{value}"', "    confidence: high"]
     if supersedes:
         lines.append(f"supersedes: {supersedes}")
     if owned:
@@ -740,6 +748,88 @@ def name_accepted(box):
     expect(r.denom("baselined") == 1, f"{r.rows('DENOM')}")
 
 
+def unowned_project(box) -> Path:
+    """A project whose record names no portfolio: nothing can show who owns its files."""
+    return box.write("projects/proj-u/PROJECT.md", rec(entity_type="Project", project_id="proj-u")).parent
+
+
+@arm("S-NAME-accept-unowned")
+def name_accepted_unowned(box):
+    """An accepted name in a project nobody can be shown to own stays accepted when the project
+    moves to Archive. Control: under another name that carries the entries it is a new finding."""
+    project = unowned_project(box)
+    (project / "sample-vendor_example-client.md").write_text("x\n")
+    r = box.sweep().says(1, "control:")
+    expect(len(r.rows("FINDING")) == 1 and r.named("FINDING", kind="mixed"), f"{r.rows('FINDING')}")
+    box.accept()
+    expect(box.sweep().says(0, "accepted:").denom("baselined") == 1, "accepted")
+    (box.root / "Archive").mkdir()
+    project = project.rename(box.root / "Archive/proj-u")
+    r = box.sweep().says(0, "archived:")
+    expect(r.denom("baselined") == 1 and r.denom("new") == 0 and r.denom("baseline-stale") == 0,
+           f"archived: {r.rows('DENOM')}")
+    (project / "sample-vendor_example-client.md").rename(project / "example-client_sample-vendor.md")
+    expect(box.sweep().says(1, "renamed:").denom("new") == 1, "renamed")
+
+
+@arm("S-NAME-closed")
+def name_in_a_closed_organization(box):
+    """The names in a closed organization's files are read, against every other one's entries.
+    Control: its own entry in a name there is nothing."""
+    box.write("projects/_config/org-b.md", org("org-b", state="closed"))
+    box.write("projects/proj-b/notes/example-client.md", "x\n")
+    r = box.sweep().says(0, "control, its own:")
+    expect(r.named("PARTITION", kind="closed", state="EVALUATED"), f"{r.rows('PARTITION')}")
+    box.write("projects/proj-b/notes/sample-vendor.md", "x\n")
+    r = box.sweep().says(1, "another's:")
+    part = r.named("PARTITION", kind="closed")[0]
+    found = r.named("FINDING", kind="crossing", confidence="high")
+    expect(len(found) == len(r.rows("FINDING")) == 1 and part["new"] == "1"
+           and found[0]["partition"] == part["partition"], f"{r.out!r}")
+
+
+@arm("S-NAME-unplaceable")
+def name_of_an_unplaceable_file(box):
+    """The names of files nobody can be shown to own are read: one organization in a name is
+    counted, and two in one name are a mixed finding. The files' texts say nothing."""
+    project = unowned_project(box)
+
+    def part(message, code):
+        r = box.sweep().says(code, message)
+        found = r.named("PARTITION", kind="unplaceable")[0]
+        expect(len(r.rows("FINDING")) == int(found["new"]), f"{message} {r.rows('FINDING')}")
+        return found["single"], found["new"]
+
+    expect(part("control:", 0) == ("0", "0"), "control")
+    (project / "sample-vendor.md").write_text("x\n")
+    got = part("one organization:", 0)
+    expect(got == ("1", "0"), f"one organization: {got}")
+    (project / "sample-vendor_example-client.md").write_text("x\n")
+    got = part("two in one name:", 1)
+    expect(got == ("1", "1"), f"two in one name: {got}")
+
+
+@arm("S-NAME-many")
+def more_names_than_one_pass(box):
+    """Names are matched a thousand at a time, and a finding in any pass is its own name's:
+    --show prints that path. Here the partition has more names than two passes hold, and a name in
+    each carries the entry."""
+    folder = box.write("projects/proj-a/many/0000-example-client.md", "x\n").parent
+    for n in range(1, 2200):
+        name = f"{n:04d}-example-client.md" if n in (1300, 2199) else f"{n:04d}.md"
+        (folder / name).write_text("x\n")
+    r = box.sweep().says(1)
+    with module(box) as mod:
+        expect(2 * mod.NAMES_AT_ONCE < r.denom("walked"), f"control: {r.rows('DENOM')}")
+    shown = []
+    for finding in r.named("FINDING"):
+        rc, out, err = box.terminal("--show", finding["id"])
+        expect(rc == 0, f"exit {rc} {out!r} {err!r}")
+        shown.append(out.splitlines()[0].split("  ")[-1])
+    want = [f"projects/proj-a/many/{n:04d}-example-client.md" for n in (0, 1300, 2199)]
+    expect(sorted(shown) == want, f"{sorted(shown)}")
+
+
 @arm("S-NAME-not-text")
 def name_of_a_file_not_read(box):
     """The name of a file whose inside is not searched is read: a binary, an Office file, a file over
@@ -756,6 +846,25 @@ def name_of_a_file_not_read(box):
         (box.root / f"proj-a/example-client-{n}.{kind}").write_bytes(body)
         r = box.sweep().says(1, f"{kind}:")
         expect(len(r.rows("FINDING")) == n and r.denom("not-text") == 4 + n, f"{kind}: {r.out!r}")
+
+
+@arm("S-NOT-TEXT-pdf")
+def pdf_after_blanks(box):
+    """A PDF is not text when blanks, line breaks or a byte-order mark stand before its header
+    either: the entry inside it is no finding, and the file is counted. Control: a text that names
+    the header after a word, or that only starts with blanks, is read."""
+    body = b"%PDF-1.7\n" + B_HIGH.encode() + b"\n"
+    mark = b"\xef\xbb\xbf"
+    heads = (b"", b" ", b"\n", b"\r\n\t ", mark, mark + b"\n", b"\n" + mark)
+    for n, head in enumerate(heads, 1):
+        (box.root / f"proj-a/plan-{n}.pdf").write_bytes(head + body)
+        r = box.sweep().says(0, f"{head!r}:")
+        expect(r.denom("not-text") == n, f"{head!r}: {r.rows('DENOM')}")
+    for text in (b"on " + body, mark + b"\n " + B_HIGH.encode()):
+        path = box.root / "proj-a/plan.md"
+        path.write_bytes(text)
+        r = box.sweep().says(1, f"control, {text!r}:")
+        expect(r.denom("not-text") == len(heads), f"control, {text!r}: {r.rows('DENOM')}")
 
 
 @arm("S-NAME-apart")
@@ -808,6 +917,81 @@ def name_shown(box):
     leaks = [name for text in held for name in ("Example-Client", "example.client", "_plan", "proj-a")
              if name.lower() in text.lower()]
     expect(not leaks, f"printed or stored: {leaks}")
+
+
+@arm("S-NAME-show-control")
+def shown_name_is_printable(box):
+    """--show prints a name's control characters as text, so a name cannot steer the operator's
+    terminal or look like a second line. The names are a file's and a folder's."""
+    box.write("projects/proj-a/notes/example-client \x1b[31mred\x07.md", "x\n")
+    box.write("projects/proj-a/example-client\nFINDING\tline/plain.md", "x\n")
+    r = box.sweep().says(1)
+    shown = []
+    for finding in r.named("FINDING"):
+        rc, out, err = box.terminal("--show", finding["id"])
+        expect(rc == 0 and not set(out) - {"\n"} - set(map(chr, range(32, 127))), f"{rc} {out!r} {err!r}")
+        shown.append(out.splitlines()[0].split("  ")[-1])
+    expect(sorted(shown) == ["projects/proj-a/example-client\\nFINDING\\tline",
+                             "projects/proj-a/notes/example-client \\x1b[31mred\\x07.md"], f"{shown}")
+
+
+# An accented letter as one character, and as a letter and an accent.
+ACCENTED, SPLIT = (unicodedata.normalize(form, "Exámple Cliënt") for form in ("NFC", "NFD"))
+
+
+def accents(box, listed, written) -> None:
+    """`listed` is org-b's entry and `written` is what a text and a name of org-a hold: one finding
+    each, and one when the list holds both spellings. Control: without the accents there is none."""
+    entries = [("org-a", "high", A_HIGH), ("org-b", "high", listed)]
+    plain = "".join(c for c in unicodedata.normalize("NFD", written) if not unicodedata.combining(c))
+
+    def found(message):
+        with module(box) as mod:
+            r = inside(box, mod)
+        low = unicodedata.normalize("NFD", r.out.lower())
+        expect(SPLIT.lower() not in low, f"{message} the output holds the entry")
+        return r.rc, len(r.rows("FINDING"))
+
+    for listing in (entries, entries + [("org-b", "high", ACCENTED), ("org-b", "high", SPLIT)]):
+        box.list(listing)
+        for how, rel, text in (
+                ("text", "projects/proj-a/notes/plan.md", "met {} today\n"),
+                ("name", "projects/proj-a/notes/{}-plan.md", "x\n")):
+            for value, want in ((plain, (0, 0)), (written, (1, 1))):
+                path = box.write(rel.format(value.replace(" ", "_")), text.format(value))
+                got = found(f"{how}, {value!a}:")
+                expect(got == want, f"{how}, {value!a}, {len(listing)} entries: {got}, want {want}")
+                path.unlink()
+
+
+@arm("S-ACCENT-entry")
+def accent_split_in_the_list(box):
+    """An entry whose accents are characters of their own in the list is found where they are not,
+    in a text and in a name."""
+    accents(box, SPLIT, ACCENTED)
+
+
+@arm("S-ACCENT-text")
+def accent_split_in_the_files(box):
+    """A text and a name whose accents are characters of their own carry the entry the list holds
+    with accented letters."""
+    accents(box, ACCENTED, SPLIT)
+
+
+@arm("S-DOT")
+def entry_with_a_dot(box):
+    """A list whose first usable entry has a dot in it, such as a domain: the run's own control
+    holds, and the entry is found with its dot, in a text and in a name. Control: with a hyphen or
+    a space where the dot is, it is neither."""
+    box.list([("org-a", "high", "vendor.example"), ("org-b", "high", "client.example")])
+    for form, want in (("client-example", 0), ("client example", 0), ("client.example", 1)):
+        for rel, text in (("notes/plan.md", f"write to desk@{form} today\n"), (f"notes/{form}.md", "x\n")):
+            path = box.write(f"projects/proj-a/{rel}", text)
+            with module(box) as mod:
+                r = inside(box, mod).says(want, f"{form!r} in {rel}:")
+            expect(r.has("CONTROL", "PASS", "-") and len(r.rows("FINDING")) == want,
+                   f"{form!r} in {rel}: {r.out!r}")
+            path.unlink()
 
 
 @arm("S-NAME-control")
@@ -1089,6 +1273,19 @@ def closed_grammar(box):
     expect(len(r.named("PARTITION", reason="spoke-stopped")) == 4, f"{r.rows('PARTITION')}")
 
 
+@arm("S-5-guide")
+def guide_names_every_reason(box):
+    """The operator's guide says what to do about every reason a part or a run was not evaluated,
+    and about no other."""
+    with module(box) as mod:
+        part = re.search(r"NOT-EVALUATED\\treason=\(([a-z|-]+)\)", mod.GRAMMAR["PARTITION"]).group(1)
+        want = set("|".join((mod._COUNTED, mod._STOPS, part, "dispatcher-stop")).split("|"))
+    table = GUIDE.read_text(encoding="utf-8").split("| Reason | What it means |", 1)[1].split("\n\n", 1)[0]
+    held = {token for line in table.splitlines()[2:] for token in
+            re.findall(r"`([a-z-]+)`", line.split("|")[1])}
+    expect(len(want) == 18 and held == want, f"missing {sorted(want - held)}, extra {sorted(held - want)}")
+
+
 @arm("S-5-error")
 def internal_error(box):
     """An error nothing expects ends as one class token: no report, and no traceback, which would
@@ -1103,21 +1300,24 @@ def internal_error(box):
 # Not evaluated, inert, stopped.
 # --------------------------------------------------------------------------- #
 
+def without_files(mod, oid):
+    """The module's survey, with the files of one organization dropped from it."""
+    keep = mod.survey
+
+    def without(*a, **kw):
+        out = keep(*a, **kw)
+        out.walked -= len(out.active[oid])
+        out.active[oid] = []
+        return out
+    return without
+
+
 @arm("S-7")
 def zero_files(box):
     """An active organization with no file reads NOT-EVALUATED, never clean. Its own record is one
     of its files, so a real run gets here only when placement stops early; this arm drops them."""
-    with module(box) as mod:
-        keep = mod.survey
-
-        def without(*a, **kw):
-            out = keep(*a, **kw)
-            out.walked -= len(out.active["org-b"])
-            out.active["org-b"] = []
-            return out
-
-        with patched(mod, "survey", without):
-            r = inside(box, mod).says(4)
+    with module(box) as mod, patched(mod, "survey", without_files(mod, "org-b")):
+        r = inside(box, mod).says(4)
     empty = r.named("PARTITION", kind="active", files=0)
     expect(len(empty) == 1 and empty[0]["state"] == "NOT-EVALUATED"
            and empty[0]["reason"] == "zero-files", f"{r.rows('PARTITION')}")
@@ -1132,6 +1332,105 @@ def empty_scan_set(box):
     r = box.sweep().says(4)
     expect(len(r.named("PARTITION", kind="active", reason="empty-scan-set")) == 1,
            f"{r.rows('PARTITION')}")
+
+
+def employer_and_own(box) -> None:
+    """An employer with one entry, beside the operator's own organization, which has none."""
+    box.write("projects/_config/org-a.md", org("org-a", relationship="employer", protection=[A_HIGH]))
+    box.write("projects/_config/org-b.md", org("org-b", relationship="self"))
+    box.list([("org-a", "high", A_HIGH), ("neutral", "high", "No One")])
+
+
+@arm("S-7-own")
+def own_organization_without_entries(box):
+    """An employer beside the operator's own organization, which has no entry: the employer's files
+    have nothing to be checked for, and the run is a clean one that says so. Its files are read and
+    counted all the same, one with no file still reads zero-files, and the operator's own files are
+    checked for the employer's entry."""
+    box.sweep().says(0, "control:")
+    employer_and_own(box)
+    r = box.sweep().says(0, "nothing missing:")
+    quiet = r.named("PARTITION", reason="no-entries")
+    expect(len(quiet) == 1 and quiet[0]["state"] == "EVALUATED" and quiet[0]["kind"] == "active"
+           and int(quiet[0]["files"]) == 4 and quiet[0]["set-high"] == "0",
+           f"{r.rows('PARTITION')}")
+    expect(r.named("SCOPE", state="EVALUATED") and r.has("CONTROL", "PASS", "-")
+           and r.denom("scanned") == r.denom("walked") == 8, f"{r.out!r}")
+    note = box.write("projects/proj-b/notes/old.md", f"met {A_HIGH}\n")
+    r = box.sweep().says(1, "the employer's entry in the operator's own file:")
+    expect(r.named("FINDING", kind="crossing") and r.named("PARTITION", reason="no-entries"),
+           f"{r.out!r}")
+    note.unlink()
+    with module(box) as mod:
+        with patched(mod, "survey", without_files(mod, "org-a")):
+            r = inside(box, mod).says(4, "with no file:")
+    expect(r.named("PARTITION", kind="active", reason="zero-files", files=0)
+           and not r.named("PARTITION", reason="no-entries"), f"{r.rows('PARTITION')}")
+
+
+@arm("S-7-own-not")
+def missing_entries(box):
+    """Every other way to have nothing to check for reads NOT-EVALUATED empty-scan-set: another
+    organization should have an entry and has none, or has one the list does not hold, or may have
+    one because its record does not say whose organization it is, or is only named somewhere, or all
+    the entries are shared. Control before each: the clean pair of S-7-own. A module of the
+    generator's that is missing is a broken run, not a missing entry."""
+    config = box.root / "_config"
+
+    def record(oid, **kv):
+        return lambda: box.write(f"projects/_config/{oid}.md", org(oid, **kv))
+
+    def names_another(how):
+        box.needles.write_text(box.needles.read_text() + how)
+
+    cases = {
+        "a client with no entry": record("org-b", relationship="client"),
+        "no relationship": record("org-b"),
+        "an entry the list lacks": record("org-b", relationship="self", protection=[B_HIGH]),
+        "an entry of the one it replaced, which the list lacks": lambda: (
+            record("org-b", relationship="self", supersedes="org-c")(),
+            record("org-c", state="archived", relationship="self", protection=[B_HIGH])()),
+        "a third one, a client": record("org-c", relationship="client"),
+        "a third one, a closed client": record("org-c", state="closed", relationship="client"),
+        "a page that names another": lambda: box.write(
+            "projects/_config/port-c.md", rec(entity_type="Portfolio", portfolio_id="port-c",
+                                              lifecycle_state="active", owner_org_id="org-c")),
+        "a header that names another": lambda: names_another(
+            "# protection: organization=org-c confidence=high\n"),
+        "all of them shared": lambda: box.list([("org-a", "high", SHARED), ("org-b", "high", SHARED)]),
+        "the employer has none": lambda: (
+            record("org-a", relationship="employer")(), box.list([("org-b", "high", B_HIGH)])),
+    }
+    with module(box) as mod:
+        for name, change in cases.items():
+            employer_and_own(box)
+            for extra in ("org-c.md", "port-c.md"):
+                with contextlib.suppress(FileNotFoundError):
+                    (config / extra).unlink()
+            inside(box, mod).says(0, f"control, before {name}:")
+            change()
+            r = inside(box, mod).says(4, f"{name}:")
+            expect(r.named("PARTITION", state="NOT-EVALUATED", reason="empty-scan-set")
+                   and not r.named("PARTITION", reason="no-entries"), f"{name}: {r.out!r}")
+        employer_and_own(box)
+
+        def broken(*a, **kw):
+            raise OSError(errno.EIO, "cannot read")
+
+        records = mod._load("../generate-protection-needles.py")
+        with patched(records, "read_records_full", broken):
+            r = inside(box, mod).says(4, "records that cannot be read:")
+        expect(r.named("PARTITION", reason="empty-scan-set"), f"{r.rows('PARTITION')}")
+
+        def missing():
+            raise records.InputFailure("resolver")
+
+        with patched(records, "_load_dependencies", missing):
+            try:
+                got = inside(box, mod).rc
+            except mod.SweepError as exc:
+                got = (exc.token, exc.code)
+        expect(got == ("dependency", 3), f"a missing module: {got}")
 
 
 @arm("S-8")
@@ -1160,7 +1459,9 @@ def malformed_header(box):
     whole = box.needles.read_text()
     box.sweep().says(0, "control:")
     for line in ("# protection: organization=Org-C confidence=high",
-                 "# protection: organization=org-c", "#protection: organization=org-c confidence=high"):
+                 "# protection: organization=org-c", "#protection: organization=org-c confidence=high",
+                 "# Protection: organization=org-c confidence=high",
+                 "# organization=org-c confidence=high"):
         box.needles.write_text(whole)
         broken_header(box, line)
         r = box.sweep()
@@ -1178,6 +1479,15 @@ def malformed_header(box):
     r = box.sweep()
     unread(r, "list-malformed", "-", "no other header:")
     expect(not r.rows("CONTROL"), "a control row with nothing to match")
+    box.write("projects/proj-a/notes/old.md", "x\n")
+    box.write("projects/proj-b/notes/old.md", f"{B_HIGH}\n")
+    box.list([("org-a", "high", A_HIGH), ("org-a", "high", B_HIGH)])
+    box.sweep().says(1, "control, the entry of the block above:")
+    box.needles.write_text(f"# protection: organization=org-a confidence=high\n{A_HIGH}\n"
+                           f"# organization=org-b confidence=high\n{B_HIGH}\n")
+    r = box.sweep()
+    unread(r, "list-malformed", "-", "an entry below the line is not the block above's:")
+    expect(not r.rows("FINDING"), f"{r.rows('FINDING')}")
 
 
 @arm("S-15")
@@ -1195,10 +1505,14 @@ def dispatcher_stop(box):
 def dispatcher_cannot_run(box):
     """The run resolver cannot run: the records are counted without it. Two stop the run, whether
     they are two organizations, one that was renamed, or a good record and a damaged one. One is
-    one unchanged run."""
+    one unchanged run, unless the list names another organization."""
     with module(box) as mod:
         def broken(root, **kw):
             raise RuntimeError("cannot run")
+
+        def inert(message):
+            r = inside(box, mod).says(5, message)
+            expect(r.named("SCOPE", state="INERT"), f"{message} {r.out!r}")
 
         with patched(mod.runs(), "resolve_run", broken):
             r = inside(box, mod)
@@ -1207,9 +1521,10 @@ def dispatcher_cannot_run(box):
             for name, record in (("renamed", org("org-b", supersedes="org-a")), ("damaged", "")):
                 box.write("projects/_config/org-b.md", record)
                 withheld(inside(box, mod), "dispatcher-stop:cannot-run", f"{name}:")
-            (box.root / "_config/org-b.md").unlink()
-            r = inside(box, mod)
-            expect(r.rc == 5 and r.named("SCOPE", state="INERT"), f"one: exit {r.rc} {r.out!r}")
+            one_organization(box)
+            inert("one:")
+            box.list([("org-a", "high", A_HIGH), ("org-b", "high", B_HIGH)])
+            withheld(inside(box, mod), "dispatcher-stop:cannot-run", "one, and another on the list:")
 
 
 @arm("S-15-owned")
@@ -1220,10 +1535,18 @@ def owned_paths_error(box):
     expect(r.has("NOT-EVALUATED", "owned-paths", "-") and not r.rows("PARTITION"), f"{r.out!r}")
 
 
+def one_organization(box) -> None:
+    """One organization with its own list and keys: nothing shows the second one any more."""
+    box.list([("org-a", "high", A_HIGH), ("org-a", "fuzzy", A_FUZZY)])
+    for page in ("org-b.md", "port-b/portfolio-record.md"):
+        with contextlib.suppress(FileNotFoundError):
+            (box.root / "_config" / page).unlink()
+
+
 @arm("S-16")
 def inert(box):
-    """One organization: INERT, exit 5, and nothing is walked."""
-    (box.root / "_config/org-b.md").unlink()
+    """One organization, and nothing that shows another: INERT, exit 5, and nothing is walked."""
+    one_organization(box)
     with module(box) as mod:
         def never(*a, **kw):
             raise Failed("walked below two organizations")
@@ -1232,6 +1555,48 @@ def inert(box):
             inside(box, mod).says(5)
     r = box.sweep().says(5)
     expect(r.named("SCOPE", state="INERT", organizations=1, partitions=0), f"{r.out!r}")
+
+
+@arm("S-16-shown")
+def another_is_shown(box):
+    """One record, and something else shows another organization: a header of the list, with or
+    without an entry under it, the owner a portfolio names, or an id on a page of any type. The
+    number is then unknown, so the run is not evaluated and nothing is walked. It is the answer the
+    guards act on, taken from the scan core. The list is the workspace's own, whatever list the
+    caller's environment names. Control before each: INERT."""
+    config = box.root / "_config"
+    both = [("org-a", "high", A_HIGH), ("org-b", "high", B_HIGH)]
+
+    def bare_header():
+        with open(box.needles, "a", encoding="utf-8") as handle:
+            handle.write("# protection: organization=org-b confidence=high\n")
+
+    cases = {
+        "a header of the list": lambda: box.list(both),
+        "a header with no entry": bare_header,
+        "a portfolio's owner": lambda: box.write("projects/_config/page.md", rec(
+            entity_type="Portfolio", portfolio_id="page", lifecycle_state="active",
+            owner_org_id="org-b")),
+        "an id on another page": lambda: box.write("projects/_config/page.md", rec(
+            entity_type="System", organization_id="org-b")),
+    }
+    for name, change in cases.items():
+        one_organization(box)
+        with contextlib.suppress(FileNotFoundError):
+            (config / "page.md").unlink()
+        box.sweep().says(5, f"control, before {name}:")
+        change()
+        withheld(box.sweep(), "organization-records", f"{name}:")
+    one_organization(box)
+    (config / "page.md").unlink()
+    elsewhere = box.tmp / "another-list.txt"
+    elsewhere.write_text(box.needles.read_text(), encoding="utf-8")
+    box.list(both)
+    withheld(box.sweep(PMO_LOCALIZED_NEEDLES=str(elsewhere)), "organization-records",
+             "the environment's list names one:")
+    (config / "org-a.md").unlink()
+    (config / "port-a/portfolio-record.md").unlink()
+    withheld(box.sweep(), "organization-records", "no record, and two on the list:")
 
 
 @arm("S-17")
@@ -1535,11 +1900,13 @@ def withheld(r, reason, message) -> None:
 @arm("S-R9")
 def unread_record(box):
     """Inert means that no file may be a second organization's record. One that cannot be read may
-    be, whatever it is called: a record is found by its type, not by its name. Controls: read, the
-    workspace has two and gives the finding, under each name; and beside the one record a readable
-    page of that name is nothing, and neither is an unreadable file where no record is read."""
-    planted(box)
-    record = box.root / "_config/org-b.md"
+    be, whatever it is called: a record is found by its type, not by its name. Nothing else shows the
+    second organization here. Controls: read, the workspace has two and gives the finding, under
+    each name; and beside the one record a readable page of that name is nothing, and neither is
+    an unreadable file where no record is read."""
+    one_organization(box)
+    record = box.write("projects/_config/org-b.md", org("org-b", owned=("work/org-b",)))
+    box.write("work/org-b/brief.md", f"{A_HIGH}\n")
     with module(box) as mod:
         for name, reason in (("org-b.md", "dispatcher-stop:2"),
                              ("Organization B.md", "organization-records")):
@@ -1649,6 +2016,19 @@ for _name in DAMAGED:
     arm(f"S-16-{_name}")(damaged_record(_name))
 
 
+@arm("S-16-type")
+def damaged_type_alone(box):
+    """Beside one good record, a page whose type is the Organization type with a stray quote, a
+    typographic quote or an s may be a second record, and nothing else shows one: never inert.
+    Control: a page of another type there is nothing."""
+    one_organization(box)
+    for value in ('Organization"', "\u201cOrganization\u201d", "Organizations"):
+        box.write("projects/_config/page.md", rec(entity_type="System", title="T"))
+        box.sweep().says(5, f"control, before {value!a}:")
+        box.write("projects/_config/page.md", rec(entity_type=value, title="T"))
+        withheld(box.sweep(), "dispatcher-stop:2", f"{value!a}:")
+
+
 @arm("S-15-third")
 def third_record(box):
     """Two organizations are readable and a third one's record is damaged: the run stops, as every
@@ -1672,20 +2052,28 @@ def third_record(box):
 @arm("S-16-inert")
 def still_inert(box):
     """Nothing to compare stays inert. One organization: alone, renamed so that it has two
-    records, beside the empty files an install keeps there, beside notes with text whatever they
-    are called, beside copies where no record is read, and with its only record damaged. None.
-    Two empty files that carry a record's usual name are not nothing."""
+    records, with both its names on the list, beside the empty files an install keeps there,
+    beside notes with text whatever they are called, beside copies where no record is read, with
+    no list or one that cannot be read, and with its only record damaged. None. Two empty files
+    that carry a record's usual name are not nothing."""
     def inert(message, count=1):
         r = box.sweep().says(5, message)
         expect(r.named("SCOPE", state="INERT", organizations=count, partitions=0),
                f"{message} {r.out!r}")
 
     config = box.root / "_config"
-    (config / "org-b.md").unlink()
+    one_organization(box)
     inert("one:")
     box.write("projects/_config/org-c.md", org("org-c", supersedes="org-a"))
     inert("renamed:")
+    box.list([("org-a", "high", A_HIGH), ("org-c", "high", A_HIGH)])
+    inert("renamed, with both names on the list:")
     (config / "org-c.md").unlink()
+    box.needles.write_bytes(b"# protection: organization=org-b confidence=high\n\0")
+    inert("a list that cannot be read:")
+    box.needles.unlink()
+    inert("no list:")
+    one_organization(box)
     for name in ("CORRECTIONS.md", "SESSION_STATE.md", "PORTFOLIO.md"):
         box.write(f"projects/_config/{name}", "")
         inert(f"an empty {name}:")
@@ -2251,6 +2639,85 @@ def unclassified(box):
     r = box.sweep().says(1, "two organizations:")
     expect(len(r.rows("FINDING")) == 1 and r.named("FINDING", kind="mixed"), f"{r.rows('FINDING')}")
     expect(len(r.named("PARTITION", kind="neutral", single=0)) == 1, f"{r.rows('PARTITION')}")
+
+
+@arm("S-BACK")
+def what_brings_an_accepted_finding_back(box):
+    """An accepted finding in a text is held by its file's path: renaming the file, or moving it by
+    renaming a folder above it, brings each kind back. Editing the line brings back a crossing
+    alone, because the others cover the file and the organizations. A mixed one comes back when
+    the organizations change, up or down. Control before each change: nothing is new."""
+    box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",)))
+    box.write("work/org-c/brief.md", "x\n")
+    box.list(ENTRIES + [("org-c", "high", "Third Party")])
+    places = {"crossing": "projects/proj-a/deep/note.md", "neutral-exposure": "projects/_pmo/deep/note.md",
+              "mixed": "projects/Transcripts/deep/note.md"}
+    heads = {"neutral-exposure": rec(title="T", owner_org_id="neutral")}
+    named = {"crossing": (B_HIGH,), "neutral-exposure": (A_HIGH,), "mixed": (A_HIGH, B_HIGH)}
+
+    def text(kind, more="", names=None):
+        lines = "".join(f"with {name}{more}\n" for name in names or named[kind])
+        box.write(places[kind], heads.get(kind, "") + lines)
+
+    def new(message):
+        return sorted(f["kind"] for f in box.sweep().says(1, message).named("FINDING"))
+
+    for kind in places:
+        text(kind)
+    expect(new("control:") == sorted(places), "control")
+
+    def settle(message):
+        box.accept()
+        box.sweep().says(0, f"accepted, before {message}:")
+
+    settle("an edit")
+    for kind in places:
+        text(kind, more=" today")
+    got = new("edited:")
+    expect(got == ["crossing"], f"edited: {got}")
+    for how, change in (
+            ("renamed", lambda p: p.rename(p.with_name("other.md"))),
+            ("under a renamed folder", lambda p: p.parent.rename(p.parent.with_name("other")))):
+        settle(how)
+        for kind, rel in places.items():
+            made = change(box.ws / rel)
+            made = made if made.is_file() else made / Path(rel).name
+            places[kind] = made.relative_to(box.ws).as_posix()
+        got = new(f"{how}:")
+        expect(got == sorted(places), f"{how}: {got}")
+    for how, names in (("a third organization", (A_HIGH, B_HIGH, "Third Party")),
+                       ("two of the three", (A_HIGH, "Third Party"))):
+        settle(how)
+        text("mixed", names=names)
+        got = new(f"{how}:")
+        expect(got == ["mixed"], f"{how}: {got}")
+
+
+@arm("S-BACK-replaced")
+def a_replaced_organization_brings_findings_back(box):
+    """A new Organization record that replaces one brings back every accepted finding that concerns
+    it: a crossing in its files, and a neutral-exposure or a mixed one that names it, in a text and
+    in a name. Control: a new record that replaces nobody brings none back."""
+    page = rec(title="T", owner_org_id="neutral")
+    for rel, text in (
+            ("projects/proj-a/note.md", f"{B_HIGH}\n"), ("projects/proj-a/example-client.md", "x\n"),
+            ("projects/_pmo/note.md", f"{page}{A_HIGH}\n"), ("projects/_pmo/sample-vendor.md", page),
+            ("projects/Transcripts/note.md", f"{A_HIGH}\n{B_HIGH}\n"),
+            ("projects/Transcripts/sample-vendor_example-client.md", "x\n")):
+        box.write(rel, text)
+    want = ["crossing"] * 2 + ["mixed"] * 2 + ["neutral-exposure"] * 2
+
+    def kinds(r):
+        return sorted(f["kind"] for f in r.named("FINDING"))
+
+    expect(kinds(box.sweep().says(1, "control:")) == want, "control")
+    box.accept()
+    box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",)))
+    box.write("work/org-c/brief.md", "x\n")
+    expect(box.sweep().says(0, "a third organization:").denom("baselined") == 6, "a third organization")
+    box.write("projects/_config/org-c.md", org("org-c", owned=("work/org-c",), supersedes="org-a"))
+    got = kinds(box.sweep().says(1, "replaced:"))
+    expect(got == want, f"replaced: {got}")
 
 
 def unkeyed_project(box, body) -> None:
