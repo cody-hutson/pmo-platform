@@ -303,11 +303,13 @@ def digest_path(rel, projects) -> str:
 
 
 def crossing_digest(key, head, path, value, lines, hit) -> str:
-    """Over every line the hit spans, each evenly spaced and in lower case. A line break between
-    two of them is kept, so a wrapped entry never shares a digest with a one-line one, and two
-    hits that end on different lines are two findings."""
-    text = "\n".join(" ".join(line.split()).lower() for line in lines[hit.index:hit.last + 1])
-    return keyed(key, "", head, path, value.lower(), text)
+    """Over every line the hit spans, each evenly spaced and folded as the match folds it, so two
+    spellings of one accented letter are one finding. A line break between two of them is kept, so
+    a wrapped entry never shares a digest with a one-line one, and two hits that end on different
+    lines are two findings."""
+    fold = core()._fold
+    text = "\n".join(" ".join(fold(line).split()) for line in lines[hit.index:hit.last + 1])
+    return keyed(key, "", head, path, fold(value), text)
 
 
 # --------------------------------------------------------------------------- #

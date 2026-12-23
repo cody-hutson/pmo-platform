@@ -38,6 +38,7 @@ import sys
 import tempfile
 import threading
 import types
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -746,6 +747,88 @@ def name_accepted(box):
     expect(r.denom("baselined") == 1, f"{r.rows('DENOM')}")
 
 
+def unowned_project(box) -> Path:
+    """A project whose record names no portfolio: nothing can show who owns its files."""
+    return box.write("projects/proj-u/PROJECT.md", rec(entity_type="Project", project_id="proj-u")).parent
+
+
+@arm("S-NAME-accept-unowned")
+def name_accepted_unowned(box):
+    """An accepted name in a project nobody can be shown to own stays accepted when the project
+    moves to Archive. Control: under another name that carries the entries it is a new finding."""
+    project = unowned_project(box)
+    (project / "sample-vendor_example-client.md").write_text("x\n")
+    r = box.sweep().says(1, "control:")
+    expect(len(r.rows("FINDING")) == 1 and r.named("FINDING", kind="mixed"), f"{r.rows('FINDING')}")
+    box.accept()
+    expect(box.sweep().says(0, "accepted:").denom("baselined") == 1, "accepted")
+    (box.root / "Archive").mkdir()
+    project = project.rename(box.root / "Archive/proj-u")
+    r = box.sweep().says(0, "archived:")
+    expect(r.denom("baselined") == 1 and r.denom("new") == 0 and r.denom("baseline-stale") == 0,
+           f"archived: {r.rows('DENOM')}")
+    (project / "sample-vendor_example-client.md").rename(project / "example-client_sample-vendor.md")
+    expect(box.sweep().says(1, "renamed:").denom("new") == 1, "renamed")
+
+
+@arm("S-NAME-closed")
+def name_in_a_closed_organization(box):
+    """The names in a closed organization's files are read, against every other one's entries.
+    Control: its own entry in a name there is nothing."""
+    box.write("projects/_config/org-b.md", org("org-b", state="closed"))
+    box.write("projects/proj-b/notes/example-client.md", "x\n")
+    r = box.sweep().says(0, "control, its own:")
+    expect(r.named("PARTITION", kind="closed", state="EVALUATED"), f"{r.rows('PARTITION')}")
+    box.write("projects/proj-b/notes/sample-vendor.md", "x\n")
+    r = box.sweep().says(1, "another's:")
+    part = r.named("PARTITION", kind="closed")[0]
+    found = r.named("FINDING", kind="crossing", confidence="high")
+    expect(len(found) == len(r.rows("FINDING")) == 1 and part["new"] == "1"
+           and found[0]["partition"] == part["partition"], f"{r.out!r}")
+
+
+@arm("S-NAME-unplaceable")
+def name_of_an_unplaceable_file(box):
+    """The names of files nobody can be shown to own are read: one organization in a name is
+    counted, and two in one name are a mixed finding. The files' texts say nothing."""
+    project = unowned_project(box)
+
+    def part(message, code):
+        r = box.sweep().says(code, message)
+        found = r.named("PARTITION", kind="unplaceable")[0]
+        expect(len(r.rows("FINDING")) == int(found["new"]), f"{message} {r.rows('FINDING')}")
+        return found["single"], found["new"]
+
+    expect(part("control:", 0) == ("0", "0"), "control")
+    (project / "sample-vendor.md").write_text("x\n")
+    got = part("one organization:", 0)
+    expect(got == ("1", "0"), f"one organization: {got}")
+    (project / "sample-vendor_example-client.md").write_text("x\n")
+    got = part("two in one name:", 1)
+    expect(got == ("1", "1"), f"two in one name: {got}")
+
+
+@arm("S-NAME-many")
+def more_names_than_one_pass(box):
+    """Names are matched a thousand at a time, and a finding in any pass is its own name's:
+    --show prints that path. Here the partition has more names than two passes hold, and a name in
+    each carries the entry."""
+    folder = box.write("projects/proj-a/many/0000-example-client.md", "x\n").parent
+    for n in range(1, 2200):
+        name = f"{n:04d}-example-client.md" if n in (1300, 2199) else f"{n:04d}.md"
+        (folder / name).write_text("x\n")
+    r = box.sweep().says(1)
+    with module(box) as mod:
+        expect(2 * mod.NAMES_AT_ONCE < r.denom("walked"), f"control: {r.rows('DENOM')}")
+    shown = []
+    for finding in r.named("FINDING"):
+        rc, out, err = box.terminal("--show", finding["id"])
+        expect(rc == 0, f"exit {rc} {out!r} {err!r}")
+        shown.append(out.splitlines()[0].split("  ")[-1])
+    want = [f"projects/proj-a/many/{n:04d}-example-client.md" for n in (0, 1300, 2199)]
+    expect(sorted(shown) == want, f"{sorted(shown)}")
+
+
 @arm("S-NAME-not-text")
 def name_of_a_file_not_read(box):
     """The name of a file whose inside is not searched is read: a binary, an Office file, a file over
@@ -814,6 +897,58 @@ def name_shown(box):
     leaks = [name for text in held for name in ("Example-Client", "example.client", "_plan", "proj-a")
              if name.lower() in text.lower()]
     expect(not leaks, f"printed or stored: {leaks}")
+
+
+@arm("S-NAME-show-control")
+def shown_name_is_printable(box):
+    """--show prints a name's control characters as text, so a name cannot steer the operator's
+    terminal or look like a second line. The names are a file's and a folder's."""
+    box.write("projects/proj-a/notes/example-client \x1b[31mred\x07.md", "x\n")
+    box.write("projects/proj-a/example-client\nFINDING line/plain.md", "x\n")
+    r = box.sweep().says(1)
+    shown = []
+    for finding in r.named("FINDING"):
+        rc, out, err = box.terminal("--show", finding["id"])
+        expect(rc == 0 and not set(out) - {"\n"} - set(map(chr, range(32, 127))), f"{rc} {out!r} {err!r}")
+        shown.append(out.splitlines()[0].split("  ")[-1])
+    expect(sorted(shown) == ["projects/proj-a/example-client\\nFINDING line",
+                             "projects/proj-a/notes/example-client \\x1b[31mred\\x07.md"], f"{shown}")
+
+
+# An accented letter as one character, and as a letter and an accent.
+ACCENTED, SPLIT = (unicodedata.normalize(form, "Exámple Cliënt") for form in ("NFC", "NFD"))
+
+
+def accents(box, listed, written) -> None:
+    """`listed` is org-b's entry and `written` is what a text and a name of org-a hold: one finding
+    each, and one when the list holds both spellings. Control: without the accents there is none."""
+    entries = [("org-a", "high", A_HIGH), ("org-b", "high", listed)]
+    plain = "".join(c for c in unicodedata.normalize("NFD", written) if not unicodedata.combining(c))
+
+    def found(message):
+        with module(box) as mod:
+            r = inside(box, mod)
+        low = unicodedata.normalize("NFD", r.out.lower())
+        expect(SPLIT.lower() not in low, f"{message} the output holds the entry")
+        return r.rc, len(r.rows("FINDING"))
+
+    for listing in (entries, entries + [("org-b", "high", ACCENTED), ("org-b", "high", SPLIT)]):
+        box.list(listing)
+        for how, rel, text in (
+                ("text", "projects/proj-a/notes/plan.md", "met {} today\n"),
+                ("name", "projects/proj-a/notes/{}-plan.md", "x\n")):
+            for value, want in ((plain, (0, 0)), (written, (1, 1))):
+                path = box.write(rel.format(value.replace(" ", "_")), text.format(value))
+                got = found(f"{how}, {value!a}:")
+                expect(got == want, f"{how}, {value!a}, {len(listing)} entries: {got}, want {want}")
+                path.unlink()
+
+
+@arm("S-ACCENT-entry")
+def accent_split_in_the_list(box):
+    """An entry whose accents are characters of their own in the list is found where they are not,
+    in a text and in a name."""
+    accents(box, SPLIT, ACCENTED)
 
 
 @arm("S-NAME-control")
@@ -1147,7 +1282,7 @@ def employer_and_own(box) -> None:
     """An employer with one entry, beside the operator's own organization, which has none."""
     box.write("projects/_config/org-a.md", org("org-a", relationship="employer", protection=[A_HIGH]))
     box.write("projects/_config/org-b.md", org("org-b", relationship="self"))
-    box.list([("org-a", "high", A_HIGH)])
+    box.list([("org-a", "high", A_HIGH), ("neutral", "high", "No One")])
 
 
 @arm("S-7-own")
