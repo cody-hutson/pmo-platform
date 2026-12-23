@@ -980,6 +980,11 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-73 | 7, W1 | Each not-checked message gives the first step for its own cause. For a disagreement about the count that is the missing record, and regenerating the list comes last. The filing guard's `BLOCK-SCOPE-SEG-003` row says whether the list or the scan core is the cause | Stage 7 re-test of #9290, 2026-12-23; the message arms of both suites |
 | DEV-74 | 7, W1 | Residual 14 is added to the guard's header and its registry shard: an organization whose record is gone and that nothing else names. Its monitors are Check 84 and the sweep | Stage 7 re-test of #9290, 2026-12-23; AC-5 |
 | DEV-75 | 7, W1 | Arms whose expected answer changed with DEV-66 to DEV-73: `[7-malformed-one]`, `[3b-one-org]`, `[int1-name]`, the `BLOCK-SCOPE-SEG-003` patterns, TO-8 and P-D | The rows above |
+| DEV-76 | 7, W2 | An organization whose files have no entry to be checked for reads `EVALUATED` with `no-entries`, and the run can read `OK`, when it is the only one with entries and every other one is the operator's own (`relationship: self`) and has none. Check 86's `OK` line says how many organizations that was. Every other empty scan set stays `NOT-EVALUATED`. No criterion covers the case. The records and the list decide it, read through the list's generator | Hub determination, 2026-12-23; arms S-7-own, S-7-own-not, S-7-set, OX-15 |
+| DEV-77 | 7, W2 | The sweep reads inert only when the scan core's `several_organizations` shows one organization or none, so the sweep and both guards give one answer. This carries DEV-62 further | DEV-66; arms S-16, S-16-shown, S-16-inert, S-15-cannot-run, OX-5 |
+| DEV-78 | 7, W2 | The guide has a table of every `NOT-EVAL` reason with what to do about it, and one of what an acceptance covers and what brings a finding back. An arm holds the first table equal to the reasons the sweep can give | Stage 7 re-test of #9291, 2026-12-23; arms S-5-guide, S-BACK, S-BACK-replaced |
+| DEV-79 | 7, W2 | Six arms are added for names: accepted before an archive, more than one pass holds, in a closed organization, of an unplaceable file, with control characters, and with a split accent. A finding's digest folds accents as the match does | Stage 7 re-test of #9291, 2026-12-23; arms S-NAME-accept-unowned, S-NAME-many, S-NAME-closed, S-NAME-unplaceable, S-NAME-show-control, S-ACCENT-entry |
+| DEV-80 | 7, W2 | A PDF with blanks or a byte-order mark before its header is counted as `not-text` | Stage 7 re-test of #9291, 2026-12-23; arm S-NOT-TEXT-pdf |
 
 ## Verification Evidence
 
@@ -1063,11 +1068,11 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59 at the end of W2, and 121 of 121 after Stage 7. Every arm was seen red under a planted fault, or on the tool as it was before its correction |
+| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59 at the end of W2, and 137 of 137 after Stage 7. Every arm was seen red under a planted fault, or on the tool as it was before its correction |
 | Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
 | Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, each seen red under one of sixteen planted faults |
 | `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool |
-| Self-test group OX, `deploy.sh --self-test` | exit 0, with OX-13 and OX-14 added after Stage 7. Each OX arm was seen red under a planted fault |
+| Self-test group OX, `deploy.sh --self-test` | exit 0, with OX-13, OX-14 and OX-15 added after Stage 7. Each OX arm was seen red under a planted fault |
 | Check 86's own block, lifted from `deploy.sh` onto a sandbox workspace | A planted crossing warns at the committed setting and fails at `enforce`. `off` skips the check, and a missing tool is a failure |
 | Instance-path suite, `core/deploy/tests/test_lib_instance_path.sh` | 588 of 588 |
 | Fan-out suite, `core/deploy/tools/tests/test_organization_fan_out.py` | 14 arms, 21 of 21 mutants red |
