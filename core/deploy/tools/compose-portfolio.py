@@ -885,27 +885,42 @@ def _supersedes_targets(path: Path, scalars: dict) -> list:
     return sorted(out)
 
 
+_QUOTE_MARKS = "\"'\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f"     # straight and curly
+
+
+def bare_word(value) -> str:
+    """What a frontmatter value says once a `#` comment, and every quote mark and blank at either
+    end, are off. It is for recognising a damaged value and for counting the ids a page shows. It
+    is never the value itself: nothing is joined on it."""
+    word, before = value.strip() if isinstance(value, str) else "", None
+    word = "" if word.startswith("#") else re.sub(r"\s+#.*$", "", word)
+    while word != before:
+        before, word = word, word.strip().strip(_QUOTE_MARKS)
+    return word
+
+
 def _names_organization(value) -> bool:
-    """An `entity_type` value that is `Organization` or a near-miss of it: the word in any case
-    and either spelling, once a trailing ` #…` comment and its quotes are off."""
-    return _normalized_entity_type(value).lower() in ("organization", "organisation")
+    """An `entity_type` value that is `Organization` or a near-miss of it: the word in any case,
+    in either spelling, singular or plural, whatever quotes or comment stand round it."""
+    return bare_word(value).lower() in ("organization", "organisation",
+                                        "organizations", "organisations")
 
 
-def _late_entity_type(text: str):
-    """The `entity_type` of a frontmatter block whose opening fence has only blank lines or a
-    byte-order mark before it, read as the shared reader reads one on line 1; None when there
-    is no such block or it has no such key. The shared reader's own rule, line 1 or nothing, is
-    frozen and stands: this only recognises a record that rule cannot read."""
+def page_keys(text: str) -> dict:
+    """The top-level frontmatter keys a page shows, read as the shared reader reads them, a block
+    with only blank lines or a byte-order mark before its opening fence included. {} when there
+    is no such block. The shared reader's own rule, line 1 or nothing, is frozen and stands: this
+    only recognises what that rule cannot read."""
     lines = text.lstrip(FRONTMATTER_LEAD).splitlines()
-    if not lines or lines[0].strip() != "---":
-        return None
-    for line in lines[1:]:
-        if line.strip() == "---":
-            break
-        key, colon, value = line.partition(":")
-        if colon and not line[:1].isspace() and key.strip() == "entity_type":
-            return _strip_quotes(value.strip())
-    return None
+    keys = {}
+    if lines and lines[0].strip() == "---":
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            key, colon, value = line.partition(":")
+            if colon and not line[:1].isspace():
+                keys.setdefault(key.strip(), _strip_quotes(value.strip()))
+    return keys
 
 
 # The next step a defect of the type key names, as every other damaged form's message names its own.
@@ -926,7 +941,7 @@ def organization_text_defect(scalars: dict, status: str, text: str):
     if ORGANIZATION_ID_FIELD in scalars:
         return (f"it carries {ORGANIZATION_ID_FIELD}, which only an {ORGANIZATION_ENTITY_TYPE} "
                 f"record does, and no entity_type: {_SET_TYPE}")
-    if status != "ok" and _names_organization(_late_entity_type(text)):
+    if status != "ok" and _names_organization(page_keys(text).get("entity_type")):
         return ("its frontmatter does not open on line 1, so no reader sees it: take out what "
                 "stands before the first '---'")
     return None
@@ -965,7 +980,8 @@ def _names_in(folder: Path, root: Path) -> list:
     except OSError as exc:
         raise PortfolioScopeError(
             f"{folder.relative_to(root).as_posix()} is not a folder that can be read "
-            f"({exc.strerror}), so the Organization records are unknown (contract §8.1)")
+            f"({exc.strerror}), so the Organization records are unknown; make it a folder this "
+            f"account can read, or remove it if it holds no record (contract §8.1)")
     return names
 
 
@@ -3101,6 +3117,14 @@ def run_self_test() -> int:
             ("the British spelling in capitals",
              _rec.replace(_TYPE, "entity_type: ORGANISATION\n"), _SET),
             ("the type in lower case", _rec.replace(_TYPE, "entity_type: organization\n"), _SET),
+            ("one quote after the type", _rec.replace(_TYPE, 'entity_type: Organization"\n'), _SET),
+            ("one quote before it, and a comment",
+             _rec.replace(_TYPE, "entity_type: 'Organization  # draft\n"), _SET),
+            ("curly quotes round the type",
+             _rec.replace(_TYPE, "entity_type: \u201cOrganization\u201d\n"), _SET),
+            ("the plural", _rec.replace(_TYPE, "entity_type: Organizations\n"), _SET),
+            ("the British plural, one curly quote",
+             _rec.replace(_TYPE, "entity_type: organisations\u2019\n"), _SET),
             ("an id and no type", _rec.replace(_TYPE, ""), _SET),
             ("an id and an empty type", _rec.replace(_TYPE, "entity_type:\n"), _SET),
             ("an empty file", "", _MOVE),
@@ -3136,6 +3160,7 @@ def run_self_test() -> int:
             ("_config/legacy/meeting-log.md", "\n\nNotes that begin after two blank lines.\n"),
             ("_config/legacy/a-person.md", "---\nentity_type: Person\norganization_id: org-z\n---\n"),
             ("_config/legacy/a-page.md", "---\ntitle: A page\n---\n\nText.\n"),
+            ("_config/legacy/a-chart.md", "---\nentity_type: Organizational chart\n---\n\nText.\n"),
             ("_config/legacy/a-system.md", b"---\nentity_type: System\n---\n\nA NUL byte: \0.\n"),
             ("_config/CORRECTIONS.md", ""), ("_config/SESSION_STATE.md", _DEAD),
             ("_config/Old Notes.md", ""), ("_config/.draft.md", ""),

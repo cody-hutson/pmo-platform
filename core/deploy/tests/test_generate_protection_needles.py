@@ -1147,7 +1147,18 @@ PN_FILES = (
     ("a quoted type", _pn_typed("entity_type: 'Organization'\n")),
     ("a quoted type and a comment", _pn_typed('entity_type: "Organization" # note\n')),
     ("a comment for a type", _pn_typed("entity_type: # Organization\n")),
-    ("a longer word", _pn_typed("entity_type: Organizations\n")),
+    ("one quote after the type", _pn_typed('entity_type: Organization"\n')),
+    ("one quote before it", _pn_typed("entity_type: 'Organization\n")),
+    ("a quote after it, then a comment", _pn_typed('entity_type: Organization" # note\n')),
+    ("two kinds of quote, with blanks", _pn_typed("entity_type: \"' Organization '\"\n")),
+    ("curly quotes", _pn_typed("entity_type: \u201cOrganization\u201d\n")),
+    ("one curly quote", _pn_typed("entity_type: Organization\u2019\n")),
+    ("late, with a stray quote", "\n" + _pn_typed('entity_type: Organization"\n')),
+    ("the plural", _pn_typed("entity_type: Organizations\n")),
+    ("the British plural, one quote", _pn_typed('entity_type: "organisations\n')),
+    ("a longer word", _pn_typed("entity_type: Organizational\n")),
+    ("a quote inside the word", _pn_typed("entity_type: Organi'zation\n")),
+    ("quotes and no word", _pn_typed("entity_type: \"'\n")),
     ("another type", _pn_typed("entity_type: Person\n")),
     ("another type, late", "\n" + _pn_typed("entity_type: Person\n")),
     ("two types, a record's second", _pn_typed("entity_type: Person\n" + _PN_TYPE)),
@@ -1162,7 +1173,18 @@ PN_FILES = (
     ("a record saved as UTF-16", PN_RECORD.encode("utf-16")), ("a note with a NUL", b"Text\0 more\n"),
     ("a record with a NUL below it", PN_RECORD.encode() + b"\0"),
     ("another type with a NUL", _pn_typed("entity_type: Person\n").encode() + b"\0"),
-    ("a note with one stray byte", b"One \xff byte\n"), ("a dead link", None))
+    ("a note with one stray byte", b"One \xff byte\n"), ("a dead link", None)) + tuple(
+    (f"another page with {keys!r}", f"---\nentity_type: Portfolio\n{keys}---\n\nText.\n") for keys in (
+        "owner_org_id: org-y\n", "owner_org_id: 'org-y'  # its owner\n", "owner_org_id: \u201cORG-Y\u201d\n",
+        "owner_org_id: neutral\n", "owner_org_id: \"Neutral\"\n", "owner_org_id:\n", "owner_org_id: null\n",
+        "owner_org_id: ~\n", "owner_org_id: # none\n", "owner_org_id: \"\"\n", "owner_org_id: org y\n",
+        "owner_org_id: \u00d3rg\n", "organization_id: org-x\nowner_org_id: org-y\n",
+        "organization_id: org-x\nowner_org_id: Org-X\n", "owner_org_id:\nowner_org_id: org-y\n",
+        "owner_org_id: org-y\nowner_org_id: org-z\n", "  owner_org_id: org-y\n", "# owner_org_id: org-y\n",
+        "owner_org_id : org-y\n", "Owner_org_id: org-y\n", "---\nowner_org_id: org-y\n")) + (
+    ("another page, late", "\n---\nentity_type: Portfolio\nowner_org_id: org-y\n---\n"),
+    ("another page, its fence never closed", "---\nentity_type: Portfolio\nowner_org_id: org-y\n"),
+    ("a note that quotes the keys", "Keys:\nowner_org_id: org-y\norganization_id: org-z\n"))
 # (where a good record stands, what a survey should say)
 PN_PLACES = (("_config/x.md", "1"), ("_config/a-folder/x.md", "1"), ("_config/releases/x.md", "0"),
              ("_config/A_Folder/x.md", "0"), ("_config/a-folder/deeper/x.md", "0"),
@@ -1170,6 +1192,18 @@ PN_PLACES = (("_config/x.md", "1"), ("_config/a-folder/x.md", "1"), ("_config/re
              ("_config as a file", "unknown"), ("_config as a dead link", "unknown"),
              ("_config/a-folder as a dead link", "unknown"), ("no _config", "0"))
 _PN_HEADER = "# protection: organization=org-a confidence=high"
+# Lines somebody meant as a header, none of them one, and lines nobody did.
+PN_MEANT = (
+    _PN_HEADER.replace("high", "High"), _PN_HEADER.replace("org-a", "Org-B"), _PN_HEADER + " ",
+    _PN_HEADER + "\r", " " + _PN_HEADER, _PN_HEADER.replace("# p", "#p"), "# Protection: organization=org-b",
+    _PN_HEADER.replace("# protection:", "#\tPROTECTION :"), "# protection:", "#" + _PN_HEADER,
+    "### Protection: org-b", _PN_HEADER.replace("protection:", "protection"),
+    _PN_HEADER.replace("# ", "#\u00a0"), "\u00a0" + _PN_HEADER, "# organization=org-b", "# Organisation = org-b",
+    "# confidence=high", "# org-b CONFIDENCE\u00a0= high", _PN_HEADER.replace("protection", "protecton"),
+    "# # protection: organization=org-b", "  # note: organization=org-b")
+PN_NOT_MEANT = (
+    "protection: organization=org-b", "# Protection entries: see the guide", "# protection of organizations",
+    "# high confidence", "#", "# a list for one organization: org-b", "An entry with # confidence=high in it")
 PN_LISTS = (
     ("no file", None), ("an empty file", ""), ("no header", "An Entry\n"),
     ("one header", _PN_HEADER + "\nAn Entry\n"),
@@ -1178,10 +1212,14 @@ PN_LISTS = (
     ("the neutral header alone", _PN_HEADER.replace("org-a", "neutral") + "\nA\n"),
     ("the generated line", "# protection-list: generated v1\n" + _PN_HEADER + "\nA\n"),
     ("a comment about protection", "# Protection entries: see the guide\n" + _PN_HEADER + "\nA\n"),
-) + tuple((f"a good header, then {line!r}", f"{_PN_HEADER}\nA\n{line}\nB\n") for line in (
-    _PN_HEADER.replace("high", "High"), _PN_HEADER.replace("org-a", "Org-B"), _PN_HEADER + " ",
-    _PN_HEADER + "\r", " " + _PN_HEADER, _PN_HEADER.replace("# p", "#p"), "# Protection: organization=org-b",
-    _PN_HEADER.replace("# protection:", "#\tPROTECTION :"), "# protection:", "protection: organization=org-b"))
+    ("comments that name neither field", "# protected by organization, confidence high\n" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a first-line header", "\ufeff" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a comment", "\ufeff# A note\n" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a near-miss", "\ufeff" + _PN_HEADER.replace("# p", "#p") + "\nA\n"),
+    ("saved as UTF-16", (_PN_HEADER + "\nA\n").encode("utf-16")),
+    ("a NUL byte at the end", (_PN_HEADER + "\nA\n").encode() + b"\0"),
+    ("a stray byte in a header", _PN_HEADER.encode().replace(b"org-a", b"org-\xff") + b"\nA\n"),
+) + tuple((f"a good header, then {line!r}", f"{_PN_HEADER}\nA\n{line}\nB\n") for line in PN_MEANT + PN_NOT_MEANT)
 
 
 def pn_survey(pairs):
@@ -1222,16 +1260,25 @@ def arm_pn():
             root = f"file-{i}-{stem}"
             place(f"{root}/_config/{stem}.md", content)
             files.append((f"{what}, named {stem}", base / root))
-    shell = [row[0] for row in pn_survey([(root, "") for _what, root in files])]
+    core = load("_pn_suite_org_scan_pn", ORG_SCAN)
+    survey = pn_survey([(root, "") for _what, root in files])
+    shell = [row[0] for row in survey]
     composer = [pn_composer(root) for _what, root in files]
     wrong = [f"{what}: shell {a}, composer {b}" for (what, _r), a, b in zip(files, shell, composer) if a != b]
     report(f"P-N1 the shell's count and the composer's agree on {len(files)} files, some a record or a "
            "damaged one and some not", not wrong and min(shell.count("0"), shell.count("1")) >= 20,
            f"0: {shell.count('0')}, 1: {shell.count('1')}; {wrong[:4]}")
+    shown = [str(len(core.organizations_shown(root))) for _what, root in files]
+    wrong = [f"{what}: shell {row[1]}, core {n}" for (what, _r), row, n in zip(files, survey, shown) if row[1] != n]
+    report("P-N6 the shell and the scan core find the same number of organization ids in them",
+           not wrong and min(shown.count(n) for n in "012") >= 2,
+           f"0: {shown.count('0')}, 1: {shown.count('1')}, 2: {shown.count('2')}; {wrong[:4]}")
 
-    rng, batches = random.Random(9290), []
-    atoms = ["---", "\n", "\n", "\n", "entity_type: ", "Organization", "organisation", "Person", "organization_id: x\n", "entity_type: Organization\n",
-             " ", "\t", "\ufeff", "\r\n", "\r", "\f", "\u2028", "\u00a0", "#", '"', "text", ": ", "\x1c"]
+    rng, batches, tagged = random.Random(9290), [], base / "a-tagged-list.txt"
+    tagged.write_text(_PN_HEADER.replace("org-a", "org-z") + "\nA\n", encoding="utf-8")
+    atoms = ["owner_org_id: ", "org-y", "neutral", "owner_org_id: org-z\n", "---", "\n", "\n", "\n", "entity_type: ", "Organization", "organisation", "Person", "organization_id: x\n", "entity_type: Organization\n",
+             " ", "\t", "\ufeff", "\r\n", "\r", "\f", "\u2028", "\u00a0", "#", '"', "'", "\u201c", "\u2019",
+             "Organizations", "text", ": ", "\x1c"]
     for i in range(6):
         root = base / f"batch-{i}"
         for j in range(60):
@@ -1239,11 +1286,18 @@ def arm_pn():
             text += "".join(rng.choice(atoms) for _ in range(rng.randint(0, 9)))
             place(f"batch-{i}/_config/f{j}/{'a-name' if j % 2 else 'A_Name'}.md", text)
         batches.append(root)
-    shell = [row[0] for row in pn_survey([(root, "") for root in batches])]
+    survey = pn_survey([(root, "") for root in batches])
+    shell = [row[0] for row in survey]
     composer = [str(sum(ADD_ORG.composer()._organization_candidate(p) is not None for p in root.glob("_config/*/*.md")))
                 for root in batches]
     report("P-N2 and on 360 generated files", shell == composer and sum(map(int, composer)) >= 30,
            f"shell {shell}, composer {composer}")
+    shown = [str(len(core.organizations_shown(root))) for root in batches]
+    report("P-N7 and the same number of ids in the generated files, alone and beside a list that names one",
+           [row[1] for row in survey] == shown and len(set(shown)) >= 3
+           and [row[1] for row in pn_survey([(root, tagged) for root in batches])]
+           == [str(len(core.organizations_shown(root, {"org-z"}))) for root in batches],
+           f"shell {[row[1] for row in survey]}, core {shown}")
 
     wrong = []
     for i, (where, want) in enumerate(PN_PLACES):
@@ -1261,14 +1315,51 @@ def arm_pn():
             wrong.append(f"{where}: wanted {want}, shell and composer {got}")
     report(f"P-N3 and on where a record is read, in {len(PN_PLACES)} places", not wrong, "; ".join(wrong))
 
-    core = load("_pn_suite_org_scan_pn", ORG_SCAN)
+    # The answer both guards, Check 85 and the sweep act on: whether two or more are shown.
+    good = PN_RECORD.replace("org-x", "org-a")
+    port = "---\nentity_type: Portfolio\nportfolio_id: port\nowner_org_id: {}\n---\n"
+    old, new = good.replace("org-a", "org-old"), good.replace("lifecycle", "supersedes: org-old\nlifecycle")
+    hurt = good.replace("Organization", "organization")
+    cases = (("nothing", {}, (), False),
+             ("no record, one tag", {}, ("org-a",), False),
+             ("no record, two tags", {}, ("org-a", "org-b"), True),
+             ("one record, no tag", {"org-a": good}, (), False),
+             ("one record, its own tag and key", {"org-a": good, "port": port.format("org-a")}, ("org-a",), False),
+             ("one record, another's tag alone", {"org-a": good}, ("org-b",), True),
+             ("one record, another's key", {"org-a": good, "port": port.format("org-b")}, ("org-a",), True),
+             ("one record, another page's own id", {"org-a": good, "b": PN_RECORD.replace("Organization", "Company")},
+              ("org-a",), True),
+             ("two records", {"org-a": good, "org-x": PN_RECORD}, (), True),
+             ("a renamed one, by both names", {"org-a": new, "org-old": old, "port": port.format("org-old")},
+              ("org-a", "org-old"), False),
+             ("a renamed one and another's tag", {"org-a": new, "org-old": old}, ("org-b",), True),
+             ("a damaged record, its own tag", {"org-a": hurt}, ("org-a",), False),
+             ("a damaged record, another's tag", {"org-a": hurt}, ("org-b",), True),
+             ("a damaged record beside a good one", {"org-a": good, "org-x": hurt}, (), True))
+    wrong = []
+    for i, (what, pages, tags, want) in enumerate(cases):
+        (base / f"shown-{i}" / "_config").mkdir(parents=True)
+        for name, content in pages.items():
+            (base / f"shown-{i}" / "_config" / f"{name}.md").write_text(content, encoding="utf-8")
+        got = core.several_organizations(base / f"shown-{i}", tags)
+        if got is not want:
+            wrong.append(f"{what}: {got}")
+    (base / "shown-file").mkdir()
+    (base / "shown-file" / "_config").write_text("x\n", encoding="utf-8")
+    if core.several_organizations(base / "shown-file") is not True:
+        wrong.append("a record folder that is a file: not in doubt")
+    report(f"P-N9 whether two or more organizations are shown, in {len(cases) + 1} projects folders",
+           not wrong, "; ".join(wrong))
+
     rows, folder = [], base / "a-list-that-is-a-folder"
     folder.mkdir()
     lists = [("a folder", folder)]
     for i, (what, content) in enumerate(PN_LISTS):
         lists.append((what, base / f"list-{i}.txt"))
         if content is not None:
-            lists[-1][1].write_bytes(content.encode("utf-8"))
+            lists[-1][1].write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+    lists.append(("a dead link", base / "a-dead-list.txt"))
+    lists[-1][1].symlink_to(base / "nowhere")
     for (what, path), (_n, named, state) in zip(lists, pn_survey([(base / "none", p) for _w, p in lists])):
         listed, cause = core._list_state(path)
         want = (str(len(listed.named)), "ok" if cause is None else cause[len("list-"):])
@@ -1278,6 +1369,28 @@ def arm_pn():
     report(f"P-N4 the shell and the scan core read {len(lists)} lists the same way: how many "
            "organizations the headers name, and whether the list can be used",
            not wrong and seen == {"ok", "absent", "unreadable", "untagged", "malformed"}, f"{wrong[:3]} {seen}")
+    pinned = {"a dead link": "list-unreadable", "saved as UTF-16": "list-unreadable",
+              "a NUL byte at the end": "list-unreadable", "no file": "list-absent",
+              "a byte-order mark before a first-line header": None, "a byte-order mark before a comment": None}
+    states = {what: core._list_state(path)[1] for what, path in lists}
+    report("P-N8 a list that is there and cannot be used is unreadable, never absent, and a byte-order mark "
+           "at its start changes nothing", all(states[what] == cause for what, cause in pinned.items()),
+           f"{ {what: states[what] for what in pinned} }")
+    # Below a line that was meant as a header and is not one, an entry is nobody's.
+    gen = load("_pn_suite_generator_pn", GEN)
+    plain = PN_NOT_MEANT + tuple(gen.GENERATED_COMMENTS) + (gen.MARKER,)
+    wrong = []
+    for line in PN_MEANT + plain:
+        path = base / "a-line.txt"
+        path.write_text(f"{_PN_HEADER}\nA\n{line}\nB\n", encoding="utf-8")
+        listed, meant = core.read_list(path), line in PN_MEANT
+        owner = "neutral" if meant else "org-a"
+        if (listed.malformed != meant or listed.entries[0] != ("org-a", "high", "A")
+                or listed.entries[-1] != (owner, "high", "B")
+                or len(listed.entries) != 2 + (not line.startswith("#") and not meant)):
+            wrong.append((line, listed))
+    report(f"P-N5 {len(PN_MEANT)} lines meant as a header leave the entries below them to nobody, and "
+           f"{len(plain)} others, the generator's own comments among them, change nothing", not wrong, f"{wrong[:3]}")
 
 
 def arm_pd():
@@ -1295,14 +1408,17 @@ def arm_pd():
         "pii-push-scan.yml still has its run block, passing --needle-file":
             "git-pre-push-pii.sh pii-base pii-base" in block_text and "--needle-file" in block_text,
     }
-    # The header grammar: the generator that writes it, the scan core and Check 85 that read it.
-    # The filing guard holds no copy, since the scan core reads the list for it. The shell half's
-    # copy, in awk, is held by P-N.
-    check85 = re.findall(r'^HDR = re\.compile\(r"(.*)"\)$', deploy, re.M)
+    # The header grammar: the generator that writes it and the scan core that reads it. The filing
+    # guard and Check 85 hold no copy, since the scan core reads the list for them. The shell
+    # half's copy, in awk, is held by P-N.
     grammar = load("_pn_suite_generator_pd", GEN).HEADER_RE.pattern
     checks["the generator and the scan core hold one header pattern"] = (
         load("_pn_suite_org_scan_pd", ORG_SCAN).HEADER_RE == grammar)
-    checks["deploy.sh Check 85 holds the generator's header pattern, once"] = check85 == [grammar]
+    check85 = deploy[deploy.index("\n_c85_compute_verdict() {"):]
+    check85 = check85[:check85.index("\n}\n")]
+    checks["deploy.sh Check 85 reads the list and counts through the scan core, with no pattern of its own"] = (
+        "scan.read_list(" in check85 and "scan.several_organizations(" in check85
+        and "# protection:" not in check85 and "organi[sz]ation" not in check85)
     checks["the filing guard holds no header pattern of its own"] = (
         "# protection: organization=" not in
         (HOOKS / "block-scope-segregation.sh").read_text(encoding="utf-8"))

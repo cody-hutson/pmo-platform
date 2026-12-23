@@ -436,13 +436,42 @@ CUR_NEEDLES="$TAGGED_ONE"
 run "[dest:private] no record folder, a list that names one organization → allow" "$P_HIGH" enforce 0
 seed_org "$OA"; : > "${ORGDIR}/organization-${OB}.md"
 run "[dest:private] an empty record beside a good one, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+# A record of org-b that no reader counts, beside a good record of org-a. The organizations are
+# compared by the ids shown, never by how many each sign names.
+TAGGED_ONLY_B="${SB}/tagged-only-b.txt"; TAGGED_ONLY_A="${SB}/tagged-only-a.txt"
+printf '# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_HIGH" > "$TAGGED_ONLY_B"
+printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_OWN" > "$TAGGED_ONLY_A"
+seed_port() { # ID OWNER — one Portfolio record, keyed to OWNER
+  printf -- '---\nentity_type: Portfolio\nportfolio_id: %s\nlifecycle_state: active\nowner_org_id: %s\n---\n' "$1" "$2" > "${ORGDIR}/$1.md"
+}
+for way in missing another-type text-above no-fence as-txt in-releases; do
+  clear_orgs; seed_org "$OA"; mkdir -p "${ORGDIR}/releases"; REC="${ORGDIR}/organization-${OB}.md"
+  B_PAGE="---"$'\n'"entity_type: Organization"$'\n'"organization_id: ${OB}"$'\n'"lifecycle_state: active"$'\n'"---"
+  case "$way" in
+    another-type) printf '%s\n' "${B_PAGE/entity_type: Organization/entity_type: Company}" > "$REC" ;;
+    text-above)   printf 'A note.\n%s\n' "$B_PAGE" > "$REC" ;;
+    no-fence)     printf '%s\n' "${B_PAGE//---/}" > "$REC" ;;
+    as-txt)       printf '%s\n' "$B_PAGE" > "${REC%.md}.txt" ;;
+    in-releases)  printf '%s\n' "$B_PAGE" > "${ORGDIR}/releases/${REC##*/}" ;;
+  esac
+  CUR_NEEDLES="$TAGGED_ONLY_B"
+  run "[dest:private] org-b's record not counted (${way}), the list names only org-b, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+  run "[dest:private] org-b's record not counted (${way}), the list names only org-b, org-b high → SEG-006" "$P_HIGH" enforce 2 "$SEG6_BLOCK"
+  seed_port port-b "$OB"; CUR_NEEDLES="$TAGGED_ONLY_A"
+  run "[dest:private] org-b's record not counted (${way}), a Portfolio keyed to org-b, the list names only org-a → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+done
+run "[dest:private] and the first step it gives is the record, not the tracker or the list" "$P_CLEAN" enforce 2 "^Override: first restore or repair the record"
+clear_orgs; seed_org "$OA"; seed_port port-a "$OA"; seed_port port-n neutral; CUR_NEEDLES="$TAGGED_ONE"
+printf 'The fields:\nowner_org_id: org-y\norganization_id: org-z\n' > "${ORGDIR}/fields.md"
+run "[dest:private] one organization, its own tag and Portfolio key, a note that quotes the fields → allow" "$P_HIGH" enforce 0
 clear_orgs; mkdir -p "${SB}/Claude/projects"; ln -s "${SB}/nowhere" "$ORGDIR"
+CUR_NEEDLES="$TAGGED_ONE"
 run "[dest:private] a record folder that is a dead link, clean → SEG-007 resolver-unavailable" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*resolver-unavailable"
 clear_orgs; seed_org "$OR"; seed_org "$OA"
 /usr/bin/sed -i.bak "s/^lifecycle_state:/supersedes: ${OR}\\
 &/" "${ORGDIR}/organization-${OA}.md"; /bin/rm -f "${ORGDIR}/organization-${OA}.md.bak"
-CUR_NEEDLES="$TAGGED_REN"
-run "[dest:private] a superseded organization and its successor, each with a record and a tag → one organization → allow" \
+CUR_NEEDLES="$TAGGED_REN"; seed_port port-a "$OA"; seed_port port-o "$OR"
+run "[dest:private] a superseded organization and its successor, each with a record, a tag and a Portfolio key → one organization → allow" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/group.md\"")" enforce 0
 clear_orgs; seed_org "$OA"; seed_org "$OB"
 CUR_NEEDLES="$TAGGED_BAD"
@@ -556,6 +585,7 @@ echo "===== PUBLIC: the matching rule every tracker shares (#9290) ====="
 # the entry is tagged for, so it refuses at warn and at enforce; off is the whole guard off.
 SEG4='BLOCK-SCOPE-SEG-004\] BLOCKED .always-enforce.*\(localized-needle\)'
 SEG3_BLOCK='BLOCK-SCOPE-SEG-003\] BLOCKED: the organization-scan core is unavailable'
+SEG3_LIST='BLOCK-SCOPE-SEG-003\] BLOCKED: the protection list is there and cannot be read as text .list-unreadable.'
 SEG3_WARN='BLOCK-SCOPE-SEG-003\] WARN .would-block.*the organization-scan core is unavailable'
 mcp_pub() { # title body — an MCP filing to the public tracker
   p_mcp 'mcp__github__create_issue' "$("$JQ" -n --arg t "$1" --arg b "$2" '{repo:"owner/public-repo",title:$t,body:$b}')"
@@ -593,6 +623,14 @@ run "[dest:public] [form:mcp] a title and a body that join into the name → all
 run "[dest:public] [form:body-file-quoted] 90 KB of ordinary lines → allow" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/long.md\"")" enforce 0
 printf '%s\n' "kickoff for ${H1}" "${H2} today" >> "${ORGW}/long.md"
 run "[dest:public] [form:body-file-quoted] a wrapped name below them → SEG-004" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/long.md\"")" enforce 2 "$SEG4"
+# An accented letter is one letter, however the text or the list stores it.
+printf 'Caf\303\251 %s\n' "$H2" > "${SB}/accent-list.txt"; printf 'Cafe\314\201 %s\n' "$H2" > "${SB}/accent-apart-list.txt"
+CUR_NEEDLES="${SB}/accent-list.txt"
+run "[dest:public] an entry with an accent, the text stores it as its own character → SEG-004" "$(pub_body $'kickoff for Cafe\xcc\x81 '"${H2} today")" warn 2 "$SEG4"
+run "[dest:public] control: the words without the accent → allow" "$(pub_body "kickoff for Cafe ${H2} today")" enforce 0
+CUR_NEEDLES="${SB}/accent-apart-list.txt"
+run "[dest:public] the list stores it so, and the text does not → SEG-004" "$(pub_body $'kickoff for Caf\xc3\xa9 '"${H2} today")" warn 2 "$SEG4"
+CUR_NEEDLES="$TAGGED"
 seed_allowlist "${H1} ${H2} today"
 run "[dest:public] a wrapped name the allowlist exempts → allow" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} today")" enforce 0
 run "[dest:public] control: another wrapped line the allowlist does not hold → SEG-004" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} rollout")" enforce 2 "$SEG4"
@@ -619,8 +657,20 @@ for _part in org-scan.sh org-scan.py; do
   mv "${SB}/${_part}.parked" "${HDIR}/lib/${_part}"
 done
 CUR_NEEDLES="$SB"
-run "[dest:public] a list that is there and cannot be read → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_BLOCK"
-clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"; CUR_NEEDLES="$TAGGED"
+run "[dest:public] a list that is there and cannot be read → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_LIST"
+ln -s "${SB}/no-such-list.txt" "${SB}/dead-list.txt"; CUR_NEEDLES="${SB}/dead-list.txt"
+run "[dest:public] a list that is a dead link → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_LIST"
+python3 -c 'import sys; open(sys.argv[2], "wb").write(open(sys.argv[1], encoding="utf-8").read().encode("utf-16"))' "$NEEDLES" "${SB}/utf16-list.txt"; CUR_NEEDLES="${SB}/utf16-list.txt"
+run "[dest:public] a list saved as UTF-16 → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_LIST"
+printf '\357\273\277%s\n' "$E_HIGH" > "${SB}/bom-list.txt"; CUR_NEEDLES="${SB}/bom-list.txt"
+run "[dest:public] an entry on the first line of a list that starts with a byte-order mark → SEG-004" "$(pub_body "kickoff for ${E_HIGH} today")" warn 2 "$SEG4"
+run "[dest:public] control: the same list, a clean filing → allow" "$(pub_body "generic status update")" enforce 0
+clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"
+printf '# protection: organization=%s confidence=high\nCaf\303\251 %s\n' "$OB" "$H2" > "${SB}/accent-tagged.txt"; CUR_NEEDLES="${SB}/accent-tagged.txt"
+run "[dest:private] org-b's entry with an accent, the text stores it as its own character → SEG-005" "$(p_bash "gh issue comment 1 ${PRIV} --body \"kickoff for Cafe"$'\xcc\x81'" ${H2} today\"")" enforce 2 "$SEG5"
+printf '\357\273\277# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_HIGH" > "${SB}/bom-tagged.txt"; CUR_NEEDLES="${SB}/bom-tagged.txt"
+run "[dest:private] a header on the first line of a list that starts with a byte-order mark, org-b high → SEG-005" "$P_HIGH" enforce 2 "$SEG5"
+CUR_NEEDLES="$TAGGED"
 
 echo "===== ORGANIZATIONS: a filing's sources are read apart (#9290) ====="
 printf '%s rollout\n' "$H2" > "${ORGW}/second-half.md"

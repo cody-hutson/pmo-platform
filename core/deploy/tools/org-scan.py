@@ -13,8 +13,9 @@ Callers:
     scope:public one (`public`).
 Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call. One
 matching rule, below, serves every tracker.
-tagged_entries, read_list, scan_set, match_lines and match_name are also its library interface: a
-tool that reads files at rest imports them rather than carrying a copy of any rule.
+tagged_entries, read_list, scan_set, match_lines, match_name and several_organizations are also its
+library interface: a tool that reads files at rest, or a deploy check, imports them rather than
+carrying a copy of any rule.
 
 Placement is never decided here. resolve-path-organization.py, loaded by path from this file's
 own folder, owns every organization answer; this module only reads what it returns.
@@ -33,12 +34,13 @@ own folder, owns every organization answer; this module only reads what it retur
 for, neutral and untagged ones included, at any number of organizations.
 
 `--candidates` is the caller's own count of record files (org-scan.sh, org_survey), taken without
-the resolver. It is held against the records the resolver read, and so are the organizations the
-list's headers name, compared by chain head. A sign that says more than the resolver does is a
-not-evaluated case. Left out, the resolver's count stands beside the list alone.
+the resolver. It is held against the records the resolver read. So is every id that shows an
+organization: the ones the list's headers name, and the ones the pages in a record's place carry
+(organizations_shown), compared by chain head. A sign that says more than the resolver does is a
+not-evaluated case. Left out, the resolver's count stands beside the ids shown alone.
 
-THE LIST. `named` in read_list's answer is how many organizations the headers show, and
-`malformed` says that a header line fails the grammar, so its entries belong to nobody. A list
+THE LIST. `named` in read_list's answer is the organizations the headers name, and `malformed`
+says that a line meant as a header fails the grammar, so its entries belong to nobody. A list
 that is absent, unreadable, untagged or malformed is never a clean result: what the readable
 blocks find still wins, and with nothing found the verdict is a not-evaluated one.
 
@@ -55,12 +57,15 @@ whitespace between them: a run of spaces, tabs or no-break spaces that holds at 
 break, and the block-quote markers that open the next line. The first and last words may be part
 of a longer word. A blank line, a new list item or a new heading between two words is not
 whitespace. A name split by markup, a hyphen or an abbreviation is another spelling, and needs
-its own entry. Text that is made of separate fields, such as a title and a body, comes with a
-blank line between them, so no entry is read across two.
+its own entry. An accented letter is the same letter whether it is stored as one character or as
+a letter and an accent. Text that is made of separate fields, such as a title and a body, comes
+with a blank line between them, so no entry is read across two.
 
 In the name of a file or a folder the same rule holds, with one more kind of space: a run of
-hyphens, underscores, dots or spaces is one space, in the name and in the entry. Capital letters
-separate nothing. Each name in a path is read on its own, so no entry is read across a slash.
+hyphens, underscores, dots or spaces is one space, in the name and in the entry. An entry with a
+dot between two letters or digits, such as a domain, keeps its dots and is looked for in the name
+with its dots kept, so `example.org` is not in `Example organization.md`. Capital letters separate
+nothing. Each name in a path is read on its own, so no entry is read across a slash.
 
 What `write` reports is what the write introduces. It matches over the finished text and keeps a
 hit when a line it spans is new and the lines it spans, taken together, stand there more often
@@ -90,13 +95,14 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 RESOLVER_FILE = "resolve-path-organization.py"
 
-# The tagged list's block header: a whole line. The generator that writes the list and the
-# deploy check that reads it carry the same pattern; the parity suite holds the three equal.
+# The tagged list's block header: a whole line. The generator that writes the list carries the
+# same pattern, and the parity suite holds the two equal.
 HEADER_RE = r"^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high|fuzzy)$"
 _HEADER = re.compile(HEADER_RE)
-_HEADER_LIKE = "# protection:"
-# A line somebody meant as a header, near enough to say so when it fails the grammar.
-_HEADER_MEANT = re.compile(r"[ \t]*#[ \t]*protection[ \t]*:", re.I | re.A)
+# A comment somebody meant as a header, read with its ASCII letters in lower case: `protection` and
+# a colon come first after its `#` marks, or it holds `organization=` or `confidence=`. The shell
+# half carries the same test in awk, and the parity suite holds the two equal.
+_HEADER_MEANT = re.compile(r"\s*#(?:[#\s]*protection\s*:|.*(?:organi[sz]ation|confidence)\s*=)")
 _SKIP = re.compile(r"^[ \t\n\r\f\v]*(#|$)")
 NEUTRAL = "neutral"
 HIGH, FUZZY = "high", "fuzzy"
@@ -194,29 +200,33 @@ Listed = namedtuple("Listed", "entries named malformed")
 
 def read_list(path):
     """Listed(entries, named, malformed): [(organization, confidence, value)] in file order, the
-    non-neutral organizations the headers name, and whether any header line fails the grammar.
-    An entry before any header, or after a `# protection:` line that fails the grammar, is
+    non-neutral organizations the headers name, and whether any line meant as a header fails the
+    grammar. An entry before any header, or after a line that was meant as one and fails, is
     neutral, so with `malformed` True an entry may be missing from every scan and a scan that
     finds nothing has not shown the text clean. The `generated` marker line is not required: a
-    header is judged on its own."""
+    header is judged on its own. A byte-order mark at the start of the file is skipped.
+
+    A list that is there and cannot be used is never absent: a dead link is unreadable, and so is
+    a file with a NUL byte in it, which is not text."""
     if not path:
         raise NeedleListAbsent("list-absent")
     try:
-        text = Path(path).read_bytes().decode("utf-8", "surrogateescape")
-    except (FileNotFoundError, NotADirectoryError):
-        raise NeedleListAbsent("list-absent")
-    except OSError:
+        data = Path(path).read_bytes()
+    except OSError as exc:
+        if isinstance(exc, (FileNotFoundError, NotADirectoryError)) and not os.path.islink(path):
+            raise NeedleListAbsent("list-absent")
+        raise NeedleListError("list-unreadable")
+    if b"\0" in data:
         raise NeedleListError("list-unreadable")
     entries, named, malformed, org, conf = [], set(), False, NEUTRAL, HIGH
-    for line in text.split("\n"):
+    for line in data.decode("utf-8", "surrogateescape").lstrip("\ufeff").split("\n"):
         m = _HEADER.match(line)
-        malformed = malformed or (not m and bool(_HEADER_MEANT.match(line)))
-        if line.startswith(_HEADER_LIKE):
-            org, conf = (m.group(1), m.group(2)) if m else (NEUTRAL, HIGH)
-            if org != NEUTRAL:
-                named.add(org)
-            continue
-        if not _SKIP.match(line):
+        if m:
+            org, conf = m.groups()
+            named |= {org} - {NEUTRAL}
+        elif "#" in line and _HEADER_MEANT.match(line.translate(_ASCII_LOWER)):
+            org, conf, malformed = NEUTRAL, HIGH, True
+        elif not _SKIP.match(line):
             entries.append((org, conf, line))
     return Listed(entries, named, malformed)
 
@@ -241,24 +251,24 @@ def tagged_entries(path):
     return listed.entries
 
 
-def _chain_heads(tags, root):
-    """{organization tag: chain head}. A tag the resolver cannot resolve stands for itself, so
-    it still counts as an organization."""
-    out = {}
-    for org in set(tags) - {NEUTRAL}:
-        try:
-            r = _org_value(org, root)
-        except ResolverUnavailable:
-            r = None
-        out[org] = r.organization_id if (r is not None and r.cls == "resolved"
-                                         and r.organization_id) else org
-    return out
+def _records(root):
+    """({organization_id: record}, {organization_id: chain head}) as the resolver reads them, or
+    None when it cannot read them as one set."""
+    res = _resolver()
+    try:
+        return res._organizations(res._composer(), res._normalize(root))[:2]
+    except Exception:                                 # noqa: BLE001 - any failure is one answer
+        return None
 
 
 def _heads(entries, root):
-    """_chain_heads of the tags of `entries`, rows as tagged_entries returns them. The at-rest
-    sweep calls this one, so its argument stays the entries."""
-    return _chain_heads({e[0] for e in entries}, root)
+    """{organization tag: chain head} of `entries`, rows as tagged_entries returns them. A tag
+    no record carries stands for itself, so it still counts as an organization."""
+    try:
+        heads = (_records(root) or ({}, {}))[1]
+    except ResolverUnavailable:
+        heads = {}
+    return {org: heads.get(org, org) for org in {e[0] for e in entries} - {NEUTRAL}}
 
 
 def scan_set(entries, head, *, root):
@@ -267,50 +277,98 @@ def scan_set(entries, head, *, root):
     it appears under two or more distinct organizations, or, with a head, when it contains or
     is contained in one of the head's own entries. An empty head is the every-organization scan.
 
-    Values are compared with their spacing evened, as match_lines compares them with a text: two
-    entries that match the same text are one value here. The comparison folds ASCII letters only,
-    so two values that differ by the case of an accented letter are two values here, and both are
+    A value is compared as match_name looks for it in a name, so two entries that match one file
+    name are one value here, and an organization's own file name is not refused because another
+    one spells the same entry with a hyphen. An entry of symbols alone is compared as it is
+    written, and hides nothing that has a word in it. The comparison folds ASCII letters only, so
+    two values that differ by the case of an accented letter are two values here, and both are
     scanned for."""
     heads = _heads(entries, root)
-    rows, owners = [], {}
-    for org, conf, value in entries:
-        owner = heads.get(org, NEUTRAL) if org != NEUTRAL else NEUTRAL
-        key = _even(value.translate(_ASCII_LOWER))
-        if not key:
-            continue                                  # no word in it, so it matches nothing
-        rows.append((owner, conf, value, key))
+    rows = [(heads.get(org, NEUTRAL) if org != NEUTRAL else NEUTRAL, conf, value)
+            for org, conf, value in entries if _even(value)]
+
+    def key(value, gap):
+        return _name_words(value, gap).translate(_ASCII_LOWER)
+
+    def gap_of(value):
+        gap = _name_gap(value)
+        return gap if key(value, gap) else _TEXT_GAP
+
+    owners, own = {}, {}
+    for owner, _conf, value in rows:
         if owner != NEUTRAL:
-            owners.setdefault(key, set()).add(owner)
-    own = [r[3] for r in rows if head and r[0] == head]
-    return [(conf, value) for owner, conf, value, key in rows
-            if owner != NEUTRAL and not (head and owner == head)
-            and len(owners[key]) < 2
-            and not any(key in k or k in key for k in own)]
+            gap = gap_of(value)
+            owners.setdefault((gap, key(value, gap)), set()).add(owner)
+    for gap in (_NAME_GAP, _DOMAIN_GAP, _TEXT_GAP):
+        own[gap] = [(k, bool(_WORD.search(k))) for k in
+                    (key(value, gap) for owner, _conf, value in rows if head and owner == head) if k]
+
+    def shared(value):
+        gap = gap_of(value)
+        mine = key(value, gap)
+        return len(owners[gap, mine]) > 1 or any(
+            mine in k or (word and k in mine) for k, word in own[gap])
+
+    return [(conf, value) for owner, conf, value in rows
+            if owner != NEUTRAL and not (head and owner == head) and not shared(value)]
 
 
 # --------------------------------------------------------------------------- #
-# The number of organizations: the resolver's, held against the two cheap signs of it.
+# The number of organizations: the records the resolver reads, held against every other sign of
+# one. The signs are compared by the organizations they name, never by how many each names: a list
+# that names one organization and a record of another are two.
 # --------------------------------------------------------------------------- #
 
-def _names_several(named, root):
-    """The list's headers name two or more organizations. A superseded one and its successor
-    are one, so the tags are compared by chain head."""
-    return len(named) >= 2 and len(set(_chain_heads(named, root).values())) >= 2
+def organizations_shown(root, tags=()):
+    """The ids that show an organization, whether or not a record carries them: `tags`, the
+    organizations the list's headers name; and `organization_id` and `owner_org_id` of every page
+    in a record's place, whatever that page says it is. Only an Organization record carries the
+    first key, and a Portfolio record names its owner in the second. `neutral` and a key with no
+    value are left out. A page that cannot be read shows nothing.
+
+    It is a sign of doubt and nothing more: it never makes a page a record. The shell half takes
+    the same set (org-scan.sh, OS_NAMED), and the parity suite holds the two equal."""
+    cp, ids = _resolver()._composer(), set(tags)
+    cfg = Path(root) / cp.CONFIG_DIRNAME
+    for page in cp._record_candidates(cfg, Path(root)) if cfg.is_dir() else ():
+        try:
+            keys = cp.page_keys(page.read_bytes().decode("utf-8", "replace"))
+        except OSError:
+            continue
+        ids |= {cp.bare_word(keys.get(field)).translate(_ASCII_LOWER)
+                for field in (cp.ORGANIZATION_ID_FIELD, cp.OWNER_KEY_FIELD)}
+    return ids - {NEUTRAL, "", "null", "~"}
+
+
+def several_organizations(root, tags=()):
+    """Whether two or more organizations are shown under `root`, the projects folder: by the
+    records the resolver reads, by `tags` (read_list's `named`), or by a key of a page in a
+    record's place (organizations_shown). They are compared by chain head, so a superseded
+    organization and its successor are one, and an id no record carries stands for itself. True
+    also when the records or their folder cannot be read, because the number is then unknown.
+
+    False is the only answer that shows one organization or none. A caller whose own count of the
+    records says one asks this before it acts on that count. Raises ResolverUnavailable when the
+    resolver cannot be loaded."""
+    root = _resolver()._normalize(root)
+    records = _records(root)
+    if records is None:
+        return True
+    try:
+        shown = organizations_shown(root, tags)
+    except OSError:
+        return True
+    heads = records[1]
+    return len({heads.get(org, org) for org in shown} | set(heads.values())) >= 2
 
 
 def _count_agrees(candidates, named, root):
     """The resolver counted at most one organization. Whether the caller's count of record files
-    and the list's headers say so too. A count of files is held against the records the resolver
+    and every id shown say so too. A count of files is held against the records the resolver
     read, never against the organizations: a superseded record is a file like any other."""
-    if candidates == "unknown" or _names_several(named, root):
+    if candidates == "unknown" or several_organizations(root, named):
         return False
-    if (candidates or 0) < 2:
-        return True
-    res = _resolver()
-    try:
-        return candidates <= len(res._organizations(res._composer(), Path(root))[0])
-    except res.ResolverConfigError:
-        return False
+    return (candidates or 0) < 2 or candidates <= len(_records(root)[0])
 
 
 # --------------------------------------------------------------------------- #
@@ -318,10 +376,25 @@ def _count_agrees(candidates, named, root):
 # --------------------------------------------------------------------------- #
 
 def _fold(text):
-    """The one case fold every match uses: str.lower(), with the Greek final sigma made the
-    ordinary one. That letter is the only one lower() maps by its neighbours, so with it settled
-    folding a whole text and folding each of its lines give the same characters."""
-    return text.lower().replace("\u03c2", "\u03c3")
+    """The one fold every match uses: str.lower(), with the Greek final sigma made the ordinary
+    one, and each accented letter composed (NFC). That sigma is the only letter lower() maps by its
+    neighbours, and no letter composes across a line break, so folding a whole text and folding
+    each of its lines give the same characters."""
+    folded = text.lower()
+    if folded.isascii():
+        return folded
+    return unicodedata.normalize("NFC", folded.replace("\u03c2", "\u03c3"))
+
+
+def _composed(text):
+    return text if text.isascii() else unicodedata.normalize("NFC", text)
+
+
+def _exempt(text, allowlist):
+    """One of the allowlist's phrases stands in the text, as both are written or with the accented
+    letters of both composed."""
+    return any(a in text for a in allowlist) or (
+        not text.isascii() and any(_composed(a) in _composed(text) for a in allowlist))
 
 
 def read_allowlist(path):
@@ -371,7 +444,7 @@ def _wrapped_hits(lines, needles, allowlist):
                     bisect.bisect_right(starts, at + len(key) - 1) - 1)
             if span[0] < span[1] and span != previous:
                 held = lines[span[0]:span[1] + 1] + [" ".join(rests[span[0]:span[1] + 1])]
-                if not any(a in line for line in held for a in allowlist):
+                if not any(_exempt(line, allowlist) for line in held):
                     out.append(Hit(span[0], conf, value, span[1]))
             previous, at = span, text.find(key, at + 1)
     return out
@@ -381,7 +454,7 @@ def _match_each_line(lines, needles, allowlist):
     """match_lines' second half: `needles` is [(confidence, value, folded value)]."""
     out = []
     for i, line in enumerate(lines):
-        if not line or any(a in line for a in allowlist):
+        if not line or _exempt(line, allowlist):
             continue
         folded = _even(_fold(line))
         out.extend(Hit(i, conf, value) for conf, value, key in needles if key in folded)
@@ -403,7 +476,7 @@ def match_lines(lines, needles, allowlist=()):
     anywhere, the answer is [] and no line is read on its own. The check drops every line break
     and quote marker, so it can say a value may occur and be wrong, never the reverse."""
     def flat(text):
-        return _even(_fold(text).replace(">", " "))
+        return _even(_fold(text.replace(">", " ")))
 
     whole = flat("\n".join(lines))
     live = [(conf, value, _even(_fold(value))) for conf, value in needles
@@ -414,33 +487,47 @@ def match_lines(lines, needles, allowlist=()):
     return _match_each_line(lines, live, allowlist)
 
 
-_NAME_GAP = re.compile(r"[-_.\s]+")
+_WORD = re.compile(r"[^\W_]")                         # a letter or a digit
+_DOMAIN = re.compile(r"[^\W_]\.[^\W_]")
+# What stands between two words: in a name, in a name read for an entry that keeps its dots, and
+# in a text.
+_NAME_GAP, _DOMAIN_GAP, _TEXT_GAP = (re.compile(p) for p in (r"[-_.\s]+", r"[-_\s]+", r"\s+"))
 
 
-def _name_words(text):
-    """A file or folder name, or an entry, as words. Composed, because a file system can hold an
-    accented letter as a letter and an accent."""
-    return _NAME_GAP.sub(" ", unicodedata.normalize("NFC", text)).strip()
+def _name_gap(value):
+    """The gap an entry is looked for with in a name: one with a dot between two letters or
+    digits, such as a domain, keeps its dots."""
+    return _DOMAIN_GAP if _DOMAIN.search(_composed(value)) else _NAME_GAP
+
+
+def _name_words(text, gap=None):
+    """A file or folder name, or an entry, as words: with `gap`, or as an entry is looked for in a
+    name. Composed, because a file system can hold an accented letter as a letter and an accent."""
+    return (gap or _name_gap(text)).sub(" ", _composed(text)).strip()
 
 
 def match_name(path, needles, allowlist=()):
     """[Hit] for every name in `path`, the path of a file or a folder relative to where the caller
     looks, that carries one of `needles` ([(confidence, value)]), by the rule in this module's
-    header. `index` is the name's place in the path, 0 for the first, and the value is the
-    entry's own. An allowlisted substring exempts a name that holds it, as the name is written or
-    as words. The matching itself is match_lines', so a name and a text can only agree.
+    header, in the order of the names and then of the values. `index` is the name's place in the
+    path, 0 for the first, and the value is the entry's own. An allowlisted substring exempts a
+    name that holds it, as the name is written or as words. The matching itself is match_lines',
+    so a name and a text can only agree.
 
     evidence_digest is not for these: the path is the protected text."""
-    names = ["" if any(a in name for a in allowlist) else _name_words(name)
-             for name in path.split("/")]
-    values = {}
-    for conf, value in needles:
-        values.setdefault((conf, _name_words(value)), []).append(value)
-    # A blank line after each name keeps an entry from being read across two.
-    lines = [line for name in names for line in (name, "")]
-    return [Hit(hit.index // 2, hit.confidence, value)
-            for hit in match_lines(lines, list(values), allowlist)
-            for value in values[hit.confidence, hit.value]]
+    names = ["" if _exempt(name, allowlist) else name for name in path.split("/")]
+    out = []
+    for gap in (_NAME_GAP, _DOMAIN_GAP):
+        values = {}
+        for conf, value in needles:
+            if _name_gap(value) is gap:
+                values.setdefault((conf, _name_words(value, gap)), []).append(value)
+        # A blank line after each name keeps an entry from being read across two.
+        lines = [line for name in names for line in (_name_words(name, gap), "")] if values else []
+        out.extend(Hit(hit.index // 2, hit.confidence, value)
+                   for hit in match_lines(lines, list(values), allowlist)
+                   for value in values[hit.confidence, hit.value])
+    return sorted(out, key=lambda hit: (hit.index, hit.value))
 
 
 def _first(rows):
@@ -845,8 +932,8 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
         current = _read_text(dest)
         before, after, fallback = _after(tool, tool_input, current)
         record = kind == "ops" and tool != "NotebookEdit"
-        # At most one organization, when the list does not name two.
-        at_most_one = candidates in (0, 1) and not _names_several(listed.named, root)
+        # At most one organization, when nothing else shows another.
+        at_most_one = candidates in (0, 1) and not several_organizations(root, listed.named)
 
         # The owner key: added, changed or cleared by anything but the migration harness.
         if record and not (at_most_one and candidates == 0):
@@ -895,7 +982,7 @@ def evaluate_write(tool, tool_input, dest, *, root, workspace_root, needles, all
     if pic.org_count is not None and pic.org_count <= 1:
         if _count_agrees(candidates, listed.named, root):
             return allow("one-organization")
-        # The resolver counts at most one, and the caller's count or the list says otherwise.
+        # The resolver counts at most one, and the caller's count or an id shown says otherwise.
         pic = Picture(ERROR, None, None, UNPLACEABLE, "count-disagreement", pic.org_count)
     if pic.cls == KEY_DIFFERS:
         return row("001", pic.reason, pic.cause)

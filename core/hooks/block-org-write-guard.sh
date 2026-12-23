@@ -35,16 +35,22 @@
 # run of spaces, tabs or no-break spaces, with at most one line break. Quote markers after the
 # break do not separate the words. A blank line, a new list item or a new heading does. The first
 # and last words may be part of a longer word. A name split by markup, a hyphen or an
-# abbreviation is another spelling, and needs its own entry.
+# abbreviation is another spelling, and needs its own entry. An accented letter is one letter,
+# however the text or the list stores it.
 #
 # NAMES COUNT TOO. The name of a file the write creates, and of each folder that does not exist
-# yet, is read by the same rule, and there a hyphen, an underscore or a dot is a space as well. A
+# yet, is read by the same rule, and there a hyphen, an underscore or a dot is a space as well. An
+# entry with a dot between two letters or digits, such as a domain, is looked for with its dots. A
 # name that exists already is not this write's, so an entry in it stops nothing below it.
 #
-# HOW MANY ORGANIZATIONS. Two signs are read before any Python starts: the files that are an
-# Organization record or a damaged one, by the test the platform's record readers use, and the
-# organizations the protection list names. Two or more by either sign and the write is evaluated.
-# When the signs and the resolver disagree the number is in doubt, which is -007, never "one".
+# HOW MANY ORGANIZATIONS. Two numbers are read before any Python starts: the files that are an
+# Organization record or a damaged one, by the test the platform's record readers use; and the
+# organizations shown, which are the distinct ids in the protection list's headers and in the
+# organization_id and owner_org_id of every page in a record's place. Two or more by either and
+# the write is evaluated. The scan core then compares the ids with the records themselves, by
+# chain head, so a list that names one organization and a record of another are two. When they
+# and the resolver disagree the number is in doubt, which is -007, never "one". An id shown is a
+# doubt and nothing more: it makes no page a record.
 #
 # SCOPE. A file write is evaluated when the session's working directory OR the destination is
 # inside the governed workspace, so a session rooted elsewhere cannot write into a record
@@ -103,6 +109,9 @@
 #      file, an alias, a copied or renamed tool, an import of the module) and removes the
 #      agent-session marker the sweep itself refuses on. Monitor: the process names on each line
 #      of the sweep's access journal, and the ACCESS row of its report.
+#   14 An organization whose record is gone or cannot be recognized as one, and that nothing else
+#      names any more: no header of the protection list, and no key of a page in a record's place.
+#      Monitor: deploy check 84, and the at-rest sweep.
 #
 # Matcher scope: Write, Edit, MultiEdit, NotebookEdit, Bash, mcp__terminal__run_in_terminal.
 #   Registered after the hooks already on the shared matchers.
@@ -296,7 +305,14 @@ rule_text() {
       REMEDY="hand the operator the keying step for the record or its portfolio (docs/organizations.md § Changing live data safely)" ;;
     007)
       WHAT="the write could not be checked for another organization's content (${2}), so it cannot be ruled out"
-      REMEDY="check that every Organization and Portfolio record parses and that the record's keys name one that exists, regenerate the protection list, or re-run docs/scripts/setup-workspace.sh when a part of the scan core is missing" ;;
+      REMEDY="check that every Organization and Portfolio record parses and that the record's keys name one that exists, regenerate the protection list, or re-run docs/scripts/setup-workspace.sh when a part of the scan core is missing"
+      case "$2" in
+        count-disagreement)
+          WHAT="the Organization records show fewer organizations than the protection list or an owner key does (${2}), so another organization's content in this write cannot be ruled out"
+          REMEDY="first have the operator restore or repair the record of the organization that is missing, or correct an owner key that names none. Only when that organization is really gone, regenerate the protection list" ;;
+        error)
+          REMEDY="hand the operator this command, which names a damaged Organization record and what is wrong with it: python3 core/deploy/tools/resolve-run-organization.py --root <projects folder>. The repair is the operator's, by hand" ;;
+      esac ;;
     008)
       WHAT="this write creates a shared record or shared page with no owning organization while two or more organizations exist"
       REMEDY="draft the record and hand the operator the create-and-key steps" ;;
@@ -596,8 +612,8 @@ fi
 # ==========================================================================
 
 # survey — one read of what every step below needs: TOOL_INPUT, the call's input as parsed text;
-# NEEDLES, the protection list's path; and what lib/org-scan.sh reads from the two signs of how
-# many organizations there are. CANDIDATES is its count of record files, "unknown", or "" when
+# NEEDLES, the protection list's path; and what lib/org-scan.sh reads of how many organizations
+# there are: OS_NAMED, the ids shown, and CANDIDATES, the record files, "unknown", or "" when
 # that library is missing. With no _config and no list that holds a block header, nothing shows an
 # organization, and the library is not needed.
 survey() {
@@ -617,7 +633,8 @@ survey() {
   fi
 }
 
-# at_most_one — neither sign says two organizations or more.
+# at_most_one — neither number says two organizations or more. A record shows its own id, so one
+# record beside an id of another organization is two here.
 at_most_one() {
   case "$CANDIDATES" in 0|1) [ "$OS_NAMED" -lt 2 ] ;; *) return 1 ;; esac
 }
@@ -736,23 +753,26 @@ written_text() {
 
 # may_carry_entry — a fast text match for a write outside the workspace, where most writes have
 # nothing to do with an organization. It may say yes wrongly and never no wrongly: with no list
-# it can use, it says yes and the scan core reports the list. Entries and
-# text are compared with all but their ASCII letters and digits taken out, so no spacing, line
-# break or quote marker hides an entry, and no hyphen or dot in a name. Any reading it cannot
-# settle that way is a yes, a path with an accented letter included: it has two spellings.
+# it can use, it says yes and the scan core reports the list. The text includes the path as it was
+# sent and the file it leads to. Entries and text are compared with all but their ASCII letters
+# and digits taken out, so no spacing, line break or quote marker hides an entry, and no hyphen or
+# dot in a name. Any reading it cannot settle that way is a yes: a path with an accented letter, or
+# an accent stored as its own character, which are two spellings of one letter.
 may_carry_entry() {
   local entries text rc="" k=$'\xe2\x84\xaa' i=$'\xc4\xb0'
   if [ "$OS_LIST" != ok ] || [[ "$DEST" == *[^[:ascii:]]* ]]; then return 0; fi
   entries="$("$GREP" -vE '^[[:space:]]*(#|$)' "$NEEDLES" 2>/dev/null || true)"
   if [ -z "$entries" ]; then return 1; fi
-  text="$(written_text 2>/dev/null)" || return 0
+  text="$(written_text 2>/dev/null)"$'\n'"$DEST" || return 0
   # The two letters outside ASCII whose lower case is inside it, then an entry with nothing left.
   case "${text}${entries}" in *"$k"*|*"$i"*) return 0 ;; esac
   if LC_ALL=C "$GREP" -qv '[A-Za-z0-9]' <<< "$entries"; then return 0; fi
-  entries="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9\n' <<< "$entries")" || return 0
-  text="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9' <<< "$text")" || return 0
+  # \314 and \315 begin every accent, U+0300 to U+036F, that can follow an ASCII letter.
+  entries="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9\314\315\n' <<< "$entries")" || return 0
+  text="$(LC_ALL=C "$TR" -cd 'A-Za-z0-9\314\315' <<< "$text")" || return 0
   # The text is one long line, on which awk's index is many times faster than grep.
-  { rc=0; LC_ALL=C "$AWK" 'NR == 1 { text = tolower($0); next }
+  { rc=0; LC_ALL=C "$AWK" 'index($0, "\314") || index($0, "\315") { hit = 1; exit }
+                           NR == 1 { text = tolower($0); next }
                            index(text, tolower($0)) { hit = 1; exit }
                            END { exit !hit }' || rc=$?; } <<< "${text}"$'\n'"${entries}" 2>/dev/null || true
   [ "$rc" != 1 ]
