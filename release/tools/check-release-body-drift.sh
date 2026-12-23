@@ -65,10 +65,11 @@
 #
 # ABSENCE NEEDS AN ANSWER THAT COULD HAVE SHOWN PRESENCE. GitHub answers 404 both
 # for a tag with no published Release and for a repository it will not show, and the
-# two responses are identical. On a 404 the check reads the same repository's
-# Release list: a readable list that leaves the tag out means the Release is missing
-# (exit 3); anything else means absence was not established (exit 2), a 2xx that holds
-# no such list included. A draft Release has no published body, and
+# two responses are identical. On a 404 the check reads the newest entry of the same
+# repository's Release list. A readable list shows that the repository is visible, so
+# the 404 is about the tag and the Release is missing (exit 3), unless that entry is
+# the tag itself; anything else means absence was not established (exit 2), a 2xx that
+# holds no such list included. A draft Release has no published body, and
 # GitHub's by-tag read returns published Releases only, so a draft reads as missing.
 #
 # The published-body compare normalizes a single trailing newline on both sides
@@ -385,15 +386,23 @@ if [[ "${3:-}" == *"/releases?per_page=1" ]]; then   # the repository's Release 
     missingproxy) respond 200 - '<html>proxy page</html>' ;;
     missinglag)   respond 200 - '[{"tag_name":"v0.00","draft":false}]' ;;
     missingdraft) respond 200 - '[{"tag_name":"v0.00","draft":true}]' ;;
+    missingnear)  respond 200 - '[{"tag_name":"v0.001","draft":false}]' ;;
+    missingobj)   respond 200 - '{}' ;;
+    missingnull)  respond 200 - '[{"tag_name":null,"draft":false}]' ;;
     *)            respond 200 - '[{"tag_name":"v9.99","draft":false}]' ;;
   esac
 fi
 case "$answer" in
-  body) respond 200 - "$(/usr/bin/python3 -c 'import json, sys
-print(json.dumps({"tag_name": "t", "body": open(sys.argv[1], encoding="utf-8", newline="").read()}))' "$STUB_BODY_FILE")" ;;
-  null)                        respond 200 - '{"tag_name":"t","body":null}' ;;
+  body|cutoff)
+    release="$(/usr/bin/python3 -c 'import json, sys, urllib.parse as u
+print(json.dumps({"tag_name": u.unquote(sys.argv[2].rsplit("/", 1)[-1]), "body": open(sys.argv[1], encoding="utf-8", newline="").read()}))' "$STUB_BODY_FILE" "${3:-}")"
+    [[ "$answer" != "cutoff" ]] || { ( respond 200 - "$release" ); noresponse 1 'unexpected EOF'; }
+    respond 200 - "$release" ;;
+  null)                        respond 200 - '{"tag_name":"v0.00","body":null}' ;;
+  othertag)                    respond 200 - '{"tag_name":"v9.99","body":"Another Release"}' ;;
+  notag)                       respond 200 - '{"code":511,"body":"Please sign in"}' ;;
   notjson)                     respond 200 - '<html>proxy page</html>' ;;
-  nobody)                      respond 200 - '{"tag_name":"t"}' ;;
+  nobody)                      respond 200 - '{"tag_name":"v0.00"}' ;;
   hidden|missing*)             respond 404 - '{"message":"Not Found"}' ;;
   primary)     respond 403 'X-Ratelimit-Remaining: 0' '{"message":"API rate limit exceeded"}' ;;
   secondary)   respond 403 'Retry-After: 60' '{"message":"You have exceeded a secondary rate limit"}' ;;
@@ -449,6 +458,8 @@ STUB
   run_case "E missing (no Release)" 3 "STUB_BODY_FILE=$tmp/na.txt" "STUB_RELEASE_MISSING=1"
   # A draft in the Release list is not a published Release: still MISSING.
   run_case "E2 missing (a draft)" 3 "STUB_BODY_FILE=$tmp/na.txt" "STUB_READ=missingdraft"
+  # Nor is a Release whose tag only starts with this one: v0.001 is not v0.00.
+  run_case "E3 missing (a longer tag)" 3 "STUB_BODY_FILE=$tmp/na.txt" "STUB_READ=missingnear"
 
   # Case F — note file absent → MISSING (exit 3)
   ( export PATH="$stubdir:$PATH" GH="$stubdir/gh" REPO="acme/widget" \
@@ -481,6 +492,17 @@ STUB
   run_case "S2 single-empty (drift)" 1 "STUB_BODY_FILE=$tmp/empty_body.txt"
   # A null body is a readable, empty one: still ordinary drift, never "could not check".
   run_case "S3 null body (drift)" 1 "STUB_BODY_FILE=$tmp/match.txt" "STUB_READ=null"
+  # The exit code cannot tell an empty body from the word "None": both differ from the
+  # note. Against a note that strips to empty, only an empty body is the double empty.
+  local _s_rc=0 _s_out=""
+  _s_out="$( export GH="$stubdir/gh" REPO="acme/widget" NOTES_DIR_OVERRIDE="$tmp/vacuous" STUB_READ="null"
+             exec "$0" v0.00 2>&1 )" || _s_rc=$?
+  if [[ "$_s_rc" -eq 1 && "$_s_out" == *"VACUOUS COMPARE"* ]]; then
+    printf '  PASS  %-28s exit 1, both sides empty\n' "S4 null body is empty" >&2
+  else
+    printf '  FAIL  %-28s exit %s, want 1 naming VACUOUS COMPARE: %s\n' "S4 null body is empty" "$_s_rc" "$_s_out" >&2
+    failures=$((failures + 1))
+  fi
 
   # ─── Case R — THE READ ─────────────────────────────────────────────────────
   # A failed or unreadable published-body read is exit 2 and names its cause on one
@@ -520,6 +542,13 @@ STUB
   read_fails "R13 404, then quota"     "refused-quota primary"               "STUB_READ=missingquota"
   read_fails "R20 404, list is a page" "not with a Release list"             "STUB_READ=missingproxy"
   read_fails "R21 404, list shows tag" "not with a Release list"             "STUB_READ=missinglag"
+  read_fails "R28 404, an object"      "not with a Release list"             "STUB_READ=missingobj"
+  read_fails "R29 404, a null tag"     "not with a Release list"             "STUB_READ=missingnull"
+  # An answer with a body is the asked-for Release only when it names the asked-for tag,
+  # and a 200 that gh itself reports as failed was cut off, however whole it looks.
+  read_fails "R30 another Release"     "no readable Release body"            "STUB_READ=othertag"
+  read_fails "R31 not a Release"       "no readable Release body"            "STUB_READ=notag"
+  read_fails "R32 answer cut off"      "failed-other, HTTP 200"              "STUB_READ=cutoff"
   read_fails "R14 no temp directory"   "no temporary directory"              "TMPDIR=$tmp/absent"
   read_fails "R27 python3 cannot run"  "python3 could not run"               "PYTHONHOME=$tmp/absent"
 
@@ -758,6 +787,23 @@ STUB
       printf '  FAIL  %-28s N2 lacks WT hint: %s\n' "N2 message" "$_n2_out" >&2; failures=$((failures + 1))
     fi
 
+    # Case G2 — origin/main lists the note but its content cannot be read (a partial
+    # clone, a damaged object). That is "could not check", never a compare against
+    # nothing. A copy of the sandbox, so no other case sees the missing object.
+    local broken="$sbx/broken" _g_blob="" _g_rc=0 _g_out=""
+    /bin/cp -R "$work" "$broken"
+    _g_blob="$($GIT -C "$broken" rev-parse origin/main:release/releases/notes/v0.00_RELEASE_NOTES.md 2>/dev/null)" || true
+    /bin/rm -f "$broken/.git/objects/${_g_blob:0:2}/${_g_blob:2}"
+    _g_out="$( unset NOTES_DIR_OVERRIDE
+               export GH="$stubdir/gh" REPO="acme/widget" REPO_ROOT="$broken" STUB_BODY_FILE="$tmp/match.txt"
+               exec "$0" v0.00 --quiet 2>&1 )" || _g_rc=$?
+    if [[ "$_g_rc" -eq 2 && "$_g_out" == *"canonical note unreadable"* ]]; then
+      printf '  PASS  %-28s exit 2, names: the note\n' "G2 note object unreadable" >&2
+    else
+      printf '  FAIL  %-28s exit %s, want 2 naming the note: %s\n' "G2 note object unreadable" "$_g_rc" "$_g_out" >&2
+      failures=$((failures + 1))
+    fi
+
     # Case K — git-guard: REPO_ROOT at a repo with NO origin/main ref (remote-less)
     # → N/A (exit 2), and the reason names git/origin-main, NOT "gh offline". Proves
     # a git capability absence is not mis-reported as a gh failure — and that no
@@ -972,7 +1018,8 @@ if ! rest_get "${_rest_repo}/releases/tags/${_rest_tag}"; then
 import json, sys
 seen = json.loads(sys.stdin.buffer.read().decode("utf-8"))
 shown = [r for r in seen if r["tag_name"] == sys.argv[1] and not r["draft"]]
-sys.exit(0 if isinstance(seen, list) and not shown else 1)
+named = isinstance(seen, list) and all(isinstance(r["tag_name"], str) for r in seen)
+sys.exit(0 if named and not shown else 1)
 ' "$VERSION" 2>/dev/null; then
       die "${VERSION} — no published GitHub Release for this tag (Surface 1 not emitted; re-emit via Mode F or §5.6)"
     fi
@@ -982,14 +1029,16 @@ sys.exit(0 if isinstance(seen, list) and not shown else 1)
 fi
 
 # ─── Compute equality: published body vs frontmatter-stripped note ───────────
-# A null body is an empty body. An answer that is not a Release object with a text
-# or null body is not a body at all → N/A, never a compare against nothing.
+# A null body is an empty body. An answer that does not name this tag and hold a text
+# or null body is not this Release's body → N/A, never a compare against it.
 
 PUBLISHED_BODY="$(host_response_body "$REST_TMP/out" | /usr/bin/python3 -c '
 import json, sys
-body = json.loads(sys.stdin.buffer.read().decode("utf-8"))["body"]
+seen = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+if seen["tag_name"] != sys.argv[1]: sys.exit(1)   # another Release, or not a Release
+body = seen["body"]
 sys.stdout.buffer.write(("" if body is None else body).encode("utf-8"))
-' 2>/dev/null)" \
+' "$VERSION" 2>/dev/null)" \
   || na "N/A: ${VERSION} — published body unreadable: GitHub answered (HTTP ${REST_STATUS}) but the response holds no readable Release body; could not check (never FAIL)"
 # CANONICAL_BODY was resolved above (origin/main in canonical mode, fixture file in
 # fixture mode) — do not re-read the working tree here.
