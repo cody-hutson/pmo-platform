@@ -55,7 +55,7 @@ What it leaves unread is in § Residuals, and every report counts it.
 
 ## What counts as a finding
 
-Which entries a file is checked for, and what matches one, is the scan core's rule (`core/deploy/tools/org-scan.py`). The guards ask the same code, so the sweep and the guards never disagree about an entry. In the name of a file or a folder a run of hyphens, underscores, dots or spaces is one space, and a capital letter separates nothing.
+Which entries a file is checked for, and what matches one, is the scan core's rule (`core/deploy/tools/org-scan.py`). The guards ask the same code, so the sweep and the guards never disagree about an entry. In the name of a file or a folder a run of hyphens, underscores, dots or spaces is one space, and a capital letter separates nothing. An entry with a dot between two letters or digits, such as a domain, is looked for with its dots. An accented letter is one letter, however the text or the list stores it.
 
 | Kind | Where | One finding for |
 |---|---|---|

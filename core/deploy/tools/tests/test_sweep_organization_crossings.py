@@ -970,6 +970,29 @@ def accent_split_in_the_list(box):
     accents(box, SPLIT, ACCENTED)
 
 
+@arm("S-ACCENT-text")
+def accent_split_in_the_files(box):
+    """A text and a name whose accents are characters of their own carry the entry the list holds
+    with accented letters."""
+    accents(box, ACCENTED, SPLIT)
+
+
+@arm("S-DOT")
+def entry_with_a_dot(box):
+    """A list whose first usable entry has a dot in it, such as a domain: the run's own control
+    holds, and the entry is found with its dot, in a text and in a name. Control: with a hyphen or
+    a space where the dot is, it is neither."""
+    box.list([("org-a", "high", "vendor.example"), ("org-b", "high", "client.example")])
+    for form, want in (("client-example", 0), ("client example", 0), ("client.example", 1)):
+        for rel, text in (("notes/plan.md", f"write to desk@{form} today\n"), (f"notes/{form}.md", "x\n")):
+            path = box.write(f"projects/proj-a/{rel}", text)
+            with module(box) as mod:
+                r = inside(box, mod).says(want, f"{form!r} in {rel}:")
+            expect(r.has("CONTROL", "PASS", "-") and len(r.rows("FINDING")) == want,
+                   f"{form!r} in {rel}: {r.out!r}")
+            path.unlink()
+
+
 @arm("S-NAME-control")
 def name_control(box):
     """The run's own control proves the matcher for names too. When it finds nothing, or does not
@@ -1411,7 +1434,9 @@ def malformed_header(box):
     whole = box.needles.read_text()
     box.sweep().says(0, "control:")
     for line in ("# protection: organization=Org-C confidence=high",
-                 "# protection: organization=org-c", "#protection: organization=org-c confidence=high"):
+                 "# protection: organization=org-c", "#protection: organization=org-c confidence=high",
+                 "# Protection: organization=org-c confidence=high",
+                 "# organization=org-c confidence=high"):
         box.needles.write_text(whole)
         broken_header(box, line)
         r = box.sweep()
@@ -1429,6 +1454,15 @@ def malformed_header(box):
     r = box.sweep()
     unread(r, "list-malformed", "-", "no other header:")
     expect(not r.rows("CONTROL"), "a control row with nothing to match")
+    box.write("projects/proj-a/notes/old.md", "x\n")
+    box.write("projects/proj-b/notes/old.md", f"{B_HIGH}\n")
+    box.list([("org-a", "high", A_HIGH), ("org-a", "high", B_HIGH)])
+    box.sweep().says(1, "control, the entry of the block above:")
+    box.needles.write_text(f"# protection: organization=org-a confidence=high\n{A_HIGH}\n"
+                           f"# organization=org-b confidence=high\n{B_HIGH}\n")
+    r = box.sweep()
+    unread(r, "list-malformed", "-", "an entry below the line is not the block above's:")
+    expect(not r.rows("FINDING"), f"{r.rows('FINDING')}")
 
 
 @arm("S-15")
@@ -1955,6 +1989,19 @@ def damaged_record(name):
 
 for _name in DAMAGED:
     arm(f"S-16-{_name}")(damaged_record(_name))
+
+
+@arm("S-16-type")
+def damaged_type_alone(box):
+    """Beside one good record, a page whose type is the Organization type with a stray quote, a
+    typographic quote or an s may be a second record, and nothing else shows one: never inert.
+    Control: a page of another type there is nothing."""
+    one_organization(box)
+    for value in ('Organization"', "\u201cOrganization\u201d", "Organizations"):
+        box.write("projects/_config/page.md", rec(entity_type="System", title="T"))
+        box.sweep().says(5, f"control, before {value!a}:")
+        box.write("projects/_config/page.md", rec(entity_type=value, title="T"))
+        withheld(box.sweep(), "dispatcher-stop:2", f"{value!a}:")
 
 
 @arm("S-15-third")
