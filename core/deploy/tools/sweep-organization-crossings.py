@@ -10,7 +10,8 @@ a dispatcher, one process per active organization, and one protection process.
 It carries no rule of its own about ownership or matching. resolve-run-organization.py says which
 organizations are active, resolve-path-organization.py places each file, and org-scan.py reads the
 protection list, picks the entries a place is checked for and matches them. All three are loaded
-by path from this file's folder.
+by path from this file's folder. generate-protection-needles.py, one folder up, is asked one thing
+more: whether an organization with nothing on the list has an entry in its record.
 
 WHAT IT READS. The projects root and every folder an Organization record owns, in any lifecycle
 state, each file once and as text. A file that is not text (a NUL byte near its start, a PDF, or
@@ -51,7 +52,10 @@ prints a path and a line.
              `files` and in no other count. `baseline-stale` is 0 on a run that is not EVALUATED
   CONTROL    each process first matches a planted line and leaves a clean one alone, in memory
   PARTITION  one per active organization, per closed one with a file, and for neutral and
-             unplaceable files. An active organization with no file reads NOT-EVALUATED, not clean
+             unplaceable files. An active organization with no file reads NOT-EVALUATED, not clean.
+             So does a partition with no entry to look for, `empty-scan-set`, with one exception:
+             `no-entries`, EVALUATED, for the one organization that has entries, when every other
+             one is the operator's own (`relationship: self`) and has none
   FINDING    one per finding the baseline does not hold
   CONFIG     files that cannot be placed, by the resolver's class, reason and rung
   ACCESS     admitted reveals and acceptances, and baseline lines with no journal line
@@ -138,6 +142,7 @@ NOT_TEXT_PROBE, NOT_TEXT_MAX = 8192, 8 * 1024 * 1024
 PDF_HEAD = b"%PDF-"                  # a PDF need not hold a NUL byte near its start
 NAMES_AT_ONCE = 1000                 # names matched between two looks at the deadline
 ARCHIVE = "Archive"
+OWN = "self"                         # the relationship of the operator's own organization
 AGENT_MARKER = "CLAUDECODE"
 
 # agent-handoff-framework.md § 12's dispatcher table. The suite parses that table and holds this
@@ -182,7 +187,7 @@ def _unless_gone(act, path):
 
 
 # --------------------------------------------------------------------------- #
-# The three modules this tool composes, each loaded once by path.
+# The modules this tool composes, each loaded once by path.
 # --------------------------------------------------------------------------- #
 
 _LOADED = {}
@@ -190,7 +195,7 @@ _LOADED = {}
 
 def _load(filename):
     if filename not in _LOADED:
-        name = "_sweep_" + filename[:-3].replace("-", "_")
+        name = "_sweep_" + Path(filename).stem.replace("-", "_")
         try:
             spec = importlib.util.spec_from_file_location(name, TOOLS / filename)
             module = importlib.util.module_from_spec(spec)
@@ -231,8 +236,8 @@ GRAMMAR = {
         "walked", "active", "closed", "neutral", "unplaceable", "leak-risk", "symlink", "vanished",
         "scanned", "not-text", "new", "baselined", "baseline-stale")),
     "CONTROL": r"(PASS|FAIL)\t(-|sensitivity|specificity|wrapped)",
-    "PARTITION": rf"{_P}\tkind=(active|closed|neutral|unplaceable)\tstate=(EVALUATED|NOT-EVALUATED)"
-                 r"\treason=(-|zero-files|empty-scan-set|spoke-stopped)"
+    "PARTITION": rf"{_P}\tkind=(active|closed|neutral|unplaceable)\tstate=(EVALUATED\treason="
+                 r"(-|no-entries)|NOT-EVALUATED\treason=(zero-files|empty-scan-set|spoke-stopped))"
                  rf"\tfiles={_N}\tnew={_N}\tbaselined={_N}\tset-high={_N}\tset-fuzzy={_N}"
                  rf"(\tfuzzy={_N}\tsingle={_N})?",
     "FINDING": rf"{_P}\t{_F}\tkind=(crossing|neutral-exposure|mixed)\tconfidence=(high|fuzzy)",
@@ -476,7 +481,7 @@ class Survey:
     Paths are relative to the workspace root."""
 
     def __init__(self):
-        self.ws = self.projects = self.list_path = None
+        self.ws = self.projects = self.list_path = self.only_listed = None
         self.roots = []                                # the walk's, the projects root first
         self.active, self.closed = {}, {}              # {head: [path]}
         self.neutral, self.unplaceable = [], []        # [(tag, path)], [((class, reason, rung), path)]
@@ -895,10 +900,30 @@ def protection_list(path) -> tuple:
     return listed.entries, "list-malformed" if listed.malformed else None
 
 
+def only_listed(root, path):
+    """The one organization with entries on the list, when every other one is the operator's own and
+    has none: its files then have nothing to be checked for, and no entry is missing. None
+    otherwise. The other ones are every record's, a closed one's included, and every id the list or
+    a page in a record's place shows. The generator that writes the list reads the relationship and
+    the entries, so an entry a record holds and the list does not yet counts too. In doubt, None."""
+    try:
+        listed = core().read_list(path)
+        head, = set(core()._heads(listed.entries, root).values())
+        source = _load("../generate-protection-needles.py")
+        source._load_dependencies()
+        _count, heads, _records, head_of = source.read_records_full(root)
+        shown = {head_of.get(org, org) for org in core().organizations_shown(root, listed.named)}
+        quiet = {h for h, of in heads.items() if of["relationship"] == OWN and not of["entries"]}
+    except Exception:                                  # noqa: BLE001  not settled, so not said
+        return None
+    return head if head in heads and (shown | set(heads)) - {head} <= quiet else None
+
+
 def spoke_payload(home, found, answer, files) -> bytes:
     """What a spoke reads on stdin, NUL-separated: a header, then its files. Never on disk."""
     header = {"key": home.key.hex(), "home": str(home.folder) if home.present else None,
               "projects": found.projects, "roots": found.roots, "list": found.list_path,
+              "only-listed": found.only_listed,
               "exit": answer.exit_code, "active": answer.active_organizations}
     return b"\0".join([_bytes(json.dumps(header))] + [_bytes(f) for f in files])
 
@@ -947,7 +972,7 @@ def run_spoke(args, data) -> tuple:
         probe = scan.needles("")
     out = [row("CONTROL", *control(probe))] if probe else []
     for partition in found:
-        out += partition_rows(partition, key, home)
+        out += partition_rows(partition, key, home, header["only-listed"])
     for tag in sorted(config):
         cls, reason, rung = tag.split(" ")
         out.append(row("CONFIG", "unplaceable", f"class={cls}", f"reason={reason}",
@@ -957,7 +982,7 @@ def run_spoke(args, data) -> tuple:
     return EXIT_CLEAN, out
 
 
-def partition_rows(part, key, home) -> list:
+def partition_rows(part, key, home, only=None) -> list:
     pid = partition_id(key, part.name)
     accepted = home.accepted(pid)
     new = {d: f for d, f in part.findings.items() if d not in accepted}
@@ -965,8 +990,9 @@ def partition_rows(part, key, home) -> list:
     if part.kind == "active" and part.files == 0:
         reason = "zero-files"
     elif part.files and part.high + part.fuzzy_set == 0:
-        reason = "empty-scan-set"
-    fields = [pid, f"kind={part.kind}", f"state={'EVALUATED' if reason == '-' else 'NOT-EVALUATED'}",
+        reason = "no-entries" if part.name == only else "empty-scan-set"
+    state = "EVALUATED" if reason in ("-", "no-entries") else "NOT-EVALUATED"
+    fields = [pid, f"kind={part.kind}", f"state={state}",
               f"reason={reason}", f"files={part.files}", f"new={len(new)}",
               f"baselined={len(part.findings) - len(new)}", f"set-high={part.high}",
               f"set-fuzzy={part.fuzzy_set}"]
@@ -1082,6 +1108,7 @@ def _report(root, workspace_root, home, deadline) -> tuple:
 
 
 def _fan_out(root, workspace_root, home, deadline, answer, found) -> tuple:
+    found.only_listed = only_listed(root, found.list_path)
     base = ["--spoke", "--root", str(root), "--workspace-root", str(workspace_root)]
     unowned = [f"closed\t{head}\t{f}" for head in sorted(found.closed) for f in found.closed[head]]
     unowned += [f"neutral\t{tag}\t{f}" for tag, f in found.neutral]

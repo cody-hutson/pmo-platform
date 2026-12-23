@@ -76,7 +76,7 @@ No row holds a path, a matched word or an organization's id. A partition is `p-`
 | `SCOPE` | whether the run was evaluated, and how many organizations it compared |
 | `DENOM` | the files walked, and where each one went. `scanned` were read as text, and `not-text` were not |
 | `CONTROL` | `PASS` when every pass first found a planted entry and left a clean line alone. On `FAIL`, believe nothing else in the report |
-| `PARTITION` | the files read for one organization, and its new and accepted findings. `NOT-EVALUATED` with `zero-files` means the organization has no file where the sweep looks. That is not a clean result |
+| `PARTITION` | the files read for one organization, and its new and accepted findings. `NOT-EVALUATED` is not a clean result. With `zero-files`, the organization has no file where the sweep looks. With `empty-scan-set`, there was no entry to look for in the files and there should have been: add an entry to the record of the organization that has none of its own, and generate the list again. `EVALUATED` with `no-entries` is clean: every other organization is the operator's own (`self`), which needs no entry and has none, so nothing was missing. The files are read and counted all the same, and the `OK` line of Check 86 says how many organizations that was |
 | `FINDING` | something to look at |
 | `CONFIG` | files no organization can be shown to own. Give the record a key |
 | `ACCESS` | how many times a finding was shown or accepted, and how many accepted findings no such act recorded |

@@ -96,9 +96,15 @@ def rec(**kv) -> str:
     return "---\n" + "".join(f"{k}: {v}\n" for k, v in kv.items()) + "---\n# record\n"
 
 
-def org(oid, state="active", owned=(), supersedes=None) -> str:
+def org(oid, state="active", owned=(), supersedes=None, relationship=None, protection=()) -> str:
     lines = ["---", "entity_type: Organization", f"organization_id: {oid}",
              f"lifecycle_state: {state}", f'organization_name: "Organization {oid[-1].upper()}"']
+    if relationship:
+        lines.append(f"relationship: {relationship}")
+    if protection:
+        lines.append("protection:")
+        for value in protection:
+            lines += ["  - kind: name", f'    value: "{value}"', "    confidence: high"]
     if supersedes:
         lines.append(f"supersedes: {supersedes}")
     if owned:
@@ -1103,21 +1109,24 @@ def internal_error(box):
 # Not evaluated, inert, stopped.
 # --------------------------------------------------------------------------- #
 
+def without_files(mod, oid):
+    """The module's survey, with the files of one organization dropped from it."""
+    keep = mod.survey
+
+    def without(*a, **kw):
+        out = keep(*a, **kw)
+        out.walked -= len(out.active[oid])
+        out.active[oid] = []
+        return out
+    return without
+
+
 @arm("S-7")
 def zero_files(box):
     """An active organization with no file reads NOT-EVALUATED, never clean. Its own record is one
     of its files, so a real run gets here only when placement stops early; this arm drops them."""
-    with module(box) as mod:
-        keep = mod.survey
-
-        def without(*a, **kw):
-            out = keep(*a, **kw)
-            out.walked -= len(out.active["org-b"])
-            out.active["org-b"] = []
-            return out
-
-        with patched(mod, "survey", without):
-            r = inside(box, mod).says(4)
+    with module(box) as mod, patched(mod, "survey", without_files(mod, "org-b")):
+        r = inside(box, mod).says(4)
     empty = r.named("PARTITION", kind="active", files=0)
     expect(len(empty) == 1 and empty[0]["state"] == "NOT-EVALUATED"
            and empty[0]["reason"] == "zero-files", f"{r.rows('PARTITION')}")
@@ -1132,6 +1141,94 @@ def empty_scan_set(box):
     r = box.sweep().says(4)
     expect(len(r.named("PARTITION", kind="active", reason="empty-scan-set")) == 1,
            f"{r.rows('PARTITION')}")
+
+
+def employer_and_own(box) -> None:
+    """An employer with one entry, beside the operator's own organization, which has none."""
+    box.write("projects/_config/org-a.md", org("org-a", relationship="employer", protection=[A_HIGH]))
+    box.write("projects/_config/org-b.md", org("org-b", relationship="self"))
+    box.list([("org-a", "high", A_HIGH)])
+
+
+@arm("S-7-own")
+def own_organization_without_entries(box):
+    """An employer beside the operator's own organization, which has no entry: the employer's files
+    have nothing to be checked for, and the run is a clean one that says so. Its files are read and
+    counted all the same, one with no file still reads zero-files, and the operator's own files are
+    checked for the employer's entry."""
+    box.sweep().says(0, "control:")
+    employer_and_own(box)
+    r = box.sweep().says(0, "nothing missing:")
+    quiet = r.named("PARTITION", reason="no-entries")
+    expect(len(quiet) == 1 and quiet[0]["state"] == "EVALUATED" and quiet[0]["kind"] == "active"
+           and int(quiet[0]["files"]) == 4 and quiet[0]["set-high"] == "0",
+           f"{r.rows('PARTITION')}")
+    expect(r.named("SCOPE", state="EVALUATED") and r.has("CONTROL", "PASS", "-")
+           and r.denom("scanned") == r.denom("walked") == 8, f"{r.out!r}")
+    note = box.write("projects/proj-b/notes/old.md", f"met {A_HIGH}\n")
+    r = box.sweep().says(1, "the employer's entry in the operator's own file:")
+    expect(r.named("FINDING", kind="crossing") and r.named("PARTITION", reason="no-entries"),
+           f"{r.out!r}")
+    note.unlink()
+    with module(box) as mod:
+        with patched(mod, "survey", without_files(mod, "org-a")):
+            r = inside(box, mod).says(4, "with no file:")
+    expect(r.named("PARTITION", kind="active", reason="zero-files", files=0)
+           and not r.named("PARTITION", reason="no-entries"), f"{r.rows('PARTITION')}")
+
+
+@arm("S-7-own-not")
+def missing_entries(box):
+    """Every other way to have nothing to check for reads NOT-EVALUATED empty-scan-set: another
+    organization should have an entry and has none, or has one the list does not hold, or may have
+    one because its record does not say whose organization it is, or is only named somewhere, or all
+    the entries are shared. Control before each: the clean pair of S-7-own."""
+    config = box.root / "_config"
+
+    def record(oid, **kv):
+        return lambda: box.write(f"projects/_config/{oid}.md", org(oid, **kv))
+
+    def names_another(how):
+        box.needles.write_text(box.needles.read_text() + how)
+
+    cases = {
+        "a client with no entry": record("org-b", relationship="client"),
+        "no relationship": record("org-b"),
+        "an entry the list lacks": record("org-b", relationship="self", protection=[B_HIGH]),
+        "an entry of the one it replaced, which the list lacks": lambda: (
+            record("org-b", relationship="self", supersedes="org-c")(),
+            record("org-c", state="archived", relationship="self", protection=[B_HIGH])()),
+        "a third one, a client": record("org-c", relationship="client"),
+        "a third one, a closed client": record("org-c", state="closed", relationship="client"),
+        "a page that names another": lambda: box.write(
+            "projects/_config/port-c.md", rec(entity_type="Portfolio", portfolio_id="port-c",
+                                              lifecycle_state="active", owner_org_id="org-c")),
+        "a header that names another": lambda: names_another(
+            "# protection: organization=org-c confidence=high\n"),
+        "all of them shared": lambda: box.list([("org-a", "high", SHARED), ("org-b", "high", SHARED)]),
+        "the employer has none": lambda: (
+            record("org-a", relationship="employer")(), box.list([("org-b", "high", B_HIGH)])),
+    }
+    with module(box) as mod:
+        for name, change in cases.items():
+            employer_and_own(box)
+            for extra in ("org-c.md", "port-c.md"):
+                with contextlib.suppress(FileNotFoundError):
+                    (config / extra).unlink()
+            inside(box, mod).says(0, f"control, before {name}:")
+            change()
+            r = inside(box, mod).says(4, f"{name}:")
+            expect(r.named("PARTITION", state="NOT-EVALUATED", reason="empty-scan-set")
+                   and not r.named("PARTITION", reason="no-entries"), f"{name}: {r.out!r}")
+        employer_and_own(box)
+
+        def broken(*a, **kw):
+            raise OSError(errno.EIO, "cannot read")
+
+        records = mod._load("../generate-protection-needles.py")
+        with patched(records, "read_records_full", broken):
+            r = inside(box, mod).says(4, "records that cannot be read:")
+        expect(r.named("PARTITION", reason="empty-scan-set"), f"{r.rows('PARTITION')}")
 
 
 @arm("S-8")
