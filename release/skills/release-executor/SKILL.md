@@ -2,7 +2,7 @@
 name: release-executor
 description: >
   Executes approved release plans. Modes: Execute release · Verify release · Rollback release · Close release · Author release note · Publish release · Pattern review execute · Composition execute. Creates snapshots, applies file changes, closes IMP items, updates release log, runs verification, runs automated Stage 13 close-out. Requires an approved plan with Dry-Run Record, or an operator-approved handoff for Modes G and H. Triggers: "execute the approved release plan", "verify the release", "rollback v[X.Y]", "close the release", "stage 13 close-out".
-version: v7.00
+version: v7.05
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -235,13 +235,9 @@ Proceed to the corresponding mode section below (Mode A Execute Release, Mode B 
 7. **Update RELEASE_LOG.md:**
    - Add the new release entry: version, date, type, IMP items, summary, status "RELEASED"
    - **Git-native lineage:** the RELEASE_LOG row is written by the Stage-12 **Phase-B5 chore PR** in `DEPLOYED` state, not a direct edit here — see [`stage-12-execute.md`](../../references/pipeline/stage-12-execute.md) Phase B5 commit mechanism (the merge-SHA chicken-and-egg constraint requires post-merge authoring). The `DEPLOYED` → `VERIFIED` transition is Stage 13 / Mode D. The direct-edit above is the Cowork-lineage default.
+   - This entry is the release's record. A release writes no session handoff: the handoff carries operations work, one per organization, and a platform release belongs to none of them.
 
-8. **Update SESSION_STATE.md:**
-   - Record what was done this session
-   - Update IMP backlog count
-   - Update last_updated timestamp
-
-9. **Report:**
+8. **Report:**
    Present execution summary:
    - Files modified (count and list)
    - IMPs closed (count and list)
@@ -260,7 +256,6 @@ Proceed to the corresponding mode section below (Mode A Execute Release, Mode B 
    - All release Issues closed? `gh issue list --milestone "vX.Y" --label "improvement" --state open` returns empty.
    - IMP items in Closed Items Reference table?
    - RELEASE_LOG.md entry present and complete?
-   - SESSION_STATE.md updated?
    - Snapshot files exist at expected paths?
    - Snapshot retention within limit (3 versions)?
    - Drift check passes (no new drift introduced)?
@@ -701,7 +696,7 @@ Note: the *act of executing an approved RI / file modification per the plan* is 
 **Tier vocabulary (undo threshold + stakeholder impact):**
 
 - **CHEAP** (undo in hours) — a pre-flight halt before any snapshot is taken or file is written; a snapshot-retention prune recommendation the user can countermand before execution; an execution-summary warning about a recoverable issue; a Mode D pre-flight halt before any chore branch is created (no chore PR exists yet); a Mode D dry-run preview reviewed by the operator and modified before apply (no state mutation yet). State the tier. Proceed.
-- **MODERATE** (undo in days, minor data loss acceptable) — a mid-release halt after some IMPs have been executed but before RELEASE_LOG.md or SESSION_STATE.md are updated (rollback-to-snapshots is straightforward); a Mode B verification FAIL verdict that triggers a remediation cycle; a Mode C rollback plan circulated for approval; a Mode D chore PR merged (revertable via `git revert <merge-SHA>`); a Mode D Milestone closed (re-openable via `gh api -X PATCH -F state=open`); a Mode D RELEASE_NOTES scaffold landed without operator prose-fill (operator edits in follow-up commit on main or via Tier 1 [ADJUST]). State the tier, surface the key assumption in ≤1 sentence, invite single-reviewer pass.
+- **MODERATE** (undo in days, minor data loss acceptable) — a mid-release halt after some IMPs have been executed but before RELEASE_LOG.md is updated (rollback-to-snapshots is straightforward); a Mode B verification FAIL verdict that triggers a remediation cycle; a Mode C rollback plan circulated for approval; a Mode D chore PR merged (revertable via `git revert <merge-SHA>`); a Mode D Milestone closed (re-openable via `gh api -X PATCH -F state=open`); a Mode D RELEASE_NOTES scaffold landed without operator prose-fill (operator edits in follow-up commit on main or via Tier 1 [ADJUST]). State the tier, surface the key assumption in ≤1 sentence, invite single-reviewer pass.
 - **EXPENSIVE** (undo in weeks, stakeholder impact) — a Mode C rollback executed after the release has been live (restoring snapshots but after downstream consumers have already read the new state); a Mode B verification NEEDS ATTENTION on a release that was already tagged and communicated to stakeholders (requires re-verification + correction); a snapshot-retention prune of a folder that turns out to have been needed for a post-release rollback attempt; a Mode D per-issue manual close at Phase 14 (reversible via `gh issue reopen <N>` but reopen + re-context is days of stakeholder catch-up); a Mode D orphan-cleanup ran with `--apply --force` (Tier 1 destructive within workspace; recoverable from git reflog + Trash but day-of investigation). State the tier, document rationale (≥2 sentences), state rollback plan (restore from retained snapshot if within window; reconstruct from plan's Dry-Run Record if beyond window), name the affected cohort (operator, downstream consumers, stakeholders notified of the original release).
 - **IRREVERSIBLE** (cannot undo) — a release execution whose files have been pulled, deployed via `deploy.sh`, and consumed by downstream automations (the deployment is an audit-of-record); a Mode B VERIFIED verdict entered into `RELEASE_LOG.md` that has been referenced by subsequent releases as the baseline; a Mode C targeted-fix beyond the active snapshot window that itself becomes the new baseline (no reversal path); a Mode D VERIFIED transition that downstream releases consume as their baseline anchor (the operator may revert mechanically, but if subsequent releases have referenced the VERIFIED state in their own LOG rows, the verdict becomes audit-of-record). State the tier, document rationale, state rollback is infeasible or name the counter-commitment (a corrective release that supersedes, with explicit deprecation note in `RELEASE_LOG.md`), name the sign-off authority (operator, platform owner), pair with explicit downside description.
 

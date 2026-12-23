@@ -54,9 +54,19 @@ hooks layout alike), is used for the two leak-risk paths only, and only inside
 _leak_risk_paths().
 
 Binding API (load by path): resolve_path, resolve_org_value, run_context, Resolution,
-EXIT_CODES. run_context is for a caller that places many paths in one run: it returns the
-folders the Organization records own, and resolve_path(..., context=) reuses what the block
-has already read. Stdlib-only, Python 3.9.
+EXIT_CODES, organization_home. run_context is for a caller that places many paths in one run: it
+returns the folders the Organization records own, and resolve_path(..., context=) reuses what the
+block has already read. Stdlib-only, Python 3.9.
+
+ORGANIZATION HOME (organization_home; a binding only, no CLI). The folder that holds
+one organization's own context files; the layout inside it is stated in
+core/disciplines/memory-architecture.md. It is the first `owned_paths` entry, in
+authored order, under --root of the chain's newest record, else of the newest
+predecessor that declares one. None with fewer than two organizations (rung
+`inert`), and none when no record of the chain declares an entry under --root.
+Refused, as ResolverConfigError("organization-home", why): `platform-repository`,
+`not-own` (it does not resolve at rung `owned-paths` to its own organization) or
+`program-config` (an entry equal to or containing the program configuration folder).
 
 CLI:
   resolve-path-organization.py <path> --root <projects-root> --workspace-root <ws>
@@ -774,6 +784,57 @@ def resolve_org_value(value, *, root) -> Resolution:
     return _answer("unreadable", disp, None, "org-value", count, notices, orgs)
 
 
+# --------------------------------------------------------------------------- #
+# The organization home (binding only).
+# --------------------------------------------------------------------------- #
+
+HOME_CLASS = "organization-home"
+# This file's path in the platform repository: the mark of a checkout of it, a linked
+# worktree included. Read from the home upward, so the rule is the same whether this copy
+# runs in the repository or in the deployed hooks layout, which holds no git metadata.
+REPOSITORY_MARK = "core/deploy/tools/resolve-path-organization.py"
+
+
+def _in_platform_repository(path: Path) -> bool:
+    return any((folder / REPOSITORY_MARK).is_file() for folder in (path, *path.parents))
+
+
+def organization_home(organization_id, *, root, workspace_root, leak_risk=None):
+    """The home folder of `organization_id`'s chain as an absolute Path, or None (see
+    ORGANIZATION HOME above). The folder need not exist. "Under --root" is judged on the
+    resolved path, so an entry linked out of --root is not a home. `leak_risk` is passed to
+    resolve_path. Raises ResolverConfigError for the three refusals, for an id no
+    Organization record carries (`usage`) and for a malformed record set or `owned_paths`,
+    and ResolverPathError as resolve_path does."""
+    root, ws = _roots(root, workspace_root)
+    cp = _composer()
+    orgs, heads, count, _notices = _organizations(cp, root)
+    if count <= 1:                    # no home
+        return None
+    if organization_id not in heads:
+        raise ResolverConfigError("usage")
+    ci = _case_insensitive(ws)
+    config = _normalize(root / cp.CONFIG_DIRNAME)
+    owner = cur = heads[organization_id]
+    under = []
+    while cur is not None and not under:
+        # One record at a time, so its entries keep the order they were authored in.
+        folders = [f for f, _h in _owned_paths(cp, root, ws, {cur: orgs[cur]}, heads)]
+        if any(_contains(f, config, ci) for f in folders):
+            raise ResolverConfigError(HOME_CLASS, "program-config")
+        under = [f for f in folders if _contains(root, f, ci)]
+        cur = orgs[cur][2]
+    if not under:
+        return None
+    home = under[0]
+    if _in_platform_repository(home):
+        raise ResolverConfigError(HOME_CLASS, "platform-repository")
+    res = resolve_path(home, root=root, workspace_root=ws, leak_risk=leak_risk)
+    if (res.cls, res.rung, res.organization_id) != ("resolved", "owned-paths", owner):
+        raise ResolverConfigError(HOME_CLASS, "not-own")
+    return home
+
+
 def exit_code(res: Resolution) -> int:
     return EXIT_CODES.get((res.cls, res.reason), EXIT_CODES.get((res.cls, None), 1))
 
@@ -1083,12 +1144,32 @@ def _st_run_context(ws: Path) -> bool:
     return same and owned and other and closed and every and lazy == [0, 2] * 3
 
 
+def _st_organization_home(ws: Path) -> bool:
+    """The rule, the inert answer and one refusal, so the deployed copy proves them too."""
+    leak = {"needles": ws / "inst" / "needles.txt", "roster": ws / "inst" / "roster.yaml"}
+
+    def home(root, oid):
+        try:
+            return organization_home(oid, root=root, workspace_root=ws, leak_risk=leak)
+        except ResolverConfigError as exc:
+            return exc.args
+    root = _base_tree(ws, orgs=("org-a",))
+    _write(root, "_config/org-a.md", _org_record("org-a", owned=("projects/org-a",)))
+    if home(root, "org-a") is not None:
+        return False
+    _write(root, "_config/org-b.md", _org_record("org-b", owned=("work/org-b",)))
+    if home(root, "org-a") != root / "org-a" or home(root, "org-b") is not None:
+        return False
+    _write(root, "_config/org-b.md", _org_record("org-b", owned=("projects",)))
+    return home(root, "org-b") == (HOME_CLASS, "program-config")
+
+
 def _self_test() -> int:
     arms = [("order", _st_order), ("conflict", _st_conflict), ("classes", _st_classes),
             ("strict", _st_strict), ("inert", _st_inert), ("leak-risk", _st_leak_risk),
             ("library-call", _st_library_call), ("org-value", _st_org_value),
             ("payload-text", _st_payload_text), ("case-variant", _st_case_variant),
-            ("run-context", _st_run_context)]
+            ("run-context", _st_run_context), ("organization-home", _st_organization_home)]
     failed = []
     for name, fn in arms:
         with tempfile.TemporaryDirectory(prefix="resolver-selftest-") as tmp:

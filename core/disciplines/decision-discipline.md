@@ -405,7 +405,7 @@ type: feedback      # closest fit in 4 sanctioned auto-memory types
 
 1. Single-instance fix (wrong date, fabricated metric, typo) — re-check evidence, not pattern learning
 2. Already documented in CLAUDE.md, OPERATIONS.md, or `core/rules/` — duplicates existing rule
-3. Ephemeral to current release (scope state, in-progress items) — use SESSION_STATE.md (operations-state; consumer reads only)
+3. Ephemeral to current release (scope state, in-progress items) — use the hub state (`core/standards/hub-session-continuity.md`), never the session handoff
 
 ### 4.1.1 Operational Cadence
 

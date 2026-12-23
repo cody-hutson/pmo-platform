@@ -33,9 +33,75 @@ that shows the arm can pass:
     kept (qa02_rollback_rechecks_under_lock);
   * a run applied redacted, as the add-organization migration applies it, prints
     redacted in --verify and --rollback too: its record by its label, never its
-    path, an organization id or a value (dr4b_run_id_modes_redacted).
+    path, an organization id or a value (dr4b_run_id_modes_redacted);
+  * an edit that lands between a file's copy and its replace stops the run and stays on
+    disk, for a record, MEMORY.md and operator.toml (edit_before_the_replace_stops_the_run);
+  * an edit that lands under the lock, before the intent is written, is compared with the plan
+    and never taken as the state it was made on: exit 3 with nothing written, for all three
+    (edit_before_the_intent_is_refused);
+  * a run stopped by a later edit says the way back, in a redacted run too and without the
+    file's name; the rollback refuses until it is followed, and then puts every file back
+    (a_stopped_run_says_the_way_back);
+  * so does a run interrupted because a planned file was deleted or emptied under it, and one
+    stopped because a file appeared where it was about to create one, for each write class;
+    when the run stops, its exit and its lock are as before
+    (a_file_gone_or_in_the_way_says_the_way_back);
+  * the memory store is a root class of its own: each of its limb's tests refuses with
+    its own text, and neither root class admits the other's root (mn_root_class);
+  * a preview lists every note, moves none that is not named, and writes nothing
+    (mn_preview_lists_every_note);
+  * the preview gives the number of each MEMORY.md line that names a note in another form
+    than its exact link, and the move leaves that line
+    (mn_preview_names_a_line_in_another_form); a redacted preview prints no name for it, nor
+    for an organization without a home (mn_redacted_preview);
+  * no move is offered with one organization or none (mn_one_organization), nor until
+    every active organization has a home, the ones without named
+    (mn_every_active_organization_has_a_home);
+  * a move that cannot stand is a stop with no write: a closed or unknown organization,
+    the index, a name that is no note, a destination that exists, a home that is not
+    the organization's own, an index line two notes share (mn_refusals);
+  * an apply moves the named notes and nothing else, byte for byte, each with the lines
+    of MEMORY.md that link it, and only on the digest of the plan and store previewed
+    (mn_apply_moves_approved_only);
+  * verify covers both roots: a later edit in the store, in the moved file or in a copy
+    fails it (mn_verify_spans_both_roots), and so does a destination that is no longer
+    its organization's by owned_paths (mn_v4_resolves_r1);
+  * rollback puts the store back byte for byte, sets the destination aside and refuses
+    over a later edit in either root (mn_rollback_spans_both_roots);
+  * when verify fails and the note's own place in the store is another writer's, the moved
+    file stays and the message names the file that holds the content
+    (mn_failed_verify_keeps_the_note);
+  * a memory-note run applied redacted prints no note name, organization or
+    destination (mn_run_redacted);
+  * the plan API is still version 1 and its operator-tree calls answer as before
+    (mn_api_v1_unchanged);
+  * a tracker with no organization key gains one line in operator.toml, on the digest of
+    the config and the records previewed; the journal and the lock stay under --root
+    (cr_dry_run_apply_verify), and the line lands inside its own block whatever the
+    block's shape (cr_line_lands_in_its_block);
+  * a tracker that carries a key keeps it: the same organization plans nothing, another
+    one is a stop (cr_keyed_block_unchanged);
+  * an organization or a tracker the class cannot use is a stop with its own text and no
+    write (cr_refusals), so is a tracker block with an array that spans lines
+    (cr_multi_line_array_refused), and so is a harness tree with no tracker reader
+    (cr_reader_missing);
+  * a config root is refused, with its own text, for each thing it must not be, and no
+    root class admits another's root (cr_root_class_refusals); the command line refuses
+    each combination that names no one act (cr_usage);
+  * rollback puts operator.toml back byte for byte with its mode, and refuses over a later
+    edit (cr_rollback_byte_for_byte);
+  * V1 judges the bytes and the tracker reader's rows: it restores a run whose own write
+    was wrong, and leaves another writer's edit as found (cr_v1_restores_on_unplanned_edit);
+    verify covers the config, its copy and the projects tree (cr_verify_reads_the_config);
+  * the edit is a ConfigEdit and never a Change (cr_plain_change_refused);
+  * a run applied redacted prints no tracker, organization or path, and a refused write
+    prints no machine path (cr_run_redacted).
 
-The CLI keys and clears owner keys only. Creates and initiative-sponsor acts reach
+The mn_ and cr_ arms run each of their cases on the harness, then plant one break at a time in a
+copy of the tools folder and run the case that break must fail. An arm fails if a planted
+copy passes its case, or crashes instead of answering.
+
+The CLI keys and clears owner keys, moves memory notes and keys trackers. Creates and initiative-sponsor acts reach
 the engine through its API, as the add-organization tool's do, so those arms build
 their plan through the API (the harness loaded by path) and verify and roll back
 through the CLI.
@@ -50,9 +116,11 @@ failure. Run it directly:
 """
 from __future__ import annotations
 
+import concurrent.futures
 import difflib
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -170,7 +238,6 @@ def rollback_cli(root, run_id):
 
 
 def journal(root: Path, run_id: str) -> list:
-    import json
     path = root / JOURNAL
     if not path.exists():
         return []
@@ -180,6 +247,143 @@ def journal(root: Path, run_id: str) -> list:
 
 def copies(root: Path) -> list:
     return sorted(p for p in root.rglob(".*") if ".pre-migration-" in p.name)
+
+
+TOOL_FILES = (HARNESS.name, "resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py")
+READER = Path("hooks/lib/tracker-config.sh")      # beneath core/
+FIXTURE = TOOLS_DIR / "tests" / "fixtures" / "portfolio-composer-two-organization"
+NOTE_ORG, NOTE_K5 = "org-a-fiscal-calendar.md", "k5-prefers-short-briefs.md"
+LINE_ORG = "- [Organization A fiscal calendar](org-a-fiscal-calendar.md) - year end\n"
+LINE_K5 = "- [Short briefs](k5-prefers-short-briefs.md) - lead with the decision\n"
+DEST = "org-a-home/organization-facts/" + NOTE_ORG
+MOVE = ("--relocate-note", f"{NOTE_ORG}=org-a")
+PERSON = "_pmo/people/person-a.md"
+# One plan of each write class, by the file it writes; ask() evaluates it.
+PLANS = {"person-a.md": f"H.build_key_plan(ROOT, 'org-a', [{PERSON!r}])",
+         "MEMORY.md": f"H.build_relocation_plan(ROOT, STORE, WS, [({NOTE_ORG!r}, 'org-a')])",
+         "operator.toml": "H.build_tracker_plan(FOLDER, ROOT, 'org-a', ['personal'])"}
+
+
+def write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def asked(tool: Path, body: str, home: Path, env=None, **paths) -> dict:
+    """What `body` puts in `out`, run in a process that has the harness at `tool` loaded as H
+    and each of `paths` bound to its name."""
+    script = ("import importlib.util, json, sys\nfrom pathlib import Path\n"
+              "spec = importlib.util.spec_from_file_location('harness_asked', sys.argv[1])\n"
+              "H = importlib.util.module_from_spec(spec)\nsys.modules['harness_asked'] = H\n"
+              "spec.loader.exec_module(H)\nout = {}\n"
+              + "".join(f"{name} = Path(sys.argv[{n}])\n" for n, name in enumerate(paths, 2))
+              + body + "\nprint('ANSWER ' + json.dumps(out))\n")
+    proc = subprocess.run([sys.executable, "-c", script, str(tool), *map(str, paths.values())],
+                          capture_output=True, text=True, env=env, cwd=str(home), timeout=300)
+    if not proc.stdout.startswith("ANSWER ") and "\nANSWER " not in proc.stdout:
+        raise AssertionError(f"the harness did not answer: {proc.stderr}")
+    return json.loads(proc.stdout.rsplit("ANSWER ", 1)[1])
+
+
+class TwoOrgs:
+    """A workspace of two organizations with a home each, and a memory store with one
+    organization note and one K5 note. HOME is the folder that holds both. `homes` gives
+    each organization's owned_paths entry, or None for none."""
+
+    def __init__(self, tmp: Path, *, homes=None, organizations=("org-a", "org-b")):
+        self.home = Path(tempfile.mkdtemp(prefix="case-", dir=tmp))
+        self.ws, self.store = self.home / "ws", self.home / "home" / "mem"
+        self.root = self.ws / "projects"
+        shutil.copytree(FIXTURE, self.root)
+        homes = {"org-a": "projects/org-a-home", "org-b": "projects/org-b-home", **(homes or {})}
+        for oid in ("org-a", "org-b"):
+            if oid not in organizations:
+                (self.root / f"_config/{oid}.md").unlink()
+            elif homes[oid] is not None:
+                self.edit(oid, "relationship:", f"owned_paths:\n- {homes[oid]}\nrelationship:")
+        write(self.store / "MEMORY.md", "# Memory\n\n" + LINE_ORG + LINE_K5)
+        write(self.store / NOTE_ORG, "Organization A (fixture) closes its fiscal year in June.\n")
+        write(self.store / NOTE_K5, "Lead every brief with the decision.\n")
+
+    def edit(self, oid: str, old: str, new: str) -> None:
+        path = self.root / f"_config/{oid}.md"
+        text = path.read_text(encoding="utf-8")
+        if text.count(old) != 1:
+            raise AssertionError(f"fixture edit: {text.count(old)} matches for {old!r}")
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def env(self) -> dict:
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("PMO_") and k not in ("CLAUDE_WORKSPACE_ROOT", "CLAUDECODE")}
+        env.update(HOME=str(self.home), PMO_LOCALIZED_NEEDLES=str(self.ws / "inst" / "needles.txt"),
+                   PMO_PEOPLE_ROSTER=str(self.ws / "inst" / "roster.yaml"))
+        return env
+
+    def ask(self, tool: Path, body: str) -> dict:
+        """asked(), with ROOT, STORE and WS as the three roots."""
+        return asked(tool, body, self.home, self.env(), ROOT=self.root, STORE=self.store, WS=self.ws)
+
+    def run(self, tool: Path, *args, root=None, store=None) -> tuple:
+        cmd = [sys.executable, str(tool), "--root", str(root or self.root), *args]
+        if not {"--verify", "--rollback"} & set(args):
+            cmd += ["--memory-root", str(store or self.store), "--workspace-root", str(self.ws)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=self.env(), cwd=str(self.home),
+                              timeout=300)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def apply(self, tool: Path, *action) -> tuple:
+        """Preview, then apply on the previewed digest: (exit, output, run id)."""
+        rc, out = self.run(tool, *action)
+        if rc == 0:
+            rc, out = self.run(tool, *action, "--apply", "--plan", digest_of(out))
+        return rc, out, run_id_of(out)
+
+    def roll_back(self, tool: Path, run_id: str) -> tuple:
+        rc, out = self.run(tool, "--rollback", run_id)
+        if rc == 0:
+            rc, out = self.run(tool, "--rollback", run_id, "--apply", "--plan", digest_of(out))
+        return rc, out
+
+    def hashes(self) -> tuple:
+        """Both roots' files, without the harness's own journal, copies and set-asides."""
+        return tuple({rel: sha for rel, sha in tree_hash(base).items()
+                      if rel != JOURNAL and not Path(rel).name.startswith(".")}
+                     for base in (self.root, self.store))
+
+
+def planted(tmp: Path, old: str, new: str, name: str = HARNESS.name) -> Path:
+    """The harness in a copy of the tools folder, with one break planted in `name`. A break
+    whose anchor is gone fails the arm."""
+    tools = Path(tempfile.mkdtemp(prefix="planted-", dir=tmp)) / "core" / "deploy" / "tools"
+    tools.mkdir(parents=True)
+    for rel in TOOL_FILES:
+        shutil.copy2(TOOLS_DIR / rel, tools / rel)
+    shutil.copy2(TOOLS_DIR.parent / "lib-instance-path.sh", tools.parent / "lib-instance-path.sh")
+    (tools.parents[1] / READER.parent).mkdir(parents=True)
+    shutil.copy2(TOOLS_DIR.parents[1] / READER, tools.parents[1] / READER)
+    text = (tools / name).read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        raise AssertionError(f"planted break: {text.count(old)} matches for {old!r}")
+    (tools / name).write_text(text.replace(old, new), encoding="utf-8")
+    return tools / HARNESS.name
+
+
+def probed(a, tmp: Path, cases: dict, breaks: dict) -> None:
+    """`cases` maps a name to case(tool), which returns the problems it finds. The harness
+    passes every case. `breaks` maps a break to (case name, old, new): the case must fail on
+    a copy that carries it, by a wrong answer and not by a crash. Each run is its own
+    process in its own folder, so they run side by side."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        real = {name: pool.submit(case, HARNESS) for name, case in cases.items()}
+        broken = {name: pool.submit(cases[case], planted(tmp, old, new))
+                  for name, (case, old, new) in breaks.items()}
+    for name, run_ in real.items():
+        a.problems.extend(f"{name}: {p}" for p in run_.result())
+    for name, (case, _old, _new) in breaks.items():
+        found = broken[name].result()
+        a.check(found, f"the planted break '{name}' passes the case '{case}'")
+        a.check(not any("Traceback" in p for p in found), f"the planted break '{name}' crashes: {found}")
 
 
 class Arm:
@@ -861,6 +1065,1522 @@ def dr4b_run_id_modes_redacted(tmp: Path, a: Arm):
                  "stopped: Permission denied: organization 1.", "  organization 1  restore from its copy",
                  "rolled back: 1 restored"):
         a.check(line in red, f"the redacted output lacks {line!r}")
+
+
+@arm
+def edit_before_the_replace_stops_the_run(tmp: Path, a: Arm):
+    """An edit that lands between the copy and the replace: the run stops, and the edit stays.
+    copymode() runs between the two, so the edit goes in there."""
+    def edited(name, plan, later):
+        def case(tool):
+            ws, live = for_plan(tmp, name)
+            before = live.read_bytes()
+            res = ws.ask(tool, f"LATER = {later!r}\nreal = H.shutil.copymode\n"
+                         f"def edit_first(src, dst, **kw):\n"
+                         f"    if Path(src).name == {name!r}:\n"
+                         f"        Path(src).write_bytes(Path(src).read_bytes() + LATER)\n"
+                         f"    return real(src, dst, **kw)\n"
+                         f"H.shutil.copymode = edit_first\nplan = H.admit({plan})\n"
+                         f"res = H.apply(plan, plan_digest=H.digest(plan))\n"
+                         f"out = {{k: res[k] for k in ('exit', 'findings')}}\n")
+            if not later:
+                return [] if res["exit"] == 0 else [str(res)]
+            bad = [] if res["exit"] == 1 and any("changed under the run" in f for f in res["findings"]) else [str(res)]
+            if live.read_bytes() != before + later:
+                bad.append("the later edit is not on disk")
+            if [n for n in os.listdir(live.parent) if n.startswith(H.TEMP_PREFIX)] or (ws.root / LOCK).exists():
+                bad.append("the stopped run left a temp file or its lock")
+            if name == "MEMORY.md" and not bad:    # what the message says to do, with a note moved
+                run_id = run_id_of(" ".join(res["findings"]))
+                live.write_bytes((live.parent / f".{name}.pre-migration-{run_id}").read_bytes())
+                rc, out = ws.roll_back(tool, run_id)
+                if "put its copy back" not in " ".join(res["findings"]) or rc != 0 or live.read_bytes() != before:
+                    bad.append(f"the message's own remedy: exit {rc}, {out}")
+            return bad
+        return case
+
+    probed(a, tmp, {**{f"{name} edited": edited(name, plan, b"\n# later\n") for name, plan in PLANS.items()},
+                    **{f"control: {name} not edited": edited(name, plan, b"") for name, plan in PLANS.items()}}, {
+        f"{name} is not read again": (f"{name} edited", "        if _sha_file(path) != before_sha:\n", "        if False:\n")
+        for name in PLANS})
+
+
+@arm
+def edit_before_the_intent_is_refused(tmp: Path, a: Arm):
+    """Under its lock the run hashes both roots for its intent and compares every file the plan
+    read with the plan. An edit that lands during the first, or right after the second, is never
+    taken as the state the plan was made on: a line of MEMORY.md would go by a number that is
+    another line's by then."""
+    def landing(when, name, edit, *, on=None, want=(3, "the tree moved since the plan was made")):
+        """`edit` maps the bytes of `on` (the file the plan writes, by default) to the later ones."""
+        def case(tool):
+            ws, live = for_plan(tmp, name)
+            live = on(ws) if on else live
+            later = edit(live.read_bytes())
+            tree = tree_hash(ws.home)
+            res = ws.ask(tool, f"LIVE, LATER, done = Path({str(live)!r}), {later!r}, []\nreal = H.{when}\n"
+                         "def then_edited(arg):\n    got = real(arg)\n"
+                         "    if not done:\n        done.append(LIVE.write_bytes(LATER))\n    return got\n"
+                         f"H.{when} = then_edited\nplan = H.admit({PLANS[name]})\n"
+                         "res = H.apply(plan, plan_digest=H.digest(plan))\n"
+                         "out = {'exit': res['exit'], 'said': ' '.join(res['findings']), 'edited': len(done)}\n")
+            bad = [] if (res["exit"], res["edited"]) == (want[0], 1) and want[1] in res["said"] else [str(res)]
+            tree[live.relative_to(ws.home).as_posix()] = hashlib.sha256(later).hexdigest()
+            now = tree_hash(ws.home)
+            if want[0] == 3 and now != tree:
+                bad.append(f"written: {sorted(k for k in now.keys() | tree.keys() if now.get(k) != tree.get(k))}")
+            return bad
+        return case
+
+    def note(ws):
+        return ws.store / NOTE_K5
+
+    snapshot, rehash = "_snapshot", "_config_moved"         # the last read of each
+    above = (lambda data: data.replace(b"# Memory\n", b"# Memory\n- [New](new.md) - a later line\n"))
+    gone = (lambda data: data.replace(b"# Memory\n\n", b"# Memory\n"))
+    more = (lambda data: data + b"\n# later\n")
+    same = (lambda data: data)
+    probed(a, tmp, {
+        "a line added above, during the snapshot": landing(snapshot, "MEMORY.md", above),
+        "a line removed above, during the snapshot": landing(snapshot, "MEMORY.md", gone),
+        "a line added above, after the re-hash": landing(rehash, "MEMORY.md", above),
+        "a line removed above, after the re-hash": landing(rehash, "MEMORY.md", gone),
+        "a planned record, after the re-hash": landing(rehash, "person-a.md", more),
+        "the operator config, after the re-hash": landing(rehash, "operator.toml", more),
+        "a record the plan only read, during the snapshot": landing(
+            snapshot, "person-a.md", more, on=lambda ws: ws.root / "_config/org-b.md"),
+        "a note that stays, during the snapshot": landing(snapshot, "MEMORY.md", more, on=note),
+        "a note that stays, after the re-hash": landing(
+            rehash, "MEMORY.md", more, on=note, want=(1, f"V2: memory:{NOTE_K5} changed outside the plan")),
+        **{f"control: {name} not edited": landing(rehash, name, same, want=(0, "")) for name in PLANS}}, {
+        "the snapshot comes after the re-hash": ("a record the plan only read, during the snapshot", BOUND,
+                                                 "".join(BOUND.splitlines(True)[::-1])),
+        "the store's population comes after it": (
+            "a note that stays, after the re-hash", "                **stored, **_relocation_intent(plan),",
+            "                **_store_population(plan), **_relocation_intent(plan),"),
+        **{f"{case} is trusted": (case, "    if _sha(data) != sha:\n", "    if False:\n")
+           for case in ("a line added above, after the re-hash", "a planned record, after the re-hash",
+                        "the operator config, after the re-hash")}})
+
+
+@arm
+def a_stopped_run_says_the_way_back(tmp: Path, a: Arm):
+    """Each stop for an edit under the run says what to do before the rollback. The case does
+    what the message says and no more."""
+    by_hand, copy_back = "take the later edit out by hand first", "put its copy back in its place first"
+    from_home = "The file there holds the earlier bytes: save the later edit elsewhere and put them back first"
+    # when the edit lands: (the call it follows or precedes, what the message says to do)
+    before_copy, before_move = ("_load_run", by_hand), ("_load_run", by_hand)
+    after_copy, after_dest = ("shutil.copymode", copy_back), ("_write_new", from_home)
+
+    def stopped(name, when, *, note=False, redact=False):
+        def case(tool):
+            ws, live = for_plan(tmp, name)
+            live = ws.store / NOTE_ORG if note else live
+            hook, says = when
+            was, before = tree_hash(ws.home), live.read_bytes()
+            res = ws.ask(tool, f"LIVE, done, real = Path({str(live)!r}), [], H.{hook}\n"
+                         "def edited(*args, **kw):\n    got = real(*args, **kw)\n"
+                         f"    if not done and ({hook!r} != 'shutil.copymode' or Path(args[0]) == LIVE):\n"
+                         "        done.append(LIVE.write_bytes(LIVE.read_bytes() + b'\\n# later\\n'))\n    return got\n"
+                         f"H.{hook} = edited\nplan = H.admit({PLANS[name]})\n"
+                         f"res = H.apply(plan, plan_digest=H.digest(plan), redact={redact})\n"
+                         "out = {'exit': res['exit'], 'said': ' '.join(res['findings']), 'run': res['run_id']}\n")
+            bad = [] if res["exit"] == 1 and "changed under the run" in res["said"] and says in res["said"] \
+                else [f"it does not say {says!r}: {res}"]
+            if redact and [x for x in (name, NOTE_ORG, "org-a", "memory:", "config:", str(ws.home)) if x in res["said"]]:
+                bad.append(f"the redacted message carries a name: {res}")
+            if live.read_bytes() != before + b"\n# later\n":
+                bad.append("the later edit is not on disk")
+            rc, out = ws.run(tool, "--rollback", res["run"])
+            rc, out = ws.run(tool, "--rollback", res["run"], "--apply", "--plan", digest_of(out))
+            if rc != 1 or "a foreign edit" not in out:
+                bad.append(f"the rollback does not refuse before the way back is taken: exit {rc}, {out}")
+            holders = [f for f in ws.home.rglob("*") if f.is_file() and f.read_bytes() == before]
+            want = {by_hand: [], copy_back: [live.with_name(f".{live.name}.pre-migration-{res['run']}")],
+                    from_home: [ws.home / "ws/projects" / DEST]}[says]
+            if holders != want:
+                bad.append(f"the earlier bytes are in {holders}, not {want}")
+            live.write_bytes(holders[0].read_bytes() if holders else live.read_bytes().replace(b"\n# later\n", b""))
+            rc, out = ws.run(tool, "--rollback", res["run"])
+            rc, out = ws.run(tool, "--rollback", res["run"], "--apply", "--plan", digest_of(out))
+            now = tree_hash(ws.home)
+            if rc != 0 or {k: now.get(k) for k in was} != was:
+                bad.append(f"the way back does not lead back: exit {rc}, {out}")
+            return bad
+        return case
+
+    probed(a, tmp, {
+        **{f"{name}, before its copy": stopped(name, before_copy) for name in PLANS},
+        **{f"{name}, after its copy": stopped(name, after_copy) for name in PLANS},
+        "a note, before it moves": stopped("MEMORY.md", before_move, note=True),
+        "a note, once it is in the home": stopped("MEMORY.md", after_dest, note=True),
+        "redacted: MEMORY.md, after its copy": stopped("MEMORY.md", after_copy, redact=True),
+        "redacted: a record, before its copy": stopped("person-a.md", before_copy, redact=True),
+        "redacted: a note, once it is in the home": stopped("MEMORY.md", after_dest, note=True, redact=True)}, {
+        "a redacted run withholds it": ("redacted: MEMORY.md, after its copy", "why = exc.unnamed or ", "why = "),
+        "a redacted run prints the name": ("redacted: MEMORY.md, after its copy", "why = exc.unnamed or ", "why = str(exc) or ")})
+
+
+# the harness's lines that a planted break of the way back alters
+LOST = 'what = "went missing" if cur is None else "changed"'
+SAVE = 'save = ": " if cur is None else ". The later edit is left as found: save it elsewhere and "'
+PLACED = 'what = "changed" if rel in placed else "appeared"'
+OTHER = "_pmo/people/person-z.md"
+CREATE = "_config/org-n.md"
+CREATES = (f"H.Plan(ROOT, 'add-organization.py', (), (), (), (({CREATE!r}, b'---\\nentity_type: Organization\\n"
+           "organization_id: org-n\\nlifecycle_state: active\\nrelationship: self\\nprotection: []\\n---\\n'),))")
+
+
+@arm
+def a_file_gone_or_in_the_way_says_the_way_back(tmp: Path, a: Arm):
+    """A planned file deleted or emptied once the intent is written interrupts the run; a file
+    that appears where the run is about to create one stops it. Each case holds the message to
+    its whole instruction, does what it says and no more, and then rolls back."""
+    copied_, homed_ = "after its copy was made", "after it was written to the organization's home. The file there holds the earlier bytes: "
+    no_copy = "and no copy holds the earlier bytes: put them back by hand"
+    by_hand, by_hand_emptied = (f"{what} under the run, {no_copy}" for what in ("went missing", "changed"))
+    copy_back = f"went missing under the run, {copied_}: put its copy back in its place"
+    copy_back_edited = (f"changed under the run, {copied_}. The later edit is left as found: save it elsewhere and "
+                        "put its copy back in its place")
+    from_home = f"went missing under the run, {homed_}put them back"
+    from_home_edited = f"changed under the run, {homed_}save the later edit elsewhere and put them back"
+    in_the_way = "appeared under the run, before its create. It is left as found: move it elsewhere"
+    appeared, moved_edited = (f"{what} under the run, and is left as found: move it elsewhere" for what in ("appeared", "changed"))
+    gone, emptied = "{}.unlink()", "{}.write_bytes(b'')"
+    edited, put = "{0}.write_bytes({0}.read_bytes() + b'\\n# later\\n')", "{0}.write_text('Another writer.\\n')"
+    # when the files go: (the call it follows, the call's own test)
+    intent, load, copied = ("_append", "args[1] == 'intent'"), ("_load_run", "True"), ("shutil.copy2", "Path(args[0]) == LIVE")
+    homed = ("_sha_file", f"args[0] == LIVE and (ROOT / {DEST!r}).exists()")
+    clause = re.compile(r"(memory:\S+|config:\S+|a file|\S+) ((?:went missing|changed|appeared) under the run, .*?)"
+                        r" first, or the rollback refuses")
+
+    def lost(name, when, how, says, *, note=False, redact=False, reason=""):
+        def case(tool):
+            ws, live = for_plan(tmp, name)
+            return told(ws, tool, PLANS[name], when, [(ws.store / NOTE_ORG if note else live, how, says)], redact, reason)
+        return case
+
+    def met(rel, plan, *, redact=False):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            return told(ws, tool, plan, ("_make_parents", "True"), [(ws.root / rel, put, in_the_way)], redact, want=1)
+        return case
+
+    def both(name, when, *files, plan=None):
+        """Two files at once: each (root, path under it, what becomes of it, what the message says)."""
+        def case(tool):
+            ws, _live = for_plan(tmp, name)
+            write(ws.root / OTHER, "---\nentity_type: Person\nperson_id: person-z\n---\n# Person Z\n")
+            return told(ws, tool, plan or PLANS[name], when,
+                        [(getattr(ws, root) / rel, how, says) for root, rel, how, says in files])
+        return case
+
+    def told(ws, tool, plan, when, files, redact=False, reason="", want="interrupted"):
+        was = {f: f.read_bytes() for f in ws.home.rglob("*") if f.is_file()}
+        then = "; ".join(how.format(f"Path({str(live)!r})") for live, how, _says in files)
+        res = ws.ask(tool, f"LIVE, done, real = Path({str(files[0][0])!r}), [], H.{when[0]}\n"
+                     "def then(*args, **kw):\n    got = real(*args, **kw)\n"
+                     f"    if not done and ({when[1]}):\n        done.append(1); {then}\n    return got\n"
+                     f"H.{when[0]} = then\nplan = H.admit({plan})\ntry:\n"
+                     f"    res = H.apply(plan, plan_digest=H.digest(plan), redact={redact})\n"
+                     "    out = {'exit': res['exit'], 'said': ' '.join(res['findings']), 'run': res['run_id']}\n"
+                     "except H.RunInterrupted as exc:\n"
+                     "    out = {'exit': 'interrupted', 'said': str(exc), 'run': exc.run_id}\n")
+        said, bad, lock = res["said"], [], ws.root / LOCK
+        if res["exit"] != want or lock.exists() != (want == "interrupted"):
+            bad.append(f"it does not end as before: exit {res['exit']}, lock {lock.exists()}")
+        if reason not in said or "index out of range" in said:
+            bad.append(f"it does not give the reason {reason!r}: {said}")
+        if redact and [x for x in (*(f[0].name for f in files), "operator.toml", "MEMORY.md", "org-a", "org-n", "memory:",
+                                   "config:", str(ws.home)) if x in said]:
+            bad.append(f"the redacted message carries a name: {said}")
+        roots, steps = {"memory": getattr(ws, "store", None), "config": getattr(ws, "folder", None)}, []
+        for name, how in clause.findall(said):
+            kind, _sep, rel = name.rpartition(":")
+            steps.append((files[0][0] if name == "a file" else roots.get(kind, ws.root) / rel, how))
+        if sorted(steps) != sorted((live, says) for live, _how, says in files):
+            bad.append(f"it does not say {[(f[0].name, f[2]) for f in files]}: {said}")
+
+        def back():
+            rc, out = ws.run(tool, "--rollback", res["run"])
+            return (rc, out) if rc else ws.run(tool, "--rollback", res["run"], "--apply", "--plan", digest_of(out))
+
+        lock.unlink(missing_ok=True)            # as an interrupted run's message says
+        for n, (live, how) in enumerate(steps):
+            rc, out = back()
+            if rc not in (1, 2):
+                bad.append(f"control: the rollback does not refuse before {live.name} is seen to: exit {rc}, {out}")
+            if live not in [f[0] for f in files]:
+                bad.append(f"it sends the reader to {live}, which the case never touched")
+            elif how.endswith("move it elsewhere"):
+                live.rename(ws.home / f"elsewhere-{n}.md")
+            elif how.endswith("by hand"):
+                live.write_bytes(was[live])
+            elif how.endswith("put its copy back in its place"):
+                live.write_bytes(live.with_name(f".{live.name}.pre-migration-{res['run']}").read_bytes())
+            elif how.endswith("put them back"):
+                live.write_bytes((ws.root / DEST).read_bytes())
+            else:
+                bad.append(f"it says nothing to do about {live.name}: {how}")
+        rc, out = back()
+        if rc != 0 or [f for f, data in was.items() if not f.is_file() or f.read_bytes() != data]:
+            bad.append(f"the way back does not lead back: exit {rc}, {out}")
+        return bad
+
+    def refused(tool):
+        """Control: an interruption that loses no file asks for nothing first."""
+        ws, _live = for_plan(tmp, "person-a.md")
+        res = ws.ask(tool, "def no(*_a, **_k):\n    raise PermissionError(13, 'Permission denied', str(ROOT / 'x.md'))\n"
+                     f"H._replace_with_copy = no\nplan = H.admit({PLANS['person-a.md']})\ntry:\n"
+                     "    H.apply(plan, plan_digest=H.digest(plan))\nexcept H.RunInterrupted as exc:\n"
+                     "    out = {'said': str(exc), 'run': exc.run_id}\n")
+        (ws.root / LOCK).unlink()
+        rc, out = ws.run(tool, "--rollback", res["run"])
+        rc, out = ws.run(tool, "--rollback", res["run"], "--apply", "--plan", digest_of(out))
+        return [] if res["said"] == "Permission denied: x.md" and rc == 0 else [f"exit {rc}, {res}"]
+
+    index, shorter = "MEMORY.md", "the operator config is shorter than the one the plan read"
+    move, homing = PLANS[index], ("_append", "args[1] == 'relocated-in'")
+    probed(a, tmp, {
+        "a record gone, before its copy": lost("person-a.md", load, gone, by_hand),
+        "a record gone, after its copy": lost("person-a.md", copied, gone, copy_back),
+        "a note gone, before it moves": lost(index, load, gone, by_hand, note=True),
+        "a note gone, once it is in the home": lost(index, homed, gone, from_home, note=True),
+        "MEMORY.md gone, right after the intent": lost(index, intent, gone, by_hand),
+        "MEMORY.md gone, before its copy": lost(index, load, gone, by_hand),
+        "MEMORY.md gone, after its copy": lost(index, copied, gone, copy_back),
+        "operator.toml gone, right after the intent": lost("operator.toml", intent, gone, by_hand),
+        "operator.toml gone, before its copy": lost("operator.toml", load, gone, by_hand),
+        "operator.toml gone, after its copy": lost("operator.toml", copied, gone, copy_back),
+        "operator.toml emptied, before its copy": lost("operator.toml", load, emptied, by_hand_emptied, reason=shorter),
+        "a file at a note's destination": met(DEST, move),
+        "a file at a declared create": met(CREATE, CREATES),
+        "a record gone, and another edited after its replace": both(
+            "person-a.md", ("_append", "args[1] == 'changed'"), ("root", OTHER, gone, by_hand), ("root", PERSON, edited, copy_back_edited),
+            plan=f"H.build_key_plan(ROOT, 'org-a', [{PERSON!r}, {OTHER!r}])"),
+        "MEMORY.md gone, and the moved file edited": both(
+            index, homing, ("store", index, gone, by_hand), ("root", DEST, edited, moved_edited)),
+        "MEMORY.md gone, and the note edited in its old place": both(
+            index, homing, ("store", index, gone, by_hand), ("store", NOTE_ORG, edited, from_home_edited)),
+        "MEMORY.md gone, and a file at the destination": both(
+            index, intent, ("store", index, gone, by_hand), ("root", DEST, "{0}.parent.mkdir(parents=True); " + put, appeared)),
+        "redacted: a record gone, before its copy": lost("person-a.md", load, gone, by_hand, redact=True),
+        "redacted: a note gone, once it is in the home": lost(index, homed, gone, from_home, note=True, redact=True),
+        "redacted: MEMORY.md gone, after its copy": lost(index, copied, gone, copy_back, redact=True),
+        "redacted: operator.toml emptied, before its copy": lost("operator.toml", load, emptied, by_hand_emptied,
+                                                                 redact=True, reason=shorter),
+        "redacted: a file at a note's destination": met(DEST, move, redact=True),
+        "redacted: a file at a declared create": met(CREATE, CREATES, redact=True),
+        "control: a write the OS refuses, no file gone": refused}, {
+        "the reason alone is said": ("a record gone, before its copy", " + _ways_back(root, run_id, say)", ""),
+        "every interruption asks for a file": ("control: a write the OS refuses, no file gone",
+                                               "            if action != \"foreign\":\n                continue\n            base,",
+                                               "            base,"),
+        "the copy is not looked for": ("a record gone, after its copy",
+                                       "elif _sha_file(_copy_path(base, name, run_id)) == before[rel]:", "elif False:"),
+        "the home is not looked for": ("a note gone, once it is in the home",
+                                       "elif rel in moved and _sha_file(root / moved[rel]) == before[rel]:", "elif False:"),
+        "a lost file is said to have changed": ("a record gone, before its copy", LOST, 'what = "changed"'),
+        "an edited file is said to be gone": ("MEMORY.md gone, and the note edited in its old place", LOST,
+                                              'what = "went missing"'),
+        "a later edit is not saved before its copy goes back": ("a record gone, and another edited after its replace", SAVE,
+                                                                'save = ": "'),
+        "a lost file has a later edit to save": ("a record gone, after its copy", SAVE,
+                                                 SAVE.replace('": " if cur is None else ', "")),
+        "a later edit is not saved before the home's bytes go back": (
+            "MEMORY.md gone, and the note edited in its old place",
+            '("" if cur is None else "save the later edit elsewhere and ")', '""'),
+        "an edited new file is said to have appeared": ("MEMORY.md gone, and the moved file edited", PLACED, 'what = "appeared"'),
+        "a file in the way is said to have changed": ("MEMORY.md gone, and a file at the destination", PLACED,
+                                                      'what = "changed"'),
+        "a redacted run prints the name": ("redacted: a record gone, before its copy",
+                                           "way.unnamed if say.redact else str(way)", "str(way)"),
+        "the reason is Python's own": ("operator.toml emptied, before its copy", "    except IndexError:\n", "    except KeyError:\n"),
+        "a redacted run withholds the reason": ("redacted: operator.toml emptied, before its copy",
+                                                "if isinstance(exc, _ConfigTooShort):", "if False:"),
+        "an emptied config lets the lock go": ("operator.toml emptied, before its copy", "raise _ConfigTooShort() from None",
+                                               "raise _edited(CONFIG_KEY, _BEFORE_ITS_COPY) from None"),
+        "the file in the way is only named": (
+            "a file at a declared create", "_edited(name, \"before its create. It is left as found: move it elsewhere\", \"appeared\")",
+            "_RunAbort(f\"{name} appeared before its create\")"),
+        "it is named without its folder": ("a file at a note's destination", "_write_new(dest, data, r[\"dest_rel\"], ",
+                                           "_write_new(dest, data, dest.name, ")})
+
+
+BOUND = ("        population, stored = _snapshot(root), _store_population(plan)\n"
+         "        moved = [rel for rel, sha in plan.consulted if _sha_file(root / rel) != sha]\n")
+
+
+def for_plan(tmp: Path, name: str) -> tuple:
+    """(a workspace for PLANS[name], the file that plan writes)."""
+    ws = OneConfig(tmp) if name == "operator.toml" else TwoOrgs(tmp)
+    write(ws.root / PERSON, "---\nentity_type: Person\nperson_id: person-a\n---\n# Person A\n")
+    return ws, {"operator.toml": ws.home / "config" / name, "MEMORY.md": ws.home / "home/mem" / name,
+                "person-a.md": ws.root / PERSON}[name]
+
+
+@arm
+def mn_root_class(tmp: Path, a: Arm):
+    def store_with(name=None, folder=False):
+        def make(case, _tool):
+            store = write(case.home / "other" / "MEMORY.md", "# Memory\n").parent
+            if folder:
+                (store / name).mkdir()
+            elif name:
+                write(store / name, "")
+            return store
+        return make
+
+    def no_index(case, _tool):
+        (case.home / "other").mkdir()
+        return case.home / "other"
+
+    def refuses(make, want):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            rc, out = ws.run(tool, store=make(ws, tool))
+            return ([] if rc == 2 and want in out else [f"exit {rc}, {out}"]) + \
+                   (["the refusal prints a path"] if str(ws.home) in out else [])
+        return case
+
+    def root_is_a_store(tool):
+        ws = TwoOrgs(tmp)
+        rc, out = ws.run(tool, root=ws.store)
+        return [] if rc == 2 and "is not a projects root" in out else [f"exit {rc}, {out}"]
+
+    def one_root_alone(tool):
+        ws, bad = TwoOrgs(tmp), []
+        for given in (("--memory-root", str(ws.store)), ("--workspace-root", str(ws.ws))):
+            proc = subprocess.run([sys.executable, str(tool), "--root", str(ws.root), *given],
+                                  capture_output=True, text=True, timeout=300)
+            if proc.returncode != 2 or "required together" not in proc.stderr:
+                bad.append(f"{given[0]} alone: exit {proc.returncode}")
+        return bad
+
+    def control(tool):
+        rc, out = TwoOrgs(tmp).run(tool)
+        return [] if rc == 0 else [f"the fixture store does not preview: exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        # core/deploy of the checkout this copy of the harness runs from
+        "in the repository": refuses(lambda _ws, tool: tool.parents[1], "inside the platform repository"),
+        "the home folder": refuses(lambda ws, _tool: ws.home, "beneath your home folder"),
+        "outside the home folder": refuses(
+            lambda ws, _tool: write(tmp / f"outside-{ws.home.name}" / "MEMORY.md", "# Memory\n").parent,
+            "beneath your home folder"),
+        "no index": refuses(no_index, "holds no MEMORY.md"),
+        "a projects root": refuses(store_with("_config", folder=True), "holds a _config/ folder"),
+        "operator config": refuses(store_with("operator.toml"), "holds operator.toml"),
+        "in the workspace": refuses(lambda ws, _tool: write(ws.ws / "mem/MEMORY.md", "# Memory\n").parent,
+                                    "separate folders"),
+        "--root is a store": root_is_a_store, "one root alone": one_root_alone, "control": control}, {
+        "no repository test": ("in the repository", "if any(_inside(r, top) for top in _repository_roots()):", "if False:"),
+        "no home-folder test": ("outside the home folder", "if not _inside(r, home) or _inside(home, r):", "if False:"),
+        "no index test": ("no index", "    if not index:\n", "    if False:\n"),
+        "no projects-root test": ("a projects root", "if os.path.lexists(r / CONFIG_DIR):", "if False:"),
+        "no operator-config test": ("operator config", "if os.path.lexists(r / name):", "if False:"),
+        "no separate-folder test": ("in the workspace", "if _inside(r, o) or _inside(o, r):", "if False:")})
+
+
+@arm
+def mn_preview_lists_every_note(tmp: Path, a: Arm):
+    def build_case():
+        ws = TwoOrgs(tmp)
+        write(ws.store / ".hidden.md", "Not listed.\n")
+        write(ws.store / "topics" / "nested.md", "Not listed.\n")
+        (ws.store / "linked.md").symlink_to(ws.store / NOTE_K5)
+        write(ws.store / NOTE_K5, "Lead every brief with the decision. See [[org-a-fiscal-calendar]].\n")
+        return ws, ws.hashes()
+
+    def ends(ws, before, out):
+        return (["the preview wrote something"] if ws.hashes() != before else []) + \
+               (["the preview prints a machine path"] if str(ws.home) in out else []) + \
+               ([] if digest_of(out) else ["the preview prints no digest"])
+
+    def none_named(tool):
+        ws, before = build_case()
+        rc, out = ws.run(tool)
+        shown = [l for l in out.splitlines() if l.startswith("  memory:")]
+        ok = rc == 0 and shown == [f"  memory:{n}  stays" for n in (NOTE_K5, NOTE_ORG)] \
+            and "nothing to change" in out
+        return ([] if ok else [f"exit {rc}, {out}"]) + ends(ws, before, out)
+
+    def one_named(tool):
+        ws, before = build_case()
+        rc, out = ws.run(tool, *MOVE)
+        want = [f"  memory:{NOTE_K5}  stays", f"  memory:{NOTE_ORG}  → org-a {DEST}  [memory-note]",
+                "      MEMORY.md loses line 3", f"      1 file(s) that stay link it and are not changed: {NOTE_K5}"]
+        ok = rc == 0 and [l for l in out.splitlines() if l in want] == want
+        return ([] if ok else [f"exit {rc}, {out}"]) + ends(ws, before, out)
+
+    probed(a, tmp, {"no note named": none_named, "one note named": one_named}, {
+        "only approved notes are listed": ("no note named", "            if not say.redact:\n                out.append(f\"  {MEMORY_PREFIX}{name}  stays\")\n", ""),
+        "links are listed": ("no note named", "if stat.S_ISREG(os.lstat(memory_root / name).st_mode):", "if (memory_root / name).is_file():"),
+        "inbound links go unnamed": ("one note named", "            if note in _linked_notes(text) or names & _wikilinks(text):", "            if False:"),
+        "the index line goes unnamed": ("one note named", "        if note in files:\n            lines.append(n)", "        if False:\n            lines.append(n)")})
+
+
+@arm
+def mn_preview_names_a_line_in_another_form(tmp: Path, a: Arm):
+    """A line of MEMORY.md that names the note, but not by a link to its exact file name, stays.
+    The preview gives its number; it never reads as no line."""
+    capitals = "- [Calendar](Org-A-Fiscal-Calendar.md) - year end\n"
+    plain = "- org-a-fiscal-calendar: year end\n"
+    forms = ("- [[org-a-fiscal-calendar]]\n[cal]: org-a-fiscal-calendar.md\n"
+             "<a href='org-a-fiscal-calendar.md'>year end</a>\n- [C](Org%2DA%2DFiscal%2DCalendar.md)\n"
+             "- Org A fiscal calendar, year end\n- Year end A (fixture)\n")
+    warns, none = "may name this note in another form", "MEMORY.md has no line for it"
+
+    def shown(lines, want, unwanted, left=None):
+        """`left`: what MEMORY.md's lines are after an apply, when the case makes one."""
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            write(ws.store / "MEMORY.md", "# Memory\n\n" + lines)
+            write(ws.store / NOTE_ORG, "---\nname: Year end A (fixture)\n---\nThe year ends in June.\n")
+            rc, out = ws.run(tool, *MOVE)
+            bad = [] if rc == 0 and all(w in out for w in want) and not [w for w in unwanted if w in out] \
+                else [f"exit {rc}, {out}"]
+            if left is not None:
+                rc, out = ws.run(tool, *MOVE, "--apply", "--plan", digest_of(out))
+                if rc != 0 or (ws.store / "MEMORY.md").read_text() != "# Memory\n\n" + left:
+                    bad.append(f"apply: exit {rc}, or it took out more than the exact links: {out}")
+            return bad
+        return case
+
+    probed(a, tmp, {
+        "other capitals": shown(capitals, [f"MEMORY.md line 3 {warns}"], [none, "loses"], capitals),
+        "a plain name": shown(plain, [f"MEMORY.md line 3 {warns}"], [none, "loses"]),
+        "the other forms": shown(forms, [f"MEMORY.md line 3, 4, 5, 6, 7, 8 {warns}"], [none, "loses"]),
+        "beside an exact link": shown(LINE_ORG + LINE_K5 + capitals, ["MEMORY.md loses line 3", f"MEMORY.md line 5 {warns}"],
+                                      [none], LINE_K5 + capitals),
+        "control: an exact link": shown(LINE_ORG + LINE_K5, ["MEMORY.md loses line 3"], [none, warns]),
+        "control: a longer name": shown("- old-org-a-fiscal-calendar\n- [Old](org-a-fiscal-calendar-old.md)\n", [none], [warns, "loses"])}, {
+        "only the exact link is looked for": ("a plain name", "        other = _other_lines(index, names, lines)\n", "        other = ()\n"),
+        "capitals count": ("other capitals", ".casefold()", ""),
+        "a line that goes is listed too": ("control: an exact link", "if n not in lines and any(", "if any("),
+        "part of a longer name counts": ("control: a longer name", "(?![-_]?[^\\W_])", "")})
+
+
+@arm
+def mn_failed_verify_keeps_the_note(tmp: Path, a: Arm):
+    """A verify that fails while the note's own place in the store is another writer's: the
+    moved file stays where it is, and the message names the file that holds the content."""
+    copy_gone = "next(STORE.glob('.' + NOTE + '.pre-migration-*')).unlink()"
+    note_again = "(STORE / NOTE).write_text('Another note.\\n')"
+    moved_edited = "(ROOT / DEST).write_text('Edited.\\n')"
+    shared_home = ("rec = ROOT / '_config/org-b.md'\n"
+                   "    rec.write_text(rec.read_text().replace('projects/org-b-home', 'projects/org-a-home'))")
+
+    def failed(plant, holder, *, redact=False):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            note = (ws.store / NOTE_ORG).read_bytes()
+            res = ws.ask(tool, f"NOTE, DEST = {NOTE_ORG!r}, {DEST!r}\n"
+                         "plan = H.admit(H.build_relocation_plan(ROOT, STORE, WS, [(NOTE, 'org-a')]))\n"
+                         f"def plant(root):\n    {plant}\nH._FAULT['before_verify'] = plant\n"
+                         f"res = H.apply(plan, plan_digest=H.digest(plan), redact={redact})\n"
+                         "out = {k: res[k] for k in ('exit', 'rolled_back', 'run_id')}\nout['said'] = ' '.join(res['findings'])\n")
+            dest, back = ws.root / DEST, ws.store / NOTE_ORG
+            copy = ws.store / f".{NOTE_ORG}.pre-migration-{res['run_id']}"
+            if holder is None:
+                ok = res["rolled_back"] and back.read_bytes() == note and not dest.exists() and "the content of" not in res["said"]
+                return [] if ok and res["exit"] == 1 else [f"control: {res}"]
+            held, name = {"moved": (dest, DEST), "copy": (copy, f"memory:{copy.name}")}[holder]
+            bad = [] if held.is_file() and held.read_bytes() == note else [f"the content is not in {name}: {res}"]
+            said = "the content of record 1 is in record 2" if redact else f"the content of memory:{NOTE_ORG} is in {name}"
+            if res["exit"] != 1 or res["rolled_back"] or said not in res["said"]:
+                bad.append(f"the message does not say {said!r}: {res}")
+            if redact and [x for x in (NOTE_ORG, "org-a", "memory:") if x in res["said"]]:
+                bad.append(f"the redacted message carries a name: {res}")
+            return bad
+        return case
+
+    probed(a, tmp, {
+        "the copy deleted": failed(copy_gone, "moved"), "a note of that name written": failed(note_again, "moved"),
+        "the moved file edited too": failed(f"{note_again}; {moved_edited}", "copy"),
+        "the copy deleted, redacted": failed(copy_gone, "moved", redact=True),
+        "control: nothing of another writer's": failed(shared_home, None)}, {
+        "the moved file is set aside": ("the copy deleted", "a[0] not in held]", "True]"),
+        "the message names no file": ("a note of that name written", " + holds + \")\")\n", " + \")\")\n"),
+        "an edited moved file is named": ("the moved file edited too", "            if _sha_file(folder / name) == r[\"before_sha\"]:\n", "            if True:\n")})
+
+
+@arm
+def mn_redacted_preview(tmp: Path, a: Arm):
+    """A redacted preview gives a reason or a line by its number, never by a name."""
+    def shown(want, plain, homes=None, index=LINE_ORG):
+        def case(tool):
+            ws = TwoOrgs(tmp, homes=homes)
+            write(ws.store / "MEMORY.md", index)
+            res = ws.ask(tool, f"plan = H.build_relocation_plan(ROOT, STORE, WS, [({NOTE_ORG!r}, 'org-a')])\n"
+                         "out = {'text': H.preview(plan, redact=True), 'plain': H.preview(plan)}\n")
+            bad = [] if plain in res["plain"] else [f"control: the plain preview does not say {plain!r}: {res['plain']}"]
+            secret = [x for x in (NOTE_ORG[:-3], "Org-A", "org-a", "org-b", NOTE_K5, str(ws.home)) if x in res["text"]]
+            return bad + ([] if want in res["text"] and not secret else [f"it carries {secret}: {res['text']}"])
+        return case
+
+    probed(a, tmp, {
+        "an active organization without a home": shown("no move is offered (the reason is withheld)", "no home yet for org-b",
+                                                       homes={"org-b": None}),
+        "a line in another form": shown("MEMORY.md line 1 may name this note in another form", "memory:" + NOTE_ORG,
+                                        index="- Org-A-Fiscal-Calendar, year end\n")}, {
+        "the reasons are printed": ("an active organization without a home", "(() if say.redact else plan.withheld)", "plan.withheld"),
+        "the line is printed by the note's name": ("a line in another form", "may name this note in", "may name {name} in")})
+
+
+@arm
+def mn_one_organization(tmp: Path, a: Arm):
+    def held(*organizations):
+        def case(tool):
+            ws, bad = TwoOrgs(tmp, organizations=organizations), []
+            if not organizations:       # the fixture's Portfolio records name both
+                for name in ("port-a", "port-b"):
+                    shutil.rmtree(ws.root / "_config" / name)
+            before = ws.hashes()
+            rc, out = ws.run(tool)
+            if rc != 0 or "no move is offered: fewer than two organizations hold" not in out \
+                    or out.count("  stays") != 2:
+                bad.append(f"the preview: exit {rc}, {out}")
+            rc, out = ws.run(tool, *MOVE)
+            if rc != 1 or f"STOP: memory:{NOTE_ORG}: no move is offered: fewer than two" not in out:
+                bad.append(f"a named note: exit {rc}, {out}")
+            return bad + (["something was written"] if ws.hashes() != before else [])
+        return case
+
+    def control(tool):
+        rc, out = TwoOrgs(tmp).run(tool, *MOVE)
+        return [] if rc == 0 and "no move is offered" not in out else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {"no organization": held(), "one organization": held("org-a"), "control: two": control}, {
+        "no organization count": ("one organization", "        if len(current) < 2:", "        if False:")})
+
+
+@arm
+def mn_every_active_organization_has_a_home(tmp: Path, a: Arm):
+    def one_without(tool):
+        ws, bad = TwoOrgs(tmp, homes={"org-b": None}), []
+        before = ws.hashes()
+        rc, out = ws.run(tool)
+        if rc != 0 or "no move is offered: no home yet for org-b:" not in out:
+            bad.append(f"the preview does not name org-b: exit {rc}, {out}")
+        rc, out = ws.run(tool, *MOVE)
+        if rc != 1 or "no move is offered: no home yet for org-b:" not in out or ws.hashes() != before:
+            bad.append(f"a note named for org-a, which has a home: exit {rc}, {out}")
+        return bad
+
+    def closed_without(tool):
+        ws = TwoOrgs(tmp, homes={"org-b": None})
+        ws.edit("org-b", "lifecycle_state: active", "lifecycle_state: closed")
+        rc, out = ws.run(tool, *MOVE)
+        return [] if rc == 0 else [f"a closed organization holds the move: exit {rc}, {out}"]
+
+    probed(a, tmp, {"an active organization without": one_without,
+                    "control: a closed organization without": closed_without}, {
+        "one home is enough": ("an active organization without", "        if homeless:\n", "        if False:\n"),
+        "closed organizations are asked": ("control: a closed organization without",
+                                           "            if self.orgs[oid][1] != \"active\":\n                continue\n", "")})
+
+
+@arm
+def mn_refusals(tmp: Path, a: Arm):
+    def closed(ws):
+        ws.edit("org-b", "lifecycle_state: active", "lifecycle_state: closed")
+        return ("--relocate-note", f"{NOTE_ORG}=org-b")
+
+    def exists(ws):
+        write(ws.root / DEST, "Already here.\n")
+        return MOVE
+
+    def blocked(ws):
+        write(ws.root / "org-a-home" / "organization-facts", "A file, not a folder.\n")
+        return MOVE
+
+    def in_repository(ws):
+        write(ws.root / "org-a-home/core/deploy/tools/resolve-path-organization.py", "")
+        return MOVE
+
+    def shared_home(ws):
+        ws.edit("org-b", "- projects/org-b-home", "- projects/org-b-home\n- projects/org-a-home")
+        return MOVE
+
+    def other_owner(ws):
+        write(ws.store / NOTE_ORG, "---\nowner_org_id: org-b\n---\nA fact.\n")
+        return MOVE
+
+    def shared_line(ws):
+        write(ws.store / "MEMORY.md", LINE_ORG.rstrip() + ", with " + LINE_K5[2:])
+        return MOVE
+
+    def named(note, organization="org-a"):
+        return lambda _ws: ("--relocate-note", f"{note}={organization}")
+
+    def refuses(plant, want):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            write(ws.store / ".hidden.md", "Not a note.\n")
+            args = plant(ws)
+            before = ws.hashes()
+            rc, out = ws.run(tool, *args)
+            ok = rc == 1 and any(want in l for l in out.splitlines() if l.startswith("STOP: "))
+            return ([] if ok else [f"exit {rc}, {out}"]) + \
+                   (["something was written"] if ws.hashes() != before else [])
+        return case
+
+    def control(tool):
+        rc, out = TwoOrgs(tmp).run(tool, *MOVE)
+        return [] if rc == 0 else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "a closed organization": refuses(closed, "is closed, not active"),
+        "an unknown organization": refuses(named(NOTE_ORG, "org-c"), "resolves to no Organization"),
+        "the index": refuses(named("MEMORY.md"), "index is not a note"),
+        "a dot-led name": refuses(named(".hidden.md"), "no leading dot"),
+        "a name with a folder": refuses(named(f"../mem/{NOTE_ORG}"), "with no folder"),
+        "a note that is not there": refuses(named("absent.md"), "no such note"),
+        "a destination that exists": refuses(exists, "a move never overwrites"),
+        "a destination under a file": refuses(blocked, "is not a folder"),
+        "a home in the platform repository": refuses(in_repository, "organization-home platform-repository"),
+        "a home two organizations list": refuses(shared_home, "organization-home not-own"),
+        "a note keyed to another organization": refuses(other_owner, "at owned-paths+frontmatter"),
+        "a note named twice": refuses(lambda _ws: MOVE + ("--relocate-note", f"{NOTE_ORG}=org-b"), "more than once"),
+        "an index line two notes share": refuses(shared_line, "links another note too"),
+        "control: the same note for org-a": control}, {
+        "a closed organization is admitted": ("a closed organization", "            if self.orgs[oid][1] != \"active\":\n                continue\n", ""),
+        "a dot-led name is a note": ("a dot-led name", " or name.startswith(\".\") \\\n", " \\\n"),
+        "a destination is overwritten": ("a destination that exists", "        if os.path.lexists(self.root / dest_rel):", "        if False:"),
+        "a file is taken for a folder": ("a destination under a file", "            if os.path.lexists(parent) and not parent.is_dir():", "            if False:"),
+        "ownership is not asked": ("a note keyed to another organization", "        if why:\n            stops.append(f\"{where}: {dest_rel}: {why}: refused\")", "        if False:\n            pass"),
+        "a shared line is dropped": ("an index line two notes share", "        if shared:\n", "        if False:\n"),
+        "a note may be named twice": ("a note named twice", "        if sum(n == note for n, _o in approvals) > 1:", "        if False:")})
+
+
+@arm
+def mn_apply_moves_approved_only(tmp: Path, a: Arm):
+    def moves(tool):
+        ws, bad = TwoOrgs(tmp), []
+        os.chmod(ws.store / NOTE_ORG, 0o600)
+        note = (ws.store / NOTE_ORG).read_bytes()
+        (tree, store) = ws.hashes()
+        rc, out, run_id = ws.apply(tool, *MOVE)
+        if rc != 0 or "planned 1 = touched 1; no other change" not in out:
+            return [f"exit {rc}, {out}"]
+        dest, copy = ws.root / DEST, ws.store / f".{NOTE_ORG}.pre-migration-{run_id}"
+        if not dest.is_file() or dest.read_bytes() != note or dest.stat().st_mode & 0o777 != 0o600:
+            bad.append("the destination is not the note, byte for byte and mode for mode")
+        if (ws.store / NOTE_ORG).exists() or not copy.is_file() or copy.read_bytes() != note:
+            bad.append("the note is still in the store, or its copy is not")
+        if (ws.store / "MEMORY.md").read_text() != "# Memory\n\n" + LINE_K5:
+            bad.append("MEMORY.md did not lose exactly the note's line")
+        after_tree, after_store = ws.hashes()
+        if {k: v for k, v in after_tree.items() if k != DEST} != tree or after_store[NOTE_K5] != store[NOTE_K5]:
+            bad.append("a file outside the move changed")
+        events = journal(ws.root, run_id)
+        if [e["event"] for e in events if e["event"] != "dir-created"] != \
+                ["intent", "relocated-in", "changed", "relocated-out", "verified"]:
+            bad.append(f"journal: {[e['event'] for e in events]}")
+        if any(e.get("writer") != "migration harness" for e in events):
+            bad.append("an event does not carry the harness as its writer")
+        return bad
+
+    def none_named(tool):
+        ws = TwoOrgs(tmp)
+        before = ws.hashes()
+        rc, out, _run = ws.apply(tool)
+        ok = rc == 0 and "nothing to change" in out and ws.hashes() == before
+        return [] if ok and not (ws.root / JOURNAL).exists() else [f"exit {rc}, {out}"]
+
+    def refused(edit, args=MOVE):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            _rc, out = ws.run(tool, *MOVE)
+            edit(ws)
+            before = ws.hashes()
+            rc, out = ws.run(tool, *args, "--apply", "--plan", digest_of(out))
+            return [] if rc == 3 and ws.hashes() == before else [f"exit {rc}, {out}"]
+        return case
+
+    def two_notes(tool):
+        ws = TwoOrgs(tmp)
+        rc, out, _run = ws.apply(tool, *MOVE, "--relocate-note", f"{NOTE_K5}=org-b")
+        moved = (ws.root / DEST).is_file() and (ws.root / "org-b-home/organization-facts" / NOTE_K5).is_file()
+        ok = rc == 0 and moved and (ws.store / "MEMORY.md").read_text() == "# Memory\n\n"
+        return [] if ok else [f"exit {rc}, {out}"]
+
+    def no_index_line(tool):
+        ws = TwoOrgs(tmp)
+        write(ws.store / "MEMORY.md", LINE_K5)
+        rc, out, run_id = ws.apply(tool, *MOVE)
+        untouched = not (ws.store / f".MEMORY.md.pre-migration-{run_id}").exists()
+        return [] if rc == 0 and untouched and (ws.root / DEST).is_file() else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "one note named": moves, "no note named": none_named, "two notes named": two_notes,
+        "a note with no index line": no_index_line,
+        "the note edited since the preview": refused(lambda ws: write(ws.store / NOTE_ORG, "Edited.\n")),
+        "another note edited since the preview": refused(lambda ws: write(ws.store / NOTE_K5, "Edited.\n")),
+        "the index edited since the preview": refused(lambda ws: write(ws.store / "MEMORY.md", LINE_ORG)),
+        "another note named than previewed": refused(lambda ws: None, ("--relocate-note", f"{NOTE_K5}=org-a"))}, {
+        "every note moves": ("one note named", "    for note, organization_id in sorted(approvals):\n",
+                             "    approvals = [(n, \"org-a\") for n in move.files if n != MEMORY_INDEX]\n"
+                             "    for note, organization_id in sorted(approvals):\n"),
+        "the source stays": ("one note named", "        os.rename(store / r[\"note\"], copy)\n",
+                             "        shutil.copy2(store / r[\"note\"], copy)\n"),
+        "the mode is lost": ("one note named", "r[\"dest_rel\"], like=source)", "r[\"dest_rel\"])"),
+        "an untouched index is rewritten": ("a note with no index line", "\"after_sha\": _sha(_without_lines(index, lines))} if lines else None}",
+                                            "\"after_sha\": _sha(_without_lines(index, lines))}}"),
+        "the digest leaves the store out": ("another note edited since the preview",
+                                            "        payload[\"memory_files\"] = sorted([n, s] for n, s in plan.memory_files)\n", "")})
+
+
+@arm
+def mn_verify_spans_both_roots(tmp: Path, a: Arm):
+    def after(edit=None, want=None):
+        def case(tool):
+            ws = TwoOrgs(tmp)
+            rc, out, run_id = ws.apply(tool, *MOVE)
+            if rc != 0:
+                return [f"apply: exit {rc}, {out}"]
+            if edit:
+                edit(ws, run_id)
+            rc, out = ws.run(tool, "--verify", run_id)
+            return [] if (rc == 1 and want in out if want else rc == 0) else [f"exit {rc}, {out}"]
+        return case
+
+    probed(a, tmp, {
+        "control: no edit": after(),
+        "the other note edited": after(lambda ws, _r: write(ws.store / NOTE_K5, "Edited.\n"),
+                                       f"V2: memory:{NOTE_K5} changed outside the plan"),
+        "a note added": after(lambda ws, _r: write(ws.store / "new.md", "New.\n"),
+                              "V2: memory:new.md appeared outside the plan"),
+        "the moved file edited": after(lambda ws, _r: write(ws.root / DEST, "Edited.\n"),
+                                       f"V1: {DEST} is not memory:{NOTE_ORG} byte for byte"),
+        "the note back in the store": after(lambda ws, _r: write(ws.store / NOTE_ORG, "Again.\n"),
+                                            f"V1: memory:{NOTE_ORG} is still in the memory store"),
+        "the index edited": after(lambda ws, _r: write(ws.store / "MEMORY.md", "# Memory\n"),
+                                  "V1: memory:MEMORY.md differs from its copy"),
+        "a copy edited": after(lambda ws, r: write(ws.store / f".{NOTE_ORG}.pre-migration-{r}", "Edited.\n"),
+                               f"V3: memory:.{NOTE_ORG}.pre-migration-")}, {
+        "V2 reads one root": ("the other note edited", "    if relocations:\n        store = Path(intent[\"memory_root\"])\n        out +=",
+                              "    if False:\n        store = Path(intent[\"memory_root\"])\n        out +="),
+        "V1 skips the moved note": ("the moved file edited", "               \"memory-note\": _v1_memory_note}",
+                                    "               \"memory-note\": lambda *_args: []}"),
+        "V1 skips the index": ("the index edited", "    found = _v1_index(run_id, intent)\n", "    found = []\n"),
+        "V3 reads one root": ("a copy edited", "    for name, sha in _store_writes(intent):\n        copy =",
+                              "    for name, sha in ():\n        copy =")})
+
+
+@arm
+def mn_v4_resolves_r1(tmp: Path, a: Arm):
+    def resolver_agrees(tool):
+        ws, bad = TwoOrgs(tmp), []
+        rc, out, _run = ws.apply(tool, *MOVE, "--relocate-note", f"{NOTE_K5}=org-b")
+        if rc != 0:
+            return [f"apply: exit {rc}, {out}"]
+        env = {**os.environ, "HOME": str(ws.home), "PMO_LOCALIZED_NEEDLES": str(ws.ws / "inst/needles.txt"),
+               "PMO_PEOPLE_ROSTER": str(ws.ws / "inst/roster.yaml")}
+        for dest, oid in ((DEST, "org-a"), (f"org-b-home/organization-facts/{NOTE_K5}", "org-b")):
+            proc = subprocess.run([sys.executable, str(tool.with_name("resolve-path-organization.py")),
+                                   str(ws.root / dest), "--root", str(ws.root), "--workspace-root", str(ws.ws),
+                                   "--json"], capture_output=True, text=True, env=env, timeout=300)
+            if proc.returncode != 0 or not {f'"{oid}"', '"owned-paths"'} <= set(re.findall(r'"[^"]*"', proc.stdout)):
+                bad.append(f"the resolver does not give {dest} to {oid} by owned_paths: exit {proc.returncode}")
+        return bad
+
+    def home_shared_later(tool):
+        ws = TwoOrgs(tmp)
+        rc, out, run_id = ws.apply(tool, *MOVE)
+        if rc != 0:
+            return [f"apply: exit {rc}, {out}"]
+        ws.edit("org-b", "- projects/org-b-home", "- projects/org-b-home\n- projects/org-a-home")
+        rc, out = ws.run(tool, "--verify", run_id)
+        return [] if rc == 1 and f"V4: {DEST}: " in out else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {"the resolver agrees": resolver_agrees, "the home shared later": home_shared_later}, {
+        "V4 is not asked": ("the home shared later", "        if why:\n            diags.append(f\"V4: ", "        if False:\n            diags.append(f\"V4: ")})
+
+
+@arm
+def mn_rollback_spans_both_roots(tmp: Path, a: Arm):
+    def applied(tool):
+        ws = TwoOrgs(tmp)
+        before = ws.hashes()
+        rc, out, run_id = ws.apply(tool, *MOVE)
+        if rc != 0:
+            raise AssertionError(f"apply: exit {rc}, {out}")
+        return ws, before, run_id
+
+    def clean(tool):
+        ws, before, run_id = applied(tool)
+        rc, out = ws.roll_back(tool, run_id)
+        aside = ws.root / Path(DEST).parent / f".{NOTE_ORG}.rolled-back-{run_id}"
+        bad = [] if rc == 0 and ws.hashes() == before else [f"exit {rc}, or a root does not read its before state: {out}"]
+        if not aside.is_file():
+            bad.append("the destination was not set aside")
+        rc, out, _run = ws.apply(tool, *MOVE)
+        return bad + ([] if rc == 0 else [f"the same move does not apply again: exit {rc}, {out}"])
+
+    def later_edit(rel_of):
+        def case(tool):
+            ws, _before, run_id = applied(tool)
+            _rc, out = ws.run(tool, "--rollback", run_id)
+            stale = digest_of(out)
+            path = rel_of(ws)
+            write(path, path.read_text() + "A later edit.\n")
+            edited, bad = ws.hashes(), []
+            rc, out = ws.run(tool, "--rollback", run_id, "--apply", "--plan", stale)
+            if rc != 3 or ws.hashes() != edited:
+                bad.append(f"on the digest from before the edit: exit {rc}, {out}")
+            rc, out = ws.roll_back(tool, run_id)
+            if rc != 1 or "a foreign edit" not in out or ws.hashes() != edited:
+                bad.append(f"on a fresh digest: exit {rc}, {out}")
+            return bad
+        return case
+
+    def store_gone(tool):
+        ws, _before, run_id = applied(tool)
+        (ws.store / "MEMORY.md").rename(ws.store / "elsewhere.md")
+        rc, out = ws.run(tool, "--rollback", run_id)
+        return [] if rc == 2 and "holds no MEMORY.md" in out else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "no later edit": clean, "a later edit of MEMORY.md": later_edit(lambda ws: ws.store / "MEMORY.md"),
+        "a later edit of the moved file": later_edit(lambda ws: ws.root / DEST),
+        "the recorded store is no store": store_gone}, {
+        "the store is not rolled back": ("no later edit", "    for name, before in _store_writes(intent):\n        store =",
+                                         "    for name, before in ():\n        store ="),
+        "a later edit is overwritten": ("a later edit of MEMORY.md", "        elif cur == ran and _sha_file(", "        elif _sha_file("),
+        "the recorded store is trusted": ("the recorded store is no store",
+                                          "    if intent.get(\"relocations\"):       # the journal", "    if False:       # the journal")})
+
+
+@arm
+def mn_run_redacted(tmp: Path, a: Arm):
+    ws = TwoOrgs(tmp)
+    # A note that stays and links the one that moves: the plain preview names it.
+    write(ws.store / "links-it.md", f"See [the calendar]({NOTE_ORG}).\n")
+    home = os.environ.get("HOME")
+    os.environ["HOME"] = str(ws.home)
+    try:
+        plan = H.admit(H.build_relocation_plan(ws.root, ws.store, ws.ws, [(NOTE_ORG, "org-a")]))
+        shown = H.preview(plan, redact=True)
+        res = H.apply(plan, plan_digest=H.digest(plan), redact=True)
+    finally:
+        os.environ.pop("HOME") if home is None else os.environ.update(HOME=home)
+    a.check(res["exit"] == 0, f"apply: exit {res['exit']}, {res['findings']}")
+    write(ws.root / DEST, "Edited.\n")
+    out = shown + "\n".join(res["lines"])
+    for args in (("--verify", res["run_id"]), ("--rollback", res["run_id"])):
+        rc, text = ws.run(HARNESS, *args)
+        a.check(rc == (1 if args[0] == "--verify" else 0), f"{args[0]}: exit {rc}")
+        out += text
+    secret = [NOTE_ORG, NOTE_K5, "links-it.md", "org-a", DEST, str(ws.home)]
+    a.check(not [x for x in secret if x in out], f"the redacted output carries {[x for x in secret if x in out]}: {out}")
+    a.check(plan.relocations[0].inbound_links == ("links-it.md",), "control: nothing links the note that moves")
+    a.check(NOTE_ORG in H.preview(plan) and "record 1" in shown, "control: the plain preview names the note")
+
+
+@arm
+def mn_api_v1_unchanged(tmp: Path, a: Arm):
+    root = build(tmp)
+    a.check(H.API_VERSION == 1, f"API_VERSION is {H.API_VERSION}")
+    plan = H.Plan(root, "migration-harness.py", (), (), ())
+    a.check(plan.creates == () and plan.relocations == () and plan.memory_root is None,
+            "a five-field Plan no longer builds with nothing to create or move")
+    a.check(H.validate_root(root, "org-field") is None, "validate_root(root, class) refuses a projects root")
+    for args, want in (((TOOLS_DIR, "org-field"),
+                        "--root is inside the platform repository's work tree or one of its worktrees: "
+                        "operator records are never admitted to a repository "
+                        "(instance-data-placement-standard.md § Protections)"),
+                       ((tmp, "org-field"), "--root has no _config/ folder, so it is not a projects root"),
+                       ((root, "anchor"), "write class 'anchor' names no root class: refused"),
+                       ((root, "rename"), "write class 'rename' names no root class: refused")):
+        a.check(H.validate_root(*args) == want, f"{args[1]}: {H.validate_root(*args)!r}")
+    # The digest of an owner-key plan is computed as it was before the memory-note fields.
+    keyed = H.admit(H.build_key_plan(root, "org-a", THREE))
+    payload = {"api": 1, "producer": keyed.producer, "stops": [], "creates": [],
+               "acts": [{"name": x.name, "changes": [[c.path, c.op, c.field, c.value, c.write_class, c.reason]
+                                                     for c in x.changes]} for x in keyed.acts],
+               "consulted": sorted([p, s] for p, s in keyed.consulted)}
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    a.check(H.digest(keyed) == hashlib.sha256(blob.encode()).hexdigest(),
+            "the digest of an owner-key plan carries something new")
+
+
+CONFIG = """[identity]
+operator_name = "Example Operator"   # kept
+
+[trackers.work]
+platform     = "github"
+identifier   = "example/work"
+organization = "org-b"        # kept too
+
+[trackers.personal]
+platform   = "github"
+identifier = "example/personal"
+# organization = "org-b"
+scope      = "public"
+
+[trackers]
+default_id = "personal"
+
+[trackers.bare]"""
+KEY_A = 'organization = "org-a"\n'
+CONFIG_KEYED = CONFIG.replace('scope      = "public"\n', 'scope      = "public"\n' + KEY_A)
+SET_PERSONAL = ("--set-tracker-organization", "org-a", "personal")
+
+
+class OneConfig:
+    """A projects root of two active organizations, one superseded and one inactive, and a
+    config root beside it whose operator.toml is `text`. HOME is the folder that holds both."""
+
+    def __init__(self, tmp: Path, text: str = CONFIG):
+        self.home = Path(tempfile.mkdtemp(prefix="case-", dir=tmp))
+        self.root, self.folder = self.home / "projects", self.home / "config"
+        shutil.copytree(FIXTURE, self.root)
+        write(self.root / "_config/org-a-old.md", _org("org-a-old", "closed", "employer", "Organization A former"))
+        write(self.root / "_config/org-c.md", _org("org-c", "closed", "client", "Example Client C"))
+        record = self.root / "_config/org-a.md"
+        record.write_text(record.read_text().replace("relationship:", "supersedes: org-a-old\nrelationship:"))
+        self.folder.mkdir()
+        self.file = self.folder / "operator.toml"
+        self.file.write_bytes(text.encode("utf-8"))
+        self.file.chmod(0o600)
+
+    def run(self, tool: Path, *args, folder=None, root=None) -> tuple:
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE" and not k.startswith("PMO_")}
+        env["HOME"] = str(self.home)
+        cmd = [sys.executable, str(tool), "--root", str(root or self.root), *args]
+        if "--set-tracker-organization" in args:
+            cmd += ["--config-root", str(folder or self.folder)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(self.home), timeout=300)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def apply(self, tool: Path, *action) -> tuple:
+        """Preview, then apply on the previewed digest: (exit, output, run id)."""
+        rc, out = self.run(tool, *action)
+        if rc == 0:
+            rc, out = self.run(tool, *action, "--apply", "--plan", digest_of(out))
+        return rc, out, run_id_of(out)
+
+    def copy(self, run_id: str) -> Path:
+        return self.folder / f".operator.toml.pre-migration-{run_id}"
+
+    def ask(self, tool: Path, body: str) -> dict:
+        """asked(), with ROOT and FOLDER as the two roots."""
+        return asked(tool, body, self.home, ROOT=self.root, FOLDER=self.folder)
+
+
+@arm
+def cr_dry_run_apply_verify(tmp: Path, a: Arm):
+    def cycle(tool):
+        ws, bad = OneConfig(tmp), []
+        before, tree = ws.file.read_bytes(), tree_hash(ws.home)
+        rc, out = ws.run(tool, *SET_PERSONAL)
+        if rc != 0 or "tracker personal  set organization: org-a, after line 13" not in out:
+            bad.append(f"preview: exit {rc}, {out}")
+        if tree_hash(ws.home) != tree:
+            bad.append("the preview wrote something")
+        rc, out, run_id = ws.apply(tool, *SET_PERSONAL)
+        if rc != 0 or ws.file.read_text() != CONFIG_KEYED:
+            return bad + [f"apply: exit {rc}, the file is not the planned one: {out}"]
+        if (ws.file.stat().st_mode & 0o777) != 0o600:
+            bad.append("the mode did not survive")
+        if not ws.copy(run_id).is_file() or ws.copy(run_id).read_bytes() != before:
+            bad.append("no copy with the bytes from before")
+        added = set(tree_hash(ws.home)) - set(tree)
+        if added != {f"config/{ws.copy(run_id).name}", f"projects/{JOURNAL}"}:
+            bad.append(f"the run left {sorted(added)}")
+        changed = [e for e in journal(ws.root, run_id) if e["event"] == "changed"]
+        if [e["path"] for e in changed] != ["config:operator.toml"]:
+            bad.append(f"the journal's changed events: {changed}")
+        rc, out = ws.run(tool, "--verify", run_id)
+        if rc != 0 or "planned 1 = touched 1; no other change" not in out:
+            bad.append(f"verify: exit {rc}, {out}")
+        return bad
+
+    def refused(edit, *given):
+        """The digest gate: an apply on the digest from before `edit`, or on none."""
+        def case(tool):
+            ws = OneConfig(tmp)
+            _rc, out = ws.run(tool, *SET_PERSONAL)
+            stale = digest_of(out)
+            edit(ws)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, *SET_PERSONAL, "--apply", *(given or ("--plan", stale)))
+            return [] if rc == 3 and tree_hash(ws.home) == tree else [f"exit {rc}, {out}"]
+        return case
+
+    def add_line(path_of):
+        return lambda ws: path_of(ws).write_bytes(path_of(ws).read_bytes() + b"\n# a later line\n")
+
+    probed(a, tmp, {
+        "the cycle": cycle, "no digest": refused(lambda _ws: None, "--plan", "0" * 64),
+        "the config edited since": refused(add_line(lambda ws: ws.file)),
+        "a record edited since": refused(add_line(lambda ws: ws.root / "_config/org-b.md"))}, {
+        "the line goes in after the header": ("the cycle", "                block[1] = n\n", "                pass\n"),
+        "the write keeps no copy": ("the cycle", "    _replace_with_copy(folder, CONFIG_FILE, run_id, config[\"before_sha\"], after)\n",
+                                    "    (folder / CONFIG_FILE).write_bytes(after)\n"),
+        "the digest leaves the config out": ("the config edited since", "payload[\"config\"] = [plan.config_sha,", "payload[\"config\"] = [None,"),
+        "the records are not consulted": ("a record edited since", "    for _oid, (rel, _state, _tgt) in sorted(config.orgs.items()):\n        view.consult(rel)\n    edits, bound", "    edits, bound")})
+
+
+@arm
+def cr_line_lands_in_its_block(tmp: Path, a: Arm):
+    head = '[trackers.x]\n'
+    keys = 'platform = "github"\nidentifier = "example/x"\n'
+    shapes = {
+        "after the last key it reads": (head + keys + '\n# about y\n[trackers.y]\nscope = "public"\n',
+                                        head + keys + KEY_A + '\n# about y\n[trackers.y]\nscope = "public"\n'),
+        "a header alone": (head + '\n[other]\na = 1\n', head + KEY_A + '\n[other]\na = 1\n'),
+        "no final newline": (head + keys[:-1], head + keys + KEY_A[:-1]),
+        "a header alone with no final newline": (head[:-1], head + KEY_A[:-1]),
+        "CRLF": ((head + keys + '\n[other]\n').replace("\n", "\r\n"),
+                 (head + keys + KEY_A + '\n[other]\n').replace("\n", "\r\n")),
+        "CRLF with no final newline": ((head + keys).replace("\n", "\r\n")[:-2],
+                                       (head + keys + KEY_A).replace("\n", "\r\n")[:-2]),
+        "a quoted id": ('[trackers."x"]\n' + keys, '[trackers."x"]\n' + keys + KEY_A),
+        "a comment that names the key": (head + keys + '# organization = "org-b"\n',
+                                         head + keys + KEY_A + '# organization = "org-b"\n')}
+
+    def lands(was, want):
+        def case(tool):
+            ws = OneConfig(tmp, was)
+            rc, out, run_id = ws.apply(tool, "--set-tracker-organization", "org-a", "x")
+            now = ws.file.read_bytes().decode()
+            if rc != 0 or now != want:
+                return [f"exit {rc}, {now!r} is not {want!r}: {out}"]
+            rc, out = ws.run(tool, "--verify", run_id)
+            return [] if rc == 0 else [f"verify: exit {rc}, {out}"]
+        return case
+
+    def two_at_once(tool):
+        ws = OneConfig(tmp)
+        rc, out, _run = ws.apply(tool, *SET_PERSONAL, "bare")
+        want = CONFIG_KEYED + "\n" + KEY_A[:-1]
+        return [] if rc == 0 and ws.file.read_text() == want else [f"exit {rc}, {ws.file.read_text()!r}: {out}"]
+
+    probed(a, tmp, {**{name: lands(*pair) for name, pair in shapes.items()}, "two trackers in one run": two_at_once}, {
+        "every line ends in LF": ("CRLF", "        eol = b\"\\r\\n\" if (above", "        eol = b\"\\n\" if (above"),
+        "a last line without an ending is run on": (
+            "no final newline", "key + eol if above.endswith(b\"\\n\") else eol + key", "key + eol"),
+        "V1 reads the last line's new ending as an edit": (
+            "no final newline", "        less = re.sub(rb\"\\r?\\n\\Z\", b\"\", less)     # the ending", "        pass     # the ending"),
+        "edits go in from the top": ("two trackers in one run", "key=lambda e: e.after_line, reverse=True)", "key=lambda e: e.after_line)")})
+
+
+@arm
+def cr_keyed_block_unchanged(tmp: Path, a: Arm):
+    def same(tool):
+        ws = OneConfig(tmp)
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-b", "work")
+        bad = [] if rc == 0 and "tracker work  carries the organization already: unchanged" in out \
+            and "nothing to change" in out else [f"exit {rc}, {out}"]
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-b", "work", "--apply", "--plan", digest_of(out))
+        return bad + ([] if rc == 0 and ws.file.read_text() == CONFIG else [f"apply: exit {rc}, {out}"])
+
+    def another(tool):
+        ws = OneConfig(tmp)
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "work", "personal")
+        bad = [] if rc == 1 and "it carries another organization" in out else [f"exit {rc}, {out}"]
+        if "org-b" in out:
+            bad.append("the refusal prints the other organization")
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "work", "personal", "--apply", "--plan", digest_of(out))
+        return bad + ([] if rc != 0 and ws.file.read_text() == CONFIG else [f"apply: exit {rc}, {out}"])
+
+    def beside(tool):
+        ws = OneConfig(tmp)
+        rc, out, _run = ws.apply(tool, "--set-tracker-organization", "org-b", "work", "personal")
+        want = CONFIG_KEYED.replace("org-a", "org-b")
+        return [] if rc == 0 and ws.file.read_text() == want else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {"the same organization": same, "another organization": another,
+                    "beside one that gains it": beside}, {
+        "a carried key is not read": ("the same organization", "        if carried == organization_id:\n", "        if False:\n"),
+        "another organization is not named as the reason": ("another organization", "        if carried:\n            return", "        if False:\n            return"),
+        "a carried key is written again": ("beside one that gains it", "            return None, True, []\n",
+                                           "            return ConfigEdit(tracker_id, organization_id, after_line), False, []\n")})
+
+
+@arm
+def cr_refusals(tmp: Path, a: Arm):
+    x = '[trackers.x]\nplatform = "github"\n'
+
+    def stops(want, organization="org-a", tracker="x", text=x):
+        def case(tool):
+            ws = OneConfig(tmp, text)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, "--set-tracker-organization", organization, tracker)
+            bad = [] if rc == 1 and want in out else [f"exit {rc}, {out}"]
+            rc, out = ws.run(tool, "--set-tracker-organization", organization, tracker, "--apply", "--plan", digest_of(out))
+            return bad + ([] if rc != 0 and tree_hash(ws.home) == tree else [f"apply: exit {rc}, {out}"]) + leaks(out, ws.home)
+        return case
+
+    def control(tool):
+        rc, out, _run = OneConfig(tmp, x).apply(tool, "--set-tracker-organization", "org-a", "x")
+        return [] if rc == 0 else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "control": control,
+        "not an id": stops("is not an organization id", organization='org-a" x'),
+        "neutral": stops("'neutral' is no organization", organization="neutral"),
+        "unknown": stops("resolves to no Organization", organization="org-z"),
+        "superseded": stops("is superseded: name its chain head, org-a", organization="org-a-old"),
+        "not active": stops("organization org-c is closed, not active", organization="org-c"),
+        "no such tracker": stops("sees no [trackers.<id>] block", tracker="y"),
+        "one id twice": stops("header appears 2 times", text=x + x),
+        "a key with no value": stops("reads no value", text=x + 'organization = ""\n'),
+        "a key in quotes": stops("reads no value", text=x + '"organization" = "org-b"\n'),
+        "a tab in a value": stops("holds a tab", text=x + 'identifier = "a\tb"\n'),
+        "a multi-line string": stops("multi-line string", text=x + 'note = """\n[trackers.y]\n"""\n')}, {
+        "any id": ("not an id", "if not isinstance(organization_id, str) or not _SLUG_RE.match(organization_id):", "if False:"),
+        "neutral passes": ("neutral", "        if organization_id == NEUTRAL:\n", "        if False:\n"),
+        "a superseded id passes": ("superseded", "        if head != organization_id:\n", "        if False:\n"),
+        "an inactive organization passes": ("not active", "        if self.orgs[head][1] != \"active\":\n", "        if False:\n"),
+        "the first of two blocks is taken": ("one id twice", "        if len(hits) != 1:\n", "        if not hits:\n"),
+        "an empty key is passed over": ("a key with no value", "        if has_key:\n", "        if False:\n"),
+        "a shifted row is read": ("a tab in a value", "        if len(fields) != 5:\n", "        if False:\n"),
+        "a multi-line string is read as keys": ("a multi-line string", "        if _MULTILINE_RE.search(data):\n", "        if False:\n")})
+
+
+@arm
+def cr_multi_line_array_refused(tmp: Path, a: Arm):
+    """A tracker block where a value opens an array and does not end it on that line gets no
+    key: exit 1 with the file as it was. The message's two ways out both work."""
+    x = '[trackers.x]\nplatform = "github"\n'
+    says = "opens an array and does not end it on that line"
+    way = "move the block's other keys above it and add the organization line there by hand if it has none"
+
+    def stops(text):
+        def case(tool):
+            ws = OneConfig(tmp, text)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x")
+            bad = [] if rc == 1 and says in out and way in out else [f"exit {rc}, {out}"]
+            rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x", "--apply", "--plan", digest_of(out))
+            return bad + ([] if rc == 1 and tree_hash(ws.home) == tree else [f"apply: exit {rc}, {out}"]) + leaks(out, ws.home)
+        return case
+
+    def gains(was, want):
+        def case(tool):
+            ws = OneConfig(tmp, was)
+            rc, out, _run = ws.apply(tool, "--set-tracker-organization", "org-a", "x")
+            return [] if rc == 0 and ws.file.read_text() == want else [f"exit {rc}, {ws.file.read_text()!r}: {out}"]
+        return case
+
+    def by_hand(tool):
+        ws = OneConfig(tmp, x + KEY_A + 'pairs = [\n  ["a", "b"],\n]\n')
+        rc, out = ws.run(tool, "--set-tracker-organization", "org-a", "x")
+        return [] if rc == 0 and "carries the organization already: unchanged" in out else [f"exit {rc}, {out}"]
+
+    nested = x + 'pairs = [\n  ["a", "b"],\n]\norganization = "org-b"\n'
+    one_line = x + 'pairs = [["a", "b"], ["c[", "d"]]   # [\nnote = "a[b"\nliteral = \'c[\'\n# more = [\n'
+    elsewhere = x + '\n[trackers.y]\nlabels = [\n  "a",\n]\n\n[other]\npairs = [\n  ["a"],\n]\n'
+    probed(a, tmp, {
+        "a nested array, an organization key after it": stops(nested),
+        "a flat array": stops(x + 'labels = [\n  "a",\n  "b",\n]\n'),
+        "an array in an inline table": stops(x + 'extra = { labels = [\n  "a",\n] }\n'),
+        "a comment that closes it": stops(x + 'labels = [   # ]\n  "a",\n]\n'),
+        "way out: the array on one line": gains(one_line, x + KEY_A + one_line[len(x):]),
+        "way out: the key by hand above it": by_hand,
+        "control: an array in another block": gains(elsewhere, x + KEY_A + elsewhere[len(x):])}, {
+        "an open array is not seen": ("a nested array, an organization key after it", "        if open_array and not has_key:\n", "        if False:\n"),
+        "a key above the array is refused": ("way out: the key by hand above it", "if open_array and not has_key:", "if open_array:"),
+        "a comment is read as the array's end": ("a comment that closes it", "|#[^\\n]*\")", "\")"),
+        "a string is read as an array": ("way out: the array on one line", "\\\"(?:\\\\.|[^\\\"\\\\])*\\\"|", "")})
+
+
+@arm
+def cr_reader_missing(tmp: Path, a: Arm):
+    others = "".join(f"{x}\\t\\t\\t\\t\\n" for x in "abc")
+
+    def case(tool, text, want):
+        ws = OneConfig(tmp)
+        own = planted(tmp, "API_VERSION = 1\n", "API_VERSION = 1\n") if tool == HARNESS else tool
+        reader = own.parents[2] / READER
+        reader.unlink() if text is None else reader.write_text(text)
+        rc, out = ws.run(own, *SET_PERSONAL)
+        return [] if rc == 1 and want in out and ws.file.read_text() == CONFIG else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "gone": lambda tool: case(tool, None, "is not in this tool's tree"),
+        "broken": lambda tool: case(tool, "return 3\n", "did not run"),
+        "other trackers": lambda tool: case(tool, f"tracker_config_emit() {{ printf '{others}'; }}\n",
+                                            "does not see the trackers")}, {
+        "a failed reader is an empty config": ("broken", "    if proc.returncode != 0 or proc.stderr:\n", "    if False:\n"),
+        "the two readings are not compared": ("other trackers", "        if [b[0] for b in self.blocks] != [row.split(\"\\t\", 1)[0] for row in self.rows]:\n",
+                                              "        if False:\n")})
+
+
+@arm
+def cr_root_class_refusals(tmp: Path, a: Arm):
+    def refuses(make, want):
+        def case(tool):
+            ws = OneConfig(tmp)
+            folder = make(ws, tool)
+            tree = tree_hash(ws.home)
+            rc, out = ws.run(tool, *SET_PERSONAL, folder=folder)
+            bad = [] if rc == 2 and want in out else [f"exit {rc}, {out}"]
+            return bad + leaks(out, ws.home, folder) + ([] if tree_hash(ws.home) == tree else ["it wrote something"])
+        return case
+
+    def beside(ws, name, folder=False):
+        """A folder that holds operator.toml and `name`."""
+        other = write(ws.home / "other/operator.toml", CONFIG).parent
+        (other / name).mkdir() if folder else write(other / name, "")
+        return other
+
+    def linked(ws, _tool):
+        (ws.home / "linked").mkdir()
+        (ws.home / "linked/operator.toml").symlink_to(ws.file)
+        return ws.home / "linked"
+
+    def in_root(ws, _tool):
+        return write(ws.root / "conf/operator.toml", CONFIG).parent
+
+    def in_repository(_ws, tool):
+        return tool.parents[1]
+
+    def root_is_a_config_root(tool):
+        ws = OneConfig(tmp)
+        rc, out = ws.run(tool, "--set-key", "org-a", "proj-a/PROJECT.md", root=ws.folder)
+        return [] if rc == 2 and "is not a projects root" in out else [f"exit {rc}, {out}"]
+
+    def control(tool):
+        rc, out = OneConfig(tmp).run(tool, *SET_PERSONAL)
+        return [] if rc == 0 else [f"the fixture config root does not preview: exit {rc}, {out}"]
+
+    probed(a, tmp, {
+        "in the repository": refuses(in_repository, "inside the platform repository"),
+        "no operator config": refuses(lambda ws, _tool: ws.home, "holds no operator.toml file"),
+        "a linked operator config": refuses(linked, "holds no operator.toml file"),
+        "a memory store": refuses(lambda ws, _tool: beside(ws, "MEMORY.md"), "it is a memory store"),
+        "a projects root": refuses(lambda ws, _tool: beside(ws, "_config", folder=True), "it is a projects root"),
+        "inside --root": refuses(in_root, "are separate folders"),
+        "--root is a config root": root_is_a_config_root, "control": control}, {
+        "no repository test": ("in the repository", "if any(_inside(r, repository) for repository in _repository_roots()):", "if False:"),
+        "no operator-config test": ("no operator config", "    if not config:\n        return (", "    if False:\n        return ("),
+        "a link counts": ("a linked operator config", "stat.S_ISREG(os.lstat(r / CONFIG_FILE).st_mode)", "(r / CONFIG_FILE).is_file()"),
+        "no memory-store test": ("a memory store", "if os.path.lexists(r / MEMORY_INDEX):", "if False:"),
+        "no projects-root test": ("a projects root", "if os.path.lexists(r.joinpath(CONFIG_DIR)):", "if False:"),
+        "no separate-folder test": ("inside --root", "if _inside(o, r) or _inside(r, o):", "if False:")})
+
+
+@arm
+def cr_usage(tmp: Path, a: Arm):
+    def refuses(want, *args):
+        def case(tool):
+            ws = OneConfig(tmp)
+            tree = tree_hash(ws.home)
+            proc = subprocess.run([sys.executable, str(tool), "--root", str(ws.root),
+                                   *(str(ws.folder) if x == "CONFIG" else x for x in args)],
+                                  capture_output=True, text=True, cwd=str(ws.home), timeout=300)
+            out = proc.stdout + proc.stderr
+            return ([] if proc.returncode == 2 and want in out else [f"exit {proc.returncode}, {out}"]) + \
+                   ([] if tree_hash(ws.home) == tree else ["it wrote something"])
+        return case
+
+    alone = "--config-root goes only with --set-tracker-organization"
+    probed(a, tmp, {
+        "--config-root alone": refuses(alone, "--config-root", "CONFIG"),
+        "with an owner key": refuses(alone, "--config-root", "CONFIG", "--set-key", "org-a", "proj-a/PROJECT.md"),
+        "with --verify": refuses(alone, "--config-root", "CONFIG", "--verify", "x"),
+        "with --rollback": refuses(alone, "--config-root", "CONFIG", "--rollback", "x"),
+        "no config root": refuses("needs --config-root, which has no default", *SET_PERSONAL),
+        "no tracker": refuses("takes ORG and one or more TRACKER_IDs", "--config-root", "CONFIG", *SET_PERSONAL[:2]),
+        "with a memory store": refuses("go only with --relocate-note", "--config-root", "CONFIG", *SET_PERSONAL,
+                                       "--memory-root", "CONFIG", "--workspace-root", "CONFIG"),
+        "two acts": refuses("not allowed with argument", "--config-root", "CONFIG", *SET_PERSONAL, "--set-key", "org-a", "x")}, {
+        "--config-root is ignored": ("with an owner key", "    if args.config_root is not None and not trackers:\n", "    if False:\n"),
+        "no trackers is no act": ("no tracker", "    if trackers and len(trackers) < 2:\n", "    if False:\n"),
+        "the store is ignored": ("with a memory store", "    if (keyed or trackers) and notes:\n", "    if keyed and notes:\n")})
+
+
+@arm
+def cr_rollback_byte_for_byte(tmp: Path, a: Arm):
+    def applied(tool):
+        ws = OneConfig(tmp)
+        tree = tree_hash(ws.home)
+        rc, out, run_id = ws.apply(tool, *SET_PERSONAL)
+        if rc != 0:
+            raise AssertionError(f"apply: exit {rc}, {out}")
+        return ws, tree, run_id
+
+    def roll_back(ws, tool, run_id):
+        rc, out = ws.run(tool, "--rollback", run_id)
+        if rc == 0:
+            rc, out = ws.run(tool, "--rollback", run_id, "--apply", "--plan", digest_of(out))
+        return rc, out
+
+    def clean(tool):
+        ws, tree, run_id = applied(tool)
+        ws.file.chmod(0o640)
+        rc, out = roll_back(ws, tool, run_id)
+        now = tree_hash(ws.home)
+        bad = [] if rc == 0 and {k: now.get(k) for k in tree} == tree else [f"exit {rc}, not byte for byte: {out}"]
+        if (ws.file.stat().st_mode & 0o777) != 0o600:
+            bad.append("the mode is not the one from before the run")
+        if set(now) - set(tree) - {f"projects/{JOURNAL}", f"config/{ws.copy(run_id).name}"}:
+            bad.append(f"the rollback left {sorted(set(now) - set(tree))}")
+        rc, out, _run = ws.apply(tool, *SET_PERSONAL)
+        return bad + ([] if rc == 0 else [f"the same edit does not apply again: exit {rc}, {out}"])
+
+    def later_edit(tool):
+        ws, _tree, run_id = applied(tool)
+        _rc, out = ws.run(tool, "--rollback", run_id)
+        stale = digest_of(out)
+        ws.file.write_text(ws.file.read_text() + "\n# a later line\n")
+        tree, bad = tree_hash(ws.folder), []
+        rc, out = ws.run(tool, "--rollback", run_id, "--apply", "--plan", stale)
+        if rc != 3 or tree_hash(ws.folder) != tree:
+            bad.append(f"on the digest from before the edit: exit {rc}, {out}")
+        rc, out = roll_back(ws, tool, run_id)
+        if rc != 1 or "a foreign edit" not in out or tree_hash(ws.folder) != tree:
+            bad.append(f"on a fresh digest: exit {rc}, {out}")
+        return bad
+
+    def recorded_root(tool):
+        ws, _tree, run_id = applied(tool)
+        write(ws.folder / "MEMORY.md", "# Memory\n")
+        rc, out = ws.run(tool, "--rollback", run_id)
+        return [] if rc == 2 and "it is a memory store" in out else [f"exit {rc}, {out}"]
+
+    probed(a, tmp, {"no later edit": clean, "a later edit": later_edit, "the recorded root is no config root": recorded_root}, {
+        "the config is not rolled back": ("no later edit", " + _classify_config(run_id, intent)\n", "\n"),
+        "a later edit is overwritten": ("a later edit", "    elif cur == config[\"after_sha\"] and \\\n            _sha_file(", "    elif _sha_file("),
+        "the recorded root is trusted": ("the recorded root is no config root", "    if intent.get(\"config\"):            # so is", "    if False:            # so is")})
+
+
+@arm
+def cr_v1_restores_on_unplanned_edit(tmp: Path, a: Arm):
+    run_one = ("plan = H.admit(H.build_tracker_plan(FOLDER, ROOT, 'org-a', ['personal']))\n"
+               "res = H.apply(plan, plan_digest=H.digest(plan))\n"
+               "out = {k: res[k] for k in ('exit', 'rolled_back', 'findings')}\n")
+    # The writer changes a byte outside the planned line.
+    writer = ("real = H._with_tracker_keys\n"
+              "H._with_tracker_keys = lambda data, edits: real(data, edits).replace(b'# kept\\n', b'# lost\\n')\n")
+    # The scan names a line in the next block, so the bytes are the planned ones.
+    scan = ("real = H._tracker_blocks\n"
+            "H._tracker_blocks = lambda data: [(b[0], b[1] + 3, *b[2:]) if b[0] == 'personal' else b for b in real(data)]\n")
+    foreign = ("H._FAULT['before_verify'] = lambda root: (FOLDER / 'operator.toml').write_bytes(\n"
+               "    (FOLDER / 'operator.toml').read_bytes() + b'\\n# a later line\\n')\n")
+
+    def after(plant, want, restored):
+        def case(tool):
+            ws = OneConfig(tmp)
+            res = ws.ask(tool, plant + run_one)
+            now = ws.file.read_text()
+            if want is None:
+                return [] if res["exit"] == 0 and now == CONFIG_KEYED else [str(res)]
+            bad = [] if res["exit"] == 1 and any(f.startswith("V1: ") and want in f for f in res["findings"]) else [str(res)]
+            if res["rolled_back"] is not restored or (now == CONFIG) is not restored:
+                bad.append(f"rolled back is {res['rolled_back']}, back to its bytes is {now == CONFIG}")
+            return bad
+        return case
+
+    probed(a, tmp, {
+        "control: no fault": after("", None, False),
+        "the run's own write is wrong": after(writer, "differs from its copy", True),
+        "the key lands in the next block": after(scan, "the tracker reader does not return", True),
+        "another writer's edit": after(foreign, "differs from its copy", False)}, {
+        "V1 is not run for the class": ("the run's own write is wrong", "\"tracker-organization\": _v1_tracker_organization,", "\"tracker-organization\": lambda *_args: [],"),
+        "V1 does not read the bytes": ("the run's own write is wrong", "    if not _only_keys_added(base, current, edits):\n", "    if False:\n"),
+        "V1 does not ask the reader": ("the key lands in the next block", "    if now != want or not planned.keys()", "    if False and not planned.keys()")})
+
+
+@arm
+def cr_verify_reads_the_config(tmp: Path, a: Arm):
+    def after(edit, want=None):
+        def case(tool):
+            ws = OneConfig(tmp)
+            rc, out, run_id = ws.apply(tool, *SET_PERSONAL)
+            if rc != 0:
+                return [f"apply: exit {rc}, {out}"]
+            edit(ws, run_id)
+            rc, out = ws.run(tool, "--verify", run_id)
+            return [] if (rc == 1 and want in out if want else rc == 0) else [f"exit {rc}, {out}"]
+        return case
+
+    probed(a, tmp, {
+        "the config edited": after(lambda ws, _r: write(ws.file, CONFIG_KEYED + "\n# more\n"), "V1: config:operator.toml differs"),
+        "the key taken out": after(lambda ws, _r: write(ws.file, CONFIG), "V1: config:operator.toml: the tracker reader"),
+        "the copy edited": after(lambda ws, r: write(ws.copy(r), "x = 1\n"), "V3: config:.operator.toml.pre-migration-"),
+        "a record edited": after(lambda ws, _r: write(ws.root / "proj-a/new.md", "New.\n"), "V2: proj-a/new.md appeared"),
+        "another file in the config root": after(lambda ws, _r: write(ws.folder / "platform-config.toml", "x = 1\n"))}, {
+        "V3 skips the config": ("the copy edited", "        if _sha_file(copy) != intent[\"config\"][\"before_sha\"]:\n", "        if False:\n"),
+        "verify skips the config": ("the config edited", "    config = [intent[\"config\"]] if intent.get(\"config\") else []\n", "    config = []\n")})
+
+
+@arm
+def cr_plain_change_refused(tmp: Path, a: Arm):
+    change = "H.Change('_config/org-a.md', 'set', 'organization', 'org-a', 'tracker-organization', '')"
+    plan = "plan = H.build_tracker_plan(FOLDER, ROOT, 'org-a', ['personal'])\n"
+
+    def refused(body, want):
+        def case(tool):
+            ws = OneConfig(tmp)
+            tree = tree_hash(ws.home)
+            res = ws.ask(tool, plan + body + "plan = H.admit(plan)\nres = H.apply(plan, plan_digest=H.digest(plan))\n"
+                         "out = {'stops': plan.stops, 'exit': res['exit']}\n")
+            return [] if any(want in s for s in res["stops"]) and res["exit"] != 0 and tree_hash(ws.home) == tree else [str(res)]
+        return case
+
+    probed(a, tmp, {
+        "a plain Change": refused(f"plan = H.Plan(ROOT, H.PRODUCER, (H.Act('x', ({change},)),), (), ())\n", "never as a Change"),
+        "a Change beside the edit": refused(f"plan = H.dataclasses.replace(plan, acts=(H.Act('x', ({change},)),))\n", "carries no Change"),
+        "another producer": refused("plan = H.dataclasses.replace(plan, producer='other.py')\n", "producer 'other.py' is not"),
+        "another line": refused("plan = H.dataclasses.replace(plan, config_edits=(H.dataclasses.replace(\n"
+                                "    plan.config_edits[0], after_line=5),))\n", "the planned line is not the one")}, {
+        "the class is admitted as a Change": ("a plain Change", "        if c.write_class == \"tracker-organization\":\n", "        if False:\n"),
+        "the edit is not judged": ("another line", "    stops.extend(_tracker_stops(plan))\n", "")})
+    fields = H.Plan(tmp, "migration-harness.py", (), (), ())
+    a.check((fields.config_edits, fields.config_root, fields.config_sha, fields.config_bound) == ((), None, None, ()),
+            "a five-field Plan no longer builds with nothing to edit")
+
+
+@arm
+def cr_run_redacted(tmp: Path, a: Arm):
+    body = ("import contextlib, io\nplan = H.admit(H.build_tracker_plan(FOLDER, ROOT, 'org-a', TRACKERS))\n"
+            "out = {'text': H.preview(plan, redact=True), 'plain': H.preview(plan), 'run': None}\n"
+            "res = H.apply(plan, plan_digest=H.digest(plan), redact=True)\n"
+            "out['text'] += '\\n'.join(res['lines'] + res['findings'])\nout['run'] = res['run_id']\nout['exit'] = res['exit']\n")
+    secret = ("org-a", "org-b", "personal", "work", "operator.toml", "example/")
+
+    def printed(trackers, want_exit, plain):
+        def case(tool):
+            ws = OneConfig(tmp)
+            res = ws.ask(tool, f"TRACKERS = {trackers!r}\n" + body)
+            bad = [] if res["exit"] == want_exit and plain in res["plain"] else [f"control: {res}"]
+            text = res["text"]
+            if "operator config: record 1\n" not in text:
+                bad.append(f"the config is not named by its label: {text}")
+            if res["run"]:
+                ws.file.write_text(CONFIG)
+                ws.copy(res["run"]).write_text("x = 1\n")
+                for flag in ("--verify", "--rollback"):
+                    text += ws.run(tool, flag, res["run"])[1]
+            return bad + [f"the redacted output carries {x!r}: {text}" for x in secret if x in text] + leaks(text, ws.home)
+        return case
+
+    def refused_write(tool):
+        ws = OneConfig(tmp)
+        _rc, out = ws.run(tool, *SET_PERSONAL)
+        ws.folder.chmod(0o500)
+        try:
+            if not unwritable(ws.folder):
+                return []          # root: the plant does not bite
+            rc, out = ws.run(tool, *SET_PERSONAL, "--apply", "--plan", digest_of(out))
+        finally:
+            ws.folder.chmod(0o700)
+        bad = [] if rc == 1 and ws.file.read_text() == CONFIG and "config:." in out else [f"exit {rc}, {out}"]
+        return bad + leaks(out, ws.home)
+
+    probed(a, tmp, {"a run": printed(["personal"], 0, "tracker personal"),
+                    "a stop": printed(["work"], 1, "it carries another organization"),
+                    "a refused write": refused_write}, {
+        "the preview names the trackers": ("a run", "    if say.redact:\n        return out + [f\"  {len(plan.config_edits)}", "    if False:\n        return out + [f\"  {len(plan.config_edits)}"),
+        "the config is not labelled": ("a run", "                + ([CONFIG_KEY] if plan.config_root is not None else [])):\n", "                ):\n"),
+        "an error names no root": ("a refused write", "        return CONFIG_PREFIX + full.name\n", "        return raw\n")})
 
 
 def main() -> int:

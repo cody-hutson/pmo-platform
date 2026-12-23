@@ -1209,6 +1209,46 @@ jobs:
         # floor).
         run: python3 core/deploy/tools/tests/test_person_keying.py
 
+      - name: Session handoff index — end to end on fixture copies
+        # Invokes core/deploy/tools/tests/test_build_handoff_index.py, which runs the handoff
+        # index's writer (core/deploy/tools/build-handoff-index.py) on temp copies of the
+        # two-organization composer fixture.
+        #
+        # What rots without it: a session reads one organization's handoff and no other's
+        # because this tool names the file. Each arm holds a state, a refusal, an exit or the
+        # one-time split, and runs planted copies of the tool that must break it. Not
+        # redundant with --self-test, which tests the states as functions: this suite runs
+        # the command line, exit codes included. Hermetic, stdlib-only (Python 3.9 floor).
+        # Arm D only annotates an unwired suite.
+        run: python3 core/deploy/tools/tests/test_build_handoff_index.py
+
+      - name: Per-organization context — what the corpus must say
+        # Invokes core/deploy/tests/test_context_surfaces_corpus.py, which reads the charter,
+        # the memory contract, the operational artifact inventory, the operations protocol and
+        # the other tracked texts that tell a session which handoff to read or write.
+        #
+        # What rots without it: a session finds its organization's handoff, corrections and
+        # facts by following these texts, and nothing executes them, so one surface can drift
+        # from the others without a failure. Each arm asserts one rule and runs planted texts
+        # that must break it. It also runs the inventory's own search for shared-record
+        # readers, so a new reader with no row fails here. Hermetic, stdlib-only (Python 3.9
+        # floor); it reads tracked text and writes nothing.
+        run: python3 core/deploy/tests/test_context_surfaces_corpus.py
+
+      - name: Corrections scopes — the charter's precedence on fixture copies
+        # Invokes core/deploy/tests/test_corrections_precedence.py: a reader that does only what
+        # the charter's session-start and corrections lines say, on temp copies of the
+        # two-organization composer fixture.
+        #
+        # What rots without it: which corrections file a session opens, and which redirect wins,
+        # is prose that nothing else executes. Each arm holds one behaviour (the project over
+        # its organization over the platform; no organization file before its home is in use;
+        # where a new correction goes; the operations anchor's order) and follows planted
+        # charters that must break it. Not redundant with the step above, which asserts what
+        # the texts say: this suite asserts what a session does with them. Hermetic,
+        # stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tests/test_corrections_precedence.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22

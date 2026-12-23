@@ -28,7 +28,12 @@ plants the property it tests beside a control that shows the arm can pass:
   * the resolver and the composer answer alike (parity_scoped, parity_closed,
     parity_only_active, parity_stop_message); usage and path errors (err_*); the
     resolver re-derives nothing and reaches into nothing private (struct_*); and the
-    composer is unchanged (composer_selftest).
+    composer is unchanged (composer_selftest);
+  * the served tracker read, tracker_config_emit_served in the hooks' tracker reader,
+    applies the resolver's answer (consumer_tracker_*). Each arm runs a copy of the
+    reader placed where hook_publish_set() deploys it, then copies with one behaviour
+    broken, and prints what each broken copy did under a `  broken copy` line. No arm
+    reads the live operator config: HOME and the config root are temp folders.
 
 Every tree is a temp copy outside the checkout; the suite adds no fixture file.
 Stdlib-only; Python 3.9 floor. No self-test flag and no top-level placement, both
@@ -49,6 +54,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 TESTS_DIR = Path(__file__).resolve().parent
 TOOLS_DIR = TESTS_DIR.parent
@@ -894,6 +900,371 @@ def composer_selftest(tmp: Path) -> list:
                                         "single-portfolio-unchanged"} <= labels,
            f"rc {proc.returncode}: {(proc.stdout + proc.stderr).strip()[-400:]}")
     return p
+
+
+# --------------------------------------------------------------------------- #
+# The served tracker read (tracker_config_emit_served), fed the resolver's answers.
+# --------------------------------------------------------------------------- #
+
+REPO = TOOLS_DIR.parents[2]
+DEPLOY = REPO / "core" / "deploy" / "deploy.sh"
+READER = "core/hooks/lib/tracker-config.sh"
+FILING_GUARD = REPO / "core" / "hooks" / "block-scope-segregation.sh"
+
+
+class Reader(NamedTuple):
+    """One copy of the tracker reader, and the temp folder its shell runs in."""
+    lib: Path
+    home: Path
+
+
+def published(text: str) -> str:
+    """Where hook_publish_set() deploys the reader, below the hooks folder; "" without one row."""
+    rows = re.findall(rf'^\s*"{re.escape(READER)}\|\|\|([^|"]+)\|\|\|[^|"]+\|\|\|exact"$', text, re.M)
+    return rows[0] if len(rows) == 1 else ""
+
+
+def place(tmp: Path, name: str = "intact", old: str = "", new: str = "") -> Reader:
+    """The reader at its deployed destination under `name`, with `old` replaced if given."""
+    text = (REPO / READER).read_text(encoding="utf-8")
+    if old:
+        assert text.count(old) == 1, f"{name}: {text.count(old)} places match {old!r}"
+        text = text.replace(old, new)
+    dest = published(DEPLOY.read_text(encoding="utf-8"))
+    assert dest, "hook_publish_set() has no one row for the tracker reader"
+    lib = tmp / name / ".claude" / "hooks" / dest
+    lib.parent.mkdir(parents=True)
+    lib.write_text(text, encoding="utf-8")
+    return Reader(lib, tmp / name)
+
+
+def shell(reader: Reader, *call, script: str = '"$@"') -> tuple:
+    """One call in a shell that sourced the reader. HOME and the config root are temp folders."""
+    proc = subprocess.run(
+        ["/bin/bash", "-c", f'set -uo pipefail; . "$1"; shift; {script}', "reader", str(reader.lib), *call],
+        capture_output=True, text=True, cwd=str(reader.home), timeout=60,
+        env={**_env(), "HOME": str(reader.home), "PMO_PLATFORM_CONFIG_ROOT": str(reader.home / "config")})
+    return proc.returncode, proc.stdout.splitlines(), proc.stderr
+
+
+def block(tid: str, org: str = "", scope: str = "private") -> str:
+    return (f'[trackers.{tid}]\nplatform = "github"\nidentifier = "example/{tid}"\nscope = "{scope}"\n'
+            + (f'organization = "{org}"\n' if org else ""))
+
+
+def config(*blocks) -> str:
+    return "\n".join(('[identity]\noperator_name = "Example Operator"\n',
+                      '[trackers]\ndefault_id = "one"\n', *blocks))
+
+
+def rows(*tids) -> list:
+    return [f"{t}\tgithub\texample/{t}\tprivate" for t in tids]
+
+
+MIXED = config(block("one", "org-a"), block("two", "org-b"), block("three"), block("four", "org-a"))
+MIXED_ROWS = [r + "\t" + o for r, o in zip(rows("one", "two", "three", "four"),
+                                           ("org-a", "org-b", "", "org-a"))]
+UNKEYED_CONFIG = config(block("one"), block("two"))
+
+
+def ask(root: Path, *args) -> tuple:
+    """The resolver's exit status and line, as a shell caller holds them."""
+    rc, out, _ = run(root, *args)
+    return str(rc), out.rstrip("\n")
+
+
+def config_file(reader: Reader, text) -> str:
+    path = reader.home / "operator.toml"
+    if text is None:
+        return str(reader.home / "absent.toml")
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def reads(reader: Reader, cases) -> list:
+    """Run (label, (status, line), config text, wanted status, wanted rows); return what differs."""
+    out = []
+    for label, (rc, line), text, want, want_rows in cases:
+        st, printed, _ = shell(reader, "tracker_config_emit_served", rc, line, config_file(reader, text))
+        if (st, printed) != (want, want_rows):
+            out.append(f"{label}: status {st}, rows {printed}; want {want}, {want_rows}")
+    return out
+
+
+def prove(tmp: Path, p: list, judge, plants: dict) -> list:
+    """`judge` finds nothing wrong with the reader, and something wrong with each broken copy. A
+    copy whose awk does not parse is refused: a crash there would read as `no answer`."""
+    p += judge(place(tmp))
+    for i, (label, (old, new)) in enumerate(plants.items()):
+        copy = place(tmp, f"broken-{i}", old, new)
+        _, _, err = shell(copy, script='/usr/bin/awk "$_TC_SERVED_PROG" /dev/null; '
+                                       '/usr/bin/awk -v MODE=emit "$_TC_PROG" /dev/null')
+        expect(p, "error" not in err.lower(), f"broken copy {label!r} does not parse: {err[-200:]}")
+        wrong = judge(copy)
+        expect(p, wrong, f"broken copy {label!r} still passes")
+        if wrong:
+            print(f"  broken copy, {label} -> {wrong[0][:260]}")
+    return p
+
+
+@arm
+def consumer_tracker_served_named(tmp: Path) -> list:
+    p, both = [], tree(tmp)
+    one_active = tree(tmp, edits=((O_B, "lifecycle_state", "closed"),), name="one-active")
+    asked = {"named": (ask(both, "--org", "org-a"), rows("one", "four")),
+             "named, the other": (ask(both, "--org", "org-b"), rows("two")),
+             "anchor": (ask(both, "--project", str(both / "proj-b")), rows("two")),
+             "only-active": (ask(one_active), rows("one", "four"))}
+    for label, ((rc, line), _) in asked.items():
+        expect(p, rc == "0" and answer(line).get("rung") == label.split(",")[0], f"{label}: {rc} {line!r}")
+
+    def judge(reader: Reader) -> list:
+        out = reads(reader, [(k, a, MIXED, 0, want) for k, (a, want) in asked.items()])
+        _, every, _ = shell(reader, "tracker_config_emit", config_file(reader, MIXED))
+        return out + ([] if every == MIXED_ROWS else [f"the existing emit prints {every}"])
+
+    return prove(tmp, p, judge, {
+        "every block is served": ('mode = "served"', 'mode = "all"'),
+        "a block with no key is served": ('(ORG[i] != "" && (ORG[i] in CHAIN))',
+                                          '(ORG[i] == "" || (ORG[i] in CHAIN))'),
+        "the anchor rung is not served": ('A[5] == "anchor"', 'A[5] == "-"'),
+        "the only-active rung is not served": ('A[5] == "only-active"', 'A[5] == "-"'),
+        "the existing emit leaves a block out": ('if (MODE == "emit") printf',
+                                                 'if (MODE == "emit" && org != "") printf')})
+
+
+@arm
+def consumer_tracker_choose_none(tmp: Path) -> list:
+    p, both = [], tree(tmp)
+    closed = (O_A, "lifecycle_state", "closed")
+    asked = {
+        30: ask(both),
+        31: ask(tree(tmp, edits=(closed,), name="closed"), "--org", "org-a"),
+        32: ask(tree(tmp, edits=(closed, (O_B, "lifecycle_state", "closed")), name="none-active")),
+        33: ask(both, "--org", "org-a", "--project", str(both / "proj-b")),
+        12: ask(both, "--org", "Org-A"), 13: ask(both, "--org", "org-ghost"),
+        15: ask(both, "--org", "neutral"), 3: ask(both, "--project", str(both / "proj-ghost")),
+        2: ask(tree(tmp, edits=UNKEYED, name="unmigrated")),
+    }
+    unkeyed = tree(tmp, edits=((P_B, KEY, None),), name="unkeyed")
+    asked[11] = ask(unkeyed, "--project", str(unkeyed / "proj-b"))
+    twice = tree(tmp, plant={"_config/port-b-old/portfolio-record.md": ACTIVE_DUPLICATE_B}, name="twice")
+    asked[14] = ask(twice, "--project", str(twice / "proj-b"))
+    expect(p, all(rc == str(want) for want, (rc, _) in asked.items()), f"the resolver's stops: {asked}")
+    served_ = ask(both, "--org", "org-a")
+
+    def judge(reader: Reader) -> list:
+        return reads(reader, [(f"exit {want}", a, MIXED, 1, []) for want, a in asked.items()]
+                     + [("control, served", served_, MIXED, 0, rows("one", "four"))])
+
+    return prove(tmp, p, judge, {
+        "a stop serves every block": ('mode = "none"; n = 0', 'mode = "all"; n = 0'),
+        "a stop reads as answered": ('if (mode == "none") exit 1', 'if (mode == "none") exit 0')})
+
+
+@arm
+def consumer_tracker_inert_all(tmp: Path) -> list:
+    p = []
+    asked = {"no organization": ask(tree(tmp, SINGLE)), "one organization": ask(one_org(tmp, name="one"))}
+    expect(p, [(rc, answer(line).get("rung")) for rc, line in asked.values()]
+           == [("10", "inert"), ("0", "inert")], f"the resolver's inert answers: {asked}")
+
+    def judge(reader: Reader) -> list:
+        return reads(reader, [c for k, a in asked.items() for c in (
+            (k, a, MIXED, 0, rows("one", "two", "three", "four")),
+            (f"{k}, no block keyed", a, UNKEYED_CONFIG, 0, rows("one", "two")))])
+
+    return prove(tmp, p, judge, {
+        "exit 10 is no answer": ('|| (rc == "10" && A[1] == "neutral")', ""),
+        "one organization is no answer": ('(rc == "0" && A[1] == "resolved") ||', ""),
+        "a block with no key is left out": ('mode == "all" || (', '(mode == "all" && ORG[i] != "") || ('),
+        "keys are asked for": ('mode == "served" && n > 0', 'n > 0')})
+
+
+@arm
+def consumer_tracker_inert_class(tmp: Path) -> list:
+    """Every block is served only on the two answers the resolver gives on that rung: class
+    `resolved` with exit 0, and class `neutral` with exit 10."""
+    p, none, one = [], ask(tree(tmp, SINGLE)), ask(one_org(tmp, name="one"))
+    expect(p, [(rc, answer(line).get("class"), answer(line).get("rung")) for rc, line in (none, one)]
+           == [("10", "neutral", "inert"), ("0", "resolved", "inert")], f"the resolver's inert answers: {none}, {one}")
+
+    def classed(rc: str, cls: str) -> tuple:
+        return rc, "\t".join([cls] + one[1].split("\t")[1:])
+
+    others = {f"exit {rc}, class {cls}": classed(rc, cls) for rc, cls in (
+        ("0", "neutral"), ("0", "inactive"), ("0", "-"), ("0", ""), ("10", "resolved"), ("10", "ambiguous"))}
+
+    def judge(reader: Reader) -> list:
+        every = rows("one", "two", "three", "four")
+        return reads(reader, [("control, exit 0", one, MIXED, 0, every), ("control, exit 10", none, MIXED, 0, every)]
+                     + [(k, a, MIXED, 1, []) for k, a in others.items()])
+
+    return prove(tmp, p, judge, {
+        "the class is not read with exit 0": ('(rc == "0" && A[1] == "resolved")', '(rc == "0")'),
+        "the class is not read with exit 10": ('(rc == "10" && A[1] == "neutral")', '(rc == "10")')})
+
+
+@arm
+def consumer_tracker_unmigrated_status(tmp: Path) -> list:
+    p, asked = [], ask(tree(tmp), "--org", "org-a")
+
+    def judge(reader: Reader) -> list:
+        return reads(reader, [
+            ("no block keyed", asked, UNKEYED_CONFIG, 2, []),
+            ("one block keyed to another", asked, config(block("one"), block("two", "org-b")), 0, []),
+            ("no block at all", asked, config(), 0, []),
+            ("one block keyed", asked, config(block("one", "org-a"), block("two")), 0, rows("one"))])
+
+    return prove(tmp, p, judge, {
+        "it reads as answered": ('  if (mode == "served" && n > 0 && keyed == 0) exit 12\n', ""),
+        "it reads as no answer": ("12) return 2 ;;", "12) return 1 ;;"),
+        "one missing key is enough": ("keyed == 0", "keyed < n"),
+        "no tracker is enough": ("n > 0 && ", "")})
+
+
+@arm
+def consumer_tracker_superseded_chain(tmp: Path) -> list:
+    p, root = [], superseded(tmp)
+    asked = {"by the old id": ask(root, "--org", "org-a"), "by the new id": ask(root, "--org", "org-a2")}
+    expect(p, all(answer(line).get("chain") == "org-a,org-a2" for _, line in asked.values()), f"{asked}")
+    # `org` is part of each id in the chain and names no organization of its own.
+    text = config(block("one", "org-a"), block("two", "org-a2"), block("three", "org-b"), block("four", "org"))
+
+    def judge(reader: Reader) -> list:
+        return reads(reader, [(k, a, text, 0, rows("one", "two")) for k, a in asked.items()])
+
+    return prove(tmp, p, judge, {
+        "the chain's head alone": ('split(A[8], C, ",")', 'split(A[3], C, ",")'),
+        "the chain's first id alone": ("i <= c;", "i <= 1;"),
+        "part of an id counts": ("(ORG[i] in CHAIN)", "index(A[8], ORG[i])")})
+
+
+@arm
+def consumer_tracker_line_shape(tmp: Path) -> list:
+    p, (_, line) = [], ask(tree(tmp), "--org", "org-a")
+    _, inert = ask(one_org(tmp, name="one"))
+    cells = line.split("\t")
+    expect(p, len(cells) == 10 and answer(inert).get("rung") == "inert", f"{line!r}, {inert!r}")
+
+    def made(field: str, value: str) -> str:
+        return "\t".join(value if f == field else c for f, c in zip(FIELDS, cells))
+
+    # macOS awk ends a field at a line break as well as at the tab it was told to split on, and
+    # gawk and mawk do not. Each of the two line-break shapes has ten fields for one of them.
+    bad = {"nine fields": ("0", "\t".join(cells[:9])), "eleven fields": ("0", line + "\t-"),
+           "no line": ("0", ""), "a line after it": ("0", line + "\nnote"),
+           "a line break for a tab": ("0", "\t".join(cells[:9]) + "\n" + cells[9]),
+           "status 30": ("30", line), "status 10": ("10", line), "no status": ("", line),
+           "status 00": ("00", line), "status 30, inert": ("30", inert),
+           "class inactive": ("0", made("class", "inactive")), "no chain": ("0", made("chain", "-")),
+           "no rung": ("0", made("rung", "-")), "an unknown rung": ("0", made("rung", "guess"))}
+
+    def judge(reader: Reader) -> list:
+        return reads(reader, [("control, the real line", ("0", line), MIXED, 0, rows("one", "four"))]
+                     + [(k, a, MIXED, 1, []) for k, a in bad.items()])
+
+    return prove(tmp, p, judge, {
+        "the fields are not counted": ('"\\t") == 10', '"\\t") >= 8'),
+        "a second line is let through": (' && index(answer, "\\n") == 0', ""),
+        "the status is not read": ('else if (rc == "0" && A[1]', "else if (A[1]"),
+        "the status is read as a number": ('ENVIRON["_TC_RC"] ""', 'ENVIRON["_TC_RC"] + 0'),
+        "an inert line needs no status": ('(rc == "0" && A[1] == "resolved") || (rc == "10" && ', '(A[1] == "resolved") || ('),
+        "the class is not read": ('A[1] == "resolved" && ', ""),
+        "an empty chain is served": ('A[8] != "-" &&', "1 &&"),
+        "any rung is served": ('(A[5] == "named" ||', "(1 ||")})
+
+
+@arm
+def consumer_tracker_file_edges(tmp: Path) -> list:
+    p, asked = [], ask(tree(tmp), "--org", "org-a")
+    noted = block("one", "org-a").replace('"org-a"\n', '"org-a"   # note')   # and no final newline
+    # A tab inside a value shifts the row, and puts org-a where the organization is read.
+    shifted = config(block("one", "org-a"), block("two", "org-b", scope="private\torg-a"))
+
+    def judge(reader: Reader) -> list:
+        out = reads(reader, [
+            ("no file", asked, None, 0, []), ("no tracker section", asked, "[identity]\n", 0, []),
+            ("a comment, no final newline", asked, config(noted), 0, rows("one")),
+            ("an empty scope", asked, config(block("one", "org-a", scope="")), 0,
+             ["one\tgithub\texample/one\t"]),
+            ("a tab in a value", asked, shifted, 0, rows("one"))])
+        locked = Path(config_file(reader, MIXED))
+        locked.chmod(0)
+        if not os.access(locked, os.R_OK):   # root reads any file
+            st, printed, _ = shell(reader, "tracker_config_emit_served", *asked, str(locked))
+            if (st, printed) != (0, []):
+                out.append(f"an unreadable file: status {st}, rows {printed}")
+        locked.unlink()
+        (reader.home / "config").mkdir(exist_ok=True)
+        (reader.home / "config" / "operator.toml").write_text(MIXED, encoding="utf-8")
+        st, printed, _ = shell(reader, "tracker_config_emit_served", *asked)
+        if (st, printed) != (0, rows("one", "four")):
+            out.append(f"the default path: status {st}, rows {printed}")
+        return out
+
+    return prove(tmp, p, judge, {
+        "no block is no answer": ('if (mode == "none") exit 1', 'if (mode == "none" || n == 0) exit 1'),
+        "a shifted row is placed": ('(NF == 5) ? $5 : ""', "$5"),
+        "empty columns close up": ("-F'\\t' \"$_TC_SERVED_PROG\"", '"$_TC_SERVED_PROG"'),
+        "the default path is not read": ('tracker_config_emit "${3:-}"', 'tracker_config_emit "${3:-/dev/null}"')})
+
+
+@arm
+def consumer_tracker_no_org_printed(tmp: Path) -> list:
+    p, both = [], tree(tmp)
+    served_, choose = ask(both, "--org", "org-a"), ask(both)
+    inert = ask(one_org(tmp, name="one"))
+    cases = [("served", served_, MIXED), ("inert", inert, MIXED), ("choose", choose, MIXED),
+             ("un-migrated", served_, UNKEYED_CONFIG)]
+
+    def judge(reader: Reader) -> list:
+        out = []
+        for label, a, text in cases:
+            st, printed, err = shell(reader, "tracker_config_emit_served", *a, config_file(reader, text))
+            if "org-" in "\n".join(printed) + err or any(r.count("\t") != 3 for r in printed):
+                out.append(f"{label}: prints {printed}, stderr {err.strip()!r}")
+            if (label in ("served", "inert")) != bool(printed):
+                out.append(f"{label}: status {st}, {len(printed)} rows")
+        return out
+
+    expect(p, "org-a" in "\n".join(MIXED_ROWS) and "org-a" in served_[1],
+           "control: neither the rows read nor the answer names an organization")
+    return prove(tmp, p, judge, {
+        "the organization column is printed": ('$3 "\\t" $4\n', '$3 "\\t" $4 "\\t" $5\n'),
+        "the un-migrated case names it": ("12) return 2 ;;", "12) printf '%s\\n' \"${2:-}\" >&2; return 2 ;;")})
+
+
+@arm
+def consumer_tracker_deployed_path(tmp: Path) -> list:
+    p, both, deploy = [], tree(tmp), DEPLOY.read_text(encoding="utf-8")
+    dest = published(deploy)
+    row = next((ln for ln in deploy.splitlines() if ln.strip().startswith(f'"{READER}|||')), "")
+    expect(p, bool(row) and published(deploy.replace(row + "\n", "", 1)) == "",
+           "control: a map with no row for the reader still places it")
+    expect(p, f"/{dest}" in FILING_GUARD.read_text(encoding="utf-8"),
+           f"the filing guard does not load the reader from {dest!r}, where the map deploys it")
+    cases = [("served", ask(both, "--org", "org-b")), ("choose", ask(both)),
+             ("inert", ask(one_org(tmp, name="one")))]
+
+    def told(reader: Reader) -> list:
+        path = config_file(reader, MIXED)
+        return [(k, *shell(reader, "tracker_config_emit_served", *a, path)[:2]) for k, a in cases] \
+            + [("the existing emit", *shell(reader, "tracker_config_emit", path)[:2])]
+
+    (tmp / "source").mkdir()
+    source = told(Reader(REPO / READER, tmp / "source"))
+    expect(p, source == [("served", 0, rows("two")), ("choose", 1, []),
+                         ("inert", 0, rows("one", "two", "three", "four")),
+                         ("the existing emit", 0, MIXED_ROWS)], f"the tracked file answers {source}")
+
+    def judge(reader: Reader) -> list:
+        return [f"deployed {a}, tracked {b}" for a, b in zip(told(reader), source) if a != b]
+
+    return prove(tmp, p, judge, {
+        "it needs the source tree beside it": (
+            "_TC_AWK=/usr/bin/awk\n",
+            '_TC_AWK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../deploy" 2>/dev/null && echo /usr/bin/awk)"\n')})
 
 
 def main(argv=None) -> int:

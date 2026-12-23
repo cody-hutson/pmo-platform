@@ -249,7 +249,7 @@ Every Claude Code session begins with:
 4. Check for Cowork modifications to Layer 1 files: `git diff` (if diff shows changes, resolve per operations-bridge.md)
 5. Sync latest main into worktree: `git fetch origin main && git merge origin/main` — NOT `git checkout main && git pull` (that would claim main for the worktree; see §Primary Checkout Discipline)
 6. Read CLAUDE.md for current workspace rules
-7. Check projects/_config/SESSION_STATE.md for continuity context
+7. Check `projects/_config/SESSION_STATE.md`, the handoff index, for continuity context. Where it lists each organization's handoff, a platform-engineering session opens none of them
 
 ## What NOT To Do
 - Never force push: `git push --force` is denied in settings.json
