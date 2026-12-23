@@ -659,6 +659,7 @@ file-router's organization block and the queue template's keying section are Tie
 
 **Stage 12**
 
+- **Condition on the merge: the live-workspace check.** At the exact final head, before the operator is asked for Stage 12, the final record reader and the guards' organization comparison run once over the operator's live workspace. The run reads only and reports counts only. A changed count, a notice or a stop holds the merge. It comes before the merge and not before the deploy, because fast-forwarding the primary checkout starts the post-merge deploy hook, which installs the changed skills at once.
 - B1.0: just before the merge, list what reached `main` since the last sync.
 - B1.2, steps 5 to 7: read every push-triggered required check on the merge commit. That run takes about 50 minutes, so plan a second pass.
 - A.5.7 re-detects the decision-record number. A.5.8 repeats the catalog pin repair.
@@ -881,7 +882,7 @@ No other file carries it, and no `--stamp-file` is passed. A skill's `version:` 
 | 2 | `core/settings.json.template` | the deployed `.claude/settings.json` | the same run, Phase 5d | the guard is registered on six matchers |
 | 3 | `core/config/allowlists/script-execution-allowlist.txt` | the deployed hook allowlist | the same run | the new rows are present. No check detects a miss here |
 | 4 | the accepted-findings baseline's home | the operator's instance data | the same run | the home exists, and Check 86 reads INERT or a verdict, not a missing home |
-| 5 | file-router, project-initiator, ppm-agent and release-hub | the installed skills | the Stage 12 B4 release-stamped `deploy.sh --deploy` | Check 1 reports no drift |
+| 5 | file-router, project-initiator, ppm-agent and release-hub | the installed skills | the post-merge hook, when the primary checkout is fast-forwarded; then the Stage 12 B4 release-stamped `deploy.sh --deploy` | Check 1 reports no drift |
 
 **Operator steps after the merge:**
 
@@ -968,6 +969,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-62 | 7, W2 | The sweep takes its record count from the shared record reader and no longer has a rule of its own. It keeps one check the reader cannot make: a file in a record's place that cannot be read, whatever its name. This replaces the second half of DEV-52: a damaged record beside two good ones now stops the run, as it stops every other reader | DEV-56's rule; arms S-16-inert, the S-16 forms, S-15-third, S-R9 |
 | DEV-63 | 7, W2 | A protection list with a header that is not well formed is not evaluated, with the reason `list-malformed`. The well-formed blocks are still searched, and a finding in them is still reported | Follows DEV-57; arm S-8-malformed, OX-14 |
 | DEV-64 | 7, W2 | A `FINDING` row does not say whether a line or a name carries the entry; `--show` does. The standard says so | Hub determination, 2026-12-22 |
+| DEV-65 | 7, plan | The live-workspace check is a condition on the merge, not on the deploy. The post-merge hook installs the changed skills as soon as the primary checkout is fast-forwarded | Hub determination, 2026-12-23; § Operational Deployment Manifest, row 5 |
 
 ## Verification Evidence
 
