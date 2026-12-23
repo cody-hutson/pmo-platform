@@ -316,7 +316,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - **Three composition surfaces:** `core/CLAUDE.md.template`, `operations/CLAUDE.md.template` and `core/config/allowlists/script-execution-allowlist.txt`. They are the only ones of the 21 registered composition surfaces among the 57 paths. The allowlist gains the rows for `core/deploy/tools/build-handoff-index.py` and for three test files.
   - **One hook-bundle file:** `core/hooks/lib/tracker-config.sh`.
   - **The step.** The operator ran a full `./update.sh` in the primary checkout, and it finished at `2026-12-23T04:58:50Z`. It is tracked on #9730.
-  - **The read-back is the hub's**, taken at `04:59Z`, and covers three of the four files. All 30 deployed hook files match `main` at `be30017b`, `tracker-config.sh` included. Both composed instruction files hold every line of their templates that carries no token. The read-back does not name the allowlist, which the same run regenerates, so its installed copy is not confirmed here.
+  - **The read-back is the hub's**, taken at `04:59Z` for three of the four files and at `05:04Z` for the allowlist. All 30 deployed hook files match `main` at `be30017b`, `tracker-config.sh` included. Both composed instruction files hold every line of their templates that carries no token. The installed allowlist holds all 16 rows this release adds, and no source row is missing from it.
   - **The release plan had no manifest row for any of them.** Its Delivery Strategy names only the merge, `deploy.sh --deploy` and the operator's Layer-2 steps. The omission was found at Stage 12.
 
 **Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
@@ -350,7 +350,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-23 04:03 UTC (Wednesday). The `Date` cell is the merge's `mergedAt`, `2026-12-23T04:03:00Z`. The tag was made at `04:48:33Z`, the version-binding row followed at `04:49:19Z`, and the deploy's rows run from `04:51:37Z` to `04:51:42Z`.
 **Cycle-Time:** 1h3m — (T_GO=2026-12-23T03:47:56Z; T_DEPLOY=2026-12-23T04:51:41Z; mechanism: compute-cycle-time.sh)
-**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` (item 3) has run, and three of its four files are read back; the allowlist's read-back is owed.
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` (item 3) has run, and all four of its files are read back.
 
 #### Deployment Log v7.04
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back.** Paths are repository-relative.
