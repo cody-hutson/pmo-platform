@@ -1,5 +1,5 @@
 ---
-title: "ADR-252 — A row's grading route stays in its method cell; its comparator may be read from the Expected cell when the method states none, and a search that states none is not graded on its exit status"
+title: "ADR-254 — A row's grading route stays in its method cell; its comparator may be read from the Expected cell when the method states none, and a search that states none is not graded on its exit status"
 status: Accepted
 date: 2026-12-22
 release: plan-verifier-never-passes-unread-rows
@@ -12,11 +12,13 @@ source_observations:
   - "Measured at the Stage-5 pin over the committed plan corpus with the release's prototype: reading the Expected cell in a closed grammar corrected the rows whose Expected cell stated a readable value, and every counting row whose Expected cell stayed unreadable was reported as a named error instead of a pass."
 ---
 
-# ADR-252 — A row's grading route stays in its method cell; its comparator may be read from the Expected cell when the method states none, and a search that states none is not graded on its exit status
+# ADR-254 — A row's grading route stays in its method cell; its comparator may be read from the Expected cell when the method states none, and a search that states none is not graded on its exit status
 
 ## Status
 
 Accepted by the operator at this release's Stage-5 gate on 2026-12-22.
+
+**Numbering provenance — `252 → 254`.** Held **ADR-252** branch-local; renumbered to **ADR-254** at merge time by `release/tools/renumber-adr.py`, because the mainline already claimed 252. In-release citations that read "ADR-252" denote this record.
 
 ## Context
 
