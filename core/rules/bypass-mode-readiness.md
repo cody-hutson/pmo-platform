@@ -658,7 +658,7 @@ What the guard does not see, and what shows it happening. The hook's header carr
 | 13 | An agent that shows or accepts a sweep finding through a spelling `012` cannot read (a script file, an alias, a copied or renamed tool, an import of the module) and removes the agent-session marker the sweep itself refuses on | the process names on each line of the sweep's access journal, and the `ACCESS` row of its report |
 | 14 | An organization whose record is gone or cannot be recognized as one, and that nothing else names any more: no header of the protection list, and no key of a page in a record's place. Or the whole `_config` folder is gone, and the list names one organization or none | the number of organizations, lower than at the last warn-log review: `organizations=` on the `SCOPE` row of the at-rest sweep's report, and `head(s)` on the `OK` line of deploy check 84, which says there are no Organization records when the folder is gone |
 
-**Design source.** {{ADR:organization-write-guard}}, under [`core/ADRs/`](../ADRs/README.md), which extends the founding organization-boundary record. See [`§ CLAUDE_HOOK_BYPASS Escape Hatch`](bypass-mode-readiness.md) for the operator escape this hook honors.
+**Design source.** ADR-253, under [`core/ADRs/`](../ADRs/README.md), which extends the founding organization-boundary record. See [`§ CLAUDE_HOOK_BYPASS Escape Hatch`](bypass-mode-readiness.md) for the operator escape this hook honors.
 
 ## `block-rm-prefer-trash.sh` (BLOCK-TRASH-001..003)
 

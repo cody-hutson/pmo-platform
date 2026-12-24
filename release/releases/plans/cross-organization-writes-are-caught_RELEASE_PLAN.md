@@ -17,7 +17,7 @@ This file states the plan as it stands at Engineering Commit 0. It folds in the 
 | Field | Value |
 |-------|-------|
 | **Version** | {{RELEASE_VERSION}} |
-| **Bump Class** | major, the recorded determination, with `v8.00` as the provisional slot. **Minor, at the next free number, is proposed for the operator's Stage 9 call.** `v7.04` was claimed by another release on 2026-12-23, and `context-surfaces-scope-by-organization`, merged the same day, claims the next. § D-Version gives the basis for each |
+| **Bump Class** | major, the recorded determination, with `v8.00` as the provisional slot. **Minor, at the next free number, is proposed for the operator's Stage 9 call.** `v7.04` was claimed by another release on 2026-12-23, and `context-surfaces-scope-by-organization`, merged the same day, claims the next. On 2026-12-24 the next free minor is `v7.07`, and the three version labels carry it (DEV-93). § D-Version gives the basis for each |
 | **Date Created** | 2026-12-22 (Tuesday, UTC). The Stage 4 plan it carries is dated 2026-12-17 (Thursday) |
 | **Release Manager** | Agent-assisted (release-hub) |
 | **Status** | Approved. Stage 4 plan approved 2026-12-17; scope locked 2026-12-22 |
@@ -414,7 +414,7 @@ One branch, one pull request, one merge. Stage 6 runs in series: Commit 0, W1, W
 
 ### Commit 0: this plan
 
-1. Commit this file at its repository path, with the `{{ADR:organization-write-guard}}` token and the release-version token in place.
+1. Commit this file at its repository path, with the decision record's placeholder token and the release-version token in place.
 2. Before the commit, run the checks in § Commit-0 Version Re-Verify Record.
 3. Re-read four values on `main`: Check 86 is still absent from `core/deploy/deploy.sh`; the last register id is still `C-461`; the next free decision-record number is still 252; both sibling heads are as § In-Flight Release Roster has them. A changed value is corrected here in the same commit.
 
@@ -740,7 +740,7 @@ Run by the Stage 9 reviewer on the merged state of the pull request.
   - [ ] The hook count reads "ten" wherever it read "nine"
 - **Cross-Reference Validity**
   - [ ] `check-doc-links.py` and `check-release-links.py` report no broken link
-  - [ ] No `{{ADR:organization-write-guard}}` token is left after the number is final
+  - [ ] No placeholder for the decision record's number is left after the number is final
 - **Skill Invocation**
   - [ ] file-router and project-initiator load, and their packages match their sources
 - **Output Contract Compliance**
@@ -786,7 +786,7 @@ Lint result on this file: `CIAC-LINT-SUMMARY declared=6 parsed=6 clean=2 declare
 
 - **Mode:** `versioned`, trigger WV-1.
 - **Recorded bump class: major,** provisional `v8.00`. `release/governance/RELEASE_PROTOCOL.md` § Bump-Class Guide has the row "Skill behavioral change (new mode, altered processing logic)", and #9292 alters how file-router processes an item.
-- **Proposed for the operator's Stage 9 call: minor,** at the next free number. `v7.04` was claimed on 2026-12-23. The number is read from the remote's tags for the Stage 9 briefing and binds at the Stage 12 claim.
+- **Proposed for the operator's Stage 9 call: minor,** at the next free number. `v7.04` was claimed on 2026-12-23. The number is read from the remote's tags for the Stage 9 briefing, `v7.07` on 2026-12-24, and binds at the Stage 12 claim.
   - At zero or one organization, filing is unchanged.
   - At two or more, file-router adds an owner and a hold. It refuses no input it accepts today and removes no output field.
   - The operator took the same override, for the same row, in `readers-select-by-organization`.
@@ -807,7 +807,7 @@ Lint result on this file: `CIAC-LINT-SUMMARY declared=6 parsed=6 clean=2 declare
 |---|---|---|
 | This file, § Header, Version cell | the release-version token, once | `release/tools/claim-version.sh` at the Stage 12 claim |
 
-No other file carries it, and no `--stamp-file` is passed. A skill's `version:` line is the skill's own version, and the claim tool refuses the token there. The decision record's `{{ADR:organization-write-guard}}` token is separate: `release/tools/renumber-adr.py` owns it.
+No other file carries it, and no `--stamp-file` is passed. A skill's `version:` line is the skill's own version, and the claim tool refuses the token there. The placeholder for the decision record's number is separate: `release/tools/renumber-adr.py` owns it.
 
 ## Commit-0 Version Re-Verify Record
 
@@ -928,7 +928,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-20 | 6, Commit 0 | Risk R16 is added: no design observed the app raising the hook for the terminal panel | #9290's design addendum, comment 7821841340 on #9691 |
 | DEV-21 | 6, W1 | The scan core's interface differs from the Stage 5 sketch: its command line takes the caller's record count, `scan_set` takes the projects root by keyword, and a verdict no rule used was dropped | #9290's build, the W1 output on #9694. #9291 imports this interface |
 | DEV-22 | 6, W1 | At one organization the guard also starts the scan core when the destination file already names an owner key. Without it, an edit that clears the key would pass | #9290's build; arms 3c-clear and 3c-one-org in the guard suite |
-| DEV-23 | 6, W1 | The decision record states its amendment of ADR-245 item 8 in prose and carries `supersedes: none`. The partial-supersession edge needs a matching pointer in ADR-245, which this release does not edit | § File Change Matrix, which lists ADR-245 as read; {{ADR:organization-write-guard}} § Related ADRs |
+| DEV-23 | 6, W1 | The decision record states its amendment of ADR-245 item 8 in prose and carries `supersedes: none`. The partial-supersession edge needs a matching pointer in ADR-245, which this release does not edit | § File Change Matrix, which lists ADR-245 as read; ADR-253 § Related ADRs |
 | DEV-24 | 6, W1 | The warn-log review sits in a new section of `docs/organizations.md`, § Catching crossings, where that page's own section order reserves the place | #9290's build; #9291's fourth criterion names the same section |
 | DEV-25 | 6, W1 | The "+ 1" surface, `ghsa-g9g6-primitive-fail-closed.test.sh`, needed no edit. The suite passes as it is, 68 of 68 | § File Change Matrix, its CONDITIONAL row |
 | DEV-26 | 6, W1 | Both organization guards start the scan core with Python's `-E` switch and with a compiled-file folder of its own, `__pycache__` beside the core. The design named neither. The switch keeps every `PYTHON*` variable of the session out of the core. On macOS's own Python the switch alone makes a call take about three times as long, and the folder takes that cost away. The user's shared compiled-file cache is neither read nor written | #9290's build, for risk R2; hub determination D-S31, comment 7940270592 on #9694. Arms 7-python-path, 7-cache and 7-cache-unwritable in the guard suite, and 18-compiled in the refresh suite |
@@ -998,6 +998,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-90 | 8 | Wording from the acceptance reviews of #9290 and #9291: the guide, the sweep's standard, the decision record and the register say that a mention of an operator act is refused; the review procedure has a step for each known gap and says what two of the sweep's labels ask for; the guide says a scratch folder is written out as a path and that nothing runs on a schedule until the routine is registered. Giving a project its first `portfolio_id` stays refused at two or more organizations, as an act that places the project: the message, the schema's project step and an arm now say so. The guard's test names its throwaway notes folder plainly | Stage 8, 2026-12-24; no rule of the guard changes, no new file |
 | DEV-91 | 8 | The sweep is registered when a second organization is added, not after the merge: the guide has it as the last step of taking on a client. The guard's suite reports, ungraded, what a file write and a shell command cost at no, one and four organizations, with two other hooks for scale | Stage 9 preparation, 2026-12-24; no new file |
 | DEV-92 | 7, W3 | When a file of the wanted name is there, the agent no longer just takes another id, as DEV-50 had it. It asks the per-path resolver who owns that page, still without opening it: the run's own page is used, a page that waits for its key is not drafted a second time, another organization's page gives the draft another id, and at any other answer nothing is drafted. The save step keeps a page that is there for the same thing. Nine arms hold this and five sentences that could be reversed unseen, and the project schema's step S3 names the record's own path | Stage 7 re-test of #9292, 2026-12-24; the independent re-test passed all five criteria, no new file |
+| DEV-93 | 8, W3 | Two changes before the last push. **The look:** a page of that name in the same organization is linked only when it is for the same system or vendor; for a person the operator confirms the match, and a rejected one leads to another id. One arm holds it. **The stamps:** the decision record's number is written into its citations, and file-router, project-initiator and the queue template read `v7.07`, before the operator's Stage 9 answer and not after it as DEV-39 had it, so the commit the operator approves is the commit that merges. The version in this header and this file's rename stay with the Stage 12 claim. A major version would mean a relabel, a new commit and a new CI run | Stage 7 re-test of #9292, 2026-12-24, one Minor finding; the merge order for this release |
 
 ## Verification Evidence
 
@@ -1125,7 +1126,7 @@ Two rules that keep an agent from choosing or writing an owner rest on sentences
 | Check | Result |
 |---|---|
 | Index suite, `core/deploy/tools/tests/test_build_doc_index_owner.py` | 60 of 60 on Python 3.9, the only version on the build machine; the last two arms came at Stage 7 (DEV-92). Each was red before the edit it grades, with these exceptions. One checks that the two resolvers still differ where the index's rule needs them to. Two were added later for behaviour already built, and were red under their planted faults. ac2_modified_date_is_utc was red with the time read in the run's own zone. The three added after Stage 7 for behaviour already built were red in the full planted run. Every arm has now been seen red except fm2_divergence_pinned, which checks that the two resolvers still differ |
-| Keying suite, `core/deploy/tools/tests/test_person_keying.py` | 32 of 32 on Python 3.9; the last seven arms came at Stage 7 (DEV-92). Before the wave's edits, 17 of the first 21 were red; three of the others are regression arms, and one checks the preview's own row for an unkeyed Person. Of the four added after Stage 7, the three for an id already in use were red before the edit, and ac4_operator_runs_every_step is red under its planted fault. Four arms have not been seen red: ac4_queue_held_unassigned, ac4_addorg_keyed, ac4_addorg_report_unassigned and fm1_unkeyed_person_reported |
+| Keying suite, `core/deploy/tools/tests/test_person_keying.py` | 33 of 33 on Python 3.9; the last eight arms came at Stage 7 (DEV-92, DEV-93). Before the wave's edits, 17 of the first 21 were red; three of the others are regression arms, and one checks the preview's own row for an unkeyed Person. Of the four added after Stage 7, the three for an id already in use were red before the edit, and ac4_operator_runs_every_step is red under its planted fault. Four arms have not been seen red: ac4_queue_held_unassigned, ac4_addorg_keyed, ac4_addorg_report_unassigned and fm1_unkeyed_person_reported |
 | Planted faults | At the wave's head, 66, one at a time in the shipped file, each red in the arms named for it, and each file then read byte-identical to the commit. The corrections after Stage 7 changed those files. Eight faults were planted on the corrected files, two of them Stage 7's reversed rules, and all eight were red. The three in the index builder came before its date call changed, a line they do not touch. The full set, 109 with Stage 7's and the ones for these corrections, was then planted once, at the corrected head: 105 were red in the arms named for them. The other four named an arm that did not hold the changed sentence, though ac1_deciding_sentences did. Those four arms now assert it, and each was red with its sentence changed by hand. Every file read byte-identical to the commit afterwards |
 | Index builder, `--self-test` | exit 0 |
 | Migration harness suite · add-organization suite · corpus-walker parity | 18 of 18 · 33 of 33 · OK |
