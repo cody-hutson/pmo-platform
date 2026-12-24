@@ -295,6 +295,56 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.03 | bundle-doctrine-runs-from-evidence | #5870, #4933, #6856 | #9852 | `57a317671ed64773c38d1b5a0ddbc3b33b6620ca` | `v7.03` | VERIFIED | 2026-12-22 |
 | v7.04 | framing-claims-carry-their-probe | #7964 | #9886 | `eb12a14a8b9e2ab63ad523d1ebc0772d57c8f412` | `v7.04` | VERIFIED | 2026-12-23 |
 | v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | VERIFIED | 2026-12-23 |
+| v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | DEPLOYED | 2026-12-24 |
+
+#### Deployment Log v7.06
+**Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. No operator step is owed.** Paths are repository-relative.
+
+- **(1) The merge.** It carries 46 changed paths to `main` (1 added, 45 modified), measured at `a3ad3f73` against its first parent `2fc56fa6`:
+  - `SKILL.md` and `references/dependency-analysis.md` of `release-planner`, `SKILL.md` of `release-executor`, and `references/release-notes-eval-rubric.md` of `eval-writer`, with the three rebuilt package pairs under `packages/`;
+  - 24 files under `release/references/`, with `release/governance/release-process.md` and `core/standards/gate-efficacy-standard.md`;
+  - five files under `release/tools/`, three under `core/deploy/` with the release-corpus lint among them, and the `close-completeness.yml` workflow;
+  - this release's plan (added).
+- **(2) Phase B4, the release-stamped deploy.**
+  - Run from a worktree detached at `origin/main`, which read `a3ad3f73`, the merge commit itself. The B4.1 ancestry check exits 0. The B4.2 join key is `note-resolver-and-corpus-lint`, with an event count of 28 before the deploy.
+  - Ten of the 46 paths sit under a skill root or `packages/`. They give three targets, `eval-writer`, `release-executor` and `release-planner`, and 0 non-members against the deploy roster of 55.
+  - `bash core/deploy/deploy.sh --deploy --release note-resolver-and-corpus-lint eval-writer release-executor release-planner` exited 0. The run did not report `Deploy mode: user-local only`.
+  - It wrote seven `deployment-status` rows, all `resolved`: one `deploy-rules-mirror`, three `deploy-skill` and three `deploy-package`. The slug had none before.
+  - Every installed source file of the three skills matches `main`. The deploy injects three shared references into `eval-writer` and `release-planner`: `template-protocol.md`, `template-storage.md` and `template-taxonomy.md`. Each matches its canonical copy under `core/standards/`. All 9 rules-mirror files are byte-identical to their sources.
+  - **Control:** one changed file of each skill matched its pre-merge copy before the deploy and differs from it after.
+  - Only `release-planner` has a new version label, `v7.06`. `release-executor` stays at `v7.05` and `eval-writer` at `v4.70`.
+  - **One warning.** The deploy found five active Cowork sessions and wrote to the one with the fullest skill roster. It did not update the other four, and their versions were not checked.
+- **(3) Nothing else needs installing.** None of the 21 registered composition surfaces, and no file under `core/hooks/` or `core/rules/`, is among the 46 paths, so this release needs no `./update.sh`.
+
+**Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
+- **The merge.** PR #9898 merged at `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` (parents `2fc56fa6` / `b6ba3f2d`).
+  - It used `gh pr merge --merge --match-head-commit`, pinned to the GO head `b6ba3f2d`, with no `--admin` and no `--auto`.
+  - It verified as `MERGED` with a non-null merge commit. The three member cards, #4714, #4230 and #4718, read `CLOSED/COMPLETED` after it.
+  - The merge commit's tree (`b2d451e1`) equals the tested head's, and the first parent is an ancestor of the head, so the merge is identical-tree.
+- **The pre-merge state, on head `b6ba3f2d`:** 67 of 67 checks passed, 26 of 26 required.
+  - **A.4:** the plan declares one merge commit, and the repository allows merge commits.
+  - **A.5 and B1.0:** 0 commits on `main` past the head.
+  - **A.5.6:** one dry run, at the head, read `v7.06`, equal to the version `release-planner` already carried. Origin held no `v7.06` tag.
+  - **A.5.7:** not applicable; the release adds no ADR. The stamp check reads 0 residual tokens.
+  - **A.5.8:** `process-catalog repair = not needed`. The staleness report exited 1, which decides nothing.
+  - **A.6, A.7 and B0:** `MERGEABLE` / `CLEAN`, `isDraft=false`, and no open pull request based on the release branch.
+- **Phase B1.1:** two open pull requests on `main`: #9867 and #9885. The sweep exited 0:
+  - `dark-branch sweep: base=main mode=push before=2fc56fa after=a3ad3f7 status=fetched open=2 clear=1 newly-dark=0 still-dark=1 dark-unattributed=0 clear-disagrees=0 clear-unchecked=0 census-dark=0 not-evaluated=0`
+  - `ADVISORY still-dark #9867 head=d7f4818 conflicted-paths=14 (14 before this push)`. It was dark before this merge.
+  - `state=none-new`
+- **Phase B1.2:** the three process-catalog commands exited 0 on the merge commit's tree: 48 pages, 0 differing generated files, 487 of 487 citations current, 0 page-validation errors (7 warnings). So `repair owed at B5: no`.
+  - **The push-run read, taken at `18:34:15Z`.** Of the 26 required contexts, 16 have a check run on the merge commit. 11 had completed `success`, none carrying a selection annotation. Five were in progress and are recorded `not-read`, all macOS: the close-out automation smoke, the hook test harness, the hook timing arms, the install regression suite and the shell harness.
+  - The other 10 have no run. Nine belong to workflows triggered only by pull requests, which is expected. The tenth, `Hook harness phase join`, belongs to the push-triggered workflow and starts after the hook harness, so it is `not-read` too.
+- **The version claim** took one run of `claim-version.sh`, for bump class `minor`. It claimed **`v7.06`** by atomic ref-CAS, equal to the dry run.
+  - The tag object `a35be971` is signed and annotated, and peels to the merge commit on `origin`. The host reads it `verified=true, reason=valid`.
+  - **Re-version ledger input:** none.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `2d1f8e68` renamed the plan to `release/releases/plans/v7/v7.06_RELEASE_PLAN.md` and resolved its placeholder.
+- **The version-binding row (B3.1)** is written and read back: the slug's count went from 27 to 28. The event-record integrity cutover was already bound, so B3.2 was a no-op.
+- **Phase B5.5, the GitHub Release, is left to the Stage 13 backstop.** No release note for `v7.06` is on the merged tree yet.
+
+**Timestamp:** 2026-12-24 18:27 UTC (Thursday). The `Date` cell is the merge's `mergedAt`, `2026-12-24T18:27:41Z`. The tag was made at `18:32:05Z`, the version-binding row followed at `18:32:27Z`, and the deploy's rows run from `18:32:38Z` to `18:32:40Z`.
+**Cycle-Time:** 10m — (T_GO=2026-12-24T18:21:42Z; T_DEPLOY=2026-12-24T18:32:40Z; mechanism: compute-cycle-time.sh)
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of three skills, three packages and the rules mirror are complete and read back.
 
 #### Deployment Log v7.05
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Four merged files are not installed by this deploy; item 3 names them.** Paths are repository-relative.
