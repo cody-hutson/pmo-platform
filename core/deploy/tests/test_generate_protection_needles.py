@@ -956,7 +956,7 @@ PS_ENTRIES = {
            "\u00c9cole Exemple", PS_ALLOWED, "AM Holdings", "Example AM Works", "A1 Holdings",
            "Kite-AM Works", "AM. Works", "am.example Unit", "Amber Works", "Kite Example Holdings",
            "Kite Team", "A10 Works", "\u00c9am Works", "E\u0301am Trust", "Q\u0301am Works", "kite.am",
-           "mail.am.example"),
+           "mail.am.example", "AM, Trust"),
     PS_C: ("OrgC Only Entry", "Pair Holds This"),
 }
 # (arm, what the text carries, the text, whether every organization-aware reader flags it)
@@ -991,6 +991,7 @@ PS_CASES = (
     ("S-21", "an own entry follows an accent no single letter holds", "status: Q\u0301am Works, on track", True),
     ("S-22", "an own entry is one part of a domain", "status: kite.am, on track", True),
     ("S-23", "an own domain is part of a longer one", "status: mail.am.example, on track", True),
+    ("S-24", "an own entry stands beside a comma", "status: AM, Trust, on track", False),
 )
 
 
