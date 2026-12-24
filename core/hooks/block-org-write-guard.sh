@@ -101,7 +101,8 @@
 #   10 An agent's apply that spells no visible --apply (a variable, a glob, a brace, printf or
 #      xargs; a copied, renamed or linked tool; an import of the module), or a renamed
 #      terminal-panel tool. Monitor: harness journal intent rows with agent_session true that
-#      carry an applied act. The flag can be removed with env -u, so its absence proves nothing.
+#      carry an applied act; this monitor is for an apply, not for a rollback. The flag can be
+#      removed with env -u, so its absence proves nothing.
 #   11 A session that loads no hooks, on an install without the re-homed wiring. Monitor: the
 #      INSTALL-HOOK-WIRING-REHOME verdict at each review, and a sweep finding with no guard row.
 #   12 Placement moves the field compare does not see: a Portfolio state change that re-homes the
