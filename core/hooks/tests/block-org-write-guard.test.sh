@@ -805,19 +805,30 @@ done
 arm "[11-module-preview] a preview on the live folder" enforce 0 "$(p_bash "$IN_TOOLS migration-harness --root $OPS4 $KEY")"
 arm "[11-module-copy] an apply in a copy" enforce 0 "$(p_bash "$IN_TOOLS migration-harness --root $COPY $KEY --apply")"
 arm "[11-module-message] a commit message about a rollback" enforce 0 "$(p_bash "git commit -m 'migration-harness: say what --rollback run-1 --apply writes'")"
-# A line that only mentions an apply runs neither tool, whatever folder it names. A line that
-# could run one is no mention.
-arm "[11-mention] a commit message that names the two options" enforce 0 "$(p_bash "git commit -m 'the add-organization tool takes \`--root\` and \`--apply\`'")"
-arm "[11-mention] one after a cd" enforce 0 "$(p_bash "cd ${SB}/w4 && git commit -m 'migration-harness.py: --root takes a folder, --apply a digest'")"
-arm "[11-mention] a note with the whole command" enforce 0 "$(p_bash "echo 'Run: $MH --root $OPS4 $KEY --apply' >> page.md")"
-arm "[11-mention] a search for the config option" enforce 0 "$(p_bash "grep -n -e --config-root -e --apply core/deploy/tools/migration-harness.py")"
-arm "[11-mention-run] a search, then the tool" warn "$ACT" "$(p_bash "grep -c x page.md && $MH --root $OPS4 $KEY --apply")"
-arm "[11-mention-run] the command piped into a shell" warn "$ACT" "$(p_bash "echo '$MH --root $OPS4 $KEY --apply' | sh")"
-arm "[11-mention-run] the tool inside a commit message's substitution" warn "$ACT" "$(p_bash "git commit -m \"\$($MH --root $OPS4 $KEY --apply)\"")"
-arm "[11-mention-run] the config folder" warn "$(CLASS config-apply)" "$(p_bash "cat page.md; $MC ${SB}/home/.config/pmo-platform --apply")"
-arm "[11-mention-comment] a program that is not on the list of text commands" warn "$ACT" "$(p_bash "gh issue comment 5 --body 'the harness: migration-harness --root $OPS4 --apply'")"
-says "[11-mention-said] the message says where such a text goes" "Any other such text goes in a file first"
-says "[11-mention-said] and another tool's apply" "and another tool's --apply on a line of its own"
+# An apply that a text only mentions is refused like one that runs, and the message says where the
+# text goes. A mention is told from a run for a rollback and for the sweep alone.
+arm "[11-mention] a commit message with the whole command" warn "$ACT" "$(p_bash "git commit -m 'Run $MH --root $OPS4 $KEY --apply'")"
+says "[11-mention-said] the message says where such a text goes" "A text that only mentions the command goes in a file"
+says "[11-mention-said] and another tool's apply" "Another tool's --apply goes in a call of its own"
+arm "[11-mention] a search, then the tool" warn "$ACT" "$(p_bash "grep -c x page.md && $MH --root $OPS4 $KEY --apply")"
+arm "[11-mention] the command piped into a shell" warn "$ACT" "$(p_bash "echo '$MH --root $OPS4 $KEY --apply' | sh")"
+# Lines that look like a mention of a rollback, and can run one.
+RB="$MH --root $COPY --rollback run-1 --apply"; RUN="$(CLASS rollback)"
+arm "[11-text-run] a name that printf reads" warn "$RUN" "$(p_bash "printf -v 'a[\$($RB)1]' x")"
+arm "[11-text-run] a number that printf reads" warn "$RUN" "$(p_bash "printf '%d' 'a[\$($RB)1]'")"
+arm "[11-text-run] a subscript" warn "$RUN" "$(p_bash "echo \$path['a[\$($RB)1]']")"
+arm "[11-text-run] a subscript in double quotes" warn "$RUN" "$(p_bash "echo \"\$path[i]\" 'About $RB'")"
+arm "[11-text-run] a variable outside quotes" warn "$RUN" "$(p_bash "git -C \$D log --grep='$RB'")"
+arm "[11-text-run] the last word of the command before" warn "$RUN" "$(p_bash "echo '. -c core.fsmonitor=$RB'; git -C \$_ status")"
+for to in ">>" ">" ">&"; do
+  arm "[11-text-run] a git hook written with $to, then git" warn "$RUN" "$(p_bash "echo '$RB' ${to} .git/hooks/pre-commit; git commit -m a")"
+done
+arm "[11-text-run] a git hook written by git log, then git" warn "$RUN" "$(p_bash "git log --output=.git/hooks/pre-commit --format='$RB'; git commit -m a")"
+arm "[11-text-run] a mention sent to the Terminal panel" warn "$RUN" "$(p_panel "echo 'About $RB'")"
+arm "[11-text] a file added, then a commit message" enforce 0 "$(p_bash "git add notes.md && git commit -m 'Say what $RB writes'")"
+arm "[11-text] a commit in another folder, and its state" enforce 0 "$(p_bash "cd ${SB}/w4 && git -C sub commit -m 'Say what $RB writes'; git status")"
+arm "[11-text] a variable in double quotes" enforce 0 "$(p_bash "git log --since=\"\$D\" --grep='$RB'")"
+arm "[11-text] a dollar sign that names nothing" enforce 0 "$(p_bash "echo 'About $RB' \"for 5\$ or so\"")"
 arm "[11-journal] the journal read beside another tool's apply" enforce 0 "$(p_bash "tail -3 ${OPS4}/_config/.migration-harness-journal.jsonl; python3 core/deploy/tools/build-handoff-index.py --root $OPS4 --apply")"
 
 # Every file whose code names a guarded tool is in the act lines that name the tool, or in
@@ -923,6 +934,8 @@ arm "[12-accept] a finding accepted" warn "$REV" "$(p_bash "$SWEEP --accept $FID
 arm "[12-accept-current] every finding accepted" warn "$REV" "$(p_bash "$SWEEP --accept-current")"
 arm "[12-equals] the id joined to its option" warn "$REV" "$(p_bash "$SWEEP --show=$FID")"
 arm "[12-direct] run as a program" warn "$REV" "$(p_bash "./$SW --show $FID")"
+arm "[12-text-run] in a number that printf reads" warn "$REV" "$(p_bash "printf '%d' 'a[\$($SWEEP --show $FID)1]'")"
+arm "[12-text-run] a mention sent to the Terminal panel" warn "$REV" "$(p_panel "echo 'About $SWEEP --show $FID'")"
 arm "[12-module] run as a module" warn "$REV" "$(p_bash "$IN_TOOLS sweep-organization-crossings --root $OPS4 --workspace-root ${SB}/w4 --show $FID")"
 arm "[12-script] inside a terminal recorder" warn "$REV" "$(p_bash "script -q /dev/null $SWEEP --show $FID")"
 arm "[12-env] with the agent marker removed" warn "$REV" "$(p_bash "env -u CLAUDECODE $SWEEP --show $FID")"
