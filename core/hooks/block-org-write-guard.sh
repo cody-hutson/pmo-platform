@@ -292,7 +292,7 @@ log_row() {
 rule_text() {
   local fp="add a verified false positive to .claude/scope-segregation-allowlist.txt"
   local where="the text this write introduces" out="take that organization's content out"
-  local infile="A text that only mentions the command is refused too: put it in a file with the file tool and pass the file (git commit -F, gh --body-file). To search the tool's code, read it with the file tool. Another tool's --apply goes in a call of its own"
+  local infile="A text that only mentions the command is refused too: put it in a file with the file tool and pass the file (git commit -F, gh --body-file). To search the tool's code, leave the dashes off the option or read the file with the file tool. In another option of the line, write a variable's value out. Another tool's --apply goes in a call of its own"
   if [ "$3" = - ]; then
     where="the name of a file or folder this write creates"; out="choose a name without it"
   fi

@@ -1033,7 +1033,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 748 of 748, 77 of them written by the Stage 7 tester |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 749 of 749, 77 of them written by the Stage 7 tester |
 | Parity fixture | 95 of 95. After Stage 7, 122 of 122 |
 | `block-scope-segregation` suite | 145 of 145. After Stage 7, 260 of 260 |
 | Record reader, `compose-portfolio.py --self-test`, after Stage 7 | OK, with the arm organization-damaged |

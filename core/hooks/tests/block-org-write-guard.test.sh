@@ -1372,7 +1372,8 @@ arm "[m-lines] a line continued after the name" warn "$ACT" "$(p_bash "$IN_TOOLS
 for n in add-organizations migration-harness2 migration-harness_notes; do
   arm "[o-longer] a branch whose name goes on, then another tool's apply: $n" enforce 0 "$(p_bash "git switch -c $n && python3 core/deploy/tools/build-handoff-index.py --root $OPS4 --apply")"
 done
-arm "[o-since] a search of the history from a date in a variable, refused too" enforce "$REV" "$(p_bash "git log --since=\"\$D\" --grep=sweep-organization-crossings")"
+arm "[o-since] an option that starts like a guarded one and holds a variable" enforce "$REV" "$(p_bash "git log --since=\"\$D\" --grep=sweep-organization-crossings")"
+says "[o-since-said] the message says how to search" "leave the dashes off the option"
 
 echo "===== Cost ====="
 counted "[L-1] an ordinary write, four organizations" 1 w4 "" "$N"
