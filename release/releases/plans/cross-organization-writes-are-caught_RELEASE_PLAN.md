@@ -887,7 +887,7 @@ No other file carries it, and no `--stamp-file` is passed. A skill's `version:` 
 
 **Operator steps after the merge:**
 
-1. Register the sweep on the scheduler: weekly, Monday 09:00, the cadence its registry row declares.
+1. When a second organization is added, have an agent session register the sweep on the scheduler: weekly, Monday 09:00, the cadence its registry row declares. With one organization each run would report that it has nothing to compare. The guide has it as the last step of taking on a client.
 2. Run v6.08's post-deploy steps if they are still open, so the live protection list has organization tags (R13).
 3. Choose whether sessions rooted outside the workspace should load the hooks, with `--rehome-hook-wiring` (residual 11).
 4. Review the guard's warn-log after three days.
@@ -996,6 +996,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-88 | 7, W2 | The spot check of #9291 passes. The guide and the standard count the harness's copies among an organization's files, and two matching rules that no arm held have one in the parity fixture | Stage 7 on #9291, 2026-12-24; no new file |
 | DEV-89 | 7, W1, W2 | The guard no longer tries to tell a command that mentions an operator act from one that runs it. This undoes DEV-31 and is the rule table as ratified: a command that names the tool and spells the option is refused. A search or a commit message that holds both is refused too, and the refusal says to put such a text in a file. The arms that let one through now expect a refusal, and the lines the Stage 7 tester built are arms. The review procedure reads the harness's journal | Stage 7 on #9290, 2026-12-24; no new file |
 | DEV-90 | 8 | Wording from the acceptance reviews of #9290 and #9291: the guide, the sweep's standard, the decision record and the register say that a mention of an operator act is refused; the review procedure has a step for each known gap and says what two of the sweep's labels ask for; the guide says a scratch folder is written out as a path and that nothing runs on a schedule until the routine is registered. Giving a project its first `portfolio_id` stays refused at two or more organizations, as an act that places the project: the message, the schema's project step and an arm now say so. The guard's test names its throwaway notes folder plainly | Stage 8, 2026-12-24; no rule of the guard changes, no new file |
+| DEV-91 | 8 | The sweep is registered when a second organization is added, not after the merge: the guide has it as the last step of taking on a client. The guard's suite reports, ungraded, what a file write and a shell command cost at no, one and four organizations, with two other hooks for scale | Stage 9 preparation, 2026-12-24; no new file |
 
 ## Verification Evidence
 

@@ -1385,13 +1385,14 @@ counted "[L-1] an ordinary write, one organization" 0 w1 "" "$(p_edit "${SB}/w1/
 counted "[L-1] a write that names the key, one organization" 1 w1 "" "$(p_write "${SB}/w1/projects/_pmo/people/new.md" "$(person_text new org-a)")"
 counted "[L-1] a write outside the workspace with no entry" 0 w4 "" "$(p_edit "${OUT}/file.md" "First line." "A new line.")"
 counted "[L-1] a write outside the workspace with an entry" 1 w4 "" "$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
-# Reported, never graded.
-"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}/w4" "$LIST" "$N" <<'PY'
-import os, statistics, subprocess, sys, time
-hooks, name, ws, needles, payload = sys.argv[1:]
-env = {"PATH": "/usr/bin:/bin", "HOME": ws, "CLAUDE_WORKSPACE_ROOT": ws, "PMO_SCOPE_GUARD_ROOT": ws,
-       "PMO_LOCALIZED_NEEDLES": needles}
-def median(argv, text):
+# Reported, never graded. The last lines are for scale: other hooks on the same two calls.
+"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}" "$LIST" "$N" "$SRC_HOOK_DIR" <<'PY'
+import json, os, statistics, subprocess, sys, time
+hooks, name, box, needles, payload, shipped = sys.argv[1:]
+ws = box + "/w4"
+def median(argv, text, ws=ws):
+    env = {"PATH": "/usr/bin:/bin", "HOME": ws, "CLAUDE_WORKSPACE_ROOT": ws, "PMO_SCOPE_GUARD_ROOT": ws,
+           "PMO_LOCALIZED_NEEDLES": needles}
     times = []
     for _ in range(10):
         start = time.perf_counter()
@@ -1402,6 +1403,19 @@ guard = median(["/bin/bash", os.path.join(hooks, name)], payload)
 alone = median([sys.executable, os.path.join(hooks, "lib", "resolve-path-organization.py"), "--root",
                 ws + "/projects", "--workspace-root", ws, ws + "/projects/proj-a/notes.md"], "")
 print(f"MEASURED: one evaluated write, median of 10: guard {guard:.0f} ms, resolver alone {alone:.0f} ms")
+def call(ws, kind):
+    if kind == "shell command":
+        return json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status --short && ls docs"}})
+    return json.dumps({"tool_name": "Edit", "tool_input": {"file_path": ws + "/projects/proj-a/notes.md",
+                       "old_string": "Second line.", "new_string": "A new line."}})
+for kind in ("file write", "shell command"):
+    for world, count in (("w0", "no organization"), ("w1", "one organization"), ("w4", "four organizations")):
+        ms = median(["/bin/bash", os.path.join(hooks, name)], call(f"{box}/{world}", kind), f"{box}/{world}")
+        print(f"MEASURED: guard, one {kind}, {count}: {ms:.0f} ms")
+    for other in ("block-destructive.sh", "block-autonomy-ceiling.sh"):
+        path = os.path.join(shipped, other)
+        if os.path.isfile(path):
+            print(f"MEASURED: {other}, one {kind}, for scale: {median(['/bin/bash', path], call(ws, kind)):.0f} ms")
 PY
 
 echo "===== What the hook says ====="
