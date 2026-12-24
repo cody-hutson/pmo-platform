@@ -41,8 +41,8 @@ A FINDING row does not say whether a line or a name carries the entry: --show do
 Everything else those last two kinds of file hold is counted (`fuzzy=`, `single=`), not reported.
 A file that cannot be placed is also a CONFIG row: the records need a key.
 One organization's own entries are worked out as a set difference, the every-organization set less
-the set checked for that organization. Known edge: when one organization's value contains or is
-contained in another's, both organizations are taken to own both values.
+the set checked for that organization. Known edge: when one organization's value is part of
+another's, or stands in it as whole words, both organizations are taken to own both values.
 
 OUTPUT. Tab-separated rows of a closed set of classes (GRAMMAR below). No row, notice or journal
 line holds a path, a matched value or an organization id: a partition is `p-` and a finding is
