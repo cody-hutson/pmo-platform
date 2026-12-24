@@ -402,7 +402,13 @@ Tool bugs and stale pointers found while correcting text are tagged on #9872 and
 
 ## Verification Evidence
 
-(Populated from Stage 7 on.)
+| Stage | Evidence | Result |
+|---|---|---|
+| 7 Dev Testing | A reader with no part in the design or the build checked all 368 added or changed lines against the thing each one names, and ran 83 fault cases against the release-body check | FAIL only because the branch was behind `main`. 13 findings, all settled on this branch. Record on #9870 |
+| 7, after the fixes | The release-body check's self-test, then 23 deliberate breaks of the engine | 57 of 57 cases pass, and all 23 breaks are caught |
+| 8 QA | A second such reader read all 25 standards files from first line to last, then the lines changed after that read | 9 findings and one more on the last check, all settled. All 15 acceptance criteria pass; the second on #4230 does not apply to the direction chosen. Record on #9871 |
+| 8 QA | `deploy.sh --check` | Not complete: stopped after 55 minutes on a loaded machine, with Checks 1 to 42, 47 and 48 printed. The one failure is 13 releases of the v4 series whose published text differs from their notes, older than this release |
+| Pull request | The required checks, the install suite and the fragile-reference scan of added lines | They run only on a pull request. Its check list is the record |
 
 ## Deployment Execution Log
 
@@ -410,4 +416,39 @@ Tool bugs and stale pointers found while correcting text are tagged on #9872 and
 
 ## Change Description
 
-(Authored when the pull request opens.)
+### Outcome
+
+When the release-body check cannot reach the host, or is refused for quota, it says that it could not check, and it never reports "missing" or "drifted" for a release it did not read. The release standards describe what the checks and tools do today. The dependency guide states one tie-breaker rule for both ordering modes.
+
+### Issues resolved
+
+| # | One-line outcome | Status |
+|---|---|---|
+| #4714 | `check-release-body-drift.sh` has a separate exit for "could not check" (2), names the cause, and judges only the release it was asked about. Its two documented callers no longer print "drift" for a failed read | DONE |
+| #4230 | `release-corpus-schema.md` no longer promises a plan-to-note check. 121 statements in 20 standards, and 29 lines in 14 other files, now say what runs | DONE |
+| #4718 | `dependency-analysis.md` states one ordering rule that covers both modes; the `release-planner` package is rebuilt | DONE |
+
+### Key decisions
+
+- **Withdraw the plan-to-note check instead of building it.** Nothing writes the field it would read. The rule that a plan and its note name each other stays, and the text says that no check enforces it.
+- **Read releases over the REST API.** An exhausted GraphQL quota no longer stops the check. The operator approved the matching wording of #4714's first and fifth criteria.
+- **Correct every false statement found, not only the first 51.** The operator chose this at the scope lock, at 26 points against a ceiling of 25, because a split would leave the documents contradicting each other between two releases.
+- **The changelog standard gives up two rules nobody followed:** entries of 5 to 15 lines, and issue links. The close-out writes one summary line and one line of links.
+
+### Reversibility
+
+MODERATE, confidence HIGH: one revert of the merge commit undoes everything, and the three rebuilt skills are then installed again from the reverted source. No data format, required field or gate threshold changes.
+
+### Downstream impact
+
+- **Callers of the release-body check** that treat every non-zero exit alike keep working. A caller that tells "drifted" (1) from "missing" (3) can now also tell "could not check" (2).
+- **Check 48 of `deploy.sh`** prints the new wording. Its verdicts are unchanged.
+- **Three installed skills change** at the next deploy: `release-planner`, `release-executor` and `eval-writer`.
+- **Carried forward:** the tool bugs found while correcting the text are recorded on #9868, #9870, #9871 and #9872, and are filed once, at Stage 13.
+- **Accepted limit:** if a proxy turns the host's 404 into a web page and the release list then loads normally, the check still says "missing".
+
+### Cross-references
+
+- This plan, from its top: scope, file matrix, operator decisions and the full Deviation Log.
+- The milestone `note-resolver-and-corpus-lint`, which holds the outcome statement.
+- The user-facing release note, written at Stage 13 in `release/releases/notes/`.
