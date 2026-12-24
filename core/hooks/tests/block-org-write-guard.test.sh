@@ -676,7 +676,7 @@ uncounted "[11-fork] an ordinary command" w4 "" "$(p_bash "ls -la \"$OPS4\"")"
 # that are live here are in the arm's synthetic home, and every arm gives a scratch --root.
 CLASS() { printf '2 011 operator-act %s' "$1"; }   # CAUSE
 LIVE_CFG="${SB}/home/config"; TRK="--set-tracker-organization org-a trk"
-COPY="${SB}/copy"; mkdir -p "${COPY}/config" "${COPY}/memory" "${LIVE_CFG}/inner" "${SB}/home/.config/pmo-platform" "${SB}/home/.claude/memory"
+COPY="${SB}/copy"; mkdir -p "${COPY}/config" "${COPY}/memory" "${LIVE_CFG}/inner" "${SB}/home/.config/pmo-platform" "${SB}/home/.claude/notes"
 ln -s "$LIVE_CFG" "${SB}/link-to-config"
 MC="$MH --root $SCR $TRK --config-root"
 arm "[11-config] the harness applied to the live operator config folder" warn "$(CLASS config-apply)" "$(p_bash "$MC $LIVE_CFG --apply --plan abc")"
@@ -721,19 +721,19 @@ settings_home list '["autoMemoryDirectory"]'
 settings_home two '{"other": 1} {"autoMemoryDirectory": "~/notes-store"}'
 mkdir -p "${SB}/home-folder/.claude/settings.json" "${SB}/home-dead/.claude"; ln -s nowhere "${SB}/home-dead/.claude/settings.json"
 MM="$MH --root $SCR --workspace-root $SB --relocate-note n.md=org-a --memory-root"
-arm "[11-memory] the harness applied to a store in the user's agent folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ${SB}/home/.claude/memory --apply --plan abc")"
+arm "[11-memory] the harness applied to a store in the user's agent folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ${SB}/home/.claude/notes --apply --plan abc")"
 says "[11-memory-said] the message names the folder's class" "on the live memory store is an operator act"
-for o in "--memory-root ~/.claude" "--memory-root=${SB}/home/.claude/memory" "--m ~/.claude/memory" "--mem ~/.claude/memory" "--memory-root ~" "--mem''ory-root ~/.claude/memory" "--memory-root ../home/.claude/memory"; do
+for o in "--memory-root ~/.claude" "--memory-root=${SB}/home/.claude/notes" "--m ~/.claude/notes" "--mem ~/.claude/notes" "--memory-root ~" "--mem''ory-root ~/.claude/notes" "--memory-root ../home/.claude/notes"; do
   arm "[11-memory-spelled] ${o//$SB/}" warn "$(CLASS memory-apply)" "$(p_bash "$MH --root $SCR --workspace-root $SB --relocate-note n.md=org-a $o --apply")"
 done
 for h in tilde abs; do
-  for d in notes-store notes-store/inner .claude/memory; do
+  for d in notes-store notes-store/inner .claude/notes; do
     CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-named] a store the settings name ($h): $d" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/$d --apply")"
   done
   CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-named] the settings name another store ($h): a copy" enforce 0 "$(p_bash "$MM ${COPY}/memory --apply")"
 done
 for h in none null empty; do
-  CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-unnamed] settings that name no store ($h): the user's agent folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/.claude/memory --apply")"
+  CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-unnamed] settings that name no store ($h): the user's agent folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/.claude/notes --apply")"
   CASE_ENV="HOME=${SB}/home-$h"; arm "[11-memory-unnamed] settings that name no store ($h): a copy" enforce 0 "$(p_bash "$MM ~/notes-store --apply")"
 done
 for h in broken blank number relative list two folder dead; do
@@ -765,8 +765,8 @@ CASE_ENV="PMO_PLATFORM_CONFIG_ROOT=home/config /usr/bin/perl -e alarm(120);exec(
 CASE_ENV="CLAUDE_WORKSPACE_ROOT=no/such /usr/bin/perl -e alarm(120);exec(@ARGV);"; arm "[11-root-relative] the workspace variable holds no full path" warn "$(CLASS root-live-unknown)" "$(p_bash "$MH --root ${COPY} $KEY --apply")"
 arm "[11-memory-var] a store in a variable" warn "$(CLASS memory-unresolvable)" "$(p_bash "$MM \"\$M\" --apply")"
 arm "[11-memory-cd] a relative one after cd" warn "$(CLASS memory-unresolvable)" "$(p_bash "cd ${COPY} && $MM memory --apply")"
-arm "[11-memory-rollback] an applied rollback" warn "$(CLASS memory-apply)" "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --rollback run-1 --apply")"
-arm "[11-memory-preview] a preview" enforce 0 "$(p_bash "$MM ~/.claude/memory")"
+arm "[11-memory-rollback] an applied rollback" warn "$(CLASS memory-apply)" "$(p_bash "$MH --root $SCR --memory-root ~/.claude/notes --rollback run-1 --apply")"
+arm "[11-memory-preview] a preview" enforce 0 "$(p_bash "$MM ~/.claude/notes")"
 # A rollback restores every folder its run changed, so no --root makes it a scratch run.
 for o in "--rollback run-1 --apply" "--rollback=run-1 --apply --plan abc" "--rol run-1 --apply" "--roll''back run-1 --a"; do
   arm "[11-rollback-copy] a rollback applied in a copy: $o" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY $o")"
@@ -916,7 +916,7 @@ print("; ".join(problems) or "%d files read, all named" % len(files))
 PY
   if grep -q '^[1-9][0-9]* files read, all named$' "${SB}/callers"; then ok "$CALLERS"; else bad "$CALLERS" "$(tail -c 900 "${SB}/callers")"; fi
 fi
-arm "[11-memory-verify] a verification" enforce 0 "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --verify run-1")"
+arm "[11-memory-verify] a verification" enforce 0 "$(p_bash "$MH --root $SCR --memory-root ~/.claude/notes --verify run-1")"
 arm "[11-memory-copy] an apply on copies" enforce 0 "$(p_bash "$MM ${COPY}/memory --apply --plan abc")"
 arm "[11-memory-prose] a page about the two options" enforce 0 "$(p_bash "cat > page.md <<'X'
 Run \`migration-harness.py --root <projects folder> --config-root <config folder> --apply\`, or give \`--memory-root <store>\`.
@@ -1251,10 +1251,10 @@ arm "[o-config-slashes] a dot segment and slashes at the end" warn "$(CLASS conf
 if [ "${SB}/HOME/Config" -ef "$LIVE_CFG" ]; then WANT="$(CLASS config-apply)"; else WANT=0; fi
 arm "[o-config-case] the config folder in another case" warn "$WANT" "$(p_bash "$MC ${SB}/HOME/Config --apply")"
 arm "[o-config-home] a path that starts with a variable" warn "$(CLASS config-unresolvable)" "$(p_bash "$MC \$HOME/config --apply")"
-arm "[o-memory-link] a store by way of a link to the agent folder" warn "$(CLASS memory-apply)" "$(p_bash "${MM% *} --memory-roo=${SB}/link-to-agent/memory --apply")"
+arm "[o-memory-link] a store by way of a link to the agent folder" warn "$(CLASS memory-apply)" "$(p_bash "${MM% *} --memory-roo=${SB}/link-to-agent/notes --apply")"
 arm "[o-memory-new] a store in the agent folder that is not there yet" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/.claude/projects/p/memory --apply")"
-arm "[o-memory-panel] a relative store, the panel's folder given from the home folder" warn "$(CLASS memory-apply)" "$(p_panel "$MM memory --apply" "~/.claude")"
-arm "[o-memory-beside] the live store beside a copy of the config folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/.claude/memory --config-root ${COPY}/config --apply")"
+arm "[o-memory-panel] a relative store, the panel's folder given from the home folder" warn "$(CLASS memory-apply)" "$(p_panel "$MM notes --apply" "~/.claude")"
+arm "[o-memory-beside] the live store beside a copy of the config folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/.claude/notes --config-root ${COPY}/config --apply")"
 
 # --- org-b's record lost, each way beside a good record of org-a, with a list that names the lost
 # organization, the other one, both or neither. In the last two of these a Portfolio is keyed to it.
