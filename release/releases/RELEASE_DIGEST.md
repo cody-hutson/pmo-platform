@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v7.06 (2026-12-24) — The check on published release pages now says when it could not look
+
 ### v7.05 (2026-12-23) — Each organization you work for can keep its own handoff and corrections
 
 ### v7.04 (2026-12-23) — See which counts in an epic don't say how they were counted
