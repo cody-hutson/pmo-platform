@@ -101,8 +101,9 @@
 #   10 An agent's apply or applied rollback whose option or tool the text does not show (a
 #      variable, a glob, a brace, printf or xargs; a copied, renamed or linked tool; an import
 #      of the module in a script file), or a renamed terminal-panel tool. Monitor: harness
-#      journal intent rows with agent_session true that carry an applied act, and any restored
-#      or rolled-back row the operator does not recognize, since those do not say who ran it.
+#      journal intent rows with agent_session true that carry an applied act, and any restored,
+#      set-aside or rolled-back row the operator does not recognize, since those do not say who
+#      ran it.
 #      The flag can be removed with env -u, so its absence proves nothing.
 #   11 A session that loads no hooks, on an install without the re-homed wiring. Monitor: the
 #      INSTALL-HOOK-WIRING-REHOME verdict at each review, and a sweep finding with no guard row.
@@ -291,7 +292,7 @@ log_row() {
 rule_text() {
   local fp="add a verified false positive to .claude/scope-segregation-allowlist.txt"
   local where="the text this write introduces" out="take that organization's content out"
-  local mention="A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document or bracket"
+  local mention="A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document or bracket. Any other such text goes in a file first (git commit -F, gh --body-file), and another tool's --apply on a line of its own"
   if [ "$3" = - ]; then
     where="the name of a file or folder this write creates"; out="choose a name without it"
   fi
@@ -342,11 +343,11 @@ rule_text() {
         *) tool="the migration harness or the add-organization tool" ;;
       esac
       WHAT="--apply of ${tool} on the live ${class} is an operator act (docs/organizations.md § Changing live data safely)"
-      REMEDY="preview without --apply; for a scratch run, pass a literal folder outside the live ${class} as ${option}; otherwise hand the operator the apply command to run in their terminal"
+      REMEDY="preview without --apply; for a scratch run, pass a literal folder outside the live ${class} as ${option}; otherwise hand the operator the apply command to run in their terminal. ${mention}"
       case "$2" in
         *-live-unknown)
           WHAT="--apply of ${tool} is an operator act on the live ${class}, and the live ${class} cannot be known: the home folder, an environment variable or the user settings file gives no full path for it"
-          REMEDY="preview without --apply, or hand the operator the apply command to run in their terminal" ;;
+          REMEDY="preview without --apply, or hand the operator the apply command to run in their terminal. ${mention}" ;;
         *-unresolvable)
           WHAT="--apply of ${tool} names a folder that cannot be told from the live ${class}, and an apply there is an operator act (docs/organizations.md § Changing live data safely)" ;;
       esac ;;
@@ -561,20 +562,22 @@ memory_store() {
 }
 
 # The scopes of BLOCK-ORG-WRITE-011: the projects folder, for both tools; and the harness's two
-# other folders. The settings file is read only when the command names a memory store.
-op_root_is_live() { op_names_live --roo:--root root "$OPS"; }
+# other folders. A line that only mentions an apply is none (op_may_run). The settings file is
+# read only when the command names a memory store.
+op_root_is_live() { op_may_run && op_names_live --roo:--root root "$OPS"; }
 op_other_folder_is_live() {
   local home="${HOME:-}"
+  if ! op_may_run; then return 1; fi
   if op_names_live --co:--config-root config "${home:+${home}/.config/pmo-platform}" \
        "${PMO_PLATFORM_CONFIG_ROOT:-${home}/.config/pmo-platform}"; then return 0; fi
   has_option --m:--memory-root &&
     op_names_live --m:--memory-root memory "${home:+${home}/.claude}" "$(memory_store)"
 }
 
-# op_may_run — the scope of BLOCK-ORG-WRITE-012. It agrees unless the text shows that COMMAND
-# runs neither the tool nor a shell that could: every simple command in it starts with one of a
-# few programs that only read or write text. A search for the option, or a commit message about
-# it, is such a line. Whatever this reading does not settle counts as a run: another program, a
+# op_may_run — the scope of BLOCK-ORG-WRITE-012, and a part of each -011 scope. It agrees unless
+# the text shows that COMMAND runs neither the tool nor a shell that could: every simple command
+# in it starts with one of a few programs that only read or write text. A search for the option,
+# or a commit message about it, is such a line. Whatever this reading does not settle counts as a run: another program, a
 # substitution, a bracket, a here-document, a comment, an open quote. So an unknown wrapper
 # (script, expect, xargs) is refused without being listed. lib/command-position.awk is not read
 # here: by its own rule an exit that allows must not trust its output.

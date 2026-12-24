@@ -805,6 +805,19 @@ done
 arm "[11-module-preview] a preview on the live folder" enforce 0 "$(p_bash "$IN_TOOLS migration-harness --root $OPS4 $KEY")"
 arm "[11-module-copy] an apply in a copy" enforce 0 "$(p_bash "$IN_TOOLS migration-harness --root $COPY $KEY --apply")"
 arm "[11-module-message] a commit message about a rollback" enforce 0 "$(p_bash "git commit -m 'migration-harness: say what --rollback run-1 --apply writes'")"
+# A line that only mentions an apply runs neither tool, whatever folder it names. A line that
+# could run one is no mention.
+arm "[11-mention] a commit message that names the two options" enforce 0 "$(p_bash "git commit -m 'the add-organization tool takes \`--root\` and \`--apply\`'")"
+arm "[11-mention] one after a cd" enforce 0 "$(p_bash "cd ${SB}/w4 && git commit -m 'migration-harness.py: --root takes a folder, --apply a digest'")"
+arm "[11-mention] a note with the whole command" enforce 0 "$(p_bash "echo 'Run: $MH --root $OPS4 $KEY --apply' >> page.md")"
+arm "[11-mention] a search for the config option" enforce 0 "$(p_bash "grep -n -e --config-root -e --apply core/deploy/tools/migration-harness.py")"
+arm "[11-mention-run] a search, then the tool" warn "$ACT" "$(p_bash "grep -c x page.md && $MH --root $OPS4 $KEY --apply")"
+arm "[11-mention-run] the command piped into a shell" warn "$ACT" "$(p_bash "echo '$MH --root $OPS4 $KEY --apply' | sh")"
+arm "[11-mention-run] the tool inside a commit message's substitution" warn "$ACT" "$(p_bash "git commit -m \"\$($MH --root $OPS4 $KEY --apply)\"")"
+arm "[11-mention-run] the config folder" warn "$(CLASS config-apply)" "$(p_bash "cat page.md; $MC ${SB}/home/.config/pmo-platform --apply")"
+arm "[11-mention-comment] a program that is not on the list of text commands" warn "$ACT" "$(p_bash "gh issue comment 5 --body 'the harness: migration-harness --root $OPS4 --apply'")"
+says "[11-mention-said] the message says where such a text goes" "Any other such text goes in a file first"
+says "[11-mention-said] and another tool's apply" "and another tool's --apply on a line of its own"
 arm "[11-journal] the journal read beside another tool's apply" enforce 0 "$(p_bash "tail -3 ${OPS4}/_config/.migration-harness-journal.jsonl; python3 core/deploy/tools/build-handoff-index.py --root $OPS4 --apply")"
 
 # Every file whose code names a guarded tool is in the act lines that name the tool, or in

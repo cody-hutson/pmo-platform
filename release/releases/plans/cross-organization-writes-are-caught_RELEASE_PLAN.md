@@ -994,6 +994,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-86 | 7, W2 | The second re-test of #9291 passes on its six criteria. The sweep now places a copy the migration harness made with the file it was made of, so taking on a client leaves no standing `CONFIG` row. Four guide entries are corrected, and three behaviours have an arm | Hub determination, 2026-12-24; no new file |
 | DEV-87 | 7, W1 | #9290 passes its independent test on the committed suite, with 70 arms of the tester's own and 14 planted faults. The guard then recognizes a guarded tool in one more way of starting it, residual 10 covers an applied rollback and has a monitor for one, and two arms have a time limit | Stage 7 on #9290, 2026-12-24; the new arms fail on the guard as it was, no new file |
 | DEV-88 | 7, W2 | The spot check of #9291 passes. The guide and the standard count the harness's copies among an organization's files, and two matching rules that no arm held have one in the parity fixture | Stage 7 on #9291, 2026-12-24; no new file |
+| DEV-89 | 7, W1 | A line of plain text commands that only mentions an apply, such as a commit message, is no longer refused, as was already so for an applied rollback and for `BLOCK-ORG-WRITE-012`. The refusal says where any other such text goes, and the review procedure reads the harness's journal | Stage 7 on #9290, 2026-12-24; the Stage 7 tester checks this change by itself, no new file |
 
 ## Verification Evidence
 
@@ -1032,7 +1033,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 723 of 723, 70 of them written by the Stage 7 tester |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 741 of 741, 77 of them written by the Stage 7 tester |
 | Parity fixture | 95 of 95. After Stage 7, 122 of 122 |
 | `block-scope-segregation` suite | 145 of 145. After Stage 7, 260 of 260 |
 | Record reader, `compose-portfolio.py --self-test`, after Stage 7 | OK, with the arm organization-damaged |
