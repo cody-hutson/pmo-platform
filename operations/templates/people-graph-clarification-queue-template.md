@@ -72,7 +72,7 @@ With two or more Organization records, a confirmed `add-as-new` creates one Pers
 
 | The answer | What to do |
 |---|---|
-| Exit 0, and `organization_id` is the one `add-as-new` names | Draft nothing: propose `map-to-existing <person_id>` for the operator to confirm. If they reject it, choose another id, check that one the same way, and say so. |
+| Exit 0, and `organization_id` is the one `add-as-new` names | Draft nothing: propose `map-to-existing <person_id>` for the operator to confirm. If they reject it, set the row back to `add-as-new <organization_id>`, choose another id, check that one the same way, and say so. |
 | Exit 11: the page is unassigned | Draft nothing: it may be an earlier draft that still waits for its key. Tell the operator that a page of that name waits for its key, with steps 2 to 4 for it, and that if it is someone else, another organization's draft included, they should say so and get a draft under another id. |
 | Exit 0, and `organization_id` is another organization | Choose another id, check that one the same way, and say so. Never say which organization owns the page. |
 | Any other answer, or the resolver cannot run | Draft nothing, and say what could not be established. |

@@ -329,7 +329,7 @@ rule_text() {
       WHAT="this write changes the frontmatter of an Organization record (${2}). An Organization record is written only by the add-organization tool and the migration harness (ADR-245 item 1)"
       REMEDY="hand the operator the change. Repairing a damaged Organization record is the operator's edit, by hand. The text below the frontmatter is open to edits" ;;
     010)
-      WHAT="this write changes which organization a project belongs to, through its portfolio_id. A first placement is the operator's, and a move is two acts, never a field edit (ADR-245 item 6)"
+      WHAT="this write changes which organization the project's own record gives it, through its portfolio_id. A first placement is the operator's, and a move is two acts, never a field edit (ADR-245 item 6)"
       REMEDY="a portfolio change within one organization is allowed; hand the operator the change" ;;
     011)
       local tool="the migration harness" class="projects folder" option="--root"

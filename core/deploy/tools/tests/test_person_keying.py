@@ -755,7 +755,8 @@ def fm4_schema_first_portfolio(tmp: Path) -> list:
     m, p = re.search(r"(?m)^- \*\*S4 — .*$", PROJECT_SCHEMA.read_text(encoding="utf-8")), []
     expect_says(p, "S4", m.group(0) if m else "",
                 "With two or more organizations the executor does not add `portfolio_id` to a project "
-                "that belongs to none: that places the project, so it hands the operator the change.")
+                "whose record has neither `portfolio_id` nor `owner_org_id`: that gives the project its "
+                "organization, so it hands the operator the change.")
     return p
 
 
@@ -810,8 +811,9 @@ def looks() -> list:
             ("person", keying(), "people", "person_id", PERSON_ID,
              lambda pid: person_page(pid, PERSON_NAME),
              "Exit 0, and `organization_id` is the one `add-as-new` names | Draft nothing: propose "
-             "`map-to-existing <person_id>` for the operator to confirm. If they reject it, choose "
-             "another id, check that one the same way, and say so.",
+             "`map-to-existing <person_id>` for the operator to confirm. If they reject it, set the "
+             "row back to `add-as-new <organization_id>`, choose another id, check that one the same way, "
+             "and say so.",
              WAITS_ROW.format(steps="steps 2 to 4", other="someone else"))]
 
 
