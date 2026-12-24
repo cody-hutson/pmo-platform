@@ -99,6 +99,7 @@ core/deploy/tools/repair-warn-log-escapes.py
 core/deploy/tools/resolve-path-organization.py
 core/deploy/tools/resolve-run-organization.py
 core/deploy/tools/stamp-node-frontmatter.py
+core/deploy/tools/sweep-organization-crossings.py
 # scope: core/deploy/tools/*.sh
 core/deploy/tools/check-automation-coverage.sh
 core/deploy/tools/check-automation-registry.sh

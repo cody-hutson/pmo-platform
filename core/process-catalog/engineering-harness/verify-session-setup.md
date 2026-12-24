@@ -34,7 +34,7 @@ rooted in the repository or a worktree loads none of these hooks.
 
 | Side | Criteria | Source |
 |---|---|---|
-| Entry | A session starts with a project root that resolves `<workspace>/.claude/settings.json`, rendered from the template at install and re-rendered by `update.sh` Phase 5d; the SessionStart object is not re-homed to user scope | [template](/core/settings.json.template#L221)<!-- source-anchor: line=221; fp=ed972ee50d098f10 -->; [UPDATE.md](/docs/UPDATE.md#L113)<!-- source-anchor: line=113; fp=592bd8f68747bde9 --> |
+| Entry | A session starts with a project root that resolves `<workspace>/.claude/settings.json`, rendered from the template at install and re-rendered by `update.sh` Phase 5d; the SessionStart object is not re-homed to user scope | [template](/core/settings.json.template#L260)<!-- source-anchor: line=260; fp=ed972ee50d098f10 -->; [UPDATE.md](/docs/UPDATE.md#L113)<!-- source-anchor: line=113; fp=592bd8f68747bde9 --> |
 | Exit | The session is running; each hook exited 0 (warn mode) with its notice written to stderr, or silently; a skew notice, when present, names the deployed and latest versions and `./update.sh` | [skew hook](/core/hooks/notify-version-skew.sh#L106)<!-- source-anchor: line=106; fp=93b8de1c25bf264b -->; [verifier](/core/hooks/verify-session-config.sh#L235)<!-- source-anchor: line=235; fp=1fda90b8f0304480 --> |
 
 ## Flow

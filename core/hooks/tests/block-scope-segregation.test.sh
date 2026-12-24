@@ -44,10 +44,12 @@ cp "$PLP_SRC" "${HDIR}/path-leak-patterns.sh"
 NLP_SRC="${SRC_HOOK_DIR}/lib-instance-path.sh"
 [ -f "$NLP_SRC" ] || NLP_SRC="${REPO_ROOT}/core/deploy/lib-instance-path.sh"
 cp "$NLP_SRC" "${HDIR}/lib-instance-path.sh"
-# The tracker parser (#9289), and the path→organization resolver with its two Python
-# siblings, co-deployed into lib/ — the deployed copies first, then the source tree.
+# The tracker parser (#9289), the shell half of the organization-scan core (#9290), and that
+# core's Python half with the path→organization resolver and its two siblings, co-deployed
+# into lib/ — the deployed copies first, then the source tree.
 cp "${SRC_HOOK_DIR}/lib/tracker-config.sh" "${HDIR}/lib/tracker-config.sh"
-for _py in resolve-path-organization.py compose-portfolio.py _frontmatter.py; do
+cp "${SRC_HOOK_DIR}/lib/org-scan.sh"       "${HDIR}/lib/org-scan.sh"
+for _py in org-scan.py resolve-path-organization.py compose-portfolio.py _frontmatter.py; do
   _py_src="${SRC_HOOK_DIR}/lib/${_py}"
   [ -f "$_py_src" ] || _py_src="${REPO_ROOT}/core/deploy/tools/${_py}"
   cp "$_py_src" "${HDIR}/lib/${_py}"
@@ -264,7 +266,7 @@ printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_HIGH" > "
   printf '# protection: organization=%s confidence=high\n%s\n%s\n' "$OB" "$E_HIGH" "$E_BONLY"; } > "$TAGGED_FM4"
 
 # seed_org ID [blank|bom] — one synthetic Organization record; a defect form breaks its
-# frontmatter so the resolver cannot read it while the fast path still counts it.
+# frontmatter, so it is a damaged record: counted, and named when the records are read.
 seed_org() {
   mkdir -p "$ORGDIR"
   { case "${2:-}" in blank) printf '\n' ;; bom) printf '\357\273\277' ;; esac
@@ -414,6 +416,69 @@ clear_orgs; seed_org "$OA"; seed_org "$OB"
 run "[dest:private] control: both records well formed, org-b high → SEG-005" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" enforce 2 "$SEG5"
 
+echo "===== ORGANIZATIONS: the signs of how many there are (#9290) ====="
+# Two signs need no resolver: the record files and the organizations the list names. OR is a
+# superseded organization, org-a its successor. The control above holds the two-record case.
+OR="org""-old"
+TAGGED_REN="${SB}/tagged-renamed.txt"
+TAGGED_BAD="${SB}/tagged-malformed.txt"
+printf '# protection: organization=%s confidence=high\n%s\n# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_OWN" "$OR" "$E_GROUP" > "$TAGGED_REN"
+printf '# protection: organization=%s confidence=high\n%s\n# protection: organization=%s confidence=Fuzzy\n%s\n' "$OB" "$E_HIGH" "$OB" "$E_FUZZY" > "$TAGGED_BAD"
+P_CLEAN="$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/clean.md\"")"
+P_HIGH="$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")"
+clear_orgs; seed_org "$OA"
+run "[dest:private] one record, a list that names two organizations, clean → SEG-007 count-disagreement (enforce)" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+run "[dest:private] one record, a list that names two organizations, clean → SEG-007 would-block (warn)" "$P_CLEAN" warn 0 "${SEG7_WARN}.*count-disagreement"
+clear_orgs
+run "[dest:private] no record folder, a list that names two organizations, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+run "[dest:private] no record folder, a list that names two organizations, org-b high → SEG-006" "$P_HIGH" enforce 2 "$SEG6_BLOCK"
+CUR_NEEDLES="$TAGGED_ONE"
+run "[dest:private] no record folder, a list that names one organization → allow" "$P_HIGH" enforce 0
+seed_org "$OA"; : > "${ORGDIR}/organization-${OB}.md"
+run "[dest:private] an empty record beside a good one, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+# A record of org-b that no reader counts, beside a good record of org-a. The organizations are
+# compared by the ids shown, never by how many each sign names.
+TAGGED_ONLY_B="${SB}/tagged-only-b.txt"; TAGGED_ONLY_A="${SB}/tagged-only-a.txt"
+printf '# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_HIGH" > "$TAGGED_ONLY_B"
+printf '# protection: organization=%s confidence=high\n%s\n' "$OA" "$E_OWN" > "$TAGGED_ONLY_A"
+seed_port() { # ID OWNER — one Portfolio record, keyed to OWNER
+  printf -- '---\nentity_type: Portfolio\nportfolio_id: %s\nlifecycle_state: active\nowner_org_id: %s\n---\n' "$1" "$2" > "${ORGDIR}/$1.md"
+}
+for way in missing another-type text-above no-fence as-txt in-releases; do
+  clear_orgs; seed_org "$OA"; mkdir -p "${ORGDIR}/releases"; REC="${ORGDIR}/organization-${OB}.md"
+  B_PAGE="---"$'\n'"entity_type: Organization"$'\n'"organization_id: ${OB}"$'\n'"lifecycle_state: active"$'\n'"---"
+  case "$way" in
+    another-type) printf '%s\n' "${B_PAGE/entity_type: Organization/entity_type: Company}" > "$REC" ;;
+    text-above)   printf 'A note.\n%s\n' "$B_PAGE" > "$REC" ;;
+    no-fence)     printf '%s\n' "${B_PAGE//---/}" > "$REC" ;;
+    as-txt)       printf '%s\n' "$B_PAGE" > "${REC%.md}.txt" ;;
+    in-releases)  printf '%s\n' "$B_PAGE" > "${ORGDIR}/releases/${REC##*/}" ;;
+  esac
+  CUR_NEEDLES="$TAGGED_ONLY_B"
+  run "[dest:private] org-b's record not counted (${way}), the list names only org-b, clean → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+  run "[dest:private] org-b's record not counted (${way}), the list names only org-b, org-b high → SEG-006" "$P_HIGH" enforce 2 "$SEG6_BLOCK"
+  seed_port port-b "$OB"; CUR_NEEDLES="$TAGGED_ONLY_A"
+  run "[dest:private] org-b's record not counted (${way}), a Portfolio keyed to org-b, the list names only org-a → SEG-007 count-disagreement" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*count-disagreement"
+done
+run "[dest:private] and the first step it gives is the record, not the tracker or the list" "$P_CLEAN" enforce 2 "^Override: first restore or repair the record"
+clear_orgs; seed_org "$OA"; seed_port port-a "$OA"; seed_port port-n neutral; CUR_NEEDLES="$TAGGED_ONE"
+printf 'The fields:\nowner_org_id: org-y\norganization_id: org-z\n' > "${ORGDIR}/fields.md"
+run "[dest:private] one organization, its own tag and Portfolio key, a note that quotes the fields → allow" "$P_HIGH" enforce 0
+clear_orgs; mkdir -p "${SB}/Claude/projects"; ln -s "${SB}/nowhere" "$ORGDIR"
+CUR_NEEDLES="$TAGGED_ONE"
+run "[dest:private] a record folder that is a dead link, clean → SEG-007 resolver-unavailable" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*resolver-unavailable"
+clear_orgs; seed_org "$OR"; seed_org "$OA"
+/usr/bin/sed -i.bak "s/^lifecycle_state:/supersedes: ${OR}\\
+&/" "${ORGDIR}/organization-${OA}.md"; /bin/rm -f "${ORGDIR}/organization-${OA}.md.bak"
+CUR_NEEDLES="$TAGGED_REN"; seed_port port-a "$OA"; seed_port port-o "$OR"
+run "[dest:private] a superseded organization and its successor, each with a record, a tag and a Portfolio key → one organization → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/group.md\"")" enforce 0
+clear_orgs; seed_org "$OA"; seed_org "$OB"
+CUR_NEEDLES="$TAGGED_BAD"
+run "[dest:private] a list with a malformed header, clean → SEG-007 list-malformed (enforce)" "$P_CLEAN" enforce 2 "${SEG7_BLOCK}.*list-malformed"
+run "[dest:private] a list with a malformed header, clean → SEG-007 would-block (warn)" "$P_CLEAN" warn 0 "${SEG7_WARN}.*list-malformed"
+run "[dest:private] a list with a malformed header, an entry of a well-formed block → SEG-005" "$P_HIGH" warn 2 "$SEG5"
+
 echo "===== ORGANIZATIONS: shared values and containment overlaps (FM-4) ====="
 CUR_NEEDLES="$TAGGED_FM4"
 run "[dest:private] [form:body-file-quoted] FM-4: org-a's longer entry contains org-b's → shared → allow" \
@@ -422,14 +487,48 @@ run "[dest:private] [form:body-file-quoted] FM-4 control: an org-b-only entry wi
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-only.md\"")" enforce 2 "$SEG5"
 run "[dest:public] [form:body-file-quoted] FM-4 public twin: the overlapping line still blocks at a public destination → SEG-004" \
   "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/group.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+# own_word and own_part WHAT OWN THEIRS: org-a, which the tracker is bound to, holds OWN, org-b holds
+# THEIRS, and the filing carries THEIRS. An own entry that stands in THEIRS as whole words excuses
+# it. One that is only part of a word there does not.
+own_filing() {
+  printf '# protection: organization=%s confidence=high\n%s\n# protection: organization=%s confidence=high\n%s\n' "$OA" "$1" "$OB" "$2" > "${SB}/own.txt"
+  CUR_NEEDLES="${SB}/own.txt"; OWN_FILING="$(p_bash "gh issue comment 1 ${PRIV} --body \"The $2 report.\"")"
+}
+own_word() { own_filing "$2" "$3"; run "[dest:private] own entry, $1: '$2' excuses '$3' → allow" "$OWN_FILING" enforce 0; }
+own_part() { own_filing "$2" "$3"; run "[dest:private] own entry, $1: '$2' does not excuse '$3' → SEG-005" "$OWN_FILING" warn 2 "$SEG5"; }
+own_word "the first word" "Kite" "Kite Holdings"
+own_word "two letters" "AM" "AM Holdings"
+own_word "the last word, in another case" "am" "Kite AM"
+own_word "a word after a word that holds it" "AM" "Example AM Holdings"
+own_word "a letter and a digit" "A1" "A1 Holdings"
+own_word "beside a hyphen" "AM" "Kite-AM Works"
+own_word "beside a dot that is no domain's" "AM" "AM. Works"
+own_word "beside a comma" "AM" "AM, Works"
+own_word "a domain" "am.example" "am.example Unit"
+own_part "the start of a word" "AM" "Amber Works"
+own_part "the middle of a word" "AM" "Kite Example Holdings"
+own_part "the end of a word" "AM" "Kite Team"
+own_part "before a digit" "A1" "A10 Works"
+own_part "after a digit" "AM" "Kite 1AM"
+own_part "after an accented letter" "AM" $'\xc3\x89am Works'
+own_part "after a letter and its accent" "AM" $'E\xcc\x81am Works'
+own_part "after an accent no single letter holds" "AM" $'Q\xcc\x81am Works'
+own_part "before an accent" "AM" $'Kite Am\xcc\xb6'
+own_part "the start of a domain" "AM" "am.example"
+own_part "the end of a domain" "AM" "kite.am"
+own_part "a domain inside a longer one" "am.example" "mail.am.example"
+own_filing "Kite Example Holdings" "AM"
+run "[dest:private] org-b's entry inside one of org-a's own, in org-a's own name → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"The Kite Example Holdings report.\"")" enforce 0
 CUR_NEEDLES="$TAGGED"
 
 echo "===== ORGANIZATIONS: a value two other organizations share (F-02) ====="
-# org_scan_set drops another organization's entry on either of two rules: the value is listed
-# under two or more organizations, or it overlaps one of the head's own entries. The FM-4 arms
-# above pin the overlap rule. These pin the two-organization rule alone: the value is listed
-# under org-b and org-c, never under the head, and overlaps none of org-a's entries. The two
-# lists differ only in whether org-c lists it.
+# scan_set leaves out another organization's entry on either of two rules: two or more
+# organizations list the value, or one of the head's own entries excuses it, because the value is
+# part of that entry or the entry stands in the value as whole words. The FM-4 and own-entry arms
+# above pin the second rule. These pin the first alone: org-b and org-c list the value, the head
+# does not, and none of org-a's entries excuses it. The two lists differ only in whether org-c
+# lists it.
 OC="org""-c"
 E_PAIR="Paired"" Value"
 E_CONLY="OrgC"" Only Entry"
@@ -484,6 +583,155 @@ run "[dest:unmapped] MCP edit verb (fields.description) carrying org-b's entry �
 run "[dest:unmapped] control: the same comment with no entry → SEG-001" \
   "$(p_mcp 'mcp__jira__addCommentToJiraIssue' '{"cloudId":"cloud-x","issueIdOrKey":"PROJ-1","commentBody":"generic status update"}')" enforce 2 "BLOCK-SCOPE-SEG-001"
 
+echo "===== ORGANIZATIONS: a name split by spacing or one line break (#9290, D-S34) ====="
+# The same rule as the write guard and the sweep. H1 and H2 are the two words of org-b's high
+# entry, F1 and F2 the two halves of its fuzzy one.
+H1="${E_HIGH%% *}"; H2="${E_HIGH#* }"; F1="${E_FUZZY% *}"; F2="${E_FUZZY##* }"
+NBSP=$'\xc2\xa0'
+mcp_priv() { # title body — an MCP filing to the bound private tracker
+  p_mcp 'mcp__github__create_issue' "$("$JQ" -n --arg t "$1" --arg b "$2" '{repo:"owner/private-repo",title:$t,body:$b}')"
+}
+mcp_unmapped() { # body — an MCP comment no tracker places
+  p_mcp 'mcp__jira__addCommentToJiraIssue' "$("$JQ" -n --arg b "$1" '{cloudId:"cloud-x",issueIdOrKey:"PROJ-1",commentBody:$b}')"
+}
+split_case() { # name text — org-b's high name split this way, refused on both paths under warn
+  printf '%s\n' "$2" > "${ORGW}/split.md"
+  run "[dest:private] [form:body-inline] $1 → SEG-005" "$(p_bash "gh issue comment 1 ${PRIV} --body \"$2\"")" warn 2 "$SEG5"
+  run "[dest:private] [form:body-file-quoted] $1 → SEG-005" "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/split.md\"")" warn 2 "$SEG5"
+  run "[dest:private] [form:mcp] $1 → SEG-005" "$(mcp_priv "weekly status" "$2")" warn 2 "$SEG5"
+}
+split_case "wrapped onto the next line" "kickoff for ${H1}"$'\n'"${H2} today"
+split_case "a double space" "kickoff for ${H1}  ${H2} today"
+split_case "a no-break space" "kickoff for ${H1}${NBSP}${H2} today"
+run "[dest:private] a blank line between the two words → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"kickoff for ${H1}"$'\n\n'"${H2} today\"")" enforce 0
+run "[dest:private] a wrapped fuzzy name → SEG-006 (enforce)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"invoice from ${F1}"$'\n'"${F2} today\"")" enforce 2 "$SEG6_BLOCK"
+run "[dest:private] a wrapped fuzzy name → SEG-006 would-block (warn)" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"invoice from ${F1}"$'\n'"${F2} today\"")" warn 0 "$SEG6_WARN"
+run "[dest:unmapped] a wrapped high name → SEG-006 (enforce)" \
+  "$(mcp_unmapped "kickoff for ${H1}"$'\n'"${H2} today")" enforce 2 "$SEG6_BLOCK"
+run "[dest:unmapped] a wrapped high name → SEG-006 would-block (warn)" \
+  "$(mcp_unmapped "kickoff for ${H1}"$'\n'"${H2} today")" warn 0 "$SEG6_WARN"
+
+echo "===== PUBLIC: the matching rule every tracker shares (#9290) ====="
+# The split forms of the section above, at the public destination. A hit there is SEG-004 whoever
+# the entry is tagged for, so it refuses at warn and at enforce; off is the whole guard off.
+SEG4='BLOCK-SCOPE-SEG-004\] BLOCKED .always-enforce.*\(localized-needle\)'
+SEG3_BLOCK='BLOCK-SCOPE-SEG-003\] BLOCKED: the organization-scan core is unavailable'
+SEG3_LIST='BLOCK-SCOPE-SEG-003\] BLOCKED: the protection list is there and cannot be read as text .list-unreadable.'
+SEG3_WARN='BLOCK-SCOPE-SEG-003\] WARN .would-block.*the organization-scan core is unavailable'
+mcp_pub() { # title body — an MCP filing to the public tracker
+  p_mcp 'mcp__github__create_issue' "$("$JQ" -n --arg t "$1" --arg b "$2" '{repo:"owner/public-repo",title:$t,body:$b}')"
+}
+pub_body() { p_bash "gh issue comment 1 ${PUB} --body \"$1\""; }
+split_public() { # name text — refused at warn and at enforce on every path, silent at off
+  printf '%s\n' "$2" > "${ORGW}/split.md"
+  run "[dest:public] [form:body-inline] $1 → SEG-004 (warn)" "$(pub_body "$2")" warn 2 "$SEG4"
+  run "[dest:public] [form:body-inline] $1 → SEG-004 (enforce)" "$(pub_body "$2")" enforce 2 "$SEG4"
+  run "[dest:public] [form:body-inline] $1 → allow (off)" "$(pub_body "$2")" off 0
+  run "[dest:public] [form:body-file-quoted] $1 → SEG-004 (warn)" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/split.md\"")" warn 2 "$SEG4"
+  run "[dest:public] [form:mcp] $1 → SEG-004 (warn)" "$(mcp_pub "weekly status" "$2")" warn 2 "$SEG4"
+}
+split_public "wrapped onto the next line" "kickoff for ${H1}"$'\n'"${H2} today"
+split_public "a double space" "kickoff for ${H1}  ${H2} today"
+split_public "a no-break space" "kickoff for ${H1}${NBSP}${H2} today"
+split_public "wrapped inside a block quote" "> kickoff for ${H1}"$'\n'"> ${H2} today"
+split_public "a wrapped fuzzy name" "invoice from ${F1}"$'\n'"${F2} today"
+# What the row holds: the digest of the lines the name spans, joined by one space.
+run "[dest:public] a wrapped name, for its row → SEG-004" "$(pub_body "public notes on ${H1}"$'\n'"${H2} today")" warn 2 "$SEG4"
+if [ "$(/usr/bin/tail -1 "${HDIR}/block-log.jsonl" | "$JQ" -r .evidence_digest)" = "$(printf 'public notes on %s %s today' "$H1" "$H2" | /usr/bin/shasum -a 256 | /usr/bin/cut -c1-16)" ]; then
+  printf 'PASS: [dest:public] the row of a wrapped name digests the lines it spans\n'; PASS=$((PASS+1))
+else
+  printf 'FAIL: [dest:public] the row of a wrapped name digests the lines it spans\n'; FAIL=$((FAIL+1))
+fi
+run "[dest:public] a blank line between the two words → allow" "$(pub_body "kickoff for ${H1}"$'\n\n'"${H2} today")" enforce 0
+run "[dest:public] a list item between the two words → allow" "$(pub_body "- kickoff for ${H1}"$'\n'"- ${H2} today")" enforce 0
+run "[dest:public] a heading between the two words → allow" "$(pub_body "kickoff for ${H1}"$'\n'"## ${H2} today")" enforce 0
+run "[dest:public] [form:body-inline] a title and a body that join into the name → allow" \
+  "$(p_bash "gh issue create ${PUB} --title \"kickoff for ${H1}\" --body \"${H2} rollout\"")" enforce 0
+run "[dest:public] [form:mcp] a title and a body that join into the name → allow" \
+  "$(mcp_pub "kickoff for ${H1}" "${H2} rollout")" enforce 0
+# A long text is read whole, and a clean one passes.
+/usr/bin/awk 'BEGIN { for (i = 0; i < 2000; i++) print "an ordinary line of about fifty characters, no " i }' > "${ORGW}/long.md"
+run "[dest:public] [form:body-file-quoted] 90 KB of ordinary lines → allow" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/long.md\"")" enforce 0
+printf '%s\n' "kickoff for ${H1}" "${H2} today" >> "${ORGW}/long.md"
+run "[dest:public] [form:body-file-quoted] a wrapped name below them → SEG-004" "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/long.md\"")" enforce 2 "$SEG4"
+# An accented letter is one letter, however the text or the list stores it.
+printf 'Caf\303\251 %s\n' "$H2" > "${SB}/accent-list.txt"; printf 'Cafe\314\201 %s\n' "$H2" > "${SB}/accent-apart-list.txt"
+CUR_NEEDLES="${SB}/accent-list.txt"
+run "[dest:public] an entry with an accent, the text stores it as its own character → SEG-004" "$(pub_body $'kickoff for Cafe\xcc\x81 '"${H2} today")" warn 2 "$SEG4"
+run "[dest:public] control: the words without the accent → allow" "$(pub_body "kickoff for Cafe ${H2} today")" enforce 0
+CUR_NEEDLES="${SB}/accent-apart-list.txt"
+run "[dest:public] the list stores it so, and the text does not → SEG-004" "$(pub_body $'kickoff for Caf\xc3\xa9 '"${H2} today")" warn 2 "$SEG4"
+CUR_NEEDLES="$TAGGED"
+seed_allowlist "${H1} ${H2} today"
+run "[dest:public] a wrapped name the allowlist exempts → allow" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} today")" enforce 0
+run "[dest:public] control: another wrapped line the allowlist does not hold → SEG-004" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} rollout")" enforce 2 "$SEG4"
+seed_allowlist ""
+
+# Every entry counts at any number of organizations: one's own name, the neutral block, and a
+# list with no header at all.
+clear_orgs; seed_org "$OA"; CUR_NEEDLES="$TAGGED_ONE"
+run "[dest:public] one organization, its own wrapped name → SEG-004" "$(pub_body "kickoff for ${H1}"$'\n'"${H2} today")" warn 2 "$SEG4"
+clear_orgs; CUR_NEEDLES="$NEEDLES"
+run "[dest:public] no organization, an untagged list, a wrapped name → SEG-004" "$(pub_body "the Acme"$'\n'"Cutover plan")" warn 2 "$SEG4"
+run "[dest:public] control: the same words apart → allow" "$(pub_body "the Acme plan"$'\n'"for the Cutover")" enforce 0
+
+# The scan core out: the line scan still decides, and the pass that did not run is SEG-003.
+for _part in org-scan.sh org-scan.py; do
+  mv "${HDIR}/lib/${_part}" "${SB}/${_part}.parked"
+  run "[dest:public] ${_part} missing, a clean filing → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_BLOCK"
+  run "[dest:public] ${_part} missing, a clean filing → SEG-003 would-block (warn)" "$(pub_body "generic status update")" warn 0 "$SEG3_WARN"
+  run "[dest:public] ${_part} missing, a clean filing → allow (off)" "$(pub_body "generic status update")" off 0
+  run "[dest:public] ${_part} missing, a name on one line → SEG-004 (warn)" "$(pub_body "the Acme Cutover plan")" warn 2 "$SEG4"
+  CUR_NEEDLES="${SB}/no-such-list.txt"
+  run "[dest:public] ${_part} missing and no list to look in → allow" "$(pub_body "generic status update")" enforce 0
+  CUR_NEEDLES="$NEEDLES"
+  mv "${SB}/${_part}.parked" "${HDIR}/lib/${_part}"
+done
+CUR_NEEDLES="$SB"
+run "[dest:public] a list that is there and cannot be read → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_LIST"
+ln -s "${SB}/no-such-list.txt" "${SB}/dead-list.txt"; CUR_NEEDLES="${SB}/dead-list.txt"
+run "[dest:public] a list that is a dead link → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_LIST"
+python3 -c 'import sys; open(sys.argv[2], "wb").write(open(sys.argv[1], encoding="utf-8").read().encode("utf-16"))' "$NEEDLES" "${SB}/utf16-list.txt"; CUR_NEEDLES="${SB}/utf16-list.txt"
+run "[dest:public] a list saved as UTF-16 → SEG-003 (enforce)" "$(pub_body "generic status update")" enforce 2 "$SEG3_LIST"
+printf '\357\273\277%s\n' "$E_HIGH" > "${SB}/bom-list.txt"; CUR_NEEDLES="${SB}/bom-list.txt"
+run "[dest:public] an entry on the first line of a list that starts with a byte-order mark → SEG-004" "$(pub_body "kickoff for ${E_HIGH} today")" warn 2 "$SEG4"
+run "[dest:public] control: the same list, a clean filing → allow" "$(pub_body "generic status update")" enforce 0
+clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"
+printf '# protection: organization=%s confidence=high\nCaf\303\251 %s\n' "$OB" "$H2" > "${SB}/accent-tagged.txt"; CUR_NEEDLES="${SB}/accent-tagged.txt"
+run "[dest:private] org-b's entry with an accent, the text stores it as its own character → SEG-005" "$(p_bash "gh issue comment 1 ${PRIV} --body \"kickoff for Cafe"$'\xcc\x81'" ${H2} today\"")" enforce 2 "$SEG5"
+printf '\357\273\277# protection: organization=%s confidence=high\n%s\n' "$OB" "$E_HIGH" > "${SB}/bom-tagged.txt"; CUR_NEEDLES="${SB}/bom-tagged.txt"
+run "[dest:private] a header on the first line of a list that starts with a byte-order mark, org-b high → SEG-005" "$P_HIGH" enforce 2 "$SEG5"
+CUR_NEEDLES="$TAGGED"
+
+echo "===== ORGANIZATIONS: a filing's sources are read apart (#9290) ====="
+printf '%s rollout\n' "$H2" > "${ORGW}/second-half.md"
+"$JQ" -n --arg t "${H2} rollout" --arg b "kickoff for ${H1}" '{title:$t,body:$b}' > "${ORGW}/split.json"
+run "[dest:private] [form:body-inline] a title and a body that join into the name → allow" \
+  "$(p_bash "gh issue create ${PRIV} --title \"kickoff for ${H1}\" --body \"${H2} rollout\"")" enforce 0
+run "[dest:private] [form:body-file-quoted] a title and a body file that join into the name → allow" \
+  "$(p_bash "gh issue create ${PRIV} --title \"kickoff for ${H1}\" --body-file \"${ORGW}/second-half.md\"")" enforce 0
+run "[dest:private] [form:body-inline] two bodies in one command that join into the name → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"kickoff for ${H1}\" && gh issue comment 2 ${PRIV} --body \"${H2} rollout\"")" enforce 0
+run "[dest:private] [form:mcp] a title and a body that join into the name → allow" \
+  "$(mcp_priv "kickoff for ${H1}" "${H2} rollout")" enforce 0
+run "[dest:private] [form:mcp] a title of two lines and a body that join into the name → allow" \
+  "$(mcp_priv "weekly"$'\n'"kickoff for ${H1}" "${H2} rollout")" enforce 0
+run "[dest:private] a wrapped name in the body behind a title → SEG-005 (the cut is at the source)" \
+  "$(p_bash "gh issue create ${PRIV} --title \"weekly status\" --body \"kickoff for ${H1}"$'\n'"${H2} rollout\"")" enforce 2 "$SEG5"
+run "[dest:private] [form:api-input] named limit: a JSON payload is one source, its body then its title, and the two still join → SEG-005" \
+  "$(p_bash "gh api repos/owner/private-repo/issues --input \"${ORGW}/split.json\"")" enforce 2 "$SEG5"
+# Counts that do not add up are not used: the filing is read joined, never skipped.
+cp "${HDIR}/lib/hosted-body.sh" "${SB}/hosted-body.counts"
+printf 'eval "_hbx_$(declare -f hosted_body_extract)"\nhosted_body_extract() { _hbx_hosted_body_extract "$@"; HB_SOURCES="${HB_SOURCES}9"; return 0; }\n' >> "${HDIR}/lib/hosted-body.sh"
+run "[dest:private] source counts that do not add up: read joined, a title and a body that join → SEG-005" \
+  "$(p_bash "gh issue create ${PRIV} --title \"kickoff for ${H1}\" --body \"${H2} rollout\"")" enforce 2 "$SEG5"
+run "[dest:private] source counts that do not add up: a clean filing → allow" \
+  "$(p_bash "gh issue create ${PRIV} --title \"weekly status\" --body \"all on track\"")" enforce 0
+cp "${SB}/hosted-body.counts" "${HDIR}/lib/hosted-body.sh"
+
 echo "===== ORGANIZATIONS: the shared tracker parser (CD-1 parity) ====="
 # Inline comments are read by every arm above: the binding and the scope lines carry one.
 seed_prefix_trackers() { # first second — owner/repo (org-a) and owner/repo-b (org-b), in the given order
@@ -508,9 +756,10 @@ clear_orgs
   printf '[trackers.docs]\nplatform = "github-issues"\nidentifier = "owner/app-docs"\nscope = "public"\n'; } > "$OPTOML"
 run "[dest:public] parity: a private owner/app listed first does not capture owner/app-docs → SEG-004" \
   "$(p_bash "gh issue create --repo owner/app-docs --title T --body \"call ${PH}\"")" enforce 2 "BLOCK-SCOPE-SEG-004"
+CUR_NEEDLES="$TAGGED_ONE"
 run "[dest:private] parity: owner/app itself still resolves private → allow" \
   "$(p_bash "gh issue create --repo owner/app --title T --body \"call ${PH}\"")" enforce 0
-seed_org "$OA"; seed_org "$OB"
+CUR_NEEDLES="$TAGGED"; seed_org "$OA"; seed_org "$OB"
 seed_org_trackers "$BIND_A"
 
 echo "===== ORGANIZATIONS: the hoisted read's error model and source identity (W5-C8332) ====="
@@ -543,7 +792,7 @@ run_fm10() {
   local rc=0 err ok=1
   printf 'enforce' > "${FMW}/.scope-segregation-mode"
   env -u CLAUDE_WORKSPACE_ROOT HOME="${SB}/fm10-home" PMO_PLATFORM_CONFIG_ROOT="${SB}/.config/pmo-platform" \
-    PMO_LOCALIZED_NEEDLES="$TAGGED" /bin/bash "${FMW}/block-scope-segregation.sh" <<< "$2" >/dev/null 2>"${SB}/err" || rc=$?
+    PMO_LOCALIZED_NEEDLES="$CUR_NEEDLES" /bin/bash "${FMW}/block-scope-segregation.sh" <<< "$2" >/dev/null 2>"${SB}/err" || rc=$?
   err="$(/bin/cat "${SB}/err")"
   /bin/cat "${SB}/err" >> "$ORG_ERR_ALL"
   [ "$rc" != "$3" ] && ok=0
@@ -553,9 +802,10 @@ run_fm10() {
 }
 run_fm10 "[dest:private] FM-10: root from the deployed hook's folder, records there, org-b high → SEG-005" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" 2 "$SEG5"
-clear_orgs
+clear_orgs; CUR_NEEDLES="$TAGGED_ONE"
 run_fm10 "[dest:private] FM-10 control: the same filing with no records → allow" \
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-high.md\"")" 0
+CUR_NEEDLES="$TAGGED"
 seed_org "$OA"; seed_org "$OB"
 
 echo "===== ORGANIZATIONS: no organization id in any output (D-CR-X1, 9289/INT-10) ====="
@@ -568,7 +818,7 @@ assert_absent() {
     printf 'PASS: %s\n' "$1"; PASS=$((PASS+1))
   fi
 }
-for _id in "$OA" "$OB" "$OC"; do
+for _id in "$OA" "$OB" "$OC" "$OR"; do
   assert_absent "INT-10: the organization arms' stderr names no organization id (${_id:0:4}…)" "$ORG_ERR_ALL" "$_id"
   assert_absent "INT-10: the warn log names no organization id (${_id:0:4}…)" "${HDIR}/scope-segregation-warn-log.jsonl" "$_id"
   assert_absent "INT-10: the block log names no organization id (${_id:0:4}…)" "${HDIR}/block-log.jsonl" "$_id"

@@ -42,7 +42,7 @@
 #      PROCESS's cwd, so $PWD is a second, independent reading of the same fact. This
 #      lib falls back to it when the payload field is empty -- the idiom
 #      block-draft-files.sh already ships at its own `[ -z "$CWD" ] && CWD="$PWD"` line,
-#      single-sourced here so all 13 hooks share one resolution. Only when BOTH readings
+#      single-sourced here so every consumer shares one resolution. Only when BOTH readings
 #      are empty is the value genuinely undeterminable, and only then does the inverted
 #      direction fire. Without this fallback, a payload that merely omitted an optional
 #      field would silently disable every hook -- the exact kill-switch shape clause 2
@@ -116,13 +116,13 @@
 # ----------------------------------------------
 # The same sentence cuts the other way: a SECOND repository checked out BENEATH the
 # governed root is a strict descendant, so it is in scope here — and should be. That is
-# correct for 12 of the 13 consumers; block-egress.sh and block-gh-path-leak.sh MUST keep
+# correct for nearly every consumer; block-egress.sh and block-gh-path-leak.sh MUST keep
 # firing in a nested repository, which may be public, and silencing them there would trade
 # a false positive for lost protection on a public surface.
 #
 # But a hook whose RULE is written against THIS repository's directory layout needs a
 # second, different question — "is this repository the platform?" — and asking it HERE
-# would change the bound for all 13 consumers in order to fix one. So it is asked
+# would change the bound for every consumer in order to fix one. So it is asked
 # DOWNSTREAM, local to the hook that needs it: core/hooks/block-draft-files.sh carries a
 # repo-identity gate as its layer 4, immediately after this gate returns. Identity is
 # deliberately outside THIS lib's contract, and the header sentence above is the statement

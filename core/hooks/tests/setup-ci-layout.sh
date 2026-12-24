@@ -695,10 +695,11 @@ else
 fi
 
 # 1f''') Co-locate the tracker parser and the organization resolver at .claude/hooks/lib/,
-#        mirroring the deployed posture (setup-workspace.sh co-deploys all four there, and the
+#        mirroring the deployed posture (setup-workspace.sh co-deploys them all there, and the
 #        resolver's schema beside them, #9289).
-#        block-scope-segregation.sh sources tracker-config.sh and calls the resolver, which
-#        loads compose-portfolio.py and _frontmatter.py from its own directory. WITHOUT the
+#        block-scope-segregation.sh sources tracker-config.sh and, through the scan core,
+#        reaches the resolver, which loads compose-portfolio.py and _frontmatter.py from its
+#        own directory. WITHOUT the
 #        parser the CI sandbox would test the guard's missing-library posture (LIB-MISSING on
 #        every filing verb under enforce) instead of the rules. Same CI-fidelity class.
 TRACKERCFG_SRC="${HOOKS_SRC}/lib/tracker-config.sh"
@@ -707,6 +708,23 @@ if [ -f "${TRACKERCFG_SRC}" ]; then
   log "setup-ci-layout: co-located tracker parser -> ${HOOKS_DST}/lib/tracker-config.sh"
 else
   log "setup-ci-layout: WARNING tracker parser missing at ${TRACKERCFG_SRC}"
+fi
+# The organization-scan core the filing guard and the write guard share (#9290): the shell
+# half they source, and the Python half it runs, which loads the resolver below from its own
+# directory. WITHOUT either, no organization scan can run here.
+ORGSCANSH_SRC="${HOOKS_SRC}/lib/org-scan.sh"
+if [ -f "${ORGSCANSH_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/org-scan.sh" "core/hooks/lib/org-scan.sh"
+  log "setup-ci-layout: co-located organization-scan library -> ${HOOKS_DST}/lib/org-scan.sh"
+else
+  log "setup-ci-layout: WARNING organization-scan library missing at ${ORGSCANSH_SRC}"
+fi
+ORGSCANPY_SRC="${REPO_ROOT}/core/deploy/tools/org-scan.py"
+if [ -f "${ORGSCANPY_SRC}" ]; then
+  layout_put copy ".claude/hooks/lib/org-scan.py" "core/deploy/tools/org-scan.py"
+  log "setup-ci-layout: co-located organization-scan core -> ${HOOKS_DST}/lib/org-scan.py"
+else
+  log "setup-ci-layout: WARNING organization-scan core missing at ${ORGSCANPY_SRC}"
 fi
 ORGRESOLVER_SRC="${REPO_ROOT}/core/deploy/tools/resolve-path-organization.py"
 if [ -f "${ORGRESOLVER_SRC}" ]; then
@@ -868,7 +886,7 @@ log "setup-ci-layout: materialized ${hook_read_copied} of ${hook_read_total} ins
 printf 'enforce' | layout_put stdin ".claude/hooks/.mode" -
 
 # 4b) Sandbox .gh-path-leak-mode (enforce), so the layout mirrors the deployed shape
-#     for the one hook that reads its own mode file rather than the shared one. The
+#     for a hook that reads its own mode file rather than the shared one. The
 #     seed is enforce for the same reason .mode is — the per-case tests set their own
 #     value — and it is deliberately NOT the hook's shipped default. The shipped
 #     default is exercised by REMOVING this file: with the shared .mode seeded at
@@ -877,6 +895,10 @@ printf 'enforce' | layout_put stdin ".claude/hooks/.mode" -
 #     shared file. Seeding both at the shipped default would make that case agree with
 #     itself and prove nothing.
 printf 'enforce' | layout_put stdin ".claude/hooks/.gh-path-leak-mode" -
+
+# 4b-ii) Sandbox .org-write-guard-mode (enforce), by the same rule as 4b:
+#     block-org-write-guard.sh reads its own mode file.
+printf 'enforce' | layout_put stdin ".claude/hooks/.org-write-guard-mode" -
 
 # 4c) Sandbox .autonomy-mode (enforce), for the same reason and by the same rule as
 #     4b: block-autonomy-ceiling.sh reads its own mode file, so the layout must carry

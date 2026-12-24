@@ -25,6 +25,13 @@ It CONSUMES the two upstream tools' output:
     (no path) resolved to `files.file_id` by `files.filename`. A dangling target is a
     WARN (row skipped), never a hard error.
 
+OWNER COLUMN. `files.owner_org_id` is the one column no file's frontmatter supplies: for a
+file inside a project it stores the organization the per-path resolver names
+(resolve-path-organization.py, the answer the write guard and the at-rest sweep use), and
+NULL when that resolver cannot place the file, when the file is in no project, and
+everywhere when there is no Organization record or the run-level resolver stops. A file's own
+`owner_org_id` line is never read into it. Both resolvers are loaded by path.
+
 SCOPE (operator-ratified D-C4 boundary): this ships the incremental-update CAPABILITY
 (`update_file`, a tested + callable entry point) + full deterministic `rebuild` + the
 reference queries. It does NOT build the event source/watcher that auto-invokes
@@ -49,6 +56,11 @@ CLI:
   --rebuild --db PATH --root PATH         full deterministic drop+rebuild
   --update-file PATH --db PATH [--root R] incremental single-file update (the #1153 callee)
   --query NAME --db PATH [--param k=v]…    run a named reference query
+      [--organization ID --root PATH]      … over one active organization's files only
+  --workspace-root PATH                    the folder the owner lookup resolves owned paths
+                                           and instance paths against, with --rebuild and
+                                           --update-file (default: $CLAUDE_WORKSPACE_ROOT,
+                                           else the parent of --root)
   --self-test                              run the committed-fixture assertions and exit
   --output-format tsv|json                 query / dump output format (default tsv)
   --dump-canonical --db PATH               emit the canonical row dump (determinism hash input)
@@ -57,13 +69,24 @@ Exit codes (fail-loud contract, mirroring the deploy-tool family):
   0  clean
   1  findings present (dangling edges surfaced; count in the header)
   2  usage error (bad / mutually-exclusive flags)
-  3  path-unresolvable (--root or --db unresolvable)
+  3  path-unresolvable (--root or --db unresolvable), or an --update-file against an index
+     built before the owner column existed: rebuild first
+  4  --organization not served: the per-run resolver does not answer an active organization,
+     or the index never evaluated the owner column. Nothing on stdout, and no id printed
+  5  --update-file stored its row with no owner because it could not look one up: the per-run
+     resolver stopped, the workspace root cannot be used, or the lookup failed for this file.
+     One stderr line says which, the output says owner=error, and any dangling edges are still
+     listed. A file the records give no owner exits 0 (or 1), and so does an install with no
+     Organization record
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import importlib.util
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -142,7 +165,8 @@ DDL_STATEMENTS = [
         trigger_source  TEXT,
         validation_state TEXT CHECK (validation_state IN (
             'pending', 'passed', 'failed'
-        ))
+        )),
+        owner_org_id    TEXT
     )
     """,
     "CREATE INDEX idx_files_project ON files(project)",
@@ -153,6 +177,7 @@ DDL_STATEMENTS = [
     "CREATE INDEX idx_files_folder ON files(folder)",
     "CREATE INDEX idx_files_filename ON files(filename)",
     "CREATE INDEX idx_files_managed_by ON files(managed_by)",
+    "CREATE INDEX idx_files_owner_org ON files(owner_org_id)",
     # --- relationships ---
     """
     CREATE TABLE relationships (
@@ -432,7 +457,7 @@ def _mtime_iso(path: Path) -> str:
         ts = path.stat().st_mtime
     except OSError:
         return ""
-    return datetime.datetime.utcfromtimestamp(ts).date().isoformat()
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).date().isoformat()
 
 
 # --------------------------------------------------------------------------- #
@@ -446,13 +471,16 @@ FILES_COLUMNS = (
     "evidence_quality", "created_date", "modified_date", "content_hash",
     "approval_state", "version", "superseded_by", "last_evidence_date",
     "staleness_threshold_days", "entry_count", "trigger_source", "validation_state",
+    "owner_org_id",
 )
 
 
 def _files_row(path: Path, root: Path, md: dict) -> dict:
     """Build the `files` row dict from parsed metadata + filesystem facts. Returns None if
     the 11-field NOT-NULL core is incomplete (a partial stamp yields no row — matches the
-    node tool's all-11-or-none contract). NEVER synthesizes a build-time timestamp."""
+    node tool's all-11-or-none contract). NEVER synthesizes a build-time timestamp.
+    The file's own `owner_org_id` line is never read: the caller sets the owner lookup's
+    answer (_owner_lookup) on the row."""
     for req in CORE_REQUIRED:
         if not md.get(req):
             return None
@@ -462,6 +490,7 @@ def _files_row(path: Path, root: Path, md: dict) -> dict:
     row["path"] = _rel_posix(path, root)          # canonical POSIX rel path
     row["modified_date"] = _mtime_iso(path)       # mtime — AC2-safe (per-file property)
     row["content_hash"] = content_hash
+    row["owner_org_id"] = None                    # set by the caller, never from md's own key
     # Numeric coercions (schema INTEGER columns).
     for intcol in ("staleness_threshold_days", "entry_count"):
         if row.get(intcol) is not None:
@@ -470,6 +499,80 @@ def _files_row(path: Path, root: Path, md: dict) -> dict:
             except (TypeError, ValueError):
                 row[intcol] = None
     return row
+
+
+# --------------------------------------------------------------------------- #
+# The owner column — the per-path resolver's answer, never a rule of this file's own.
+# --------------------------------------------------------------------------- #
+
+PER_RUN_FILE = "resolve-run-organization.py"
+PER_PATH_FILE = "resolve-path-organization.py"
+OWNER_CLASSES = ("resolved", "unassigned", "unreadable", "outside-project", "error")
+_RESOLVERS: dict = {}
+
+
+def _resolver(filename: str):
+    """One sibling resolver, loaded by path once (a hyphenated name cannot be imported)."""
+    if filename not in _RESOLVERS:
+        name = "_doc_index_" + filename[:-len(".py")].replace("-", "_")
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / filename)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module               # a dataclass in the module looks itself up here
+        spec.loader.exec_module(module)
+        _RESOLVERS[filename] = module
+    return _RESOLVERS[filename]
+
+
+@contextlib.contextmanager
+def _owner_lookup(root: Path, workspace_root=None):
+    """Yield (owner_of, tally, stopped): owner_of(path) is the `owner_org_id` value for one
+    corpus file, and tally counts its answers by OWNER_CLASSES. tally is None when nothing is
+    evaluated, and owner_of then answers None for every file: silently with no Organization
+    record; with one stderr line, and stopped True, when the run-level resolver stops or the
+    workspace root is missing, unreadable or not above the corpus root. No line names an
+    organization."""
+    per_run, per_path = _resolver(PER_RUN_FILE), _resolver(PER_PATH_FILE)
+    here = Path(root).resolve()
+    workspace = workspace_root or os.environ.get("CLAUDE_WORKSPACE_ROOT") or here.parent
+    ctx, tally, stopped = None, dict.fromkeys(OWNER_CLASSES, 0), False
+
+    def owner_of(path: Path):
+        if ctx is None:
+            return None
+        try:
+            place = here / _rel_posix(path, root)
+            project_md = per_run.composer().project_organization(place, here, {}, {}, {})[2]
+            if project_md is None:
+                tally["outside-project"] += 1
+                return None
+            with open(project_md, "rb"):         # one nobody can read answers no question
+                pass
+            answer = per_path.resolve_path(place, root=here, workspace_root=workspace, context=ctx)
+        except (per_path.ResolverConfigError, per_path.ResolverPathError, OSError, ValueError):
+            tally["error"] += 1
+            return None
+        code = per_path.exit_code(answer)
+        tally["resolved" if code == 0 else "unassigned" if code == 11 else "unreadable"] += 1
+        return answer.organization_id if code == 0 else None
+
+    with contextlib.ExitStack() as stack:
+        count = 0
+        try:
+            count = per_run.resolve_run(here).organization_count
+        except per_run.Refusal as exc:
+            stopped = True
+            print(f"build-doc-index: owner column not evaluated (run resolver exit {exc.code}): run "
+                  f"core/deploy/tools/{PER_RUN_FILE} for the reason; data from before your "
+                  f"organizations existed is keyed with core/deploy/tools/add-organization.py",
+                  file=sys.stderr)
+        try:
+            if count:
+                ctx = stack.enter_context(per_path.run_context(root=here, workspace_root=workspace))
+        except (per_path.ResolverConfigError, per_path.ResolverPathError, OSError):
+            stopped = True
+            print("build-doc-index: owner column not evaluated: the workspace root is missing, "
+                  "unreadable or not above --root; pass --workspace-root", file=sys.stderr)
+        yield owner_of, tally if ctx is not None else None, stopped
 
 
 # --------------------------------------------------------------------------- #
@@ -661,15 +764,30 @@ def _insert_synthesis_scope(conn: sqlite3.Connection, synth_id: int,
             )
 
 
-def rebuild(db_path: str, root: Path) -> dict:
+def rebuild(db_path: str, root: Path, workspace_root=None) -> dict:
     """Full deterministic drop+rebuild of all 7 tables from corpus frontmatter.
 
-    Returns a summary dict {files, edges, dangling, syntheses, warnings}. This is the
+    Returns a summary dict {files, edges, dangling, syntheses, warnings, owners}; `owners` is
+    the owner lookup's tally, or None when the column was not evaluated. This is the
     AC1/AC2/AC3 surface. navigation_pages is populated EMPTY (no generator exists yet —
-    it is a read-target for a future consumer, correctly empty now)."""
-    root = Path(root)
-    if db_path != ":memory:" and Path(db_path).exists():
-        Path(db_path).unlink()
+    it is a read-target for a future consumer, correctly empty now).
+
+    The new index is built beside `db_path` and replaces it only when it is whole: a rebuild
+    that fails leaves the old index as it was."""
+    if db_path == ":memory:":
+        return _build(db_path, Path(root), workspace_root)
+    fresh = Path(f"{db_path}.building")
+    fresh.unlink(missing_ok=True)
+    try:
+        summary = _build(str(fresh), Path(root), workspace_root)
+        os.replace(fresh, db_path)
+    finally:
+        fresh.unlink(missing_ok=True)
+    return summary
+
+
+def _build(db_path: str, root: Path, workspace_root) -> dict:
+    """rebuild()'s work, on a database that does not exist yet."""
     conn = _connect(db_path)
     try:
         _create_schema(conn)
@@ -680,25 +798,27 @@ def rebuild(db_path: str, root: Path) -> dict:
         edges_by_source: dict = {}   # filename → (file_id, edges)
         synth_inputs: dict = {}      # file_id → source_inputs list
         n_files = 0
-        for path in files:      # already sorted by POSIX rel path
-            md = _metadata_source(path)
-            if not md:
-                continue
-            row = _files_row(path, root, md)
-            if row is None:
-                continue
-            file_id = _insert_file(conn, row)
-            n_files += 1
-            _populate_fts(conn, file_id, md, path)
-            _insert_lifecycle_event(conn, file_id, md)
-            fname = md.get("filename")
-            if fname in name_map:
-                name_map[fname] = "AMBIGUOUS"
-            else:
-                name_map[fname] = file_id
-            edges_by_source[fname] = (file_id, md.get("relationships", []))
-            if md.get("source_inputs"):
-                synth_inputs[file_id] = md["source_inputs"]
+        with _owner_lookup(root, workspace_root) as (owner_of, owners, _stopped):
+            for path in files:      # already sorted by POSIX rel path
+                md = _metadata_source(path)
+                if not md:
+                    continue
+                row = _files_row(path, root, md)
+                if row is None:
+                    continue
+                row["owner_org_id"] = owner_of(path)
+                file_id = _insert_file(conn, row)
+                n_files += 1
+                _populate_fts(conn, file_id, md, path)
+                _insert_lifecycle_event(conn, file_id, md)
+                fname = md.get("filename")
+                if fname in name_map:
+                    name_map[fname] = "AMBIGUOUS"
+                else:
+                    name_map[fname] = file_id
+                edges_by_source[fname] = (file_id, md.get("relationships", []))
+                if md.get("source_inputs"):
+                    synth_inputs[file_id] = md["source_inputs"]
 
         # Pass 2: edges. Resolve a target by exact filename, else by project-name →
         # representative node (the BELONGS_TO seam). Build the project-representative map
@@ -717,7 +837,7 @@ def rebuild(db_path: str, root: Path) -> dict:
         n_scope = conn.execute("SELECT COUNT(*) FROM synthesis_scope").fetchone()[0]
         return {
             "files": n_files, "edges": n_edges, "syntheses": n_scope,
-            "dangling": len(warnings), "warnings": warnings,
+            "dangling": len(warnings), "warnings": warnings, "owners": owners,
         }
     finally:
         conn.close()
@@ -727,7 +847,7 @@ def rebuild(db_path: str, root: Path) -> dict:
 # Incremental update (the D-C4 in-scope CAPABILITY — the #1153 callee).
 # --------------------------------------------------------------------------- #
 
-def update_file(db_path: str, path, root: Path) -> dict:
+def update_file(db_path: str, path, root: Path, workspace_root=None) -> dict:
     """Incremental single-file update per the schema's Incremental Update steps:
       1. re-parse frontmatter from the changed file
       2. UPDATE its `files` row IN PLACE (or INSERT if new) — the file_id is PRESERVED so
@@ -740,11 +860,14 @@ def update_file(db_path: str, path, root: Path) -> dict:
       6. append a `lifecycle_events` row iff state changed
 
     THIS IS THE CAPABILITY ONLY — no event source calls it here (that is #1153). Returns
-    a summary dict. Edges are resolved against the CURRENT `files` population (a target
-    that is not yet indexed → dangling WARN, exactly like a rebuild). A file that
-    disappeared or lost its core stamp is NOT deleted here (that would cascade-orphan
-    inbound edges); it is reported for the caller to handle — removal is a rebuild-scope
-    operation, out of a single-file incremental step."""
+    a summary dict. The row's owner is looked up again; other files' rows keep theirs, so a
+    changed owner key or portfolio needs a full rebuild. The summary's `owner` is the answer's
+    OWNER_CLASSES word, "error" also when the lookup never started, and None with no
+    Organization record; on "error" the row stores NULL and one stderr line says why. Edges are resolved against the
+    CURRENT `files` population (a target that is not yet indexed → dangling WARN, exactly
+    like a rebuild). A file that disappeared or lost its core stamp is NOT deleted here
+    (that would cascade-orphan inbound edges); it is reported for the caller to handle —
+    removal is a rebuild-scope operation, out of a single-file incremental step."""
     root = Path(root)
     path = Path(path)
     conn = _connect(db_path)
@@ -761,6 +884,13 @@ def update_file(db_path: str, path, root: Path) -> dict:
             # No parseable / core-complete metadata. Do NOT delete (inbound FKs) — report.
             return {"action": "removed-or-incomplete", "path": rel,
                     "note": "no core-complete metadata; row left intact (removal is rebuild-scope)"}
+        with _owner_lookup(root, workspace_root) as (owner_of, tally, stopped):
+            row["owner_org_id"] = owner_of(path)
+        owner = "error" if stopped else next((k for k, n in (tally or {}).items() if n), None)
+        if owner == "error" and not stopped:
+            print(f"build-doc-index: this file's owner was not looked up: check that its PROJECT.md "
+                  f"can be read, then run core/deploy/tools/{PER_PATH_FILE} on it for the reason",
+                  file=sys.stderr)
 
         if existing:
             file_id = existing[0]
@@ -797,7 +927,8 @@ def update_file(db_path: str, path, root: Path) -> dict:
             )
         conn.commit()
         return {"action": "updated" if existing else "inserted", "path": rel,
-                "file_id": file_id, "dangling": len(warnings), "warnings": warnings}
+                "file_id": file_id, "owner": owner, "dangling": len(warnings),
+                "warnings": warnings}
     finally:
         conn.close()
 
@@ -947,14 +1078,54 @@ def _required_binds(sql: str) -> set:
     return set(_BIND_PARAM_RE.findall(sql))
 
 
-def run_query(db_path: str, name: str, params: dict = None) -> list:
+def _has_owner_column(conn: sqlite3.Connection) -> bool:
+    """False for an index built before the owner column existed."""
+    return any(col[1] == "owner_org_id" for col in conn.execute("PRAGMA table_info(files)"))
+
+
+class NotServed(Exception):
+    """--organization is refused (exit 4). Its message names no organization id."""
+
+
+ORGANIZATION_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def served_organization(db_path: str, root: Path, organization: str) -> str:
+    """The organization `--organization` reads rows for: the chain head the per-run resolver
+    answers for the id, when that head is active and the index evaluated the owner column.
+    Raises NotServed otherwise, because an empty result would read as "nothing there"."""
+    per_run = _resolver(PER_RUN_FILE)
+    try:
+        answer = per_run.resolve_run(root, organization=organization)
+        code = answer.exit_code
+    except per_run.Refusal as exc:
+        answer, code = None, exc.code
+    if code == 31 or (code == 0 and answer.lifecycle_state != "active"):
+        raise NotServed("organization not active")
+    if code != 0:
+        raise NotServed(f"organization not resolved (resolver exit {code})")
+    conn = _connect(db_path)
+    try:
+        evaluated = _has_owner_column(conn) and conn.execute(
+            "SELECT 1 FROM files WHERE owner_org_id IS NOT NULL LIMIT 1").fetchone()
+    finally:
+        conn.close()
+    if not evaluated:
+        raise NotServed("owner column not evaluated; rebuild with --root at an install with "
+                        "Organization records")
+    return answer.organization_id
+
+
+def run_query(db_path: str, name: str, params: dict = None, organization: str = None) -> list:
     """Execute a named reference query. Returns a list of sqlite3.Row-like dict rows.
     Unknown query name → ValueError (fail-loud). Caller-supplied params override the
     query's declared defaults (e.g. blast-radius needs :changed_file). A `:param` the SQL
     references that has neither a declared default nor a caller value → ValueError (fail-
     loud + non-silent), NOT a cryptic sqlite ProgrammingError — e.g. `staleness` requires
     `:domain` (schema Query 3: each domain has its own staleness threshold, so there is no
-    meaningful default)."""
+    meaningful default). With `organization` (served_organization's answer) the query sees
+    only that organization's `files` rows, through a view of the same name that lasts as long
+    as the connection; a row whose owner is NULL belongs to no organization's answer."""
     if name not in NAMED_QUERIES:
         raise ValueError(f"unknown query '{name}'; known: {', '.join(sorted(NAMED_QUERIES))}")
     sql, defaults = NAMED_QUERIES[name]
@@ -966,9 +1137,14 @@ def run_query(db_path: str, name: str, params: dict = None) -> list:
         raise ValueError(
             f"query '{name}' requires parameter(s) {missing} with no default; "
             f"supply via --param (e.g. --param domain=source)")
+    if organization is not None and not ORGANIZATION_ID.fullmatch(organization):
+        raise ValueError("organization is not an organization_id")
     conn = _connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
+        if organization is not None:             # a view takes no bound parameter; the id is a slug
+            conn.execute(f"CREATE TEMP VIEW files AS SELECT * FROM main.files "
+                         f"WHERE owner_org_id = '{organization}'")
         cur = conn.execute(sql, bind)
         return [dict(r) for r in cur.fetchall()]
     finally:
@@ -1028,7 +1204,8 @@ _STABLE_VIEWS = (
     ("files",
      "SELECT path, filename, file_format, domain, type, project, folder, managed_by, "
      "parent, lifecycle_state, lifecycle_changed, trust_category, evidence_quality, "
-     "created_date, modified_date, content_hash, trigger_source, validation_state "
+     "created_date, modified_date, content_hash, trigger_source, validation_state, "
+     "owner_org_id "
      "FROM files ORDER BY path"),
     ("relationships",
      "SELECT fs.path AS src, ft.path AS tgt, r.relationship_type, r.evidence, r.created_date "
@@ -1136,7 +1313,8 @@ def run_self_test() -> int:
         idx = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='index'")}
         conn.close()
-        for want in ("idx_files_filename", "idx_rel_source", "idx_lifecycle_file"):
+        for want in ("idx_files_filename", "idx_files_owner_org", "idx_rel_source",
+                     "idx_lifecycle_file"):
             if want not in idx:
                 failures.append(f"(AC1) index '{want}' missing (have: {sorted(idx)})")
 
@@ -1329,7 +1507,7 @@ def run_self_test() -> int:
             created_date="2026-01-01", modified_date="2026-01-01", content_hash="x",
             approval_state=None, version=None, superseded_by=None,
             last_evidence_date=None, staleness_threshold_days=None, entry_count=None,
-            trigger_source=None, validation_state=None))
+            trigger_source=None, validation_state=None, owner_org_id=None))
     r1_reps = _project_representatives(r1_conn)
     r1_conn.close()
 
@@ -1395,6 +1573,11 @@ def main(argv=None) -> int:
                     help="run committed-fixture assertions and exit")
     ap.add_argument("--db", metavar="PATH", help="SQLite database path")
     ap.add_argument("--root", metavar="PATH", help="corpus root to scan")
+    ap.add_argument("--workspace-root", metavar="PATH",
+                    help="workspace root for the owner lookup (default: $CLAUDE_WORKSPACE_ROOT, "
+                         "else the parent of --root)")
+    ap.add_argument("--organization", metavar="ID",
+                    help="with --query and --root: one active organization's files only")
     ap.add_argument("--param", action="append", default=[], metavar="K=V",
                     help="query parameter (repeatable), e.g. --param changed_file=x.md")
     ap.add_argument("--output-format", choices=("tsv", "json"), default="tsv")
@@ -1408,6 +1591,18 @@ def main(argv=None) -> int:
         print("build-doc-index: --db is required (except --self-test)", file=sys.stderr)
         return 2
 
+    if args.organization is not None:
+        problem = None
+        if not args.query or args.rebuild or args.update_file or args.dump_canonical:
+            problem = "works with --query only"
+        elif not args.root:
+            problem = "needs --root, the projects folder that holds the Organization records"
+        elif not ORGANIZATION_ID.fullmatch(args.organization):
+            problem = "takes an organization_id (lowercase letters, digits and single hyphens)"
+        if problem:
+            print(f"build-doc-index: --organization {problem}", file=sys.stderr)
+            return 2
+
     if args.rebuild:
         if not args.root:
             print("build-doc-index: --rebuild needs --root", file=sys.stderr)
@@ -1416,13 +1611,15 @@ def main(argv=None) -> int:
         if not root.exists() or not root.is_dir():
             print(f"build-doc-index: --root unresolvable: {root}", file=sys.stderr)
             return 3
-        summary = rebuild(args.db, root)
+        summary = rebuild(args.db, root, args.workspace_root)
         if args.output_format == "json":
             print(json.dumps(summary, indent=2, default=str))
         else:
             print(f"rebuild\tdb={args.db}\troot={root}")
             print(f"counts\tfiles={summary['files']}\tedges={summary['edges']}"
                   f"\tsyntheses={summary['syntheses']}\tdangling={summary['dangling']}")
+            if summary["owners"] is not None:
+                print("owners\t" + "\t".join(f"{k}={v}" for k, v in summary["owners"].items()))
             for src, tgt, why in summary["warnings"][:50]:
                 print(f"dangling\t{src} -> {tgt}\t{why}")
         return 1 if summary["dangling"] else 0
@@ -1432,9 +1629,20 @@ def main(argv=None) -> int:
         if not Path(args.db).exists():
             print(f"build-doc-index: --db does not exist (rebuild first): {args.db}", file=sys.stderr)
             return 3
-        res = update_file(args.db, args.update_file, root)
-        print(json.dumps(res, indent=2, default=str) if args.output_format == "json"
-              else "\t".join(f"{k}={v}" for k, v in res.items() if k != "warnings"))
+        with contextlib.closing(_connect(args.db)) as conn:
+            if not _has_owner_column(conn):
+                print(f"build-doc-index: --db was built before the owner column existed (rebuild "
+                      f"first): {args.db}", file=sys.stderr)
+                return 3
+        res = update_file(args.db, args.update_file, root, args.workspace_root)
+        if args.output_format == "json":
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print("\t".join(f"{k}={v}" for k, v in res.items() if k != "warnings" and v is not None))
+            for src, tgt, why in res.get("warnings", [])[:50]:
+                print(f"dangling\t{src} -> {tgt}\t{why}")
+        if res.get("owner") == "error":
+            return 5
         return 1 if res.get("dangling") else 0
 
     if args.dump_canonical:
@@ -1456,7 +1664,12 @@ def main(argv=None) -> int:
             k, v = kv.split("=", 1)
             params[k] = int(v) if v.isdigit() else v
         try:
-            rows = run_query(args.db, args.query, params)
+            head = (served_organization(args.db, Path(args.root).expanduser(), args.organization)
+                    if args.organization is not None else None)
+            rows = run_query(args.db, args.query, params, head)
+        except NotServed as exc:
+            print(f"build-doc-index: --organization not served: {exc}", file=sys.stderr)
+            return 4
         except ValueError as exc:
             print(f"build-doc-index: {exc}", file=sys.stderr)
             return 2
