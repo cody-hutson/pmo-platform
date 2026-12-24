@@ -760,8 +760,9 @@ watched "[11-settings] an apply that names none" unopened 0 "$(p_bash "$MC ${COP
 watched "[11-settings] the other tool" unopened 0 "$(p_bash "python3 core/deploy/tools/add-organization.py --root $SCR --spec s.json --apply")"
 CASE_ENV="HOME="; arm "[11-memory-homeless] no home folder" warn "$(CLASS memory-live-unknown)" "$(p_bash "$MM ${COPY}/memory --apply")"
 CASE_ENV="HOME="; arm "[11-config-homeless] no home folder" warn "$(CLASS config-live-unknown)" "$(p_bash "$MC ${COPY}/config --apply")"
-CASE_ENV="PMO_PLATFORM_CONFIG_ROOT=home/config"; arm "[11-config-relative] the variable holds no full path" warn "$(CLASS config-live-unknown)" "$(p_bash "$MC ${COPY}/config --apply")"
-CASE_ENV="CLAUDE_WORKSPACE_ROOT=no/such"; arm "[11-root-relative] the workspace variable holds no full path" warn "$(CLASS root-live-unknown)" "$(p_bash "$MH --root ${COPY} $KEY --apply")"
+# A hook that walked such a folder for ever would be ended, and the arm red.
+CASE_ENV="PMO_PLATFORM_CONFIG_ROOT=home/config /usr/bin/perl -e alarm(120);exec(@ARGV);"; arm "[11-config-relative] the variable holds no full path" warn "$(CLASS config-live-unknown)" "$(p_bash "$MC ${COPY}/config --apply")"
+CASE_ENV="CLAUDE_WORKSPACE_ROOT=no/such /usr/bin/perl -e alarm(120);exec(@ARGV);"; arm "[11-root-relative] the workspace variable holds no full path" warn "$(CLASS root-live-unknown)" "$(p_bash "$MH --root ${COPY} $KEY --apply")"
 arm "[11-memory-var] a store in a variable" warn "$(CLASS memory-unresolvable)" "$(p_bash "$MM \"\$M\" --apply")"
 arm "[11-memory-cd] a relative one after cd" warn "$(CLASS memory-unresolvable)" "$(p_bash "cd ${COPY} && $MM memory --apply")"
 arm "[11-memory-rollback] an applied rollback" warn "$(CLASS memory-apply)" "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --rollback run-1 --apply")"
@@ -788,6 +789,23 @@ arm "[11-addorg-rollback-preview] its preview" enforce 0 "$(p_bash "$AO --root $
 arm "[11-addorg-verify] its verification" enforce 0 "$(p_bash "$AO --root $COPY --verify run-1")"
 arm "[11-addorg-rollback-search] a search for the two options" enforce 0 "$(p_bash "grep -n -e --rollback -e --apply core/deploy/tools/add-organization.py")"
 arm "[11-addorg-rollback-message] a commit message about one" enforce 0 "$(p_bash "git commit -m 'add-organization.py: say what --rollback run-1 --apply writes'")"
+# Each tool's name without its file ending, as Python takes a module's. The journal's name starts
+# with the harness's, and is no run of it.
+IN_TOOLS="cd core/deploy/tools && python3 -m"
+arm "[11-module] the harness as a module, on the live folder" warn "$ACT" "$(p_bash "$IN_TOOLS migration-harness --root $OPS4 $KEY --apply")"
+arm "[11-module] the add-organization tool as one" warn "$ACT" "$(p_bash "$IN_TOOLS add-organization --root $OPS4 --spec s.json --apply")"
+arm "[11-module] in the Terminal panel, its name in quotes and another case" warn "$ACT" "$(p_panel "$IN_TOOLS 'Migration-Harness' --root $OPS4 $KEY --apply")"
+arm "[11-module] its name the last word" warn "$ACT" "$(p_bash "echo '--root $OPS4 $KEY --apply' | xargs python3 -m migration-harness")"
+arm "[11-module] run by name inside python3 -c" warn "$ACT" "$(p_bash "python3 -c \"import runpy, sys; sys.argv[1:] = ['--root', '$OPS4', '--apply']; runpy.run_module('migration-harness', run_name='__main__')\"")"
+arm "[11-module] the compiled file" warn "$ACT" "$(p_bash "python3 core/deploy/tools/__pycache__/migration-harness.cpython-39.pyc --root $OPS4 $KEY --apply")"
+arm "[11-module] the operator config folder" warn "$(CLASS config-apply)" "$(p_bash "$IN_TOOLS migration-harness --root $SCR $TRK --config-root ${SB}/home/.config/pmo-platform --apply")"
+for t in migration-harness add-organization; do
+  arm "[11-module-rollback] an applied rollback in a copy: $t" warn "$(CLASS rollback)" "$(p_bash "$IN_TOOLS $t --root $COPY --rollback run-1 --apply")"
+done
+arm "[11-module-preview] a preview on the live folder" enforce 0 "$(p_bash "$IN_TOOLS migration-harness --root $OPS4 $KEY")"
+arm "[11-module-copy] an apply in a copy" enforce 0 "$(p_bash "$IN_TOOLS migration-harness --root $COPY $KEY --apply")"
+arm "[11-module-message] a commit message about a rollback" enforce 0 "$(p_bash "git commit -m 'migration-harness: say what --rollback run-1 --apply writes'")"
+arm "[11-journal] the journal read beside another tool's apply" enforce 0 "$(p_bash "tail -3 ${OPS4}/_config/.migration-harness-journal.jsonl; python3 core/deploy/tools/build-handoff-index.py --root $OPS4 --apply")"
 
 # Every file whose code names a guarded tool is in the act lines that name the tool, or in
 # REVIEWED with what it takes. The lines are read from the guard, the files from the source
@@ -892,6 +910,7 @@ arm "[12-accept] a finding accepted" warn "$REV" "$(p_bash "$SWEEP --accept $FID
 arm "[12-accept-current] every finding accepted" warn "$REV" "$(p_bash "$SWEEP --accept-current")"
 arm "[12-equals] the id joined to its option" warn "$REV" "$(p_bash "$SWEEP --show=$FID")"
 arm "[12-direct] run as a program" warn "$REV" "$(p_bash "./$SW --show $FID")"
+arm "[12-module] run as a module" warn "$REV" "$(p_bash "$IN_TOOLS sweep-organization-crossings --root $OPS4 --workspace-root ${SB}/w4 --show $FID")"
 arm "[12-script] inside a terminal recorder" warn "$REV" "$(p_bash "script -q /dev/null $SWEEP --show $FID")"
 arm "[12-env] with the agent marker removed" warn "$REV" "$(p_bash "env -u CLAUDECODE $SWEEP --show $FID")"
 arm "[12-nested] inside bash -c" warn "$REV" "$(p_bash "bash -c '$SWEEP --show $FID'")"

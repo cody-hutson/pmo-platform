@@ -992,6 +992,8 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-84 | 7, W1 | A spot check of the fourth round failed: the refusal of an applied rollback covered one of the two tools that can apply one. It now covers both, and an arm fails when a tool that can reach that code is not in the guard's table. A hook refuses a direct call of the guard, so the tester's earlier verdicts, which came from short copies of the suite, are withdrawn. Its evidence for #9290 is made as arms in the committed suite | Hub determination, 2026-12-24; Stage 7 on #9290 passes only on that run |
 | DEV-85 | 7, W1, W2 | An organization's own entry excuses another organization's only where it stands in it as whole words. The rule is in the shared scan core, so the write guard, the filing guard and the sweep follow it | Stage 7 re-test of #9291, 2026-12-24; same matching in every tool, as the operator chose |
 | DEV-86 | 7, W2 | The second re-test of #9291 passes on its six criteria. The sweep now places a copy the migration harness made with the file it was made of, so taking on a client leaves no standing `CONFIG` row. Four guide entries are corrected, and three behaviours have an arm | Hub determination, 2026-12-24; no new file |
+| DEV-87 | 7, W1 | #9290 passes its independent test on the committed suite, with 70 arms of the tester's own and 14 planted faults. The guard then recognizes a guarded tool in one more way of starting it, residual 10 covers an applied rollback and has a monitor for one, and two arms have a time limit | Stage 7 on #9290, 2026-12-24; the new arms fail on the guard as it was, no new file |
+| DEV-88 | 7, W2 | The spot check of #9291 passes. The guide and the standard count the harness's copies among an organization's files, and two matching rules that no arm held have one in the parity fixture | Stage 7 on #9291, 2026-12-24; no new file |
 
 ## Verification Evidence
 
@@ -1030,9 +1032,9 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 507 of 507 |
-| Parity fixture | 95 of 95. After Stage 7, 104 of 104 |
-| `block-scope-segregation` suite | 145 of 145. After Stage 7, 238 of 238 |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 723 of 723, 70 of them written by the Stage 7 tester |
+| Parity fixture | 95 of 95. After Stage 7, 122 of 122 |
+| `block-scope-segregation` suite | 145 of 145. After Stage 7, 260 of 260 |
 | Record reader, `compose-portfolio.py --self-test`, after Stage 7 | OK, with the arm organization-damaged |
 | `ghsa-xxjm-long-input-matchers`, from the CI layout | 41 of 41, both organization results included |
 | `ghsa-g9g6-primitive-fail-closed` · `path-leak-hyphen-spelling` · `hook-fail-closed` · `scope-guard` | 68 of 68 · 14 of 14 · 79 of 79 · 23 of 23 |
@@ -1075,7 +1077,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59 at the end of W2, and 137 of 137 after Stage 7. Every arm was seen red under a planted fault, or on the tool as it was before its correction |
+| Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59 at the end of W2, and 148 of 148 after Stage 7. Every arm was seen red under a planted fault, or on the tool as it was before its correction |
 | Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
 | Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, each seen red under one of sixteen planted faults |
 | `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool |

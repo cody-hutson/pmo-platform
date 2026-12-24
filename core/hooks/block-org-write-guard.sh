@@ -98,11 +98,12 @@
 #      unplaceable / outside-root; closes when configuration is held per organization.
 #   9  The program-wide corrections file, which no organization owns. Monitor: the count of rows
 #      reading neutral / program-corrections, and the sweep's neutral partition count.
-#   10 An agent's apply that spells no visible --apply (a variable, a glob, a brace, printf or
-#      xargs; a copied, renamed or linked tool; an import of the module), or a renamed
-#      terminal-panel tool. Monitor: harness journal intent rows with agent_session true that
-#      carry an applied act; this monitor is for an apply, not for a rollback. The flag can be
-#      removed with env -u, so its absence proves nothing.
+#   10 An agent's apply or applied rollback whose option or tool the text does not show (a
+#      variable, a glob, a brace, printf or xargs; a copied, renamed or linked tool; an import
+#      of the module in a script file), or a renamed terminal-panel tool. Monitor: harness
+#      journal intent rows with agent_session true that carry an applied act, and any restored
+#      or rolled-back row the operator does not recognize, since those do not say who ran it.
+#      The flag can be removed with env -u, so its absence proves nothing.
 #   11 A session that loads no hooks, on an install without the re-homed wiring. Monitor: the
 #      INSTALL-HOOK-WIRING-REHOME verdict at each review, and a sweep finding with no guard row.
 #   12 Placement moves the field compare does not see: a Portfolio state change that re-homes the
@@ -631,12 +632,17 @@ op_rollback_applies() {
 
 # operator_act RULE TOOLS OPTIONS SCOPE — one act. It fires when the command names one of TOOLS
 # (file names, matched without case because the disk is), spells one of OPTIONS (see
-# has_option), and SCOPE, a function that may set OP_CAUSE, agrees.
+# has_option), and SCOPE, a function that may set OP_CAUSE, agrees. A tool's name counts without
+# its ending too, as `python3 -m` takes it, but not as the start of a longer name: the harness's
+# journal is not the harness.
 operator_act() {
-  local name option named=0 spelled=0
+  local name text option named=0 spelled=0
   shopt -s nocasematch
   for name in $2; do
-    if [[ "$COMMAND" == *"$name"* || "$BARE" == *"$name"* ]]; then named=1; fi
+    name="${name%.py}"
+    for text in "$COMMAND" "$BARE"; do
+      case "$text" in *"$name"|*"$name"[![:alnum:]_-]*) named=1 ;; esac
+    done
   done
   shopt -u nocasematch
   if [ "$named" = 0 ]; then return 0; fi
