@@ -1421,6 +1421,36 @@ def empty_scan_set(box):
            f"{r.rows('PARTITION')}")
 
 
+def beside_an_own_entry(box, own, theirs):
+    """The run on org-a's file that names org-b's entry `theirs`, where `own` is an entry of org-a.
+    org-b has a second entry, in a second file of org-a's, so that a run always has one to find: it
+    holds neither own entry, not even as letters."""
+    other = "Second Retail"
+    expect(own.lower() not in other.lower(), "control: the second entry")
+    box.list([("org-a", "high", own), ("org-b", "high", theirs), ("org-b", "high", other)])
+    box.write("projects/proj-a/notes/control.md", f"with {other}\n")
+    box.write("projects/proj-a/notes/plan.md", f"with {theirs}\n")
+    r = box.sweep().says(1, "control:")
+    expect({f["kind"] for f in r.named("FINDING")} == {"crossing"}, f"control: {r.rows('FINDING')}")
+    return r
+
+
+@arm("S-7-letters")
+def own_entry_only_letters_of_theirs(box):
+    """An own entry whose letters only happen to stand inside another organization's entry does not
+    take that entry out of what the organization's files are searched for."""
+    r = beside_an_own_entry(box, "AM", "Kite Example Holdings")
+    expect(len(r.rows("FINDING")) == 2, f"{r.rows('FINDING')}")
+
+
+@arm("S-7-words")
+def own_entry_whole_words_of_theirs(box):
+    """An own entry that stands as whole words inside another organization's entry makes that entry
+    a shared one: it is no finding in the organization's own files."""
+    r = beside_an_own_entry(box, "Kite", "Kite Holdings")
+    expect(len(r.rows("FINDING")) == 1, f"{r.rows('FINDING')}")
+
+
 def employer_and_own(box) -> None:
     """An employer with one entry, beside the operator's own organization, which has none."""
     box.write("projects/_config/org-a.md", org("org-a", relationship="employer", protection=[A_HIGH]))
