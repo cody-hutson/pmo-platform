@@ -523,11 +523,12 @@ run "[dest:private] org-b's entry inside one of org-a's own, in org-a's own name
 CUR_NEEDLES="$TAGGED"
 
 echo "===== ORGANIZATIONS: a value two other organizations share (F-02) ====="
-# org_scan_set drops another organization's entry on either of two rules: the value is listed
-# under two or more organizations, or it overlaps one of the head's own entries. The FM-4 arms
-# and the own-entry arms above pin the overlap rule. These pin the two-organization rule alone:
-# the value is listed under org-b and org-c, never under the head, and overlaps none of org-a's
-# entries. The two lists differ only in whether org-c lists it.
+# scan_set leaves out another organization's entry on either of two rules: two or more
+# organizations list the value, or one of the head's own entries excuses it, because the value is
+# part of that entry or the entry stands in the value as whole words. The FM-4 and own-entry arms
+# above pin the second rule. These pin the first alone: org-b and org-c list the value, the head
+# does not, and none of org-a's entries excuses it. The two lists differ only in whether org-c
+# lists it.
 OC="org""-c"
 E_PAIR="Paired"" Value"
 E_CONLY="OrgC"" Only Entry"
