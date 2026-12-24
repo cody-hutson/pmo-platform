@@ -951,9 +951,12 @@ def arm_parity():
 PS_HEAD, PS_B, PS_C = "org-a", "org-b", "org-c"
 PS_ALLOWED = "Permitted Phrase"
 PS_ENTRIES = {
-    PS_HEAD: ("OrgA Own Entry", "Everyone Holds This", "Harbor Annex Migration"),
+    PS_HEAD: ("OrgA Own Entry", "Everyone Holds This", "Harbor Annex Migration", "AM", "A1", "am.example"),
     PS_B: ("OrgB Only Entry", "Everyone Holds This", "Annex Migration", "Pair Holds This",
-           "\u00c9cole Exemple", PS_ALLOWED),
+           "\u00c9cole Exemple", PS_ALLOWED, "AM Holdings", "Example AM Works", "A1 Holdings",
+           "Kite-AM Works", "AM. Works", "am.example Unit", "Amber Works", "Kite Example Holdings",
+           "Kite Team", "A10 Works", "\u00c9am Works", "E\u0301am Trust", "Q\u0301am Works", "kite.am",
+           "mail.am.example"),
     PS_C: ("OrgC Only Entry", "Pair Holds This"),
 }
 # (arm, what the text carries, the text, whether every organization-aware reader flags it)
@@ -972,6 +975,22 @@ PS_CASES = (
      f"status: {PS_ALLOWED}, on track", False),
     ("S-8", "another organization's entry wrapped over two lines",
      "status: OrgB Only\nEntry, on track", True),
+    # The destination's own entries AM, A1 and am.example, in another organization's.
+    ("S-9", "an own entry of two letters is the first word", "status: AM Holdings, on track", False),
+    ("S-10", "an own entry is a word after one that holds it", "status: Example AM Works, on track", False),
+    ("S-11", "an own entry with a digit is the first word", "status: A1 Holdings, on track", False),
+    ("S-12", "an own entry stands beside a hyphen", "status: Kite-AM Works, on track", False),
+    ("S-13", "an own entry stands beside a dot that is no domain's", "status: AM. Works, on track", False),
+    ("S-14", "an own domain is the first word", "status: am.example Unit, on track", False),
+    ("S-15", "an own entry starts a longer word", "status: Amber Works, on track", True),
+    ("S-16", "an own entry is in the middle of a longer word", "status: Kite Example Holdings, on track", True),
+    ("S-17", "an own entry ends a longer word", "status: Kite Team, on track", True),
+    ("S-18", "an own entry with a digit starts a longer number", "status: A10 Works, on track", True),
+    ("S-19", "an own entry follows an accented letter", "status: \u00c9am Works, on track", True),
+    ("S-20", "an own entry follows a letter and its accent", "status: E\u0301am Trust, on track", True),
+    ("S-21", "an own entry follows an accent no single letter holds", "status: Q\u0301am Works, on track", True),
+    ("S-22", "an own entry is one part of a domain", "status: kite.am, on track", True),
+    ("S-23", "an own domain is part of a longer one", "status: mail.am.example, on track", True),
 )
 
 

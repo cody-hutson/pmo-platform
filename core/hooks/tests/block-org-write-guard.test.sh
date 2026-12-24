@@ -305,6 +305,35 @@ CASE_LIST="${SB}/spacing.txt"; arm "[2-own-spacing] the destination's own entry,
 printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n# protection: organization=org-b confidence=high\nOrgA Only Entry Group\nOrgB Only Entry\n' > "${SB}/longer.txt"
 CASE_LIST="${SB}/longer.txt"; arm "[2-own-longer] another organization's entry that contains one of the destination's own" enforce 0 "$(new_page "The OrgA Only Entry Group.")"
 CASE_LIST="${SB}/longer.txt"; arm "[2-own-longer-control] another entry of that organization" warn "$HIGH" "$(new_page "$B_HIGH")"
+# own_word and own_part WHAT OWN THEIRS: the record's organization holds OWN, another one holds THEIRS,
+# and a new page carries THEIRS. An own entry that stands in THEIRS as whole words excuses it. One
+# that is only part of a word there does not.
+own_and() { printf '# protection: organization=org-a confidence=high\n%s\n# protection: organization=org-b confidence=high\n%s\n' "$1" "$2" > "${SB}/own.txt"; CASE_LIST="${SB}/own.txt"; }
+own_word() { own_and "$2" "$3"; arm "[2-own-word] $1: '$2' excuses '$3'" enforce 0 "$(new_page "The $3 report.")"; }
+own_part() { own_and "$2" "$3"; arm "[2-own-part] $1: '$2' does not excuse '$3'" warn "$HIGH" "$(new_page "The $3 report.")"; }
+own_word "the first word" "Kite" "Kite Holdings"
+own_word "two letters" "AM" "AM Holdings"
+own_word "the last word, in another case" "am" "Kite AM"
+own_word "a word after a word that holds it" "AM" "Example AM Holdings"
+own_word "a letter and a digit" "A1" "A1 Holdings"
+own_word "beside a hyphen" "AM" "Kite-AM Works"
+own_word "beside a dot that is no domain's" "AM" "AM. Works"
+own_word "beside a comma" "AM" "AM, Works"
+own_word "a domain" "am.example" "am.example Unit"
+own_part "the start of a word" "AM" "Amber Works"
+own_part "the middle of a word" "AM" "Kite Example Holdings"
+own_part "the end of a word" "AM" "Kite Team"
+own_part "before a digit" "A1" "A10 Works"
+own_part "after a digit" "AM" "Kite 1AM"
+own_part "after an accented letter" "AM" $'\xc3\x89am Works'
+own_part "after a letter and its accent" "AM" $'E\xcc\x81am Works'
+own_part "after an accent no single letter holds" "AM" $'Q\xcc\x81am Works'
+own_part "before an accent" "AM" $'Kite Am\xcc\xb6'
+own_part "the start of a domain" "AM" "am.example"
+own_part "the end of a domain" "AM" "kite.am"
+own_part "a domain inside a longer one" "am.example" "mail.am.example"
+own_and "AM" "Kite Example Holdings"; arm "[2-own-part] in the name of a new file" warn "$HIGH" "$(p_write "${OPS4}/proj-a/Kite-Example-Holdings.md" "Text")"
+own_and "Kite Example Holdings" "AM"; arm "[2-own-inside] another organization's entry inside one of the destination's own" enforce 0 "$(new_page "The Kite Example Holdings report.")"
 mk_world w-succ "org-old:archived org-b:active"
 put "${SB}/w-succ/projects/_config/port-a.md" "$(port_text port-a org-a)"
 put "${SB}/w-succ/projects/_config/port-b.md" "$(port_text port-b org-b)"
