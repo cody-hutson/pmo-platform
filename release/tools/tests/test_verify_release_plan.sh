@@ -6857,6 +6857,26 @@ g24_rows "V7899-AC4 a scope row" "$J24R" "a scope assertion compares its two cel
   "AC-5=:ERROR/$G24_SCONF" "AC-6=:PASS/scope count=1 (== 1) $G24_SCOPE: sub/only" "AC-7=:PASS/scope count=1 (== 1) $G24_SCOPE$G24_UNREAD: sub/only" \
   "AC-8=:ERROR/limbs run 1 of 2: limb 1 git ERROR $G24_SCONF; $(printf "$G24_PY" 2)"
 
+# --- V7899-AC4: a command in a column that is not the method column. ---
+# g24_cmdcol <plan> — five per-issue tables: a method in words beside a "Run Command" column, the same table
+# without that column, a Command column that is the method column, a column with the word that is the
+# Expected column, and a method in words beside a column headed Command and nothing more.
+g24_cmdcol() {
+  { printf '# vTEST Release Plan — generated\n\n## Verification Plan\n\n**#981 — generated**\n\n'
+    printf '| AC | Method | **Run Command** | Expected |\n|---|---|---|---|\n| AC-201 | read the file by hand | `test -f NO-SUCH-FILE.md` | the file is there |\n| AC-202 | `test -f README.md` | `test -f NO-SUCH-FILE.md` | the file is there |\n\n'
+    printf '| AC | Method | Expected |\n|---|---|---|\n| AC-203 | read the file by hand | the file is there |\n\n'
+    printf '| AC | Command | Expected |\n|---|---|---|\n| AC-204 | read the file by hand | the file is there |\n\n'
+    printf '| AC | Method | Expected command output |\n|---|---|---|\n| AC-205 | read the file by hand | the file is there |\n\n'
+    printf '| AC | Method | Command |\n|---|---|---|\n| AC-206 | read the file by hand | `test -f NO-SUCH-FILE.md` |\n'
+  } > "$1"
+}
+g24_cmdcol "$MUTD23/cmdcol.md"; g23_cut "$VERIFY" "$MUTD23/cmdcol.md"; G24_CJ="$VRP_JSON"
+G24_NOCMD='SKIP/no-executable-command-in-method'; G24_CGOT=""
+for g24c in 201 202 203 204 205 206; do G24_CGOT="$G24_CGOT|$(g23_all "$G24_CJ" "AC-$g24c")"; done
+[ "$G24_CGOT" = "|$G24_NOCMD (not read: the column headed Run Command, which is not the method column)|PASS/command-succeeded|$G24_NOCMD|$G24_NOCMD|$G24_NOCMD|$G24_NOCMD (not read: the column headed Command, which is not the method column)" ] \
+  && ok "V7899-AC4 a Command column — a row whose method is in words stays a SKIP, and names the column with the word Command that was not read; a row whose method has a command, and a table where that column is the method or the Expected column, say nothing of it" \
+  || bad "V7899-AC4 a Command column — AC-201 to AC-206 read '$G24_CGOT'"
+
 # --- CONTROL: the twin reads as it did before the Expected cell was read. ---
 g24_rows "V7899 CONTROL" "$J24C" "a comparator stated in the method grades, and a quiet search and a file test are graded on their exit status, with nothing added to the reading" \
   "AC-1=:PASS/count=3 (== 3)" "AC-2=:PASS/count=3 (>= 1)" "AC-3=:PASS/count=0 (== 0)" "AC-4=:PASS/command-succeeded" "AC-5=:PASS/command-succeeded" \
@@ -6961,6 +6981,15 @@ if [ "$MUT_TOOK" = 1 ]; then
   [ "$(g23_lint "$LINT_OUT" CIAC-4)" = "CLEAN -" ] && [ "$(g23_lint "$LINT_OUT" CIAC-2)" = "FLAG no-threshold:grep" ] \
     && ok "V7899-AC4 M42 detected — with the lint not reading the rule, it passes a criterion the grader reads ERROR" \
     || bad "V7899-AC4 M42 SURVIVED — CIAC-4 '$(g23_lint "$LINT_OUT" CIAC-4)', CIAC-2 '$(g23_lint "$LINT_OUT" CIAC-2)'"
+fi
+m23 "V7899-AC4 M48" g24-m48-command-column 1 's/^      if \[ -n "\$other_cmd" \] && .*$//'
+if [ "$MUT_TOOK" = 1 ]; then
+  g23_cut "$MUT_PATH" "$MUTD23/cmdcol.md"
+  if mutant_ran "V7899-AC4 M48"; then
+    [ "$(g23_all "$VRP_JSON" AC-201)" = "$G24_NOCMD" ] \
+      && ok "V7899-AC4 M48 detected — with the column not named, the SKIP does not say where the command stands" \
+      || bad "V7899-AC4 M48 SURVIVED — AC-201 reads '$(g23_all "$VRP_JSON" AC-201)'"
+  fi
 fi
 # Three rules seen only over the small root.
 m23 "V7899-AC4 M26" g24-m26-flag-argument 1 's/ \[efmABCdD\]\) i=\$\(\(i \+ 1\)\); break ;; \[efmABCdD\]\*\) break ;;//'

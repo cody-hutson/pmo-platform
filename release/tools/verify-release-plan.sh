@@ -1185,8 +1185,10 @@ parse_verification_plan() {
     # member in the first place. RFS is supplied by -v (never as an escape
     # inside a printf format string: BSD and GNU awk differ on octal-escape
     # handling there, and -v has no such variance).
+    # A sixth field travels on a graded row alone, and only where the table has it: the headers
+    # with the word Command that are no column this parser reads (other_cmd).
     function rec(a, b, c, d, e) {
-      printf "%s%s%s%s%s%s%s%s%s\n", a, RFS, b, RFS, c, RFS, d, RFS, e
+      printf "%s%s%s%s%s%s%s%s%s%s\n", a, RFS, b, RFS, c, RFS, d, RFS, e, (c == "PENDING" && other_cmd != "" ? RFS other_cmd : "")
     }
     # A table whose header DECLARES verification content but resolves no method
     # column is latched at its header and flushed as ONE record per block --
@@ -1203,7 +1205,7 @@ parse_verification_plan() {
     function reset_cols() {
       flush_unindexable()
       have_issue_col = 0; col_issue = 0
-      col_ac = 0; col_method = 0; col_expected = 0; hdr_n = 0; two_expected = ""; two_method = ""
+      col_ac = 0; col_method = 0; col_expected = 0; hdr_n = 0; two_expected = ""; two_method = ""; other_cmd = ""
       block_row = 0
     }
     BEGIN { cur_issue = ""; reset_cols() }
@@ -1304,6 +1306,9 @@ parse_verification_plan() {
           col_issue = h_issue; col_ac = h_ac
           col_method = h_method; two_method = METHOD_TWO; col_expected = h_expected; two_expected = h_two; gsub(/"/, "", two_expected)
           hdr_n = n
+          # A command in a column that is not the method column is not run, so the row that finds
+          # none in its method cell names the column. KEPT ON ONE LINE ON PURPOSE.
+          for (i = 1; i <= n; i++) if (i != h_method && i != h_expected && i != h_ac && i != h_issue && lc(F[i]) ~ /(^|[^a-z0-9])commands?([^a-z0-9]|$)/) { c = trim(F[i]); gsub(/["\t*`]/, "", c); other_cmd = other_cmd (other_cmd == "" ? "" : " · ") c }
           # THE RESIDUAL, AND ITS DISCRIMINATOR. This header declares
           # verification content -- it names AC, Expected or Predicate -- yet
           # resolves no method column, so every row beneath it is about to be
@@ -5588,18 +5593,18 @@ main() {
   # 2) Dispatch each record → verdict, building the emit stream:
   #    issue \t id \t family \t method \t expected \t verdict \t observed
   local stream=""
-  local issue id family method expected verdict_observed verdict observed
+  local issue id family method expected other_cmd verdict_observed verdict observed
 
   # Records read per loop, against records parsed -- the FD-0 completeness
   # tripwire. Each counter is the FIRST statement of its loop body, so a record
   # that reached the body is counted before anything in it can skip the record.
   local pi_read=0 pi_total=0 ci_read=0 ci_total=0
 
-  # Per-issue records: fields = issue \t ac \t PENDING \t method \t expected
+  # Per-issue records: fields = issue \t ac \t PENDING \t method \t expected [\t unread Command column]
   if [ -n "$per_issue_records" ]; then
     pi_total="$(printf '%s\n' "$per_issue_records" | awk 'END { print NR }')"
     # FD-0: the body runs on the null device; only `read` consumes the stream.
-    while IFS="$REC_FS" read -r issue id _pending method expected; do {
+    while IFS="$REC_FS" read -r issue id _pending method expected other_cmd; do {
       pi_read=$((pi_read + 1))
       [ -z "$issue$method" ] && continue
       # The parser marks a row it refused to index with an explicit family rather
@@ -5614,6 +5619,8 @@ main() {
       verdict_observed="$(dispatch_check "$family" "$method" "$expected" "$plan_version")"
       verdict="$(printf '%s' "$verdict_observed" | cut -f1)"
       observed="$(printf '%s' "$verdict_observed" | cut -f2)"
+      # KEPT ON ONE LINE ON PURPOSE: one substitution leaves the unread Command column unnamed.
+      if [ -n "$other_cmd" ] && [ "$observed" = no-executable-command-in-method ]; then observed="$observed (not read: the column headed $other_cmd, which is not the method column)"; fi
       stream="${stream}${issue}	${id}	${family}	${method}	${expected}	${verdict}	${observed}
 "
     } </dev/null; done <<< "$per_issue_records"
