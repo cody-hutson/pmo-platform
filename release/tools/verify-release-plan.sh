@@ -3457,9 +3457,9 @@ parse_ciac_forms() {
       # KEPT ON ONE LINE ON PURPOSE: one substitution lets a backtick with no partner hide a marker.
       if (doubt) for (i = a; i <= b; i++) D[i] = 1
     }
-    # seen(i): line i as ids and markers are looked for on it: raw in a fence, which has no spans;
-    # raw in doubt, a backtick read as a space; else with its spans blanked.
-    function seen(i,   l) { if (F[i]) return B[i]; if (!D[i]) return K[i]; l = B[i]; gsub(/`/, " ", l); return l }
+    # seen(i): line i as ids and markers are looked for on it: with its spans blanked (a fenced line
+    # has none, pair_spans), or in doubt raw, a backtick read as a space.
+    function seen(i,   l) { if (!D[i]) return K[i]; l = B[i]; gsub(/`/, " ", l); return l }
     # marks(s): how many method markers stand on s.
     function marks(s,   t) { t = tolower(s); return gsub(K1, "", t) + gsub(K2, "", s) + gsub(K3, "", s) }
     # ENTRY OPENING. An entry opens on a line whose first token, after an optional list marker
@@ -3484,12 +3484,12 @@ parse_ciac_forms() {
     }
     # EVERY OTHER LINE THAT NAMES AN ID. names(i): the first id line i names outside a code span,
     # wherever on the line it stands; a fenced line has no spans. names(i, not): an id other than
-    # that one where the line names any, the first in emphasis ahead of the first in plain text. Such a line is judged by itself:
-    # with a method marker in its block that nothing reads, a criterion was written there that this
-    # reader does not grade, so it is one ERROR record that quotes the line, whether or not the id
-    # has another record. The word "method:" counts here in any case (LW), though it marks no
-    # entry. With neither, the line is a note. What stands ahead of the id, and how it is
-    # emphasised, is not asked.
+    # that one where the line names any, the first in emphasis ahead of the first in plain text.
+    # Such a line is judged by itself: with a method marker in its block that nothing reads, a
+    # criterion was written there that this reader does not grade, so it is one ERROR record that
+    # quotes the line, whether or not the id has another record. The word "method:" counts here in
+    # any case (LW), though it marks no entry. With neither, the line is a note. What stands ahead
+    # of the id, and how it is emphasised, is not asked.
     function names(i, not,   m, id, r, c, first) {
       m = seen(i); first = ""
       while (match(m, /CIAC-[0-9]+/)) {

@@ -6274,6 +6274,33 @@ g23_ids "$MUTD23/ids.md"; g23_cut "$VERIFY" "$MUTD23/ids.md"; G23_IJ="$VRP_JSON"
   && ok "V7646-AC3 every id on a line CONTROL — another id in a code span takes nothing from the entry" \
   || bad "V7646-AC3 every id on a line CONTROL — CIAC-482 and CIAC-483 read '$(g23_row "$G23_IJ" 482 483)' (want 'P.')"
 
+# --- V7646-AC3: ten rules whose loss drops an ERROR, or gives a PASS where none is due. ---
+# A note stands between the first four, since the text a line opens runs on over a fenced block.
+# g23_ten <plan> — CIAC-486 and 487, the word written "_method:" and "methods:"; 488, a marker above
+# the id in one fenced block; 489, an id in backticks in one; 490 and 491, two ids in a heading with a
+# bracket inside a bracket; 492, a sign after the number that opens no entry; 493 and 494, a criterion
+# quoted inside an entry; 495, an entry above a line that names CIAC-495a; 496, an entry that names its
+# own id again, above a quoted marker.
+g23_ten() {
+  local good="*Method:* $G23_CALPHA expect 3." fail="$G23_CALPHA expect 0."
+  { g23_head
+    printf '\nNew CIAC-486 %s: a line. _method: %s\n\nNew CIAC-487 %s: a line. methods: %s\n' "$G23_SP" "$fail" "$G23_SP" "$fail"
+    printf '\nA note.\n\n```\n*Method:* %s\nNew CIAC-488: the line this grades.\n```\n\nA note.\n\n```\nNew `CIAC-489`: a line. *Method:* %s\n```\n\nA note.\n\n' "$fail" "$fail"
+    printf -- '- [ ] **CIAC-490 (a (nested) note) and CIAC-491 %s:** a good entry. %s\n' "$G23_SP" "$good"
+    printf -- '- [ ] **CIAC-492! A line:** not an entry. %s\n' "$good"
+    printf -- '- [ ] **CIAC-493 %s:** a good entry. %s\n  > New: **CIAC-494 %s:** a line. *Method:* %s expect 0.\n' "$G23_SP" "$good" "$G23_SP" "$G23_COMEGA"
+    printf -- '- [ ] **CIAC-495 %s:** a line.\n  CIAC-495a: its other half. %s\n' "$G23_SP" "$good"
+    printf -- '- [ ] **CIAC-496 %s:** a good entry. %s\n  CIAC-496 also names %s.\n  > *Method:* read by hand.\n' "$G23_SP" "$good" "$G23_COMEGA"
+  } > "$1"
+}
+g23_ten "$MUTD23/ten.md"; g23_cut "$VERIFY" "$MUTD23/ten.md"; G23_XJ="$VRP_JSON"
+[ "$(g23_row "$G23_XJ" 486 492)" = UUUUPUU ] \
+  && ok "V7646-AC3 ten rules, the ERROR — six lines nothing reads are each an ERROR: beside '_method:' and 'methods:', below a marker in one fenced block, quoted in backticks in a fence, behind a bracket in a bracket, and with a sign after the number that opens no entry" \
+  || bad "V7646-AC3 ten rules, the ERROR — CIAC-486 to CIAC-492 read '$(g23_row "$G23_XJ" 486 492)' (want 'UUUUPUU')"
+[ "$(g23_row "$G23_XJ" 493 496)" = NUSN ] && [ -n "$(g23_all "$G23_XJ" CIAC-495a)" ] \
+  && ok "V7646-AC3 ten rules, no PASS — an entry names the command of a criterion quoted inside it, takes no method from a line that names its id with a letter, and names the command beside its own id above a quoted marker" \
+  || bad "V7646-AC3 ten rules, no PASS — CIAC-493 to CIAC-496 read '$(g23_row "$G23_XJ" 493 496)' (want 'NUSN'), CIAC-495a '$(g23_all "$G23_XJ" CIAC-495a)'"
+
 # --- The lint reads each entry as the grader does. ---
 G23_BAD=""; G23_N=0
 G23_LWANT='1=CLEAN -|2=CLEAN -|3=CLEAN -|4=CLEAN -|5=CLEAN -|6=FLAG fence-in-clause|7=FLAG unclosed-span|8=FLAG method-clause-empty|9=FLAG command-after-clause|10=FLAG command-after-clause|11=FLAG command-after-clause|12=CLEAN -|13a=CLEAN -|13b=CLEAN -|14=CLEAN -|15=CLEAN -|16=CLEAN -|17=CLEAN -|18=CLEAN -|19=FLAG method-marker-absent|20=FLAG method-marker-ambiguous|21=CLEAN -|22=CLEAN -|23=FLAG method-marker-absent|24=FLAG method-marker-absent|25=FLAG unbackticked-command|26=CLEAN - & CLEAN -|27=FLAG unbackticked-command|28=FLAG no-method|29=FLAG ciac-unparsed|30=FLAG ciac-unparsed|31=FLAG ciac-unparsed|32=CLEAN -|33=FLAG no-runnable-command|34=FLAG method-clause-empty|35=CLEAN -|36=CLEAN -|37=CLEAN -|38=CLEAN -|40a=CLEAN -|40b=CLEAN -|41=CLEAN -|42=CLEAN -|43=CLEAN - & FLAG ciac-unparsed|44=CLEAN -|45=FLAG ciac-unparsed|50=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed|51=FLAG ciac-unparsed|52=FLAG ciac-unparsed|53=FLAG ciac-unparsed|54=FLAG ciac-unparsed|55=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed|56=CLEAN -|57=FLAG ciac-unparsed|58=FLAG ciac-unparsed|60=CLEAN -|61=FLAG ciac-unparsed|62=CLEAN - & CLEAN -|63=CLEAN -|64=FLAG ciac-unparsed|65=FLAG ciac-unparsed|66=FLAG command-after-clause|67=CLEAN -|68=CLEAN -|69=FLAG method-marker-absent|70=CLEAN -|71=FLAG ciac-unparsed|72=CLEAN -|73=FLAG command-after-clause|74=CLEAN - & CLEAN -|75=CLEAN -|76=FLAG ciac-unparsed|77=CLEAN -|78=FLAG ciac-unparsed|80=FLAG ciac-unparsed|82=CLEAN -|83=CLEAN -|84=FLAG method-columns-ambiguous|85=FLAG method-marker-absent|86=FLAG method-marker-absent|87=FLAG ciac-unparsed|88=FLAG ciac-unparsed|90=CLEAN -|92=CLEAN -|89=CLEAN - & FLAG ciac-unparsed|91=FLAG ciac-unparsed|93=CLEAN -|95=FLAG method-marker-absent'
@@ -6604,6 +6631,26 @@ g23_tick_kill "AC3 M98" m98-small-letters-later-id 1 ids 471 483 SUPUPUE.S.UP. \
   "with the word in small letters not asked for beside a later id, one entry is an ERROR that names the other's command, and the other leaves no trace" 's/ : x "\(\[\^0-9a-z\]\|\$\)"\)/ : "@")/'
 g23_tick_kill "AC3 M99" m99-under-the-first-id 1 ids 471 483 '(SU).(PU).(PU).(SU).(SU)..P.' \
   "with the line reported under its first id, the ERROR has the entry's own" 's/\(id = \(i in N\) \? N\[i\] : names\(i\)\)/(id = names(i))/'
+g23_tick_kill "AC3 M100" m100-underscore-method 1 ten 486 496 .UUUPUUNUSN \
+  "with '_method:' not read, the line leaves no trace" 's/^(      K4 = .*)_\*methods/\1methods/'
+g23_tick_kill "AC3 M101" m101-methods 1 ten 486 496 U.UUPUUNUSN \
+  "with 'methods:' not read, the line leaves no trace" 's/^(      K4 = .*method)s\?:/\1:/'
+g23_tick_kill "AC3 M102" m102-fence-from-the-line 1 ten 486 496 UU.UPUUNUSN \
+  "with a fenced line judged from itself on, the marker above it is not seen" 's/for \(k = F\[i\] \? F\[i\] : \(Q\[i\] \? Q\[i\] : i\);/for (k = Q[i] ? Q[i] : i;/'
+g23_tick_kill "AC3 M103" m103-spans-in-a-fence 1 ten 486 496 UUU.PUUNUSN \
+  "with code spans read inside a fence, an id in backticks there is not seen" 's/if \(raw\) K\[i\] = B\[i\]; else if/if/'
+g23_tick_kill "AC3 M104" m104-one-bracket 1 ten 486 496 UUUUP.UNUSN \
+  "with one bracket set aside and no more, the id behind a bracket in a bracket is not declared" 's/while \(sub\(\/\\\(\[\^\(\)\]\*\\\)\/, "", t\)\);/sub(\/\\([^()]*\\)\/, "", t);/'
+g23_tick_kill "AC3 M105" m105-any-sign-opens 1 ten 486 496 UUUUPUPNUSN \
+  "with a line refused only for the signs a range or a longer id is written with, any other sign opens an entry, and it PASSes" 's/^      if \(r !~ \/\^\(\[ \\t\*_\(\),.*$/      if (r ~ \/^[A-Za-z0-9\\\/\\047-]\/ || index(r, "\\342\\200") == 1) return ""/'
+g23_tick_kill "AC3 M106" m106-quote-the-entrys-own 1 ten 486 496 'UUUUPUUPUS(PU)' \
+  "with a quoted line read as the entry's own text, the entry ends at it and PASSes beside a command that did not run" 's/return !F\[i\] && !Q\[i\] &&/return !F[i] \&\&/'
+g23_tick_kill "AC3 M107" m107-quote-ends-an-entry 1 ten 486 496 UUUUPUUPUSN \
+  "with a quoted line allowed to end the entry, the same" 's/if \(!own\(k\) \|\| \(x = names/if ((x = names/'
+g23_tick_kill "AC3 M108" m108-letter-dropped 1 ten 486 496 UUUUPUUNUPN \
+  "with the letter dropped from the id a line names, CIAC-495 PASSes on the method of CIAC-495a" 's/^        if \(r ~ \/\^\[a-z\]\(\[\^A-Za-z0-9\]\|\$\)\/\) id = id substr\(r, 1, 1\)$//'
+g23_tick_kill "AC3 M109" m109-quoted-marker-ends-it 1 ten 486 496 'UUUUPUUNUS(PU)' \
+  "with a quoted marker counted below the entry's own id, the entry ends there and PASSes beside a command that did not run" 's/ && \(all \|\| own\(k\)\)\) return 1/) return 1/'
 # ===========================================================================
 # G24 — A COUNT IS COMPARED WITH SOMETHING THE ROW STATES, OR IT IS NOT GRADED
 #       (V7899-AC1..AC4).
