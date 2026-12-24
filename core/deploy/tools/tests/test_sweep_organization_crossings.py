@@ -1386,8 +1386,8 @@ def zero_files(box):
 @arm("S-7-record")
 def organization_with_nothing_keyed_to_it(box):
     """An organization nothing is keyed to is read, and not zero-files: its own record is one of its
-    files, and so is a Person record in it. A project that names no owner is in the CONFIG count
-    instead. When the record is a link, which the walk does not follow, the organization has no
+    files, and so are a Person record in it and a copy the harness left of one. A project that names
+    no owner is in the CONFIG count instead. When the record is a link, which the walk does not follow, the organization has no
     file and reads zero-files."""
     record = box.write("projects/_config/org-c.md", org("org-c"))
     unowned_project(box)
@@ -1405,6 +1405,11 @@ def organization_with_nothing_keyed_to_it(box):
                            rec(entity_type="Person", person_id="person-c", owner_org_id="org-c"))
         got = part(0, "with a Person record:")
         expect(got == ("EVALUATED", "-", "2", 1), f"with a Person record: {got}")
+        copy = box.write("projects/_pmo/people/.person-c.md.pre-migration-20260101T000000Z-0a1b2c",
+                         rec(entity_type="Person", person_id="person-c"))
+        got = part(0, "with the harness's copy of it:")
+        expect(got == ("EVALUATED", "-", "3", 1), f"with the harness's copy of it: {got}")
+        copy.unlink()
         person.unlink()
         record.symlink_to(record.rename(box.tmp / "org-c.md"))
         got = part(4, "the record a link:")

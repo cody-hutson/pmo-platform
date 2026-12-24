@@ -951,14 +951,15 @@ def arm_parity():
 PS_HEAD, PS_B, PS_C = "org-a", "org-b", "org-c"
 PS_ALLOWED = "Permitted Phrase"
 PS_ENTRIES = {
-    PS_HEAD: ("OrgA Own Entry", "Everyone Holds This", "Harbor Annex Migration", "AM", "A1", "am.example"),
+    PS_HEAD: ("OrgA Own Entry", "Everyone Holds This", "Harbor Annex Migration", "AM", "A1", "am.example", "&"),
     PS_B: ("OrgB Only Entry", "Everyone Holds This", "Annex Migration", "Pair Holds This",
            "\u00c9cole Exemple", PS_ALLOWED, "AM Holdings", "Example AM Works", "A1 Holdings",
            "Kite-AM Works", "AM. Works", "am.example Unit", "Amber Works", "Kite Example Holdings",
            "Kite Team", "A10 Works", "\u00c9am Works", "E\u0301am Trust", "Q\u0301am Works", "kite.am",
-           "mail.am.example", "AM, Trust"),
+           "mail.am.example", "AM, Trust", "Kite & Lark", "Vale Works"),
     PS_C: ("OrgC Only Entry", "Pair Holds This"),
 }
+PS_FUZZY = {PS_HEAD: ("Vale",)}      # entries held at the lower confidence
 # (arm, what the text carries, the text, whether every organization-aware reader flags it)
 PS_CASES = (
     ("S-1", "a value the destination's organization and another both hold",
@@ -992,6 +993,8 @@ PS_CASES = (
     ("S-22", "an own entry is one part of a domain", "status: kite.am, on track", True),
     ("S-23", "an own domain is part of a longer one", "status: mail.am.example, on track", True),
     ("S-24", "an own entry stands beside a comma", "status: AM, Trust, on track", False),
+    ("S-25", "an own entry with no letter or digit stands in it", "status: Kite & Lark, on track", True),
+    ("S-26", "an own fuzzy entry is the first word", "status: Vale Works, on track", False),
 )
 
 
@@ -1003,7 +1006,8 @@ class OrgReaders:
         self.ws = make_ws("ps", [
             (f"organization-{oid}.md",
              org_record(oid, f"Organization {oid[-1].upper()}", "client",
-                        [entry("name", value, "high") for value in values]))
+                        [entry("name", value, "high") for value in values]
+                        + [entry("name", value, "fuzzy") for value in PS_FUZZY.get(oid, ())]))
             for oid, values in PS_ENTRIES.items()])
         rc, out, err = gen(self.ws, "--apply")
         if rc != 0:
