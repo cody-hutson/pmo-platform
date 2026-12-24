@@ -994,7 +994,7 @@ Every departure from the Stage 4 plan, and every operator decision, in order.
 | DEV-86 | 7, W2 | The second re-test of #9291 passes on its six criteria. The sweep now places a copy the migration harness made with the file it was made of, so taking on a client leaves no standing `CONFIG` row. Four guide entries are corrected, and three behaviours have an arm | Hub determination, 2026-12-24; no new file |
 | DEV-87 | 7, W1 | #9290 passes its independent test on the committed suite, with 70 arms of the tester's own and 14 planted faults. The guard then recognizes a guarded tool in one more way of starting it, residual 10 covers an applied rollback and has a monitor for one, and two arms have a time limit | Stage 7 on #9290, 2026-12-24; the new arms fail on the guard as it was, no new file |
 | DEV-88 | 7, W2 | The spot check of #9291 passes. The guide and the standard count the harness's copies among an organization's files, and two matching rules that no arm held have one in the parity fixture | Stage 7 on #9291, 2026-12-24; no new file |
-| DEV-89 | 7, W1 | The guard's reading of a line that only mentions an operator act, used for an applied rollback and for `BLOCK-ORG-WRITE-012`, is stricter. Each form the Stage 7 tester found is an arm, and the arms fail on the guard as it was. An apply that a text only mentions is still refused, and the refusal says where such a text goes. The review procedure reads the harness's journal | Stage 7 on #9290, 2026-12-24; no new file |
+| DEV-89 | 7, W1, W2 | The guard no longer tries to tell a command that mentions an operator act from one that runs it. This undoes DEV-31 and is the rule table as ratified: a command that names the tool and spells the option is refused. A search or a commit message that holds both is refused too, and the refusal says to put such a text in a file. The arms that let one through now expect a refusal, and the lines the Stage 7 tester built are arms. The review procedure reads the harness's journal | Stage 7 on #9290, 2026-12-24; no new file |
 
 ## Verification Evidence
 
@@ -1033,7 +1033,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 
 | Check | Result |
 |---|---|
-| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 752 of 752, 77 of them written by the Stage 7 tester |
+| Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 235 of 235. Every arm was seen red under a planted fault. After Stage 7, 748 of 748, 77 of them written by the Stage 7 tester |
 | Parity fixture | 95 of 95. After Stage 7, 122 of 122 |
 | `block-scope-segregation` suite | 145 of 145. After Stage 7, 260 of 260 |
 | Record reader, `compose-portfolio.py --self-test`, after Stage 7 | OK, with the arm organization-damaged |
@@ -1081,7 +1081,7 @@ The arm-by-arm table, with the planted fault that turned each arm red, is in the
 | Sweep suite, `core/deploy/tools/tests/test_sweep_organization_crossings.py` | 59 of 59 at the end of W2, and 148 of 148 after Stage 7. Every arm was seen red under a planted fault, or on the tool as it was before its correction |
 | Path-resolver suite, `core/deploy/tools/tests/test_resolve_path_organization.py`, with the new `run_context` arm | 37 of 37. The arm was seen red under each of five planted faults |
 | Guard suite, `core/hooks/tests/block-org-write-guard.test.sh` | 275 of 275: the 235 of W1 with no verdict changed, and 40 for `-012`, each seen red under one of sixteen planted faults |
-| `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool |
+| `-012` against a shell | Of 14,098 random command lines, the 1,285 the rule read as a mention were run in bash and in zsh. None started the tool. DEV-89 later took this reading out |
 | Self-test group OX, `deploy.sh --self-test` | exit 0, with OX-13, OX-14 and OX-15 added after Stage 7. Each OX arm was seen red under a planted fault |
 | Check 86's own block, lifted from `deploy.sh` onto a sandbox workspace | A planted crossing warns at the committed setting and fails at `enforce`. `off` skips the check, and a missing tool is a failure |
 | Instance-path suite, `core/deploy/tests/test_lib_instance_path.sh` | 588 of 588 |

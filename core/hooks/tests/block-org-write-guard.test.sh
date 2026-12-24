@@ -772,13 +772,13 @@ for o in "--rollback run-1 --apply" "--rollback=run-1 --apply --plan abc" "--rol
   arm "[11-rollback-copy] a rollback applied in a copy: $o" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY $o")"
 done
 says "[11-rollback-copy-said] the message says why a copy is no scratch run" "it restores every folder its run changed"
-says "[11-rollback-hint] and how to phrase a text that only mentions one" "A line that only names the tool and the option runs when all of it is plain text commands"
+says "[11-rollback-hint] and where a text that only mentions one goes" "put it in a file with the file tool and pass the file"
 arm "[11-rollback-nested] inside bash -c" warn "$(CLASS rollback)" "$(p_bash "bash -c \"$MH --root $COPY --rollback run-1 --apply\"")"
 arm "[11-rollback-panel] the Terminal panel" warn "$(CLASS rollback)" "$(p_panel "$MH --root $COPY --rollback run-1 --apply")"
 WORLD=w0; HOOKS=no-lib; arm "[11-rollback-zero-org] no organization yet, and no scan library" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY --rollback run-1 --apply")"
 arm "[11-rollback-preview] its preview" enforce 0 "$(p_bash "$MH --root $COPY --rollback run-1")"
-arm "[11-rollback-search] a search for the two options" enforce 0 "$(p_bash "grep -n -e --rollback -e --apply core/deploy/tools/migration-harness.py")"
-arm "[11-rollback-message] a commit message about one" enforce 0 "$(p_bash "git commit -m 'migration-harness.py: say what --rollback run-1 --apply writes'")"
+arm "[11-rollback-search] a search for the two options, refused too" enforce "$(CLASS rollback)" "$(p_bash "grep -n -e --rollback -e --apply core/deploy/tools/migration-harness.py")"
+arm "[11-rollback-message] a commit message about one, refused too" enforce "$(CLASS rollback)" "$(p_bash "git commit -m 'migration-harness.py: say what --rollback run-1 --apply writes'")"
 arm "[11-rollback-other-tool] another tool with those options" enforce 0 "$(p_bash "python3 other.py --root $COPY --rollback run-1 --apply")"
 # The add-organization tool hands its rollback to the harness, and takes the same shortened options.
 AO="python3 core/deploy/tools/add-organization.py"
@@ -787,8 +787,8 @@ for o in "--rollback run-1 --apply" "--rollback=run-1 --apply --plan abc" "--rol
 done
 arm "[11-addorg-rollback-preview] its preview" enforce 0 "$(p_bash "$AO --root $COPY --rollback run-1")"
 arm "[11-addorg-verify] its verification" enforce 0 "$(p_bash "$AO --root $COPY --verify run-1")"
-arm "[11-addorg-rollback-search] a search for the two options" enforce 0 "$(p_bash "grep -n -e --rollback -e --apply core/deploy/tools/add-organization.py")"
-arm "[11-addorg-rollback-message] a commit message about one" enforce 0 "$(p_bash "git commit -m 'add-organization.py: say what --rollback run-1 --apply writes'")"
+arm "[11-addorg-rollback-search] a search for the two options, refused too" enforce "$(CLASS rollback)" "$(p_bash "grep -n -e --rollback -e --apply core/deploy/tools/add-organization.py")"
+arm "[11-addorg-rollback-message] a commit message about one, refused too" enforce "$(CLASS rollback)" "$(p_bash "git commit -m 'add-organization.py: say what --rollback run-1 --apply writes'")"
 # Each tool's name without its file ending, as Python takes a module's. The journal's name starts
 # with the harness's, and is no run of it.
 IN_TOOLS="cd core/deploy/tools && python3 -m"
@@ -804,15 +804,15 @@ for t in migration-harness add-organization; do
 done
 arm "[11-module-preview] a preview on the live folder" enforce 0 "$(p_bash "$IN_TOOLS migration-harness --root $OPS4 $KEY")"
 arm "[11-module-copy] an apply in a copy" enforce 0 "$(p_bash "$IN_TOOLS migration-harness --root $COPY $KEY --apply")"
-arm "[11-module-message] a commit message about a rollback" enforce 0 "$(p_bash "git commit -m 'migration-harness: say what --rollback run-1 --apply writes'")"
-# An apply that a text only mentions is refused like one that runs, and the message says where the
-# text goes. A mention is told from a run for a rollback and for the sweep alone.
+arm "[11-module-message] a commit message about a rollback, refused too" enforce "$(CLASS rollback)" "$(p_bash "git commit -m 'migration-harness: say what --rollback run-1 --apply writes'")"
+# An act that a text only mentions is refused like one that runs, and the message says where the
+# text goes. The guard does not try to tell the two apart: the lines below look like a mention of
+# a rollback, and can run one.
 arm "[11-mention] a commit message with the whole command" warn "$ACT" "$(p_bash "git commit -m 'Run $MH --root $OPS4 $KEY --apply'")"
-says "[11-mention-said] the message says where such a text goes" "A text that only mentions the command goes in a file"
+says "[11-mention-said] the message says where such a text goes" "A text that only mentions the command is refused too: put it in a file"
 says "[11-mention-said] and another tool's apply" "Another tool's --apply goes in a call of its own"
 arm "[11-mention] a search, then the tool" warn "$ACT" "$(p_bash "grep -c x page.md && $MH --root $OPS4 $KEY --apply")"
 arm "[11-mention] the command piped into a shell" warn "$ACT" "$(p_bash "echo '$MH --root $OPS4 $KEY --apply' | sh")"
-# Lines that look like a mention of a rollback, and can run one.
 RB="$MH --root $COPY --rollback run-1 --apply"; RUN="$(CLASS rollback)"
 arm "[11-text-run] a name that printf reads" warn "$RUN" "$(p_bash "printf -v 'a[\$($RB)1]' x")"
 arm "[11-text-run] a number that printf reads" warn "$RUN" "$(p_bash "printf '%d' 'a[\$($RB)1]'")"
@@ -825,10 +825,6 @@ for to in ">>" ">" ">&"; do
 done
 arm "[11-text-run] a git hook written by git log, then git" warn "$RUN" "$(p_bash "git log --output=.git/hooks/pre-commit --format='$RB'; git commit -m a")"
 arm "[11-text-run] a mention sent to the Terminal panel" warn "$RUN" "$(p_panel "echo 'About $RB'")"
-arm "[11-text] a file added, then a commit message" enforce 0 "$(p_bash "git add notes.md && git commit -m 'Say what $RB writes'")"
-arm "[11-text] a commit in another folder, and its state" enforce 0 "$(p_bash "cd ${SB}/w4 && git -C sub commit -m 'Say what $RB writes'; git status")"
-arm "[11-text] a variable in double quotes" enforce 0 "$(p_bash "git log --since=\"\$D\" --grep='$RB'")"
-arm "[11-text] a dollar sign that names nothing" enforce 0 "$(p_bash "echo 'About $RB' \"for 5\$ or so\"")"
 arm "[11-journal] the journal read beside another tool's apply" enforce 0 "$(p_bash "tail -3 ${OPS4}/_config/.migration-harness-journal.jsonl; python3 core/deploy/tools/build-handoff-index.py --root $OPS4 --apply")"
 
 # Every file whose code names a guarded tool is in the act lines that name the tool, or in
@@ -970,11 +966,11 @@ arm "[12-xargs] built by xargs" warn "$REV" "$(p_bash "echo $FID | xargs $SWEEP 
 arm "[12-run] a report run" enforce 0 "$(p_bash "$SWEEP")"
 arm "[12-self-test] the tool's self-test" enforce 0 "$(p_bash "python3 $SW --self-test")"
 arm "[12-tests] the tool's own suite" enforce 0 "$(p_bash "python3 core/deploy/tools/tests/test_sweep_organization_crossings.py --show")"
-arm "[12-grep] a search for the option" enforce 0 "$(p_bash "grep -n -- '--show' $SW")"
-arm "[12-grep-pipe] a search, folder and filter" enforce 0 "$(p_bash "cd core && grep -rn -- --show ../$SW 2>&1 | head -5")"  # sigpipe-idiom: allow — the pipe is text in the payload the hook reads; it never runs
+arm "[12-grep] a search for the option, refused too" enforce "$REV" "$(p_bash "grep -n -- '--show' $SW")"
+arm "[12-grep-pipe] a search, folder and filter, refused too" enforce "$REV" "$(p_bash "cd core && grep -rn -- --show ../$SW 2>&1 | head -5")"  # sigpipe-idiom: allow — the pipe is text in the payload the hook reads; it never runs
 arm "[12-sed] part of the file printed" enforce 0 "$(p_bash "sed -n '1,40p' $SW")"
-arm "[12-commit] a commit message about it" enforce 0 "$(p_bash "git commit -m \"feat: sweep-organization-crossings.py gains --show\"")"
-arm "[12-commit-folder] in another folder" enforce 0 "$(p_bash "git -C \"${SB}/w4\" commit -m 'the sweep (sweep-organization-crossings.py): --show; --accept'")"
+arm "[12-commit] a commit message about it, refused too" enforce "$REV" "$(p_bash "git commit -m \"feat: sweep-organization-crossings.py gains --show\"")"
+arm "[12-commit-folder] in another folder, refused too" enforce "$REV" "$(p_bash "git -C \"${SB}/w4\" commit -m 'the sweep (sweep-organization-crossings.py): --show; --accept'")"
 arm "[12-off] mode off" off 0 "$(p_bash "$SWEEP --show $FID")"
 CASE_ENV="CLAUDE_HOOK_BYPASS=1"; arm "[12-bypass] the operator's bypass" enforce 0 "$(p_bash "$SWEEP --show $FID")"
 
@@ -1246,8 +1242,8 @@ $AO --root $COPY --rollback run-1 --apply
 X")"
 arm "[r-preview] its preview on the live folder" enforce 0 "$(p_bash "$AO --root $OPS4 --rollback run-1")"
 arm "[r-verify] a verification of a run on the live folder" enforce 0 "$(p_bash "$AO --root $OPS4 --verify run-1")"
-arm "[r-log] a search of the history for one" enforce 0 "$(p_bash "git log --oneline --grep='add-organization.py --rollback --apply'")"
-arm "[r-note] a line about one, added to a page" enforce 0 "$(p_bash "echo 'The operator runs migration-harness.py --rollback <run id> --apply.' >> page.md")"
+arm "[r-log] a search of the history for one, refused too" enforce "$(CLASS rollback)" "$(p_bash "git log --oneline --grep='add-organization.py --rollback --apply'")"
+arm "[r-note] a line about one, added to a page, refused too" enforce "$(CLASS rollback)" "$(p_bash "echo 'The operator runs migration-harness.py --rollback <run id> --apply.' >> page.md")"
 
 # --- The operator config folder and the memory store, in other spellings.
 ln -s "${SB}/home/.claude" "${SB}/link-to-agent"
@@ -1376,7 +1372,7 @@ arm "[m-lines] a line continued after the name" warn "$ACT" "$(p_bash "$IN_TOOLS
 for n in add-organizations migration-harness2 migration-harness_notes; do
   arm "[o-longer] a branch whose name goes on, then another tool's apply: $n" enforce 0 "$(p_bash "git switch -c $n && python3 core/deploy/tools/build-handoff-index.py --root $OPS4 --apply")"
 done
-arm "[o-since] a search of the history from a date in a variable" enforce 0 "$(p_bash "git log --since=\"\$D\" --grep=sweep-organization-crossings")"
+arm "[o-since] a search of the history from a date in a variable, refused too" enforce "$REV" "$(p_bash "git log --since=\"\$D\" --grep=sweep-organization-crossings")"
 
 echo "===== Cost ====="
 counted "[L-1] an ordinary write, four organizations" 1 w4 "" "$N"

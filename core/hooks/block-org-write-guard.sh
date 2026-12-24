@@ -292,8 +292,7 @@ log_row() {
 rule_text() {
   local fp="add a verified false positive to .claude/scope-segregation-allowlist.txt"
   local where="the text this write introduces" out="take that organization's content out"
-  local infile="A text that only mentions the command goes in a file, written with the file tool and passed by name (git commit -F, gh --body-file). Another tool's --apply goes in a call of its own"
-  local mention="A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document, bracket or variable outside double quotes. ${infile}"
+  local infile="A text that only mentions the command is refused too: put it in a file with the file tool and pass the file (git commit -F, gh --body-file). To search the tool's code, read it with the file tool. Another tool's --apply goes in a call of its own"
   if [ "$3" = - ]; then
     where="the name of a file or folder this write creates"; out="choose a name without it"
   fi
@@ -339,7 +338,7 @@ rule_text() {
         memory-*) class="memory store"; option="--memory-root" ;;
         rollback)
           WHAT="--apply of a rollback is an operator act: it restores every folder its run changed, so a copy is no scratch run (docs/organizations.md § Changing live data safely)"
-          REMEDY="preview the rollback without --apply, or hand the operator the command to run in their terminal. ${mention}"
+          REMEDY="preview the rollback without --apply, or hand the operator the command to run in their terminal. ${infile}"
           return 0 ;;
         *) tool="the migration harness or the add-organization tool" ;;
       esac
@@ -354,7 +353,7 @@ rule_text() {
       esac ;;
     012)
       WHAT="revealing or accepting a sweep finding is the operator's act: it shows text an agent session must not read, or clears it"
-      REMEDY="hand the operator the command, to run in their own terminal. ${mention}" ;;
+      REMEDY="hand the operator the command, to run in their own terminal. ${infile}" ;;
   esac
 }
 
@@ -573,82 +572,20 @@ op_other_folder_is_live() {
     op_names_live --m:--memory-root memory "${home:+${home}/.claude}" "$(memory_store)"
 }
 
-# op_may_run — the scope of BLOCK-ORG-WRITE-012, and a part of the applied rollback's. It agrees
-# unless the text shows that COMMAND runs neither the tool nor a shell that could: every simple
-# command in it starts with one of a few programs that only read or write text. A search for the
-# option, or a commit message about it, is such a line. Whatever this reading does not settle
-# counts as a run: another program, a substitution, a variable outside double quotes, a bracket,
-# a here-document, a comment, an open quote. So an unknown wrapper (script, expect, xargs) is
-# refused without being listed. A program that can run a part of its own text is not on the list,
-# and git is off it once the line may have written a file, which could be a hook of its own. A
-# terminal reads more in a line than its shell does, so no line sent to one is a mention.
-# lib/command-position.awk is not read here: by its own rule an exit that allows must not trust
-# its output.
-op_may_run() {
-  OP_CAUSE="reveal"
-  if [ "$TOOL_NAME" != Bash ]; then return 0; fi
-  # shellcheck disable=SC2016
-  [ "$(printf '%s' "$COMMAND" | LC_ALL=C "$AWK" '
-    function run() { ran = 1; exit }
-    # What follows a dollar sign: a space, or in double quotes, where it stays one word, a plain
-    # name. A subscript can run a command, and $_ holds text from the line itself.
-    function inert(rest) {
-      return rest ~ /^ / || (q != "" && rest ~ /^[A-Za-z0-9]/ && rest !~ /^[A-Za-z0-9_]+\[/)
-    }
-    function word_end() {                              # judge a word where a program is expected
-      if (w == "") return
-      if (need == "program") {
-        if (w == "git" && !wrote) need = "verb"
-        else if (index(" grep cat head tail wc cd echo ", " " w " ")) need = ""
-        else run()
-      } else if (need == "verb") {
-        if (w == "-C") need = "folder"
-        else if (index(" add commit status ", " " w " ")) need = ""
-        else if (index(" diff log show ", " " w " ")) { need = ""; wrote = 1 }   # --output
-        else run()
-      } else if (need == "folder") need = "verb"
-      w = ""
-    }
-    BEGIN { RS = "\001"; need = "program" }
-    {
-      n = length($0)
-      if (NR > 1 || n > 32768) run()
-      for (i = 1; i <= n; i++) {
-        c = substr($0, i, 1); after = substr($0, i + 1, 1)
-        if (q == "\047") { if (c == q) q = ""; continue }
-        if (c == "`" || (c == "$" && !inert(substr($0, i + 1)))) run()
-        if (c == "\\") { w = w c; i++; continue }     # a quoted part keeps a word off the lists
-        if (q != "") { if (c == q) q = ""; continue }
-        if (c == "\"" || c == "\047") { q = c; w = w "\\"; continue }
-        if (index("(){}", c) || (c == "#" && w == "")) run()
-        if (c == " " || c == "\t") { word_end(); continue }
-        if (index(";|&\n", c)) { word_end(); need = "program"; continue }
-        if (c == "<" || c == ">") {
-          word_end()
-          if (need != "" || (c == "<" && after == "<")) run()
-          if (after == "&") i++
-          if (c == ">") wrote = 1
-          continue
-        }
-        w = w c
-      }
-      word_end()
-    }
-    END { if (!ran && q == "" && need == "") print "mention" }')" != mention ]
-}
-
 # op_rollback_applies — the command applies a rollback, wherever its --root is. A rollback
 # restores every folder its run changed, so a copy of the projects folder is no scratch run.
-op_rollback_applies() {
-  if has_option --a:--apply && op_may_run; then OP_CAUSE="rollback"; return 0; fi
-  return 1
-}
+op_rollback_applies() { OP_CAUSE="rollback"; has_option --a:--apply; }
+
+# op_reveals — the scope of BLOCK-ORG-WRITE-012: every command that spells one of its options.
+op_reveals() { OP_CAUSE="reveal"; }
 
 # operator_act RULE TOOLS OPTIONS SCOPE — one act. It fires when the command names one of TOOLS
 # (file names, matched without case because the disk is), spells one of OPTIONS (see
 # has_option), and SCOPE, a function that may set OP_CAUSE, agrees. A tool's name counts without
 # its ending too, as `python3 -m` takes it, but not as the start of a longer name: the harness's
-# journal is not the harness.
+# journal is not the harness. A text that only mentions an act is refused like a run of it: which
+# of the two a shell will do cannot be told from the text, because an ordinary program, a hook of
+# git's or a subscript can run a part of what it is given.
 operator_act() {
   local name text option named=0 spelled=0
   shopt -s nocasematch
@@ -674,7 +611,7 @@ operator_acts() {
   operator_act 011   "migration-harness.py add-organization.py" "--a:--apply"     op_root_is_live
   operator_act 011   "migration-harness.py"                     "--a:--apply"     op_other_folder_is_live
   operator_act 011   "migration-harness.py add-organization.py" "--rol:--rollback" op_rollback_applies
-  operator_act 012   "sweep-organization-crossings.py" "--s:--show --a:--accept-current" op_may_run
+  operator_act 012   "sweep-organization-crossings.py" "--s:--show --a:--accept-current" op_reveals
 }
 
 if [ "$TOOL_NAME" = Bash ] || [ "$TOOL_NAME" = mcp__terminal__run_in_terminal ]; then
