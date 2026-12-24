@@ -296,6 +296,65 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.04 | framing-claims-carry-their-probe | #7964 | #9886 | `eb12a14a8b9e2ab63ad523d1ebc0772d57c8f412` | `v7.04` | VERIFIED | 2026-12-23 |
 | v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | VERIFIED | 2026-12-23 |
 | v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | VERIFIED | 2026-12-24 |
+| v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | DEPLOYED | 2026-12-24 |
+
+#### Deployment Log v7.07
+**Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. The new write guard is not active yet: it is installed by the operator's `./update.sh`, which has not run. Item 3 names what waits.** Paths are repository-relative.
+
+- **(1) The merge.** It carries 104 changed paths to `main` (13 added, 91 modified), measured at `8cba35a3` against its first parent `5a8c55a6`:
+  - the write guard `core/hooks/block-org-write-guard.sh` with its mode template, the shared scan core `core/hooks/lib/org-scan.sh` and `core/deploy/tools/org-scan.py`, and the changes to the filing guard and the scope library;
+  - the at-rest sweep `core/deploy/tools/sweep-organization-crossings.py`, with its check in `core/deploy/deploy.sh`;
+  - `SKILL.md` of `file-router` and `project-initiator`, and `references/spoke-launch.md` of `release-hub`, with four rebuilt package pairs under `packages/`: those three skills and `ppm-agent`;
+  - ADR-253, the guard's registry page, `docs/organizations.md`, and 36 files under `core/process-catalog/`;
+  - this release's plan (added).
+- **(2) Phase B4, the release-stamped deploy.**
+  - Run from a worktree detached at the merge commit itself. The B4.1 ancestry check exits 0. B4.1 names the tip of `main`, which read `5560c627` by then. Past the merge, that tip adds release records, `CHANGELOG.md` and `.version` only, so both trees install the same content.
+  - The B4.2 join key is `cross-organization-writes-are-caught`, with an event count of 152 before the deploy.
+  - Eleven of the 104 paths sit under a skill root or `packages/`. They give four targets, `file-router`, `ppm-agent`, `project-initiator` and `release-hub`, and 0 non-members against the deploy roster of 55.
+  - `bash core/deploy/deploy.sh --deploy --release cross-organization-writes-are-caught file-router ppm-agent project-initiator release-hub` exited 0. The run did not report `Deploy mode: user-local only`.
+  - It wrote nine `deployment-status` rows, all `resolved`: one `deploy-rules-mirror`, four `deploy-skill` and four `deploy-package`. The slug had none before.
+  - Every installed file matches the merge commit by content hash, the shared templates that the deploy injects included: 54 of 54 files in the user-local skills, 54 of 54 in the Cowork skills, 4 of 4 packages and 9 of 9 rules-mirror files.
+  - **Control:** one changed file of each of `file-router`, `project-initiator` and `release-hub` differs from its copy at the merge's first parent. `ppm-agent` has no changed file under its skill folder; its package was rebuilt for a shared template.
+  - `file-router` and `project-initiator` read `version: v7.07`. `release-hub` stays at `v7.03` and `ppm-agent` at `v6.06`.
+  - **One warning.** The deploy found five Cowork sessions and wrote to the one with the fullest skill roster. It did not update the other four, and their versions were not checked.
+- **(3) Owed, operator-side: rows 1 to 4 of the plan's Operational Deployment Manifest, which `deploy.sh --deploy` does not carry. State: pending.** Until this step runs, no session on this install has the guard, so it neither stops nor logs any write.
+  - **Row 1, the hook bundle:** the guard, the changed filing guard, the scan core and scope library, the two Python tools they call, and the mode template. Read back with Check 79.
+  - **Row 2, the wiring:** the guard's registration, from `core/settings.json.template`.
+  - **Row 3, the script-execution allowlist:** `core/config/allowlists/script-execution-allowlist.txt`, the only one of the 21 registered composition surfaces among the 104 paths. No check detects a miss here, so its new rows are read by eye.
+  - **Row 4, the home of the sweep's accepted-findings baseline.** Read back with Check 86.
+  - **The step** is one full `./update.sh`, run by the operator in the primary checkout. An exit of 75 means that a hook was left as the operator had edited it. This stage did not run it and did not read the installed copies.
+  - **After the install** the guard ships with its dial at `warn`: its always tier refuses, and its dial tier logs and lets the write through. The plan lists the operator's later steps under the manifest.
+
+**Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
+- **The merge.** PR #9867 merged at `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` (parents `5a8c55a6` / `f9c2094a`).
+  - It used `gh pr merge --merge --match-head-commit`, pinned to the GO head `f9c2094a`, with no `--admin` and no `--auto`.
+  - It verified as `MERGED` with a non-null merge commit. The three member cards, #9290, #9291 and #9292, read `CLOSED/COMPLETED` after it.
+  - The merge commit's tree (`118b40af`) equals the tested head's, and the first parent is an ancestor of the head, so the merge is identical-tree.
+- **The pre-merge state, on head `f9c2094a`:** 105 check runs, 103 passed. The other two were cancelled, and a newer run of each passed. 26 of 26 required checks passed.
+  - **A.4:** no merge strategy is declared, and the repository allows merge commits.
+  - **A.5 and B1.0:** 0 commits on `main` past the head.
+  - **A.5.6:** one dry run, at the head, read `v7.07`, equal to the version two changed skills already carried. Origin's `v7` tags ended at `v7.06`.
+  - **A.5.7:** `adr-number-freeness = FREE (253)`. The stamp check reads 0 residual tokens.
+  - **A.5.8:** `process-catalog repair = not needed`. The staleness report exited 1, which decides nothing.
+  - **A.6, A.7 and B0:** `MERGEABLE` / `CLEAN`, `isDraft=false`, and no open pull request based on the release branch.
+- **Phase B1.1:** two open pull requests on `main`: #9885 and #9923. The sweep exited 1, which reports and stops nothing:
+  - `dark-branch sweep: base=main mode=push before=5a8c55a after=8cba35a status=fetched open=2 clear=1 newly-dark=1 still-dark=0 dark-unattributed=0 clear-disagrees=0 clear-unchecked=0 census-dark=0 not-evaluated=0`
+  - `FINDING newly-dark #9885 head=766fe80 conflicted-paths=1 (0 before this push)`: `core/ADRs/README.md`. The remedy is that release's own: a merge of `main` into its branch. It still read `CONFLICTING` at `23:06:41Z`.
+  - `state=newly-dark`
+- **Phase B1.2:** the three process-catalog commands exited 0 on the merge commit's tree: 0 differing generated files, 487 of 487 citations current, 0 page-validation errors (7 warnings). So `repair owed at B5: no`.
+  - **The push-run read, last taken at `23:06:07Z`.** Of the 26 required contexts, 16 have a check run on the merge commit. 11 had completed `success`, none carrying a selection annotation. Five were in progress and are recorded `not-read`, all macOS: the close-out automation smoke, the hook test harness, the hook timing arms, the install regression suite and the shell harness.
+  - The other 10 have no run. Nine belong to workflows triggered only by pull requests, which is expected. The tenth, `Hook harness phase join`, belongs to the push-triggered workflow and starts after the hook harness, so it is `not-read` too.
+  - **One check that is not required failed:** `Sibling-merge dark-branch detector (verdict)`. Its message is the finding on #9885 above.
+- **The version claim** took one run of `claim-version.sh`, for bump class `minor`. It claimed **`v7.07`** by atomic ref-CAS, equal to the dry run.
+  - The tag object `7f4d3319` is signed and annotated, and peels to the merge commit on `origin`. The host reads it `verified=true, reason=valid`.
+  - **Re-version ledger input:** none.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `b24eb4b1` renamed the plan to `release/releases/plans/v7/v7.07_RELEASE_PLAN.md` and resolved its placeholder.
+- **The version-binding row (B3.1)** is written and read back: no such row before, one after. The event-record integrity cutover was already bound, so B3.2 was a no-op.
+- **Phase B5.5, the GitHub Release, is left to the Stage 13 backstop.** No release note for `v7.07` is on the merged tree yet.
+
+**Timestamp:** 2026-12-24 22:53 UTC (Thursday). The `Date` cell is the merge's `mergedAt`, `2026-12-24T22:53:13Z`. The tag was made at `23:00:57Z`, the version-binding row followed at `23:01:34Z`, and the deploy's rows run from `23:03:37Z` to `23:03:40Z`.
+**Cycle-Time:** 24m — (T_GO=2026-12-24T22:39:28Z; T_DEPLOY=2026-12-24T23:03:40Z; mechanism: compute-cycle-time.sh)
+**Result:** PARTIAL — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` (item 3) is owed, and the write guard is not active until it runs.
 
 #### Deployment Log v7.06
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. No operator step is owed.** Paths are repository-relative.
