@@ -7,6 +7,8 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v7.05 | context-surfaces-scope-by-organization | 2026-12-23 | — | #9846 | [notes/v7.05_RELEASE_NOTES.md](notes/v7.05_RELEASE_NOTES.md) |
+| v7.04 | framing-claims-carry-their-probe | 2026-12-23 | — | #9886 | [notes/v7.04_RELEASE_NOTES.md](notes/v7.04_RELEASE_NOTES.md) |
 | v7.03 | bundle-doctrine-runs-from-evidence | 2026-12-22 | — | #9852 | [notes/v7.03_RELEASE_NOTES.md](notes/v7.03_RELEASE_NOTES.md) |
 | v7.02.1 | needle-pass-refuses-an-empty-needle-file | 2026-12-22 | — | #9809 | [notes/v7.02.1_RELEASE_NOTES.md](notes/v7.02.1_RELEASE_NOTES.md) |
 | v6.08 | organization-protection-and-placement | 2026-12-12 | — | #9480 | [notes/v6.08_RELEASE_NOTES.md](notes/v6.08_RELEASE_NOTES.md) |

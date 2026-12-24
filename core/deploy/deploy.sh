@@ -1289,10 +1289,10 @@ _vf_compute_verdict() {
 # file there is not executable), and one that REPORTS it could not compare (its exit 2,
 # and its exit 3 once (h) has found the Release) are NOT-EVALUATED on BOTH surfaces:
 # never a finding, and never an N/A read as clean. The probe's contract table
-# (cmd_check_close_completeness) states the exit that withheld verdict takes. One path
-# stays outside that guarantee: a published-body read that fails INSIDE the drift
-# engine is compared there as DRIFT (exit 1), so it still surfaces as a §5.1 finding —
-# a named residual whose owner is the engine's exit contract (#4714). The SEPARATE
+# (cmd_check_close_completeness) states the exit that withheld verdict takes. It covers
+# a published-body read that fails INSIDE the drift engine too: the engine reports that
+# as its exit 2 and names the cause, so it never reaches here as DRIFT (exit 1) and
+# never surfaces as a §5.1 finding. The SEPARATE
 # network cutover CLOSE_COMPLETENESS_RELEASE_CUTOFF below carries its own committed
 # default and gates ONLY sub-checks (h)+(i).
 #
@@ -1771,13 +1771,13 @@ _cc_row_findings() {
             case "$_d_exit" in
               0) : ;;   # MATCH
               1) printf '%s: published Release body != frontmatter-stripped note (§5.1 drift)\n' "$_ver" ;;
-              2) # N/A at the tool layer — a capability the compare needs is absent (gh, or git
-                 # origin/main). The engine could not compare, so the verdict is withheld.
+              2) # Could not check: gh (no sign-in, no quota, no response, a refusal, an unreadable
+                 # answer) or git (origin/main) gave no usable answer, so the verdict is withheld.
                  printf 'NOT-EVALUATED\t%s\tbody-drift-na\n' "$_ver" ;;
               3) # MISSING after (h) found the Release: the note is not on origin/main yet (a
-                 # close-out PR whose note lands with it), or the engine's own Release lookup
-                 # failed — it folds both into exit 3. Neither is a finding and neither is clean
-                 # (CR-A3); the engine's exit contract is owned by #4714.
+                 # close-out PR whose note lands with it), or what (h) listed is a draft or is gone:
+                 # the engine's by-tag read returns published Releases only. A lookup that FAILS is
+                 # exit 2, never this. Neither is a finding and neither is clean (CR-A3).
                  printf 'NOT-EVALUATED\t%s\tbody-drift-missing\n' "$_ver" ;;
               *) printf 'NOT-EVALUATED\t%s\tbody-drift-unexpected\n' "$_ver" ;;
             esac
@@ -1823,8 +1823,8 @@ _cc_row_findings() {
     # `planned **28** pts` fails `planned [0-9]+ pts` by construction — so there is
     # no second copy of the token shape here to drift away from the producer's.
     # I1-I4 are INCIDENTAL and are deliberately NOT asserted: the `mechanism:`
-    # marker (no form reaches a third of the corpus, so asserting one reds a correct
-    # majority), the narrative tail, `files-changed`, `allocation`, and field
+    # marker (both forms are in the corpus and some rows carry none, so asserting one
+    # reds correct rows), the narrative tail, `files-changed`, `allocation`, and field
     # position (§ 3.4 N6 is normative for PLACEMENT, and no consumer reads it — the
     # producer enforces it at emit time; asserting it here would red hand-authored
     # historical rows for a property nothing depends on).
@@ -7960,7 +7960,7 @@ _c47_report() {
   local _na=$((_n2 + _n3 + _nu)) _m _rest _rows=""
   _m=$((_t - _na))
   _rest="$((_tot - _t - _xv - _xu)) row(s) not in scope (pre-cutoff) / ${_tot} total LOG data row(s)"
-  if [[ "$_n2" -gt 0 ]]; then _rows="exit 2 (a capability the drift engine needs was absent): ${_r2}"; fi
+  if [[ "$_n2" -gt 0 ]]; then _rows="exit 2 (could not check: something the drift engine needs was absent or gave no usable answer): ${_r2}"; fi
   if [[ "$_n3" -gt 0 ]]; then _rows="${_rows:+${_rows}; }exit 3 (no published Release or note to compare): ${_r3}"; fi
   if [[ "$_nu" -gt 0 ]]; then
     _rows="${_rows:+${_rows}; }undefined-exit (an exit outside the drift engine's 0/1/2/3 contract — an instrument failure, never drift): ${_ru}"
@@ -13695,7 +13695,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
   # flags drift, never re-emits the Release.
   #
   # gh-GUARDED (reuses Check 32's guard verbatim): the compare needs a network
-  # read (gh release view). When gh is absent OR unauthenticated the check
+  # read (of the published Release). When gh is absent OR unauthenticated the check
   # resolves to N/A (never FAIL), so a disconnected deploy.sh --check run does
   # not red-fail here — the tool itself also returns exit 2 (N/A) in that case.
   #
@@ -13767,7 +13767,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
   # ─── CI PATH (#3699) ──────────────────────────────────────────────────────────
   # This check has NO automatic invocation of its own: it is not in the
   # --check-required-subset allowlist (that subset's selection predicate is
-  # network-free, and this check needs `gh release view`) and it has no dedicated
+  # network-free, and this check reads GitHub through gh) and it has no dedicated
   # mirror. It runs only on a local `deploy.sh --check` that a human remembers.
   # Eleven bodies drifted undetected for exactly that reason.
   # The §5.1 INVARIANT — as distinct from this check — is now asserted in CI by
@@ -13908,12 +13908,12 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
             c47_output+="${_v47}: published Release body != frontmatter-stripped in-repo note (§5.1 drift)"$'\n'
             c47_findings=$((c47_findings + 1))
             ;;
-          2) # gh is confirmed up before this loop (gh-guard above), so exit 2 here
-             # is a git capability absence (origin/main unresolvable / corrupt
-             # object), NOT gh. Name it from the tool's stderr; never FAIL. Counted as
+          2) # The engine could not check this row, for a gh OR a git cause: the gh-guard above
+             # is one earlier request, and a later read can still be refused for quota, get no
+             # response or be unreadable. The tool's stderr names it; never FAIL. Counted as
              # not evaluated and fanned in, with exit 3, to ONE NOT-EVALUATED emit below.
              c47_na2=$((c47_na2 + 1)); c47_na2_rows="${c47_na2_rows:+$c47_na2_rows }${_v47}"
-             log "  N/A:   ${_v47} drift sub-check N/A at tool layer — required capability unavailable (git/origin-main; gh already confirmed up). $(/usr/bin//usr/bin/head -1 <<<"$_d47_out")" ;;
+             log "  N/A:   ${_v47} drift sub-check N/A at tool layer — could not check: gh or git gave the drift engine no usable answer. $(/usr/bin//usr/bin/head -1 <<<"$_d47_out")" ;;
           3) # No published Release or note to compare: counted as not evaluated — never a
              # finding, and never the clean token.
              c47_na3=$((c47_na3 + 1)); c47_na3_rows="${c47_na3_rows:+$c47_na3_rows }${_v47}"
@@ -23790,11 +23790,11 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
 #   release-set-empty        the repository answered with no published   answered (withheld: an empty
 #                            Release                                     set cannot be told from an
 #                                                                        empty read)
-#   body-drift-na            the drift engine exited 2: a capability     failed-other
-#                            it needs (gh, git origin/main) is absent
-#   body-drift-missing       the drift engine exited 3 after (h) found   failed-other or failed-
-#                            the Release: the note is not on origin/     transport
-#                            main yet, or its own lookup failed
+#   body-drift-na            the drift engine exited 2: gh or git gave   refused-quota, failed-
+#                            it no usable answer                         transport or failed-other
+#   body-drift-missing       the drift engine exited 3 after (h) found   failed-other (no note yet),
+#                            the Release: the note is not on origin/     or answered (no published
+#                            main yet, or the Release is a draft/gone    Release has the tag)
 #   body-drift-unexpected    the drift engine exited outside 0-3         failed-other
 #   body-drift-unrunnable    the drift engine could not be run: its      failed-other (a repository
 #                            path holds no file, or the file there is    or install defect; no host
@@ -23802,12 +23802,12 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
 #   network-state-unresolved a row reached the network limbs with the    failed-other (a wiring
 #                            instrument unresolved                       defect)
 #
-# NAMED RESIDUAL — THE EDGE OF THE GUARANTEE. NOT-EVALUATED covers the Surface-1 limb, a
-# drift engine that cannot be run, and the drift engine's REPORTED exits. A published-body
-# read that fails INSIDE the drift engine is not reported as such: the engine reads the body
-# under `|| true`, compares the empty result, and exits 1 (DRIFT), so that failure still
-# surfaces here as a §5.1 finding. The engine's exit contract is owned by #4714; this row
-# narrows when it lands.
+# THE EDGE OF THE GUARANTEE. NOT-EVALUATED covers the Surface-1 limb, a drift engine that
+# cannot be run, and the drift engine's REPORTED exits. A published-body read that fails
+# INSIDE the drift engine is one of those: the engine classifies its one Release read and
+# exits 2 when GitHub gave it no body to compare, so the failure reaches here as
+# body-drift-na and never as a §5.1 finding. An exit the engine's contract does not define
+# reaches here as body-drift-unexpected.
 #
 # REMEDIES DIFFER BY FINDING CLASS. A dropped Stage-13 output is backfilled per
 # release/references/pipeline/stage-13-close.md Phase B. A §5.1 body drift is repaired by

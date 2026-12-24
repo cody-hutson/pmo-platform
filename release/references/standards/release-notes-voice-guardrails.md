@@ -13,19 +13,19 @@ last_reviewed: 2026-05-24
 
 ## Purpose
 
-Operational guardrails extending [`release-notes-standard.md`](release-notes-standard.md) §2.5 Voice Rules with concrete terminology, forbidden phrases, and attribution conventions. The standard is the contract; this doc is the operational checklist. Consumers: [`release-executor`](../../skills/release-executor/SKILL.md) Mode E, [`pmo-qa-auditor`](../../../core/skills/pmo-qa-auditor/SKILL.md), human operators reviewing release notes at Stage 9 / Stage 13.
+Operational guardrails extending [`release-notes-standard.md`](release-notes-standard.md) §2.5 Voice Rules with concrete terminology, forbidden phrases, and attribution conventions. The standard is the contract; this doc is the operational checklist. Consumers: [`release-executor`](../../skills/release-executor/SKILL.md) Mode E, human operators reviewing release notes at Stage 9 / Stage 13. No lint and no [`pmo-qa-auditor`](../../../core/skills/pmo-qa-auditor/SKILL.md) gate checks this doc's lists.
 
 This document does NOT redefine §2.5 Rules 1-3 (fabricate-or-omit / voice-constraint / review-surface). It supplies the *terminology dictionary* and *forbidden-phrases registry* that operationalize Rule 2 (voice-constraint) at authoring time, and the *attribution conventions* that operationalize the named-voice prohibition.
 
 ## 1. Terminology Dictionary
 
-The dictionary names the approved capability noun for recurring concepts and pairs each with the banned alternative that operator-grade drafts tend to slip in. Mode E consults this table during Step 3 drafting; pmo-qa-auditor flags violations as G4 findings.
+The dictionary names the approved capability noun for recurring concepts and pairs each with the banned alternative that operator-grade drafts tend to slip in. Mode E consults this table during Step 3 drafting. Nothing checks a note against it afterwards, so the reviewer reads for violations.
 
 ### 1.1 Approved capability nouns (Section 6a leads)
 
 | Approved | Why approved | Banned alternative |
 |---|---|---|
-| "automated Stage 13 close-out" | Names the user-observable mechanism — operator invokes one command, the script runs Phases 5-16 | "the close fixing thing", "auto-closeout" (jargon for Layer A) |
+| "automated Stage 13 close-out" | Names the user-observable mechanism — operator invokes one command, the script runs the close-out phases | "the close fixing thing", "auto-closeout" (jargon for Layer A) |
 | "deployment cycle-time" | Mechanism-name discoverable in the `**Cycle-Time:**` field on every Deployment Log block | "cycle-time instrumentation" (operator-grade), "T_DEPLOY - T_GO" (formula leak) |
 | "decision outcome tracking" | User-observable in the `**Outcome:**` field on every Deployment Log block | "outcome instrumentation", "QC4 verification record" (operator-grade) |
 | "release-corpus navigation update" | Names the artifact category — INDEX + DIGEST + NOTES corpus | "INDEX update" (jargon for Layer A), "navigation hygiene" (vague) |
@@ -52,7 +52,7 @@ The dictionary names the approved capability noun for recurring concepts and pai
 
 ## 2. Forbidden-Phrases Registry
 
-Strict-deny list for Section 6a. Mode E's Step 4 self-lint rejects any draft containing these literal phrases (case-insensitive); pmo-qa-auditor flags as automatic G4 finding. Replacement guidance is column 3 — apply verbatim during Mode E Step 3 drafting.
+Strict-deny list for Section 6a. Whoever drafts the note applies it: Mode E reads this doc before drafting, but its Step 4 self-lint runs the release-notes standard's own checks, which overlap this list only on bullets that are nothing but vague filler, and no script scans for these phrases. Replacement guidance is column 3 — apply verbatim during Mode E Step 3 drafting.
 
 | Phrase | Reason | Replacement |
 |---|---|---|
@@ -109,7 +109,7 @@ The dot separator `·` is the canonical separator for issue/PR lists; commas are
 This doc COMPOSES with — does not replace — the standard:
 
 - **§2.5 Rule 1 (fabricate-or-omit)** — invoked when this doc's §1 terminology dictionary has no approved term for a needed concept. Mode E omits the bullet rather than coining a new term mid-draft; the operator adds the term during Stage 9 review if the concept recurs.
-- **§2.5 Rule 2 (voice-constraint)** — operationalized by §2 forbidden-phrases registry of this doc. Voice-constraint violations detected at Mode E Step 4 self-lint route to revision before Step 5 presentation.
+- **§2.5 Rule 2 (voice-constraint)** — operationalized by §2 forbidden-phrases registry of this doc. Mode E applies the registry while drafting; its Step 4 self-lint does not scan for these phrases, so a violation that survives drafting is for the operator to catch at Step 5 presentation.
 - **§2.5 Rule 3 (review-surface)** — gates §1.1 terminology dictionary additions at Stage 9 when a new capability noun ships with the release. Additions land via the same Stage 9 review surface that approves the note itself.
 - **§2.4 banned-jargon list (in standard)** — supersedes this doc's §2 when contradiction occurs (this doc is intended to extend, not contradict). If §2.4 of the standard names a term as banned that this doc names as approved, the standard wins until the operator reconciles via Stage 9 review.
 
@@ -121,7 +121,7 @@ Cadence: review at Stage 9 of any release whose Section 6a content surfaced a ne
 
 ## 6. Reversibility
 
-CHEAP / HIGH confidence. The doc is reference-only — Mode E and pmo-qa-auditor compose against it but degrade gracefully when it is absent. Revert is `git revert <merge-sha>`. Post-revert: Mode E falls back to §2.4-only enforcement (the standard's banned-jargon list); pmo-qa-auditor's G4 finding-set decreases but does not regress correctness on existing notes.
+CHEAP / HIGH confidence. The doc is reference-only — Mode E composes against it but degrades gracefully when it is absent. Revert is `git revert <merge-sha>`. Post-revert: Mode E falls back to §2.4 alone (the standard's banned-jargon list), and no check changes, because none reads this doc.
 
 ## 7. Cross-References
 
@@ -129,7 +129,7 @@ CHEAP / HIGH confidence. The doc is reference-only — Mode E and pmo-qa-auditor
 - [`release-corpus-schema.md`](release-corpus-schema.md) — frontmatter schema (`components:` field used here)
 - [`release/skills/release-executor/SKILL.md`](../../skills/release-executor/SKILL.md) — Mode E consumer; reads this doc at Step 1 Input validation
 - [`core/skills/eval-writer/references/release-notes-eval-rubric.md`](../../../core/skills/eval-writer/references/release-notes-eval-rubric.md) — sibling rubric covering the 14 lint checks
-- [`core/skills/pmo-qa-auditor/SKILL.md`](../../../core/skills/pmo-qa-auditor/SKILL.md) — G4 enforcement consumer
+- [`core/skills/pmo-qa-auditor/SKILL.md`](../../../core/skills/pmo-qa-auditor/SKILL.md) — intended G4 enforcement consumer, not built: its G4 gate covers evidence labels and reversibility tiers
 
 ## 8. Version History
 

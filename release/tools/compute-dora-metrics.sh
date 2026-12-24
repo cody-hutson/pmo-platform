@@ -21,8 +21,10 @@
 #                           T_COMMIT = committer-date (%cI) of the FIRST commit the
 #                           deploy carried (DORA-canonical commit->deploy window; a
 #                           SIBLING to deployment-cycle-time.md's GO->deploy window,
-#                           never recomputed from it).
-#   change_failure_rate   : rollback-correlated occasions / total occasions in window.
+#                           never recomputed from it). Without --commit-anchor-map
+#                           the tool uses the date of the commit the release tag
+#                           points at, not of the first commit.
+#   change_failure_rate   : rolled-back or failed occasions / total occasions in window.
 #   mean_time_to_restore  : mean over rollback pairs of (T_RESTORE - T_FAILURE).
 #
 # Per-metric N/A is INDEPENDENT (the standard § 4): a window may yield real values
@@ -66,7 +68,9 @@
 # Exit codes:
 #   0 = success (any metric may legitimately produce N/A — empty population for that
 #       metric; or a legitimate real-zero CFR)
-#   1 = invalid args / log file missing / required dependency unavailable
+#   1 = invalid args / required dependency unavailable / the event log's location
+#       cannot be resolved (a log file that is simply missing is not an error: every
+#       metric reads N/A and the exit is 0)
 #   2 = malformed source (ts_iso parse failure, or %cI commit-time parse failure —
 #       source-integrity violation; escalate)
 
@@ -101,7 +105,7 @@ query_read_ok() {   # <status> <captured stdout+stderr> <what was read>
 }
 
 usage() {
-  /usr/bin/sed -n '4,68p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//'
+  /usr/bin/sed -n '4,75p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//'
   exit 0
 }
 

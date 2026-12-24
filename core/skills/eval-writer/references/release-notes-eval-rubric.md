@@ -1,8 +1,8 @@
 ---
 name: release-notes-eval-rubric
-description: Binary pass/fail rubric for user-facing release notes, covering the 14 lint checks from release-notes-standard.md § 3.2. Used by eval-writer as a worked playbook and consumed by Stage 13 Close lint, release-executor Mode E, and pmo-qa-auditor.
+description: Binary pass/fail rubric for user-facing release notes, covering the 14 lint checks from release-notes-standard.md § 3.2. Used by eval-writer as a worked playbook and written for Stage 13 Close lint, release-executor Mode E, and pmo-qa-auditor.
 title: Release Notes Eval Rubric — Binary PASS/FAIL
-purpose: The binary pass/fail rubric for user-facing release notes, covering the 14 lint checks from release-notes-standard.md § 3.2, owned by eval-writer and consumed by Stage 13 Close lint, release-executor Mode E, and pmo-qa-auditor.
+purpose: The binary pass/fail rubric for user-facing release notes, covering the 14 lint checks from release-notes-standard.md § 3.2, owned by eval-writer and written for Stage 13 Close lint, release-executor Mode E, and pmo-qa-auditor.
 type: reference
 status: ACTIVE
 reversibility: CHEAP / Confidence HIGH
@@ -14,7 +14,7 @@ source_standard: release/references/standards/release-notes-standard.md § 3.2
 
 ## Purpose
 
-Binary PASS/FAIL rubric for user-facing release notes at `pmo-platform/releases/notes/vX.Y_RELEASE_NOTES.md`. Owned by `eval-writer`; consumed by:
+Binary PASS/FAIL rubric for user-facing release notes at `pmo-platform/releases/notes/vX.Y_RELEASE_NOTES.md`. Owned by `eval-writer`; written for:
 
 - Stage 13 Close `lint_release_corpus.py` (mechanical structural checks per `release-notes-standard.md § 3.2`)
 - [`release-executor`](../../../../release/skills/release-executor/SKILL.md) Mode E (self-lint pre-presentation per Mode E Step 4)
@@ -60,11 +60,11 @@ Each check produces a single token `PASS` or `FAIL` with a one-sentence rational
 
 ### As Stage 13 Close lint (mechanical)
 
-`deploy.sh --check` Check 20 invokes `python3 core/deploy/tools/lint_release_corpus.py --check note-content` which runs checks L9-L13 + structural subset of L1-L8. L14 is NOT part of the corpus-wide run — it evaluates only under `--sample-block-advisory <version>` at Stage 13, and its findings never change the lint's exit status. **Coverage gap:** L1-L8 are currently structural-only in `lint_release_corpus.py`; this rubric documents what FULL coverage looks like and what `eval-writer` can compose against when extending the lint.
+`deploy.sh --check` Check 20 invokes `python3 core/deploy/tools/lint_release_corpus.py --check note-content` which runs checks L9-L13. L14 is NOT part of the corpus-wide run — it evaluates only under `--sample-block-advisory <version>` at Stage 13, and its findings never change the lint's exit status. **Coverage gap:** `lint_release_corpus.py` implements none of L1-L8; this rubric documents what FULL coverage looks like and what `eval-writer` can compose against when extending the lint.
 
 ### As Mode E self-lint (release-executor)
 
-[`release-executor`](../../../../release/skills/release-executor/SKILL.md) Mode E Step 4 reads this rubric and applies L1-L14 to the draft prose pre-presentation. On any FAIL, Mode E iterates the draft once before presenting; persistent FAIL is surfaced inline in the operator-review gate at Step 5.
+[`release-executor`](../../../../release/skills/release-executor/SKILL.md) Mode E Step 4 applies checks 1-12 of the standard's § 3.2 to the draft prose pre-presentation; it works from § 3.2 and does not open this rubric. On any FAIL, Mode E iterates the draft once before presenting; persistent FAIL is surfaced inline in the operator-review gate at Step 5.
 
 ### As pmo-qa-auditor audit target
 
