@@ -403,6 +403,32 @@ def ac1_deciding_sentences(tmp: Path) -> list:
 
 
 @arm
+def ac1_never_from_content(tmp: Path) -> list:
+    """Reads the block's introduction: the resolvers place an item, its content never does."""
+    p = []
+    ws, root = sandbox(tmp, content=False)
+    intro = re.split(r"(?m)^1\. ", Router(ws, root).block)[0]
+    expect_says(p, "the introduction", intro,
+                "With two or more organizations a run serves one of them, and files an item only where "
+                "the resolvers say that organization owns the destination, by the rules in",
+                "It never works the answer out from the item's content.")
+    return p
+
+
+@arm
+def ac1_report_line(tmp: Path) -> list:
+    """Reads step 9: the summary, not a stakeholder's page, names each routed line's
+    organization, and only with two or more."""
+    p = []
+    ws, root = sandbox(tmp, content=False)
+    expect_says(p, "step 9", Router(ws, root).step[9],
+                "**Report off the stakeholder surface.** With two or more organizations each routed "
+                "line in the summary carries `org: <organization_id>`. At zero or one organization, "
+                "omit it.")
+    return p
+
+
+@arm
 def ac1_run_level_inert(tmp: Path) -> list:
     """Zero or one organization: the run routes unchanged, except that one asked to serve an
     organization the records do not hold files nothing. Control: two do not."""
