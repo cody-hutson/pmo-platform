@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.05] - 2026-12-23
+
+If you work for two or more organizations, each one can now keep its own session handoff, corrections and facts.
+
+[Full notes](release/releases/notes/v7.05_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.05)
+
 ## [v7.04] - 2026-12-23
 
 When you frame an epic, the intake desk flags claims that rest on a count but don't say how it was counted, or out of how many.
