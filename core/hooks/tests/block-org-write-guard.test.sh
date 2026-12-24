@@ -1341,6 +1341,17 @@ WORLD=w1; arm "[z-one-meeting] one: a new shared page with no owner" enforce 0 "
 WORLD=w1; arm "[z-one-person] one: the text of a record that has a key" enforce 0 "$(p_multi "${SB}/w1/projects/_pmo/people/pat.md" "First line." "Another line.")"
 arm "[z-several-guide] several: a platform page about the fields" enforce 0 "$(p_write "${SB}/w4/pmo-platform/core/guide.md" "An Organization record is a page in _config, and owner_org_id names one.")"
 
+# --- A tool started by its bare name, whatever stands on each side of it; and ordinary lines that
+# hold such a name, or a longer one.
+arm "[m-joined] the name joined to the option before it" warn "$ACT" "$(p_bash "cd core/deploy/tools && python3 -Bmmigration-harness --root $OPS4 $KEY --apply")"
+arm "[m-tab] a tab after the name" warn "$ACT" "$(p_bash "$IN_TOOLS migration-harness"$'\t'"--root $OPS4 $KEY --apply")"
+arm "[m-lines] a line continued after the name" warn "$ACT" "$(p_bash "$IN_TOOLS add-organization\\
+  --root $OPS4 --spec s.json --apply")"
+for n in add-organizations migration-harness2 migration-harness_notes; do
+  arm "[o-longer] a branch whose name goes on, then another tool's apply: $n" enforce 0 "$(p_bash "git switch -c $n && python3 core/deploy/tools/build-handoff-index.py --root $OPS4 --apply")"
+done
+arm "[o-since] a search of the history from a date in a variable" enforce 0 "$(p_bash "git log --since=\"\$D\" --grep=sweep-organization-crossings")"
+
 echo "===== Cost ====="
 counted "[L-1] an ordinary write, four organizations" 1 w4 "" "$N"
 counted "[L-1] an ordinary write, no organization" 0 w0 "" "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
