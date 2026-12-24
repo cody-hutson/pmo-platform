@@ -1589,7 +1589,8 @@ def malformed_header(box):
 def unreadable_list(box):
     """A list that is there and cannot be read is `list-unreadable`, whatever the cause: the account
     may not read it, a folder or a link that leads nowhere stands in its place, or it is not plain
-    text. After what the guide says to do about each, the run is evaluated again."""
+    text. After what the guide says to do about each, the run is evaluated again, and the generator
+    can write the list again."""
     for oid, value in (("org-a", A_HIGH), ("org-b", B_HIGH)):
         box.write(f"projects/_config/{oid}.md", org(oid, relationship="client", protection=[value]))
     needles = box.needles
@@ -1600,25 +1601,21 @@ def unreadable_list(box):
                               cwd=box.tmp, stdin=subprocess.DEVNULL, timeout=300)
         expect(proc.returncode == 0 and needles.is_file(), f"generate: {proc.stdout!r} {proc.stderr!r}")
 
-    def whole():
-        needles.unlink(missing_ok=True)
-        generate()
-        box.sweep().says(0, "control:")
-
     def save_again(data):
         needles.write_text(data.replace("\0", ""), encoding="utf-8")
 
-    whole()
+    needles.unlink()
+    generate()
+    box.sweep().says(0, "control:")
     text = needles.read_text(encoding="utf-8")
     causes = {
         "not readable": (lambda: needles.chmod(0), lambda: needles.chmod(0o600)),
         "a folder": (lambda: (needles.unlink(), needles.mkdir()),
                      lambda: (needles.rename(box.tmp / "folder"), generate())),
-        "a dead link, the link deleted": (lambda: dead_link(needles),
-                                          lambda: (needles.unlink(), generate())),
-        "a dead link, the file put back": (
+        "a dead link": (lambda: dead_link(needles), lambda: (needles.unlink(), generate())),
+        "a dead link, the list put in its place": (
             lambda: dead_link(needles),
-            lambda: needles.with_name("nowhere").write_text(text, encoding="utf-8")),
+            lambda: (needles.unlink(), needles.write_text(text, encoding="utf-8"))),
         "a NUL character": (lambda: needles.write_text(text + "\0\n", encoding="utf-8"),
                             lambda: save_again(needles.read_text(encoding="utf-8"))),
         "UTF-16": (lambda: needles.write_text(text, encoding="utf-16"),
@@ -1637,7 +1634,7 @@ def unreadable_list(box):
         remedy()
         r = box.sweep().says(0, f"{cause}, remedied:")
         expect(r.named("SCOPE", state="EVALUATED"), f"{cause}, remedied: {r.rows('SCOPE')}")
-        whole()
+        generate()
 
 
 @arm("S-15")
@@ -2985,7 +2982,8 @@ def files_that_name_organizations_by_id(box):
     journal = box.root / "_config/.migration-harness-journal.jsonl"
     for path in (state, journal):
         expect(all(oid in path.read_text() for oid in ("org-a", "org-b")), f"control, {path.name}")
-    box.sweep().says(0, "control, no id is an entry:")
+    r = box.sweep().says(0, "control, no id is an entry:")
+    expect(not r.rows("CONFIG"), f"what the two tools leave has a place: {r.rows('CONFIG')}")
     box.list([("org-a", "high", "org-a"), ("org-b", "high", "org-b")])
     r = box.sweep().says(1)
     expect([f["kind"] for f in r.named("FINDING")] == ["mixed"] * 2, f"{r.rows('FINDING')}")
