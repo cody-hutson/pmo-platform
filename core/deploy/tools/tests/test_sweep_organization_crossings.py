@@ -27,6 +27,7 @@ import errno
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import pty
 import re
@@ -47,6 +48,8 @@ TOOLS_DIR = TESTS_DIR.parent
 REPO = TOOLS_DIR.parents[2]
 SWEEP = TOOLS_DIR / "sweep-organization-crossings.py"
 RESOLVER = TOOLS_DIR / "resolve-path-organization.py"
+ADD_ORGANIZATION = TOOLS_DIR / "add-organization.py"
+ONE_PORTFOLIO = TESTS_DIR / "fixtures" / "portfolio-composer-single-portfolio"
 FRAMEWORK = REPO / "core" / "standards" / "agent-handoff-framework.md"
 GUIDE = REPO / "docs" / "organizations.md"
 A_HIGH, B_HIGH, A_FUZZY, B_FUZZY, SHARED = (
@@ -2746,6 +2749,195 @@ def unplaceable_mixed(box):
     unkeyed_project(box, f"{A_HIGH}\n{B_HIGH}\n")
     r = box.sweep().says(1)
     expect(len(r.rows("FINDING")) == 1 and r.named("FINDING", kind="mixed"), f"{r.rows('FINDING')}")
+
+
+# --------------------------------------------------------------------------- #
+# The copies the migration harness makes before it writes a file.
+# --------------------------------------------------------------------------- #
+
+RUN = "20260701T000000Z-0a1b2c"
+SYSTEM = "projects/_pmo/systems/sys-a.md"
+
+
+def system(owner="", body="") -> str:
+    keys = dict(entity_type="System", system_id="sys-a")
+    return rec(**keys, **({"owner_org_id": owner} if owner else {})) + body
+
+
+def copy_beside(path, text, name=".{}.pre-migration-" + RUN) -> Path:
+    """A copy of `path` as the harness names one, or under the `name` given."""
+    copy = path.with_name(name.format(path.name))
+    copy.write_text(text, encoding="utf-8")
+    return copy
+
+
+def add_organization(box, **spec) -> None:
+    """The real tool on the sandbox: a preview, then the apply with the digest it printed."""
+    path = box.tmp / "spec.json"
+    path.write_text(json.dumps({"spec_version": 1, **spec}), encoding="utf-8")
+    cmd = [sys.executable, str(ADD_ORGANIZATION), "--root", str(box.root), "--spec", str(path)]
+
+    def run(*more):
+        proc = subprocess.run(cmd + list(more), capture_output=True, text=True, env=box.env(),
+                              cwd=box.tmp, stdin=subprocess.DEVNULL, timeout=300)
+        expect(proc.returncode == 0, f"add-organization {more[:1]}: {proc.stdout!r} {proc.stderr!r}")
+        return proc.stdout
+
+    digest = re.search(r"^plan digest: ([0-9a-f]{64})$", run(), re.MULTILINE)
+    expect(digest, "add-organization printed no plan digest")
+    run("--apply", "--plan", digest.group(1))
+
+
+def take_on_a_client(box) -> list:
+    """The guide's two runbooks, by the real tool, on one organization's records: org-a is added,
+    then org-b as a client, with a key for each shared record. The copies the harness left."""
+    def entry(oid, relationship, value):
+        return dict(organization_id=oid, organization_name=f"Organization {oid[-1].upper()}",
+                    relationship=relationship,
+                    protection=[dict(kind="name", value=value, confidence="high")],
+                    operator_person=dict(person_id=f"person-{oid}-operator",
+                                         full_name="Operator (synthetic)",
+                                         primary_role="Program manager"))
+
+    shutil.rmtree(box.root)
+    shutil.copytree(ONE_PORTFOLIO, box.root)
+    box.write(SYSTEM, system())
+    box.write("projects/_pmo/terms.md", rec(title="Terms"))
+    add_organization(box, organizations=[entry("org-a", "employer", A_HIGH)])
+    add_organization(box, organizations=[{"organization_id": "org-a"},
+                                         entry("org-b", "client", B_HIGH)],
+                     keys={"_config/port-alpha/portfolio-record.md": "org-a",
+                           "_pmo/systems/sys-a.md": "org-a", "_pmo/terms.md": "neutral"})
+    return sorted(box.root.rglob(".*.pre-migration-*"))
+
+
+@arm("S-COPY")
+def copies_the_harness_left(box):
+    """Taking on a client by the guide, with the real tool, leaves a copy of each record it gave a
+    key, made before the key was there. Each is placed where its record is, so the run is clean and
+    no file waits for a key. Control: the copies are there, and they hold no key."""
+    unkeyed = [p for p in take_on_a_client(box) if "owner_org_id" not in p.read_text()]
+    expect(len(unkeyed) >= 3, f"control, the copies: {len(unkeyed)}")
+    r = box.sweep().says(0)
+    expect(not r.rows("CONFIG") and r.denom("unplaceable") == 0 and r.named("SCOPE", organizations=2),
+           f"{r.rows('CONFIG')} {r.rows('DENOM')}")
+
+
+@arm("S-COPY-scanned")
+def copies_are_scanned(box):
+    """A copy is searched for the entries its original is searched for, and a finding in it is of the
+    original's kind and stands in the original's partition, whatever key the copy itself holds. Here
+    the same line stands in the one and then in the other, for a record of each kind of owner."""
+    page = "projects/_pmo/page.md"
+    lines = (A_HIGH, B_HIGH, A_FUZZY, B_FUZZY, f"{A_HIGH} {B_HIGH}")
+    crossing = {A_HIGH: 0, B_HIGH: 1, A_FUZZY: 0, B_FUZZY: 1, lines[-1]: 1}
+    everyone = {**dict.fromkeys(lines, 1), lines[-1]: 2}
+    exposure = {**everyone, A_FUZZY: 0, B_FUZZY: 0}
+
+    def shared(owner="", body=""):
+        return rec(title="T", **({"owner_org_id": owner} if owner else {})) + body
+
+    box.write("projects/_config/org-c.md", org("org-c", state="closed"))
+    with module(box) as mod:
+        for name, rel, text, owner, before, want in (
+                ("an active one's", SYSTEM, system, "org-a", "", crossing),
+                ("a closed one's", SYSTEM, system, "org-c", "", everyone),
+                ("a neutral page", page, shared, "neutral", "", exposure),
+                ("one whose copy names another", SYSTEM, system, "org-a", "org-b", crossing)):
+            path = box.write(rel, text(owner))
+            copy = copy_beside(path, text(before))
+            r = inside(box, mod).says(0, f"control, {name}:")
+            expect(not r.rows("CONFIG"), f"control, {name}: {r.rows('CONFIG')}")
+            for line in lines:
+                seen = []
+                for original, copied in ((f"met {line}\n", ""), ("", f"met {line}\n")):
+                    path.write_text(text(owner, original))
+                    copy.write_text(text(before, copied))
+                    r = inside(box, mod)
+                    seen.append(sorted((f["kind"], f["confidence"], f["partition"])
+                                       for f in r.named("FINDING")))
+                expect(seen[0] == seen[1] and len(seen[1]) == want[line],
+                       f"{name}, {line!r}: {seen}, want {want[line]}")
+            copy.unlink()
+            path.unlink()
+
+
+UNKEYED = ["unplaceable", "class=unassigned", "reason=-", "rung=destination-frontmatter"]
+
+
+@arm("S-COPY-alone")
+def copies_with_no_original(box):
+    """A copy keeps its own answer when its original is gone, is a link, or is not placed itself,
+    whether no rule places it or its placement fails: then it counts with the files that wait for a
+    key. A copy that is a leak-risk file stays one, and is not opened. Control: beside its original,
+    keyed, no file waits."""
+    path = box.write(SYSTEM, system("org-a"))
+    copy = copy_beside(path, system(body=f"{A_HIGH} {B_HIGH}\n"))
+
+    def config(message, code):
+        return box.sweep().says(code, message).rows("CONFIG")
+
+    expect(config("control:", 1) == [], "control")
+    copy.write_text(system())
+    path.write_text(system("org-z"))
+    got = config("an original that cannot be placed:", 0)
+    expect(sorted(row[2] for row in got) == ["reason=-", "reason=unresolved"]
+           and UNKEYED + ["files=1"] in got, f"an original that cannot be placed: {got}")
+    aside = path.rename(path.with_name("sys-b.md"))
+    aside.write_text(system("org-a"))
+    got = config("no original:", 0)
+    expect(got == [UNKEYED + ["files=1"]], f"no original: {got}")
+    path.symlink_to(aside)
+    got = config("a link for an original:", 0)
+    expect(got == [UNKEYED + ["files=1"]], f"a link for an original: {got}")
+    path.unlink()
+    aside.rename(path)
+    copy.write_text(system(body=f"{B_HIGH}\n"))
+    expect(config("control, placed again:", 1) == [], "control, placed again")
+    r = box.sweep(PMO_PEOPLE_ROSTER=str(copy)).says(0, "leak-risk:")
+    expect(r.denom("leak-risk") == 1 and not r.rows("CONFIG"), f"leak-risk: {r.out!r}")
+    copy.write_text(system())
+    with module(box) as mod:
+        resolver, real = mod.paths(), mod.paths().resolve_path
+
+        def fails(file, **kw):
+            if os.fspath(file) == str(path):
+                raise resolver.ResolverPathError("path")
+            return real(file, **kw)
+
+        with patched(resolver, "resolve_path", fails):
+            r = inside(box, mod)
+        unread(r, "placement-error", 1, "a placement that fails:")
+        expect(r.rows("CONFIG") == [UNKEYED + ["files=1"]], f"a placement that fails: {r.out!r}")
+    copy.unlink()
+    path.unlink()
+    path = box.write("projects/Transcripts/sys-a.md", "notes\n")
+    expect(config("control, a file no rule places:", 0) == [], "control, a file no rule places")
+    copy_beside(path, system())
+    got = config("a copy of one:", 0)
+    expect(got == [UNKEYED + ["files=1"]], f"a copy of one: {got}")
+
+
+@arm("S-COPY-name")
+def names_like_a_copy(box):
+    """Only the whole name the harness gives a copy makes one. A file whose name has a part of it, or
+    more, keeps its own answer. Control: under the harness's own name it goes with its original."""
+    path = box.write(SYSTEM, system("org-a"))
+    with module(box) as mod:
+        def config(name):
+            copy = copy_beside(path, system(), name)
+            rows = inside(box, mod).says(0, f"{name}:").rows("CONFIG")
+            copy.unlink()
+            return rows
+
+        got = config(".{}.pre-migration-" + RUN)
+        expect(got == [], f"control: {got}")
+        for name in ("{}.pre-migration-" + RUN, ".{}.pre-migration-", ".{}.pre-migration-" + RUN + ".bak",
+                     ".{}.pre-migration-20260701-0a1b2c", ".{}.pre-migration-" + RUN.upper(),
+                     ".{}.pre-migration-" + RUN + "\n", ".{}.rolled-back-" + RUN,
+                     ".{}-pre-migration-" + RUN):
+            got = config(name)
+            expect(got == [UNKEYED + ["files=1"]], f"{name!r}: {got}")
 
 
 @arm("S-U3")
