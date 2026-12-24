@@ -50,6 +50,7 @@ SWEEP = TOOLS_DIR / "sweep-organization-crossings.py"
 RESOLVER = TOOLS_DIR / "resolve-path-organization.py"
 ADD_ORGANIZATION = TOOLS_DIR / "add-organization.py"
 HANDOFF_INDEX = TOOLS_DIR / "build-handoff-index.py"
+GENERATOR = TOOLS_DIR.parent / "generate-protection-needles.py"
 ONE_PORTFOLIO = TESTS_DIR / "fixtures" / "portfolio-composer-single-portfolio"
 FRAMEWORK = REPO / "core" / "standards" / "agent-handoff-framework.md"
 GUIDE = REPO / "docs" / "organizations.md"
@@ -1520,6 +1521,61 @@ def malformed_header(box):
     r = box.sweep()
     unread(r, "list-malformed", "-", "an entry below the line is not the block above's:")
     expect(not r.rows("FINDING"), f"{r.rows('FINDING')}")
+
+
+@arm("S-8-unreadable")
+def unreadable_list(box):
+    """A list that is there and cannot be read is `list-unreadable`, whatever the cause: the account
+    may not read it, a folder or a link that leads nowhere stands in its place, or it is not plain
+    text. After what the guide says to do about each, the run is evaluated again."""
+    for oid, value in (("org-a", A_HIGH), ("org-b", B_HIGH)):
+        box.write(f"projects/_config/{oid}.md", org(oid, relationship="client", protection=[value]))
+    needles = box.needles
+
+    def generate():
+        proc = subprocess.run([sys.executable, str(GENERATOR), "--workspace-root", str(box.ws),
+                               "--apply"], capture_output=True, text=True, env=box.env(),
+                              cwd=box.tmp, stdin=subprocess.DEVNULL, timeout=300)
+        expect(proc.returncode == 0 and needles.is_file(), f"generate: {proc.stdout!r} {proc.stderr!r}")
+
+    def whole():
+        needles.unlink(missing_ok=True)
+        generate()
+        box.sweep().says(0, "control:")
+
+    def save_again(data):
+        needles.write_text(data.replace("\0", ""), encoding="utf-8")
+
+    whole()
+    text = needles.read_text(encoding="utf-8")
+    causes = {
+        "not readable": (lambda: needles.chmod(0), lambda: needles.chmod(0o600)),
+        "a folder": (lambda: (needles.unlink(), needles.mkdir()),
+                     lambda: (needles.rename(box.tmp / "folder"), generate())),
+        "a dead link, the link deleted": (lambda: dead_link(needles),
+                                          lambda: (needles.unlink(), generate())),
+        "a dead link, the file put back": (
+            lambda: dead_link(needles),
+            lambda: needles.with_name("nowhere").write_text(text, encoding="utf-8")),
+        "a NUL character": (lambda: needles.write_text(text + "\0\n", encoding="utf-8"),
+                            lambda: save_again(needles.read_text(encoding="utf-8"))),
+        "UTF-16": (lambda: needles.write_text(text, encoding="utf-16"),
+                   lambda: save_again(needles.read_text(encoding="utf-16"))),
+    }
+    for cause, (harm, remedy) in causes.items():
+        if cause == "not readable" and os.geteuid() == 0:
+            continue
+        harm()
+        try:
+            r = box.sweep()
+        finally:
+            if cause == "not readable":
+                needles.chmod(0o600)
+        unread(r, "list-unreadable", "-", f"{cause}:")
+        remedy()
+        r = box.sweep().says(0, f"{cause}, remedied:")
+        expect(r.named("SCOPE", state="EVALUATED"), f"{cause}, remedied: {r.rows('SCOPE')}")
+        whole()
 
 
 @arm("S-15")
