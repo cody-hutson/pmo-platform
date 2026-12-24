@@ -5307,7 +5307,7 @@ if [ "$MUT_TOOK" = 1 ]; then
   lint_run "$VERIFY" "$FIX_MARK"; G21_G="$(lint_of "$LINT_OUT" CIAC-29)|$(lint_of "$LINT_OUT" CIAC-30)|$(lint_of "$LINT_OUT" CIAC-31)"
   lint_run "$MUT_PATH" "$FIX_MARK"
   [ "$G21_G" = "FLAG ciac-unparsed|FLAG ciac-unparsed|FLAG ciac-unparsed" ] && [ "$(lint_of "$LINT_OUT" CIAC-29)$(lint_of "$LINT_OUT" CIAC-30)$(lint_of "$LINT_OUT" CIAC-31)" = "" ] \
-     && [ "$(lint_sum "$LINT_OUT")" = "declared=79 parsed=92 clean=49 declared-deferral=0 flagged=43" ] \
+     && [ "$(lint_sum "$LINT_OUT")" = "declared=79 parsed=93 clean=49 declared-deferral=0 flagged=44" ] \
     && ok "V6236-AC1 M2 detected — without the independent id scan the entries the parser never reads are silently absent: 79 declared and 43 flagged, where the shipped lint declares 88 and flags those three among 52" \
     || bad "V6236-AC1 M2 SURVIVED — shipped '$G21_G', mutated CIAC-29 '$(lint_of "$LINT_OUT" CIAC-29)', CIAC-30 '$(lint_of "$LINT_OUT" CIAC-30)', CIAC-31 '$(lint_of "$LINT_OUT" CIAC-31)', summary '$(lint_sum "$LINT_OUT")'"
 fi
@@ -5990,25 +5990,27 @@ g23_is "V7646-AC3 refused heading" "$J23" CIAC-50 "$G23_P3 & $G23_R50A & $G23_R5
   || bad "V7646-AC3 words ahead of the id — CIAC-51 '$(g23_all "$J23" CIAC-51)', CIAC-52 '$(g23_all "$J23" CIAC-52)', CIAC-53 '$(g23_all "$J23" CIAC-53)'"
 g23_is "V7646-AC3 one record" "$J23" CIAC-54 "$(g23_ref "- [ ] **CIAC-54A $G23_SP:** the only entry for its number. *Method:* \`grep -c ...")" "a refused heading whose id has no other record gives one record, not one for the heading and one for the scan"
 g23_is "V7646-AC3 any line that names an id" "$J23" CIAC-55 "$G23_P3 & $G23_R55N & $G23_R55Q" "a decision note that names a graded id after its bold head, and a quoted criterion, are each an ERROR beside its PASS; a bold sentence with no marker stays a note"
-[ "$(g23_all "$J23" CIAC-86)" = "$G23_NOMARK" ] && [ "$(g23_all "$J23" CIAC-87)" = "$(g23_ref "New: **CIAC-87 $G23_SP:** that line. *Method:* \`grep -c -E 'MARK[-]ALPHA' ...")" ] \
-  && ok "V7646-AC3 the nearest line — a line inside an entry that names another id takes the marker after it: that id is reported, and the entry is not graded on a method that is not its own" \
+[ "$(g23_all "$J23" CIAC-86)" = "$G23_NOMARK" ] && [ "$(g23_all "$J23" CIAC-87)" = "$(g23_ref "(in the entry of CIAC-86) New: **CIAC-87 $G23_SP:** that line. *Method:* \`grep -c -E 'MARK[-]ALPHA' ...")" ] \
+  && ok "V7646-AC3 the nearest line — a line inside an entry that names another id takes the marker after it: that id is reported, the record names the entry it stands in, and the entry is not graded on a method that is not its own" \
   || bad "V7646-AC3 the nearest line — CIAC-86 '$(g23_all "$J23" CIAC-86)', CIAC-87 '$(g23_all "$J23" CIAC-87)'"
 G23_R89A="$(g23_ref "- [ ] **CIAC-89A $G23_SP:** a line that opens no entry, and the word. method: ...")"
 G23_R91="$(g23_ref "- [ ] **New** **CIAC-91 $G23_SP:** a word ahead of it. method: \`grep -c -E ...")"
-[ "$(g23_all "$J23" CIAC-89)" = "$G23_P3 & $G23_R89A" ] && [ "$(g23_all "$J23" CIAC-91)" = "$G23_R91" ] \
-  && ok "V7646-AC3 the word in small letters — beside an id in a line no entry reads, 'method:' with no emphasis makes the line an ERROR, for an id that has a good entry and for one with a word ahead of it; a note with a command and no such word, and one with the word in a code span alone, stay notes" \
-  || bad "V7646-AC3 the word in small letters — CIAC-89 '$(g23_all "$J23" CIAC-89)' (want '$G23_P3 & $G23_R89A'), CIAC-91 '$(g23_all "$J23" CIAC-91)' (want '$G23_R91')"
+G23_R89N="$(g23_ref "- **CIAC-89 in the record.** A note with the word in a code span alone: \`method: read by hand\`.")"
+[ "$(g23_all "$J23" CIAC-89)" = "$G23_P3 & $G23_R89A & $G23_R89N" ] && [ "$(g23_all "$J23" CIAC-91)" = "$G23_R91" ] \
+  && ok "V7646-AC3 the word in small letters — beside an id in a line no entry reads, 'method:' with no emphasis makes the line an ERROR, for an id that has a good entry and for one with a word ahead of it, and so does the word in a code span alone; a note with a command and no such word stays a note" \
+  || bad "V7646-AC3 the word in small letters — CIAC-89 '$(g23_all "$J23" CIAC-89)' (want '$G23_P3 & $G23_R89A & $G23_R89N'), CIAC-91 '$(g23_all "$J23" CIAC-91)' (want '$G23_R91')"
 [ "$(g23_all "$J23" CIAC-93)" = "$G23_P3" ] && [ -z "$(g23_all "$J23" CIAC-94)" ] && [ "$(g23_all "$J23" CIAC-95)" = "$G23_NAMES" ] \
   && ok "V7646-AC3 the word in small letters, CONTROL — it marks no entry, and beside an id in plain text it ends none: an entry that says it beside its own marker PASSes, a mention of another id in its text gives no record, and an entry with the word alone has no marker" \
   || bad "V7646-AC3 the word in small letters, CONTROL — CIAC-93 '$(g23_all "$J23" CIAC-93)', CIAC-94 '$(g23_all "$J23" CIAC-94)', CIAC-95 '$(g23_all "$J23" CIAC-95)'"
-G23_R43A="$(g23_ref "**CIAC-43A $G23_SP:** that line. method: \`grep -c -E 'MARK[-]ALPHA' ...")"
-G23_R45="$(g23_ref "**New** **CIAC-45 $G23_SP:** that line. method: \`grep -c -E 'MARK[-]ALPHA' ...")"
+G23_R43A="$(g23_ref "(in the entry of CIAC-43) **CIAC-43A $G23_SP:** that line. method: \`grep -c -E 'MARK[-]ALPHA' ...")"
+G23_R45="$(g23_ref "(in the entry of CIAC-44) **New** **CIAC-45 $G23_SP:** that line. method: \`grep -c -E 'MARK[-]ALPHA' ...")"
 [ "$(g23_all "$J23" CIAC-43)" = "$G23_P3 & $G23_R43A" ] && [ "$(g23_all "$J23" CIAC-44)" = "$G23_P3" ] && [ "$(g23_all "$J23" CIAC-45)" = "$G23_R45" ] \
   && ok "V7646-AC3 the word in small letters, under an entry — a line with its id in emphasis is a criterion of its own there too: straight under an entry that ends on its *Graded mark, and indented under one with no such mark, it is an ERROR, and the entry keeps its PASS" \
   || bad "V7646-AC3 the word in small letters, under an entry — CIAC-43 '$(g23_all "$J23" CIAC-43)' (want '$G23_P3 & $G23_R43A'), CIAC-44 '$(g23_all "$J23" CIAC-44)', CIAC-45 '$(g23_all "$J23" CIAC-45)' (want '$G23_R45')"
 g23_is "V7646-AC3 marker in a fence" "$J23" CIAC-85 "$(g23_why method-marker-absent)" "an entry whose only marker stands in a fenced block is reported, never passed by as an entry with no method"
-[ "$(g23_all "$J23" CIAC-88)" = "$(g23_ref "- The \`CIAC-96\` tag stands ahead of **CIAC-88 $G23_SP:** an id inside a code ...")" ] && [ -z "$(g23_all "$J23" CIAC-96)" ] \
-  && ok "V7646-AC3 an id in a code span — the line is reported under the first id outside a span" \
+G23_R96="$(g23_ref "- The \`CIAC-96\` tag stands ahead of **CIAC-88 $G23_SP:** an id inside a code ...")"
+[ "$(g23_all "$J23" CIAC-96)" = "$G23_R96" ] && [ -z "$(g23_all "$J23" CIAC-88)" ] \
+  && ok "V7646-AC3 an id in a code span — the line is reported under the first id on it, which stands in a code span" \
   || bad "V7646-AC3 an id in a code span — CIAC-88 '$(g23_all "$J23" CIAC-88)', CIAC-96 '$(g23_all "$J23" CIAC-96)'"
 [ "$(g23_all "$J23" CIAC-56)" = "$G23_P3" ] && [ "$(g23_all "$J23" CIAC-57)" = "$(g23_why ciac-unparsed)" ] && [ -z "$(g23_all "$J23" CIAC-98)" ] \
    && [ "$(g23_all "$J23" CIAC-60)" = "PASS/integration-method-succeeded" ] && [ "$(g23_all "$J23" CIAC-61)" = "$(g23_why ciac-unparsed)" ] \
@@ -6137,12 +6139,12 @@ set -e
 
 # --- V7646-AC3: a backtick hides nothing. Spans pair by the length of their run, as Markdown pairs them. ---
 # g23_row <json> <first> <last> — one letter for each record of CIAC-<first> to CIAC-<last>, in the order
-# of the ids: P PASS, F FAIL, S SKIP, N UNRUNNABLE, B ERROR backticks-unpaired, U ERROR ciac-unparsed,
+# of the ids: P PASS, F FAIL, S SKIP, N UNRUNNABLE, B ERROR marker-in-backticks, U ERROR ciac-unparsed,
 # E another ERROR; a dot is an id with no record, and brackets hold the records of an id with several.
 g23_row() {
   awk -v a="$2" -v b="$3" '/"id":"CIAC-[0-9]+"/ { match($0, /"id":"CIAC-[0-9]+"/); id = substr($0, RSTART + 11, RLENGTH - 12) + 0
          match($0, /"verdict":"[A-Z]+"/); v = substr($0, RSTART + 11, RLENGTH - 12)
-         c = v == "UNRUNNABLE" ? "N" : substr(v, 1, 1); if (v == "ERROR") c = /backticks-unpaired/ ? "B" : (/ciac-unparsed/ ? "U" : "E")
+         c = v == "UNRUNNABLE" ? "N" : substr(v, 1, 1); if (v == "ERROR") c = /marker-in-backticks/ ? "B" : (/ciac-unparsed/ ? "U" : "E")
          s[id] = s[id] c }
        END { for (i = a; i <= b; i++) { c = s[i]; if (c == "") c = "."; if (length(c) > 1) c = "(" c ")"; printf "%s", c } }' <<<"$1"
 }
@@ -6169,7 +6171,7 @@ g23_ticks() {
   } > "$1"
 }
 # g23_edges <plan> — CIAC-441 to CIAC-448: a backtick with no partner in one block, and another behind
-# the marker of a line in the next. Paired over the edge between the two, they would hide that marker.
+# the marker of a line in the next. However the two pair, the line is reported.
 # CIAC-449 is an entry straight under a quote that holds one.
 g23_edges() {
   local n=440 edge
@@ -6198,31 +6200,127 @@ g23_spans() {
     printf '\nA note on `the\n**CIAC-457 %s:** a line. *Method:* read it` by hand.\n' "$G23_SP"
   } > "$1"
 }
+# g23_bare <plan> — what stands in backticks is reported as anything else is. CIAC-501 to CIAC-504, a
+# word ahead of the id and a stray backtick on each side of an end this reader does not know: two
+# cells of a row, a title over one dash, a heading that opens a list item, a quote at the margin under
+# one in an item. 505 to 510, three of those ends inside an entry with no method, which is not to PASS
+# on the one it finds there. 511 and 512, a stray backtick on each side of the marker in one paragraph,
+# with a word ahead of the id and with the id first. 513 to 515, an id in backticks and its marker on
+# the next line, the reverse, and both in one span. 516 and 517, a line in an entry that names the
+# entry's id and then another, both plain. 518 and 519, a second id in backticks in a heading; 520 and
+# 521, a second id in a heading behind a colon in backticks. 522 and 523, an id in emphasis in
+# backticks beside the word in small letters, on a line in an entry.
+g23_bare() {
+  local cmd="*Method:* $G23_CALPHA expect" stray='the ` sign'
+  { g23_head
+    printf '\n| Area | Criterion | Check |\n|---|---|---|\n| reader | **CIAC-501 %s:** %s | %s 0, not the ` key |\n' "$G23_SP" "$stray" "$cmd"
+    printf '\n%s\n-\nNew: **CIAC-502 %s:** a line. %s 0, not the ` key.\n' "$stray" "$G23_SP" "$cmd"
+    printf -- '\n- ### %s\n  New: **CIAC-503 %s:** a line. %s 0, not the ` key.\n' "$stray" "$G23_SP" "$cmd"
+    printf -- '\n- an item\n  > %s\n> New: **CIAC-504 %s:** a line. %s 0, not the ` key.\n' "$stray" "$G23_SP" "$cmd"
+    printf -- '\n- [ ] **CIAC-505 %s:** a line.\n\n  Area | Criterion | Check\n  ---|---|---\n  the ` key | **CIAC-506 %s:** %s | %s 3\n' "$G23_SP" "$G23_SP" "$stray" "$cmd"
+    printf -- '\n- [ ] **CIAC-507 %s:** a line.\n  - ### %s\n    New: **CIAC-508 %s:** a line, not the ` key. %s 3.\n' "$G23_SP" "$stray" "$G23_SP" "$cmd"
+    printf -- '\n- [ ] **CIAC-509 %s:** a line.\n  %s\n  -\n  New: **CIAC-510 %s:** a line, not the ` key. %s 3.\n' "$G23_SP" "$stray" "$G23_SP" "$cmd"
+    printf '\nNew: **CIAC-511 %s:** %s. %s 0, not the ` key.\n\n**CIAC-512 %s:** %s. %s 0, not the ` key.\n' "$G23_SP" "$stray" "$cmd" "$G23_SP" "$stray" "$cmd"
+    printf '\nNew `CIAC-513`: a line.\n%s 0.\n\nNew CIAC-514: a line.\n`*Method:*` %s expect 0.\n\nNew `CIAC-515: a line.\n*Method:*` %s expect 0.\n' "$cmd" "$G23_CALPHA" "$G23_CALPHA"
+    printf -- '\n- [ ] **CIAC-516 %s:** a line.\n  Unlike CIAC-516, CIAC-517 %s: a line. %s 3.\n' "$G23_SP" "$G23_SP" "$cmd"
+    printf -- '- [ ] **CIAC-518, `CIAC-519` %s:** a good entry. %s 3.\n' "$G23_SP" "$cmd"
+    printf -- '- [ ] **CIAC-520 `a:b` CIAC-521 %s:** a good entry. %s 3.\n' "$G23_SP" "$cmd"
+    printf -- '- [ ] **CIAC-522 %s:** a good entry. %s 3.\n  New `**CIAC-523 %s:**` a line. method: %s expect 0.\n' "$G23_SP" "$cmd" "$G23_SP" "$G23_CALPHA"
+  } > "$1"
+}
+# g23_quoted <plan> — when a label in the backticks of an entry is a word. CIAC-531 and 532, a quoted
+# label stands free, in four spellings, beside the marker; 533, it stands alone. 534 to 537, a second
+# marker that counts 3 as it says, below one that does not: that one stands between two stray
+# backticks; between two literal ones, so it is in no code; behind a line end in its code; and, glued to
+# a span on each side, behind a heading that opens a list item. 538, a command that searches for the
+# label; 539 and 540, the same search as the lint help words it, with the count that is there and with one more.
+g23_quoted() {
+  local good="*Method:* $G23_CALPHA expect 3." bad="*Method:* $G23_CALPHA expect 0" n
+  n="$(grep -c -F '*Method:*' "$REPO_ROOT/$FIX_MARK")"
+  { g23_head
+    printf -- '- [ ] **CIAC-531 %s:** the `*Method:*` label is read. %s\n' "$G23_SP" "$good"
+    printf -- '- [ ] **CIAC-532 %s:** a label (`**Method (amended):**`), the word `Method:`, and ``*Method:*``, too. %s\n' "$G23_SP" "$good"
+    printf -- '- [ ] **CIAC-533 %s:** the `*Method:*` label, and no more.\n' "$G23_SP"
+    printf -- '- [ ] **CIAC-534 %s:** the ` sign. %s, not the ` key.\n  %s\n' "$G23_SP" "$bad" "$good"
+    printf -- '- [ ] **CIAC-535 %s:** a line. \\`*Method:*`` %s expect 0.\n  %s\n' "$G23_SP" "$G23_CALPHA" "$good"
+    printf '\n**CIAC-536 %s:** the `\n*Method:*` label. %s\n' "$G23_SP" "$good"
+    printf -- '\n- [ ] **CIAC-537 %s:** a line.\n  - ### The ` sign\n    `a`*Method:*%s expect 0, the ` key. %s\n' "$G23_SP" "$G23_CALPHA" "$good"
+    printf -- "- [ ] **CIAC-538 %s:** a line. *Method:* \`grep -c '*Method:*' %s\` expect %s.\n" "$G23_SP" "$FIX_MARK" "$n"
+    printf -- "- [ ] **CIAC-539 %s:** a good entry. *Method:* \`grep -c '[*][M]ethod:[*]' %s\` expect %s.\n" "$G23_SP" "$FIX_MARK" "$n"
+    printf -- "- [ ] **CIAC-540 %s:** a line. *Method:* \`grep -c '[*][M]ethod:[*]' %s\` expect %s.\n" "$G23_SP" "$FIX_MARK" "$((n + 1))"
+  } > "$1"
+}
+# g23_inner <plan> — CIAC-551 to CIAC-557: a good entry with a stray backtick ahead of an end this reader
+# knows, and its marker behind it: a blank line, a list item, a heading, the rule under a title, a nested
+# table row and a fenced block; and an entry straight under a quote that holds one. Paired over that
+# end, two backticks would hide the marker.
+g23_inner() {
+  local good="*Method:* $G23_CALPHA expect 3." n=550 end
+  { g23_head
+    for end in $'the ` sign.\n\n  ' $'the ` sign.\n  - ' $'a line.\n  ### The ` sign\n  ' $'a line.\n  The ` sign\n  ---\n  ' $'the ` sign.\n  | a | b |\n  ' $'the ` sign.\n  ~~~\n  a\n  ~~~\n  '; do
+      n=$((n + 1)); printf -- '\n- [ ] **CIAC-%s %s:** %s%s\n' "$n" "$G23_SP" "$end" "$good"
+    done
+    printf '\n> A note on the ` sign.\n**CIAC-557 %s:** a good entry. %s\n' "$G23_SP" "$good"
+  } > "$1"
+}
 g23_ticks "$MUTD23/ticks.md"; g23_edges "$MUTD23/edges.md"; g23_spans "$MUTD23/spans.md"
+g23_bare "$MUTD23/bare.md"; g23_quoted "$MUTD23/quoted.md"; g23_inner "$MUTD23/inner.md"
 G23_TWANT='FFFB FFFB FFFS FFFF UUUU UUUU UUUU UUUU PPPP'; G23_TWANT="${G23_TWANT// /}"
 g23_cut "$VERIFY" "$MUTD23/ticks.md"; G23_TJ="$VRP_JSON"
 [ "$(grep -c -F '**CIAC-' "$MUTD23/ticks.md")/$(grep -c -F '*Method:*' "$MUTD23/ticks.md")" = "36/36" ] && [ "$(g23_row "$G23_TJ" 433 436)" = PPPP ] \
   && ok "V7646-AC3 backticks CONTROL — a good entry that holds a backtick in a double run, an escaped one, a span over a line end or one with no partner after its command PASSes" \
   || bad "V7646-AC3 backticks CONTROL — $(grep -c -F '**CIAC-' "$MUTD23/ticks.md") ids and $(grep -c -F '*Method:*' "$MUTD23/ticks.md") markers (want 36/36), and the four good entries read '$(g23_row "$G23_TJ" 433 436)'"
 [ "$(g23_row "$G23_TJ" 401 416)" = "${G23_TWANT:0:16}" ] \
-  && ok "V7646-AC3 backticks, the id first — with a backtick that is text in any of three forms, wherever it stands, the criterion is graded and FAILs; one with no partner ahead of the marker is an ERROR that says the backticks do not pair, and one that hides the command alone is a SKIP that says no command is there" \
+  && ok "V7646-AC3 backticks, the id first — with a backtick that is text in any of three forms, wherever it stands, the criterion is graded and FAILs; one with no partner ahead of the marker is an ERROR that says the marker stands in backticks, and one that hides the command alone is a SKIP that says no command is there" \
   || bad "V7646-AC3 backticks, the id first — CIAC-401 to CIAC-416 read '$(g23_row "$G23_TJ" 401 416)' (want '${G23_TWANT:0:16}')"
 [ "$(g23_row "$G23_TJ" 417 432)" = "${G23_TWANT:16:16}" ] \
   && ok "V7646-AC3 backticks, a word first — whatever the form and wherever it stands, each of the 16 lines that no entry reads is an ERROR" \
   || bad "V7646-AC3 backticks, a word first — CIAC-417 to CIAC-432 read '$(g23_row "$G23_TJ" 417 432)' (want '${G23_TWANT:16:16}')"
-g23_is "V7646-AC3 backticks, the reading" "$G23_TJ" CIAC-404 "$(g23_why backticks-unpaired)" "the ERROR names its reason"
+g23_is "V7646-AC3 backticks, the reading" "$G23_TJ" CIAC-404 "$(g23_why marker-in-backticks)" "the ERROR names its reason"
 g23_cut_lint "$VERIFY" "$MUTD23/ticks.md"
-[ "$(g23_lint "$LINT_OUT" CIAC-404)" = "FLAG backticks-unpaired" ] && [ "$(g23_lint "$LINT_OUT" CIAC-420)" = "FLAG ciac-unparsed" ] && [ "$(g23_lint "$LINT_OUT" CIAC-433)" = "CLEAN -" ] \
+[ "$(g23_lint "$LINT_OUT" CIAC-404)" = "FLAG marker-in-backticks" ] && [ "$(g23_lint "$LINT_OUT" CIAC-420)" = "FLAG ciac-unparsed" ] && [ "$(g23_lint "$LINT_OUT" CIAC-433)" = "CLEAN -" ] \
   && ok "V7646-AC3 backticks LINT — the lint flags the entry and the line for the reason the grader gives, and reads the control clean" \
   || bad "V7646-AC3 backticks LINT — CIAC-404 '$(g23_lint "$LINT_OUT" CIAC-404)', CIAC-420 '$(g23_lint "$LINT_OUT" CIAC-420)', CIAC-433 '$(g23_lint "$LINT_OUT" CIAC-433)'"
 g23_cut "$VERIFY" "$MUTD23/edges.md"; G23_EJ="$VRP_JSON"
 [ "$(g23_row "$G23_EJ" 441 449)" = UUUUUUUUP ] \
-  && ok "V7646-AC3 backticks, the edges — two backticks never pair over a blank line, the start of a list item, a heading, a title's rule, a fence, a table row or the edge of a quote: the line behind each edge is an ERROR, and an entry straight under a quote PASSes" \
+  && ok "V7646-AC3 backticks, the edges — with a stray backtick on each side of a blank line, the start of a list item, a heading, a title's rule, a fence, a table row or the edge of a quote, the line behind that edge is an ERROR, and an entry straight under a quote PASSes" \
   || bad "V7646-AC3 backticks, the edges — CIAC-441 to CIAC-449 read '$(g23_row "$G23_EJ" 441 449)' (want 'UUUUUUUUP')"
 g23_cut "$VERIFY" "$MUTD23/spans.md"; G23_SJ="$VRP_JSON"
-[ "$(g23_row "$G23_SJ" 451 460)" = "PPSNPBB.UU" ] \
-  && ok "V7646-AC3 backticks, the rest of the rule — a line that opens with a span in a run of three opens no fence; a command in a double run is graded, and one that holds a backtick is never run; a command behind a backtick with no partner is named; an id quoted in a double run is not declared, and one behind a backtick with no partner is; an entry that opens in the middle of a span is an ERROR, and so is a line in a block of four that quotes a block of three" \
-  || bad "V7646-AC3 backticks, the rest of the rule — CIAC-451 to CIAC-460 read '$(g23_row "$G23_SJ" 451 460)' (want 'PPSNPBB.UU')"
+[ "$(g23_row "$G23_SJ" 451 460)" = "PPSNPBBUUU" ] \
+  && ok "V7646-AC3 backticks, the rest of the rule — a line that opens with a span in a run of three opens no fence; a command in a double run is graded, and one that holds a backtick is never run; a command behind a backtick with no partner is named; a second id in a heading is declared, quoted in a double run or behind a backtick with no partner; an entry that opens in the middle of a span is an ERROR, and so is a line in a block of four that quotes a block of three" \
+  || bad "V7646-AC3 backticks, the rest of the rule — CIAC-451 to CIAC-460 read '$(g23_row "$G23_SJ" 451 460)' (want 'PPSNPBBUUU')"
+
+# --- V7646-AC3: backticks decide which command an entry is graded on, and never whether a line is reported. ---
+g23_cut "$VERIFY" "$MUTD23/bare.md"; G23_BJ="$VRP_JSON"
+[ "$(g23_row "$G23_BJ" 501 504)" = UUUU ] \
+  && ok "V7646-AC3 in backticks, a word first — with a stray backtick on each side of an end this reader does not know (two cells of a row, a title over one dash, a heading that opens a list item, a quote under a quote), the line is an ERROR" \
+  || bad "V7646-AC3 in backticks, a word first — CIAC-501 to CIAC-504 read '$(g23_row "$G23_BJ" 501 504)' (want 'UUUU')"
+[ "$(g23_row "$G23_BJ" 505 510)" = SUSUSU ] \
+  && ok "V7646-AC3 in backticks, inside an entry — behind three such ends, an entry with no method never PASSes on the one of the criterion it finds there, and that criterion is an ERROR" \
+  || bad "V7646-AC3 in backticks, inside an entry — CIAC-505 to CIAC-510 read '$(g23_row "$G23_BJ" 505 510)' (want 'SUSUSU')"
+[ "$(g23_row "$G23_BJ" 511 515)" = UBUUU ] \
+  && ok "V7646-AC3 in backticks, the marker or the id — a marker between two stray backticks is an ERROR with a word ahead of the id and with the id first; so is an id in backticks above its marker, the reverse, and both in one span" \
+  || bad "V7646-AC3 in backticks, the marker or the id — CIAC-511 to CIAC-515 read '$(g23_row "$G23_BJ" 511 515)' (want 'UBUUU')"
+[ "$(g23_row "$G23_BJ" 516 517)" = SU ] \
+  && ok "V7646-AC3 a plain id after the entry's own — a line that names the entry's id and then another, with no emphasis, takes the marker beside it" \
+  || bad "V7646-AC3 a plain id after the entry's own — CIAC-516 and CIAC-517 read '$(g23_row "$G23_BJ" 516 517)' (want 'SU')"
+[ "$(g23_row "$G23_BJ" 518 523)" = PUPUPU ] \
+  && ok "V7646-AC3 in backticks, beside a good entry — a second id in the heading, an id behind a colon in backticks and an id in emphasis on a line in the entry are each an ERROR, and each entry keeps its PASS" \
+  || bad "V7646-AC3 in backticks, beside a good entry — CIAC-518 to CIAC-523 read '$(g23_row "$G23_BJ" 518 523)' (want 'PUPUPU')"
+g23_cut "$VERIFY" "$MUTD23/quoted.md"; G23_QJ="$VRP_JSON"
+[ "$(g23_row "$G23_QJ" 531 533)" = PPS ] \
+  && ok "V7646-S1 a quoted label stands free — alone in its backticks, in any of four spellings, a label is a word: the entry is graded on its marker, and with no marker it is the named SKIP" \
+  || bad "V7646-S1 a quoted label stands free — CIAC-531 to CIAC-533 read '$(g23_row "$G23_QJ" 531 533)' (want 'PPS')"
+[ "$(g23_row "$G23_QJ" 534 537)" = BEBB ] \
+  && ok "V7646-S1 no quoted label, no PASS — an entry whose first marker stands between two stray backticks, between two literal ones, behind a line end in its code, or glued to a span on each side is an ERROR, and is never graded on its second" \
+  || bad "V7646-S1 no quoted label, no PASS — CIAC-534 to CIAC-537 read '$(g23_row "$G23_QJ" 534 537)' (want 'BEBB')"
+[ "$(g23_row "$G23_QJ" 538 540)" = BPF ] && [ "$(grep -c -F '*Method:*' "$REPO_ROOT/$FIX_MARK")" -gt 1 ] && [ "$(grep -c -F "grep -c '[*][M]ethod:[*]' <file>" <<<"$("$VERIFY" --help 2>&1)")" = 1 ] \
+  && ok "V7646-S1 a search for the label — a command that spells the label is an ERROR, and spelled as the lint help says it runs and is graded: the count that is there PASSes, one more FAILs" \
+  || bad "V7646-S1 a search for the label — CIAC-538 to CIAC-540 read '$(g23_row "$G23_QJ" 538 540)' (want 'BPF'), over $(grep -c -F '*Method:*' "$REPO_ROOT/$FIX_MARK") labels"
+g23_cut "$VERIFY" "$MUTD23/inner.md"; G23_NJ="$VRP_JSON"
+[ "$(g23_row "$G23_NJ" 551 557)" = PPPPPPP ] \
+  && ok "V7646-AC3 the edges of a paragraph — a stray backtick ahead of a blank line, a list item, a heading, a title's rule, a nested table row, a fenced block or the end of a quote does not pair with one behind it, so the marker of the entry is read and the entry PASSes" \
+  || bad "V7646-AC3 the edges of a paragraph — CIAC-551 to CIAC-557 read '$(g23_row "$G23_NJ" 551 557)' (want 'PPPPPPP')"
 
 # --- V7646-AC3: a line that carries a quote on without its sign is quoted. ---
 # g23_lazy <plan> — CIAC-461, an entry with no marker above a quoted criterion, CIAC-462, that goes on
@@ -6254,7 +6352,8 @@ g23_lazy "$MUTD23/lazy.md"; g23_cut "$VERIFY" "$MUTD23/lazy.md"; G23_ZJ="$VRP_JS
 # g23_ids <plan> — an entry, then a line in it that names the entry's id first and another after it:
 # CIAC-471 and 472, the entry has no marker; 473 and 474, it has one; 475 and 476, the word is in small
 # letters, and so in 477 and 478, where the entry has none; 479 to 481, two other ids, the second in
-# emphasis. CIAC-482 is the control: the other id, 483, stands in a code span.
+# emphasis. CIAC-482, the other id, 483, stands in a code span. CIAC-484 is the control: the line
+# names the entry's own id again, and no other.
 g23_ids() {
   local good="*Method:* $G23_CALPHA expect 3." none="a line."
   { g23_head
@@ -6263,16 +6362,20 @@ g23_ids() {
     printf -- '- [ ] **CIAC-475 %s:** %s\n  Unlike CIAC-475, **CIAC-476 %s:** a line. method: read by hand.\n' "$G23_SP" "$good" "$G23_SP"
     printf -- '- [ ] **CIAC-477 %s:** %s\n  Unlike CIAC-477, **CIAC-478 %s:** a line. method: %s expect 0.\n' "$G23_SP" "$none" "$G23_SP" "$G23_CALPHA"
     printf -- '- [ ] **CIAC-479 %s:** %s\n  Unlike CIAC-479 and CIAC-480, **CIAC-481 %s:** a line. %s\n' "$G23_SP" "$none" "$G23_SP" "$good"
-    printf -- '- [ ] **CIAC-482 %s:** a good entry.\n  CIAC-482 is not `CIAC-483`. %s\n' "$G23_SP" "$good"
+    printf -- '- [ ] **CIAC-482 %s:** an entry.\n  CIAC-482 is not `CIAC-483`. %s\n' "$G23_SP" "$good"
+    printf -- '- [ ] **CIAC-484 %s:** a good entry.\n  CIAC-484 is read here. %s\n' "$G23_SP" "$good"
   } > "$1"
 }
 g23_ids "$MUTD23/ids.md"; g23_cut "$VERIFY" "$MUTD23/ids.md"; G23_IJ="$VRP_JSON"
 [ "$(g23_row "$G23_IJ" 471 481)" = SUPUPUSUS.U ] \
   && ok "V7646-AC3 every id on a line — a line that names the entry's own id and then another takes the marker beside it, with or without a marker in the entry and with the word in small letters: the entry never PASSes on it, and the ERROR has the other id, the one in emphasis where there are two" \
   || bad "V7646-AC3 every id on a line — CIAC-471 to CIAC-481 read '$(g23_row "$G23_IJ" 471 481)' (want 'SUPUPUSUS.U')"
-[ "$(g23_row "$G23_IJ" 482 483)" = P. ] \
-  && ok "V7646-AC3 every id on a line CONTROL — another id in a code span takes nothing from the entry" \
-  || bad "V7646-AC3 every id on a line CONTROL — CIAC-482 and CIAC-483 read '$(g23_row "$G23_IJ" 482 483)' (want 'P.')"
+[ "$(g23_row "$G23_IJ" 482 483)" = SU ] \
+  && ok "V7646-AC3 every id on a line — another id in a code span takes the marker beside it as one in plain text does: the entry never PASSes on it, and the ERROR has the other id" \
+  || bad "V7646-AC3 every id on a line — CIAC-482 and CIAC-483 read '$(g23_row "$G23_IJ" 482 483)' (want 'SU')"
+[ "$(g23_row "$G23_IJ" 484 484)" = P ] \
+  && ok "V7646-AC3 every id on a line CONTROL — a line that names the entry's own id again takes nothing from the entry" \
+  || bad "V7646-AC3 every id on a line CONTROL — CIAC-484 reads '$(g23_row "$G23_IJ" 484 484)' (want 'P')"
 
 # --- V7646-AC3: ten rules whose loss drops an ERROR, or gives a PASS where none is due. ---
 # A note stands between the first four, since the text a line opens runs on over a fenced block.
@@ -6301,15 +6404,29 @@ g23_ten "$MUTD23/ten.md"; g23_cut "$VERIFY" "$MUTD23/ten.md"; G23_XJ="$VRP_JSON"
   && ok "V7646-AC3 ten rules, no PASS — an entry names the command of a criterion quoted inside it, takes no method from a line that names its id with a letter, and names the command beside its own id above a quoted marker" \
   || bad "V7646-AC3 ten rules, no PASS — CIAC-493 to CIAC-496 read '$(g23_row "$G23_XJ" 493 496)' (want 'NUSN'), CIAC-495a '$(g23_all "$G23_XJ" CIAC-495a)'"
 
+# --- V7646-AC3: a plan with Windows line ends reads as it does with Unix ones. ---
+# g23_recs <json> — the per-issue and cross-issue records, as they are emitted.
+g23_recs() { grep -E '"id":"(CI)?AC-' <<<"$1" || true; }
+G23_BAD=""; G23_N=0
+for g23f in "$REPO_ROOT/$FIX_MARK" "$REPO_ROOT/release/tools/tests/fixtures/verify-plan-expected-count.md" "$MUTD23/inner.md" "$MUTD23/ids.md" "$MUTD23/lazy.md" "$MUTD23/bare.md"; do
+  g23c="$MUTD23/crlf-${g23f##*/}"; awk '{ printf "%s\r\n", $0 }' "$g23f" > "$g23c"
+  g23_cut "$VERIFY" "$g23f"; g23w="$(g23_recs "$VRP_JSON")"; g23_cut "$VERIFY" "$g23c"
+  [ -n "$g23w" ] && [ "$(g23_recs "$VRP_JSON")" = "$g23w" ] && [ "$(grep -c $'\r$' "$g23c")" = "$(wc -l < "$g23f" | tr -d ' ')" ] || G23_BAD="$G23_BAD ${g23f##*/}"
+  G23_N=$((G23_N + $(grep -c . <<<"$g23w")))
+done
+[ -z "$G23_BAD" ] && [ "$G23_N" -gt 150 ] \
+  && ok "V7646-AC3 Windows line ends — six plans saved with CR LF give the records they give with LF, per-issue rows and criteria alike ($G23_N records)" \
+  || bad "V7646-AC3 Windows line ends — over $G23_N records, these plans read differently with CR LF:$G23_BAD"
+
 # --- The lint reads each entry as the grader does. ---
 G23_BAD=""; G23_N=0
-G23_LWANT='1=CLEAN -|2=CLEAN -|3=CLEAN -|4=CLEAN -|5=CLEAN -|6=FLAG fence-in-clause|7=FLAG unclosed-span|8=FLAG method-clause-empty|9=FLAG command-after-clause|10=FLAG command-after-clause|11=FLAG command-after-clause|12=CLEAN -|13a=CLEAN -|13b=CLEAN -|14=CLEAN -|15=CLEAN -|16=CLEAN -|17=CLEAN -|18=CLEAN -|19=FLAG method-marker-absent|20=FLAG method-marker-ambiguous|21=CLEAN -|22=CLEAN -|23=FLAG method-marker-absent|24=FLAG method-marker-absent|25=FLAG unbackticked-command|26=CLEAN - & CLEAN -|27=FLAG unbackticked-command|28=FLAG no-method|29=FLAG ciac-unparsed|30=FLAG ciac-unparsed|31=FLAG ciac-unparsed|32=CLEAN -|33=FLAG no-runnable-command|34=FLAG method-clause-empty|35=CLEAN -|36=CLEAN -|37=CLEAN -|38=CLEAN -|40a=CLEAN -|40b=CLEAN -|41=CLEAN -|42=CLEAN -|43=CLEAN - & FLAG ciac-unparsed|44=CLEAN -|45=FLAG ciac-unparsed|50=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed|51=FLAG ciac-unparsed|52=FLAG ciac-unparsed|53=FLAG ciac-unparsed|54=FLAG ciac-unparsed|55=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed|56=CLEAN -|57=FLAG ciac-unparsed|58=FLAG ciac-unparsed|60=CLEAN -|61=FLAG ciac-unparsed|62=CLEAN - & CLEAN -|63=CLEAN -|64=FLAG ciac-unparsed|65=FLAG ciac-unparsed|66=FLAG command-after-clause|67=CLEAN -|68=CLEAN -|69=FLAG method-marker-absent|70=CLEAN -|71=FLAG ciac-unparsed|72=CLEAN -|73=FLAG command-after-clause|74=CLEAN - & CLEAN -|75=CLEAN -|76=FLAG ciac-unparsed|77=CLEAN -|78=FLAG ciac-unparsed|80=FLAG ciac-unparsed|82=CLEAN -|83=CLEAN -|84=FLAG method-columns-ambiguous|85=FLAG method-marker-absent|86=FLAG method-marker-absent|87=FLAG ciac-unparsed|88=FLAG ciac-unparsed|90=CLEAN -|92=CLEAN -|89=CLEAN - & FLAG ciac-unparsed|91=FLAG ciac-unparsed|93=CLEAN -|95=FLAG method-marker-absent'
+G23_LWANT='1=CLEAN -|2=CLEAN -|3=CLEAN -|4=CLEAN -|5=CLEAN -|6=FLAG fence-in-clause|7=FLAG unclosed-span|8=FLAG method-clause-empty|9=FLAG command-after-clause|10=FLAG command-after-clause|11=FLAG command-after-clause|12=CLEAN -|13a=CLEAN -|13b=CLEAN -|14=CLEAN -|15=CLEAN -|16=CLEAN -|17=CLEAN -|18=CLEAN -|19=FLAG method-marker-absent|20=FLAG method-marker-ambiguous|21=CLEAN -|22=CLEAN -|23=FLAG method-marker-absent|24=FLAG method-marker-absent|25=FLAG unbackticked-command|26=CLEAN - & CLEAN -|27=FLAG unbackticked-command|28=FLAG no-method|29=FLAG ciac-unparsed|30=FLAG ciac-unparsed|31=FLAG ciac-unparsed|32=CLEAN -|33=FLAG no-runnable-command|34=FLAG method-clause-empty|35=CLEAN -|36=CLEAN -|37=CLEAN -|38=CLEAN -|40a=CLEAN -|40b=CLEAN -|41=CLEAN -|42=CLEAN -|43=CLEAN - & FLAG ciac-unparsed|44=CLEAN -|45=FLAG ciac-unparsed|50=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed & FLAG ciac-unparsed|51=FLAG ciac-unparsed|52=FLAG ciac-unparsed|53=FLAG ciac-unparsed|54=FLAG ciac-unparsed|55=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed|56=CLEAN -|57=FLAG ciac-unparsed|58=FLAG ciac-unparsed|60=CLEAN -|61=FLAG ciac-unparsed|62=CLEAN - & CLEAN -|63=CLEAN -|64=FLAG ciac-unparsed|65=FLAG ciac-unparsed|66=FLAG command-after-clause|67=CLEAN -|68=CLEAN -|69=FLAG method-marker-absent|70=CLEAN -|71=FLAG ciac-unparsed|72=CLEAN -|73=FLAG command-after-clause|74=CLEAN - & CLEAN -|75=CLEAN -|76=FLAG ciac-unparsed|77=CLEAN -|78=FLAG ciac-unparsed|80=FLAG ciac-unparsed|82=CLEAN -|83=CLEAN -|84=FLAG method-columns-ambiguous|85=FLAG method-marker-absent|86=FLAG method-marker-absent|87=FLAG ciac-unparsed|96=FLAG ciac-unparsed|90=CLEAN -|92=CLEAN -|89=CLEAN - & FLAG ciac-unparsed & FLAG ciac-unparsed|91=FLAG ciac-unparsed|93=CLEAN -|95=FLAG method-marker-absent'
 while IFS= read -r g23w; do
   G23_N=$((G23_N + 1))
   [ "$(g23_lint "$L23" "CIAC-${g23w%%=*}")" = "${g23w#*=}" ] || G23_BAD="$G23_BAD CIAC-${g23w%%=*}=[$(g23_lint "$L23" "CIAC-${g23w%%=*}")] want [${g23w#*=}];"
 done <<< "$(tr '|' '\n' <<<"$G23_LWANT")"
-[ -z "$G23_BAD" ] && [ "$G23_N" -eq 88 ] && [ "$LRC23" -eq 3 ] && [ "$(lint_sum "$L23")" = "declared=88 parsed=101 clean=49 declared-deferral=0 flagged=52" ] \
-  && ok "V7646 LINT — the authoring lint names each unreadable entry by the reason the grader gives, flags a command after the clause, and reads the other entries clean: 52 flags over 101 records of 88 ids" \
+[ -z "$G23_BAD" ] && [ "$G23_N" -eq 88 ] && [ "$LRC23" -eq 3 ] && [ "$(lint_sum "$L23")" = "declared=88 parsed=102 clean=49 declared-deferral=0 flagged=53" ] \
+  && ok "V7646 LINT — the authoring lint names each unreadable entry by the reason the grader gives, flags a command after the clause, and reads the other entries clean: 53 flags over 102 records of 88 ids" \
   || bad "V7646 LINT — $G23_N ids read, rc $LRC23, summary '$(lint_sum "$L23")', mismatches:${G23_BAD:- none}"
 [ "$(g23_lint "$L23" CIAC-25)" = "$(g23_lint "$L23" CIAC-27)" ] && [ "$(g13_verdict "$J23" CIAC-25)" = ERROR ] && [ "$(g13_verdict "$J23" CIAC-27)" = ERROR ] \
   && ok "V7646-AC5 LINT — the same unbackticked words are flagged in a table row as in a list item, and the grader, which runs them, reads ERROR for both" \
@@ -6443,7 +6560,7 @@ g23_kill "S1 M27" m27-no-plain-marker 1 CIAC-38 "$G23_NAMES" CIAC-37 \
 g23_kill "S1 M28" m28-first-marker-wins 1 CIAC-20 "$G23_P3" CIAC-21 \
   "with the first of two markers chosen, the entry PASSes on one of its two methods" 's/if \(nm > 1\) \{ rec/if (nm > 99) { rec/'
 g23_kill "S1 M29" m29-spans-unmasked 1 CIAC-21 "$G23_AMB" CIAC-22 \
-  "with code spans not masked, the quoted marker is counted as a second one" 's/M\[n\] = f \? "" : K\[k\]/M[n] = f ? "" : l/'
+  "with code spans not masked, the quoted marker is counted as a second one" 's/M\[n\] = K\[k\];/M[n] = l;/'
 g23_kill "S1 M30" m30-quoted-marker 1 CIAC-22 "$G23_AMB" CIAC-21 \
   "with quoted lines read for markers, the note's marker is counted as a second one" 's/if \(OW\[i\]\) markers/if (OW[i] || L[i] ~ \/^[ \\t]*>\/) markers/'
 g23_kill "S1 M31" m31-unmarked-command 1 "CIAC-19 CIAC-23" "$G23_NOMARK" CIAC-9 \
@@ -6495,13 +6612,13 @@ fi
 g23_kill "AC3 M39" m39-refused-without-marker 1 CIAC-55 "$G23_P3 & $G23_R55N & $(g23_ref "- **CIAC-55 amended at review.** A note with no marker.") & $G23_R55Q" CIAC-54 \
   "with no marker asked for, a bold sentence about a criterion is reported as one" 's/ && unread\(i, 1, 1\)\) rec/) rec/'
 g23_kill "AC3 M40" m40-id-at-the-head 1 CIAC-55 "$G23_P3 & $G23_R55Q" CIAC-54 \
-  "with an id read only at the head of its line, a criterion with words ahead of it leaves no trace beside the good entry for its id" 's/^      while \(match\(m, \/CIAC-\[0-9\]\+\/\)\) \{$/      while (match(m, \/CIAC-[0-9]+\/) \&\& substr(seen(i), 1, index(seen(i), "CIAC-") - 1) !~ \/[A-Za-z]\/) {/'
+  "with an id read only at the head of its line, a criterion with words ahead of it leaves no trace beside the good entry for its id" 's/^      while \(match\(m, \/CIAC-\[0-9\]\+\/\)\) \{$/      while (match(m, \/CIAC-[0-9]+\/) \&\& substr(bare(i), 1, index(bare(i), "CIAC-") - 1) !~ \/[A-Za-z]\/) {/'
 g23_kill "AC3 M41" m41-one-id-a-heading 1 "CIAC-57 CIAC-61" "" "CIAC-56 CIAC-60" \
   "with only the first id of a heading or a cell read, the second leaves no trace" 's/^      while \(match\(t, \/CIAC-\[0-9\]\+\/\)\) .*$//'
 g23_kill "AC3 M55" m55-head-ends-at-bracket 1 CIAC-76 "" "CIAC-75 CIAC-57 CIAC-77" \
-  "with the heading ended at its first bracket, the id after it leaves no trace" 's/ while \(sub\(\/\\\(\[\^\(\)\]\*\\\)\/, "", t\)\);//'
+  "with the heading ended at its first bracket, the id after it leaves no trace" 's/while \(match\(m, .*\) \{ m = blank/while (0) { m = blank/'
 g23_kill "AC3 M42" m42-head-runs-on 1 CIAC-98 "$G23_UNP" CIAC-57 \
-  "with the heading not ended at its bracket or colon, an id in the entry's text declares a criterion" 's/sub\(\/\[\(:\]\.\*\$\/, "", t\)/sub(\/@.*$\/, "", t)/'
+  "with the heading not ended at its bracket or colon, an id in the entry's text declares a criterion" 's/if \(match\(m, \/\[\(:\]\/\)\) t = /if (0) t = /'
 g23_kill "AC3 M43" m43-comment-ends-section 1 CIAC-72 "" CIAC-14 \
   "with a comment line inside a fenced block read as a heading, the entry after the block leaves no trace" 's/ && i > fend\) \{$/) {/'
 g23_kill "AC3 M44" m44-ticked-scan 1 CIAC-71 "" CIAC-70 \
@@ -6519,8 +6636,8 @@ g23_kill "AC3 M57" m57-any-id-in-an-entry 1 "CIAC-86 CIAC-87" "$G23_P3"$'\n' CIA
   "with the id a line names not compared with the entry's, the entry PASSes on another criterion's method, and that criterion leaves no trace" 's/other = \(x != id\)/other = 0/'
 g23_kill "AC3 M58" m58-fenced-marker 1 CIAC-85 "$G23_NOMARK" CIAC-24 \
   "with a marker in a fenced block not seen, the entry is a SKIP that says it has none" 's/^      if \(nm == 0 && hid && !nid\) .*$//'
-g23_kill "AC3 M59" m59-ids-in-spans 1 "CIAC-88" "" CIAC-14 \
-  "with code spans not masked, the line is reported under the id its span quotes, and the criterion leaves no trace" 's/^      m = seen\(i\); first/      m = B[i]; first/'
+g23_kill "AC3 M59" m59-ids-in-spans 1 "CIAC-88" "$G23_R96" CIAC-14 \
+  "with an id in a code span not seen by the report, the line is reported under the id after it, and the id it opens with leaves no trace" 's/^      m = bare\(i\); first/      m = K[i]; first/'
 g23_kill "AC3 M60" m60-shorter-fence 1 CIAC-90 "" CIAC-14 \
   "with any fence line of the same character closing the block in the section reader, the heading inside it ends the section" 's/if \(m >= k\) return/if (m >= 3) return/'
 g23_kill "AC3 M61" m61-shorter-fence-entry 1 CIAC-90 "$(g23_ref "- [ ] **CIAC-90 $G23_SP:** the entry after that block. *Method:* \`grep -c -E ...")" CIAC-14 \
@@ -6529,16 +6646,16 @@ g23_kill "AC3 M62" m62-tilde-fence 1 CIAC-92 "" CIAC-90 \
   "with a block of tildes not followed, the heading inside it ends the section" 's/^(        if \(i > fend && L\[i\] ~ \/\^\[ \\t\]\*)\(```\|~~~\)/\1```/'
 g23_kill "AC3 M63" m63-small-letters-unread 1 "CIAC-89 CIAC-91" "$G23_P3"$'\n' "CIAC-93 CIAC-95" \
   "with the word in small letters not asked for, a second criterion under a graded id and one with a word ahead of its id leave no trace" 's/ && unread\(i, 1, 1\)\) rec/ \&\& unread(i, 1, 0)) rec/'
-g23_kill "AC3 M64" m64-small-letters-a-marker 1 "CIAC-93 CIAC-94" "$G23_P3"$'\n'"$(g23_ref "The method: of CIAC-94 is a mention in its text.")" "CIAC-89 CIAC-95" \
+g23_kill "AC3 M64" m64-small-letters-a-marker 1 "CIAC-93 CIAC-94" "$G23_P3"$'\n'"$(g23_ref "(in the entry of CIAC-93) The method: of CIAC-94 is a mention in its text.")" "CIAC-89 CIAC-95" \
   "with the word counted as a marker everywhere, a mention in an entry's text ends the entry there and reads as a criterion" 's/ LW\[i\] = \(tolower\(m\) ~ K4\) \}$/ LW[i] = (tolower(m) ~ K4); if (LW[i]) HM[i] = 1 }/'
-g23_kill "AC3 M65" m65-small-letters-in-a-span 1 CIAC-89 "$G23_P3 & $G23_R89A & $(g23_ref "- **CIAC-89 in the record.** A note with the word in a code span alone: \`method: read by hand\`.")" CIAC-91 \
-  "with code spans not masked for the word, a note that quotes it is reported" 's/LW\[i\] = \(tolower\(m\) ~ K4\) \}$/LW[i] = (tolower(B[i]) ~ K4) }/'
-g23_kill "AC3 M66" m66-part-of-a-word 1 CIAC-89 "$G23_P3 & $G23_R89A & $(g23_ref "- **CIAC-89 at review.** A note that names \`grep -c -E 'MARK[-]ALPHA' ...")" CIAC-91 \
+g23_kill "AC3 M65" m65-small-letters-in-a-span 1 CIAC-89 "$G23_P3 & $G23_R89A" CIAC-91 \
+  "with the word in a code span not seen by the report, a note that has it there leaves no trace" 's/LW\[i\] = \(tolower\(m\) ~ K4\) \}$/LW[i] = (tolower(K[i]) ~ K4) }/'
+g23_kill "AC3 M66" m66-part-of-a-word 1 CIAC-89 "$G23_P3 & $G23_R89A & $(g23_ref "- **CIAC-89 at review.** A note that names \`grep -c -E 'MARK[-]ALPHA' ...") & $G23_R89N" CIAC-91 \
   "with the word read inside a longer one, a note that says 'submethod:' is reported" 's/^      K4 = .*$/      K4 = "methods?:"/'
 g23_kill "AC3 M67" m67-small-letters-in-an-entry 1 "CIAC-43 CIAC-44 CIAC-45" "$G23_P3"$'\n'"$G23_LIMBS"$'\n' "CIAC-93 CIAC-94 CIAC-95" \
-  "with the word not asked for where an entry's text ends, one criterion leaves no trace, and the command of the other is taken into the clause above it" 's/unread\(k, other, seen\(k\) ~ .*\)\) return 0$/unread(k, other, 0)) return 0/'
-g23_kill "AC3 M68" m68-plain-id-ends-an-entry 1 "CIAC-93 CIAC-94" "$G23_P3"$'\n'"$(g23_ref "The method: of CIAC-94 is a mention in its text.")" "CIAC-43 CIAC-95" \
-  "with emphasis not asked for, a mention of an id in an entry's text reads as a criterion" 's/unread\(k, other, seen\(k\) ~ .*\)\) return 0$/unread(k, other, 1)) return 0/'
+  "with the word not asked for where an entry's text ends, one criterion leaves no trace, and the command of the other is taken into the clause above it" 's/unread\(k, other, bare\(k\) ~ .*\)\) return 0$/unread(k, other, 0)) return 0/'
+g23_kill "AC3 M68" m68-plain-id-ends-an-entry 1 "CIAC-93 CIAC-94" "$G23_P3"$'\n'"$(g23_ref "(in the entry of CIAC-93) The method: of CIAC-94 is a mention in its text.")" "CIAC-43 CIAC-95" \
+  "with emphasis not asked for, a mention of an id in an entry's text reads as a criterion" 's/unread\(k, other, bare\(k\) ~ .*\)\) return 0$/unread(k, other, 1)) return 0/'
 g23_kill "AC2 M48" m48-nested-table-ends 1 "CIAC-66 CIAC-73 CIAC-67" "$G23_P3"$'\n'"$G23_P3"$'\n'"$G23_NOMARK" CIAC-36 \
   "with every table row ending the entry above it, a nested table hides the command in it and the marker after it" 's/^(        if \(line ~ .*\\\|\/) && \(!cur_bul \|\| ind <= cur_ind\)\) part = 0$/\1) part = 0/'
 g23_kill "AC2 M49" m49-row-in-clause 1 CIAC-66 "$G23_LIMBS" CIAC-73 \
@@ -6573,43 +6690,33 @@ g23_tick_kill "AC3 M70" m70-escape-ignored 1 ticks 401 432 'FBFB FBFB FSFS FFFF 
   "with the backslash not read, an escaped backtick opens a span and hides what follows it" 's/\\\\"\) \{ x = match\(s, .*$/\\\\") { x = "\\\\"; CS_MASK = CS_MASK x; CS_PLAIN = CS_PLAIN x; s = substr(s, 2); continue }/'
 g23_tick_kill "AC3 M71" m71-line-by-line 1 ticks 401 432 'FFFF FFBB FFFS FFFF UUUU UUUU UUUU UUUU' \
   "with every line paired by itself, a span over a line end leaves a backtick on each" 's/^(        if \(open && \()alone/\11/'
-g23_tick_kill "AC3 M72" m72-no-doubt 1 ticks 401 432 'FFFE FFFE FFFS FFFF UUU. UUU. UUUU UUUU' \
-  "with a backtick that has no partner not doubted, a marker it hides on a line that no entry reads leaves no trace" 's/^      if \(doubt\) for .*$//'
-g23_tick_kill "AC3 M73" m73-doubt-not-an-error 1 spans 451 459 PPSNPES.U \
-  "with a marker the pairing hides not reported, one entry is a SKIP that says it has none" 's/^      if \(lost\) \{ rec\(.*$//'
-g23_tick_kill "AC3 M74" m74-over-a-blank-line 1 edges 441 449 .UUUUUUUP \
-  "paired over a blank line, two backticks hide the marker behind the second" 's/ \|\| l ~ \/\^\[ \\t\]\*\$\/ \|\| l ~ \/\^\[ \\t\]\*\\\|\/ \|\|/ || l ~ \/^[ \\t]*\\|\/ ||/'
-g23_tick_kill "AC3 M75" m75-over-a-table-row 1 edges 441 449 UUUUU.UUP \
-  "paired over the end of a table row, the same" 's/ \|\| l ~ \/\^\[ \\t\]\*\\\|\/ \|\| l ~/ || l ~/'
-g23_tick_kill "AC3 M76" m76-over-a-heading 1 edges 441 449 UU.UUUUUP \
+g23_tick_kill "AC3 M73" m73-hidden-marker-passed-over 1 spans 451 460 PPSNPESUUU \
+  "with a marker in code passed over, one entry is an ERROR that names no reason for it, and one a SKIP that says it has none" 's/^      if \(nc\) \{ rec\(.*$//'
+# The edges of a paragraph, one at a time: a backtick ahead of the edge pairs with one behind it, and the
+# marker of a good entry stands in code.
+g23_tick_kill "AC3 M74" m74-over-a-blank-line 1 inner 551 557 BPPPPPP \
+  "paired over a blank line, two backticks hide the entry's marker" 's/alone = \(l ~ \/\^\[ \\t\]\*\$\/ \|\| /alone = (/'
+g23_tick_kill "AC3 M75" m75-over-a-table-a-fence-a-quote 1 inner 551 557 PPPPBBB \
+  "paired over a nested table row, over a fenced block or out of a quote, the same" 's/ \|\| own\(i\) != own\(i - 1\)\)\) \{/)) {/'
+g23_tick_kill "AC3 M76" m76-over-a-heading 1 inner 551 557 PPBPPPP \
   "paired over a heading, the same" 's/ \|\| l ~ \/\^\[ \\t\]\*#\+\(\[ \\t\]\|\$\)\/ \|\|/ ||/'
-g23_tick_kill "AC3 M77" m77-over-a-rule 1 edges 441 449 UUU.UUUUP \
+g23_tick_kill "AC3 M77" m77-over-a-rule 1 inner 551 557 PPPBPPP \
   "paired over the rule under a title, the same" 's/ \|\| l ~ \/\^\[ \\t\]\*\(=\+\|--\+.*$/)/'
-g23_tick_kill "AC3 M78" m78-over-a-list-item 1 edges 441 449 U.UUUUUUP \
+g23_tick_kill "AC3 M78" m78-over-a-list-item 1 inner 551 557 PBPPPPP \
   "paired over the start of a list item, the same" 's/^(        if \(open && \(alone) \|\| l ~ LI/\1/'
-g23_tick_kill "AC3 M79" m79-into-a-quote 1 edges 441 449 UUUUUU.UP \
-  "paired into a quote, the same" 's/^(        if \(open && \(alone.*) \|\| d > depth/\1/'
-g23_tick_kill "AC3 M80" m80-out-of-a-quote 1 edges 441 449 UUUUUUUUB \
-  "paired out of a quote into the entry under it, the entry is not graded" 's/ \|\| \(d < depth && O\[i\] != ""\)//'
-g23_tick_kill "AC3 M81" m81-out-of-a-fence 1 edges 441 449 UUUU.UU.P \
-  "paired out of a fenced block, the same" 's/alone = \(i > NR \|\| raw \|\|/alone = (i > NR ||/'
-g23_tick_kill "AC3 M82" m82-out-of-a-quoted-fence 1 edges 441 449 UUUUUUU.P \
-  "with a fence inside a quote not seen, a backtick in it pairs with one after it" 's/^        raw = \(d && qf\);.*$/        raw = 0/'
-g23_tick_kill "AC3 M83" m83-span-opens-a-fence 1 spans 451 459 UUUUUUU.U \
+g23_tick_kill "AC3 M83" m83-span-opens-a-fence 1 spans 451 459 UUUUUUUUU \
   "with a line that opens with a span in a run of three read as a fence, every line below it is a fenced one" 's/ && \(infence \|\| line !~ .*\)\) \{$/) {/'
-g23_tick_kill "AC3 M84" m84-clause-as-written 1 spans 451 459 PSSNPBB.U \
+g23_tick_kill "AC3 M84" m84-clause-as-written 1 spans 451 459 PSSNPBBUU \
   "with the clause handed on as it is written, a command in a double run is not found" 's/^      code_spans\(method\); method = CS_PLAIN$/      code_spans(method)/'
-g23_tick_kill "AC3 M85" m85-altered-command 1 spans 451 459 PPPNPBB.U \
+g23_tick_kill "AC3 M85" m85-altered-command 1 spans 451 459 PPPNPBBUU \
   "with an apostrophe put for the backtick in a command and nothing said of it, a command the author did not write runs, and PASSes" 's/^    if \(i\) \{ sub\(.*$//'
-g23_tick_kill "AC3 M86" m86-command-hidden 1 spans 451 459 PPSPPBB.U \
+g23_tick_kill "AC3 M86" m86-command-hidden 1 spans 451 459 PPSPPBBUU \
   "with the command behind a backtick that has no partner not looked for, the entry PASSes and does not name it" 's/code_spans\(s\); if \(!CS_LEFT\) return CS_SPANS/code_spans(s); return CS_SPANS/'
-g23_tick_kill "AC3 M87" m87-heading-as-written 1 spans 451 459 PPSNPBBUU \
-  "with the spans of a heading not set aside, the id one quotes declares a criterion" 's/code_spans\(t\); if \(!CS_LEFT\) t = CS_MASK; //'
-g23_tick_kill "AC3 M88" m88-heading-not-doubted 1 spans 451 459 PPSNPBB.. \
-  "with a heading's backticks not doubted, the id behind one leaves no trace" 's/code_spans\(t\); if \(!CS_LEFT\) t = CS_MASK;/code_spans(t); t = CS_MASK;/'
-g23_tick_kill "AC3 M89" m89-span-over-an-entry 1 spans 451 459 PPSNPBS.U \
-  "with a span that runs over the opening of an entry not doubted, the entry is a SKIP that says it has no marker" 's/; if \(O\[i\] != "" && substr\(K\[i\], 1, 1\) == "x"\) doubt = 1 \}/ }/'
-g23_tick_kill "AC3 M90" m90-block-of-four 1 spans 451 460 PPSNPBB.UP \
+g23_tick_kill "AC3 M87" m87-quoted-id-undeclared 1 bare 518 521 P.PU \
+  "with an id in backticks in a heading not declared, the second of two ids leaves no trace" 's/t = substr\(t, 1, RSTART - 1\) \} else next$/t = substr(m, 1, RSTART - 1) } else next/'
+g23_tick_kill "AC3 M88" m88-quoted-colon-ends-a-heading 1 bare 518 521 PUP. \
+  "with a colon in backticks read as the end of the heading, the id behind it leaves no trace" 's/if \(match\(m, \/\[\(:\]\/\)\) t = /if (match(t, \/[(:]\/)) t = /'
+g23_tick_kill "AC3 M90" m90-block-of-four 1 spans 451 460 PPSNPBBUUP \
   "with the opening run of four read as three and one more, the block is not seen, and a line quoted in it is graded" 's/```\+\[\^`\]\+`/```+[^`]*`/'
 g23_tick_kill "AC3 M91" m91-quote-ends-at-its-sign 1 lazy 461 469 P.P.PPPPP \
   "with a line that has no sign read as the entry's own, both entries PASS on the quoted criterion's method" 's/ \|\| goes_on\(i\)\) Q\[i\]/) Q[i]/'
@@ -6623,13 +6730,13 @@ g23_tick_kill "AC3 M95" m95-row-in-the-quote 1 lazy 461 469 EUEUPPPEP \
   "with a table row read as part of the quote above it, the same" 's/^(    function goes_on.*\(\$)\|\\\|/\1/'
 g23_tick_kill "AC3 M110" m110-heading-in-the-quote 1 lazy 461 469 'EUEUPPPP(PU)' \
   "with a heading read as part of the quote above it, the marker in the quote is given to the id in the heading" 's/^(    function goes_on.*)\|#\+\[ \\t\]\)/\1)/'
-g23_tick_kill "AC3 M96" m96-first-id-alone 1 ids 471 483 'P.(PU).(PU).E.P..P.' \
+g23_tick_kill "AC3 M96" m96-first-id-alone 1 ids 471 484 'P.(PU).(PU).E.P..P.P' \
   "with the first id on a line asked alone, two entries PASS on another criterion's method, and no record has the other's id" 's/\(x = names\(k, id\)\) == ""/(x = names(k)) == ""/'
-g23_tick_kill "AC3 M97" m97-first-other-id 1 ids 471 483 SUPUPUSUSU.P. \
+g23_tick_kill "AC3 M97" m97-first-other-id 1 ids 471 484 SUPUPUSUSU.SUP \
   "with emphasis not asked for, the ERROR has the id of the mention" 's/ && \(not == "" \|\| c == "\*" \|\| c == "_"\)\) return id/) return id/'
-g23_tick_kill "AC3 M98" m98-small-letters-later-id 1 ids 471 483 SUPUPUE.S.UP. \
+g23_tick_kill "AC3 M98" m98-small-letters-later-id 1 ids 471 484 SUPUPUE.S.USUP \
   "with the word in small letters not asked for beside a later id, one entry is an ERROR that names the other's command, and the other leaves no trace" 's/ : x "\(\[\^0-9a-z\]\|\$\)"\)/ : "@")/'
-g23_tick_kill "AC3 M99" m99-under-the-first-id 1 ids 471 483 '(SU).(PU).(PU).(SU).(SU)..P.' \
+g23_tick_kill "AC3 M99" m99-under-the-first-id 1 ids 471 484 '(SU).(PU).(PU).(SU).(SU)..(SU).P' \
   "with the line reported under its first id, the ERROR has the entry's own" 's/\(id = \(i in N\) \? N\[i\] : names\(i\)\)/(id = names(i))/'
 g23_tick_kill "AC3 M100" m100-underscore-method 1 ten 486 496 .UUUPUUNUSN \
   "with '_method:' not read, the line leaves no trace" 's/^(      K4 = .*)_\*methods/\1methods/'
@@ -6637,10 +6744,8 @@ g23_tick_kill "AC3 M101" m101-methods 1 ten 486 496 U.UUPUUNUSN \
   "with 'methods:' not read, the line leaves no trace" 's/^(      K4 = .*method)s\?:/\1:/'
 g23_tick_kill "AC3 M102" m102-fence-from-the-line 1 ten 486 496 UU.UPUUNUSN \
   "with a fenced line judged from itself on, the marker above it is not seen" 's/for \(k = F\[i\] \? F\[i\] : \(Q\[i\] \? Q\[i\] : i\);/for (k = Q[i] ? Q[i] : i;/'
-g23_tick_kill "AC3 M103" m103-spans-in-a-fence 1 ten 486 496 UUU.PUUNUSN \
-  "with code spans read inside a fence, an id in backticks there is not seen" 's/if \(raw\) K\[i\] = B\[i\]; else if/if/'
 g23_tick_kill "AC3 M104" m104-one-bracket 1 ten 486 496 UUUUP.UNUSN \
-  "with one bracket set aside and no more, the id behind a bracket in a bracket is not declared" 's/while \(sub\(\/\\\(\[\^\(\)\]\*\\\)\/, "", t\)\);/sub(\/\\([^()]*\\)\/, "", t);/'
+  "with one bracket set aside and no more, the id behind a bracket in a bracket is not declared" 's/while \(match\(m, (.*)\) \{ m = blank/if (match(m, \1) { m = blank/'
 g23_tick_kill "AC3 M105" m105-any-sign-opens 1 ten 486 496 UUUUPUPNUSN \
   "with a line refused only for the signs a range or a longer id is written with, any other sign opens an entry, and it PASSes" 's/^      if \(r !~ \/\^\(\[ \\t\*_\(\),.*$/      if (r ~ \/^[A-Za-z0-9\\\/\\047-]\/ || index(r, "\\342\\200") == 1) return ""/'
 g23_tick_kill "AC3 M106" m106-quote-the-entrys-own 1 ten 486 496 'UUUUPUUPUS(PU)' \
@@ -6651,6 +6756,37 @@ g23_tick_kill "AC3 M108" m108-letter-dropped 1 ten 486 496 UUUUPUUNUPN \
   "with the letter dropped from the id a line names, CIAC-495 PASSes on the method of CIAC-495a" 's/^        if \(r ~ \/\^\[a-z\]\(\[\^A-Za-z0-9\]\|\$\)\/\) id = id substr\(r, 1, 1\)$//'
 g23_tick_kill "AC3 M109" m109-quoted-marker-ends-it 1 ten 486 496 'UUUUPUUNUS(PU)' \
   "with a quoted marker counted below the entry's own id, the entry ends there and PASSes beside a command that did not run" 's/ && \(all \|\| own\(k\)\)\) return 1/) return 1/'
+# What stands in backticks is reported: one reader at a time takes it for hidden again.
+g23_tick_kill "AC3 M111" m111-id-in-backticks-unseen 1 bare 501 523 'U...P.P.P.UB.U.SUPUPUN.' \
+  "with an id in backticks not seen by the report, nine criteria leave no trace, and three entries with no method PASS on one of theirs" 's/^      m = bare\(i\); first/      m = K[i]; first/'
+g23_tick_kill "AC3 M112" m112-marker-in-backticks-unseen 1 bare 501 523 '....SUSUSU.BU..SUPUPUPU' \
+  "with a marker in backticks not seen by the report, seven criteria leave no trace" 's/\{ m = bare\(i\); HM\[i\]/{ m = K[i]; HM[i]/'
+g23_tick_kill "AC3 M113" m113-emphasis-in-backticks-unseen 1 bare 522 523 N. \
+  "with emphasis in backticks not seen, a criterion on a line in an entry leaves no trace, and its command is named against the entry" 's/unread\(k, other, bare\(k\) ~/unread(k, other, K[k] ~/'
+g23_tick_kill "AC3 M114" m114-later-plain-id 1 bare 516 517 P. \
+  "with the first id on the line kept although it is the entry's own, the entry PASSes on the method of the id after it, and that id leaves no trace" 's/if \(first == "" \|\| first == not\) first = id/if (first == "") first = id/'
+g23_kill "AC3 M115" m115-entry-unnamed 1 CIAC-87 "$(g23_ref "New: **CIAC-87 $G23_SP:** that line. *Method:* \`grep -c -E 'MARK[-]ALPHA' ...")" CIAC-86 \
+  "with the entry not named, a record for a line inside one does not say where to look" 's/, \(\(i in IN\) \? .* : ""\) heading\(B\[i\]\)\)$/, heading(B[i]))/'
+# The quoted label: what makes one, a condition at a time.
+g23_tick_kill "S1 M116" m116-no-quoted-label 1 quoted 531 540 BBBBEBBBPF \
+  "with no label in backticks a word, an entry that quotes one is an ERROR" 's/if \(!stands_free\(i, a, z\)\) \{/if (1) {/'
+g23_tick_kill "S1 M117" m117-label-not-in-code 1 quoted 531 540 PPSBPBBBPF \
+  "with the pairing not asked, a marker between two literal backticks is passed over, and the entry PASSes on its second" 's/^      if \(substr\(M\[i\], a, 1\) != "x" .*$//'
+g23_tick_kill "S1 M118" m118-label-apart-from-its-backtick 1 quoted 531 540 PPSBEPBBPF \
+  "with the backticks not asked to stand against the label, one behind a line end is passed over" 's/^      if \(l !~ .* \|\| r !~ .*\) return 0$//'
+g23_tick_kill "S1 M119" m119-label-glued-to-a-word 1 quoted 531 540 PPSBEBPBPF \
+  "with a letter allowed straight outside the backticks, a marker between two code spans is passed over, and the entry PASSes on its second" 's/^      if \(\(l r\) ~ .*\) return 0$//'
+# Windows line ends, left on.
+m23 "V7646-AC3 M120" g23-m120-carriage-return-kept 1 's/gsub\(\/\\r\/, ""\); //'
+if [ "$MUT_TOOK" = 1 ]; then
+  g23_cut "$MUT_PATH" "$MUTD23/crlf-inner.md"; G23_M120="$(g23_row "$VRP_JSON" 551 551)"
+  g23_cut "$MUT_PATH" "$MUTD23/crlf-${FIX_MARK##*/}"
+  if mutant_ran "V7646-AC3 M120"; then
+    [ "$G23_M120" = B ] && [ "$(g23_all "$VRP_JSON" CIAC-24)" = "$G23_P3" ] \
+      && ok "V7646-AC3 M120 detected — with the line end left on, a blank line ends no paragraph and no entry: a good entry is an ERROR, and one with no method PASSes on the method of the paragraph under it" \
+      || bad "V7646-AC3 M120 SURVIVED — CIAC-551 reads '$G23_M120' (want 'B') and CIAC-24 '$(g23_all "$VRP_JSON" CIAC-24)' (want '$G23_P3')"
+  fi
+fi
 # ===========================================================================
 # G24 — A COUNT IS COMPARED WITH SOMETHING THE ROW STATES, OR IT IS NOT GRADED
 #       (V7899-AC1..AC4).
