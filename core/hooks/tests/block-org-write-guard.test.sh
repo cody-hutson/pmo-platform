@@ -1185,6 +1185,143 @@ for pair in "1:one" "2:doubt" "unknown:doubt"; do
   case "$got" in "$F"*) ok "[int1-count] a filing, the caller's count ${pair%%:*}" ;; *) bad "[int1-count] a filing, the caller's count ${pair%%:*}" "got [${got}]" ;; esac
 done
 
+echo "===== A second reader's cases ====="
+# Written from the rules and the two tools' own option lists, by someone who did not write the guard.
+# --- A rollback, through each of the two tools that can apply one.
+arm "[r-live] the add-organization tool's rollback on the live folder" warn "$ACT" "$(p_bash "$AO --root $OPS4 --rollback run-1 --apply")"
+arm "[r-nested] in a copy, inside bash -c" warn "$(CLASS rollback)" "$(p_bash "bash -c \"$AO --root $COPY --rollback run-1 --apply\"")"
+arm "[r-panel] in the Terminal panel, a relative copy" warn "$(CLASS rollback)" "$(p_panel "$AO --root copy --rollback run-1 --apply" "$SB")"
+WORLD=w0; HOOKS=no-lib; arm "[r-zero-org] no organization yet, and no scan library" warn "$(CLASS rollback)" "$(p_bash "$AO --root $COPY --rollback run-1 --apply")"
+arm "[r-program] run as a program, its name in another case, every option shortened" warn "$(CLASS rollback)" "$(p_bash "./core/deploy/tools/Add-Organization.py --roo $COPY --rollb run-1 --ap")"
+for t in "$MH" "$AO"; do
+  arm "[r-shortest] the shortest forms, the act first, the values joined: ${t##*/}" warn "$(CLASS rollback)" "$(p_bash "$t --a --rol=run-1 --root=$COPY")"
+done
+arm "[r-heredoc] in a here-document a shell reads" warn "$(CLASS rollback)" "$(p_bash "sh <<'X'
+$AO --root $COPY --rollback run-1 --apply
+X")"
+arm "[r-preview] its preview on the live folder" enforce 0 "$(p_bash "$AO --root $OPS4 --rollback run-1")"
+arm "[r-verify] a verification of a run on the live folder" enforce 0 "$(p_bash "$AO --root $OPS4 --verify run-1")"
+arm "[r-log] a search of the history for one" enforce 0 "$(p_bash "git log --oneline --grep='add-organization.py --rollback --apply'")"
+arm "[r-note] a line about one, added to a page" enforce 0 "$(p_bash "echo 'The operator runs migration-harness.py --rollback <run id> --apply.' >> page.md")"
+
+# --- The operator config folder and the memory store, in other spellings.
+ln -s "${SB}/home/.claude" "${SB}/link-to-agent"
+arm "[o-config-slashes] a dot segment and slashes at the end" warn "$(CLASS config-apply)" "$(p_bash "$MC ${SB}/home/./config// --apply")"
+if [ "${SB}/HOME/Config" -ef "$LIVE_CFG" ]; then WANT="$(CLASS config-apply)"; else WANT=0; fi
+arm "[o-config-case] the config folder in another case" warn "$WANT" "$(p_bash "$MC ${SB}/HOME/Config --apply")"
+arm "[o-config-home] a path that starts with a variable" warn "$(CLASS config-unresolvable)" "$(p_bash "$MC \$HOME/config --apply")"
+arm "[o-memory-link] a store by way of a link to the agent folder" warn "$(CLASS memory-apply)" "$(p_bash "${MM% *} --memory-roo=${SB}/link-to-agent/memory --apply")"
+arm "[o-memory-new] a store in the agent folder that is not there yet" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/.claude/projects/p/memory --apply")"
+arm "[o-memory-panel] a relative store, the panel's folder given from the home folder" warn "$(CLASS memory-apply)" "$(p_panel "$MM memory --apply" "~/.claude")"
+arm "[o-memory-beside] the live store beside a copy of the config folder" warn "$(CLASS memory-apply)" "$(p_bash "$MM ~/.claude/memory --config-root ${COPY}/config --apply")"
+
+# --- org-b's record lost, each way beside a good record of org-a, with a list that names the lost
+# organization, the other one, both or neither. In the last two of these a Portfolio is keyed to it.
+gone() {   # WORLD WAY
+  local cfg="${SB}/$1/projects/_config" text; text="$(org_text org-b active)"
+  case "$2" in
+    capital-keys)  put "${cfg}/org-b.md" "$(sed -e 's/^entity_type/Entity_Type/' -e 's/^organization_id/Organization_ID/' <<< "$text")" ;;
+    quoted-keys)   put "${cfg}/org-b.md" "$(sed -e 's/^entity_type/"&"/' -e 's/^organization_id/"&"/' <<< "$text")" ;;
+    list-value)    put "${cfg}/org-b.md" "$(org_typed org-b '[Organization]')" ;;
+    in-code-fence) put "${cfg}/org-b.md" $'```yaml\n'"${text}"$'\n```\n' ;;
+    in-archive)    put "${SB}/$1/projects/Archive/_config/org-b.md" "$text" ;;
+    cut-off)       put "${cfg}/org-b.md" $'---\n' ;;
+    as-markdown)   put "${cfg}/org-b.markdown" "$text" ;;
+    in-own-folder) put "${cfg}/org-b.md/record.md" "$text" ;;
+  esac
+}
+DOUBT="2 005 unplaceable count-disagreement"
+for pair in capital-keys:only-b.txt quoted-keys:both.txt list-value:one.txt in-code-fence:only-b.txt in-archive:both.txt; do
+  way="${pair%%:*}"; W="wgone-${way}"; mk_world "$W" "org-a:active"; gone "$W" "$way"
+  WORLD="$W"; CASE_LIST="${SB}/${pair##*:}"; arm "[g-${way}] the list is ${pair##*:}, and the write carries an entry" enforce "$DOUBT" "$(p_edit "${SB}/${W}/projects/proj-a/notes.md" "Second line." "$B_HIGH")"
+done
+for pair in cut-off:only-b.txt as-markdown:one.txt in-own-folder:untagged.txt; do
+  way="${pair%%:*}"; W="wgone-${way}"; mk_world "$W" "org-a:active"; gone "$W" "$way"
+  if [ "$way" != cut-off ]; then put "${SB}/${W}/projects/_config/port-b.md" "$(port_text port-b org-b)"; fi
+  WORLD="$W"; CASE_LIST="${SB}/${pair##*:}"; arm "[g-${way}] the list is ${pair##*:}, and the write is an ordinary one" enforce "2 007 unplaceable count-disagreement" "$(ordinary "$W")"
+done
+says "[g-said] the message makes a new list the step for an organization that is really gone" "Only when that organization is really gone, regenerate the protection list"
+CASE_LIST="${SB}/domain.txt"; arm "[g-domain-folder] a new folder of ordinary words beside the entry example.org" enforce 0 "$(p_write "${A4}/Example organizations/plan.md" "Text")"
+"$PY" -c 'import sys; sys.stdout.buffer.write(sys.stdin.read().encode("utf-16"))' < "$LIST" > "${SB}/utf16-list.txt"
+CASE_LIST="${SB}/utf16-list.txt"; arm "[g-list-utf16] a list saved as UTF-16" enforce "2 007 unplaceable list-unreadable" "$N"
+says "[g-list-said] the message gives a new list as a step" "regenerate the protection list"
+ln -s "${OUT}/OrgB-Only-Entry-4.md" "${OUT}/second-link.md"; ln -s second-link.md "${OUT}/first-link.md"; named "${OUT}/OrgB-Only-Entry-4.md" > /dev/null
+arm "[g-link-chain] a link to a link to a new outside file that is named after an entry" warn "$OUTSIDE" "$(p_write "${OUT}/first-link.md" "Text")"
+arm "[g-allow-folder] a new folder with a name the allowlist has as it is written" enforce 0 "$(named "${A4}/2_OrgB-Only_Entry/plan.md")"
+
+# --- An own entry in another organization's: what else stands beside it, and where it counts.
+own_word "in brackets" "AM" "Kite (AM) Works"
+own_word "before an apostrophe" "AM" "AM's Works"
+own_word "an entry of two words" "Kite Works" "Old Kite Works Group"
+own_part "two words, the second one longer there" "Kite Works" "Kite Workshop Group"
+own_part "an entry with a symbol in it, after a letter" "A&M" "Kite TA&M"
+own_part "before a raised digit" "AM" $'AM\xc2\xb2 Works'
+own_part "before a joiner nobody sees" "AM" $'AM\xe2\x80\x8dX Works'
+own_and "AM" "AM Holdings"; arm "[w-neutral] a page no organization owns has no own entry to excuse one" warn "0 005 neutral -" "$(p_edit "${SB}/w4/pmo-platform/core/page.md" "First line." "The AM Holdings report.")"
+own_and "AM" "AM Holdings"; arm "[w-name] an own entry excuses one in the name of a new file" enforce 0 "$(p_write "${A4}/AM-Holdings-plan.md" "Text")"
+printf '# protection: organization=org-a confidence=fuzzy\nKite\n# protection: organization=org-b confidence=high\nKite Holdings\n' > "${SB}/own.txt"
+CASE_LIST="${SB}/own.txt"; arm "[w-fuzzy] a fuzzy own entry excuses a high one" enforce 0 "$(new_page "The Kite Holdings report.")"
+
+# --- Each organization's own handoff, corrections and facts, in its home; and the index of the
+# handoffs, which no organization owns.
+mk_world whome "org-a:active org-b:active org-c:closed"
+HM="${SB}/whome/projects"
+for o in org-a:active org-b:active org-c:closed; do
+  put "${HM}/_config/${o%%:*}.md" "$(org_text "${o%%:*}" "${o##*:}" | sed "s#repos/${o%%:*}-repo#projects/${o%%:*}-home#")"
+  for f in _config/HANDOFF.md _config/CORRECTIONS.md organization-facts/systems.md; do put "${HM}/${o%%:*}-home/${f}" $'First line.\nSecond line.\n'; done
+done
+put "${HM}/_config/port-a.md" "$(port_text port-a org-a)"; put "${HM}/_config/port-b.md" "$(port_text port-b org-b)"
+put "${HM}/_config/SESSION_STATE.md" $'First line.\nSecond line.\n'
+for f in _config/HANDOFF.md _config/CORRECTIONS.md organization-facts/systems.md; do
+  WORLD=whome; CASE_LIST="$LIST"; arm "[h-other] another organization's entry in ${f}" warn "$HIGH" "$(p_edit "${HM}/org-a-home/${f}" "Second line." "$B_HIGH")"
+done
+WORLD=whome; CASE_LIST="$LIST"; arm "[h-closed] the handoff of a closed organization" warn "2 002 closed-org closed" "$(p_edit "${HM}/org-c-home/_config/HANDOFF.md" "Second line." "Another line.")"
+WORLD=whome; CASE_LIST="$LIST"; arm "[h-index] an organization's entry in the index" enforce "2 005 neutral -" "$(p_edit "${HM}/_config/SESSION_STATE.md" "Second line." "$B_HIGH")"
+# A session that serves org-a, from its first step to its last.
+INDEX="python3 core/deploy/tools/build-handoff-index.py --root ${HM} --workspace-root ${SB}/whome"
+session() { WORLD=whome; CASE_LIST="$LIST"; arm "[h-session] $1" enforce 0 "$2"; }
+session "the handoff it may read is named" "$(p_bash "$INDEX --served --org org-a")"
+session "a page of its project, with its own entry" "$(p_edit "${HM}/proj-a/notes.md" "Second line." "The OrgA Only Entry.")"
+session "a new page in a new folder of its project" "$(p_write "${HM}/proj-a/08-Generated/status.md" "On track.")"
+session "its corrections" "$(p_multi "${HM}/org-a-home/_config/CORRECTIONS.md" "Second line." "Ask for the date first.")"
+session "a new page of its facts, with its own entry" "$(p_write "${HM}/org-a-home/organization-facts/people.md" "The OrgA Only Entry.")"
+session "its handoff, written whole" "$(p_write "${HM}/org-a-home/_config/HANDOFF.md" $'Last updated: 2026-01-05 (Mon)\n\nThe OrgA Only Entry is next.\n')"
+session "the index, written again by its tool" "$(p_bash "$INDEX --apply")"
+
+# --- A variable the guard reads a path from: empty, relative, and naming no folder. The hook
+# returns within the limit and says what it should, for a write and for a command.
+PATHS_W="$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"
+paths() {   # VARIABLE COMMAND WANT×3 (the write) WANT×3 (the command)
+  local var="$1" command="$2" payload value got=""; shift 2
+  for payload in "$PATHS_W" "$(p_bash "$command")"; do
+    for value in "" no/such /no/such; do
+      CASE_ENV="${var}=${value} /usr/bin/perl -e alarm(120);exec(@ARGV);"
+      got="${got}$(arm "'${value}'" enforce "$1" "$payload")"$'\n'; shift
+    done
+  done
+  defaults
+  local name="[p-${var##* }] empty, relative and naming no folder"
+  case "$got" in *FAIL:*) bad "$name" "$(printf '%s' "$got" | tr '\n' ' ')" ;; *) ok "$name" ;; esac
+}
+ELSE_ROOT="2 005 unplaceable error"; NO_LIST="2 007 unplaceable list-absent"
+paths HOME "$MC ${COPY}/config --apply" "$HIGH" "$HIGH" "$HIGH" "$(CLASS config-live-unknown)" "$(CLASS config-live-unknown)" 0
+paths CLAUDE_WORKSPACE_ROOT "$MH --root ${COPY} $KEY --apply" "$ELSE_ROOT" "$ELSE_ROOT" "$ELSE_ROOT" 0 "$(CLASS root-live-unknown)" 0
+paths PMO_PLATFORM_CONFIG_ROOT "$MC ~/.config/pmo-platform --apply" "$HIGH" "$HIGH" "$HIGH" "$(CLASS config-apply)" "$(CLASS config-apply)" "$(CLASS config-apply)"
+paths PMO_LOCALIZED_NEEDLES "$MH --root $OPS4 $KEY --apply" "$NO_LIST" "$NO_LIST" "$NO_LIST" "$ACT" "$ACT" "$ACT"
+paths "PMO_LOCALIZED_NEEDLES= PMO_INSTANCE_PATH" "$MH --root $OPS4 $KEY --apply" "$NO_LIST" "$NO_LIST" "$NO_LIST" "$ACT" "$ACT" "$ACT"
+CASE_ENV="PMO_SCOPE_GUARD_ROOT="; arm "[p-PMO_SCOPE_GUARD_ROOT] empty: the workspace is the governed folder" enforce "$HIGH" "$PATHS_W"
+
+# --- Ordinary work with no organization, with one, and with several.
+WORLD=w0; arm "[z-project] none: a new project" enforce 0 "$(p_write "${SB}/w0/projects/proj-new/PROJECT.md" "$(proj_text proj-new port-a)")"
+WORLD=w0; arm "[z-corrections] none: the corrections file" enforce 0 "$(p_write "${SB}/w0/projects/_config/CORRECTIONS.md" "Ask for the date first.")"
+WORLD=w0; arm "[z-handoff] none: a handoff whose text says the word organization" enforce 0 "$(p_write "${SB}/w0/projects/_config/SESSION_STATE.md" "Next: ask which organization the work is for.")"
+WORLD=w0; arm "[z-example] none: a platform page that shows a record" enforce 0 "$(p_write "${SB}/w0/pmo-platform/core/example.md" "$(org_text org-z active)")"
+WORLD=w1; arm "[z-one-handoff] one: the handoff" enforce 0 "$(p_write "${SB}/w1/projects/_config/SESSION_STATE.md" "The OrgA Only Entry is next.")"
+WORLD=w1; arm "[z-one-transcript] one: a new transcript" enforce 0 "$(p_write "${SB}/w1/projects/proj-a/05-Transcripts/2026-01-05-weekly.md" $'A: Hello.\nB: Hello.')"
+WORLD=w1; arm "[z-one-meeting] one: a new shared page with no owner" enforce 0 "$(p_write "${SB}/w1/projects/_pmo/meetings/new.md" "Agenda")"
+WORLD=w1; arm "[z-one-person] one: the text of a record that has a key" enforce 0 "$(p_multi "${SB}/w1/projects/_pmo/people/pat.md" "First line." "Another line.")"
+arm "[z-several-guide] several: a platform page about the fields" enforce 0 "$(p_write "${SB}/w4/pmo-platform/core/guide.md" "An Organization record is a page in _config, and owner_org_id names one.")"
+
 echo "===== Cost ====="
 counted "[L-1] an ordinary write, four organizations" 1 w4 "" "$N"
 counted "[L-1] an ordinary write, no organization" 0 w0 "" "$(p_edit "${SB}/w0/projects/proj-a/notes.md" "Second line." "A new line.")"
