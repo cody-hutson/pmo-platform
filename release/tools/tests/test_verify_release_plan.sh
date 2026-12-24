@@ -6264,7 +6264,24 @@ g23_inner() {
   } > "$1"
 }
 g23_ticks "$MUTD23/ticks.md"; g23_edges "$MUTD23/edges.md"; g23_spans "$MUTD23/spans.md"
-g23_bare "$MUTD23/bare.md"; g23_quoted "$MUTD23/quoted.md"; g23_inner "$MUTD23/inner.md"
+# g23_left <plan> — an entry in bold and a list item further left. CIAC-561 and 562, indented in a list item,
+# with no method, and the method of the next item, on its first line and on the line under it. The rest are
+# graded: 563, at the margin, and 564, indented, each with its method in a list under it; 565, indented,
+# with a method of its own ahead of the next item; 566, with a list in a fenced block ahead of its method.
+# 567, a method of its own and one in the next item, is two markers.
+g23_left() {
+  local good="*Method:* $G23_CALPHA expect 3."
+  { g23_head
+    printf -- '- a\n  **CIAC-561 %s:** by eye.\n- holds. %s\n' "$G23_SP" "$good"
+    printf -- '\n- a\n  **CIAC-562 %s:** by eye.\n- holds.\n  %s\n' "$G23_SP" "$good"
+    printf -- '\n**CIAC-563 %s:** a line.\n- %s\n' "$G23_SP" "$good"
+    printf -- '\n- a\n  **CIAC-564 %s:** a line.\n  - %s\n' "$G23_SP" "$good"
+    printf -- '\n- a\n  **CIAC-565 %s:** a line. %s\n- b\n' "$G23_SP" "$good"
+    printf -- '\n- a\n  **CIAC-566 %s:** a line.\n~~~\n- b\n~~~\n  %s\n' "$G23_SP" "$good"
+    printf -- '\n- a\n  **CIAC-567 %s:** a line. %s\n- holds. %s\n' "$G23_SP" "$good" "$good"
+  } > "$1"
+}
+g23_bare "$MUTD23/bare.md"; g23_quoted "$MUTD23/quoted.md"; g23_inner "$MUTD23/inner.md"; g23_left "$MUTD23/left.md"
 G23_TWANT='FFFB FFFB FFFS FFFF UUUU UUUU UUUU UUUU PPPP'; G23_TWANT="${G23_TWANT// /}"
 g23_cut "$VERIFY" "$MUTD23/ticks.md"; G23_TJ="$VRP_JSON"
 [ "$(grep -c -F '**CIAC-' "$MUTD23/ticks.md")/$(grep -c -F '*Method:*' "$MUTD23/ticks.md")" = "36/36" ] && [ "$(g23_row "$G23_TJ" 433 436)" = PPPP ] \
@@ -6404,6 +6421,12 @@ g23_ten "$MUTD23/ten.md"; g23_cut "$VERIFY" "$MUTD23/ten.md"; G23_XJ="$VRP_JSON"
   && ok "V7646-AC3 ten rules, no PASS — an entry names the command of a criterion quoted inside it, takes no method from a line that names its id with a letter, and names the command beside its own id above a quoted marker" \
   || bad "V7646-AC3 ten rules, no PASS — CIAC-493 to CIAC-496 read '$(g23_row "$G23_XJ" 493 496)' (want 'NUSN'), CIAC-495a '$(g23_all "$G23_XJ" CIAC-495a)'"
 
+# --- V7646-S1: a method on or behind a list item further left is not the entry's. ---
+g23_cut "$VERIFY" "$MUTD23/left.md"; G23_VJ="$VRP_JSON"
+[ "$(g23_row "$G23_VJ" 561 567)" = EEPPPPE ] && [ "$(g23_all "$G23_VJ" CIAC-561)" = "$(g23_why method-marker-absent)" ] \
+  && [ "$(g23_all "$G23_VJ" CIAC-562)" = "$(g23_why method-marker-absent)" ] && [ "$(g23_all "$G23_VJ" CIAC-567)" = "$(g23_why method-marker-ambiguous)" ] \
+  && ok "V7646-S1 a list item further left — an entry in bold with no method, indented in a list item, is an ERROR and never PASSes on the method of the next item; one with its method in a list under it, or ahead of the next item, is graded, and one with a second marker in the next item is still two markers" \
+  || bad "V7646-S1 a list item further left — CIAC-561 to CIAC-567 read '$(g23_row "$G23_VJ" 561 567)' (want 'EEPPPPE'), CIAC-561 '$(g23_all "$G23_VJ" CIAC-561)', CIAC-567 '$(g23_all "$G23_VJ" CIAC-567)'"
 # --- V7646-AC3: a plan with Windows line ends reads as it does with Unix ones. ---
 # g23_recs <json> — the per-issue and cross-issue records, as they are emitted.
 g23_recs() { grep -E '"id":"(CI)?AC-' <<<"$1" || true; }
@@ -6776,6 +6799,8 @@ g23_tick_kill "S1 M118" m118-label-apart-from-its-backtick 1 quoted 531 540 PPSB
   "with the backticks not asked to stand against the label, one behind a line end is passed over" 's/^      if \(l !~ .* \|\| r !~ .*\) return 0$//'
 g23_tick_kill "S1 M119" m119-label-glued-to-a-word 1 quoted 531 540 PPSBEBPBPF \
   "with a letter allowed straight outside the backticks, a marker between two code spans is passed over, and the entry PASSes on its second" 's/^      if \(\(l r\) ~ .*\) return 0$//'
+g23_tick_kill "S1 M121" m121-the-next-items-method 1 left 561 567 PPPPPPE \
+  "with the item further left not looked for, an entry with no method PASSes on the method of the next item" 's/^      for \(i = 2; i <= mi; i\+\+\) if .*$//'
 # Windows line ends, left on.
 m23 "V7646-AC3 M120" g23-m120-carriage-return-kept 1 's/gsub\(\/\\r\/, ""\); //'
 if [ "$MUT_TOOK" = 1 ]; then

@@ -676,8 +676,9 @@ CIAC AUTHORING LINT (--ciac-lint) - Stage 4, gate criterion G4-06
     method-marker-absent       the entry carries no marker, so the grader runs
                                nothing: it reads ERROR when the entry names a
                                command, or has its marker on a quoted or fenced
-                               line, and SKIP when neither holds: add *Method:*
-                               on a line of the entry's own
+                               line or behind a list item further left, and SKIP
+                               when none holds: add *Method:* on a line of the
+                               entry's own
     method-marker-ambiguous    more than one marker (*Method:*, *Verification
                                method:*, *Method (...):*, *Method* --, a plain
                                Method:), and none is chosen: keep one
@@ -3626,6 +3627,10 @@ parse_ciac_forms() {
       # No marker: the dispatcher still needs every command the entry names, to say it did not run.
       if (nm == 0) { rec(cur_id, issues, "ciac-undesignated", "", "method-marker-absent", spans_from(1)); return }
       if (nm > 1) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-ambiguous"); return }
+      # The one marker stands on or behind a list item further left than the entry, which only an
+      # entry in bold can have in its text: a method is there, and it belongs to that item. KEPT ON
+      # ONE LINE ON PURPOSE.
+      for (i = 2; i <= mi; i++) if (!FN[i] && L[i] ~ LI && indent(L[i]) < indent(L[1])) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-absent"); return }
       # WHERE THE CLAUSE ENDS: the *Graded marker, a blank line, the next list item, a quoted
       # line, a nested table row, the end of the entry (the next entry, a heading or a table row
       # at the margin of the entry). A fenced block inside the clause leaves it unbounded.
