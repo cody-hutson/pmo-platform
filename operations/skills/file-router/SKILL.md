@@ -2,7 +2,7 @@
 name: file-router
 description: >
   Classifies, routes, and triggers processing for new files arriving in the PMO workspace. Uses three-layer classification (content analysis, project identification, filename patterns) with confidence thresholds. Triggers: "route this", "file this", "where does this go", "classify this", "I have a new transcript", "I just uploaded this", "what folder does this go in."
-version: v7.02
+version: v7.07
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---

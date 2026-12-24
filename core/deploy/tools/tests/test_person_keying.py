@@ -13,7 +13,8 @@ state them and runs them, as written, on a fixture copy:
     one record per organization, and a Person held until it is keyed;
   * an id a page already has (look_*, *_id_taken): the documents' own command asks the
     per-path resolver who owns that page, and the answer decides. The run's own page is
-    linked, an unassigned one waits for its key with no second draft, another organization's
+    linked when it is for the same thing and gives the draft another id when it is not (the
+    arm says which), an unassigned one waits for its key with no second draft, another organization's
     gives the draft another id and is byte-identical afterwards, and any other answer, or no
     resolver, drafts nothing;
   * the four keying steps (fm1_*): a Person keyed to an organization ends in that
@@ -276,13 +277,17 @@ def look(ws: Path, root: Path, text: str, org: str, page: Path, broken="") -> tu
     return rc, other
 
 
-def drafted_id(ws: Path, root: Path, text: str, org: str, folder: Path, wanted: str):
+def drafted_id(ws: Path, root: Path, text: str, org: str, folder: Path, wanted: str, same=True):
     """The id the agent drafts under for org, or None when it drafts nothing, by the text's
-    rule for a name the folder already holds. A text without the rule drafts the id it wanted."""
+    rule for a name the folder already holds. A text without the rule drafts the id it wanted.
+    `same` is the judgement the text leaves to its reader: whether org's own page of that name
+    is for the thing the draft is for. A row that states only one case gives both that answer."""
     got, n = wanted, 1
     while says(text, TAKEN_DRAFT) and (folder / f"{got}.md").exists():
         action = look(ws, root, text, org, folder / f"{got}.md")[1]
-        if action.startswith("Draft nothing"):
+        cases = re.split(r" (?:If not|If they reject it), ", action)
+        action = cases[0] if same else cases[-1]
+        if "draft nothing" in action.lower():
             return None
         n += 1
         got = f"{wanted}-{n}"
@@ -796,15 +801,17 @@ def fm4_portfolio_move_two_acts(tmp: Path) -> list:
 
 def looks() -> list:
     """(kind, text, folder, slot, id, page, the row for the run's own page, the waiting row)."""
-    own = "Exit 0, and `organization_id` is the served organization | Draft nothing: link the page " \
-          "that is there (item 2)."
+    own = "Exit 0, and `organization_id` is the served organization | Read that page, which is this " \
+          "organization's. If it is for the same system or vendor, draft nothing: link it (item 2). If " \
+          "not, choose another id, check that one the same way, and say so."
     waits = WAITS_ROW.format(steps="step 2", other="something else")
     return [("system", step2b_item(5), "systems", "system_id", "sys-sample", system_page, own, waits),
             ("vendor", step2b_item(5), "vendors", "vendor_id", "ven-sample", vendor_page, own, waits),
             ("person", keying(), "people", "person_id", PERSON_ID,
              lambda pid: person_page(pid, PERSON_NAME),
              "Exit 0, and `organization_id` is the one `add-as-new` names | Draft nothing: propose "
-             "`map-to-existing <person_id>` for the operator to confirm.",
+             "`map-to-existing <person_id>` for the operator to confirm. If they reject it, choose "
+             "another id, check that one the same way, and say so.",
              WAITS_ROW.format(steps="steps 2 to 4", other="someone else"))]
 
 
@@ -826,6 +833,22 @@ def look_own_page_linked(tmp: Path) -> list:
         looked(p, ws, root, kind, text, there, own, 0)
         got = drafted_id(ws, root, text, "org-a", there.parent, value)
         expect(p, got is None, f"{kind}: a second page is drafted as {got}")
+    return p
+
+
+@arm
+def look_own_page_is_something_else(tmp: Path) -> list:
+    """The served organization has a page of that name for a different system, vendor or person:
+    it is not linked as this one. The draft takes another id, and that id is looked at too."""
+    p = []
+    ws, root = sandbox(tmp)
+    for kind, text, folder, slot, value, page, _own, _waits in looks():
+        there = write(root, save_path(text, folder, slot, value), keyed(page(value), "org-a"))
+        got = drafted_id(ws, root, text, "org-a", there.parent, value, same=False)
+        expect(p, got == f"{value}-2", f"{kind}: the draft's id is {got}, wanted {value}-2")
+        write(root, save_path(text, folder, slot, f"{value}-2"), keyed(page(f"{value}-2"), "org-b"))
+        got = drafted_id(ws, root, text, "org-a", there.parent, value, same=False)
+        expect(p, got == f"{value}-3", f"{kind}: with {value}-2 taken, the draft's id is {got}")
     return p
 
 

@@ -2,7 +2,7 @@
 name: project-initiator
 description: >
   Manages the full project lifecycle — scaffolding new projects, migrating existing ones onto the current target states, and closing completed ones. Modes: Initiation (creates folder structure, populates PROJECT.md, updates PORTFOLIO.md) · Closure (finalizes trackers, produces closure summary, archives) · Migration (moves an existing project onto the entity-first target states). Triggers: "new project", "start project", "kick off [project]", "close project", "archive project", "project closure", "wrap up [project]", "migrate this project", "move this project onto the new structure", "this project is on the old folder layout."
-version: v7.02
+version: v7.07
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -199,7 +199,7 @@ The cross-project shared-entity store `projects/_pmo/` is the **SSOT** for share
 
    | The answer | What to do |
    |---|---|
-   | Exit 0, and `organization_id` is the served organization | Draft nothing: link the page that is there (item 2). |
+   | Exit 0, and `organization_id` is the served organization | Read that page, which is this organization's. If it is for the same system or vendor, draft nothing: link it (item 2). If not, choose another id, check that one the same way, and say so. |
    | Exit 11: the page is unassigned | Draft nothing: it may be an earlier draft that still waits for its key. Tell the operator that a page of that name waits for its key, with step 2 for it, and that if it is something else, another organization's draft included, they should say so and get a draft under another id. |
    | Exit 0, and `organization_id` is another organization | Choose another id, check that one the same way, and say so. Never say which organization owns the page. |
    | Any other answer, or the resolver cannot run | Draft nothing, and say what could not be established. |
