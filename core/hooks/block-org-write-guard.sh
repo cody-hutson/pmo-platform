@@ -651,7 +651,7 @@ operator_acts() {
   #            rule  tools                                      options           scope
   operator_act 011   "migration-harness.py add-organization.py" "--a:--apply"     op_root_is_live
   operator_act 011   "migration-harness.py"                     "--a:--apply"     op_other_folder_is_live
-  operator_act 011   "migration-harness.py"                     "--rol:--rollback" op_rollback_applies
+  operator_act 011   "migration-harness.py add-organization.py" "--rol:--rollback" op_rollback_applies
   operator_act 012   "sweep-organization-crossings.py" "--s:--show --a:--accept-current" op_may_run
 }
 
