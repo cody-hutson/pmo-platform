@@ -11,8 +11,11 @@ state them and runs them, as written, on a fixture copy:
 
   * the queue template (ac4_*): its `unassigned` status, its disposition, its keying command,
     one record per organization, and a Person held until it is keyed;
-  * an id another organization's page already has (*_id_taken): the draft gets another id,
-    the save stops, and that page is byte-identical afterwards;
+  * an id a page already has (look_*, *_id_taken): the documents' own command asks the
+    per-path resolver who owns that page, and the answer decides. The run's own page is
+    linked, an unassigned one waits for its key with no second draft, another organization's
+    gives the draft another id and is byte-identical afterwards, and any other answer, or no
+    resolver, drafts nothing;
   * the four keying steps (fm1_*): a Person keyed to an organization ends in that
     organization's block of the protection list, and does not when a step is skipped;
   * System and Vendor pages (fm4_*): the hand-off in project-initiator's Step 2b, its Mode D
@@ -23,6 +26,7 @@ HOW A SENTENCE IS READ. A rule no command carries is asserted as the whole sente
 decides it, so a reversed rule fails its arm whatever words the reversal keeps.
 
 WHAT NO ARM HERE PROVES. fm4_d5_follows_step2b, fm4_schema_handoffs,
+fm4_schema_first_portfolio, fm4_preview_read_first, fm4_linked_once_keyed,
 fm4_portfolio_move_two_acts and ac4_operator_runs_every_step read sentences only. No arm
 shows that an agent stops at the draft, or that anyone looks before saving.
 
@@ -66,11 +70,22 @@ KEYING = "## Keying at two or more organizations"
 KEY_WITH_VALUE = re.compile(r"owner_org_id:[ \t]*[a-z0-9]")
 EMPTY_KEY_LINE = "leaving the template's empty `owner_org_id:` line empty"
 # An id one organization's page already has: the drafting agent's rule, and the save step's.
-TAKEN_DRAFT = ("An id is unique across all organizations, so before the draft is handed over, check "
-               "whether the folder already holds a file of that name, by name only and without "
-               "opening it. If it does, choose another id, and say so.")
+TAKEN_DRAFT = ("An id is unique across all organizations, so first check whether the folder already "
+               "holds a file of that name, by name only and without opening it. If it does, ask the "
+               "per-path resolver who owns it, from the platform checkout and still without opening it:")
 TAKEN_SAVE = ("If a file of that name is already there, stop: do not save over it, and ask for a "
               "draft under another id.")
+# What the documents do with the per-path resolver's answer, one table row each. The two rows
+# below stand in both; the row for the run's own page is in looks(), and the waiting row takes
+# each document's own steps there.
+OTHER_ORG_ROW = ("Exit 0, and `organization_id` is another organization | Choose another id, check that "
+                 "one the same way, and say so. Never say which organization owns the page.")
+NO_ANSWER_ROW = ("Any other answer, or the resolver cannot run | Draft nothing, and say what could not "
+                 "be established.")
+WAITS_ROW = ("Exit 11: the page is unassigned | Draft nothing: it may be an earlier draft that still "
+             "waits for its key. Tell the operator that a page of that name waits for its key, with "
+             "{steps} for it, and that if it is {other}, another organization's draft included, they "
+             "should say so and get a draft under another id.")
 COMMAND = re.compile(r"`(python3 core/deploy/[^`]+)`")
 DIGEST = re.compile(r"^plan digest: ([0-9a-f]{64})$", re.MULTILINE)
 PERSON_ID, PERSON_NAME = "person-sample-001", "Sample Person"
@@ -239,13 +254,38 @@ def save_path(text: str, folder: str, slot: str, value: str) -> str:
     return f"_pmo/{folder}/{value}.md"
 
 
-def drafted_id(text: str, folder: Path, wanted: str) -> str:
-    """The id the agent drafts under, by the text's rule for a name the folder already holds.
-    A text without the rule drafts the id it wanted."""
+def look(ws: Path, root: Path, text: str, org: str, page: Path, broken="") -> tuple:
+    """(exit, action) for a page already there: the text's own command, run as written, then
+    the row of the text's table that the answer meets. Nothing here supplies a row the text
+    does not state. `broken` puts a script that does not exist in the command's place."""
+    found = commands(text, PER_PATH.name)
+    assert len(found) == 1, f"{len(found)} per-path command(s) stated, expected 1"
+    rc, out, _err = run_text(ws, found[0].replace(PER_PATH.name, broken or PER_PATH.name),
+                             absolute_path_of_that_file=page, projects_folder=root,
+                             workspace_root=ws)
+    owner, other = json.loads(out).get("organization_id") if out else None, ""
+    for answer, action in re.findall(r"(?m)^ *\| ((?:Exit \d|Any other answer).*?) \| (.+) \|$", text):
+        if answer.startswith("Any other answer"):
+            other = action
+        elif int(re.match(r"Exit (\d+)", answer).group(1)) == rc and (
+                "`organization_id`" not in answer
+                or ("another organization" in answer) == (owner != org)):
+            return rc, action
+    return rc, other
+
+
+def drafted_id(ws: Path, root: Path, text: str, org: str, folder: Path, wanted: str):
+    """The id the agent drafts under for org, or None when it drafts nothing, by the text's
+    rule for a name the folder already holds. A text without the rule drafts the id it wanted."""
     got, n = wanted, 1
     while says(text, TAKEN_DRAFT) and (folder / f"{got}.md").exists():
+        action = look(ws, root, text, org, folder / f"{got}.md")[1]
+        if action.startswith("Draft nothing"):
+            return None
         n += 1
         got = f"{wanted}-{n}"
+        if "check that one the same way" not in action:
+            break
     return got
 
 
@@ -279,16 +319,19 @@ def key_person(ws: Path, root: Path, pid: str, name: str, org: str) -> str:
 
 
 def id_taken(tmp: Path, text: str, folder: str, slot: str, value: str, page) -> list:
-    """org-b's page already has the id org-a's draft would take. The agent's look gives the
-    draft another id, and it is saved and keyed there. Had nobody looked, the save step stops.
-    After both, org-b's page is byte-identical and still org-b's."""
+    """org-b's page already has the id org-a's draft would take. The per-path resolver names
+    org-b, so the draft gets another id, and it is saved and keyed there. Had nobody looked,
+    the save step stops. After both, org-b's page is byte-identical and still org-b's."""
     ws, root = sandbox(tmp)
     rel = save_path(text, folder, slot, value)
     taken = write(root, rel, keyed(page(value), "org-b"))
     before, p = taken.read_bytes(), []
-    mine = drafted_id(text, taken.parent, value)
-    expect(p, mine != value, "the draft takes an id that org-b's page already has")
-    for pid in dict.fromkeys((mine, value)):
+    expect_says(p, "the look", text, OTHER_ORG_ROW)
+    expect(p, look(ws, root, text, "org-a", taken) == (0, OTHER_ORG_ROW.split(" | ")[1]),
+           f"org-b's page is answered with {look(ws, root, text, 'org-a', taken)}")
+    mine = drafted_id(ws, root, text, "org-a", taken.parent, value)
+    expect(p, mine not in (None, value), f"the draft's id is {mine}, and org-b's page has {value}")
+    for pid in dict.fromkeys((mine or value, value)):
         to = save_path(text, folder, slot, pid)
         if operator_saves(text, root, to, page(pid)):
             key_by_text(ws, root, text, "org-a", to, **{slot: pid})
@@ -636,6 +679,28 @@ def fm4_vendor_id_taken(tmp: Path) -> list:
 
 
 @arm
+def fm4_preview_read_first(tmp: Path) -> list:
+    """Reads sentences: the keying preview is read before the apply."""
+    p = []
+    expect_says(p, "item 5, step 2", step2b_item(5),
+                "Read the preview, then run the same command with `--apply --plan <digest>`, using "
+                "the `plan digest:` it printed.")
+    expect_says(p, "the queue's step 2", keying(),
+                "then, after reading the preview, the same command with `--apply --plan <digest>` "
+                "using the `plan digest:` it printed.")
+    return p
+
+
+@arm
+def fm4_linked_once_keyed(tmp: Path) -> list:
+    """Reads a sentence: the project's link waits for the key."""
+    p = []
+    expect_says(p, "item 5", step2b_item(5),
+                "The project links the page by its id (item 2) once it is keyed. A person follows item 3.")
+    return p
+
+
+@arm
 def fm4_one_org_unchanged(tmp: Path) -> list:
     ws, root = sandbox(tmp)
     two = run(ws, PER_RUN, "--root", root, "--json")
@@ -666,12 +731,24 @@ def fm4_schema_handoffs(tmp: Path) -> list:
                    f"the Portfolio record unkeyed and {two_steps}, using the record's own path."),
             ("S3", "With two or more organizations the operator has one Person record per organization "
                    "(`core/ADRs/ADR-245-organization-boundary.md`, Decision item 5), and the executor "
-                   f"stops at the draft: the operator saves each record unkeyed and {two_steps}.",
+                   f"stops at the draft: the operator saves each record unkeyed and {two_steps}, using the "
+                   "record's own path.",
                    "A Person the add-organization tool already created is not drafted again.")):
         m = re.search(rf"(?m)^- \*\*{name} — .*$", text)
         body = m.group(0) if m else ""
         expect_says(p, name, body, *rules)
         expect(p, not KEY_WITH_VALUE.search(body), f"{name} tells someone to hand-write a key")
+    return p
+
+
+@arm
+def fm4_schema_first_portfolio(tmp: Path) -> list:
+    """Reads a sentence: at two or more organizations a project's first `portfolio_id` places
+    it in an organization, so S4 leaves it to the operator."""
+    m, p = re.search(r"(?m)^- \*\*S4 — .*$", PROJECT_SCHEMA.read_text(encoding="utf-8")), []
+    expect_says(p, "S4", m.group(0) if m else "",
+                "With two or more organizations the executor does not add `portfolio_id` to a project "
+                "that belongs to none: that places the project, so it hands the operator the change.")
     return p
 
 
@@ -708,6 +785,103 @@ def fm4_portfolio_move_two_acts(tmp: Path) -> list:
                 "6): change nothing, and report the project, its portfolio and the requested one. The "
                 "migration harness refuses this move, so hand over the move itself, not a command.")
     expect(p, "change `portfolio_id` in its `PROJECT.md`" in body, "control: the move's own steps are gone")
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# The look: a page of that name is already there, for each kind of drafted page.
+# --------------------------------------------------------------------------- #
+
+def looks() -> list:
+    """(kind, text, folder, slot, id, page, the row for the run's own page, the waiting row)."""
+    own = "Exit 0, and `organization_id` is the served organization | Draft nothing: link the page " \
+          "that is there (item 2)."
+    waits = WAITS_ROW.format(steps="step 2", other="something else")
+    return [("system", step2b_item(5), "systems", "system_id", "sys-sample", system_page, own, waits),
+            ("vendor", step2b_item(5), "vendors", "vendor_id", "ven-sample", vendor_page, own, waits),
+            ("person", keying(), "people", "person_id", PERSON_ID,
+             lambda pid: person_page(pid, PERSON_NAME),
+             "Exit 0, and `organization_id` is the one `add-as-new` names | Draft nothing: propose "
+             "`map-to-existing <person_id>` for the operator to confirm.",
+             WAITS_ROW.format(steps="steps 2 to 4", other="someone else"))]
+
+
+def looked(p: list, ws: Path, root: Path, kind: str, text: str, page: Path, row: str, code: int) -> None:
+    """The text states the row whole, and the text's own command on this page answers with the
+    exit the arm plants and that row's action."""
+    expect_says(p, f"{kind}: the look", text, TAKEN_DRAFT, f"| {row} |")
+    got = look(ws, root, text, "org-a", page)
+    expect(p, got == (code, row.split(" | ")[1]), f"{kind}: exit {got[0]}, wanted {code}, then: {got[1]}")
+
+
+@arm
+def look_own_page_linked(tmp: Path) -> list:
+    """The served organization's page already has the id: it is linked, and nothing is drafted."""
+    p = []
+    ws, root = sandbox(tmp)
+    for kind, text, folder, slot, value, page, own, _waits in looks():
+        there = write(root, save_path(text, folder, slot, value), keyed(page(value), "org-a"))
+        looked(p, ws, root, kind, text, there, own, 0)
+        got = drafted_id(ws, root, text, "org-a", there.parent, value)
+        expect(p, got is None, f"{kind}: a second page is drafted as {got}")
+    return p
+
+
+@arm
+def look_waiting_page_not_drafted_twice(tmp: Path) -> list:
+    """The operator saved an earlier draft and has not keyed it. A second project of the same
+    organization names the same thing: no second page is drafted, and once the waiting page
+    is keyed by the text's own step the organization holds one page for it."""
+    p = []
+    ws, root = sandbox(tmp)
+    for kind, text, folder, slot, value, page, _own, waits in looks():
+        rel = save_path(text, folder, slot, value)
+        there = write(root, rel, page(value))
+        looked(p, ws, root, kind, text, there, waits, 11)
+        got = drafted_id(ws, root, text, "org-a", there.parent, value)
+        if got:
+            write(root, save_path(text, folder, slot, got), page(got))
+        key_by_text(ws, root, text, "org-a", rel, **{slot: value})
+        held = sorted(f.name for f in there.parent.glob(f"{value}*.md"))
+        expect(p, held == [f"{value}.md"], f"{kind}: one {kind} has the pages {held}")
+        expect(p, where(ws, root, rel) == (0, "org-a"), f"{kind}: keyed, it answers {where(ws, root, rel)}")
+    return p
+
+
+@arm
+def look_next_id_checked_too(tmp: Path) -> list:
+    """org-b has the id, and the next one is org-a's own earlier draft, still unkeyed: the
+    second id is looked at like the first, so no third page is drafted."""
+    p = []
+    ws, root = sandbox(tmp)
+    for kind, text, folder, slot, value, page, _own, _waits in looks():
+        there = write(root, save_path(text, folder, slot, value), keyed(page(value), "org-b"))
+        expect(p, drafted_id(ws, root, text, "org-a", there.parent, value) == f"{value}-2",
+               f"{kind}: control, the next id is free and is not the draft's")
+        write(root, save_path(text, folder, slot, f"{value}-2"), page(f"{value}-2"))
+        got = drafted_id(ws, root, text, "org-a", there.parent, value)
+        expect(p, got is None, f"{kind}: with {value}-2 waiting for its key, {got} is drafted")
+    return p
+
+
+@arm
+def look_no_answer_drafts_nothing(tmp: Path) -> list:
+    """An owner key nobody can read, a resolver that stops on a damaged record set, and no
+    resolver at all: nothing is drafted, and the text says to report what is not established."""
+    p = []
+    ws, root = sandbox(tmp)
+    for kind, text, folder, slot, value, page, _own, _waits in looks():
+        for code, key in ((12, "Not A Slug"), (13, "org-unknown"), (15, "neutral")):
+            there = write(root, save_path(text, folder, slot, value), keyed(page(value), key))
+            looked(p, ws, root, kind, text, there, NO_ANSWER_ROW, code)
+            got = drafted_id(ws, root, text, "org-a", there.parent, value)
+            expect(p, got is None, f"{kind}: at exit {code}, {got} is drafted")
+        got = look(ws, root, text, "org-a", there, broken="no-such-resolver.py")
+        expect(p, got[1] == NO_ANSWER_ROW.split(" | ")[1], f"{kind}: with no resolver: {got}")
+    shutil.copy(root / "_config/org-b.md", root / "_config/org-b-copy.md")
+    for kind, text, folder, slot, value, page, _own, _waits in looks():
+        there = write(root, save_path(text, folder, slot, value), page(value))
+        looked(p, ws, root, kind, text, there, NO_ANSWER_ROW, 2)
     return p
 
 

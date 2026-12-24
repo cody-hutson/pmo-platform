@@ -6,7 +6,7 @@ canonical_path: operations/templates/people-graph-clarification-queue-template.m
 owner: [OPERATOR_NAME]
 review_status: DRAFT
 created: 2026-06-25
-updated: 2026-12-22
+updated: 2026-12-24
 generated_by: release-pipeline v4.06
 reviewer: N/A
 canon: PMBOK 7 §Stakeholder Performance Domain
@@ -68,7 +68,16 @@ or more organizations).
 
 ## Keying at two or more organizations
 
-With two or more Organization records, a confirmed `add-as-new` creates one Person record per organization the person works in, each with its own `person_id`, never linked to the others. No agent creates the record, writes its owner key or adds its roster entry. The agent drafts the page. An id is unique across all organizations, so before the draft is handed over, check whether the folder already holds a file of that name, by name only and without opening it. If it does, choose another id, and say so. The draft goes to the operator with four steps:
+With two or more Organization records, a confirmed `add-as-new` creates one Person record per organization the person works in, each with its own `person_id`, never linked to the others. No agent creates the record, writes its owner key or adds its roster entry. The agent drafts the page. An id is unique across all organizations, so first check whether the folder already holds a file of that name, by name only and without opening it. If it does, ask the per-path resolver who owns it, from the platform checkout and still without opening it: `python3 core/deploy/tools/resolve-path-organization.py <absolute path of that file> --root <projects folder> --workspace-root <workspace root> --json`. Act on the answer:
+
+| The answer | What to do |
+|---|---|
+| Exit 0, and `organization_id` is the one `add-as-new` names | Draft nothing: propose `map-to-existing <person_id>` for the operator to confirm. |
+| Exit 11: the page is unassigned | Draft nothing: it may be an earlier draft that still waits for its key. Tell the operator that a page of that name waits for its key, with steps 2 to 4 for it, and that if it is someone else, another organization's draft included, they should say so and get a draft under another id. |
+| Exit 0, and `organization_id` is another organization | Choose another id, check that one the same way, and say so. Never say which organization owns the page. |
+| Any other answer, or the resolver cannot run | Draft nothing, and say what could not be established. |
+
+The draft goes to the operator with four steps:
 
 1. Save the drafted page as `_pmo/people/<person_id>.md`, leaving the template's empty `owner_org_id:` line empty. If a file of that name is already there, stop: do not save over it, and ask for a draft under another id. The row's status reads `unassigned`: the Person is held, excluded from every organization's output, and reported here.
 2. Key it through the migration harness, from the platform checkout:
