@@ -742,6 +742,7 @@ for o in "--rollback run-1 --apply" "--rollback=run-1 --apply --plan abc" "--rol
   arm "[11-rollback-copy] a rollback applied in a copy: $o" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY $o")"
 done
 says "[11-rollback-copy-said] the message says why a copy is no scratch run" "it restores every folder its run changed"
+says "[11-rollback-hint] and how to phrase a text that only mentions one" "A line that only names the tool and the option runs when all of it is plain text commands"
 arm "[11-rollback-nested] inside bash -c" warn "$(CLASS rollback)" "$(p_bash "bash -c \"$MH --root $COPY --rollback run-1 --apply\"")"
 arm "[11-rollback-panel] the Terminal panel" warn "$(CLASS rollback)" "$(p_panel "$MH --root $COPY --rollback run-1 --apply")"
 WORLD=w0; HOOKS=no-lib; arm "[11-rollback-zero-org] no organization yet, and no scan library" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY --rollback run-1 --apply")"

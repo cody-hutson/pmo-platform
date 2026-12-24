@@ -289,6 +289,7 @@ log_row() {
 rule_text() {
   local fp="add a verified false positive to .claude/scope-segregation-allowlist.txt"
   local where="the text this write introduces" out="take that organization's content out"
+  local mention="A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document or bracket"
   if [ "$3" = - ]; then
     where="the name of a file or folder this write creates"; out="choose a name without it"
   fi
@@ -334,7 +335,7 @@ rule_text() {
         memory-*) class="memory store"; option="--memory-root" ;;
         rollback)
           WHAT="--apply of a rollback is an operator act: it restores every folder its run changed, so a copy is no scratch run (docs/organizations.md § Changing live data safely)"
-          REMEDY="preview the rollback without --apply, or hand the operator the command to run in their terminal"
+          REMEDY="preview the rollback without --apply, or hand the operator the command to run in their terminal. ${mention}"
           return 0 ;;
         *) tool="the migration harness or the add-organization tool" ;;
       esac
@@ -349,7 +350,7 @@ rule_text() {
       esac ;;
     012)
       WHAT="revealing or accepting a sweep finding is the operator's act: it shows text an agent session must not read, or clears it"
-      REMEDY="hand the operator the command, to run in their own terminal. A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document or bracket" ;;
+      REMEDY="hand the operator the command, to run in their own terminal. ${mention}" ;;
   esac
 }
 
