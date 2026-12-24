@@ -335,6 +335,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 - **Phase B1.2:** the three process-catalog commands exited 0 on the merge commit's tree: 48 pages, 0 differing generated files, 487 of 487 citations current, 0 page-validation errors (7 warnings). So `repair owed at B5: no`.
   - **The push-run read, taken at `18:34:15Z`.** Of the 26 required contexts, 16 have a check run on the merge commit. 11 had completed `success`, none carrying a selection annotation. Five were in progress and are recorded `not-read`, all macOS: the close-out automation smoke, the hook test harness, the hook timing arms, the install regression suite and the shell harness.
   - The other 10 have no run. Nine belong to workflows triggered only by pull requests, which is expected. The tenth, `Hook harness phase join`, belongs to the push-triggered workflow and starts after the hook harness, so it is `not-read` too.
+  - **Read again at the Stage 13 close, on 2026-12-24.** All 17 required contexts that run on the merge commit have passed, the six `not-read` ones among them. The last finished at `19:16:59Z`. Over the whole commit, 43 of 44 check runs passed and one, for pull requests only, was skipped.
 - **The version claim** took one run of `claim-version.sh`, for bump class `minor`. It claimed **`v7.06`** by atomic ref-CAS, equal to the dry run.
   - The tag object `a35be971` is signed and annotated, and peels to the merge commit on `origin`. The host reads it `verified=true, reason=valid`.
   - **Re-version ledger input:** none.
