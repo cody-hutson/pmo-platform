@@ -295,7 +295,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.03 | bundle-doctrine-runs-from-evidence | #5870, #4933, #6856 | #9852 | `57a317671ed64773c38d1b5a0ddbc3b33b6620ca` | `v7.03` | VERIFIED | 2026-12-22 |
 | v7.04 | framing-claims-carry-their-probe | #7964 | #9886 | `eb12a14a8b9e2ab63ad523d1ebc0772d57c8f412` | `v7.04` | VERIFIED | 2026-12-23 |
 | v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | VERIFIED | 2026-12-23 |
-| v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | DEPLOYED | 2026-12-24 |
+| v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | VERIFIED | 2026-12-24 |
 
 #### Deployment Log v7.06
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. No operator step is owed.** Paths are repository-relative.
@@ -345,7 +345,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-24 18:27 UTC (Thursday). The `Date` cell is the merge's `mergedAt`, `2026-12-24T18:27:41Z`. The tag was made at `18:32:05Z`, the version-binding row followed at `18:32:27Z`, and the deploy's rows run from `18:32:38Z` to `18:32:40Z`.
 **Cycle-Time:** 10m — (T_GO=2026-12-24T18:21:42Z; T_DEPLOY=2026-12-24T18:32:40Z; mechanism: compute-cycle-time.sh)
+**Velocity:** planned 26 pts / delivered 26 pts (1.00); files-changed 46; allocation 0/26/0 pts (feature/debt/protocol-slack); class routine; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of three skills, three packages and the rules mirror are complete and read back.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 16/16 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.06
+
+**Synthesized at:** 2026-12-24T20:30:42Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.06`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-24T20:25:23Z`
+
+**Surprise:** reading every line found 121 false statements where the planning sweep found 51
+**Would-change:** read the files in full before sizing a correct-them-all card, so its size holds after planning
+**Watch-for:** a proxy that turns GitHub's not-found into a web page still makes the check say missing
 
 #### Deployment Log v7.05
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Four merged files are not installed by this deploy; item 3 names them.** Paths are repository-relative.
