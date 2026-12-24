@@ -268,7 +268,7 @@ release/tools/tests/fixtures/verify-plan-not-my-runner.md  EDIT
 release/tools/tests/fixtures/prov-comment-thin.txt  EDIT
 release/tools/tests/fixtures/prov-label-absent.md  EDIT
 release/references/pipeline/stage-04-planning.md  EDIT
-release/ADRs/ADR-253-a-rows-comparator-may-come-from-its-expected-cell.md  ADD
+release/ADRs/ADR-252-a-rows-comparator-may-come-from-its-expected-cell.md  ADD
 release/ADRs/ADR-207-a-rows-grading-route-is-declared-in-its-method-cell.md  EDIT
 release/ADRs/ADR-208-a-method-the-verifier-cannot-run-is-reported-unrunnable.md  EDIT
 release/ADRs/README.md  EDIT

@@ -168,7 +168,6 @@ ADR-243 (`class-homes-switch-and-designation`) → **ADR-244** by `release/tools
 ADR-244 (`class-homes-switch-and-designation`) → **ADR-247** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 ADR-247 (`class-homes-switch-and-designation`) → **ADR-248** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 247; the record's Status section carries the provenance note.
 ADR-249 (`ci-change-selection-always-reports`) → **ADR-251** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 249; the record's Status section carries the provenance note.
-ADR-252 (`a-rows-comparator-may-come-from-its-expected-cell`) → **ADR-253** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 252; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
