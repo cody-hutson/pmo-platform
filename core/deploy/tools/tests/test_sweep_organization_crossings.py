@@ -1319,13 +1319,41 @@ def without_files(mod, oid):
 @arm("S-7")
 def zero_files(box):
     """An active organization with no file reads NOT-EVALUATED, never clean. Its own record is one
-    of its files, so a real run gets here only when placement stops early; this arm drops them."""
+    of its files, so a real run seldom gets here (S-7-record); this arm drops them."""
     with module(box) as mod, patched(mod, "survey", without_files(mod, "org-b")):
         r = inside(box, mod).says(4)
     empty = r.named("PARTITION", kind="active", files=0)
     expect(len(empty) == 1 and empty[0]["state"] == "NOT-EVALUATED"
            and empty[0]["reason"] == "zero-files", f"{r.rows('PARTITION')}")
     expect(r.named("SCOPE", state="NOT-EVALUATED") and not r.rows("NOT-EVALUATED"), f"{r.out!r}")
+
+
+@arm("S-7-record")
+def organization_with_nothing_keyed_to_it(box):
+    """An organization nothing is keyed to is read, and not zero-files: its own record is one of its
+    files, and so is a Person record in it. A project that names no owner is in the CONFIG count
+    instead. When the record is a link, which the walk does not follow, the organization has no
+    file and reads zero-files."""
+    record = box.write("projects/_config/org-c.md", org("org-c"))
+    unowned_project(box)
+    with module(box) as mod:
+        name = mod.partition_id(mod.Home(box.home).key, "org-c")
+
+        def part(code, message):
+            r = inside(box, mod).says(code, message)
+            row, = (p for p in r.named("PARTITION") if p["partition"] == name)
+            return row["state"], row["reason"], row["files"], sum(int(c["files"]) for c in r.named("CONFIG"))
+
+        got = part(0, "the record alone:")
+        expect(got == ("EVALUATED", "-", "1", 1), f"the record alone: {got}")
+        person = box.write("projects/_pmo/people/person-c.md",
+                           rec(entity_type="Person", person_id="person-c", owner_org_id="org-c"))
+        got = part(0, "with a Person record:")
+        expect(got == ("EVALUATED", "-", "2", 1), f"with a Person record: {got}")
+        person.unlink()
+        record.symlink_to(record.rename(box.tmp / "org-c.md"))
+        got = part(4, "the record a link:")
+        expect(got == ("NOT-EVALUATED", "zero-files", "0", 1), f"the record a link: {got}")
 
 
 @arm("S-7-set")
