@@ -305,6 +305,35 @@ CASE_LIST="${SB}/spacing.txt"; arm "[2-own-spacing] the destination's own entry,
 printf '# protection: organization=org-a confidence=high\nOrgA Only Entry\n# protection: organization=org-b confidence=high\nOrgA Only Entry Group\nOrgB Only Entry\n' > "${SB}/longer.txt"
 CASE_LIST="${SB}/longer.txt"; arm "[2-own-longer] another organization's entry that contains one of the destination's own" enforce 0 "$(new_page "The OrgA Only Entry Group.")"
 CASE_LIST="${SB}/longer.txt"; arm "[2-own-longer-control] another entry of that organization" warn "$HIGH" "$(new_page "$B_HIGH")"
+# own_word and own_part WHAT OWN THEIRS: the record's organization holds OWN, another one holds THEIRS,
+# and a new page carries THEIRS. An own entry that stands in THEIRS as whole words excuses it. One
+# that is only part of a word there does not.
+own_and() { printf '# protection: organization=org-a confidence=high\n%s\n# protection: organization=org-b confidence=high\n%s\n' "$1" "$2" > "${SB}/own.txt"; CASE_LIST="${SB}/own.txt"; }
+own_word() { own_and "$2" "$3"; arm "[2-own-word] $1: '$2' excuses '$3'" enforce 0 "$(new_page "The $3 report.")"; }
+own_part() { own_and "$2" "$3"; arm "[2-own-part] $1: '$2' does not excuse '$3'" warn "$HIGH" "$(new_page "The $3 report.")"; }
+own_word "the first word" "Kite" "Kite Holdings"
+own_word "two letters" "AM" "AM Holdings"
+own_word "the last word, in another case" "am" "Kite AM"
+own_word "a word after a word that holds it" "AM" "Example AM Holdings"
+own_word "a letter and a digit" "A1" "A1 Holdings"
+own_word "beside a hyphen" "AM" "Kite-AM Works"
+own_word "beside a dot that is no domain's" "AM" "AM. Works"
+own_word "beside a comma" "AM" "AM, Works"
+own_word "a domain" "am.example" "am.example Unit"
+own_part "the start of a word" "AM" "Amber Works"
+own_part "the middle of a word" "AM" "Kite Example Holdings"
+own_part "the end of a word" "AM" "Kite Team"
+own_part "before a digit" "A1" "A10 Works"
+own_part "after a digit" "AM" "Kite 1AM"
+own_part "after an accented letter" "AM" $'\xc3\x89am Works'
+own_part "after a letter and its accent" "AM" $'E\xcc\x81am Works'
+own_part "after an accent no single letter holds" "AM" $'Q\xcc\x81am Works'
+own_part "before an accent" "AM" $'Kite Am\xcc\xb6'
+own_part "the start of a domain" "AM" "am.example"
+own_part "the end of a domain" "AM" "kite.am"
+own_part "a domain inside a longer one" "am.example" "mail.am.example"
+own_and "AM" "Kite Example Holdings"; arm "[2-own-part] in the name of a new file" warn "$HIGH" "$(p_write "${OPS4}/proj-a/Kite-Example-Holdings.md" "Text")"
+own_and "Kite Example Holdings" "AM"; arm "[2-own-inside] another organization's entry inside one of the destination's own" enforce 0 "$(new_page "The Kite Example Holdings report.")"
 mk_world w-succ "org-old:archived org-b:active"
 put "${SB}/w-succ/projects/_config/port-a.md" "$(port_text port-a org-a)"
 put "${SB}/w-succ/projects/_config/port-b.md" "$(port_text port-b org-b)"
@@ -742,6 +771,7 @@ for o in "--rollback run-1 --apply" "--rollback=run-1 --apply --plan abc" "--rol
   arm "[11-rollback-copy] a rollback applied in a copy: $o" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY $o")"
 done
 says "[11-rollback-copy-said] the message says why a copy is no scratch run" "it restores every folder its run changed"
+says "[11-rollback-hint] and how to phrase a text that only mentions one" "A line that only names the tool and the option runs when all of it is plain text commands"
 arm "[11-rollback-nested] inside bash -c" warn "$(CLASS rollback)" "$(p_bash "bash -c \"$MH --root $COPY --rollback run-1 --apply\"")"
 arm "[11-rollback-panel] the Terminal panel" warn "$(CLASS rollback)" "$(p_panel "$MH --root $COPY --rollback run-1 --apply")"
 WORLD=w0; HOOKS=no-lib; arm "[11-rollback-zero-org] no organization yet, and no scan library" warn "$(CLASS rollback)" "$(p_bash "$MH --root $COPY --rollback run-1 --apply")"
@@ -749,6 +779,105 @@ arm "[11-rollback-preview] its preview" enforce 0 "$(p_bash "$MH --root $COPY --
 arm "[11-rollback-search] a search for the two options" enforce 0 "$(p_bash "grep -n -e --rollback -e --apply core/deploy/tools/migration-harness.py")"
 arm "[11-rollback-message] a commit message about one" enforce 0 "$(p_bash "git commit -m 'migration-harness.py: say what --rollback run-1 --apply writes'")"
 arm "[11-rollback-other-tool] another tool with those options" enforce 0 "$(p_bash "python3 other.py --root $COPY --rollback run-1 --apply")"
+# The add-organization tool hands its rollback to the harness, and takes the same shortened options.
+AO="python3 core/deploy/tools/add-organization.py"
+for o in "--rollback run-1 --apply" "--rollback=run-1 --apply --plan abc" "--rol run-1 --a" "--roll''back run-1 --apply"; do
+  arm "[11-addorg-rollback] the add-organization tool's, in a copy: $o" warn "$(CLASS rollback)" "$(p_bash "$AO --root $COPY $o")"
+done
+arm "[11-addorg-rollback-preview] its preview" enforce 0 "$(p_bash "$AO --root $COPY --rollback run-1")"
+arm "[11-addorg-verify] its verification" enforce 0 "$(p_bash "$AO --root $COPY --verify run-1")"
+arm "[11-addorg-rollback-search] a search for the two options" enforce 0 "$(p_bash "grep -n -e --rollback -e --apply core/deploy/tools/add-organization.py")"
+arm "[11-addorg-rollback-message] a commit message about one" enforce 0 "$(p_bash "git commit -m 'add-organization.py: say what --rollback run-1 --apply writes'")"
+
+# Every file whose code names a guarded tool is in the act lines that name the tool, or in
+# REVIEWED with what it takes. The lines are read from the guard, the files from the source
+# checkout. Tests and fixtures are left out.
+CALLERS="[11-callers] each file that can reach a guarded tool is in the tool's act lines"
+if [ ! -d "${CHECKOUT}/core/deploy/tools" ]; then
+  printf 'RESIDUAL: [11-callers] SKIPPED — no source tree at %s, so no caller was looked for.\n' "$CHECKOUT"
+else
+  "$PY" - "$CHECKOUT" "${SRC_HOOK_DIR}/${HOOK_FILE}" > "${SB}/callers" 2>&1 <<'PY' || true
+import ast, os, re, subprocess, sys
+root, guard = sys.argv[1:]
+# A caller may be left out of a line whose act needs one of these while it names none of them.
+ONLY = {"op_other_folder_is_live": ("--config-root", "--memory-root")}
+# (file, tool): how often its code names the tool, the module it loads it as, what it takes
+# from that module, and the options it never spells.
+REVIEWED = {
+    ("core/deploy/generate-protection-needles.py", "add-organization.py"):   # lists and readers
+        (1, "ADD_ORG", {"CONFIDENCES", "EMPLOYER_OR_CLIENT", "PROTECTION_KINDS", "RELATIONSHIPS",
+                        "_text_problem", "persons_by_id"}, ()),
+    ("core/deploy/tools/build-doc-index.py", "add-organization.py"): (1, "", set(), ()),   # a message
+    ("core/deploy/deploy.sh", "sweep-organization-crossings.py"):            # the report run
+        (2, "", set(), ("--show", "--accept")),
+}
+problems = []
+
+def is_test(path):
+    base = os.path.basename(path)
+    return bool({"tests", "fixtures"} & set(path.split("/"))) or base.startswith("test_") or base.endswith(".test.sh")
+
+def code(path, text):      # the strings and imports of a Python file, the lines of a shell file
+    if path.endswith(".py"):
+        try:
+            nodes = list(ast.walk(ast.parse(text)))
+        except SyntaxError:
+            return text.splitlines()
+        notes = {id(n.value) for n in nodes if isinstance(n, ast.Expr)}
+        return ([n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in notes]
+                + [a.name for n in nodes if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names]
+                + [n.module or "" for n in nodes if isinstance(n, ast.ImportFrom)])
+    return [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+
+def taken(text, module):   # what a file reads off a module, and "itself" where it hands the module on
+    nodes = list(ast.walk(ast.parse(text)))
+    reads = [n for n in nodes if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == module]
+    tests = [n for n in nodes if isinstance(n, ast.Compare) and isinstance(n.left, ast.Name) and n.left.id == module]
+    loads = [n for n in nodes if isinstance(n, ast.Name) and n.id == module and isinstance(n.ctx, ast.Load)]
+    return {n.attr for n in reads} | ({"itself"} if len(loads) != len(reads) + len(tests) else set())
+
+listed = subprocess.run(["git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard", "--", "*.py", "*.sh", "*.bash"],
+                        stdout=subprocess.PIPE, check=True).stdout.decode().split("\0")
+files = {}
+for path in sorted(set(listed) - {"", "core/hooks/" + os.path.basename(guard)}):
+    if not is_test(path) and os.path.isfile(os.path.join(root, path)):
+        with open(os.path.join(root, path), encoding="utf-8", errors="replace") as f:
+            files[path] = f.read()
+with open(guard, encoding="utf-8") as f:
+    table = [line for line in f.read().splitlines() if line.startswith("  operator_act ")]
+acts = [re.match(r'  operator_act (\d{3})\s+"([^"]+)"\s+"[^"]+"\s+(\w+)$', line) for line in table]
+if not acts or None in acts:
+    problems.append("the act table cannot be read")
+
+found = {}                 # (file, tool): how often the file's code names the tool
+for tool in sorted({t for a in acts if a for t in a[2].split()}):
+    if tool not in map(os.path.basename, files):
+        problems.append("no %s in the source tree" % tool)
+    name = r"(?:^|[^\w-])" + tool[:-3].replace("-", "[-_]")
+    for path, text in files.items():
+        if re.search(name, text, re.I) and os.path.basename(path) != tool:
+            said = re.compile(name + (r"(?:\.py|$)" if path.endswith(".py") else ""), re.I)
+            count = sum(bool(said.search(word)) for word in code(path, text))
+            if count:
+                found[path, tool] = count
+if ("core/deploy/tools/add-organization.py", "migration-harness.py") not in found:
+    problems.append("the search does not find the add-organization tool, which loads the harness")
+for (path, tool), (count, module, takes, never) in REVIEWED.items():
+    text = files.get(path, "")
+    if found.get((path, tool)) != count:
+        problems.append("%s names %s %s times, reviewed at %d" % (path, tool, found.get((path, tool), 0), count))
+    elif module and taken(text, module) != takes:
+        problems.append("%s takes %s from %s" % (path, sorted(taken(text, module) ^ takes), tool))
+    problems += ["%s spells %s" % (path, o) for o in never if any(o in line for line in code(path, text))]
+for rule, tools, scope in [a.groups() for a in acts if a]:
+    for path, tool in sorted(found):
+        if (tool in tools.split() and os.path.basename(path) not in tools.split() and (path, tool) not in REVIEWED
+                and (scope not in ONLY or any(o in files[path] for o in ONLY[scope]))):
+            problems.append("%s names %s and is not in the -%s line of %s" % (path, tool, rule, scope))
+print("; ".join(problems) or "%d files read, all named" % len(files))
+PY
+  if grep -q '^[1-9][0-9]* files read, all named$' "${SB}/callers"; then ok "$CALLERS"; else bad "$CALLERS" "$(tail -c 900 "${SB}/callers")"; fi
+fi
 arm "[11-memory-verify] a verification" enforce 0 "$(p_bash "$MH --root $SCR --memory-root ~/.claude/memory --verify run-1")"
 arm "[11-memory-copy] an apply on copies" enforce 0 "$(p_bash "$MM ${COPY}/memory --apply --plan abc")"
 arm "[11-memory-prose] a page about the two options" enforce 0 "$(p_bash "cat > page.md <<'X'

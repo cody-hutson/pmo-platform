@@ -4,8 +4,9 @@
 It answers one question for its callers: does this text carry another organization's entry,
 given the organization that owns the place the text is going to? The rules it applies are the
 protection list's own (one organization and one confidence per tagged block) and the shared
-value rule: a value two organizations both hold, or one that overlaps an entry of the
-destination's own organization, is not a cross-organization finding.
+value rule: a value is not a cross-organization finding when two organizations hold it, when it is
+part of an entry of the destination's own organization, or when one of that organization's entries
+stands in it as whole words.
 
 Callers:
   - block-org-write-guard.sh, for a Write, Edit, MultiEdit or NotebookEdit (`write`);
@@ -271,11 +272,34 @@ def _heads(entries, root):
     return {org: heads.get(org, org) for org in {e[0] for e in entries} - {NEUTRAL}}
 
 
+def _joined(text, at, step):
+    """The character at `at`, the next one from a match in the direction `step`, carries on the
+    match's word: it is a letter, a digit or an accent, or a dot with one of those beyond it, as
+    in a domain. Only a space, a symbol or a mark of punctuation ends a word."""
+    def part(i):
+        return 0 <= i < len(text) and unicodedata.category(text[i])[0] not in "PSZ"
+
+    return part(at) or (text[at:at + 1] == "." and part(at + step))
+
+
+def _stands_in(entry, text):
+    """`entry` stands somewhere in `text` as whole words. Both are folded as scan_set folds them,
+    so a hyphen is a space, and a dot is one unless it belongs to a domain."""
+    at = text.find(entry)
+    while at >= 0:
+        if not _joined(text, at - 1, -1) and not _joined(text, at + len(entry), 1):
+            return True
+        at = text.find(entry, at + 1)
+    return False
+
+
 def scan_set(entries, head, *, root):
     """[(confidence, value)] a scan checks for a destination owned by `head`: every entry whose
     organization is neither `head` nor neutral, less the shared values. A value is shared when
-    it appears under two or more distinct organizations, or, with a head, when it contains or
-    is contained in one of the head's own entries. An empty head is the every-organization scan.
+    it appears under two or more distinct organizations, or, with a head, when it is part of one
+    of the head's own entries, which match_lines would otherwise refuse in the head's own files,
+    or when one of those entries stands in it as whole words (_stands_in): the head's `AM` excuses
+    `AM Holdings`, not `Kite Example Holdings`. An empty head is the every-organization scan.
 
     A value is compared as match_name looks for it in a name, so two entries that match one file
     name are one value here, and an organization's own file name is not refused because another
@@ -307,7 +331,7 @@ def scan_set(entries, head, *, root):
         gap = gap_of(value)
         mine = key(value, gap)
         return len(owners[gap, mine]) > 1 or any(
-            mine in k or (word and k in mine) for k, word in own[gap])
+            mine in k or (word and _stands_in(k, mine)) for k, word in own[gap])
 
     return [(conf, value) for owner, conf, value in rows
             if owner != NEUTRAL and not (head and owner == head) and not shared(value)]

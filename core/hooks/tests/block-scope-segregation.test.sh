@@ -487,14 +487,48 @@ run "[dest:private] [form:body-file-quoted] FM-4 control: an org-b-only entry wi
   "$(p_bash "gh issue comment 1 ${PRIV} --body-file \"${ORGW}/b-only.md\"")" enforce 2 "$SEG5"
 run "[dest:public] [form:body-file-quoted] FM-4 public twin: the overlapping line still blocks at a public destination → SEG-004" \
   "$(p_bash "gh issue comment 1 ${PUB} --body-file \"${ORGW}/group.md\"")" warn 2 "BLOCK-SCOPE-SEG-004"
+# own_word and own_part WHAT OWN THEIRS: org-a, which the tracker is bound to, holds OWN, org-b holds
+# THEIRS, and the filing carries THEIRS. An own entry that stands in THEIRS as whole words excuses
+# it. One that is only part of a word there does not.
+own_filing() {
+  printf '# protection: organization=%s confidence=high\n%s\n# protection: organization=%s confidence=high\n%s\n' "$OA" "$1" "$OB" "$2" > "${SB}/own.txt"
+  CUR_NEEDLES="${SB}/own.txt"; OWN_FILING="$(p_bash "gh issue comment 1 ${PRIV} --body \"The $2 report.\"")"
+}
+own_word() { own_filing "$2" "$3"; run "[dest:private] own entry, $1: '$2' excuses '$3' → allow" "$OWN_FILING" enforce 0; }
+own_part() { own_filing "$2" "$3"; run "[dest:private] own entry, $1: '$2' does not excuse '$3' → SEG-005" "$OWN_FILING" warn 2 "$SEG5"; }
+own_word "the first word" "Kite" "Kite Holdings"
+own_word "two letters" "AM" "AM Holdings"
+own_word "the last word, in another case" "am" "Kite AM"
+own_word "a word after a word that holds it" "AM" "Example AM Holdings"
+own_word "a letter and a digit" "A1" "A1 Holdings"
+own_word "beside a hyphen" "AM" "Kite-AM Works"
+own_word "beside a dot that is no domain's" "AM" "AM. Works"
+own_word "beside a comma" "AM" "AM, Works"
+own_word "a domain" "am.example" "am.example Unit"
+own_part "the start of a word" "AM" "Amber Works"
+own_part "the middle of a word" "AM" "Kite Example Holdings"
+own_part "the end of a word" "AM" "Kite Team"
+own_part "before a digit" "A1" "A10 Works"
+own_part "after a digit" "AM" "Kite 1AM"
+own_part "after an accented letter" "AM" $'\xc3\x89am Works'
+own_part "after a letter and its accent" "AM" $'E\xcc\x81am Works'
+own_part "after an accent no single letter holds" "AM" $'Q\xcc\x81am Works'
+own_part "before an accent" "AM" $'Kite Am\xcc\xb6'
+own_part "the start of a domain" "AM" "am.example"
+own_part "the end of a domain" "AM" "kite.am"
+own_part "a domain inside a longer one" "am.example" "mail.am.example"
+own_filing "Kite Example Holdings" "AM"
+run "[dest:private] org-b's entry inside one of org-a's own, in org-a's own name → allow" \
+  "$(p_bash "gh issue comment 1 ${PRIV} --body \"The Kite Example Holdings report.\"")" enforce 0
 CUR_NEEDLES="$TAGGED"
 
 echo "===== ORGANIZATIONS: a value two other organizations share (F-02) ====="
-# org_scan_set drops another organization's entry on either of two rules: the value is listed
-# under two or more organizations, or it overlaps one of the head's own entries. The FM-4 arms
-# above pin the overlap rule. These pin the two-organization rule alone: the value is listed
-# under org-b and org-c, never under the head, and overlaps none of org-a's entries. The two
-# lists differ only in whether org-c lists it.
+# scan_set leaves out another organization's entry on either of two rules: two or more
+# organizations list the value, or one of the head's own entries excuses it, because the value is
+# part of that entry or the entry stands in the value as whole words. The FM-4 and own-entry arms
+# above pin the second rule. These pin the first alone: org-b and org-c list the value, the head
+# does not, and none of org-a's entries excuses it. The two lists differ only in whether org-c
+# lists it.
 OC="org""-c"
 E_PAIR="Paired"" Value"
 E_CONLY="OrgC"" Only Entry"

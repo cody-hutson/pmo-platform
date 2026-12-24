@@ -101,7 +101,8 @@
 #   10 An agent's apply that spells no visible --apply (a variable, a glob, a brace, printf or
 #      xargs; a copied, renamed or linked tool; an import of the module), or a renamed
 #      terminal-panel tool. Monitor: harness journal intent rows with agent_session true that
-#      carry an applied act. The flag can be removed with env -u, so its absence proves nothing.
+#      carry an applied act; this monitor is for an apply, not for a rollback. The flag can be
+#      removed with env -u, so its absence proves nothing.
 #   11 A session that loads no hooks, on an install without the re-homed wiring. Monitor: the
 #      INSTALL-HOOK-WIRING-REHOME verdict at each review, and a sweep finding with no guard row.
 #   12 Placement moves the field compare does not see: a Portfolio state change that re-homes the
@@ -289,6 +290,7 @@ log_row() {
 rule_text() {
   local fp="add a verified false positive to .claude/scope-segregation-allowlist.txt"
   local where="the text this write introduces" out="take that organization's content out"
+  local mention="A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document or bracket"
   if [ "$3" = - ]; then
     where="the name of a file or folder this write creates"; out="choose a name without it"
   fi
@@ -334,7 +336,7 @@ rule_text() {
         memory-*) class="memory store"; option="--memory-root" ;;
         rollback)
           WHAT="--apply of a rollback is an operator act: it restores every folder its run changed, so a copy is no scratch run (docs/organizations.md § Changing live data safely)"
-          REMEDY="preview the rollback without --apply, or hand the operator the command to run in their terminal"
+          REMEDY="preview the rollback without --apply, or hand the operator the command to run in their terminal. ${mention}"
           return 0 ;;
         *) tool="the migration harness or the add-organization tool" ;;
       esac
@@ -349,7 +351,7 @@ rule_text() {
       esac ;;
     012)
       WHAT="revealing or accepting a sweep finding is the operator's act: it shows text an agent session must not read, or clears it"
-      REMEDY="hand the operator the command, to run in their own terminal. A line that only names the tool and the option runs when all of it is plain text commands (grep, cat, echo, git commit, git log) with no substitution, here-document or bracket" ;;
+      REMEDY="hand the operator the command, to run in their own terminal. ${mention}" ;;
   esac
 }
 
@@ -651,7 +653,7 @@ operator_acts() {
   #            rule  tools                                      options           scope
   operator_act 011   "migration-harness.py add-organization.py" "--a:--apply"     op_root_is_live
   operator_act 011   "migration-harness.py"                     "--a:--apply"     op_other_folder_is_live
-  operator_act 011   "migration-harness.py"                     "--rol:--rollback" op_rollback_applies
+  operator_act 011   "migration-harness.py add-organization.py" "--rol:--rollback" op_rollback_applies
   operator_act 012   "sweep-organization-crossings.py" "--s:--show --a:--accept-current" op_may_run
 }
 
