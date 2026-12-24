@@ -835,6 +835,40 @@ def more_names_than_one_pass(box):
     expect(sorted(shown) == want, f"{sorted(shown)}")
 
 
+@arm("S-NAME-last")
+def last_name_of_a_pass(box):
+    """The last name of a partition is read when it stands alone in its pass: as the only one there
+    is, and as the one after a full pass. Control: in a pass that holds every name it is found too."""
+    both = "work/sample-vendor_example-client.md"
+    for x in "ab":
+        box.write(f"projects/_config/org-{x}.md", org(f"org-{x}", owned=(both,)))
+    box.write(both, "x\n")
+    r = box.sweep().says(1, "the only name:")
+    expect(r.named("PARTITION", kind="unplaceable", files=1, new=1)
+           and [f["kind"] for f in r.named("FINDING")] == ["mixed"], f"the only name: {r.out!r}")
+    (box.ws / both).unlink()
+    box.write("projects/_config/org-b.md", org("org-b"))
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/org-a",)))    # walked last
+    box.write("work/org-a/example-client.md", "x\n")
+    with module(box) as mod:
+        names = []
+        real = mod.core().match_name
+
+        def counted(path, needles, *a):
+            names.append(path.split("/"))
+            return real(path, needles, *a)
+
+        with patched(mod.core(), "match_name", counted):
+            inside(box, mod).says(1, "control:")
+            size = next(len(n) for n in names if n[-1] == "example-client.md")
+            for at_once, alone in ((size, False), (size - 1, True)):
+                names.clear()
+                with patched(mod, "NAMES_AT_ONCE", at_once):
+                    r = inside(box, mod).says(1, f"{size} names, {at_once} to a pass:")
+                expect((["example-client.md"] in names) == alone and len(r.rows("FINDING")) == 1,
+                       f"{size} names, {at_once} to a pass: {names} {r.rows('FINDING')}")
+
+
 @arm("S-NAME-not-text")
 def name_of_a_file_not_read(box):
     """The name of a file whose inside is not searched is read: a binary, an Office file, a file over
@@ -981,6 +1015,26 @@ def accent_split_in_the_files(box):
     """A text and a name whose accents are characters of their own carry the entry the list holds
     with accented letters."""
     accents(box, ACCENTED, SPLIT)
+
+
+@arm("S-ACCENT-line")
+def line_saved_again(box):
+    """A finding keeps its id, and stays accepted, when its line is saved again in another case or
+    with the accented letters around the entry stored the other way. Controls: the two spellings are
+    different bytes, and a line that says something else is a new finding."""
+    line = f"caf\u00e9 with {B_HIGH}\n"
+    split = unicodedata.normalize("NFD", line)
+    expect(split != line, "control: one spelling")
+    note = box.write("projects/proj-a/notes/plan.md", line)
+    fid = box.sweep().says(1, "control:").named("FINDING")[0]["id"]
+    box.accept(fid)
+    for how, text in (("split accents", split), ("capitals", line.upper()), ("both", split.upper())):
+        note.write_text(text, encoding="utf-8")
+        r = box.sweep().says(0, f"{how}:")
+        expect(r.denom("baselined") == 1, f"{how}: {r.rows('DENOM')}")
+    note.write_text(line.replace("caf", "gaf"), encoding="utf-8")
+    r = box.sweep().says(1, "control, another line:")
+    expect(fid not in {f["id"] for f in r.named("FINDING")}, "control, another line")
 
 
 @arm("S-DOT")
@@ -1507,6 +1561,14 @@ def malformed_header(box):
            f"{r.out!r}")
     box.accept(fid)
     unread(box.sweep(), "list-malformed", "-", "with the finding accepted:")
+    box.write("projects/proj-b/notes/old.md", f"met {A_HIGH}\n")
+    box.write("projects/proj-a/notes/old.md", f"with {B_HIGH}\n")
+    box.write("projects/Transcripts/staged.md", f"{A_HIGH}\n{B_HIGH}\n")
+    r = box.sweep().says(1, "with a finding in every pass:")
+    expect(sorted(f["kind"] for f in r.named("FINDING")) == ["crossing", "crossing", "mixed"]
+           and len({f["partition"] for f in r.named("FINDING")}) == 3
+           and r.has("NOT-EVALUATED", "list-malformed", "-"), f"a finding in every pass: {r.out!r}")
+    (box.root / "Transcripts/staged.md").unlink()
     box.needles.write_text("")
     broken_header(box)
     r = box.sweep()
