@@ -20,9 +20,12 @@ well, by org-scan.py's rule for names: each file's, a `not-text` one's included,
 above it, down from the outermost of those roots that holds it. The dispatcher places every
 file and reads no content. Each active organization's process gets that organization's files and
 no others. The protection process gets the files placed at no active organization (closed,
-neutral, or not placeable), serves no organization and asks the run resolver nothing. A folder
-that holds another organization's own repository is read through `git ls-files`: tracked files
-and untracked ones git does not ignore.
+neutral, or not placeable), serves no organization and asks the run resolver nothing. A copy the
+migration harness made before it wrote a file, `.<name>.pre-migration-<run-id>`, is placed where
+that file is, when the file stands beside it and is placed itself: the key a run writes is in the
+file and not in the copy. The copy is searched like any other file. A folder that holds another
+organization's own repository is read through `git ls-files`: tracked files and untracked ones git
+does not ignore.
 
 WHAT IS A FINDING.
   crossing          in an active or closed organization's file: another organization's entry, high
@@ -144,6 +147,8 @@ NOT_TEXT_PROBE, NOT_TEXT_MAX = 8192, 8 * 1024 * 1024
 PDF_HEAD = re.compile(rb"(?:\s|\xef\xbb\xbf)*%PDF-")
 NAMES_AT_ONCE = 1000                 # names matched between two looks at the deadline
 ARCHIVE = "Archive"
+# A copy as migration-harness.py names one (its COPY_INFIX and run id): the name of its original.
+COPY = re.compile(r"\.(.+)\.pre-migration-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}", re.DOTALL)
 OWN = "self"                         # the relationship of the operator's own organization
 AGENT_MARKER = "CLAUDECODE"
 
@@ -491,6 +496,7 @@ class Survey:
         self.neutral, self.unplaceable = [], []        # [(tag, path)], [((class, reason, rung), path)]
         self.leak_risk = self.symlink = self.vanished = self.placement_error = 0
         self.unplaced = self.walked = 0
+        self.listed = frozenset()                      # every regular file the walk listed
         self.left = Counter()
 
     def conserves(self) -> bool:
@@ -527,6 +533,7 @@ def survey(root, workspace_root, active, *, deadline=None) -> Survey:
             out.roots = [os.path.relpath(folder, out.ws) for folder in [projects] + owned]
             out.left, out.symlink = walk.left, walk.symlinks
             out.walked = len(walk.files) + walk.symlinks
+            out.listed = frozenset(walk.files)
             for i, path in enumerate(walk.files):
                 if deadline is not None and time.monotonic() >= deadline:
                     out.unplaced = len(walk.files) - i
@@ -542,6 +549,23 @@ def survey(root, workspace_root, active, *, deadline=None) -> Survey:
             raise SweepError("dependency", EXIT_DEPENDENCY)
         raise SweepError("usage", EXIT_USAGE)
     return out
+
+
+def _original_answer(out, rpo, path, roots):
+    """Where the file a harness copy was made of is placed, or None: `path` is no such copy, no
+    file of that name was listed beside it, or that file is not placed either. The copy then keeps
+    its own answer."""
+    folder, name = os.path.split(path)
+    copy = COPY.fullmatch(name)
+    original = os.path.join(folder, copy.group(1)) if copy else None
+    if original not in out.listed:
+        return None
+    try:
+        res = rpo.resolve_path(original, **roots)
+    except Exception:                                  # noqa: BLE001  counted for the original
+        return None
+    placed = res.cls == "resolved" or res.cls == "neutral" and res.rung != "none"
+    return res if placed else None
 
 
 def _place(out, rpo, path, roots) -> None:
@@ -561,7 +585,9 @@ def _place(out, rpo, path, roots) -> None:
         return
     if res.cls == "leak-risk":
         out.leak_risk += 1
-    elif res.cls == "resolved" and res.organization_id in out.active:
+        return
+    res = _original_answer(out, rpo, path, roots) or res
+    if res.cls == "resolved" and res.organization_id in out.active:
         out.active[res.organization_id].append(rel)
     elif res.cls == "resolved":
         out.closed.setdefault(res.organization_id, []).append(rel)

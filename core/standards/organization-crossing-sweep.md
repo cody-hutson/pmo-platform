@@ -49,6 +49,7 @@ Which files may be a record is not the sweep's to decide either. The record read
 - Every file under the projects root, and every folder an Organization record owns, whatever the organization's state. Each file is read once, as text.
 - The name of each of those files, and of each folder above it, down from the outermost of those folders that holds it.
 - A file that is not text, such as an image, a PDF or an Office file, or that is very large, is counted as `not-text`. Its name is read and its inside is not. That does not withhold the result, so read the count beside it.
+- A copy the migration harness made before it wrote a file, `.<name>.pre-migration-<run-id>`, is read like any other file. It counts with the file it was made of when that file stands beside it and has a place itself, because the key a run writes is in the file and not in the copy. Any other copy is placed on its own.
 - An owned folder that is a git repository is read through git: tracked files, and untracked ones git does not ignore.
 
 What it leaves unread is in § Residuals, and every report counts it.
@@ -78,9 +79,9 @@ No row holds a path, a matched word or an organization's id. A partition is `p-`
 | `SCOPE` | whether the run was evaluated, and how many organizations it compared |
 | `DENOM` | the files walked, and where each one went. `scanned` were read as text, and `not-text` were not |
 | `CONTROL` | `PASS` when every pass first found a planted entry and left a clean line alone. On `FAIL`, believe nothing else in the report |
-| `PARTITION` | the files read for one organization, and its new and accepted findings. `NOT-EVALUATED` is not a clean result. With `zero-files`, the organization has no file where the sweep looks. With `empty-scan-set`, there was no entry to look for in the files and there should have been: add an entry to the record of the organization that has none of its own, or the `relationship` when the record does not give it, and generate the list again. With `spoke-stopped`, the process that reads that part gave no result, or printed a row outside this set, so nothing it said was used. When a row whose reason starts with `list-` stands beside it, that is why, and that row comes first. Otherwise run the sweep again. `EVALUATED` with `no-entries` is clean: every other organization is the operator's own (`self`), which needs no entry and has none, so nothing was missing. The files are read and counted all the same, and the `OK` line of Check 86 says how many organizations that was |
+| `PARTITION` | the files read for one organization, and its new and accepted findings. `NOT-EVALUATED` is not a clean result. With `zero-files`, the run counted no file for the organization, not even its own record, as when the run stopped early or the record is a link. An organization that nothing is keyed to reads `EVALUATED` instead, with a count of only its own record and any Person record in it. With `empty-scan-set`, there was no entry to look for in the files and there should have been: add an entry to the record of the organization that has none of its own, or the `relationship` when the record does not give it, and generate the list again. With `spoke-stopped`, the process that reads that part gave no result, or printed a row outside this set, so nothing it said was used. When a row whose reason starts with `list-` stands beside it, that is why, and that row comes first. Otherwise run the sweep again. `EVALUATED` with `no-entries` is clean: every other organization is the operator's own (`self`), which needs no entry and has none, so nothing was missing. The files are read and counted all the same, and the `OK` line of Check 86 says how many organizations that was |
 | `FINDING` | something to look at |
-| `CONFIG` | files no organization can be shown to own. Give the record a key |
+| `CONFIG` | files no organization can be shown to own. Give the record a key. A harness copy whose file is gone, and a record a rollback set aside, count here too: delete it once the run will not be undone |
 | `ACCESS` | how many times a finding was shown or accepted, and how many accepted findings no such act recorded |
 | `RESIDUAL` | what a run leaves unread by design |
 | `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose, or holds no organization's entry. `list-malformed` means a header line of the list is not well formed, so entries may be missing from the search. The well-formed blocks are searched all the same, and a finding in them is reported. `dispatcher-stop` and `organization-records` mean the organizations could not be settled, so nothing was searched: a record is damaged or cannot be read, or the list or a page names an organization that has no record. Check the Organization records |
@@ -98,6 +99,8 @@ A run stops itself at its time budget, whether it is listing folders or reading 
 ## Accepting a finding
 
 Some findings are right as they stand: an initiative that names both organizations it serves, for one. The operator accepts those, and later runs count them without reporting them.
+
+**Two generated files are expected here.** The handoff index, `_config/SESSION_STATE.md`, and the migration harness's journal, `_config/.migration-harness-journal.jsonl`, name organizations by id, and the index gives each one's home folder. Where two or more organizations have a `high` entry that is also such an id or folder name, as a one-word name can be, each file is a `mixed` finding. It is accepted once: the tools may write the file again, and it comes back only when the organizations found in it change.
 
 **Showing and accepting are the operator's acts, in their own terminal.** `--show <f-id>` prints the file and the line, or the path down to the name that carries the entry. `--accept <f-id>` and `--accept-current` record an acceptance. An agent runs none of them: the write guard refuses the command (`BLOCK-ORG-WRITE-012`), and the tool refuses inside an agent session or without a terminal. The agent hands the operator the command instead. Each act the tool allows is written to an access journal first, with the names of the processes that started it.
 
@@ -126,7 +129,7 @@ A pass reads only its own partition's file.
 At each warn-log review, and at each release's Stage 13 close:
 
 1. Read the `FINDING` and `CONFIG` rows, and act on each.
-2. Read the file counts of each `PARTITION`. One that dropped to a few files means the sweep stopped looking there.
+2. Read the file counts of each `PARTITION`. One that dropped to a few files means the sweep stopped looking there. One of 1 or 2 is an organization with nothing keyed to it but its own records.
 3. Read the `RESIDUAL` and `NOT-EVALUATED` rows against the list below.
 4. Read the access journal, `access.log`. Each line should be an act the operator remembers, started from a terminal program and not from an agent.
 

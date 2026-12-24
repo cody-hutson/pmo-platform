@@ -27,6 +27,7 @@ import errno
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import pty
 import re
@@ -47,6 +48,10 @@ TOOLS_DIR = TESTS_DIR.parent
 REPO = TOOLS_DIR.parents[2]
 SWEEP = TOOLS_DIR / "sweep-organization-crossings.py"
 RESOLVER = TOOLS_DIR / "resolve-path-organization.py"
+ADD_ORGANIZATION = TOOLS_DIR / "add-organization.py"
+HANDOFF_INDEX = TOOLS_DIR / "build-handoff-index.py"
+GENERATOR = TOOLS_DIR.parent / "generate-protection-needles.py"
+ONE_PORTFOLIO = TESTS_DIR / "fixtures" / "portfolio-composer-single-portfolio"
 FRAMEWORK = REPO / "core" / "standards" / "agent-handoff-framework.md"
 GUIDE = REPO / "docs" / "organizations.md"
 A_HIGH, B_HIGH, A_FUZZY, B_FUZZY, SHARED = (
@@ -830,6 +835,40 @@ def more_names_than_one_pass(box):
     expect(sorted(shown) == want, f"{sorted(shown)}")
 
 
+@arm("S-NAME-last")
+def last_name_of_a_pass(box):
+    """The last name of a partition is read when it stands alone in its pass: as the only one there
+    is, and as the one after a full pass. Control: in a pass that holds every name it is found too."""
+    both = "work/sample-vendor_example-client.md"
+    for x in "ab":
+        box.write(f"projects/_config/org-{x}.md", org(f"org-{x}", owned=(both,)))
+    box.write(both, "x\n")
+    r = box.sweep().says(1, "the only name:")
+    expect(r.named("PARTITION", kind="unplaceable", files=1, new=1)
+           and [f["kind"] for f in r.named("FINDING")] == ["mixed"], f"the only name: {r.out!r}")
+    (box.ws / both).unlink()
+    box.write("projects/_config/org-b.md", org("org-b"))
+    box.write("projects/_config/org-a.md", org("org-a", owned=("work/org-a",)))    # walked last
+    box.write("work/org-a/example-client.md", "x\n")
+    with module(box) as mod:
+        names = []
+        real = mod.core().match_name
+
+        def counted(path, needles, *a):
+            names.append(path.split("/"))
+            return real(path, needles, *a)
+
+        with patched(mod.core(), "match_name", counted):
+            inside(box, mod).says(1, "control:")
+            size = next(len(n) for n in names if n[-1] == "example-client.md")
+            for at_once, alone in ((size, False), (size - 1, True)):
+                names.clear()
+                with patched(mod, "NAMES_AT_ONCE", at_once):
+                    r = inside(box, mod).says(1, f"{size} names, {at_once} to a pass:")
+                expect((["example-client.md"] in names) == alone and len(r.rows("FINDING")) == 1,
+                       f"{size} names, {at_once} to a pass: {names} {r.rows('FINDING')}")
+
+
 @arm("S-NAME-not-text")
 def name_of_a_file_not_read(box):
     """The name of a file whose inside is not searched is read: a binary, an Office file, a file over
@@ -976,6 +1015,26 @@ def accent_split_in_the_files(box):
     """A text and a name whose accents are characters of their own carry the entry the list holds
     with accented letters."""
     accents(box, ACCENTED, SPLIT)
+
+
+@arm("S-ACCENT-line")
+def line_saved_again(box):
+    """A finding keeps its id, and stays accepted, when its line is saved again in another case or
+    with the accented letters around the entry stored the other way. Controls: the two spellings are
+    different bytes, and a line that says something else is a new finding."""
+    line = f"caf\u00e9 with {B_HIGH}\n"
+    split = unicodedata.normalize("NFD", line)
+    expect(split != line, "control: one spelling")
+    note = box.write("projects/proj-a/notes/plan.md", line)
+    fid = box.sweep().says(1, "control:").named("FINDING")[0]["id"]
+    box.accept(fid)
+    for how, text in (("split accents", split), ("capitals", line.upper()), ("both", split.upper())):
+        note.write_text(text, encoding="utf-8")
+        r = box.sweep().says(0, f"{how}:")
+        expect(r.denom("baselined") == 1, f"{how}: {r.rows('DENOM')}")
+    note.write_text(line.replace("caf", "gaf"), encoding="utf-8")
+    r = box.sweep().says(1, "control, another line:")
+    expect(fid not in {f["id"] for f in r.named("FINDING")}, "control, another line")
 
 
 @arm("S-DOT")
@@ -1315,13 +1374,41 @@ def without_files(mod, oid):
 @arm("S-7")
 def zero_files(box):
     """An active organization with no file reads NOT-EVALUATED, never clean. Its own record is one
-    of its files, so a real run gets here only when placement stops early; this arm drops them."""
+    of its files, so a real run seldom gets here (S-7-record); this arm drops them."""
     with module(box) as mod, patched(mod, "survey", without_files(mod, "org-b")):
         r = inside(box, mod).says(4)
     empty = r.named("PARTITION", kind="active", files=0)
     expect(len(empty) == 1 and empty[0]["state"] == "NOT-EVALUATED"
            and empty[0]["reason"] == "zero-files", f"{r.rows('PARTITION')}")
     expect(r.named("SCOPE", state="NOT-EVALUATED") and not r.rows("NOT-EVALUATED"), f"{r.out!r}")
+
+
+@arm("S-7-record")
+def organization_with_nothing_keyed_to_it(box):
+    """An organization nothing is keyed to is read, and not zero-files: its own record is one of its
+    files, and so is a Person record in it. A project that names no owner is in the CONFIG count
+    instead. When the record is a link, which the walk does not follow, the organization has no
+    file and reads zero-files."""
+    record = box.write("projects/_config/org-c.md", org("org-c"))
+    unowned_project(box)
+    with module(box) as mod:
+        name = mod.partition_id(mod.Home(box.home).key, "org-c")
+
+        def part(code, message):
+            r = inside(box, mod).says(code, message)
+            row, = (p for p in r.named("PARTITION") if p["partition"] == name)
+            return row["state"], row["reason"], row["files"], sum(int(c["files"]) for c in r.named("CONFIG"))
+
+        got = part(0, "the record alone:")
+        expect(got == ("EVALUATED", "-", "1", 1), f"the record alone: {got}")
+        person = box.write("projects/_pmo/people/person-c.md",
+                           rec(entity_type="Person", person_id="person-c", owner_org_id="org-c"))
+        got = part(0, "with a Person record:")
+        expect(got == ("EVALUATED", "-", "2", 1), f"with a Person record: {got}")
+        person.unlink()
+        record.symlink_to(record.rename(box.tmp / "org-c.md"))
+        got = part(4, "the record a link:")
+        expect(got == ("NOT-EVALUATED", "zero-files", "0", 1), f"the record a link: {got}")
 
 
 @arm("S-7-set")
@@ -1332,6 +1419,36 @@ def empty_scan_set(box):
     r = box.sweep().says(4)
     expect(len(r.named("PARTITION", kind="active", reason="empty-scan-set")) == 1,
            f"{r.rows('PARTITION')}")
+
+
+def beside_an_own_entry(box, own, theirs):
+    """The run on org-a's file that names org-b's entry `theirs`, where `own` is an entry of org-a.
+    org-b has a second entry, in a second file of org-a's, so that a run always has one to find: it
+    holds neither own entry, not even as letters."""
+    other = "Second Retail"
+    expect(own.lower() not in other.lower(), "control: the second entry")
+    box.list([("org-a", "high", own), ("org-b", "high", theirs), ("org-b", "high", other)])
+    box.write("projects/proj-a/notes/control.md", f"with {other}\n")
+    box.write("projects/proj-a/notes/plan.md", f"with {theirs}\n")
+    r = box.sweep().says(1, "control:")
+    expect({f["kind"] for f in r.named("FINDING")} == {"crossing"}, f"control: {r.rows('FINDING')}")
+    return r
+
+
+@arm("S-7-letters")
+def own_entry_only_letters_of_theirs(box):
+    """An own entry whose letters only happen to stand inside another organization's entry does not
+    take that entry out of what the organization's files are searched for."""
+    r = beside_an_own_entry(box, "AM", "Kite Example Holdings")
+    expect(len(r.rows("FINDING")) == 2, f"{r.rows('FINDING')}")
+
+
+@arm("S-7-words")
+def own_entry_whole_words_of_theirs(box):
+    """An own entry that stands as whole words inside another organization's entry makes that entry
+    a shared one: it is no finding in the organization's own files."""
+    r = beside_an_own_entry(box, "Kite", "Kite Holdings")
+    expect(len(r.rows("FINDING")) == 1, f"{r.rows('FINDING')}")
 
 
 def employer_and_own(box) -> None:
@@ -1474,6 +1591,14 @@ def malformed_header(box):
            f"{r.out!r}")
     box.accept(fid)
     unread(box.sweep(), "list-malformed", "-", "with the finding accepted:")
+    box.write("projects/proj-b/notes/old.md", f"met {A_HIGH}\n")
+    box.write("projects/proj-a/notes/old.md", f"with {B_HIGH}\n")
+    box.write("projects/Transcripts/staged.md", f"{A_HIGH}\n{B_HIGH}\n")
+    r = box.sweep().says(1, "with a finding in every pass:")
+    expect(sorted(f["kind"] for f in r.named("FINDING")) == ["crossing", "crossing", "mixed"]
+           and len({f["partition"] for f in r.named("FINDING")}) == 3
+           and r.has("NOT-EVALUATED", "list-malformed", "-"), f"a finding in every pass: {r.out!r}")
+    (box.root / "Transcripts/staged.md").unlink()
     box.needles.write_text("")
     broken_header(box)
     r = box.sweep()
@@ -1488,6 +1613,58 @@ def malformed_header(box):
     r = box.sweep()
     unread(r, "list-malformed", "-", "an entry below the line is not the block above's:")
     expect(not r.rows("FINDING"), f"{r.rows('FINDING')}")
+
+
+@arm("S-8-unreadable")
+def unreadable_list(box):
+    """A list that is there and cannot be read is `list-unreadable`, whatever the cause: the account
+    may not read it, a folder or a link that leads nowhere stands in its place, or it is not plain
+    text. After what the guide says to do about each, the run is evaluated again, and the generator
+    can write the list again."""
+    for oid, value in (("org-a", A_HIGH), ("org-b", B_HIGH)):
+        box.write(f"projects/_config/{oid}.md", org(oid, relationship="client", protection=[value]))
+    needles = box.needles
+
+    def generate():
+        proc = subprocess.run([sys.executable, str(GENERATOR), "--workspace-root", str(box.ws),
+                               "--apply"], capture_output=True, text=True, env=box.env(),
+                              cwd=box.tmp, stdin=subprocess.DEVNULL, timeout=300)
+        expect(proc.returncode == 0 and needles.is_file(), f"generate: {proc.stdout!r} {proc.stderr!r}")
+
+    def save_again(data):
+        needles.write_text(data.replace("\0", ""), encoding="utf-8")
+
+    needles.unlink()
+    generate()
+    box.sweep().says(0, "control:")
+    text = needles.read_text(encoding="utf-8")
+    causes = {
+        "not readable": (lambda: needles.chmod(0), lambda: needles.chmod(0o600)),
+        "a folder": (lambda: (needles.unlink(), needles.mkdir()),
+                     lambda: (needles.rename(box.tmp / "folder"), generate())),
+        "a dead link": (lambda: dead_link(needles), lambda: (needles.unlink(), generate())),
+        "a dead link, the list put in its place": (
+            lambda: dead_link(needles),
+            lambda: (needles.unlink(), needles.write_text(text, encoding="utf-8"))),
+        "a NUL character": (lambda: needles.write_text(text + "\0\n", encoding="utf-8"),
+                            lambda: save_again(needles.read_text(encoding="utf-8"))),
+        "UTF-16": (lambda: needles.write_text(text, encoding="utf-16"),
+                   lambda: save_again(needles.read_text(encoding="utf-16"))),
+    }
+    for cause, (harm, remedy) in causes.items():
+        if cause == "not readable" and os.geteuid() == 0:
+            continue
+        harm()
+        try:
+            r = box.sweep()
+        finally:
+            if cause == "not readable":
+                needles.chmod(0o600)
+        unread(r, "list-unreadable", "-", f"{cause}:")
+        remedy()
+        r = box.sweep().says(0, f"{cause}, remedied:")
+        expect(r.named("SCOPE", state="EVALUATED"), f"{cause}, remedied: {r.rows('SCOPE')}")
+        generate()
 
 
 @arm("S-15")
@@ -2746,6 +2923,227 @@ def unplaceable_mixed(box):
     unkeyed_project(box, f"{A_HIGH}\n{B_HIGH}\n")
     r = box.sweep().says(1)
     expect(len(r.rows("FINDING")) == 1 and r.named("FINDING", kind="mixed"), f"{r.rows('FINDING')}")
+
+
+# --------------------------------------------------------------------------- #
+# The copies the migration harness makes before it writes a file.
+# --------------------------------------------------------------------------- #
+
+RUN = "20260701T000000Z-0a1b2c"
+SYSTEM = "projects/_pmo/systems/sys-a.md"
+
+
+def system(owner="", body="") -> str:
+    keys = dict(entity_type="System", system_id="sys-a")
+    return rec(**keys, **({"owner_org_id": owner} if owner else {})) + body
+
+
+def copy_beside(path, text, name=".{}.pre-migration-" + RUN) -> Path:
+    """A copy of `path` as the harness names one, or under the `name` given."""
+    copy = path.with_name(name.format(path.name))
+    copy.write_text(text, encoding="utf-8")
+    return copy
+
+
+def real_tool(box, tool, *args) -> str:
+    proc = subprocess.run([sys.executable, str(tool), "--root", str(box.root), *args],
+                          capture_output=True, text=True, env=box.env(), cwd=box.tmp,
+                          stdin=subprocess.DEVNULL, timeout=300)
+    expect(proc.returncode == 0, f"{tool.name} {args}: {proc.stdout!r} {proc.stderr!r}")
+    return proc.stdout
+
+
+def add_organization(box, **spec) -> None:
+    """The real tool on the sandbox: a preview, then the apply with the digest it printed."""
+    path = box.tmp / "spec.json"
+    path.write_text(json.dumps({"spec_version": 1, **spec}), encoding="utf-8")
+    preview = real_tool(box, ADD_ORGANIZATION, "--spec", str(path))
+    digest = re.search(r"^plan digest: ([0-9a-f]{64})$", preview, re.MULTILINE)
+    expect(digest, "add-organization printed no plan digest")
+    real_tool(box, ADD_ORGANIZATION, "--spec", str(path), "--apply", "--plan", digest.group(1))
+
+
+def take_on_a_client(box) -> list:
+    """The guide's two runbooks, by the real tool, on one organization's records: org-a is added,
+    then org-b as a client, with a key for each shared record. The copies the harness left."""
+    def entry(oid, relationship, value):
+        return dict(organization_id=oid, organization_name=f"Organization {oid[-1].upper()}",
+                    relationship=relationship,
+                    protection=[dict(kind="name", value=value, confidence="high")],
+                    owned_paths=[f"projects/{oid}"],
+                    operator_person=dict(person_id=f"person-{oid}-operator",
+                                         full_name="Operator (synthetic)",
+                                         primary_role="Program manager"))
+
+    shutil.rmtree(box.root)
+    shutil.copytree(ONE_PORTFOLIO, box.root)
+    box.write(SYSTEM, system())
+    box.write("projects/_pmo/terms.md", rec(title="Terms"))
+    add_organization(box, organizations=[entry("org-a", "employer", A_HIGH)])
+    add_organization(box, organizations=[{"organization_id": "org-a"},
+                                         entry("org-b", "client", B_HIGH)],
+                     keys={"_config/port-alpha/portfolio-record.md": "org-a",
+                           "_pmo/systems/sys-a.md": "org-a", "_pmo/terms.md": "neutral"})
+    return sorted(box.root.rglob(".*.pre-migration-*"))
+
+
+@arm("S-COPY")
+def copies_the_harness_left(box):
+    """Taking on a client by the guide, with the real tool, leaves a copy of each record it gave a
+    key, made before the key was there. Each is placed where its record is, so the run is clean and
+    no file waits for a key. Control: the copies are there, and they hold no key."""
+    unkeyed = [p for p in take_on_a_client(box) if "owner_org_id" not in p.read_text()]
+    expect(len(unkeyed) >= 3, f"control, the copies: {len(unkeyed)}")
+    r = box.sweep().says(0)
+    expect(not r.rows("CONFIG") and r.denom("unplaceable") == 0 and r.named("SCOPE", organizations=2),
+           f"{r.rows('CONFIG')} {r.rows('DENOM')}")
+
+
+@arm("S-IDS")
+def files_that_name_organizations_by_id(box):
+    """The files the platform's own tools write that name organizations by id, the harness's journal
+    and the handoff index, are a mixed finding each where the ids are high entries too. Accepted
+    once, neither comes back when its tool writes it again. Control: where no id is an entry there
+    is no finding."""
+    take_on_a_client(box)
+    index = ("--workspace-root", str(box.ws))
+    state = box.write("projects/_config/SESSION_STATE.md", "Last Updated: 2026-07-01\n")
+    real_tool(box, HANDOFF_INDEX, *index, "--split-to", "org-a", "--apply")
+    journal = box.root / "_config/.migration-harness-journal.jsonl"
+    for path in (state, journal):
+        expect(all(oid in path.read_text() for oid in ("org-a", "org-b")), f"control, {path.name}")
+    r = box.sweep().says(0, "control, no id is an entry:")
+    expect(not r.rows("CONFIG"), f"what the two tools leave has a place: {r.rows('CONFIG')}")
+    box.list([("org-a", "high", "org-a"), ("org-b", "high", "org-b")])
+    r = box.sweep().says(1)
+    expect([f["kind"] for f in r.named("FINDING")] == ["mixed"] * 2, f"{r.rows('FINDING')}")
+    box.accept()
+    before = journal.read_bytes(), state.stat().st_ino
+    box.write("projects/_pmo/systems/sys-b.md", rec(entity_type="System", system_id="sys-b"))
+    add_organization(box, organizations=[{"organization_id": "org-a"}, {"organization_id": "org-b"}],
+                     keys={"_pmo/systems/sys-b.md": "org-b"})
+    real_tool(box, HANDOFF_INDEX, *index, "--apply")
+    expect(journal.read_bytes() != before[0] and state.stat().st_ino != before[1],
+           "control, neither file was written again")
+    r = box.sweep().says(0, "written again:")
+    expect(r.denom("baselined") == 2, f"{r.rows('DENOM')}")
+
+
+@arm("S-COPY-scanned")
+def copies_are_scanned(box):
+    """A copy is searched for the entries its original is searched for, and a finding in it is of the
+    original's kind and stands in the original's partition, whatever key the copy itself holds. Here
+    the same line stands in the one and then in the other, for a record of each kind of owner."""
+    page = "projects/_pmo/page.md"
+    lines = (A_HIGH, B_HIGH, A_FUZZY, B_FUZZY, f"{A_HIGH} {B_HIGH}")
+    crossing = {A_HIGH: 0, B_HIGH: 1, A_FUZZY: 0, B_FUZZY: 1, lines[-1]: 1}
+    everyone = {**dict.fromkeys(lines, 1), lines[-1]: 2}
+    exposure = {**everyone, A_FUZZY: 0, B_FUZZY: 0}
+
+    def shared(owner="", body=""):
+        return rec(title="T", **({"owner_org_id": owner} if owner else {})) + body
+
+    box.write("projects/_config/org-c.md", org("org-c", state="closed"))
+    with module(box) as mod:
+        for name, rel, text, owner, before, want in (
+                ("an active one's", SYSTEM, system, "org-a", "", crossing),
+                ("a closed one's", SYSTEM, system, "org-c", "", everyone),
+                ("a neutral page", page, shared, "neutral", "", exposure),
+                ("one whose copy names another", SYSTEM, system, "org-a", "org-b", crossing)):
+            path = box.write(rel, text(owner))
+            copy = copy_beside(path, text(before))
+            r = inside(box, mod).says(0, f"control, {name}:")
+            expect(not r.rows("CONFIG"), f"control, {name}: {r.rows('CONFIG')}")
+            for line in lines:
+                seen = []
+                for original, copied in ((f"met {line}\n", ""), ("", f"met {line}\n")):
+                    path.write_text(text(owner, original))
+                    copy.write_text(text(before, copied))
+                    r = inside(box, mod)
+                    seen.append(sorted((f["kind"], f["confidence"], f["partition"])
+                                       for f in r.named("FINDING")))
+                expect(seen[0] == seen[1] and len(seen[1]) == want[line],
+                       f"{name}, {line!r}: {seen}, want {want[line]}")
+            copy.unlink()
+            path.unlink()
+
+
+UNKEYED = ["unplaceable", "class=unassigned", "reason=-", "rung=destination-frontmatter"]
+
+
+@arm("S-COPY-alone")
+def copies_with_no_original(box):
+    """A copy keeps its own answer when its original is gone, is a link, or is not placed itself,
+    whether no rule places it or its placement fails: then it counts with the files that wait for a
+    key. A copy that is a leak-risk file stays one, and is not opened. Control: beside its original,
+    keyed, no file waits."""
+    path = box.write(SYSTEM, system("org-a"))
+    copy = copy_beside(path, system(body=f"{A_HIGH} {B_HIGH}\n"))
+
+    def config(message, code):
+        return box.sweep().says(code, message).rows("CONFIG")
+
+    expect(config("control:", 1) == [], "control")
+    copy.write_text(system())
+    path.write_text(system("org-z"))
+    got = config("an original that cannot be placed:", 0)
+    expect(sorted(row[2] for row in got) == ["reason=-", "reason=unresolved"]
+           and UNKEYED + ["files=1"] in got, f"an original that cannot be placed: {got}")
+    aside = path.rename(path.with_name("sys-b.md"))
+    aside.write_text(system("org-a"))
+    got = config("no original:", 0)
+    expect(got == [UNKEYED + ["files=1"]], f"no original: {got}")
+    path.symlink_to(aside)
+    got = config("a link for an original:", 0)
+    expect(got == [UNKEYED + ["files=1"]], f"a link for an original: {got}")
+    path.unlink()
+    aside.rename(path)
+    copy.write_text(system(body=f"{B_HIGH}\n"))
+    expect(config("control, placed again:", 1) == [], "control, placed again")
+    r = box.sweep(PMO_PEOPLE_ROSTER=str(copy)).says(0, "leak-risk:")
+    expect(r.denom("leak-risk") == 1 and not r.rows("CONFIG"), f"leak-risk: {r.out!r}")
+    copy.write_text(system())
+    with module(box) as mod:
+        resolver, real = mod.paths(), mod.paths().resolve_path
+
+        def fails(file, **kw):
+            if os.fspath(file) == str(path):
+                raise resolver.ResolverPathError("path")
+            return real(file, **kw)
+
+        with patched(resolver, "resolve_path", fails):
+            r = inside(box, mod)
+        unread(r, "placement-error", 1, "a placement that fails:")
+        expect(r.rows("CONFIG") == [UNKEYED + ["files=1"]], f"a placement that fails: {r.out!r}")
+    copy.unlink()
+    path.unlink()
+    path = box.write("projects/Transcripts/sys-a.md", "notes\n")
+    expect(config("control, a file no rule places:", 0) == [], "control, a file no rule places")
+    copy_beside(path, system())
+    got = config("a copy of one:", 0)
+    expect(got == [UNKEYED + ["files=1"]], f"a copy of one: {got}")
+
+
+@arm("S-COPY-name")
+def names_like_a_copy(box):
+    """Only the whole name the harness gives a copy makes one. A file whose name has a part of it, or
+    more, keeps its own answer. Control: under the harness's own name it goes with its original."""
+    path = box.write(SYSTEM, system("org-a"))
+    with module(box) as mod:
+        def config(name):
+            copy = copy_beside(path, system(), name)
+            rows = inside(box, mod).says(0, f"{name}:").rows("CONFIG")
+            copy.unlink()
+            return rows
+
+        got = config(".{}.pre-migration-" + RUN)
+        expect(got == [], f"control: {got}")
+        for name in ("{}.pre-migration-" + RUN, ".{}.pre-migration-", ".{}.pre-migration-" + RUN + ".bak",
+                     ".{}.pre-migration-20260701-0a1b2c", ".{}.pre-migration-" + RUN.upper(),
+                     ".{}.pre-migration-" + RUN + "\n", ".{}.rolled-back-" + RUN,
+                     ".{}-pre-migration-" + RUN):
+            got = config(name)
+            expect(got == [UNKEYED + ["files=1"]], f"{name!r}: {got}")
 
 
 @arm("S-U3")
