@@ -49,6 +49,7 @@ REPO = TOOLS_DIR.parents[2]
 SWEEP = TOOLS_DIR / "sweep-organization-crossings.py"
 RESOLVER = TOOLS_DIR / "resolve-path-organization.py"
 ADD_ORGANIZATION = TOOLS_DIR / "add-organization.py"
+HANDOFF_INDEX = TOOLS_DIR / "build-handoff-index.py"
 ONE_PORTFOLIO = TESTS_DIR / "fixtures" / "portfolio-composer-single-portfolio"
 FRAMEWORK = REPO / "core" / "standards" / "agent-handoff-framework.md"
 GUIDE = REPO / "docs" / "organizations.md"
@@ -2771,21 +2772,22 @@ def copy_beside(path, text, name=".{}.pre-migration-" + RUN) -> Path:
     return copy
 
 
+def real_tool(box, tool, *args) -> str:
+    proc = subprocess.run([sys.executable, str(tool), "--root", str(box.root), *args],
+                          capture_output=True, text=True, env=box.env(), cwd=box.tmp,
+                          stdin=subprocess.DEVNULL, timeout=300)
+    expect(proc.returncode == 0, f"{tool.name} {args}: {proc.stdout!r} {proc.stderr!r}")
+    return proc.stdout
+
+
 def add_organization(box, **spec) -> None:
     """The real tool on the sandbox: a preview, then the apply with the digest it printed."""
     path = box.tmp / "spec.json"
     path.write_text(json.dumps({"spec_version": 1, **spec}), encoding="utf-8")
-    cmd = [sys.executable, str(ADD_ORGANIZATION), "--root", str(box.root), "--spec", str(path)]
-
-    def run(*more):
-        proc = subprocess.run(cmd + list(more), capture_output=True, text=True, env=box.env(),
-                              cwd=box.tmp, stdin=subprocess.DEVNULL, timeout=300)
-        expect(proc.returncode == 0, f"add-organization {more[:1]}: {proc.stdout!r} {proc.stderr!r}")
-        return proc.stdout
-
-    digest = re.search(r"^plan digest: ([0-9a-f]{64})$", run(), re.MULTILINE)
+    preview = real_tool(box, ADD_ORGANIZATION, "--spec", str(path))
+    digest = re.search(r"^plan digest: ([0-9a-f]{64})$", preview, re.MULTILINE)
     expect(digest, "add-organization printed no plan digest")
-    run("--apply", "--plan", digest.group(1))
+    real_tool(box, ADD_ORGANIZATION, "--spec", str(path), "--apply", "--plan", digest.group(1))
 
 
 def take_on_a_client(box) -> list:
@@ -2795,6 +2797,7 @@ def take_on_a_client(box) -> list:
         return dict(organization_id=oid, organization_name=f"Organization {oid[-1].upper()}",
                     relationship=relationship,
                     protection=[dict(kind="name", value=value, confidence="high")],
+                    owned_paths=[f"projects/{oid}"],
                     operator_person=dict(person_id=f"person-{oid}-operator",
                                          full_name="Operator (synthetic)",
                                          primary_role="Program manager"))
@@ -2821,6 +2824,35 @@ def copies_the_harness_left(box):
     r = box.sweep().says(0)
     expect(not r.rows("CONFIG") and r.denom("unplaceable") == 0 and r.named("SCOPE", organizations=2),
            f"{r.rows('CONFIG')} {r.rows('DENOM')}")
+
+
+@arm("S-IDS")
+def files_that_name_organizations_by_id(box):
+    """The files the platform's own tools write that name organizations by id, the harness's journal
+    and the handoff index, are a mixed finding each where the ids are high entries too. Accepted
+    once, neither comes back when its tool writes it again. Control: where no id is an entry there
+    is no finding."""
+    take_on_a_client(box)
+    index = ("--workspace-root", str(box.ws))
+    state = box.write("projects/_config/SESSION_STATE.md", "Last Updated: 2026-07-01\n")
+    real_tool(box, HANDOFF_INDEX, *index, "--split-to", "org-a", "--apply")
+    journal = box.root / "_config/.migration-harness-journal.jsonl"
+    for path in (state, journal):
+        expect(all(oid in path.read_text() for oid in ("org-a", "org-b")), f"control, {path.name}")
+    box.sweep().says(0, "control, no id is an entry:")
+    box.list([("org-a", "high", "org-a"), ("org-b", "high", "org-b")])
+    r = box.sweep().says(1)
+    expect([f["kind"] for f in r.named("FINDING")] == ["mixed"] * 2, f"{r.rows('FINDING')}")
+    box.accept()
+    before = journal.read_bytes(), state.stat().st_ino
+    box.write("projects/_pmo/systems/sys-b.md", rec(entity_type="System", system_id="sys-b"))
+    add_organization(box, organizations=[{"organization_id": "org-a"}, {"organization_id": "org-b"}],
+                     keys={"_pmo/systems/sys-b.md": "org-b"})
+    real_tool(box, HANDOFF_INDEX, *index, "--apply")
+    expect(journal.read_bytes() != before[0] and state.stat().st_ino != before[1],
+           "control, neither file was written again")
+    r = box.sweep().says(0, "written again:")
+    expect(r.denom("baselined") == 2, f"{r.rows('DENOM')}")
 
 
 @arm("S-COPY-scanned")

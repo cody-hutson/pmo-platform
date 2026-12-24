@@ -100,6 +100,8 @@ A run stops itself at its time budget, whether it is listing folders or reading 
 
 Some findings are right as they stand: an initiative that names both organizations it serves, for one. The operator accepts those, and later runs count them without reporting them.
 
+**Two generated files are expected here.** The handoff index, `_config/SESSION_STATE.md`, and the migration harness's journal, `_config/.migration-harness-journal.jsonl`, name organizations by id, and the index gives each one's home folder. Where two or more organizations have a `high` entry that is also such an id or folder name, as a one-word name can be, each file is a `mixed` finding. It is accepted once: the tools may write the file again, and it comes back only when the organizations found in it change.
+
 **Showing and accepting are the operator's acts, in their own terminal.** `--show <f-id>` prints the file and the line, or the path down to the name that carries the entry. `--accept <f-id>` and `--accept-current` record an acceptance. An agent runs none of them: the write guard refuses the command (`BLOCK-ORG-WRITE-012`), and the tool refuses inside an agent session or without a terminal. The agent hands the operator the command instead. Each act the tool allows is written to an access journal first, with the names of the processes that started it.
 
 **What an acceptance covers.** For a `crossing`: one organization, one file, one entry and the text of its line. Moving the line inside the file changes nothing. Editing the line raises the finding again.

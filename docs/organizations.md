@@ -249,7 +249,7 @@ It reads, as text, every file under your projects folder, archived projects incl
 |---|---|---|
 | `crossing` | another organization's entry in a file an active or closed organization owns, or in the name of that file or of a folder above it | Move or reword the text, or rename the file or folder. Accept it only when the match is false |
 | `neutral-exposure` | an organization's `high` entry in a record that belongs to none, such as an initiative or a shared page, or in the name of that record or of a folder above it | Accept it if the record is shared with that organization. Otherwise take the entry out |
-| `mixed` | `high` entries of two or more organizations in a file no organization can be shown to own, or in one name there | Give the file an owner, or split it. Accept it if it is meant to name them all |
+| `mixed` | `high` entries of two or more organizations in a file no organization can be shown to own, or in one name there | Give the file an owner, or split it. Accept it if it is meant to name them all. Two files of the platform's own are, both in `_config/` in your projects folder: the handoff index (`SESSION_STATE.md`) and the migration harness's journal (`.migration-harness-journal.jsonl`) name organizations by id. If two or more of your organizations have a `high` entry that is also their id, expect a finding for each file, and accept it once |
 
 **What Check 86 says.**
 
