@@ -73,8 +73,10 @@ EMPTY_KEY_LINE = "leaving the template's empty `owner_org_id:` line empty"
 TAKEN_DRAFT = ("An id is unique across all organizations, so first check whether the folder already "
                "holds a file of that name, by name only and without opening it. If it does, ask the "
                "per-path resolver who owns it, from the platform checkout and still without opening it:")
-TAKEN_SAVE = ("If a file of that name is already there, stop: do not save over it, and ask for a "
-              "draft under another id.")
+TAKEN_SAVE = ("If a file of that name is already there, stop: do not save over it. If it is for the "
+              "same {} in this organization, keep it and drop the draft; if not, ask for a draft "
+              "under another id.")
+SAVE_PAGE, SAVE_PERSON = TAKEN_SAVE.format("system or vendor"), TAKEN_SAVE.format("person")
 # What the documents do with the per-path resolver's answer, one table row each. The two rows
 # below stand in both; the row for the run's own page is in looks(), and the waiting row takes
 # each document's own steps there.
@@ -292,7 +294,7 @@ def drafted_id(ws: Path, root: Path, text: str, org: str, folder: Path, wanted: 
 def operator_saves(text: str, root: Path, rel: str, page: str) -> bool:
     """The save step, by the text's rule for a file already there. A text without the rule
     saves over it."""
-    if says(text, TAKEN_SAVE) and (root / rel).exists():
+    if (says(text, SAVE_PAGE) or says(text, SAVE_PERSON)) and (root / rel).exists():
         return False
     write(root, rel, page)
     return True
@@ -523,7 +525,7 @@ def fm1_template_four_steps(tmp: Path) -> list:
         return p
     text = [t for _n, t in steps]
     expect_says(p, "step 1", text[0],
-                f"Save the drafted page as `_pmo/people/<person_id>.md`, {EMPTY_KEY_LINE}.", TAKEN_SAVE,
+                f"Save the drafted page as `_pmo/people/<person_id>.md`, {EMPTY_KEY_LINE}.", SAVE_PERSON,
                 "The row's status reads `unassigned`: the Person is held, excluded from every "
                 "organization's output, and reported here.")
     expect(p, "--set-key" in text[1], "step 2 is not the keying")
@@ -611,7 +613,7 @@ def fm4_step2b_handoff_present(tmp: Path) -> list:
                 "created by this skill, and this skill never writes `owner_org_id`: only the "
                 "migration harness writes it.",
                 f"Draft the page from its entity-page template, {EMPTY_KEY_LINE}.", TAKEN_DRAFT,
-                "Present the draft in the run summary, and hand the operator two steps:", TAKEN_SAVE)
+                "Present the draft in the run summary, and hand the operator two steps:", SAVE_PAGE)
     found = [c for c in commands(item, "migration-harness.py") if "--set-key" in c]
     expect(p, len(found) == 1, f"{len(found)} --set-key command(s), expected 1")
     expect(p, not KEY_WITH_VALUE.search(initiator()), "the skill tells someone to hand-write a key")
