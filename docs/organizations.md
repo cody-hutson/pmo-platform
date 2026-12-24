@@ -223,7 +223,7 @@ It also refuses the changes that decide who owns what, because those belong to t
 | Adds, changes or clears `owner_org_id` | one or more | Refused |
 | Changes a project's `portfolio_id` so that the project's organization changes | two or more | Refused |
 | Creates an Organization record, or changes one's frontmatter | any number | Refused |
-| Runs the migration harness or the add-organization tool with `--apply` on your projects folder, or the harness on your operator config or your memory store | any number | Refused |
+| Runs the migration harness or the add-organization tool with `--apply` on your projects folder, or the harness on your operator config or your memory store; or applies a rollback with either, on any folder | any number | Refused |
 | Shows or accepts a finding of [the sweep](#the-sweep) | any number | Refused |
 | Writes something the guard could not check | two or more; one when a part of the guard is missing | Follows the dial |
 

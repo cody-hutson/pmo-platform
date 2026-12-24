@@ -90,7 +90,7 @@ Five forces shape it:
 **Negative:**
 
 - Every file write and every shell command waits for the guard's shell half, on an install with no organization too. At two or more organizations every write inside the workspace also waits for one Python process.
-- An agent can no longer key a record, edit an Organization record or apply the harness for the operator. Those steps are handed over.
+- An agent can no longer key a record, edit an Organization record, apply the harness or apply a rollback for the operator. Those steps are handed over.
 - An operator's own hand edit is outside every tool event, so it is neither refused nor journaled.
 - At the shipped `warn`, a fuzzy entry, an unowned existing record and an unplaceable destination are logged and allowed. The log has value only if it is read, so the review and its cadence ship with the guard in `docs/organizations.md`.
 - A shell write is not seen. The sweep is its monitor.
