@@ -111,7 +111,7 @@ For repos with > 100 total milestones, add `--paginate`.
 
 | Result | Interpretation | Action |
 |---|---|---|
-| Empty (no rows) | No milestone matches the citation's version prefix | Reformulate citation OR downgrade C3 → C2 (citation was based on a non-existent release) |
+| Empty (no rows) | No milestone title starts with that version. Milestones are titled by slug, and all but a few old ones carry no version in the title, so this is the usual result and does not show whether the release shipped | Look up the version's git tag and its RELEASE_LOG row, and cite those. Reformulate the citation OR downgrade C3 → C2 only when neither exists |
 | 1+ rows, ALL `state: open` (no `closed_at`) | Cited release has NOT shipped | PT-2 citation reading "has NOT yet shipped" is CURRENT — proceed to § 9 block construction |
 | 1+ rows, ANY `state: closed` (with `closed_at` timestamp) | Cited release HAS shipped | Re-evaluate: does the requirement's premise still hold under shipped-state evidence? If YES, reformulate citation with shipped-state context (cite `closed_at` + RELEASE_LOG line); if NO, downgrade C3 → C2 or C1 (premise was based on stale "not-yet-shipped" framing) |
 | Mixed (some open, some closed under same prefix) | Multiple milestones share the prefix (e.g., v1.01* family) | Inspect each row; cite the specific milestone whose state grounds the premise; reformulate ambiguous citations |
@@ -251,9 +251,9 @@ Phase 1 instrumentation captures evidence to evaluate graduation thresholds (§ 
 | `wall_clock_minutes` | int | Spoke-reported re-review duration |
 | `downstream_rework_avoided` | int 1-5 | Operator score at Stage 13: did re-review prevent downstream rework? |
 
-**Append cadence:** every Stage 4 Phase A0 invocation and every Stage 5 Phase 0.5 invocation (full or delta) appends one row. `false_positive_flagged` and `downstream_rework_avoided` are filled at Stage 13 mechanical close — no separate retrospective ceremony.
+**Append cadence:** every Stage 4 Phase A0 invocation and every Stage 5 Phase 0.5 invocation (full or delta) appends one row. `false_positive_flagged` and `downstream_rework_avoided` are meant to be filled at Stage 13, with no separate retrospective ceremony; the Stage 13 spec has no step for it yet.
 
-**Stage 13 RELEASE_LOG.md addition:** every vX.Y entry post-cutover includes a `Re-Review Instrumentation` line with row count appended this release, plus operator-rated `downstream_rework_avoided` summary per C2/C3 invocation.
+**Stage 13 RELEASE_LOG.md addition — intended, not built:** a `Re-Review Instrumentation` line with the row count appended this release and the operator's `downstream_rework_avoided` summary per C2/C3 invocation. No entry carries it and no Stage 13 step writes it.
 
 **Phase 1 baseline:** baseline established after N=20 invocations (per § 10 R-Met-2). Until baseline, no graduation assessment is performed.
 
@@ -279,7 +279,7 @@ When any requirement is classified C3, the Stage 4/5 spoke STOPS work on the aff
   - Command: `<verbatim gh api command>`
   - Result: `<one-line JSON or "empty">`
   - Checked at: `<YYYY-MM-DDThh:mm:ssZ>`
-  - Interpretation: `<one of: state-current-proceed | state-changed-reformulated | empty-downgrade-recommended>`
+  - Interpretation: `<one of: state-current-proceed | state-changed-reformulated | empty-tag-and-log-row-checked>`
 **Premise problem (root cause):** {systemic pattern → proximal cause → observable signal, per review-discipline-principles.md § 2}
 **Recommendation (one of):**
   - (A) Return to Triage — re-bundle issue with re-review evidence as input

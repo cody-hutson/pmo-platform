@@ -5,7 +5,7 @@ purpose: K1 codified-knowledge canonical template for Stage 5 Solutioning sub-ta
 type: standard
 parallel_to: evidence-grounding-standard.md (R1 Evidence-Grounding consumer at the comment-frame composition seam), design-artifact-standard.md (Tier-A activation declaration consumer), planning-solutioning-handoff.md (sister K1 standard — Stage 4→5 ENTRY contract; this template owns OUTPUT contract), stage-io-contracts.md (Stage 5→6 boundary contract — this template's `### Output for Stage 6` block is the Stage 6 input)
 reversibility: CHEAP (forward-only template; existing Stage 5 outputs not retroactively conformed; pre-cutover releases exempt; template scaffold revisable in subsequent releases without breaking existing outputs)
-consumers: "release/governance/release-process.md Stage 5 § Outputs (cross-ref); release/references/pipeline/stage-05-solutioning.md § 6 Outputs (cross-ref); release/references/how-to/hub-spoke-bridge.md Procedure 3 Spoke Template (chip-prompt scaffold consumer); release/references/templates/design-review-checklist.md (Phase A4→A5 gate-check coverage future-scope); core/skills/pmo-qa-auditor/SKILL.md (audit-trail surface)"
+consumers: "release/references/pipeline/stage-05-solutioning.md § 6 Outputs (cross-ref); release/references/how-to/hub-spoke-bridge.md Procedure 3 Spoke Template (chip-prompt scaffold consumer); release/references/templates/design-review-checklist.md (Phase A4→A5 gate-check coverage future-scope)"
 ---
 <!-- repo-integrity: allow-issue-ref -->
 
@@ -47,7 +47,7 @@ Every Stage 5 sub-task output comment carries one H2 header (the comment title) 
 | 2 | `### Detail` | YES | The substantive design analysis — contains the 4 H4 content buckets specified in §§ Design Decisions / Blast Radius / Feasibility Assessment / ADR Pointers below |
 | 3 | `### Evidence` | YES | Reproducible commands and source citations grounding the spec — file:line / `gh issue view` / `git log` / `grep` invocations |
 | 4 | `### Evidence-Grounding (R1)` | CONDITIONAL — REQUIRED when canonicalizing per [`evidence-grounding-standard.md`](../../../core/standards/evidence-grounding-standard.md); OMIT when no canonicalization fires | 2-part artifact (current-state enumeration + canonical-choice justification + out-of-scope drift) per the standard's Schema |
-| 5 | `### Tier-A Activated Design Artifacts` | CONDITIONAL — REQUIRED when Tier-A activation fires per [`design-artifact-standard.md`](../../../core/standards/design-artifact-standard.md) § 7; OMIT when no activation | Declaration table per the standard's activation matrix; Stage 13 G-CL6 reads this section |
+| 5 | `### Tier-A Activated Design Artifacts` | CONDITIONAL — REQUIRED when Tier-A activation fires per [`design-artifact-standard.md`](../../../core/standards/design-artifact-standard.md) § 7; OMIT when no activation | Declaration table per the standard's activation matrix. Stage 13 G-CL6 reads the release plan's section of the same name, not this one, so declare each artifact there too |
 | 6 | `### Decisions & Recommendations` | YES | Clean recap of recommended D-decision choices; operator-actionable; one row per recommendation with status (RECOMMENDED / OPTIONAL / DEFERRED) and Empirical Verification subsection (R3) |
 | 7 | `### Output for Stage 6` | YES | File change spec — Edit-ready for Stage 6 Engineering. NEW / MODIFY / DELETE × path × intent × mechanism. Literal scaffold content for NEW files |
 
@@ -102,12 +102,12 @@ The `## Blast Radius` content bucket — emitted as `#### Blast Radius` H4 neste
 
 **Composition with the Phase A3.2 doc-corpus-reorg ref-form enumeration:** If the change moves or renames at least one durable-corpus file (a doc-corpus reorg), the `#### Blast Radius` section MUST include or reference the complete six-form ref-form table (F1–F6) produced at Phase A3.2 per the doc-corpus-reorg ref-form protocol. Like the Cascade-Sweep block, the ref-form table can live in `### Detail` as a sibling to `#### Blast Radius` when substantial, or inline when bounded. This fires on a path change (file move/rename); § 5.6 fires on a value change (count/enumeration/threshold) — the two are orthogonal triggers and a change can emit both.
 
-**Required-when-triggered: BLOCK-DESTRUCTIVE-022 script-execution allowlist callout.** When the design introduces a **new in-tree bash CLI** — any executable `*.sh` script the platform will invoke via `bash <path>` / `sh <path>` / `source <path>` / `. <path>`, placed under `release/tools/`, `core/hooks/`, `core/deploy/`, or any other tracked location — the `#### Blast Radius` section MUST list the script's required `core/config/allowlists/script-execution-allowlist.txt` entries. The script-execution guard (rule ID **BLOCK-DESTRUCTIVE-022**) blocks any subprocess script execution whose path is not in that allowlist, so a new CLI that is not pre-allowlisted will be blocked at first invocation. The guard matches the literal path as it appears in the Bash command (glob `case` patterns, NOT regex; matched before `~` expansion), so the same script needs **all four invocation forms** allowlisted:
+**Required-when-triggered: BLOCK-DESTRUCTIVE-022 script-execution allowlist callout.** When the design introduces a **new in-tree bash CLI** — any executable `*.sh` script the platform will invoke via `bash <path>` / `sh <path>` / `source <path>` / `. <path>`, placed under `release/tools/`, `core/hooks/`, `core/deploy/`, or any other tracked location — the `#### Blast Radius` section MUST list the script's required `core/config/allowlists/script-execution-allowlist.txt` entries. The script-execution guard (rule ID **BLOCK-DESTRUCTIVE-022**) blocks an interpreter or `source` run of any script whose path is not in that allowlist, so a new CLI that is not pre-allowlisted will be blocked at its first such run. Running the file directly (`./<script>.sh`) only draws a warning until that arm of the rule is moved to its `enforce` phase. The guard matches the literal path as it appears in the Bash command (glob `case` patterns, NOT regex; matched before `~` expansion), so the same script needs **all four invocation forms** allowlisted:
 
 | # | Invocation form | Pattern shape (example for `release/tools/<script>.sh`) |
 |---|---|---|
-| 1 | Absolute workspace path | `[CLAUDE_WORKSPACE_ROOT]/.../release/tools/<script>.sh` |
-| 2 | Worktree-glob path | `[CLAUDE_WORKSPACE_ROOT]/.claude/worktrees/*/release/tools/<script>.sh` |
+| 1 | Absolute workspace path | `[PMO_PLATFORM_ROOT]/release/tools/<script>.sh` |
+| 2 | Worktree-glob path | `[PMO_PLATFORM_ROOT]/.claude/worktrees/*/release/tools/<script>.sh` |
 | 3 | `./relative/path` form | `./release/tools/<script>.sh` |
 | 4 | Bare `relative/path` form | `release/tools/<script>.sh` |
 
@@ -147,7 +147,7 @@ The `## Feasibility Assessment` content bucket — emitted as `#### Feasibility 
 - "Rollback safe" assertion without mechanism
 
 **Cross-references:**
-- [`decision-discipline.md`](../../../core/disciplines/decision-discipline.md) — Mode 3/4 framework
+- [`pipeline/stage-05-solutioning.md`](../pipeline/stage-05-solutioning.md) § 3 — Mode 3/4 assignments
 - [`autonomous-execution-model.md`](../../../core/disciplines/autonomous-execution-model.md) — self-repair patterns per stage
 
 ## ADR Pointers
@@ -264,7 +264,7 @@ When the Stage 5 spec **activates Tier-A** (per [`design-artifact-standard.md`](
 
 **Omission rule:** When NO Tier-A activation fires, the H3 section is OMITTED entirely. Same positive-signal convention as Evidence-Grounding.
 
-**Composition with Stage 13 G-CL6:** The declared artifacts are read at Stage 13 Close by the spoke implementing G-CL6 refresh-gate (per `gate-criteria-spec.md` Gate 13 row G-CL6). The declaration in this section is the load-bearing input to G-CL6.
+**Composition with Stage 13 G-CL6:** The G-CL6 refresh-gate (per `gate-criteria-spec.md` Gate 13 row G-CL6) grades the artifacts at Stage 13 Close. Its input is the release plan's "Tier-A activated design artifacts" section, which `deploy.sh --check-doc-gates --gate g-cl6` reads; it never reads this comment. An artifact declared only here is not graded.
 
 ### § 4.3 Stage 5→6 Boundary Contract (per stage-io-contracts.md)
 

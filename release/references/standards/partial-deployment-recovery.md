@@ -73,7 +73,7 @@ Stage 12 spoke runs all 5 checks; records per-check outcome in sub-task output.
 ### Check 2 — `core/deploy/deploy.sh --check` regression (release-attribution)
 
 - **Command:** `core/deploy/deploy.sh --check 2>&1 | tee /tmp/v<X.Y>-postdeploy-check.txt`
-- **Filter:** subtract pre-merge baseline (Stage 9 `core/deploy/deploy.sh --check` output recorded in release plan Verification Evidence) from post-merge output
+- **Filter:** subtract the pre-merge baseline from the post-merge output. No Stage 9 step records that baseline: it exists only where the release plan declares a `core/deploy/deploy.sh --check` row and its output was kept in Verification Evidence
 - **Outcome enum:** PASS (zero new FAILs attributable to this release) / FAIL-PARTIAL (≥1 new FAIL on a subset of release-touched artifacts) / FAIL-SYSTEMIC (new FAILs span every release-touched artifact)
 - **Attribution rule:** a Check N FAILure on file F is attributable to this release iff F is in the release plan's File Change Matrix OR `git log --follow --oneline F` shows the release branch's merge SHA as F's most recent touch
 
@@ -81,14 +81,14 @@ Stage 12 spoke runs all 5 checks; records per-check outcome in sub-task output.
 
 - **Command (per skill):**
   ```bash
-  python3 -c "import zipfile; z = zipfile.ZipFile('packages/<name>.skill'); print(z.read('SKILL.md').decode() == open('release/skills/<name>/SKILL.md').read())"
+  python3 -c "import zipfile; z = zipfile.ZipFile('packages/<name>.skill'); print(z.read('<name>/SKILL.md').decode() == open('<module>/skills/<name>/SKILL.md').read())"
   ```
 - **Equivalently:** re-run `core/deploy/deploy.sh --check` Check 7 (package freshness) filtered to release-touched skills
 - **Outcome enum:** PASS (True per skill) / FAIL-PARTIAL (≥1 False, others True) / FAIL-SYSTEMIC (all False)
 
-### Check 4 — Mirror-pair byte-identical (when release touches `core/rules/` ↔ `core/rules/`)
+### Check 4 — Mirror-pair byte-identical (when release touches `core/rules/`)
 
-- **Command:** `core/deploy/deploy.sh --check` Check 9 outcome
+- **Command:** `core/deploy/deploy.sh --check` Check 9 outcome. The pair it compares is a tracked source, such as `core/rules/<rule>.md`, and its deployed copy under `<deploy-root>/.claude/rules/`
 - **Outcome enum:** PASS (all mirrors byte-identical) / FAIL-PARTIAL (≥1 mirror divergent, others identical) / FAIL-SYSTEMIC (every mirror divergent)
 
 ### Check 5 — Platform-consistency aggregator
@@ -96,7 +96,7 @@ Stage 12 spoke runs all 5 checks; records per-check outcome in sub-task output.
 - **Aggregation:** PASS iff Checks 1-4 all PASS; FAIL-PARTIAL iff ≥1 Check returns FAIL-PARTIAL AND zero return FAIL-SYSTEMIC; FAIL-SYSTEMIC iff ≥1 Check returns FAIL-SYSTEMIC
 - **Outcome enum (decision-tree input):** full-success / partial-failure / full-failure (1:1 mapping to per-check outcomes)
 
-**Why inline checklist over standalone script** (D-AssessmentToolForm (A) rationale): (a) each Check composes existing primitives — a wrapper adds maintenance burden without enabling behaviors not already accessible; (b) judgment-required steps (Check 2 attribution rule; Check 5 aggregation tiebreakers) require human triage and cannot be reduced to deterministic logic; (c) the protocol fires rarely (zero PARTIAL events across 50+ logged releases per RELEASE_LOG.md grep at survey commit `c0841ca`); (d) future iteration to a script wrapper is CHEAP if firing-frequency justifies it.
+**Why inline checklist over standalone script** (D-AssessmentToolForm (A) rationale): (a) each Check composes existing primitives — a wrapper adds maintenance burden without enabling behaviors not already accessible; (b) judgment-required steps (Check 2 attribution rule; Check 5 aggregation tiebreakers) require human triage and cannot be reduced to deterministic logic; (c) the protocol fires rarely: a small minority of the logged releases record `**Result:** PARTIAL`, and most of those record a deploy step still owed rather than a failed copy; (d) future iteration to a script wrapper is CHEAP if firing-frequency justifies it.
 
 ## 6. Fix-forward path
 
@@ -108,7 +108,7 @@ Triggered by Check 5 = partial-failure AND operator-authorized "fix-forward" dec
 2. **Retry per failure class:**
    - **S-2 SKILL.md copy failure** → re-run the Stage 12 Phase B4 stamped form for the failed names — `core/deploy/deploy.sh --deploy --release <milestone-slug> <name1> <name2> ...` — so each recovered target gains a `resolved` row beside its failed one; an unstamped retry repairs the copy and leaves the release's record reading failed.
    - **Package staleness** → in the executor's session worktree, on a chore branch cut from `origin/main`, rebuild each affected package with `bash core/deploy/tools/build-skill-packages.sh <skill>` and commit the package together with its `.sha256` sidecar; land the commit through a pull request per the Stage 12 chore-PR pattern (§ Precedent below) — never by a commit in the primary checkout or a push to the default branch.
-   - **Mirror divergence (`core/rules/` ↔ `engineering/rules/`)** → manual `cp` of the canonical source over the divergent mirror; commit per Stage 12 chore-PR pattern.
+   - **Mirror divergence (`core/rules/` against `<deploy-root>/.claude/rules/`)** → re-run `core/deploy/deploy.sh --deploy`, which rewrites the mirror. The mirror is not tracked, so there is nothing to commit.
 3. **Re-verify via Check 1 + Check 3 + Check 4 + Check 5** until aggregator returns full-success.
 4. **Update RELEASE_LOG.md visible-H4 Deployment Log** — append `Result: PARTIAL → SUCCESS (fix-forward: <N> retries; details: <file list>)` to the existing block. Per FM3 (§ 9), this update MUST land via the Stage 13 chore-PR pattern per [`release-process.md`](../../governance/release-process.md) Stage 13 § Chore PR convention — NEVER via direct-to-main commit.
 
@@ -139,7 +139,7 @@ Triggered by Check 5 = full-failure OR (Check 5 = partial-failure AND operator-a
 
 ### Mode C invocation
 
-[`release-executor` SKILL.md Mode C](../../skills/release-executor/SKILL.md) is the existing rollback entrypoint. **This standard extends the decision-tree branching (when to invoke Mode C from a partial-deploy outcome) but does NOT modify Mode C semantics.** Mode C reads `references/rollback-protocol.md` for the full procedure; the 8-step mechanism above is the git-native sequence Mode C executes.
+[`release-executor` SKILL.md Mode C](../../skills/release-executor/SKILL.md) is the existing rollback entrypoint. **This standard extends the decision-tree branching (when to invoke Mode C from a partial-deploy outcome) but does NOT modify Mode C semantics.** Mode C reads `references/rollback-protocol.md` for the full procedure, and that file does not match the 8-step mechanism above: its full restore has six steps, pushes the revert straight to `main`, and has no step for the tag or the chore PRs. The 8 steps above are the ones to follow for a git-native release, because a direct push to `main` is prohibited.
 
 ### Authorization requirement — OPERATOR-ONLY
 
@@ -164,7 +164,7 @@ Per [`RELEASE_PROTOCOL.md`](../../governance/RELEASE_PROTOCOL.md) § Rollback pr
 | Check 1 — Per-skill copy integrity | `diff -q <git-source-SKILL.md> <Cowork-install-SKILL.md>` (per skill) | empty output (zero diff) |
 | Check 1 — Per-skill copy integrity (user-local mirror) | `diff -q <git-source-SKILL.md> ~/<OPERATOR_INSTANCE_SKILLS_PATH>/<name>/SKILL.md` | empty output |
 | Check 2 — `core/deploy/deploy.sh --check` regression | `core/deploy/deploy.sh --check 2>&1 \| tee /tmp/v<X.Y>-postdeploy-check.txt` | zero new FAILs attributable to release |
-| Check 3 — `.skill` package freshness | `python3 -c "import zipfile; z = zipfile.ZipFile('packages/<name>.skill'); print(z.read('SKILL.md').decode() == open('release/skills/<name>/SKILL.md').read())"` | `True` |
+| Check 3 — `.skill` package freshness | `python3 -c "import zipfile; z = zipfile.ZipFile('packages/<name>.skill'); print(z.read('<name>/SKILL.md').decode() == open('<module>/skills/<name>/SKILL.md').read())"` | `True` |
 | Check 3 — `.skill` package freshness (aggregator) | `core/deploy/deploy.sh --check` Check 7 (package-freshness) | PASS |
 | Check 4 — Mirror-pair byte-identical | `core/deploy/deploy.sh --check` Check 9 (rules-mirror sync) | PASS |
 | Check 5 — Platform-consistency aggregator | (composition of Checks 1-4) | PASS |
@@ -198,7 +198,7 @@ Skip-permissions and pattern composition rules (Retry → Escalate → Rollback 
 
 ### Cross-reference from decision-outcome-tracking.md
 
-decision-outcome-tracking.md (sibling) declares a PARTIAL outcome value for the Deployment Log Outcome field. The **interpretation** of PARTIAL — what counts as partial, what to do when it fires — is governed by THIS standard. decision-outcome-tracking.md is the schema authority for the field; this standard is the protocol authority for the value's recovery semantics.
+decision-outcome-tracking.md (sibling) declares a PARTIAL outcome value for the Deployment Log Outcome field. That standard is the schema authority for the field and says when the value applies: a target failed to deploy, or a QC4 check failed after the deploy. THIS standard is the protocol authority for the first case only: what to do when a deployment is partial. Most recorded PARTIAL outcomes are the second case, a release that met part of its goal, and nothing here applies to them.
 
 ## 11. Cutover
 

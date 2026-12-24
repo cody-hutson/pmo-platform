@@ -2513,9 +2513,18 @@ This mandate is consistent with — and bounded by — the **operator-agency car
    # 6b. (Layer-1 dual-write) Surface 1 body == frontmatter-stripped in-repo note (release-notes-standard.md §5.1)
    # Asserts the published Release body is the deterministic transform of the source-of-record note — not an ad-hoc
    # draft and not stale after a note correction. Single source of the equality logic (shared with deploy.sh Check 47);
-   # detective-only (it never re-emits). Exit 0 = match; 1 = DRIFT (re-emit per §5.6 / Mode F); 2 = N/A (gh offline); 3 = Surface 1 / note absent.
-   REPO={REPO} ./release/tools/check-release-body-drift.sh v<X.Y> \
-     || echo "DRIFT — published Release body diverged from the in-repo note (§5.1); re-emit the body via the §5.6 deterministic transform OR release-executor Mode F"
+   # detective-only (it never re-emits). Exit 0 = match; 1 = DRIFT (re-emit per §5.6 / Mode F); 2 = could not check (gh or
+   # git gave no usable answer: offline, not signed in, out of quota, refused, unreadable); 3 = Surface 1 / note absent.
+   # On 2 and 3 the tool prints the cause itself. Only 1 is a drift finding.
+   drift_rc=0
+   REPO={REPO} ./release/tools/check-release-body-drift.sh v<X.Y> || drift_rc=$?
+   case "$drift_rc" in
+     0) ;;
+     1) echo "DRIFT — published Release body diverged from the in-repo note (§5.1); re-emit the body via the §5.6 deterministic transform OR release-executor Mode F" ;;
+     2) echo "COULD NOT CHECK — body drift not established either way (cause above); clear the cause and re-run" ;;
+     3) echo "MISSING — no published Release, or no note on origin/main, to compare (which one: above)" ;;
+     *) echo "COULD NOT CHECK — the drift check exited $drift_rc, which its contract does not define" ;;
+   esac
 
    # 7. (Layer-1 dual-write) CHANGELOG.md entry present (Surface 2)
    # SKIP semantics: if CHANGELOG.md does not exist at repo root (pre-CHANGELOG state), the check resolves to N/A
@@ -2574,7 +2583,7 @@ This mandate is consistent with — and bounded by — the **operator-agency car
    | RELEASE_LOG entry | required | cmd #4, BOTH limbs on `git show origin/main:release/releases/RELEASE_LOG.md`: the table row (`grep -qE "^\| v<X.Y> "`) AND the visible-H4 block (`grep -qE "^#### Deployment Log v<X.Y>"`). **Not `git log --grep`** — cmd #4 rejects that instrument by name, because a commit subject proves a commit was written, not that the row and block exist on main, and a squash or retitled merge evades it | PASS/FAIL |
    | Sub-issues closed | required | `gh issue list --state open` | PASS/FAIL |
    | GitHub Release (Surface 1, Layer-1 dual-write) | required | `gh release view v<X.Y> --repo {REPO}` exit 0 | PASS/FAIL |
-   | Surface 1 body matches in-repo note (§5.1 enforced transform) | required-if gh reachable | `./release/tools/check-release-body-drift.sh v<X.Y>` exit 0 (published body == frontmatter-stripped note); detective-only, shares logic with deploy.sh Check 47; N/A if gh offline | PASS/FAIL/N/A |
+   | Surface 1 body matches in-repo note (§5.1 enforced transform) | required-if gh reachable | `./release/tools/check-release-body-drift.sh v<X.Y>` exit 0 (published body == frontmatter-stripped note); detective-only, shares logic with deploy.sh Check 47; N/A if it could not check (exit 2; the tool names the cause) | PASS/FAIL/N/A |
    | CHANGELOG.md entry (Surface 2, Layer-1 dual-write) | required-if CHANGELOG.md present | `git show origin/main:CHANGELOG.md \| grep -qE "^## \[?v<X.Y>\]?[[:space:]]"` exit 0; N/A if CHANGELOG.md absent (pre-CHANGELOG state) | PASS/FAIL/N/A |
    | .version stamped (release-cut-owned) | required-if versioned release | `. release/tools/version-grammar.sh ""` then `version_stamp_state "$(git show origin/main:.version \| head -1 \| tr -d '[:space:]')" v<X.Y>` — the SSOT returns the verdict; do not re-render the comparison here. PASS when `.version` is **equal or higher** (a higher value is the correct out-of-order-close state, not a miss); a non-canonical `.version` is **UNVERIFIED**, never PASS. N/A for version-less release (Phase B5.7 SKIP) | PASS/MISSING/UNVERIFIED/N/A |
    | Posted Release TITLE versioned (Surface 1, posted-surface) | required-if versioned release | `gh release view v<X.Y> --repo {REPO} --json name --jq '.name' \| grep -qE '^v[0-9]+\.[0-9]+([a-z]\|-[0-9a-z][-0-9a-z]*)? — .'` exit 0 — the posted title reads `vX.Y — <headline>`, not the bare H1 headline; N/A for a version-less release | PASS/FAIL/N/A |
@@ -2629,7 +2638,7 @@ This mandate is consistent with — and bounded by — the **operator-agency car
    | RELEASE_LOG entry | \`git log --grep ...\` | PASS |
    | Sub-issues closed | \`gh issue list --state open\` | PASS |
    | GitHub Release (Surface 1, Layer-1 dual-write) | \`gh release view v<X.Y> --repo {REPO}\` | PASS |
-   | Surface 1 body matches in-repo note (§5.1 enforced transform) | \`./release/tools/check-release-body-drift.sh v<X.Y>\` | PASS / N/A (gh offline) |
+   | Surface 1 body matches in-repo note (§5.1 enforced transform) | \`./release/tools/check-release-body-drift.sh v<X.Y>\` | PASS / N/A (could not check — exit 2) |
    | CHANGELOG.md entry (Surface 2, Layer-1 dual-write) | \`git show origin/main:CHANGELOG.md | grep -qE "^## \[?v<X.Y>\]?[[:space:]]"\` | PASS / N/A (pre-CHANGELOG state) |
    | .version stamped (release-cut-owned) | \`. release/tools/version-grammar.sh ""; version_stamp_state "$(git show origin/main:.version | head -1 | tr -d '[:space:]')" v<X.Y>\` | PASS / MISSING / UNVERIFIED / N/A (version-less release) |
    | Posted Release TITLE versioned (Surface 1, posted-surface) | \`gh release view v<X.Y> --repo {REPO} --json name --jq '.name' | grep -qE '^v[0-9]+\.[0-9]+( |-)\` | PASS / N/A (version-less release) |

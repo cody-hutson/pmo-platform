@@ -3,7 +3,7 @@
 
 ## Purpose
 
-Defines the canonical YAML frontmatter schema applied to every artifact in the **release corpus** — the trio of `<OPERATOR_INSTANCE_RELEASE_LOG_PATH>`, `release/releases/plans/*.md`, and `release/releases/notes/*.md`. The schema is the structured-data substrate that powers `release/releases/RELEASE_INDEX.md` (navigation surface) and `release/releases/RELEASE_DIGEST.md` (zoom surface) without hand-curated cross-references.
+Defines the canonical YAML frontmatter schema applied to every artifact in the **release corpus** — the trio of `<OPERATOR_INSTANCE_RELEASE_LOG_PATH>`, `release/releases/plans/*.md`, and `release/releases/notes/*.md`. The schema gives every artifact the same machine-readable fields, so an agent can query the corpus without reading each body, and the `CHANGELOG.md` entry takes its line from the note's `summary:`. `release/releases/RELEASE_INDEX.md` (navigation surface) and `release/releases/RELEASE_DIGEST.md` (zoom surface) are projected from the release log row and the note's headline, not from these fields; § Per-field provenance gives the source of each column.
 
 Authored per the Stage 5 spec + Collective Review. Composes with [release-notes-standard.md](release-notes-standard.md) — that standard owns the user-facing note's BODY content rules; this schema owns the FRONTMATTER contract that lets the platform navigate and digest the corpus.
 
@@ -23,9 +23,9 @@ Authored per the Stage 5 spec + Collective Review. Composes with [release-notes-
 
 ## Derived-Surface Contract
 
-The release corpus records one fact per release — *release X shipped, containing Y, at SHA Z* — across four ledger surfaces. **Two of those surfaces are SOURCE and two are DERIVED, and the split is per-field, not per-file.** This section is the register that `duplicate-source-discipline.md` § 1 requires: every restatement of a release fact either names its source here or is a defect.
+The release corpus records one fact per release — *release X shipped, containing Y, at SHA Z* — across five surfaces. **Two of those surfaces are SOURCE and three are DERIVED, and the split is per-field, not per-file.** This section is the register that `duplicate-source-discipline.md` § 1 requires: every restatement of a release fact either names its source here or is a defect.
 
-**The contract is the pattern, not just the ledger set.** It governs any surface in this repository that RESTATES a fact another file already owns. Two families are registered below: the **release-ledger** family (the four surfaces above, projected by `generate_release_index.py`) and the **release ADR index** (`release/ADRs/README.md`, projected by `generate-adr-index.py`). A third in-corpus instance of the same shape — the generated hook registry — is governed by its own founding record rather than registered here, because its population is not release corpus. A surface that restates a fact and appears in neither register is a defect, not an exception.
+**The contract is the pattern, not just the ledger set.** It governs any surface in this repository that RESTATES a fact another file already owns. Two families are registered below: the **release-ledger** family (the five surfaces above; `generate_release_index.py` projects the three derived ones) and the **release ADR index** (`release/ADRs/README.md`, projected by `generate-adr-index.py`). A third in-corpus instance of the same shape — the generated hook registry — is governed by its own founding record rather than registered here, because its population is not release corpus. A surface that restates a fact and appears in neither register is a defect, not an exception.
 
 ### Roles
 
@@ -152,7 +152,7 @@ Mechanism owned by `release/tools/sweep-release-corpus.py`; disposition classifi
 | `type` | enum | One of: `plan`, `note`, `abandoned-plan`, `phase-plan`, `audit-plan` | Discriminator field — see [Type discriminator](#type-discriminator) below |
 | `issues` | list of strings | `["#N", "#M", ...]` (each `#`-prefixed) | The release-scope issues. Plan: issues being implemented in this release. Note: issues whose user-visible changes are in this release. |
 | `pr` | string or `null` | `"#PRN"` or `null` | Integration PR. `null` for plans authored before PR creation; populated at PR creation. Notes always reference a merged PR. |
-| `links` | object | See [Links shape](#links-shape) below | Bidirectional cross-references (plan ↔ note ↔ log_anchor) — the substrate for INDEX/DIGEST generation |
+| `links` | object | See [Links shape](#links-shape) below | Cross-references between the plan, the note and the log entry. A note's `links.plan` is the one a check resolves (§ Validation Discipline); the INDEX and DIGEST projector reads none of them |
 
 ### Optional fields (8)
 
@@ -160,16 +160,16 @@ Mechanism owned by `release/tools/sweep-release-corpus.py`; disposition classifi
 |---|---|---|---|
 | `reversibility-tier` | enum | One of: `CHEAP`, `MODERATE`, `EXPENSIVE`, `IRREVERSIBLE` | Per CLAUDE.md Reversibility Discipline. Optional initially; promoted to required after first DIGEST query proves utility. |
 | `themes` | list of strings | `["cluster:<name>", ...]` | Mirrors the issue cluster labels per `label-taxonomy.md`. Enables theme-axis DIGEST queries. |
-| `summary` | string | ≤140 chars, single line, plain language | One-line distillation of the release for agent search and INDEX-row content. Optional initially; promoted to required after 3 post-cutover notes carry it (matches `reversibility-tier` promotion pattern). See [Field-utility notes for agent search](#field-utility-notes-for-agent-search). |
+| `summary` | string | ≤140 chars, single line, plain language | One-line distillation of the release for agent search and the CHANGELOG entry. Optional initially; promoted to required after 3 post-cutover notes carry it (matches `reversibility-tier` promotion pattern). See [Field-utility notes for agent search](#field-utility-notes-for-agent-search). |
 | `requires_action` | bool | `true` or `false` | True when the user-facing note's Section 5 ("What you need to do") is non-empty. Enables queries like "which past releases required user action?" |
 | `breaking` | bool | `true` or `false` | True when the release ships any Voice-Rule-3 review-surface trigger per [release-notes-standard.md](release-notes-standard.md): deprecation, breaking change, state-mutating default change, removal of capability, or new restriction. Enables queries like "any breaking changes in the last 5 releases?" |
-| `components` | list of strings | `["<canonical-name>", ...]` | Platform components touched by this release. Free-form initially; canonical-naming convention published in `release-notes-standard.md` §2.3. Complements `themes` (broad) with entity-level specifics. Enables queries like "when did `release-planner` last change?" |
+| `components` | list of strings | `["<canonical-name>", ...]` | Platform components touched by this release. Free-form initially; canonical-naming convention: § Canonical naming convention for `components` below. Complements `themes` (broad) with entity-level specifics. Enables queries like "when did `release-planner` last change?" |
 | `followups` | list of strings | `["#N", "#M", ...]` (each `#`-prefixed) | Follow-up issues filed during this release for future remediation (residual register). Enables queries like "what's still open from vX.Y?" without parsing the body. |
 | `status` | enum | One of: `ACTIVE`, `CLOSED`, `ABANDONED` (UPPERCASE) | **Plan files only.** The plan document's own working-life state. Set `ACTIVE` when the plan is authored; the Stage-13 close-out transitions it to `CLOSED`. OPTIONAL and forward-only — a plan carrying no `status:` asserts nothing and is not a finding. Promotable to required once utility is proven, matching the `reversibility-tier` / `summary` pattern above. Full contract: [Plan-status lifecycle](#plan-status-lifecycle). |
 
 ### Type discriminator
 
-The `type:` field discriminates artifact classes for the schema validator and for INDEX/DIGEST query routing. Values and meaning:
+The `type:` field names the artifact class, for the validator and for an agent querying the corpus. The INDEX and DIGEST projector does not read it. Values and meaning:
 
 | `type:` value | Filename pattern | Required-fields subset | Excluded from |
 |---|---|---|---|
@@ -181,7 +181,7 @@ The `type:` field discriminates artifact classes for the schema validator and fo
 
 **Pre-claim naming lifecycle (additive — the filename patterns above are the *shipped-corpus* form).** The `vX.Y…` filename patterns are the **post-claim** canonical form: a shipped release *is* version-named, and these are the names the corpus carries. While a release is **in flight (pre-claim)**, its plan is authored **slug-primary** — `release/releases/plans/<slug>_RELEASE_PLAN.md`, carrying no version stem, with in-file version references held as the `{{RELEASE_VERSION}}` placeholder. For a `versioned` release the plan is renamed to its `vX.Y_RELEASE_PLAN.md` shipped-corpus form at the Stage-12 atomic claim (the CAS-win rename + placeholder resolution, per ADR-092); a `version-less` release keeps the slug form. This is the corpus-schema projection of the **canonical statement** of that convention, which lives at [`../../governance/RELEASE_PROTOCOL.md`](../../governance/RELEASE_PROTOCOL.md) § Versioning → Phase 1 and registers this surface as one of its projections. The rule is stated once at that home; this paragraph carries it as a projection, not as an independent naming authority, and states no rule that home does not. The shipped-corpus filenames above are unchanged.
 
-Validator MUST discriminate by `type:` value and apply the type-specific required-fields subset before flagging missing-field errors.
+Every `type:` requires the same six fields, so the validator applies one presence test to all of them and has no type-specific subset to choose. It walks the plans and notes folders only: an abandoned plan under `releases/archive/plans/` is not read, so its `status:` and `abandonment-reason` are checked by hand.
 
 ### Plan-status lifecycle
 
@@ -210,11 +210,11 @@ The field records the **plan document's own working life** — whether the file 
 ```yaml
 links:
   plan: release/releases/plans/<filename>.md     # required on notes; null on plans
-  note: release/releases/notes/<filename>.md     # required on plans (after note authored at Stage 13); null on plans pre-Stage-13
+  note: release/releases/notes/<filename>.md     # required on plans once the note is authored at Stage 13, null before; nothing writes it and no check reads it
   log_anchor: "#vX-Y-slug"                            # required on both — fragment ID in RELEASE_LOG.md (slug derived from version key)
 ```
 
-Bidirectional invariant: if `plan_X.links.note` resolves to `note_Y`, then `note_Y.links.plan` MUST resolve back to `plan_X`. The schema validator enforces this round-trip on every release-corpus pair. Forward-only: pre-cutover plans without notes (or vice versa) are exempt until F-3 backfill executes.
+If a plan's `links.note` names a note, that note's `links.plan` MUST name the plan back. **No check enforces this.** The checked link runs one way, from the note to its plan: the Stage 13 close-out writes `links.plan` into the note it scaffolds, and the validator confirms that the value names a plan file that exists (§ Validation Discipline, Tier 1). Nothing writes `links.note`, and no check compares the two directions, so do not rely on a plan's `links.note` to find its note: use the note's `links.plan`. Plans older than this schema are exempt until the historical backfill runs.
 
 ## Worked example — release plan
 
@@ -284,49 +284,49 @@ The `components` field is free-form initially. Conventional values stabilize age
 | Hooks | bare filename | `block-destructive.sh`, `block-rm-prefer-trash.sh` |
 | Release-corpus artifacts | bare filename | `RELEASE_INDEX.md`, `RELEASE_DIGEST.md` |
 
-Promote `components` to controlled vocabulary if drift bites within 5 post-cutover releases. Until then, validator does not enforce the convention — it warns on novel values for operator review.
+Promote `components` to controlled vocabulary if drift bites within 5 post-cutover releases. Until then authors apply the convention by hand: the validator does not read `components`, so a novel value produces no warning.
 
 ## Validation Discipline
 
 ### Tier 1 — File-level schema
 
-- Every applicable file (per Scope table) carries a YAML frontmatter block delimited by `---` markers as the first lines of the file.
-- All 6 required fields present.
-- Required-field types match the spec (string / list / enum / object / null).
-- `type:` value matches one of the 5 enum values.
-- `version:` matches the parent Milestone exactly.
-- `links.log_anchor` resolves to an existing fragment in `<OPERATOR_INSTANCE_RELEASE_LOG_PATH>`.
-- `links.plan` resolves to an existing file under `release/releases/plans/`. The plan's home is whichever of the documented dispositions applies (see `release/releases/plans/README.md` § Disposition rule); this criterion asserts only that the value names a file that is there. A `null` value is permitted and asserts nothing; an absent `links.plan` is a missing-required-field finding under the rule above, not a resolution finding.
+- Every applicable file (per Scope table) carries a YAML frontmatter block delimited by `---` markers as the first lines of the file. The validator's `schema` check reports a file without one as `SCHEMA-MISSING`.
+- All 6 required fields present. The `schema` check reports a gap as `SCHEMA-MISSING-FIELDS`. It looks for the six top-level names only, not for the keys inside `links`.
+- Required-field types match the spec (string / list / enum / object / null). No check reads the types; the author does.
+- `type:` value matches one of the 5 enum values. The `schema` check reports any other value as `SCHEMA-INVALID-TYPE`.
+- `version:` matches the parent Milestone exactly. No check reads this field against the Milestone. The `plan-identity` check compares the version in a plan's **filename** with the release log instead.
+- `links.log_anchor` resolves to an existing fragment in `<OPERATOR_INSTANCE_RELEASE_LOG_PATH>`. No check confirms that it does, so an anchor that matches no release produces no finding of its own. The `plan-identity` check reads a plan's anchor only as one of four ways to find that plan's release-log row.
+- `links.plan` resolves to an existing file under `release/releases/plans/`. The plan's home is whichever of the documented dispositions applies (see `release/releases/plans/README.md` § Disposition rule); this criterion asserts only that the value names a file that is there. A `null` value is permitted and asserts nothing; an absent `links.plan` is counted in the check's tally line and is not a finding. The `note-content` check reads this rule on every note. A pointer that does not resolve is a finding when the note's version is at or above the validator's `PLAN_LINK_CUTOVER` floor (v4.0); on an older or a version-less note it is only counted, in the same tally line. A finding on the closing release's own note stops the Stage 13 close-out. `deploy.sh --check` and the close-completeness workflow report it, and block on it only when their own mode is set to `enforce`.
 - **Plan `status:` enum membership.** A plan file's `status:`, **when present**, is one of `ACTIVE` / `CLOSED` / `ABANDONED` per [Plan-status lifecycle](#plan-status-lifecycle). An absent field asserts nothing — the assertion is conditional, so the forward-only tier is preserved. Finding token: `PLAN-STATUS-ENUM:`.
 - **Plan terminal coherence.** A plan whose `RELEASE_LOG.md` row records `State: VERIFIED` carries `status: CLOSED`. The antecedent is the ledger row, so a plan that joins to no row asserts nothing. Finding token: `PLAN-STATUS-NOT-TERMINAL:`.
 
 ### Tier 2 — Cross-reference symmetry (bidirectional)
 
-- For every `plan_X.links.note = note_Y`, assert `note_Y.links.plan = plan_X`.
-- For every note, `note.links.log_anchor` resolves to a row in RELEASE_LOG.md whose plan-link cites the note's matching plan file.
+- For every `plan_X.links.note = note_Y`, `note_Y.links.plan` MUST name `plan_X`. No check compares them. What is checked is one direction, note to plan, by the `links.plan` rule in Tier 1.
+- No check compares a note's `links.log_anchor` with its RELEASE_LOG.md row. The row names no plan file, so there is nothing on that side to compare.
 
 ### Tier 3 — Type-discriminator coherence
 
-- `type: plan` MUST live under `releases/plans/`; `type: note` MUST live under `releases/notes/`; `type: abandoned-plan` MUST live under `releases/archive/plans/`.
-- Filename type-suffix MUST match `type:` field (`_RELEASE_PLAN.md` ↔ `plan`; `_RELEASE_NOTES.md` ↔ `note`; `_PHASE_PLAN.md` ↔ `phase-plan`).
+- `type: plan` MUST live under `releases/plans/`; `type: note` MUST live under `releases/notes/`; `type: abandoned-plan` MUST live under `releases/archive/plans/`. No check compares `type:` with the folder.
+- Filename type-suffix MUST match `type:` field (`_RELEASE_PLAN.md` ↔ `plan`; `_RELEASE_NOTES.md` ↔ `note`; `_PHASE_PLAN.md` ↔ `phase-plan`). The validator's `type-coherence` check reports a `plan` or a `note` with the wrong suffix as `TYPE-MISMATCH`; it does not read the `phase-plan` pairing.
 
 ### Validator implementation
 
-A Python validator at `core/deploy/tools/lint_release_corpus.py` (authored alongside this schema as the D5 deliverable) executes Tier 1–3 checks and is invoked by `deploy.sh` Check 20 (note-content lint per release-notes-standard.md §3.2). The earlier Check 15 (release-corpus cross-link integrity) was RETIRED in v2; the release-corpus link surface is covered separately by the doc-link primitive. The validator output discriminates by `type:` value to produce template-aware error messages (per the template-aware gate-checks discipline).
+The validator is `core/deploy/tools/lint_release_corpus.py`. Each rule above names the check that reads it, or says that none does. The checks do not all run in the same places. `note-content` runs in `deploy.sh` Checks 20 and 48, in the close-completeness workflow (which runs Check 48 on pull requests that change the release records), and in the Stage 13 close-out. `plan-identity` runs in the close-out and on pull requests. `schema` and `type-coherence` run when someone calls the validator with that option or with none, as the release-executor's pre-merge schema step does. Each reads only the files its own filename filter selects, so before you rely on a clean result, confirm that the filter selects the files you care about. Markdown links inside the release corpus are a separate surface, covered by the release-corpus link checker (`release/tools/check-release-links.py`).
 
 ## Failure modes
 
 | Failure | Symptom | Detection mechanism | Resolution |
 |---|---|---|---|
-| Missing required field | Validator returns non-zero with `MISSING FIELD: <field>` | Tier 1 schema scan | Add field per spec |
-| Type mismatch (filename vs. `type:`) | Validator flags `TYPE MISMATCH: filename suggests <X>, type: declares <Y>` | Tier 3 discriminator coherence | Correct `type:` OR rename file |
-| Asymmetric cross-link | Validator flags `ASYMMETRIC: plan_X→note_Y but note_Y→plan_Z` | Tier 2 symmetry round-trip | Update `links.plan` or `links.note` to restore bidirectional path |
-| log_anchor unresolved | Validator flags `LOG ANCHOR MISSING: #<slug> not found in RELEASE_LOG.md` | Tier 1 anchor resolution | Either add the LOG row OR correct the anchor slug |
-| `links.plan` unresolved | Validator flags `NOTE-PLAN-LINK-UNRESOLVED: <note> links.plan -> '<value>' does not resolve` | Tier 1 plan resolution, inside the note-content check so every caller reaches it | Correct the pointer to the plan's actual home, OR relocate the plan to the home the pointer names |
+| Missing required field | Validator returns non-zero with `SCHEMA-MISSING-FIELDS: <file> missing required field(s): [<fields>]` | Tier 1, `schema` check | Add field per spec |
+| Type mismatch (filename vs. `type:`) | Validator flags `TYPE-MISMATCH: <file> type='<type>' but filename does not end with <suffix>` | Tier 3, `type-coherence` check | Correct `type:` OR rename file |
+| Plan's `links.note` and the note's `links.plan` disagree | None: the validator prints nothing | None; no check compares the two | Trust the note's `links.plan`, then correct or remove the plan's `links.note` |
+| log_anchor unresolved | None of its own: the validator does not name the anchor | None; no check confirms that the anchor resolves | Either add the LOG row OR correct the anchor slug |
+| `links.plan` unresolved | Validator flags `NOTE-PLAN-LINK-UNRESOLVED: <note> links.plan -> '<value>' does not resolve` | Tier 1 plan resolution, inside the `note-content` check, which Check 20 and the close-out both run | Correct the pointer to the plan's actual home, OR relocate the plan to the home the pointer names |
 | `links.plan` unreadable | Validator flags `NOTE-PLAN-LINK-NO-FRONTMATTER: <note> …` — the file does not open with a `---` fence on line 1, so the value could not be read and the pointer is UNVERIFIED rather than clean | Tier 1 presence check | Move any leading marker comment below the frontmatter block, so the fence opens the file |
-| Frontmatter absent (forward-only file) | Validator flags `NO FRONTMATTER: file is post-cutover but lacks `---` block` | Tier 1 presence check | Add frontmatter per spec |
+| Frontmatter absent (forward-only file) | Validator flags `SCHEMA-MISSING: <file> … lacks YAML frontmatter` | Tier 1, `schema` check | Add frontmatter per spec |
 | Frontmatter present on pre-cutover file | No-op — schema is forward-only; pre-cutover files exempt | N/A | N/A — backfill via F-3 backfill executes |
-| Plan `status:` outside the enum | Validator flags `PLAN-STATUS-ENUM: <plan> carries status: '<value>' — the enum is ACTIVE\|CLOSED\|ABANDONED` | Tier 1 enum membership, inside the plan-identity check so every live caller reaches it | Correct the value to an enum member; do not extend the enum in a plan file |
+| Plan `status:` outside the enum | Validator flags `PLAN-STATUS-ENUM: <plan> carries status: '<value>' — the enum is ACTIVE\|CLOSED\|ABANDONED` | Tier 1 enum membership, inside the `plan-identity` check, which the close-out and the pull-request job both run | Correct the value to an enum member; do not extend the enum in a plan file |
 | Shipped release's plan still reads `ACTIVE` | Validator flags `PLAN-STATUS-NOT-TERMINAL: <plan> reads status: ACTIVE but its RELEASE_LOG row records VERIFIED` | Tier 1 terminal coherence, same check | Let the close-out's plan-status transition phase write `CLOSED`; a finding here on the closing release means that phase returned without writing |
 
 ## Composition with adjacent standards
@@ -335,7 +335,7 @@ A Python validator at `core/deploy/tools/lint_release_corpus.py` (authored along
 |---|---|
 | [release-notes-standard.md](release-notes-standard.md) | Owns the BODY content rules for user-facing notes (audience, voice, sections, JTBD framing). This schema adds the FRONTMATTER contract for those same files. They compose: a release note has both rules applied. |
 | [version-field-semantics.md](../../../core/standards/version-field-semantics.md) | Owns `version:` field semantics in SKILL.md frontmatter. Establishes that `version:` is a release-tag-at-last-material-edit field. This schema reuses that field semantics: `version:` in a release plan/note matches the release Milestone, not the last-edit tag (different semantics for different artifact class). The two standards are orthogonal — SKILL.md vs. release corpus — but field naming aligned for query consistency. |
-| [doc-link-maintenance-protocol.md](../../../core/standards/doc-link-maintenance-protocol.md) | Owns the link-resolution discipline that powers the `links.*` fields' integrity. This schema's `links:` shape is what the doc-link-maintenance primitive resolves. The earlier deploy.sh Check 15 that invoked the primitive against the release-corpus surface was RETIRED in v2; deploy.sh Check 14 invokes the primitive against the governance + skill SKILL.md corpus, and the release-corpus link surface is covered by the release-corpus link checker. |
+| [doc-link-maintenance-protocol.md](../../../core/standards/doc-link-maintenance-protocol.md) | Owns the link-resolution discipline for markdown links. Its primitive does not read frontmatter, so it does not resolve this schema's `links:` values; the validator's `note-content` check resolves `links.plan`. The earlier deploy.sh Check 15 that invoked the primitive against the release-corpus surface was RETIRED in v2; deploy.sh Check 14 invokes the primitive against the governance + skill SKILL.md corpus, and the release-corpus link surface is covered by the release-corpus link checker. |
 
 ## Cutover
 
