@@ -160,6 +160,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import sys
 from datetime import date, timedelta
@@ -267,6 +268,9 @@ OWNER_KEY_FIELD = "owner_org_id"
 OWNER_KEY_RE = PROJECT_ID_RE
 NEUTRAL_OWNER = "neutral"          # the reserved literal: belongs to no organization (§ 3.0d)
 SUPERSEDES_TYPE = "SUPERSEDES"     # the relationships[] verb; `supersedes:` is its scalar carrier
+# §8.1: what may stand before a late frontmatter fence and still leave the file recognisable: blank
+# lines and a byte-order mark. ASCII whitespace only, so the shell count reads it the same way.
+FRONTMATTER_LEAD = "\ufeff \t\r\n\f\v"
 SHARED_ENTITY_TYPES = ("Person", "System", "Vendor")   # keyed directly (§ 3.0d), beside Portfolio
 SHARED_PAGE_DIRNAME = "_pmo"       # a non-entity shared page lives under this first segment
 
@@ -881,46 +885,162 @@ def _supersedes_targets(path: Path, scalars: dict) -> list:
     return sorted(out)
 
 
+_QUOTE_MARKS = "\"'\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f"     # straight and curly
+
+
+def bare_word(value) -> str:
+    """What a frontmatter value says once a `#` comment, and every quote mark and blank at either
+    end, are off. It is for recognising a damaged value and for counting the ids a page shows. It
+    is never the value itself: nothing is joined on it."""
+    word, before = value.strip() if isinstance(value, str) else "", None
+    word = "" if word.startswith("#") else re.sub(r"\s+#.*$", "", word)
+    while word != before:
+        before, word = word, word.strip().strip(_QUOTE_MARKS)
+    return word
+
+
+def _names_organization(value) -> bool:
+    """An `entity_type` value that is `Organization` or a near-miss of it: the word in any case,
+    in either spelling, singular or plural, whatever quotes or comment stand round it."""
+    return bare_word(value).lower() in ("organization", "organisation",
+                                        "organizations", "organisations")
+
+
+def page_keys(text: str) -> dict:
+    """The top-level frontmatter keys a page shows, read as the shared reader reads them, a block
+    with only blank lines or a byte-order mark before its opening fence included. {} when there
+    is no such block. The shared reader's own rule, line 1 or nothing, is frozen and stands: this
+    only recognises what that rule cannot read."""
+    lines = text.lstrip(FRONTMATTER_LEAD).splitlines()
+    keys = {}
+    if lines and lines[0].strip() == "---":
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            key, colon, value = line.partition(":")
+            if colon and not line[:1].isspace():
+                keys.setdefault(key.strip(), _strip_quotes(value.strip()))
+    return keys
+
+
+# The next step a defect of the type key names, as every other damaged form's message names its own.
+_SET_TYPE = f"set entity_type to {ORGANIZATION_ENTITY_TYPE}"
+
+
+def organization_text_defect(scalars: dict, status: str, text: str):
+    """What a text shows of an Organization record, given its frontmatter as the shared reader
+    returned it: "" for one whose type key is exactly `Organization`, a defect for a damaged one
+    (§8.1), None when it shows none. The file's place and name are the caller's question."""
+    et = scalars.get("entity_type") or ""
+    if et == ORGANIZATION_ENTITY_TYPE:
+        return ""
+    if _names_organization(et):
+        return f"entity_type {et!r} is a near-miss of {ORGANIZATION_ENTITY_TYPE!r}: {_SET_TYPE}"
+    if et:
+        return None                                   # it names another type
+    if ORGANIZATION_ID_FIELD in scalars:
+        return (f"it carries {ORGANIZATION_ID_FIELD}, which only an {ORGANIZATION_ENTITY_TYPE} "
+                f"record does, and no entity_type: {_SET_TYPE}")
+    if status != "ok" and _names_organization(page_keys(text).get("entity_type")):
+        return ("its frontmatter does not open on line 1, so no reader sees it: take out what "
+                "stands before the first '---'")
+    return None
+
+
+def _organization_candidate(path: Path):
+    """§8.1's one test of a file in a record's place. None when the file is not a candidate, else
+    (scalars, defect), the defect "" for a record whose type key is exactly `Organization`."""
+    scalars, status = read_frontmatter(path)
+    try:
+        data = path.read_bytes()
+    except OSError:
+        data = None
+    text = (data or b"").decode("utf-8", errors="replace")
+    defect = organization_text_defect(scalars, status, text)
+    if defect is not None:
+        return scalars, defect
+    # A name in the slug form is never enough: it counts only for a file that says nothing itself.
+    if not scalars.get("entity_type") and OWNER_KEY_RE.match(path.stem):
+        unknown = ("cannot be read" if data is None else
+                   "holds NUL bytes, so it cannot be read as text" if b"\0" in data else
+                   "is empty" if not text.strip(FRONTMATTER_LEAD) else None)
+        if unknown:
+            return {}, (f"the file {unknown}, and a record's place and name are all it shows: "
+                        f"restore it, or move it out of {CONFIG_DIRNAME}/")
+    return None
+
+
+def _names_in(folder: Path, root: Path) -> list:
+    """The names in a folder that can be listed and searched; PortfolioScopeError otherwise."""
+    try:
+        with os.scandir(folder) as entries:
+            names = sorted(entry.name for entry in entries)
+        for name in names[:1]:
+            os.lstat(folder / name)
+    except OSError as exc:
+        raise PortfolioScopeError(
+            f"{folder.relative_to(root).as_posix()} is not a folder that can be read "
+            f"({exc.strerror}), so the Organization records are unknown; make it a folder this "
+            f"account can read, or remove it if it holds no record (contract §8.1)")
+    return names
+
+
+def organization_places(root: Path) -> list:
+    """The folders §7.1's bounded walk reads, each proven readable: `_config/` and every
+    slug-named folder in it but `releases/`. [] when there is no `_config`. A dead link, a file
+    in `_config`'s place, or a folder that cannot be listed is a configuration error: what it
+    holds is unknown, and unknown is not none."""
+    cfg = root / CONFIG_DIRNAME
+    try:
+        os.lstat(cfg)
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError:
+        pass                                          # _names_in says why
+    return [cfg] + [cfg / name for name in _names_in(cfg, root)
+                    if PORTFOLIO_ID_RE.match(name) and name not in RESERVED_PORTFOLIO_IDS
+                    and (os.path.isdir(cfg / name) or not os.path.exists(cfg / name))
+                    and (_names_in(cfg / name, root) or True)]
+
+
 def discover_organization_records(root: Path, *, notices=None) -> dict:
     """Contract §8.1: the Organization records, read where §7.1 reads a Portfolio record
     (the same bounded walk) and located by `entity_type` exactly `Organization`. Returns
     `{organization_id: (rel, lifecycle_state, supersedes_target or None)}`, where the
     target is the resolved record's `organization_id`.
 
-    The candidates are the Organization records plus every record whose type key is a
-    near-miss of `Organization`. With TWO OR MORE candidates every §8.1 defect is a
+    The candidates are the Organization records plus every damaged file that may be one
+    (`_organization_candidate`). With TWO OR MORE candidates every §8.1 defect is a
     configuration error (PortfolioScopeError -> exit 2): the organization count, which
     decides whether any key is read, is then undecidable. With ONE candidate the count is
     at most one under every reading, so a defect is not fatal: the record is not read,
-    this returns {}, and when `notices` is a list it receives `"<rel>: <defect>"`."""
-    cfg = root / CONFIG_DIRNAME
-    if not cfg.is_dir():
+    this returns {}, and when `notices` is a list it receives `"<rel>: <defect>"`. A record
+    folder that cannot be read is a configuration error at any count."""
+    places = organization_places(root)
+    if not places:
         return {}
-    cands = []          # (path, rel, scalars, exact)
-    for path in _record_candidates(cfg, root):
-        scalars, status = read_frontmatter(path)
-        if status != "ok":
-            continue
-        et = scalars.get("entity_type")
-        if et == ORGANIZATION_ENTITY_TYPE:
-            cands.append((path, path.relative_to(root).as_posix(), scalars, True))
-        elif _normalized_entity_type(et) == ORGANIZATION_ENTITY_TYPE:
-            cands.append((path, path.relative_to(root).as_posix(), scalars, False))
+    dead = [p for folder in places for p in folder.glob("*.md")
+            if p.is_symlink() and not p.exists() and is_corpus_path(p, root)]
+    cands = []          # (path, rel, scalars, defect or "")
+    for path in sorted(_record_candidates(places[0], root) + dead,
+                       key=lambda p: p.relative_to(root).as_posix()):
+        found = _organization_candidate(path)
+        if found is not None:
+            cands.append((path, path.relative_to(root).as_posix(), *found))
     if not cands:
         return {}
     ids_of = {}         # organization_id -> [rel]
     stem_of = {}        # filename stem -> organization_id (the second resolution key)
-    for path, rel, scalars, exact in cands:
+    for path, rel, scalars, defect in cands:
         oid = (scalars.get(ORGANIZATION_ID_FIELD) or "").strip()
-        if exact and oid:
+        if not defect and oid:
             ids_of.setdefault(oid, []).append(rel)
             stem_of.setdefault(path.stem, oid)
     defects = []        # (rel, defect)
     parsed = {}         # organization_id -> (rel, state, target)
-    for path, rel, scalars, exact in cands:
-        if not exact:
-            defects.append((rel, f"entity_type {scalars.get('entity_type')!r} is a near-miss "
-                                 f"of {ORGANIZATION_ENTITY_TYPE!r}"))
+    for path, rel, scalars, defect in cands:
+        if defect:
+            defects.append((rel, defect))
             continue
         bad = []
         if path.name.lower() == ROOT_COMPOSED_NAME.lower():
@@ -1794,6 +1914,7 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
     `organization`, when given, composes the organization-level roll-up for that
     organization_id instead (contract §8.3; never with `portfolio`)."""
     shared: list = []
+    organization_places(root)          # §8.1: a record folder that cannot be read stops the run here
     paths = discover_rollups(root, shared=shared)
     records = discover_portfolio_records(root)
     orgs = discover_organization_records(root, notices=notices if notices is not None else [])
@@ -2069,6 +2190,14 @@ def run_self_test() -> int:
                      exit 2. With one candidate the same defects are reported on
                      stderr and change no byte of the pinned body or line. CONTROL:
                      the two-organization fixture counts 2 and raises nothing.
+      (organization-damaged) §8.1 — each damaged form of a record (a late fence, a near-miss
+                     type, an id with no type, a slug-named file that is empty, unreadable,
+                     not text or a dead link) is exit 2 naming the file beside one good
+                     record, and is reported and changes no byte on its own. A record folder
+                     that cannot be read is exit 2 with no body, never a traceback. NORMAL
+                     CASE: ordinary notes beside one record, kebab names and text included,
+                     move no byte, print no notice and add no candidate; beside two, the
+                     count stays 2.
       (organization-byte-identity) AC-4 — the four pinned (body, line) digests hold; each
                      existing fixture plus one Organization record, plus that record and
                      an owner key on a Portfolio record, plus a superseding pair, equals
@@ -2959,6 +3088,144 @@ def run_self_test() -> int:
             failures.append(f"(organization-records) CONTROL FAILED — the two-organization "
                             f"fixture raised: {_e}")
 
+        # (organization-damaged) §8.1 — what a record can look like once it is damaged. Beside
+        # one good record each form leaves the count unknown; alone it changes nothing.
+        _TYPE = "entity_type: Organization\n"
+        _rec = _org_rec("org-x")
+        _DEAD, _LOCKED = object(), object()
+
+        def _plant(r, rel, what):
+            f = r / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            if what is _DEAD:
+                f.symlink_to(r / "no-such-target")
+            elif what is _LOCKED:
+                f.write_text(_rec, encoding="utf-8")
+                f.chmod(0)
+            else:
+                f.write_bytes(what if isinstance(what, bytes) else what.encode("utf-8"))
+
+        _TAKE, _SET, _MOVE = ("take out what stands before the first '---'",
+                              "set entity_type to Organization", "restore it, or move it out of")
+        _forms = [
+            ("a blank line before the fence", "\n" + _rec, _TAKE),
+            ("a byte-order mark before the fence", "\ufeff" + _rec, _TAKE),
+            ("both, with CRLF line ends", ("\ufeff \n\n" + _rec).replace("\n", "\r\n"), _TAKE),
+            ("a late fence and a near-miss type", "\n" + _rec.replace(
+                _TYPE, 'entity_type: "organisation"   # draft\n'), _TAKE),
+            ("the British spelling", _rec.replace(_TYPE, "entity_type: Organisation\n"), _SET),
+            ("the British spelling in capitals",
+             _rec.replace(_TYPE, "entity_type: ORGANISATION\n"), _SET),
+            ("the type in lower case", _rec.replace(_TYPE, "entity_type: organization\n"), _SET),
+            ("one quote after the type", _rec.replace(_TYPE, 'entity_type: Organization"\n'), _SET),
+            ("one quote before it, and a comment",
+             _rec.replace(_TYPE, "entity_type: 'Organization  # draft\n"), _SET),
+            ("curly quotes round the type",
+             _rec.replace(_TYPE, "entity_type: \u201cOrganization\u201d\n"), _SET),
+            ("the plural", _rec.replace(_TYPE, "entity_type: Organizations\n"), _SET),
+            ("the British plural, one curly quote",
+             _rec.replace(_TYPE, "entity_type: organisations\u2019\n"), _SET),
+            ("an id and no type", _rec.replace(_TYPE, ""), _SET),
+            ("an id and an empty type", _rec.replace(_TYPE, "entity_type:\n"), _SET),
+            ("an empty file", "", _MOVE),
+            ("a file of blank lines", " \n\n", _MOVE),
+            ("a file saved as UTF-16", _rec.encode("utf-16"), _MOVE),
+            ("a dead link", _DEAD, _MOVE)]
+        if os.geteuid() != 0:               # root reads a mode-000 file, so the form does not exist
+            _forms.append(("a file that cannot be read", _LOCKED, _MOVE))
+        for _i, (_name, _what, _step) in enumerate(_forms):
+            _rel = "_config/org-x.md" if _i % 2 else "_config/legacy/org-x.md"
+            _r = _variant(f"org-dmg-two-{_i}", _fresh("portfolio-composer-single-portfolio"),
+                          [(OA, None, _org_rec("org-a"))])
+            _plant(_r, _rel, _what)
+            _msg = _scope_error(_r, "port-alpha")
+            _rc, _out, _err = _main_capture(_sp_argv(_r, "port-alpha"))
+            if _msg is None or _rel not in _msg or _step not in _msg or _rc != 2 or _out:
+                failures.append(f"(organization-damaged) {_name} beside one record was not exit 2 "
+                                f"naming the file and the next step: rc {_rc}, {len(_out)} bytes, {_msg!r}")
+            _r = _fresh("portfolio-composer-single-portfolio")
+            _plant(_r, _rel, _what)
+            _rc, _out, _err = _main_capture(_sp_argv(_r, "port-alpha"))
+            if (_rc != 0 or _sha(_out) != _sp_pin[0] or _NOTICE not in _err or _rel not in _err
+                    or _step not in _err):
+                failures.append(f"(organization-damaged) {_name} on its own moved the bytes or the "
+                                f"exit, or was not reported: rc {_rc}")
+
+        _notes = (
+            ("_config/weekly-notes.md", "Agenda for the week.\n\n- First item\n"),
+            ("_config/old-ideas.md", "A record starts with entity_type: Organization.\n"
+                                     "organization_id: org-z\n"),
+            ("_config/stray-byte.md", b"A note with one stray \xff byte in it.\n"),
+            ("_config/shape-of-a-record.md", "# An example\n\n" + _org_rec("org-z")),
+            ("_config/legacy/meeting-log.md", "\n\nNotes that begin after two blank lines.\n"),
+            ("_config/legacy/a-person.md", "---\nentity_type: Person\norganization_id: org-z\n---\n"),
+            ("_config/legacy/a-page.md", "---\ntitle: A page\n---\n\nText.\n"),
+            ("_config/legacy/a-chart.md", "---\nentity_type: Organizational chart\n---\n\nText.\n"),
+            ("_config/legacy/a-system.md", b"---\nentity_type: System\n---\n\nA NUL byte: \0.\n"),
+            ("_config/CORRECTIONS.md", ""), ("_config/SESSION_STATE.md", _DEAD),
+            ("_config/Old Notes.md", ""), ("_config/.draft.md", ""),
+            ("_config/releases/an-old-plan.md", ""), ("_config/Folder/an-old-plan.md", ""),
+            ("_config/legacy/deeper/an-old-plan.md", ""), ("_config/an-old-list.txt", ""))
+        for _name, _base, _s, _want in (
+                ("one record", _variant("org-notes-1", _fresh("portfolio-composer-single-portfolio"),
+                                        [(OA, None, _org_rec("org-a"))]), "port-alpha", 1),
+                ("two records", _variant("org-notes-2", o2_root, []), "port-a", 2)):
+            _before = _main_capture(_sp_argv(_base, _s))
+            for _rel, _what in _notes:
+                _plant(_base, _rel, _what)
+            _after, _heard = _main_capture(_sp_argv(_base, _s)), []
+            try:
+                _n = len(discover_organization_records(_base, notices=_heard))
+            except PortfolioScopeError as _e:
+                _n = str(_e)
+            if _after != _before or _before[0] != 0 or _n != _want or _heard:
+                failures.append(f"(organization-damaged) NORMAL CASE FAILED — ordinary notes beside "
+                                f"{_name} changed the run: rc {_before[0]} -> {_after[0]}, "
+                                f"records {_n!r}, notices {_heard}")
+            if _want == 1 and _sha(_after[1]) != _sp_pin[0]:
+                failures.append("(organization-damaged) NORMAL CASE FAILED — the body left its pin")
+
+        def _cfg_dead(r):
+            shutil.rmtree(r / CONFIG_DIRNAME, ignore_errors=True)
+            (r / CONFIG_DIRNAME).symlink_to(r / "no-such-folder")
+
+        def _cfg_file(r):
+            shutil.rmtree(r / CONFIG_DIRNAME, ignore_errors=True)
+            (r / CONFIG_DIRNAME).write_text("a file\n", encoding="utf-8")
+
+        def _locked(rel, mode, alone=False):
+            def _do(r):
+                if alone:                   # no folder in it, whose own listing would fail first
+                    shutil.rmtree(r / rel)
+                (r / rel).mkdir(parents=True, exist_ok=True)
+                (r / rel / "a-note.md").write_text("Text.\n", encoding="utf-8")
+                (r / rel).chmod(mode)
+            return _do
+
+        _folders = [("_config is a dead link", _cfg_dead, 2), ("_config is a file", _cfg_file, 2),
+                    ("a slug-named dead link in _config",
+                     lambda r: (r / "_config/port-old").symlink_to(r / "no-such-folder"), 2),
+                    ("a slug-named file with no .md in _config",
+                     lambda r: (r / "_config/notes").write_text("Text.\n", encoding="utf-8"), 0)]
+        if os.geteuid() != 0:
+            _folders += [("_config cannot be listed", _locked("_config", 0), 2),
+                         ("_config can be listed and not searched", _locked("_config", 0o400, True), 2),
+                         ("a slug-named folder cannot be listed", _locked("_config/port-old", 0), 2),
+                         ("releases/ cannot be listed", _locked("_config/releases", 0), 0)]
+        for _i, (_name, _do, _want) in enumerate(_folders):
+            _r = _fresh("portfolio-composer-single-portfolio")
+            _do(_r)
+            try:
+                _rc, _out, _err = _main_capture(_sp_argv(_r, "port-alpha"))
+            except OSError as _e:
+                _rc, _out, _err = f"{type(_e).__name__}", "", ""
+            for _sub in ("_config", "_config/port-old", "_config/releases"):
+                if (_r / _sub).is_dir() and not (_r / _sub).is_symlink():
+                    (_r / _sub).chmod(0o755)
+            if _rc != _want or bool(_out) == bool(_want) or (_want and "contract §8.1" not in _err):
+                failures.append(f"(organization-damaged) {_name}: rc {_rc}, expected {_want}; "
+                                f"{len(_out)} body bytes")
+
         # (organization-byte-identity) AC-4 — zero or one organization changes no byte.
         for (_fx, _s), _pin in sorted(_PINS.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")):
             _r = _fresh(_fx)
@@ -3428,7 +3695,7 @@ def run_self_test() -> int:
           "portfolio-key-drift / portfolio-field-drift / portfolio-records / portfolio-guards / "
           "portfolio-recordless-stop / portfolio-composed-not-record / portfolio-record-walk / "
           "portfolio-project-key / portfolio-alias-exact / portfolio-report-line / "
-          "organization-records / organization-byte-identity / organization-unassigned / "
+          "organization-records / organization-damaged / organization-byte-identity / organization-unassigned / "
           "organization-stop / organization-zero-shared / organization-chain-head / "
           "organization-key-dispositions / organization-report-line / organization-rollup / "
           "organization-rollup-guards)")

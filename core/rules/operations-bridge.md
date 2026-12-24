@@ -39,7 +39,9 @@ Connected via the 13-stage deployment pipeline (see release-process.md).
 ## Cross-Domain Read Access
 Claude Code MAY READ these Layer 2 files for context:
 - each portfolio's `PORTFOLIO.md` — cross-project health data (`projects/_config/<portfolio_id>/PORTFOLIO.md`; `projects/_config/PORTFOLIO.md` on an install with no Portfolio record)
-- `projects/_config/SESSION_STATE.md` — session continuity
+- `projects/_config/SESSION_STATE.md` — session continuity: the handoff or, once it has been
+  split between two or more organizations, the index of their handoffs. A platform session serves
+  no organization, so it opens none of the handoffs the index lists
 - `projects/_config/CORRECTIONS.md` — active behavioral redirects
 
 Claude Code does NOT WRITE to any Layer 2 file. The two domains are **sibling

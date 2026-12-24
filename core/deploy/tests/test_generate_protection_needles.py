@@ -10,10 +10,21 @@ fixture.
              input failures (exit 0 / 2 / 3), closed and archived organizations, carried
              entries, zero records and a missing instance folder.
   C-1..C-6   --check (the primitive Check 84 runs) and the no-identifier output contract.
-  P-1..P-4   one generated list read by the six readers: the commit hook, the push guard,
-             the CI block (fixture secret), the filing guard, the Check 25 pipeline and the
-             intake-desk pipeline.
-  P-D        drift guard: the reader text the parity limbs reproduce is still there.
+  P-1..P-4   one generated list read by every whole-list reader: the commit hook, the push
+             guard, the CI block (fixture secret), the filing guard at a public destination,
+             the Check 25 pipeline and the intake-desk pipeline.
+  P-S        one generated list read by every organization-aware reader (the filing guard at a
+             bound private destination, the write guard at one organization's record, and the
+             scan core on its own) at a destination one of three organizations owns: the
+             shared-value rule, the case fold, the allowlist and a wrapped entry give one
+             answer everywhere.
+  P-F        the scan core's match: a text with no entry in it is settled by one whole-text
+             check, and that check never disagrees with the line-by-line match.
+  P-N        the two halves that read how many organizations there are, the shell's survey and the
+             composer with the scan core: one table of record files, generated files, record
+             folders and list headers gets one answer from both.
+  P-D        drift guard: the reader text the parity limbs reproduce is still there, and the
+             tagged list's header grammar has one pattern, wherever it is written.
   R-1..R-11  the people roster: sed parity with the old extractor, the field forms, the six
              owner rules (rule 4 the owner_org_hint), a duplicate Person, the operator,
              tokens, the five-character floor, departed entries, roster-unassigned, no
@@ -42,6 +53,7 @@ summary; exits 1 on any failure.
 import importlib.util
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -54,6 +66,7 @@ DEPLOY = HERE.parent
 REPO = DEPLOY.parent.parent
 GEN = DEPLOY / "generate-protection-needles.py"
 ADD_ORG_PATH = DEPLOY / "tools" / "add-organization.py"
+ORG_SCAN = DEPLOY / "tools" / "org-scan.py"
 LIB = DEPLOY / "lib-instance-path.sh"
 HOOKS = REPO / "core" / "hooks"
 PATH_LEAK = DEPLOY / "tools" / "path-leak-patterns.sh"
@@ -372,10 +385,13 @@ def build_layouts():
     shutil.copy2(HOOKS / "block-scope-segregation.sh", FG_HOOKS / "block-scope-segregation.sh")
     shutil.copy2(HOOKS / "lib" / "dep-resolve.sh", FG_HOOKS / "lib" / "dep-resolve.sh")
     shutil.copy2(HOOKS / "lib" / "hosted-body.sh", FG_HOOKS / "lib" / "hosted-body.sh")
-    # The filing guard sources its tracker parser and fails closed under enforce without it,
-    # and calls the organization resolver, which loads its two siblings from its own directory.
-    shutil.copy2(HOOKS / "lib" / "tracker-config.sh", FG_HOOKS / "lib" / "tracker-config.sh")
-    for name in ("resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py"):
+    # The filing guard sources its tracker parser and fails closed under enforce without it. For
+    # an organization scan it sources org-scan.sh, which runs org-scan.py, which loads the
+    # organization resolver and its two siblings from its own directory.
+    for name in ("tracker-config.sh", "org-scan.sh"):
+        shutil.copy2(HOOKS / "lib" / name, FG_HOOKS / "lib" / name)
+    for name in ("org-scan.py", "resolve-path-organization.py", "compose-portfolio.py",
+                 "_frontmatter.py"):
         shutil.copy2(DEPLOY / "tools" / name, FG_HOOKS / "lib" / name)
     shutil.copy2(PATH_LEAK, FG_HOOKS / "path-leak-patterns.sh")
     shutil.copy2(LIB, FG_HOOKS / "lib-instance-path.sh")
@@ -765,8 +781,21 @@ _AWK_RUN_BLOCK = r'''
        print substr($0, ind + 1) }'''
 
 
+def read_all(registry, body):
+    """{reader name: verdict} for `body`, over a registry of (name, reader) rows. A reader is
+    one row: adding a consumer of the list adds a row, and every arm over that registry then
+    grades it."""
+    return {name: reader(body) for name, reader in registry}
+
+
 class Readers:
+    """The whole-list readers: each reads every entry of the list, whoever owns it."""
+
     def __init__(self, needles_text):
+        self.registry = (("commit hook", self.commit_hook), ("push guard", self.push_guard),
+                         ("CI block", lambda body: self.ci_block_run(body)[0]),
+                         ("filing guard", self.filing_guard), ("Check 25", self.check25),
+                         ("intake-desk", self.intake))
         self.needles_text = needles_text
         self.n = 0
         self.ci_block = TMP / "ci-run-block.sh"
@@ -858,12 +887,6 @@ class Readers:
                           TMP / f"needles-{self.n}.txt"], SBX, env_for(SBX))
         return self._verdict(rc, 0, clean_rc=1)
 
-    def all_six(self, body):
-        ci, _summary = self.ci_block_run(body)
-        return {"commit hook": self.commit_hook(body), "push guard": self.push_guard(body),
-                "CI block": ci, "filing guard": self.filing_guard(body),
-                "Check 25": self.check25(body), "intake-desk": self.intake(body)}
-
 
 def list_path_parity():
     return SBX / "pmo-instance" / LIST_NAME
@@ -889,15 +912,17 @@ def arm_parity():
         return
     report("P precondition: the CI run block was extracted from the workflow",
            "git-pre-push-pii.sh pii-base pii-base" in readers.ci_block.read_text(encoding="utf-8"))
+    total = len(readers.registry)
     cases = (
-        ("P-1", "AC-2 planted", f"Kickoff notes for {CLIENT_NAME} this week", 6, set()),
-        ("P-2", "case variant", f"kickoff notes for {CLIENT_NAME.lower()} this week", 5, {"Check 25"}),
+        ("P-1", "AC-2 planted", f"Kickoff notes for {CLIENT_NAME} this week", total, set()),
+        ("P-2", "case variant", f"kickoff notes for {CLIENT_NAME.lower()} this week", total - 1,
+         {"Check 25"}),
         ("P-3", "control body with no planted string", "Kickoff notes for the team this week", 0, None),
         ("P-4", "a body that is only a header line", header_line, 0, None),
     )
     for arm, what, body, want, unflagged in cases:
         try:
-            verdicts = readers.all_six(body)
+            verdicts = read_all(readers.registry, body)
         except SuiteError as exc:
             report(f"{arm} {what}", False, str(exc))
             continue
@@ -906,7 +931,7 @@ def arm_parity():
         ok = len(flagged) == want and not errors
         if unflagged is not None:
             ok = ok and set(verdicts) - flagged == unflagged
-        report(f"{arm} {what}: {want}/6 readers flag it", ok,
+        report(f"{arm} {what}: {want}/{total} readers flag it", ok,
                "; ".join(f"{k}={v}" for k, v in verdicts.items()))
     try:
         verdict, summary = readers.ci_block_run(cases[0][2], secret=False)
@@ -917,6 +942,479 @@ def arm_parity():
                "says the needle tier is dormant, so its flag above came from the secret",
                verdict == "clean" and "PII_NEEDLES secret is unset" in summary,
                f"verdict={verdict}; summary: {flat(summary)}")
+
+
+# --------------------------------------------------------------------------- #
+# P-S and P-F: the organization scans. Three organizations; the destination is the first one's.
+# --------------------------------------------------------------------------- #
+
+PS_HEAD, PS_B, PS_C = "org-a", "org-b", "org-c"
+PS_ALLOWED = "Permitted Phrase"
+PS_ENTRIES = {
+    PS_HEAD: ("OrgA Own Entry", "Everyone Holds This", "Harbor Annex Migration", "AM", "A1", "am.example", "&"),
+    PS_B: ("OrgB Only Entry", "Everyone Holds This", "Annex Migration", "Pair Holds This",
+           "\u00c9cole Exemple", PS_ALLOWED, "AM Holdings", "Example AM Works", "A1 Holdings",
+           "Kite-AM Works", "AM. Works", "am.example Unit", "Amber Works", "Kite Example Holdings",
+           "Kite Team", "A10 Works", "\u00c9am Works", "E\u0301am Trust", "Q\u0301am Works", "kite.am",
+           "mail.am.example", "AM, Trust", "Kite & Lark", "Vale Works"),
+    PS_C: ("OrgC Only Entry", "Pair Holds This"),
+}
+PS_FUZZY = {PS_HEAD: ("Vale",)}      # entries held at the lower confidence
+# (arm, what the text carries, the text, whether every organization-aware reader flags it)
+PS_CASES = (
+    ("S-1", "a value the destination's organization and another both hold",
+     "status: Everyone Holds This, on track", False),
+    ("S-2", "another organization's value contained in one of the destination's own entries",
+     "status: Annex Migration, on track", False),
+    ("S-3", "a value two other organizations both hold", "status: Pair Holds This, on track", False),
+    ("S-4", "a high entry only another organization holds",
+     "status: OrgB Only Entry, on track", True),
+    ("S-5", "the destination organization's own entry", "status: OrgA Own Entry, on track", False),
+    ("S-6", "another organization's entry in a different case, accented letter included",
+     "status: \u00e9COLE eXEMPLE, on track", True),
+    ("S-7", "another organization's entry on an allowlisted line",
+     f"status: {PS_ALLOWED}, on track", False),
+    ("S-8", "another organization's entry wrapped over two lines",
+     "status: OrgB Only\nEntry, on track", True),
+    # The destination's own entries AM, A1 and am.example, in another organization's.
+    ("S-9", "an own entry of two letters is the first word", "status: AM Holdings, on track", False),
+    ("S-10", "an own entry is a word after one that holds it", "status: Example AM Works, on track", False),
+    ("S-11", "an own entry with a digit is the first word", "status: A1 Holdings, on track", False),
+    ("S-12", "an own entry stands beside a hyphen", "status: Kite-AM Works, on track", False),
+    ("S-13", "an own entry stands beside a dot that is no domain's", "status: AM. Works, on track", False),
+    ("S-14", "an own domain is the first word", "status: am.example Unit, on track", False),
+    ("S-15", "an own entry starts a longer word", "status: Amber Works, on track", True),
+    ("S-16", "an own entry is in the middle of a longer word", "status: Kite Example Holdings, on track", True),
+    ("S-17", "an own entry ends a longer word", "status: Kite Team, on track", True),
+    ("S-18", "an own entry with a digit starts a longer number", "status: A10 Works, on track", True),
+    ("S-19", "an own entry follows an accented letter", "status: \u00c9am Works, on track", True),
+    ("S-20", "an own entry follows a letter and its accent", "status: E\u0301am Trust, on track", True),
+    ("S-21", "an own entry follows an accent no single letter holds", "status: Q\u0301am Works, on track", True),
+    ("S-22", "an own entry is one part of a domain", "status: kite.am, on track", True),
+    ("S-23", "an own domain is part of a longer one", "status: mail.am.example, on track", True),
+    ("S-24", "an own entry stands beside a comma", "status: AM, Trust, on track", False),
+    ("S-25", "an own entry with no letter or digit stands in it", "status: Kite & Lark, on track", True),
+    ("S-26", "an own fuzzy entry is the first word", "status: Vale Works, on track", False),
+)
+
+
+class OrgReaders:
+    """The organization-aware readers: each scans for the entries of every organization but the
+    one that owns the destination."""
+
+    def __init__(self):
+        self.ws = make_ws("ps", [
+            (f"organization-{oid}.md",
+             org_record(oid, f"Organization {oid[-1].upper()}", "client",
+                        [entry("name", value, "high") for value in values]
+                        + [entry("name", value, "fuzzy") for value in PS_FUZZY.get(oid, ())]))
+            for oid, values in PS_ENTRIES.items()])
+        rc, out, err = gen(self.ws, "--apply")
+        if rc != 0:
+            raise SuiteError(f"the three-organization list was not generated: {flat(out + err, 200)}")
+        shutil.copytree(FG / ".claude", self.ws / ".claude")
+        self.hooks = self.ws / ".claude" / "hooks"
+        self.allowlist = self.ws / ".claude" / "scope-segregation-allowlist.txt"
+        self.allowlist.write_text(f"# suite allowlist\n{PS_ALLOWED}\n", encoding="utf-8")
+        config = self.ws / ".config" / "pmo-platform"
+        config.mkdir(parents=True)
+        (config / "operator.toml").write_text(
+            "[identity]\noperator_name = \"Suite Operator\"\n"
+            "[trackers.mine]\nplatform = \"github-issues\"\nidentifier = \"owner/private-repo\"\n"
+            f"scope = \"private\"\norganization = \"{PS_HEAD}\"\n", encoding="utf-8")
+        for name in ("block-org-write-guard.sh", "lib/scope-guard.sh", "lib/master-enable.sh"):
+            shutil.copy2(HOOKS / name, self.hooks / name)
+        (self.hooks / ".org-write-guard-mode").write_text("enforce", encoding="utf-8")
+        self.record = self.ws / "projects" / "_pmo" / "people" / "someone.md"
+        self.record.parent.mkdir(parents=True)
+        self.record.write_text(f"---\nentity_type: Person\nperson_id: someone\n"
+                               f"owner_org_id: {PS_HEAD}\n---\n\nA line.\n", encoding="utf-8")
+        self.registry = (("filing guard, bound private destination", self.filing_guard),
+                         ("write guard, one organization's record", self.write_guard),
+                         ("scan core", self.scan_core))
+
+    def filing_guard(self, body):
+        return self._guard("block-scope-segregation.sh", "BLOCK-SCOPE-SEG-005", "Bash", {
+            "command": f'gh issue create --repo owner/private-repo --title T --body "{body}"'})
+
+    def write_guard(self, body):
+        return self._guard("block-org-write-guard.sh", "BLOCK-ORG-WRITE-003", "Edit", {
+            "file_path": str(self.record), "old_string": "A line.", "new_string": body})
+
+    def _guard(self, hook, rule, tool, tool_input):
+        """One guard's answer, asked as a session rooted in the workspace asks it."""
+        payload = json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": str(self.ws)})
+        rc, _out, err = run(["/bin/bash", self.hooks / hook], SBX,
+                            env_for(self.ws, PMO_SCOPE_GUARD_ROOT=self.ws), stdin=payload)
+        return Readers._verdict(rc, 2, flagged=rule in err)
+
+    def scan_core(self, body):
+        rc, out, _err = run([PY, self.hooks / "lib" / "org-scan.py", "filing",
+                             "--root", self.ws / "projects", "--workspace-root", self.ws,
+                             "--needles", list_path(self.ws), "--allowlist", self.allowlist,
+                             "--candidates", len(PS_ENTRIES), "--binding", PS_HEAD],
+                            SBX, env_for(self.ws), stdin=body + "\n")
+        verdict = out.rstrip("\n").split("\t")[:3]
+        return {("always", "SEG-005", "cross-high"): "flagged",
+                ("allow", "-", "bound"): "clean"}.get(tuple(verdict), f"error(exit {rc})")
+
+
+def arm_ps():
+    try:
+        readers = OrgReaders()
+    except SuiteError as exc:
+        report("P-S precondition: the organization-aware readers' fixture was built", False, str(exc))
+        return
+    text = list_path(readers.ws).read_text(encoding="utf-8")
+    held = {oid: block_of(text, hdr(oid, "high")) for oid in PS_ENTRIES}
+    report("P-S precondition: the generated list holds every fixture entry under its organization",
+           all(sorted(held[oid]) == sorted(values) for oid, values in PS_ENTRIES.items()),
+           f"entries per organization: {[len(v) for v in held.values()]}")
+    total = len(readers.registry)
+    for arm, what, body, flagged in PS_CASES:
+        verdicts = read_all(readers.registry, body)
+        want = "flagged" if flagged else "clean"
+        report(f"P-S {arm} {what}: {total if flagged else 0}/{total} organization-aware readers flag it",
+               set(verdicts.values()) == {want},
+               "; ".join(f"{k}={v}" for k, v in verdicts.items()))
+
+
+def arm_pf():
+    core = load("_pn_suite_org_scan", ORG_SCAN)
+    entered = []
+    inner = core._match_each_line
+
+    def counting(*args):
+        entered.append(1)
+        return inner(*args)
+
+    core._match_each_line = counting
+    needles = [("high", "OrgB Only Entry"), ("fuzzy", "\u039f\u0394\u039f\u03a3")]
+    lines = ["a line with no entry on it"] * 400
+    try:
+        none = core.match_lines(lines, needles)
+        report("P-F1 a text no entry occurs in is settled by the whole-text check: the answer is "
+               "empty and the line-by-line match is not entered", none == [] and not entered,
+               f"answer rows={len(none)}; line-by-line match entered {len(entered)} time(s)")
+        hit = core.match_lines(lines + ["here: orgb only entry"], needles)
+        report("P-F2 control: one line carrying an entry enters the line-by-line match once, and "
+               "that line is the answer",
+               hit == [(len(lines), "high", "OrgB Only Entry")] and len(entered) == 1,
+               f"answer rows={len(hit)}; line-by-line match entered {len(entered)} time(s)")
+    finally:
+        core._match_each_line = inner
+    # The capital sigma lowers to a different letter at the end of a word than inside one, so a
+    # fold that kept the two apart would miss the entry in the second text and not in the first.
+    texts = ["\u039f\u0394\u039f\u03a3 2", "\u039f\u0394\u039f\u03a3\u0391"]
+    report("P-F3 the fold does not depend on a letter's neighbours",
+           [len(core.match_lines([t], needles)) for t in texts] == [1, 1])
+    # The matching rule, stated a second way: one expression over the whole text. The module works
+    # line by line so that it can say which lines a match spans; the two must agree on every text.
+    rule = re.compile(r"[^\S\n]*\n[^\S\n]*(?:>[^\S\n]*)*(?=\S)|[^\S\n]+")
+
+    def by_rule(text, value):
+        return rule.sub(" ", core._fold(value)) in rule.sub(" ", core._fold(text))
+
+    def by_module(text, value):
+        return bool(core.match_lines(text.split("\n"), [("high", value)]))
+
+    name = "OrgB Only Entry"
+    forms = {gap: True for gap in (" ", "\n", "\n  ", "\n> ", "  ", "\t", "\u00a0", "\r\n")}
+    forms.update({gap: False for gap in ("\n\n", "\n- ", "\n# ")})
+    wrong = [gap for gap, hit in forms.items()
+             if {by_rule(f"> The OrgB Only{gap}Entry.", name),
+                 by_module(f"> The OrgB Only{gap}Entry.", name)} != {hit}]
+    report(f"P-F4 the rule and the module give the wanted answer on {len(forms)} spacings", not wrong,
+           f"wrong: {wrong!r}")
+    rng, seen, differ = random.Random(1), [0, 0], []
+    gaps = [" "] * 4 + list(forms) + ["\n \n", "\n>\n> ", "\n>> ", " \n\t> > ", "-", "\u2003"]
+    for _ in range(4000):
+        text = "".join(rng.choice(("orgb", "OrgB", "ONLY", "Only", "entry", "Entry", "x"))
+                       + rng.choice(gaps) for _ in range(rng.randint(2, 9)))
+        for value in (name, "only entry", "OrgB  Only", "entry"):
+            hit = by_module(text, value)
+            seen[hit] += 1
+            if hit != by_rule(text, value):
+                differ.append((text, value))
+    report("P-F5 the rule and the module agree on generated texts, some with the entry and some "
+           "without", not differ and min(seen) > 500, f"misses={seen[0]} hits={seen[1]} "
+           f"differ={len(differ)} first={differ[:1]!r}")
+    report("P-F7 an entry with no word in it matches nothing",
+           core.match_lines(["a line of text"], [("high", "\u00a0")]) == [])
+
+
+PN_RECORD = "---\nentity_type: Organization\norganization_id: org-x\nlifecycle_state: active\n---\n\nText.\n"
+_PN_TYPE = "entity_type: Organization\n"
+
+
+def _pn_typed(line):
+    return PN_RECORD.replace(_PN_TYPE, line)
+
+
+# (what the file is, its content); None stands for a dead link. Each is tried under a slug name
+# and under a name that is not one.
+PN_FILES = (
+    ("a record", PN_RECORD), ("a record with CRLF line ends", PN_RECORD.replace("\n", "\r\n")),
+    ("a record with CR line ends", PN_RECORD.replace("\n", "\r")),
+    ("a record with a Unicode line separator", PN_RECORD.replace("\n", "\u2028")),
+    ("a blank line before the fence", "\n" + PN_RECORD),
+    ("blanks, tabs and blank lines before it", " \n\t\n\f\n" + PN_RECORD),
+    ("a byte-order mark before it", "\ufeff" + PN_RECORD),
+    ("both before it", "\ufeff\n\n" + PN_RECORD),
+    ("text before it", "Text\n" + PN_RECORD),
+    ("a no-break space line before it", "\u00a0\n" + PN_RECORD),
+    ("a separator character before it", "\x1c" + PN_RECORD),
+    ("an indented fence", "  " + PN_RECORD), ("four dashes", "-" + PN_RECORD),
+    ("a fence never closed", "---\n" + _PN_TYPE),
+    ("the British spelling", _pn_typed("entity_type: ORGANISATION\n")),
+    ("late, in the British spelling", "\n" + _pn_typed("entity_type: organisation\n")),
+    ("a quoted type", _pn_typed("entity_type: 'Organization'\n")),
+    ("a quoted type and a comment", _pn_typed('entity_type: "Organization" # note\n')),
+    ("a comment for a type", _pn_typed("entity_type: # Organization\n")),
+    ("one quote after the type", _pn_typed('entity_type: Organization"\n')),
+    ("one quote before it", _pn_typed("entity_type: 'Organization\n")),
+    ("a quote after it, then a comment", _pn_typed('entity_type: Organization" # note\n')),
+    ("two kinds of quote, with blanks", _pn_typed("entity_type: \"' Organization '\"\n")),
+    ("curly quotes", _pn_typed("entity_type: \u201cOrganization\u201d\n")),
+    ("one curly quote", _pn_typed("entity_type: Organization\u2019\n")),
+    ("late, with a stray quote", "\n" + _pn_typed('entity_type: Organization"\n')),
+    ("the plural", _pn_typed("entity_type: Organizations\n")),
+    ("the British plural, one quote", _pn_typed('entity_type: "organisations\n')),
+    ("a longer word", _pn_typed("entity_type: Organizational\n")),
+    ("a quote inside the word", _pn_typed("entity_type: Organi'zation\n")),
+    ("quotes and no word", _pn_typed("entity_type: \"'\n")),
+    ("another type", _pn_typed("entity_type: Person\n")),
+    ("another type, late", "\n" + _pn_typed("entity_type: Person\n")),
+    ("two types, a record's second", _pn_typed("entity_type: Person\n" + _PN_TYPE)),
+    ("an id and no type", _pn_typed("")), ("an id and an empty type", _pn_typed("entity_type:\n")),
+    ("an id and no type, late", "\n" + _pn_typed("")),
+    ("an indented id", _pn_typed("").replace("organization_id", "  organization_id")),
+    ("a type below the block", "---\ntitle: x\n---\n" + _PN_TYPE + "organization_id: x\n"),
+    ("a note that quotes a record", "A note.\n\n" + PN_RECORD), ("a note", "Agenda.\n\n- One\n"),
+    ("the two fields and no fence", _PN_TYPE + "organization_id: x\n"),
+    ("an empty file", ""), ("blank lines", " \n\n"), ("a byte-order mark alone", "\ufeff"),
+    ("a no-break space alone", "\u00a0\n"), ("a separator character alone", "\x1c"),
+    ("a record saved as UTF-16", PN_RECORD.encode("utf-16")), ("a note with a NUL", b"Text\0 more\n"),
+    ("a record with a NUL below it", PN_RECORD.encode() + b"\0"),
+    ("another type with a NUL", _pn_typed("entity_type: Person\n").encode() + b"\0"),
+    ("a note with one stray byte", b"One \xff byte\n"), ("a dead link", None)) + tuple(
+    (f"another page with {keys!r}", f"---\nentity_type: Portfolio\n{keys}---\n\nText.\n") for keys in (
+        "owner_org_id: org-y\n", "owner_org_id: 'org-y'  # its owner\n", "owner_org_id: \u201cORG-Y\u201d\n",
+        "owner_org_id: neutral\n", "owner_org_id: \"Neutral\"\n", "owner_org_id:\n", "owner_org_id: null\n",
+        "owner_org_id: ~\n", "owner_org_id: # none\n", "owner_org_id: \"\"\n", "owner_org_id: org y\n",
+        "owner_org_id: \u00d3rg\n", "organization_id: org-x\nowner_org_id: org-y\n",
+        "organization_id: org-x\nowner_org_id: Org-X\n", "owner_org_id:\nowner_org_id: org-y\n",
+        "owner_org_id: org-y\nowner_org_id: org-z\n", "  owner_org_id: org-y\n", "# owner_org_id: org-y\n",
+        "owner_org_id : org-y\n", "Owner_org_id: org-y\n", "---\nowner_org_id: org-y\n")) + (
+    ("another page, late", "\n---\nentity_type: Portfolio\nowner_org_id: org-y\n---\n"),
+    ("another page, its fence never closed", "---\nentity_type: Portfolio\nowner_org_id: org-y\n"),
+    ("a note that quotes the keys", "Keys:\nowner_org_id: org-y\norganization_id: org-z\n"))
+# (where a good record stands, what a survey should say)
+PN_PLACES = (("_config/x.md", "1"), ("_config/a-folder/x.md", "1"), ("_config/releases/x.md", "0"),
+             ("_config/A_Folder/x.md", "0"), ("_config/a-folder/deeper/x.md", "0"),
+             ("_config/.x.md", "0"), ("_config/x.txt", "0"), ("elsewhere/x.md", "0"),
+             ("_config as a file", "unknown"), ("_config as a dead link", "unknown"),
+             ("_config/a-folder as a dead link", "unknown"), ("no _config", "0"))
+_PN_HEADER = "# protection: organization=org-a confidence=high"
+# Lines somebody meant as a header, none of them one, and lines nobody did.
+PN_MEANT = (
+    _PN_HEADER.replace("high", "High"), _PN_HEADER.replace("org-a", "Org-B"), _PN_HEADER + " ",
+    _PN_HEADER + "\r", " " + _PN_HEADER, _PN_HEADER.replace("# p", "#p"), "# Protection: organization=org-b",
+    _PN_HEADER.replace("# protection:", "#\tPROTECTION :"), "# protection:", "#" + _PN_HEADER,
+    "### Protection: org-b", _PN_HEADER.replace("protection:", "protection"),
+    _PN_HEADER.replace("# ", "#\u00a0"), "\u00a0" + _PN_HEADER, "# organization=org-b", "# Organisation = org-b",
+    "# confidence=high", "# org-b CONFIDENCE\u00a0= high", _PN_HEADER.replace("protection", "protecton"),
+    "# # protection: organization=org-b", "  # note: organization=org-b")
+PN_NOT_MEANT = (
+    "protection: organization=org-b", "# Protection entries: see the guide", "# protection of organizations",
+    "# high confidence", "#", "# a list for one organization: org-b", "An entry with # confidence=high in it")
+PN_LISTS = (
+    ("no file", None), ("an empty file", ""), ("no header", "An Entry\n"),
+    ("one header", _PN_HEADER + "\nAn Entry\n"),
+    ("one organization in two headers", _PN_HEADER + "\nA\n" + _PN_HEADER.replace("high", "fuzzy") + "\nB\n"),
+    ("two organizations", _PN_HEADER + "\nA\n" + _PN_HEADER.replace("org-a", "org-b") + "\nB\n"),
+    ("the neutral header alone", _PN_HEADER.replace("org-a", "neutral") + "\nA\n"),
+    ("the generated line", "# protection-list: generated v1\n" + _PN_HEADER + "\nA\n"),
+    ("a comment about protection", "# Protection entries: see the guide\n" + _PN_HEADER + "\nA\n"),
+    ("comments that name neither field", "# protected by organization, confidence high\n" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a first-line header", "\ufeff" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a comment", "\ufeff# A note\n" + _PN_HEADER + "\nA\n"),
+    ("a byte-order mark before a near-miss", "\ufeff" + _PN_HEADER.replace("# p", "#p") + "\nA\n"),
+    ("saved as UTF-16", (_PN_HEADER + "\nA\n").encode("utf-16")),
+    ("a NUL byte at the end", (_PN_HEADER + "\nA\n").encode() + b"\0"),
+    ("a stray byte in a header", _PN_HEADER.encode().replace(b"org-a", b"org-\xff") + b"\nA\n"),
+) + tuple((f"a good header, then {line!r}", f"{_PN_HEADER}\nA\n{line}\nB\n") for line in PN_MEANT + PN_NOT_MEANT)
+
+
+def pn_survey(pairs):
+    """[(count, tags, list state)] of the shell half's survey for each (projects folder, list)."""
+    script = ('set -euo pipefail; . "$1"; shift; while [ "$#" != 0 ]; do org_survey "$1" "$2"; '
+              'echo "$OS_COUNT $OS_NAMED $OS_LIST"; shift 2; done')
+    rc, out, err = run(["/bin/bash", "-c", script, "survey", HOOKS / "lib" / "org-scan.sh",
+                        *(part for pair in pairs for part in pair)], SBX, env_for(SBX))
+    if rc != 0 or len(out.splitlines()) != len(pairs):
+        raise SuiteError(f"the survey failed (exit {rc}): {flat(err, 200)}")
+    return [tuple(line.split()) for line in out.splitlines()]
+
+
+def pn_composer(root):
+    """The composer's count for a folder that holds one file at most, as the survey spells it."""
+    notices = []
+    try:
+        records = ADD_ORG.composer().discover_organization_records(root, notices=notices)
+    except ADD_ORG.composer().PortfolioScopeError:
+        return "unknown"
+    return "1" if records or notices else "0"
+
+
+def arm_pn():
+    base = TMP / "pn"
+
+    def place(name, content):
+        path = base / name
+        path.parent.mkdir(parents=True)
+        if content is None:
+            path.symlink_to(base / "nowhere")
+        else:
+            path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+
+    files = []                                         # (what, projects folder)
+    for i, (what, content) in enumerate(PN_FILES):
+        for stem in ("a-record", "A_Record"):
+            root = f"file-{i}-{stem}"
+            place(f"{root}/_config/{stem}.md", content)
+            files.append((f"{what}, named {stem}", base / root))
+    core = load("_pn_suite_org_scan_pn", ORG_SCAN)
+    survey = pn_survey([(root, "") for _what, root in files])
+    shell = [row[0] for row in survey]
+    composer = [pn_composer(root) for _what, root in files]
+    wrong = [f"{what}: shell {a}, composer {b}" for (what, _r), a, b in zip(files, shell, composer) if a != b]
+    report(f"P-N1 the shell's count and the composer's agree on {len(files)} files, some a record or a "
+           "damaged one and some not", not wrong and min(shell.count("0"), shell.count("1")) >= 20,
+           f"0: {shell.count('0')}, 1: {shell.count('1')}; {wrong[:4]}")
+    shown = [str(len(core.organizations_shown(root))) for _what, root in files]
+    wrong = [f"{what}: shell {row[1]}, core {n}" for (what, _r), row, n in zip(files, survey, shown) if row[1] != n]
+    report("P-N6 the shell and the scan core find the same number of organization ids in them",
+           not wrong and min(shown.count(n) for n in "012") >= 2,
+           f"0: {shown.count('0')}, 1: {shown.count('1')}, 2: {shown.count('2')}; {wrong[:4]}")
+
+    rng, batches, tagged = random.Random(9290), [], base / "a-tagged-list.txt"
+    tagged.write_text(_PN_HEADER.replace("org-a", "org-z") + "\nA\n", encoding="utf-8")
+    atoms = ["owner_org_id: ", "org-y", "neutral", "owner_org_id: org-z\n", "---", "\n", "\n", "\n", "entity_type: ", "Organization", "organisation", "Person", "organization_id: x\n", "entity_type: Organization\n",
+             " ", "\t", "\ufeff", "\r\n", "\r", "\f", "\u2028", "\u00a0", "#", '"', "'", "\u201c", "\u2019",
+             "Organizations", "text", ": ", "\x1c"]
+    for i in range(6):
+        root = base / f"batch-{i}"
+        for j in range(60):
+            text = rng.choice(("", "\n", "\ufeff", "---\n", "---\n", "---\n", "\n---\n"))
+            text += "".join(rng.choice(atoms) for _ in range(rng.randint(0, 9)))
+            place(f"batch-{i}/_config/f{j}/{'a-name' if j % 2 else 'A_Name'}.md", text)
+        batches.append(root)
+    survey = pn_survey([(root, "") for root in batches])
+    shell = [row[0] for row in survey]
+    composer = [str(sum(ADD_ORG.composer()._organization_candidate(p) is not None for p in root.glob("_config/*/*.md")))
+                for root in batches]
+    report("P-N2 and on 360 generated files", shell == composer and sum(map(int, composer)) >= 30,
+           f"shell {shell}, composer {composer}")
+    shown = [str(len(core.organizations_shown(root))) for root in batches]
+    report("P-N7 and the same number of ids in the generated files, alone and beside a list that names one",
+           [row[1] for row in survey] == shown and len(set(shown)) >= 3
+           and [row[1] for row in pn_survey([(root, tagged) for root in batches])]
+           == [str(len(core.organizations_shown(root, {"org-z"}))) for root in batches],
+           f"shell {[row[1] for row in survey]}, core {shown}")
+
+    wrong = []
+    for i, (where, want) in enumerate(PN_PLACES):
+        root = base / f"place-{i}"
+        root.mkdir()
+        if where.endswith("as a file"):
+            (root / where.split()[0]).write_text("x\n", encoding="utf-8")
+        elif where.endswith("as a dead link"):
+            (root / where.split()[0]).parent.mkdir(exist_ok=True)
+            (root / where.split()[0]).symlink_to(base / "nowhere")
+        elif where != "no _config":
+            place(f"place-{i}/{where}", PN_RECORD)
+        got = (pn_survey([(root, "")])[0][0], pn_composer(root))
+        if got != (want, want):
+            wrong.append(f"{where}: wanted {want}, shell and composer {got}")
+    report(f"P-N3 and on where a record is read, in {len(PN_PLACES)} places", not wrong, "; ".join(wrong))
+
+    # The answer both guards, Check 85 and the sweep act on: whether two or more are shown.
+    good = PN_RECORD.replace("org-x", "org-a")
+    port = "---\nentity_type: Portfolio\nportfolio_id: port\nowner_org_id: {}\n---\n"
+    old, new = good.replace("org-a", "org-old"), good.replace("lifecycle", "supersedes: org-old\nlifecycle")
+    hurt = good.replace("Organization", "organization")
+    cases = (("nothing", {}, (), False),
+             ("no record, one tag", {}, ("org-a",), False),
+             ("no record, two tags", {}, ("org-a", "org-b"), True),
+             ("one record, no tag", {"org-a": good}, (), False),
+             ("one record, its own tag and key", {"org-a": good, "port": port.format("org-a")}, ("org-a",), False),
+             ("one record, another's tag alone", {"org-a": good}, ("org-b",), True),
+             ("one record, another's key", {"org-a": good, "port": port.format("org-b")}, ("org-a",), True),
+             ("one record, another page's own id", {"org-a": good, "b": PN_RECORD.replace("Organization", "Company")},
+              ("org-a",), True),
+             ("two records", {"org-a": good, "org-x": PN_RECORD}, (), True),
+             ("a renamed one, by both names", {"org-a": new, "org-old": old, "port": port.format("org-old")},
+              ("org-a", "org-old"), False),
+             ("a renamed one and another's tag", {"org-a": new, "org-old": old}, ("org-b",), True),
+             ("a damaged record, its own tag", {"org-a": hurt}, ("org-a",), False),
+             ("a damaged record, another's tag", {"org-a": hurt}, ("org-b",), True),
+             ("a damaged record beside a good one", {"org-a": good, "org-x": hurt}, (), True))
+    wrong = []
+    for i, (what, pages, tags, want) in enumerate(cases):
+        (base / f"shown-{i}" / "_config").mkdir(parents=True)
+        for name, content in pages.items():
+            (base / f"shown-{i}" / "_config" / f"{name}.md").write_text(content, encoding="utf-8")
+        got = core.several_organizations(base / f"shown-{i}", tags)
+        if got is not want:
+            wrong.append(f"{what}: {got}")
+    (base / "shown-file").mkdir()
+    (base / "shown-file" / "_config").write_text("x\n", encoding="utf-8")
+    if core.several_organizations(base / "shown-file") is not True:
+        wrong.append("a record folder that is a file: not in doubt")
+    report(f"P-N9 whether two or more organizations are shown, in {len(cases) + 1} projects folders",
+           not wrong, "; ".join(wrong))
+
+    rows, folder = [], base / "a-list-that-is-a-folder"
+    folder.mkdir()
+    lists = [("a folder", folder)]
+    for i, (what, content) in enumerate(PN_LISTS):
+        lists.append((what, base / f"list-{i}.txt"))
+        if content is not None:
+            lists[-1][1].write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+    lists.append(("a dead link", base / "a-dead-list.txt"))
+    lists[-1][1].symlink_to(base / "nowhere")
+    for (what, path), (_n, named, state) in zip(lists, pn_survey([(base / "none", p) for _w, p in lists])):
+        listed, cause = core._list_state(path)
+        want = (str(len(listed.named)), "ok" if cause is None else cause[len("list-"):])
+        rows.append((what, (named, state), want))
+    wrong = [row for row in rows if row[1] != row[2]]
+    seen = {row[2][1] for row in rows}
+    report(f"P-N4 the shell and the scan core read {len(lists)} lists the same way: how many "
+           "organizations the headers name, and whether the list can be used",
+           not wrong and seen == {"ok", "absent", "unreadable", "untagged", "malformed"}, f"{wrong[:3]} {seen}")
+    pinned = {"a dead link": "list-unreadable", "saved as UTF-16": "list-unreadable",
+              "a NUL byte at the end": "list-unreadable", "no file": "list-absent",
+              "a byte-order mark before a first-line header": None, "a byte-order mark before a comment": None}
+    states = {what: core._list_state(path)[1] for what, path in lists}
+    report("P-N8 a list that is there and cannot be used is unreadable, never absent, and a byte-order mark "
+           "at its start changes nothing", all(states[what] == cause for what, cause in pinned.items()),
+           f"{ {what: states[what] for what in pinned} }")
+    # Below a line that was meant as a header and is not one, an entry is nobody's.
+    gen = load("_pn_suite_generator_pn", GEN)
+    plain = PN_NOT_MEANT + tuple(gen.GENERATED_COMMENTS) + (gen.MARKER,)
+    wrong = []
+    for line in PN_MEANT + plain:
+        path = base / "a-line.txt"
+        path.write_text(f"{_PN_HEADER}\nA\n{line}\nB\n", encoding="utf-8")
+        listed, meant = core.read_list(path), line in PN_MEANT
+        owner = "neutral" if meant else "org-a"
+        if (listed.malformed != meant or listed.entries[0] != ("org-a", "high", "A")
+                or listed.entries[-1] != (owner, "high", "B")
+                or len(listed.entries) != 2 + (not line.startswith("#") and not meant)):
+            wrong.append((line, listed))
+    report(f"P-N5 {len(PN_MEANT)} lines meant as a header leave the entries below them to nobody, and "
+           f"{len(plain)} others, the generator's own comments among them, change nothing", not wrong, f"{wrong[:3]}")
 
 
 def arm_pd():
@@ -934,8 +1432,22 @@ def arm_pd():
         "pii-push-scan.yml still has its run block, passing --needle-file":
             "git-pre-push-pii.sh pii-base pii-base" in block_text and "--needle-file" in block_text,
     }
+    # The header grammar: the generator that writes it and the scan core that reads it. The filing
+    # guard and Check 85 hold no copy, since the scan core reads the list for them. The shell
+    # half's copy, in awk, is held by P-N.
+    grammar = load("_pn_suite_generator_pd", GEN).HEADER_RE.pattern
+    checks["the generator and the scan core hold one header pattern"] = (
+        load("_pn_suite_org_scan_pd", ORG_SCAN).HEADER_RE == grammar)
+    check85 = deploy[deploy.index("\n_c85_compute_verdict() {"):]
+    check85 = check85[:check85.index("\n}\n")]
+    checks["deploy.sh Check 85 reads the list and counts through the scan core, with no pattern of its own"] = (
+        "scan.read_list(" in check85 and "scan.several_organizations(" in check85
+        and "# protection:" not in check85 and "organi[sz]ation" not in check85)
+    checks["the filing guard holds no header pattern of its own"] = (
+        "# protection: organization=" not in
+        (HOOKS / "block-scope-segregation.sh").read_text(encoding="utf-8"))
     report("P-D drift guard: the reader text the Check 25, intake-desk and CI limbs reproduce is "
-           "unchanged", all(checks.values()), "; ".join(k for k, v in checks.items() if not v))
+           "unchanged, and the header grammar has one pattern", all(checks.values()), "; ".join(k for k, v in checks.items() if not v))
 
 
 # --------------------------------------------------------------------------- #
@@ -1628,6 +2140,9 @@ def main():
         arm_c5(g78)
         arm_c6()
         arm_parity()
+        arm_ps()
+        arm_pf()
+        arm_pn()
         arm_pd()
         arm_r1()
         arm_r2()

@@ -31,7 +31,7 @@ name: Close-completeness (pre-merge Stage-13 output-set gate)
 # THIS JOB IS ALSO THE CI HOME OF THE §5.1 PUBLISHED-BODY INVARIANT (#3699).
 # deploy.sh Check 47 asserts the same invariant but has NO automatic invocation
 # path anywhere: it is absent from the --check-required-subset allowlist (whose
-# selection predicate is network-free, and Check 47 needs `gh release view`) and
+# selection predicate is network-free, and Check 47 reads GitHub through gh) and
 # has no dedicated mirror, so it runs only when a human remembers a local
 # `deploy.sh --check`. Eleven published Release bodies drifted undetected as a
 # result. Rather than add a fourth workflow and a fourth .enforce sentinel, the
@@ -64,13 +64,11 @@ name: Close-completeness (pre-merge Stage-13 output-set gate)
 #
 # VIC CLOSURE BASIS (why the filter is a legitimate cost control until then). The
 # verdict's subject side is structurally confined to release/releases/**, already
-# rostered. Its ENGINE side is two named files that _cc_compute_verdict delegates to
-# by default — release/tools/check-release-body-drift.sh (CC_DRIFT) and
-# core/deploy/tools/lint_release_corpus.py (CC_LINT), the defaults on deploy.sh's
-# `export CC_DRIFT=` and `export CC_LINT=` lines in _cc_compute_verdict. A PR editing
-# either changes what this gate asserts, so both are rostered below. The gap was
-# exactly those two files and is now closed; any future widening of Check 48's input
-# set obliges a matching roster widening IN THE SAME COMMIT.
+# rostered. Its ENGINE side is the two files _cc_compute_verdict runs by default (its
+# `export CC_DRIFT=` and `export CC_LINT=` lines in deploy.sh) and the two libraries
+# the first one sources. A PR editing any of the four changes what this gate asserts,
+# so all four are rostered below; any future widening of Check 48's input set obliges
+# a matching roster widening IN THE SAME COMMIT.
 # (Per core/standards/gate-efficacy-standard.md (b)/(b'); warn-mode-initial per
 # core/rules/git-workflow.md § Repository-Integrity Gates.)
 #
@@ -99,6 +97,8 @@ on:
       # changes what this gate ASSERTS, so either must also TRIGGER it — the
       # trigger-vs-verdict binding the closure basis in the header records.
       - 'release/tools/check-release-body-drift.sh'
+      - 'release/tools/lib/frontmatter-strip.sh'
+      - 'release/tools/lib/host-refusal-class.sh'
       - 'core/deploy/tools/lint_release_corpus.py'
       - '.github/workflows/close-completeness.yml'
       - '.github/close-completeness.enforce'

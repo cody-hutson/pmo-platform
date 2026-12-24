@@ -1202,7 +1202,7 @@ core/deploy/tests/test_deploy_path_literals.sh
 # blocks graduation, and its remedy is a sanctioned form for that logic, not a row.
 # The `.pl`, `.pm`, `.rb`, `.js`, `.mjs` and `.cjs` domains hold no row yet.
 #
-# TWENTY-THREE GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
+# THIRTY-TWO GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
 # rowed when this section first met a mainline that added it: a pipeline
 # specification mandates that tool, and with this section holding `.py` rows Arm F
 # of release/tools/check-selftest-coverage.py grades an unrowed mandated tool as
@@ -1260,8 +1260,34 @@ core/deploy/tests/test_deploy_path_literals.sh
 # release/tools/compose-state.py was rowed by the release that added it: the
 # composition execute step's state tool, which the release executor runs on an
 # approved composition proposal and whose self-test the release's verification runs.
-# Rowing it at birth keeps it runnable once this arm reads `enforce`. These twenty-three
-# are the groups below that did not come from the drain.
+# Rowing it at birth keeps it runnable once this arm reads `enforce`.
+# core/deploy/tools/org-scan.py was rowed by the release that added it: the organization
+# scan core, which the write guard and the filing guard fork and an operator can run by
+# hand to see a verdict. Rowing it at birth keeps it runnable once this arm reads
+# `enforce`. core/deploy/tools/sweep-organization-crossings.py and
+# core/deploy/tools/tests/test_sweep_organization_crossings.py were rowed by the release
+# that added them: the at-rest organization sweep, which Check 86 and a scheduled run
+# start, and the suite that runs it end to end. A row lets an agent run a report; showing
+# or accepting a finding stays refused by the write guard. Rowing them at birth keeps both
+# runnable once this arm reads `enforce`.
+# core/deploy/tools/tests/test_build_doc_index_owner.py and
+# core/deploy/tools/tests/test_person_keying.py were rowed by the release that added them:
+# the suite that checks the owner at filing and in the document index, and the suite that
+# runs the keying steps the existing creation paths hand the operator. Rowing them at birth
+# keeps both runnable once this arm reads `enforce`.
+# core/deploy/tools/build-handoff-index.py and
+# core/deploy/tools/tests/test_build_handoff_index.py were rowed by the release that
+# added them: the handoff index's one writer, which an operations session runs at its
+# start and end, and the suite that runs it end to end. Rowing them at birth keeps both
+# runnable once this arm reads `enforce`.
+# core/deploy/tests/test_context_surfaces_corpus.py was rowed by the release that added
+# it: the suite that asserts what the corpus says about per-organization context. Rowing
+# it at birth keeps it runnable once this arm reads `enforce`.
+# core/deploy/tests/test_corrections_precedence.py was rowed by the release that added it:
+# the suite that follows the charter's corrections text on fixture workspaces, which the
+# install suite also runs on its sandbox. Rowing it at birth keeps it runnable once this
+# arm reads `enforce`. These thirty-two are the groups below that did not come from the
+# drain.
 #
 # WHAT A ROW CHANGES. A row stops the drain recording that tool, so the next reading
 # measures what remains. It also opens one shape the walk does not see past: with no
@@ -1285,6 +1311,14 @@ core/deploy/generate-protection-needles.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_compose.py
 ./core/deploy/tests/test_compose.py
 core/deploy/tests/test_compose.py
+[PMO_PLATFORM_ROOT]/core/deploy/tests/test_context_surfaces_corpus.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_context_surfaces_corpus.py
+./core/deploy/tests/test_context_surfaces_corpus.py
+core/deploy/tests/test_context_surfaces_corpus.py
+[PMO_PLATFORM_ROOT]/core/deploy/tests/test_corrections_precedence.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_corrections_precedence.py
+./core/deploy/tests/test_corrections_precedence.py
+core/deploy/tests/test_corrections_precedence.py
 [PMO_PLATFORM_ROOT]/core/deploy/tests/test_gate_efficacy_declarations.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tests/test_gate_efficacy_declarations.py
 ./core/deploy/tests/test_gate_efficacy_declarations.py
@@ -1317,6 +1351,10 @@ core/deploy/tools/build-doc-index.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/build-element-inventory.py
 ./core/deploy/tools/build-element-inventory.py
 core/deploy/tools/build-element-inventory.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/build-handoff-index.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/build-handoff-index.py
+./core/deploy/tools/build-handoff-index.py
+core/deploy/tools/build-handoff-index.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/build-hook-registry.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/build-hook-registry.py
 ./core/deploy/tools/build-hook-registry.py
@@ -1393,6 +1431,10 @@ core/deploy/tools/lint_release_corpus.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/migration-harness.py
 ./core/deploy/tools/migration-harness.py
 core/deploy/tools/migration-harness.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/org-scan.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/org-scan.py
+./core/deploy/tools/org-scan.py
+core/deploy/tools/org-scan.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/reconcile-gate-posture.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/reconcile-gate-posture.py
 ./core/deploy/tools/reconcile-gate-posture.py
@@ -1413,10 +1455,22 @@ core/deploy/tools/resolve-run-organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/stamp-node-frontmatter.py
 ./core/deploy/tools/stamp-node-frontmatter.py
 core/deploy/tools/stamp-node-frontmatter.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/sweep-organization-crossings.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/sweep-organization-crossings.py
+./core/deploy/tools/sweep-organization-crossings.py
+core/deploy/tools/sweep-organization-crossings.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_add_organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_add_organization.py
 ./core/deploy/tools/tests/test_add_organization.py
 core/deploy/tools/tests/test_add_organization.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_build_doc_index_owner.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_build_doc_index_owner.py
+./core/deploy/tools/tests/test_build_doc_index_owner.py
+core/deploy/tools/tests/test_build_doc_index_owner.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_build_handoff_index.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_build_handoff_index.py
+./core/deploy/tools/tests/test_build_handoff_index.py
+core/deploy/tools/tests/test_build_handoff_index.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_migration_harness.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_migration_harness.py
 ./core/deploy/tools/tests/test_migration_harness.py
@@ -1425,6 +1479,10 @@ core/deploy/tools/tests/test_migration_harness.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_organization_fan_out.py
 ./core/deploy/tools/tests/test_organization_fan_out.py
 core/deploy/tools/tests/test_organization_fan_out.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_person_keying.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_person_keying.py
+./core/deploy/tools/tests/test_person_keying.py
+core/deploy/tools/tests/test_person_keying.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_resolve_path_organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_resolve_path_organization.py
 ./core/deploy/tools/tests/test_resolve_path_organization.py
@@ -1433,6 +1491,10 @@ core/deploy/tools/tests/test_resolve_path_organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_resolve_run_organization.py
 ./core/deploy/tools/tests/test_resolve_run_organization.py
 core/deploy/tools/tests/test_resolve_run_organization.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_sweep_organization_crossings.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_sweep_organization_crossings.py
+./core/deploy/tools/tests/test_sweep_organization_crossings.py
+core/deploy/tools/tests/test_sweep_organization_crossings.py
 [PMO_PLATFORM_ROOT]/release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py
 ./release/skills/pmo-skill-refiner/scripts/assert_branch_fresh.py

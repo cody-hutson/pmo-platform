@@ -1,6 +1,6 @@
 ---
 title: Controls — deploy-check
-purpose: The 84 controls whose mechanism kind is deploy-check, from the controls register
+purpose: The 85 controls whose mechanism kind is deploy-check, from the controls register
 type: reference
 status: ACTIVE
 reversibility: CHEAP / Confidence HIGH
@@ -9,7 +9,7 @@ generated_by: build-process-catalog.py
 
 # Controls — deploy-check
 
-84 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
+85 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
 
 | Control | Statement | Enforcement class | Surface | Source path | Cited by |
 |---|---|---|---|---|---|
@@ -74,7 +74,7 @@ generated_by: build-process-catalog.py
 | C-177 | Every check def-block and emitter honours the roster extraction contract | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-178 | Proposed ADRs carrying a flip promise are surfaced — ADVISORY ONLY, never enforce-capable | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-179 | On a release branch before the Stage-12 claim, neither the branch name nor the plan basename binds a concrete version | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
-| C-180 | Every block-*.sh declares a valid MASTER_ENABLE_CLASS and all 7 D-R9 security/floor hooks declare security | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
+| C-180 | Every block-*.sh declares a valid MASTER_ENABLE_CLASS and every D-R9 security/floor hook declares security | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-181 | Every VERIFIED post-cutover release emitted each MUST decision class (resolved via the event-log release join key) | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-182 | Every gate-coverage register runner-def / runner-src pointer resolves to a runner that carries the predicate | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-183 | A stated cardinality in the corpus reconciles with the structure beneath it (narrow scope; frozen artifacts exempt; baseline allowlist arm warn) | code-enforce | deploy-run | `core/deploy/deploy.sh` | 1 page |
@@ -97,3 +97,4 @@ generated_by: build-process-catalog.py
 | C-200 | Declared kinds take a position on every surface and every position names its source | code-warn | deploy-run | `core/deploy/deploy.sh` | 3 pages |
 | C-201 | Every interpreter-line file under release/tools/ and core/deploy/tools/ is tracked executable or named by the exemption list with a reason | code-enforce | deploy-run | `core/deploy/deploy.sh` | 1 page |
 | C-461 | Every tracker bound to an organization names that organization's chain head and a connector id its policy.allowed_connector_ids lists, and every tracker is bound when two or more organizations exist — ADVISORY ONLY, never enforce-capable | code-warn | deploy-run | `core/deploy/deploy.sh` | 1 page |
+| C-479 | With two or more organizations, no file on disk holds a protection entry of an organization that does not own it, beyond the findings the operator has accepted; and the sweep's warn posture has not outlived its deadline without a recorded decision (MIXED MODE) | code-enforce (report-integrity and deadline arms) / code-warn (finding arm) | deploy-run | `core/deploy/deploy.sh` | — |

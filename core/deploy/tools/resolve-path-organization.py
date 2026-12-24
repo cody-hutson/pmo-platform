@@ -53,8 +53,20 @@ found beside this file's parent folder (in the repository and in the deployed
 hooks layout alike), is used for the two leak-risk paths only, and only inside
 _leak_risk_paths().
 
-Binding API (load by path): resolve_path, resolve_org_value, Resolution, EXIT_CODES.
-Stdlib-only, Python 3.9.
+Binding API (load by path): resolve_path, resolve_org_value, run_context, Resolution,
+EXIT_CODES, organization_home. run_context is for a caller that places many paths in one run: it
+returns the folders the Organization records own, and resolve_path(..., context=) reuses what the
+block has already read. Stdlib-only, Python 3.9.
+
+ORGANIZATION HOME (organization_home; a binding only, no CLI). The folder that holds
+one organization's own context files; the layout inside it is stated in
+core/disciplines/memory-architecture.md. It is the first `owned_paths` entry, in
+authored order, under --root of the chain's newest record, else of the newest
+predecessor that declares one. None with fewer than two organizations (rung
+`inert`), and none when no record of the chain declares an entry under --root.
+Refused, as ResolverConfigError("organization-home", why): `platform-repository`,
+`not-own` (it does not resolve at rung `owned-paths` to its own organization) or
+`program-config` (an entry equal to or containing the program configuration folder).
 
 CLI:
   resolve-path-organization.py <path> --root <projects-root> --workspace-root <ws>
@@ -66,6 +78,7 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
@@ -164,7 +177,8 @@ def _composer():
 # Paths (D-7): resolve(strict=False), then the on-disk case of every existing part.
 # --------------------------------------------------------------------------- #
 
-def _normalize(p) -> Path:
+def _normalize(p, listing=None) -> Path:
+    """`listing` is a run_context's memo of os.listdir; without one every call lists afresh."""
     try:
         p = Path(os.path.abspath(os.fspath(p))).resolve(strict=False)
     except (OSError, RuntimeError, ValueError):
@@ -176,7 +190,7 @@ def _normalize(p) -> Path:
         if not os.path.lexists(cand):
             return cur.joinpath(*parts[i:])
         try:
-            names = os.listdir(cur)
+            names = (listing or os.listdir)(cur)
         except OSError:
             return cur.joinpath(*parts[i:])
         if part not in names:
@@ -292,12 +306,12 @@ def _is_backup_name(name: str, base: str) -> bool:
     return bare == base or bare.startswith(base + ".")
 
 
-def _leak_risk_member(dest: Path, paths: dict, ci: bool):
+def _leak_risk_member(dest: Path, paths: dict, ci: bool, normalize=_normalize):
     """needles | needles-backup | roster | roster-backup | None. A member's value is one
     path or a sequence of them; the primary itself is matched before any backup."""
     for member in ("needles", "roster"):
         found = paths[member]
-        primaries = [_normalize(p) for p in
+        primaries = [normalize(p) for p in
                      ((found,) if isinstance(found, (str, os.PathLike)) else found)]
         if any(_same(dest, primary, ci) for primary in primaries):
             return member
@@ -323,7 +337,8 @@ def _organizations(cp, root: Path) -> tuple:
     return orgs, heads, len(set(heads.values())), [NOTICE_CLASS for _n in notices]
 
 
-def _owned_paths(cp, root: Path, ws: Path, orgs: dict, heads: dict) -> list:
+def _owned_paths(cp, root: Path, ws: Path, orgs: dict, heads: dict,
+                 normalize=_normalize) -> list:
     """[(folder, head)] from every Organization record's `owned_paths`, read with the shared
     frontmatter reader and the composer's block parser. Anything but a list of text, or an
     item that is empty, absolute or has a `..` segment (V-ORG-07), is exit 2."""
@@ -346,7 +361,7 @@ def _owned_paths(cp, root: Path, ws: Path, orgs: dict, heads: dict) -> list:
             rel = _strip_quotes(item.strip())
             if not rel or rel.startswith("/") or ".." in rel.split("/"):
                 raise ResolverConfigError("owned-paths")
-            out.append((_normalize(ws / rel), heads[oid]))
+            out.append((normalize(ws / rel), heads[oid]))
     return out
 
 
@@ -523,10 +538,10 @@ def _answer(cls, reason, head, rung, count, notices, orgs) -> Resolution:
     return Resolution(cls, reason, head, state, rung, count, list(notices))
 
 
-def _roots(root, workspace_root) -> tuple:
+def _roots(root, workspace_root, normalize=_normalize) -> tuple:
     if root is None or workspace_root is None:
         raise ResolverConfigError("usage")
-    r, ws = _normalize(root), _normalize(workspace_root)
+    r, ws = normalize(root), normalize(workspace_root)
     if not r.is_dir() or not ws.is_dir():
         raise ResolverPathError("path")
     if not _contains(ws, r, _case_insensitive(ws)):
@@ -534,15 +549,111 @@ def _roots(root, workspace_root) -> tuple:
     return r, ws
 
 
+class _RunContext:
+    """What run_context hands back. `owned_paths` is `[(folder, head)]`, _owned_paths' own
+    answer; `root` and `workspace_root` are the two roots as resolved. Everything else is the
+    block's memory: directory listings, and the answer (or the error) of each read that is the
+    same for every path of one run. Each is read when it is first needed, so a malformed
+    Portfolio record still changes no answer that rung L or R1 settles."""
+
+    def __init__(self, root, workspace_root):
+        self._asked = (os.fspath(root), os.fspath(workspace_root)) if (
+            root is not None and workspace_root is not None) else None
+        self._listings, self._fixed, self._answers, self._open = {}, {}, {}, True
+        self._root, self._ws = _roots(root, workspace_root, self._place)
+        self._ci = _case_insensitive(self._ws)
+
+    def _bound(self, root, workspace_root) -> tuple:
+        """(root, workspace root, case-insensitive). A closed block, or roots other than the
+        block's own, is a usage error: its memory answers for one pair of roots."""
+        if not self._open or root is None or workspace_root is None or (
+                os.fspath(root), os.fspath(workspace_root)) != self._asked:
+            raise ResolverConfigError("usage")
+        return self._root, self._ws, self._ci
+
+    def _listing(self, folder):
+        key = str(folder)
+        if key not in self._listings:
+            self._listings[key] = frozenset(os.listdir(folder))
+        return self._listings[key]
+
+    def _place(self, p) -> Path:
+        return _normalize(p, self._listing)
+
+    def _record(self, p) -> Path:
+        """_place for a path many destinations share: a record, or a leak-risk home."""
+        key = os.fspath(p)
+        if key not in self._fixed:
+            self._fixed[key] = self._place(p)
+        return self._fixed[key]
+
+    def _once(self, fn, *args):
+        """fn's answer, or its error, from the block's one call of it."""
+        name = fn.__name__
+        if name not in self._answers:
+            try:
+                self._answers[name] = (fn(*args), None)
+            except Exception as exc:
+                self._answers[name] = (None, exc)
+        value, error = self._answers[name]
+        if error is not None:
+            raise error.with_traceback(None)
+        return value
+
+    def _close(self) -> None:
+        self._open = False
+        for memo in (self._listings, self._fixed, self._answers):
+            memo.clear()
+
+    @property
+    def root(self) -> Path:
+        return self._root
+
+    @property
+    def workspace_root(self) -> Path:
+        return self._ws
+
+    @property
+    def owned_paths(self) -> list:
+        root, ws, _ci = self._bound(*(self._asked or (None, None)))
+        cp = _composer()
+        orgs, heads, _count, _notices = self._once(_organizations, cp, root)
+        return list(self._once(_owned_paths, cp, root, ws, orgs, heads, self._place))
+
+
+@contextlib.contextmanager
+def run_context(*, root, workspace_root):
+    """One run over many paths of one tree. Inside the block, resolve_path(..., context=ctx)
+    answers as it does without one, and reads each directory listing, the leak-risk homes, the
+    Organization and Portfolio records and the owned paths once. Nothing inside the block is
+    read again, so a tree that changes meanwhile is judged as the block first saw it; nothing
+    outlives the block. Raises what resolve_path raises for its roots."""
+    ctx = _RunContext(root, workspace_root)
+    try:
+        yield ctx
+    finally:
+        ctx._close()
+
+
+def _call(fn, *args):
+    return fn(*args)
+
+
 def resolve_path(destination, *, root, workspace_root, payload=None, payload_text=None,
-                 leak_risk=None) -> Resolution:
+                 leak_risk=None, context=None) -> Resolution:
     """The organization that owns `destination`. `payload` is a file holding the content to
     be written there, or `payload_text` that content itself (the CLI's `--payload -`).
     `leak_risk` is an optional precomputed {"needles": path or paths, "roster": path or
     paths} (pass _leak_risk_paths' own answer to keep the anchored floor), else the
-    instance-path library is asked. Raises ResolverConfigError (2) or ResolverPathError (3)."""
-    root, ws = _roots(root, workspace_root)
-    ci = _case_insensitive(ws)
+    instance-path library is asked. `context` is an open run_context of the same two roots.
+    Raises ResolverConfigError (2) or ResolverPathError (3)."""
+    if context is None:
+        root, ws = _roots(root, workspace_root)
+        ci = _case_insensitive(ws)
+        once, place, record = _call, _normalize, _normalize
+    else:
+        root, ws, ci = context._bound(root, workspace_root)
+        once, place, record = context._once, context._place, context._record
     if payload is not None:
         ppath = Path(os.path.abspath(os.fspath(payload)))
         if not ppath.is_file():
@@ -551,16 +662,16 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
             payload_text = ppath.read_text(encoding="utf-8", errors="replace")
         except OSError:
             raise ResolverPathError("path")
-    dest = _normalize(destination)
+    dest = place(destination)
 
     # Rung L — before anything organizational, at every count.
     member = _leak_risk_member(dest, leak_risk if leak_risk is not None
-                               else _leak_risk_paths(ws), ci)
+                               else once(_leak_risk_paths, ws), ci, record)
     if member is not None:
         return Resolution("leak-risk", member, None, None, "leak-risk", None, [])
 
     cp = _composer()
-    orgs, heads, count, notices = _organizations(cp, root)
+    orgs, heads, count, notices = once(_organizations, cp, root)
     if count <= 1:                                   # D-9: inert
         if count == 1:
             return _answer("resolved", None, next(iter(set(heads.values()))), "inert",
@@ -568,7 +679,7 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
         return _answer("neutral", None, None, "inert", count, notices, orgs)
 
     # R1 — owned_paths.
-    hits = sorted({h for folder, h in _owned_paths(cp, root, ws, orgs, heads)
+    hits = sorted({h for folder, h in once(_owned_paths, cp, root, ws, orgs, heads, place)
                    if _contains(folder, dest, ci)})
     if len(hits) > 1:
         return _answer("unreadable", "conflicting", None, "owned-paths", count, notices, orgs)
@@ -586,10 +697,10 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
     # Everything past here needs the Portfolio records, read only now, so a malformed one
     # cannot change an answer settled at rung L or R1.
     try:
-        records = cp.discover_portfolio_records(root)
+        records = once(cp.discover_portfolio_records, root)
     except cp.PortfolioScopeError:
         raise ResolverConfigError("portfolio-scope")
-    pkeys = cp.portfolio_owner_keys(root, records)
+    pkeys = once(cp.portfolio_owner_keys, root, records)
     ctx = {"orgs": orgs, "heads": heads, "records": records, "pkeys": pkeys}
 
     # R2 — the project chain, strict.
@@ -602,7 +713,7 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
                 return _answer("unreadable", "conflicting", None, "owned-paths+project-chain",
                                count, notices, orgs)
             # The project's own key is an input to the chain, not a key a record carries.
-            own = _is_project_record(_prj, dest, ci)
+            own = _is_project_record(_prj, dest, ci, record)
             if r1 is not None:
                 if own:
                     return _answer("resolved", None, r1, "owned-paths", count, notices, orgs)
@@ -628,9 +739,9 @@ def resolve_path(destination, *, root, workspace_root, payload=None, payload_tex
     return _answer(cls, reason, head, rung, count, notices, orgs)
 
 
-def _is_project_record(prj, dest, ci) -> bool:
+def _is_project_record(prj, dest, ci, normalize=_normalize) -> bool:
     """`dest` is the project's own PROJECT.md, the record the chain was read from."""
-    return prj is not None and _same(_normalize(prj), dest, ci)
+    return prj is not None and _same(normalize(prj), dest, ci)
 
 
 def _r1_against_keys(cp, r1, dest_scalars, pay, count, notices, orgs, heads, *,
@@ -671,6 +782,57 @@ def resolve_org_value(value, *, root) -> Resolution:
     if disp == "unkeyed":
         return _answer("unassigned", None, None, "org-value", count, notices, orgs)
     return _answer("unreadable", disp, None, "org-value", count, notices, orgs)
+
+
+# --------------------------------------------------------------------------- #
+# The organization home (binding only).
+# --------------------------------------------------------------------------- #
+
+HOME_CLASS = "organization-home"
+# This file's path in the platform repository: the mark of a checkout of it, a linked
+# worktree included. Read from the home upward, so the rule is the same whether this copy
+# runs in the repository or in the deployed hooks layout, which holds no git metadata.
+REPOSITORY_MARK = "core/deploy/tools/resolve-path-organization.py"
+
+
+def _in_platform_repository(path: Path) -> bool:
+    return any((folder / REPOSITORY_MARK).is_file() for folder in (path, *path.parents))
+
+
+def organization_home(organization_id, *, root, workspace_root, leak_risk=None):
+    """The home folder of `organization_id`'s chain as an absolute Path, or None (see
+    ORGANIZATION HOME above). The folder need not exist. "Under --root" is judged on the
+    resolved path, so an entry linked out of --root is not a home. `leak_risk` is passed to
+    resolve_path. Raises ResolverConfigError for the three refusals, for an id no
+    Organization record carries (`usage`) and for a malformed record set or `owned_paths`,
+    and ResolverPathError as resolve_path does."""
+    root, ws = _roots(root, workspace_root)
+    cp = _composer()
+    orgs, heads, count, _notices = _organizations(cp, root)
+    if count <= 1:                    # no home
+        return None
+    if organization_id not in heads:
+        raise ResolverConfigError("usage")
+    ci = _case_insensitive(ws)
+    config = _normalize(root / cp.CONFIG_DIRNAME)
+    owner = cur = heads[organization_id]
+    under = []
+    while cur is not None and not under:
+        # One record at a time, so its entries keep the order they were authored in.
+        folders = [f for f, _h in _owned_paths(cp, root, ws, {cur: orgs[cur]}, heads)]
+        if any(_contains(f, config, ci) for f in folders):
+            raise ResolverConfigError(HOME_CLASS, "program-config")
+        under = [f for f in folders if _contains(root, f, ci)]
+        cur = orgs[cur][2]
+    if not under:
+        return None
+    home = under[0]
+    if _in_platform_repository(home):
+        raise ResolverConfigError(HOME_CLASS, "platform-repository")
+    res = resolve_path(home, root=root, workspace_root=ws, leak_risk=leak_risk)
+    if (res.cls, res.rung, res.organization_id) != ("resolved", "owned-paths", owner):
+        raise ResolverConfigError(HOME_CLASS, "not-own")
+    return home
 
 
 def exit_code(res: Resolution) -> int:
@@ -933,11 +1095,81 @@ def _st_case_variant(ws: Path) -> bool:
     return rc == 0 and res.organization_id == "org-b"
 
 
+def _st_run_context(ws: Path) -> bool:
+    """R-CTX: a tree where every rung answers; each path answers the same with and without a
+    block, and owned_paths is _owned_paths' answer. A malformed Portfolio record changes no
+    answer R1 settles, inside a block as outside one. A closed block, or other roots, is a
+    usage error."""
+    root = _base_tree(ws)
+    _write(root, "_config/org-c.md", _org_record("org-c", state="closed", owned=("work/org-c",)))
+    files = {"proj-b/01-Governance/x.md": "x\n",
+             "proj-u/PROJECT.md": _record(entity_type="Project", project_id="proj-u",
+                                          portfolio_id="port-a # moved"),
+             "proj-u/x.md": "x\n",
+             "_pmo/terms.md": _record(title="T", owner_org_id="org-a"),
+             "_pmo/terms-n.md": _record(title="T", owner_org_id="neutral"),
+             "_pmo/terms-u.md": _record(title="T"),
+             "_pmo/people/p.md": _record(entity_type="Person", owner_org_id="org-ghost"),
+             "loose/si.md": _record(entity_type="Strategic Initiative"),
+             "loose/plain.md": "plain\n"}
+    for rel, text in files.items():
+        _write(root, rel, text)
+    for rel in ("work/org-a/a.md", "work/org-b/b.md", "work/org-c/c.md", "inst/needles.txt",
+                "inst/roster.yaml.bak"):
+        _write(ws, rel, "x\n")
+    _write(ws, "work/org-a/keyed-b.md", _record(title="K", owner_org_id="org-b"))
+    paths = sorted(p for p in ws.rglob("*") if p.is_file()) + [ws / "not/yet.md"]
+    leak = {"needles": ws / "inst/needles.txt", "roster": ws / "inst/roster.yaml"}
+
+    def answers(**kw) -> list:
+        return [_run(ws, root, p, leak_risk=leak, **kw) for p in paths]
+
+    plain = answers()
+    cp = _composer()
+    orgs, heads, _count, _notices = _organizations(cp, root)
+    with run_context(root=root, workspace_root=ws) as ctx:
+        same = answers(context=ctx) == plain
+        owned = ctx.owned_paths == _owned_paths(cp, root, ws, orgs, heads) and len(
+            ctx.owned_paths) == 3
+        other = _run(ws, root / "_pmo", ws / "README.md", context=ctx)[0] == 2
+    closed = _run(ws, root, ws / "README.md", context=ctx)[0] == 2
+    rungs = {res.rung for rc, res in plain if res is not None}
+    every = {"leak-risk", "owned-paths", "owned-paths+frontmatter", "project-chain",
+             "destination-frontmatter", "none"} <= rungs
+    _write(root, "_config/port-x.md", _record(entity_type="Portfolio", portfolio_id="Port X",
+                                              lifecycle_state="active"))
+    with run_context(root=root, workspace_root=ws) as ctx:
+        lazy = [(_run(ws, root, p, context=c)[0]) for c in (None, ctx, ctx)
+                for p in (ws / "work/org-a/a.md", root / "loose/plain.md")]
+    return same and owned and other and closed and every and lazy == [0, 2] * 3
+
+
+def _st_organization_home(ws: Path) -> bool:
+    """The rule, the inert answer and one refusal, so the deployed copy proves them too."""
+    leak = {"needles": ws / "inst" / "needles.txt", "roster": ws / "inst" / "roster.yaml"}
+
+    def home(root, oid):
+        try:
+            return organization_home(oid, root=root, workspace_root=ws, leak_risk=leak)
+        except ResolverConfigError as exc:
+            return exc.args
+    root = _base_tree(ws, orgs=("org-a",))
+    _write(root, "_config/org-a.md", _org_record("org-a", owned=("projects/org-a",)))
+    if home(root, "org-a") is not None:
+        return False
+    _write(root, "_config/org-b.md", _org_record("org-b", owned=("work/org-b",)))
+    if home(root, "org-a") != root / "org-a" or home(root, "org-b") is not None:
+        return False
+    _write(root, "_config/org-b.md", _org_record("org-b", owned=("projects",)))
+    return home(root, "org-b") == (HOME_CLASS, "program-config")
+
+
 def _self_test() -> int:
     arms = [("order", _st_order), ("conflict", _st_conflict), ("classes", _st_classes),
             ("strict", _st_strict), ("inert", _st_inert), ("leak-risk", _st_leak_risk),
             ("library-call", _st_library_call), ("org-value", _st_org_value),
-            ("payload-text", _st_payload_text), ("case-variant", _st_case_variant)]
+            ("payload-text", _st_payload_text), ("case-variant", _st_case_variant),
+            ("run-context", _st_run_context), ("organization-home", _st_organization_home)]
     failed = []
     for name, fn in arms:
         with tempfile.TemporaryDirectory(prefix="resolver-selftest-") as tmp:

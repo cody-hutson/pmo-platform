@@ -224,7 +224,7 @@ Each row records the three falsifier outcomes and a one-line rationale.
 | 7 | `core/rules/operations-bridge.md` | ✓ | ✓ | ✓ | **RULE** | The operations-boundary hook covers one direction only; layer classification is unenforced. |
 | 8 | `core/rules/rename-reference-cascade.md` | ✓ | ✓ | ✓ | **RULE** | Binds any rename, move or delete; no preventive gate exists. |
 | 9 | `core/rules/skill-deployment.md` | ✓ | ✓ | ✓ | **RULE** | The skill-edit hook covers direct edits only; the deployment mapping is unenforced. Over the §3 trigger → carries `paths:`. |
-| 10 | `core/rules/bypass-mode-readiness.md` | ✓ | **✗** | **✗** | **REFERENCE** | Its nine hooks enforce **preventively**, so the registry documents them rather than obliging anything (A2). Hook messages cite rule IDs on demand and the per-hook fragments are the SSOT (A3). |
+| 10 | `core/rules/bypass-mode-readiness.md` | ✓ | **✗** | **✗** | **REFERENCE** | Its hooks enforce **preventively**, so the registry documents them rather than obliging anything (A2). Hook messages cite rule IDs on demand and the per-hook fragments are the SSOT (A3). |
 | 11 | `release/governance/release-process.md` | **✗** | ✓ | **✗** | **REFERENCE (procedure)** | Binds only inside a named activity — running a release (A1). The release skills and every pipeline stage shard load it on demand (A3). |
 
 **Corroboration — the test reproduces a boundary the corpus already asserted.** Rows 1–9

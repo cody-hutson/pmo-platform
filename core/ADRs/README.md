@@ -168,6 +168,7 @@ ADR-243 (`class-homes-switch-and-designation`) → **ADR-244** by `release/tools
 ADR-244 (`class-homes-switch-and-designation`) → **ADR-247** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 244; the record's Status section carries the provenance note.
 ADR-247 (`class-homes-switch-and-designation`) → **ADR-248** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 247; the record's Status section carries the provenance note.
 ADR-249 (`ci-change-selection-always-reports`) → **ADR-251** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 249; the record's Status section carries the provenance note.
+ADR-252 (`organization-write-guard`) → **ADR-253** by `release/tools/renumber-adr.py` at merge time, because the mainline already claimed 252; the record's Status section carries the provenance note.
 
 ## Cross-numbering across the ADR migration + module-restructure ADR materialization
 
@@ -309,6 +310,13 @@ ADR-006 establishes the 22-skill 3-module partition; ADR-007 extends to the non-
 **Decision:** Extends ADR-243 one output upward and builds on ADR-245. The composer's `--organization` run composes one organization-level roll-up from the union of the member sets of the portfolios the organization owns, each selected as that portfolio's own run selects it, so it agrees with them by construction; it masks only references outside that union, halts on member field drift, has no composed-file home, and is operator-facing. Below two organizations no owner key and no lifecycle state is read.
 **Reversibility:** MODERATE — additive; removing the flag, the skill section and the contract block restores the prior state.
 **File:** [ADR-247-organization-level-rollup.md](ADR-247-organization-level-rollup.md)
+
+### ADR-253 — A write is checked against the other organizations' protection entries before it lands
+
+**Status:** recorded in the record's own `status:` field, which is the authority (authored at Stage 6 for the `cross-organization-writes-are-caught` release).
+**Decision:** Builds ADR-245 item 8's write guard. One scan core places a write's destination and matches the lines the write introduces against every other organization's protection entries, for this guard, the tracker-filing guard and the at-rest sweep. Owner keys, Organization records and a project's organization change only through their tools, and an agent's apply of those tools to the live projects folder, operator config or memory store is refused, and so is its applied rollback on any folder. The class is security / floor: rules a verified fact decides always refuse, and the rest follow the guard's own mode file. Amends item 8 for existing records with no owner only: a write into one follows the dial, and creating one is refused.
+**Reversibility:** CHEAP (the guard's mode file stops it at once; it writes no record, so nothing is migrated back).
+**File:** [ADR-253-organization-write-guard.md](ADR-253-organization-write-guard.md)
 
 ## Automation-governance ADRs
 

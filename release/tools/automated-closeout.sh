@@ -3398,8 +3398,8 @@ phase_inject_outcome_field() {
 #  (3) A FIELD THE SHIPPED CONSUMER CAN ACTUALLY READ. The velocity accessor in
 #      core/skills/finops-usage-extractor/scripts/estimate-usage.sh requires
 #      UNBOLDED `planned <N> pts` AND `class <release-class>`; a row that bolds
-#      its numerals (`planned **28** pts`) is dropped as `unkeyable` with no
-#      diagnostic anywhere. Two such rows exist in the corpus today, both
+#      its numerals (`planned **28** pts`) is dropped as `unkeyable`: counted, and
+#      named only under --verbose. Such rows exist in the corpus,
 #      hand-authored, and nothing told their authors. The conformance
 #      self-assert rejects a non-conformant line AT EMIT TIME rather than
 #      shipping a field that reads fine to a human and parses to nothing.

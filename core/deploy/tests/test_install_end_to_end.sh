@@ -1192,6 +1192,34 @@ else:
   fi
 fi
 
+# --- Stage 7: the installed charter names the served organization's handoff ---
+# Every other check of the session-start read order reads the template. This one reads the
+# charter this run installed: a reader that does only what its **Session start** line says must
+# read organization A's handoff when A is named, and none when nothing is named. The reader and
+# its two-organization fixture live in the index's own suite. The reader builds the fixture in a
+# temp folder and only reads this workspace, so it changes nothing that the stages above count.
+printf '\nStage 7: session-start read order of the installed charter\n'
+
+if handoff_out=$(python3 "${REPO_ROOT}/core/deploy/tools/tests/test_build_handoff_index.py" \
+    --deployed "${SBX}/ws" 2>&1); then
+  report "[ac5-deployed-line] the installed charter's read order opens the served organization's handoff only" 1
+else
+  report "[ac5-deployed-line] the installed charter's read order opens the served organization's handoff only" 0 \
+    "$(printf '%s\n' "${handoff_out}" | tail -3)"
+fi
+
+# The same installed charter, and the operations anchor installed beside it, on one claim
+# redirected differently at all three corrections scopes: the project's redirect must win, then
+# the organization's, then the platform-wide one. The reader builds its own fixture in a temp
+# folder too, so it does not depend on the check above.
+if corrections_out=$(python3 "${REPO_ROOT}/core/deploy/tests/test_corrections_precedence.py" \
+    --deployed "${SBX}/ws" 2>&1); then
+  report "[ac4-deployed-line] the installed charter and anchor give the three corrections scopes their order" 1
+else
+  report "[ac4-deployed-line] the installed charter and anchor give the three corrections scopes their order" 0 \
+    "$(printf '%s\n' "${corrections_out}" | tail -3)"
+fi
+
 # --- Summary ---
 printf '\n======================================================================\n'
 printf 'test_install_end_to_end.sh: %d passed, %d failed (bash %s)\n' \

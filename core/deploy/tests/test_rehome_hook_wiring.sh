@@ -163,9 +163,11 @@ PRE_REGS="$(q "${TGT}" registrations)"
        "registrations=${PRE_REGS} expected=${EXP_REGS}"
 
 # Control arm: a matcher the template does NOT declare must be absent. Without a
-# known-negative the two counts above only prove the object is non-empty.
-[ "$(q "${TGT}" has-matcher NotebookEdit)" = "no" ] && report "control: undeclared matcher absent" 1 \
-  || report "control: undeclared matcher absent" 0 "NotebookEdit present"
+# known-negative the two counts above only prove the object is non-empty. The name is one no
+# tool has: a real tool's name stops being a known-negative when a release registers it.
+UNDECLARED="NoSuchToolForThisTest"
+[ "$(q "${TGT}" has-matcher "${UNDECLARED}")" = "no" ] && report "control: undeclared matcher absent" 1 \
+  || report "control: undeclared matcher absent" 0 "${UNDECLARED} present"
 
 # The excluded events are the whole point of the PreToolUse-only scoping.
 [ "$(q "${TGT}" has-event Stop)" = "no" ] && report "Stop event NOT registered (no per-turn hook added)" 1 \
@@ -202,7 +204,7 @@ printf '\nCase 6: absent target is created\n'
 WS2="${SBX}/ws2"; make_ws "${WS2}"
 TGT2="${SBX}/home2/.claude/settings.json"
 OUT3="$(rehome "${WS2}" "${TGT2}")"
-if [ -f "${TGT2}" ] && [ "$(q "${TGT2}" groups)" -eq 6 ] 2>/dev/null; then
+if [ -f "${TGT2}" ] && [ "$(q "${TGT2}" groups)" -eq "${EXP_GROUPS:-0}" ] 2>/dev/null; then
   report "absent target created with PreToolUse" 1
 else
   report "absent target created with PreToolUse" 0 "${OUT3}"

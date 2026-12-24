@@ -125,7 +125,7 @@ The platform's existing 17 anti-loss mechanisms are allocated below to the state
 | 11 | Drift Check (Daily Processing Cycle Step 0) | OPERATIONS.md §Daily Processing Cycle | All states (cross-cutting) |
 | 12 | Orphan Detection (Daily Processing Cycle Step 15) | OPERATIONS.md §Daily Processing Cycle | `Context-Captured` (stall) |
 | 13 | 08-Generated/ 10bd auto-archive | CLAUDE.md §File Management Protocol | `Context-Captured`/`Context-Structured` (forced terminal) |
-| 14 | SESSION_STATE.md staleness rule (>2bd) | CLAUDE.md §Session Management | All states (session-level) |
+| 14 | Served handoff staleness rule (>2bd) | CLAUDE.md §Session Management | All states (session-level) |
 | 15 | Tracker Manager consolidated update | OPERATIONS.md §Daily Processing Cycle Step 10-12 | `Context-Reviewed` → `Context-Decided` |
 | 16 | Artifact Generator outdated-artifact detection | OPERATIONS.md §Daily Processing Cycle Step 13 | `Context-Decided` (artifact freshness) |
 | 17 | External Sync drift detection (Confluence/Jira MCP) | OPERATIONS.md §Daily Processing Cycle Step 9 | `Context-Decided` (cross-system reconciliation) |

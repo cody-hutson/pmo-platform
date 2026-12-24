@@ -364,6 +364,11 @@ governed_homes = ""
 #                organizations exist, another organization's entries are still checked.
 #   organization — the organization_id of the Organization record this tracker belongs
 #                to (docs/organizations.md). Optional with one organization or none.
+#                With two or more, give every tracker block the key: the served read
+#                (tracker_config_emit_served, core/hooks/lib/tracker-config.sh) leaves out
+#                a block without it. The migration harness adds it to an existing block
+#                (docs/platform-config-reference.md, "Adding the key to an existing
+#                tracker").
 #                With two or more, the guardrail refuses another organization's
 #                entries at this tracker, and treats an unbound private tracker as one
 #                whose organization cannot be placed. deploy.sh --check (Check 85)
@@ -389,6 +394,7 @@ governed_homes = ""
 # platform   = "github-issues"
 # identifier = "owner/public-repo"   # your public GitHub repo (owner/name)
 # scope      = "public"
+# organization = "org-b"       # the Organization record this tracker belongs to
 #
 # Optional: name the fallback destination explicitly when neither an explicit
 # selection nor a project's `work_tracker:` resolves. Absent → the single-`default`

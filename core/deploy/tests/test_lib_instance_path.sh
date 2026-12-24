@@ -960,6 +960,61 @@ cfg "operator_instance_finops_store_path = \"${FX}/T\""
 chk "8020-AC2 switch unset: usage-store _for toml" 0 "${FX}/T" pmo_install_state_path_for "${W}" usage-store
 cfg_clear
 PMO_INSTANCE_PATH="${FX}/p" chk "8020-AC2 switch unset: usage-store _for ignores PMO_INSTANCE_PATH" 0 "${W}/pmo-instance/finops" pmo_install_state_path_for "${W}" usage-store
+# organization-sweep (install-scoped): one home, the same on both arms.
+OX_HOME="${FX}/xdg-state/pmo-platform/organization-sweep"
+for arm in "" "--home today" "--home governed"; do
+  # shellcheck disable=SC2086
+  chk "organization-sweep home: the arm '${arm:-default}'" 0 "${OX_HOME}" pmo_install_state_path_for "${W}" organization-sweep ${arm}
+done
+cfg "operator_instance_finops_store_path = \"${FX}/T\""
+PMO_INSTANCE_PATH="${FX}/p" chk "organization-sweep home: neither PMO_INSTANCE_PATH nor the usage store's key moves it" 0 "${OX_HOME}" pmo_install_state_path_for "${W}" organization-sweep
+cfg_clear
+XDG_STATE_HOME="${FX}/xs2" chk "organization-sweep home: XDG_STATE_HOME moves it" 0 "${FX}/xs2/pmo-platform/organization-sweep" pmo_install_state_path_for "${W}" organization-sweep
+for arm in today governed; do
+  XDG_STATE_HOME="${W}/widget/data" chk_fail "organization-sweep home: refused in a work tree (${arm})" 3 "inside a git work tree" pmo_install_state_path_for "${W}" organization-sweep --home "${arm}"
+  for xv in "" "relative/x"; do
+    XDG_STATE_HOME="${xv}" chk_fail "organization-sweep home: refused beside a set config root with XDG_STATE_HOME='${xv}' (${arm})" 3 "sandboxed config root without XDG_STATE_HOME" pmo_install_state_path_for "${W}" organization-sweep --home "${arm}"
+  done
+done
+# Its provisioning. Each script's own function runs with only its loggers stubbed and with no
+# instance folder resolved; the call sites are read from the script.
+for script in docs/scripts/setup-workspace.sh update.sh; do
+  text="$(awk '/^scaffold_organization_sweep_home\(\) \{/,/^\}/' "${REPO_ROOT}/${script}")"
+  provision() { # provision <state home> <dry-run 0|1> [--config-root value] -> OUT, RC
+    run_r env XDG_STATE_HOME="$1" OX_CFG="${3:-${HOME}/.config/pmo-platform}" OX_TEXT="${text}" OX_DRY="$2" OX_W="${W}" OX_REPO="${REPO_ROOT}" OX_OPS="${FX}/ox-ops" "${BASH32}" -c '
+      set -eu; . "$1"; info() { printf "%s\n" "$*"; }; warn() { printf "WARN %s\n" "$*"; }
+      WORKSPACE_ROOT="${OX_W}" CONFIG_ROOT="${OX_CFG}" SOURCE_REPO="${OX_REPO}" DRY_RUN="${OX_DRY}" INSTANCE_DIR="" ROLLBACK_OPS_FILE="${OX_OPS}"
+      eval "${OX_TEXT}"; scaffold_organization_sweep_home' _ "${LIB}"
+  }
+  base="${FX}/ox-${script##*/}"; home="${base}/pmo-platform/organization-sweep"
+  provision "${base}" 1
+  case "${RC}:${OUT}" in 0:*"[dry-run] would"*"${home}"*) ok=1 ;; *) ok=0 ;; esac
+  if [ -e "${base}" ]; then ok=0; fi
+  report "organization-sweep home: ${script} — a dry run names the folder and creates nothing" "${ok}" "rc=${RC} out='${OUT}' err='${ERR}'"
+  provision "${base}" 0
+  pin "organization-sweep home: ${script} — created, owner-only, with no instance folder resolved" \
+    "${RC}:$(ls -ld "${home}" 2>/dev/null | cut -c1-10)" "0:drwx------" "rc=${RC} out='${OUT}' err='${ERR}'"
+  printf 'kept\n' > "${home}/accepted" 2>/dev/null
+  provision "${base}" 0
+  pin "organization-sweep home: ${script} — a second run leaves its content alone" "${RC}:$(cat "${home}/accepted" 2>/dev/null)" "0:kept"
+  provision "" 0; quiet="${OUT#*regenerated)}"
+  pin "organization-sweep home: ${script} — no home named: nothing is said or created, and the run goes on" "${RC}:${quiet}" "0:"
+  provision "" 1
+  case "${RC}:${OUT}" in 0:*"[dry-run] would skip the organization-sweep home"*) ok=1 ;; *) ok=0 ;; esac
+  report "organization-sweep home: ${script} — no home named: the dry run says so" "${ok}" "rc=${RC} out='${OUT}' err='${ERR}'"
+  # A sandbox named by the flag alone, as an install test names it. The control is the same call
+  # with the default config root: it does create the per-user home.
+  live="${base}-user/.local/state/pmo-platform/organization-sweep"
+  PMO_PLATFORM_CONFIG_ROOT="" HOME="${base}-user" provision "" 0 "${base}-config"
+  if [ -e "${live}" ]; then ok=0; else ok=1; fi
+  report "organization-sweep home: ${script} — --config-root alone keeps a sandboxed run out of the per-user home" "${ok}" "rc=${RC} out='${OUT}' err='${ERR}'"
+  PMO_PLATFORM_CONFIG_ROOT="" HOME="${base}-user" provision "" 0
+  if [ -d "${live}" ]; then ok=1; else ok=0; fi
+  report "organization-sweep home: ${script} — control: with the default config root the per-user home is created" "${ok}" "rc=${RC} out='${OUT}' err='${ERR}'"
+done
+flow() { awk -v f="$2" '$0 ~ "^" f, /^}/' "${REPO_ROOT}/$1" | grep -c '^  scaffold_organization_sweep_home$'; }
+pin "organization-sweep home: called once by the fresh install, the re-bootstrap and the update, and not by --surfaces-only" \
+  "$(flow docs/scripts/setup-workspace.sh 'fresh_install\\(\\)') $(flow docs/scripts/setup-workspace.sh 'rebootstrap\\(\\)') $(grep -c '^  scaffold_organization_sweep_home$' "${REPO_ROOT}/update.sh") $(flow update.sh 'surfaces_only_flow\\(\\)')" "1 1 1 0"
 # needles and roster (leak-risk).
 for spec in "needles:localized-context-needles.txt:PMO_LOCALIZED_NEEDLES" "roster:people-roster.yaml:PMO_PEOPLE_ROSTER"; do
   m="${spec%%:*}"; rest="${spec#*:}"; leaf="${rest%%:*}"; var="${rest#*:}"

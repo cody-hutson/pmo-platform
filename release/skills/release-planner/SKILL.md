@@ -2,7 +2,7 @@
 name: release-planner
 description: >
   Plans the PMO platform release lifecycle. Modes: Backlog analysis · Release planning · Dry run · Pattern review (draft) · Composition (proposal). Analyzes the improvement backlog, maps dependencies, suggests release bundles, generates release plans, produces dry-run diffs, and proposes how a candidate set of work items groups. Read-only — never modifies governance files. Triggers: "analyze the improvement backlog", "bundle the milestone", "generate the release plan", "produce the dry-run diff", "what's in v[X.Y]", "compose an epic from these items", "group this backlog slice into epics", "which epics does this initiative need", "derive the epics for this initiative", "shape these loose items into cohesive features".
-version: v7.03
+version: v7.06
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---

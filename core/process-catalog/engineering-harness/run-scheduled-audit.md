@@ -37,7 +37,7 @@ is that triage; nothing here writes the registry or the backlog.
 
 | Side | Criteria | Source |
 |---|---|---|
-| Entry | A registered routine's task fires on the operator's scheduler (the row declares the cadence; the instance resolves it), an out-of-band drift signal, or an operator ask; the row validates against the schema and the entrypoint declares the row's id | [registry](/core/automations/registry.md#L38)<!-- source-anchor: line=38; fp=310cae5d4d1f4807 -->; [OPERATIONS.md](/core/governance/OPERATIONS.md#L726)<!-- source-anchor: line=726; fp=6525bf2e3c2a23ec --> |
+| Entry | A registered routine's task fires on the operator's scheduler (the row declares the cadence; the instance resolves it), an out-of-band drift signal, or an operator ask; the row validates against the schema and the entrypoint declares the row's id | [registry](/core/automations/registry.md#L39)<!-- source-anchor: line=39; fp=310cae5d4d1f4807 -->; [OPERATIONS.md](/core/governance/OPERATIONS.md#L726)<!-- source-anchor: line=726; fp=6525bf2e3c2a23ec --> |
 | Exit | A dated audit folder (or a due-signal draft) exists under the operator-instance analysis path with its observation drafts, and the operator has rendered PROMOTE / DEFER / CLOSE on each; Modes I and J also overwrite their committed summary surface | [OPERATIONS.md](/core/governance/OPERATIONS.md#L755)<!-- source-anchor: line=755; fp=697da34e707a6bc8 -->; [SKILL.md](/core/skills/pmo-qa-auditor/SKILL.md#L763)<!-- source-anchor: line=763; fp=11d84eecc788c55a -->, [SKILL.md](/core/skills/pmo-qa-auditor/SKILL.md#L839)<!-- source-anchor: line=839; fp=2c2efb718a0d33f3 --> |
 
 ## Flow

@@ -14,8 +14,6 @@ consumers:
   - release/references/pipeline/stage-03-bundle.md (§5 Phase A6 reframe; §5 Phase B3 milestone-description schema)
   - release/governance/release-process.md + mirror (Stage 3 Bundle section cross-reference)
   - release/governance/RELEASE_PROTOCOL.md (Implementation Plan Format section cross-reference)
-  - release/references/pipeline/stage-02-triage.md (§ 12 read when A6.5 Pattern (1) surfaces a removal candidate)
-  - release/skills/roadmap-curator/SKILL.md (§ 12 read at Mode B re-baseline and Mode C drift audit)
   - core/schemas/gate-criteria-spec.md (G3-09 remedy — § 3 Step 5 Size-Class Assignment)
 last-updated: 2026-12-22
 ---
@@ -25,9 +23,9 @@ last-updated: 2026-12-22
 
 **Origin:** Doctrine-promotion ticket — promotes the vertical capability slice methodology from operator memory (applied at the 2026-04-24 reorg) into agent-readable governance so `release-planner` and Stage 3 Bundle spokes can apply it autonomously.
 **Tier:** K1 codified-knowledge corpus per [`knowledge-architecture.md`](../../../core/disciplines/knowledge-architecture.md).
-**Class:** standard. Governs the WHAT-to-bundle-and-why-it-coheres dimension of Stage 3 Bundle. Cross-cuts Stage 4 Planning (foundation/infra/skill-core sequence) and Stage 13 Close (composition-coherence verification surfaces).
+**Class:** standard. Governs the WHAT-to-bundle-and-why-it-coheres dimension of Stage 3 Bundle. Cross-cuts Stage 4 Planning (foundation/infra/skill-core sequence).
 **Primary consumers:** `release-planner` Mode A invocations producing bundle recommendations; Stage 3 Bundle hub spokes evaluating Phase A6 placement; operators authoring new milestone descriptions.
-**Secondary consumers:** Stage 5 Solutioning Collective Review (composition-coherence one dimension of cross-issue cohesion); Stage 13 Close (composition-shape recorded as audit metadata for the release-synthesis triple).
+**Secondary consumers:** Stage 5 Solutioning Collective Review (composition-coherence one dimension of cross-issue cohesion). Recording the composition shape with the Stage 13 release-synthesis triple is intended, not built.
 
 ## 1. Frame
 
@@ -61,7 +59,7 @@ Read this doctrine as "the platform currently defaults to F1 per platform config
 | AFTER/BEFORE outcome contract | KEPT — already used in 18+ existing milestones |
 | Story-point sizing | ADAPTED — PMO uses XS=1 / S=2 / M=4 / L=8 / XL=16; target slice 15-25 pts |
 | External-dep target ≤2 | KEPT — composes with G3-07 cross-milestone dep gate |
-| Cross-team dep visualization | ADAPTED — PMO uses Stage 4 critical-path (CPM) per Stage 4 A8 critical-path |
+| Cross-team dep visualization | ADAPTED — PMO uses Stage 4 critical-path (CPM) per Stage 3 A8 critical-path |
 
 ### 1.2 Alternative frames surveyed (not currently selected)
 
@@ -93,7 +91,7 @@ The frame-pluggability discipline allows the platform to switch to F2, F3, a hyb
 
 **Out of scope (deliberate non-overlap).**
 
-- Gate enforcement of bundle composition — G2-11 / G3-10 enforces sizing; A6 enforces new-track rationale; Outcome / Class / Adversarial have their own gates per sibling specs. This doctrine is **positive guidance**; sibling specs supply **gate enforcement**.
+- Gate enforcement of bundle composition — G2-11 / G3-12 route an oversize issue and G3-15 bounds a milestone's size; G3-17 enforces the new-track rationale; Class (G3-10) and Outcome (G3-11) have their own gates. Adversarial review has none: its findings are advisory. This doctrine is **positive guidance**; sibling specs supply **gate enforcement**.
 - Frontmatter authoring tooling — operators and agents author frontmatter manually per the schema in this doctrine; no auto-scaffolder ships.
 - Cross-milestone dependency policy — owned by G3-07; this doctrine cites G3-07 at § 3 Step 7 and § 7 Required Fields.
 
@@ -101,7 +99,7 @@ The frame-pluggability discipline allows the platform to switch to F2, F3, a hyb
 
 The method applies per **proposed milestone**. Steps 1-7 in fixed order. Output is a milestone description ready for Stage 3 Phase B3 creation.
 
-**Runner (named, because a procedure nobody executes is indistinguishable in the artifact from one that ran):** [`release-hub`](../../skills/release-hub/SKILL.md) **Mode R group 6** (Bundle coherence), whose trigger is a proposed milestone entering readiness assessment; re-verified at **Stage 7 Dev Testing** ([`pmo-qa-auditor`](../../../core/skills/pmo-qa-auditor/SKILL.md) Mode G) on the PR that carries the composition. **No CI job executes this method** — stated, not implied. This passage is a **class 3-O** prose-declared normative predicate per [`gate-efficacy-standard.md`](../../../core/standards/gate-efficacy-standard.md) § *Scope boundary* (obligation limb: the trigger is a proposed milestone, the act is running Steps 1-7, and no verdict is stated for the negation); its gate-coverage register row, its resolution pointer, and its declared observable live in that standard's register, which is the single home for all three.
+**Runner (named, because a procedure nobody executes is indistinguishable in the artifact from one that ran):** [`release-hub`](../../skills/release-hub/SKILL.md) **Mode R group 6** (Bundle coherence), whose trigger is a proposed milestone entering readiness assessment. Stage 7 Dev Testing does not re-verify it. **No CI job executes this method** — stated, not implied. This passage is a **class 3-O** prose-declared normative predicate per [`gate-efficacy-standard.md`](../../../core/standards/gate-efficacy-standard.md) § *Scope boundary* (obligation limb: the trigger is a proposed milestone, the act is running Steps 1-7, and no verdict is stated for the negation); its gate-coverage register row, its resolution pointer, and its declared observable live in that standard's register, which is the single home for all three.
 
 ### Entry — from a candidate set to a grouping
 
@@ -289,7 +287,7 @@ effective_pts = round_half_up( sum(member_pts) * class_weight )
 Order tickets within the slice: foundation-dep first, then infrastructure-dep, then skill-core, then eval-verification.
 
 - **(current default frame — see § 1):** SAFe ART per-iteration sequence within a PI (foundation tasks first); composes with F2 Continuous Delivery dep-aware pipeline stage ordering (§ 1.2 alternative frame surveyed) — each stage's output is next stage's input.
-- **Composes with:** Stage 4 A8 critical-path (CPM longest-chain) per the Stage 4 A8 critical-path spec — DP-DAG longest-path relaxation over Kahn's-emitted topo-sorted sequence. The internal sequence declared at Step 6 informs the schedule-determining chain at Stage 4.
+- **Composes with:** Stage 3 A8 critical-path (CPM longest-chain) per the Stage 3 A8 critical-path spec — DP-DAG longest-path relaxation over Kahn's-emitted topo-sorted sequence. The internal sequence declared at Step 6 informs the schedule-determining chain at Stage 4.
 - **Output:** ordered ticket list (foundation → infra → skill-core → eval).
 
 ### Step 7 — Declare external deps to other slices
@@ -337,7 +335,7 @@ When § 3 Step 5 says *split* — effective points above the upper bound of `[bu
 
 ## 5. Naming Convention
 
-Milestone titles follow: **`v<MAJOR>.<NN-padded>-<capability-slug>`**.
+Milestone titles are the capability slug alone: **`<capability-slug>`**. The version binds at the Stage 12 claim and is never part of the title. The table below describes the version-and-slug form that a few old titles carry.
 
 | Component | Format | Example |
 |---|---|---|
@@ -346,18 +344,18 @@ Milestone titles follow: **`v<MAJOR>.<NN-padded>-<capability-slug>`**.
 | `<capability-slug>` | Hyphenated lowercase capability name from Step 1 output | `pipeline-fitness-foundation` |
 | **Composite** | All three joined by `.` and `-` | `v1.04-pipeline-fitness-foundation` |
 
-**Padding rationale.** 2-digit padding ensures lexical sort matches numeric sort even when minor count crosses 9. `v1.10` sorts lexically AFTER `v1.09` (correct); without padding, `v1.10` sorts BEFORE `v1.2` (incorrect). The slice methodology (operator memory) ratified this convention; observed across the platform's milestones.
+**Padding rationale.** 2-digit padding ensures lexical sort matches numeric sort even when minor count crosses 9. `v1.10` sorts lexically AFTER `v1.09` (correct); without padding, `v1.10` sorts BEFORE `v1.2` (incorrect). The slice methodology (operator memory) ratified this convention for those titles.
 
 ### Version-less naming form (release-identity mode)
 
-The title convention above is the **`versioned`** identity-mode form. A **`version-less`** release (per [`stage-03-bundle.md § 4 Release-Identity Mode`](../pipeline/stage-03-bundle.md)) omits the `v<MAJOR>.<NN>` prefix entirely — its milestone title is the **capability slug alone**:
+The slug-only title serves both release-identity modes (per [`stage-03-bundle.md § 4 Release-Identity Mode`](../pipeline/stage-03-bundle.md)). The mode decides whether a version is claimed, not how the milestone is titled:
 
 | Identity mode | Title form | Example |
 |---|---|---|
-| `versioned` | `v<MAJOR>.<NN-padded>-<capability-slug>` | `v1.04-pipeline-fitness-foundation` |
-| `version-less` | `<capability-slug>` (no version prefix) | `public-flip-install-blockers` |
+| `versioned` | `<capability-slug>` | `pipeline-fitness-foundation` |
+| `version-less` | `<capability-slug>` | `public-flip-install-blockers` |
 
-Both forms admit either bundle size — **all four combinations** (`versioned`/`version-less` × single-item/bundle) are supported; the single-item shape is § 3 Step 5.
+Both modes admit either bundle size — **all four combinations** (`versioned`/`version-less` × single-item/bundle) are supported; the single-item shape is § 3 Step 5.
 
 **Reconciliation with the version grammar.** A `version-less` release carries **no version key**, so the [`version-grammar.sh`](../../tools/version-grammar.sh) input gate `version_canonical` (and the freeness/comparison path built on it) is **never invoked** for it — there is no candidate string to present, so `version-grammar.md`'s rejection of the empty form is neither reached nor contradicted. The grammar governs the string a *versioned* release claims; it has no jurisdiction over one that claims none. This is distinct from the § 9.1 rule "never ship version-less to *dodge* a slot collision" — that prohibits version-less as a collision *hedge*; the identity mode is a first-class *on-the-merits* choice.
 
@@ -395,7 +393,7 @@ The Stage 3 Bundle Phase A6 New-Track Placement Rationale (per `release-process.
 
 **Reframe.** A6 fires **per milestone** when EITHER (a) the milestone's version-major track carries no prior recorded rationale OR (b) the milestone introduces a distinct capability scope relative to its track (the inaugural new-version-prefix case being the strongest sub-case of (b)) — see `release-process.md` § Stage 3 Bundle § A6 for the operational predicate. When A6 fires, the Stage 3 spoke MUST author the A6 rationale section per the existing 4-table format (existing-milestone alternatives / existing-roadmap alternatives / existing-initiative alternatives / conclusion); a genuine identical-track-extension instead records the one-line `A6: identical-track-extension …` acknowledgment. Authoring is **incremental** atop Step 1-7 — Step 1 establishes the capability; A6 establishes why no existing track or milestone absorbs the capability.
 
-**Relationship to Step 4.** Step 4 (check older milestones for prerequisites) operates **within** an established track. A6 operates **across** tracks when a new track is proposed. If Step 4 surfaces sufficient absorbable prerequisites in an existing milestone, the slice MAY belong to that milestone's track — and A6 does not fire. A6 fires only when no track exists for the proposed work-mode axis.
+**Relationship to Step 4.** Step 4 (check older milestones for prerequisites) operates **within** an established track. A6 operates **across** tracks when a new track is proposed. If Step 4 surfaces sufficient absorbable prerequisites in an existing milestone, the slice MAY belong to that milestone's track — and A6 does not fire. The two conditions under **Reframe** above decide when A6 fires.
 
 **No edit to A6 mechanics.** A6's existing detection / authoring / Phase B sequencing semantics are preserved. The reframe is **conceptual** (A6 IS the new-track special case) — operational A6 mechanics live at `release-process.md` § Stage 3 Bundle § A6 (unchanged).
 
@@ -410,8 +408,8 @@ Stage 3 Phase B3 milestone-description authoring populates these fields, consoli
 | **Scope (tickets + sub-slices)** | This doctrine § 3 Step 2 + § 4 | REQUIRED | Ticket list (`#N`) + pts, as one `effective_pts:` line (§ 3 Step 5, in the form the Re-Classification Protocol of `release-class-taxonomy.md` gives) + one `Cohesion:` line when there are two or more tickets (§ 3 *Cohesion test*) + sub-slice list (when tight-merge applied) |
 | **Internal sequence** | This doctrine § 3 Step 6 | REQUIRED | Ordered ticket list with layer annotations (foundation → infra → skill-core → eval) |
 | **Dep Exceptions** | G3-07 | CONDITIONAL — only when ≥1 cross-milestone dep exception registered | `## Dependency Exceptions` block with per-exception rationale + authorizer + date |
-| **A6 New-Track Placement Rationale** | This doctrine § 6 + `release-process.md § Stage 3 A6` | CONDITIONAL — only when A6 fires (new version-prefix track) | `## New-Track Placement Rationale (recorded YYYY-MM-DD)` section with 4-table format |
-| **Amendment Log** | A7 Bundle Mutability Protocol per `release-process.md` | CONDITIONAL — only when amendments occur post-creation | `[BUNDLE AMENDMENT]` / `[BUNDLE REFRESH: ...]` comment trail on milestone |
+| **A6 New-Track Placement Rationale** | This doctrine § 6 + `release-process.md § Stage 3 A6` | CONDITIONAL — only when A6 fires (either condition in § 6) | `## New-Track Placement Rationale (recorded YYYY-MM-DD)` section with 4-table format |
+| **Amendment Log** | A7 Bundle Mutability Protocol per `release-process.md` | CONDITIONAL — only when amendments occur post-creation | `[BUNDLE AMENDMENT]` entries in the milestone description. A milestone takes no comments, so a `[BUNDLE REFRESH: no-op]` goes on the active stage sub-task |
 | **Bundle Composition Frame** | This doctrine § 1 | OPTIONAL — defaults to current platform-config frame (F1) | One-line declaration in milestone description preamble when frame differs from current default |
 
 **Operator approval at Phase B1.** All REQUIRED fields populated by the Stage 3 spoke draft; operator approves at Phase B1 Decision Briefing before Phase B3 milestone creation.
@@ -541,7 +539,7 @@ Within a bundled release, the **execution sequence** of issues follows:
 
 **Within-layer tie-break** — priority-desc (P1 > P2 > P3 > P4) → issue-number-asc per Kahn's BFS tie-break (the `dependency-analysis.md` Tie-Breaker Rule, ADR-1).
 
-**Critical-path emission** — after layer-ordered sequence, Stage 4 A8 computes the schedule-determining chain via DP-DAG longest-path per the Stage 4 A8 spec. The critical path informs which sub-slice (within a tight-merge) must complete first.
+**Critical-path emission** — after layer-ordered sequence, Stage 3 A8 computes the schedule-determining chain via DP-DAG longest-path per the Stage 3 A8 spec. The critical path informs which sub-slice (within a tight-merge) must complete first.
 
 **Synthesis-layer placement** — when one ticket in the bundle synthesizes work across multiple sibling tickets (e.g., the bundle-composition synthesis — composes-with all 9 siblings), the synthesis ticket lands LAST in the sequence after all composed-with siblings complete.
 
@@ -561,7 +559,7 @@ Multiple releases run the pipeline at the same time. This subsection states how 
 
 **Detecting a sibling that claims the slot first — by reference, no new gate.** A long-running release can lose its intended number to a faster concurrent release that merges first. The pipeline already detects this through its shipped defense-in-depth checks, and this doctrine relies on them rather than adding a third:
 
-- the **mid-pipeline divergence re-check at Stage 9** — did a sibling touch this release's declared files (or claim its provisional version slot) in the plan-pin-to-GO window? This is the Phase A6.5 check (verdicts CLEAN / DIVERGED-RELEASE-FILES-UNTOUCHED / DIVERGED-RELEASE-FILES-TOUCHED). It is named in the Release Protocol Stage-9 prose as the `G-PR8` verdict, but note it is **not yet a registered row in the gate-criteria spec's Gate-9 table** — its enforcement lives in that Stage-9 procedure prose, and its registration as a criterion row is a separate, still-open task; a reader grepping the gate table for `G-PR8` will find no row, which is expected and not a defect in this doctrine;
+- the **mid-pipeline divergence re-check at Stage 9** — did a sibling touch this release's declared files (or claim its provisional version slot) in the plan-pin-to-GO window? This is the Phase A6.5 check (verdicts CLEAN / DIVERGED-RELEASE-FILES-UNTOUCHED / DIVERGED-RELEASE-FILES-TOUCHED). It is a registered gate-criteria row (`G-PR8`), carried out by the hub from the Stage-9 procedure prose;
 - the **GO baseline-currency check at Stage 9** — the GO records the baseline SHA it was rendered against, and a sibling merging after that baseline (or claiming this release's provisional version slot, which rides the same predicate via the version-slot virtual-path token) invalidates the GO until it is revalidated (verdicts CURRENT / STALE-REVALIDATE / STALE-VOID). This **is** a registered gate-criteria row (`G-PR9`), and it is what makes the GO falsifiable when a sibling claims the slot first;
 - the **semantic GO-invalidation check at Stage 12 (Phase A.5)** — the same predicate runs once more immediately before the merge, halting even when `git merge` reports no textual conflict, as the last check before the tag is claimed.
 
@@ -625,11 +623,11 @@ The doctrine composes with the sibling surfaces below by **referencing their can
 
 | This doctrine | Adversarial reviewer |
 |---|---|
-| Governs how the composition is selected | Reviews the selected composition for unstated risks |
+| Governs how the composition is selected | Reviews the designs made for the selected issues, not the selection |
 | Stage 3 / Stage 4 authoring | Stage 5 Phase A6.5 review |
-| Doctrine spec is itself an adversarial-review input | Adversarial review consumes doctrine § 3-9 + sibling specs |
+| Not one of the review's inputs | Reads each Stage 5 output, its parent issue and the release's sibling Stage 5 outputs |
 
-**Boundary:** doctrine prescribes; adversarial reviews. Adversarial review per Stage 5 Phase A6.5 consumes the composition output for stress-test-the-design before Engineering.
+**Boundary:** doctrine prescribes; adversarial reviews. Stage 5 Phase A6.5 stress-tests each design before Engineering. The repository ships no agent file under the name in this heading, although `hub-spoke-bridge.md` (Stage 5 Chip Pattern) tells the hub to launch one by that name; without that file the hub has to run the review as a separate general-purpose session.
 
 ### 11.6 Composition consumed by release-planner — `release-planner` SKILL
 
@@ -638,7 +636,7 @@ The doctrine composes with the sibling surfaces below by **referencing their can
 | Defines the methodology | Mode A invokes the methodology; Mode B persists doctrine-derived fields |
 | K1 reference doc | Skill consumer |
 
-**Boundary:** release-planner is the primary consumer; doctrine is the governance. Mode A consults this doctrine; Mode B writes outputs per the doctrine schema. release-planner Stage 6 return-value schema reports composition shape selected as one return field.
+**Boundary:** release-planner is the primary consumer; doctrine is the governance. Mode A consults this doctrine and names each suggested bundle's composition shape; Mode B writes outputs per the doctrine schema, the shape included, into the release plan's `## Summary`. No separate return field carries the shape.
 
 ### 11.7 Tight-merge composes with Fission — [`fission-convention.md`](../protocols/fission-convention.md)
 
@@ -662,9 +660,9 @@ The doctrine composes with the sibling surfaces below by **referencing their can
 
 | This doctrine § 3 Step 3-4 dep walk | doc-impact declaration |
 |---|---|
-| Reads doc-impact declarations as one dep signal | Defines doc-impact declaration field in ticket bodies |
+| Is meant to read doc-impact declarations as one dep signal; not built | Defines doc-impact declaration field in ticket bodies |
 
-**Boundary:** doc-impact declarations remain a doc-impact-owned field; doctrine reads them as input during Step 3-4 dep walk. No bidirectional cite required.
+**Boundary:** doc-impact declarations remain a doc-impact-owned field; reading them as input during the Step 3-4 dep walk is intended, and neither step nor `release-planner` does it yet. No bidirectional cite required.
 
 ### 11.10 Numbering convention ⊥ skill version field — [`version-field-semantics.md`](../../../core/standards/version-field-semantics.md)
 
@@ -673,7 +671,7 @@ The doctrine composes with the sibling surfaces below by **referencing their can
 | Allocates the milestone's `v<MAJOR>.<MINOR>` slot (next-free-at-claim) and states why numeric order is not ship order | Defines the `version:` frontmatter field in every PMO SKILL.md — the release tag a skill was validated against |
 | Owns milestone *slot allocation* (§ 5.1) and the chronological caveat (§ 5.2) | Owns the skill-version *marker*; carries a thin caveat pointing back here |
 
-**Boundary:** two distinct conventions over the same `vX.Y` string — this doctrine owns how a milestone's number is *allocated*; version-field-semantics owns what a skill's `version:` field *means*. A skill's `version:` records the platform release tag it was validated against, not a chronological ordinal; the allocation and ship-order semantics behind that tag live here. The runtime parallel-release sequencing that makes merge order the ordering authority is owned by the Sequence Rules (§ 9, extended by the forthcoming parallel-release semantics subsection), not by either of these two surfaces.
+**Boundary:** two distinct conventions over the same `vX.Y` string — this doctrine owns how a milestone's number is *allocated*; version-field-semantics owns what a skill's `version:` field *means*. A skill's `version:` records the platform release tag it was validated against, not a chronological ordinal; the allocation and ship-order semantics behind that tag live here. The runtime parallel-release sequencing that makes merge order the ordering authority is owned by the Sequence Rules (§ 9, § 9.1 included), not by either of these two surfaces.
 
 ### 11.11 Cohesion ≠ cluster detection — [`stage-03-bundle.md`](../pipeline/stage-03-bundle.md) § 5 Phase A5.1
 
@@ -734,7 +732,7 @@ Amend by **appending**: an amendment-log entry naming what changed and when. Nev
 
 ### Who reads these
 
-Any agent producing a **removal recommendation** over the platform's own backlog: Stage-2 Triage (when Phase A6.5 Pattern (1) surfaces a candidate), Stage-3 Bundle (§ 3 Step 4 retirement candidates), roadmap re-baseline and drift-audit passes, milestone-readiness assessment, and any platform-health audit that reports on backlog state. The guardrails are **positive guidance**, not gate enforcement — consistent with § 2, which assigns enforcement to the sibling gate specs.
+They are meant for any agent producing a **removal recommendation** over the platform's own backlog: Stage-2 Triage (when Phase A6.5 Pattern (1) surfaces a candidate), Stage-3 Bundle (§ 3 Step 4 retirement candidates), roadmap re-baseline and drift-audit passes, milestone-readiness assessment, and any platform-health audit that reports on backlog state. None of those procedures cites this section, so nothing prompts the reading; whoever makes the recommendation has to come here. The guardrails are **positive guidance**, not gate enforcement — consistent with § 2, which assigns enforcement to the sibling gate specs.
 
 ## 13. Cross-Reference
 
@@ -768,10 +766,10 @@ Any agent producing a **removal recommendation** over the platform's own backlog
 **Historical record:**
 
 - 2026-04-24 reorg coordinator (CLOSED) — first application of the methodology (234 tickets → 210 in 43 milestones + 30 closures)
-- Stage 4 A8 critical-path (CLOSED) — composes with § 3 Step 6 internal-sequence
+- Stage 3 A8 critical-path (CLOSED) — composes with § 3 Step 6 internal-sequence
 - File contention analysis (CLOSED) — composes with § 3 Step 2 ticket-listing
-- G3-07 cross-milestone sequence (future release) — composes with § 3 Step 4 + Step 7
-- Release-planner GitHub Issues migration (future release) — composes with § 11.6
+- G3-07 cross-milestone sequence (SHIPPED) — composes with § 3 Step 4 + Step 7
+- Release-planner GitHub Issues migration (SHIPPED) — composes with § 11.6
 
 **Future-state config mechanism:**
 

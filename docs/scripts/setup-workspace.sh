@@ -3020,10 +3020,13 @@ install_hooks() {
   # block-scope-segregation.sh sources tracker-config.sh to read the [trackers.<id>] blocks and
   # resolve a filing's destination; deploy.sh Check 85 reads the same file through the same
   # parser. A MISSING parser fails toward the rule: under enforce the filing guard refuses every
-  # filing verb (LIB-MISSING). The guard calls resolve-path-organization.py at a private
-  # destination when Organization records exist; the resolver loads compose-portfolio.py and
-  # _frontmatter.py from its own directory, so all three land side by side. A MISSING resolver
-  # at two or more organizations is SEG-007 resolver-unavailable. The schema lands beside them
+  # filing verb (LIB-MISSING). At a private destination, when Organization records exist, the
+  # guard asks the organization-scan core (#9290): it sources org-scan.sh, which runs
+  # org-scan.py, which loads resolve-path-organization.py; the resolver loads
+  # compose-portfolio.py and _frontmatter.py. Each finds the next in its own directory, so all
+  # of them land side by side. A MISSING core or resolver at two or more organizations is
+  # SEG-007 resolver-unavailable. block-org-write-guard.sh asks the same core about each write
+  # and reports a missing part as BLOCK-ORG-WRITE-007. The schema lands beside them
   # too: the resolver's --self-test reads its ownership table, and every flow runs that
   # self-test after this function (assert_resolver_self_test). Sourced, called or read
   # helpers, not registered hooks. Reached by every flow (fresh / rebootstrap / refresh-hooks).
@@ -3039,10 +3042,34 @@ install_hooks() {
     cp "${trackercfg_src}" "${trackercfg_dst}"
     info "INSTALLED: tracker-config.sh (shared tracker parser)"
   fi
+  local orgscansh_src="${SOURCE_REPO}/core/hooks/lib/org-scan.sh"
+  local orgscansh_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/org-scan.sh"
+  if [ ! -r "${orgscansh_src}" ]; then
+    warn "org-scan.sh not found at ${orgscansh_src}; block-scope-segregation and block-org-write-guard cannot run their organization scans"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy org-scan.sh → ${orgscansh_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgscansh_dst}"
+    cp "${orgscansh_src}" "${orgscansh_dst}"
+    info "INSTALLED: org-scan.sh (organization-scan library)"
+  fi
+  local orgscanpy_src="${SOURCE_REPO}/core/deploy/tools/org-scan.py"
+  local orgscanpy_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/org-scan.py"
+  if [ ! -r "${orgscanpy_src}" ]; then
+    warn "org-scan.py not found at ${orgscanpy_src}; block-scope-segregation and block-org-write-guard cannot run their organization scans"
+  elif [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would co-deploy org-scan.py → ${orgscanpy_dst}"
+  else
+    mkdir -p "${WORKSPACE_ROOT}/.claude/hooks/lib"
+    record_write_rollback "${orgscanpy_dst}"
+    cp "${orgscanpy_src}" "${orgscanpy_dst}"
+    info "INSTALLED: org-scan.py (organization-scan core)"
+  fi
   local orgresolver_src="${SOURCE_REPO}/core/deploy/tools/resolve-path-organization.py"
   local orgresolver_dst="${WORKSPACE_ROOT}/.claude/hooks/lib/resolve-path-organization.py"
   if [ ! -r "${orgresolver_src}" ]; then
-    warn "resolve-path-organization.py not found at ${orgresolver_src}; block-scope-segregation will refuse a private filing as resolver-unavailable when two or more organizations exist"
+    warn "resolve-path-organization.py not found at ${orgresolver_src}; when two or more organizations exist, block-scope-segregation will refuse a private filing as resolver-unavailable and block-org-write-guard cannot place a write"
   elif [ "${DRY_RUN}" -eq 1 ]; then
     info "[dry-run] would co-deploy resolve-path-organization.py → ${orgresolver_dst}"
   else
@@ -3107,6 +3134,8 @@ install_hooks() {
   # matches the hook's in-script default; the in-script default is the operative posture,
   # since a template that is never installed carries no posture at all.
   install_mode_template_if_missing ".gh-path-leak-mode.template" ".gh-path-leak-mode"
+  # block-org-write-guard.sh reads its own mode file too, for the same reason.
+  install_mode_template_if_missing ".org-write-guard-mode.template" ".org-write-guard-mode"
   # block-autonomy-ceiling.sh likewise reads its own .autonomy-mode. Its template was
   # tracked but had no install call site, so a fresh install never received it and the
   # hook fell through to its in-script `enforce` default -- contradicting the WARN-MODE-
@@ -3479,6 +3508,46 @@ scaffold_operations_tiers() {
 ${seeds}
 EOF
   info "Operations-tier scaffold complete (${seeded} seeded, ${preserved} preserved)"
+}
+
+# --- Section 15g: organization-sweep home ---
+# The at-rest organization sweep (core/standards/organization-crossing-sweep.md) keeps its
+# accepted findings, its id key and its access journal in one install-level folder outside the
+# workspace. Created once, empty and owner-only; never regenerated, because what the operator
+# accepted lives in it. It needs the resolver and nothing else: no instance folder, no roster.
+# Where the resolver names no home (a sandboxed config root with no XDG_STATE_HOME) there is
+# nothing to create, and the sweep runs without accepted findings.
+scaffold_organization_sweep_home() {
+  local lib="${SOURCE_REPO}/core/deploy/lib-instance-path.sh" home config_root="${PMO_PLATFORM_CONFIG_ROOT:-}"
+  if [ ! -f "${lib}" ]; then
+    warn "Instance-path resolver not found at ${lib}; skipping the organization-sweep home"
+    return 0
+  fi
+  # shellcheck source=/dev/null
+  source "${lib}"
+  # The resolver learns of a sandboxed config root from the environment alone, so one named by
+  # --config-root is handed to it. Without this a sandboxed run would create the live home.
+  if [ "${CONFIG_ROOT}" != "${HOME}/.config/pmo-platform" ]; then config_root="${CONFIG_ROOT}"; fi
+  if ! home="$(PMO_PLATFORM_CONFIG_ROOT="${config_root}" pmo_install_state_path_for "${WORKSPACE_ROOT}" organization-sweep 2>/dev/null)"; then
+    if [ "${DRY_RUN}" -eq 1 ]; then
+      info "[dry-run] would skip the organization-sweep home: the resolver names none here"
+    fi
+    return 0
+  fi
+  if [ -d "${home}" ]; then
+    info "PRESERVED (operator-state): ${home}"
+    return 0
+  fi
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    info "[dry-run] would mkdir -p: ${home}"
+    return 0
+  fi
+  if ! ( umask 077; mkdir -p "${home}" ); then
+    warn "Could not create the organization-sweep home (continuing): ${home}"
+    return 0
+  fi
+  printf 'rmdir-if-empty:%s\n' "${home}" >> "${ROLLBACK_OPS_FILE}"
+  info "CREATED: ${home}"
 }
 
 # --- Section 16: Hook behavioral verification (CD-5 absorption) ---
@@ -3926,6 +3995,7 @@ fresh_install() {
   apply_leak_risk_modes
   # Call site 1 of 2. The twin is in rebootstrap() — see that call site's note.
   scaffold_operations_tiers
+  scaffold_organization_sweep_home
   if run_verification_gate; then
     write_state_file "true"
     INSTALL_COMPLETE=1
@@ -3975,6 +4045,7 @@ rebootstrap() {
   # explanation, which is the failure this capability exists to prevent. Re-bootstrap is
   # the flow an existing operator takes; fresh-install alone reaches new clones only.
   scaffold_operations_tiers
+  scaffold_organization_sweep_home
   if run_verification_gate; then
     write_state_file "true"
     INSTALL_COMPLETE=1

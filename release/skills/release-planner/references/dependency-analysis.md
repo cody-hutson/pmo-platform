@@ -145,7 +145,7 @@ FUNCTION topological_sort(nodes, edges) -> List[int]:
 
   # Initial queue: all nodes with no dependencies
   ready = [n for n in nodes if indegree[n] == 0]
-  ready.sort(key=tie_breaker_key)   # deterministic ordering
+  ready.sort(key=tie_breaker_key)   # deterministic ordering; flat-mode instantiation of the § Step 4 key (dense: leverage descending, then tie_breaker_key)
 
   ordered = []
   while ready:
@@ -155,7 +155,7 @@ FUNCTION topological_sort(nodes, edges) -> List[int]:
       indegree[dependent] -= 1
       if indegree[dependent] == 0:
         ready.append(dependent)
-    ready.sort(key=tie_breaker_key)   # re-sort after each batch admission
+    ready.sort(key=tie_breaker_key)   # re-sort after each batch admission; flat-mode instantiation of the § Step 4 key (dense: leverage descending, then tie_breaker_key)
 
   if len(ordered) < len(nodes):
     cycle_nodes = [n for n in nodes if indegree[n] > 0]
@@ -166,19 +166,19 @@ FUNCTION topological_sort(nodes, edges) -> List[int]:
 
 ### Tie-Breaker Rule
 
-When multiple nodes have indegree 0 simultaneously, sort by:
+This rule applies in **both modes** of the § Step 4 density selector, in a different role in each. Under a **flat** verdict (value/WIP-first) it is the whole ready-set key. Under a **dense** verdict (topology-first) leverage orders the ready set first, and this rule orders only the nodes that leverage leaves equal. When multiple nodes have indegree 0 simultaneously, the rule sorts them by:
 
 1. **Priority descending** — P1 before P2 before P3 before P4 before **unset**
 2. **Issue number ascending** — lower numbers first (older = generally more foundational)
 
 **Priority source + total order.** Priority is read from the issue **body** `### Priority` field (`### Severity` for bug-typed issues; the P-level digit is canonical per `gate-criteria-spec.md` § Gate 1 Adapter G1-06-Bug). There is **no** `priority:` label — `label-taxonomy.md` rule 5 tracks priority in the body. An issue with no P-level resolves **unset** and sorts **after** every P-levelled issue: the total order is `(priority_rank, issue_number)` ascending, where `priority_rank` is 1–4 for P1–P4 and **5** for unset. `release/tools/bundle-issues-parser.py` (`parse_priority_body` / `priority_rank`) is the reference implementation of this rule.
 
-**`tie_breaker_key` — the single name for this key.** `tie_breaker_key(n) = (priority_rank(n), issue_number(n))`, sorted **ascending**. This is the one sort key used everywhere in this document: Kahn's `ready.sort(key=tie_breaker_key)` above, and § Step 5's predecessor sort and sink selection. **Sign convention: ascending, never negated.** `priority_rank` is a *rank* — lower means higher priority — so plain ascending order already yields P1 first and unset last. Negating it (`-priority_rank`) inverts the rule end to end (unset first, P1 last) and nothing fails loudly, so the negated form must never appear. An earlier revision of § Step 5 expressed the same intent as `-priority_of(p)`, which presumed the **inverse** scale (larger number = higher priority) and was undefined for unset; that form is retired so one direction holds throughout this document and in the reference implementation.
+**`tie_breaker_key` — the single name for this key.** `tie_breaker_key(n) = (priority_rank(n), issue_number(n))`, sorted **ascending**. It is the whole ready-set key under a flat verdict, which is the form Kahn's `ready.sort(key=tie_breaker_key)` above shows, and the second key, after leverage, under a dense one (§ Step 4). § Step 5's predecessor sort and sink selection use it in both modes. **Sign convention: ascending, never negated.** `priority_rank` is a *rank* — lower means higher priority — so plain ascending order already yields P1 first and unset last. Negating it (`-priority_rank`) inverts the rule end to end (unset first, P1 last) and nothing fails loudly, so the negated form must never appear. An earlier revision of § Step 5 expressed the same intent as `-priority_of(p)`, which presumed the **inverse** scale (larger number = higher priority) and was undefined for unset; that form is retired so one direction holds throughout this document and in the reference implementation.
 
 Both keys are pure functions of issue data; produces deterministic, reproducible ordering. Per AC4 (reproducibility), the same input produces the same output across runs.
 
 **Rejected alternatives** (rationale in the Stage 5 ADR contribution):
-- Leverage score (transitive dependent count) — circularity: requires graph built first; non-trivial to display.
+- Leverage score (transitive dependent count) (rejected for the *tie-breaker* role only; under a dense verdict § Step 4 makes it the primary key) — circularity: requires graph built first; non-trivial to display.
 - Lower-risk first — risk is judgment-bearing; not deterministic; defeats AC4.
 - Smaller delta first — requires Stage 5+ inputs not available at Stage 3 Bundle.
 - Issue number alone — loses business-priority signal.

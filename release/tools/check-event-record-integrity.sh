@@ -1102,8 +1102,9 @@ validate_cutover "$CUTOVER"
 # check. § 4.1 defers the instant to Stage 12 on a correct argument — the boundary
 # is the merge instant, which does not exist while the change is being built — but
 # a deferral with no executor is just a sentence. While the key reads `(unset)`
-# every finding is LEGACY, the tool exits 0, and the § 7 Close-time "a post-cutover
-# violation BLOCKS close" clause cannot fire: there are no post-cutover rows by
+# every finding is LEGACY, the tool exits 0, and the release hub's close-time rule
+# (its orchestration playbook, Procedure 4a step 6: a post-cutover violation from the
+# closing release blocks the close) cannot fire: there are no post-cutover rows by
 # construction. That reads exactly like a healthy validator from outside, which is
 # the failure family this whole release exists to close.
 #
