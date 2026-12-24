@@ -26,7 +26,7 @@ python3 core/deploy/tools/sweep-organization-crossings.py --root <projects root>
 
 Its report is the run summary, posted as printed. The agent that starts it opens none of the files the report counts, and does not try to work out which file a finding is in: showing and accepting a finding are the operator's acts (§ Accepting a finding).
 
-The shipped cadence is weekly. The operator's own registration decides when it fires.
+The shipped cadence is weekly. The operator's own registration decides when it fires, and nothing runs until the routine is registered with the operator's scheduler.
 
 ## How a run is divided
 
@@ -83,7 +83,7 @@ No row holds a path, a matched word or an organization's id. A partition is `p-`
 | `FINDING` | something to look at |
 | `CONFIG` | files no organization can be shown to own. Give the record a key. A harness copy whose file is gone, and a record a rollback set aside, count here too: delete it once the run will not be undone |
 | `ACCESS` | how many times a finding was shown or accepted, and how many accepted findings no such act recorded |
-| `RESIDUAL` | what a run leaves unread by design |
+| `RESIDUAL` | what a run leaves unread by design. `owned-path-absent` counts the folders an Organization record lists that are not there, and `special-file` the entries that are neither a file nor a folder |
 | `NOT-EVALUATED` | what this run could not read or finish, with the reason. Only what is no longer there counts as gone: any other failure to look at, list, open or read something is a row here. `list-untagged` means the protection list does not say whose entry is whose, or holds no organization's entry. `list-malformed` means a header line of the list is not well formed, so entries may be missing from the search. The well-formed blocks are searched all the same, and a finding in them is reported. `dispatcher-stop` and `organization-records` mean the organizations could not be settled, so nothing was searched: a record is damaged or cannot be read, or the list or a page names an organization that has no record. Check the Organization records |
 
 | Exit | Meaning |
@@ -102,7 +102,7 @@ Some findings are right as they stand: an initiative that names both organizatio
 
 **Two generated files are expected here.** The handoff index, `_config/SESSION_STATE.md`, and the migration harness's journal, `_config/.migration-harness-journal.jsonl`, name organizations by id, and the index gives each one's home folder. Where two or more organizations have a `high` entry that is also such an id or folder name, as a one-word name can be, each file is a `mixed` finding. It is accepted once: the tools may write the file again, and it comes back only when the organizations found in it change.
 
-**Showing and accepting are the operator's acts, in their own terminal.** `--show <f-id>` prints the file and the line, or the path down to the name that carries the entry. `--accept <f-id>` and `--accept-current` record an acceptance. An agent runs none of them: the write guard refuses the command (`BLOCK-ORG-WRITE-012`), and the tool refuses inside an agent session or without a terminal. The agent hands the operator the command instead. Each act the tool allows is written to an access journal first, with the names of the processes that started it.
+**Showing and accepting are the operator's acts, in their own terminal.** `--show <f-id>` prints the file and the line, or the path down to the name that carries the entry. `--accept <f-id>` and `--accept-current` record an acceptance. An agent runs none of them: the write guard refuses the command, and any command that only mentions it (`BLOCK-ORG-WRITE-012`), and the tool refuses inside an agent session or without a terminal. The agent hands the operator the command instead. Each act the tool allows is written to an access journal first, with the names of the processes that started it.
 
 **What an acceptance covers.** For a `crossing`: one organization, one file, one entry and the text of its line. Moving the line inside the file changes nothing. Editing the line raises the finding again.
 

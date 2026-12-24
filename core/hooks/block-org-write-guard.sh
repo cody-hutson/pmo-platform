@@ -79,12 +79,12 @@
 #      neutral, or unplaceable); a sweep finding of any kind with no guard row for that file is a
 #      shell-write signal. A shell write the sweep does not read has no at-rest monitor: outside
 #      those roots, a symlink's target, a git-ignored file in an organization's own repository, or
-#      a not-text file. A write the sweep reads but does not report is counted, not reported: a
+#      the inside of a not-text file, whose name the sweep does read. A write the sweep reads but does not report is counted, not reported: a
 #      fuzzy-only entry, or one organization's entries in a file nothing places. Commits to the
 #      platform repository are the commit-time PII hook's. A sweep finding in an operations record
 #      with no guard row also signals an out-of-scope session.
 #   2  Document writes through an MCP server, trackers aside (the filing guard reads those).
-#      Monitor: reviewed at each Stage 13 close.
+#      Monitor: the connected system's own history, read at each review.
 #   3  The hook-bypass variable. Monitor: bypass-log.jsonl rows naming this hook, each review.
 #   4  The agent memory store, outside the workspace root. Monitor: the count of rows reading
 #      unplaceable / outside-root.
@@ -329,8 +329,8 @@ rule_text() {
       WHAT="this write changes the frontmatter of an Organization record (${2}). An Organization record is written only by the add-organization tool and the migration harness (ADR-245 item 1)"
       REMEDY="hand the operator the change. Repairing a damaged Organization record is the operator's edit, by hand. The text below the frontmatter is open to edits" ;;
     010)
-      WHAT="this write moves a project to another organization by changing its portfolio_id. That move is two acts, never a field edit (ADR-245 item 6)"
-      REMEDY="a portfolio change within one organization is allowed; hand the operator the move" ;;
+      WHAT="this write changes which organization a project belongs to, through its portfolio_id. A first placement is the operator's, and a move is two acts, never a field edit (ADR-245 item 6)"
+      REMEDY="a portfolio change within one organization is allowed; hand the operator the change" ;;
     011)
       local tool="the migration harness" class="projects folder" option="--root"
       case "$2" in

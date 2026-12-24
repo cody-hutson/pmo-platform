@@ -595,6 +595,9 @@ arm "[10-unapplied] an Edit that names the field and does not match the file" wa
 # Where the disk ignores case, project.md is the project's own record; elsewhere it is a new file.
 if [ "${OPS4}/proj-a/project.md" -ef "$PRJ" ]; then WANT="$MOVE"; else WANT=0; fi
 arm "[10-case] by Write to the record's name in another case" warn "$WANT" "$(p_write "${OPS4}/proj-a/project.md" "$(proj_text proj-a port-b)")"
+put "${OPS4}/proj-none/PROJECT.md" $'---\nentity_type: Project\nproject_id: proj-none\ntitle: "A project"\n---\n\nText.\n'
+arm "[10-first] a first portfolio, for a project that belongs to no organization" warn "$MOVE" "$(p_edit "${OPS4}/proj-none/PROJECT.md" $'project_id: proj-none\n' $'project_id: proj-none\nportfolio_id: port-a\n')"
+says "[10-first-said] the message covers a first placement" "A first placement is the operator's"
 arm "[10-same-org] to another portfolio of the same organization" enforce 0 "$(p_edit "$PRJ" "portfolio_id: port-a" "portfolio_id: port-a2")"
 arm "[10-other-field] another field" enforce 0 "$(p_edit "$PRJ" "A project" "The project")"
 arm "[10-create] a new project" enforce 0 "$(p_write "${OPS4}/proj-new/PROJECT.md" "$(proj_text proj-new port-b)")"
