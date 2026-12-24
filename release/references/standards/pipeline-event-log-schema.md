@@ -1,7 +1,7 @@
 ---
 title: Pipeline Event Log Schema
 purpose: Unified 10-field schema and 12 event-type enum for the additive append-only audit-trail capture surface at `<OPERATOR_INSTANCE_EVALS_RESULTS_PATH>/pipeline-event-log.md`
-applies_to: hub-spoke-bridge.md, release-personas.md (Stages 2-13), pipeline/stage-{02..09,12,13}.md §11, future skills release-planner / release-executor / principal-engineer
+applies_to: hub-spoke-bridge.md, release-personas.md (Stages 2-13), pipeline/stage-{02..09,12,13}.md §11, skills release-planner / release-executor / pmo-principal-engineer
 parallel_to: gate-evaluation-spec.md (calibration-data surface), handoff-coordinator-spec.md (iteration-log surface), decision-discipline.md § 4 (observation surface)
 source: Stage 5 Solutioning + Collective Review scope-lock APPROVED 2026-05-16
 framework_version_anchor: "v11.07a"
@@ -208,7 +208,7 @@ examined". An empty scan scope exits 3 (scan-surface error), never 0.
 | `deployment-status` | Per-file or per-target deploy outcome at Stage 12 | `deploy-skill` / `deploy-harness` / `deploy-package` / `deploy-rules-mirror` / `deploy-helper` |
 | `release-synthesis` | Per-release Stage 13 row carrying learnings triple + QC4-05 verdict | `learnings-triple` / `qc4-05-result` / `qc4-06-result` (Stage 13 QC4-06 verdict ATTAINED/PARTIALLY-ATTAINED/NOT-ATTAINED; applies going forward) |
 | `test-run` | Runtime code-test suite execution at Stage 6 (author self-verification) or Stage 7 (DT gate); the suite is selected per [`runtime-suite-selection-map.md`](runtime-suite-selection-map.md) | `suite-pass` / `suite-fail` / `suite-skip` |
-| `spoke-launch` | Per-spoke startup-token reservation telemetry declared for the quota-budget gate ([`quota-budget-protocol.md`](quota-budget-protocol.md) Checkpoint B); `tokens_used:` rides the payload. **Declared, no producer** — the gate itself renders its verdict in hub output and emits nothing, at every launch shape, so the firing scope below describes what this event *would* cover if wired, not what runs today. Scope if wired: every `Agent`-tool spoke launch, wave or singleton, at every stage — matching Checkpoint B's own scope rather than the parallel-wave subset it was originally declared against | `quota-reservation` |
+| `spoke-launch` | Per-spoke startup-token reservation telemetry declared for the quota-budget gate ([`quota-budget-protocol.md`](quota-budget-protocol.md) Checkpoint B); `tokens_used:` rides the payload. **Declared, but no tool emits it** — the gate itself renders its verdict in hub output and emits nothing, at every launch shape; hubs have written some rows by hand, none with a token figure, so the firing scope below describes what this event *would* cover if wired, not what runs today. Scope if wired: every `Agent`-tool spoke launch, wave or singleton, at every stage — matching Checkpoint B's own scope rather than the parallel-wave subset it was originally declared against | `quota-reservation` |
 | `session-retro` | Per-session self-retrospective row emitted by the `session-retro` skill at a session boundary — the SESSION-grained learning-capture sibling of the RELEASE-grained `release-synthesis` row; signal-only (payload convention below) | `learning` / `operator-feedback` (a learning derived from operator feedback with NO preceding recommendation — the surface the decision-anchored recommendation-choice-delta path structurally cannot emit) / `no-learning` (the EXPLICIT zero-state, never a silent omission) |
 
 Subtypes outside the lists above are **invalid** — `append-pipeline-event.sh` rejects unknown subtypes with non-zero exit. Adding a subtype requires a governance change per `release/governance/release-process.md` § Inter-Stage Feedback Protocol Tier 2 / Tier 3.
@@ -290,7 +290,7 @@ integrity_cutover: 2026-08-28T16:50:03Z
 
 **Value contract.** An ISO-8601 UTC instant (`YYYY-MM-DDTHH:MM:SSZ`) binds the boundary: rows at or after it are graded and a violation **fails** the tool; rows before it report `LEGACY` and do **not**. The reserved sentinel `(unset)` means **no boundary is bound yet** — every finding reports `LEGACY`, the tool exits 0, and it prints an explicit UNRESOLVED banner. `(unset)` is a declared value with defined semantics, not a placeholder: it carries a parenthesis and no digits, so it can collide with no instant, and it is the same sentinel shape `VERSION_KEY_NONE` already uses for "no release context at all". Any value that is neither the sentinel nor a well-formed instant is a **hard error (exit 2)** — a cutover the tool cannot parse must never silently degrade to "grade everything" or to "grade nothing".
 
-**Bind the instant at Stage 12, not at authoring.** The boundary is the merge instant, which does not exist while the change is still being built; writing a guess would date the boundary to a moment nothing happened at. The executor is [`stage-12-execute.md`](../pipeline/stage-12-execute.md) **Phase B3.2**, which derives the instant from the merge commit and then verifies the binding with `check-event-record-integrity.sh --assert-bound` — a deferral naming no executor is a sentence, not a handoff, and while the sentinel stands this validator exits 0 on every input and § 7's Close-time BLOCK clause cannot fire.
+**Bind the instant at Stage 12, not at authoring.** The boundary is the merge instant, which does not exist while the change is still being built; writing a guess would date the boundary to a moment nothing happened at. The executor is [`stage-12-execute.md`](../pipeline/stage-12-execute.md) **Phase B3.2**, which derives the instant from the merge commit and then verifies the binding with `check-event-record-integrity.sh --assert-bound` — a deferral naming no executor is a sentence, not a handoff, and while the sentinel stands this validator exits 0 on every input, so the release hub's close-time rule (its orchestration playbook, Procedure 4a step 6: a violation from the closing release blocks the close) cannot fire.
 
 **Why a boundary at all — this is not leniency.** § 4.1 forbids editing and § 7 makes this log Vital, so a violation committed before the validator existed is **permanently unrepairable**: it cannot be fixed, only reported forever. A validator with no boundary is therefore *born failing*, and a check that fails on its first run and every run after is muted within a week — which costs more than it ever caught. § 2a renders exactly this decision, on exactly this file, for exactly this reason: it dates its own enforcement boundary and instructs readers to date from it. **`LEGACY` means "does not gate", never "not reported"** — pre-cutover findings are printed with their denominator like every other finding.
 
@@ -337,9 +337,9 @@ one physical line and splits into exactly 10 fields under `" | "`.
 | newline / carriage return | Rejected — a row is one physical line. |
 
 **Why escaped and not bare.** The log is a markdown table. A bare `|` renders a
-spurious cell break, and one consumer (`rollup-attribution.sh`) splits on a bare `|`
-rather than on `" | "`, truncating the payload. `\|` is safe on both the parsing and
-the rendering axis; bare `|` is safe on neither.
+spurious cell break, and with a space on each side it is the column delimiter itself.
+`\|` avoids both. It is safe only for a reader that splits rows on `" | "`, as every
+reader must: splitting on a bare `|` truncates the payload in either form.
 
 **Separator selection.** Use `\|` for multi-value *lists* (`triggers:[T1\|T2\|T3]`).
 Do **not** repurpose `/`: it is already a value character inside payloads
@@ -421,14 +421,14 @@ Example:
 >                <OPERATOR_INSTANCE_EVALS_RESULTS_PATH>/iteration-log.md
 > ```
 >
-> Combined output: gate-outcome rows (from calibration-data), iteration rows (from iteration-log), plus the unified-stream rows from pipeline-event-log. For Stage 13 release retrospective, pipe pipeline-event-log to `awk -F'\\|' '{print $4, $5, $6, $7}'` for stage/subtype/actor/subject summary."
+> Combined output: gate-outcome rows (from calibration-data), iteration rows (from iteration-log), plus the unified-stream rows from pipeline-event-log. For Stage 13 release retrospective, pipe pipeline-event-log to `awk -F'\\|' '{print $4, $6, $7, $8}'` for stage/subtype/actor/subject summary."
 
 ## 7. Retention / Archival Policy
 
 | Aspect | Policy |
 |---|---|
 | **Active retention** | 6 months OR last 12 releases (whichever covers MORE rows) — appended in-place to `pipeline-event-log.md` |
-| **Quarterly archive** | Rows older than 6 months migrate to `pipeline-event-log-archive-YYYY-QN.md` (same directory, same schema); preserves grep/query semantics. Archive trigger: first calendar day of each quarter (Jan 1 / Apr 1 / Jul 1 / Oct 1) |
+| **Quarterly archive** | Rows older than 6 months migrate to `pipeline-event-log-archive-YYYY-QN.md` (same directory, same schema); preserves grep/query semantics. Archive trigger: first calendar day of each quarter (Jan 1 / Apr 1 / Jul 1 / Oct 1). No tool runs it; the move is done by hand |
 | **Permanent retention** | Archive files retained ≥ 3 years per ISO 15489-1:2016 Vital classification (audit trail = vital record) |
 | **Destruction policy** | None. Append-only forever; archive moves preserve content per the least-destructive-disposition discipline |
 | **Operator override** | Operator MAY redact a specific row via `[REDACTED for <reason>]` replacement of payload field — preserves row presence (audit trail) while removing content. Redaction emits a new `event_type=scope-change, event_subtype=redaction` row referencing the redacted row |
@@ -454,12 +454,12 @@ Schema and capture surface are agent-agnostic. The `actor` enum (`hub` / `spoke:
 
 | Consumer | Today | Future |
 |---|---|---|
-| Primary writer | hub via `hub-spoke-bridge.md` Procedures 4/5/7 step exits | `release-planner` skill, `release-executor` skill |
+| Primary writer | hub, per Procedure 4a of the release-hub orchestration playbook | `release-planner` skill, `release-executor` skill |
 | Stage 4/5 writes | Stage 4/5 spokes for D-class + Tier 0 + re-review | unchanged (spokes always allowed) |
 | Stage 6 writes | Engineering spokes for self-repairs + [ADJUST] commits | unchanged |
-| Stage 12 writes | Hub for deploy events + retries | `release-executor` skill |
+| Stage 12 writes | `deploy.sh --deploy --release <slug>` for deploy events; hub for retries | `release-executor` skill |
 | Stage 13 synthesizer | [`synthesize-release-learnings.sh`](../../tools/synthesize-release-learnings.sh) invoked by the Stage 13 spoke + closeout-automation (per § 11) | unchanged; pattern-detect mode optionally promoted to Platform Health Audit |
-| Cross-release pattern detection | Manual grep / awk | Platform Health Audit |
+| Cross-release pattern detection | The synthesizer's pattern-detect mode (per § 11) | Platform Health Audit |
 
 ## 10. References
 
@@ -491,20 +491,20 @@ The synthesizer is invoked at three surfaces:
 
 1. The Stage 13 spoke at every release close (per-release mode), AFTER `append-pipeline-event.sh` has emitted the `release-synthesis/learnings-triple` row for the release, BEFORE the Stage 13 chore PR commits to `RELEASE_LOG.md` corpus-navigation update.
 2. The `automated-closeout.sh` sibling capability — close-out automation which wraps the synthesizer invocation.
-3. The operator or a quarterly audit (pattern-detect mode), ad-hoc.
+3. The operator, ad-hoc (pattern-detect mode).
 
 ### 11.2 Mode enum
 
 | Mode flag | Trigger | Output | Invoker |
 |---|---|---|---|
 | `--mode per-release --version vX.Y` | At every Stage 13 close (post-learnings-triple-emit) | Renders the `#### Release Learnings vX.Y` sibling H4 block on stdout | Stage 13 spoke OR closeout-automation |
-| `--mode pattern-detect --window N` | Release-count interval N (default 5) OR on-demand OR quarterly cron | Renders cross-release pattern report (markdown) on stdout; with `--apply`, files Issues via `gh issue create` | Operator (ad-hoc), quarterly audit, OR closeout-automation (runs by default; `--no-pattern-scan` suppresses) |
+| `--mode pattern-detect --window N` | At every automated close-out, OR on demand (§ 11.4) | Renders cross-release pattern report (markdown) on stdout; with `--apply`, files Issues via `gh issue create` | Operator (ad-hoc) OR closeout-automation (runs by default, without `--apply`; `--no-pattern-scan` suppresses) |
 | `--self-test` | Stage 7 DT verification + post-deploy verification | Validates parsing, sentinel detection, per-release-block emit, pattern-detect emit; no side effects | Stage 7 spoke, `deploy.sh --check` (future Check) |
 
 Per [`compute-cycle-time.sh`](../../tools/compute-cycle-time.sh) sibling pattern, the synthesizer:
 - Is `PATH`-pinned to `/usr/bin:/bin` (per `bypass-mode-readiness.md` BLOCK-DESTRUCTIVE-020).
 - Uses `/usr/bin/python3` stdlib only for payload parsing and clustering.
-- Carries a built-in `--self-test` that exercises real data from `pipeline-event-log.md`.
+- Carries a built-in `--self-test` that runs on a fixture log it writes to a temporary folder, never on the live `pipeline-event-log.md`.
 
 ### 11.3 Sibling H4 block schema
 
@@ -536,13 +536,13 @@ Field rationale (AC3 — ≥3 named fields with aggregation rationale per field)
 
 ### 11.4 Pattern-detection trigger modes (AC4)
 
-All three modes. The synthesizer is mode-agnostic; trigger surfaces vary:
+Three modes; the first two run today and the third is intended, not built. The synthesizer is mode-agnostic; trigger surfaces vary:
 
 | Mode | Trigger surface | Cadence | Default threshold | Operator override? |
 |---|---|---|---|---|
-| **Release-count interval** | Stage 13 spoke OR closeout-automation (runs by default; `--no-pattern-scan` suppresses); fires when `(release_count % N) == 0` | Every Nth release | **N=5** (CALIBRATE-AFTER-3 — operator tunes at any Stage 9 Plan Review) | YES — per-invocation `--window N` flag |
+| **Release-count interval** | closeout-automation, with `--window 5` (runs by default; `--no-pattern-scan` suppresses). A Stage 13 spoke closing by hand runs it when `(release_count % N) == 0`; no tool counts releases, so the spoke works that out | Every release when automated; every Nth by hand | **N=5** (CALIBRATE-AFTER-3 — operator tunes at any Stage 9 Plan Review) | YES — per-invocation `--window N` flag |
 | **On-demand** | Operator invocation: `./synthesize-release-learnings.sh --mode pattern-detect --window 5` | Ad-hoc | N/A — operator specifies | YES — operator chooses window |
-| **Quarterly audit** | Cron or scheduled task on the 1st calendar day of each quarter (Jan 1 / Apr 1 / Jul 1 / Oct 1) — aligned with § 7 quarterly archive trigger | 4×/year | Trailing 1 quarter (matches § 7) | YES — operator runs additional ad-hoc passes |
+| **Quarterly audit** | Not built: no scheduled job runs the synthesizer, so the operator uses the On-demand mode. Intended: a scheduled task on the 1st calendar day of each quarter (Jan 1 / Apr 1 / Jul 1 / Oct 1), aligned with § 7 quarterly archive trigger | 4×/year | Trailing 1 quarter (matches § 7) | YES — operator runs additional ad-hoc passes |
 
 `--window N` defaults to trailing N **distinct versions** (not rows); `--window-by-row` switches to N rows for explicit row-count semantics. Version-grained is the default because the window is applied to rows the query has ALREADY filtered to the selected source, and one release can contribute many of them — a `session-retro` read takes every session's row, a `release-synthesis` read every contributing event's triple. A row-count window can therefore be filled entirely by a single prolific release, while § 11.5's auto-promotion predicate requires a cluster to span ≥ 2 distinct version tags and the `cross_release_pattern_emergence_rate` denominator counts the events in that window. Windowing by version is what guarantees the window spans N releases regardless of per-release row volume.
 
@@ -563,7 +563,7 @@ emit Issue if (
 
 The conservative ≥3 threshold (above the N=2 operator-driven emergence rule for the observation log per `decision-discipline.md` § 4.1) reflects that the synthesizer auto-files Issues without operator pre-approval. Operators can tune the threshold via `--cluster-min N` per invocation.
 
-Stopwords: a minimal default list ships in `synthesize-release-learnings.sh` (~40 high-frequency terms — common English function words, platform-internal terms like `release` / `stage` / `milestone`, and the three field labels themselves). Out-of-scope drift to a `core/config/allowlists/synthesizer-stopwords.txt` external file is deferred to a future release when false-positive volume warrants.
+Stopwords: a minimal default list ships in `synthesize-release-learnings.sh` (a few dozen high-frequency terms — common English function words, platform-internal terms like `release` / `stage` / `milestone`, and the three field labels themselves). Out-of-scope drift to a `core/config/allowlists/synthesizer-stopwords.txt` external file is deferred to a future release when false-positive volume warrants.
 
 Issue body template (auto-populated):
 
@@ -589,13 +589,12 @@ Event-bound + metric-bound (not calendar-only):
 ```
 fire schema-review if (
   count(gh issue list --label "auto-promoted-pattern" --state closed
-                      --search "closed-as:not-planned"
-                      --search "closed:>=<today-90d>")
+                      --search 'reason:"not planned" closed:>=<today-90d>')
   >= 3
 )
 ```
 
-I.e.: if 3+ auto-promoted Issues are closed-as-not-planned in any trailing 90-day window, the schema produces too many false positives and warrants review. Trigger fires from quarterly audit run output OR from operator manual check. Review scope on trigger: stopword list, cluster-min threshold, aggregation method (consider semantic-similarity scoring).
+I.e.: if 3+ auto-promoted Issues are closed-as-not-planned in any trailing 90-day window, the schema produces too many false positives and warrants review. No tool counts these: a person runs the query above and decides. Running it from the quarterly audit is intended, not built. Review scope on trigger: stopword list, cluster-min threshold, aggregation method (consider semantic-similarity scoring).
 
 The trigger COMPOSES with existing platform cadences:
 - 90-day window matches § 7 quarterly archive trigger (single durable cadence anchor)
@@ -607,9 +606,9 @@ The sibling H4 block is **additive**. Consumer code MUST tolerate its absence on
 
 | Consumer | Behavior on missing block |
 |---|---|
-| `release-planner` Mode B (next-release plan composition) | `grep -A 5 "#### Release Learnings v<prior>" RELEASE_LOG.md` returns empty; defaults to "No prior-release learnings available (pre-cutover release)" prose |
-| Stage 9 Plan Review *Empirical Verification* subsection | Cites "Prior-release learnings: N/A (pre-cutover)" when no block exists for `v<prior>` |
-| Quarterly audit (pattern-detect mode) | Queries `pipeline-event-log.md` directly (event surface is older); does NOT depend on `RELEASE_LOG.md` H4 block presence |
+| `release-planner` Mode B (next-release plan composition) | Intended, not built: the skill does not read the block today. When it does, `grep -A 5 "#### Release Learnings v<prior>" RELEASE_LOG.md` returning empty must default to "No prior-release learnings available (pre-cutover release)" prose |
+| Stage 9 Plan Review | Intended, not built: no Stage 9 step reads the block today. When one does, it cites "Prior-release learnings: N/A (pre-cutover)" when no block exists for `v<prior>` |
+| Synthesizer pattern-detect mode | Queries `pipeline-event-log.md` directly (event surface is older); does NOT depend on `RELEASE_LOG.md` H4 block presence |
 | Synthesizer per-release on a missing version | Emits an N/A block (forward-compatible fallback) rather than failing |
 
 **Cutover-applicability rule:** the synthesizer emits the H4 block in RELEASE_LOG.md for releases that enter Stage 13 going forward. **The rule's own publishing release is EXEMPT** — its Stage 13 close emits the release-synthesis/learnings-triple event per the existing capture-start protocol but does NOT trigger the synthesizer (a rule's own shipping release cannot fire it without a reflexive-pipeline loop).

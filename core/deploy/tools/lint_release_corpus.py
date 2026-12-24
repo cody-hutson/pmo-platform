@@ -1072,7 +1072,7 @@ def check_note_content() -> list[str]:
                     f"NOTE-PLAN-LINK-NO-FRONTMATTER: {rel} is at/above the ADR-092 links.plan "
                     f"floor but its frontmatter does not open with a '---' fence on line 1, so "
                     f"links.plan could not be read — the pointer is UNVERIFIED, not clean "
-                    f"(release-corpus-schema.md § Tier 1 / § Failure modes 'NO FRONTMATTER')"
+                    f"(release-corpus-schema.md § Tier 1 / § Failure modes 'links.plan unreadable')"
                 )
         elif pl_state == "absent":
             pl_absent += 1
@@ -1320,8 +1320,8 @@ def check_sample_block(version: str) -> list[str]:
         return [
             f"{ADVISORY_PREFIX}: NOTE-SAMPLE-BLOCK-MISPLACED — {version} ({name}) carries its only "
             f"fenced block(s) inside the Section 6a span; §2.8 requires the sample block outside "
-            f"Section 6a (Section 6b, or its own section after 6a) because a fence terminates the "
-            f"bullet check 11 scans (release-notes-standard.md §2.8 / §3.2 check 14)"
+            f"Section 6a (Section 6b, or its own section after 6a) because check 11 reads any line "
+            f"inside a bullet that begins with '- ' as a new bullet (release-notes-standard.md §2.8 / §3.2 check 14)"
         ]
 
     return []
