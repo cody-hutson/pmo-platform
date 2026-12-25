@@ -399,7 +399,8 @@ def ac1_deciding_sentences(tmp: Path) -> list:
              "the exit code. An item held by step 4 gives its own key as the reason."),
             ("step 7", r.step[7],
              "this skill takes none of the steps above: it writes nothing and returns only the "
-             "destination. The sweep's dispatcher makes the call for each placed file"),
+             "destination. Layer 2 still asks for each project there, and an item step 6 would "
+             "hold gets no destination. The sweep's dispatcher makes the call for each placed file"),
             ("step 8", r.step[8],
              "**This skill never writes `owner_org_id`.** Only the migration harness writes it."),
             ("the closing line", r.block,
@@ -775,7 +776,8 @@ def fm5_post_sweep_names_org_hold(tmp: Path) -> list:
     for label, text, rule in (
             ("the skill", section(SKILL.read_text(encoding="utf-8"), "## Single Inbox & Daily Sweep"),
              "With two or more organizations, a confidently-classified file whose destination "
-             "resolves to no organization stays where it arrived, unmoved, and is counted under "
+             "resolves to no organization, or an item without a clear match that step 6 holds, "
+             "stays where it arrived, unmoved, and is counted under "
              f"`{HOLD_SECTION}`"),
             ("the _inbox/ card", INBOX_CARD.read_text(encoding="utf-8"),
              "with two or more organizations — any confidently-classified file whose destination "
