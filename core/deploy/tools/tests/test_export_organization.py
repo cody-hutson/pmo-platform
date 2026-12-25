@@ -25,6 +25,7 @@ import os
 import pty
 import re
 import select
+import shlex
 import shutil
 import socket
 import stat
@@ -41,17 +42,19 @@ sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
 EXPORT = HERE.parent / "export-organization.py"
-CREDENTIAL_HOOK = HERE.parents[2] / "hooks" / "block-credential-reads.sh"
+REPO = HERE.parents[3]
+CREDENTIAL_HOOK = REPO / "core/hooks/block-credential-reads.sh"
+SCHEMA, GUIDE = REPO / "core/schemas/entity-field-schemas.md", REPO / "docs/organizations.md"
 RUN = "20260101T000000Z-0a1b2c"
 AGENT_MARKER = "CLAUDECODE"
 
-ARMS = []
+ARMS = {}
 
 
-def arm(ident, *faults):
+def arm(*faults):
     """Register an arm and the faults it catches, each `(text in the tool, what replaces it)`."""
     def keep(fn):
-        ARMS.append((ident, fn, faults))
+        ARMS[fn.__name__] = (fn, faults)
         return fn
     return keep
 
@@ -341,13 +344,12 @@ def everything(box) -> None:
 # placement of git data, links and special files rests on them.
 # --------------------------------------------------------------------------- #
 
-@arm("export_names_git_and_secret_looking_files",
-     ('if name.casefold() == ".git":\n            reason = "git-data"', 'if False:\n            reason = ""'),
+@arm(('if name.casefold() == ".git":\n            reason = "git-data"', 'if False:\n            reason = ""'),
      ('return "left_out", "secret-looking", OWN', 'pass'),
      ('"*.keystore")', '"*.keystor")'),
      ('"*/.env.*", ', ''),
      ('whole = "/" + path.casefold()', 'whole = "/" + path'))
-def git_and_secret_names(box):
+def export_names_git_and_secret_looking_files(box):
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-a")))
     for rel in ("one/.git/config", "one/.git/objects/ab", "one/tracked.txt", "one/ignored.txt",
                 "one/deploy.pem", "two/.git", "two/code.py"):
@@ -393,10 +395,9 @@ def hook_patterns() -> tuple:
     return allowed, refused
 
 
-@arm("export_never_opens_a_special_file",
-     ('elif not stat.S_ISREG(info.st_mode):\n            reason = "special-file"', 'elif False:\n            reason = ""'),
+@arm(('elif not stat.S_ISREG(info.st_mode):\n            reason = "special-file"', 'elif False:\n            reason = ""'),
      ('elif stat.S_ISLNK(info.st_mode):\n            reason = "symbolic-link"', 'elif False:\n            reason = ""'))
-def special_files(box):
+def export_never_opens_a_special_file(box):
     notes = box.root / "proj-a/notes"
     os.mkfifo(notes / "pipe")
     for name, target in (("to-file", "plan-a.md"), ("to-folder", ".."), ("to-nothing", "gone"),
@@ -433,12 +434,11 @@ def special_files(box):
 # Who owns what.
 # --------------------------------------------------------------------------- #
 
-@arm("export_places_every_entry_once",
-     ('names = sorted(os.listdir(handle), key=_bytes)', 'names = sorted(n for n in os.listdir(handle) if n != "ignored.txt")'),
+@arm(('names = sorted(os.listdir(handle), key=_bytes)', 'names = sorted(n for n in os.listdir(handle) if n != "ignored.txt")'),
      ('self.wait("changed-while-listing" if gone else "folder-unreadable", rel)', 'pass'),
      ('self.empty.append(rel)', 'pass'),
      ('if identity in self.seen:', 'if False:'))
-def every_entry_once(box):
+def export_places_every_entry_once(box):
     everything(box)
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-a", "work-a/repo")))
     locked = box.root / "proj-a/locked"
@@ -471,8 +471,7 @@ def paths_of_empty(listing) -> list:
     return list(listing.empty_folders)
 
 
-@arm("export_takes_only_this_organization",
-     ('if res.organization_id != self.head:\n            return _Verdict("another-organization"', 'if False:\n            return _Verdict("another-organization"'),
+@arm(('if res.organization_id != self.head:\n            return _Verdict("another-organization"', 'if False:\n            return _Verdict("another-organization"'),
      ('return _Verdict("unclassified" if res.rung == "none" else "neutral"), res', 'return OWN, res'),
      ('doubt = self.file_doubt(path, key, res) if self.count > 1 else None', 'doubt = None'),
      ('beside = path + harness().SIDECAR_SUFFIX', 'beside = path + ".none"'),
@@ -481,7 +480,7 @@ def paths_of_empty(listing) -> list:
      ('if row.kind == "organization-record" and not protection:', 'if False:'),
      ('if row.kind == "organization-record" and not protection:', 'if row.kind == "organization-record":'),
      ('{"altered": "protection-removed"} if row.path in altered', '{"altered": "protection-removed"} if False'))
-def only_this_organization(box):
+def export_takes_only_this_organization(box):
     everything(box)
     a, b = box.list("org-a"), box.list("org-b")
     for rel, for_a, for_b in (
@@ -561,12 +560,11 @@ def only_this_organization(box):
     same(reasons(box.list("org-b"), "proj-b/old.md"), [taken], "a replaced id's key")
 
 
-@arm("export_waits_for_an_unclear_project",
-     ('doubt = self.project_doubt(path, folder, res) if self.count > 1 else None', 'doubt = None'),
+@arm(('doubt = self.project_doubt(path, folder, res) if self.count > 1 else None', 'doubt = None'),
      ('if key:\n            return self.key_doubt(key, res, "project-owner-unclear")', 'if key:\n            return None'),
      ('or res.rung == "owned-paths":\n            return None', 'or False:\n            return None'),
      ('return _Verdict("project-owner-unclear", f"placed={res.organization_id} own-key=none")', 'return None'))
-def unclear_project(box):
+def export_waits_for_an_unclear_project(box):
     box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", "archived"))
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "projects/own-a")))
     box.write("projects/_config/org-b.md", org("org-b", owned=("projects/org-b-home", "projects/own-b")))
@@ -609,14 +607,63 @@ def unclear_project(box):
          [[("elsewhere", "unassigned")], [taken], [other]], "with two active portfolios")
     expect("project-owner-unclear" not in
            [r.reason for r in a.open if not r.path.startswith("projects/p8/")], "a project waits with no default")
+    repairs(Box(box.tmp / "second", box.mod))
 
 
-@arm("export_follows_replaced_ids",
-     ('self.head = self.heads[organization_id]', 'self.head = organization_id'),
+def repairs(box) -> None:
+    """Each repair the guide names, on a project that waits: afterwards it is in the right
+    organization's export, and only there."""
+    def project(name, **keys):
+        box.project(name, **keys)
+        same({oid for oid in ids if ("files", "project") in reasons(box.list(oid), f"{name}/PROJECT.md")}, set(),
+             f"{name} before its repair")
+
+    def settled(name, owner):
+        for oid in ids:
+            same(reasons(box.list(oid), f"{name}/PROJECT.md"),
+                 [("files", "project") if oid == owner else ("elsewhere", "another-organization")],
+                 f"{name} for {oid} after its repair")
+
+    def refused(name):
+        same(harness_run(box, "--clear-key", f"{name}/PROJECT.md")[0], 1, f"--clear-key on {name}")
+
+    ids = ("org-a", "org-b", "org-c")
+    box.write("projects/_config/org-c.md", org("org-c"))
+    record = box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", "archived"))
+    project("r1")                                        # its portfolio's, named by nothing
+    box.project("r1", portfolio_id="port-a")
+    settled("r1", "org-a")
+    project("r2", portfolio_id="port-a", owner_org_id="org-b")       # the same, with a wrong key
+    refused("r2")
+    box.project("r2", portfolio_id="port-a")
+    settled("r2", "org-a")
+    project("r3", owner_org_id="org-b")                  # another's, whose portfolio is archived
+    box.project("r3", portfolio_id="port-b", owner_org_id="org-b")
+    settled("r3", "org-b")
+    harnessed(box, "--clear-key", "r3/PROJECT.md")       # the key now only repeats it
+    settled("r3", "org-b")
+    project("r4", owner_org_id="neutral")                # a key that names no organization
+    refused("r4")
+    box.project("r4", portfolio_id="port-b")
+    settled("r4", "org-b")
+    project("r5", owner_org_id="org-c")                  # another's, which has no Portfolio record
+    box.write("projects/_config/port-c/portfolio-record.md",
+              rec(entity_type="Portfolio", portfolio_id="port-c", lifecycle_state="archived"))
+    box.project("r5", portfolio_id="port-c", owner_org_id="org-c")
+    harnessed(box, "--set-key", "org-c", "_config/port-c/portfolio-record.md")
+    expect(b"owner_org_id" not in (box.root / "r5/PROJECT.md").read_bytes(), "the project's own key is still there")
+    settled("r5", "org-c")
+    record.write_text(box.portfolio("b"))                # both active: the move does it
+    project("r6", portfolio_id="port-a", owner_org_id="org-b")
+    harnessed(box, "--move-record", "org-b", "r6/PROJECT.md", "--portfolio", "port-b")
+    settled("r6", "org-b")
+
+
+@arm(('self.head = self.heads[organization_id]', 'self.head = organization_id'),
      ('elif owner != self.head:\n                self.elsewhere.append(Elsewhere(None, here,', 'elif row[4] != self.head:\n                self.elsewhere.append(Elsewhere(None, here,'),
      ('if name in self.chain:', 'if name == self.head:'),
      ('owner, rows, unowned = g.roster_owner(entry, heads, orgs, head_of, keys)', 'owner, rows, unowned = entry["hint"] or None, [], False'))
-def replaced_ids(box):
+def export_follows_replaced_ids(box):
     box.write("projects/_config/org-old.md", org("org-old", "archived", owned=("work-old",)))
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home",), supersedes="org-old"))
     box.write("projects/_config/port-old/record.md", box.portfolio("old", owner="org-old"))
@@ -647,13 +694,12 @@ def trackers(*rows, extra="") -> str:
     return text
 
 
-@arm("export_takes_parts_only",
-     ('"".join(_without_comment(line) + "\\n" for line in kept)', '"".join(line + "\\n" for line in kept)'),
+@arm(('"".join(_without_comment(line) + "\\n" for line in kept)', '"".join(line + "\\n" for line in kept)'),
      ('if len(line) - len(line.lstrip()) <= dash:\n                break', 'if False:\n                break'),
      ('elif owner != self.head:\n                self.elsewhere.append(Elsewhere(None, token,', 'elif False:\n                self.elsewhere.append(Elsewhere(None, token,'),
      ('elif unowned or rows:', 'elif unowned:'),
      ('except (OSError, h.HarnessStop):\n            return self.wait("config-unreadable", token)', 'except (OSError, h.HarnessStop):\n            return None'))
-def parts_only(box):
+def export_takes_parts_only(box):
     box.write("projects/_pmo/people/person-k.md", rec(entity_type="Person", person_id="person-k", owner_org_id="org-a"))
     box.write("pmo-instance/people-roster.yaml", """people:
   # planted comment line
@@ -700,14 +746,13 @@ other_section: planted text after the entries
     same([r.path for r in a.open if r.reason == "config-unreadable"], ["config:operator.toml"], "it waits")
 
 
-@arm("export_lists_leftover_copies",
-     ('if not h._leftover(name):\n            return None', 'if True:\n            return None'),
+@arm(('if not h._leftover(name):\n            return None', 'if True:\n            return None'),
      ('return "handoff-archive", "shared", OWN', 'return None'),
      ('_group, _kind, verdict = self.judge(original)', 'verdict = OWN'),
      ('if match and match.group(1) == h.CONFIG_FILE]', 'if False]'),
      ('if harness()._LEFTOVER_RE.fullmatch(name):', 'if False:'),
      ('"accepted-findings", self.head))', '"accepted-findings", "shared"))'))
-def leftover_copies(box):
+def export_lists_leftover_copies(box):
     everything(box)
     for rel in ("_config/.org-a.md.pre-migration-" + RUN, "_config/.org-a.md.rolled-back-" + RUN,
                 "_config/.migration-harness-tmp1", "_config/.SESSION_STATE.md.pre-split-" + RUN,
@@ -752,8 +797,7 @@ def leftover_copies(box):
 # What waits, and when there is no listing.
 # --------------------------------------------------------------------------- #
 
-@arm("export_waits_for_open_items",
-     ('elif not real.exists():', 'elif False:'),
+@arm(('elif not real.exists():', 'elif False:'),
      ('elif _through_a_link(written, self.ws) or any(', 'elif any('),
      ('inside(real, p) or inside(p, real) for p in self.places):', 'inside(real, p) for p in self.places):'),
      ('if not inside(real, Path(self.ws)):', 'if False:'),
@@ -764,7 +808,7 @@ def leftover_copies(box):
      ('if args.accept is not None and args.accept != listing_digest(listing):', 'if False:'),
      ('if listing.open and args.accept is None:', 'if False:'),
      ('    for group in groups:\n        add(group)\n', '    groups = [g for g in groups if g != "open"]\n'))
-def open_items(box):
+def export_waits_for_open_items(box):
     same(box.list().open, (), "a clean workspace has nothing open")
     bare = box.list(bare=True)
     same(opened(bare), ["config-root-not-given", "memory-root-not-given"], "without the two folders")
@@ -876,11 +920,10 @@ def open_items(box):
                 same(got, want, f"{reason} with {'a' if accept else 'no'} digest")
 
 
-@arm("export_with_one_organization",
-     ('self.open.append(OpenRow("ownership-not-checked", "", ""))', 'pass'),
+@arm(('self.open.append(OpenRow("ownership-not-checked", "", ""))', 'pass'),
      ('if sweep().may_hold_another(context.root, context.workspace_root, answer):', 'if False:'),
      ('if organization_id not in self.orgs:\n            raise ListingError("unknown-organization")', 'if organization_id not in self.orgs:\n            organization_id = sorted(self.orgs)[0]'))
-def one_organization(box):
+def export_with_one_organization(box):
     for path in ("_config/org-b.md", "_config/port-b", "proj-b", "org-b-home"):
         gone = box.root / path
         shutil.rmtree(gone) if gone.is_dir() else gone.unlink()
@@ -901,11 +944,10 @@ def one_organization(box):
     same(box.refused().cls, "records-unreadable", "a damaged second record")
 
 
-@arm("export_stops_on_a_half_done_move",
-     ('if ended.lines and not _who_asks():', 'if ended.lines:'),
+@arm(('if ended.lines and not _who_asks():', 'if ended.lines:'),
      ('if opened is not None:\n        raise ListingError("half-done-move", opened.lines)', 'if False:\n        pass'),
      ('raise ListingError("journal-unreadable") from exc', 'return'))
-def half_done_move(box):
+def export_stops_on_a_half_done_move(box):
     h = box.mod.harness()
     lines = ("the move is half done: a synthetic record", "  finish it:  a command")
     opened_move = types.SimpleNamespace(lines=lines)
@@ -929,13 +971,12 @@ def half_done_move(box):
 # Order, digest and names.
 # --------------------------------------------------------------------------- #
 
-@arm("export_listing_is_stable",
-     ('return tuple(sorted(rows, key=lambda row: _bytes(row.path)))', 'return tuple(rows)'),
+@arm(('return tuple(sorted(rows, key=lambda row: _bytes(row.path)))', 'return tuple(rows)'),
      ('if "os-metadata" in (kind, getattr(row, "detail", None)):\n                continue', ''),
      ('    for group in groups:\n        add(group)\n', ''),
      ('f"config:{name}", "config-copy"', 'f"config:{folder}/{name}", "config-copy"'),
      ('.read_bytes())\n    _look_at_the_lock(args.root)', '.read_bytes())'))
-def stable(box):
+def export_listing_is_stable(box):
     everything(box)
     box.write("pmo-instance/people-roster.yaml",
               "people:\n  - person_id: z\n    owner_org_hint: org-a\n  - person_id: a\n    owner_org_hint: org-a\n")
@@ -979,13 +1020,12 @@ def stable(box):
            "a disposal's digest fits an export")
 
 
-@arm("export_stores_clashing_names_apart",
-     ('.casefold()\n    return unicodedata', '\n    return unicodedata'),
+@arm(('.casefold()\n    return unicodedata', '\n    return unicodedata'),
      ('once = unicodedata.normalize("NFC", name).casefold()\n    return unicodedata.normalize("NFC", once)', 'return name.casefold()'),
      ('if name != here[-1] and _os_metadata(name):\n                name = "_" + name', 'pass'),
      ('in ("Cc", "Cs")', 'in ("Cc",)'),
      ('while _folded(stored) in used:', 'if _folded(stored) in used:'))
-def clashing_names(box):
+def export_stores_clashing_names_apart(box):
     stored = box.mod.stored_names
     composed, apart = "caf\u00e9.md", unicodedata.normalize("NFD", "caf\u00e9.md")
     for given, want in (
@@ -1043,8 +1083,7 @@ RULES = (                                                # the record's `policy`
     ("policy: allowed", "unrecognized"))
 
 
-@arm("export_honors_the_rule",
-     ('if NOT_ALLOWED.search(text):', 'if False:'),
+@arm(('if NOT_ALLOWED.search(text):', 'if False:'),
      ('return "none-set" if mapping else "unrecognized"', 'return "none-set"'),
      ('return word if word in RULES else "unrecognized"', 'return word if word in RULES else "none-set"'),
      ('or len(found) != 1 or text.count("export_rule") != 1:', 'or not found:'),
@@ -1052,7 +1091,7 @@ RULES = (                                                # the record's `policy`
      ('if rule == "not-allowed" or rule in RULE_STOPS and args.approval is None:', 'if rule in RULE_STOPS and args.approval is None:'),
      ('or rule in RULE_STOPS and args.approval is None:', 'or False:'),
      ('"export_rule": {"value": rule, "approval": approval}', '"export_rule": {"value": rule, "approval": None}'))
-def honors_the_rule(box):
+def export_honors_the_rule(box):
     for policy, want in RULES:
         text = org("org-a", owned=("projects/org-a-home",), extra=policy)
         same(box.mod.export_rule(text.encode()), want, f"the rule of {policy!r}")
@@ -1080,8 +1119,7 @@ def honors_the_rule(box):
                     shutil.rmtree(box.out)
 
 
-@arm("export_refuses_a_target",
-     ('parent = Path(os.path.realpath(folder or "."))\n    if name', 'parent = Path(folder or ".")\n    if name'),
+@arm(('parent = Path(os.path.realpath(folder or "."))\n    if name', 'parent = Path(folder or ".")\n    if name'),
      ('for end in ("", *beside)):', 'for end in ("",)):'),
      ('if not parent.is_dir():', 'if False:'),
      ('protection().inside_git_work_tree(parent) or any(', 'any('),
@@ -1091,7 +1129,7 @@ def honors_the_rule(box):
      ('private += [Path(p) for p in (config_root, memory_root) if p is not None]', 'pass'),
      ('for above in (parent, *parent.parents) for mark', 'for above in (parent,) for mark'),
      ('    _check_target(args, args.list_to)\n', ''))
-def refuses_a_target(box):
+def export_refuses_a_target(box):
     out, elsewhere = box.tmp / "out", box.tmp / "elsewhere"
     for folder in (out, elsewhere, box.tmp / "repo/.git", box.tmp / "repo/sub", box.tmp / "tree", box.tmp / "inst",
                    box.tmp / "plain", box.memory / "sub"):
@@ -1135,15 +1173,14 @@ def refuses_a_target(box):
     same(sorted(os.listdir(box.ws)), before, "the workspace after a refused target")
 
 
-@arm("export_writes_the_list",
-     ('elif r.reason in ("another-organization", "private-list"):', 'elif r.reason in ("private-list",):'),
+@arm(('elif r.reason in ("another-organization", "private-list"):', 'elif r.reason in ("private-list",):'),
      ('os.O_NOFOLLOW, 0o600)', 'os.O_NOFOLLOW, 0o644)'),
      ('("digest", listing_digest(listing))', '("digest", listing_digest(listing, ("files",)))'),
      ('    except BaseException:\n        os.unlink(path)\n        raise', '    except BaseException:\n        raise'),
      ('"\\\\n" if c == "\\n" else', '"\\n" if c == "\\n" else'),
      ('secrets.token_hex(32)', '"0" * 64'),
      ('group = "open" if (r.reason, r.path) in waits else "elsewhere"', 'group = "elsewhere"'))
-def writes_the_list(box):
+def export_writes_the_list(box):
     everything(box)
     box.write("projects/proj-a/two\nlines.md")
     out = box.tmp / "out"
@@ -1180,14 +1217,13 @@ def writes_the_list(box):
         + sum(1 for r in listing.elsewhere if r.reason != "platform"), len(listing.open)), "the last line printed")
 
 
-@arm("export_prints_no_names_in_a_session",
-     ('    if who:\n        raise _refused(who, NOT_THE_OPERATOR[who])', '    if False:\n        pass'),
+@arm(('    if who:\n        raise _refused(who, NOT_THE_OPERATOR[who])', '    if False:\n        pass'),
      ('    elif _who_asks():\n', '    elif False:\n'),
      ('[f"OPEN    reason={reason} count={waits[reason]}" for reason in sorted(waits)]',
       '[f"OPEN    reason={r.reason} path={r.path}" for r in listing.open]'),
      ('kept = message if re.match(', 'kept = message if True or re.match('),
      ('ended = _stopped("internal", "")', 'raise'))
-def no_names_in_a_session(box):
+def export_prints_no_names_in_a_session(box):
     everything(box)
     names = {n for _h, folders, files in os.walk(box.ws) for n in folders + files if "." in n or "-" in n}
     names = names - {"org-a"} | {"Organization A", "Organization B", str(box.tmp)}
@@ -1271,8 +1307,7 @@ def with_shared_files(box) -> None:
     box.put(box.config / "operator.toml", trackers(("track-a", "org-a"), ("track-b", "org-b")))
 
 
-@arm("export_writes_manifest_and_checksums",
-     ('if counts[reason] or reason in ALWAYS_COUNTED}', 'if counts[reason]}'),
+@arm(('if counts[reason] or reason in ALWAYS_COUNTED}', 'if counts[reason]}'),
      ('"not_taken": [{"number": r.number, "reason": r.reason}', '"not_taken": [{"number": r.number, "reason": r.reason, "path": r.path}'),
      ('+ list(listing.leftovers)\n    parts', '\n    parts'),
      ('"left_out": [{"number": r.number, "path": r.path, "reason": r.reason} for r in listing.left_out]', '"left_out": []'),
@@ -1281,7 +1316,7 @@ def with_shared_files(box) -> None:
      ('umask = os.umask(0o077)', 'umask = os.umask(0o022)'),
      ('    os.utime(target, ns=(before.st_mtime_ns, before.st_mtime_ns))\n', ''),
      ('put(PART_FILES["trackers"], _bytes(', '(lambda *a: None)(PART_FILES["trackers"], _bytes('))
-def manifest_and_checksums(box):
+def export_writes_manifest_and_checksums(box):
     counts = manifest_of(box.bundle("clean"))["not_taken_counts"]
     same(counts, {"another-organization": 5, "neutral": 0, "platform": 0, "unassigned": 0, "unclassified": 0,
                   "unplaceable": 0}, "the counts with nothing of most kinds")
@@ -1343,8 +1378,7 @@ def manifest_and_checksums(box):
             same(mode, 0o700 if name in folders else 0o600, f"the mode of {name}")
 
 
-@arm("export_verify_rejects_tampered_copy",
-     ('        changed += found != sums[name]\n', ''),
+@arm(('        changed += found != sums[name]\n', ''),
      ('changed, len(sums) - len(where), extra', 'changed, 0, extra'),
      ('extra = sum(1 for', 'extra = sum(0 for'),
      ('                not_regular += 1\n                there.add(name)', '                pass'),
@@ -1353,7 +1387,7 @@ def manifest_and_checksums(box):
      ('        if same:\n', '        if False:\n'),
      ('any(part in ("", ".", "..") for part in name.split("/"))', 'False'),
      ("find . ! -type d ! -name .DS_Store", "find . -type f ! -name .DS_Store"))
-def tampered_copy(box):
+def export_verify_rejects_tampered_copy(box):
     composed = unicodedata.normalize("NFC", "caf\u00e9.md")
     box.write(f"projects/proj-a/{composed}", "accent\n")
     good, seal = box.bundle(), box.seal
@@ -1456,11 +1490,10 @@ def recipient(folder) -> tuple:
     return bool(sums) or int(there[0]) != int(listed[0]) + 1, seal[0]
 
 
-@arm("export_leaves_source_unchanged",
-     ('def _look_at_the_lock(root) -> None:\n', 'def _look_at_the_lock(root) -> None:\n    open(os.path.join(root, CONFIG, ".taken"), "w").close()\n'),
+@arm(('def _look_at_the_lock(root) -> None:\n', 'def _look_at_the_lock(root) -> None:\n    open(os.path.join(root, CONFIG, ".taken"), "w").close()\n'),
      ('    os.utime(target, ns=(before.st_mtime_ns', '    os.utime(entry.source)\n    os.utime(target, ns=(before.st_mtime_ns'),
      ('            key = Path(home, ".key").read_bytes() if home else b""', '            Path(home, ".key").touch()\n            key = b""'))
-def source_unchanged(box):
+def export_leaves_source_unchanged(box):
     everything(box)
     with_shared_files(box)
     with box.environ():
@@ -1504,10 +1537,9 @@ def content_of(folder) -> dict:
             "left_out": manifest["left_out"], "empty_folders": manifest["empty_folders"]}
 
 
-@arm("export_reads_closed_and_archived",
-     ('if organization_id not in self.orgs:\n', 'if self.orgs.get(organization_id, ("", ""))[1] != "active":\n'),
+@arm(('if organization_id not in self.orgs:\n', 'if self.orgs.get(organization_id, ("", ""))[1] != "active":\n'),
      ('"state": listing.state}', '"state": "active"}'))
-def closed_and_archived(box):
+def export_reads_closed_and_archived(box):
     everything(box)
     with_shared_files(box)
     record, was = box.root / "_config/org-a.md", None
@@ -1528,22 +1560,28 @@ def closed_and_archived(box):
         was = now
 
 
-def harnessed(box, *action) -> None:
-    """One act of the migration harness on the throwaway workspace: its preview, then the act."""
+def harness_run(box, *action, plan=None) -> tuple:
     argv = [sys.executable, str(EXPORT.parent / "migration-harness.py"), "--root", str(box.root), "--workspace-root",
             str(box.ws), *action]
+    if action[0] in ("--set-key", "--clear-key"):        # these name the projects folder alone
+        argv[4:6] = []
     with box.environ() as env:
         env = dict(env)
-    shown = subprocess.run(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
-    digest = re.findall(r"^plan digest: ([0-9a-f]{64})$", shown.stdout, re.M)
-    expect(digest, f"the harness's preview: exit {shown.returncode}, {shown.stdout}{shown.stderr}")
-    done = subprocess.run([*argv, "--apply", "--plan", digest[-1]], capture_output=True, text=True, env=env,
-                          stdin=subprocess.DEVNULL)
-    same(done.returncode, 0, f"the harness: {done.stdout}{done.stderr}")
+    done = subprocess.run(argv + (["--apply", "--plan", plan] if plan else []), capture_output=True, text=True,
+                          env=env, stdin=subprocess.DEVNULL)
+    return done.returncode, done.stdout + done.stderr
 
 
-@arm("export_stops_when_a_file_changes",
-     ('if _what(os.fstat(keep)) != _what(before) or size != before.st_size:', 'if False:'),
+def harnessed(box, *action) -> None:
+    """One act of the migration harness on the throwaway workspace: its preview, then the act."""
+    code, shown = harness_run(box, *action)
+    digest = re.findall(r"^plan digest: ([0-9a-f]{64})$", shown, re.M)
+    expect(digest, f"the harness's preview: exit {code}, {shown}")
+    code, done = harness_run(box, *action, plan=digest[-1])
+    same(code, 0, f"the harness: {done}")
+
+
+@arm(('if _what(os.fstat(keep)) != _what(before) or size != before.st_size:', 'if False:'),
      ('for _attempt in range(2):\n        try:\n            return _copy_once', 'for _attempt in range(1):\n        try:\n            return _copy_once'),
      ('    if late:\n        listing = _as_copied(listing, late)\n', ''),
      ('or (row.device, row.inode, row.size, row.mtime) != copied[1:]:', 'or False:'),
@@ -1551,7 +1589,7 @@ def harnessed(box, *action) -> None:
      ('        shutil.rmtree(partial, ignore_errors=True)\n', ''),
      ('            os.unlink(partial_list)\n        raise', '            pass\n        raise'),
      ('.free < sum(row.size for row in listing.files):', '.free < 0:'))
-def file_changes(box):
+def export_stops_when_a_file_changes(box):
     page = box.write("projects/proj-a/notes/moving.md", "first\n")
     copy = box.mod.copy_file
 
@@ -1630,11 +1668,10 @@ def file_changes(box):
                                                "the files need.\n", []), "a disk with no room")
 
 
-@arm("export_interrupted_run_is_no_bundle",
-     ('        partial.mkdir()\n', '        partial.mkdir()\n        (partial / SUMS).write_text("")\n'),
+@arm(('        partial.mkdir()\n', '        partial.mkdir()\n        (partial / SUMS).write_text("")\n'),
      ('    unfinished = len(_unfinished(target))\n', '    unfinished = 0\n'),
      ('    unfinished = len(_unfinished(target))\n', '    unfinished = len([shutil.rmtree(os.path.join(os.path.dirname(target), n)) for n in _unfinished(target)])\n'))
-def interrupted_run(box):
+def export_interrupted_run_is_no_bundle(box):
     code, _out, _err = box.child("--bundle", box.out / "bundle", killed_in="_json")
     same(code, -9, "the killed run")
     left = os.listdir(box.out)
@@ -1648,13 +1685,142 @@ def interrupted_run(box):
     same(sorted(os.listdir(box.out)), sorted(left + ["bundle", "bundle.list.tsv"]), "it removes nothing")
 
 
-@arm("export_self_test_can_fail",
-     ('while _folded(stored) in used:', 'if _folded(stored) in used:'),
+# --------------------------------------------------------------------------- #
+# The documents.
+# --------------------------------------------------------------------------- #
+
+@arm(('RULES = ("allowed", "approval-needed", "not-allowed")', 'RULES = ("allowed", "not-allowed")'))
+def export_rule_values_match_the_schema(box):
+    row, = [line for line in SCHEMA.read_text(encoding="utf-8").splitlines() if line.startswith("| `policy` | object |")]
+    stated = re.findall(r"`export_rule` is one of ((?:`[a-z-]+`(?:, )?)+); absent means allowed\.", row)
+    same([re.findall(r"`([a-z-]+)`", s) for s in stated], [list(box.mod.RULES)], "the values the schema states")
+    same([value for value in table(guide(), "`export_rule`") if value.startswith("`")],
+         [f"`{value}`" for value in box.mod.RULES], "the values the guide states")
+
+
+def guide() -> str:
+    """The guide's section on the export."""
+    text = GUIDE.read_text(encoding="utf-8").split("\n### Export an organization\n")
+    same(len(text), 2, "sections of the guide on the export")
+    return re.split(r"\n#{2,3} ", text[1])[0]
+
+
+def table(text, head) -> dict:
+    """{first cell: the other cells} of the one table whose first head cell is `head`."""
+    found = re.findall(rf"^ *\| {re.escape(head)} \|.*\n *\|[-|]+\|\n((?: *\|.*\n)+)", text, re.M)
+    same(len(found), 1, f"tables headed {head}")
+    rows = [[cell.strip() for cell in line.strip().strip("|").split(" | ")] for line in found[0].splitlines()]
+    return {row[0]: row[1:] for row in rows}
+
+
+ALWAYS_WAITING = ("CLAUDE.md", "_config/SESSION_STATE.md", "_config/CORRECTIONS.md", "_config/SWAP_HANDOFF.md",
+                  "_pmo/README.md")
+
+
+@arm(('OPEN_REASONS = WAITING + CONDITIONS', 'OPEN_REASONS = WAITING'),
+     ('or rule in RULE_STOPS and args.approval is None:', 'or False:'),
+     ('if listing.open and args.accept is None:', 'if False:'),
+     ('args.accept != listing_digest(listing):', 'False:'),
+     ('match = h._LEFTOVER_RE.fullmatch(name)', 'match = None'))
+def export_follows_the_runbook(box):
+    """The guide's own commands, in its order, on a workspace with something to settle."""
+    text = guide()
+    reasons_named = [r for cell in table(text, "Reason") for r in re.findall(r"`([a-z-]+)`", cell)]
+    same(sorted(reasons_named), sorted(box.mod.OPEN_REASONS), "the reasons the guide explains")
+    places = {"<projects folder>": box.root, "<workspace folder>": box.ws, "<config folder>": box.config,
+              "<memory folder>": box.memory, "<list file>": box.out / "list one.tsv", "<new folder>": box.out / "handed over"}
+    commands = {}
+    for block in re.findall(r"```bash\n(.*?)```", text, re.S):
+        argv = shlex.split(re.sub(r"<[a-z ]+>", lambda m: shlex.quote(str(places.get(m[0], m[0]))), block))
+        same(argv[:2], ["python3", "core/deploy/tools/export-organization.py"], "a command of the guide")
+        name = next((a for a in argv if a in ("--list-to", "--bundle", "--verify")), "preview")
+        commands[name] = argv[2:]
+    same(list(commands), ["preview", "--list-to", "--bundle", "--verify"], "the guide's commands")
+
+    def run(name, *more, agent=False, **values):
+        args = [values.get(a.strip("<>"), a) for a in commands[name]] + list(more)
+        expect(not [a for a in args if a.startswith("<")], f"a place with no value in {args}")
+        return box.run(args=args, terminal=not agent, agent=agent)
+
+    # What is there: the workspace's own files, work that moved to the other organization with the
+    # copies the move left, a project nobody can place, and a loose file.
+    for rel in ALWAYS_WAITING:
+        box.write(f"projects/{rel}")
+        expect(f"`{rel.rpartition('/')[2]}`" in "".join(table(text, "Reason")["`unclassified`"]) or
+               f"`{rel}`" in "".join(table(text, "Reason")["`unclassified`"]), f"the guide does not name {rel}")
+    box.project("moved", portfolio_id="port-a")
+    box.write("projects/moved/notes.md", "moved words\n")
+    harnessed(box, "--move-record", "org-b", "moved/PROJECT.md", "--portfolio", "port-b")
+    box.project("unsaid")
+    box.write("projects/loose.md")
+
+    # 1. The rule, written as the guide writes it.
+    snippet, = re.findall(r"```yaml\n(.*?)```", text, re.S)
+    snippet = "\n".join(line[3:] for line in snippet.splitlines()).strip("\n")
+    box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home",), extra=snippet))
+    # 3. The preview, in an agent's session too.
+    code, out, err = run("preview", agent=True)
+    same((code, err), (1, ""), "the preview")
+    words = [f"`{line.split()[0]}`" for line in out.splitlines()]
+    same([w for w in dict.fromkeys(words) if w not in ("`EXPORT`", "`RULE`", "`NEXT`")],
+         [w for w in table(text, "Line") if w in words], "the lines the guide explains")
+    expect("rule=approval-needed" in out, "the rule was not read")
+
+    # 4. The list, what waits, and each thing settled.
+    same(run("--list-to")[0], 0, "--list-to")
+    def waits(path):
+        rows = [line.split("\t") for line in Path(path).read_text(encoding="utf-8").splitlines()]
+        return sorted((r[2], r[3]) for r in rows if len(r) == 6 and r[1] == "open"), rows[-1][1]
+    first, stale = waits(places["<list file>"])
+    always = sorted(("unclassified", f"projects/{rel}") for rel in ALWAYS_WAITING)
+    same(first, sorted(always + [("unassigned", "projects/unsaid/PROJECT.md"), ("unclassified", "projects/loose.md")]),
+         "what waits at first")
+    box.project("unsaid", portfolio_id="port-a")
+    os.rename(box.root / "loose.md", box.root / "org-a-home/loose.md")
+    same(run("--list-to")[0], 2, "a second list under the same name")
+    commands["--list-to"][-1] = str(box.out / "list two.tsv")
+    same(run("--list-to")[0], 0, "a new list")
+    second, digest = waits(box.out / "list two.tsv")
+    same(second, always, "what waits in the end")
+
+    # 5. The bundle: the approval, a digest that is out of date, and the one that is not.
+    approval = ("--approval", "Example Client, 2026-06-30")
+    for more, given, cls in (((), digest, "rule-approval"), (approval, stale, "open-items")):
+        code, _out, err = run("--bundle", *more, digest=given)
+        same((code, re.findall(r"class=([a-z-]+)", err)), (1, [cls]), "a bundle that may not be written")
+    none = commands["--bundle"][:-2]
+    same(commands["--bundle"][-2:], ["--accept", "<digest>"], "the end of the guide's bundle command")
+    code, _out, err = box.run(args=none + list(approval))
+    same((code, re.findall(r"class=([a-z-]+)", err)), (1, ["open-items"]), "a bundle with nothing accepted")
+    code, out, err = run("--bundle", *approval, digest=digest)
+    same((code, err), (0, ""), "the bundle")
+    folder, beside = places["<new folder>"], box.out / "handed over.list.tsv"
+    expect(beside.is_file(), "the list is not beside the bundle")
+    got = set(files_in(folder))
+    for name in ("files/projects/unsaid/PROJECT.md", "files/projects/org-a-home/loose.md",
+                 "files/projects/_config/org-a.md"):
+        expect(name in got, f"the bundle lacks {name}")
+    same([n for n in got if "moved" in n or "pre-migration" in n or any(n.endswith(f"projects/{r}") for r in ALWAYS_WAITING)],
+         [], "in the bundle and not this organization's")
+    theirs = box.list("org-b")                           # the copies go where the project went
+    same({(r.reason, r.owner) for r in theirs.leftovers if "/moved/" in r.path}, {("harness-copy", "org-b")},
+         "the copies the move left")
+    same([n for n in paths_of(theirs, "files") if "/moved/" in n],
+         ["projects/moved/PROJECT.md", "projects/moved/notes.md"], "the work that moved, in org-b's listing")
+    # 6. The check, with the seal.
+    seal, = re.findall(r"^SEAL    ([0-9a-f]{64})$", out, re.M)
+    code, out, err = run("--verify", agent=True, seal=seal)
+    same((code, err), (0, ""), "--verify")
+    expect("seal=ok" in out, out)
+    same(run("--verify", agent=True, seal="0" * 64)[0], 1, "--verify with another seal")
+
+
+@arm(('while _folded(stored) in used:', 'if _folded(stored) in used:'),
      ('if NOT_ALLOWED.search(text):', 'if False:'),
      ('or name in found or any(', 'or any('),
      ('if args.seal is not None:', 'if False:'),
      ('return [f"{holder}.{name}" for holder, name in sorted(found) if', 'return ["x" for holder, name in sorted(found) if not'))
-def self_test_can_fail(box):
+def export_self_test_can_fail(box):
     code, out, err = box.run(args=["--self-test"], agent=True, terminal=False)
     expect(code == 0 and re.fullmatch(r"self-test: (\d+) of \1 passed\n", out) and not err, f"{out}{err}")
 
@@ -1679,7 +1845,7 @@ def attempt(fn, module):
 
 def judge(ident) -> tuple:
     """(what is wrong with the arm, how many faults it caught, the seconds it took)."""
-    (fn, faults), = [(fn, faults) for name, fn, faults in ARMS if name == ident]
+    fn, faults = ARMS[ident]
     start, wrong = time.monotonic(), []
     found = attempt(fn, SHIPPED[0])
     if found is not None:
@@ -1704,8 +1870,7 @@ SHIPPED, TOLD = [], []
 
 def main(argv) -> int:
     options, wanted = [a for a in argv if a.startswith("--")], [a for a in argv if not a.startswith("--")]
-    known = [ident for ident, _f, _b in ARMS]
-    if set(wanted) - set(known) or set(options) - {"--times", "--reds"}:
+    if set(wanted) - set(ARMS) or set(options) - {"--times", "--reds"}:
         print("usage: test_export_organization.py [arm ...] [--times] [--reds]", file=sys.stderr)
         return 2
     if "--reds" in options:
@@ -1713,7 +1878,7 @@ def main(argv) -> int:
     SHIPPED.append(tool())
     for load in (SHIPPED[0].resolver, SHIPPED[0].harness, SHIPPED[0].protection):
         load()                                           # once, before the arms' processes start
-    wanted, failed = [ident for ident in known if not wanted or ident in wanted], 0
+    wanted, failed = [ident for ident in ARMS if not wanted or ident in wanted], 0
     # The arms share nothing, so each has a process of its own, one for each processor at a time.
     with multiprocessing.get_context("fork").Pool(min(len(wanted), os.cpu_count() or 1), maxtasksperchild=1) as pool:
         for ident, (wrong, faults, took) in zip(wanted, pool.imap(judge, wanted, chunksize=1)):
