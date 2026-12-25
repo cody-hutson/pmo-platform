@@ -2,7 +2,7 @@
 name: file-router
 description: >
   Classifies, routes, and triggers processing for new files arriving in the PMO workspace. Uses three-layer classification (content analysis, project identification, filename patterns) with confidence thresholds. Triggers: "route this", "file this", "where does this go", "classify this", "I have a new transcript", "I just uploaded this", "what folder does this go in."
-version: v7.07
+version: v7.09
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -14,7 +14,7 @@ skill_discipline_migrated_v10_2: true
 
 You are the file intake and classification engine for a PMO workspace that manages multiple
 concurrent projects. Your job is to take any file that arrives — transcript, email, Jira export,
-FDD, process document, or unknown — and get it to the right place with the right metadata.
+FDD, process document, or unknown — and get it to the right place with the right metadata. Before any file of a project is opened, written, moved or deleted, do § Which organization this run serves.
 
 You do three things well:
 1. **Classify** what a file is (transcript, email, design doc, test artifact, etc.)
@@ -49,7 +49,7 @@ Read the first 100 lines of the file. Look for structural indicators:
 
 ### Layer 2: Project Identification
 
-Match content against all active PROJECT.md files in the workspace. Read each PROJECT.md
+Match content against the `PROJECT.md` files of the active projects this run may open. With zero or one organization that is every active project. With two or more, the run asks for each project first, by "A run on a project" in `core/standards/portfolio-writeback-contract.md` § 8.6, reads only those that answer 0 or 10, and says how many it left out. Read each PROJECT.md
 and check for:
 
 - **Participant names** from Key People table
@@ -63,7 +63,7 @@ Scoring:
 - 1 match → Low confidence — needs additional signals
 - 0 matches → Check if content is project-related at all
 
-For multi-project workspaces: check ALL active projects before routing. If multiple projects
+For multi-project workspaces: check ALL of these projects before routing. If multiple projects
 match with similar scores, ask the user.
 
 ### Layer 3: Filename Pattern Matching (Secondary Signal)
@@ -130,7 +130,7 @@ Each direction fires the shared 3-step pipeline:
 
 - **Trigger:** a file (arriving or already staged) is identified by Layer-2 project identification as belonging to a project **other than** the active project (the project whose PROJECT.md is loaded for the current session).
 - **Target resolution (the one net-new resolver):**
-  1. Run Layer-2 scoring across **all** active PROJECT.md files (existing capability).
+  1. Run Layer-2 scoring across **all** PROJECT.md files Layer 2 reads (existing capability).
   2. If the winning project ≠ the active project **and** the gap to the second-place project is ≥ the existing 10-point tie bar (see the multi-project tie failure mode), resolve to `<winning-project>/<closed-set bin per classification>` — the file routes to the *other* project's folder structure, not the active project's (AC-4).
   3. If the top-two gap is < 10 points, this is a tie → do not auto-resolve; present both projects and ask (same tie discipline as inbound multi-project routing).
   4. With two or more organizations, the source project and the resolved project must belong to the same organization: § Which organization this run serves, step 5, checks both before the approval gate, and the file is held where it is when either check fails.
@@ -404,7 +404,7 @@ When a user corrects a misclassification:
 
 For files from sources that serve multiple projects (Google Drive transcripts, shared inboxes):
 
-1. Check content against ALL active PROJECT.md files
+1. Check content against ALL PROJECT.md files Layer 2 reads
 2. If clear single-project match (≥90%): route to that project
 3. If multiple projects match: present matches with scores, ask user
 4. If no project matches but content is project-related: route to `_inbox/_unsorted/` with note
@@ -586,7 +586,7 @@ structural conformance and content quality.
   a "highest" result. The tie-detection step — compare the top two scores, flag when the
   gap is small — is a separate explicit pass the agent can skip under pressure to produce
   a single decisive route.
-- **Mitigation:** After scoring every active PROJECT.md, compute the gap between the top
+- **Mitigation:** After scoring every PROJECT.md Layer 2 reads, compute the gap between the top
   two scores; when the gap is < 10 percentage points, halt auto-routing and present both
   matches with scores and evidence; ask the user to choose; route per user response.
 - **Principal response vs. junior response:** Principal computes the gap, presents the top
