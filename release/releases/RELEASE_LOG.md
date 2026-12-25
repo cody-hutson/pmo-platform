@@ -346,7 +346,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 **Velocity:** planned 12 pts / delivered 12 pts (1.00); files-changed 19; allocation 0/12/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy are complete and read back.
 **Outcome:** PARTIAL
-**Outcome rationale:** QC4-06 PARTIALLY-ATTAINED: a criterion can still pass on the command of the next line, or leave no record, in two rare layouts that no recorded plan has; a limit the operator accepted at the Stage 9 GO
+**Outcome rationale:** QC4-06 PARTIALLY-ATTAINED: a criterion can still pass on the command of the next line, or leave no record, in two rare layouts, and a number after a command can be read short (`expect 3-5` as 3); no recorded plan is graded in any of these ways, and the operator accepted these limits at the Stage 9 GO
 **Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 16/16 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
 
 #### Release Learnings v7.08
