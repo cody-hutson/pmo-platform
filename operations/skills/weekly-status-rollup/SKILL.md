@@ -28,7 +28,7 @@ by the PPM Agent and daily status workflow. You are rolling up the results.
 
 ## Inputs
 
-**Whose projects.** Before a portfolio-level run opens the served portfolio's composed file or any file of a member project, it asks for each member project, by "A run on a project" in `core/standards/portfolio-writeback-contract.md` § 8.6, and leaves out every one that does not answer 0 or 10. When none does, it stops, opens nothing, the composed file included, and says why.
+**Whose projects.** Before any run of this skill opens the served portfolio's composed file or a file of any project, be it a member, a listed or tracked one, or a `PROJECT.md` read for its `portfolio_id` alone, it asks for each of those projects first, by "A run on a project" in `core/standards/portfolio-writeback-contract.md` § 8.6. It leaves out every one that does not answer 0 or 10, says how many, and never reports one of them as missing, not assessed or dormant. When none answers, it stops, opens nothing, the composed file included, and says why.
 
 Read these files in order before generating:
 
