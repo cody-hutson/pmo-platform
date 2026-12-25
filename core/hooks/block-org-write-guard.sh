@@ -92,29 +92,27 @@
 #      hook-inheritance work item, which owns the gap and its probe.
 #   6  Roster names the protection list holds in its neutral block, which no scan uses.
 #      Monitor: deploy check 84's roster-unassigned count.
-#   7  A filing to the tracker of a closed or an archived organization. Monitor: owned by the
-#      organization-closure milestone; the filing guard does not test the state until it ships.
-#   8  Operator configuration outside the workspace root. Monitor: the count of rows reading
+#   7  Operator configuration outside the workspace root. Monitor: the count of rows reading
 #      unplaceable / outside-root; closes when configuration is held per organization.
-#   9  The program-wide corrections file, which no organization owns. Monitor: the count of rows
+#   8  The program-wide corrections file, which no organization owns. Monitor: the count of rows
 #      reading neutral / program-corrections, and the sweep's neutral partition count.
-#   10 An agent's apply or applied rollback whose option or tool the text does not show (a
+#   9  An agent's apply or applied rollback whose option or tool the text does not show (a
 #      variable, a glob, a brace, printf or xargs; a copied, renamed or linked tool; an import
 #      of the module in a script file), or a renamed terminal-panel tool. Monitor: harness
 #      journal intent rows with agent_session true that carry an applied act, and any restored,
 #      set-aside or rolled-back row the operator does not recognize, since those do not say who
 #      ran it.
 #      The flag can be removed with env -u, so its absence proves nothing.
-#   11 A session that loads no hooks, on an install without the re-homed wiring. Monitor: the
+#   10 A session that loads no hooks, on an install without the re-homed wiring. Monitor: the
 #      INSTALL-HOOK-WIRING-REHOME verdict at each review, and a sweep finding with no guard row.
-#   12 Placement moves the field compare does not see: a Portfolio state change that re-homes the
+#   11 Placement moves the field compare does not see: a Portfolio state change that re-homes the
 #      projects carrying no portfolio_id, or a new PROJECT.md that claims a folder of files.
 #      Monitor: the sweep's cross-organization findings.
-#   13 An agent that shows or accepts a sweep finding through a spelling -012 cannot read (a script
+#   12 An agent that shows or accepts a sweep finding through a spelling -012 cannot read (a script
 #      file, an alias, a copied or renamed tool, an import of the module) and removes the
 #      agent-session marker the sweep itself refuses on. Monitor: the process names on each line
 #      of the sweep's access journal, and the ACCESS row of its report.
-#   14 An organization whose record is gone or cannot be recognized as one, and that nothing else
+#   13 An organization whose record is gone or cannot be recognized as one, and that nothing else
 #      names any more: no header of the protection list, and no key of a page in a record's place.
 #      Or the whole _config folder is gone, and the list names one organization or none. Monitor:
 #      the number of organizations, lower than at the last warn-log review: organizations= on the

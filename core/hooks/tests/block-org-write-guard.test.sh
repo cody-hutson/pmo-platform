@@ -77,7 +77,8 @@ PY
 CALLS="${SB}/stub/.claude/hooks/lib/calls"
 
 # ==========================================================================
-# THE WORLDS: a workspace with none, one, one closed, and four organizations.
+# THE WORLDS: a workspace with none, one, one closed, one active beside one closed, and four
+# organizations.
 # ==========================================================================
 put() { mkdir -p "$(dirname "$1")"; printf '%s' "$2" > "$1"; }   # FILE TEXT
 
@@ -106,6 +107,7 @@ mk_world() {   # NAME ORGS("id:state ...")
 mk_world w0 ""
 mk_world w1 "org-a:active"
 mk_world w1c "org-c:closed"
+mk_world w2c "org-a:active org-c:closed"
 mk_world w4 "org-a:active org-b:active org-c:closed org-d:archived"
 for w in w1 w4; do
   put "${SB}/$w/projects/_config/port-a.md"  "$(port_text port-a org-a)"
@@ -519,6 +521,10 @@ arm "[3b-active] a record of an active organization" enforce 0 "$(p_edit "${OPS4
 printf '# protection: organization=org-c confidence=high\nOrgC Only Entry\n' > "${SB}/only-c.txt"
 WORLD=w1c; CASE_LIST="${SB}/only-c.txt"
 arm "[3b-one-org] the only organization is closed" enforce 0 "$(p_edit "${SB}/w1c/projects/_pmo/people/cam.md" "First line." "Another line.")"
+WORLD=w2c; CASE_LIST="$LIST"
+arm "[3b-two-orgs] one active and one closed, a record of the closed one" warn "2 002 closed-org closed" "$(p_edit "${SB}/w2c/projects/_pmo/people/cam.md" "First line." "Another line.")"
+WORLD=w2c; CASE_LIST="$LIST"
+arm "[3b-two-orgs] one active and one closed, a record of the active one" enforce 0 "$(p_edit "${SB}/w2c/projects/_pmo/people/pat.md" "First line." "Another line.")"
 
 echo "===== AC-3c: the owner key ====="
 P1="${SB}/w1/projects/_pmo/people/pat.md"

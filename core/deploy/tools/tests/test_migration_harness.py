@@ -2714,6 +2714,9 @@ def read_by_the_tools(ws: Ending, tool: Path) -> dict:
                         "--tool", "Write", "--destination", dest,
                         text=json.dumps({"file_path": dest, "content": "plain\n"}))
     out["a write into its home"] = (rc, *text.split("\t")[:3])
+    rc, text = ws.other("org-scan.py", "filing", "--needles", str(needles), "--allowlist", os.devnull,
+                        "--binding", "org-b", text="plain\n")
+    out["a filing to its tracker"] = (rc, *text.split("\t")[:3])
     rc, text = ws.other("sweep-organization-crossings.py", "--baseline-dir", str(baseline))
     found = re.findall(r"^FINDING\t(p-\w+)\tf-\w+\tkind=crossing", text, flags=re.M)
     out["the sweep"] = (rc, [re.findall(rf"^PARTITION\t{p}\tkind=(\w+)\tstate=(\w+)", text, flags=re.M)[0] for p in found])
@@ -2734,6 +2737,7 @@ def reader_answers(state: str) -> dict:
         "a note moved to its home": 0 if active else 1,
         "the protection list": (0, True),
         "a write into its home": (0, "allow", "-", "placed") if active else (0, "always", "002", "closed-org"),
+        "a filing to its tracker": (0, "allow", "-", "bound") if active else (0, "always", "SEG-008", "closed-org"),
         "the sweep": (1, [("active" if active else "closed", "EVALUATED")])}
 
 

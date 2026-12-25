@@ -19,6 +19,10 @@
 #                              empty or incomplete read → SEG-002. A tracker that is
 #                              unbound, or whose organization cannot be placed, gets the
 #                              every-organization scan (SEG-006), then SEG-007.
+#     either scope, bound to a closed or an archived organization, two or more
+#                              organizations → SEG-008 (always-block), whatever the content
+#                              and before any scan of it. A reopened organization's tracker
+#                              takes filings again.
 #     scope:public           → CONTENT SCAN (reused PII substrate, a line at a time),
 #                              then the localized entries again by the one matching rule
 #                              every tracker shares. A non-exempt needle → BLOCK.
@@ -697,6 +701,8 @@ public_scan() {
 #                    destination with no cross-organization entry (OS_REASON bound)
 #   always SEG-005   a high entry of another organization, at a bound destination
 #   dial   SEG-006   a fuzzy one there, or any entry at a destination that cannot be placed
+#   always SEG-008   the binding's organization is closed or archived: OS_REASON closed-org, and
+#                    OS_CAUSE its state. Nothing was scanned
 #   dial   SEG-007   no hit, and OS_CAUSE names why the destination cannot be placed:
 #                    binding-absent, binding-unresolvable, binding-neutral,
 #                    resolver-unavailable, list-untagged, list-malformed or
@@ -756,6 +762,18 @@ unplaceable_block() {
     "${DEST_ID}:${TOOL_NAME}:${1}"
 }
 
+# inactive_org_block — SEG-008, when org_filing_scan answered it; returns otherwise. Always on: no
+# content and no allowlist entry makes a closed organization's tracker the right destination. The
+# reason names the state and never the organization.
+inactive_org_block() {
+  [ "$OS_RULE" = SEG-008 ] || return 0
+  always_block "BLOCK-SCOPE-SEG-008" \
+    "the organization this tracker is bound to is ${OS_CAUSE} ('${DEST_ID}') — with two or more organizations, the tracker of a closed or an archived organization takes no filing. Tool: ${TOOL_NAME}." \
+    "file to a tracker of an active organization, or have the operator reopen the organization (a closed one can be reopened, an archived one cannot; docs/organizations.md), or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "" \
+    "(always-enforce; filing → closed or archived organization's tracker)"
+}
+
 # ==========================================================================
 # STEP 4 — ROUTE BY SCOPE
 # ==========================================================================
@@ -765,6 +783,7 @@ if [ "$SCOPE" = "private" ]; then
   # destination's own organization is the only one whose entries may reach it.
   org_filing_scan "$BINDING"
   if [ "$OS_REASON" = none ]; then exit 0; fi
+  inactive_org_block
   # Bound (D5): the cross scan, high first, then fuzzy, then the read's completeness.
   if [ "$OS_RULE" = SEG-005 ]; then
     always_block "BLOCK-SCOPE-SEG-005" \
@@ -812,6 +831,15 @@ if [ -z "$SCOPE" ]; then
   fi
   # No trackers configured at all → back-compat single-stream; allow.
   exit 0
+fi
+
+# A public tracker may be bound to an organization too, and its state decides first. No other
+# answer of that scan is acted on here: STEP 5 holds every entry back from a public destination,
+# whoever it is tagged for. The scan's answer is cleared, so STEP 5 starts from its own.
+if [ -n "$BINDING" ]; then
+  org_filing_scan "$BINDING"
+  inactive_org_block
+  OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; ORG_EVIDENCE_DIGEST=""
 fi
 
 # ==========================================================================
