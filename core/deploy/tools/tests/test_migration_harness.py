@@ -3507,6 +3507,23 @@ out = {{'code': code, 'text': text, 'seen': seen}}
 
 @arm
 def org_move_two_acts(tmp: Path, a: Arm):
+    schemas = TOOLS_DIR.parents[1] / "schemas"
+
+    def cells(name, start) -> list:
+        """The cells of the one table row in a schema file that begins with `start`."""
+        rows = [line for line in (schemas / name).read_text(encoding="utf-8").splitlines() if line.startswith(start)]
+        return [cell.strip() for cell in rows[0].split("|")[1:-1]] if len(rows) == 1 else []
+
+    fields = "".join(cells("entity-field-lifecycle-matrix.md", "| **CW-8** |")[1:2])
+    owner_rule = "".join(cells("entity-field-schemas.md", "| 1 | Project | inherited, keyed fallback |")[3:4])
+
+    def named(rel, field) -> bool:
+        """Whether CW-8 names this write: a field the owner table derives a project through, or
+        the copy in its rollup."""
+        if rel == PROJ:
+            return "every field `org(record)` derives an owner through" in fields and f"`{field}`" in owner_rule
+        return rel == ROLLUP and f"the copy of a project's `{field}` in its rollup" in fields
+
     look = f"seen.extend([CLASS(rel), H.read_frontmatter(ROOT / rel)[0].get('portfolio_id')] for rel in ({PROJ!r}, {ROLLUP!r}))"
 
     def moved(tool):
@@ -3526,6 +3543,10 @@ def org_move_two_acts(tmp: Path, a: Arm):
         if acts != [("migration-harness.py", [(op, "portfolio_id", why)], "verified") for op, why in (
                 ("clear", "leaves org-a (CW-8, act 1 of 2)"), ("set", "joins org-b (CW-8, act 2 of 2)"))]:
             bad.append(f"the journal holds {acts}")
+        strays = {(c[0], c[2]) for _run, intent, _events in ws.runs() for act in intent["acts"] for c in act["changes"]
+                  if not named(c[0], c[2])}
+        if strays:
+            bad.append(f"the matrix's CW-8 row does not name {sorted(strays)}")
         for rel in (PROJ, ROLLUP):
             want[rel] = sorted(b"portfolio_id: port-b" if line == b"portfolio_id: port-a" else line for line in want[rel])
         if ws.lines() != want:
