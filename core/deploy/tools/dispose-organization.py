@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dispose-organization.py: what a disposal of one archived organization's files would do.
+"""dispose-organization.py: moves one archived organization's files to the Trash.
 
 AUTHORITY. ADR-245, Decision item 11: disposal is the operator's act alone. It lists every file
 first, needs an explicit sign-off, and moves files to the Trash, never deletes them. The
@@ -19,6 +19,15 @@ WHO SEES A NAME. A preview runs anywhere and prints kinds, reasons and counts. N
 digest that signs a disposal off are written by --list-to alone, into a new file outside the
 workspace, and only for the operator at their own terminal.
 
+A DISPOSAL. --dispose takes that digest and the organization's id typed at the prompt. Each file is
+renamed into one folder below _config/.disposal, what stays is listed again, and the folder goes
+to the Trash in one move, confirmed by where the system says it lies. A run that ends early puts
+every file back; one that was killed, or whose folder the operator took out of the Trash again,
+is put back by --put-back. The harness's journal gets counts, and never a name.
+
+NEVER A DELETION. This file holds no call that removes anything, a folder it made included, and
+where no Trash can be confirmed it refuses. A disposal needs macOS.
+
 EXIT CODES. 0: done, or there was nothing to do. 1: DISPOSE-STOP, it began and stopped, and the
 message says where the files are. 2: DISPOSE-REFUSED, nothing was changed.
 """
@@ -32,6 +41,7 @@ import fcntl
 import hashlib
 import importlib.util
 import os
+import pwd
 import re
 import secrets
 import signal
@@ -783,14 +793,47 @@ def write_list(asked, target) -> Result:
 
 NOT_REACHED = ("NOT REACHED backups, cloud copies, a pushed repository's remote, exported bundles, agent transcripts, "
                "other machines, the copies listed as staying")
+F_GETPATH = 50                           # <sys/fcntl.h>, macOS: the path of an open file
 IRREVERSIBLE = "Emptying the Trash is irreversible: after that nothing brings these files back."
 
 
 class SystemTrash:
-    """The way to the Trash. Until the moves are built there is none."""
+    """The Trash of this account's home folder, by a program that moves files there. The home
+    folder is the account's, whatever HOME says, and the program is one of three known ones,
+    whatever PATH says. Apple's program and Homebrew's read one option letter in opposite ways,
+    so neither ever gets an option: its one argument is an absolute path."""
+
+    PROGRAMS = ("/usr/bin/trash", "/opt/homebrew/opt/trash/bin/trash", "/usr/local/opt/trash/bin/trash")
+    PATIENCE = 120                       # seconds
+
+    def home(self) -> str:
+        return pwd.getpwuid(os.getuid()).pw_dir
+
+    def program(self) -> Optional[str]:
+        return next((path for path in self.PROGRAMS if os.path.isfile(path) and os.access(path, os.X_OK)), None)
 
     def find(self) -> Optional[int]:
+        """The disk the Trash is on, or None when there is no way to it that can be confirmed. An
+        account whose Trash was never used has no folder for it yet."""
+        if sys.platform != "darwin" or self.program() is None:
+            return None
+        for place in (os.path.join(self.home(), ".Trash"), self.home()):
+            with contextlib.suppress(OSError):
+                return os.stat(place).st_dev
         return None
+
+    def send(self, path) -> bool:
+        """Whether the program ended well. In a session of its own, so that Ctrl-C at the terminal
+        does not end it halfway."""
+        return subprocess.run([self.program(), path], env={"HOME": self.home()}, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                              timeout=self.PATIENCE).returncode == 0
+
+    def confirmed(self, handle) -> bool:
+        """Whether an open folder lies directly in the Trash now: the system says where it is, and
+        the folder around it is compared by what it is, not by its name."""
+        place = fcntl.fcntl(handle, F_GETPATH, bytes(1024)).rstrip(b"\0")
+        return os.path.samefile(os.path.dirname(place), os.path.join(self.home(), ".Trash"))
 
 
 def _reach(plan, mover) -> None:

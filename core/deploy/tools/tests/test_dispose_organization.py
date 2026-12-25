@@ -8,15 +8,16 @@ a portfolio. No arm reaches a real projects folder, home folder, roster or confi
 NOTHING HERE REACHES THE REAL TRASH. From the moment this file is loaded, in every process that
 loads it, a Trash program cannot be started: the attempt is refused, and it fails the whole run.
 Every command here runs in a process of this suite, and what it moves goes to a stand-in passed in
-Python: a folder of the arm's own throwaway home.
+Python: a folder of the arm's own throwaway home. One arm is for the real Trash. It runs only with
+--real-trash, on the hosted runner or by the operator, and never in an agent session.
 
 An arm names the faults it has to catch. After it passed on the shipped tool it runs again on a
 copy of the tool's source held in memory, with one fault planted at a time, and each of those
 runs has to give a wrong answer. The shipped file is never written.
 
-    python3 core/deploy/tools/tests/test_dispose_organization.py [arm ...] [--times] [--reds]
+    python3 core/deploy/tools/tests/test_dispose_organization.py [arm ...] [--times] [--reds] [--real-trash]
 
-`--reds` prints what each planted fault made the arm say.
+`--reds` prints what each planted fault made the arm say. The arms that move files need macOS.
 """
 import ast
 import contextlib
@@ -30,7 +31,9 @@ import json
 import multiprocessing
 import os
 import pty
+import pwd
 import re
+import secrets
 import shutil
 import signal
 import stat
@@ -55,8 +58,15 @@ ARMS, MOVING = {}, set()
 # No Trash program starts from here.
 # --------------------------------------------------------------------------- #
 
+ASKED, REAL = [], []                     # the operator's option, and the one arm it is for, in its own process
+WATCHED = []                             # while an arm looks: what the tool's own process did
+
+
 def _watch(event, args):
-    if event not in ("subprocess.Popen", "os.posix_spawn", "os.exec", "os.spawn", "os.system"):
+    if WATCHED and event in ("os.remove", "os.rmdir", "shutil.rmtree", "os.rename", "os.truncate", "subprocess.Popen",
+                             "open"):
+        WATCHED[0].append((event, args))
+    if event not in ("subprocess.Popen", "os.posix_spawn", "os.exec", "os.spawn", "os.system") or ASKED and REAL:
         return
     words = [os.fsdecode(w) for a in args for w in (a if isinstance(a, (list, tuple)) else [a])
              if isinstance(w, (str, bytes, os.PathLike))]
@@ -136,6 +146,32 @@ class StandIn:
     def confirmed(self, handle) -> bool:
         place = fcntl.fcntl(handle, 50, bytes(1024)).rstrip(b"\0")       # F_GETPATH
         return os.path.samefile(os.path.dirname(place), self.folder)
+
+
+def by_program(box, act='/bin/mv -n "$1" "{trash}/"', later=None):
+    """The tool's own mover, with the arm's home folder, and a program of the arm's in place of a
+    Trash program. The program notes how it was called and does `act`: it renames what it gets into
+    a folder of that home, written out in it. `later` is what it does after the test folder."""
+    own = box.tmp / "home"
+    for folder in (own / ".Trash", box.tmp / "other/.Trash"):
+        folder.mkdir(parents=True, exist_ok=True)
+    act, later = (a.format(trash=own / ".Trash", other=box.tmp / "other/.Trash") for a in (act, later or act))
+    program = box.put(box.tmp / "bin/stand-in", f"""#!/bin/sh
+{{ printf '%s\\n' "$#" "$1"; /usr/bin/env; }} > "{box.tmp}/called"
+case "$1" in */disposal-check-*) {act};; *) {later};; esac
+""")
+    program.chmod(0o755)
+
+    class ByProgram(box.mod.SystemTrash):
+        PROGRAMS, PATIENCE, folder, sent = (str(program),), 1, own / ".Trash", []
+
+        def home(self):
+            return str(own)
+
+        def send(self, path):
+            self.sent.append(os.path.basename(path))
+            return super().send(path)
+    return ByProgram()
 
 
 class Screen(io.TextIOWrapper):
@@ -245,6 +281,7 @@ class Box(theirs.Box):
         """A disposal that has to end well: (its last message, its folder in the arm's Trash)."""
         code, out, err = self.dispose(**kw)
         same((code, err), (0, ""), "a disposal")
+        self.shown = out
         told = out[out.index(QUESTION) + len(QUESTION):].splitlines()
         name = re.fullmatch(r"MOVED [0-9]+ to the Trash, in one folder: (disposed-org-a-\S+)", told[0])
         expect(name and self.trash.sent[-1] == name.group(1), "the folder in the Trash is not named")
@@ -830,6 +867,7 @@ def dispose_finishes_after_a_kill(box):
     same((box.places(), box.gathered()), (before, set()), "the files after the undo")
     _told, folder = box.disposed(digest=digest)          # the digest from before still fits
     run = folder.name[len("disposed-org-a-"):]
+    same(box.mod.export().GATHERED.fullmatch(folder.name).groups(), ("org-a", run), "the folder's name, as the export tool reads it")
 
     # The undo out of the Trash, after the operator has cleared the empty folders away.
     box.refuses("folder-missing", "--put-back", run)
@@ -1047,6 +1085,170 @@ def dispose_leftovers_by_owner(box):
     _told, folder = box.disposed()
     same([p.exists() for p in own + others], [False] * len(own) + [True] * len(others), "what is still in its place")
     expect(all((folder / os.path.relpath(p, box.ws)).exists() for p in own), "an own copy is not in the Trash")
+
+
+# --------------------------------------------------------------------------- #
+# The way to the Trash. The tool's own mover runs here with a program of the arm's own.
+# --------------------------------------------------------------------------- #
+
+def planted(box) -> Path:
+    """A file of org-a's under a name that is nowhere else, in a workspace with everything."""
+    everything(box)
+    theirs.with_shared_files(box)
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    return box.write(f"projects/proj-a/planted-{secrets.token_hex(8)}.md")
+
+
+def arrives(box, path, digest=None) -> tuple:
+    """A whole disposal into `box.trash`, in which the system itself follows the file at `path`:
+    (the last message, the folder in that Trash)."""
+    with open(path, "rb") as followed:
+        told, folder = box.disposed(digest=digest)
+        place = fcntl.fcntl(followed.fileno(), 50, bytes(1024)).rstrip(b"\0")            # F_GETPATH
+    same(os.fsdecode(place), str(folder / path.relative_to(box.ws)), "where the system says a file of org-a's is")
+    return told, folder
+
+
+def writes(event, args) -> bool:
+    """Whether a watched `open` could change a file. A number is a pipe or a terminal."""
+    return event == "open" and not isinstance(args[0], int) and os.fsdecode(args[0]) != os.devnull and bool(
+        args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC))
+
+
+REMOVERS = {"remove", "unlink", "rmdir", "removedirs", "rmtree", "rename", "renames", "truncate", "ftruncate", "move", "touch",
+            "write_text", "write_bytes", "system", "popen", "posix_spawn", "posix_spawnp", "symlink", "link"}
+
+
+@arm(('        _journal(root, "disposal-finished", run_id',
+      '        os.rmdir(os.path.join(_gathering_place(root), "planted"))\n        _journal(root, "disposal-finished", run_id'),
+     ('[self.program(), path]', '[self.program(), "-v", path]'),
+     ('env={"HOME": self.home()}', 'env=None'),
+     ('IRREVERSIBLE = "Emptying the Trash is irreversible: after that nothing brings these files back."', 'IRREVERSIBLE = ""'),
+     ('        rows.append(Row("parts", part.name, part.path, YOURS, note))\n', ''), moves=True)
+def dispose_uses_trash_only(box):
+    path, gathering = planted(box), box.root / "_config/.disposal"
+    (gathering / "planted").mkdir(parents=True)
+    box.trash = by_program(box)
+    shared = [box.ws / "pmo-instance/people-roster.yaml", box.config / "operator.toml"]
+    digest, yours, was = box.digest(), [line[1:4] for line in box.listed() if line[0] == "yours"], [p.read_bytes() for p in shared]
+    WATCHED.append([])
+    try:
+        told, folder = arrives(box, path, digest)
+    finally:
+        seen = WATCHED.pop()
+
+    # The tool's process removed and replaced nothing, and wrote into the journal alone.
+    same([event for event, _args in seen if event.startswith(("os.", "shutil."))], [], "what removes, empties or replaces")
+    same({os.fsdecode(args[0]) for event, args in seen if writes(event, args)}, {str(box.root / "_config" / JOURNAL)},
+         "what was opened to write")
+    # The mover is the one program that was given a file of org-a's, or the folder they were gathered in.
+    given = [args[1] for event, args in seen if event == "subprocess.Popen" and any(
+        ".disposal" in word or "proj-a" in word for word in map(os.fsdecode, args[1]))]
+    same(given, [[str(box.tmp / "bin/stand-in"), str(gathering / name)] for name in box.trash.sent],
+         "programs and their arguments")
+    same([name[:15] for name in box.trash.sent], ["disposal-check-", "disposed-org-a-"], "what was sent")
+    count, last, *env = (box.tmp / "called").read_text(encoding="utf-8").splitlines()
+    same((count, last), ("1", str(gathering / folder.name)), "how many arguments the program got, and the last one")
+    same({line.split("=")[0] for line in env} - {"PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}, {"HOME"},
+         "what it got from its surroundings")
+
+    # What the operator is told, and the two shared files, which only the operator edits.
+    irreversible = "Emptying the Trash is irreversible: after that nothing brings these files back."
+    same(told[-1], irreversible, "the last line")
+    before = box.shown.split(QUESTION)[0]
+    expect(irreversible in before and "\nYOURS roster=1 config=1 " in before, f"what is said before the sign-off: {before}")
+    same(sorted(yours), [["parts", "people-roster", "roster:roster-a"], ["parts", "trackers", "config:operator.toml#track-a"]],
+         "the operator's own lines on the list")
+    same([p.read_bytes() for p in shared], was, "the shared files")
+
+    # The tool's own text holds no call that removes, and one that starts a program.
+    source = ast.parse(box.mod.TEXT)
+    called = [n.func for n in ast.walk(source) if isinstance(n, ast.Call)]
+    attributes = {n.attr for n in ast.walk(source) if isinstance(n, ast.Attribute)}
+    same(attributes & REMOVERS, set(), "calls that remove or replace")
+    same(sorted(ast.unparse(f) for f in called if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and
+          (f.value.id in ("shutil", "ctypes", "subprocess") or f.value.id == "os" and re.match("exec|spawn|replace|fork", f.attr))),
+         ["ctypes.CDLL", "ctypes.get_errno", "subprocess.run"], "calls that could start or replace something")
+
+
+@arm(('there = mover.send(path) and mover.confirmed(handle)', 'there = mover.send(path)'),
+     ('return os.path.samefile(os.path.dirname(place), os.path.join(self.home(), ".Trash"))',
+      'return os.path.basename(os.path.dirname(place)) == b".Trash"'),
+     ('        if sys.platform != "darwin" or self.program() is None:\n', '        if self.program() is None:\n'),
+     ('sum(row.seen.device != device for row in plan.moves)', '0'),
+     ('        if why == "trash-unconfirmed":\n', '        if False:\n'), moves=True)
+def dispose_refuses_without_a_trash(box):
+    shipped_mover = box.mod.SystemTrash()
+    same(shipped_mover.PROGRAMS, ("/usr/bin/trash", "/opt/homebrew/opt/trash/bin/trash", "/usr/local/opt/trash/bin/trash"),
+         "the only programs")
+    with box.environ(PATH=str(box.tmp / "bin")):
+        same((shipped_mover.home(), shipped_mover.program() in (None, *shipped_mover.PROGRAMS)),
+             (pwd.getpwuid(os.getuid()).pw_dir, True), "the home folder and the program, whatever HOME and PATH say")
+    moving, elsewhere = '/bin/mv -n "$1" "{trash}/"', '/bin/mv -n "$1" "{other}/"'
+    digest, before = box.digest(), box.places()
+    with patched(sys, "platform", "linux"):
+        same(by_program(box).find(), None, "a Trash on another system")
+    none = by_program(box)
+    none.PROGRAMS = (str(box.tmp / "nowhere"), str(box.put(box.tmp / "bin/plain", "")), str(box.tmp / "bin"))
+    with box.unchanged("a disposal with no program"):
+        box.refuses("no-trash", "--dispose", digest, typed="org-a\n", mover=none)
+    with patched(box.mod.SystemTrash, "PROGRAMS", none.PROGRAMS):
+        expect("\nSTOP no-trash: " in box.run()[1], "the preview does not say it")
+
+    # One file on another disk.
+    os.symlink("plan-a.md", box.root / "proj-a/notes/far")
+    look = box.mod.look
+    with patched(box.mod, "look", lambda p: look(p)._replace(device=-1) if str(p).endswith("/far") else look(p)):
+        told = box.refuses("other-volume", "--dispose", digest, typed="org-a\n")
+    expect("1 files are on another disk" in told, f"the count: {told}")
+    (box.root / "proj-a/notes/far").unlink()
+
+    # The test folder is not confirmed: no file has moved, whatever the program's exit code says.
+    for what, act in (("exits 0 and moves nothing", "exit 0"), ("moves it to another folder of that name", elsewhere),
+                      ("moves it and fails", moving + "; exit 1"), ("never ends", "exec /bin/sleep 30")):
+        box.refuses("trash-untested", "--dispose", digest, typed="org-a\n", mover=by_program(box, act))
+        same((box.places(), box.gathered()), (before, set()), f"the files, with a program that {what}")
+    same("disposal" in (box.root / "_config" / JOURNAL).read_text(encoding="utf-8"), False, "whether a run began")
+
+    # The test folder arrives and the files' own folder does not.
+    count = len(box.plan().moves)
+    for what, act in (("exits 0 and moves nothing", "exit 0"), ("never ends", "exec /bin/sleep 30")):
+        told = box.stops("trash-failed", digest=digest, mover=by_program(box, moving, act))
+        expect(f"Put back: {count}. Still in the gather folder: 0." in told, f"the counts: {told}")
+        same((box.places(), box.gathered()), (before, set()), f"the files, with a program that {what} the second time")
+    for act in (elsewhere, moving + "; exit 1"):
+        mover = by_program(box, moving, act)
+        told = box.stops("trash-unconfirmed", digest=digest, mover=mover)
+        name = mover.sent[-1]
+        expect("the folder left its place and could not be confirmed in the Trash. Look there for " + name in told,
+               f"where to look: {told}")
+        last = box.journal()[-1]
+        same((last["event"], last["class"], name.endswith(last["run_id"])), ("disposal-stopped", "trash-unconfirmed", True),
+             "the journal")
+        there, = [p for p in (box.tmp / "other/.Trash" / name, box.tmp / "home/.Trash" / name) if p.exists()]
+        there.rename(box.root / "_config/.disposal" / name)                    # as the operator does it
+        same((box.run("--put-back", last["run_id"])[0], box.places()), (0, before), "the undo")
+
+
+@arm(moves=True)
+def dispose_to_the_real_trash(box):
+    """The shipped mover, with nothing in place of its program. Only with --real-trash."""
+    expect(ASKED, "this arm runs with --real-trash alone")
+    real = box.mod.SystemTrash()
+    expect(real.program() and real.find() == os.stat(box.root).st_dev, "no Trash program, or its Trash is on another disk")
+    REAL.append(True)
+
+    class Shipped(box.mod.SystemTrash):
+        folder, sent = Path(os.path.realpath(real.home())) / ".Trash", []
+
+        def send(self, path):
+            self.sent.append(os.path.basename(path))
+            return super().send(path)
+    box.trash = Shipped()
+    try:
+        arrives(box, planted(box))
+    finally:
+        print(f"LEFT in this account's Trash: {' and '.join(box.trash.sent) or 'nothing'}", flush=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -1384,30 +1586,42 @@ def guard_holds() -> bool:
 
 def main(argv) -> int:
     options, wanted = [a for a in argv if a.startswith("--")], [a for a in argv if not a.startswith("--")]
-    if set(wanted) - set(ARMS) or set(options) - {"--times", "--reds"}:
-        print("usage: test_dispose_organization.py [arm ...] [--times] [--reds]", file=sys.stderr)
+    if set(wanted) - set(ARMS) or set(options) - {"--times", "--reds", "--real-trash"}:
+        print("usage: test_dispose_organization.py [arm ...] [--times] [--reds] [--real-trash]", file=sys.stderr)
         return 2
+    SHIPPED.append(tool())
+    if "--real-trash" in options:
+        if SHIPPED[0].export()._who_asks() == "agent-session":
+            print("--real-trash is for the hosted runner, or for the operator outside any agent session", file=sys.stderr)
+            return 2
+        ASKED.append(True)
     if "--reds" in options:
         TOLD.append(True)
+    wanted, failed = [ident for ident in ARMS if not wanted or ident in wanted], 0
+    left = {ident: "needs --real-trash" for ident in wanted if ident == "dispose_to_the_real_trash" and not ASKED}
+    if sys.platform != "darwin":
+        left.update((ident, "needs macOS") for ident in wanted if ident in MOVING)
+    wanted = [ident for ident in wanted if ident not in left]
     with tempfile.TemporaryDirectory(prefix="dispose-alarm-") as noted:
         os.environ[ALARM] = noted
         if not guard_holds():
             print("FAIL the guard: a Trash program could be started from this suite. Nothing else was run.")
             return 1
-        SHIPPED.append(tool())
         for load in (SHIPPED[0].resolver, SHIPPED[0].harness, SHIPPED[0].protection):
             load()                                       # once, before the arms' processes start
-        wanted, failed = [ident for ident in ARMS if not wanted or ident in wanted], 0
         # The arms share nothing, so each has a process of its own, one for each processor at a time.
-        with multiprocessing.get_context("fork").Pool(min(len(wanted), os.cpu_count() or 1), maxtasksperchild=1) as pool:
+        with multiprocessing.get_context("fork").Pool(max(1, min(len(wanted), os.cpu_count() or 1)), maxtasksperchild=1) as pool:
             for ident, (wrong, faults, took) in zip(wanted, pool.imap(judge, wanted, chunksize=1)):
                 took = f"  ({took:.1f} s)" if "--times" in options else ""
                 failed += bool(wrong)
                 print(f"FAIL {ident}{took}: " + " | ".join(wrong) if wrong else
                       f"PASS {ident}{took}  [{faults} faults caught]", flush=True)
         alarms = len(os.listdir(noted))
-    print(f"Total: {len(wanted)}  PASS: {len(wanted) - failed}  FAIL: {failed}  Trash programs asked for: {alarms}")
-    return 1 if failed or alarms else 0
+    for ident, why in left.items():
+        print(f"{ident}: not run, {why}")
+    print(f"Total: {len(wanted)}  PASS: {len(wanted) - failed}  FAIL: {failed}  Not run: {len(left)}  "
+          f"Trash programs asked for: {alarms}")
+    return 1 if failed or alarms or not wanted else 0
 
 
 if __name__ == "__main__":
