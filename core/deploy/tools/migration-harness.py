@@ -201,7 +201,9 @@ its own key; every other kind by its key. One --apply runs both: the second plan
 from the records again, and must be the one the preview showed. A Portfolio takes its
 projects and Programs with it, and files never move: only their owner changes. A Person does
 not move. A file that lies in the moved folder is read for an owner key first, since one that
-names another organization would leave the file with no owner anyone can state.
+names another organization would leave the file with no owner anyone can state. A record has
+one name, the path its folders list: one that differs in a link, in letter case or in Unicode
+form is refused, and the refusal gives the listed one.
 A move whose first act is in place and that nothing has ended is half done (open_move()).
 That is told from the journal and from the record's own fields, never from who owns the
 record at that moment. While one is, admit() takes only what ends it, and a reopen, and
@@ -1274,9 +1276,14 @@ def _index_lines(index: bytes, note: str, names: set) -> tuple:
     return tuple(lines), tuple(shared)
 
 
+def _one_form(text: str) -> str:
+    """`text` in one Unicode form and one case."""
+    return unicodedata.normalize("NFC", text.casefold())
+
+
 def _as_read(text: str) -> str:
     """`text` with HTML entities and percent-escapes decoded, in one Unicode form and one case."""
-    return unicodedata.normalize("NFC", html.unescape(urllib.parse.unquote(text)).casefold())
+    return _one_form(html.unescape(urllib.parse.unquote(text)))
 
 
 def _other_lines(index: bytes, names: set, lines: tuple) -> tuple:
@@ -2033,6 +2040,23 @@ class _MoveFacts:
     def scalars(self, rel: str) -> dict:
         return self.view.frontmatter(rel)[0]
 
+    def own_path(self, rel: str) -> Optional[str]:
+        """The one path that names a record: `rel` with its links followed and each part spelled
+        as its folder lists it, since a file system can find a file by another letter case or
+        another Unicode form of its name. None when it lies outside the projects folder."""
+        place, base = self.rp._normalize(self.root / rel), self.rp._normalize(self.root)
+        if base not in place.parents:
+            return None
+        here = base
+        for part in place.relative_to(base).parts:
+            try:
+                names = os.listdir(here)
+            except OSError:
+                names = [part]
+            same = [name for name in names if _one_form(name) == _one_form(part)] if part not in names else []
+            here = here / (same[0] if len(same) == 1 else part)
+        return here.relative_to(base).as_posix()
+
     def corpus(self) -> list:
         """[(path, scalars)] of every markdown file the deploy tools read."""
         if self._corpus is None:
@@ -2482,15 +2506,17 @@ def _derive_move(facts: _MoveFacts, record: str, organization_id, portfolio, ope
     def refused(effects=()) -> tuple:
         return move, (), tuple(effects), stops
 
-    if not (facts.root / record).is_file():
+    own = facts.own_path(record)
+    if not (facts.root / (own or record)).is_file():
         refuse("no such record")
         return refused()
     if opened and not finishing:
         return refused()            # a third organization: the half-done stop says what is left to do
-    place, base = facts.rp._normalize(facts.root / record), facts.rp._normalize(facts.root)
-    if place != base / record:
-        refuse(f"name it by its own path, {place.relative_to(base).as_posix()}" if base in place.parents else
-               "it is a link to a file outside the projects folder")
+    if own != record:
+        alike = own and unicodedata.normalize("NFC", own) == unicodedata.normalize("NFC", record)
+        refuse("it is a link to a file outside the projects folder" if own is None else
+               f"name it by its own path, {own}" + (" (it looks the same, in another Unicode form: copy it from "
+                                                    "here)" if alike else ""))
         return refused()
     refuse(facts.target_refusal(organization_id))
     if len(set(facts.heads.values())) < 2:

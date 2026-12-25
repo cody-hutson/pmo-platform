@@ -129,7 +129,8 @@ that shows the arm can pass:
     names none is not moved by a key that would change nothing (org_move_one_active_portfolio);
   * a Portfolio, a Project, a System, a Vendor and a shared page move, each with what belongs
     to it (org_move_kinds); any other record, and a move that cannot stand, is a stop with its
-    own text and no write (org_move_refusals);
+    own text and no write, and so is a path spelled another way than its folder lists it
+    (org_move_refusals);
   * a preview says what follows from a move and what is left to the operator, line by line,
     and an apply is refused when one of those lines has changed (org_move_effects);
   * the guide's runbook for a move runs as it is printed, in order, names no option the
@@ -4359,6 +4360,33 @@ def org_move_refusals(tmp: Path, a: Arm):
         return bad + ws.refuses(tool, f"{PROJ}: this move is half done and names its portfolio already; leave --portfolio out: "
                                 "refused", *FINISH, "--portfolio", "port-c")
 
+    # One folder name in its two Unicode forms, which print alike.
+    one, two = "proj-\u00e9/PROJECT.md", "proj-e\u0301/PROJECT.md"
+
+    def form(listed, typed, half=False):
+        """The folder lists the project under `listed` and the command names it by `typed`, where
+        the file system may find it all the same. `half`: at the finish of a half-done move."""
+        def case(tool):
+            ws = Moving(tmp)
+            (ws.root / "proj-a").rename(ws.root / listed.split("/")[0])
+            if listed.split("/")[0] not in os.listdir(ws.root):
+                raise AssertionError(f"the folder does not list {ascii(listed)}")
+            alike = " (it looks the same, in another Unicode form: copy it from here)" if typed[0] == listed[0] else ""
+            said, bad = [f"{typed}: name it by its own path, {listed}{alike}: refused"], []
+            join = ("--portfolio", "port-b")
+            if half:
+                code, out, _seen = ws.moves(tool, "--move-record", "org-b", listed, *join, between=STOPPED)
+                bad += [] if code == 1 and HALF in out else [f"left half done: exit {code}, {out}"]
+                said.append(f"a move of {listed} from org-a to org-b is half done (run {ws.runs()[0][0]}); finish it or put it back first: refused")
+            before = ws.hashes()
+            for action in (("org-b", typed), ("org-a", typed)) if half else (("org-b", typed, *join),):
+                got = stops(ws, tool, "--move-record", *action)
+                bad += [] if got == said else [f"{ascii(action)} stops with {ascii(got)}, want {ascii(said)}"]
+            bad += [] if ws.hashes() == before else ["it wrote"]
+            bad += ws.does(tool, "--move-record", "org-b", listed, *(() if half else join))
+            return bad + ws.is_at(("port-b", None), rels=(listed,))
+        return case
+
     # Files do not move with a key.
     away = "a place under the projects folder that no organization owns, then preview again"
 
@@ -4482,6 +4510,10 @@ def org_move_refusals(tmp: Path, a: Arm):
         "no such record": refused("proj-z/PROJECT.md: no such record", "--move-record", "org-b", "proj-z/PROJECT.md"),
         "by a link": refused(f"other-name/PROJECT.md: name it by its own path, {PROJ}", "--move-record", "org-b",
                              "other-name/PROJECT.md", "--portfolio", "port-b", plant=linked),
+        "in the other Unicode form": form(one, two), "in the one form": form(two, one),
+        "in another letter case": form(PROJ, PROJ.replace("proj", "Proj")),
+        "in another form and case": form(one, two.replace("proj", "Proj").replace("e\u0301", "E\u0301")),
+        "a finish in the other form": form(one, two, half=True),
         "where it is": refused(f"{PROJ}: it already belongs to org-a through port-a", *PUT_BACK),
         "another portfolio of its own": refused(f"{PROJ}: it already belongs to org-a through port-a; a change of portfolio inside one "
                                                 "organization is an edit of portfolio_id, not a move", *PUT_BACK, "--portfolio", "port-a"),
@@ -4515,6 +4547,12 @@ def org_move_refusals(tmp: Path, a: Arm):
         "a path outside": usage("../x.md", "--move-record", "org-b", "../x.md", *space),
         "two verbs": usage("not allowed with argument", *TO_B, *REOPEN, *space),
         "no act": usage("--move-record with --workspace-root, --close-organization")}, {
+        "any form will do": ("in the other Unicode form", "    if own != record:\n", '    if own is None or _one_form(own) != _one_form(record):\n'),
+        "only the one form is told apart": ("in the one form", "    if own != record:\n", '    if own != unicodedata.normalize("NFD", record):\n'),
+        "form and case are told apart one at a time": ("in another form and case", "_one_form(name) == _one_form(part)] if", '_one_form(name) == _one_form(part) and '
+                                                       '(name.casefold() == part.casefold() or unicodedata.normalize("NFC", name) == unicodedata.normalize("NFC", part))] if'),
+        "a finish takes any form": ("a finish in the other form", "    if own != record:\n", "    if own is None:\n"),
+        "two that look alike are not told apart": ("in the other Unicode form", " if alike else ", " if False else "),
         "an old name is taken": ("a superseded one", "    if head != organization_id:\n", "    if False:\n"),
         "one organization will do": ("one organization", "        if count < 2:\n", "        if False:\n"),
         "a move to where it is": ("where it is", "        if source == organization_id:\n", "        if False:\n"),
