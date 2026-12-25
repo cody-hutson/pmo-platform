@@ -6340,7 +6340,23 @@ g23_halves() {
   } > "$1"
 }
 g23_bare "$MUTD23/bare.md"; g23_quoted "$MUTD23/quoted.md"; g23_inner "$MUTD23/inner.md"; g23_left "$MUTD23/left.md"
-g23_behind "$MUTD23/behind.md"; g23_own "$MUTD23/own.md"; g23_halves "$MUTD23/halves.md"
+# g23_clause <plan> — where the clause ends, and what opens an item. 631 to 633, a method with no command, and
+# another criterion on the next line: its id in bold, plain with a colon, and under an entry in bold. 634 and 635,
+# the entry's own command ahead of such a line, one that holds and one that fails, and the other way round there.
+# 636 is refused on purpose, and stated: the clause wraps at a word that is spelled like an id. 637, a clause over
+# two lines of its own; 638, one that wraps at an id that is a word of the sentence. 639 to 643, the marker first in
+# an item: in bold with a dash, with a bracket, in underscores, and with one star and with a colon. 644, one in bold
+# behind words of its item.
+g23_clause() {
+  local good="$G23_CALPHA expect 3." bad="$G23_CALPHA expect 0."
+  { g23_head
+    g23_put 631 "- [ ] @  *Method:* reading both diffs."$'\n  **INT-1 (#7):** holds. '"$good" "- [ ] @  *Method:* reading both diffs."$'\n  INT-1 (#7): holds. '"$good" "@*Method:* reading both diffs."$'\n**INT-1 (#7):** holds. '"$good" \
+      "- [ ] @  *Method:* $good"$'\n  **INT-1 (#7):** holds. '"$bad" "- [ ] @  *Method:* $bad"$'\n  **INT-1 (#7):** holds. '"$good" \
+      $'- [ ] @  *Method:* the count that\n  **ADR-208** (the rule) asks for: '"$good" $'- [ ] @  *Method:* the count of\n  the marks: '"$good" $'- [ ] @  *Method:* the count by which\n  **AC-2** of #7 holds: '"$good"
+    g23_put 639 "- [ ] @  - **Method** — $good" "- [ ] @  - **Method** (as run): $good" "- [ ] @  - __Method__ — $good" "- [ ] @  - *Method* — $good" "- [ ] @  - **Method:** $good" "- [ ] @  - For the reader. **Method** — $good"
+  } > "$1"
+}
+g23_behind "$MUTD23/behind.md"; g23_own "$MUTD23/own.md"; g23_halves "$MUTD23/halves.md"; g23_clause "$MUTD23/clause.md"
 G23_TWANT='FFFB FFFB FFFS FFFF UUUU UUUU UUUU UUUU PPPP'; G23_TWANT="${G23_TWANT// /}"
 g23_cut "$VERIFY" "$MUTD23/ticks.md"; G23_TJ="$VRP_JSON"
 [ "$(grep -c -F '**CIAC-' "$MUTD23/ticks.md")/$(grep -c -F '*Method:*' "$MUTD23/ticks.md")" = "36/36" ] && [ "$(g23_row "$G23_TJ" 433 436)" = PPPP ] \
@@ -6514,6 +6530,18 @@ g23_cut_lint "$VERIFY" "$MUTD23/behind.md"; G23_HL="$LINT_OUT"; g23_cut_lint "$V
 [ "$(grep -c -E '^CIAC-LINT.*FLAG.method-marker-absent' <<<"$G23_HL" || true)" = 24 ] && [ "$(lint_sum "$G23_HL")" = "declared=25 parsed=25 clean=0 declared-deferral=0 flagged=25" ] && [ "$(lint_sum "$G23_OL")" = "declared=16 parsed=16 clean=16 declared-deferral=0 flagged=0" ] \
   && ok "V7646-S1 LINT — the lint flags each of the 25 and reads the 16 clean" \
   || bad "V7646-S1 LINT — behind '$(lint_sum "$G23_HL")', $(grep -c -E '^CIAC-LINT.*FLAG.method-marker-absent' <<<"$G23_HL" || true) of 24 by the reason; own '$(lint_sum "$G23_OL")'"
+# --- V7646-S1: a clause ends where another criterion starts, and emphasis ahead of a marker is no word. ---
+g23_cut "$VERIFY" "$MUTD23/clause.md"; G23_CJ="$VRP_JSON"
+[ "$(g23_row "$G23_CJ" 631 638)" = SSSPFSPP ] && [ "$(g23_all "$G23_CJ" CIAC-634)" = "PASS/co-occurrence count=3 (== 3)" ] \
+  && ok "V7646-S1 the clause ends at another criterion — a method with no command is a SKIP and takes none from the line below it; the entry's own command is graded, and the other one is not named as its own; a clause over two lines, or with an id as a word, is read whole" \
+  || bad "V7646-S1 the clause ends at another criterion — CIAC-631 to CIAC-638 read '$(g23_row "$G23_CJ" 631 638)' (want 'SSSPFSPP'), CIAC-634 '$(g23_all "$G23_CJ" CIAC-634)'"
+[ "$(g23_row "$G23_CJ" 639 644)" = PPPPPE ] && [ "$(g23_all "$G23_CJ" CIAC-644)" = "$(g23_why method-marker-absent)" ] \
+  && ok "V7646-S1 emphasis opens an item — a marker in bold with a dash or a bracket, or in underscores, is first in its item as one with a star or a colon is, and one behind words is not" \
+  || bad "V7646-S1 emphasis opens an item — CIAC-639 to CIAC-644 read '$(g23_row "$G23_CJ" 639 644)' (want 'PPPPPE'), CIAC-644 '$(g23_all "$G23_CJ" CIAC-644)'"
+g23_cut_lint "$VERIFY" "$MUTD23/clause.md"
+[ "$(lint_sum "$LINT_OUT")" = "declared=14 parsed=14 clean=9 declared-deferral=0 flagged=5" ] && [ "$(grep -E '^CIAC-LINT.*FLAG.no-runnable-command' <<<"$LINT_OUT" | grep -o -E 'CIAC-[0-9]+' | tr '\n' ' ' || true)" = "CIAC-631 CIAC-632 CIAC-633 CIAC-636 " ] \
+  && ok "V7646-S1 the clause LINT — the lint flags each of the four that no longer has a command" \
+  || bad "V7646-S1 the clause LINT — '$(lint_sum "$LINT_OUT")', no-runnable-command on '$(grep -E '^CIAC-LINT.*FLAG.no-runnable-command' <<<"$LINT_OUT" | grep -o -E 'CIAC-[0-9]+' | tr '\n' ' ' || true)' (want 631, 632, 633 and 636)"
 # --- V7646-AC3: a marker half in code is one in code, and a quoted line answers for its own id. ---
 g23_cut "$VERIFY" "$MUTD23/halves.md"
 [ "$(g23_row "$VRP_JSON" 621 628)" = UBBBBBSU ] \
@@ -6955,7 +6983,13 @@ g23_tick_kill "S1 M142" m142-an-item-with-words-ahead 1 behind 571 594 'EPEEEEEP
 g23_tick_kill "S1 M143" m143-a-fenced-line-counts 1 own 613 616 PPEP \
   "with a fenced line read as a line of the entry, a criterion quoted in a block refuses the entry" 's/^        if \(FN\[i\]\) continue$//'
 g23_tick_kill "S1 M144" m144-a-checkbox-ahead 1 own 610 613 EPPP \
-  "with a checkbox read as words, a marker behind one does not open its item" 's/^(      if \(li && .*\[ \\t\]\+)\(.*\)\?(\$\/\) return 1)$/\1\2/'
+  "with a checkbox read as words, a marker behind one does not open its item" 's/^(      if \(li && .*\[ \\t\]\+)\(.*\)\?(\[\*_\]\*\$\/\) return 1)$/\1\2/'
+g23_tick_kill "S1 M153" m153-the-clause-runs-on 1 clause 631 638 PPPNFPPP \
+  "with the clause not ended at the line of another criterion, an entry whose method names no command PASSes on that criterion's" 's/^        if \(opens_other\(L\[k\]\)\) .*$//'
+g23_tick_kill "S1 M154" m154-anothers-command-as-its-own 1 clause 631 638 SSSNFSPP \
+  "with only the clause ended there, the other criterion's command is named as one of the entry's that did not run" 's/^(        if \(opens_other\(L\[k\]\)\) )\{ k = n \+ 1; break \}$/\1break/'
+g23_tick_kill "S1 M155" m155-emphasis-is-a-word 1 clause 639 644 EEEPPE \
+  "with the emphasis ahead of a marker read as a word, one in bold with a dash does not open its item" 's/^(      if \(li && .*)\[\*_\]\*(\$\/\) return 1)$/\1\2/'
 # The rules of a marker in code, and of the line that hides one, that no arm above holds.
 g23_tick_kill "AC3 M146" m146-an-open-label-in-code 1 halves 621 628 .BBBBBSU \
   "with a label left open looked for outside code only, the line that holds one in backticks vanishes" 's/\|\| m ~ K2 \|\|/|| K[i] ~ K2 ||/'

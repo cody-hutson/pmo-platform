@@ -3628,7 +3628,8 @@ parse_ciac_forms() {
     #   a list item further left than the entry, which only an entry in bold can have in its text;
     #   a list item with words of its own that the item of the marker is nested in;
     #   the list item it stands in or below, unless the marker opens that item: a line below an item
-    #   opens none.
+    #   opens none. Emphasis signs ahead of the marker are no words: in bold, the pattern for a marker
+    #   with a dash or a bracket takes the last sign only.
     # So an entry may carry its method first in an item of its list, and the way out for every other
     # form is the method ahead of the list. Each is KEPT ON ONE LINE ON PURPOSE.
     function behind(   i, li) {
@@ -3641,7 +3642,7 @@ parse_ciac_forms() {
         if (i < mi && indent(L[mi]) >= inner(L[i])) return 1
         li = i
       }
-      if (li && substr(L[mi], 1, ma - 1) !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+(\[[ xX]\][ \t]+)?$/) return 1
+      if (li && substr(L[mi], 1, ma - 1) !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+(\[[ xX]\][ \t]+)?[*_]*$/) return 1
       return 0
     }
     # issues_of(head): the issues a head line names, each once, up to the bracket that closes it.
@@ -3691,12 +3692,16 @@ parse_ciac_forms() {
       # WHERE THE CLAUSE ENDS: the *Graded marker, a blank line, the next list item, a quoted
       # line, a nested table row, the end of the entry (the next entry, a heading or a table row
       # at the margin of the entry). A fenced block inside the clause leaves it unbounded.
+      # A line that opens with the id of another criterion ends it too, and what stands from there
+      # on belongs to that criterion: no command of it is graded for this entry, or named as one of
+      # its own that did not run. KEPT ON ONE LINE ON PURPOSE.
       unb = ""; joined = 0; graded = 0; left = ""
       method = substr(L[mi], mcol); gi = index(substr(M[mi], mcol), "*Graded")
       if (gi > 0) { method = substr(method, 1, gi - 1); graded = 1 }
       else for (k = mi + 1; k <= n; k++) {
         if (FN[k]) { unb = "fence-in-clause"; break }
         if (L[k] == "" || L[k] ~ LI || !OW[k]) break
+        if (opens_other(L[k])) { k = n + 1; break }
         joined = 1; gi = index(M[k], "*Graded")
         if (gi > 0) { method = method " " trim(substr(L[k], 1, gi - 1)); graded = 1; break }
         method = method " " trim(L[k])
