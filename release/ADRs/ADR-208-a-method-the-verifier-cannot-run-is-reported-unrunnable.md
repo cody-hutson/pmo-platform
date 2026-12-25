@@ -172,7 +172,7 @@ Decisions 13–16 are **MODERATE** (D25): a gate reading every release applies, 
 - ADR-168 — a verification claim is a named schema column. Untouched.
 - ADR-181 — ADR citations bind at the claim, not at authorship. In-release prose cites this record by its slug token.
 - ADR-207 — the sibling record in this release, on how a method cell declares its grading route. Its declared deploy row that also names another command takes this partition's partially run outcome.
-- {{ADR:a-rows-comparator-may-come-from-its-expected-cell}} — supersedes in part Decision 11's reading that the exit status of `grep` is the claim whenever no comparator is stated: it is the claim only with the quiet flag. The rest of Decision 11, and Decision 8, which that record applies, stand.
+- ADR-254 — supersedes in part Decision 11's reading that the exit status of `grep` is the claim whenever no comparator is stated: it is the claim only with the quiet flag. The rest of Decision 11, and Decision 8, which that record applies, stand.
 
 ## References
 

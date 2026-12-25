@@ -112,7 +112,7 @@ The decision was whether to wire the column into routing, or to remove the path 
 - ADR-062 — the substrate-versus-canonical precedent. The card's issue-body figures stay historical record.
 - ADR-181 — ADR citations bind at the claim, not at authorship. In-release prose cites this record by its slug token.
 - ADR-208 — the release's outcome partition. A declared deploy row that also names another command takes its partially run outcome, UNRUNNABLE (Decision 7).
-- {{ADR:a-rows-comparator-may-come-from-its-expected-cell}} — supersedes in part the sentence of Decision 4 that says the executor reads no cell but the method cell. The rest of this record stands.
+- ADR-254 — supersedes in part the sentence of Decision 4 that says the executor reads no cell but the method cell. The rest of this record stands.
 
 ## References
 
