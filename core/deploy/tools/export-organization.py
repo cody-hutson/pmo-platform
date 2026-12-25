@@ -25,9 +25,19 @@ by two things that disagree: the entry is `open`, the same for every organizatio
 no bundle until the operator has settled it. With one organization there is nobody to compare
 with, so every listing carries the open row `ownership-not-checked`.
 
+WHO SEES A NAME. A preview runs anywhere and prints kinds, reasons, counts and sizes. The list,
+which names the files, is written only from the operator's own terminal, outside any agent
+session, and the digest that accepts what waits is written nowhere but on its last line.
+
 WHAT IT NEVER DOES. It writes nothing under a source, takes no lock, creates no key and removes
-no file but its own unfinished ones.
+no file but its own unfinished ones. It never repeats an argument in an error.
+
+EXIT CODES. 0: the preview has nothing open and the rule allows an export; the list was written.
+1: something waits, or the run stopped. 2: wrong options, an unknown organization, a refused
+target, or an operator's command somewhere else.
 """
+import argparse
+import collections
 import contextlib
 import dataclasses
 import errno
@@ -37,6 +47,7 @@ import importlib.util
 import json
 import os
 import re
+import secrets
 import stat
 import sys
 import unicodedata
@@ -47,6 +58,8 @@ sys.dont_write_bytecode = True           # before the first shipped module is lo
 
 TOOLS = Path(__file__).resolve().parent
 LISTING_FORMAT = "pmo-organization-listing/1"
+LIST_FORMAT = "pmo-organization-list/1"
+RULES = ("allowed", "approval-needed", "not-allowed")          # policy.export_rule
 CONFIG = "_config"
 DISPOSAL = ".disposal"                   # in _config/: what a disposal gathers lies under it
 GATHERED = re.compile(r"disposed-(.+)-([0-9]{8}T[0-9]{6}Z-[0-9a-f]{6})")
@@ -67,6 +80,8 @@ ELSEWHERE_ORDER = (("neutral",) + WAITING + ("operator-entry",) + LEFTOVER_KINDS
 CONDITIONS = ("owned-path-absent", "config-root-not-given", "memory-root-not-given",
               "ownership-not-checked", "disposal-unfinished")
 OPEN_REASONS = WAITING + CONDITIONS
+# Counted in every preview and every manifest, at 0 when there are none.
+ALWAYS_COUNTED = ("another-organization", "neutral", "unassigned", "unclassified", "unplaceable")
 
 # Names that look like a secret, matched on the whole path in lower case, `*` across folders.
 # The first two groups are core/hooks/block-credential-reads.sh's, its exceptions first. The
@@ -162,6 +177,7 @@ class Listing:
     elsewhere: Tuple[Elsewhere, ...]
     empty_folders: Tuple[str, ...]
     open: Tuple[OpenRow, ...]
+    record: str                          # the current record's path
     root: str
     workspace_root: str
 
@@ -809,7 +825,7 @@ class _Lister:
             self.count > 1, _by_path(self.files), left_out, _by_path(self.parts), leftovers,
             elsewhere, tuple(sorted(self.empty, key=_bytes)),
             tuple(sorted(self.open, key=lambda r: (_bytes(r.path), OPEN_REASONS.index(r.reason), r.detail))),
-            self.root, self.ws)
+            self.rel(os.path.join(self.root, self.orgs[self.head][0])), self.root, self.ws)
 
 
 def _by_path(rows) -> tuple:
@@ -950,3 +966,352 @@ def organization_listing(organization_id, *, root, workspace_root, config_root=N
             if sweep().may_hold_another(context.root, context.workspace_root, answer):
                 raise ListingError("records-unreadable")
         return lister.listing()
+
+
+# --------------------------------------------------------------------------- #
+# The rule the organization's own record sets.
+# --------------------------------------------------------------------------- #
+
+NOT_ALLOWED = re.compile(r"""export_rule["']?\s*:[\s>|+\-\["']*not-allowed(?![\w-])""")
+RULE_LINE = re.compile(r"""([ \t]+)["']?export_rule["']?[ \t]*:(.*)""")
+RULE_INLINE = re.compile(r"""[{,]\s*["']?export_rule["']?\s*:([^,{}\[\]]*)""")
+
+
+def export_rule(data) -> str:
+    """What the record in `data` says of an export: `none-set`, one of RULES, or `unrecognized`
+    for anything else. It reads the lines of the `policy` block itself, because the shared block
+    reader loses a value beside a list, and lets the last of two equal keys win. A `not-allowed`
+    anywhere in the block counts, and `none-set` holds only when nothing there looks like the
+    field at all."""
+    h = harness()
+    try:
+        lines, sound = h._lines(data), True
+        extent = h._extent(lines, h._fence(lines), "policy")
+        block = lines[extent[0]:extent[1]] if extent else []
+    except (h.WriterRefusal, TypeError):
+        block, sound = data.splitlines(), False
+    block = [_without_comment(line.decode("utf-8", errors="replace").rstrip("\r\n")) for line in block]
+    text, inner = "\n".join(block), [line for line in block[1:] if line.strip()]
+    if NOT_ALLOWED.search(text):
+        return "not-allowed"
+    if not sound:
+        return "unrecognized"
+    if not block:
+        return "none-set"
+    value = block[0].split(":", 1)[1].strip()
+    mapping = (value.startswith("{") and value.endswith("}") and not inner) or (
+        not value and not (inner and inner[0].lstrip().startswith("-")))
+    if "exportrule" not in re.sub(r"[^a-z]", "", text.casefold()):
+        return "none-set" if mapping else "unrecognized"
+    margin = re.match(r"[ \t]*", inner[0]).group() if inner else ""
+    found = [m.group(2) for m in map(RULE_LINE.fullmatch, inner) if m and m.group(1) == margin]
+    found += RULE_INLINE.findall(value)
+    if not mapping or len(found) != 1 or text.count("export_rule") != 1:
+        return "unrecognized"
+    word = re.sub(r"""^(["'])(.*)\1$""", r"\2", found[0].strip())
+    return word if word in RULES else "unrecognized"
+
+
+RULE_STOPS = {
+    "not-allowed": ("rule-not-allowed",
+                    "this organization's export_rule is not-allowed. Nothing was written."),
+    "approval-needed": ("rule-approval", "this organization's export_rule needs an approval. "
+                        'Give --approval "<who, and when>".'),
+    "unrecognized": ("rule-unrecognized", "export_rule holds a value outside the list. Read the "
+                     'record, then give --approval "<who, and when>".')}
+
+
+# --------------------------------------------------------------------------- #
+# The operator's list.
+# --------------------------------------------------------------------------- #
+
+def not_taken_counts(listing) -> dict:
+    """{reason: how many entries that are not this organization's own were left out for it}."""
+    counts = collections.Counter(row.reason for row in listing.elsewhere + listing.leftovers)
+    return {reason: counts[reason] for reason in ELSEWHERE_ORDER
+            if counts[reason] or reason in ALWAYS_COUNTED}
+
+
+def list_rows(listing) -> list:
+    """[(number, group, reason, path, size, detail)]: the entries left out by their numbers, then
+    the files the bundle takes. What waits is in the group `open`. Another organization's entries
+    and private lists have a number and no path, so that a list sent by mistake shows nobody
+    else's; platform places are one row with their count."""
+    rows = [(r.number, "left_out", r.reason, r.path, r.size, "") for r in listing.left_out]
+    waits = {(r.reason, r.path) for r in listing.open}
+    places = 0
+    for r in listing.elsewhere:
+        if r.reason == "platform":
+            places += 1
+        elif r.reason in ("another-organization", "private-list"):
+            rows.append((r.number, "elsewhere", r.reason, "", None, ""))
+        else:
+            group = "open" if (r.reason, r.path) in waits else "elsewhere"
+            rows.append((r.number, group, r.reason, r.path, r.size, r.detail))
+    rows += [(r.number, "leftovers", r.reason, r.path, r.size, f"owner={r.owner}") for r in listing.leftovers]
+    rows.sort(key=lambda row: row[0])
+    listed = {(r.reason, r.path) for r in listing.elsewhere}
+    rows += [(None, "open", r.reason, r.path, None, r.detail) for r in listing.open
+             if (r.reason, r.path) not in listed]
+    rows += [(None, "files", r.kind, r.path, r.size, "") for r in listing.files]
+    rows += [(None, "parts", r.name, r.path, None, "") for r in listing.parts]
+    rows += [(None, "empty_folders", "", path, None, "") for path in listing.empty_folders]
+    if places:
+        rows.append((None, "elsewhere", "platform", "", None, f"places={places}"))
+    return rows
+
+
+def list_bytes(listing) -> bytes:
+    """The written list. Its first line holds 32 random bytes, so that the list's checksum in a
+    manifest confirms no guess at a name in it. Its last line is the digest that --accept takes."""
+    def cell(value) -> bytes:
+        text = "" if value is None else str(value)
+        return _bytes("".join("\\\\" if c == "\\" else "\\t" if c == "\t" else "\\n" if c == "\n" else
+                              f"\\x{ord(c):02x}" if unicodedata.category(c) == "Cc" else c for c in text))
+
+    lines = [(LIST_FORMAT, secrets.token_hex(32)), ("number", "group", "reason", "path", "bytes", "detail")]
+    lines += list_rows(listing) + [("digest", listing_digest(listing))]
+    return b"".join(b"\t".join(map(cell, line)) + b"\n" for line in lines)
+
+
+@contextlib.contextmanager
+def _new_file(path):
+    """A new file, 0600, that is there only when the block ends well."""
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            yield stream
+    except BaseException:
+        os.unlink(path)
+        raise
+
+
+# --------------------------------------------------------------------------- #
+# Where a list or a bundle may be written.
+# --------------------------------------------------------------------------- #
+
+TARGETS = {
+    "target-exists": "something is already there under that name, or under its list's",
+    "target-parent": "the folder it would lie in is not there",
+    "target-in-repository": "it would lie in a git repository",
+    "target-in-workspace": "it would lie in the workspace",
+    "target-in-owned-path": "it would lie in a folder that an organization owns",
+    "target-in-private-home": "it would lie in a private folder: the operator config's, the memory "
+                              "store, or the roster's or the protection list's"}
+PRIVATE_MARKS = ("MEMORY.md", "operator.toml", "platform-config.toml", CONFIG)
+LIST_SUFFIX = ".list.tsv"
+
+
+def target_refusal(target, *, root, workspace_root, config_root=None, memory_root=None,
+                   beside=()) -> Optional[str]:
+    """Why nothing may be written at `target`, as a class of TARGETS, or None. `beside` are the
+    endings of what else is written next to it. Every "lies in" is judged on the folder's
+    identity on disk, after links on the way to it are followed. A folder with the mark of a
+    private one counts as one even when its option was left out."""
+    folder, name = os.path.split(os.fspath(target).rstrip("/"))
+    parent = Path(os.path.realpath(folder or "."))
+    if name in ("", ".", "..") or any(os.path.lexists(parent / (name + end)) for end in ("", *beside)):
+        return "target-exists"
+    if not parent.is_dir():
+        return "target-parent"
+    inside = harness()._inside
+    if protection().inside_git_work_tree(parent) or any(inside(parent, top) for top in harness()._repository_roots()):
+        return "target-in-repository"
+    with _records(os.fspath(root), os.fspath(workspace_root)) as context:
+        if inside(parent, context.workspace_root):
+            return "target-in-workspace"
+        if any(inside(parent, owned) for owned, _head in context.owned_paths):
+            return "target-in-owned-path"
+        private = [p.parent for found in resolver()._leak_risk_paths(context.workspace_root).values() for p in found]
+    private += [Path(p) for p in (config_root, memory_root) if p is not None]
+    if any(inside(parent, p) for p in private) or any(
+            os.path.lexists(above / mark) for above in (parent, *parent.parents) for mark in PRIVATE_MARKS):
+        return "target-in-private-home"
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# The command line.
+# --------------------------------------------------------------------------- #
+
+class Ended(Exception):
+    """A run that ends here: the exit code, the class token, the message, and more lines for the
+    operator's terminal."""
+
+    def __init__(self, code, cls, text, lines=()):
+        super().__init__(cls)
+        self.code, self.cls, self.text, self.lines = code, cls, text, tuple(lines)
+
+
+def _refused(cls, text) -> Ended:
+    return Ended(2, cls, text)
+
+
+def _stopped(cls, text, lines=()) -> Ended:
+    return Ended(1, cls, text, lines)
+
+
+NOT_THE_OPERATOR = {
+    "agent-session": "an agent session never lists or copies an organization's files. This is a control, not an "
+                     "error to work around: the operator runs the command in their own terminal, outside any "
+                     "agent session.",
+    "not-a-terminal": "listing or copying an organization's files needs a terminal on both stdin and stdout."}
+NO_LISTING = {
+    "usage": (2, "--root has to be the projects folder, in --workspace-root and outside the platform repository."),
+    "unknown-organization": (2, "no Organization record under --root carries this id. Check the id, and that "
+                                "--root is the projects folder."),
+    "records-unreadable": (1, "the records under --root cannot be read as a set. Run the sweep; its report names "
+                              "the reason."),
+    "disposal-unreadable": (1, "the folder a disposal gathers files in cannot be read, so nobody can say whether "
+                               "one stopped before its end."),
+    "journal-unreadable": (1, "the migration harness's journal cannot be read, so nobody can say whether a move "
+                              "between two organizations is half done."),
+    "half-done-move": (1, "a move between two organizations is half done, so its record belongs to neither. End it "
+                          "first: in the operator's own terminal this command says how.")}
+
+
+def _who_asks() -> Optional[str]:
+    """None for the operator at their own terminal, else why not: the sweep's own test."""
+    try:
+        return sweep().operator_only()
+    except sweep().Refused as exc:
+        return exc.args[0]
+
+
+def _operator_only() -> None:
+    who = _who_asks()
+    if who:
+        raise _refused(who, NOT_THE_OPERATOR[who])
+
+
+def _look_at_the_lock(root) -> None:
+    if os.path.lexists(os.path.join(root, CONFIG, harness().LOCK_NAME)):
+        raise _stopped("harness-running", "a migration-harness run holds its lock. Wait for it to end, or clear the "
+                       "lock as the harness says.")
+
+
+def _listed(args) -> tuple:
+    """(the listing, the rule). The harness's lock is looked at before and after, never taken."""
+    _look_at_the_lock(args.root)
+    listing = organization_listing(args.org, root=args.root, workspace_root=args.workspace_root,
+                                   config_root=args.config_root, memory_root=args.memory_root)
+    rule = export_rule(Path(listing.workspace_root, listing.record).read_bytes())
+    _look_at_the_lock(args.root)
+    return listing, rule
+
+
+def _check_target(args, target, beside=()) -> None:
+    cls = target_refusal(target, root=args.root, workspace_root=args.workspace_root,
+                         config_root=args.config_root, memory_root=args.memory_root, beside=beside)
+    if cls:
+        raise _refused(cls, f"{TARGETS[cls]}. Choose a new folder outside the workspace and outside every repository.")
+
+
+def _waiting(listing) -> str:
+    n = len(listing.open)
+    return f"{n} item waits." if n == 1 else f"{n} items wait."
+
+
+def _how_to_accept(listing) -> str:
+    return (f"{_waiting(listing)} Write the list with --list-to <file>, read it, then give --accept the digest on its "
+            f"last line.")
+
+
+def summary(listing, rule) -> list:
+    """The preview: kinds, reasons, counts and sizes. Never a path, a name or a digest."""
+    lines = [f"EXPORT  organization={listing.organization_id} state={listing.state} "
+             f"ownership-checked={'yes' if listing.ownership_checked else 'no'} rule={rule}"]
+    kinds = collections.defaultdict(list)
+    for row in listing.files:
+        kinds[row.kind].append(row.size)
+    lines += [f"TAKE    kind={kind} files={len(kinds[kind])} bytes={sum(kinds[kind])}" for kind in sorted(kinds)]
+    for word, field, rows in (("PART", "name", [r.name for r in listing.parts]),
+                              ("LEFT", "reason", [r.reason for r in listing.left_out])):
+        counts = collections.Counter(rows)
+        lines += [f"{word}    {field}={value} {'items' if word == 'PART' else 'count'}={counts[value]}"
+                  for value in sorted(counts)]
+    copies = {r.reason for r in listing.leftovers}
+    counts = not_taken_counts(listing)
+    lines += [f"NOT     reason={reason} count={counts[reason]}" for reason in sorted(counts) if reason not in copies]
+    lines += [f"COPY    reason={reason} count={counts[reason]}" for reason in sorted(copies)]
+    waits = collections.Counter(row.reason for row in listing.open)
+    return lines + [f"OPEN    reason={reason} count={waits[reason]}" for reason in sorted(waits)]
+
+
+def preview(args) -> int:
+    listing, rule = _listed(args)
+    print("\n".join(summary(listing, rule)))
+    if rule in RULE_STOPS:
+        print(f"RULE    {RULE_STOPS[rule][1].replace(' Nothing was written.', '')}")
+    if not listing.open:
+        print("NEXT    nothing waits. --bundle needs no --accept.")
+    elif _who_asks():
+        print(f"NEXT    {_waiting(listing)} The operator writes and reads the list with --list-to, in their own "
+              f"terminal, outside any agent session.")
+    else:
+        print(f"NEXT    {_how_to_accept(listing)}")
+    return 1 if listing.open or rule in RULE_STOPS else 0
+
+
+def write_list(args) -> int:
+    _operator_only()
+    _look_at_the_lock(args.root)
+    _check_target(args, args.list_to)
+    with _new_file(args.list_to) as out:
+        listing, rule = _listed(args)
+        out.write(list_bytes(listing))
+    print("\n".join(summary(listing, rule)))
+    items = sum(len(getattr(listing, g)) for g in ("files", "left_out", "parts", "leftovers", "elsewhere"))
+    print(f"LIST written items={items - not_taken_counts(listing).get('platform', 0)} open={len(listing.open)}")
+    return 0
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        """argparse repeats what was typed after some of its messages; this never does."""
+        kept = message if re.match(r"argument [^:]*: (expected|not allowed)|the following", message) else (
+            message.split(":")[0])
+        raise _refused("usage", f"{kept}.")
+
+
+def _arguments(argv):
+    p = _Parser(prog="export-organization.py", allow_abbrev=False,
+                description="List one organization's records, and write them out as a bundle that can be checked.")
+    p.add_argument("--org", metavar="ID", help="the organization's id, or one it replaced")
+    p.add_argument("--root", metavar="PROJECTS", help="the projects folder")
+    p.add_argument("--workspace-root", metavar="WS", help="the workspace folder")
+    p.add_argument("--config-root", metavar="DIR", help="the operator config's folder")
+    p.add_argument("--memory-root", metavar="DIR", help="the memory store")
+    p.add_argument("--list-to", metavar="FILE", help="write the list of every entry, for the operator")
+    args = p.parse_args(argv)
+    missing = [f"--{name}" for name in ("org", "root", "workspace-root")
+               if getattr(args, name.replace("-", "_")) is None]
+    if missing:
+        p.error(f"the following arguments are required: {', '.join(missing)}")
+    return args
+
+
+def main(argv=None) -> int:
+    try:
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(errors="backslashreplace")
+        args = _arguments(argv)
+        return write_list(args) if args.list_to is not None else preview(args)
+    except Ended as exc:
+        ended = exc
+    except ListingError as exc:
+        code, text = NO_LISTING[exc.cls]
+        ended = Ended(code, exc.cls, text, exc.lines)
+    except SystemExit as exc:                            # --help
+        return exc.code if isinstance(exc.code, int) else 2
+    except Exception:                                    # never a traceback: it would print paths
+        ended = _stopped("internal", "")
+    word = "EXPORT-REFUSED" if ended.code == 2 else "EXPORT-STOP"
+    print(f"{word} class={ended.cls}" + (f": {ended.text}" if ended.text else ""), file=sys.stderr)
+    if ended.lines and not _who_asks():
+        print("\n".join(sweep()._printable(line) for line in ended.lines), file=sys.stderr)
+    return ended.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -10,14 +10,23 @@ copy of the tool's source held in memory, with one fault planted at a time, and 
 runs has to give a wrong answer. A fault whose text is no longer in the tool, or one that makes
 the arm crash instead of fail, is a failure of its own. The shipped file is never written.
 
-    python3 core/deploy/tools/tests/test_export_organization.py [arm ...] [--times]
+    python3 core/deploy/tools/tests/test_export_organization.py [arm ...] [--times] [--reds]
+
+`--reds` prints what each planted fault made the arm say.
 """
 import contextlib
 import importlib.util
+import io
+import json
+import multiprocessing
 import os
+import pty
+import re
+import select
 import shutil
 import socket
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -79,7 +88,18 @@ def tool(fault=None, shared=None):
     exec(compile(text, str(EXPORT), "exec"), module.__dict__)
     if shared:
         module._LOADED = shared._LOADED
+    module.PLANTED = fault
     return module
+
+
+# A run in a process of its own, with the same fault planted.
+CHILD = """import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("suite", sys.argv[1])
+suite = importlib.util.module_from_spec(spec)
+sys.modules["suite"] = suite
+spec.loader.exec_module(suite)
+sys.exit(suite.tool(json.loads(sys.argv[2])).main(sys.argv[3:]))
+"""
 
 
 @contextlib.contextmanager
@@ -174,6 +194,54 @@ class Box:
         roots.update(kw)
         with self.environ():
             return self.mod.organization_listing(oid, root=self.root, workspace_root=self.ws, **roots)
+
+    def args(self, *more, oid="org-a", bare=False) -> list:
+        given = ["--org", oid, "--root", str(self.root), "--workspace-root", str(self.ws)]
+        if not bare:
+            given += ["--config-root", str(self.config), "--memory-root", str(self.memory)]
+        return given + [str(a) for a in more]
+
+    def run(self, *more, terminal=True, agent=False, oid="org-a", bare=False, args=None) -> tuple:
+        """The command in this process: (exit code, stdout, stderr). `terminal` is what the
+        operator's own terminal test sees; one arm tests it on a real one."""
+        out, err = (io.TextIOWrapper(io.BytesIO(), encoding="utf-8") for _ in "oe")
+        extra = {AGENT_MARKER: "1"} if agent else {}
+        with self.environ(**extra), patched(os, "isatty", lambda _fd: terminal), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = self.mod.main(self.args(*more, oid=oid, bare=bare) if args is None else args)
+        text = []
+        for stream in (out, err):
+            stream.flush()
+            text.append(stream.buffer.getvalue().decode("utf-8"))
+        if "class=internal" in text[1]:
+            raise RuntimeError("the tool ended with class=internal")
+        return (code, *text)
+
+    def child(self, *more, terminal=True, agent=False) -> tuple:
+        """The command in a process of its own, at a real pseudo-terminal or at pipes."""
+        argv = [sys.executable, "-c", CHILD, str(Path(__file__).resolve()), json.dumps(self.mod.PLANTED), *self.args(*more)]
+        with self.environ(**({AGENT_MARKER: "1"} if agent else {})) as env:
+            env = dict(env)
+        if not terminal:
+            done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, env=env)
+            return done.returncode, done.stdout.decode(), done.stderr.decode()
+        master, slave = pty.openpty()
+        out, errors = [], []
+        try:
+            proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=subprocess.PIPE, env=env)
+            reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()))
+            reader.start()
+            while True:                                  # the slave stays open until all is read
+                if select.select([master], [], [], 0.1)[0]:
+                    out.append(os.read(master, 65536))
+                elif proc.poll() is not None:
+                    break
+            reader.join()
+            proc.stderr.close()
+        finally:
+            os.close(slave)
+            os.close(master)
+        return proc.returncode, b"".join(out).decode().replace("\r\n", "\n"), b"".join(errors).decode()
 
     def refused(self, oid="org-a", **kw):
         """The ListingError of a listing that cannot be given."""
@@ -716,6 +784,7 @@ def one_organization(box):
 
 
 @arm("export_stops_on_a_half_done_move",
+     ('if ended.lines and not _who_asks():', 'if ended.lines:'),
      ('if opened is not None:\n        raise ListingError("half-done-move", opened.lines)', 'if False:\n        pass'),
      ('raise ListingError("journal-unreadable") from exc', 'return'))
 def half_done_move(box):
@@ -724,6 +793,10 @@ def half_done_move(box):
     opened_move = types.SimpleNamespace(lines=lines)
     with patched(h, "open_move", lambda root: opened_move):
         refusal = box.refused()
+        for agent in (False, True):
+            code, out, err = box.run(agent=agent)
+            same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=half-done-move"), "the command")
+            same([line in err for line in lines], [not agent] * 2, f"the move's own lines, agent session: {agent}")
     same((refusal.cls, refusal.lines), ("half-done-move", lines), "while a move is half done")
     journal = box.write("projects/_config/.migration-harness-journal.jsonl", '{"event": "x", "run_id": "y"}\n')
     same(box.list().organization_id, "org-a", "a journal with no move in it")
@@ -742,7 +815,8 @@ def half_done_move(box):
      ('return tuple(sorted(rows, key=lambda row: _bytes(row.path)))', 'return tuple(rows)'),
      ('if "os-metadata" in (kind, getattr(row, "detail", None)):\n                continue', ''),
      ('    for group in groups:\n        add(group)\n', ''),
-     ('f"config:{name}", "config-copy"', 'f"config:{folder}/{name}", "config-copy"'))
+     ('f"config:{name}", "config-copy"', 'f"config:{folder}/{name}", "config-copy"'),
+     ('.read_bytes())\n    _look_at_the_lock(args.root)', '.read_bytes())'))
 def stable(box):
     everything(box)
     box.write("pmo-instance/people-roster.yaml",
@@ -769,6 +843,19 @@ def stable(box):
     box.write("projects/proj-a/added.md")
     expect(digest(box.list()) != everything_in, "a file was added and the digest is the same")
     expect(digest(first, ("files", "left_out", "parts", "leftovers", "open")) != digest(first), "leftovers do not count")
+    lock = box.write("projects/_config/.migration-harness.lock", "")
+    code, out, err = box.run()
+    same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=harness-running"), "while the harness runs")
+    lock.unlink()
+    listed = box.mod.organization_listing
+
+    def meanwhile(*a, **kw):
+        lock.write_text("")
+        return listed(*a, **kw)
+    with patched(box.mod, "organization_listing", meanwhile):
+        code, out, err = box.run()
+    same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=harness-running"), "a run that began meanwhile")
+    lock.unlink()
     box2 = first.__class__(**{**first.__dict__, "leftovers": ()})
     expect(digest(box2, ("files", "left_out", "parts", "leftovers", "open")) != digest(box2),
            "a disposal's digest fits an export")
@@ -799,6 +886,203 @@ def clashing_names(box):
 
 
 # --------------------------------------------------------------------------- #
+# The command: its rule, its targets, its list and what it prints.
+# --------------------------------------------------------------------------- #
+
+RULES = (                                                # the record's `policy` lines, and the rule they set
+    ("", "none-set"),
+    ("policy:\n  retention_days: 3", "none-set"),
+    ("policy:\n  # export_rule: allowed", "none-set"),
+    ("policy:\n  export_rule: allowed", "allowed"),
+    ("policy:\n  export_rule: \"allowed\"   # said so", "allowed"),
+    ("policy:\n  allowed_connector_ids:\n    - jira\n  export_rule: allowed", "allowed"),
+    ("policy: {export_rule: allowed, retention_days: 3}", "allowed"),
+    ("policy:\n  export_rule: approval-needed", "approval-needed"),
+    ("policy:\n  export_rule: not-allowed", "not-allowed"),
+    ("policy:\n  allowed_connector_ids:\n    - jira\n  export_rule: not-allowed", "not-allowed"),
+    ("policy:\n  \"export_rule\": not-allowed", "not-allowed"),
+    ("policy:\n  export_rule: not-allowed\n  export_rule: allowed", "not-allowed"),
+    ("policy:\n  export_rule: >\n    not-allowed", "not-allowed"),
+    ("policy: {export_rule: not-allowed}", "not-allowed"),
+    ("policy:\n  export_rule: allowed\n  export_rule: allowed", "unrecognized"),
+    ("policy:\n  export_rule:", "unrecognized"),
+    ("policy:\n  export_rule: Allowed", "unrecognized"),
+    ("policy:\n  export_rule: planted-value", "unrecognized"),
+    ("policy:\n  export-rule: allowed", "unrecognized"),
+    ("policy:\n  other:\n    export_rule: allowed", "unrecognized"),
+    ("policy:\n  - export_rule: allowed", "unrecognized"),
+    ("policy: allowed", "unrecognized"))
+
+
+@arm("export_honors_the_rule",
+     ('if NOT_ALLOWED.search(text):', 'if False:'),
+     ('return "none-set" if mapping else "unrecognized"', 'return "none-set"'),
+     ('return word if word in RULES else "unrecognized"', 'return word if word in RULES else "none-set"'),
+     ('or len(found) != 1 or text.count("export_rule") != 1:', 'or not found:'),
+     ('return 1 if listing.open or rule in RULE_STOPS else 0', 'return 1 if listing.open else 0'))
+def honors_the_rule(box):
+    for policy, want in RULES:
+        text = org("org-a", owned=("projects/org-a-home",), extra=policy)
+        same(box.mod.export_rule(text.encode()), want, f"the rule of {policy!r}")
+        same(box.mod.export_rule(text.replace("\n", "\r\n").encode()), want, f"with CRLF, {policy!r}")
+    for state in ("active", "archived"):
+        for policy, want in RULES[0], RULES[3], RULES[7], RULES[8], RULES[17]:
+            box.write("projects/_config/org-a.md", org("org-a", state, owned=("projects/org-a-home",), extra=policy))
+            code, out, _err = box.run()
+            head = out.splitlines()[0]
+            same(head, f"EXPORT  organization=org-a state={state} ownership-checked=yes rule={want}", "the first line")
+            same(code, 0 if want in ("none-set", "allowed") else 1, f"the preview's exit with {want} on {state}")
+            expect("planted-value" not in out, "the record's own value is printed")
+
+
+@arm("export_refuses_a_target",
+     ('parent = Path(os.path.realpath(folder or "."))', 'parent = Path(folder or ".")'),
+     ('for end in ("", *beside)):', 'for end in ("",)):'),
+     ('if not parent.is_dir():', 'if False:'),
+     ('protection().inside_git_work_tree(parent) or any(', 'any('),
+     ('if inside(parent, context.workspace_root):', 'if False:'),
+     ('if any(inside(parent, owned) for owned, _head in context.owned_paths):', 'if False:'),
+     ('for found in resolver()._leak_risk_paths(context.workspace_root).values() for p in found]', 'for p in ()]'),
+     ('private += [Path(p) for p in (config_root, memory_root) if p is not None]', 'pass'),
+     ('for above in (parent, *parent.parents) for mark', 'for above in (parent,) for mark'),
+     ('    _check_target(args, args.list_to)\n', ''))
+def refuses_a_target(box):
+    out, elsewhere = box.tmp / "out", box.tmp / "elsewhere"
+    for folder in (out, elsewhere, box.tmp / "repo/.git", box.tmp / "repo/sub", box.tmp / "tree", box.tmp / "inst",
+                   box.tmp / "plain", box.memory / "sub"):
+        folder.mkdir(parents=True)
+    box.put(box.tmp / "tree/.git", "gitdir: x\n")
+    box.put(out / "file", "")
+    box.put(out / "listed.list.tsv", "")
+    os.symlink("nothing", out / "dead")
+    for name, target in (("to-ws", box.root), ("to-memory", box.memory / "sub"), ("to-out", elsewhere)):
+        os.symlink(target, out / name)
+    os.symlink(elsewhere, box.ws / "work-link")
+    box.write("projects/_config/org-b.md", org("org-b", owned=("projects/org-b-home", "work-link")))
+    ask = box.mod.target_refusal
+
+    def why(target, **kw):
+        with box.environ(PMO_INSTANCE_PATH=str(box.tmp / "inst")):
+            return ask(target, root=box.root, workspace_root=box.ws, **kw)
+    both = {"config_root": box.config, "memory_root": box.memory}
+    for target, want in (
+            (out / "new", None), (f"{out}/new/", None), (out / "listed", None),
+            (out / "file", "target-exists"), (out / "dead", "target-exists"), (out, "target-exists"),
+            ("/", "target-exists"), (f"{out}/..", "target-exists"),
+            (out / "gone/new", "target-parent"), (out / "file/new", "target-parent"),
+            (box.tmp / "repo/new", "target-in-repository"), (box.tmp / "repo/sub/new", "target-in-repository"),
+            (box.tmp / "tree/new", "target-in-repository"), (HERE / "new", "target-in-repository"),
+            (box.ws / "new", "target-in-workspace"), (box.root / "proj-a/new", "target-in-workspace"),
+            (out / "to-ws/new", "target-in-workspace"), (elsewhere / "new", "target-in-owned-path"),
+            (out / "to-out/new", "target-in-owned-path"), (box.tmp / "inst/new", "target-in-private-home"),
+            (box.config / "new", "target-in-private-home"), (box.memory / "sub/new", "target-in-private-home"),
+            (out / "to-memory/new", "target-in-private-home")):
+        same(why(target, **both), want, f"{target} with both folders given")
+        same(why(target), want, f"{target} with neither given")
+    same(why(out / "listed", beside=(".list.tsv",)), "target-exists", "a name whose list is there")
+    same([why(box.tmp / "plain/new", config_root=box.tmp / "plain"), why(box.tmp / "plain/new")],
+         ["target-in-private-home", None], "a config folder with no mark in it")
+
+    before = sorted(os.listdir(box.ws))
+    code, printed, err = box.run("--list-to", box.ws / "planted-list")
+    same((code, printed, err.split(":")[0]), (2, "", "EXPORT-REFUSED class=target-in-workspace"), "the command")
+    expect("planted-list" not in err, "the refusal repeats the target")
+    same(sorted(os.listdir(box.ws)), before, "the workspace after a refused target")
+
+
+@arm("export_writes_the_list",
+     ('elif r.reason in ("another-organization", "private-list"):', 'elif r.reason in ("private-list",):'),
+     ('os.O_NOFOLLOW, 0o600)', 'os.O_NOFOLLOW, 0o644)'),
+     ('("digest", listing_digest(listing))', '("digest", listing_digest(listing, ("files",)))'),
+     ('    except BaseException:\n        os.unlink(path)\n        raise', '    except BaseException:\n        raise'),
+     ('"\\\\n" if c == "\\n" else', '"\\n" if c == "\\n" else'),
+     ('secrets.token_hex(32)', '"0" * 64'),
+     ('group = "open" if (r.reason, r.path) in waits else "elsewhere"', 'group = "elsewhere"'))
+def writes_the_list(box):
+    everything(box)
+    box.write("projects/proj-a/two\nlines.md")
+    out = box.tmp / "out"
+    out.mkdir()
+    keep = os.umask(0o022)
+    try:
+        texts = []
+        for name in ("one.tsv", "two.tsv"):
+            code, printed, err = box.run("--list-to", out / name)
+            same((code, err), (0, ""), "the command")
+            same(stat.S_IMODE((out / name).stat().st_mode), 0o600, "the list's mode")
+            texts.append((out / name).read_text(encoding="utf-8").splitlines())
+        same(box.run("--list-to", out / "three.tsv", oid="org-z")[0], 2, "an unknown organization")
+    finally:
+        os.umask(keep)
+    same(sorted(os.listdir(out)), ["one.tsv", "two.tsv"], "a run that stops leaves no list")
+    listing = box.list()
+    first, second = texts
+    same((first[1:], first[0].split("\t")[0]), (second[1:], "pmo-organization-list/1"), "two lists")
+    expect(re.fullmatch(r"[0-9a-f]{64}", first[0].split("\t")[1]) and first[0] != second[0], "the random line")
+    same(first[-1], f"digest\t{box.mod.listing_digest(listing)}", "the last line")
+    rows = [line.split("\t") for line in first[2:-1]]
+    same({len(row) for row in rows}, {6}, "the columns")
+    expect(["projects/proj-a/two\\nlines.md"] == [r[3] for r in rows if "two" in r[3]], "a newline in a name")
+    others = [r for r in rows if r[2] == "another-organization"]
+    expect(others and all(r[0] and r[3:] == ["", "", ""] for r in others), "another organization's row holds more than a number")
+    whole = "\n".join(first)
+    for planted in ("proj-b", "plan-b", "org-b", "person-b", "port-b"):
+        expect(planted not in whole, f"the list holds {planted}")
+    same(sorted((r[2], r[3]) for r in rows if r[1] == "open"), sorted((o.reason, o.path) for o in listing.open), "what waits")
+    same(sum(1 for r in rows if r[1] == "files"), len(listing.files), "the files")
+    same(printed.splitlines()[-1], "LIST written items={} open={}".format(
+        sum(len(getattr(listing, g)) for g in ("files", "left_out", "parts", "leftovers"))
+        + sum(1 for r in listing.elsewhere if r.reason != "platform"), len(listing.open)), "the last line printed")
+
+
+@arm("export_prints_no_names_in_a_session",
+     ('    if who:\n        raise _refused(who, NOT_THE_OPERATOR[who])', '    if False:\n        pass'),
+     ('    elif _who_asks():\n', '    elif False:\n'),
+     ('[f"OPEN    reason={reason} count={waits[reason]}" for reason in sorted(waits)]',
+      '[f"OPEN    reason={r.reason} path={r.path}" for r in listing.open]'),
+     ('kept = message if re.match(', 'kept = message if True or re.match('),
+     ('ended = _stopped("internal", "")', 'raise'))
+def no_names_in_a_session(box):
+    everything(box)
+    names = {n for _h, folders, files in os.walk(box.ws) for n in folders + files if "." in n or "-" in n}
+    names = names - {"org-a"} | {"Organization A", "Organization B", str(box.tmp)}
+    expect(len(names) > 25, "the workspace holds few names")
+
+    def clean(text, what):
+        same([n for n in sorted(names) if n in text], [], f"names in {what}")
+        expect(not re.search(r"[0-9a-f]{64}", text), f"a digest in {what}")
+    operator = "The operator writes and reads the list with --list-to, in their own terminal, outside any agent session."
+    waits = len(box.list().open)
+    for agent, terminal, end in ((True, True, operator), (False, False, operator), (False, True,
+            "Write the list with --list-to <file>, read it, then give --accept the digest on its last line.")):
+        code, out, err = box.run(agent=agent, terminal=terminal)
+        same((code, err, out.splitlines()[-1]), (1, "", f"NEXT    {waits} items wait. {end}"), "a preview")
+        clean(out, "a preview")
+    for more in (("--planted-option", "x"), ("--list-to",), ("planted-word",), ("--accept=planted",)):
+        code, out, err = box.run(*more)
+        same((code, out, err.split(":")[0]), (2, "", "EXPORT-REFUSED class=usage"), f"with {more}")
+        expect("planted" not in err, f"a usage refusal repeats {more}")
+        clean(err, "a usage refusal")
+    with patched(box.mod, "organization_listing", lambda *a, **kw: {}[str(box.root)]):
+        try:
+            box.run()
+        except KeyError as exc:
+            raise Failed("an unforeseen error is not caught") from exc
+        except RuntimeError as exc:
+            same(str(exc), "the tool ended with class=internal", "an unforeseen error")
+
+    # The operator's own terminal, for real: a session's marker or a missing terminal refuses.
+    target = box.tmp / "home/listed"
+    for kw, cls in (({"agent": True}, "agent-session"), ({"terminal": False}, "not-a-terminal")):
+        code, out, err = box.child("--list-to", target, **kw)
+        same((code, out, err.split(":")[0]), (2, "", f"EXPORT-REFUSED class={cls}"), f"--list-to with {kw}")
+        expect(not target.exists(), "a refused run wrote a list")
+    code, out, err = box.child("--list-to", target)
+    same((code, err, target.exists()), (0, "", True), "--list-to at the operator's terminal")
+    clean(out, "what --list-to prints")
+
+
+# --------------------------------------------------------------------------- #
 # Runner.
 # --------------------------------------------------------------------------- #
 
@@ -816,38 +1100,51 @@ def attempt(fn, module):
     return None
 
 
-def main(argv) -> int:
-    times, wanted = "--times" in argv, [a for a in argv if a != "--times"]
-    unknown = set(wanted) - {ident for ident, _f, _b in ARMS}
-    if unknown:
-        print(f"no such arm: {', '.join(sorted(unknown))}", file=sys.stderr)
-        return 2
-    shipped, passed, failed = tool(), 0, 0
-    for ident, fn, faults in ARMS:
-        if wanted and ident not in wanted:
+def judge(ident) -> tuple:
+    """(what is wrong with the arm, how many faults it caught, the seconds it took)."""
+    (fn, faults), = [(fn, faults) for name, fn, faults in ARMS if name == ident]
+    start, wrong = time.monotonic(), []
+    found = attempt(fn, SHIPPED[0])
+    if found is not None:
+        wrong.append(f"{type(found).__name__}: {found}")
+    for n, fault in enumerate(faults if found is None else (), 1):
+        try:
+            red = attempt(fn, tool(fault, shared=SHIPPED[0]))
+        except RuntimeError as exc:
+            wrong.append(f"fault {n}: {exc}")
             continue
-        start, wrong = time.monotonic(), []
-        found = attempt(fn, shipped)
-        if found is not None:
-            wrong.append(f"{type(found).__name__}: {found}")
-        for n, fault in enumerate(faults if found is None else (), 1):
-            try:
-                red = attempt(fn, tool(fault, shared=shipped))
-            except RuntimeError as exc:
-                wrong.append(f"fault {n}: {exc}")
-                continue
-            if red is None:
-                wrong.append(f"fault {n} is not caught: {fault[0]!r}")
-            elif not isinstance(red, Failed):
-                wrong.append(f"fault {n} made the arm crash: {type(red).__name__}: {red}")
-        took = f"  ({time.monotonic() - start:.1f} s)" if times else ""
-        if wrong:
-            failed += 1
-            print(f"FAIL {ident}{took}: " + " | ".join(wrong))
-        else:
-            passed += 1
-            print(f"PASS {ident}{took}  [{len(faults)} faults caught]")
-    print(f"Total: {passed + failed}  PASS: {passed}  FAIL: {failed}")
+        if red is None:
+            wrong.append(f"fault {n} is not caught: {fault[0]!r}")
+        elif not isinstance(red, Failed):
+            wrong.append(f"fault {n} made the arm crash: {type(red).__name__}: {red}")
+        elif TOLD:
+            print(f"RED  {ident} fault {n}: {str(red)[:200]}", flush=True)
+    return wrong, len(faults), time.monotonic() - start
+
+
+SHIPPED, TOLD = [], []
+
+
+def main(argv) -> int:
+    options, wanted = [a for a in argv if a.startswith("--")], [a for a in argv if not a.startswith("--")]
+    known = [ident for ident, _f, _b in ARMS]
+    if set(wanted) - set(known) or set(options) - {"--times", "--reds"}:
+        print("usage: test_export_organization.py [arm ...] [--times] [--reds]", file=sys.stderr)
+        return 2
+    if "--reds" in options:
+        TOLD.append(True)
+    SHIPPED.append(tool())
+    for load in (SHIPPED[0].resolver, SHIPPED[0].harness, SHIPPED[0].protection):
+        load()                                           # once, before the arms' processes start
+    wanted, failed = [ident for ident in known if not wanted or ident in wanted], 0
+    # The arms share nothing, so each has a process of its own, one for each processor at a time.
+    with multiprocessing.get_context("fork").Pool(min(len(wanted), os.cpu_count() or 1), maxtasksperchild=1) as pool:
+        for ident, (wrong, faults, took) in zip(wanted, pool.imap(judge, wanted, chunksize=1)):
+            took = f"  ({took:.1f} s)" if "--times" in options else ""
+            failed += bool(wrong)
+            print(f"FAIL {ident}{took}: " + " | ".join(wrong) if wrong else
+                  f"PASS {ident}{took}  [{faults} faults caught]", flush=True)
+    print(f"Total: {len(wanted)}  PASS: {len(wanted) - failed}  FAIL: {failed}")
     return 1 if failed else 0
 
 
