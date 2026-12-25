@@ -929,6 +929,32 @@ def export_lists_leftover_copies(box):
     expect(not any("pre-migration" in p or "rolled-back" in p for p in paths_of(a, "files")), "a copy is taken")
 
 
+@arm(('            return self.wait("roster-unreadable", "roster:", getattr(exc, "cls", "") or "")\n', '            return None\n'),
+     ('if _lstat(os.path.join(top, harness().MEMORY_INDEX)) is None:', 'if False:'),
+     ('if any(len(row) != 5 for row in rows):', 'if False:'))
+def export_waits_for_shared_files_it_cannot_use(box):
+    """A roster, a memory folder and a config that are there and give no answer. A listing without
+    the row would read as if they held nothing of this organization's."""
+    with_shared_files(box)
+    roster, good = box.ws / "pmo-instance/people-roster.yaml", box.list()
+    same((len(good.parts), good.open), (2, ()), "with everything in order")
+
+    def found(**kw) -> tuple:
+        listing = box.list(**kw)
+        return [r.name for r in listing.parts], [tuple(r) for r in listing.open]
+    unreadable = (["trackers"], [("roster-unreadable", "roster:", "roster")])
+    same(shut_for(roster, found), unreadable, "a roster the account cannot open")
+    roster.write_text("people:\n  - person_id: bee\n    preferred_name: 'Person Z'\n    owner_org_hint: org-a\n")
+    same(found(), unreadable, "a roster in a form its reader refuses")
+    roster.unlink()
+    same(found(memory_root=box.config), (["trackers"], [("memory-root-not-given", "", "that folder is no memory store")]),
+         "a memory folder with no MEMORY.md")
+    # The rows of the config are split at tabs, so one in a value moves the cells behind it: here
+    # org-b's tracker would read as org-a's.
+    box.put(box.config / "operator.toml", trackers(("one", "org-b")).replace('scope = "private"', 'scope = "private\torg-a"'))
+    same(found(), ([], [("config-unreadable", "config:operator.toml", "a value holds a tab")]), "a tab in a tracker's value")
+
+
 def shut_for(path, look):
     """What `look()` gives while the account may not open `path`."""
     mode = stat.S_IMODE(path.stat().st_mode)
