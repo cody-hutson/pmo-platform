@@ -441,6 +441,7 @@ def export_never_opens_a_special_file(box):
 def export_places_every_entry_once(box):
     everything(box)
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-a", "work-a/repo")))
+    (box.ws / "work-a/repo/empty").mkdir()               # in two owned folders
     locked = box.root / "proj-a/locked"
     box.write("projects/proj-a/locked/inner.md")
     locked.chmod(0)
@@ -461,7 +462,7 @@ def export_places_every_entry_once(box):
             numbers = [r.number for g in ("left_out", "leftovers", "elsewhere") for r in getattr(listing, g)
                        if r.reason != "platform"]
             same(sorted(numbers), list(range(1, len(numbers) + 1)), "the numbers")
-        same(paths_of_empty(box.list()), ["projects/proj-a/empty"], "empty folders")
+        same(paths_of_empty(box.list()), ["projects/proj-a/empty", "work-a/repo/empty"], "empty folders")
         same(paths_of_empty(box.list("org-b")), [], "empty folders of the other organization")
     finally:
         locked.chmod(0o700)
@@ -684,6 +685,65 @@ def export_follows_replaced_ids(box):
                        ("config:operator.toml#old", ("parts", "trackers")),
                        ("state:ambient/org-old", ("leftovers", "task-state org-a"))):
         same(reasons(current, path), [want], path)
+
+
+@arm(('if path in spelled or (info.st_dev, info.st_ino) in spelled.values():', 'if path in spelled:'),
+     ('if path in spelled or (info.st_dev, info.st_ino) in spelled.values():', 'if (info.st_dev, info.st_ino) in spelled.values():'),
+     ('        if path in spelled or (info.st_dev, info.st_ino) in spelled.values():\n            return\n', ''),
+     ('spelled = self.entered.setdefault(unicodedata.normalize("NFC", path), {})', 'spelled = self.entered.setdefault("", {})'),
+     ('for folder, reason in dict.fromkeys(self.owned_folders()):', 'for folder, reason in self.owned_folders():'),
+     ('                self.entry(folder, info)                 # a record may own a single file\n', '                pass\n'))
+def export_lists_an_owned_file_once(box):
+    """A file, one that stays behind, one that cannot be read, one two organizations own, and two
+    names of one file, each reached in every way `owned_paths` can."""
+    kinds = {"note.txt": [("files", "owned-path")], "twin.txt": [("files", "owned-path")],
+             "local.pem": [("left_out", "secret-looking")], "shut.txt": [("left_out", "file-unreadable")],
+             "both.txt": [("elsewhere", "unplaceable")]}
+    for name in kinds:
+        box.write(f"work-a/{name}")
+    os.unlink(box.ws / "work-a/twin.txt")
+    os.link(box.ws / "work-a/note.txt", box.ws / "work-a/twin.txt")
+    box.write("projects/_config/org-b.md", org("org-b", owned=("projects/org-b-home", "work-a/both.txt")))
+
+    def owns(current, replaced=()):
+        box.write("projects/_config/org-old.md", org("org-old", "archived", owned=replaced))
+        box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", *current), supersedes="org-old"))
+    files, folder = tuple(f"work-a/{name}" for name in kinds), ("work-a",)
+    shut = box.ws / "work-a/shut.txt"
+    shut.chmod(0)
+    try:
+        for way, *owned in (("the files alone", files), ("each file twice", files + files), ("the files, then their folder", files + folder),
+                            ("the folder, then its files", folder + files), ("the files in both records", files, files),
+                            ("the folder in the replaced record", files, folder), ("the files in the replaced one", folder, files),
+                            ("a dot in the path", files + tuple(f.replace("/", "/./") for f in files))):
+            owns(*owned)
+            listing = box.list()
+            for name, want in kinds.items():
+                same(reasons(listing, f"work-a/{name}"), want, f"{name}, {way}")
+            same(sorted((r.reason, r.path) for r in listing.open),
+                 [("file-unreadable", "work-a/shut.txt"), ("unplaceable", "work-a/both.txt")], f"what waits, {way}")
+    finally:
+        shut.chmod(0o600)
+    owns(("work-gone",), ("work-gone",))
+    same(opened(box.list()), ["owned-path-absent"], "a path that is not there, in both records")
+    # A name in Unicode's two forms: a Mac's disk finds the one file under both.
+    composed = "work-a/caf\u00e9.txt"
+    box.write(unicodedata.normalize("NFD", composed))
+    owns((composed, "work-a"))
+    same([unicodedata.normalize("NFC", r.path) for r in box.list().files if "/caf" in r.path], [composed], "one name in two forms")
+    # An editor puts a new file in the place of the old one, between the two times it is met.
+    owns(files + folder)
+    tree = box.mod._Lister.tree
+
+    def saved_again(self, top):
+        if top == str(box.ws / "work-a"):
+            os.replace(box.put(box.tmp / "saved.txt", "text\n"), box.ws / "work-a/note.txt")
+        return tree(self, top)
+    with patched(box.mod._Lister, "tree", saved_again):
+        same(reasons(box.list(), "work-a/note.txt"), kinds["note.txt"], "a file that was saved again meanwhile")
+    folder = box.bundle()
+    same(sum(f["path"] == "work-a/note.txt" for f in manifest_of(folder)["files"]), 1, "the file in the manifest")
+    same(box.verify(folder, box.seal)[0], 0, "the check of its bundle")
 
 
 def trackers(*rows, extra="") -> str:

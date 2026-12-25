@@ -375,7 +375,7 @@ class _Lister:
         self.records = {os.path.join(self.root, self.orgs[oid][0]) for oid in self.chain}
         self.home = self._home()
         self.owned = [str(f) for f, head in context.owned_paths if head == self.head]
-        self.projects, self.seen = {}, set()
+        self.projects, self.seen, self.entered = {}, set(), {}
         self.state_folders = sorted(sweep()._state_folders(Path(self.ws), Path(self.root)))
         self.places = [Path(p) for p in (*harness()._repository_roots(), *self.state_folders)]
         self.platform = {(i.st_dev, i.st_ino) for i in map(_stat, self.places) if i}
@@ -605,7 +605,7 @@ class _Lister:
 
     def walk(self) -> None:
         self.tree(self.root)
-        for folder, reason in self.owned_folders():
+        for folder, reason in dict.fromkeys(self.owned_folders()):
             info = _lstat(folder) if reason is None else None
             if reason == "owned-path-absent":            # nothing is there, so nothing is left out
                 self.open.append(OpenRow(reason, folder, ""))
@@ -688,8 +688,14 @@ class _Lister:
         return inner
 
     def entry(self, path, info) -> None:
-        """Anything but a folder to enter, by its type first: only a regular file is opened."""
+        """Anything but a folder to enter, by its type first: only a regular file is opened. A
+        record may name a file that the walk meets too, so each path is taken once. Two names of
+        one file are two entries, unless they are one name in Unicode's two forms."""
         folder, name = os.path.split(path)
+        spelled = self.entered.setdefault(unicodedata.normalize("NFC", path), {})
+        if path in spelled or (info.st_dev, info.st_ino) in spelled.values():
+            return
+        spelled[path] = info.st_dev, info.st_ino
         if name.casefold() == ".git":
             reason = "git-data"
         elif stat.S_ISLNK(info.st_mode):
