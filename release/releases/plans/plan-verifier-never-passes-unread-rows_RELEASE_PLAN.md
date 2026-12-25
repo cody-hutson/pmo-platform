@@ -34,7 +34,7 @@ reversibility: MODERATE / Confidence HIGH — three cards on one branch, one pul
 | **Bump Class** | minor — the durable determination (D-Version). The Bump-Class Selection Guide's "protocol text addition or modification" row fires: the release changes how a plan's rows are graded and the Stage 4 text that tells authors what is graded. Next-free at the baseline: v7.03, display-only. The number binds only at the Stage-12 atomic claim |
 | **Date Created** | 2026-12-22 (Tuesday, UTC) |
 | **Release Manager** | Agent-assisted (release-hub, spawned Stage 4 Planning session) |
-| **Status** | Approved — the operator approved the plan, the design and its scope on 2026-12-22 (Tuesday, UTC), with the decision record and the two #7646 criteria; Stage 6 next |
+| **Status** | Approved — the operator approved the plan, the design and its scope on 2026-12-22 (Tuesday, UTC), with the decision record and the two #7646 criteria; built, and through dev testing and QA by 2026-12-25 (Friday, UTC); Stage 9 next |
 | **Branch** | `release/plan-verifier-never-passes-unread-rows` (exists; cut from the baseline; the hub committed this file to it on the operator's approval, before Stage 6) |
 | **PR** | opened in draft at Stage 6, on the branch that already holds this file |
 | **Milestone** | `plan-verifier-never-passes-unread-rows` |
@@ -419,7 +419,7 @@ One row per acceptance criterion, in each card's own order. The arm labels are a
 
 1. `bash release/tools/tests/test_verify_release_plan.sh`, whole, on the release head — every arm passes, including the thirteen labelled above and each new seeded-failure arm: one per rule, each shown red when its rule alone is removed (the arm tables of the Stage 5 comments: the three designs, their revisions, and revision 3 on #9812 for the Expected-cell tail clauses and the two no-marker rows).
 2. The same suite's CI step in the required macOS job, green on the pull request head; its duration read against the baseline run.
-3. The corpus differential: the baseline verifier and the release-head verifier over each of the 261 committed plans, in a stub root, compared record by record and by exit status. Output: one line per moved verdict (plan, row, old, new, card, cause) and one line per plan whose exit status changes. Recorded in this file's Verification Evidence at Stage 7.
+3. The corpus differential: the baseline verifier and the release-head verifier over each of the 261 committed plans, in a stub root, compared record by record and by exit status. Output: one line per moved verdict (plan, row, old, new, card, cause) and one line per plan whose exit status changes. Recorded in the Stage 6 comments on #9813, and for the final build in the Stage 8 comment on #9815.
 4. This file graded by both verifiers, plain and with the authoring lint; the rows compared one by one.
 5. On macOS, the provenance family with a Stage 4 comment supplied: a planted loss and a no-loss control, on the system awk.
 
@@ -467,7 +467,7 @@ One row per acceptance criterion, in each card's own order. The arm labels are a
 
 ## Deviation Log
 
-Where the delivered work differs from the approved Stage 5 designs. Rows 1 to 3 were found at Stage 6; rows 4 to 10 come from the repair pass after dev testing, row 11 from the merge of main, row 12 from the second repair pass, row 13 from the third, and row 14 from the redesign after the fourth dev-testing pass.
+Where the delivered work differs from the approved Stage 5 designs. Rows 1 to 3 were found at Stage 6; rows 4 to 10 come from the repair pass after dev testing, row 11 from the merge of main, row 12 from the second repair pass, row 13 from the third, row 14 from the redesign after the fourth dev-testing pass, row 15 from the repair after the fifth, and row 16 from the two small changes after the sixth.
 
 | # | Approved at Stage 5 | Delivered | Why |
 |---|---|---|---|
@@ -523,7 +523,7 @@ The plan verifier records PASS only for something it read and compared, and in t
 - **Recorded plans:** measured over 261 plans, 229 records change verdict and 17 plans would exit 3 where they exited 0 if they were graded again. Each is named in the repair comment on #9813.
 - **Suite run time:** three new arm groups lengthen a suite that a required macOS job runs; Stage 7 reads that job's duration before and after.
 - **Neighbouring cards:** #7837, #7838, #8158, #8324 and #6224 are not absorbed. #8158 adds its spelling to the one head-close alternation, and #8324 widens the section lookup.
-- **Found and finished at Stage 6:** a table row named with a lettered id keeps its letter, in the grader and in the authoring lint, and four more fixture notes state the readings the verifier now gives (§ Deviation Log). The two repair passes after dev testing add the rules in rows 4 to 9 and in row 12 of that log. The follow-ups for Stage 13, and the cards they are grouped into, are in § Recommendations, item 5.
+- **Found and finished at Stage 6:** a table row named with a lettered id keeps its letter, in the grader and in the authoring lint, and four more fixture notes state the readings the verifier now gives (§ Deviation Log). The repairs after dev testing add the rules in rows 4 to 9 and 12 to 16 of that log. The follow-ups for Stage 13, and the cards they are grouped into, are in § Recommendations, item 5.
 
 ### Cross-references
 
