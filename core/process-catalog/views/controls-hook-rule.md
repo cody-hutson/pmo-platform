@@ -1,6 +1,6 @@
 ---
 title: Controls — hook-rule
-purpose: The 103 controls whose mechanism kind is hook-rule, from the controls register
+purpose: The 104 controls whose mechanism kind is hook-rule, from the controls register
 type: reference
 status: ACTIVE
 reversibility: CHEAP / Confidence HIGH
@@ -9,7 +9,7 @@ generated_by: build-process-catalog.py
 
 # Controls — hook-rule
 
-103 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
+104 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
 
 | Control | Statement | Enforcement class | Surface | Source path | Cited by |
 |---|---|---|---|---|---|
@@ -116,3 +116,4 @@ generated_by: build-process-catalog.py
 | C-471 | A file write that changes an existing project's portfolio_id so that the project's organization changes is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-472 | A command that applies the migration harness or the add-organization tool to the live projects folder, or the harness to the live operator config folder or memory store, or either to a folder its text does not settle, or that applies a rollback with either on any folder, is refused at every organization count, whether it runs the tool or only mentions it — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` | — |
 | C-480 | A command that names the at-rest organization sweep and spells an option that shows or accepts a finding is refused at every organization count, whether it runs the sweep or only mentions it — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` | — |
+| C-481 | A filing to a tracker bound to a closed or an archived organization is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-scope-segregation.sh` · `core/deploy/tools/org-scan.py` | — |
