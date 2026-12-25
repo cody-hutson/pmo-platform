@@ -671,24 +671,24 @@ flowchart TD
   K --> L[Recipient: check with shasum and the seal]
 ```
 
-1. **Settle the rule first.** `export_rule`, a field of `policy` in the Organization record, says whether its records may leave:
+1. **Settle the rule first.** `export_rule`, a field of `policy` in the Organization record, says whether the organization's records may leave. The records that this one replaced count too, and the tool goes by one rule for all of them. A `not-allowed` in any of them is that rule, whatever this record says. Otherwise it is this record's own. When this record holds none, it is the strictest of the records it replaced: anything else than the three values first, then `approval-needed`, then `allowed`. The preview says so when the rule stands in a record that this one replaced. What each rule does:
 
    | `export_rule` | What the tool does |
    |---|---|
-   | absent | Exports: with no rule, an export is allowed. The preview and the manifest say `none-set` |
+   | absent from all of them | Exports: with no rule, an export is allowed. The preview and the manifest say `none-set` |
    | `allowed` | Exports |
    | `approval-needed` | Stops until you add `--approval "<who, and when>"`, and keeps that text in the manifest |
    | `not-allowed` | Stops. `--approval` does not change it |
    | anything else | Stops, as for `approval-needed`. The preview and the manifest say `unrecognized`, and never the value itself |
 
-   No command sets it on a record that exists. Write it by hand, in your own editor:
+   No command sets the rule on a record that exists. Write it by hand, in your own editor:
 
    ```yaml
    policy:
      export_rule: approval-needed
    ```
 
-   Do this before you archive the organization, because an archived record takes changes to its protection entries alone. After you archive, `not-allowed` is final.
+   Do this before you archive the organization, because an archived record takes changes to its protection entries alone. After you archive, `not-allowed` is final, and it stays so for a record that replaces this one.
 2. **Look for another organization's content.** The tool goes by who owns a file and cannot tell what is written in it. Run [the sweep](#the-sweep) and act on each `crossing` in this organization's files. Then open the files it counts as `not-text`: it does not read inside an image, a PDF or an Office file.
 3. **Preview.** The config folder is the one with your `operator.toml`, and the memory folder the one with your agent's `MEMORY.md`:
 
@@ -706,6 +706,10 @@ flowchart TD
    | `OPEN` | What waits for you |
 
    The exit code is 1 while something waits or the rule stops the export. With two or more organizations 0 is rare (`unclassified`, below).
+
+   For files, the tool looks in your projects folder and in the folders this organization's records list in `owned_paths`, and nowhere else in your workspace. If the organization has work in another folder, add that folder to `owned_paths` in its record by hand, below the entries that are there, and preview again.
+
+   Three things stop the preview, the list and the bundle before anything is listed, for every organization: a harness run in progress, a harness run that was interrupted, and a [move that is half done](#move-work-between-organizations). An interrupted run has to be rolled back first: until then a record may name no owner, or already the new one. **One run at a time**, under [Changing live data safely](#changing-live-data-safely), says how.
 4. **Write the list, and read it.** It names every file the bundle takes and every one that waits. Another organization's files have a number there and no name. Choose a new file outside the workspace and outside every repository. The tool never writes over one:
 
    ```bash
@@ -718,7 +722,7 @@ flowchart TD
    |---|---|---|
    | `unclassified` | Nothing says whose it is | Move it into its project's folder or its organization's home. With two or more organizations five files of the workspace's own are always here, when you have them: `CLAUDE.md` at the top of the projects folder; `SESSION_STATE.md`, `CORRECTIONS.md` and `SWAP_HANDOFF.md` in `_config/`; and `_pmo/README.md`. They stay behind. Accepting them is right once the [session handoff is split](#take-on-a-client) |
    | `unassigned` | A shared record or a roster entry with no owner, or a project with no portfolio and no key | [Key the record](#changing-live-data-safely). Write the project's `portfolio_id`, as the next table says. For a roster entry, key that human's Person record or correct its hint |
-   | `unplaceable` | Two things disagree on the owner, such as the file's own key and the folder it lies in, or a key names no organization | Correct the key, or move the file |
+   | `unplaceable` | Two things disagree on the owner: the file's own key and the folder it lies in, an owned folder and the project in it, or two records that own the same folder. Or a key names no organization | Correct the key, or move the file. When two records own the folder, `detail` says `owned-by=` with both ids: take the folder out of one record's `owned_paths` by hand |
    | `project-owner-unclear` | The project's own record does not settle whose it is: it names neither a portfolio nor an organization, and only your one active portfolio places it, or its key does not agree with its place | Use the next table |
    | `tracker-unbound` | A tracker in your `operator.toml` has no organization | [Add the key](platform-config-reference.md#adding-the-key-to-an-existing-tracker) |
    | `folder-unreadable`, `file-unreadable` | Your account cannot read it. A path that begins with `state:` is the platform's own: a scheduled task's folder, or the sweep's key file, without which nobody can tell for whom you accepted a finding | Make it readable |
@@ -749,14 +753,14 @@ flowchart TD
    python3 core/deploy/tools/export-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder> --bundle <new folder> --accept <digest>
    ```
 
-   The digest is the last line of the list. It says that you have read the list and that what still waits stays behind. If the list has changed since, the tool refuses the digest: write the list again and read what is new. When nothing waits, leave `--accept` out. Add `--approval` when the rule asks for it. The run prints a seal. It also writes the list of this bundle beside the folder, as `<new folder>.list.tsv`.
+   The digest is the last line of the list. It says that you have read the list and that what still waits stays behind. If the list has changed since, the tool refuses the digest: write the list again and read what is new. When nothing waits, leave `--accept` out. Add `--approval` when the rule asks for it. The run lists the files once more and then copies them. A file that appears after that is not in the bundle, so end the sessions that write there first. The run stops, and keeps nothing, when a listed file is gone before it is copied, changes twice while it is copied or has another owner by then, and when the rule has changed. The run prints a seal. It also writes the list of this bundle beside the folder, as `<new folder>.list.tsv`.
 6. **Check it.** Write the seal down, apart from the bundle, and run the check with it:
 
    ```bash
    python3 core/deploy/tools/export-organization.py --verify <new folder> --seal <seal>
    ```
 
-   It finds a changed, a missing and an added file. The seal is what finds a bundle whose checksums were made again to fit.
+   It finds a changed, a missing and an added file. The seal is what finds a bundle whose checksums were made again to fit. It does not find an added empty folder, a changed mode or time, or an added file with a name that the system gives its own files: `.DS_Store`, or one that begins with `._`. It counts those files in `system-files`. When that count is above 0, look at each of them before you rely on the bundle.
 7. **Hand it over.** A name test does not find a secret inside an ordinary file. Look through each owned repository for local configuration before you hand over. Then pack and encrypt the folder with a tool of your choice, send it, and send the seal by another route. Never send the list: it names files that are not this organization's. `README.txt` in the bundle tells the recipient how to check it with ordinary tools.
 8. **Clean up.** Delete the lists, and the bundle once it has arrived. If a run was killed, delete the unfinished folder it left beside the target too, `.<new folder>.partial-` and six characters: it is no bundle, and no tool removes it.
 
@@ -772,6 +776,7 @@ flowchart TD
 | Its people in the roster, and five fields of each of its trackers: id, platform, identifier, scope and organization | What is in the tracker, or in any other outside system |
 | | Copies that earlier runs left, and the state its scheduled tasks keep. If you moved the platform's working-state folder with a setting, look there yourself |
 | | A file whose owner nothing settles |
+| | What lies in your workspace, but outside the projects folder and the folders in its `owned_paths`. Nothing looks there (step 3) |
 
 The manifest gives each entry that stayed behind a number and a reason. It names those that are this organization's own. For the others it gives no name, size or date, but the recipient does see how many there are for each reason, and so that you have another organization. If they ask about a number, look it up in the list beside the bundle. File permissions, extended attributes and owners are not kept, and a name that some disks cannot hold is changed: the manifest gives the original.
 

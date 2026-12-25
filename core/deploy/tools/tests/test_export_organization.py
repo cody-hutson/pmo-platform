@@ -955,6 +955,25 @@ def export_waits_for_shared_files_it_cannot_use(box):
     same(found(), ([], [("config-unreadable", "config:operator.toml", "a value holds a tab")]), "a tab in a tracker's value")
 
 
+@arm(('self.both_sides(path, res) or res.reason or ""', 'res.reason or ""'),
+     ('        if res.rung == "owned-paths":\n            return f"owned-by={\',\'.join(owners)}"\n', ''),
+     ('placed={project or owners[0]}', 'placed={project}'),
+     ('            return f"owned-by={owners[0]} project={project}"\n', '            return f"owned-by={owners[0]}"\n'))
+def export_names_both_sides(box):
+    """The guide says of `detail` that it gives both sides of a disagreement. The resolver says only
+    that there is one, and where."""
+    box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-both", "work-a", "projects/proj-b")))
+    box.write("projects/_config/org-b.md", org("org-b", owned=("projects/org-b-home", "work-both/sub")))
+    box.write("work-both/sub/plan.md")
+    for path in ("projects/proj-a/keyed.md", "work-a/keyed.md"):
+        box.write(path, rec(owner_org_id="org-b"))
+    for oid in ("org-a", "org-b"):
+        same({r.path: r.detail for r in box.list(oid).open if r.reason == "unplaceable"}, {
+            "work-both/sub/plan.md": "owned-by=org-a,org-b", "projects/proj-a/keyed.md": "placed=org-a own-key=org-b",
+            "projects/proj-b/PROJECT.md": "owned-by=org-a project=org-b", "projects/proj-b/notes/plan-b.md": "owned-by=org-a project=org-b",
+            **({"work-a/keyed.md": "placed=org-a own-key=org-b"} if oid == "org-a" else {})}, f"for {oid}")
+
+
 def shut_for(path, look):
     """What `look()` gives while the account may not open `path`."""
     mode = stat.S_IMODE(path.stat().st_mode)
@@ -1197,7 +1216,8 @@ def export_stops_on_an_interrupted_run(box):
         for more in ((), ("--list-to", box.out / "list"), ("--bundle", box.out / "bundle")):
             code, out, err = box.run(*more)
             same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=harness-interrupted"), f"{more[:1]}, stopped at {write}")
-            expect("was interrupted" in err and "Roll it back first" in err, f"the message: {err}")
+            expect("was interrupted" in err and run in err and
+                   'Roll it back first: docs/organizations.md, "One run at a time"' in err, f"the message: {err}")
         same(os.listdir(box.out), [], "what the stopped commands left")
         harnessed(box, "--rollback", run)
         if write == 5:
@@ -1912,7 +1932,10 @@ def harnessed(box, *action) -> None:
 @arm(('if _what(os.fstat(keep)) != _what(before) or size != before.st_size:', 'if False:'),
      ('for _attempt in range(2):\n        try:\n            return _copy_once', 'for _attempt in range(1):\n        try:\n            return _copy_once'),
      ('    if late:\n        listing = _as_copied(listing, late)\n', ''),
-     ('or (row.device, row.inode, row.size, row.mtime) != copied[1:]:', 'or False:'),
+     ('if (row.device, row.inode, row.size, row.mtime) != copied[1:]:', 'if False:'),
+     ('GONE if isinstance(exc, _Gone) else CHANGED_TWICE', 'CHANGED_TWICE'),
+     ('NOT_ITS if os.path.lexists(os.path.join(listing.workspace_root, path)) else GONE', 'NOT_ITS'),
+     ('NOT_ITS if os.path.lexists(os.path.join(listing.workspace_root, path)) else GONE', 'GONE'),
      ('        _look_at_the_lock(listing.root)\n', ''),
      ('        shutil.rmtree(partial, ignore_errors=True)\n', ''),
      ('            os.unlink(partial_list)\n        raise', '            pass\n        raise'),
@@ -1956,7 +1979,7 @@ def export_stops_when_a_file_changes(box):
     page.write_text("first\n")
     code, _out, err = run(appender(2))
     same((code, err.split(":")[0], os.listdir(box.out)), (1, "EXPORT-STOP class=changed-while-copying", []), "two changes")
-    expect("projects/proj-a/notes/moving.md" in err, "the operator is not told which file")
+    expect("projects/proj-a/notes/moving.md changed twice" in err, "the operator is not told which file")
     page.write_text("first\n")
     same(run(appender(1))[0], 0, "one change")
     same({f["path"]: f["bytes"] for f in manifest_of(box.out / "bundle")["files"]}["projects/proj-a/notes/moving.md"],
@@ -1967,29 +1990,41 @@ def export_stops_when_a_file_changes(box):
     def replaced():
         page.unlink()
         os.symlink("plan-a.md", page)
-    for what, act, cls in (
-            ("another owner", lambda: page.write_text(rec(owner_org_id="org-b")), "changed-while-copying"),
-            ("a link", replaced, "changed-while-copying"), ("gone", page.unlink, "changed-while-copying"),
-            ("a harness run", lambda: (box.root / "_config/.migration-harness.lock").write_text(""), "harness-running"),
-            ("unreadable", lambda: page.chmod(0), "file-unreadable")):
+    project = box.root / "proj-a/PROJECT.md"
+    was, away = project.read_text(), "moving.md was deleted, moved or replaced by something that is no file"
+    for what, act, cls, said in (
+            ("another owner", lambda: page.write_text(rec(owner_org_id="org-b")), "changed-while-copying",
+             "moving.md changed after it was listed, and nothing shows any more that it is this organization's"),
+            ("a project of another owner", lambda: project.write_text(was.replace("port-a", "port-b")), "changed-while-copying",
+             "proj-a/PROJECT.md changed after it was listed, and nothing shows any more"),
+            ("a link", replaced, "changed-while-copying", away), ("gone", page.unlink, "changed-while-copying", away),
+            ("a harness run", lambda: (box.root / "_config/.migration-harness.lock").write_text(""), "harness-running", ""),
+            ("unreadable", lambda: page.chmod(0), "file-unreadable", "moving.md cannot be opened")):
         page.unlink(missing_ok=True)
         page.write_text("first\n")
         code, _out, err = run(act=act)
+        project.write_text(was)
         same((code, err.split(":")[0], os.listdir(box.out)), (1, f"EXPORT-STOP class={cls}", []), what)
+        expect(said in err and "changed twice" not in err, f"{what}: {err}")
         (box.root / "_config/.migration-harness.lock").unlink(missing_ok=True)
     page.chmod(0o600)
     page.write_text("first\n")
     again, calls = box.mod.organization_listing, []
 
-    def listing_again(*a, **kw):
-        if calls:                                        # the tool lists once more after a change
-            page.write_text("another text\n")
-        calls.append(1)
-        return again(*a, **kw)
-    with patched(box.mod, "organization_listing", listing_again):
-        code, _out, err = run(appender(1))
-    same((len(calls), code, err.split(":")[0], os.listdir(box.out)),
-         (2, 1, "EXPORT-STOP class=changed-while-copying", []), "a change after the copy, before it is listed again")
+    for act, said in ((lambda: page.write_text("another text\n"), "moving.md changed twice"), (page.unlink, away)):
+        def listing_again(*a, **kw):
+            if calls:                                    # the tool lists once more after a change
+                act()
+            calls.append(1)
+            return again(*a, **kw)
+        page.write_text("first\n")
+        calls.clear()
+        with patched(box.mod, "organization_listing", listing_again):
+            code, _out, err = run(appender(1))
+        same((len(calls), code, err.split(":")[0], os.listdir(box.out)),
+             (2, 1, "EXPORT-STOP class=changed-while-copying", []), "a change after the copy, before it is listed again")
+        expect(said in err, f"a change after the copy: {err}")
+    page.write_text("first\n")
     with patched(shutil, "disk_usage", lambda _p: types.SimpleNamespace(free=10)):
         code, _out, err = run()
     same((code, err, os.listdir(box.out)), (1, "EXPORT-STOP class=no-space: the target's disk has less free space than "
@@ -2049,7 +2084,9 @@ ALWAYS_WAITING = ("CLAUDE.md", "_config/SESSION_STATE.md", "_config/CORRECTIONS.
      ('or rule in RULE_STOPS and args.approval is None:', 'or False:'),
      ('if listing.open and args.accept is None:', 'if False:'),
      ('args.accept != listing_digest(listing):', 'False:'),
-     ('match = h._LEFTOVER_RE.fullmatch(name)', 'match = None'))
+     ('match = h._LEFTOVER_RE.fullmatch(name)', 'match = None'),
+     ('[r.name for r in listing.parts]', '[]'),
+     ('[r.reason for r in listing.left_out]', '[]'))
 def export_follows_the_runbook(box):
     """The guide's own commands, in its order, on a workspace with something to settle."""
     text = guide()
@@ -2081,6 +2118,8 @@ def export_follows_the_runbook(box):
     harnessed(box, "--move-record", "org-b", "moved/PROJECT.md", "--portfolio", "port-b")
     box.project("unsaid")
     box.write("projects/loose.md")
+    with_shared_files(box)                               # the PART rows, and a LEFT row
+    box.write("projects/proj-a/local.pem", "planted\n")
 
     # 1. The rule, written as the guide writes it.
     snippet, = re.findall(r"```yaml\n(.*?)```", text, re.S)
@@ -2090,8 +2129,8 @@ def export_follows_the_runbook(box):
     code, out, err = run("preview", agent=True)
     same((code, err), (1, ""), "the preview")
     words = [f"`{line.split()[0]}`" for line in out.splitlines()]
-    same([w for w in dict.fromkeys(words) if w not in ("`EXPORT`", "`RULE`", "`NEXT`")],
-         [w for w in table(text, "Line") if w in words], "the lines the guide explains")
+    same([w for w in dict.fromkeys(words) if w not in ("`EXPORT`", "`RULE`", "`NEXT`")], list(table(text, "Line")),
+         "the lines the guide explains")
     expect("rule=approval-needed" in out, "the rule was not read")
 
     # 4. The list, what waits, and each thing settled.
@@ -2141,6 +2180,16 @@ def export_follows_the_runbook(box):
     same((code, err), (0, ""), "--verify")
     expect("seal=ok" in out, out)
     same(run("--verify", agent=True, seal="0" * 64)[0], 1, "--verify with another seal")
+    same(({n for n in got if n.startswith("parts/")}, [n for n in got if n.endswith("local.pem")]),
+         ({"parts/people-roster.yaml", "parts/trackers.toml"}, []), "the shared parts, and what stays behind")
+    # What the guide says the check does not find, and the count that shows a part of it.
+    (folder / "files/added").mkdir()
+    (folder / "README.txt").chmod(0o644)
+    os.utime(folder / "README.txt", (0, 0))
+    for n, name in enumerate(("._added", "files/.DS_Store"), 1):
+        (folder / name).write_text("planted")
+        code, out, err = run("--verify", agent=True, seal=seal)
+        same((code, err, out.split()[-1]), (0, "", f"system-files={n}"), f"the check with {name} added")
 
 
 @arm(('while _folded(stored) in used:', 'if _folded(stored) in used:'),

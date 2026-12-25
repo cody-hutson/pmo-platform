@@ -372,7 +372,8 @@ class _Lister:
         self.head = self.heads[organization_id]
         self.chain = {oid for oid, head in self.heads.items() if head == self.head}
         records = self.cp.discover_portfolio_records(context.root)
-        self.composed = self._composed(self.cp.portfolio_owner_keys(context.root, records))
+        self.portfolios = records, self.cp.portfolio_owner_keys(context.root, records)
+        self.composed = self._composed(self.portfolios[1])
         self.records = {os.path.join(self.root, self.orgs[oid][0]) for oid in self.chain}
         self.home = self._home()
         self.owned = [str(f) for f, head in context.owned_paths if head == self.head]
@@ -441,13 +442,32 @@ class _Lister:
         if res.cls == "unassigned":
             return _Verdict("unassigned"), res
         if res.cls != "resolved":
-            return _Verdict("unplaceable", res.reason or ""), res
+            return _Verdict("unplaceable", self.both_sides(path, res) or res.reason or ""), res
         doubt = self.project_doubt(path, folder, res) if self.count > 1 else None
         if doubt:
             return doubt, res
         if res.organization_id != self.head:
             return _Verdict("another-organization", f"owner={res.organization_id}"), res
         return OWN, res
+
+    def both_sides(self, path, res) -> str:
+        """Who the two sides of a disagreement are. The resolver says only where it lies: between
+        two records' owned folders, an owned folder and the project, or a place and a key."""
+        owners = sorted({head for folder, head in self.context.owned_paths
+                         if harness()._inside(Path(path), Path(folder))})
+        if res.rung == "owned-paths":
+            return f"owned-by={','.join(owners)}"
+        records, keys = self.portfolios
+        project = self.cp.project_organization(
+            Path(path), self.context.root, keys, self.orgs, self.heads, strict=True,
+            portfolio_id=self.cp.project_portfolio(Path(path), self.context.root, records))[1]
+        if res.rung == "owned-paths+project-chain":
+            return f"owned-by={owners[0]} project={project}"
+        if res.rung in ("owned-paths+frontmatter", "project-chain+frontmatter"):
+            key = self.rpo.read_frontmatter(Path(path))[0].get(OWNER_KEY)
+            own = self.cp.owner_key_disposition(key, self.orgs, self.heads)[1]
+            return f"placed={project or owners[0]} own-key={own}"
+        return ""
 
     def project_doubt(self, path, folder, res) -> Optional[_Verdict]:
         """The resolver gives a project to its portfolio's organization, and one that names no
@@ -1019,7 +1039,7 @@ def _nothing_half_done(root) -> None:
     except (OSError, ValueError, KeyError, h.HarnessStop) as exc:
         raise ListingError("journal-unreadable") from exc
     if interrupted:
-        raise ListingError("harness-interrupted", [f"  roll it back:  --rollback {run}" for run in interrupted])
+        raise ListingError("harness-interrupted", [f"  interrupted run:  {run}" for run in interrupted])
     if opened is not None:
         raise ListingError("half-done-move", opened.lines)
 
@@ -1325,6 +1345,10 @@ class _Moved(Exception):
     """The file is not, or no longer, what it was."""
 
 
+class _Gone(_Moved):
+    """There is no regular file at its path."""
+
+
 def _what(info) -> tuple:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
@@ -1346,14 +1370,14 @@ def _copy_once(entry, target, read) -> Copied:
         handle = os.open(entry.source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as exc:
         if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
-            raise _Moved from exc
+            raise _Gone from exc
         raise
     keep = os.dup(handle)
     try:
         before = os.fstat(keep)
         if not stat.S_ISREG(before.st_mode):
             os.close(handle)
-            raise _Moved
+            raise _Gone
         digest, size = hashlib.sha256(), 0
         with _new_file(target) as out:
             for chunk in _chunks(handle, read):
@@ -1376,8 +1400,8 @@ def copy_file(entry, target, *, read=os.read) -> Copied:
     for _attempt in range(2):
         try:
             return _copy_once(entry, target, read)
-        except _Moved:
-            continue
+        except _Moved as exc:
+            what = GONE if isinstance(exc, _Gone) else CHANGED_TWICE
         except OSError as exc:
             if exc.errno == errno.ENOSPC:
                 raise _stopped("no-space", NO_SPACE) from exc
@@ -1385,12 +1409,17 @@ def copy_file(entry, target, *, read=os.read) -> Copied:
                 raise                                    # the bundle's side, not the source
             raise _stopped("file-unreadable", f"{sweep()._printable(entry.path)} cannot be opened. Nothing was "
                            "kept.") from exc
-    raise _changed_twice(entry.path)
+    raise _changed(entry.path, what)
 
 
-def _changed_twice(path) -> Ended:
-    return _stopped("changed-while-copying", f"{sweep()._printable(path)} changed twice while it was copied. Close "
-                    "what is writing to it and run again. Nothing was kept.")
+CHANGED_TWICE = "changed twice while it was copied. Close what is writing to it and run again."
+GONE = "was deleted, moved or replaced by something that is no file after it was listed. Preview again."
+NOT_ITS = ("changed after it was listed, and nothing shows any more that it is this organization's. Preview again, and "
+           "look at what is there now.")
+
+
+def _changed(path, what) -> Ended:
+    return _stopped("changed-while-copying", f"{sweep()._printable(path)} {what} Nothing was kept.")
 
 
 def _without_protection(data) -> Optional[bytes]:
@@ -1458,8 +1487,10 @@ def _as_copied(listing, late) -> Listing:
         listing.organization_id, root=listing.root, workspace_root=listing.workspace_root).files}
     for path, copied in late.items():
         row = again.get(path)
-        if row is None or (row.device, row.inode, row.size, row.mtime) != copied[1:]:
-            raise _changed_twice(path)
+        if row is None:
+            raise _changed(path, NOT_ITS if os.path.lexists(os.path.join(listing.workspace_root, path)) else GONE)
+        if (row.device, row.inode, row.size, row.mtime) != copied[1:]:
+            raise _changed(path, CHANGED_TWICE)
     return dataclasses.replace(listing, files=tuple(
         again[r.path] if r.path in late else r for r in listing.files))
 
@@ -1682,8 +1713,7 @@ NO_LISTING = {
     "journal-unreadable": (1, "the migration harness's journal cannot be read, so nobody can say whether a move "
                               "between two organizations is half done, or whether a run was interrupted."),
     "harness-interrupted": (1, "a run of the migration harness was interrupted, so a record may not say whose it is. "
-                               "Roll it back first: with no run in progress, delete the harness's lock if it is there, "
-                               "then give the harness --rollback with the run's id."),
+                               "Roll it back first: docs/organizations.md, \"One run at a time\", says how."),
     "half-done-move": (1, "a move between two organizations is half done, so its record belongs to neither. End it "
                           "first: in the operator's own terminal this command says how.")}
 
