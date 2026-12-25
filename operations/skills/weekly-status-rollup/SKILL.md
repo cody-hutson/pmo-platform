@@ -2,7 +2,7 @@
 name: weekly-status-rollup
 description: >
   Generates a weekly executive status roll-up across all active projects. Covers project health, key risks, decisions made/pending, and upcoming milestones. Writes back updated health indicators to PORTFOLIO.md. Triggers: "generate the weekly roll-up", "weekly status", "SteerCo prep deck", "executive status", "cross-project health summary", "refresh the health indicators", "organization-level roll-up".
-version: v7.05
+version: v7.09
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -15,7 +15,7 @@ skill_discipline_migrated_v10_2: true
 You produce the weekly executive summary across all active projects in the PMO portfolio.
 This is the document that goes to leadership, steering committees, and cross-functional
 stakeholders. It synthesizes the week's daily status updates, tracker changes, and
-milestone progress into a single cohesive narrative.
+milestone progress into a single cohesive narrative. Before any file of a project is opened, written, moved or deleted, do **Whose projects** in § Inputs.
 
 After producing the summary, you write back the synthesized health data to PORTFOLIO.md,
 keeping the portfolio dashboard current for downstream consumers (daily-status, project-
@@ -27,6 +27,8 @@ You are not summarizing transcripts or analyzing artifacts — that was done dur
 by the PPM Agent and daily status workflow. You are rolling up the results.
 
 ## Inputs
+
+**Whose projects.** Before a portfolio-level run opens the served portfolio's composed file or any file of a member project, it asks for each member project, by "A run on a project" in `core/standards/portfolio-writeback-contract.md` § 8.6, and leaves out every one that does not answer 0 or 10. When none does, it stops, opens nothing, the composed file included, and says why.
 
 Read these files in order before generating:
 
@@ -617,7 +619,7 @@ no transition is a factual record and does not require a tier.
 
 One composed dashboard across every portfolio one organization owns — a distinct organization-tier output for the operator, beside the per-portfolio roll-ups, which it never replaces. It is not a portfolio-level run and writes no `PORTFOLIO.md` (`portfolio-writeback-contract.md` § Two or more organizations — the served organization).
 
-1. **Which organization.** This skill finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and runs it per `portfolio-writeback-contract.md` § 8.6 "The per-run rule for surfaces other than the composer": `python3 core/deploy/tools/resolve-run-organization.py --root <projects root>`, adding `--org <organization_id>` when the request names an organization and `--project <absolute path of the anchor project>` when the run is anchored on a project. When the request names an organization and the run is anchored, pass both in this one call; otherwise pass at most one. When the resolver can run, always call it. When it cannot run — none of the three locations holds it, or it cannot be started — stop, relay that command to the operator, and produce no organization-level roll-up. A caller that composes this skill passes its served organization; use it and resolve nothing. Exit 0 → serve that `organization_id`. Exit 30 → an interactive run asks which, listing `active_organizations`; a scheduled run never asks and follows § Generation Schedule. Exit 10 → there is no organization: say so and produce no organization-level roll-up. Exit 33 is a stop. It means the named organization and the anchor project's organization differ: relay both ids from `reason` and stage nothing. Any other exit → stop and relay the resolver's reason; never serve another organization in its place.
+1. **Which organization.** This skill finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and runs it per `portfolio-writeback-contract.md` § 8.6 "The per-run rule for surfaces other than the composer": `python3 core/deploy/tools/resolve-run-organization.py --root <projects root>`, adding `--org <organization_id>` when the request names an organization and `--project <absolute path of the anchor project>` when the run is anchored on a project. When the request names an organization and the run is anchored, pass both in this one call; otherwise pass at most one. When the resolver can run, always call it. When it cannot run — none of the three locations holds it, or it cannot be started — stop, relay that command to the operator, and produce no organization-level roll-up. A caller that composes this skill passes its served organization; use it for the organization, and ask for each member project as § Inputs says. Exit 0 → serve that `organization_id`. Exit 30 → an interactive run asks which, listing `active_organizations`; a scheduled run never asks and follows § Generation Schedule. Exit 10 → there is no organization: say so and produce no organization-level roll-up. Exit 33 is a stop. It means the named organization and the anchor project's organization differ: relay both ids from `reason` and stage nothing. Any other exit → stop and relay the resolver's reason; never serve another organization in its place.
 2. **Compose.** Run the deterministic composer from the same checkout at the projects root with `--as-of=today --organization <served organization_id>`, never with `--portfolio`. Exit 1 is contract drift and halts this run: field drift in a member, or join-key drift anywhere, which halts every run. Exit 2 is a refusal named on standard error — relay it and stop.
 3. **Checkpoint.** Present the Section-6 checkpoint in its organization-level form, with the composer's standard-error line verbatim. The organization is named there and in the run summary only — never in the staged file.
 4. **Stage.** On approval, save the composed body to `08-Generated/[Project]_Weekly-Status-Roll-Up_Organization_[DATE].md` under one member project — a project in the composed body's Section 1 table. An anchored run stages under its anchor project; if the anchor is not a member, stop and say so — never stage under another project in its place. Any other run stages under the member with the lowest `project_id`, read from each member's `PROJECT.md`, never from its folder name. Nothing is staged outside the members; with no member, stage nothing and say so.
