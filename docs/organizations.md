@@ -470,7 +470,7 @@ flowchart TD
    ```bash
    python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --check
    ```
-4. While the old organization is still active, [move its notes out of memory](#move-organization-facts-out-of-memory) and give its trackers their [`organization` key](platform-config-reference.md#adding-the-key-to-an-existing-tracker). Neither can be done for it once it is closed.
+4. While the old organization is still active, [move its notes out of memory](#move-organization-facts-out-of-memory), give its trackers their [`organization` key](platform-config-reference.md#adding-the-key-to-an-existing-tracker), and [move out any work](#move-work-between-organizations) that belongs to another organization. None of these can be done for it once it is closed.
 5. Rebuild the document index in full, if you keep one, as after any change of an owner key:
 
    ```bash
@@ -494,7 +494,7 @@ flowchart TD
    python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org org-a
    python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org org-b
    ```
-9. Archive the old organization once nothing about it will reopen. An archive is undone only by rolling that run back. Preview, apply with the digest, then refresh the handoff index as in step 7:
+9. Archive the old organization once nothing about it will reopen. Settle its `export_rule` first ([Export an organization](#export-an-organization), step 1). An archive is undone only by rolling that run back. Preview, apply with the digest, then refresh the handoff index as in step 7:
 
    ```bash
    python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --archive-organization org-a
