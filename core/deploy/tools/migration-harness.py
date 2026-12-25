@@ -22,7 +22,15 @@ the operator tree (validate_root, ROOT below):
   org-field   §6.20  ORG_FIELDS_HARNESS as whole top-level blocks;
                      ORG_FIELDS_LOCKED refused; a `protection` write that leaves
                      an employer or client organization with no entry refused
-                     (V-ORG-08); transition cells: the producer's.
+                     (V-ORG-08). ORG_FIELD_PRODUCERS says which producer writes which
+                     field. A field is writable when ORG_FIELDS_BY_STATE names it for
+                     the state the record has after the plan. `lifecycle_state` moves
+                     only along ORG_TRANSITIONS (protocol § 3.9), on the current record
+                     of its chain; a closed or an archived organization needs an
+                     `end_date` (V-ORG-06). With two or more organizations after the
+                     plan and SESSION_STATE.md still the one shared handoff, no
+                     organization is closed or archived, and none is created beside a
+                     closed or an archived one: refused.
   initiative-sponsor  CW-9  on a Strategic Initiative whose lifecycle_state is
                      `proposed` or `active`, with `sponsor` set and
                      `sponsor_external` empty, when two or more organizations hold
@@ -174,6 +182,12 @@ CONFIG EDIT RECORD. One `ConfigEdit` per tracker that gains the key. Its data fl
 admit() derives every field again and refuses a difference. The digest covers all three,
 operator.toml's sha and the trackers that carry the key already.
 
+EFFECTS. A plan that closes, archives or reopens an organization, or corrects the date one
+ended, says what follows from it and what the operator does next: `Plan.effects`, one
+(class, text) pair each, printed as `effect (<class>): <text>`. An effect never stops a plan.
+The digest covers the effects, so an apply is refused when one of them has changed since the
+preview.
+
 OPERATOR ACTS. `--apply` and `--rollback ... --apply` are operator acts. A
 platform session never runs them on a live projects tree or a live memory store
 (core/rules/operations-bridge.md, rules 1-2). An agent names a note for the operator's
@@ -224,6 +238,10 @@ API (load by path: importlib.util.spec_from_file_location). API_VERSION = 1.
                                  # approvals: (note, organization_id) pairs; none lists
                                  # the store's notes and plans no move
   build_tracker_plan(config_root, projects_root, organization_id, tracker_ids) -> Plan
+  build_lifecycle_plan(root, organization_id, target_state, *, workspace_root,
+                       end_date=None) -> Plan
+                                 # close, archive or reopen one organization; its
+                                 # `effects` say what follows
   admit(plan) -> Plan            # authority table; refusals become stops
   preview(plan, *, redact=False, labels=None) -> str
                                  # last line: "plan digest: <64 hex>"; redact=True
@@ -344,6 +362,20 @@ SPONSOR_EXTERNAL = "sponsor_external"
 
 EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE, EXIT_GATE = 0, 1, 2, 3
 
+# The organization lifecycle: protocol § 3.9's transitions, and matrix § 6.20's columns.
+ORG_STATES = ("active", "closed", "archived")
+ORG_TRANSITIONS = frozenset({("active", "closed"), ("closed", "archived"), ("closed", "active")})
+# The fields a plan may write, by the state the record has after the plan.
+ORG_FIELDS_BY_STATE = {
+    "active": ORG_FIELDS_HARNESS,
+    "closed": tuple(f for f in ORG_FIELDS_HARNESS if f != "relationship"),
+    "archived": ("protection", "lifecycle_state"),
+}
+# The fields each producer may write on an Organization record that exists.
+ORG_FIELD_PRODUCERS = {PRODUCER: ORG_FIELDS_HARNESS, CREATE_PRODUCER: ("protection",)}
+HANDOFF_FILE = "SESSION_STATE.md"      # the shared handoff, or the index after the split
+
+_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _PROJECT_FOLDER_RE = re.compile(r"^0[1-8]-")
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -414,6 +446,8 @@ class Plan:
     config_root: Optional[Path] = None
     config_sha: Optional[str] = None            # the operator config's sha256 at the preview
     config_bound: Tuple[str, ...] = ()          # named trackers that carry the organization already
+    # What follows from the plan, as (class, text) pairs. Never a stop; bound by the digest.
+    effects: Tuple[Tuple[str, str], ...] = ()
 
 
 # --------------------------------------------------------------------------- #
@@ -518,8 +552,9 @@ def _value_lines(value) -> list:
 
 
 # --------------------------------------------------------------------------- #
-# The composer (W1's module-level functions; one chain-head rule) and the path resolver
-# (one organization-home rule), each loaded by path.
+# The composer (W1's module-level functions; one chain-head rule), the path resolver (one
+# organization-home rule) and the handoff tool (one rule for what SESSION_STATE.md is), each
+# loaded by path.
 # --------------------------------------------------------------------------- #
 
 _LOADED = {}
@@ -551,6 +586,10 @@ def _composer():
 
 def _resolver():
     return _load_tool("resolve-path-organization.py", "_migration_harness_resolve_path_organization")
+
+
+def _handoff_tool():
+    return _load_tool("build-handoff-index.py", "_migration_harness_build_handoff_index")
 
 
 def _organizations(root: Path) -> tuple:
@@ -1572,8 +1611,271 @@ def _tracker_stops(plan: Plan) -> list:
 
 
 # --------------------------------------------------------------------------- #
+# The lifecycle producer: one organization closed, archived or reopened (protocol § 3.9).
+# --------------------------------------------------------------------------- #
+
+def _calendar_date(value) -> Optional[datetime.date]:
+    """`value` as a date when it is a calendar date written YYYY-MM-DD, else None."""
+    if not isinstance(value, str) or not _DATE_RE.fullmatch(value):
+        return None
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _ask_handoff(root: Path, workspace_root: Path, question):
+    """`question` put to the handoff tool's Workspace; None when the tool refuses or cannot
+    read what it needs."""
+    try:
+        tool = _handoff_tool()
+        try:
+            return question(tool.Workspace(root, workspace_root))
+        except tool.Refusal:
+            return None
+    except (HarnessStop, OSError):
+        return None
+
+
+def _handoff_shape(root: Path) -> Optional[str]:
+    """What SESSION_STATE.md is, by the handoff tool: `absent`, the `index` or a `handoff`;
+    None when that cannot be judged. With no such file the tool is not loaded."""
+    if not os.path.lexists(root / CONFIG_DIR / HANDOFF_FILE):
+        return "absent"
+    return _ask_handoff(root, root, lambda workspace: workspace.shape())
+
+
+def _superseded_refusal(organization_id: str, orgs: dict, heads: dict) -> Optional[str]:
+    """Why a superseded record takes no transition, or None for a current one."""
+    head = heads.get(organization_id, organization_id)
+    if head == organization_id:
+        return None
+    return f"this record is superseded; the organization's current record is {orgs[head][0]}: refused"
+
+
+def _handoff_effects(root: Path, workspace_root: Path, organization_id: str, target: str) -> list:
+    """What a change of state means for the session handoffs. A close or an archive that
+    meets a shared handoff has no line here: _handoff_stops() stops it."""
+    texts = []
+    shape = _handoff_shape(root)
+    if shape == "index":
+        texts.append("the index's row for this organization goes stale; run build-handoff-index.py --apply")
+    if target == "active":
+        has_home = _ask_handoff(root, workspace_root,
+                                lambda workspace: workspace.handoff(organization_id) is not None)
+        if shape is None or has_home is None:
+            texts.append("could not be judged; run build-handoff-index.py --check")
+        if has_home is False:
+            texts.append("this organization has no home, so it has no handoff of its own; give it one "
+                         "before its first session")
+        if shape == "handoff":
+            texts.append(f"{HANDOFF_FILE} is still the one shared handoff; give every active organization "
+                         f"a home and run build-handoff-index.py --split-to")
+    return [("handoff", text) for text in texts]
+
+
+def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, portfolios: list) -> list:
+    """The Portfolio records that stay as they are when this organization is closed or
+    archived, and the projects the act does not reach."""
+    cp, root, out = _composer(), view.root, []
+    active = [(rel, pid) for rel, pid, state in portfolios if state == "active"]
+    for rel, _pid, _state in portfolios:
+        view.consult(rel)
+    for rel, _pid in active:
+        if cp.owner_key_disposition(view.key(rel), orgs, heads) == ("ok", organization_id):
+            out.append(("portfolio", f"{rel} stays active and keeps its owner key; it composes nothing "
+                                     f"while the organization is not active"))
+    pkeys = cp.portfolio_owner_keys(root, portfolios)
+    for rel in _project_records(root):
+        scalars, _status = view.frontmatter(rel)
+        owner, _head, _record = cp.project_organization(root / rel, root, pkeys, orgs, heads, strict=True)
+        if owner == "unkeyed":
+            out.append(("project", f"{rel} belongs to no organization, so it is not closed with this "
+                                   f"one; key it first"))
+        if not (scalars.get("portfolio_id") or "").strip() and len({pid for _rel, pid in active}) == 1:
+            out.append(("project", f"{rel} names no portfolio, so it counts as part of the one active "
+                                   f"portfolio ({active[0][0]})"))
+    return out
+
+
+def _lifecycle_effects(view: _View, organization_id: str, target: str, planned: dict, orgs: dict,
+                       heads: dict, portfolios: list, workspace_root: Path) -> tuple:
+    """Plan.effects for a lifecycle plan, each judged on the tree as the plan leaves it.
+    `planned` holds each field the plan writes with its value. With one organization no reader
+    looks at its state, so only the first two classes apply; a plan that only corrects the date
+    changes nothing the other classes describe."""
+    out = []
+    current = sorted(set(heads.values()))
+    if len(current) < 2:
+        out.append(("one-organization", f"the state is recorded; no reader changes and no write is refused "
+                                        f"until a second organization is added. Deal with {HANDOFF_FILE} "
+                                        f"before that add (docs/organizations.md)"))
+    ends = _calendar_date(planned.get("end_date"))
+    if ends is not None and ends > datetime.date.today():
+        out.append(("end-date", f"{ends} is after today; the organization is closed when this is applied, "
+                                f"not on that date"))
+    if len(current) < 2 or "lifecycle_state" not in planned:
+        return tuple(out)
+    out += _handoff_effects(view.root, workspace_root, organization_id, target)
+    if target != "active":
+        out += _member_effects(view, organization_id, orgs, heads, portfolios)
+    if "active" not in {target if oid == organization_id else orgs[oid][1] for oid in current}:
+        out.append(("runs", "no organization is active, so resolve-run-organization.py serves none: exit 32 "
+                            "when a run names none, exit 31 when it names a closed or an archived one"))
+    return tuple(out)
+
+
+def build_lifecycle_plan(root, organization_id, target_state, *, workspace_root, end_date=None) -> Plan:
+    """The plan that brings one organization to `target_state`: `closed` sets the state and
+    `end_date`, `archived` sets the state, `active` (a reopen) sets the state and clears
+    `end_date`. A state already in place is not written, so a close of a closed organization
+    corrects its date alone, and a second run plans nothing. admit() judges the plan."""
+    root, workspace_root = Path(root).resolve(), Path(workspace_root).resolve()
+    plan = Plan(root, PRODUCER, (), (), ())
+    try:
+        orgs, heads = _organizations(root)
+        portfolios = _portfolios(root)
+    except HarnessStop as exc:
+        return dataclasses.replace(plan, stops=(str(exc),))
+    view = _View(root)
+    for _oid, (rel, _state, _tgt) in sorted(orgs.items()):
+        view.consult(rel)
+    if organization_id not in orgs:
+        return dataclasses.replace(plan, consulted=view.consulted_tuple(), stops=(
+            f"no Organization record that can be read carries {organization_id!r}: refused",))
+    rel, state, _tgt = orgs[organization_id]
+    superseded = _superseded_refusal(organization_id, orgs, heads)
+    if superseded:
+        return dataclasses.replace(plan, consulted=view.consulted_tuple(), stops=(f"{rel}: {superseded}",))
+    scalars, _status = view.frontmatter(rel)
+    changes, planned = [], {}
+
+    def write(op: str, field: str, value, reason: str) -> None:
+        changes.append(Change(rel, op, field, value, "org-field", reason))
+        planned[field] = value
+
+    if state != target_state:
+        write("set", "lifecycle_state", target_state, f"{state} → {target_state} (protocol § 3.9)")
+    if target_state == "closed" and end_date is not None and end_date != scalars.get("end_date"):
+        write("set", "end_date", end_date, "the date the organization ended (§ 6.20)")
+    if target_state == "active" and state != "active" and "end_date" in scalars:
+        write("clear", "end_date", None, "the organization has not ended (§ 6.20)")
+    if not changes:
+        return dataclasses.replace(plan, consulted=view.consulted_tuple())
+    effects = ()
+    if state == target_state or (state, target_state) in ORG_TRANSITIONS:
+        effects = _lifecycle_effects(view, organization_id, target_state, planned, orgs, heads,
+                                     portfolios, workspace_root)
+    name = {"closed": "close", "archived": "archive", "active": "reopen"}.get(target_state, "change")
+    if "lifecycle_state" not in planned:
+        name = "correct the closing date of"
+    return dataclasses.replace(plan, acts=(Act(f"{name} the organization", tuple(changes)),),
+                               consulted=view.consulted_tuple(), effects=effects)
+
+
+# --------------------------------------------------------------------------- #
 # The authority table.
 # --------------------------------------------------------------------------- #
+
+def _transition_refusal(before: str, change: Optional[Change]) -> Optional[str]:
+    """Why a record in state `before` cannot take this `lifecycle_state` change, or None.
+    With no change, `before` itself must be a state."""
+    if change is not None and change.op == "clear":
+        return "lifecycle_state cannot be cleared: refused"
+    for state in (before,) if change is None else (before, change.value):
+        if state not in ORG_STATES:
+            return f"lifecycle_state {state!r} is not active, closed or archived (V-ORG-10): refused"
+    if change is None or (before, change.value) in ORG_TRANSITIONS:
+        return None
+    why = ("; archived is terminal" if before == "archived" else
+           "; close it first" if change.value == "archived" else "")
+    return (f"lifecycle_state {before} → {change.value} is not a transition (lifecycle protocol "
+            f"§ 3.9){why}: refused")
+
+
+def _end_date_refusals(before: str, after: str, scalars: dict, change: Optional[Change]) -> list:
+    """What the plan does to `end_date`, judged with the state it leaves. A record that had no
+    end date before the plan is refused only when the plan closes or archives it."""
+    if change is not None and change.op == "set":
+        ends, starts = _calendar_date(change.value), _calendar_date(scalars.get("start_date"))
+        if ends is None or (starts is not None and ends < starts):
+            return [f"end_date {change.value} is not a date on or after start_date (V-ORG-06): refused"]
+        return []
+    if change is None and _calendar_date(scalars.get("end_date")) is not None:
+        return []
+    if after == "closed" and (before != "closed" or change is not None):
+        return ["a closed organization needs an end_date: refused"]
+    if after == "archived" and before != "archived":
+        return ["an archived organization needs an end_date and can't take one later; run "
+                "--close-organization with --end-date first: refused"]
+    return []
+
+
+def _organization_stops(plan: Plan, view: _View, orgs: dict, heads: dict) -> tuple:
+    """The org-field row, judged per Organization record on the state the record has after the
+    plan: (the stops, {organization_id: (state before, state after)} for each record the plan
+    may write)."""
+    stops, states, by_record = [], {}, {}
+    for act in plan.acts:
+        for c in act.changes:
+            if c.write_class == "org-field" and not _rel_refusal(c.path):
+                by_record.setdefault(c.path, {})[c.field] = c
+    for rel, changes in sorted(by_record.items()):
+        scalars, status = view.frontmatter(rel)
+        if status != "ok" or scalars.get("entity_type") != ORG_TYPE:
+            continue
+        organization_id = (scalars.get("organization_id") or "").strip()
+        before = (scalars.get("lifecycle_state") or "").strip().lower()
+        moved = changes.get("lifecycle_state")
+        refusal = None
+        if moved is not None or "end_date" in changes:      # only the current record closes
+            refusal = _superseded_refusal(organization_id, orgs, heads)
+        refusal = refusal or _transition_refusal(before, moved)
+        if refusal:
+            stops.append(f"{rel}: {refusal}")
+            continue
+        after = before if moved is None else moved.value
+        states[organization_id] = (before, after)
+        stops.extend(f"{rel}: {field} is locked once an organization is {after} (§ 6.20): refused"
+                     for field in sorted(changes)
+                     if field in ORG_FIELDS_HARNESS and field not in ORG_FIELDS_BY_STATE[after])
+        stops.extend(f"{rel}: {bad}" for bad in
+                     _end_date_refusals(before, after, scalars, changes.get("end_date")))
+    return stops, states
+
+
+def _handoff_stops(root: Path, orgs: dict, heads: dict, states: dict, created: dict) -> list:
+    """While two or more organizations share one handoff, a session of any of them reads every
+    organization's lines. So no organization is closed or archived until the split, and none is
+    created beside a closed or an archived one. It follows the change of state, never a verb: a
+    corrected date is not stopped, and a reopen never is. `created` is
+    {organization_id: (record path, state)} for the records the plan creates."""
+    current = set(heads.values())
+    if len(current) < 2:
+        return []
+    after = {oid: created[oid][1] if oid in created else orgs[oid][1] for oid in current}
+    after.update({oid: state for oid, (_before, state) in states.items() if oid in current})
+    unread = {oid for oid, state in after.items() if state in ("closed", "archived")}
+    leaving = [orgs[oid][0] for oid, (before, state) in sorted(states.items())
+               if oid in unread and oid in orgs and state != before]
+    joining = [f"create {rel}" for oid, (rel, _state) in sorted(created.items()) if unread - {oid}]
+    if not (leaving or joining):
+        return []
+    shape = _handoff_shape(root)
+    if shape in ("absent", "index"):
+        return []
+    if shape is None:
+        return [f"{where}: {HANDOFF_FILE} can't be judged, so sessions may still share it; run "
+                f"build-handoff-index.py --check: refused" for where in leaving + joining]
+    return ([f"{where}: {HANDOFF_FILE} is still the one handoff every organization shares, so sessions "
+             f"would go on reading this organization's lines. Give every active organization a home, run "
+             f"build-handoff-index.py --split-to, then preview this again (docs/organizations.md): refused"
+             for where in leaving]
+            + [f"{where}: another organization is closed or archived and {HANDOFF_FILE} is still the one "
+               f"shared handoff, so the new organization's sessions would read its lines. Split it first "
+               f"or, when no split is possible yet, move it out of the projects folder "
+               f"(docs/organizations.md): refused" for where in joining])
+
 
 def _create_stops(plan: Plan, view: _View, orgs: dict) -> list:
     stops = []
@@ -1646,13 +1948,13 @@ def admit(plan: Plan) -> Plan:
         return dataclasses.replace(plan, stops=tuple(dict.fromkeys(stops + [str(exc)])))
     cp = _composer()
     stops.extend(_create_stops(plan, view, orgs))
-    created_orgs = set()
+    created_orgs = {}         # organization_id -> (record path, state)
     for rel, data in plan.creates:
         if isinstance(data, bytes):
             scalars, status = _read_fm_data(data)
             oid = (scalars.get("organization_id") or "").strip() if status == "ok" else ""
             if status == "ok" and scalars.get("entity_type") == ORG_TYPE and oid:
-                created_orgs.add(oid)
+                created_orgs[oid] = (rel, (scalars.get("lifecycle_state") or "").strip().lower())
     heads_after = dict(heads)
     for oid in created_orgs:
         heads_after.setdefault(oid, oid)
@@ -1820,7 +2122,9 @@ def admit(plan: Plan) -> Plan:
                 stops.append(f"{where}: {c.field!r} is not a harness-owned Organization field "
                              f"(§ 6.20): refused")
                 continue
-            continue
+            if c.field not in ORG_FIELD_PRODUCERS.get(plan.producer, ()):
+                stops.append(f"{where}: {plan.producer} may not write {c.field} (§ 6.20): refused")
+            continue        # the record's state, fields and date are judged per record below
 
         if c.write_class == "initiative-sponsor":
             continue        # judged per act and path below
@@ -1856,6 +2160,10 @@ def admit(plan: Plan) -> Plan:
             if len(organizations_after) < 2:
                 stops.append(f"{rel}: CW-9 applies only when two or more organizations hold after "
                              f"the plan ({len(organizations_after)} do): refused")
+
+    organization_stops, states = _organization_stops(plan, view, orgs, heads_after)
+    stops.extend(organization_stops)
+    stops.extend(_handoff_stops(root, orgs, heads_after, states, created_orgs))
 
     # V-ORG-08: no write may leave an employer or client organization without protection.
     org_paths = sorted({c.path for _a, c in all_changes if c.write_class == "org-field"})
@@ -1914,7 +2222,8 @@ def digest(plan: Plan) -> str:
     Root-relative POSIX paths only; the root itself is excluded. A memory-note plan adds
     each approved move, and the name and sha256 of MEMORY.md and of every note listed. A
     tracker-organization plan adds the operator config's sha256, each edit, and the trackers
-    that stay."""
+    that stay. A plan with effects adds them; any other plan keeps the digest it had before
+    the field existed."""
     payload = {
         "api": API_VERSION,
         "producer": plan.producer,
@@ -1935,6 +2244,8 @@ def digest(plan: Plan) -> str:
     if plan.config_root is not None:
         payload["config"] = [plan.config_sha, [list(dataclasses.astuple(e)) for e in plan.config_edits],
                              list(plan.config_bound)]
+    if plan.effects:
+        payload["effects"] = [list(effect) for effect in plan.effects]
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -2082,16 +2393,25 @@ def _tracker_lines(plan: Plan, say: _Say) -> list:
     return out
 
 
+def _effect_lines(plan: Plan, say: _Say) -> list:
+    """Each effect on a line of its own; redacted, how many there are of each class."""
+    if not say.redact:
+        return [f"effect ({cls}): {text}" for cls, text in plan.effects]
+    classes = [cls for cls, _text in plan.effects]
+    return [f"effect ({cls}): {classes.count(cls)} (text withheld)" for cls in dict.fromkeys(classes)]
+
+
 def preview(plan: Plan, *, redact: bool = False, labels=None) -> str:
     """The preview: one line per change (path, block, reason), each declared create,
-    every note of a memory store with what becomes of it, each stop, and last the plan
-    digest. Writes nothing.
+    every note of a memory store with what becomes of it, each effect, each stop, and last
+    the plan digest. Writes nothing.
 
     redact=True (opt-in; the default output is unchanged) prints no record path, value
     or stop text: a path by its label (from `labels`, else "record <n>"), a block by its
-    line count, a scalar as "(value withheld)", a create by its size, a stop by its
-    record's label or "the plan". Act names, fields, classes and reasons print as given,
-    so a redacting caller puts no id or value in them. The digest line is unchanged."""
+    line count, a scalar as "(value withheld)", a create by its size, the effects by class
+    and count, a stop by its record's label or "the plan". Act names, fields, classes and
+    reasons print as given, so a redacting caller puts no id or value in them. The digest
+    line is unchanged."""
     say = _Say(True, _record_labels(plan, labels)) if redact else _Say()
     out = [f"migration harness — preview (writes nothing); producer: {plan.producer}"
            + (" (redacted: record paths, values and stop text withheld)" if redact else "")]
@@ -2122,6 +2442,7 @@ def preview(plan: Plan, *, redact: bool = False, labels=None) -> str:
         out.extend(_relocation_lines(plan, say))
     if plan.config_root is not None:
         out.extend(_tracker_lines(plan, say))
+    out.extend(_effect_lines(plan, say))
     for s in plan.stops:
         out.append(say.stop(s))
     if _is_empty(plan) and not plan.stops:
@@ -3401,6 +3722,13 @@ def _records_or_usage(root: Path, records: list) -> list:
     return out
 
 
+def _workspace_or_usage(root: Path, args) -> Path:
+    workspace_root = Path(args.workspace_root).expanduser().resolve()
+    if not workspace_root.is_dir() or not _inside(root, workspace_root):
+        raise UsageError("--workspace-root is not a folder that holds --root")
+    return workspace_root
+
+
 def _relocation_plan_or_usage(root: Path, args) -> Plan:
     """The memory-note plan the arguments ask for. Both roots are judged before the store
     is read."""
@@ -3410,9 +3738,7 @@ def _relocation_plan_or_usage(root: Path, args) -> Plan:
         if not (sep and note and organization_id):
             raise UsageError("--relocate-note takes NOTE=ORG")
         approvals.append((note, organization_id))
-    workspace_root = Path(args.workspace_root).expanduser().resolve()
-    if not workspace_root.is_dir() or not _inside(root, workspace_root):
-        raise UsageError("--workspace-root is not a folder that holds --root")
+    workspace_root = _workspace_or_usage(root, args)
     memory_root = Path(args.memory_root).expanduser().resolve()
     refusal = validate_root(memory_root, "memory-note", MEMORY_STORE, others=(root, workspace_root))
     if refusal:
@@ -3431,6 +3757,20 @@ def _tracker_plan_or_usage(root: Path, args) -> Plan:
     return build_tracker_plan(config_root, root, organization_id, tracker_ids)
 
 
+def _lifecycle_usage(args) -> Optional[str]:
+    """What is wrong with the arguments of a lifecycle verb, or None."""
+    if args.memory_root is not None or args.config_root is not None:
+        return "--memory-root and --config-root do not go with a lifecycle verb"
+    if args.close_organization is not None and args.end_date is None:
+        return "--close-organization needs --end-date YYYY-MM-DD"
+    if args.end_date is not None and _calendar_date(args.end_date) is None:
+        return "--end-date takes a calendar date, YYYY-MM-DD"
+    if not args.workspace_root:
+        return ("--close-organization, --archive-organization and --reopen-organization need "
+                "--workspace-root, which has no default")
+    return None
+
+
 def main(argv=None) -> int:
     """One action per run; --dry-run is the default and excludes --apply:
       --root PATH --set-key ORG RECORD...  [--dry-run | --apply --plan DIGEST]
@@ -3439,12 +3779,19 @@ def main(argv=None) -> int:
                                            [--dry-run | --apply --plan DIGEST]
       --root PATH --config-root PATH --set-tracker-organization ORG TRACKER_ID...
                                            [--dry-run | --apply --plan DIGEST]
+      --root PATH --workspace-root PATH --close-organization ORG --end-date DATE
+                                           [--dry-run | --apply --plan DIGEST]
+      --root PATH --workspace-root PATH --archive-organization ORG
+                                           [--dry-run | --apply --plan DIGEST]
+      --root PATH --workspace-root PATH --reopen-organization ORG
+                                           [--dry-run | --apply --plan DIGEST]
       --root PATH --verify RUN_ID
       --root PATH --rollback RUN_ID        [--dry-run | --apply --plan DIGEST]
       --self-test
     RECORD paths are relative to --root. NOTE is a file name in the memory store, and with
     no --relocate-note the preview is the list of notes. TRACKER_ID is the <id> of a
-    [trackers.<id>] block in the config root's operator.toml.
+    [trackers.<id>] block in the config root's operator.toml. DATE is the day the
+    organization ended, YYYY-MM-DD; closing a closed organization again corrects it.
     --apply and --rollback RUN_ID --apply are operator acts (see OPERATOR ACTS)."""
     parser = argparse.ArgumentParser(
         prog="migration-harness.py",
@@ -3457,12 +3804,17 @@ def main(argv=None) -> int:
                         help="move one memory note to ORG's home (repeat per note)")
     action.add_argument("--set-tracker-organization", nargs="+", metavar="ARG",
                         help="ORG TRACKER_ID...: add the organization key to trackers that have none")
+    action.add_argument("--close-organization", metavar="ORG",
+                        help="record that ORG ended on --end-date")
+    action.add_argument("--archive-organization", metavar="ORG", help="archive a closed ORG for good")
+    action.add_argument("--reopen-organization", metavar="ORG", help="make a closed ORG active again")
     action.add_argument("--verify", metavar="RUN_ID")
     action.add_argument("--rollback", metavar="RUN_ID")
     action.add_argument("--self-test", action="store_true")
     parser.add_argument("--memory-root", help="the auto-memory store (no default)")
     parser.add_argument("--workspace-root", help="the workspace that holds --root (no default)")
     parser.add_argument("--config-root", help="the folder that holds operator.toml (no default)")
+    parser.add_argument("--end-date", metavar="DATE", help="with --close-organization (no default)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
@@ -3480,8 +3832,16 @@ def main(argv=None) -> int:
         return EXIT_USAGE
 
     keyed = args.set_key or args.clear_key or args.verify or args.rollback
-    notes = args.memory_root or args.workspace_root or args.relocate_note
+    lifecycle = [(organization_id, state) for organization_id, state in (
+        (args.close_organization, "closed"), (args.archive_organization, "archived"),
+        (args.reopen_organization, "active")) if organization_id is not None]
+    notes = args.memory_root or args.relocate_note or (args.workspace_root and not lifecycle)
     trackers = args.set_tracker_organization
+    if args.end_date is not None and args.close_organization is None:
+        return usage("--end-date goes only with --close-organization")
+    wrong = _lifecycle_usage(args) if lifecycle else None
+    if wrong:
+        return usage(wrong)
     if args.config_root is not None and not trackers:
         return usage("--config-root goes only with --set-tracker-organization (--verify and "
                      "--rollback read it from the run)")
@@ -3489,10 +3849,11 @@ def main(argv=None) -> int:
         return usage("--set-tracker-organization needs --config-root, which has no default")
     if trackers and len(trackers) < 2:
         return usage("--set-tracker-organization takes ORG and one or more TRACKER_IDs")
-    if not (keyed or notes or trackers):
+    if not (keyed or notes or trackers or lifecycle):
         return usage("one of --set-key, --clear-key, --memory-root with --workspace-root, "
-                     "--set-tracker-organization with --config-root, --verify, --rollback or "
-                     "--self-test is required")
+                     "--set-tracker-organization with --config-root, --close-organization, "
+                     "--archive-organization or --reopen-organization with --workspace-root, "
+                     "--verify, --rollback or --self-test is required")
     if (keyed or trackers) and notes:
         return usage("--memory-root and --workspace-root go only with --relocate-note or on their "
                      "own (--verify and --rollback read them from the run)")
@@ -3554,6 +3915,10 @@ def main(argv=None) -> int:
             plan = admit(_relocation_plan_or_usage(root, args))
         elif trackers:
             plan = admit(_tracker_plan_or_usage(root, args))
+        elif lifecycle:
+            organization_id, state = lifecycle[0]
+            plan = admit(build_lifecycle_plan(root, organization_id, state, end_date=args.end_date,
+                                              workspace_root=_workspace_or_usage(root, args)))
         else:
             if args.set_key is not None:
                 organization_id, records, clear = args.set_key[0], args.set_key[1:], False
@@ -3822,8 +4187,9 @@ def _self_test() -> int:
         }
         for label, change in refused.items():
             expect(p, stops([change]), f"{label} was admitted")
-        expect(p, not stops([Change("_config/org-b.md", "set", "end_date", "2026-12-02", "org-field", "t")]),
-               "control: a harness-owned org field is admitted")
+        expect(p, not stops([Change("_config/org-b.md", "set", "end_date", "2026-12-02", "org-field", "t")],
+                            producer=PRODUCER),
+               "control: a harness-owned org field is refused")
         half = Change("_pmo/initiatives/init-open.md", "clear", SPONSOR, None, "initiative-sponsor", "t")
         other = Change("_pmo/initiatives/init-open.md", "set", SPONSOR_EXTERNAL, "Example Client sponsor",
                        "initiative-sponsor", "t")
@@ -3984,13 +4350,103 @@ def _self_test() -> int:
         view.consult(rel)
 
         def plan_for(value):
-            return admit(Plan(root, "t.py", (Act("t", (Change(rel, "set", "protection", value,
-                                                               "org-field", "t"),)),), (),
+            return admit(Plan(root, PRODUCER, (Act("t", (Change(rel, "set", "protection", value,
+                                                                 "org-field", "t"),)),), (),
                               view.consulted_tuple()))
 
         expect(p, plan_for("[]").stops, "protection [] on an employer Organization was admitted")
         expect(p, not plan_for(("- kind: name", "  value: Organization A", "  confidence: high")).stops,
                "control: one protection entry was refused")
+        return p
+
+    _ENDED = "end_date: 2026-01-31\n"
+
+    def org_stops(folder, state, *changes, producer=PRODUCER, extra=_ENDED):
+        """The stops of one act on one Organization record in `state`, which carries an
+        end date unless `extra` says otherwise. `changes`: (op, field, value)."""
+        rel = "_config/org-b.md"
+        root = _st_tree(folder, {rel: _ORG.format(oid="org-b", state=state, rel="client",
+                                                  name="Example Client", extra=extra)})
+        view = _View(root)
+        view.consult(rel)
+        return admit(Plan(root, producer, (Act("t", tuple(
+            Change(rel, op, field, value, "org-field", "t") for op, field, value in changes)),),
+            (), view.consulted_tuple())).stops
+
+    @arm("org-field-transitions")
+    def _(tmp):
+        p = []
+        allowed = {("active", "closed"), ("closed", "archived"), ("closed", "active")}
+        states = ("active", "closed", "archived")
+        for pair in [(before, after) for before in states for after in states]:
+            got = org_stops(tmp / "-".join(pair), pair[0], ("set", "lifecycle_state", pair[1]))
+            if pair in allowed:
+                expect(p, not got, f"{pair} was refused: {got}")
+                continue
+            why = ("; archived is terminal" if pair[0] == "archived" else
+                   "; close it first" if pair[1] == "archived" else "")
+            expect(p, got == (f"_config/org-b.md: lifecycle_state {pair[0]} → {pair[1]} is not a "
+                              f"transition (lifecycle protocol § 3.9){why}: refused",),
+                   f"{pair} answered {got}")
+        cleared = org_stops(tmp / "clear", "closed", ("clear", "lifecycle_state", None))
+        expect(p, cleared == ("_config/org-b.md: lifecycle_state cannot be cleared: refused",),
+               f"a cleared state answered {cleared}")
+        for name, present, planned, shown in (("planned", "active", "Closed", "Closed"),
+                                              ("present", "dormant", "active", "dormant")):
+            got = org_stops(tmp / name, present, ("set", "lifecycle_state", planned))
+            expect(p, got == (f"_config/org-b.md: lifecycle_state {shown!r} is not active, closed or "
+                              f"archived (V-ORG-10): refused",), f"{present} → {planned} answered {got}")
+        expect(p, not org_stops(tmp / "case", "Closed", ("set", "lifecycle_state", "archived")),
+               "control: a present state in another letter case is not read as every reader reads it")
+        return p
+
+    @arm("org-field-sets-by-state")
+    def _(tmp):
+        p = []
+        locked = {"active": (), "closed": ("relationship",),
+                  "archived": ("organization_name", "relationship", "end_date", "owned_paths", "policy")}
+        values = {"organization_name": "Sample Renamed", "relationship": "self", "end_date": "2026-02-28",
+                  "owned_paths": ("- projects/org-b-home",), "policy": "kept",
+                  "protection": ("- kind: name", "  value: Example Client", "  confidence: high")}
+        expect(p, set(values) == set(ORG_FIELDS_HARNESS) - {"lifecycle_state"}, "a harness field has no case")
+        for state, fields in locked.items():
+            for field, value in values.items():
+                got = org_stops(tmp / f"{state}-{field}", state, ("set", field, value))
+                want = ((f"_config/org-b.md: {field} is locked once an organization is {state} "
+                         f"(§ 6.20): refused",) if field in fields else ())
+                expect(p, got == want, f"{field} while {state} answered {got}")
+        return p
+
+    @arm("org-field-producers")
+    def _(tmp):
+        p = []
+        entry = ("- kind: name", "  value: Example Client", "  confidence: high")
+        for name, producer, change, refused in (
+                ("own", PRODUCER, ("set", "organization_name", "Sample Renamed"), False),
+                ("add", CREATE_PRODUCER, ("set", "protection", entry), False),
+                ("add-other", CREATE_PRODUCER, ("set", "organization_name", "Sample Renamed"), True),
+                ("other", "other-tool.py", ("set", "protection", entry), True)):
+            got = org_stops(tmp / name, "active", change, producer=producer)
+            want = ((f"_config/org-b.md: {producer} may not write {change[1]} (§ 6.20): refused",)
+                    if refused else ())
+            expect(p, got == want, f"{producer} writing {change[1]} answered {got}")
+        return p
+
+    @arm("effects-digest")
+    def _(tmp):
+        p = []
+        plan = Plan(Path("/x"), PRODUCER, (Act("t", (Change("_config/org-b.md", "set", "policy", "p",
+                                                            "org-field", "t"),)),), (),
+                    (("_config/org-b.md", "0" * 64),))
+        # The digest this plan had before a plan could carry effects.
+        expect(p, digest(plan) == "d408ffc7da59d856f927cf89704da1a0de865501fb0895eba39c452056bd1ead",
+               "a plan with no effects has another digest than it had before the field")
+        one, two = (dataclasses.replace(plan, effects=(("runs", text),)) for text in ("one", "two"))
+        expect(p, len({digest(plan), digest(one), digest(two)}) == 3, "the digest does not cover the effects")
+        expect(p, "effect (runs): one" in preview(one).splitlines(), "an effect is not printed")
+        expect(p, "effect (runs): 1 (text withheld)" in preview(one, redact=True).splitlines()
+               and "): one" not in preview(one, redact=True), "a redacted preview prints an effect's text")
+        expect(p, not one.stops, "an effect stops a plan")
         return p
 
     _RA, _RC = "_config/organization-a.md", "_config/example-client.md"
@@ -4011,7 +4467,7 @@ def _self_test() -> int:
         view.consult(_RC)
         block = ("- kind: name", "  value: Organization A", "  confidence: high",
                  "- kind: domain", "  value: sample-domain.example", "  confidence: fuzzy")
-        return root, admit(Plan(root, "t.py", (Act("move list entries into protection", (
+        return root, admit(Plan(root, PRODUCER, (Act("move list entries into protection", (
             Change(_RA, "set", "protection", block, "org-field", _RWHY),
             Change(_RC, "set", *second, "org-field", _RWHY))),), (), view.consulted_tuple()))
 

@@ -95,14 +95,30 @@ that shows the arm can pass:
     verify covers the config, its copy and the projects tree (cr_verify_reads_the_config);
   * the edit is a ConfigEdit and never a Change (cr_plain_change_refused);
   * a run applied redacted prints no tracker, organization or path, and a refused write
-    prints no machine path (cr_run_redacted).
+    prints no machine path (cr_run_redacted);
+  * a closed organization's work is returned by no tool of the reader table, and is refused
+    a close while sessions still share one handoff (org_close_leaves_every_reader); once
+    archived it is read by protection only (org_archive_read_by_protection_only); reopened,
+    its work is returned again, and no fourth transition exists (org_reopen_through_harness);
+  * each field is judged by the state the record has after the plan
+    (org_transition_locked_field_refused) and by the producer that writes it
+    (org_field_producer_pairs);
+  * a closed or an archived organization has an end date, on or after its start, which a
+    second close corrects (org_close_end_date);
+  * a preview says what follows from the change of state, line by line, and an apply is
+    refused when one of those lines has changed (org_lifecycle_effects_in_preview);
+  * the command line refuses each combination that names no one change of state
+    (org_lifecycle_usage); each verb rolls back byte for byte (org_lifecycle_rollback); a
+    superseded record takes none of them (org_lifecycle_superseded_refused);
+  * with one shared handoff and two or more organizations, none is closed or archived, and
+    none is added beside a closed one (org_close_needs_the_split).
 
-The mn_ and cr_ arms run each of their cases on the harness, then plant one break at a time in a
+The mn_, cr_ and org_ arms run each of their cases on the harness, then plant one break at a time in a
 copy of the tools folder and run the case that break must fail. An arm fails if a planted
 copy passes its case, or crashes instead of answering.
 
-The CLI keys and clears owner keys, moves memory notes and keys trackers. Creates and initiative-sponsor acts reach
-the engine through its API, as the add-organization tool's do, so those arms build
+The CLI keys and clears owner keys, moves memory notes, keys trackers and closes, archives
+or reopens an organization. Creates and initiative-sponsor acts reach the engine through its API, as the add-organization tool's do, so those arms build
 their plan through the API (the harness loaded by path) and verify and roll back
 through the CLI.
 
@@ -249,7 +265,8 @@ def copies(root: Path) -> list:
     return sorted(p for p in root.rglob(".*") if ".pre-migration-" in p.name)
 
 
-TOOL_FILES = (HARNESS.name, "resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py")
+TOOL_FILES = (HARNESS.name, "resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py",
+              "build-handoff-index.py", "resolve-run-organization.py")
 READER = Path("hooks/lib/tracker-config.sh")      # beneath core/
 FIXTURE = TOOLS_DIR / "tests" / "fixtures" / "portfolio-composer-two-organization"
 NOTE_ORG, NOTE_K5 = "org-a-fiscal-calendar.md", "k5-prefers-short-briefs.md"
@@ -325,18 +342,21 @@ class TwoOrgs:
         return asked(tool, body, self.home, self.env(), ROOT=self.root, STORE=self.store, WS=self.ws)
 
     def run(self, tool: Path, *args, root=None, store=None) -> tuple:
+        """store=False leaves the memory store out of the call."""
         cmd = [sys.executable, str(tool), "--root", str(root or self.root), *args]
         if not {"--verify", "--rollback"} & set(args):
-            cmd += ["--memory-root", str(store or self.store), "--workspace-root", str(self.ws)]
+            if store is not False:
+                cmd += ["--memory-root", str(store or self.store)]
+            cmd += ["--workspace-root", str(self.ws)]
         proc = subprocess.run(cmd, capture_output=True, text=True, env=self.env(), cwd=str(self.home),
                               timeout=300)
         return proc.returncode, proc.stdout + proc.stderr
 
-    def apply(self, tool: Path, *action) -> tuple:
+    def apply(self, tool: Path, *action, store=None) -> tuple:
         """Preview, then apply on the previewed digest: (exit, output, run id)."""
-        rc, out = self.run(tool, *action)
+        rc, out = self.run(tool, *action, store=store)
         if rc == 0:
-            rc, out = self.run(tool, *action, "--apply", "--plan", digest_of(out))
+            rc, out = self.run(tool, *action, "--apply", "--plan", digest_of(out), store=store)
         return rc, out, run_id_of(out)
 
     def roll_back(self, tool: Path, run_id: str) -> tuple:
@@ -876,7 +896,7 @@ def _org_field_run(root: Path, end_date: str) -> dict:
     sha = hashlib.sha256((root / rel).read_bytes()).hexdigest()
     act = H.Act("set the end date", (H.Change(rel, "set", "end_date", end_date, "org-field",
                                               "the engagement ends"),))
-    plan = H.admit(H.Plan(root, "add-organization.py", (act,), (), ((rel, sha),)))
+    plan = H.admit(H.Plan(root, H.PRODUCER, (act,), (), ((rel, sha),)))
     return H.apply(plan, plan_digest=H.digest(plan))
 
 
@@ -2581,6 +2601,593 @@ def cr_run_redacted(tmp: Path, a: Arm):
         "the preview names the trackers": ("a run", "    if say.redact:\n        return out + [f\"  {len(plan.config_edits)}", "    if False:\n        return out + [f\"  {len(plan.config_edits)}"),
         "the config is not labelled": ("a run", "                + ([CONFIG_KEY] if plan.config_root is not None else [])):\n", "                ):\n"),
         "an error names no root": ("a refused write", "        return CONFIG_PREFIX + full.name\n", "        return raw\n")})
+
+
+# --------------------------------------------------------------------------- #
+# One organization closed, archived or reopened.
+# --------------------------------------------------------------------------- #
+
+ENDED = "2026-01-31"                 # past on any day this suite runs
+CLOSE = ("--close-organization", "org-b", "--end-date", ENDED)
+ARCHIVE = ("--archive-organization", "org-b")
+REOPEN = ("--reopen-organization", "org-b")
+RECORD_B = "_config/org-b.md"
+HANDOFF = "_config/SESSION_STATE.md"
+SPLIT_FIRST = "is still the one handoff every organization shares"
+NO_ADD = "another organization is closed or archived and SESSION_STATE.md is still the one shared handoff"
+ENTRY_B = ("- kind: name", "  value: Example Client", "  confidence: high")
+
+
+class Ending(TwoOrgs):
+    """TwoOrgs for the lifecycle verbs. `state` is org-b's, written by hand, with `end` as its
+    end date once it has ended; `shared` plants a SESSION_STATE.md every organization shares."""
+
+    def __init__(self, tmp: Path, *, state="active", end=ENDED, shared=False, **kw):
+        super().__init__(tmp, **kw)
+        if state != "active":
+            self.by_hand("org-b", state, end)
+        if shared:
+            write(self.root / HANDOFF, "# Session state\n\nThe quarter plan is open.\n")
+
+    def by_hand(self, oid: str, state: str, end=ENDED) -> None:
+        self.edit(oid, "lifecycle_state: active", f"lifecycle_state: {state}" + (f"\nend_date: {end}" if end else ""))
+
+    def field(self, name: str, oid: str = "org-b"):
+        return read_frontmatter(self.root / f"_config/{oid}.md")[0].get(name)
+
+    def act(self, tool: Path, *action) -> tuple:
+        return self.apply(tool, *action, store=False)
+
+    def acts(self, tool: Path, *action) -> list:
+        rc, out, _run = self.act(tool, *action)
+        return [] if rc == 0 and "planned 1 = touched 1; no other change" in out else [f"{action[0]}: exit {rc}, {out}"]
+
+    def refuses(self, tool: Path, want: str, *action) -> list:
+        """The problems with a verb that must stop, for that one reason, and write nothing."""
+        before = self.hashes()
+        rc, out = self.run(tool, *action, store=False)
+        stops = re.findall(r"^STOP: (.*)$", out, flags=re.M)
+        if rc == 1 and len(stops) == 1 and want in stops[0] and self.hashes() == before:
+            return []
+        return [f"{action[0]}: exit {rc}, want one stop with {want!r}: {out}"]
+
+    def planned(self, tool: Path, plan: str, body: str) -> dict:
+        """What `body` puts in `out` about the admitted `plan`. CHANGE(op, field, value) is a
+        change of org-b's record; PLAN(*changes) is one act of them by the harness's producer."""
+        return self.ask(tool, f"""
+def CHANGE(op, field, value): return H.Change({RECORD_B!r}, op, field, value, 'org-field', 't')
+def PLAN(*changes, producer=H.PRODUCER, creates=()):
+    view = H._View(ROOT)
+    for change in changes:
+        view.consult(change.path)
+    acts = (H.Act('t', changes),) if changes else ()
+    return H.Plan(ROOT, producer, acts, (), view.consulted_tuple(), creates)
+ENTRY = {ENTRY_B!r}
+NEW = lambda oid: (f'_config/{{oid}}.md', (f'---\\nentity_type: Organization\\norganization_id: {{oid}}\\n'
+       'lifecycle_state: active\\nrelationship: self\\nprotection: []\\n---\\n').encode())
+plan = H.admit({plan})
+""" + body)
+
+    def admits(self, tool: Path, plan: str) -> list:
+        return self.planned(tool, plan, "out = {'stops': plan.stops}\n")["stops"]
+
+    def other(self, name: str, *args, roots: int = 2, text=None) -> tuple:
+        """Another shipped tool on this workspace: (exit, stdout). It finds the protection list
+        and the roster where an install keeps them."""
+        given = ("--root", str(self.root), "--workspace-root", str(self.ws))[:2 * roots]
+        env = {k: v for k, v in self.env().items() if not k.startswith("PMO_")}
+        proc = subprocess.run([sys.executable, str(TOOLS_DIR / name), *args, *given], input=text,
+                              capture_output=True, text=True, env=env, cwd=str(self.home), timeout=300)
+        return proc.returncode, proc.stdout
+
+    def split(self) -> None:
+        rc, out = self.other("build-handoff-index.py", "--split-to", "org-a", "--apply")
+        if rc != 0:
+            raise AssertionError(f"the split: exit {rc}, {out}")
+
+
+def read_by_the_tools(ws: Ending, tool: Path) -> dict:
+    """What each tool of the reader table (operational-artifact inventory § 10) answers for
+    org-b. proj-b/notes.md names Organization A, so the sweep has a crossing to report."""
+    write(ws.root / "proj-b" / "notes.md", "A note that names Organization A.\n")
+    instance, baseline = ws.ws / "pmo-instance", ws.home / "baseline"
+    instance.mkdir(exist_ok=True)
+    baseline.mkdir(exist_ok=True)
+    dest = str(ws.root / "org-b-home" / "new.md")
+    out = {}
+    out["a run that names it"] = ws.other("resolve-run-organization.py", "--org", "org-b", roots=1)[0]
+    rc, text = ws.other("resolve-run-organization.py", "--json", roots=1)
+    out["a run that names none"] = (rc, json.loads(text)["organization_id"])
+    placed = json.loads(ws.other("resolve-path-organization.py", str(ws.root / "proj-b/PROJECT.md"), "--json")[1])
+    out["its path"] = (placed["class"], placed["organization_id"], placed["lifecycle_state"])
+    for name, args in (("its roll-up", ("--organization", "org-b")), ("its portfolio", ("--portfolio", "port-b"))):
+        rc, text = ws.other("compose-portfolio.py", *args, "--as-of", "2026-07-16", roots=1)
+        out[name] = (rc, "proj-b" in text)
+    rc, text = ws.other("compose-portfolio.py", "--organization", "org-a", "--as-of", "2026-07-16", roots=1)
+    out["org-a's roll-up"] = (rc, "proj-a" in text, "proj-b" in text)
+    out["its handoff"] = ws.other("build-handoff-index.py", "--served", "--org", "org-b")
+    out["a note moved to its home"] = ws.run(tool, "--relocate-note", f"{NOTE_K5}=org-b")[0]
+    rc, _text = ws.other("../generate-protection-needles.py", "--workspace-root", str(ws.ws), "--apply", roots=0)
+    needles = instance / "localized-context-needles.txt"
+    out["the protection list"] = (rc, "organization=org-b confidence=high\nExample Client\n" in needles.read_text())
+    rc, text = ws.other("org-scan.py", "write", "--needles", str(needles), "--allowlist", os.devnull,
+                        "--tool", "Write", "--destination", dest,
+                        text=json.dumps({"file_path": dest, "content": "plain\n"}))
+    out["a write into its home"] = (rc, *text.split("\t")[:3])
+    rc, text = ws.other("sweep-organization-crossings.py", "--baseline-dir", str(baseline))
+    found = re.findall(r"^FINDING\t(p-\w+)\tf-\w+\tkind=crossing", text, flags=re.M)
+    out["the sweep"] = (rc, [re.findall(rf"^PARTITION\t{p}\tkind=(\w+)\tstate=(\w+)", text, flags=re.M)[0] for p in found])
+    return out
+
+
+def reader_answers(state: str) -> dict:
+    """read_by_the_tools() after the split, with org-b in `state` and org-a active."""
+    active = state == "active"
+    return {
+        "a run that names it": 0 if active else 31,
+        "a run that names none": (30, None) if active else (0, "org-a"),
+        "its path": ("resolved", "org-b", state),
+        "its roll-up": (0, active),
+        "its portfolio": (0, active),
+        "org-a's roll-up": (0, True, False),
+        "its handoff": (0, "projects/org-b-home/_config/HANDOFF.md\n") if active else (31, ""),
+        "a note moved to its home": 0 if active else 1,
+        "the protection list": (0, True),
+        "a write into its home": (0, "allow", "-", "placed") if active else (0, "always", "002", "closed-org"),
+        "the sweep": (1, [("active" if active else "closed", "EVALUATED")])}
+
+
+def answers_differ(ws: Ending, tool: Path, state: str) -> list:
+    got, want = read_by_the_tools(ws, tool), reader_answers(state)
+    return [f"{state}: {row}: {got[row]}, want {want[row]}" for row in want if got[row] != want[row]]
+
+
+@arm
+def org_close_leaves_every_reader(tmp: Path, a: Arm):
+    def split(tool):
+        ws = Ending(tmp, shared=True)
+        ws.split()
+        bad = answers_differ(ws, tool, "active") + ws.acts(tool, *CLOSE)
+        if (ws.field("lifecycle_state"), ws.field("end_date")) != ("closed", ENDED):
+            bad.append("the record does not say closed, with its end date")
+        return bad + answers_differ(ws, tool, "closed")
+
+    def before_the_split(*homeless):
+        def case(tool):
+            ws = Ending(tmp, shared=True, homes={oid: None for oid in homeless})
+            bad = ws.refuses(tool, SPLIT_FIRST, *CLOSE)
+            if bad:
+                return bad
+            for oid in homeless:
+                ws.edit(oid, "relationship:", f"owned_paths:\n- projects/{oid}-home\nrelationship:")
+            ws.split()
+            bad = ws.acts(tool, *CLOSE)
+            served = ws.other("build-handoff-index.py", "--served", "--org", "org-b")
+            return bad + ([] if served == (31, "") else [f"after the split and the close, --served: {served}"])
+        return case
+
+    def no_handoff(tool):
+        ws = Ending(tmp, homes={"org-a": None, "org-b": None})
+        bad = ws.acts(tool, *CLOSE)
+        if ws.field("lifecycle_state") != "closed":
+            bad.append("the record does not say closed")
+        rc, served = ws.other("build-handoff-index.py", "--served", "--org", "org-a")
+        if rc != 0 or not served.strip() or (ws.ws / served.strip()).exists():
+            bad.append(f"--served names a file that holds something: exit {rc}, {served}")
+        return bad
+
+    probed(a, tmp, {"split": split, "every one has a home": before_the_split(),
+                    "one has no home": before_the_split("org-b"), "no handoff file": no_handoff}, {
+        "the state is not written": ("no handoff file", "    if state != target_state:\n        write(", "    if False:\n        write("),
+        "no stop while every one has a home": ("every one has a home", "    stops.extend(_handoff_stops(", "    list(_handoff_stops("),
+        "no stop while one has no home": ("one has no home", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
+
+
+@arm
+def org_archive_read_by_protection_only(tmp: Path, a: Arm):
+    def split(tool):
+        ws = Ending(tmp, state="closed", shared=True)
+        ws.split()
+        bad = answers_differ(ws, tool, "closed") + ws.acts(tool, *ARCHIVE)
+        if (ws.field("lifecycle_state"), ws.field("end_date")) != ("archived", ENDED):
+            bad.append("the record does not say archived, or its end date changed")
+        return bad + answers_differ(ws, tool, "archived")
+
+    def before_the_split(tool):
+        ws = Ending(tmp, state="closed", shared=True, homes={"org-b": None})
+        bad = ws.refuses(tool, SPLIT_FIRST, *ARCHIVE)
+        if not bad:
+            ws.split()                  # the closed one needs no home
+            bad = ws.acts(tool, *ARCHIVE)
+        return bad
+
+    probed(a, tmp, {"split": split, "before the split": before_the_split}, {
+        "no stop": ("before the split", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
+
+
+@arm
+def org_reopen_through_harness(tmp: Path, a: Arm):
+    def split(tool):
+        ws = Ending(tmp, state="closed", shared=True)
+        ws.split()
+        bad = answers_differ(ws, tool, "closed") + ws.acts(tool, *REOPEN)
+        if (ws.field("lifecycle_state"), ws.field("end_date")) != ("active", None):
+            bad.append("the record does not say active, with no end date")
+        return bad + answers_differ(ws, tool, "active")
+
+    def while_shared(tool):
+        ws = Ending(tmp, state="closed", shared=True)
+        return ws.acts(tool, *REOPEN) + ([] if ws.field("lifecycle_state") == "active" else ["it is not active"])
+
+    def refused(state, want, *action):
+        def case(tool):
+            ws = Ending(tmp, state=state)
+            if state == "active":       # so no missing end date answers in the place of the pair
+                ws.edit("org-b", "relationship:", f"end_date: {ENDED}\nrelationship:")
+            return ws.refuses(tool, f"{RECORD_B}: {want}: refused", *action)
+        return case
+
+    pairs = 'ORG_TRANSITIONS = frozenset({("active", "closed"), ("closed", "archived"), ("closed", "active")'
+    probed(a, tmp, {
+        "split": split, "while the handoff is shared": while_shared,
+        "an archived one reopened": refused("archived", "lifecycle_state archived → active is not a transition "
+                                            "(lifecycle protocol § 3.9); archived is terminal", *REOPEN),
+        "an active one archived": refused("active", "lifecycle_state active → archived is not a transition "
+                                          "(lifecycle protocol § 3.9); close it first", *ARCHIVE)}, {
+        "an archive is undone": ("an archived one reopened", pairs, pairs + ', ("archived", "active")'),
+        "a close is skipped": ("an active one archived", pairs, pairs + ', ("active", "archived")'),
+        "a reopen is stopped": ("while the handoff is shared", "if oid in unread and oid in orgs and state != before]", "if oid in orgs and state != before]")})
+
+
+@arm
+def org_transition_locked_field_refused(tmp: Path, a: Arm):
+    rename = "CHANGE('set', 'organization_name', 'Sample Renamed')"
+    archive = "CHANGE('set', 'lifecycle_state', 'archived')"
+
+    def stops(state, plan, *want):
+        def case(tool):
+            got = Ending(tmp, state=state).admits(tool, f"PLAN({plan})")
+            return [] if got == [f"{RECORD_B}: {w}: refused" for w in want] else [f"stops {got}"]
+        return case
+
+    def applied(tool):
+        ws = Ending(tmp)
+        res = ws.planned(tool, f"PLAN({rename})", "out = {'exit': H.apply(plan, plan_digest=H.digest(plan))['exit']}\n")
+        return [] if res["exit"] == 0 and ws.field("organization_name") == "Sample Renamed" else [str(res)]
+
+    locked = "organization_name is locked once an organization is archived (§ 6.20)"
+    probed(a, tmp, {
+        "set by the archive": stops("closed", f"{archive}, {rename}", locked),
+        "set once archived": stops("archived", rename, locked),
+        "set while closed": stops("closed", rename),
+        "set while active": applied}, {
+        "an archive locks nothing": ("set by the archive", '    "archived": ("protection", "lifecycle_state"),\n', '    "archived": ORG_FIELDS_HARNESS,\n'),
+        "the state before the plan decides": ("set by the archive", "field not in ORG_FIELDS_BY_STATE[after])", "field not in ORG_FIELDS_BY_STATE[before])")})
+
+
+@arm
+def org_field_producer_pairs(tmp: Path, a: Arm):
+    values = {"organization_name": "Sample Renamed", "relationship": "self", "end_date": ENDED,
+              "owned_paths": ("- projects/org-b-home",), "protection": ENTRY_B, "policy": "kept",
+              "lifecycle_state": "closed"}
+
+    def pairs(tool):
+        ws = Ending(tmp)
+        ws.edit("org-b", "relationship:", f"end_date: {ENDED}\nrelationship:")
+        bad = []
+        for producer, allowed in (("migration-harness.py", set(values)), ("add-organization.py", {"protection"}),
+                                  ("other-tool.py", set())):
+            got = ws.planned(tool, "PLAN()", f"""
+for field, value in {values!r}.items():
+    out[field] = H.admit(PLAN(CHANGE('set', field, value), producer={producer!r})).stops
+""")
+            for field, stops in got.items():
+                want = [] if field in allowed else [f"{RECORD_B}: {producer} may not write {field} (§ 6.20): refused"]
+                if stops != want:
+                    bad.append(f"{producer}, {field}: {stops}")
+        return bad
+
+    probed(a, tmp, {"every pair": pairs}, {
+        "no pair is judged": ("every pair", "            if c.field not in ORG_FIELD_PRODUCERS.get(plan.producer, ()):\n", "            if False:\n"),
+        "the add tool writes every field": ("every pair", 'CREATE_PRODUCER: ("protection",)}', "CREATE_PRODUCER: ORG_FIELDS_HARNESS}")})
+
+
+@arm
+def org_close_end_date(tmp: Path, a: Arm):
+    def build(target, end=None):
+        return f"H.build_lifecycle_plan(ROOT, 'org-b', {target!r}, workspace_root=WS, end_date={end!r})"
+
+    def stops(want, plan, **kw):
+        def case(tool):
+            got = Ending(tmp, **kw).admits(tool, plan)
+            return [] if got == ([f"{RECORD_B}: {want}: refused"] if want else []) else [f"stops {got}"]
+        return case
+
+    def before_the_start(tool):
+        ws = Ending(tmp)
+        ws.edit("org-b", "relationship:", "start_date: 2026-02-01\nrelationship:")
+        want = f"end_date {ENDED} is not a date on or after start_date (V-ORG-06): refused"
+        return ws.refuses(tool, want, *CLOSE) + ws.acts(tool, *CLOSE[:3], "2026-02-01")
+
+    def corrected(tool):
+        ws = Ending(tmp, state="closed", shared=True)       # a date alone never meets the handoff stop
+        rc, out = ws.run(tool, *CLOSE, store=False)
+        bad = [] if rc == 0 and "nothing to change" in out else [f"the same close again: exit {rc}, {out}"]
+        bad += ws.acts(tool, *CLOSE[:3], "2026-01-30")
+        now = (ws.field("lifecycle_state"), ws.field("end_date"))
+        return bad + ([] if now == ("closed", "2026-01-30") else [f"the corrected record reads {now}"])
+
+    def repaired(tool):
+        ws = Ending(tmp, state="closed", end=None)
+        want = "an archived organization needs an end_date and can't take one later; run --close-organization " \
+               "with --end-date first: refused"
+        return ws.refuses(tool, want, *ARCHIVE) + ws.acts(tool, *CLOSE) + ws.acts(tool, *ARCHIVE)
+
+    missing = "a closed organization needs an end_date"
+    cleared = "PLAN(CHANGE('clear', 'end_date', None))"
+    probed(a, tmp, {
+        "a close with none": stops(missing, build("closed")),
+        "cleared while closed": stops(missing, cleared, state="closed"),
+        "no date": stops("end_date 2026-02-30 is not a date on or after start_date (V-ORG-06)", build("closed", "2026-02-30")),
+        "before the start": before_the_start, "corrected by a second close": corrected,
+        "a date to come": stops(None, build("closed", "9999-12-31")),
+        "a plain write with none": stops(None, "PLAN(CHANGE('set', 'protection', ENTRY))", state="closed", end=None),
+        "an archive with none": repaired}, {
+        "a close needs none": ("a close with none", '    if after == "closed" and (before != "closed" or change is not None):\n', "    if False:\n"),
+        "a clear needs none": ("cleared while closed", '(before != "closed" or change is not None):', 'before != "closed":'),
+        "any text is a date": ("no date", "        if ends is None or (starts is not None and ends < starts):\n", "        if starts is not None and ends < starts:\n"),
+        "the start is not read": ("before the start", "        if ends is None or (starts is not None and ends < starts):\n", "        if ends is None:\n"),
+        "a second close plans nothing": ("corrected by a second close", ' and end_date != scalars.get("end_date"):\n', " and state != target_state:\n"),
+        "a record with none is locked out": ("a plain write with none", '(before != "closed" or change is not None):', "True:"),
+        "an archive needs none": ("an archive with none", '    if after == "archived" and before != "archived":\n', "    if False:\n")})
+
+
+@arm
+def org_lifecycle_effects_in_preview(tmp: Path, a: Arm):
+    handoff = "effect (handoff): "
+    stale = handoff + "the index's row for this organization goes stale; run build-handoff-index.py --apply"
+    no_home = handoff + ("this organization has no home, so it has no handoff of its own; give it one before its "
+                         "first session")
+    still_shared = handoff + ("SESSION_STATE.md is still the one shared handoff; give every active organization a "
+                              "home and run build-handoff-index.py --split-to")
+    unread = handoff + "could not be judged; run build-handoff-index.py --check"
+    portfolio = ("effect (portfolio): _config/port-b/portfolio-record.md stays active and keeps its owner key; it "
+                 "composes nothing while the organization is not active")
+    unkeyed = "effect (project): proj-c/PROJECT.md belongs to no organization, so it is not closed with this one; key it first"
+    counted = ("effect (project): proj-c/PROJECT.md names no portfolio, so it counts as part of the one active "
+               "portfolio (_config/port-b/portfolio-record.md)")
+    runs = ("effect (runs): no organization is active, so resolve-run-organization.py serves none: exit 32 when a "
+            "run names none, exit 31 when it names a closed or an archived one")
+    alone = ("effect (one-organization): the state is recorded; no reader changes and no write is refused until a "
+             "second organization is added. Deal with SESSION_STATE.md before that add (docs/organizations.md)")
+    later = "effect (end-date): 9999-12-31 is after today; the organization is closed when this is applied, not on that date"
+
+    def shown(want, *action, plant=None, **kw):
+        def case(tool):
+            ws = Ending(tmp, **kw)
+            if plant:
+                plant(ws)
+            rc, out = ws.run(tool, *action, store=False)
+            got = [line for line in out.splitlines() if line.startswith("effect ")]
+            return [] if rc == 0 and got == want else [f"exit {rc}, effects {got}, want {want}"]
+        return case
+
+    def loose_project(ws):
+        write(ws.root / "proj-c/PROJECT.md", "---\nid: proj-c\nentity_type: Project\nproject_id: proj-c\n---\n# C\n")
+
+    def one_portfolio(ws):
+        loose_project(ws)
+        port = ws.root / "_config/port-a/portfolio-record.md"
+        port.write_text(port.read_text().replace("lifecycle_state: active", "lifecycle_state: archived"))
+
+    def keyed_project(ws):
+        one_portfolio(ws)
+        path = ws.root / "proj-c/PROJECT.md"
+        path.write_text(path.read_text().replace("---\n# C", "owner_org_id: org-a\n---\n# C"))
+
+    def bound(tool):
+        ws = Ending(tmp, shared=True)
+        ws.split()
+        _rc, out = ws.run(tool, *CLOSE, store=False)
+        (ws.root / HANDOFF).unlink()                    # the effect line about the index goes
+        before = ws.hashes()
+        rc, out = ws.run(tool, *CLOSE, "--apply", "--plan", digest_of(out), store=False)
+        return [] if rc == 3 and ws.hashes() == before else [f"an apply on another effect: exit {rc}, {out}"]
+
+    def redacted(tool):
+        ws = Ending(tmp)
+        out = ws.ask(tool, f"plan = H.admit(H.build_lifecycle_plan(ROOT, 'org-b', 'closed', workspace_root=WS, "
+                           f"end_date={ENDED!r}))\nout = {{'text': H.preview(plan, redact=True)}}\n")["text"]
+        return [] if "effect (portfolio): 1 (text withheld)" in out and "port-b" not in out else [out]
+
+    probed(a, tmp, {
+        "a close": shown([portfolio], *CLOSE),
+        "after the split": shown([stale, portfolio], *CLOSE, shared=True, plant=Ending.split),
+        "one organization": shown([alone, later], *CLOSE[:3], "9999-12-31", organizations=("org-b",), shared=True),
+        "a date to come": shown([later, portfolio], *CLOSE[:3], "9999-12-31"),
+        "a corrected date": shown([], *CLOSE[:3], "2026-01-30", state="closed"),
+        "a loose project": shown([portfolio, unkeyed], *CLOSE, plant=loose_project),
+        "one active portfolio": shown([portfolio, unkeyed, counted], *CLOSE, plant=one_portfolio),
+        "a keyed project in one": shown([portfolio, counted], *CLOSE, plant=keyed_project),
+        "no active one left": shown([portfolio, runs], *CLOSE, plant=lambda ws: ws.by_hand("org-a", "closed")),
+        "an archive": shown([portfolio], *ARCHIVE, state="closed"),
+        "a reopen": shown([], *REOPEN, state="closed"),
+        "a reopen with no home": shown([no_home, still_shared], *REOPEN, state="closed", shared=True, homes={"org-b": None}),
+        "a reopen after the split": shown([stale], *REOPEN, state="closed", shared=True, plant=Ending.split),
+        "a reopen that can't be judged": shown([unread], *REOPEN, state="closed", plant=lambda ws: (ws.root / HANDOFF).mkdir()),
+        "bound by the digest": bound, "redacted": redacted}, {
+        "the index is not read": ("after the split", '    if shape == "index":\n', "    if False:\n"),
+        "one organization is not told": ("one organization", '        out.append(("one-organization", ', '        [].append(("one-organization", '),
+        "a date to come is not told": ("a date to come", "    if ends is not None and ends > datetime.date.today():\n", "    if False:\n"),
+        "the portfolios are not read": ("a close", 'heads) == ("ok", organization_id):\n', "heads) is None:\n"),
+        "a loose project is not told": ("a loose project", '        if owner == "unkeyed":\n', "        if False:\n"),
+        "the one active portfolio is not told": ("a keyed project in one", " and len({pid for _rel, pid in active}) == 1:\n", " and False:\n"),
+        "every portfolio count is one": ("a loose project", " and len({pid for _rel, pid in active}) == 1:\n", ":\n"),
+        "no active one is not told": ("no active one left", '    if "active" not in {target if', '    if None in {target if'),
+        "a missing home is not told": ("a reopen with no home", "        if has_home is False:\n", "        if False:\n"),
+        "a shared handoff is not told": ("a reopen with no home", '        if shape == "handoff":\n', "        if False:\n"),
+        "an unread handoff is not told": ("a reopen that can't be judged", "        if shape is None or has_home is None:\n", "        if False:\n"),
+        "a corrected date is a close": ("a corrected date", ' or "lifecycle_state" not in planned:\n', ":\n"),
+        "the digest leaves them out": ("bound by the digest", "    if plan.effects:\n", "    if False:\n"),
+        "a redacted preview prints them": ("redacted", "    if not say.redact:\n        return [f\"effect", "    if True:\n        return [f\"effect")})
+
+
+@arm
+def org_lifecycle_usage(tmp: Path, a: Arm):
+    def refuses(want, *args):
+        def case(tool):
+            ws = Ending(tmp)
+            tree = tree_hash(ws.home)
+            given = [str({"WS": ws.ws, "STORE": ws.store, "BESIDE": ws.store.parent}.get(x, x)) for x in args]
+            proc = subprocess.run([sys.executable, str(tool), "--root", str(ws.root), *given], env=ws.env(),
+                                  capture_output=True, text=True, cwd=str(ws.home), timeout=300)
+            ok = proc.returncode == 2 and proc.stdout == "" and want in proc.stderr and tree_hash(ws.home) == tree
+            return [] if ok else [f"exit {proc.returncode}, {proc.stdout}{proc.stderr}"]
+        return case
+
+    def unknown(tool):
+        ws = Ending(tmp)
+        return ws.refuses(tool, "no Organization record that can be read carries 'org-z': refused", REOPEN[0], "org-z")
+
+    space = ("--workspace-root", "WS")
+    needs = "--close-organization, --archive-organization and --reopen-organization need --workspace-root, which has no default"
+    alone = "--memory-root and --config-root do not go with a lifecycle verb"
+    probed(a, tmp, {
+        "a close with no date": refuses("--close-organization needs --end-date YYYY-MM-DD", *CLOSE[:2], *space),
+        "no date": refuses("--end-date takes a calendar date, YYYY-MM-DD", *CLOSE[:3], "2026-02-30", *space),
+        "a date with an archive": refuses("--end-date goes only with --close-organization", *ARCHIVE, *CLOSE[2:], *space),
+        "a date alone": refuses("--end-date goes only with --close-organization", *CLOSE[2:]),
+        "a close with no workspace": refuses(needs, *CLOSE), "an archive with none": refuses(needs, *ARCHIVE),
+        "a reopen with none": refuses(needs, *REOPEN),
+        "another folder": refuses("--workspace-root is not a folder that holds --root", *REOPEN, "--workspace-root", "BESIDE"),
+        "with a memory store": refuses(alone, *REOPEN, *space, "--memory-root", "STORE"),
+        "with a config root": refuses(alone, *REOPEN, *space, "--config-root", "STORE"),
+        "two verbs": refuses("not allowed with argument", *REOPEN, *ARCHIVE, *space),
+        "a workspace alone": refuses("--memory-root and --workspace-root are required together", *space),
+        "no act": refuses("--close-organization, --archive-organization or --reopen-organization with --workspace-root"),
+        "an unknown organization": unknown}, {
+        "a close takes no date": ("a close with no date", "    if args.close_organization is not None and args.end_date is None:\n", "    if False:\n"),
+        "any text is a date": ("no date", "    if args.end_date is not None and _calendar_date(args.end_date) is None:\n", "    if False:\n"),
+        "a stray date is ignored": ("a date with an archive", "    if args.end_date is not None and args.close_organization is None:\n", "    if False:\n"),
+        "the workspace is guessed": ("an archive with none", "    if not args.workspace_root:\n        return (",
+                                     "    args.workspace_root = args.workspace_root or args.root\n    if False:\n        return ("),
+        "a memory store is ignored": ("with a memory store", "    if args.memory_root is not None or args.config_root is not None:\n", "    if False:\n"),
+        "a workspace is no note run": ("a workspace alone", "(args.workspace_root and not lifecycle)", "False")})
+
+
+@arm
+def org_lifecycle_rollback(tmp: Path, a: Arm):
+    def undone(state, *action):
+        def case(tool):
+            ws = Ending(tmp, state=state)
+            before = ws.hashes()
+            rc, out, run_id = ws.act(tool, *action)
+            if rc != 0 or ws.hashes() == before:
+                return [f"{action[0]}: exit {rc}, {out}"]
+            rc, out = ws.roll_back(tool, run_id)
+            return [] if rc == 0 and ws.hashes() == before else [f"rolled back: exit {rc}, {out}"]
+        return case
+
+    probed(a, tmp, {"a close": undone("active", *CLOSE), "an archive": undone("closed", *ARCHIVE),
+                    "a reopen": undone("closed", *REOPEN)}, {
+        "a byte is left over": ("a close", "        shutil.copy2(copy, tmp)\n        os.replace(tmp, path)\n",
+                                "        path.write_bytes(copy.read_bytes() + b'\\n')\n")})
+
+
+@arm
+def org_lifecycle_superseded_refused(tmp: Path, a: Arm):
+    want = f"_config/org-b-old.md: this record is superseded; the organization's current record is {RECORD_B}: refused"
+
+    def chain(state):
+        ws = Ending(tmp)
+        text = (ws.root / RECORD_B).read_text()
+        ws.edit("org-b", "relationship:", "supersedes: org-b-old\nrelationship:")
+        write(ws.root / "_config/org-b-old.md", text.replace("org-b\n", "org-b-old\n").replace(
+            "lifecycle_state: active", f"lifecycle_state: {state}\nend_date: {ENDED}").replace("projects/org-b-home", "projects/org-b-old-home"))
+        return ws
+
+    def refused(state, action):
+        return lambda tool: chain(state).refuses(tool, want, action[0], "org-b-old", *action[2:])
+
+    def by_a_plan(tool):
+        got = chain("closed").admits(tool, "PLAN(H.dataclasses.replace(CHANGE('set', 'lifecycle_state', 'active'), "
+                                           "path='_config/org-b-old.md'))")
+        return [] if got == [want] else [f"stops {got}"]
+
+    probed(a, tmp, {
+        "closed": refused("active", CLOSE), "archived": refused("closed", ARCHIVE), "reopened": refused("closed", REOPEN),
+        "by a plan": by_a_plan, "the current record": lambda tool: chain("closed").acts(tool, *CLOSE)}, {
+        "a plan is not judged": ("by a plan", "            refusal = _superseded_refusal(organization_id, orgs, heads)\n", "            refusal = None\n")})
+
+
+@arm
+def org_close_needs_the_split(tmp: Path, a: Arm):
+    unread = "SESSION_STATE.md can't be judged, so sessions may still share it; run build-handoff-index.py --check: refused"
+
+    def refused(want, *action, plant=None, **kw):
+        def case(tool):
+            ws = Ending(tmp, **kw)
+            if plant:
+                plant(ws)
+            return ws.refuses(tool, want, *action)
+        return case
+
+    def folder(ws):
+        (ws.root / HANDOFF).mkdir()
+
+    def added(want, plant=None, **kw):
+        """A plan that creates org-c."""
+        def case(tool):
+            ws = Ending(tmp, **kw)
+            if plant:
+                plant(ws)
+            got = ws.admits(tool, "PLAN(producer=H.CREATE_PRODUCER, creates=(NEW('org-c'),))")
+            ok = not got if want is None else len(got) == 1 and got[0].startswith("create _config/org-c.md: ") and want in got[0]
+            return [] if ok else [f"stops {got}"]
+        return case
+
+    def old_name(ws):
+        """org-a's record supersedes a closed one: one organization, and it is active."""
+        text = (ws.root / "_config/org-a.md").read_text()
+        ws.edit("org-a", "relationship:", "supersedes: org-a-old\nrelationship:")
+        write(ws.root / "_config/org-a-old.md", text.replace("org-a\n", "org-a-old\n").replace(
+            "lifecycle_state: active", f"lifecycle_state: closed\nend_date: {ENDED}").replace("projects/org-a-home", "projects/org-a-old-home"))
+
+    def lands_after_the_preview(tool):
+        ws = Ending(tmp)
+        _rc, out = ws.run(tool, *CLOSE, store=False)
+        write(ws.root / HANDOFF, "# Session state\n")
+        before = ws.hashes()
+        rc, out = ws.run(tool, *CLOSE, "--apply", "--plan", digest_of(out), store=False)
+        return [] if rc == 1 and SPLIT_FIRST in out and ws.hashes() == before else [f"exit {rc}, {out}"]
+
+    def last_one(ws):
+        ws.by_hand("org-a", "closed")
+
+    ended = {"state": "closed", "shared": True}
+    probed(a, tmp, {
+        "only the closing one has no home": refused(SPLIT_FIRST, *CLOSE, shared=True, homes={"org-b": None}),
+        "the last active one": refused(SPLIT_FIRST, *CLOSE, shared=True, plant=last_one),
+        "a closed one archived": refused(SPLIT_FIRST, *ARCHIVE, **ended),
+        "a third one added": added(NO_ADD, **ended),
+        "one added beside the only one, closed": added(NO_ADD, organizations=("org-b",), **ended),
+        "it can't be read": refused(unread, *CLOSE, plant=folder),
+        "it can't be read, at an add": added(unread, state="closed", plant=folder),
+        "it lands after the preview": lands_after_the_preview,
+        "after the split": lambda tool: (lambda ws: ws.split() or ws.acts(tool, *CLOSE))(Ending(tmp, shared=True)),
+        "only the date": lambda tool: Ending(tmp, **ended).acts(tool, *CLOSE[:3], "2026-01-30"),
+        "one organization": lambda tool: Ending(tmp, shared=True, organizations=("org-b",)).acts(tool, *CLOSE),
+        "an add with every one active": added(None, shared=True),
+        "an add beside an old name": added(None, shared=True, plant=old_name),
+        "an add with the file moved out": added(None, state="closed", organizations=("org-b",))}, {
+        "a close is not stopped": ("the last active one", "    return ([f\"{where}: {HANDOFF_FILE} is still the one handoff", "    return ([] and [f\"{where}: {HANDOFF_FILE} is still the one handoff"),
+        "the change of state is not asked": ("only the date", "if oid in unread and oid in orgs and state != before]", "if oid in unread and oid in orgs]"),
+        "an add is not stopped": ("one added beside the only one, closed", " if unread - {oid}]\n", " if False]\n"),
+        "every add is stopped": ("an add with every one active", " if unread - {oid}]\n", "]\n"),
+        "an old name counts": ("an add beside an old name", "    after = {oid: created[oid][1] if oid in created else orgs[oid][1] for oid in current}\n", "    after = {oid: created[oid][1] if oid in created else orgs[oid][1] for oid in heads}\n"),
+        "one organization is stopped": ("one organization", "    current = set(heads.values())\n    if len(current) < 2:\n        return []\n", "    current = set(heads.values())\n"),
+        "an unread file is no handoff": ("it can't be read", '    if shape in ("absent", "index"):\n', '    if shape in ("absent", "index", None):\n'),
+        "the index is a handoff": ("after the split", '    if shape in ("absent", "index"):\n', '    if shape in ("absent",):\n')})
 
 
 def main() -> int:
