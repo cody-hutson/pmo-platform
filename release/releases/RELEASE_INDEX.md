@@ -7,6 +7,7 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v7.08 | plan-verifier-never-passes-unread-rows | 2026-12-25 | — | #9885 | [notes/v7.08_RELEASE_NOTES.md](notes/v7.08_RELEASE_NOTES.md) |
 | v7.07 | cross-organization-writes-are-caught | 2026-12-24 | — | #9867 | [notes/v7.07_RELEASE_NOTES.md](notes/v7.07_RELEASE_NOTES.md) |
 | v7.06 | note-resolver-and-corpus-lint | 2026-12-24 | — | #9898 | [notes/v7.06_RELEASE_NOTES.md](notes/v7.06_RELEASE_NOTES.md) |
 | v7.05 | context-surfaces-scope-by-organization | 2026-12-23 | — | #9846 | [notes/v7.05_RELEASE_NOTES.md](notes/v7.05_RELEASE_NOTES.md) |

@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v7.08 (2026-12-25) — Release-plan checks that never compared a result now fail
+
 ### v7.07 (2026-12-25) — The platform now catches one organization's names in another's records
 
 ### v7.06 (2026-12-24) — The check on published release pages now says when it could not look
