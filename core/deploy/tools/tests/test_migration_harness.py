@@ -128,10 +128,13 @@ that shows the arm can pass:
     to it (org_move_kinds); any other record, and a move that cannot stand, is a stop with its
     own text and no write (org_move_refusals);
   * a preview says what follows from a move and what is left to the operator, line by line,
-    and an apply is refused when one of those lines has changed (org_move_effects).
+    and an apply is refused when one of those lines has changed (org_move_effects);
+  * the guide's runbook for a move runs as it is printed, in order, names no option the
+    harness does not take, and a half-done move ends by the command it prints
+    (org_move_runbook_walk).
 
 The mn_, cr_ and org_ arms run each of their cases on the harness, then plant one break at a time in a
-copy of the tools folder (the walk: in the guide's text) and run the case that break must fail. An arm fails if a planted
+copy of the tools folder (the walks: in the guide's text) and run the case that break must fail. An arm fails if a planted
 copy passes its case, or crashes instead of answering.
 
 The CLI keys and clears owner keys, moves memory notes, keys trackers, closes, archives or
@@ -3279,10 +3282,10 @@ class Walk(Ending):
             self.problems.append(f"the next command is {line!r}, not the one with {holds!r}")
         return line
 
-    def applies(self, line: str, says=()) -> None:
+    def applies(self, line: str, says=()) -> str:
         """Preview, then the same command on the digest it printed."""
         digest = re.search(r"^plan digest: ([0-9a-f]{64})$", self.runs(line, says=says), flags=re.M)
-        self.runs(line, "--apply", "--plan", digest.group(1) if digest else "none")
+        return self.runs(line, "--apply", "--plan", digest.group(1) if digest else "none")
 
     def is_now(self, state: str, end) -> None:
         got = (self.field("lifecycle_state", "org-a"), self.field("end_date", "org-a"))
@@ -4323,6 +4326,83 @@ def org_move_effects(tmp: Path, a: Arm):
         "a tagged one is missed": ("references", "            name = _untagged(value)\n", "            name = value\n"),
         "a member is not told": ("a Portfolio", 'moves with it") for rel in move.members]\n', 'moves with it") for rel in ()]\n'),
         "the digest leaves them out": ("bound by the digest", "    if plan.effects:\n", "    if False:\n")})
+
+
+MOVE_RUNBOOK = "Move work between organizations"
+# What that runbook must say, by topic; the walk below holds the text to it.
+MOVE_TOPICS = {
+    "that files do not move": "**Ownership moves, and files do not.**",
+    "the files still in the old home": "it lists those still there",
+    "the full rebuild of the index": "build-doc-index.py --rebuild --db <index file> --root <projects folder>",
+    "what waits while a move is half done": "every organization's export waits",
+    "a project's line by hand": "For a project that is `portfolio_id`, with the new portfolio's id, in `PROJECT.md` and in each rollup",
+    "another record's line by hand": "for any other record, `owner_org_id`, with the new organization's id"}
+
+
+@arm
+def org_move_runbook_walk(tmp: Path, a: Arm):
+    asked_for = subprocess.run([sys.executable, str(HARNESS), "--help"], capture_output=True, text=True, timeout=300)
+    taken = set(re.findall(r"--[a-z][a-z-]*", asked_for.stdout))
+
+    def topics(text):
+        section = guide_section(text, MOVE_RUNBOOK)
+        named = set(re.findall(r"`(--[a-z][a-z-]*)", section))
+        return [f"it does not cover {topic}" for topic, words in MOVE_TOPICS.items() if words not in section] + [
+            f"{option} is no option of the harness" for option in sorted(named - taken)] + (
+            [] if "--move-record" in taken and named else ["no option was compared"])
+
+    def in_order(text):
+        """Its commands, one after the other, on a copy."""
+        ws = Walk(tmp, guide_section(text, MOVE_RUNBOOK))
+        line = ws.next("--move-record org-b")
+        done = ws.applies(line, says=("out of org-a, act 1 of 2", f"effect (second-act): {PROJ} set portfolio_id: port-b"))
+        run_ids = re.findall(r"^run (\S+): planned", done, flags=re.M)
+        if len(run_ids) != 2:
+            ws.problems.append(f"the apply prints {len(run_ids)} run ids, not two: {done}")
+        for run_id, want in zip(run_ids, (1, 0)):       # the second act's lines are later edits to the first
+            ws.runs(f"{line.split(' --workspace-root')[0]} --verify {run_id}", want=want)
+        lists = [re.search(r"^\| proj-a \|", ws.runs(ws.next(f"--portfolio {pid}")), re.M) is not None
+                 for pid in ("port-a", "port-b")]
+        if lists != [False, True]:
+            ws.problems.append(f"proj-a is listed in port-a and port-b: {lists}")
+        ws.runs(ws.next("--rebuild"))
+        return ws.problems + [f"a command nobody ran: {left}" for left in ws.left]
+
+    def half_done_ends(text):
+        """Step 6: step 2's command, with the options the harness prints in place of its own."""
+        bad = []
+        for way, portfolio in (("finish it", "port-b"), ("put it back", "port-a")):
+            left, ws = Moving(tmp), Walk(tmp, guide_section(text, MOVE_RUNBOOK))
+            bad += left.stopped(HARNESS)
+            printed = re.search(rf"^  {way}: +(--move-record .+)$", left.run(HARNESS, "--verify", left.runs()[0][0])[1], re.M)
+            ws.home, ws.ws, ws.root = left.home, left.ws, left.root
+            ws.applies(f"{ws.next('--move-record org-b').split(' --move-record')[0]} {printed.group(1) if printed else '--none'}")
+            bad += ws.problems + left.is_at((portfolio, None), (portfolio, None))
+        return bad
+
+    walks = {fn.__name__: fn for fn in (topics, in_order, half_done_ends)}
+    guide = GUIDE.read_text(encoding="utf-8")
+    move = "<workspace folder> --move-record org-b proj-a/PROJECT.md --portfolio port-b\n"
+    drifts = {
+        "files are not said to stay": ("topics", MOVE_TOPICS["that files do not move"], "**Ownership moves.**"),
+        "the export is not said to wait": ("topics", " and every organization's export waits", ""),
+        "a line by hand is gone": ("topics", "; for any other record, `owner_org_id`, with the new organization's id", ""),
+        "an option the harness does not take": ("topics", "check the second with `--verify <run-id>`", "check the second with `--check <run-id>`"),
+        "the portfolio is left out": ("in_order", move, move.replace(" --portfolio port-b", "")),
+        "one portfolio is composed": ("in_order", "--root <projects folder> --portfolio port-b\n", "--root <projects folder> --portfolio port-a\n"),
+        "the index is only updated": ("in_order", "gives these files to Organization A:\n\n   ```bash\n   python3 core/deploy/tools/build-doc-index.py --rebuild",
+                                      "gives these files to Organization A:\n\n   ```bash\n   python3 core/deploy/tools/build-doc-index.py --update"),
+        "no workspace is named": ("half_done_ends", f"--workspace-root {move}", move.replace("<workspace folder> ", ""))}
+    a.check(guide_section(guide, MOVE_RUNBOOK), f"the guide has no section {MOVE_RUNBOOK!r}")
+    for name, (walk, old, new) in drifts.items():
+        a.check(guide.count(old) == 1, f"{name}: {guide.count(old)} matches for {old!r}")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        real = {name: pool.submit(walk, guide) for name, walk in walks.items()}
+        drifted = {name: pool.submit(walks[walk], guide.replace(old, new)) for name, (walk, old, new) in drifts.items()}
+    for name, walked in real.items():
+        a.problems.extend(f"{name}: {p}" for p in walked.result())
+    for name, walked in drifted.items():
+        a.check(walked.result(), f"the walk passes a guide where this drifted: {name}")
 
 
 def main() -> int:
