@@ -691,7 +691,7 @@ flowchart TD
    | Reason | What it means | What you do |
    |---|---|---|
    | `unclassified` | Nothing says whose it is | Move it into its project's folder or its organization's home. With two or more organizations five files of the workspace's own are always here, when you have them: `CLAUDE.md` at the top of the projects folder; `SESSION_STATE.md`, `CORRECTIONS.md` and `SWAP_HANDOFF.md` in `_config/`; and `_pmo/README.md`. They stay behind. Accepting them is right once the [session handoff is split](#take-on-a-client) |
-   | `unassigned` | A shared record or a roster entry with no owner, or a project with no portfolio and no key | [Key it](#changing-live-data-safely). For a roster entry, key that human's Person record or correct its hint |
+   | `unassigned` | A shared record or a roster entry with no owner, or a project with no portfolio and no key | [Key the record](#changing-live-data-safely). Write the project's `portfolio_id`, as the next table says. For a roster entry, key that human's Person record or correct its hint |
    | `unplaceable` | Two things disagree on the owner, such as the file's own key and the folder it lies in, or a key names no organization | Correct the key, or move the file |
    | `project-owner-unclear` | The project's own record does not settle whose it is: it names neither a portfolio nor an organization, and only your one active portfolio places it, or its key does not agree with its place | Use the next table |
    | `tracker-unbound` | A tracker in your `operator.toml` has no organization | [Add the key](platform-config-reference.md#adding-the-key-to-an-existing-tracker) |
