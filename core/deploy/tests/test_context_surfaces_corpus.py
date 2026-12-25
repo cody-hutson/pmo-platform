@@ -302,6 +302,13 @@ WIDER = (
      "stop before it touches a project's file or reads a shared record, and hand the operator"),
     ("Any other exit stops the run before its first shared-record read",
      "Any other exit stops the run before it touches a project's file or reads a shared record"),
+    ("**One resolver call per run.**",
+     "**One resolver call per run, and one for each further project.** Before the run touches a "
+     'file of a second project, it asks for that one too, by "A run on a project" in the same '
+     "§ 8.6, with the served organization as `--org`, and leaves it out unless the answer is 0 "
+     "or 10."),
+    ("use them and resolve nothing.",
+     "use them for the project that answer was asked about, and ask by step 1 for any other."),
 )
 POINTER = (
     "Before any file of a project is opened, written, moved or deleted, do § Which "
