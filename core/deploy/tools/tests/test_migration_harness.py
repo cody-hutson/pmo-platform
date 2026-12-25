@@ -3405,6 +3405,25 @@ def half_done(now: str = NOWHERE, record: str = PROJ) -> str:
             f"  put it back:  --move-record org-a {record}\n")
 
 
+# The command line, run inside the process ask() starts: CLI(*args) is (exit, output), and
+# APPLIED(*args, first=...) previews, runs `first`, and applies on the digest printed.
+COMMAND_LINE = """
+import contextlib, io
+def CLI(*args):
+    place = () if args[0] in ('--set-key', '--verify', '--rollback') else ('--workspace-root', str(WS))
+    text = io.StringIO()
+    with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+        code = H.main(['--root', str(ROOT), *place, *args])
+    return code, text.getvalue()
+def APPLIED(*args, first=lambda: None):
+    code, text = CLI(*args)
+    if code == 0:
+        first()
+        code, text = CLI(*args, '--apply', '--plan', text.rsplit('plan digest: ', 1)[1].split()[0])
+    return code, text
+"""
+
+
 class Moving(Ending):
     """Ending for --move-record: proj-a, of org-a through port-a, is the project that moves."""
 
@@ -3469,8 +3488,7 @@ class Moving(Ending):
     def moves(self, tool: Path, *action, between: str = "") -> tuple:
         """The verb previewed and applied in one process, with `between` run between its two
         acts: (exit, output, what `between` put in `seen`)."""
-        got = self.ask(tool, f"""
-import contextlib, io
+        got = self.ask(tool, COMMAND_LINE + f"""
 seen = []
 def CLASS(rel):
     return H._ask_resolver('resolve_path', ROOT / rel, ROOT, WS, None).cls
@@ -3480,18 +3498,28 @@ def SWAP(rel, old, new):
     (ROOT / rel).write_text(text.replace(old, new))
 def BETWEEN(root):
     {between or 'pass'}
-def CLI(*args):
-    text = io.StringIO()
-    with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
-        code = H.main(['--root', str(ROOT), '--workspace-root', str(WS), *args])
-    return code, text.getvalue()
-code, text = CLI(*{action!r})
-if code == 0:
-    H._FAULT['between_acts'] = BETWEEN
-    code, text = CLI(*{action!r}, '--apply', '--plan', text.rsplit('plan digest: ', 1)[1].split()[0])
+code, text = APPLIED(*{action!r}, first=lambda: H._FAULT.update(between_acts=BETWEEN))
 out = {{'code': code, 'text': text, 'seen': seen}}
 """)
         return got["code"], got["text"], got["seen"]
+
+    def overlapped(self, tool: Path, *action) -> tuple:
+        """Another run, previewed and applied, while the first act of proj-a's move lands between
+        the apply's own admission and its lock: (exit, output)."""
+        got = self.ask(tool, COMMAND_LINE + f"""
+take, landed = H._take_lock, []
+def LATE(*args):
+    if not landed:
+        landed.append(None)
+        plan = H.admit(H.build_move_plan(ROOT, {PROJ!r}, 'org-b', workspace_root=WS, portfolio='port-b'))
+        landed[0] = H.apply(plan, plan_digest=H.digest(plan))['exit']
+    return take(*args)
+code, text = APPLIED(*{action!r}, first=lambda: setattr(H, '_take_lock', LATE))
+out = {{'code': code, 'text': text, 'landed': landed}}
+""")
+        if got["landed"] != [0]:
+            raise AssertionError(f"the first act did not land: {got}")
+        return got["code"], got["text"]
 
     def stopped(self, tool: Path, *action, between: str = STOPPED, now: str = NOWHERE) -> list:
         """A move that is left half done, and says so."""
@@ -3747,6 +3775,26 @@ def org_move_half_done(tmp: Path, a: Arm):
         bad += way_shut(ws, tool, first, "--move-record", "org-c", PROJ)
         return bad + way_shut(ws, tool, first, "--move-record", "org-b", "_pmo/systems/sys-a.md")
 
+    def overlap(*action, taken=False):
+        """Another run, admitted before the first act landed, takes the lock after it: what
+        admission would hold is held there too, and what it lets through goes through."""
+        def case(tool):
+            ws = Moving(tmp)
+            ws.put(PERSON, record_of("Person", "person_id: person-a"))
+            ws.put("_pmo/systems/sys-a.md", SYSTEM)
+            ws.put("_config/org-c.md", _org("org-c", "closed", "client", "Example Partner", f"end_date: {ENDED}\n"))
+            before = ws.hashes()[0]
+            code, out = ws.overlapped(tool, *action)
+            changed = {rel for rel, sha in ws.hashes()[0].items() if before.get(rel) != sha} - {PROJ, ROLLUP}
+            if taken:
+                bad = [] if code == 0 and len(changed) == 1 else [f"exit {code}, changed {sorted(changed)}: {out}"]
+            else:
+                ok = code == 1 and f"STOP: {first}" in out and f"{ended}\n{half_done()}" in out and out.count(HALF) == 1
+                bad = [] if ok and not changed else [f"exit {code}, changed {sorted(changed)}, want one {half_done()!r}: {out}"]
+            bad += [] if len(ws.runs()) == 1 + taken and not (ws.root / LOCK).exists() else ["another run is journaled, or a lock is left"]
+            return bad + is_open(ws, tool) + ws.does(tool, *FINISH) + ws.is_at(*moved) + is_over(ws, tool)
+        return case
+
     def redacted(tool):
         """A first act applied redacted: its lines, its --verify and a stop it causes name nothing."""
         ws = Moving(tmp)
@@ -3770,7 +3818,10 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
         "a roll-up that gained one": rollup_gained_one,
         "a field that settles nothing": not_settling, "an empty field": empty_is_absent, "gone": gone,
         "the old one archived": old_one_archived, "the new one archived": new_one_archived, "closed since": closed_since,
-        "someone else": someone_else}, {
+        "someone else": someone_else,
+        "a key run overlaps": overlap("--set-key", "org-a", PERSON),
+        "another move overlaps": overlap("--move-record", "org-b", "_pmo/systems/sys-a.md"),
+        "a reopen overlaps": overlap("--reopen-organization", "org-c", taken=True)}, {
         "a redacted run says all": ("redacted", ' if intent.get("redact") else \\\n', " if False else \\\n"),
         "admission does not ask": ("finished", "judged.stops + tuple(_half_done_stop(plan))", "judged.stops"),
         "the journal is not read": ("finished", 'entry.get("act") == "deregister" and', "False and"),
@@ -3790,6 +3841,9 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
         "an empty field is a field": ("an empty field", "        if not any(_text(scalars, field) for field in _placing(kind)):\n",
                                       "        if not any(field in scalars for field in _placing(kind)):\n"),
         "an archived end is no matter": ("the old one archived", '    if ends[source] == "archived":\n', "    if False:\n"),
+        "the lock is no moment to ask": ("a key run overlaps", "        half = _half_done_stop(plan) ", "        half = [] "),
+        "under the lock all is held": ("a reopen overlaps", "        half = _half_done_stop(plan) ", "        half = _still_open(root) "),
+        "its lines are said twice": ("another move overlaps", '_still_open(plan.root, res["lines"])', "_still_open(plan.root)"),
         "a reopen waits too": ("closed since", "or plan.config_edits or plan.move) and _only_reopens(",
                                "or plan.config_edits or plan.move) and not _only_reopens(")})
 

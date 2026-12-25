@@ -76,10 +76,12 @@ computed over root-relative POSIX paths, sorted, with the root itself excluded.
 `--apply --plan <digest>` then, in this order:
   1. recomputes the plan and refuses (exit 3) unless the digest matches;
   2. then takes the lock (_config/.migration-harness.lock, O_CREAT|O_EXCL, never
-     auto-stolen) and, under it, takes the population snapshot, then re-hashes every
-     consulted path and every change target, and checks that no declared create's path
-     exists (exit 3 on any mismatch). A file read once more for the intent is compared
-     with the plan again: the before-state is always the previewed one;
+     auto-stolen) and, under it, refuses while a run awaits --rollback (exit 3) or a move
+     is half done that this plan may not pass (MOVE; exit 1). It takes the population
+     snapshot, then re-hashes every consulted path and every change target, and checks
+     that no declared create's path exists (exit 3 on any mismatch). A file read once more
+     for the intent is compared with the plan again: the before-state is always the
+     previewed one;
   3. appends a write-ahead, fsynced `intent` to
      _config/.migration-harness-journal.jsonl. It holds each planned file's
      before-sha and expected after-sha, each declared create, the population
@@ -202,7 +204,8 @@ not move. A file that lies in the moved folder is read for an owner key first, s
 names another organization would leave the file with no owner anyone can state.
 A move whose first act is in place and that nothing has ended is half done (open_move()).
 That is told from the journal and from the record's own fields, never from who owns the
-record at that moment. While one is, admit() takes only what ends it, and a reopen:
+record at that moment. While one is, admit() takes only what ends it, and a reopen, and
+apply() asks again once it holds the lock:
   --move-record <the new one> RECORD   finishes it; both organizations are active
   --move-record <the old one> RECORD   puts back what the first act cleared; the old one is
                                        active
@@ -2645,8 +2648,9 @@ def _only_reopens(changes: list) -> bool:
 
 def _ended(later: list, first_run: str) -> bool:
     """Whether a run after `first_run` ended its move: its second act or put-back, in place, or
-    a run of another kind, which was admitted only because the move was settled by then. A
-    second act that held for a while admits other runs too, so none after it is a proof."""
+    a run of another kind, which was applied only because the move was settled by then: apply()
+    asks under the lock, so no such run lands on a half-done move. A second act that held for
+    a while lets other runs through too, so none after it is a proof."""
     held = False
     for _run_id, events in later:
         intent = events[0]
@@ -2814,24 +2818,25 @@ def _join_at_once(plan: Plan) -> tuple:
                                             f"with --verify {res['run_id']}"]
     except OSError as exc:
         lines.append(f"the second act stopped: {_error_text(exc, plan.root)}")
-    told = {line for stop in lines for line in stop.removeprefix("STOP: ").splitlines()}
-    return EXIT_FINDINGS, lines + [line for line in _still_open(plan.root) if line not in told]
+    return EXIT_FINDINGS, lines + _still_open(plan.root, lines)
 
 
-def _still_open(root: Path) -> list:
-    """The lines of the move that is half done at `root`, or none."""
+def _still_open(root: Path, said=()) -> list:
+    """The lines of the move that is half done at `root`, or none, without those that `said`,
+    the lines printed so far, holds already."""
     try:
         opened = open_move(root)
     except OSError as exc:
         return [f"the journal cannot be read: {_error_text(exc, root)}"]
-    return list(opened.lines) if opened else []
+    told = {line for stop in said for line in stop.removeprefix("STOP: ").splitlines()}
+    return [line for line in opened.lines if line not in told] if opened else []
 
 
 def _after_move(plan: Plan, res: dict) -> tuple:
     """(exit code, lines) once an act of a move has run: after a clean first act the second,
     at once; after an act that failed, the lines of the move it left half done, if it did."""
     if res["exit"] != EXIT_CLEAN:
-        return EXIT_FINDINGS, _still_open(plan.root)
+        return EXIT_FINDINGS, _still_open(plan.root, res["lines"])
     return _join_at_once(plan) if plan.move.act == "deregister" else (EXIT_CLEAN, [])
 
 
@@ -4699,6 +4704,9 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
         if pending:
             return done(EXIT_GATE, f"apply refused: run {pending[0]} was interrupted and awaits "
                                    f"--rollback {pending[0]}")
+        half = _half_done_stop(plan)            # one may have become half done since admission
+        if half:
+            return done(EXIT_FINDINGS, *[say.stop(s) for s in half])
         # The populations first: hashing both roots takes the longest, and an edit that lands
         # meanwhile is then seen by the re-hash, not recorded as how the roots were before.
         population, stored = _snapshot(root), _store_population(plan)
