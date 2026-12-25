@@ -3608,8 +3608,9 @@ parse_ciac_forms() {
     #   in emphasis that goes on after it (**INT-1 (#7):**, **INT-1 -- title.**);
     #   alone in emphasis, with a bracket, a colon, a period or a dash after it (**INT-1** (#7));
     #   in plain text, with a colon after it, straight or behind one bracket (INT-1 (#7): ...).
-    # So "**AC-2** of #7 holds" is a sentence, and "**UTF-8:** ..." is refused aloud. Each limb is
-    # KEPT ON ONE LINE ON PURPOSE.
+    # So "**AC-2** of #7 holds" is a sentence, and "**UTF-8:** ..." counts as an id: ahead of the
+    # marker the entry is refused aloud, and behind it the clause ends there. Each limb is KEPT ON
+    # ONE LINE ON PURPOSE.
     function opens_other(l,   head, emph, id) {
       sub(/^[ \t]*(([-*+]|[0-9]+[.)])[ \t]+)?(\[[ xX]\][ \t]+)?/, "", l)
       head = sub(/^#+[ \t]+/, "", l); emph = sub(/^[*_]+/, "", l)
