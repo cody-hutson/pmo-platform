@@ -2,7 +2,7 @@
 name: artifact-generator
 description: >
   Produces new or updated project artifacts — triggered by user request, PPM Agent gap detection, or phase gate requirements. Stages all output in _generated/ with metadata for user review before promotion. Triggers: "draft a", "create a", "generate a", "I need a", "prepare a", "what artifacts do I need", "spin up a", "I need the [artifact]."
-version: v2.29
+version: v7.09
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -22,6 +22,24 @@ You do three things:
 2. **Stage** them in _generated/ with metadata so the user can review and promote
 3. **Integrate** with the skill suite — consuming PPM Agent gap detections, Tracker Manager
    state, and project context to produce artifacts grounded in evidence
+
+### Which organization this run serves
+
+Before this skill opens, writes, moves or deletes any file of a project, it asks whose project
+it is. It finds the project's folder by name or by a listing, not by opening a file in it. It
+finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else
+`<workspace-root>/pmo-platform`, and runs from there
+`python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --project <absolute project folder>`.
+It adds `--org <organization_id>` only when the request gives an `organization_id` or the exact
+name of an Organization record, never for a client, vendor or other company it mentions. On exit
+0 or 10 it goes on. On any other exit it leaves that project as it is and tells the operator the
+class and the reason; a scheduled run gives no output and says so in its run summary. When none
+of the three places holds the resolver, or it can't be started, it counts the Organization
+records, misspelt ones included: with at most one it goes on; with more, or when it can't count
+them, it stops and hands the operator the command. A caller that has already asked passes its
+answer on; a skill that is handed none asks itself. With zero or one organization the output is
+unchanged. The full rule is "A run on a project" in
+`core/standards/portfolio-writeback-contract.md` § 8.6.
 
 ## Triggers
 
@@ -373,7 +391,7 @@ Autonomy Tier 0** (no governance file is touched).
 
 ### Step 6: Present for Review
 
-After staging, present a summary to the user:
+After staging, present a summary to the user (when they pick an action, first do § Which organization this run serves):
 
 ```
 ARTIFACT STAGED: [artifact name]
@@ -424,19 +442,19 @@ on-demand stakeholder export via the map.
 
 ## Promotion Workflow
 
-When the user approves promotion:
+When the user approves promotion, first do § Which organization this run serves, then:
 1. **Preserve the metadata header** — do NOT remove it. Mutate ONLY: `promotion_state` → `promoted`; `folder` → the target bin; `lifecycle_changed` → today. Every provenance/lineage field (`domain`, `lifecycle_state`, `generated_by`, `source_inputs`, `trigger_source`, `id`, …) is retained, so the promoted artifact stays queryable as `domain: generated` (AC-3).
 2. Move the file from `_generated/` to the target folder
 3. If the artifact updates an existing file, present a diff summary
 4. Log the promotion in the change summary
 
-When the user rejects:
+When the user rejects, first do § Which organization this run serves, then:
 1. If feedback provided → revise and re-stage
 2. If no feedback → delete from _generated/
 
 ## Auto-Archive Policy
 
-Files in _generated/ that remain in `promotion_state: staged` (`Artifact-DRAFT` content) for
+For each project, first do § Which organization this run serves. Files in _generated/ that remain in `promotion_state: staged` (`Artifact-DRAFT` content) for
 more than 10 business days are automatically moved to `_generated/_archived/` (setting
 `promotion_state: archived-in-place`, the location terminal) with a note. They can be recovered
 but are no longer surfaced in artifact health checks. This 10-business-day staging timeout is a
@@ -450,7 +468,7 @@ thresholds compose.
 
 ## Artifact Health Check
 
-When invoked for a health check (weekly scan or on demand), review:
+When invoked for a health check (weekly scan or on demand), first do § Which organization this run serves, then review:
 1. **Missing artifacts**: Required artifacts per governance model that don't exist
 2. **Stale artifacts**: Last-updated date more than 2 sprints (Agile) or 1 phase (Waterfall) old
 3. **Phase gate gaps**: Artifacts required for the next milestone that aren't started
