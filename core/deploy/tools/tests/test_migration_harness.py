@@ -113,14 +113,29 @@ that shows the arm can pass:
   * with one shared handoff and two or more organizations, none is closed or archived, and
     none is added beside a closed one (org_close_needs_the_split);
   * the guide's two runbooks for an organization that ends run as they are printed, in
-    order, and cover their four topics (org_lifecycle_runbook_walk).
+    order, and cover their four topics (org_lifecycle_runbook_walk);
+  * a move is two runs, each journaled and checked: the first clears the fields that place
+    the record, the second sets the new organization's, and no file moves
+    (org_move_two_acts);
+  * a move stopped between its acts is reported, holds every other plan but a reopen, and is
+    finished or put back by the command it prints (org_move_half_done);
+  * nothing moves unless both organizations are active, judged again at the apply
+    (org_move_refused_unless_both_active);
+  * after a move the composed body of the old organization no longer lists the project and
+    the new one's does (org_move_outputs_follow); with one active portfolio, a project that
+    names none is not moved by a key that would change nothing (org_move_one_active_portfolio);
+  * a Portfolio, a Project, a System, a Vendor and a shared page move, each with what belongs
+    to it (org_move_kinds); any other record, and a move that cannot stand, is a stop with its
+    own text and no write (org_move_refusals);
+  * a preview says what follows from a move and what is left to the operator, line by line,
+    and an apply is refused when one of those lines has changed (org_move_effects).
 
 The mn_, cr_ and org_ arms run each of their cases on the harness, then plant one break at a time in a
 copy of the tools folder (the walk: in the guide's text) and run the case that break must fail. An arm fails if a planted
 copy passes its case, or crashes instead of answering.
 
-The CLI keys and clears owner keys, moves memory notes, keys trackers and closes, archives
-or reopens an organization. Creates and initiative-sponsor acts reach the engine through its API, as the add-organization tool's do, so those arms build
+The CLI keys and clears owner keys, moves memory notes, keys trackers, closes, archives or
+reopens an organization, and moves a record between two. Creates and initiative-sponsor acts reach the engine through its API, as the add-organization tool's do, so those arms build
 their plan through the API (the harness loaded by path) and verify and roll back
 through the CLI.
 
@@ -269,7 +284,7 @@ def copies(root: Path) -> list:
 
 
 TOOL_FILES = (HARNESS.name, "resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py",
-              "build-handoff-index.py", "resolve-run-organization.py")
+              "build-handoff-index.py", "resolve-run-organization.py", "build-doc-index.py")
 READER = Path("hooks/lib/tracker-config.sh")      # beneath core/
 FIXTURE = TOOLS_DIR / "tests" / "fixtures" / "portfolio-composer-two-organization"
 NOTE_ORG, NOTE_K5 = "org-a-fiscal-calendar.md", "k5-prefers-short-briefs.md"
@@ -2016,7 +2031,7 @@ def mn_api_v1_unchanged(tmp: Path, a: Arm):
                         "operator records are never admitted to a repository "
                         "(instance-data-placement-standard.md § Protections)"),
                        ((tmp, "org-field"), "--root has no _config/ folder, so it is not a projects root"),
-                       ((root, "anchor"), "write class 'anchor' names no root class: refused"),
+                       ((root, "anchor"), None),
                        ((root, "rename"), "write class 'rename' names no root class: refused")):
         a.check(H.validate_root(*args) == want, f"{args[1]}: {H.validate_root(*args)!r}")
     # The digest of an owner-key plan is computed as it was before the memory-note fields.
@@ -2257,9 +2272,9 @@ def cr_refusals(tmp: Path, a: Arm):
         "a tab in a value": stops("holds a tab", text=x + 'identifier = "a\tb"\n'),
         "a multi-line string": stops("multi-line string", text=x + 'note = """\n[trackers.y]\n"""\n')}, {
         "any id": ("not an id", "if not isinstance(organization_id, str) or not _SLUG_RE.match(organization_id):", "if False:"),
-        "neutral passes": ("neutral", "        if organization_id == NEUTRAL:\n", "        if False:\n"),
-        "a superseded id passes": ("superseded", "        if head != organization_id:\n", "        if False:\n"),
-        "an inactive organization passes": ("not active", "        if self.orgs[head][1] != \"active\":\n", "        if False:\n"),
+        "neutral passes": ("neutral", "    if organization_id == NEUTRAL:\n", "    if False:\n"),
+        "a superseded id passes": ("superseded", "    if head != organization_id:\n", "    if False:\n"),
+        "an inactive organization passes": ("not active", "        if refusal or state == \"active\":\n", "        if True:\n"),
         "the first of two blocks is taken": ("one id twice", "        if len(hits) != 1:\n", "        if not hits:\n"),
         "an empty key is passed over": ("a key with no value", "        if has_key:\n", "        if False:\n"),
         "a shifted row is read": ("a tab in a value", "        if len(fields) != 5:\n", "        if False:\n"),
@@ -3366,6 +3381,927 @@ def org_lifecycle_runbook_walk(tmp: Path, a: Arm):
         a.problems.extend(f"{name}: {p}" for p in walked.result())
     for name, walked in drifted.items():
         a.check(walked.result(), f"the walk passes a guide where this drifted: {name}")
+
+
+# --------------------------------------------------------------------------- #
+# One record moved from one organization to another, in two acts.
+# --------------------------------------------------------------------------- #
+
+PROJ, ROLLUP = "proj-a/PROJECT.md", "proj-a/04-PMO-Operations/proj-a_Rollup.md"
+PORT_A, PORT_B = "_config/port-a/portfolio-record.md", "_config/port-b/portfolio-record.md"
+TO_B = ("--move-record", "org-b", PROJ, "--portfolio", "port-b")
+FINISH, PUT_BACK = TO_B[:3], ("--move-record", "org-a", PROJ)
+HALF, NOWHERE = "the move is half done: ", "Now it belongs to no organization."
+STOPPED = "raise OSError('planted')"          # what runs between the acts to leave a move half done
+
+
+def half_done(now: str = NOWHERE, record: str = PROJ) -> str:
+    """The lines a half-done move prints while both ways on are open."""
+    return (f"{HALF}{record} has left org-a and is not yet in org-b. {now}\n"
+            f"  finish it:    --move-record org-b {record}\n"
+            f"  put it back:  --move-record org-a {record}\n")
+
+
+class Moving(Ending):
+    """Ending for --move-record: proj-a, of org-a through port-a, is the project that moves."""
+
+    def put(self, rel: str, text: str) -> None:
+        write(self.root / rel, text)
+
+    def swap(self, rel: str, old: str, new: str) -> None:
+        text = (self.root / rel).read_text(encoding="utf-8")
+        if text.count(old) != 1:
+            raise AssertionError(f"fixture edit of {rel}: {text.count(old)} matches for {old!r}")
+        write(self.root / rel, text.replace(old, new))
+
+    def add(self, rel: str, *lines: str) -> None:
+        """Lines at the top of a file's frontmatter."""
+        text = (self.root / rel).read_text(encoding="utf-8")
+        write(self.root / rel, "---\n" + "".join(f"{line}\n" for line in lines) + text[4:])
+
+    def project(self, name: str, *lines: str, rollup: str = None) -> str:
+        """A project folder with these frontmatter lines, and a rollup that names `rollup`."""
+        self.put(f"{name}/PROJECT.md", "\n".join(["---", f"id: {name}", "entity_type: Project", f"project_id: {name}",
+                                                  *lines, "---", f"# {name}", ""]))
+        if rollup:
+            text = (FIXTURE / ROLLUP).read_text(encoding="utf-8")
+            self.put(f"{name}/04-PMO-Operations/{name}_Rollup.md",
+                     text.replace("proj-a", name).replace("portfolio_id: port-a", f"portfolio_id: {rollup}"))
+        return f"{name}/PROJECT.md"
+
+    def places(self, *rels: str) -> list:
+        """What places each record: its portfolio, and its own owner key."""
+        found = [read_frontmatter(self.root / rel)[0] for rel in rels or (PROJ, ROLLUP)]
+        return [(keys.get("portfolio_id"), keys.get(KEY)) for keys in found]
+
+    def owner(self, rel: str) -> tuple:
+        got = json.loads(self.other("resolve-path-organization.py", str(self.root / rel), "--json")[1])
+        return got["class"], got["organization_id"]
+
+    def lines(self) -> dict:
+        """Every file's lines, in no order: a key that is cleared and set again moves to the end."""
+        return {rel: sorted((self.root / rel).read_bytes().splitlines()) for rel in self.hashes()[0]}
+
+    def runs(self) -> list:
+        """[(run id, the intent, the later events)] of the journal, in order."""
+        path, found = self.root / JOURNAL, {}
+        for line in path.read_text().splitlines() if path.exists() else ():
+            event = json.loads(line)
+            found.setdefault(event["run_id"], []).append(event)
+        return [(run_id, events[0], [e["event"] for e in events[1:]]) for run_id, events in found.items()]
+
+    def plain(self, tool: Path, *args) -> tuple:
+        """The harness with --root and nothing else: the verbs that take no workspace."""
+        proc = subprocess.run([sys.executable, str(tool), "--root", str(self.root), *args], capture_output=True,
+                              text=True, env=self.env(), cwd=str(self.home), timeout=300)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def keyed(self, tool: Path, *action) -> list:
+        """An owner-key run, previewed and applied."""
+        rc, out = self.plain(tool, *action)
+        if rc == 0:
+            rc, out = self.plain(tool, *action, "--apply", "--plan", digest_of(out))
+        return [] if rc == 0 else [f"{' '.join(action)}: exit {rc}, {out}"]
+
+    def moves(self, tool: Path, *action, between: str = "") -> tuple:
+        """The verb previewed and applied in one process, with `between` run between its two
+        acts: (exit, output, what `between` put in `seen`)."""
+        got = self.ask(tool, f"""
+import contextlib, io
+seen = []
+def CLASS(rel):
+    return H._ask_resolver('resolve_path', ROOT / rel, ROOT, WS, None).cls
+def SWAP(rel, old, new):
+    text = (ROOT / rel).read_text()
+    assert text.count(old) == 1, (rel, old)
+    (ROOT / rel).write_text(text.replace(old, new))
+def BETWEEN(root):
+    {between or 'pass'}
+def CLI(*args):
+    text = io.StringIO()
+    with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+        code = H.main(['--root', str(ROOT), '--workspace-root', str(WS), *args])
+    return code, text.getvalue()
+code, text = CLI(*{action!r})
+if code == 0:
+    H._FAULT['between_acts'] = BETWEEN
+    code, text = CLI(*{action!r}, '--apply', '--plan', text.rsplit('plan digest: ', 1)[1].split()[0])
+out = {{'code': code, 'text': text, 'seen': seen}}
+""")
+        return got["code"], got["text"], got["seen"]
+
+    def stopped(self, tool: Path, *action, between: str = STOPPED, now: str = NOWHERE) -> list:
+        """A move that is left half done, and says so."""
+        code, out, _seen = self.moves(tool, *(action or TO_B), between=between)
+        said = half_done(now, (action or TO_B)[2])
+        return [] if code == 1 and said in out else [f"left half done: exit {code}, want {said!r}: {out}"]
+
+    def does(self, tool: Path, *action, says: str = "") -> list:
+        rc, out, _run = self.act(tool, *action)
+        return [] if rc == 0 and says in out else [f"{' '.join(action)}: exit {rc}, want {says!r}: {out}"]
+
+    def is_at(self, *want, rels=()) -> list:
+        got = self.places(*rels)
+        return [] if got == list(want) else [f"the placing fields are {got}, want {list(want)}"]
+
+
+@arm
+def org_move_two_acts(tmp: Path, a: Arm):
+    look = f"seen.extend([CLASS(rel), H.read_frontmatter(ROOT / rel)[0].get('portfolio_id')] for rel in ({PROJ!r}, {ROLLUP!r}))"
+
+    def moved(tool):
+        ws = Moving(tmp)
+        before, want = ws.hashes(), ws.lines()
+        rc, out = ws.run(tool, *TO_B, store=False)
+        bad = [] if rc == 0 and ws.hashes() == before and not ws.runs() else [f"the preview: exit {rc}, or it wrote: {out}"]
+        code, out, seen = ws.moves(tool, *TO_B, between=look)
+        if code != 0 or "the move is done: proj-a/PROJECT.md belongs to org-b" not in out:
+            return bad + [f"the move: exit {code}, {out}"]
+        if seen != [["unassigned", None]] * 2:
+            bad.append(f"between the acts: {seen}")
+        bad += ws.is_at(("port-b", None), ("port-b", None))
+        bad += [f"{rel} is {ws.owner(rel)}" for rel in (PROJ, ROLLUP) if ws.owner(rel) != ("resolved", "org-b")]
+        acts = [(intent["producer"], sorted({(c[1], c[2], c[5]) for act in intent["acts"] for c in act["changes"]}), events[-1])
+                for _run, intent, events in ws.runs()]
+        if acts != [("migration-harness.py", [(op, "portfolio_id", why)], "verified") for op, why in (
+                ("clear", "leaves org-a (CW-8, act 1 of 2)"), ("set", "joins org-b (CW-8, act 2 of 2)"))]:
+            bad.append(f"the journal holds {acts}")
+        for rel in (PROJ, ROLLUP):
+            want[rel] = sorted(b"portfolio_id: port-b" if line == b"portfolio_id: port-a" else line for line in want[rel])
+        if ws.lines() != want:
+            bad.append("a line changed that is not the value of portfolio_id")
+        rc, out = ws.run(tool, "--verify", ws.runs()[-1][0])
+        return bad + ([] if rc == 0 else [f"--verify of the second act: exit {rc}, {out}"])
+
+    def lands_elsewhere(tool):
+        """The new portfolio changes hands while the second act writes: its files go back."""
+        ws = Moving(tmp)
+        code, out, _seen = ws.moves(tool, *TO_B, between=(
+            f"H._FAULT['before_verify'] = lambda root: SWAP({PORT_B!r}, 'owner_org_id: org-b', 'owner_org_id: org-a')"))
+        ok = code == 1 and f"V4: {PROJ}: the path resolver answers resolved at " in out and ", org-a, not org-b" in out
+        return ([] if ok and half_done() in out else [f"exit {code}, {out}"]) + ws.is_at((None, None), (None, None))
+
+    probed(a, tmp, {"a move": moved, "it lands elsewhere": lands_elsewhere}, {
+        "one edit from the old to the new": ("a move", 'Change(path, "clear", field, None, "anchor", why) for path, field, _value in was))',
+                                             'Change(path, "set", field, portfolio, "anchor", why) for path, field, _value in was))'),
+        "the roll-up's copy stays": ("a move", "then = [(path, PORTFOLIO_ID, portfolio) for path in [record, *rollups]]",
+                                     "then = [(path, PORTFOLIO_ID, portfolio) for path in [record]]"),
+        "the owner is not read after": ("it lands elsewhere", '_move_owners(root, intent.get("move")):\n', "[]:\n")})
+
+
+@arm
+def org_move_half_done(tmp: Path, a: Arm):
+    first = f"a move of {PROJ} from org-a to org-b is half done (run "
+    ended = "; finish it or put it back first: refused"
+    moved = [("port-b", None), ("port-b", None)]
+
+    def keys(ws, tool) -> tuple:
+        """Another plan: a Person given a key."""
+        if not (ws.root / PERSON).exists():
+            ws.put(PERSON, "---\nentity_type: Person\nperson_id: person-a\n---\n# Person A\n")
+        return ws.plain(tool, "--set-key", "org-a", PERSON)
+
+    def is_open(ws, tool, said=half_done()) -> list:
+        """The move is open: it says so, and nothing else is taken."""
+        rc, out = keys(ws, tool)
+        ok = rc == 1 and f"STOP: {first}" in out and ended in out and said in out
+        return [] if ok else [f"open: exit {rc}, want {said!r}: {out}"]
+
+    def is_over(ws, tool) -> list:
+        rc, out = keys(ws, tool)
+        return [] if rc == 0 else [f"over: exit {rc}, {out}"]
+
+    def way_shut(ws, tool, said, *action) -> list:
+        rc, out = ws.run(tool, *action, store=False)
+        return [] if rc == 1 and said in out else [f"{' '.join(action)}: exit {rc}, want {said!r}: {out}"]
+
+    def left(tool, plant=None, **kw):
+        ws = Moving(tmp)
+        if plant:
+            plant(ws)
+        return ws, ws.stopped(tool, **kw)
+
+    def finished(tool):
+        ws, bad = left(tool)
+        for action in (CLOSE, ("--close-organization", "org-a", *CLOSE[2:])):
+            bad += ws.refuses(tool, first, *action)
+        bad += is_open(ws, tool)
+        rc, out = ws.run(tool, "--verify", ws.runs()[0][0])
+        bad += [] if rc == 1 and half_done() in out else [f"--verify: exit {rc}, {out}"]
+        bad += ws.does(tool, *FINISH) + ws.is_at(*moved) + is_over(ws, tool)
+        return bad + ([] if [events[-1] for _run, _intent, events in ws.runs()] == ["verified"] * 2 else ["not two verified runs"])
+
+    def put_back(tool):
+        ws = Moving(tmp)
+        ws.add(PROJ, "owner_org_id: org-a")
+        lines = ws.lines()
+        bad = ws.stopped(tool) + ws.is_at((None, None), (None, None))
+        bad += way_shut(ws, tool, "leave --portfolio out: refused", *PUT_BACK, "--portfolio", "port-a")
+        bad += ws.does(tool, *PUT_BACK) + is_over(ws, tool)
+        (ws.root / PERSON).unlink()
+        return bad + ([] if ws.lines() == lines else ["the put-back did not bring every line back"])
+
+    def by_default(tool):
+        """The one portfolio left active is the old organization's, so the project reads as its."""
+        ws, bad = left(tool, between=f"SWAP({PORT_B!r}, 'lifecycle_state: active', 'lifecycle_state: archived')",
+                       now="Now it belongs to org-a by default, through port-a, the only active portfolio.")
+        bad += way_shut(ws, tool, f"{PROJ}: portfolio port-b is archived, not active: refused", *FINISH)
+        ws.swap(PORT_B, "lifecycle_state: archived", "lifecycle_state: active")
+        return bad + ws.does(tool, *FINISH) + ws.is_at(*moved) + is_over(ws, tool)
+
+    def with_a_third(tool):
+        def third(ws):
+            ws.put("_config/port-c.md", "---\nentity_type: Portfolio\nportfolio_id: port-c\nlifecycle_state: active\n"
+                                        "owner_org_id: org-a\n---\n")
+        return left(tool, third, between=f"SWAP({PORT_B!r}, 'lifecycle_state: active', 'lifecycle_state: archived')")[1]
+
+    def another_second_act(tool):
+        """A roll-up that lands between the acts: the second act is not the one previewed."""
+        code, out, _seen = Moving(tmp).moves(tool, *TO_B, between=(
+            f"(ROOT / 'proj-a/Second_Rollup.md').write_text((ROOT / {ROLLUP!r}).read_text())"))
+        said = "STOP: the second act is not the one the preview showed: refused"
+        return [] if code == 1 and said in out and half_done() in out else [f"exit {code}, {out}"]
+
+    def undone(n, others=False):
+        """Run `n` rolled back since: the event planted in the journal and, for the second act,
+        the bytes the first one left put back. `others`: with another run done in between."""
+        def case(tool):
+            ws, bad = left(tool)
+            if n == 1:
+                bad += ws.does(tool, *FINISH)
+                if others:
+                    bad += is_over(ws, tool) + ws.keyed(tool, "--set-key", "org-a", PERSON)
+                for rel in (PROJ, ROLLUP):
+                    ws.swap(rel, "portfolio_id: port-b\n", "")
+            elif others:
+                ws.by_hand("org-b", "closed")
+                bad += ws.does(tool, *REOPEN)
+            run_id = ws.runs()[n][0]
+            with open(ws.root / JOURNAL, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"event": "rolled-back", "run_id": run_id}) + "\n")
+            if n == 0:
+                return bad + is_over(ws, tool)
+            return bad + is_open(ws, tool) + ws.does(tool, *FINISH) + ws.is_at(*moved)
+        return case
+
+    def by_hand(tool):
+        ws, bad = left(tool)
+        ws.add(PROJ, "portfolio_id: port-b")
+        bad += is_over(ws, tool)
+        rc, out = ws.run(tool, "--verify", ws.runs()[0][0])
+        return bad + ([] if "half done" not in out else [f"--verify still says half done: {out}"])
+
+    def rollup_only(tool):
+        ws, bad = left(tool)
+        ws.add(ROLLUP, "portfolio_id: port-b")
+        bad += is_open(ws, tool, f"{half_done()}  {ROLLUP} already names a portfolio; the record decides, and either way resets it")
+        return bad + ws.does(tool, *PUT_BACK) + ws.is_at(("port-a", None), ("port-a", None))
+
+    def rollup_gained_one(tool):
+        """A roll-up that named no portfolio before the move names none after the put-back."""
+        ws, bad = left(tool, plant=lambda ws: ws.swap(ROLLUP, "portfolio_id: port-a\n", ""))
+        ws.add(ROLLUP, "portfolio_id: port-b")
+        return bad + ws.does(tool, *PUT_BACK) + ws.is_at(("port-a", None), (None, None))
+
+    def not_settling(tool):
+        ws, bad = left(tool)
+        ws.add(PROJ, "owner_org_id: org-z")
+        said = f"{HALF}{PROJ} carries a placing field that does not settle its owner (the path resolver answers "
+        bad += is_open(ws, tool, said) + way_shut(ws, tool, said, *FINISH) + way_shut(ws, tool, said, *PUT_BACK)
+        ws.swap(PROJ, "owner_org_id: org-z\n", "")
+        return bad + ws.does(tool, *FINISH)
+
+    def empty_is_absent(tool):
+        ws, bad = left(tool)
+        ws.add(PROJ, "portfolio_id:")
+        return bad + is_open(ws, tool) + ws.does(tool, *FINISH) + ws.is_at(*moved)
+
+    def gone(tool):
+        ws, bad = left(tool)
+        (ws.root / "proj-a").rename(ws.root / "proj-new")
+        way = "\n  put it back at that path, then finish it or put it back; or write the placing field by hand where it is now"
+        bad += is_open(ws, tool, f"{HALF}{PROJ} is no longer there; proj-a is now at proj-new/PROJECT.md{way}")
+        bad += way_shut(ws, tool, f"{HALF}{PROJ} is no longer there", *FINISH)
+        (ws.root / "proj-new").rename(ws.home / "aside")
+        bad += is_open(ws, tool, f"{HALF}{PROJ} is no longer there{way}")
+        (ws.home / "aside").rename(ws.root / "proj-new")
+        ws.add("proj-new/PROJECT.md", "portfolio_id: port-b")
+        return bad + is_over(ws, tool)
+
+    def old_one_archived(tool):
+        def both(pid):
+            return f"    {PROJ}: portfolio_id: {pid}\n    {ROLLUP}: portfolio_id: {pid}"
+
+        ws, bad = left(tool)
+        ws.by_hand("org-a", "archived")
+        said = (f"{HALF}{PROJ} has left org-a and is not yet in org-b. {NOWHERE}\n"
+                "  it can't be finished or put back: org-a is archived, a move needs both organizations active, and archived is final.\n"
+                f"  end it by hand, in your own editor. For org-b, write this line in the frontmatter of each file:\n{both('port-b')}\n"
+                f"  or, to leave it with org-a:\n{both('port-a')}")
+        bad += is_open(ws, tool, said) + way_shut(ws, tool, said, *FINISH) + way_shut(ws, tool, said, *PUT_BACK)
+        for rel in (PROJ, ROLLUP):
+            ws.add(rel, "portfolio_id: port-b")
+        return bad + is_over(ws, tool) + ([] if ws.owner(PROJ) == ("resolved", "org-b") else [f"now {ws.owner(PROJ)}"])
+
+    def new_one_archived(tool):
+        ws, bad = left(tool)
+        ws.by_hand("org-b", "archived")
+        shut = f"  it can't be finished: org-b is archived, and archived is final.\n  put it back:  --move-record org-a {PROJ}\n"
+        return bad + is_open(ws, tool, shut) + way_shut(ws, tool, shut, *FINISH) + ws.does(tool, *PUT_BACK)
+
+    def closed_since(tool):
+        """A closed end is reopened first, the one other change a half-done move lets through."""
+        ws, bad = left(tool)
+        ws.by_hand("org-b", "closed")
+        bad += way_shut(ws, tool, "  org-b is closed, not active; reopen it first: --reopen-organization org-b", *FINISH)
+        return bad + ws.does(tool, *REOPEN) + ws.does(tool, *FINISH) + is_over(ws, tool)
+
+    def someone_else(tool):
+        ws, bad = left(tool)
+        ws.put("_config/org-c.md", _org("org-c", "active", "client", "Example Partner"))
+        ws.put("_pmo/systems/sys-a.md", "---\nentity_type: System\nsystem_id: sys-a\nowner_org_id: org-a\n---\n")
+        bad += way_shut(ws, tool, first, "--move-record", "org-c", PROJ)
+        return bad + way_shut(ws, tool, first, "--move-record", "org-b", "_pmo/systems/sys-a.md")
+
+    def redacted(tool):
+        """A first act applied redacted: its lines, its --verify and a stop it causes name nothing."""
+        ws = Moving(tmp)
+        got = ws.ask(tool, f"""
+plan = H.admit(H.build_move_plan(ROOT, {PROJ!r}, 'org-b', workspace_root=WS, portfolio='port-b'))
+res = H.apply(plan, plan_digest=H.digest(plan), redact=True)
+stop = H.preview(H.admit(H.build_key_plan(ROOT, 'org-a', [{PORT_A!r}])), redact=True)
+out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lines'], stop])}}
+""")
+        rc, out = ws.run(tool, "--verify", got["run"])
+        text = got["text"] + out
+        named = [word for word in ("proj-a", "org-a", "org-b", "port-a", "port-b") if word in text]
+        ok = got["exit"] == 0 and rc == 1 and "half done, detail withheld" in out and not named
+        return [] if ok else [f"exit {got['exit']}, --verify {rc}, names {named}: {text}"]
+
+    probed(a, tmp, {
+        "finished": finished, "put back": put_back, "by default": by_default, "redacted": redacted, "with a third portfolio": with_a_third,
+        "another second act": another_second_act, "the second run rolled back": undone(1),
+        "the first run rolled back": undone(0), "the second one, after other work": undone(1, others=True),
+        "the first one, after a reopen": undone(0, others=True), "by hand": by_hand, "a roll-up only": rollup_only,
+        "a roll-up that gained one": rollup_gained_one,
+        "a field that settles nothing": not_settling, "an empty field": empty_is_absent, "gone": gone,
+        "the old one archived": old_one_archived, "the new one archived": new_one_archived, "closed since": closed_since,
+        "someone else": someone_else}, {
+        "a redacted run says all": ("redacted", ' if intent.get("redact") else \\\n', " if False else \\\n"),
+        "admission does not ask": ("finished", "judged.stops + tuple(_half_done_stop(plan))", "judged.stops"),
+        "the journal is not read": ("finished", 'entry.get("act") == "deregister" and', "False and"),
+        "the owner is read, not the fields": ("by default", "    settled = facts.settled(record, kind)\n",
+                                              "    settled = facts.owner(record) is not None or None\n"),
+        "a finish writes nothing": ("finished", "            if _text(facts.scalars(path), field) != value))\n", "            if False))\n"),
+        "any second act will do": ("another second act", " or second.move.then != move.then:\n", ":\n"),
+        "a missing path ends the move": ("gone", "        found = facts.with_id(kind, opened.ident)\n", "        return None\n"),
+        "a second act taken back still ends it": ("the second run rolled back", "            if _in_place(events):\n                return True\n",
+                                                  "            return True\n"),
+        "a first act taken back is still open": ("the first run rolled back", "and _in_place(events) and not _ended",
+                                                 "and _took_hold(events) and not _ended"),
+        "work done since is a proof": ("the second one, after other work", " and not held and not _only_reopens(", " and not _only_reopens("),
+        "a roll-up's portfolio is left": ("a roll-up that gained one", "    for path in facts.rollups(record) if opened.kind == \"Project\" else ():\n",
+                                          "    for path in ():\n"),
+        "any placing field ends it": ("a field that settles nothing", "        return res.cls == \"resolved\" and (\n", "        return True or (\n"),
+        "an empty field is a field": ("an empty field", "        if not any(_text(scalars, field) for field in _placing(kind)):\n",
+                                      "        if not any(field in scalars for field in _placing(kind)):\n"),
+        "an archived end is no matter": ("the old one archived", '    if ends[source] == "archived":\n', "    if False:\n"),
+        "a reopen waits too": ("closed since", "or plan.config_edits or plan.move) and _only_reopens(",
+                               "or plan.config_edits or plan.move) and not _only_reopens(")})
+
+
+@arm
+def org_move_refused_unless_both_active(tmp: Path, a: Arm):
+    def refused(oid, state, way):
+        def case(tool):
+            ws = Moving(tmp)
+            ws.by_hand(oid, state)
+            want = f"{PROJ}: organization {oid} is {state}, not active, so nothing can be moved {way} it: refused"
+            bad, before = ws.refuses(tool, want, *TO_B), ws.hashes()
+            _rc, out = ws.run(tool, *TO_B, store=False)
+            rc, out = ws.run(tool, *TO_B, "--apply", "--plan", digest_of(out), store=False)
+            return bad + ([] if rc == 1 and want in out and ws.hashes() == before and not ws.runs() else [f"applied: exit {rc}, {out}"])
+        return case
+
+    def finish(tool):
+        ws = Moving(tmp)
+        bad = ws.stopped(tool)
+        ws.by_hand("org-b", "closed")
+        rc, out = ws.run(tool, *FINISH, store=False)
+        want = f"STOP: {PROJ}: organization org-b is closed, not active, so nothing can be moved into it: refused"
+        return bad + ([] if rc == 1 and want in out else [f"a finish: exit {rc}, {out}"])
+
+    probed(a, tmp, {
+        "both active": lambda tool: Moving(tmp).does(tool, *TO_B),
+        "the old one closed": refused("org-a", "closed", "out of"), "the old one archived": refused("org-a", "archived", "out of"),
+        "the new one closed": refused("org-b", "closed", "into"), "the new one archived": refused("org-b", "archived", "into"),
+        "the new one closed since": finish}, {
+        "the old one is not asked": ("the old one closed", '    refuse(facts.not_active(source, "out of"))\n', ""),
+        "the new one is not asked": ("the new one archived", ' bad or self.not_active(organization_id, "into")\n', " bad\n")})
+
+
+@arm
+def org_move_outputs_follow(tmp: Path, a: Arm):
+    def bodies(ws) -> dict:
+        """Which of the two projects each composed body has a row for, or names anywhere."""
+        found = {}
+        for flag, name in (("--portfolio", "port-a"), ("--organization", "org-a"), ("--portfolio", "port-b"), ("--organization", "org-b")):
+            rc, text = ws.other("compose-portfolio.py", flag, name, "--as-of", "2026-07-16", roots=1)
+            found[name] = (rc, *(p for p in ("proj-a", "proj-c") if re.search(rf"^\| {p} \|", text, re.M)),
+                           *(f"{p} is named" for p in ("proj-a", "proj-c") if p in text and not re.search(rf"^\| {p} \|", text, re.M)))
+        return found
+
+    def follow(tool):
+        ws = Moving(tmp)
+        ws.project("proj-c", "portfolio_id: port-a", rollup="port-a")
+        bad = []
+        for when, old, new in (("before", ("proj-a", "proj-c"), ()), ("after", ("proj-c",), ("proj-a",))):
+            want = {"port-a": (0, *old), "org-a": (0, *old), "port-b": (0, *new), "org-b": (0, *new)}
+            got = bodies(ws)
+            if got != want:
+                bad.append(f"{when} the move: {got}, want {want}")
+            if when == "before":
+                bad += ws.does(tool, *TO_B)
+        return bad
+
+    probed(a, tmp, {"both portfolios composed": follow}, {
+        "the roll-up's copy stays": ("both portfolios composed", "then = [(path, PORTFOLIO_ID, portfolio) for path in [record, *rollups]]",
+                                     "then = [(path, PORTFOLIO_ID, portfolio) for path in [record]]")})
+
+
+@arm
+def org_move_one_active_portfolio(tmp: Path, a: Arm):
+    loose, retired = "proj-c/PROJECT.md", ("lifecycle_state: active", "lifecycle_state: archived")
+
+    def one_active(*lines):
+        """port-a is the only active portfolio, and proj-c names none."""
+        ws = Moving(tmp)
+        ws.swap(PORT_B, *retired)
+        ws.project("proj-c", *lines)
+        return ws
+
+    def refused(want, *action, ws=one_active):
+        return lambda tool: ws().refuses(tool, want, *action)
+
+    def whole_portfolio(tool):
+        ws = one_active()
+        bad = ws.refuses(tool, f"{loose}: it names no portfolio, and belongs to port-a only because port-a is the only active one. "
+                               "Write portfolio_id: port-a in it and in its rollup, and it moves with port-a. To keep it, give org-a "
+                               "another active portfolio and name that one: refused", "--move-record", "org-b", PORT_A)
+        ws.add(loose, "portfolio_id: port-a")
+        bad += ws.does(tool, "--move-record", "org-b", PORT_A)
+        return bad + [f"{rel} is {ws.owner(rel)}" for rel in (PORT_A, PROJ, loose) if ws.owner(rel) != ("resolved", "org-b")]
+
+    def no_portfolio(tool):
+        """With no active portfolio in the install, the project's own key places it."""
+        ws = Moving(tmp)
+        for rel in (PORT_A, PORT_B):
+            ws.swap(rel, *retired)
+        bad = ws.does(tool, *FINISH) + ws.is_at((None, "org-b"), (None, None))
+        return bad + ([] if ws.owner(PROJ) == ("resolved", "org-b") else [f"{PROJ} is {ws.owner(PROJ)}"])
+
+    unnamed = (f"{loose}: it names no portfolio, so it belongs to org-a through port-a, the only active one; its own owner_org_id "
+               "is not read. First write portfolio_id: port-a in it. Then create and key an active portfolio of org-b, and move "
+               "it with --portfolio: refused")
+    alone = f"{PROJ}: name an active portfolio of org-b with --portfolio. "
+    to_c = ("--move-record", "org-b", loose)
+    probed(a, tmp, {
+        "it names none": refused(unnamed, *to_c, "--portfolio", "port-b"),
+        "it names none and carries a key": refused(unnamed, *to_c, ws=lambda: one_active("owner_org_id: org-b")),
+        "a key alone, one active": refused(alone + "A key alone would change nothing: port-a is the only active portfolio, and a "
+                                           "project that names none belongs to it: refused", *FINISH),
+        "a key alone, two active": refused(alone + "With a key alone the project would be in no composed file: refused", *FINISH,
+                                           ws=lambda: Moving(tmp)),
+        "an archived portfolio": refused(f"{PROJ}: portfolio port-b is archived, not active: refused", *TO_B),
+        "a member by default": whole_portfolio, "none active": no_portfolio}, {
+        "the project's own key is its organization": ("it names none and carries a key", "        return res.organization_id, None\n",
+                                                      "        return _text(self.scalars(record), KEY) or res.organization_id, None\n"),
+        "--portfolio may be left out": ("a key alone, one active", "            if not self.active:\n                return None\n",
+                                        "            if True:\n                return None\n"),
+        "a default member goes along": ("a member by default", "        if not _text(scalars, PORTFOLIO_ID):\n            stops.append(",
+                                        "        if False:\n            stops.append(")})
+
+
+def record_of(kind: str, *lines: str) -> str:
+    return "\n".join(["---", *([f"entity_type: {kind}"] if kind else []), *lines, "---", "# A record", ""])
+
+
+ORG_A = "owner_org_id: org-a"
+SYSTEM = record_of("System", "system_id: sys-a", ORG_A)
+VENDOR = record_of("Vendor", "vendor_id: ven-a", ORG_A)
+PAGE = record_of("", "title: Terms", ORG_A)
+
+
+@arm
+def org_move_kinds(tmp: Path, a: Arm):
+    def moves(rel, text=None, also=()):
+        def case(tool):
+            ws = Moving(tmp)
+            if text:
+                ws.put(rel, text)
+            before = ws.places(rel, PROJ, ROLLUP)
+            code, out, seen = ws.moves(tool, "--move-record", "org-b", rel, between=f"seen.append(CLASS({rel!r}))")
+            bad = [] if code == 0 and seen == ["unassigned"] else [f"exit {code}, between the acts {seen}: {out}"]
+            bad += ws.is_at((before[0][0], "org-b"), *before[1:], rels=(rel, PROJ, ROLLUP))
+            return bad + [f"{r} is {ws.owner(r)}" for r in (rel, *also) if ws.owner(r) != ("resolved", "org-b")]
+        return case
+
+    def refused(rel, want, text=None, plant=None):
+        def case(tool):
+            ws = Moving(tmp)
+            if text:
+                ws.put(rel, text)
+            if plant:
+                plant(ws)
+            return ws.refuses(tool, f"{rel}: {want}: refused", "--move-record", "org-b", rel)
+        return case
+
+    lies = "it lies in a project's folder, so it belongs to that project's organization. "
+    follows = "it follows the record it names "
+
+    def by_a_plan(tool):
+        """A plan's anchor lines are admitted as the move the records give, and as nothing else."""
+        got = Moving(tmp).ask(tool, f"""
+move = H.build_move_plan(ROOT, {PROJ!r}, 'org-b', workspace_root=WS, portfolio='port-b')
+plain = H.dataclasses.replace(move, move=None, effects=(), workspace_root=None)
+one = H.dataclasses.replace(move.acts[0], changes=move.acts[0].changes[:1])
+key = H.Act('t', (H.Change({PROJ!r}, 'set', 'owner_org_id', 'org-a', 'owner-key', 't'),))
+for name, plan in (('the move', move), ('no descriptor', plain),
+                   ('another producer', H.dataclasses.replace(move, producer='add-organization.py')),
+                   ('a line left out', H.dataclasses.replace(move, acts=(one,))),
+                   ('an effect left out', H.dataclasses.replace(move, effects=move.effects[1:])),
+                   ('another class', H.dataclasses.replace(move, acts=move.acts + (key,)))):
+    out[name] = list(H.admit(plan).stops)
+""")
+        another = f"{PROJ}: the planned lines are not the move the records give; preview again: refused"
+        want = {"the move": [], "a line left out": [another], "an effect left out": [another],
+                "another producer": [f"{PROJ}: producer 'add-organization.py' is not migration-harness.py: refused"]}
+        said = {"no descriptor": "anchor (CW-8) is written only by a move: refused",
+                "another class": "a move carries no create, no note, no tracker line and no change of another class: refused"}
+        bad = [f"{name}: {got[name]}, want {want[name]}" for name in want if got[name] != want[name]]
+        return bad + [f"{name}: {got[name]}, want {words!r}" for name, words in said.items() if not any(words in s for s in got[name])]
+
+    probed(a, tmp, {
+        "a Portfolio": moves(PORT_A, also=(PROJ, ROLLUP)), "a System": moves("_pmo/systems/sys-a.md", SYSTEM),
+        "a Vendor": moves("_pmo/vendors/ven-a.md", VENDOR), "a shared page": moves("_pmo/terms.md", PAGE),
+        "a Person": refused(PERSON, "a Person is one organization's record of a human and does not move; write that human's own "
+                                    "record for org-b", record_of("Person", "person_id: person-a", ORG_A)),
+        "a Program": refused("_config/prog-a.md", "a Program belongs to its Portfolio's organization; move the Portfolio port-a",
+                             record_of("Program", "program_id: prog-a", "portfolio_id: port-a")),
+        "a dependency": refused("_config/dep-a.md", follows + "(proj-a)", record_of("Cross-Project Dependency", "from_entity_ref: proj-a")),
+        "a conflict": refused("_config/con-a.md", follows + "(person-a)", record_of("Cross-Project Resource Conflict", "person_id: person-a")),
+        "an initiative": refused("_pmo/initiatives/init-a.md", "an initiative belongs to no organization", record_of("Strategic Initiative")),
+        "an Organization": refused("_config/org-a.md", "an Organization record is an organization; it is not owned by one"),
+        "a neutral page": refused("_pmo/terms.md", "it is neutral: no organization owns it, so there is nothing to move",
+                                  PAGE.replace("org-a", "neutral")),
+        "nobody's": refused("_pmo/systems/sys-a.md", "it belongs to no organization, so there is nothing to move; place it first "
+                            "(docs/organizations.md § Changing live data safely)", record_of("System", "system_id: sys-a")),
+        "something else": refused("notes.md", "not a record this verb moves (a Portfolio, a Project, a System, a Vendor or a shared page)", PAGE),
+        "a System in a project": refused("proj-a/notes/sys-a.md", f"{lies}Move the file to _pmo/systems/ first, or move the project ({PROJ})", SYSTEM),
+        "a Vendor in a project": refused("proj-a/ven-a.md", f"{lies}Move the file to _pmo/vendors/ first, or move the project ({PROJ})", VENDOR),
+        "a page in a project": refused("_pmo/team/terms.md", f"{lies}Move the page out of that folder first, to a place under _pmo/, "
+                                       "or move the project (_pmo/team/PROJECT.md)", PAGE, lambda ws: ws.project("_pmo/team", "portfolio_id: port-a")),
+        "a file of a project": refused("proj-a/plan.md", f"it belongs to its project's organization; move {PROJ}", PAGE),
+        "by a plan": by_a_plan}, {
+        "the type is judged before the place": ("a System in a project", "        elif self.own_project(record):\n",
+                                                "        elif et not in ('System', 'Vendor') and self.own_project(record):\n"),
+        "a Person moves": ("a Person", "        elif et in MOVE_REFUSALS:\n", "        elif et in MOVE_REFUSALS and et != 'Person':\n"),
+        "a neutral page is moved": ("a neutral page", "            if _text(scalars, KEY) == NEUTRAL:\n", "            if False:\n"),
+        "a plan needs no descriptor": ("by a plan", 'if c.write_class == "anchor" and plan.move is None:\n', "if False:\n"),
+        "the lines are not derived again": ("by a plan", "    if not stops and (again, acts, effects) != (move, plan.acts, plan.effects):\n",
+                                            "    if False:\n"),
+        "any producer moves": ("by a plan", "    if plan.producer != PRODUCER:\n        return [f\"{move.record}: producer",
+                               "    if False:\n        return [f\"{move.record}: producer")})
+
+
+@arm
+def org_move_refusals(tmp: Path, a: Arm):
+    """Each refusal says its own reason. org_move_kinds, org_move_one_active_portfolio and
+    org_move_refused_unless_both_active hold the ones of their own subject."""
+    def refused(want, *action, plant=None, then=None, **kw):
+        """One stop, and nothing written; `then` is what its remedy does, after which the same
+        command is admitted."""
+        def case(tool):
+            ws = Moving(tmp, **kw)
+            if plant:
+                plant(ws)
+            bad = ws.refuses(tool, f"{want}: refused", *action)
+            if then:
+                then(ws)
+                rc, out = ws.run(tool, *action, store=False)
+                bad += [] if rc == 0 else [f"after its remedy: exit {rc}, {out}"]
+            return bad
+        return case
+
+    def usage(want, *args):
+        def case(tool):
+            ws = Moving(tmp)
+            tree = tree_hash(ws.home)
+            given = [str({"WS": ws.ws, "STORE": ws.store}.get(x, x)) for x in args]
+            proc = subprocess.run([sys.executable, str(tool), "--root", str(ws.root), *given], env=ws.env(),
+                                  capture_output=True, text=True, cwd=str(ws.home), timeout=300)
+            ok = proc.returncode == 2 and proc.stdout == "" and want in proc.stderr and tree_hash(ws.home) == tree
+            return [] if ok else [f"exit {proc.returncode}, {proc.stdout}{proc.stderr}"]
+        return case
+
+    def superseded(ws):
+        ws.edit("org-b", "relationship:", "supersedes: org-b-old\nrelationship:")
+        ws.put("_config/org-b-old.md", _org("org-b-old", "closed", "client", "Example Client former", f"end_date: {ENDED}\n"))
+
+    def linked(ws):
+        (ws.root / "other-name").symlink_to(ws.root / "proj-a", target_is_directory=True)
+
+    def port_c(*lines, state="active"):
+        return lambda ws: ws.put("_config/port-c.md", record_of("Portfolio", "portfolio_id: port-c", f"lifecycle_state: {state}", *lines))
+
+    def twice(ws):
+        ws.put("_config/port-a/second-record.md", (ws.root / PORT_A).read_text())
+
+    def third_organization(ws):
+        ws.put("_config/org-c.md", _org("org-c", "active", "client", "Example Partner"))
+        port_c("owner_org_id: org-c")(ws)
+
+    def another_portfolio(tool):
+        ws = Moving(tmp)
+        bad = ws.stopped(tool)
+        return bad + ws.refuses(tool, f"{PROJ}: this move is half done and names its portfolio already; leave --portfolio out: "
+                                "refused", *FINISH, "--portfolio", "port-c")
+
+    # Files do not move with a key.
+    away = "a place under the projects folder that no organization owns, then preview again"
+
+    def at_home(*action):
+        def case(tool):
+            """A project in the old organization's home: its files are listed, until the folder is moved."""
+            ws = Moving(tmp)
+            (ws.root / "org-a-home").mkdir()
+            (ws.root / "proj-a").rename(ws.root / "org-a-home/proj-a")
+            bad = ws.refuses(tool, "org-a-home/proj-a/ is inside a folder org-a owns, and files do not move with a key. Move the "
+                                   f"folder to {away}. Still there: 2 file(s): refused", *action)
+            rc, out = ws.run(tool, *action, store=False)
+            bad += [f"{rel} is not listed: {out}" for rel in (PROJ, ROLLUP)
+                    if f"effect (old-home): org-a-home/{rel} is still in a folder org-a owns\n" not in out]
+            (ws.root / "org-a-home/proj-a").rename(ws.root / "proj-a")
+            rc, out = ws.run(tool, *(x.replace("org-a-home/", "") for x in action), store=False)
+            return bad + ([] if rc == 0 else [f"after the folder is moved: exit {rc}, {out}"])
+        return case
+
+    def a_file_at_home(ws):
+        ws.put("org-a-home/sys-a.md", SYSTEM)
+
+    # The owner key of each file that moves.
+    clears = "--clear-key"
+
+    def keyed(rel):
+        return f"{rel}: its owner_org_id names org-a, and its folder will be org-b's; "
+
+    def stops(ws, tool, *action) -> list:
+        return re.findall(r"^STOP: (.*)$", ws.run(tool, *action, store=False)[1], flags=re.M)
+
+    def every_file(tool):
+        """Every kind of file that carries a key, each with the remedy that works for it."""
+        ws = Moving(tmp)
+        ws.put("proj-a/notes.md", PAGE)
+        ws.put("proj-a/a plan.md", PAGE)
+        ws.put("proj-a/notes.txt", PAGE)
+        ws.put("proj-a/budget.xlsx", "synthetic\n")
+        ws.put("proj-a/budget.xlsx.meta.yml", f"title: Budget\n{ORG_A}\n")
+        ws.put("proj-a/person-a.md", record_of("Person", "person_id: person-a", ORG_A))
+        ws.put("proj-a/01-Governance/raid.md", record_of("RAID Item", "project_id: proj-a", ORG_A))
+        ws.put("proj-a/all.md", PAGE.replace("org-a", "neutral"))
+        ws.put("proj-a/nobody.md", PAGE.replace("org-a", "org-z"))
+        ws.put("proj-a/new.md", PAGE.replace("org-a", "org-b"))
+        ws.project("proj-a/sub", "portfolio_id: port-a")
+        ws.put("proj-a/sub/notes.md", PAGE)
+        tail = ", and its folder will be org-b's; "
+        want = {keyed("proj-a/notes.md") + f"clear it first ({clears} proj-a/notes.md): refused",
+                keyed("proj-a/a plan.md") + f"clear it first ({clears} 'proj-a/a plan.md'): refused",
+                keyed("proj-a/notes.txt") + f"clear it first ({clears} proj-a/notes.txt): refused",
+                keyed("proj-a/01-Governance/raid.md") + f"clear it first ({clears} proj-a/01-Governance/raid.md): refused",
+                keyed("proj-a/budget.xlsx.meta.yml") + "remove that line by hand, in your own editor: refused",
+                keyed("proj-a/person-a.md") + "move it to _pmo/people/ first: refused",
+                f"proj-a/all.md: its owner_org_id is neutral{tail}clear it first ({clears} proj-a/all.md): refused",
+                f"proj-a/nobody.md: its owner_org_id names no organization{tail}clear it first ({clears} proj-a/nobody.md): refused",
+                f"one command clears them: {clears} proj-a/01-Governance/raid.md 'proj-a/a plan.md' proj-a/all.md proj-a/nobody.md "
+                "proj-a/notes.md proj-a/notes.txt"}
+        got = set(stops(ws, tool, *TO_B))
+        if got != want:
+            return [f"not wanted: {sorted(got - want)}; missing: {sorted(want - got)}"]
+        # Each printed remedy, then the same preview.
+        together = next(s for s in got if s.startswith("one command"))
+        bad = ws.keyed(tool, *shlex.split(together.split(": ", 1)[1]))
+        ws.swap("proj-a/budget.xlsx.meta.yml", ORG_A + "\n", "")
+        (ws.root / "_pmo/people").mkdir(parents=True)
+        (ws.root / "proj-a/person-a.md").rename(ws.root / PERSON)
+        rc, out = ws.run(tool, *TO_B, store=False)
+        return bad + ([] if rc == 0 else [f"after the remedies: exit {rc}, {out}"])
+
+    def with_a_portfolio(tool):
+        """A Portfolio's Program and the files its own folder places are read too; a file there
+        with a type of its own is not."""
+        ws = Moving(tmp)
+        move = ("--move-record", "org-b", PORT_A)
+        ws.put("_config/prog-a.md", record_of("Program", "program_id: prog-a", "portfolio_id: port-a", ORG_A))
+        ws.put("_config/port-a/charter.md", PAGE)
+        ws.put("_config/port-a/other.md", record_of("Portfolio Note", "portfolio_id: port-b", ORG_A))
+        ws.put("proj-a/notes.md", PAGE)
+        got = {s.split(": ")[0] for s in stops(ws, tool, *move) if not s.startswith("one command")}
+        want = {"_config/prog-a.md", "_config/port-a/charter.md", "proj-a/notes.md"}
+        return [] if got == want else [f"refused {sorted(got)}, want {sorted(want)}"]
+
+    def at_a_finish(tool):
+        ws = Moving(tmp)
+        bad = ws.stopped(tool)
+        ws.put("proj-a/notes.md", PAGE)
+        bad += ws.refuses(tool, keyed("proj-a/notes.md") + f"put the move back first (--move-record org-a {PROJ}), then clear it "
+                                f"({clears} proj-a/notes.md), and move it again, or remove that line by hand, in your own editor: "
+                                "refused", *FINISH)
+        rc, out = ws.run(tool, *PUT_BACK, store=False)
+        return bad + ([] if rc == 0 else [f"the put-back: exit {rc}, {out}"])
+
+    def shut(tool):
+        ws = Moving(tmp)
+        ws.put("proj-a/notes.md", PAGE)
+        ws.put("proj-a/closed/x.md", PAGE)
+        paths = [ws.root / "proj-a/notes.md", ws.root / "proj-a/closed"]
+        for path in paths:
+            path.chmod(0)
+        try:
+            if any(os.access(path, os.R_OK) for path in paths):
+                return []               # root: the plant does not bite
+            got = stops(ws, tool, *TO_B)
+        finally:
+            paths[0].chmod(0o600)
+            paths[1].chmod(0o700)
+        want = [f"{rel}: it can't be opened, so its owner key can't be checked; make it readable, or take it out: refused"
+                for rel in ("proj-a/closed", "proj-a/notes.md")]
+        return [] if got == want else [f"stops {got}, want {want}"]
+
+    portfolio_a, space = ("--move-record", "org-b", PORT_A), ("--workspace-root", "WS")
+    clear_it = "carries its own owner_org_id, which would decide its organization between the two acts; clear it first (--clear-key, or by hand when it names another organization)"
+    own_folder = (f"proj-a/office/ is a folder org-a owns inside proj-a/, and files do not move with a key. Move it to {away}")
+    probed(a, tmp, {
+        "no id": refused(f"{PROJ}: 'Org B' is not an organization id", "--move-record", "Org B", PROJ),
+        "neutral": refused(f"{PROJ}: 'neutral' is no organization, and a move needs one", "--move-record", "neutral", PROJ),
+        "an unknown one": refused(f"{PROJ}: 'org-z' resolves to no Organization", "--move-record", "org-z", PROJ),
+        "a superseded one": refused(f"{PROJ}: organization org-b-old is superseded: name its chain head, org-b",
+                                    "--move-record", "org-b-old", *TO_B[2:], plant=superseded),
+        "one organization": refused(f"{PROJ}: a move needs two organizations, and this install has 1", *TO_B, organizations=("org-a",)),
+        "no such record": refused("proj-z/PROJECT.md: no such record", "--move-record", "org-b", "proj-z/PROJECT.md"),
+        "by a link": refused(f"other-name/PROJECT.md: name it by its own path, {PROJ}", "--move-record", "org-b",
+                             "other-name/PROJECT.md", "--portfolio", "port-b", plant=linked),
+        "where it is": refused(f"{PROJ}: it already belongs to org-a through port-a", *PUT_BACK),
+        "another portfolio of its own": refused(f"{PROJ}: it already belongs to org-a through port-a; a change of portfolio inside one "
+                                                "organization is an edit of portfolio_id, not a move", *PUT_BACK, "--portfolio", "port-a"),
+        "it can't be read": refused(f"{PROJ}: its organization cannot be read (unreadable at project-chain: unresolved); repair that first",
+                                    *TO_B, plant=lambda ws: ws.swap(PORT_A, ORG_A, "owner_org_id: org-z"),
+                                    then=lambda ws: ws.swap(PORT_A, "owner_org_id: org-z", ORG_A)),
+        "no portfolio record": refused(f"{PROJ}: portfolio port-z has no record", *TO_B[:4], "port-z"),
+        "two portfolio records": refused(f"{PROJ}: portfolio port-b has 2 records", *TO_B, plant=lambda ws: ws.put(
+            "_config/port-b/second-record.md", (ws.root / PORT_B).read_text())),
+        "an unkeyed portfolio": refused(f"{PROJ}: portfolio port-c carries no owner key; key it to org-b first", *TO_B[:4], "port-c",
+                                        plant=port_c(), then=port_c("owner_org_id: org-b")),
+        "a third organization's": refused(f"{PROJ}: portfolio port-c belongs to org-c, not org-b", *TO_B[:4], "port-c", plant=third_organization),
+        "--portfolio with a Portfolio": refused(f"{PORT_A}: --portfolio goes only with a Project", *portfolio_a, "--portfolio", "port-b"),
+        "another portfolio at a finish": another_portfolio,
+        "the moved portfolio twice": refused(f"{PORT_A}: 2 records carry portfolio_id port-a; keep one first", *portfolio_a, plant=twice),
+        "a member with a key": refused(f"{PORT_A}: its project {PROJ} {clear_it}", *portfolio_a, plant=lambda ws: ws.add(PROJ, ORG_A),
+                                       then=lambda ws: ws.swap(PROJ, ORG_A + "\n", "")),
+        "the only key": refused(f"{PORT_A}: no other shared record carries an owner key, so every composer run would stop between the "
+                                "two acts; key another first", *portfolio_a, plant=lambda ws: ws.swap(PORT_B, "owner_org_id: org-b\n", ""),
+                                then=lambda ws: ws.add(PORT_B, "owner_org_id: org-b")),
+        "a project at home": at_home("--move-record", "org-b", f"org-a-home/{PROJ}", "--portfolio", "port-b"),
+        "a portfolio's project at home": at_home(*portfolio_a),
+        "a file at home": refused(f"org-a-home/sys-a.md: it is inside a folder org-a owns, and files do not move with a key. Move the file "
+                                  f"to {away}", "--move-record", "org-b", "org-a-home/sys-a.md", plant=a_file_at_home),
+        "an owned folder inside": refused(own_folder, *TO_B, homes={"org-a": "projects/proj-a/office"},
+                                          plant=lambda ws: ws.put("proj-a/office/plan.md", "# A plan\n")),
+        "every file's key": every_file, "a portfolio's files": with_a_portfolio, "a key at a finish": at_a_finish, "a file nobody can open": shut,
+        "no workspace": usage("--move-record needs --workspace-root, which has no default", *TO_B),
+        "--portfolio alone": usage("--portfolio goes only with --move-record", *REOPEN, *space, "--portfolio", "port-b"),
+        "with a memory store": usage("--memory-root does not go with --move-record", *TO_B, *space, "--memory-root", "STORE"),
+        "a path outside": usage("../x.md", "--move-record", "org-b", "../x.md", *space),
+        "two verbs": usage("not allowed with argument", *TO_B, *REOPEN, *space),
+        "no act": usage("--move-record with --workspace-root, --close-organization")}, {
+        "an old name is taken": ("a superseded one", "    if head != organization_id:\n", "    if False:\n"),
+        "one organization will do": ("one organization", "        if count < 2:\n", "        if False:\n"),
+        "a move to where it is": ("where it is", "        if source == organization_id:\n", "        if False:\n"),
+        "an unread owner is none": ("it can't be read", '        if res.cls != "resolved":\n            return None, f"its organization', '        if False:\n            return None, f"its organization'),
+        "any portfolio will do": ("a third organization's", "        return None if head == target else f\"portfolio", "        return None if True else f\"portfolio"),
+        "two records will do": ("the moved portfolio twice", " keep one first: refused\"] if count > 1 else []\n", " keep one first: refused\"] if False else []\n"),
+        "a member's key is no matter": ("a member with a key", "        if _text(scalars, KEY):\n            how =", "        if False:\n            how ="),
+        "the last key goes": ("the only key", 'if kind != "Project" and not finishing and facts.only_key(record, kind):\n', "if False:\n"),
+        "a home is no matter": ("a project at home", "        for head in facts.folder_owners(folder):\n", "        for head in ():\n"),
+        "a file's home is no matter": ("a file at home", "        for head in facts.folder_owners(rel) if rel not in in_folders else ():\n", "        for head in ():\n"),
+        "a folder inside is no matter": ("an owned folder inside", "        for inner, head in facts.folders_owned_inside(folder):\n", "        for inner, head in ():\n"),
+        "only markdown is read": ("every file's key", '    if lines and (lines[0].strip() == "---"', '    if path.suffix == ".md" and lines and (lines[0].strip() == "---"'),
+        "no sidecar is read": ("every file's key", '    if not (raw or "").strip() and path.name.endswith(SIDECAR_SUFFIX) and', '    if False and path.name.endswith(SIDECAR_SUFFIX) and'),
+        "the clear's own copy is read": ("every file's key", 'or name.startswith("._") or _leftover(name):\n', 'or name.startswith("._"):\n'),
+        "a project inside moves too": ("every file's key", "            folders[:] = []\n            continue\n", ""),
+        "a typed file there moves too": ("a portfolio's files", '            if not (_text(scalars, "entity_type") or elsewhere):\n', "            if True:\n"),
+        "a file nobody can open passes": ("a file nobody can open", "        except OSError:\n            unopened.append(rel)\n            continue\n        owner, head",
+                                          "        except OSError:\n            continue\n        owner, head"),
+        "the workspace is guessed": ("no workspace", "    if moves and not args.workspace_root:\n", "    args.workspace_root = args.workspace_root or str(Path(args.root).parent)\n    if False:\n"),
+        "a stray --portfolio is ignored": ("--portfolio alone", "    if args.portfolio is not None and not moves:\n", "    if False:\n"),
+        "a memory store is ignored": ("with a memory store", "    if moves and args.memory_root is not None:\n", "    if False:\n")})
+
+
+@arm
+def org_move_effects(tmp: Path, a: Arm):
+    acts = [f"second-act): {rel} set portfolio_id: port-b" for rel in (PROJ, ROLLUP)]
+    recompose = ("portfolio): recompose _config/port-a/PORTFOLIO.md, which still lists it, and _config/port-b/PORTFOLIO.md, which "
+                 "does not list it yet")
+    emit = f"rollup): {ROLLUP}: only its portfolio_id changes; its text was written for org-a, so have ppm-agent re-emit it"
+    index = "index): a document index gives these files to org-a until it is rebuilt in full (build-doc-index.py --rebuild)"
+    crosses = "will cross; repair it in the record that holds it"
+
+    def folder(name="proj-a", count=2):
+        return f"folder): {name}/ stays where it is; its {count} file(s) are org-b's after the move"
+
+    def effects(out) -> list:
+        return [line[len("effect ("):] for line in out.splitlines() if line.startswith("effect (")]
+
+    def shown(want, *action, plant=None):
+        def case(tool):
+            ws = Moving(tmp)
+            if plant:
+                plant(ws)
+            rc, out = ws.run(tool, *(action or TO_B), store=False)
+            got = effects(out)
+            return [] if rc == 0 and got == want else [f"exit {rc}, effects {got}, want {want}: {out if rc else ''}"]
+        return case
+
+    def no_rollup(ws):
+        (ws.root / ROLLUP).unlink()
+
+    def crowded(ws):
+        """What else lies in the folder: files that count, files that do not, and a project."""
+        for rel in ("proj-a/plan.md", "proj-a/notes.txt", "proj-a/.hidden", "proj-a/data.csv", "proj-a/data.csv.meta.yml",
+                    "proj-a/.DS_Store", "proj-a/._plan.md", "proj-a/.git/config",
+                    "proj-a/.plan.md.pre-migration-20260101T000000Z-abcdef", "proj-a/.migration-harness-tmp"):
+            ws.put(rel, "synthetic\n")
+        ws.project("proj-a/sub", "portfolio_id: port-a")
+
+    def at_home(ws):
+        ws.put("org-a-home/_config/HANDOFF.md", "# Handoff\n\nproj-a is in review.\n")
+        ws.put("org-a-home/organization-facts/proj-a_calendar.md", "Synthetic.\n")
+        ws.put("org-a-home/organization-facts/other.md", "proj-ab and my-proj-a are other names.\n")
+        ws.put("org-b-home/_config/HANDOFF.md", "proj-a comes next.\n")
+
+    def references(ws):
+        ws.put("_pmo/systems/sys-a.md", record_of("System", "system_id: sys-a", ORG_A, "used_by: [proj-a, proj-ab]"))
+        ws.put("_pmo/systems/sys-b.md", record_of("System", "system_id: sys-b", "owner_org_id: org-b", "used_by: proj-a"))
+        ws.put("_pmo/terms.md", record_of("", "title: Terms", "owner_org_id: neutral", "about: proj-a"))
+        ws.put(PERSON, record_of("Person", "person_id: person-a", ORG_A))
+        ws.put("_pmo/people/person-b.md", record_of("Person", "person_id: person-b", "owner_org_id: org-b"))
+        ws.put("proj-a/plan.md", record_of("", "owner:", "  - Person:person-a", "reviewer: person-b", "text: person-a and more"))
+
+    def by_default_portfolio(ws):
+        ws.put("_config/prog-a.md", record_of("Program", "program_id: prog-a", "portfolio_id: port-a"))
+
+    def bound(tool):
+        """An apply on the digest of other effects is refused, and writes nothing."""
+        ws = Moving(tmp)
+        _rc, out = ws.run(tool, *TO_B, store=False)
+        ws.put("org-a-home/_config/HANDOFF.md", "proj-a is in review.\n")
+        before = ws.hashes()
+        rc, out = ws.run(tool, *TO_B, "--apply", "--plan", digest_of(out), store=False)
+        return [] if rc == 3 and ws.hashes() == before else [f"an apply on another effect: exit {rc}, {out}"]
+
+    def later(tool):
+        """A finish says what follows too, but for the act it is; a put-back changes nothing to tell."""
+        ws = Moving(tmp)
+        bad = ws.stopped(tool)
+        for action, want in ((FINISH, [recompose, emit, folder(), index]), (PUT_BACK, [])):
+            rc, out = ws.run(tool, *action, store=False)
+            bad += [] if rc == 0 and effects(out) == want else [f"{action[1]}: exit {rc}, effects {effects(out)}, want {want}"]
+        return bad
+
+    probed(a, tmp, {
+        "a project": shown([*acts, recompose, emit, folder(), index]),
+        "no roll-up": shown([acts[0], recompose, f"rollup): {PROJ} has no rollup, so no composed file lists it until ppm-agent emits one",
+                             folder(count=1), index], plant=no_rollup),
+        "a crowded folder": shown([*acts, recompose, emit, folder(count=7), "folder): proj-a/sub/ is a project of its own and does not move",
+                                   index], plant=crowded),
+        "the old home": shown([*acts, recompose, emit, folder(), *(f"old-home): org-a-home/{rel} names proj-a; it stays org-a's" for rel in (
+            "_config/HANDOFF.md", "organization-facts/proj-a_calendar.md")), index], plant=at_home),
+        "references": shown([*acts, recompose, emit, folder(count=3), f"reference): _pmo/systems/sys-a.md used_by: proj-a {crosses}",
+                             f"reference): proj-a/plan.md owner: Person:person-a {crosses}", index], plant=references),
+        "a Portfolio": shown([f"second-act): {PORT_A} set owner_org_id: org-b", "member): _config/prog-a.md moves with it",
+                              f"member): {PROJ} moves with it", folder(), folder("_config/port-a"), index],
+                             "--move-record", "org-b", PORT_A, plant=by_default_portfolio),
+        "a System": shown(["second-act): _pmo/systems/sys-a.md set owner_org_id: org-b", index], "--move-record", "org-b",
+                          "_pmo/systems/sys-a.md", plant=lambda ws: ws.put("_pmo/systems/sys-a.md", SYSTEM)),
+        "bound by the digest": bound, "at a finish and a put-back": later}, {
+        "the second act is not told": ("a project", '    if move.act == "deregister":\n        out +=', "    if False:\n        out +="),
+        "a missing roll-up is not told": ("no roll-up", "        if not rollups:\n", "        if False:\n"),
+        "every file counts": ("a crowded folder", 'if name == ".git" or name in OS_METADATA or name.startswith("._") or _leftover(name):\n', "if False:\n"),
+        "a project inside is not told": ("a crowded folder", " for folder in moving.nested]\n", " for folder in ()]\n"),
+        "part of a word will do": ("the old home", "(?<![A-Za-z0-9-]){re.escape(name)}(?![A-Za-z0-9-])", "{re.escape(name)}"),
+        "no reference is told": ("references", "    return list(dict.fromkeys(out))\n\n\ndef _move_effects", "    return []\n\n\ndef _move_effects"),
+        "a tagged one is missed": ("references", "            name = _untagged(value)\n", "            name = value\n"),
+        "a member is not told": ("a Portfolio", 'moves with it") for rel in move.members]\n', 'moves with it") for rel in ()]\n'),
+        "the digest leaves them out": ("bound by the digest", "    if plan.effects:\n", "    if False:\n")})
 
 
 def main() -> int:

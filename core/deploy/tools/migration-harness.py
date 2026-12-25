@@ -10,8 +10,8 @@ AUTHORITY (core/schemas/entity-field-lifecycle-matrix.md; writes as automation
 under CW-BASE § 3.1, every journal event carrying `writer: migration harness`).
 WRITE_ROOTS names the root classes each row writes to: `memory-note` writes to the
 operator tree and to the memory store, `tracker-organization` to the operator tree (its
-journal and lock alone) and to the config root, `anchor` to none, and every other row to
-the operator tree (validate_root, ROOT below):
+journal and lock alone) and to the config root, and every other row to the operator tree
+(validate_root, ROOT below):
   owner-key   CW-7   owner_org_id per entity schema § 3.0d. SET on an unkeyed
                      ADOPTER_TYPES record or a Project fallback, or on a shared
                      page (`neutral` there only). CLEAR only where org(record) is
@@ -60,7 +60,14 @@ the operator tree (validate_root, ROOT below):
                      or removed. A block where a value opens an array and does not end
                      it on that line gets no key: refused. The operator config is no record of the entity model,
                      so the lifecycle matrix has no row for this class.
-  anchor      CW-8   refused (no producer here performs the two-act move).
+  anchor      CW-8   one record moved from one organization to another, in two acts
+                     (MOVE below): `owner_org_id` on a Portfolio, a Project, a System, a
+                     Vendor or a shared page, and `portfolio_id` on a Project and on that
+                     project's rollups. Only in a plan of this tool that carries a `Move`,
+                     which admit() derives again from the records. Refused unless both
+                     organizations are `active`, and unless every file that moves can be
+                     the new organization's: no folder an organization owns holds it, and
+                     no owner key in it names another one.
 Every other field, record class, file or producer: refused.
 
 RUN. A plan (acts of Changes, plus declared creates) is previewed by default and
@@ -124,7 +131,10 @@ Then it verifies:
       root is not walked, since other tools write there;
   V3  the copies are intact;
   V4  (memory-note) the path resolver gives each destination to the approved
-      organization by its owned_paths.
+      organization by its owned_paths;
+      (anchor) the path resolver no longer gives the record to the old organization after
+      a move's first act, gives it and its members to the new one after the second, and
+      to the old one after a put-back.
 A V1, V3 or V4 failure restores the run's own files (ROLLBACK below), journals
 `verify-failed` and exits 1. A moved note whose own place in the store reads as a foreign
 edit cannot go back there, so its moved file stays, and the message names the file that
@@ -182,8 +192,24 @@ CONFIG EDIT RECORD. One `ConfigEdit` per tracker that gains the key. Its data fl
 admit() derives every field again and refuses a difference. The digest covers all three,
 operator.toml's sha and the trackers that carry the key already.
 
-EFFECTS. A plan that closes, archives or reopens an organization, or corrects the date one
-ended, says what follows from it and what the operator does next: `Plan.effects`, one
+MOVE. Moving a record is two acts, each a run of its own, journaled and checked. The first
+clears every field that places the record, so no organization owns it; the second sets the
+new organization's. A project is placed by its `portfolio_id`, which its rollups copy, or by
+its own key; every other kind by its key. One --apply runs both: the second plan is built
+from the records again, and must be the one the preview showed. A Portfolio takes its
+projects and Programs with it, and files never move: only their owner changes. A Person does
+not move. A file that lies in the moved folder is read for an owner key first, since one that
+names another organization would leave the file with no owner anyone can state.
+A move whose first act is in place and that nothing has ended is half done (open_move()).
+That is told from the journal and from the record's own fields, never from who owns the
+record at that moment. While one is, admit() takes only what ends it, and a reopen:
+  --move-record <the new one> RECORD   finishes it; both organizations are active
+  --move-record <the old one> RECORD   puts back what the first act cleared; the old one is
+                                       active
+  the placing field, written by hand   the only way left once the old one is archived
+
+EFFECTS. A plan that closes, archives or reopens an organization, corrects the date one ended,
+or moves a record says what follows from it and what the operator does next: `Plan.effects`, one
 (class, text) pair each, printed as `effect (<class>): <text>`. An effect never stops a plan.
 The digest covers the effects, so an apply is refused when one of them has changed since the
 preview.
@@ -216,7 +242,7 @@ one that holds _config/; one that is, holds or lies inside --root. So it refuses
 two classes' roots, and they refuse it. Output names the file `config:operator.toml`.
 
 EXIT (the deploy-tool gate convention, as stamp-node-frontmatter.py states it):
-  0 clean · 1 findings (a stop; verify or rollback failed) · 2 usage ·
+  0 clean · 1 findings (a stop; verify or rollback failed; a move left half done) · 2 usage ·
   3 gate refused (no or stale digest, including a rollback whose files moved by
   the time it holds its lock; lock held; an interrupted run awaits --rollback).
 A read or a write the OS refuses is reported by the record's path relative to
@@ -242,6 +268,12 @@ API (load by path: importlib.util.spec_from_file_location). API_VERSION = 1.
                        end_date=None) -> Plan
                                  # close, archive or reopen one organization; its
                                  # `effects` say what follows
+  build_move_plan(root, record, organization_id, *, workspace_root, portfolio=None) -> Plan
+                                 # one act of a move: the first or, when a move of the
+                                 # record is half done, the second or the put-back
+  open_move(root) -> Optional[OpenMove]
+                                 # the half-done move of any record, with the lines that
+                                 # say how it ends, or None
   admit(plan) -> Plan            # authority table; refusals become stops
   preview(plan, *, redact=False, labels=None) -> str
                                  # last line: "plan digest: <64 hex>"; redact=True
@@ -281,6 +313,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import stat
 import subprocess
@@ -292,7 +325,7 @@ from pathlib import Path
 from typing import Optional, Tuple, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _frontmatter import frontmatter_end, is_corpus_path, read_frontmatter  # noqa: E402
+from _frontmatter import frontmatter_end, frontmatter_lines, is_corpus_path, read_frontmatter  # noqa: E402
 
 API_VERSION = 1
 WRITER = "migration harness"
@@ -300,13 +333,14 @@ LOCK_NAME = ".migration-harness.lock"
 JOURNAL_NAME = ".migration-harness-journal.jsonl"
 COPY_INFIX = ".pre-migration-"
 KEY = "owner_org_id"
+PORTFOLIO_ID = "portfolio_id"
 ADOPTER_TYPES = ("Person", "System", "Vendor", "Portfolio")
 ORG_TYPE = "Organization"
 ORG_FIELDS_HARNESS = ("organization_name", "relationship", "end_date", "owned_paths",
                       "protection", "policy", "lifecycle_state")
 ORG_FIELDS_LOCKED = ("organization_id", "operator_person_id", "start_date")
 WRITE_CLASSES = ("owner-key", "org-field", "initiative-sponsor", "create", "memory-note",
-                 "tracker-organization", "anchor")   # "anchor" is always refused
+                 "tracker-organization", "anchor")
 INITIATIVE_TYPE = "Strategic Initiative"
 INITIATIVE_OPEN_STATES = ("proposed", "active")
 CREATE_PRODUCER = "add-organization.py"
@@ -323,7 +357,7 @@ WRITE_ROOTS = {
     "create": frozenset({OPERATOR_TREE}),
     "memory-note": frozenset({OPERATOR_TREE, MEMORY_STORE}),
     "tracker-organization": frozenset({OPERATOR_TREE, CONFIG_ROOT}),
-    "anchor": frozenset(),
+    "anchor": frozenset({OPERATOR_TREE}),
 }
 # WRITE_ROOTS seen from the operator tree: the write classes that write there.
 ROOT_CLASS = {cls: OPERATOR_TREE for cls, roles in WRITE_ROOTS.items() if OPERATOR_TREE in roles}
@@ -335,6 +369,7 @@ CONFIG_PREFIX = "config:"             # how a file in the config root is named i
 CONFIG_KEY = CONFIG_PREFIX + CONFIG_FILE
 TEMP_PREFIX = ".migration-harness-"
 OS_METADATA = (".DS_Store",)          # plus every name that begins "._"
+SIDECAR_SUFFIX = ".meta.yml"          # a file's sidecar, as build-doc-index.py names it
 
 # --------------------------------------------------------------------------- #
 # Internal constants (not part of the API).
@@ -428,6 +463,25 @@ class ConfigEdit:
 
 
 @dataclasses.dataclass(frozen=True)
+class Move:
+    """One act of a move between organizations (CW-8). The first act clears what places the
+    record, the second sets the target's fields, and a return puts back what the first act
+    cleared. Built by build_move_plan(); admit() derives it again from the records and the
+    journal and refuses any difference."""
+    act: str                                    # "deregister" | "register" | "return"
+    record: str
+    kind: str                                   # "Portfolio" | "Project" | "System" | "Vendor" | "shared-page"
+    source: str                                 # the chain head the record belongs to before the first act
+    target: str
+    portfolio: Optional[str]                    # the portfolio a Project joins, else None
+    was: Tuple[Tuple[str, str, str], ...]       # (path, field, value) the first act clears
+    then: Tuple[Tuple[str, str, str], ...]      # (path, field, value) the second act sets
+    members: Tuple[str, ...]                    # a Portfolio's projects and Programs
+    first_run: Optional[str]                    # the first act's run id; None on the first act
+    ident: Optional[Tuple[str, str]]            # the record's id field and its value; None for a page
+
+
+@dataclasses.dataclass(frozen=True)
 class Plan:
     root: Path
     producer: str                               # this tool's or the caller's basename
@@ -435,7 +489,7 @@ class Plan:
     stops: Tuple[str, ...]                      # non-empty: never applies (exit 1)
     consulted: Tuple[Tuple[str, str], ...]      # (path, sha256) that decided the plan
     creates: Tuple[Tuple[str, bytes], ...] = ()   # (path relative to root, full file bytes), in plan order
-    # The memory-note class only; empty in every other plan.
+    # The memory-note class only; empty in every other plan. A move names a workspace root too.
     relocations: Tuple[Relocation, ...] = ()
     memory_root: Optional[Path] = None
     workspace_root: Optional[Path] = None
@@ -448,6 +502,8 @@ class Plan:
     config_bound: Tuple[str, ...] = ()          # named trackers that carry the organization already
     # What follows from the plan, as (class, text) pairs. Never a stop; bound by the digest.
     effects: Tuple[Tuple[str, str], ...] = ()
+    # The anchor class only; None in every other plan.
+    move: Optional[Move] = None
 
 
 # --------------------------------------------------------------------------- #
@@ -480,7 +536,7 @@ class _SimulatedCrash(BaseException):
 
 
 # Self-test fault points. Production code never sets them.
-_FAULT = {"after_files": None, "before_replace": False, "before_verify": None}
+_FAULT = {"after_files": None, "before_replace": False, "before_verify": None, "between_acts": None}
 
 
 # --------------------------------------------------------------------------- #
@@ -553,8 +609,9 @@ def _value_lines(value) -> list:
 
 # --------------------------------------------------------------------------- #
 # The composer (W1's module-level functions; one chain-head rule), the path resolver (one
-# organization-home rule) and the handoff tool (one rule for what SESSION_STATE.md is), each
-# loaded by path.
+# organization-home rule), the handoff tool (one rule for what SESSION_STATE.md is) and the
+# document-index builder (one reader of a file's sidecar), each loaded by path when it is
+# first needed.
 # --------------------------------------------------------------------------- #
 
 _LOADED = {}
@@ -592,6 +649,10 @@ def _handoff_tool():
     return _load_tool("build-handoff-index.py", "_migration_harness_build_handoff_index")
 
 
+def _index_builder():
+    return _load_tool("build-doc-index.py", "_migration_harness_build_doc_index")
+
+
 def _organizations(root: Path) -> tuple:
     """(orgs, heads) from the composer. A composer configuration error is a stop."""
     cp = _composer()
@@ -601,6 +662,20 @@ def _organizations(root: Path) -> tuple:
     except cp.PortfolioScopeError as exc:
         raise HarnessStop(f"the composer refuses the Organization records: {exc}")
     return orgs, heads
+
+
+def _name_refusal(organization_id, heads: dict, needs: str) -> Optional[str]:
+    """Why an organization cannot be the one an operator names, or None for a chain head."""
+    if not isinstance(organization_id, str) or not _SLUG_RE.match(organization_id):
+        return f"{organization_id!r} is not an organization id"
+    if organization_id == NEUTRAL:
+        return f"{NEUTRAL!r} is no organization, and {needs}"
+    head = heads.get(organization_id)
+    if head is None:
+        return f"{organization_id!r} resolves to no Organization"
+    if head != organization_id:
+        return f"organization {organization_id} is superseded: name its chain head, {head}"
+    return None
 
 
 def _portfolios(root: Path) -> list:
@@ -771,9 +846,9 @@ ROOT_LIMBS = {OPERATOR_TREE: _limb_operator_tree, MEMORY_STORE: _limb_memory_sto
 
 def validate_root(root, write_class, role=OPERATOR_TREE, *, others=()) -> Optional[str]:
     """The refusal reason for running `write_class` against `root` as its `role` root
-    class, or None. A class that names no root class in WRITE_ROOTS (the refused `anchor`,
-    or an unknown class) is refused, and so is a role the class does not write to. The
-    role's limb in ROOT_LIMBS then judges the root; `others` are the run's other roots."""
+    class, or None. A class that names no root class in WRITE_ROOTS (an unknown one) is
+    refused, and so is a role the class does not write to. The role's limb in ROOT_LIMBS
+    then judges the root; `others` are the run's other roots."""
     roles = WRITE_ROOTS.get(write_class)
     if not roles:
         return f"write class {write_class!r} names no root class: refused"
@@ -1503,18 +1578,11 @@ class _TrackerConfig:
 
     def _organization_refusal(self, organization_id) -> Optional[str]:
         """Why a tracker cannot be given to `organization_id`, or None."""
-        if not isinstance(organization_id, str) or not _SLUG_RE.match(organization_id):
-            return f"{organization_id!r} is not an organization id"
-        if organization_id == NEUTRAL:
-            return f"{NEUTRAL!r} is no organization, and a tracker belongs to one"
-        head = self.heads.get(organization_id)
-        if head is None:
-            return f"{organization_id!r} resolves to no Organization"
-        if head != organization_id:
-            return f"organization {organization_id} is superseded: name its chain head, {head}"
-        if self.orgs[head][1] != "active":
-            return f"organization {head} is {self.orgs[head][1] or 'unset'}, not active, so it takes no tracker"
-        return None
+        refusal = _name_refusal(organization_id, self.heads, "a tracker belongs to one")
+        state = None if refusal else self.orgs[organization_id][1]
+        if refusal or state == "active":
+            return refusal
+        return f"organization {organization_id} is {state or 'unset'}, not active, so it takes no tracker"
 
     def judge(self, tracker_id: str, organization_id: str) -> tuple:
         """(the ConfigEdit that gives `tracker_id` its key, or None; whether the tracker
@@ -1774,6 +1842,1000 @@ def build_lifecycle_plan(root, organization_id, target_state, *, workspace_root,
 
 
 # --------------------------------------------------------------------------- #
+# The move producer: one record from one organization to another, in two acts (CW-8).
+# --------------------------------------------------------------------------- #
+
+MOVE_ID_FIELDS = {"Project": ("project_id", "id"), "Portfolio": (PORTFOLIO_ID,), "System": ("system_id",),
+                  "Vendor": ("vendor_id",), "Person": ("person_id",), "Program": ("program_id",)}
+MOVE_FOLDERS = {"Person": f"{SHARED_DIR}/people/", "System": f"{SHARED_DIR}/systems/",
+                "Vendor": f"{SHARED_DIR}/vendors/"}
+# Why a record of a type this verb does not move stays, by entity_type. A name in braces is
+# the record's own field; {target} is the organization the move names.
+MOVE_REFUSALS = {
+    "Person": "a Person is one organization's record of a human and does not move; write that human's "
+              "own record for {target}",
+    "Program": "a Program belongs to its Portfolio's organization; move the Portfolio {portfolio_id}",
+    "Cross-Project Dependency": "it follows the record it names ({from_entity_ref})",
+    "Cross-Project Resource Conflict": "it follows the record it names ({person_id})",
+    "Strategic Initiative": "an initiative belongs to no organization",
+    ORG_TYPE: "an Organization record is an organization; it is not owned by one",
+}
+_LEFTOVER_RE = re.compile(r"\.(.+)(?:" + re.escape(COPY_INFIX) + "|" + re.escape(SET_ASIDE_INFIX)
+                          + r")[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}", re.DOTALL)
+_BY_HAND = "remove that line by hand, in your own editor"
+
+
+def _placing(kind: str) -> tuple:
+    """The fields that say which organization a record of `kind` belongs to."""
+    return (PORTFOLIO_ID, KEY) if kind == "Project" else (KEY,)
+
+
+def _text(scalars: dict, field: str) -> str:
+    """A field's value; an empty field counts as absent."""
+    return (scalars.get(field) or "").strip()
+
+
+def _ident(kind: str, scalars: dict) -> Optional[tuple]:
+    """(field, value) of the id a record of `kind` carries, or None."""
+    return next(((f, _text(scalars, f)) for f in MOVE_ID_FIELDS.get(kind, ()) if _text(scalars, f)), None)
+
+
+def _ids(kind: str, scalars: dict) -> set:
+    """Every id a record of `kind` can be named by: the type's own and the entity core's."""
+    if kind not in MOVE_ID_FIELDS:
+        return set()
+    return {_text(scalars, field) for field in (*MOVE_ID_FIELDS[kind], "id")} - {""}
+
+
+def _answered(res) -> str:
+    """The path resolver's answer, as an operator reads it."""
+    return f"{res.cls} at {res.rung}" + (f": {res.reason}" if res.reason else "")
+
+
+def _untagged(value: str) -> str:
+    """A reference without its type tag (`Project:proj-a`)."""
+    return re.sub(r"^[A-Za-z][A-Za-z -]*:\s*", "", value)
+
+
+def _frontmatter_values(path: Path) -> list:
+    """[(top-level field, value)] for each scalar and list item of a file's frontmatter."""
+    lines, end = frontmatter_lines(path=path), frontmatter_end(path=path)
+    out, field = [], ""
+    for line in lines[1:end] if lines and end else ():
+        nested = line[:1].isspace() or line.startswith("-")
+        if not nested:
+            field, colon, line = line.partition(":")
+            if not colon:
+                continue
+        value = re.sub(r"^(\s*-\s+)+", "", line).strip()
+        if nested:
+            value = re.sub(r"^[A-Za-z_][\w-]*:(\s+|$)", "", value)
+        items = value[1:-1].split(",") if value[:1] == "[" and value[-1:] == "]" else [value]
+        out += [(field.strip(), item.strip().strip("\"'")) for item in items if item.strip().strip("\"'")]
+    return out
+
+
+def _leftover(name: str) -> bool:
+    """Exactly a copy, a set-aside record or a temporary file of this harness, by its name. It
+    is nobody's record, and the copy a cleared key leaves still holds that key."""
+    return name.startswith(TEMP_PREFIX) or _LEFTOVER_RE.fullmatch(name) is not None
+
+
+def _files_under(root: Path, folder: str) -> tuple:
+    """(files, projects, unopened): every regular file of `folder`, relative to root; the
+    folders in it that are projects of their own, which are not entered; and what cannot be
+    listed. Links and special files, `.git`, OS metadata and this harness's leftovers are
+    skipped; a dot file is not."""
+    files, projects, unopened = [], [], []
+
+    def rel(path) -> str:
+        return Path(path).relative_to(root).as_posix()
+
+    top = str(root / folder)
+    for here, folders, names in os.walk(top, onerror=lambda exc: unopened.append(rel(exc.filename))):
+        if here != top and os.path.isfile(os.path.join(here, PROJECT_RECORD)):
+            projects.append(rel(here))
+            folders[:] = []
+            continue
+        folders[:] = sorted(name for name in folders if name != ".git")
+        for name in sorted(names):
+            if name == ".git" or name in OS_METADATA or name.startswith("._") or _leftover(name):
+                continue
+            path = os.path.join(here, name)
+            try:
+                mode = os.lstat(path).st_mode
+            except OSError:
+                unopened.append(rel(path))
+                continue
+            if stat.S_ISREG(mode):
+                files.append(rel(path))
+    return files, projects, unopened
+
+
+def _carried_key(path: Path) -> Optional[str]:
+    """The owner key a file carries, whatever its suffix: in a frontmatter block, or as a
+    line of a file's sidecar. The file is opened here, because the shared reader reports one it
+    cannot open as absent. Raises OSError."""
+    with open(path, "rb") as fh:
+        head = fh.read(4096)
+    lines = head.decode("utf-8", errors="replace").splitlines()
+    raw = None
+    # A first line longer than what was read is left to the shared reader.
+    if lines and (lines[0].strip() == "---" or (len(lines) == 1 and len(head) == 4096)):
+        raw = read_frontmatter(path)[0].get(KEY)
+    if not (raw or "").strip() and path.name.endswith(SIDECAR_SUFFIX) and \
+            Path(path.name[:-len(SIDECAR_SUFFIX)]).suffix.lower() != ".md":
+        raw = _index_builder()._read_sidecar_scalars(path).get(KEY)
+    return (raw or "").strip() or None
+
+
+def _clearable(root: Path, records: list) -> set:
+    """The files whose owner key `--clear-key` would take, by admission's own answer."""
+    plan = _judged(build_key_plan(root, None, records, clear=True))
+    planned = {c.path for act in plan.acts for c in act.changes}
+    if any(not any(stop.startswith(f"{rel}:") for rel in planned) for stop in plan.stops):
+        return set()
+    return {rel for rel in planned if not any(stop.startswith(f"{rel}:") for stop in plan.stops)}
+
+
+@contextlib.contextmanager
+def _move_facts(root: Path, workspace_root: Path):
+    """_MoveFacts over one run of the path resolver, which reads each folder once. The
+    resolver's refusal is a stop."""
+    rp = _resolver()
+    try:
+        with rp.run_context(root=root, workspace_root=workspace_root) as run:
+            yield _MoveFacts(root, workspace_root, run)
+    except (rp.ResolverConfigError, rp.ResolverPathError) as exc:
+        raise HarnessStop("the path resolver refuses: " + " ".join(str(a) for a in exc.args))
+
+
+class _MoveFacts:
+    """What decides a move, read once: the Organization and Portfolio records, the folders the
+    organizations own, and the corpus. Which organization owns a path is the path resolver's
+    answer, and which portfolio a project counts as part of is the composer's; there is no
+    rule for either here."""
+
+    def __init__(self, root: Path, workspace_root: Path, run):
+        self.root, self.workspace_root, self.run, self.view = root, workspace_root, run, _View(root)
+        self.cp, self.rp = _composer(), _resolver()
+        self.orgs, self.heads = _organizations(root)
+        self.portfolios = _portfolios(root)
+        for rel in [row[0] for row in self.orgs.values()] + [row[0] for row in self.portfolios]:
+            self.view.consult(rel)
+        self.pkeys = self.cp.portfolio_owner_keys(root, self.portfolios)
+        self.active = sorted({pid for _rel, pid, state in self.portfolios if state == "active"})
+        self.leak_risk, self.owned = self.rp._leak_risk_paths(workspace_root), run.owned_paths
+        self._corpus = self._rollups = None
+
+    # Reads.
+
+    def answer(self, rel: str):
+        return _ask_resolver("resolve_path", self.root / rel, self.root, self.workspace_root, self.leak_risk,
+                             context=self.run)
+
+    def owner(self, rel: str) -> Optional[str]:
+        res = self.answer(rel)
+        return res.organization_id if res.cls == "resolved" else None
+
+    def state(self, organization_id: str) -> str:
+        return self.orgs.get(self.heads.get(organization_id), (None, None))[1] or "unset"
+
+    def scalars(self, rel: str) -> dict:
+        return self.view.frontmatter(rel)[0]
+
+    def corpus(self) -> list:
+        """[(path, scalars)] of every markdown file the deploy tools read."""
+        if self._corpus is None:
+            self._corpus = [(p.relative_to(self.root).as_posix(), read_frontmatter(p)[0])
+                            for p in sorted(self.root.rglob("*.md"))
+                            if p.is_file() and is_corpus_path(p, self.root)]
+        return self._corpus
+
+    def own_project(self, rel: str) -> Optional[str]:
+        """The PROJECT.md of the project whose folder holds `rel`, by the composer's lookup."""
+        found = self.cp._own_project_record(self.root / rel, self.root)
+        return found.relative_to(self.root).as_posix() if found else None
+
+    def rollups(self, project: str) -> list:
+        """A project's rollups: none, one or more."""
+        if self._rollups is None:
+            try:
+                self._rollups = [p.relative_to(self.root).as_posix() for p in self.cp.discover_rollups(self.root)]
+            except self.cp.ContractDrift as exc:
+                raise HarnessStop(f"the composer refuses the rollups: {exc}")
+        return [rel for rel in self._rollups if self.own_project(rel) == project]
+
+    def portfolio_of(self, project: str) -> Optional[str]:
+        return self.cp.project_portfolio(self.root / project, self.root, self.portfolios)
+
+    def members(self, pid: str) -> tuple:
+        """(the projects, the Programs) that belong to a portfolio."""
+        return ([rel for rel in _project_records(self.root) if self.portfolio_of(rel) == pid],
+                [rel for rel, scalars in self.corpus() if _text(scalars, "entity_type") == "Program"
+                 and _text(scalars, PORTFOLIO_ID) == pid and self.own_project(rel) is None])
+
+    def placed_by_folder(self, pid: str) -> tuple:
+        """(files, unopened) that an active portfolio's _config/<portfolio_id>/ folder places. A
+        file there with a type of its own, or of another portfolio, answers for itself."""
+        folder = f"{CONFIG_DIR}/{pid}"
+        if pid not in self.active or not (self.root / folder).is_dir():
+            return [], []
+        files, _projects, unopened = _files_under(self.root, folder)
+        out = []
+        for rel in files:
+            scalars, _status = read_frontmatter(self.root / rel)
+            elsewhere = _text(scalars, PORTFOLIO_ID) not in ("", pid) and not _text(scalars, "project_id")
+            if not (_text(scalars, "entity_type") or elsewhere):
+                out.append(rel)
+        return out, unopened
+
+    def with_id(self, kind: str, ident) -> list:
+        """The records of `kind` that carry this id."""
+        if ident is None:
+            return []
+        if kind == "Portfolio":
+            return [rel for rel, pid, _state in self.portfolios if pid == ident[1]]
+        if kind == "Project":
+            return [rel for rel in _project_records(self.root)
+                    if _ident(kind, read_frontmatter(self.root / rel)[0]) == ident]
+        return [rel for rel, scalars in self.corpus()
+                if _text(scalars, "entity_type") == kind and _ident(kind, scalars) == ident]
+
+    def settled(self, rel: str, kind: str) -> Optional[bool]:
+        """Whether a record's own placing fields settle who owns it; None when it has none."""
+        scalars, _status = read_frontmatter(self.root / rel)
+        if not any(_text(scalars, field) for field in _placing(kind)):
+            return None
+        raw, res = _text(scalars, KEY), self.answer(rel)
+        if kind == "shared-page" and raw == NEUTRAL:
+            return True
+        return res.cls == "resolved" and (
+            not raw or self.cp.owner_key_disposition(raw, self.orgs, self.heads) == ("ok", res.organization_id))
+
+    def folder_owners(self, rel: str) -> list:
+        """The organizations one of whose own folders holds `rel`."""
+        place = self.rp._normalize(self.root / rel)
+        folds = self.rp._case_insensitive(self.workspace_root)
+        return sorted({head for folder, head in self.owned if self.rp._contains(folder, place, folds)})
+
+    def folders_owned_inside(self, rel: str) -> list:
+        """[(folder, organization)] of each folder an organization owns that lies inside `rel`."""
+        place, base = self.rp._normalize(self.root / rel), self.rp._normalize(self.root)
+        folds = self.rp._case_insensitive(self.workspace_root)
+        return sorted({(folder.relative_to(base).as_posix(), head) for folder, head in self.owned
+                       if self.rp._contains(place, folder, folds) and not self.rp._contains(folder, place, folds)})
+
+    # What refuses a move.
+
+    def target_refusal(self, organization_id) -> Optional[str]:
+        count = len(set(self.heads.values()))
+        if count < 2:
+            return f"a move needs two organizations, and this install has {count}"
+        bad = _name_refusal(organization_id, self.heads, "a move needs one")
+        return bad or self.not_active(organization_id, "into")
+
+    def not_active(self, organization_id: str, way: str) -> Optional[str]:
+        """Why nothing moves `way` (into, out of) an organization, or None for an active one."""
+        state = self.state(organization_id)
+        if state == "active":
+            return None
+        return f"organization {organization_id} is {state}, not active, so nothing can be moved {way} it"
+
+    def kind_of(self, record: str, target: str) -> tuple:
+        """(the record's kind, or None; why this verb does not move it, or None). The place is
+        judged first: a record in a project's folder is that project's, whatever its type."""
+        scalars, status = self.view.frontmatter(record)
+        et = _text(scalars, "entity_type")
+        shared = self.cp.shared_record_class(record, scalars, status)
+        if record.split("/")[-1] == PROJECT_RECORD:
+            if self.view.classify(record) == "Project":
+                return "Project", None
+        elif self.own_project(record):
+            project = self.own_project(record)
+            first = {"System": f"Move the file to {MOVE_FOLDERS['System']} first",
+                     "Vendor": f"Move the file to {MOVE_FOLDERS['Vendor']} first"}.get(et)
+            if shared == "shared-page":
+                first = f"Move the page out of that folder first, to a place under {SHARED_DIR}/"
+            if first is None:
+                return None, f"it belongs to its project's organization; move {project}"
+            return None, (f"it lies in a project's folder, so it belongs to that project's organization. "
+                          f"{first}, or move the project ({project})")
+        elif et in MOVE_REFUSALS:
+            named = {f: _text(scalars, f) or "none" for f in (PORTFOLIO_ID, "from_entity_ref", "person_id")}
+            return None, MOVE_REFUSALS[et].format(target=target, **named)
+        elif et in ("System", "Vendor") or (et == "Portfolio" and record in [r for r, _p, _s in self.portfolios]):
+            return et, None
+        elif shared == "shared-page":
+            if _text(scalars, KEY) == NEUTRAL:
+                return None, "it is neutral: no organization owns it, so there is nothing to move"
+            return shared, None
+        return None, "not a record this verb moves (a Portfolio, a Project, a System, a Vendor or a shared page)"
+
+    def source_of(self, record: str) -> tuple:
+        """(the organization a record belongs to now, or None; why nothing can leave it)."""
+        res = self.answer(record)
+        if res.cls in ("unassigned", "neutral"):
+            return None, ("it belongs to no organization, so there is nothing to move; place it first "
+                          "(docs/organizations.md § Changing live data safely)")
+        if res.cls != "resolved":
+            return None, f"its organization cannot be read ({_answered(res)}); repair that first"
+        return res.organization_id, None
+
+    def through(self, record: str) -> Optional[str]:
+        """The portfolio whose key decides a project's organization, or None."""
+        pid = self.portfolio_of(record)
+        return pid if pid and self.pkeys.get(pid, (None, False))[0] is not None else None
+
+    def portfolio_refusal(self, record: str, source: str, target: str, portfolio, finishing: bool,
+                          back: str) -> Optional[str]:
+        """Why a project cannot join `target` by `portfolio`, or None."""
+        only = self.active[0] if len(self.active) == 1 else None
+        if not finishing and only and self.through(record) == only and \
+                not self.cp._project_portfolio(self.root / record)[0]:
+            return (f"it names no portfolio, so it belongs to {source} through {only}, the only active one; "
+                    f"its own {KEY} is not read. First write {PORTFOLIO_ID}: {only} in it. Then create and "
+                    f"key an active portfolio of {target}, and move it with --portfolio")
+        if portfolio is None:
+            if not self.active:
+                return None
+            return f"name an active portfolio of {target} with --portfolio. " + (
+                f"A key alone would change nothing: {only} is the only active portfolio, and a project that "
+                f"names none belongs to it" if only else
+                "With a key alone the project would be in no composed file")
+        states = [state for _rel, pid, state in self.portfolios if pid == portfolio]
+        if len(states) != 1:
+            return f"portfolio {portfolio} has {f'{len(states)} records' if states else 'no record'}"
+        if states[0] != "active":
+            return f"portfolio {portfolio} is {states[0]}, not active"
+        key, head = self.cp.owner_key_disposition(self.pkeys[portfolio][0], self.orgs, self.heads)
+        if key == "unkeyed":
+            return f"portfolio {portfolio} carries no owner key; " + (
+                f"{back}, then key it to {target}, and move it again" if finishing else
+                f"key it to {target} first")
+        if key != "ok":
+            return f"portfolio {portfolio} carries an owner key that names no organization; repair it first"
+        return None if head == target else f"portfolio {portfolio} belongs to {head}, not {target}"
+
+    def only_key(self, record: str, kind: str) -> bool:
+        """Whether the composer would stop, as on an install no key has reached, once this
+        record's key is cleared."""
+        shared, _drift = self.cp.discover_shared_records(self.root)
+        shared = [(rel, cls, carries and rel != record) for rel, cls, carries in shared]
+        pkeys = dict(self.pkeys)
+        if kind == "Portfolio":
+            pkeys[_text(self.scalars(record), PORTFOLIO_ID)] = (None, False)
+        return self.cp.organization_stop(len(set(self.heads.values())), self.portfolios, shared, pkeys) is not None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Moving:
+    """What moves with a record: its members, and every file, by the folder that carries it."""
+    projects: Tuple[str, ...]                   # a Portfolio's projects
+    programs: Tuple[str, ...]                   # and its Programs
+    folders: Tuple[Tuple[str, Tuple[str, ...]], ...]    # (folder, the files of it that move)
+    nested: Tuple[str, ...]                     # folders in them that are projects of their own
+    unopened: Tuple[str, ...]
+
+    def files(self, record: str) -> list:
+        return sorted({record, *self.programs, *(rel for _folder, files in self.folders for rel in files)})
+
+
+def _moving(facts: _MoveFacts, record: str, kind: str) -> _Moving:
+    if kind not in ("Project", "Portfolio"):
+        return _Moving((), (), (), (), ())
+    pid = _text(facts.scalars(record), PORTFOLIO_ID)
+    projects, programs = facts.members(pid) if kind == "Portfolio" else ([record], [])
+    folders, nested, unopened = [], [], []
+    for project in projects:
+        folder = project.rpartition("/")[0]
+        files, inside, shut = _files_under(facts.root, folder)
+        folders.append((folder, tuple(files)))
+        nested += inside
+        unopened += shut
+    if kind == "Portfolio":
+        files, shut = facts.placed_by_folder(pid)
+        folder = f"{CONFIG_DIR}/{pid}"
+        files = sorted({*files, *(rel for rel in [record, *programs] if rel.startswith(folder + "/"))})
+        if files and pid in facts.active:
+            folders.append((folder, tuple(files)))
+        unopened += shut
+    own = {folder for folder, _files in folders}
+    return _Moving(tuple(projects) if kind == "Portfolio" else (), tuple(programs), tuple(folders),
+                   tuple(folder for folder in nested if folder not in own), tuple(unopened))
+
+
+def _member_stops(facts: _MoveFacts, record: str, source: str, moving: _Moving, finishing: bool,
+                  back: str) -> list:
+    """Why a Portfolio cannot take its projects with it: two records, a project that is a
+    member by default only, or one with a key of its own."""
+    pid = _text(facts.scalars(record), PORTFOLIO_ID)
+    count = sum(1 for _rel, other, _state in facts.portfolios if other == pid)
+    stops = [f"{record}: {count} records carry {PORTFOLIO_ID} {pid}; keep one first: refused"] if count > 1 else []
+    for project in moving.projects:
+        scalars = facts.scalars(project)
+        if not _text(scalars, PORTFOLIO_ID):
+            stops.append(f"{project}: it names no portfolio, and belongs to {pid} only because {pid} is the "
+                         f"only active one. Write {PORTFOLIO_ID}: {pid} in it and in its rollup, and it moves "
+                         f"with {pid}. To keep it, give {source} another active portfolio and name that "
+                         f"one: refused")
+        if _text(scalars, KEY):
+            how = "(--clear-key, or by hand when it names another organization)"
+            stops.append(f"{record}: its project {project} carries its own {KEY}, which would decide its "
+                         f"organization between the two acts; "
+                         + (f"{back}, then clear it {how}, and move it again" if finishing else
+                            f"clear it first {how}") + ": refused")
+    return stops
+
+
+def _home_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving, finishing: bool,
+                back: str) -> tuple:
+    """(stops, effects): what moves and lies inside a folder an organization owns. The path
+    decides there, so a key that moved would disagree with it. A folder the target owns is no
+    obstacle to finishing a move."""
+    stops, effects = [], []
+    clear = "a place under the projects folder that no organization owns"
+
+    def way(what: str) -> str:
+        if finishing:
+            return f"; {back}, then move {what} to {clear}, and move it again"
+        return f". Move {what} to {clear}, then preview again"
+
+    for folder, files in moving.folders:
+        for head in facts.folder_owners(folder):
+            if head != target:
+                stops.append(f"{folder}/ is inside a folder {head} owns, and files do not move with a key"
+                             f"{way('the folder')}. Still there: {len(files)} file(s): refused")
+                effects += [("old-home", f"{rel} is still in a folder {head} owns") for rel in files]
+        for inner, head in facts.folders_owned_inside(folder):
+            if head != target:
+                stops.append(f"{inner}/ is a folder {head} owns inside {folder}/, and files do not move with "
+                             f"a key{way('it')}: refused")
+    in_folders = {rel for _folder, files in moving.folders for rel in files}
+    for rel in dict.fromkeys((record,) + moving.programs):
+        for head in facts.folder_owners(rel) if rel not in in_folders else ():
+            if head != target:
+                stops.append(f"{rel}: it is inside a folder {head} owns, and files do not move with a key"
+                             f"{way('the file')}: refused")
+    return stops, effects
+
+
+def _file_key_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving, finishing: bool,
+                    back: str) -> list:
+    """The owner key of every file that moves, read before the first act. A key that names
+    another organization, or none, would leave its file with no owner anyone can state, so it
+    is refused with the remedy that works for that file."""
+    named, unopened = {}, list(moving.unopened)
+    judged_already = {record, *moving.projects}
+    for rel in moving.files(record):
+        try:
+            raw = _carried_key(facts.root / rel)
+        except OSError:
+            unopened.append(rel)
+            continue
+        owner, head = facts.cp.owner_key_disposition(raw, facts.orgs, facts.heads)
+        if rel not in judged_already and owner != "unkeyed" and head != target:
+            named[rel] = {"ok": f"names {head}", "neutral": "is neutral"}.get(owner, "names no organization")
+    stops = [f"{rel}: it can't be opened, so its owner key can't be checked; make it readable, or take it "
+             f"out: refused" for rel in sorted(set(unopened))]
+    clearable = _clearable(facts.root, sorted(named)) if named else set()
+    for rel, says in named.items():
+        et = _text(read_frontmatter(facts.root / rel)[0], "entity_type")
+        if rel in clearable:
+            does, how = "clear it", f" (--clear-key {shlex.quote(rel)})"
+        elif et in MOVE_FOLDERS:
+            does, how = f"move it to {MOVE_FOLDERS[et]}", ""
+        else:
+            does = how = None
+        if does is None:
+            remedy = _BY_HAND
+        elif finishing:
+            remedy = f"{back}, then {does}{how}, and move it again, or {_BY_HAND}"
+        else:
+            remedy = f"{does} first{how}"
+        stops.append(f"{rel}: its {KEY} {says}, and its folder will be {target}'s; {remedy}: refused")
+    if len(clearable) > 1:
+        stops.append(f"one command clears them{' once the move is put back' if finishing else ''}: --clear-key "
+                     + " ".join(shlex.quote(rel) for rel in sorted(clearable)))
+    return stops
+
+
+def _old_home_effects(facts: _MoveFacts, source: str, names: set) -> list:
+    """Each markdown file in the old organization's home whose name or text holds one of
+    `names` as a whole word: its handoff, its corrections, its facts. They stay."""
+    try:
+        home = _ask_resolver("organization_home", source, facts.root, facts.workspace_root, facts.leak_risk)
+    except HarnessStop as exc:
+        return [("old-home", f"the home of {source} cannot be read ({exc}); look there by hand")]
+    out, base = [], facts.rp._normalize(facts.root)
+    for path in sorted(home.rglob("*.md")) if home is not None else ():
+        if not path.is_file() or not is_corpus_path(path, base):
+            continue
+        rel = path.relative_to(base).as_posix()
+        try:
+            text = f"{path.name}\n{path.read_text(encoding='utf-8', errors='replace')}"
+        except OSError:
+            out.append(("old-home", f"{rel} cannot be read; look there by hand"))
+            continue
+        out += [("old-home", f"{rel} names {name}; it stays {source}'s") for name in sorted(names)
+                if re.search(rf"(?<![A-Za-z0-9-]){re.escape(name)}(?![A-Za-z0-9-])", text)]
+    return out
+
+
+def _move_references(facts: _MoveFacts, record: str, moving: _Moving, source: str, target: str) -> list:
+    """Each reference that will cross between two organizations, in both directions: a file
+    that stays and names a record that moves, and a file that moves and names a record the old
+    organization keeps. It is listed and never changed, and it stops nothing: the record that
+    holds a crossing reference is the one to repair (entity schema § 4.1). It compares
+    frontmatter values whole. A rule for one class of key has its place here."""
+    files = set(moving.files(record))
+    gone, kept = set(), {}
+    for rel, scalars in facts.corpus():
+        ids = _ids("Project" if rel.split("/")[-1] == PROJECT_RECORD else _text(scalars, "entity_type"), scalars)
+        if rel in {record, *moving.projects, *moving.programs}:
+            gone |= ids
+        elif rel not in files:
+            for name in ids:
+                kept.setdefault(name, []).append(rel)
+    out = []
+    for rel, _scalars in facts.corpus():
+        moves = rel in files
+        for field, value in _frontmatter_values(facts.root / rel):
+            name = _untagged(value)
+            if moves:
+                crosses = field not in (KEY, PORTFOLIO_ID) and name not in gone and \
+                    any(facts.owner(other) == source for other in kept.get(name, ()))
+            elif name in gone:
+                res = facts.answer(rel)
+                crosses = res.cls != "neutral" and res.organization_id != target
+            else:
+                crosses = False
+            if crosses:
+                out.append(("reference", f"{rel} {field}: {value} will cross; repair it in the record that "
+                                         f"holds it"))
+    return list(dict.fromkeys(out))
+
+
+def _move_effects(facts: _MoveFacts, move: Move, moving: _Moving) -> tuple:
+    """Plan.effects for the first act and for a finish: what follows, and what is left to the
+    operator."""
+    source, target, record = move.source, move.target, move.record
+    out = []
+    if move.act == "deregister":
+        out += [("second-act", f"{path} set {field}: {value}") for path, field, value in move.then]
+    names = _ids(move.kind, facts.scalars(record))
+    if move.kind == "Project":
+        names.add(record.split("/")[-2])
+        old = next((value for path, field, value in move.was if (path, field) == (record, PORTFOLIO_ID)), None)
+        lists = [f"{CONFIG_DIR}/{pid}/PORTFOLIO.md, {how}" for pid, how in (
+            (old if old in facts.active else None, "which still lists it"),
+            (move.portfolio, "which does not list it yet")) if pid]
+        if lists:
+            out.append(("portfolio", "recompose " + ", and ".join(lists)))
+        rollups = facts.rollups(record)
+        out += [("rollup", f"{rel}: only its {PORTFOLIO_ID} changes; its text was written for {source}, so "
+                           f"have ppm-agent re-emit it") for rel in rollups]
+        if not rollups:
+            out.append(("rollup", f"{record} has no rollup, so no composed file lists it until ppm-agent "
+                                  f"emits one"))
+    out += [("member", f"{rel} moves with it") for rel in move.members]
+    out += [("folder", f"{folder}/ stays where it is; its {len(files)} file(s) are {target}'s after the move")
+            for folder, files in moving.folders]
+    out += [("folder", f"{folder}/ is a project of its own and does not move") for folder in moving.nested]
+    out += _old_home_effects(facts, source, names)
+    out += _move_references(facts, record, moving, source, target)
+    out.append(("index", f"a document index gives these files to {source} until it is rebuilt in full "
+                         f"(build-doc-index.py --rebuild)"))
+    return tuple(out)
+
+
+def _put_back(facts: _MoveFacts, opened: "OpenMove", portfolio) -> tuple:
+    """The put-back: what the first act cleared, as the journal holds it. A rollup that has
+    gained a portfolio since loses it again."""
+    record, stops, changes = opened.record, [], []
+    if portfolio is not None:
+        stops.append(f"{record}: this move is half done and names its portfolio already; leave --portfolio "
+                     f"out: refused")
+    bad = facts.not_active(opened.source, "into")
+    if bad:
+        stops.append(f"{record}: {bad}: refused")
+    why = f"goes back to {opened.source} (CW-8, put back)"
+    for path, field, value in opened.was:
+        if _text(facts.scalars(path), field) != value:
+            changes.append(Change(path, "set", field, value, "anchor", why))
+    for path in facts.rollups(record) if opened.kind == "Project" else ():
+        if _text(facts.scalars(path), PORTFOLIO_ID) and path not in {p for p, _f, _v in opened.was}:
+            changes.append(Change(path, "clear", PORTFOLIO_ID, None, "anchor", why))
+    move = Move("return", record, opened.kind, opened.source, opened.target, portfolio, opened.was,
+                opened.then, opened.members, opened.first_run, opened.ident)
+    return move, (Act(f"put {record} back in {opened.source}", tuple(changes)),), (), stops
+
+
+def _derive_move(facts: _MoveFacts, record: str, organization_id, portfolio, opened) -> tuple:
+    """(the Move, its acts, its effects, its stops): the first act, or, when a move of this
+    record is half done, the second act or the put-back."""
+    opened = opened if opened is not None and opened.record == record else None
+    if opened and organization_id == opened.source:
+        return _put_back(facts, opened, portfolio)
+    finishing = opened is not None and organization_id == opened.target
+    move = Move("register" if finishing else "deregister", record, "", opened.source if finishing else "",
+                organization_id, portfolio, (), (), (), opened.first_run if finishing else None, None)
+    stops, back = [], f"put the move back first (--move-record {move.source} {shlex.quote(record)})"
+
+    def refuse(*reasons) -> None:
+        stops.extend(f"{record}: {why}: refused" for why in reasons if why)
+
+    def refused(effects=()) -> tuple:
+        return move, (), tuple(effects), stops
+
+    if not (facts.root / record).is_file():
+        refuse("no such record")
+        return refused()
+    if opened and not finishing:
+        return refused()            # a third organization: the half-done stop says what is left to do
+    place, base = facts.rp._normalize(facts.root / record), facts.rp._normalize(facts.root)
+    if place != base / record:
+        refuse(f"name it by its own path, {place.relative_to(base).as_posix()}" if base in place.parents else
+               "it is a link to a file outside the projects folder")
+        return refused()
+    refuse(facts.target_refusal(organization_id))
+    if len(set(facts.heads.values())) < 2:
+        return refused()
+    kind, why = facts.kind_of(record, organization_id)
+    refuse(why)
+    if kind is None:
+        return refused()
+    if portfolio is not None and kind != "Project":
+        refuse("--portfolio goes only with a Project")
+    if finishing:
+        source = opened.source
+        if opened.portfolio is not None and portfolio not in (None, opened.portfolio):
+            refuse("this move is half done and names its portfolio already; leave --portfolio out")
+        portfolio = portfolio or opened.portfolio
+    else:
+        source, why = facts.source_of(record)
+        refuse(why)
+        if source is None:
+            return refused()
+        if source == organization_id:
+            through = facts.through(record) if kind == "Project" else None
+            refuse(f"it already belongs to {source}" + (f" through {through}" if through else "")
+                   + ("; a change of portfolio inside one organization is an edit of portfolio_id, not a move"
+                      if portfolio is not None else ""))
+            return refused()
+    refuse(facts.not_active(source, "out of"))
+    if stops:
+        return refused()
+    moving = _moving(facts, record, kind)
+    if kind == "Project":
+        refuse(facts.portfolio_refusal(record, source, organization_id, portfolio, finishing, back))
+    if kind == "Portfolio":
+        stops += _member_stops(facts, record, source, moving, finishing, back)
+    if kind != "Project" and not finishing and facts.only_key(record, kind):
+        refuse("no other shared record carries an owner key, so every composer run would stop between the "
+               "two acts; key another first")
+    home_stops, home_effects = _home_stops(facts, record, organization_id, moving, finishing, back)
+    stops += home_stops + _file_key_stops(facts, record, organization_id, moving, finishing, back)
+    if stops:
+        return refused(home_effects)
+
+    rollups = facts.rollups(record) if kind == "Project" else []
+    if portfolio is not None:
+        then = [(path, PORTFOLIO_ID, portfolio) for path in [record, *rollups]]
+    else:
+        then = [(record, KEY, organization_id)]
+    was = opened.was if finishing else tuple(
+        (path, field, _text(facts.scalars(path), field))
+        for path in [record, *rollups] for field in (_placing(kind) if path == record else (PORTFOLIO_ID,))
+        if _text(facts.scalars(path), field))
+    for path, field, value in was if not finishing else ():
+        try:
+            _check_value(field, "set", value)
+        except WriterRefusal as exc:            # a move that could not be put back does not start
+            stops.append(f"{path}: {exc}, so the move could not be put back; correct that line first: refused")
+    if stops:
+        return refused()
+    move = Move(move.act, record, kind, source, organization_id, portfolio, was, tuple(then),
+                tuple(sorted(moving.projects + moving.programs)), move.first_run,
+                _ident(kind, facts.scalars(record)))
+    if finishing:
+        why = f"joins {organization_id} (CW-8, act 2 of 2)"
+        act = Act(f"move {record} into {organization_id}, act 2 of 2", tuple(
+            Change(path, "set", field, value, "anchor", why) for path, field, value in then
+            if _text(facts.scalars(path), field) != value))
+    else:
+        why = f"leaves {source} (CW-8, act 1 of 2)"
+        act = Act(f"move {record} out of {source}, act 1 of 2", tuple(
+            Change(path, "clear", field, None, "anchor", why) for path, field, _value in was))
+    return move, (act,), _move_effects(facts, move, moving), stops
+
+
+def _move_now(root: Path, workspace_root: Path, record: str, organization_id, portfolio) -> tuple:
+    """(the records consulted, _derive_move()'s answer), from the records as they are."""
+    opened = open_move(root)
+    with _move_facts(root, workspace_root) as facts:
+        derived = _derive_move(facts, record, organization_id, portfolio, opened)
+        return facts.view.consulted_tuple(), derived
+
+
+def build_move_plan(root, record, organization_id, *, workspace_root, portfolio=None) -> Plan:
+    """The plan that moves `record` to `organization_id`: the first act, which clears the
+    fields that place it, or, when a move of it is half done, the second act or the put-back.
+    A project joins its new organization through `portfolio`. admit() judges the plan, and
+    every refusal of a move is its."""
+    root, workspace_root = Path(root).resolve(), Path(workspace_root).resolve()
+    plan = Plan(root, PRODUCER, (), (), (), workspace_root=workspace_root, move=Move(
+        "deregister", record, "", "", organization_id, portfolio, (), (), (), None, None))
+    bad = _rel_refusal(record)
+    if bad:
+        return dataclasses.replace(plan, stops=(f"{bad}: refused",))
+    try:
+        consulted, (move, acts, effects, _stops) = _move_now(root, workspace_root, record, organization_id, portfolio)
+    except (HarnessStop, OSError) as exc:
+        return dataclasses.replace(plan, stops=(_error_text(exc, root),))
+    return dataclasses.replace(plan, acts=acts, consulted=consulted, effects=effects, move=move)
+
+
+def _move_stops(plan: Plan) -> list:
+    """admit()'s judgement of the anchor class: the move is derived again from the records, and
+    a plan that says anything else is refused."""
+    move = plan.move
+    if move is None:
+        return []
+    if plan.producer != PRODUCER:
+        return [f"{move.record}: producer {plan.producer!r} is not {PRODUCER}: refused"]
+    if plan.creates or plan.relocations or plan.config_edits or \
+            any(c.write_class != "anchor" for act in plan.acts for c in act.changes):
+        return [f"{move.record}: a move carries no create, no note, no tracker line and no change of another "
+                f"class: refused"]
+    if plan.workspace_root is None:
+        return [f"{move.record}: the plan names no workspace root: refused"]
+    if _rel_refusal(move.record):
+        return [f"{_rel_refusal(move.record)}: refused"]
+    root = Path(plan.root).resolve()
+    try:
+        _consulted, (again, acts, effects, stops) = _move_now(
+            root, Path(plan.workspace_root).resolve(), move.record,
+            move.source if move.act == "return" else move.target, move.portfolio)
+    except (HarnessStop, OSError) as exc:
+        return [_error_text(exc, root)]
+    if not stops and (again, acts, effects) != (move, plan.acts, plan.effects):
+        return [f"{move.record}: the planned lines are not the move the records give; preview again: refused"]
+    return stops
+
+
+# A half-done move.
+
+@dataclasses.dataclass(frozen=True)
+class OpenMove:
+    """A move whose first act is in place and that nothing has ended: its record has left one
+    organization and joined none. `lines` say so, and what ends it."""
+    record: str
+    kind: str
+    source: str
+    target: str
+    portfolio: Optional[str]
+    was: Tuple[Tuple[str, str, str], ...]
+    then: Tuple[Tuple[str, str, str], ...]
+    members: Tuple[str, ...]
+    ident: Optional[Tuple[str, str]]
+    first_run: str
+    can_finish: bool
+    can_put_back: bool
+    lines: Tuple[str, ...]
+
+
+def _in_place(events: list) -> bool:
+    """A run that was applied and stayed applied: verified, or kept although a file outside
+    its plan changed, and not rolled back."""
+    return _took_hold(events) and not any(e["event"] == "rolled-back" for e in events)
+
+
+def _took_hold(events: list) -> bool:
+    return any(e["event"] == "verified" or (e["event"] == "verify-failed" and e.get("kept")) for e in events)
+
+
+def _only_reopens(changes: list) -> bool:
+    """Whether `changes`, as (path, op, field, value, class), only make organizations active
+    again: the one thing a half-done move lets through, since it only helps."""
+    return bool(changes) and all(cls == "org-field" and (
+        (op, field, value) == ("set", "lifecycle_state", "active") or (op, field) == ("clear", "end_date"))
+        for _path, op, field, value, cls in changes) and any(c[2] == "lifecycle_state" for c in changes)
+
+
+def _ended(later: list, first_run: str) -> bool:
+    """Whether a run after `first_run` ended its move: its second act or put-back, in place, or
+    a run of another kind, which was admitted only because the move was settled by then. A
+    second act that held for a while admits other runs too, so none after it is a proof."""
+    held = False
+    for _run_id, events in later:
+        intent = events[0]
+        if (intent.get("move") or {}).get("first_run") == first_run:
+            if _in_place(events):
+                return True
+            held = held or _took_hold(events)
+        elif _in_place(events) and not held and not _only_reopens(
+                [c[:5] for act in intent.get("acts", []) for c in act["changes"]]):
+            return True
+    return False
+
+
+def open_move(root) -> Optional[OpenMove]:
+    """The move of any record that is half done, or None. It needs no run id: the journal says
+    which first act is in place with nothing after it, and the record itself says whether its
+    placing fields have been settled by hand since. Raises OSError when the journal cannot be
+    read."""
+    root = Path(root).resolve()
+    try:
+        if b'"deregister"' not in _journal_path(root).read_bytes():
+            return None
+    except FileNotFoundError:
+        return None
+    runs = [(run_id, events) for run_id, events in _runs(root).items() if events[0]["event"] == "intent"]
+    for n in range(len(runs) - 1, -1, -1):
+        run_id, events = runs[n]
+        entry = events[0].get("move") or {}
+        if entry.get("act") == "deregister" and _in_place(events) and not _ended(runs[n + 1:], run_id):
+            state = _standing(root, run_id, entry)
+            if state is not None:
+                return state
+    return None
+
+
+def _standing(root: Path, run_id: str, entry: dict) -> Optional[OpenMove]:
+    """How a first act with nothing after it stands: None once the record's own fields settle
+    who owns it, at its path or at the one other place its id is found."""
+    record, kind = entry["record"], entry["kind"]
+    opened = OpenMove(record, kind, entry["source"], entry["target"], entry["portfolio"],
+                      tuple(tuple(line) for line in entry["was"]), tuple(tuple(line) for line in entry["then"]),
+                      tuple(entry["members"]), tuple(entry["ident"]) if entry["ident"] else None, run_id,
+                      False, False, ())
+    workspace_root = Path(entry["workspace_root"])
+    if not workspace_root.is_dir() or not _inside(root, workspace_root):
+        workspace_root = root.parent            # the workspace was renamed or moved since
+    try:
+        with _move_facts(root, workspace_root) as facts:
+            return _how_it_stands(facts, dataclasses.replace(
+                opened, source=facts.heads.get(opened.source, opened.source),
+                target=facts.heads.get(opened.target, opened.target)))
+    except HarnessStop as exc:
+        return dataclasses.replace(opened, lines=(
+            f"the move is half done: {record} has left {opened.source} and is not yet in {opened.target}. Now its "
+            f"organization cannot be read: {exc}", "  repair that first, then finish it or put it back"))
+
+
+def _how_it_stands(facts: _MoveFacts, opened: OpenMove) -> Optional[OpenMove]:
+    """_standing()'s answer from the records as they are now."""
+    record, kind = opened.record, opened.kind
+
+    def closed_both_ways(*lines) -> OpenMove:
+        return dataclasses.replace(opened, lines=lines)
+
+    if not (facts.root / record).is_file():
+        found = facts.with_id(kind, opened.ident)
+        if len(found) == 1 and facts.settled(found[0], kind):
+            return None
+        at = f"; {opened.ident[1]} is now at {found[0]}" if len(found) == 1 else ""
+        way = "" if kind == "shared-page" else "; or write the placing field by hand where it is now"
+        return closed_both_ways(f"the move is half done: {record} is no longer there{at}",
+                                f"  put it back at that path, then finish it or put it back{way}")
+    settled = facts.settled(record, kind)
+    if settled:
+        return None
+    answer = facts.answer(record)
+    if settled is False:
+        return closed_both_ways(f"the move is half done: {record} carries a placing field that does not settle its "
+                                f"owner (the path resolver answers {_answered(answer)}); correct it, or remove it "
+                                f"and then finish or put back")
+    if answer.cls in ("unassigned", "neutral"):
+        now = "it belongs to no organization"
+    elif answer.cls != "resolved":
+        now = f"its organization cannot be read ({_answered(answer)})"
+    elif answer.rung == "project-chain":
+        now = f"it belongs to {answer.organization_id} by default, through {facts.active[0]}, the only active portfolio"
+    else:
+        now = f"it belongs to {answer.organization_id}, by the folder it lies in"
+    ends = {oid: facts.state(oid) for oid in (opened.source, opened.target)}
+    lines, can_finish, can_put_back = _ways_on(opened, ends)
+    lines += [f"  {rel} already names a portfolio; the record decides, and either way resets it"
+              for rel in (facts.rollups(record) if kind == "Project" else ())
+              if _text(facts.scalars(rel), PORTFOLIO_ID)]
+    return dataclasses.replace(opened, can_finish=can_finish, can_put_back=can_put_back, lines=(
+        f"the move is half done: {record} has left {opened.source} and is not yet in {opened.target}. Now {now}.",
+        *lines))
+
+
+def _ways_on(opened: OpenMove, ends: dict) -> tuple:
+    """(the lines that say how a half-done move ends, whether it can be finished, whether it
+    can be put back), by the states `ends` gives the two organizations. A closed one is
+    reopened first. Once the old one is archived neither way is open, and the lines are what
+    the operator writes by hand."""
+    source, target, record = opened.source, opened.target, shlex.quote(opened.record)
+
+    def fields(lines: tuple) -> list:
+        return [f"    {path}: {field}: {value}" for path, field, value in lines]
+
+    if ends[source] == "archived":
+        lines = [f"  it can't be finished or put back: {source} is archived, a move needs both organizations "
+                 f"active, and archived is final.", "  end it by hand, in your own editor. "]
+        if ends[target] != "active":
+            lines[-1] += f"To leave it with {source}, write this line in the frontmatter of each file:"
+            return lines + fields(opened.was), False, False
+        lines[-1] += f"For {target}, write this line in the frontmatter of each file:"
+        return lines + fields(opened.then) + [f"  or, to leave it with {source}:"] + fields(opened.was), False, False
+    lines = [f"  {oid} is {state}, not active; reopen it first: --reopen-organization {oid}"
+             for oid, state in ends.items() if state not in ("active", "archived")]
+    if ends[target] == "archived":
+        lines.append(f"  it can't be finished: {target} is archived, and archived is final.")
+    else:
+        lines.append(f"  finish it:    --move-record {target} {record}")
+    lines.append(f"  put it back:  --move-record {source} {record}")
+    return lines, set(ends.values()) == {"active"}, ends[source] == "active"
+
+
+def _half_done_stop(plan: Plan) -> list:
+    """While a move is half done, admit() takes only what ends it, and a reopen."""
+    try:
+        opened = open_move(plan.root)
+    except OSError as exc:
+        return [f"the journal cannot be read: {_error_text(exc, plan.root)}"]
+    if opened is None:
+        return []
+    ends = plan.move is not None and (plan.move.record, plan.move.first_run) == (opened.record, opened.first_run)
+    if ends:
+        possible = opened.can_put_back if plan.move.act == "return" else opened.can_finish
+        return [] if possible else ["\n".join(opened.lines)]
+    if not (plan.creates or plan.relocations or plan.config_edits or plan.move) and _only_reopens(
+            [(c.path, c.op, c.field, c.value, c.write_class) for act in plan.acts for c in act.changes]):
+        return []
+    return ["\n".join((f"a move of {opened.record} from {opened.source} to {opened.target} is half done (run "
+                       f"{opened.first_run}); finish it or put it back first: refused",) + opened.lines)]
+
+
+def _join_at_once(plan: Plan) -> tuple:
+    """(exit code, lines): the second act, run as soon as the first is in place. Its plan is
+    built and judged from the records again, and must be the one the preview showed. Whatever
+    stops it leaves the move half done, and the lines say so."""
+    move, lines = plan.move, []
+    try:
+        if callable(_FAULT["between_acts"]):
+            _FAULT["between_acts"](plan.root)
+        second = admit(build_move_plan(plan.root, move.record, move.target, workspace_root=plan.workspace_root,
+                                       portfolio=move.portfolio))
+        if second.stops:
+            lines += [f"STOP: {stop}" for stop in second.stops]
+        elif second.move.act != "register" or second.move.then != move.then:
+            lines.append("STOP: the second act is not the one the preview showed: refused")
+        else:
+            res = apply(second, plan_digest=digest(second))
+            lines += res["lines"]
+            if res["exit"] == EXIT_CLEAN:
+                return EXIT_CLEAN, lines + [f"the move is done: {move.record} belongs to {move.target}. Check it "
+                                            f"with --verify {res['run_id']}"]
+    except OSError as exc:
+        lines.append(f"the second act stopped: {_error_text(exc, plan.root)}")
+    told = {line for stop in lines for line in stop.removeprefix("STOP: ").splitlines()}
+    return EXIT_FINDINGS, lines + [line for line in _still_open(plan.root) if line not in told]
+
+
+def _still_open(root: Path) -> list:
+    """The lines of the move that is half done at `root`, or none."""
+    try:
+        opened = open_move(root)
+    except OSError as exc:
+        return [f"the journal cannot be read: {_error_text(exc, root)}"]
+    return list(opened.lines) if opened else []
+
+
+def _after_move(plan: Plan, res: dict) -> tuple:
+    """(exit code, lines) once an act of a move has run: after a clean first act the second,
+    at once; after an act that failed, the lines of the move it left half done, if it did."""
+    if res["exit"] != EXIT_CLEAN:
+        return EXIT_FINDINGS, _still_open(plan.root)
+    return _join_at_once(plan) if plan.move.act == "deregister" else (EXIT_CLEAN, [])
+
+
+# --------------------------------------------------------------------------- #
 # The authority table.
 # --------------------------------------------------------------------------- #
 
@@ -1936,7 +2998,14 @@ def _create_stops(plan: Plan, view: _View, orgs: dict) -> list:
 
 def admit(plan: Plan) -> Plan:
     """The authority table: every Change and every declared create is judged, and each
-    refusal becomes a stop. A plan with stops never applies."""
+    refusal becomes a stop. A plan with stops never applies. While a move is half done, only
+    what ends it is admitted."""
+    judged = _judged(plan)
+    return dataclasses.replace(judged, stops=tuple(dict.fromkeys(judged.stops + tuple(_half_done_stop(plan)))))
+
+
+def _judged(plan: Plan) -> Plan:
+    """admit() on the plan's own terms, whatever move is half done."""
     stops = list(plan.stops)
     root = Path(plan.root).resolve()
     view = _View(root, plan.creates)
@@ -1994,9 +3063,8 @@ def admit(plan: Plan) -> Plan:
         if c.write_class not in WRITE_CLASSES:
             stops.append(f"{where}: write class {c.write_class!r} is not in the authority table: refused")
             continue
-        if c.write_class == "anchor":
-            stops.append(f"{where}: anchor (CW-8) is refused: no producer here performs the "
-                         f"two-act move")
+        if c.write_class == "anchor" and plan.move is None:
+            stops.append(f"{where}: anchor (CW-8) is written only by a move: refused")
             continue
         if c.write_class == "memory-note":
             stops.append(f"{where}: memory-note moves a whole note as a Relocation, never as a "
@@ -2126,8 +3194,8 @@ def admit(plan: Plan) -> Plan:
                 stops.append(f"{where}: {plan.producer} may not write {c.field} (§ 6.20): refused")
             continue        # the record's state, fields and date are judged per record below
 
-        if c.write_class == "initiative-sponsor":
-            continue        # judged per act and path below
+        if c.write_class in ("initiative-sponsor", "anchor"):
+            continue        # judged per act and path below; a move is judged whole
 
     # initiative-sponsor: one act, one path, exactly the two halves.
     for act in plan.acts:
@@ -2191,6 +3259,7 @@ def admit(plan: Plan) -> Plan:
 
     stops.extend(_relocation_stops(plan))
     stops.extend(_tracker_stops(plan))
+    stops.extend(_move_stops(plan))
 
     # The writer itself: every path's edits must render.
     for rel, edits in _edits_by_path(plan).items():
@@ -2222,8 +3291,8 @@ def digest(plan: Plan) -> str:
     Root-relative POSIX paths only; the root itself is excluded. A memory-note plan adds
     each approved move, and the name and sha256 of MEMORY.md and of every note listed. A
     tracker-organization plan adds the operator config's sha256, each edit, and the trackers
-    that stay. A plan with effects adds them; any other plan keeps the digest it had before
-    the field existed."""
+    that stay. A plan with effects adds them, and a move its descriptor; any other plan keeps
+    the digest it had before the field existed."""
     payload = {
         "api": API_VERSION,
         "producer": plan.producer,
@@ -2246,6 +3315,8 @@ def digest(plan: Plan) -> str:
                              list(plan.config_bound)]
     if plan.effects:
         payload["effects"] = [list(effect) for effect in plan.effects]
+    if plan.move is not None:
+        payload["move"] = dataclasses.asdict(plan.move)
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -2894,6 +3965,14 @@ def _write_config(root: Path, run_id: str, producer: str, intent: dict, step) ->
     step()
 
 
+def _move_intent(plan: Plan) -> dict:
+    """What a move adds to its run's intent: its descriptor and the workspace root, so the
+    state it leaves can be told without the operator's arguments; nothing for any other run."""
+    if plan.move is None:
+        return {}
+    return {"move": {**dataclasses.asdict(plan.move), "workspace_root": str(plan.workspace_root)}}
+
+
 # --------------------------------------------------------------------------- #
 # Verify.
 # --------------------------------------------------------------------------- #
@@ -3020,7 +4099,7 @@ def _v1_tracker_organization(_root: Path, run_id: str, _config: dict, intent: di
 
 # V1 by write class: predicate(root, run id, the intent's entry, the intent). A class whose
 # files the frontmatter reader cannot judge brings its own.
-V1_BY_CLASS = {"owner-key": _v1_frontmatter, "org-field": _v1_frontmatter,
+V1_BY_CLASS = {"anchor": _v1_frontmatter, "owner-key": _v1_frontmatter, "org-field": _v1_frontmatter,
                "initiative-sponsor": _v1_frontmatter, "create": _v1_frontmatter,
                "tracker-organization": _v1_tracker_organization,
                "memory-note": _v1_memory_note}
@@ -3103,7 +4182,8 @@ def _v3(root: Path, run_id: str, intent: dict, events: list, at=None) -> list:
 
 
 def _v4(root: Path, intent: dict, at: list) -> list:
-    """V4: the path resolver gives each moved note to its organization, by owned_paths."""
+    """V4: the path resolver gives each moved note to its organization, by owned_paths, and
+    each record of a move to the organization its act leaves it with."""
     diags = []
     for r in intent.get("relocations", []):
         why = _ownership_refusal(root, Path(intent["workspace_root"]), r["dest_rel"],
@@ -3111,7 +4191,32 @@ def _v4(root: Path, intent: dict, at: list) -> list:
         if why:
             diags.append(f"V4: {r['dest_rel']}: {why}")
             at.append(r["dest_rel"])
+    for rel, why in _move_owners(root, intent.get("move")):
+        diags.append(f"V4: {rel}: {why}")
+        at.append(rel)
     return diags
+
+
+def _move_owners(root: Path, move: Optional[dict]) -> list:
+    """[(path, why)] for each record a move's act left with another owner than it should:
+    after the first act the record is no longer the old organization's, after the second it and
+    its members are the new one's, and after a put-back the old one's."""
+    if not move:
+        return []
+    left = move["act"] == "deregister"
+    owner = move["target"] if move["act"] == "register" else move["source"]
+    out = []
+    for rel in [move["record"]] + ([] if left else list(move["members"])):
+        try:
+            res = _ask_resolver("resolve_path", root / rel, root, Path(move["workspace_root"]), None)
+        except HarnessStop as exc:
+            out.append((rel, str(exc)))
+            continue
+        if (res.cls == "resolved" and res.organization_id == owner) == left:
+            out.append((rel, f"the path resolver answers {_answered(res)}"
+                             + (f", {res.organization_id}" if res.organization_id else "")
+                             + f", {'and it should have left' if left else 'not'} {owner}"))
+    return out
 
 
 def _touched(root: Path, intent: dict) -> int:
@@ -3181,6 +4286,10 @@ def verify(root, run_id) -> dict:
     v = _verify_run(root, run_id, intent, events)
     v1, v2, v3, v4 = _run_say(intent).verdicts(v)
     findings = v1 + v2 + v3 + v4
+    opened = open_move(root) if intent.get("move") else None
+    if opened and opened.first_run == run_id:
+        findings += ["the move this run began is half done, detail withheld"] if intent.get("redact") else \
+            list(opened.lines)
     res["findings"] = findings
     res["lines"] += findings
     if findings:
@@ -3616,7 +4725,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
                                                      else c.value, c.write_class, c.reason]
                                                     for c in a.changes]} for a in plan.acts],
                 population=population, agent_session=bool(os.environ.get("CLAUDECODE")),
-                **stored, **_relocation_intent(plan), **_config_intent(plan),
+                **stored, **_relocation_intent(plan), **_config_intent(plan), **_move_intent(plan),
                 **({"redact": True, "labels": say.labels} if say.redact else {}))
         intent_written = True
         intent, _ = _load_run(root, run_id)
@@ -3785,13 +4894,17 @@ def main(argv=None) -> int:
                                            [--dry-run | --apply --plan DIGEST]
       --root PATH --workspace-root PATH --reopen-organization ORG
                                            [--dry-run | --apply --plan DIGEST]
+      --root PATH --workspace-root PATH --move-record ORG RECORD [--portfolio ID]
+                                           [--dry-run | --apply --plan DIGEST]
       --root PATH --verify RUN_ID
       --root PATH --rollback RUN_ID        [--dry-run | --apply --plan DIGEST]
       --self-test
     RECORD paths are relative to --root. NOTE is a file name in the memory store, and with
     no --relocate-note the preview is the list of notes. TRACKER_ID is the <id> of a
     [trackers.<id>] block in the config root's operator.toml. DATE is the day the
-    organization ended, YYYY-MM-DD; closing a closed organization again corrects it.
+    organization ended, YYYY-MM-DD; closing a closed organization again corrects it. A move
+    names the organization the record goes to, and for a project the portfolio it joins; its
+    --apply runs both acts, and the same verb finishes a half-done move or puts it back.
     --apply and --rollback RUN_ID --apply are operator acts (see OPERATOR ACTS)."""
     parser = argparse.ArgumentParser(
         prog="migration-harness.py",
@@ -3808,6 +4921,8 @@ def main(argv=None) -> int:
                         help="record that ORG ended on --end-date")
     action.add_argument("--archive-organization", metavar="ORG", help="archive a closed ORG for good")
     action.add_argument("--reopen-organization", metavar="ORG", help="make a closed ORG active again")
+    action.add_argument("--move-record", nargs=2, metavar=("ORG", "RECORD"),
+                        help="move RECORD, and what belongs to it, to ORG")
     action.add_argument("--verify", metavar="RUN_ID")
     action.add_argument("--rollback", metavar="RUN_ID")
     action.add_argument("--self-test", action="store_true")
@@ -3815,6 +4930,8 @@ def main(argv=None) -> int:
     parser.add_argument("--workspace-root", help="the workspace that holds --root (no default)")
     parser.add_argument("--config-root", help="the folder that holds operator.toml (no default)")
     parser.add_argument("--end-date", metavar="DATE", help="with --close-organization (no default)")
+    parser.add_argument("--portfolio", metavar="ID",
+                        help="with --move-record: the portfolio of ORG that a project joins")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
@@ -3835,13 +4952,20 @@ def main(argv=None) -> int:
     lifecycle = [(organization_id, state) for organization_id, state in (
         (args.close_organization, "closed"), (args.archive_organization, "archived"),
         (args.reopen_organization, "active")) if organization_id is not None]
-    notes = args.memory_root or args.relocate_note or (args.workspace_root and not lifecycle)
+    moves = args.move_record is not None
+    notes = not moves and (args.memory_root or args.relocate_note or (args.workspace_root and not lifecycle))
     trackers = args.set_tracker_organization
     if args.end_date is not None and args.close_organization is None:
         return usage("--end-date goes only with --close-organization")
     wrong = _lifecycle_usage(args) if lifecycle else None
     if wrong:
         return usage(wrong)
+    if args.portfolio is not None and not moves:
+        return usage("--portfolio goes only with --move-record")
+    if moves and args.memory_root is not None:
+        return usage("--memory-root does not go with --move-record")
+    if moves and not args.workspace_root:
+        return usage("--move-record needs --workspace-root, which has no default")
     if args.config_root is not None and not trackers:
         return usage("--config-root goes only with --set-tracker-organization (--verify and "
                      "--rollback read it from the run)")
@@ -3849,9 +4973,10 @@ def main(argv=None) -> int:
         return usage("--set-tracker-organization needs --config-root, which has no default")
     if trackers and len(trackers) < 2:
         return usage("--set-tracker-organization takes ORG and one or more TRACKER_IDs")
-    if not (keyed or notes or trackers or lifecycle):
+    if not (keyed or notes or trackers or lifecycle or moves):
         return usage("one of --set-key, --clear-key, --memory-root with --workspace-root, "
-                     "--set-tracker-organization with --config-root, --close-organization, "
+                     "--set-tracker-organization with --config-root, --move-record with "
+                     "--workspace-root, --close-organization, "
                      "--archive-organization or --reopen-organization with --workspace-root, "
                      "--verify, --rollback or --self-test is required")
     if (keyed or trackers) and notes:
@@ -3919,6 +5044,12 @@ def main(argv=None) -> int:
             organization_id, state = lifecycle[0]
             plan = admit(build_lifecycle_plan(root, organization_id, state, end_date=args.end_date,
                                               workspace_root=_workspace_or_usage(root, args)))
+        elif moves:
+            organization_id, record = args.move_record
+            if _rel_refusal(record):
+                return usage(_rel_refusal(record))
+            plan = admit(build_move_plan(root, record, organization_id, portfolio=args.portfolio,
+                                         workspace_root=_workspace_or_usage(root, args)))
         else:
             if args.set_key is not None:
                 organization_id, records, clear = args.set_key[0], args.set_key[1:], False
@@ -3939,6 +5070,10 @@ def main(argv=None) -> int:
             return EXIT_GATE
         res = apply(plan, plan_digest=args.plan)
         print("\n".join(res["lines"]))
+        if plan.move is not None and res["exit"] in (EXIT_CLEAN, EXIT_FINDINGS):
+            code, lines = _after_move(plan, res)
+            print("\n".join(lines), end="\n" if lines else "")
+            return code
         return res["exit"]
     except UsageError as exc:
         return usage(str(exc))
@@ -4046,6 +5181,7 @@ def _st_reset_faults() -> None:
     _FAULT["after_files"] = None
     _FAULT["before_replace"] = False
     _FAULT["before_verify"] = None
+    _FAULT["between_acts"] = None
 
 
 def _st_apply(plan: Plan) -> dict:
@@ -4204,6 +5340,48 @@ def _self_test() -> int:
         view.consult(half.path)
         single = admit(Plan(one_org, "t.py", (Act("t", (half, other)),), (), view.consulted_tuple()))
         expect(p, single.stops, "CW-9 with one organization was admitted")
+        return p
+
+    @arm("move-acts")
+    def _(tmp):
+        p = []
+        keyed = {rel: text.replace("\n---\n", "\nowner_org_id: org-a\n---\n", 1) for rel, text in _SELFTEST_TREE.items()
+                 if rel in ("_config/port-a.md", "_pmo/systems/sys-a.md", "_pmo/terms.md")}
+        tree = {**_SELFTEST_TREE, **keyed,
+                "proj-one/PROJECT.md": "---\nid: proj-one\nportfolio_id: port-a\n---\n# One\n",
+                "_config/port-b.md": "---\nentity_type: Portfolio\nportfolio_id: port-b\nlifecycle_state: active\n"
+                                     "owner_org_id: org-b\n---\n",
+                "_pmo/vendors/ven-a.md": "---\nentity_type: Vendor\nvendor_id: ven-a\nowner_org_id: org-a\n---\n"}
+        for n, (kind, rel, portfolio) in enumerate((
+                ("Project", "proj-one/PROJECT.md", "port-b"), ("Portfolio", "_config/port-a.md", None),
+                ("System", "_pmo/systems/sys-a.md", None), ("Vendor", "_pmo/vendors/ven-a.md", None),
+                ("shared-page", "_pmo/terms.md", None))):
+            root = _st_tree(tmp / str(n), tree)
+            before = read_frontmatter(root / rel)[0]
+
+            def act(organization_id):
+                return admit(build_move_plan(root, rel, organization_id, workspace_root=root.parent,
+                                             portfolio=portfolio if organization_id == "org-b" else None))
+
+            plan = act("org-b")
+            expect(p, not plan.stops and plan.move.kind == kind and plan.move.act == "deregister",
+                   f"control: a move of a {kind} is refused: {plan.stops}")
+            tampered = dataclasses.replace(plan, move=dataclasses.replace(plan.move, target="org-a"))
+            expect(p, admit(tampered).stops, f"{kind}: a move whose descriptor was changed is admitted")
+            if plan.stops or apply(plan, plan_digest=digest(plan))["exit"]:
+                p.append(f"{kind}: the first act did not apply")
+                continue
+            opened = open_move(root)
+            expect(p, opened and opened.can_finish and opened.can_put_back,
+                   f"{kind}: the move does not read as half done")
+            expect(p, admit(build_key_plan(root, "org-b", ["_pmo/people/person-a.md"])).stops,
+                   f"{kind}: another plan was admitted while the move was half done")
+            second, back = act("org-b"), act("org-a")
+            expect(p, not second.stops and second.move.act == "register", f"{kind}: no second act: {second.stops}")
+            expect(p, not back.stops and back.move.act == "return", f"{kind}: no put-back: {back.stops}")
+            res = apply(back, plan_digest=digest(back))
+            expect(p, res["exit"] == 0 and read_frontmatter(root / rel)[0] == before and open_move(root) is None,
+                   f"{kind}: the put-back did not restore the record: {res['lines']}")
         return p
 
     @arm("chain-head")
@@ -4727,7 +5905,6 @@ def _self_test() -> int:
     def _(tmp):
         p = []
         root = _st_tree(tmp)
-        expect(p, validate_root(root, "anchor") is not None, "anchor has a root class")
         expect(p, validate_root(root, "rename") is not None, "an unknown class has a root class")
         expect(p, in_platform_repository(Path(__file__)), "this checkout is not the platform repository")
         expect(p, not in_platform_repository(root), "a temp root reads as inside the repository")
@@ -4738,7 +5915,7 @@ def _self_test() -> int:
         no_config = validate_root(tmp, "owner-key") or ""
         expect(p, f"no {CONFIG_DIR}/" in no_config,
                f"a root with no {CONFIG_DIR}/ was not refused by the config limb ({no_config!r})")
-        for cls in ("owner-key", "org-field", "initiative-sponsor", "create"):
+        for cls in ("owner-key", "org-field", "initiative-sponsor", "create", "anchor"):
             expect(p, validate_root(root, cls) is None, f"control: {cls} refused a temp operator root")
         return p
 
