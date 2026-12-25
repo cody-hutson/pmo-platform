@@ -23,7 +23,7 @@ Read the first 100 lines. Look for structural indicators:
 - Test case structures (Test ID, Steps, Expected, Actual) → Test Plan
 
 ### Layer 2: Project Identification (For Multi-Project)
-Match content against all active PROJECT.md files:
+Match content against the PROJECT.md files of the active projects the run may open (`file-router` Layer 2):
 - Participant names from Key People table
 - Jira ticket references (project key pattern, e.g., [KEY]-###)
 - System names from Systems Involved section
