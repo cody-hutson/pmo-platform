@@ -1249,6 +1249,21 @@ jobs:
         # stdlib-only (Python 3.9 floor).
         run: python3 core/deploy/tests/test_corrections_precedence.py
 
+      - name: Organization export — end to end on throwaway workspaces
+        # Invokes core/deploy/tools/tests/test_export_organization.py, which runs the export
+        # tool (core/deploy/tools/export-organization.py) on workspaces it builds in a temp
+        # dir, with synthetic organizations only.
+        #
+        # What rots without it: a bundle leaves the machine, so one file of another
+        # organization in it cannot be taken back. The arms hold whose each entry is, what
+        # waits for the operator, the organization's own export rule, the refused targets,
+        # the manifest, the check of a tampered copy, and that no source changes. Each arm
+        # runs again with its faults planted in a copy of the tool held in memory, and has to
+        # fail. Not redundant with --self-test, which needs no workspace: this suite runs the
+        # command, a pseudo-terminal and a killed run included, on APFS. Hermetic,
+        # stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tools/tests/test_export_organization.py
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22

@@ -1731,6 +1731,79 @@ def verify(args) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- #
+# --self-test: what needs no workspace.
+# --------------------------------------------------------------------------- #
+
+def _borrowed() -> list:
+    """Every name this file takes from a shipped tool that is no longer there. The names are read
+    out of this file, so that a new one is covered without a list to keep."""
+    composer = resolver()._composer()
+    holders = {"sweep()": sweep(), "resolver()": resolver(), "rpo": resolver(), "harness()": harness(), "h": harness(),
+               "protection()": protection(), "g": protection(), "cp": composer}
+    source = Path(__file__).read_text(encoding="utf-8")
+    found = set(re.findall(r"\b(sweep\(\)|resolver\(\)|harness\(\)|protection\(\)|rpo|h|g|cp)\.([A-Za-z_]\w+)", source))
+    if len(found) < 40:
+        return [f"only {len(found)} borrowed names were read out of this file"]
+    return [f"{holder}.{name}" for holder, name in sorted(found) if not hasattr(holders[holder], name)]
+
+
+def self_test(_args=None) -> int:
+    def row(path, kind="project"):
+        return FileRow(path, kind, 1, 1, 1, 1, "")
+
+    def digest(files, groups=("files",)):
+        return listing_digest(Listing("org-a", (), "active", True, tuple(files), (), (), (), (), (), (), "", "", ""), groups)
+
+    def refuses(*argv) -> bool:
+        try:
+            _arguments(list(argv))
+        except Ended as exc:
+            return exc.cls == "usage"
+        return False
+
+    def names(*paths) -> list:
+        stored = stored_names(paths)
+        return [stored[p] for p in paths]
+
+    record = "---\nentity_type: Organization\npolicy:\n  {}\n---\n"
+    run = ("--org", "org-a", "--root", "r", "--workspace-root", "w")
+    good, line = "a" * 64, ("a" * 64 + "  {}\n").format
+    checks = (
+        ("the shipped tools still have what is borrowed", _borrowed(), []),
+        ("a clash of case", names("X", "X~2", "x"), ["X", "X~2", "x~3"]),
+        ("a clash of accents", names("e\u0301", "\u00e9"), ["e\u0301", "\u00e9~2"]),
+        ("a newline and a backslash", names("a\nb", "a\\b"), ["a_b", "a_b~2"]),
+        ("the digest is one for one list", digest([row("a")]) == digest([row("a")]), True),
+        ("the digest covers a path", digest([row("a")]) == digest([row("b")]), False),
+        ("the digest covers a kind", digest([row("a")]) == digest([row("a", "home")]), False),
+        ("the digest covers its groups", digest([], ("files",)) == digest([], ("files", "leftovers")), False),
+        ("names that look secret", [n for n in ("w/.env", "w/a.PEM", "w/.git-credentials", "w/id_rsa") if not secret_looking(n)], []),
+        ("names that do not", [n for n in ("w/.env.example", "w/id_rsa.pub", "w/notes.md") if secret_looking(n)], []),
+        ("a list of checksums", _checksums(line("files/a b").encode()), ({"files/a b": good}, 0)),
+        ("lines it cannot use", [_checksums(t.encode())[1] for t in (
+            line("../a"), line("/a"), line("a") * 2, "x  a\n", line("a")[:-1])], [1, 1, 1, 1, 1]),
+        ("no rule", export_rule(record.format("retention_days: 3").encode()), "none-set"),
+        ("a rule beside a list", export_rule(record.format(
+            "allowed_connector_ids:\n    - jira\n  export_rule: not-allowed").encode()), "not-allowed"),
+        ("a rule given twice", export_rule(record.format(
+            "export_rule: not-allowed\n  export_rule: allowed").encode()), "not-allowed"),
+        ("a rule nobody knows", export_rule(record.format("export_rule: maybe").encode()), "unrecognized"),
+        ("options that go together", [a for a in (
+            run, run + ("--list-to", "f"), run + ("--bundle", "b", "--accept", good, "--approval", "A", "--with-protection"),
+            ("--verify", "b", "--seal", good), ("--self-test",)) if refuses(*a)], []),
+        ("options that do not", [a for a in (
+            (), run[:4], run + ("--seal", good), run + ("--accept", good), run + ("--approval", "A"),
+            run + ("--bundle", "b", "--list-to", "f"), run + ("--bundle", "b", "--accept", "short"),
+            run + ("--bundle", "b", "--approval", "a\nb"), run + ("--verify", "b"), run + ("--self-test",),
+            run + ("--bund", "b")) if not refuses(*a)], []))
+    wrong = [(what, got, want) for what, got, want in checks if got != want]
+    for what, got, want in wrong:
+        print(f"FAIL {what}: got {got!r}, want {want!r}")
+    print(f"self-test: {len(checks) - len(wrong)} of {len(checks)} passed")
+    return 1 if wrong else 0
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
         """argparse repeats what was typed after some of its messages; this never does."""
@@ -1754,16 +1827,19 @@ def _arguments(argv):
     p.add_argument("--with-protection", action="store_true", help="keep the record's protection entries")
     p.add_argument("--verify", metavar="FOLDER", help="check a bundle")
     p.add_argument("--seal", metavar="HEX", help="the seal that was printed when the bundle was written")
+    p.add_argument("--self-test", action="store_true", help="test what needs no workspace")
     args = p.parse_args(argv)
 
     def given(*names) -> list:
         return [f"--{name}" for name in names if getattr(args, name.replace("-", "_")) not in (None, False)]
 
-    if args.verify is not None:
-        others = given("org", "root", "workspace-root", "config-root", "memory-root", "list-to", "bundle", "accept",
-                       "approval", "with-protection")
+    others = given("org", "root", "workspace-root", "config-root", "memory-root", "list-to", "bundle", "accept",
+                   "approval", "with-protection")
+    if args.self_test or args.verify is not None:
+        alone = "--self-test" if args.self_test else "--verify"
+        others += given("verify", "seal") if args.self_test else []
         if others:
-            p.error(f"argument --verify: not allowed with {', '.join(others)}")
+            p.error(f"argument {alone}: not allowed with {', '.join(others)}")
         return args
     missing = [f"--{name}" for name in ("org", "root", "workspace-root")
                if getattr(args, name.replace("-", "_")) is None]
@@ -1788,7 +1864,7 @@ def main(argv=None) -> int:
         for stream in (sys.stdout, sys.stderr):
             stream.reconfigure(errors="backslashreplace")
         args = _arguments(argv)
-        run = (verify if args.verify is not None else bundle if args.bundle is not None else
+        run = (self_test if args.self_test else verify if args.verify is not None else bundle if args.bundle is not None else
                write_list if args.list_to is not None else preview)
         return run(args)
     except Ended as exc:

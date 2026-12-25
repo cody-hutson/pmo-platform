@@ -1648,6 +1648,17 @@ def interrupted_run(box):
     same(sorted(os.listdir(box.out)), sorted(left + ["bundle", "bundle.list.tsv"]), "it removes nothing")
 
 
+@arm("export_self_test_can_fail",
+     ('while _folded(stored) in used:', 'if _folded(stored) in used:'),
+     ('if NOT_ALLOWED.search(text):', 'if False:'),
+     ('or name in found or any(', 'or any('),
+     ('if args.seal is not None:', 'if False:'),
+     ('return [f"{holder}.{name}" for holder, name in sorted(found) if', 'return ["x" for holder, name in sorted(found) if not'))
+def self_test_can_fail(box):
+    code, out, err = box.run(args=["--self-test"], agent=True, terminal=False)
+    expect(code == 0 and re.fullmatch(r"self-test: (\d+) of \1 passed\n", out) and not err, f"{out}{err}")
+
+
 # --------------------------------------------------------------------------- #
 # Runner.
 # --------------------------------------------------------------------------- #
