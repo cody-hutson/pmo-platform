@@ -336,15 +336,16 @@ steps split this way:
 | the `projects/Transcripts/` `UNASSIGNED` staging | the dispatcher, as a count only | a staged file has no organization yet |
 
 - **The placement context's read set.** Placement is file-router's step-3 classification. Its
-  project identification reads every active `PROJECT.md`: the Key People table, the ticket-key
-  patterns, the Systems Involved section and the Technical Domain terminology. That read crosses
-  organizations, because a file has no organization until it is placed. The context writes nothing
-  and returns only the destination, so the move is the destination organization's first write. A
-  per-organization inbox, where files arrive already placed, would remove the cross-organization
-  read; nothing in this standard provides one.
-- **A file that resolves to no organization** (its destination's answer is anything but exit `0`)
-  stays `Context-Captured`, unmoved. Its count goes into every organization's run-record as one
-  `skipped_detail` entry: `{reason: "not placed (no organization): N"}`.
+  project identification asks the resolver for each active project with `--project`, and reads the
+  `PROJECT.md` of those that answer 0 or 10, so none of a closed or archived organization: the Key
+  People table, the ticket-key patterns, the Systems Involved section and the Technical Domain
+  terminology. That read crosses organizations, because a file has no organization until it is
+  placed. The context writes nothing and returns only the destination, so the move is the destination
+  organization's first write. A per-organization inbox, where files arrive already placed, would
+  remove the cross-organization read; nothing in this standard provides one.
+- **A file that resolves to no organization** (it got no destination, or its destination's answer is
+  anything but exit `0`) stays `Context-Captured`, unmoved. Its count goes into every organization's
+  run-record as one `skipped_detail` entry: `{reason: "not placed (no organization): N"}`.
 - **The cursor.** Each pass returns its cursor upserts in its summary, and the dispatcher writes
   them. § 3's rule that C2 is the cursor's sole hard consumer and its writer therefore holds.
 - **Organization-neutral escalations.** A stall on content that has no organization — mechanism 12
