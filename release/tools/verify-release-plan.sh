@@ -673,12 +673,14 @@ CIAC AUTHORING LINT (--ciac-lint) - Stage 4, gate criterion G4-06
                                Method: name one of them Method, and no other
                                Method or Verification Method
     no-method                  the table row's method cell is empty
-    method-marker-absent       the entry carries no marker, so the grader runs
-                               nothing: it reads ERROR when the entry names a
-                               command, or has its marker on a quoted or fenced
-                               line or behind a list item further left, and SKIP
-                               when none holds: add *Method:* on a line of the
-                               entry's own
+    method-marker-absent       the entry carries no marker of its own, so the
+                               grader runs nothing: it reads ERROR when the
+                               entry names a command, or its one marker stands
+                               on a quoted or fenced line, behind a line that
+                               opens with another id (INT-1, AC-2), or in or
+                               below a list item that it does not open, and
+                               SKIP when none holds: put *Method:* ahead of any
+                               list in the entry, or first in an item of it
     method-marker-ambiguous    more than one marker (*Method:*, *Verification
                                method:*, *Method (...):*, *Method* --, a plain
                                Method:), and none is chosen: keep one
@@ -871,8 +873,10 @@ _extract_section() {
       return 0
     }
     # A Windows line end is dropped here, once for every reader of a section: left on, it makes a
-    # blank line a line of text. KEPT ON ONE LINE ON PURPOSE.
-    { gsub(/\r/, ""); L[NR] = $0 }
+    # blank line a line of text. It is cut out and not matched: this rule sees every line of the
+    # plan, and in a UTF-8 locale an awk may stop where a pattern meets a byte that is not UTF-8, and
+    # then every record is lost. KEPT ON ONE LINE ON PURPOSE.
+    { n = split($0, P, "\r"); l = ""; for (c = 1; c <= n; c++) l = l P[c]; L[NR] = l }
     END {
       insec = 0; want_level = 0; want_len = length(want); fend = 0
       for (i = 1; i <= NR; i++) {
@@ -3445,6 +3449,13 @@ parse_ciac_forms() {
       printf "%s%s%s%s%s%s%s%s%s%s%s\n", a, RFS, b, RFS, c, RFS, d, RFS, e, RFS, f
     }
     function indent(l,   t){ t = l; sub(/[^ \t].*$/, "", t); gsub(/\t/, "    ", t); return length(t) }
+    # inner(l): the column where the text of the list item on line l starts. A line indented that far
+    # stands in the item, and any other stands beside it, as Markdown reads it.
+    function inner(l,   w) {
+      w = indent(l); sub(/^[ \t]+/, "", l); match(l, /^([-*+]|[0-9]+[.)])/); w += RLENGTH
+      for (l = substr(l, RLENGTH + 1); l ~ /^[ \t]/; l = substr(l, 2)) w += (l ~ /^\t/) ? 4 - w % 4 : 1
+      return w
+    }
     # BACKTICKS DECIDE ONE THING: which command an entry is graded on. They never decide whether a
     # line is reported. An id or a marker is looked for with every backtick read as a space (bare),
     # so nothing that stands in backticks is a reason for silence, and where this reader does not
@@ -3528,9 +3539,11 @@ parse_ciac_forms() {
         # WHERE THE TEXT ENDS: the next entry; a heading; a table row, unless it is nested, which is
         # indented under a list item; a paragraph at the margin of line i after a blank line; a list
         # item beside it. Every other line is part of the text. Four rules, each KEPT ON ONE
-        # LINE ON PURPOSE: one substitution removes one.
+        # LINE ON PURPOSE: one substitution removes one. A heading may be indented by up to three
+        # spaces, and one that stands in the list item an entry is does not end it. For the report
+        # (no id) only a heading at the margin counts, so that a block is never cut short there.
         part = 1
-        if (line ~ /^#+[ \t]/) part = 0
+        if (line ~ ((id == "") ? "^#+[ \t]" : "^ ? ? ?#+[ \t]") && (!cur_bul || ind < inner(B[i]))) part = 0
         if (line ~ /^[ \t]*\|/ && (!cur_bul || ind <= cur_ind)) part = 0
         if (gap && (!cur_bul || ind <= cur_ind)) part = 0
         if (!gap && cur_bul && ind <= cur_ind && line ~ LI) part = 0
@@ -3582,9 +3595,53 @@ parse_ciac_forms() {
       while (match((kind == 1) ? tolower(U[i]) : U[i], re)) {
         a = RSTART; z = RSTART + RLENGTH - 1; if (kind == 3 && substr(U[i], a, 1) != "M") a++
         # KEPT ON ONE LINE ON PURPOSE: one substitution passes over a marker that stands in code.
-        if (!stands_free(i, a, z)) { if (substr(M[i], a, 1) == "x" || substr(M[i], z, 1) == "x") nc++; else { nm++; if (nm == 1) { mi = i; mcol = (kind == 2) ? a + 7 : z + 1 } } }
+        if (!stands_free(i, a, z)) { if (substr(M[i], a, 1) == "x" || substr(M[i], z, 1) == "x") nc++; else { nm++; if (nm == 1) { mi = i; ma = a; mcol = (kind == 2) ? a + 7 : z + 1 } } }
         U[i] = substr(U[i], 1, a - 1) sprintf("%" (z - a + 1) "s", "") substr(U[i], z + 1)
       }
+    }
+    # opens_other(l): line l opens with the id of another criterion, as its name and not as a word of
+    # a sentence. An id is a word of capitals, digits and hyphens that ends in a digit, with a small
+    # letter after it or none: INT-1, AC-2, AC1. It stands first after a list sign, a checkbox, heading
+    # signs and emphasis, and it is the name of the line:
+    #   in a heading;
+    #   in emphasis that goes on after it (**INT-1 (#7):**, **INT-1 -- title.**);
+    #   alone in emphasis, with a bracket, a colon, a period or a dash after it (**INT-1** (#7));
+    #   in plain text, with a colon after it, straight or behind one bracket (INT-1 (#7): ...).
+    # So "**AC-2** of #7 holds" is a sentence, and "**UTF-8:** ..." is refused aloud. Each limb is
+    # KEPT ON ONE LINE ON PURPOSE.
+    function opens_other(l,   head, emph, id) {
+      sub(/^[ \t]*(([-*+]|[0-9]+[.)])[ \t]+)?(\[[ xX]\][ \t]+)?/, "", l)
+      head = sub(/^#+[ \t]+/, "", l); emph = sub(/^[*_]+/, "", l)
+      if (!match(l, /^[A-Z][A-Z0-9-]*[0-9][a-z]?/)) return 0
+      id = substr(l, 1, RLENGTH); l = substr(l, RLENGTH + 1)
+      if (id == cur_id || l ~ /^-?[A-Za-z0-9]/) return 0
+      if (head) return 1
+      if (emph && l !~ /^[*_]/) return 1
+      if (emph && l ~ /^[*_]+[ \t]*([(:.]|—|–|--?[ \t])/) return 1
+      if (!emph && l ~ /^[ \t]*(\([^()]*\))?[ \t]*:/) return 1
+      return 0
+    }
+    # behind(): the one marker, at column ma of line mi, stands behind something else in the entry, so
+    # the method there belongs to that and not to the entry:
+    #   a line that opens with the id of another criterion;
+    #   a list item further left than the entry, which only an entry in bold can have in its text;
+    #   a list item with words of its own that the item of the marker is nested in;
+    #   the list item it stands in or below, unless the marker opens that item: a line below an item
+    #   opens none.
+    # So an entry may carry its method first in an item of its list, and the way out for every other
+    # form is the method ahead of the list. Each is KEPT ON ONE LINE ON PURPOSE.
+    function behind(   i, li) {
+      li = 0
+      for (i = 2; i <= mi; i++) {
+        if (FN[i]) continue
+        if (opens_other(L[i])) return 1
+        if (L[i] !~ LI) continue
+        if (indent(L[i]) < indent(L[1])) return 1
+        if (i < mi && indent(L[mi]) >= inner(L[i])) return 1
+        li = i
+      }
+      if (li && substr(L[mi], 1, ma - 1) !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+(\[[ xX]\][ \t]+)?$/) return 1
+      return 0
     }
     # issues_of(head): the issues a head line names, each once, up to the bracket that closes it.
     function issues_of(head,   hp, tok, out, seen_iss) {
@@ -3627,10 +3684,9 @@ parse_ciac_forms() {
       # No marker: the dispatcher still needs every command the entry names, to say it did not run.
       if (nm == 0) { rec(cur_id, issues, "ciac-undesignated", "", "method-marker-absent", spans_from(1)); return }
       if (nm > 1) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-ambiguous"); return }
-      # The one marker stands on or behind a list item further left than the entry, which only an
-      # entry in bold can have in its text: a method is there, and it belongs to that item. KEPT ON
-      # ONE LINE ON PURPOSE.
-      for (i = 2; i <= mi; i++) if (!FN[i] && L[i] ~ LI && indent(L[i]) < indent(L[1])) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-absent"); return }
+      # One marker, and it stands behind something that is not the entry: a method is there, and it
+      # belongs to that. KEPT ON ONE LINE ON PURPOSE.
+      if (behind()) { rec(cur_id, issues, "ciac-unreadable", "", "method-marker-absent"); return }
       # WHERE THE CLAUSE ENDS: the *Graded marker, a blank line, the next list item, a quoted
       # line, a nested table row, the end of the entry (the next entry, a heading or a table row
       # at the margin of the entry). A fenced block inside the clause leaves it unbounded.

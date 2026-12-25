@@ -6268,7 +6268,7 @@ g23_ticks "$MUTD23/ticks.md"; g23_edges "$MUTD23/edges.md"; g23_spans "$MUTD23/s
 # with no method, and the method of the next item, on its first line and on the line under it. The rest are
 # graded: 563, at the margin, and 564, indented, each with its method in a list under it; 565, indented,
 # with a method of its own ahead of the next item; 566, with a list in a fenced block ahead of its method.
-# 567, a method of its own and one in the next item, is two markers.
+# 567, a method of its own and one in the next item, is two markers. 568, the method opens the next item.
 g23_left() {
   local good="*Method:* $G23_CALPHA expect 3."
   { g23_head
@@ -6279,9 +6279,68 @@ g23_left() {
     printf -- '\n- a\n  **CIAC-565 %s:** a line. %s\n- b\n' "$G23_SP" "$good"
     printf -- '\n- a\n  **CIAC-566 %s:** a line.\n~~~\n- b\n~~~\n  %s\n' "$G23_SP" "$good"
     printf -- '\n- a\n  **CIAC-567 %s:** a line. %s\n- holds. %s\n' "$G23_SP" "$good" "$good"
+    printf -- '\n- a\n  **CIAC-568 %s:** by eye.\n- %s\n' "$G23_SP" "$good"
+  } > "$1"
+}
+# g23_put <first> <entry>... — entries from CIAC-<first> on: what stands ahead of the id, an @, and the lines
+# below the entry's own. The method counts 3 as it says, so an entry that takes one PASSes.
+g23_put() {
+  local n="$1" e; shift
+  for e in "$@"; do printf '\n%s**CIAC-%s %s:** a line.\n%s\n' "${e%%@*}" "$n" "$G23_SP" "${e#*@}"; n=$((n + 1)); done
+}
+# g23_behind <plan> — the one marker stands behind something that is not the entry. A list item: 571 to 575
+# under an entry in bold, one that opens with an id, one a space in, one below a label line with the method on
+# the line under it, one the item of the marker is nested in, and one with an id beside the item of the marker;
+# 576 to 578 under a list entry, one a space in, one nested, one two spaces in under a number. Another
+# criterion on a line of the paragraph: 579 to 585, its id in bold, with a dash inside the bold and behind it,
+# with no hyphen and with words, in italics, and plain with a colon; 586, in a heading nested in the entry.
+# A heading beside the entry: 587 to 590, three spaces in, one, two under a number, and two behind a tab.
+# What is refused on purpose, and stated: 591, words ahead of the marker in its item; 592, a wrapped line that
+# starts like a list number; 593, a paragraph below a list; 594, a label that is spelled like an id. 595, a line
+# that opens no entry, and a heading a space in under it.
+g23_behind() {
+  local good="*Method:* $G23_CALPHA expect 3."
+  { g23_head
+    g23_put 571 "@- [ ] **INT-1 (#7):** holds. $good" "@ - holds. $good" $'@**Integration ACs:**\n- holds.\n  '"$good" $'@- holds.\n  - '"$good" $'@- [ ] **INT-1 (#7):** holds.\n- '"$good" \
+      "- [ ] @ - [ ] **INT-1 (#7):** holds. $good" "- [ ] @  - [ ] **INT-1 (#7):** holds. $good" "1. @  - holds. $good"
+    g23_put 579 "@**INT-1 (#7):** holds. $good" "@**INT-1 — a title.** $good" "@**INT-1** — holds. $good" "@**AC1 holds.** $good" "@*INT-1 (#7):* holds. $good" "@INT-1 (#7): holds. $good" "@INT-1a: holds. $good" \
+      $'- [ ] @  ### INT-1 (#7)\n  holds. '"$good"
+    g23_put 587 $'@   ### The next part\n   holds. '"$good" $'- [ ] @ ### The next part\n holds. '"$good" $'1. @  ### The next part\n  holds. '"$good" $'-\t@  ### The next part\n  holds. '"$good"
+    g23_put 591 "- [ ] @  - For the reader: $good" "- [ ] @  2026. It holds. $good" $'- [ ] @  - a file\n\n  '"$good" "- [ ] @  **UTF-8:** holds. $good" $'New @ ### A note\n holds. '"$good"
+  } > "$1"
+}
+# g23_own <plan> — beside each of those, a form whose method is the entry's. 601 to 604, a list under an entry in
+# bold: the marker opens its item, by itself, beside a field, a space further in, and beside one behind a tab.
+# 605 to 609, an id that is a word of the sentence: in bold, in italics, plain with a bracket and no colon, glued
+# to a word, and the entry's own. 610 to 612, a list entry: a checkbox ahead of the marker, a field list, and a
+# heading nested in the entry. 613, an item under a number. 614 and 615, another criterion in a quote and in a
+# fenced block ahead of the method; 616, one in the next item, which the method stands ahead of.
+g23_own() {
+  local good="*Method:* $G23_CALPHA expect 3."
+  { g23_head
+    g23_put 601 "@- $good" $'@- *Predicate:* holds.\n- '"$good" $'@- *Predicate:* holds.\n - '"$good" $'@-\t*Predicate:* holds.\n  - '"$good" \
+      "@**AC-2** of #7 holds. $good" "@*AC-2* of #7 holds. $good" "@AC-2 (#7) holds. $good" "@**S3-only** edits hold. $good" "@**CIAC-609's two edits** hold. $good" \
+      "- [ ] @  - [ ] $good" $'- [ ] @  - *Predicate:* holds.\n  - '"$good" $'- [ ] @  ### Both edits\n  '"$good" "1. @   - $good" \
+      $'- [ ] @  > **INT-1 (#7):** holds.\n\n  '"$good" $'- [ ] @~~~\n**INT-1 (#7):** holds.\n~~~\n  '"$good" "@$good"$'\n- [ ] **INT-1 (#7):** by eye.'
+  } > "$1"
+}
+# g23_halves <plan> — CIAC-621, a line that opens no entry, its label left open in backticks. 622 to 624, a label
+# that is no quoted word, ahead of the entry's method, and the command there counts 3 against "expect 0": only its
+# end stands in code; a letter stands straight ahead of its backtick; one stands straight behind. 625 and 626,
+# the one marker, with its start in code and with its end. 627, an entry with no marker, over a quoted line that
+# names CIAC-628 and has one.
+g23_halves() {
+  local good="*Method:* $G23_CALPHA expect 3." cmd="$G23_CALPHA expect 0." open='``*Method (`x):*`' half='*Method (`x):*`'
+  { g23_head
+    printf '\nNew **CIAC-621 %s:** a line, `*Method* — %s`.\n' "$G23_SP" "${cmd//\`/}"
+    printf -- '\n- [ ] **CIAC-622 %s:** a line, %s , %s %s\n' "$G23_SP" "$open" "$cmd" "$good"
+    printf -- '- [ ] **CIAC-623 %s:** a line, b`*Method:*` %s %s\n- [ ] **CIAC-624 %s:** a line, `*Method:*`b %s %s\n' "$G23_SP" "$cmd" "$good" "$G23_SP" "$cmd" "$good"
+    printf -- '- [ ] **CIAC-625 %s:** a line. `*Method (`x):* %s expect 3.\n- [ ] **CIAC-626 %s:** a line. %s %s expect 3.\n' "$G23_SP" "$G23_CALPHA" "$G23_SP" "$half" "$G23_CALPHA"
+    printf -- '- [ ] **CIAC-627 %s:** a line.\n  > CIAC-628 is graded by *Method:* read by hand.\n' "$G23_SP"
   } > "$1"
 }
 g23_bare "$MUTD23/bare.md"; g23_quoted "$MUTD23/quoted.md"; g23_inner "$MUTD23/inner.md"; g23_left "$MUTD23/left.md"
+g23_behind "$MUTD23/behind.md"; g23_own "$MUTD23/own.md"; g23_halves "$MUTD23/halves.md"
 G23_TWANT='FFFB FFFB FFFS FFFF UUUU UUUU UUUU UUUU PPPP'; G23_TWANT="${G23_TWANT// /}"
 g23_cut "$VERIFY" "$MUTD23/ticks.md"; G23_TJ="$VRP_JSON"
 [ "$(grep -c -F '**CIAC-' "$MUTD23/ticks.md")/$(grep -c -F '*Method:*' "$MUTD23/ticks.md")" = "36/36" ] && [ "$(g23_row "$G23_TJ" 433 436)" = PPPP ] \
@@ -6423,10 +6482,43 @@ g23_ten "$MUTD23/ten.md"; g23_cut "$VERIFY" "$MUTD23/ten.md"; G23_XJ="$VRP_JSON"
 
 # --- V7646-S1: a method on or behind a list item further left is not the entry's. ---
 g23_cut "$VERIFY" "$MUTD23/left.md"; G23_VJ="$VRP_JSON"
-[ "$(g23_row "$G23_VJ" 561 567)" = EEPPPPE ] && [ "$(g23_all "$G23_VJ" CIAC-561)" = "$(g23_why method-marker-absent)" ] \
+[ "$(g23_row "$G23_VJ" 561 568)" = EEPPPPEE ] && [ "$(g23_all "$G23_VJ" CIAC-568)" = "$(g23_why method-marker-absent)" ] && [ "$(g23_all "$G23_VJ" CIAC-561)" = "$(g23_why method-marker-absent)" ] \
   && [ "$(g23_all "$G23_VJ" CIAC-562)" = "$(g23_why method-marker-absent)" ] && [ "$(g23_all "$G23_VJ" CIAC-567)" = "$(g23_why method-marker-ambiguous)" ] \
   && ok "V7646-S1 a list item further left — an entry in bold with no method, indented in a list item, is an ERROR and never PASSes on the method of the next item; one with its method in a list under it, or ahead of the next item, is graded, and one with a second marker in the next item is still two markers" \
-  || bad "V7646-S1 a list item further left — CIAC-561 to CIAC-567 read '$(g23_row "$G23_VJ" 561 567)' (want 'EEPPPPE'), CIAC-561 '$(g23_all "$G23_VJ" CIAC-561)', CIAC-567 '$(g23_all "$G23_VJ" CIAC-567)'"
+  || bad "V7646-S1 a list item further left — CIAC-561 to CIAC-568 read '$(g23_row "$G23_VJ" 561 568)' (want 'EEPPPPEE'), CIAC-561 '$(g23_all "$G23_VJ" CIAC-561)', CIAC-567 '$(g23_all "$G23_VJ" CIAC-567)'"
+# --- V7646-S1: a method belongs to what it stands behind, and an entry never PASSes on another's. ---
+g23_cut "$VERIFY" "$MUTD23/behind.md"; G23_HJ="$VRP_JSON"
+g23_cut "$VERIFY" "$MUTD23/own.md"; G23_OJ="$VRP_JSON"
+[ "$(grep -c -F '**CIAC-' "$MUTD23/behind.md")/$(grep -c -F "expect 3." "$MUTD23/behind.md")/$(grep -c -E '\*\*CIAC-[0-9]+ ' "$MUTD23/own.md")/$(grep -c -F "expect 3." "$MUTD23/own.md")" = 25/25/16/16 ] && [ "$(grep -c '"id":"CIAC-' <<<"$G23_HJ" || true)" = 25 ] \
+  && ok "V7646-S1 behind SENSITIVITY — 25 entries that hold one good method each, behind something else, give 25 records, and 16 stand beside them with a method of their own" \
+  || bad "V7646-S1 behind SENSITIVITY — the two plans do not hold 25 and 16 entries with a method each, or $(grep -c '"id":"CIAC-' <<<"$G23_HJ" || true) of 25 have a record"
+[ "$(g23_row "$G23_OJ" 601 616)" = PPPPPPPPPPPPPPPP ] \
+  && ok "V7646-S1 the entry's own method — first in an item of its list, behind a sentence that names another id, under a heading nested in it, and below a quoted or fenced criterion, the entry is graded" \
+  || bad "V7646-S1 the entry's own method — CIAC-601 to CIAC-616 read '$(g23_row "$G23_OJ" 601 616)' (want 16 times 'P')"
+# g23_absent <what> <first> <last> — every entry of the range reads the one ERROR, by its reason.
+g23_absent() {
+  local n bad=""
+  for ((n = $2; n <= $3; n++)); do [ "$(g23_all "$G23_HJ" "CIAC-$n")" = "$(g23_why method-marker-absent)" ] || bad="$bad CIAC-$n reads '$(g23_all "$G23_HJ" "CIAC-$n")';"; done
+  if [ -z "$bad" ]; then ok "V7646-S1 $1"; else bad "V7646-S1 $1 —$bad want method-marker-absent"; fi
+}
+g23_absent "behind a list item — in it, nested in it, on the line below it or in the item beside one with an id, at the margin or further in: the method is not the entry's, and the entry is an ERROR" 571 578
+g23_absent "behind another criterion — its id opens a line in bold, in italics, plain with a colon, or in a heading nested in the entry: the method is that criterion's, and the entry is an ERROR" 579 586
+[ "$(g23_row "$G23_HJ" 587 590)" = SSSS ] \
+  && ok "V7646-S1 under the next heading — one a few spaces in ends an entry as one at the margin does, unless it stands in the entry's list item: the entry has no method and is a SKIP" \
+  || bad "V7646-S1 under the next heading — CIAC-587 to CIAC-590 read '$(g23_row "$G23_HJ" 587 590)' (want 'SSSS')"
+g23_absent "refused on purpose — words ahead of the marker in its item, a wrapped line that starts like a list number, a paragraph below a list, and a label spelled like an id: each is an ERROR, never a silence" 591 594
+[ "$(g23_row "$G23_HJ" 595 595)" = U ] \
+  && ok "V7646-S1 the report — a line that opens no entry is reported with the method below a heading a space in: no rule here cuts the report short" \
+  || bad "V7646-S1 the report — CIAC-595 reads '$(g23_row "$G23_HJ" 595 595)' (want 'U')"
+g23_cut_lint "$VERIFY" "$MUTD23/behind.md"; G23_HL="$LINT_OUT"; g23_cut_lint "$VERIFY" "$MUTD23/own.md"; G23_OL="$LINT_OUT"
+[ "$(grep -c -E '^CIAC-LINT.*FLAG.method-marker-absent' <<<"$G23_HL" || true)" = 24 ] && [ "$(lint_sum "$G23_HL")" = "declared=25 parsed=25 clean=0 declared-deferral=0 flagged=25" ] && [ "$(lint_sum "$G23_OL")" = "declared=16 parsed=16 clean=16 declared-deferral=0 flagged=0" ] \
+  && ok "V7646-S1 LINT — the lint flags each of the 25 and reads the 16 clean" \
+  || bad "V7646-S1 LINT — behind '$(lint_sum "$G23_HL")', $(grep -c -E '^CIAC-LINT.*FLAG.method-marker-absent' <<<"$G23_HL" || true) of 24 by the reason; own '$(lint_sum "$G23_OL")'"
+# --- V7646-AC3: a marker half in code is one in code, and a quoted line answers for its own id. ---
+g23_cut "$VERIFY" "$MUTD23/halves.md"
+[ "$(g23_row "$VRP_JSON" 621 628)" = UBBBBBSU ] \
+  && ok "V7646-AC3 half in code — a line with its label left open in backticks is reported; a marker with only its start or its end in code, or with a letter against its backtick, makes the entry an ERROR; an entry with no marker is a SKIP beside a quoted line that names another id, which has its own ERROR" \
+  || bad "V7646-AC3 half in code — CIAC-621 to CIAC-628 read '$(g23_row "$VRP_JSON" 621 628)' (want 'UBBBBBSU')"
 # --- V7646-AC3: a plan with Windows line ends reads as it does with Unix ones. ---
 # g23_recs <json> — the per-issue and cross-issue records, as they are emitted.
 g23_recs() { grep -E '"id":"(CI)?AC-' <<<"$1" || true; }
@@ -6440,6 +6532,22 @@ done
 [ -z "$G23_BAD" ] && [ "$G23_N" -gt 150 ] \
   && ok "V7646-AC3 Windows line ends — six plans saved with CR LF give the records they give with LF, per-issue rows and criteria alike ($G23_N records)" \
   || bad "V7646-AC3 Windows line ends — over $G23_N records, these plans read differently with CR LF:$G23_BAD"
+
+# --- V7646-AC3: a byte that is not UTF-8 below the criteria loses none of them. ---
+# In a UTF-8 locale an awk may stop at a line with such a byte. The runner's own locale can be another, so the
+# arm looks for one, and says so by name where there is none. g23_u8 — the first UTF-8 locale of this machine.
+g23_u8() { locale -a 2>/dev/null | awk 'tolower($0) ~ /utf-?8$/ && !n++ { print }' || true; }
+G23_U8="$(g23_u8)"
+# g23_byte <tool> <plan> — the records of a plan in that locale, or in the runner's own where there is none.
+g23_byte() { set +e; if [ -n "$G23_U8" ]; then VRP_JSON="$(LC_ALL="$G23_U8" "$1" --format=json --root "$REPO_ROOT" "$2" 2>/dev/null)"; else VRP_JSON="$("$1" --format=json --root "$REPO_ROOT" "$2" 2>/dev/null)"; fi; set -e; }
+{ cat "$MUTD23/own.md"; printf '\n## Notes\n\na byte \351 that is not UTF-8\n'; } > "$MUTD23/byte.md"
+awk '{ printf "%s\r\n", $0 }' "$MUTD23/own.md" > "$MUTD23/byte-crlf.md"; printf '\r\n## Notes\r\n\r\na byte \351 that is not UTF-8\r\n' >> "$MUTD23/byte-crlf.md"
+g23_byte "$VERIFY" "$MUTD23/byte.md"; G23_BR="$(g23_recs "$VRP_JSON")"
+g23_byte "$VERIFY" "$MUTD23/byte-crlf.md"; G23_BW="$(g23_recs "$VRP_JSON")"
+if [ "$G23_BR" = "$(g23_recs "$G23_OJ")" ] && [ "$G23_BW" = "$G23_BR" ] && [ "$(grep -c '"id":"CIAC-' <<<"$G23_BR" || true)" = 16 ]; then
+  if [ -n "$G23_U8" ]; then ok "V7646-AC3 a byte that is not UTF-8 — in the notes below the criteria, with LF and with CR LF, it takes none of the 16 records away in $G23_U8"
+  else ok "V7646-AC3 a byte that is not UTF-8 — NOT GRADED in a UTF-8 locale, this machine has none; in the runner's own locale the 16 records stand"; fi
+else bad "V7646-AC3 a byte that is not UTF-8 — of 16 records $(grep -c '"id":"CIAC-' <<<"$G23_BR" || true) stand with LF and $(grep -c '"id":"CIAC-' <<<"$G23_BW" || true) with CR LF (locale '${G23_U8:-none}')"; fi
 
 # --- The lint reads each entry as the grader does. ---
 G23_BAD=""; G23_N=0
@@ -6547,7 +6655,7 @@ g23_kill "AC2 M9" m9-graded-mark 1 CIAC-12 "$G23_LIMBS" CIAC-3 \
 g23_kill "AC2 M10" m10-sibling-item 1 CIAC-14 "$G23_LEFT" CIAC-9 \
   "with a list item beside the entry read into it, that item's command is named against the entry" 's/^        if \(!gap && cur_bul && ind <= cur_ind && line ~ LI\) part = 0$//'
 g23_kill "AC2 M11" m11-heading 1 CIAC-35 "$G23_LIMBS" CIAC-32 \
-  "with a heading read into the entry above it, the command under the heading joins the method" 's/^        if \(line ~ \/\^#\+\[ \\t\]\/\) part = 0$//'
+  "with a heading read into the entry above it, the command under the heading joins the method" 's/^        if \(line ~ \(\(id == ""\) \? .*\) part = 0$//'
 g23_kill "AC2 M12" m12-table-row 1 CIAC-36 "${G23_LEFT/"$G23_COMEGA"/$G23_CALPHA}" "CIAC-35 CIAC-29" \
   "with a table row read into the entry above it, the command in the row is named against the entry" 's/^        if \(line ~ .*\\\|\/ && \(!cur_bul \|\| ind <= cur_ind\)\) part = 0$//'
 g23_kill "AC2 M13" m13-paragraph 1 CIAC-24 "$G23_P3" CIAC-5 \
@@ -6775,13 +6883,13 @@ g23_tick_kill "AC3 M106" m106-quote-the-entrys-own 1 ten 486 496 'UUUUPUUPUS(PU)
   "with a quoted line read as the entry's own text, the entry ends at it and PASSes beside a command that did not run" 's/return !F\[i\] && !Q\[i\] &&/return !F[i] \&\&/'
 g23_tick_kill "AC3 M107" m107-quote-ends-an-entry 1 ten 486 496 UUUUPUUPUSN \
   "with a quoted line allowed to end the entry, the same" 's/if \(!own\(k\) \|\| \(x = names/if ((x = names/'
-g23_tick_kill "AC3 M108" m108-letter-dropped 1 ten 486 496 UUUUPUUNUPN \
-  "with the letter dropped from the id a line names, CIAC-495 PASSes on the method of CIAC-495a" 's/^        if \(r ~ \/\^\[a-z\]\(\[\^A-Za-z0-9\]\|\$\)\/\) id = id substr\(r, 1, 1\)$//'
+g23_tick_kill "AC3 M108" m108-letter-dropped 1 ten 486 496 UUUUPUUNUEN \
+  "with the letter dropped from the id a line names, CIAC-495 takes the marker of CIAC-495a, and is an ERROR for it where it has none" 's/^        if \(r ~ \/\^\[a-z\]\(\[\^A-Za-z0-9\]\|\$\)\/\) id = id substr\(r, 1, 1\)$//'
 g23_tick_kill "AC3 M109" m109-quoted-marker-ends-it 1 ten 486 496 'UUUUPUUNUS(PU)' \
   "with a quoted marker counted below the entry's own id, the entry ends there and PASSes beside a command that did not run" 's/ && \(all \|\| own\(k\)\)\) return 1/) return 1/'
 # What stands in backticks is reported: one reader at a time takes it for hidden again.
-g23_tick_kill "AC3 M111" m111-id-in-backticks-unseen 1 bare 501 523 'U...P.P.P.UB.U.SUPUPUN.' \
-  "with an id in backticks not seen by the report, nine criteria leave no trace, and three entries with no method PASS on one of theirs" 's/^      m = bare\(i\); first/      m = K[i]; first/'
+g23_tick_kill "AC3 M111" m111-id-in-backticks-unseen 1 bare 501 523 'U...P.E.P.UB.U.SUPUPUN.' \
+  "with an id in backticks not seen by the report, nine criteria leave no trace, two entries with no method PASS on one of theirs, and a third is an ERROR for the one in its list" 's/^      m = bare\(i\); first/      m = K[i]; first/'
 g23_tick_kill "AC3 M112" m112-marker-in-backticks-unseen 1 bare 501 523 '....SUSUSU.BU..SUPUPUPU' \
   "with a marker in backticks not seen by the report, seven criteria leave no trace" 's/\{ m = bare\(i\); HM\[i\]/{ m = K[i]; HM[i]/'
 g23_tick_kill "AC3 M113" m113-emphasis-in-backticks-unseen 1 bare 522 523 N. \
@@ -6797,12 +6905,74 @@ g23_tick_kill "S1 M117" m117-label-not-in-code 1 quoted 531 540 PPSBPBBBPF \
   "with the pairing not asked, a marker between two literal backticks is passed over, and the entry PASSes on its second" 's/^      if \(substr\(M\[i\], a, 1\) != "x" .*$//'
 g23_tick_kill "S1 M118" m118-label-apart-from-its-backtick 1 quoted 531 540 PPSBEPBBPF \
   "with the backticks not asked to stand against the label, one behind a line end is passed over" 's/^      if \(l !~ .* \|\| r !~ .*\) return 0$//'
-g23_tick_kill "S1 M119" m119-label-glued-to-a-word 1 quoted 531 540 PPSBEBPBPF \
-  "with a letter allowed straight outside the backticks, a marker between two code spans is passed over, and the entry PASSes on its second" 's/^      if \(\(l r\) ~ .*\) return 0$//'
-g23_tick_kill "S1 M121" m121-the-next-items-method 1 left 561 567 PPPPPPE \
-  "with the item further left not looked for, an entry with no method PASSes on the method of the next item" 's/^      for \(i = 2; i <= mi; i\+\+\) if .*$//'
+g23_tick_kill "S1 M119" m119-label-glued-to-a-word 1 quoted 531 540 PPSBEBEBPF \
+  "with a letter allowed straight outside the backticks, a marker between two code spans is passed over, and the entry is refused for its second, not for that one" 's/^      if \(\(l r\) ~ .*\) return 0$//'
+g23_tick_kill "S1 M121" m121-the-next-items-method 1 left 561 568 EEPPPPEP \
+  "with the item further left not looked for, an entry with no method PASSes on the method that opens the next item" 's/^        if \(indent\(L\[i\]\) < indent\(L\[1\]\)\) return 1$//'
+# What the one marker stands behind, a condition at a time. The mutants read the plan "behind" or the plan "own".
+g23_tick_kill "S1 M122" m122-behind-not-asked 1 behind 571 595 'PPPPPPPP PPPPPPPP SSSS PPPP U' \
+  "with nothing asked, each of these entries PASSes on a method that is not its own" 's/^      if \(behind\(\)\) .*$//'
+g23_tick_kill "S1 M123" m123-heading-at-the-margin 1 behind 587 590 PPPP \
+  "with a heading that is indented not read as one, the entry above it PASSes on the method below it" 's/ : "\^ \? \? \?#/ : "^#/'
+g23_tick_kill "S1 M124" m124-any-heading 1 own 610 613 PPSP \
+  "with a heading nested in an entry read as the end of it, the entry loses its own method" 's/ && \(!cur_bul \|\| ind < inner\(B\[i\]\)\)\) part = 0$/) part = 0/'
+g23_tick_kill "S1 M125" m125-heading-past-the-sign 1 behind 587 590 SPPP \
+  "with every heading right of the list sign read as nested, the entry PASSes on the method below the next heading" 's/ind < inner\(B\[i\]\)/ind <= cur_ind/'
+g23_tick_kill "S1 M126" m126-a-tab-is-a-space 1 behind 587 590 SSSP \
+  "with a tab behind the list sign read as one space, a heading beside the entry is read as nested in it" 's/4 - w % 4 : 1/1 : 1/'
+g23_tick_kill "S1 M127" m127-the-report-cut-short 1 behind 595 595 . \
+  "with the same rule for the report, the block of a line that opens no entry ends early, and its method is no longer reported" 's/\(\(id == ""\) \? "/((0) ? "/'
+g23_tick_kill "S1 M128" m128-another-id-not-asked 1 behind 571 595 'EEEEPEEE PPPPPPPP SSSS EEEP U' \
+  "with the id of another criterion not looked for, the entry PASSes on that criterion's method" 's/^        if \(opens_other\(L\[i\]\)\) return 1$//'
+g23_tick_kill "S1 M129" m129-an-id-behind-a-list-sign 1 behind 571 578 EEEEPEEE \
+  "with a list sign not set aside, the id behind it is not seen" 's/^      sub\(.*, "", l\)$/      sub(\/^[ \\t]*\/, "", l)/'
+g23_tick_kill "S1 M130" m130-an-id-behind-a-checkbox 1 behind 571 578 EEEEPEEE \
+  "with a checkbox not set aside, the id behind it is not seen" 's/^(      sub\(\/\^\[ .*\)\?)\(\\\[\[ xX\]\\\]\[ \\t\]\+\)\?(\/, "", l\))$/\1\2/'
+g23_tick_kill "S1 M131" m131-an-id-in-a-heading 1 behind 579 586 EEEEEEEP \
+  "with a heading not read, one that opens with another id leaves its method to the entry" 's/^      head = sub\([^;]*; /      head = 0; /'
+g23_tick_kill "S1 M132" m132-emphasis-that-goes-on 1 behind 579 594 'PPEPPEEE SSSS EEEP' \
+  "with an id and more in one emphasis not read as a name, the entry PASSes on that criterion's method" 's/^      if \(emph && l !~ .*$//'
+g23_tick_kill "S1 M133" m133-an-id-alone-in-emphasis 1 behind 579 586 EEPEEEEE \
+  "with an id alone in emphasis and a dash behind it not read as a name, the entry PASSes on that criterion's method" 's/^      if \(emph && l ~ .*$//'
+g23_tick_kill "S1 M134" m134-a-plain-id 1 behind 579 586 EEEEEPPE \
+  "with a plain id and a colon not read as a name, the entry PASSes on that criterion's method" 's/^      if \(!emph && l ~ .*$//'
+g23_tick_kill "S1 M135" m135-a-bracket-ahead-of-the-colon 1 behind 579 586 EEEEEPEE \
+  "with no bracket allowed ahead of the colon, a plain id with its issue is not read as a name" 's/^(      if \(!emph && l ~ \/\^\[ \\t\]\*).*(\[ \\t\]\*:\/\) return 1)$/\1\2/'
+g23_tick_kill "S1 M136" m136-an-id-with-a-letter 1 behind 579 586 EEEEEEPE \
+  "with no small letter allowed behind the number, INT-1a is not read as an id" 's/\[0-9\]\[a-z\]\?\/\)\) return 0$/[0-9]\/)) return 0/'
+g23_tick_kill "S1 M137" m137-the-entrys-own-id 1 own 605 609 PPPPE \
+  "with the entry's own id read as another's, an entry that names itself is refused" 's/if \(id == cur_id \|\| /if (/'
+g23_tick_kill "S1 M138" m138-an-id-glued-to-a-word 1 own 605 609 PPPEP \
+  "with a word that starts like an id read as one, an entry is refused for it" 's/if \(id == cur_id \|\| .*\) return 0$/if (id == cur_id) return 0/'
+g23_tick_kill "S1 M139" m139-any-id-in-emphasis 1 own 605 609 EEPPP \
+  "with any id in emphasis read as a name, a sentence about one refuses the entry" 's/^      if \(emph && l !~ .*$/      if (emph) return 1/'
+g23_tick_kill "S1 M140" m140-any-plain-id 1 own 605 609 PPEPP \
+  "with any plain id read as a name, a sentence about one refuses the entry" 's/^      if \(!emph && l ~ .*$/      if (!emph) return 1/'
+g23_tick_kill "S1 M141" m141-nested-in-another-item 1 behind 571 578 EEEPEEEE \
+  "with the nesting not asked, an entry PASSes on the method of an item in its list" 's/^        if \(i < mi && .*$//'
+g23_tick_kill "S1 M142" m142-an-item-with-words-ahead 1 behind 571 594 'EPEEEEEP EEEEEEEE SSSS PPPE' \
+  "with the marker not asked to open its item, an entry PASSes on the method behind the words of an item" 's/^      if \(li && .*$//'
+g23_tick_kill "S1 M143" m143-a-fenced-line-counts 1 own 613 616 PPEP \
+  "with a fenced line read as a line of the entry, a criterion quoted in a block refuses the entry" 's/^        if \(FN\[i\]\) continue$//'
+g23_tick_kill "S1 M144" m144-a-checkbox-ahead 1 own 610 613 EPPP \
+  "with a checkbox read as words, a marker behind one does not open its item" 's/^(      if \(li && .*\[ \\t\]\+)\(.*\)\?(\$\/\) return 1)$/\1\2/'
+# The rules of a marker in code, and of the line that hides one, that no arm above holds.
+g23_tick_kill "AC3 M146" m146-an-open-label-in-code 1 halves 621 628 .BBBBBSU \
+  "with a label left open looked for outside code only, the line that holds one in backticks vanishes" 's/\|\| m ~ K2 \|\|/|| K[i] ~ K2 ||/'
+g23_tick_kill "AC3 M147" m147-a-label-that-starts-outside 1 halves 621 628 UPBBBBSU \
+  "with only the end of a label asked for, one that starts outside code is a word, and the entry PASSes on its second" 's/if \(substr\(M\[i\], a, 1\) != "x" \|\| /if (/'
+g23_tick_kill "AC3 M148" m148-a-letter-ahead 1 halves 621 628 UBPBBBSU \
+  "with a letter allowed straight ahead of the backtick, the label is a word, and the entry PASSes on its second" 's/if \(\(l r\) ~ /if (r ~ /'
+g23_tick_kill "AC3 M149" m149-a-letter-behind 1 halves 621 628 UBBPBBSU \
+  "with a letter allowed straight behind the backtick, the label is a word, and the entry PASSes on its second" 's/if \(\(l r\) ~ /if (l ~ /'
+g23_tick_kill "AC3 M150" m150-a-marker-that-starts-in-code 1 halves 621 628 UBBBPBSU \
+  "with only the end of a marker asked for, one that starts in code designates the method" 's/if \(substr\(M\[i\], a, 1\) == "x" \|\| /if (/'
+g23_tick_kill "AC3 M151" m151-a-marker-that-ends-in-code 1 halves 621 628 UEBBBSSU \
+  "with only the start of a marker asked for, one that ends in code designates a method with no command, a SKIP" 's/ \|\| substr\(M\[i\], z, 1\) == "x"\) nc\+\+/) nc++/'
+g23_tick_kill "AC3 M152" m152-anothers-quoted-marker 1 halves 621 628 UBBBBBEU \
+  "with a quoted line that names an id not told apart, the entry above it is an ERROR for a method that is not its own" 's/if \(nm == 0 && hid && !nid\)/if (nm == 0 \&\& hid)/'
 # Windows line ends, left on.
-m23 "V7646-AC3 M120" g23-m120-carriage-return-kept 1 's/gsub\(\/\\r\/, ""\); //'
+m23 "V7646-AC3 M120" g23-m120-carriage-return-kept 1 's/^    \{ n = split\(\$0, P, "\\r"\); .*$/    { L[NR] = $0 }/'
 if [ "$MUT_TOOK" = 1 ]; then
   g23_cut "$MUT_PATH" "$MUTD23/crlf-inner.md"; G23_M120="$(g23_row "$VRP_JSON" 551 551)"
   g23_cut "$MUT_PATH" "$MUTD23/crlf-${FIX_MARK##*/}"
@@ -6811,6 +6981,16 @@ if [ "$MUT_TOOK" = 1 ]; then
       && ok "V7646-AC3 M120 detected — with the line end left on, a blank line ends no paragraph and no entry: a good entry is an ERROR, and one with no method PASSes on the method of the paragraph under it" \
       || bad "V7646-AC3 M120 SURVIVED — CIAC-551 reads '$G23_M120' (want 'B') and CIAC-24 '$(g23_all "$VRP_JSON" CIAC-24)' (want '$G23_P3')"
   fi
+fi
+# The byte that is not UTF-8: the line end matched on every line again. Whether that loses a record is a property
+# of the awk that runs it, so the arm asks this one first, and where it reads past such a byte says so by name.
+m23 "V7646-AC3 M145" g23-m145-every-line-matched 1 's/^    \{ n = split\(\$0, P, "\\r"\); .*$/    { gsub(\/\\r\/, ""); L[NR] = $0 }/'
+if [ "$MUT_TOOK" = 1 ]; then
+  G23_STOPS=""; [ -z "$G23_U8" ] || [ "$(printf 'a\351\nb\n' | LC_ALL="$G23_U8" awk '{ gsub(/\r/, "") } END { print NR }' 2>/dev/null || true)" = 2 ] || G23_STOPS=1
+  g23_byte "$MUT_PATH" "$MUTD23/byte.md"; G23_BN="$(grep -c '"id":"CIAC-' <<<"$VRP_JSON" || true)"
+  if [ -n "$G23_STOPS" ] && [ "$G23_BN" = 0 ]; then ok "V7646-AC3 M145 detected — with every line matched, this awk stops at the byte in $G23_U8, and all 16 criteria are lost"
+  elif [ -z "$G23_STOPS" ] && [ "$G23_BN" = 16 ]; then ok "V7646-AC3 M145 NOT APPLICABLE — $([ -n "$G23_U8" ] && echo "this awk reads past such a byte in $G23_U8" || echo "this machine has no UTF-8 locale"), so the mutant loses nothing here either"
+  else bad "V7646-AC3 M145 SURVIVED — $G23_BN of 16 records stand (this awk stops at the byte: '${G23_STOPS:-no}')"; fi
 fi
 # ===========================================================================
 # G24 — A COUNT IS COMPARED WITH SOMETHING THE ROW STATES, OR IT IS NOT GRADED
