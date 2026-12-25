@@ -3487,9 +3487,10 @@ class Moving(Ending):
             rc, out = self.plain(tool, *action, "--apply", "--plan", digest_of(out))
         return [] if rc == 0 else [f"{' '.join(action)}: exit {rc}, {out}"]
 
-    def moves(self, tool: Path, *action, between: str = "") -> tuple:
+    def moves(self, tool: Path, *action, between: str = "", verifying: str = "") -> tuple:
         """The verb previewed and applied in one process, with `between` run between its two
-        acts: (exit, output, what `between` put in `seen`)."""
+        acts, and `verifying` once an act has written and is about to check itself: (exit,
+        output, what they put in `seen`)."""
         got = self.ask(tool, COMMAND_LINE + f"""
 seen = []
 def CLASS(rel):
@@ -3500,7 +3501,9 @@ def SWAP(rel, old, new):
     (ROOT / rel).write_text(text.replace(old, new))
 def BETWEEN(root):
     {between or 'pass'}
-code, text = APPLIED(*{action!r}, first=lambda: H._FAULT.update(between_acts=BETWEEN))
+def VERIFYING(root):
+    {verifying or 'pass'}
+code, text = APPLIED(*{action!r}, first=lambda: H._FAULT.update(between_acts=BETWEEN, before_verify=VERIFYING))
 out = {{'code': code, 'text': text, 'seen': seen}}
 """)
         return got["code"], got["text"], got["seen"]
@@ -3595,12 +3598,25 @@ def org_move_two_acts(tmp: Path, a: Arm):
         ok = code == 1 and f"V4: {PROJ}: the path resolver answers resolved at " in out and ", org-a, not org-b" in out
         return ([] if ok and half_done() in out else [f"exit {code}, {out}"]) + ws.is_at((None, None), (None, None))
 
-    probed(a, tmp, {"a move": moved, "it lands elsewhere": lands_elsewhere}, {
+    def stays(tool):
+        """The first act has cleared its fields and the record is still org-a's, by default: port-b
+        was archived meanwhile, so port-a is the only active portfolio. Its files go back, and the
+        second act does not run."""
+        ws = Moving(tmp)
+        code, out, _seen = ws.moves(tool, *TO_B, verifying=f"SWAP({PORT_B!r}, 'lifecycle_state: active', 'lifecycle_state: archived')")
+        want = f"V4: {PROJ}: the path resolver answers resolved at project-chain, org-a, and it should have left org-a\n"
+        bad = [] if code == 1 and want in out and HALF not in out else [f"exit {code}, want {want!r}: {out}"]
+        bad += [] if [events[-1] for _run, _intent, events in ws.runs()] == ["verify-failed"] else [f"the journal holds {ws.runs()}"]
+        return bad + ws.is_at(("port-a", None), ("port-a", None))
+
+    probed(a, tmp, {"a move": moved, "it lands elsewhere": lands_elsewhere, "it stays where it was": stays}, {
         "one edit from the old to the new": ("a move", 'Change(path, "clear", field, None, "anchor", why) for path, field, _value in was))',
                                              'Change(path, "set", field, portfolio, "anchor", why) for path, field, _value in was))'),
         "the roll-up's copy stays": ("a move", "then = [(path, PORTFOLIO_ID, portfolio) for path in [record, *rollups]]",
                                      "then = [(path, PORTFOLIO_ID, portfolio) for path in [record]]"),
-        "the owner is not read after": ("it lands elsewhere", '_move_owners(root, intent.get("move")):\n', "[]:\n")})
+        "the owner is not read after": ("it lands elsewhere", '_move_owners(root, intent.get("move")):\n', "[]:\n"),
+        "the first act is not judged": ("it stays where it was", '        if (res.cls == "resolved" and res.organization_id == owner) == left:\n',
+                                        '        if not left and not (res.cls == "resolved" and res.organization_id == owner):\n')})
 
 
 @arm
