@@ -296,7 +296,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.04 | framing-claims-carry-their-probe | #7964 | #9886 | `eb12a14a8b9e2ab63ad523d1ebc0772d57c8f412` | `v7.04` | VERIFIED | 2026-12-23 |
 | v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | VERIFIED | 2026-12-23 |
 | v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | VERIFIED | 2026-12-24 |
-| v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | DEPLOYED | 2026-12-24 |
+| v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | VERIFIED | 2026-12-24 |
 
 #### Deployment Log v7.07
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. The operator's `./update.sh` ran on 2026-12-24 and installed the new write guard, which runs with its dial at `warn`. Item 3 holds the read-back.** Paths are repository-relative.
@@ -357,7 +357,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-24 22:53 UTC (Thursday). The `Date` cell is the merge's `mergedAt`, `2026-12-24T22:53:13Z`. The tag was made at `23:00:57Z`, the version-binding row followed at `23:01:34Z`, and the deploy's rows run from `23:03:37Z` to `23:03:40Z`.
 **Cycle-Time:** 24m — (T_GO=2026-12-24T22:39:28Z; T_DEPLOY=2026-12-24T23:03:40Z; mechanism: compute-cycle-time.sh)
+**Velocity:** planned 40 pts / delivered 40 pts (1.00); files-changed 104; allocation 40/0/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` (item 3) has run, and the write guard is installed, wired and seen refusing in a live session.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 19/19 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.07
+
+**Synthesized at:** 2026-12-25T00:29:30Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.07`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-25T00:17:31Z`
+
+**Surprise:** the Stage 9 review found a changed file with no row in the plan, after two test stages passed it
+**Would-change:** compare changed files with the plan file matrix at every build push, before anything is tested
+**Watch-for:** the write guard adds about a fifth of a second to each file write
 
 #### Deployment Log v7.06
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. No operator step is owed.** Paths are repository-relative.

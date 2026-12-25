@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.07] - 2026-12-25
+
+An agent's file writes are now checked for another organization's protected names, and a new sweep checks the files you already have.
+
+[Full notes](release/releases/notes/v7.07_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.07)
+
 ## [v7.06] - 2026-12-24
 
 When GitHub can't be read, the check on published release pages now says so instead of calling a page missing.
