@@ -678,8 +678,9 @@ CIAC AUTHORING LINT (--ciac-lint) - Stage 4, gate criterion G4-06
                                entry names a command, or its one marker stands
                                on a quoted or fenced line, behind a line that
                                opens with another id (INT-1, AC-2), or in or
-                               below a list item that it does not open, and
-                               SKIP when none holds: put *Method:* ahead of any
+                               below a list item that it does not open or that
+                               is further left than the entry, and SKIP when
+                               none holds: put *Method:* ahead of any
                                list in the entry, or first in an item of it
     method-marker-ambiguous    more than one marker (*Method:*, *Verification
                                method:*, *Method (...):*, *Method* --, a plain
