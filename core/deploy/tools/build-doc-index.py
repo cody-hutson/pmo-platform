@@ -32,6 +32,12 @@ NULL when that resolver cannot place the file, when the file is in no project, a
 everywhere when there is no Organization record or the run-level resolver stops. A file's own
 `owner_org_id` line is never read into it. Both resolvers are loaded by path.
 
+LEFT OUT. An organization can close after the index was built, and most files outside a project
+store no owner. So a query over every organization, and the canonical dump, judge each row
+against the live records first (judge_rows), with two or more organizations: a file of a closed
+or an archived organization is left out, and so is a file that cannot be placed. A dump prints
+every row, so it is refused instead. With fewer than two organizations nothing is left out.
+
 SCOPE (operator-ratified D-C4 boundary): this ships the incremental-update CAPABILITY
 (`update_file`, a tested + callable entry point) + full deterministic `rebuild` + the
 reference queries. It does NOT build the event source/watcher that auto-invokes
@@ -55,24 +61,31 @@ builder-local.
 CLI:
   --rebuild --db PATH --root PATH         full deterministic drop+rebuild
   --update-file PATH --db PATH [--root R] incremental single-file update (the #1153 callee)
-  --query NAME --db PATH [--param k=v]…    run a named reference query
-      [--organization ID --root PATH]      … over one active organization's files only
+  --query NAME --db PATH --root PATH [--param k=v]…
+                                           run a named reference query; --root is the folder
+                                           the index was built from. With two or more
+                                           organizations one stderr line counts what the
+                                           answer leaves out
+      [--organization ID]                  … over one active organization's files only
   --workspace-root PATH                    the folder the owner lookup resolves owned paths
                                            and instance paths against, with --rebuild and
-                                           --update-file (default: $CLAUDE_WORKSPACE_ROOT,
+                                           --update-file, and with a query or a dump at two or
+                                           more organizations (default: $CLAUDE_WORKSPACE_ROOT,
                                            else the parent of --root)
   --self-test                              run the committed-fixture assertions and exit
   --output-format tsv|json                 query / dump output format (default tsv)
-  --dump-canonical --db PATH               emit the canonical row dump (determinism hash input)
+  --dump-canonical --db PATH --root PATH   emit the canonical row dump (determinism hash input)
 
 Exit codes (fail-loud contract, mirroring the deploy-tool family):
   0  clean
   1  findings present (dangling edges surfaced; count in the header)
-  2  usage error (bad / mutually-exclusive flags)
+  2  usage error (bad / mutually-exclusive flags, or a query or a dump with no --root)
   3  path-unresolvable (--root or --db unresolvable), or an --update-file against an index
      built before the owner column existed: rebuild first
-  4  --organization not served: the per-run resolver does not answer an active organization,
-     or the index never evaluated the owner column. Nothing on stdout, and no id printed
+  4  not answered, with nothing on stdout, and no id printed. A query or a dump: --root is not
+     the folder the index was built from, or its records or the workspace root cannot be read.
+     A dump: it would print a file a query leaves out. --organization: the per-run resolver
+     does not answer an active organization, or the index never evaluated the owner column
   5  --update-file stored its row with no owner because it could not look one up: the per-run
      resolver stopped, the workspace root cannot be used, or the lookup failed for this file.
      One stderr line says which, the output says owner=error, and any dangling edges are still
@@ -82,6 +95,7 @@ Exit codes (fail-loud contract, mirroring the deploy-tool family):
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import hashlib
 import importlib.util
@@ -429,12 +443,22 @@ def discover_files(root: Path) -> list:
     return [uniq[k] for k in sorted(uniq)]
 
 
+def _metadata_file(path: Path) -> Path:
+    """The file that carries a node's metadata: itself, or the sidecar of a non-md base file."""
+    return path if path.suffix.lower() in MARKDOWN_SUFFIXES else path.with_name(path.name + SIDECAR_SUFFIX)
+
+
 def _metadata_source(path: Path) -> dict:
     """parse_metadata for a node, reading the sidecar for a non-md base file."""
-    if path.suffix.lower() in MARKDOWN_SUFFIXES:
-        return parse_metadata(path)
-    sidecar = path.with_name(path.name + SIDECAR_SUFFIX)
-    return parse_metadata(sidecar)
+    return parse_metadata(_metadata_file(path))
+
+
+def _live_block(path: Path) -> dict:
+    """_metadata_source, with {} also for a metadata file nobody can read."""
+    try:
+        return _metadata_source(path)
+    except OSError:
+        return {}
 
 
 def _content_preview_and_hash(path: Path) -> tuple:
@@ -523,6 +547,22 @@ def _resolver(filename: str):
     return _RESOLVERS[filename]
 
 
+def _workspace(root: Path, workspace_root) -> Path:
+    """The workspace root the resolvers get: the one given, else the environment's, else the
+    folder above `root`."""
+    return workspace_root or os.environ.get("CLAUDE_WORKSPACE_ROOT") or root.parent
+
+
+def _project_record(place: Path, root: Path):
+    """The PROJECT.md of the project `place` is in, or None. Raises OSError for one nobody can
+    read: it answers no question about the files beside it."""
+    project_md = _resolver(PER_RUN_FILE).composer().project_organization(place, root, {}, {}, {})[2]
+    if project_md is not None:
+        with open(project_md, "rb"):
+            pass
+    return project_md
+
+
 @contextlib.contextmanager
 def _owner_lookup(root: Path, workspace_root=None):
     """Yield (owner_of, tally, stopped): owner_of(path) is the `owner_org_id` value for one
@@ -533,7 +573,7 @@ def _owner_lookup(root: Path, workspace_root=None):
     organization."""
     per_run, per_path = _resolver(PER_RUN_FILE), _resolver(PER_PATH_FILE)
     here = Path(root).resolve()
-    workspace = workspace_root or os.environ.get("CLAUDE_WORKSPACE_ROOT") or here.parent
+    workspace = _workspace(here, workspace_root)
     ctx, tally, stopped = None, dict.fromkeys(OWNER_CLASSES, 0), False
 
     def owner_of(path: Path):
@@ -541,12 +581,9 @@ def _owner_lookup(root: Path, workspace_root=None):
             return None
         try:
             place = here / _rel_posix(path, root)
-            project_md = per_run.composer().project_organization(place, here, {}, {}, {})[2]
-            if project_md is None:
+            if _project_record(place, here) is None:
                 tally["outside-project"] += 1
                 return None
-            with open(project_md, "rb"):         # one nobody can read answers no question
-                pass
             answer = per_path.resolve_path(place, root=here, workspace_root=workspace, context=ctx)
         except (per_path.ResolverConfigError, per_path.ResolverPathError, OSError, ValueError):
             tally["error"] += 1
@@ -1084,7 +1121,103 @@ def _has_owner_column(conn: sqlite3.Connection) -> bool:
 
 
 class NotServed(Exception):
-    """--organization is refused (exit 4). Its message names no organization id."""
+    """A query or a dump is refused (exit 4). Its message names no organization id."""
+
+
+OTHER_FOLDER = ("none of the files this index lists is under --root; give the projects folder it was "
+                "built from, or rebuild it there")
+OTHER_RECORDS = ("the index stores an owner that no Organization record under --root carries; give the "
+                 "projects folder it was built from, put the record right, or rebuild it there")
+RECORDS_UNREADABLE = ("the Organization or Portfolio records under --root can't be read; run "
+                      "resolve-run-organization.py --root for the reason")
+WORKSPACE_UNUSABLE = ("the workspace root is missing, unreadable or not above --root; pass "
+                      "--workspace-root")
+DUMPS_EVERY_ROW = ("it prints every row, and {} file(s) of a closed or an archived organization and {} "
+                   "file(s) that can't be placed are among them")
+
+
+def _verdict(answer) -> str:
+    """What one resolver answer says of a row: `active` or `closed` (archived included) for the
+    organization that owns it, `unowned` when none does, `unplaced` when it cannot say."""
+    if answer.cls == "resolved":
+        return "active" if answer.lifecycle_state == "active" else "closed"
+    return "unowned" if answer.cls in ("neutral", "unassigned") else "unplaced"
+
+
+def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
+    """(hidden, closed, unplaced, unowned): the file_ids a query over every organization leaves
+    out, how many of them belong to a closed or an archived organization, how many cannot be
+    placed, and how many rows no organization owns, which are shown. With fewer than two
+    organizations nothing is left out, and the three counts are None.
+
+    A row is asked about by the owner it stores or, when it stores none, by its path; and by the
+    owner key in its metadata block, when it stores no owner or when that block is a sidecar,
+    which the path lookup does not read. It is left out when any answer says so. A row that
+    stores no owner and whose file, sidecar or block is gone cannot be placed: the build read
+    them, so "no organization" would be a guess.
+
+    Raises NotServed when `root` is not the folder the index was built from, and when the records
+    or the workspace root cannot be read."""
+    per_run, per_path = _resolver(PER_RUN_FILE), _resolver(PER_PATH_FILE)
+    unreadable = (per_run.Refusal, per_path.ResolverConfigError, per_path.ResolverPathError, OSError)
+    root = Path(root).resolve()
+    with contextlib.closing(_connect(db_path)) as conn:
+        column = "owner_org_id" if _has_owner_column(conn) else "NULL"
+        rows = conn.execute(f"SELECT file_id, path, {column} FROM files ORDER BY file_id").fetchall()
+    # A name at the top of the folder, such as README.md, can be at the top of another one too.
+    telling = [path for _id, path, _owner in rows if "/" in path] or [path for _id, path, _owner in rows]
+    if rows and not any(_metadata_file(root / path).is_file() for path in telling):
+        raise NotServed(OTHER_FOLDER)
+
+    owners = {}                                  # an owner's or a key's value -> its verdict
+
+    def by_value(value: str) -> str:
+        if value not in owners:
+            owners[value] = _verdict(per_path.resolve_org_value(value, root=root))
+        return owners[value]
+
+    def by_path(place: Path) -> str:
+        try:
+            _project_record(place, root)
+            return _verdict(per_path.resolve_path(place, root=root, workspace_root=workspace, context=ctx))
+        except (per_path.ResolverPathError, OSError):
+            return "unplaced"
+
+    with contextlib.ExitStack() as stack:
+        try:
+            if per_run.resolve_run(root).organization_count < 2:
+                if any(per_path.resolve_org_value(owner, root=root).cls != "resolved"
+                       for owner in {owner for _id, _path, owner in rows if owner}):
+                    raise NotServed(OTHER_RECORDS)
+                return frozenset(), None, None, None
+        except unreadable:
+            raise NotServed(RECORDS_UNREADABLE) from None
+        workspace = _workspace(root, workspace_root)
+        try:
+            ctx = stack.enter_context(per_path.run_context(root=root, workspace_root=workspace))
+        except unreadable:
+            raise NotServed(WORKSPACE_UNUSABLE) from None
+
+        hidden, counts = set(), collections.Counter()
+        try:
+            for file_id, path, owner in rows:
+                place, said = root / path, set()
+                sidecar = place.suffix.lower() not in MARKDOWN_SUFFIXES
+                block = _live_block(place) if sidecar or not owner else {}
+                if owner:
+                    said.add(by_value(owner))
+                else:
+                    said.add(by_path(place) if block and place.is_file() else "unplaced")
+                key = (block.get("owner_org_id") or "").strip()
+                if key and key != "neutral":
+                    said.add(by_value(key))
+                verdict = next(v for v in ("closed", "unplaced", "active", "unowned") if v in said)
+                counts[verdict] += 1
+                if verdict in ("closed", "unplaced"):
+                    hidden.add(file_id)
+        except unreadable:
+            raise NotServed(RECORDS_UNREADABLE) from None
+    return frozenset(hidden), counts["closed"], counts["unplaced"], counts["unowned"]
 
 
 ORGANIZATION_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -1116,7 +1249,14 @@ def served_organization(db_path: str, root: Path, organization: str) -> str:
     return answer.organization_id
 
 
-def run_query(db_path: str, name: str, params: dict = None, organization: str = None) -> list:
+def _named_query(name: str) -> tuple:
+    if name not in NAMED_QUERIES:
+        raise ValueError(f"unknown query '{name}'; known: {', '.join(sorted(NAMED_QUERIES))}")
+    return NAMED_QUERIES[name]
+
+
+def run_query(db_path: str, name: str, params: dict = None, organization: str = None,
+              hidden=frozenset()) -> list:
     """Execute a named reference query. Returns a list of sqlite3.Row-like dict rows.
     Unknown query name → ValueError (fail-loud). Caller-supplied params override the
     query's declared defaults (e.g. blast-radius needs :changed_file). A `:param` the SQL
@@ -1125,10 +1265,9 @@ def run_query(db_path: str, name: str, params: dict = None, organization: str = 
     `:domain` (schema Query 3: each domain has its own staleness threshold, so there is no
     meaningful default). With `organization` (served_organization's answer) the query sees
     only that organization's `files` rows, through a view of the same name that lasts as long
-    as the connection; a row whose owner is NULL belongs to no organization's answer."""
-    if name not in NAMED_QUERIES:
-        raise ValueError(f"unknown query '{name}'; known: {', '.join(sorted(NAMED_QUERIES))}")
-    sql, defaults = NAMED_QUERIES[name]
+    as the connection; a row whose owner is NULL belongs to no organization's answer. The rows
+    in `hidden` (judge_rows' file_ids) are left out through the same view."""
+    sql, defaults = _named_query(name)
     bind = dict(defaults)
     if params:
         bind.update(params)
@@ -1142,9 +1281,13 @@ def run_query(db_path: str, name: str, params: dict = None, organization: str = 
     conn = _connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
-        if organization is not None:             # a view takes no bound parameter; the id is a slug
-            conn.execute(f"CREATE TEMP VIEW files AS SELECT * FROM main.files "
-                         f"WHERE owner_org_id = '{organization}'")
+        only = []                                # a view takes no bound parameter
+        if organization is not None:             # a slug
+            only.append(f"owner_org_id = '{organization}'")
+        if hidden:
+            only.append(f"file_id NOT IN ({', '.join(str(int(i)) for i in sorted(hidden))})")
+        if only:
+            conn.execute(f"CREATE TEMP VIEW files AS SELECT * FROM main.files WHERE {' AND '.join(only)}")
         cur = conn.execute(sql, bind)
         return [dict(r) for r in cur.fetchall()]
     finally:
@@ -1561,6 +1704,37 @@ def _emit_rows(rows: list, output_format: str) -> str:
 # CLI.
 # --------------------------------------------------------------------------- #
 
+def _judged(args, mode: str) -> tuple:
+    """(exit code, judge_rows' answer) for a query over every organization or for a dump: 0 and
+    the answer, or the refusal's code and None, with its one line on stderr."""
+    if not args.root:
+        flag = "--query" if mode == "query" else "--dump-canonical"
+        print(f"build-doc-index: {flag} needs --root, the projects folder that holds the Organization "
+              f"records: without it a {mode} cannot tell whether a file's organization is closed",
+              file=sys.stderr)
+        return 2, None
+    root = Path(args.root).expanduser()
+    if not root.is_dir():
+        print("build-doc-index: --root unresolvable: it is not a folder", file=sys.stderr)
+        return 3, None
+    try:
+        rows = judge_rows(args.db, root, args.workspace_root)
+        if mode == "dump" and rows[0]:
+            raise NotServed(DUMPS_EVERY_ROW.format(rows[1], rows[2]))
+        return 0, rows
+    except NotServed as exc:
+        print(f"build-doc-index: {mode} not answered: {exc}", file=sys.stderr)
+        return 4, None
+
+
+def _say_left_out(rows: tuple) -> None:
+    """The counts of judge_rows' answer on stderr, with two or more organizations."""
+    _hidden, closed, unplaced, unowned = rows
+    if closed is not None:
+        print(f"build-doc-index: left out: {closed} file(s) of a closed or an archived organization, "
+              f"{unplaced} that can't be placed; shown with no organization: {unowned}", file=sys.stderr)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1572,7 +1746,9 @@ def main(argv=None) -> int:
     ap.add_argument("--self-test", action="store_true",
                     help="run committed-fixture assertions and exit")
     ap.add_argument("--db", metavar="PATH", help="SQLite database path")
-    ap.add_argument("--root", metavar="PATH", help="corpus root to scan")
+    ap.add_argument("--root", metavar="PATH",
+                    help="corpus root to scan; with --query or --dump-canonical, the one the index "
+                         "was built from")
     ap.add_argument("--workspace-root", metavar="PATH",
                     help="workspace root for the owner lookup (default: $CLAUDE_WORKSPACE_ROOT, "
                          "else the parent of --root)")
@@ -1649,7 +1825,11 @@ def main(argv=None) -> int:
         if not Path(args.db).exists():
             print(f"build-doc-index: --db unresolvable: {args.db}", file=sys.stderr)
             return 3
+        code, judged = _judged(args, "dump")
+        if code:
+            return code
         sys.stdout.write(canonical_dump(args.db))
+        _say_left_out(judged)
         return 0
 
     if args.query:
@@ -1664,9 +1844,15 @@ def main(argv=None) -> int:
             k, v = kv.split("=", 1)
             params[k] = int(v) if v.isdigit() else v
         try:
-            head = (served_organization(args.db, Path(args.root).expanduser(), args.organization)
-                    if args.organization is not None else None)
-            rows = run_query(args.db, args.query, params, head)
+            _named_query(args.query)
+            if args.organization is not None:
+                head = served_organization(args.db, Path(args.root).expanduser(), args.organization)
+                print(_emit_rows(run_query(args.db, args.query, params, head), args.output_format))
+                return 0
+            code, judged = _judged(args, "query")
+            if code:
+                return code
+            rows = run_query(args.db, args.query, params, hidden=judged[0])
         except NotServed as exc:
             print(f"build-doc-index: --organization not served: {exc}", file=sys.stderr)
             return 4
@@ -1674,6 +1860,7 @@ def main(argv=None) -> int:
             print(f"build-doc-index: {exc}", file=sys.stderr)
             return 2
         print(_emit_rows(rows, args.output_format))
+        _say_left_out(judged)
         return 0
 
     ap.print_help()

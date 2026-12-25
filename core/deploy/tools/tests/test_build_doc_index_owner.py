@@ -23,7 +23,11 @@ those rules exists for, beside a control showing the arm can pass:
   * the two resolvers' known divergence and the index's side of it (fm2_*), and the router,
     the resolver and the index agreeing on every project row (parity_router_index);
   * `--organization` (ac2_filter_*, ac2_flag_*, fm3_*): one organization's rows from every
-    named query, and a refusal that prints no organization id.
+    named query, and a refusal that prints no organization id;
+  * a query over every organization, and the dump (org_*, query_*, dump_*): with two or more
+    organizations, the files of a closed or an archived one and the files that cannot be
+    placed are left out and counted, and the dump is refused; a folder the index was not
+    built from, and records nobody can read, are refused; with fewer, every row is answered.
 
 HOW A SENTENCE IS READ. A rule no command carries is asserted as the whole sentence that
 decides it, so a reversed rule fails its arm whatever words the reversal keeps.
@@ -1189,7 +1193,7 @@ def ac2_determinism(tmp: Path) -> list:
     """Two rebuilds dump alike, the owner column in the dump."""
     p = []
     ws, root = sandbox(tmp)
-    dumps = [run(ws, BUILDER, "--dump-canonical", "--db", build(ws, root, name)[0])[1]
+    dumps = [run(ws, BUILDER, "--dump-canonical", "--db", build(ws, root, name)[0], "--root", root)[1]
              for name in ("one.db", "two.db")]
     expect(p, dumps[0] == dumps[1] and KEY in dumps[0] and "\torg-a" in dumps[0], "dumps differ")
     return p
@@ -1375,11 +1379,11 @@ def ac2_filter_all_named_queries(tmp: Path) -> list:
     p = []
     ws, root = sandbox(tmp)
     db = build(ws, root)[0]
-    rc, _out, err = run(ws, BUILDER, "--query", "no-such-query", "--db", db)
+    rc, _out, err = run(ws, BUILDER, "--query", "no-such-query", "--db", db, "--root", root)
     known = set(re.search(r"known: (.+)", err).group(1).split(", ")) if rc == 2 else set()
     expect(p, known == set(QUERIES), f"named queries: {known ^ set(QUERIES)}")
     for name in QUERIES:
-        rc, out, err = query(ws, db, name)
+        rc, out, err = query(ws, db, name, "--root", root)
         expect(p, rc == 0 and A_ROW.search(out) and B_ROW.search(out), f"{name}, all: {rc} {out} {err}")
         rc, out, err = query(ws, db, name, "--organization", "org-a", "--root", root)
         expect(p, rc == 0 and A_ROW.search(out) and not B_ROW.search(out),
@@ -1410,7 +1414,9 @@ def fm3_root_required(tmp: Path) -> list:
     db = build(ws, root)[0]
     rc, out, err = query(ws, db, "orphan", "--organization", "org-a")
     expect(p, rc == 2 and "--root" in err and not out.strip(), f"no --root: {rc} {out} {err}")
-    expect(p, query(ws, db, "orphan")[0] == 0, "control: no flag needs no --root")
+    rc, out, err = query(ws, db, "orphan")
+    expect(p, rc == 2 and "--query needs --root" in err and not out, f"no flag, no --root: {rc} {out} {err}")
+    expect(p, query(ws, db, "orphan", "--organization", "org-a", "--root", root)[0] == 0, "control")
     return p
 
 
@@ -1436,7 +1442,7 @@ def fm3_not_evaluated_refused(tmp: Path) -> list:
     expect(p, refused(ws, root, db, "org-a") == want, f"{refused(ws, root, db, 'org-a')}")
     before_the_column(db)
     expect(p, refused(ws, root, db, "org-a") == want, f"no column: {refused(ws, root, db, 'org-a')}")
-    expect(p, query(ws, db, "orphan")[0] == 0, "control: the same index without the flag")
+    expect(p, query(ws, db, "orphan", "--root", root)[0] == 0, "control: the same index without the flag")
     return p
 
 
@@ -1521,6 +1527,377 @@ def fm3_readme_coverage_line(tmp: Path) -> list:
                  "`--root` read NULL.", "ebuild in full after any owner-key or portfolio change",
                  "--organization", "--workspace-root"):
         expect(p, want in text, f"missing: {want[:60]}")
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# A query over every organization, and the dump.
+# --------------------------------------------------------------------------- #
+
+LEFT_OUT = ("build-doc-index: left out: {} file(s) of a closed or an archived organization, {} that can't "
+            "be placed; shown with no organization: {}\n")
+OTHER_FOLDER = ("none of the files this index lists is under --root; give the projects folder it was built "
+                "from, or rebuild it there")
+OTHER_RECORDS = ("the index stores an owner that no Organization record under --root carries; give the "
+                 "projects folder it was built from, put the record right, or rebuild it there")
+UNREADABLE = ("the Organization or Portfolio records under --root can't be read; run "
+              "resolve-run-organization.py --root for the reason")
+WORKSPACE = "the workspace root is missing, unreadable or not above --root; pass --workspace-root"
+# Every file of org-b in sandbox(): four in its project, and one its own key places.
+B_FILES = 5
+
+
+def everything(ws: Path, root: Path, db: Path, *more, **env) -> tuple:
+    """(exit, the paths a query over every organization shows, stderr). `staleness` lists each
+    managed file by its path, and doc() writes managed files unless it is told otherwise."""
+    rc, out, err = run(ws, BUILDER, "--query", "staleness", "--param", "domain=managed", "--db", db,
+                       "--root", root, "--output-format", "json", *more, **env)
+    return rc, {row["path"] for row in json.loads(out)} if out else out, err
+
+
+def dump(ws: Path, root: Path, db: Path, *more, **env) -> tuple:
+    return run(ws, BUILDER, "--dump-canonical", "--db", db, "--root", root, *more, **env)
+
+
+def not_answered(p: list, label: str, reason: str, ws: Path, root: Path, db: Path, *more, **env) -> None:
+    """A query and a dump are both refused for `reason`: exit 4, that one line, no output."""
+    for mode, got in (("query", query(ws, db, "orphan", "--root", root, *more)),
+                      ("dump", dump(ws, root, db, *more))):
+        want = (4, "", f"build-doc-index: {mode} not answered: {reason}\n")
+        expect(p, got == want, f"{label}, {mode}: {got}")
+
+
+def asset(root: Path, rel: str, project: str, folder: str, *, key=None) -> Path:
+    """One indexable file that is not markdown, with its metadata in a sidecar."""
+    name = rel.rsplit("/", 1)[-1]
+    path = write(root, rel, "slides\n")
+    write(root, rel + ".meta.yml", (
+        f"path: {rel}\nfilename: {name}\nfile_format: pptx\ndomain: managed\ntype: deck\n"
+        f"project: {project}\nfolder: {folder}\nmanaged_by: file-router\nlifecycle_state: active\n"
+        f"trust_category: controlled-truth\ncreated_date: 2026-06-03\n" + (f"{KEY}: {key}\n" if key else "")))
+    return path
+
+
+def left_out_once(tmp: Path, state: str) -> list:
+    """Every named query shows org-b's files while it is active and none of them once its record
+    says `state`; org-a's stay in the same output, and stderr says how many are missing."""
+    p = []
+    ws, root = sandbox(tmp)
+    db = build(ws, root)[0]
+    for now, shows_b, line in (("active", True, LEFT_OUT.format(0, 0, 0)),
+                               (state, False, LEFT_OUT.format(B_FILES, 0, 0))):
+        fm(root / "_config/org-b.md", "lifecycle_state", now)
+        for name in QUERIES:
+            rc, out, err = query(ws, db, name, "--root", root)
+            expect(p, rc == 0 and A_ROW.search(out) and bool(B_ROW.search(out)) == shows_b and err == line,
+                   f"{now}, {name}: exit {rc} {out} {err}")
+    rc, paths, _err = everything(ws, root, db)
+    expect(p, rc == 0 and "Reference/loose.md" not in paths and "_pmo/terms.md" in paths, f"{paths}")
+    return p
+
+
+@arm
+def org_closed_left_out(tmp: Path) -> list:
+    return left_out_once(tmp, "closed")
+
+
+@arm
+def org_archived_left_out(tmp: Path) -> list:
+    return left_out_once(tmp, "archived")
+
+
+@arm
+def org_closed_home_and_shared_page_left_out(tmp: Path) -> list:
+    """The files the index stores no owner for: in a closed organization's home, and a shared
+    page keyed to it. Control: the same files while it is active, and org-a's page after."""
+    p = []
+    ws, root = sandbox(tmp)
+    fm(root / "_config/org-b.md", "owned_paths", "[projects/org-b-home]")
+    doc(root, "org-b-home/plans/home-plan.md", "org-b-home", "plans")
+    doc(root, "_pmo/b-terms.md", "_pmo", "_pmo", extra=f"{KEY}: org-b\n")
+    db = build(ws, root)[0]
+    mine = {"org-b-home/plans/home-plan.md", "_pmo/b-terms.md"}
+    expect(p, all(owners(db)[path] is None for path in mine), "the index stores an owner for one of them")
+    rc, paths, err = everything(ws, root, db)
+    expect(p, rc == 0 and mine <= paths, f"control: exit {rc} {paths} {err}")
+    fm(root / "_config/org-b.md", "lifecycle_state", "closed")
+    rc, paths, err = everything(ws, root, db)
+    expect(p, rc == 0 and not mine & paths and "_pmo/terms.md" in paths
+           and err == LEFT_OUT.format(B_FILES + 2, 0, 0), f"closed: exit {rc} {paths} {err}")
+    return p
+
+
+@arm
+def query_root_required(tmp: Path) -> list:
+    """No --root is a usage error for a query and for a dump, whatever the number of
+    organizations; the index, the parameters and the query's name are judged before it."""
+    p = []
+    ws, root = sandbox(tmp)
+    db = build(ws, root)[0]
+    needs = ("build-doc-index: {} needs --root, the projects folder that holds the Organization records: "
+             "without it a {} cannot tell whether a file's organization is closed\n")
+    want_q, want_d = (2, "", needs.format("--query", "query")), (2, "", needs.format("--dump-canonical", "dump"))
+    for count in ("two", "one"):
+        if count == "one":
+            (root / "_config/org-b.md").unlink()
+        got = query(ws, db, "orphan"), run(ws, BUILDER, "--dump-canonical", "--db", db)
+        expect(p, got == (want_q, want_d), f"{count}: {got}")
+    gone = ws / "gone"
+    for label, args, code, said in (
+            ("no index", ("--query", "orphan", "--db", gone), 3, "--db"),
+            ("a dump of no index", ("--dump-canonical", "--db", gone), 3, "--db"),
+            ("a bad parameter", ("--query", "orphan", "--db", db, "--param", "x"), 2, "--param"),
+            ("an unknown query", ("--query", "no-such-query", "--db", db), 2, "unknown query"),
+            ("no folder", ("--query", "orphan", "--db", db, "--root", gone), 3, "--root unresolvable"),
+            ("a dump with no folder", ("--dump-canonical", "--db", db, "--root", gone), 3, "--root unresolvable")):
+        rc, out, err = run(ws, BUILDER, *args)
+        expect(p, rc == code and said in err and not out, f"{label}: exit {rc} {out} {err}")
+    return p
+
+
+@arm
+def query_not_judged_exit_4(tmp: Path) -> list:
+    """Records or a workspace root nobody can use refuse the whole answer. Control: the same
+    index and folder before each is broken."""
+    p = []
+
+    def fresh(name: str) -> tuple:
+        ws, root = sandbox(tmp / name)
+        db = build(ws, root)[0]
+        rc, _paths, err = everything(ws, root, db)
+        expect(p, rc == 0 and dump(ws, root, db)[0] == 0, f"{name}, control: exit {rc} {err}")
+        return ws, root, db
+
+    ws, root, db = fresh("record")
+    fm(root / "_config/org-b.md", "supersedes", "org-gone")
+    not_answered(p, "a record that supersedes none", UNREADABLE, ws, root, db)
+    ws, root, db = fresh("portfolio")
+    fm(root / "_config/port-b/portfolio-record.md", "portfolio_id", "Not A Slug")
+    not_answered(p, "a malformed Portfolio record", UNREADABLE, ws, root, db)
+    ws, root, db = fresh("owned")
+    fm(root / "_config/org-a.md", "owned_paths", "nonsense")
+    not_answered(p, "an unreadable owned_paths", UNREADABLE, ws, root, db)
+    ws, root, db = fresh("stop")
+    for rel in ("_config/port-a/portfolio-record.md", "_config/port-b/portfolio-record.md", "_pmo/terms.md"):
+        fm(root / rel, KEY, None)
+    not_answered(p, "data from before the organizations", UNREADABLE, ws, root, db)
+    ws, root, db = fresh("workspace")
+    for label, folder in (("missing", ws / "gone"), ("not above --root", ws / "home")):
+        not_answered(p, f"a workspace root {label}", WORKSPACE, ws, root, db, "--workspace-root", folder)
+    return p
+
+
+@arm
+def query_one_and_zero_org_unchanged(tmp: Path) -> list:
+    """With one organization or none every row is shown, a closed one's included, stderr is
+    empty and no workspace root is read. Control: the same call is refused at two."""
+    p = []
+    for name, left, state in (("one", "org-a", "active"), ("one-closed", "org-a", "closed"), ("none", None, None)):
+        ws, root = sandbox(tmp / name)
+        for side in "ab":
+            if left != f"org-{side}":
+                (root / f"_config/org-{side}.md").unlink()
+        if left is None:
+            for rel in ("_config/port-a/portfolio-record.md", "_config/port-b/portfolio-record.md"):
+                fm(root / rel, KEY, None)
+        db = build(ws, root)[0]
+        if state == "closed":
+            fm(root / f"_config/{left}.md", "lifecycle_state", state)
+        stored = set(owners(db))
+        gone = ("--workspace-root", ws / "gone")
+        rc, paths, err = everything(ws, root, db, *gone)
+        managed = {path for path in stored if "/_generated/" not in path}
+        expect(p, rc == 0 and paths == managed and err == "", f"{name}: exit {rc} {paths} {err}")
+        rc, out, err = dump(ws, root, db, *gone)
+        expect(p, rc == 0 and all(path in out for path in stored) and err == "", f"{name}, dump: exit {rc} {err}")
+    ws, root = sandbox(tmp / "two")
+    not_answered(p, "control: two", WORKSPACE, ws, root, build(ws, root)[0], "--workspace-root", ws / "gone")
+    return p
+
+
+@arm
+def dump_refuses_closed(tmp: Path) -> list:
+    """A dump prints every row, so it is refused while one would be left out of a query, and
+    says how many. Control: the same dump while both organizations are active."""
+    p = []
+    ws, root = sandbox(tmp)
+    db = build(ws, root)[0]
+    rc, out, err = dump(ws, root, db)
+    expect(p, rc == 0 and "\torg-a" in out and "\torg-b" in out and err == LEFT_OUT.format(0, 0, 0),
+           f"control: exit {rc} {err}")
+    for state in ("closed", "archived"):
+        fm(root / "_config/org-b.md", "lifecycle_state", state)
+        want = (4, "", f"build-doc-index: dump not answered: it prints every row, and {B_FILES} file(s) of a closed "
+                       f"or an archived organization and 0 file(s) that can't be placed are among them\n")
+        expect(p, dump(ws, root, db) == want, f"{state}: {dump(ws, root, db)}")
+    return p
+
+
+@arm
+def query_wrong_root_refused(tmp: Path) -> list:
+    """A folder the index was not built from is refused, at every number of organizations and
+    whether or not the index stores an owner. Each case that is answered stands beside it."""
+    p = []
+    for name in ("owners", "no-owners", "one"):
+        ws, root = sandbox(tmp / name)
+        doc(root, "README.md", "Reference", "Reference")
+        db = build(ws, root)[0]
+        if name == "no-owners":
+            before_the_column(db)
+        for folder in (ws, root / "proj-a", root / "_config"):
+            doc(folder, "README.md", "Reference", "Reference")       # the name at the top of both
+        if name == "one":
+            (root / "_config/org-b.md").unlink()
+            conn = sqlite3.connect(str(db))
+            conn.execute(f"UPDATE files SET {KEY} = NULL WHERE {KEY} = 'org-b'")
+            conn.commit()
+            conn.close()
+        for folder in (ws, root / "proj-a", root / "_config"):
+            not_answered(p, f"{name}, {folder.name}", OTHER_FOLDER, ws, folder, db,
+                         "--workspace-root", ws.parent)
+        rc, paths, err = everything(ws, root, db)
+        expect(p, rc == 0 and "README.md" in paths, f"{name}, the right folder: exit {rc} {paths} {err}")
+
+    ws, root = sandbox(tmp / "records")
+    db = build(ws, root)[0]
+    (root / "_config/org-b.md").unlink()
+    not_answered(p, "one organization, and an owner it does not carry", OTHER_RECORDS, ws, root, db)
+    (root / "_config/org-a.md").unlink()
+    not_answered(p, "none, and an owner stored", OTHER_RECORDS, ws, root, db)
+
+    ws, root = sandbox(tmp / "answered")
+    held = {side: (root / f"_config/org-{side}.md").read_text(encoding="utf-8") for side in "ab"}
+    for side in "ab":
+        (root / f"_config/org-{side}.md").unlink()
+    db = build(ws, root)[0]
+    for side in "ab":
+        write(root, f"_config/org-{side}.md", held[side])
+        rc, paths, err = everything(ws, root, db)
+        expect(p, rc == 0 and "proj-a/1-Governance/a-plan.md" in paths,
+               f"built before the first record, now with org-{side}: exit {rc} {paths} {err}")
+    fm(root / "_config/org-b.md", "lifecycle_state", "closed")
+    rc, paths, err = everything(ws, root, db)
+    expect(p, rc == 0 and "proj-b/1-Governance/b-plan.md" not in paths and err == LEFT_OUT.format(B_FILES, 0, 0),
+           f"built before the first record, org-b closed: exit {rc} {paths} {err}")
+
+    ws, root = sandbox(tmp / "moved")
+    db = build(ws, root)[0]
+    docs = [root / path for path in owners(db)]
+    for path in docs[1:]:
+        path.unlink()
+    rc, _paths, err = everything(ws, root, db)
+    expect(p, rc == 0, f"one file still there: exit {rc} {err}")
+    docs[0].unlink()
+    not_answered(p, "no file still there", OTHER_FOLDER, ws, root, db)
+
+    ws, root = sandbox(tmp / "empty", content=False)
+    db = build(ws, root)[0]
+    expect(p, not owners(db) and everything(ws, root, db)[:2] == (0, set()) and dump(ws, root, db)[0] == 0,
+           f"an empty index: {everything(ws, root, db)}")
+    ws, root = sandbox(tmp / "top", content=False)
+    doc(root, "README.md", "Reference", "Reference")
+    db = build(ws, root)[0]
+    expect(p, everything(ws, root, db)[:2] == (0, {"README.md"}), f"only a top file: {everything(ws, root, db)}")
+    not_answered(p, "only a top file, elsewhere", OTHER_FOLDER, ws, root / "proj-a", db, "--workspace-root", ws)
+    return p
+
+
+@arm
+def query_missing_file_left_out(tmp: Path) -> list:
+    """A row that stores no owner cannot be placed once its file, its sidecar or its block is
+    gone: it is left out and counted, never shown as nobody's. A row that stores an owner keeps
+    its answer. Control: everything in place, both organizations active."""
+    p = []
+    page, deck = "_pmo/b-terms.md", "Reference/b-deck.pptx"
+
+    def world(name: str) -> tuple:
+        ws, root = sandbox(tmp / name)
+        doc(root, page, "_pmo", "_pmo", extra=f"{KEY}: org-b\n")
+        asset(root, deck, "Reference", "Reference", key="org-b")
+        asset(root, "proj-a/1-Governance/a-deck.pptx", "proj-a", "1-Governance")
+        db = build(ws, root)[0]
+        rc, paths, err = everything(ws, root, db)
+        expect(p, rc == 0 and {page, deck} <= paths and err == LEFT_OUT.format(0, 0, 0), f"{name}, control: {rc} {err}")
+        return ws, root, db
+
+    for name, gone in (("the page", lambda root: (root / page).unlink()),
+                       ("the page's block", lambda root: (root / page).write_text("# Terms\n", encoding="utf-8")),
+                       ("the deck", lambda root: (root / deck).unlink()),
+                       ("the deck's sidecar", lambda root: (root / (deck + ".meta.yml")).unlink())):
+        ws, root, db = world(name.replace(" ", "-"))
+        gone(root)
+        missing = page if "page" in name else deck
+        rc, paths, err = everything(ws, root, db)
+        expect(p, rc == 0 and missing not in paths and err == LEFT_OUT.format(0, 1, 0), f"{name}: {rc} {paths} {err}")
+        rc, out, err = dump(ws, root, db)
+        expect(p, rc == 4 and not out and "and 1 file(s) that can't be placed" in err, f"{name}, dump: {rc} {err}")
+    ws, root, db = world("a row with an owner")
+    (root / "proj-a/1-Governance/a-plan.md").unlink()
+    (root / "proj-a/1-Governance/a-deck.pptx.meta.yml").unlink()
+    rc, paths, err = everything(ws, root, db)
+    expect(p, rc == 0 and {"proj-a/1-Governance/a-plan.md", "proj-a/1-Governance/a-deck.pptx"} <= paths
+           and err == LEFT_OUT.format(0, 0, 0), f"a row with an owner: {rc} {paths} {err}")
+    return p
+
+
+@arm
+def query_answer_table(tmp: Path) -> list:
+    """One file for each answer the resolvers can give, and the column it lands in. Control: the
+    files nothing is wrong with, both organizations active, are all shown, and the dump prints."""
+    p = []
+    ws, root = sandbox(tmp)
+    text = (root / "_config/org-b.md").read_text(encoding="utf-8")
+    write(root, "_config/org-c.md", text.replace("org-b", "org-c"))
+    fm(root / "_config/org-b.md", "owned_paths", "[projects/org-b-home]")
+    write(root, "proj-c/PROJECT.md", project("proj-c", key="org-c"))
+    write(root, "proj-loose/PROJECT.md", project("proj-loose"))
+    write(root, "proj-shut/PROJECT.md", project("proj-shut", key="org-a"))
+    doc(root, "proj-loose/1-Governance/loose-plan.md", "proj-loose", "1-Governance")       # unassigned
+    doc(root, "proj-loose/1-Governance/keyed-plan.md", "proj-loose", "1-Governance", extra=f"{KEY}: org-b\n")
+    doc(root, "Reference/nobody.md", "Reference", "Reference")                             # neutral
+    doc(root, "Reference/clash.md", "Reference", "Reference",                              # inherited-reference
+        extra="entity_type: Cross-Project Dependency\n")
+    doc(root, "_pmo/all.md", "_pmo", "_pmo", extra=f"{KEY}: neutral\n")
+    asset(root, "proj-a/1-Governance/neutral.pptx", "proj-a", "1-Governance", key="neutral")
+    asset(root, "proj-a/1-Governance/theirs.pptx", "proj-a", "1-Governance", key="org-b")
+    asset(root, "Reference/theirs.pptx", "Reference", "Reference", key="org-b")
+    asset(root, "Reference/roster.yaml", "Reference", "Reference")
+    clean = build(ws, root, "clean.db")[0]
+    rc, paths, err = everything(ws, root, clean)
+    in_order = {path for path in owners(clean) if "/_generated/" not in path}
+    expect(p, rc == 0 and paths == in_order and err == LEFT_OUT.format(0, 0, 5) and dump(ws, root, clean)[0] == 0,
+           f"control: exit {rc}, not shown {in_order - (paths or set())}, {err}")
+
+    doc(root, "proj-c/1-Governance/c-plan.md", "proj-c", "1-Governance")                   # an owner with no record
+    doc(root, "proj-shut/1-Governance/shut-plan.md", "proj-shut", "1-Governance")
+    fm(root / "proj-shut/PROJECT.md", KEY, "org-a # later")                                # stored as no owner
+    doc(root, "_pmo/polluted.md", "_pmo", "_pmo", extra=f"{KEY}: org-a # later\n")
+    doc(root, "_pmo/unknown.md", "_pmo", "_pmo", extra=f"{KEY}: org-gone\n")
+    doc(root, "org-b-home/claimed.md", "org-b-home", "org-b-home", extra=f"{KEY}: org-a\n")
+    doc(root, "people/shared.md", "people", "people", extra=f"entity_type: Person\n{KEY}: neutral\n")
+    asset(root, "proj-a/1-Governance/bad-key.pptx", "proj-a", "1-Governance", key="org-gone")
+    write(root, "proj-dark/PROJECT.md", project("proj-dark", key="org-b"))
+    doc(root, "proj-dark/1-Governance/dark-plan.md", "proj-dark", "1-Governance")
+    roster = {"PMO_PEOPLE_ROSTER": root / "Reference/roster.yaml"}
+    (root / "proj-dark/PROJECT.md").chmod(0)                                               # nobody can read it
+    try:
+        db = build(ws, root, "all.db", **roster)[0]
+        (root / "_config/org-c.md").unlink()
+        fm(root / "_config/org-b.md", "lifecycle_state", "closed")
+        rc, paths, err = everything(ws, root, db, **roster)
+    finally:
+        (root / "proj-dark/PROJECT.md").chmod(0o644)
+    managed = {path for path in owners(db) if "/_generated/" not in path}
+    closed = {"proj-b/2-Delivery/b-fdd.md", "proj-b/1-Governance/b-plan.md", "Reference/loose.md",
+              "proj-loose/1-Governance/keyed-plan.md", "proj-a/1-Governance/theirs.pptx", "Reference/theirs.pptx"}
+    unplaced = {"proj-c/1-Governance/c-plan.md", "proj-shut/1-Governance/shut-plan.md", "_pmo/polluted.md",
+                "_pmo/unknown.md", "org-b-home/claimed.md", "people/shared.md",
+                "proj-a/1-Governance/bad-key.pptx", "proj-dark/1-Governance/dark-plan.md", "Reference/roster.yaml"}
+    expect(p, rc == 0 and managed - (paths or set()) == closed | unplaced,
+           f"exit {rc}; left out and not expected {managed - (paths or set()) - closed - unplaced}; "
+           f"shown and not expected {(closed | unplaced) & (paths or set())}")
+    # b-rollup.md and b-draft.md are generated files, so they are in the count and in no path here.
+    expect(p, err == LEFT_OUT.format(len(closed) + 2, len(unplaced), 4), f"the count: {err}")
     return p
 
 

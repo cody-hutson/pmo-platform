@@ -2688,7 +2688,9 @@ plan = H.admit({plan})
 
 def read_by_the_tools(ws: Ending, tool: Path) -> dict:
     """What each tool of the reader table (operational-artifact inventory § 10) answers for
-    org-b. proj-b/notes.md names Organization A, so the sweep has a crossing to report."""
+    org-b. proj-b/notes.md names Organization A, so the sweep has a crossing to report. The
+    document index is built on the first call for a workspace and only asked after that, so an
+    organization that ends between two calls ends after the build."""
     write(ws.root / "proj-b" / "notes.md", "A note that names Organization A.\n")
     instance, baseline = ws.ws / "pmo-instance", ws.home / "baseline"
     instance.mkdir(exist_ok=True)
@@ -2717,6 +2719,16 @@ def read_by_the_tools(ws: Ending, tool: Path) -> dict:
     rc, text = ws.other("org-scan.py", "filing", "--needles", str(needles), "--allowlist", os.devnull,
                         "--binding", "org-b", text="plain\n")
     out["a filing to its tracker"] = (rc, *text.split("\t")[:3])
+    index = ws.home / "index.db"
+    if not index.exists():
+        for side in "ab":
+            write(ws.root / f"proj-{side}" / "plan.md", (
+                f"---\npath: proj-{side}/plan.md\nfilename: plan.md\nfile_format: md\ndomain: managed\n"
+                f"type: charter\nproject: proj-{side}\nfolder: proj-{side}\nmanaged_by: file-router\n"
+                "lifecycle_state: active\ntrust_category: controlled-truth\ncreated_date: 2026-06-01\n---\nA plan.\n"))
+        ws.other("build-doc-index.py", "--rebuild", "--db", str(index))
+    rc, text = ws.other("build-doc-index.py", "--query", "orphan", "--db", str(index))
+    out["the document index"] = (rc, "proj-a/plan.md" in text, "proj-b/plan.md" in text)
     rc, text = ws.other("sweep-organization-crossings.py", "--baseline-dir", str(baseline))
     found = re.findall(r"^FINDING\t(p-\w+)\tf-\w+\tkind=crossing", text, flags=re.M)
     out["the sweep"] = (rc, [re.findall(rf"^PARTITION\t{p}\tkind=(\w+)\tstate=(\w+)", text, flags=re.M)[0] for p in found])
@@ -2738,6 +2750,7 @@ def reader_answers(state: str) -> dict:
         "the protection list": (0, True),
         "a write into its home": (0, "allow", "-", "placed") if active else (0, "always", "002", "closed-org"),
         "a filing to its tracker": (0, "allow", "-", "bound") if active else (0, "always", "SEG-008", "closed-org"),
+        "the document index": (0, True, active),
         "the sweep": (1, [("active" if active else "closed", "EVALUATED")])}
 
 
