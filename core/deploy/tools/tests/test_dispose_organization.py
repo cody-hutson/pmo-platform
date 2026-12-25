@@ -704,6 +704,12 @@ def dispose_open_reasons(box):
         else:
             same([stop.cls for stop in stops], ["open-items"], reason)
             expect(re.fullmatch(f"{reason}=2: (?!see).{{12,}}", stops[0].text), f"{reason} has no remedy")
+    # A person who is no entry of the roster's own: whose the lines around them are is not known.
+    box.write("pmo-instance/people-roster.yaml", theirs.UNCLEAR[0][1])
+    with box.unchanged("a disposal with an unclear roster"):
+        told = box.refuses("open-items", "--dispose", "x")
+        expect("roster-unreadable=1: repair the people roster." in told, f"an unclear roster: {told}")
+        same([line for line in box.listed() if "roster:bee" in line], [], "its entries on the list")
     try:
         planned("a-new-reason")
     except KeyError:

@@ -746,6 +746,81 @@ other_section: planted text after the entries
     same([r.path for r in a.open if r.reason == "config-unreadable"], ["config:operator.toml"], "it waits")
 
 
+BEE = "  - person_id: bee\n    owner_org_hint: org-b\n"
+UNCLEAR = (                                              # a roster, and what in it is no entry of its own
+    ("an id below the first line", f"people:\n{BEE}  - roles: {{ value: [lead] }}\n    person_id: zed\n    owner_org_hint: org-a\n"),
+    ("such an item before the others", f"people:\n  - roles: {{ value: [lead] }}\n    person_id: zed\n{BEE}"),
+    ("an item in braces", f"people:\n{BEE}  - {{ person_id: zed, owner_org_hint: org-a }}\n"),
+    ("a dash on a line of its own", f"people:\n{BEE}  -\n    person_id: zed\n    owner_org_hint: org-a\n"),
+    ("an item that is a word", f"people:\n{BEE}  - zed\n"),
+    ("a second id in one entry", f"people:\n{BEE}    person_id: zed\n    owner_org_hint: org-a\n"),
+    ("a second id on the first line", "people:\n  - person_id: bee, person_id: zed\n    owner_org_hint: org-a\n"),
+    ("a second id in braces", f"people:\n{BEE}    covers: {{ person_id: zed }}\n"),
+    ("an entry inside an entry", f"people:\n{BEE}    covers:\n      - person_id: zed\n        owner_org_hint: org-a\n"),
+    ("an item further left", f"people:\n{BEE} - person_id: zed\n   owner_org_hint: org-a\n"),
+    ("a list in brackets", "people: [{ person_id: zed, owner_org_hint: org-a }]\n"),
+    ("brackets on the next line", "people:\n  [{ person_id: zed, owner_org_hint: org-a }]\n"),
+    ("items below empty brackets", f"people: []\n{BEE}"),
+    ("a word", "people: zed\n"),
+    ("people by their ids", "people:\n  zed: { owner_org_hint: org-a }\n"),
+    ("another key", "persons:\n  - { person_id: zed, owner_org_hint: org-a }\n"),
+    ("two lists", f"people:\n{BEE}people:\n  - {{ person_id: zed, owner_org_hint: org-a }}\n"),
+    ("an entry of another list", f"people:\n{BEE}former:\n  - person_id: zed\n"),
+    ("a hint after the list", f"people:\n{BEE}defaults:\n    owner_org_hint: org-a\n"),
+    ("a hint further in", f"people:\n{BEE}    former:\n      owner_org_hint: org-a\n"))
+ZED = "- person_id: zed\n  owner_org_hint: org-a\n"
+CLEAR = (                                                # rosters of two entries, bee and zed
+    ("the plain form", f"people:\n{BEE}  - person_id: zed\n    owner_org_hint: org-a\n"),
+    ("dashes at the margin", f"people:\n- person_id: bee\n  owner_org_hint: org-b\n{ZED}"),
+    ("line ends of two characters", f"people:\n{BEE}  - person_id: zed\n    owner_org_hint: org-a\n".replace("\n", "\r\n")),
+    ("comments and blank lines", f"# a\n---\npeople:   # b\n\n  # - person_id: c\n{BEE}\n# d\n  - person_id: zed   # e\n"
+                                 "# person_id: f\n    owner_org_hint: org-a\n"),
+    ("lists inside an entry", f"people:\n{BEE}    projects:\n      - one\n      - {{ id: two }}\n    roles:\n    - lead\n"
+                              "  - person_id: zed\n    notes: |\n      - a line\n    owner_org_hint: org-a\n"),
+    ("keys of the operator's own", f"\ufeffversion: 1\n\"people\":\n{BEE}  - person_id: zed\n    owner_org_hint: org-a\n"
+                                   "own:\n  - { person_id: x, name: y }\n  - z\n"))
+ROSTERS = ("operations/templates/people-roster-template.yaml",
+           "core/disciplines/evals/people-graph-consumption/fixtures/roster-fixture.yaml")
+
+
+@arm(('            if odd:\n', '            if False:\n'),
+     ('len(ROSTER_ID.findall(line)) != (indent == margin)', 'False'),
+     ('not (item and n in opened) or', 'not item or'),
+     ('not (item and n in opened) or', 'n not in opened and item or'),
+     ('    if not ROSTER_KEY.fullmatch(kept[start][1]):\n', '    if False:\n'),
+     ('    if len(starts) != 1:\n', '    if not starts:\n'),
+     ('        if entry["line"] not in items:\n', '        if False:\n'),
+     ('if kept[start][1].endswith("]"):', 'if False:'),
+     ('(entry["hint_line"] >= end or ', '('),
+     ('\n                r"\\s*", lines[entry["hint_line"] - 1]).end() != field):', '\n                r"\\s*", "").end()):'))
+def export_waits_for_an_unclear_roster(box):
+    def rows(listing) -> list:
+        """What the listing says of the roster: its parts, and every row elsewhere."""
+        return sorted([("parts", r.path) for r in listing.parts if r.name == "people-roster"]
+                      + [(r.reason, r.path) for r in listing.elsewhere if r.path.startswith("roster:")])
+    roster = "pmo-instance/people-roster.yaml"
+    for oid in ("org-a", "org-b"):
+        box.write(roster, UNCLEAR[0][1])
+        listing = box.list(oid)
+        same((rows(listing), opened(listing)), ([("roster-unreadable", "roster:")], ["roster-unreadable"]), f"for {oid}")
+        box.write(roster, CLEAR[0][1])
+        same(rows(box.list(oid)), [("another-organization", "roster:" + ("bee" if oid == "org-a" else "zed")),
+                                   ("parts", "roster:" + ("zed" if oid == "org-a" else "bee"))], f"a clear one, for {oid}")
+    waits, clear = [("roster-unreadable", "roster:")], [("another-organization", "roster:bee"), ("parts", "roster:zed")]
+    forms = [(what, text, waits) for what, text in UNCLEAR] + [(what, text, clear) for what, text in CLEAR]
+    for path in ROSTERS:
+        text = (REPO / path).read_text(encoding="utf-8")
+        ids = re.findall(r"(?m)^  - person_id: (\S+)", text)
+        expect(ids, f"no entry in {path}")
+        forms.append((path, text, sorted(("unassigned", f"roster:{pid}") for pid in ids)))
+    forms += [("an empty file", "", []), ("comments alone", "# nobody\n---\n", []), ("no item", "people:\nversion: 1\n", []),
+              ("empty brackets", "people: [ ]   # nobody\n", [])]
+    with patched(box.mod._Lister, "walk", lambda self: None):      # the folders say nothing of a roster
+        for what, text, want in forms:
+            box.write(roster, text)
+            same(rows(box.list()), want, what)
+
+
 @arm(('if not h._leftover(name):\n            return None', 'if True:\n            return None'),
      ('return "handoff-archive", "shared", OWN', 'return None'),
      ('_group, _kind, verdict = self.judge(original)', 'verdict = OWN'),

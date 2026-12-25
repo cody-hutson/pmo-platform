@@ -710,24 +710,26 @@ class _Lister:
 
     def roster(self) -> None:
         """Whose each roster entry is, by the protection generator's own rule. A row it reports
-        on an entry is a doubt, so that entry waits."""
+        on an entry is a doubt, so that entry waits. When a line of the list is in no entry of
+        its own, whose the lines around it are is a doubt too, so the whole roster waits."""
         g = protection()
         try:
             path = g.resolve_paths(self.ws)[2]
+            if not os.path.lexists(path):
+                return
             entries = g.read_roster(path)
+            lines = path.read_bytes().decode("utf-8", errors="surrogateescape").split("\n")
+            odd = _odd_roster_line(lines, entries)
+            if odd:
+                return self.wait("roster-unreadable", "roster:", f"line-{odd}")
             if not entries:
                 return
             _n, heads, orgs, head_of = g.read_records_full(self.root)
             keys = g.read_person_keys(self.root)
-            lines = path.read_bytes().decode("utf-8", errors="surrogateescape").split("\n")
         except (g.InputFailure, OSError) as exc:
             return self.wait("roster-unreadable", "roster:", getattr(exc, "cls", "") or "")
         for entry in entries:
-            pid = entry["person_id"]
-            if pid is None:
-                self.wait("unplaceable", f"roster:line-{entry['line']}", "no-person-id")
-                continue
-            token = f"roster:{pid}"
+            token = f"roster:{entry['person_id']}"
             owner, rows, unowned = g.roster_owner(entry, heads, orgs, head_of, keys)
             if owner is None:
                 self.elsewhere.append(Elsewhere(None, token, "operator-entry", ""))
@@ -885,6 +887,50 @@ def _through_a_link(path, top) -> bool:
             return True
         path = os.path.dirname(path)
     return False
+
+
+ROSTER_KEY = re.compile(r"""\ufeff?["']?people["']?\s*:\s*(\[\s*\])?""")
+ROSTER_ID = re.compile(r"""(?:^|[{\[,])[\s-]*["']?person_id["']?\s*:""")
+
+
+def _odd_roster_line(lines, entries) -> Optional[int]:
+    """The number of the first line that keeps the roster from being one `people:` list, each
+    item of it one of `entries`, or None. An item opens with its `person_id` and holds no other,
+    and what an entry says of its owner stands among that item's own fields."""
+    kept = [(n, _without_comment(line)) for n, line in enumerate(lines, 1)]
+    kept = [(n, line) for n, line in kept if line and line not in ("---", "...")]
+    starts = [i for i, (_n, line) in enumerate(kept) if ROSTER_KEY.match(line)]
+    if not kept:
+        return None
+    if len(starts) != 1:
+        return kept[starts[1] if starts else 0][0]
+    start, opened = starts[0], {entry["line"] for entry in entries}
+    if not ROSTER_KEY.fullmatch(kept[start][1]):
+        return kept[start][0]
+    items, margin, end = set(), None, len(lines) + 1
+    for n, line in kept[start + 1:]:
+        text = line.lstrip()
+        indent, item = len(line) - len(text), text.startswith("-")
+        if not indent and not item:
+            end = n                                      # another key
+            break
+        if margin is None:
+            margin = indent
+            if kept[start][1].endswith("]"):
+                return n
+        if indent <= margin and not (item and n in opened) or \
+                len(ROSTER_ID.findall(line)) != (indent == margin):
+            return n
+        if indent == margin:
+            items.add(n)
+    for entry in entries:
+        if entry["line"] not in items:
+            return entry["line"]
+        field = re.match(r"\s*-\s*", lines[entry["line"] - 1]).end()
+        if entry["hint_line"] and (entry["hint_line"] >= end or re.match(
+                r"\s*", lines[entry["hint_line"] - 1]).end() != field):
+            return entry["hint_line"]
+    return None
 
 
 def _roster_entry(lines, first) -> str:
