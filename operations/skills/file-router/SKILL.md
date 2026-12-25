@@ -445,6 +445,7 @@ LOW CONFIDENCE (queued):
 
 NOT PLACED (no organization): [count]
 - [filename]: stays at [current location] (destination: [project]/[folder], reason: [class, if it has one], exit [code])
+- [filename]: stays at [current location] (reason: no match, [N] projects left out)
 
 DOWNSTREAM TRIGGERS:
 - [filename]: Ready for PPM Agent processing
