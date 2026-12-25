@@ -5366,7 +5366,7 @@ def _self_test() -> int:
             plan = act("org-b")
             expect(p, not plan.stops and plan.move.kind == kind and plan.move.act == "deregister",
                    f"control: a move of a {kind} is refused: {plan.stops}")
-            tampered = dataclasses.replace(plan, move=dataclasses.replace(plan.move, target="org-a"))
+            tampered = dataclasses.replace(plan, move=dataclasses.replace(plan.move, was=()))
             expect(p, admit(tampered).stops, f"{kind}: a move whose descriptor was changed is admitted")
             if plan.stops or apply(plan, plan_digest=digest(plan))["exit"]:
                 p.append(f"{kind}: the first act did not apply")

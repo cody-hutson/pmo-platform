@@ -3954,11 +3954,12 @@ for name, plan in (('the move', move), ('no descriptor', plain),
                    ('another producer', H.dataclasses.replace(move, producer='add-organization.py')),
                    ('a line left out', H.dataclasses.replace(move, acts=(one,))),
                    ('an effect left out', H.dataclasses.replace(move, effects=move.effects[1:])),
+                   ('another descriptor', H.dataclasses.replace(move, move=H.dataclasses.replace(move.move, was=()))),
                    ('another class', H.dataclasses.replace(move, acts=move.acts + (key,)))):
     out[name] = list(H.admit(plan).stops)
 """)
         another = f"{PROJ}: the planned lines are not the move the records give; preview again: refused"
-        want = {"the move": [], "a line left out": [another], "an effect left out": [another],
+        want = {"the move": [], "a line left out": [another], "an effect left out": [another], "another descriptor": [another],
                 "another producer": [f"{PROJ}: producer 'add-organization.py' is not migration-harness.py: refused"]}
         said = {"no descriptor": "anchor (CW-8) is written only by a move: refused",
                 "another class": "a move carries no create, no note, no tracker line and no change of another class: refused"}
@@ -3994,6 +3995,8 @@ for name, plan in (('the move', move), ('no descriptor', plain),
         "a plan needs no descriptor": ("by a plan", 'if c.write_class == "anchor" and plan.move is None:\n', "if False:\n"),
         "the lines are not derived again": ("by a plan", "    if not stops and (again, acts, effects) != (move, plan.acts, plan.effects):\n",
                                             "    if False:\n"),
+        "the descriptor is not compared": ("by a plan", "(again, acts, effects) != (move, plan.acts, plan.effects)",
+                                           "(acts, effects) != (plan.acts, plan.effects)"),
         "any producer moves": ("by a plan", "    if plan.producer != PRODUCER:\n        return [f\"{move.record}: producer",
                                "    if False:\n        return [f\"{move.record}: producer")})
 
