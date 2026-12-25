@@ -316,7 +316,7 @@ At `warn`, each write the guard would have refused is one row in `.claude/hooks/
 4. Count the guard's rows for each rule, split by reason and cause: `jq -r '[.rule, .reason, .cause] | join(" · ")' .claude/hooks/org-write-guard-warn-log.jsonl | sort | uniq -c`.
 5. Read the counts that watch known gaps. In the guard's log: `unplaceable · outside-root` (the agent's memory store, and configuration kept outside the workspace), `neutral · program-corrections` (the corrections file no organization owns), `unplaceable · conflicting` and `unplaceable · unresolved` (a folder two records claim, or a project whose portfolio has no record: the file router can still file there, because it asks the run-level resolver), and the rows of `.claude/hooks/bypass-log.jsonl` that name this hook. In the migration harness's journal, `_config/.migration-harness-journal.jsonl` in your projects folder: an `intent` row with `agent_session` true, and any `restored`, `set-aside` or `rolled-back` row from a time when you undid nothing. Each is a run the guard leaves to you and did not see. `jq -r 'select((.event == "intent" and .agent_session) or (.event | IN("restored", "set-aside", "rolled-back"))) | [.ts, .event, .run_id] | join(" · ")' <journal>` lists them. In the sweep's report: the `RESIDUAL` and `NOT-EVALUATED` rows, the counts on the `DENOM` row of what it did not read as text, and `fuzzy=` and `single=` on the neutral and unplaceable `PARTITION` rows. If you keep a document index, rebuild it in full when an owner key, a project's portfolio or an Organization record has changed since the last rebuild, and read its `owners` line: `unassigned`, `unreadable` and `error` count the files a query for one organization leaves out. An update of one file says the same about that file, as `owner=`. When it could not look the owner up it exits 5 and says why on one line: until you fix that and update the file again, or rebuild, every query for one organization leaves it out.
 
-   Two `RESIDUAL` labels ask something of you. `owned-path-absent` counts folders that an Organization record lists in `owned_paths` and that are not there: create the folder, or correct its spelling in the record, because until the two agree, work in the real folder is not matched to that organization by its folder, and is not read at all if the folder is outside your projects folder. `special-file` counts entries that are neither a file nor a folder, such as a socket: move them out of your work folders.
+   Two `RESIDUAL` labels ask something of you. `owned-path-absent` counts folders that an Organization record lists in `owned_paths` and that are not there: create the folder, or correct its spelling in the record, because until the two agree, work in the real folder is not matched to that organization by its folder, and is not read at all if the folder is outside your projects folder. The folders of an organization you [disposed of](#dispose-of-an-organization) are counted too: leave those as they are. `special-file` counts entries that are neither a file nor a folder, such as a socket: move them out of your work folders.
 
    For each finding of the sweep, look in the guard's log for a row from the time the file last changed. The log holds no path, so match by time; its times are in UTC. No row suggests that the text did not come through the guard: you wrote it in your own editor, a shell command wrote it, or a session that loaded no hooks. It proves nothing by itself, because the text can be older than the guard, the second organization or the list entry, the guard can have been `off`, and a later edit to the same file moves its time. A document written through a connector into another system leaves nothing in either report. Look at what your connectors wrote since the last review, in the connected system's own history.
 
@@ -505,7 +505,7 @@ flowchart TD
 ### Close, archive or reopen an organization
 <!-- design-artifact: flow-class=state-lifecycle; name=organization-lifecycle; depicts=core/standards/entity-lifecycle-protocol-shared-portfolio.md,core/deploy/tools/migration-harness.py -->
 
-Close an organization when its work has ended, archive it when that work will not come back, and reopen a closed one when it does. The [lifecycle protocol](../core/standards/entity-lifecycle-protocol-shared-portfolio.md) states the transitions (§ 3.9). There are no others: an active organization is closed before it is archived, and an archived one cannot reopen.
+Close an organization when its work has ended, archive it when that work will not come back, and reopen a closed one when it does. The [lifecycle protocol](../core/standards/entity-lifecycle-protocol-shared-portfolio.md) states the transitions (§ 3.9). There are no others: an active organization is closed before it is archived, and an archived one cannot reopen. Before you close, [move out](#move-work-between-organizations) any work that belongs to another organization, because a move needs both organizations active. Before you archive, settle the `export_rule` ([Export an organization](#export-an-organization), step 1), because an archived record no longer takes it.
 
 ```mermaid
 stateDiagram-v2
@@ -606,7 +606,7 @@ stateDiagram-v2
    - `reference` names a field that will point from one organization into the other. The harness changes none of them: you repair each in the record that holds it (step 9).
 4. If it stops because the work lies in the old organization's home, remember that files do not move with a key: it lists those still there. Move the folder or the file yourself, to a place under the projects folder that no organization owns, then preview again. Any other stop names the file and what to do first, such as clearing the owner key of a file in the folder.
 5. Apply, with the digest. It prints two run ids: check the second with `--verify <run-id>`. The first run's check then reports the second's lines as later edits, and that is as it should be.
-6. **If it says the move is half done,** finish it or put it back with the command it prints, which is step 2's with other options. Until you do, the harness takes no other work and every organization's export waits. If the record is not at its path, put it back there first. If the old organization has been archived, neither is open: write the lines it prints into the files it names, in your own editor. For a project that is `portfolio_id`, with the new portfolio's id, in `PROJECT.md` and in each rollup; for any other record, `owner_org_id`, with the new organization's id. The record's line ends the half-done state. No tool checks this edit, so run the sweep after it.
+6. **If it says the move is half done,** finish it or put it back with the command it prints, which is step 2's with other options. Until you do, the harness takes no other work but a reopen, and every organization's export waits. If the record is not at its path, put it back there first. If the old organization has been archived, neither is open: write the lines it prints into the files it names, in your own editor. For a project that is `portfolio_id`, with the new portfolio's id, in `PROJECT.md` and in each rollup; for any other record, `owner_org_id`, with the new organization's id. The record's line ends the half-done state. No tool checks this edit, so run the sweep after it.
 7. Refresh the outputs. Have ppm-agent re-emit the project's rollup, compose both portfolios again, and look for the project in the two files: it is in `_config/port-b/PORTFOLIO.md`, and no longer in `_config/port-a/PORTFOLIO.md`. To see what each now holds without writing a file:
 
    ```bash
@@ -786,7 +786,7 @@ flowchart TD
 ```
 
 1. **Decide that it is time.** Disposal is yours to decide. The record's `retention_days` is a reminder, not a judgment.
-2. **Move out what belongs to another organization, finish every open move, then archive.** In that order: nothing can be moved out of an archived organization. See [Move work between organizations](#move-work-between-organizations) and [Close, archive or reopen an organization](#close-archive-or-reopen-an-organization).
+2. **Move out what belongs to another organization, finish every open move, then archive.** In that order: a move needs both organizations active, and an archived one cannot reopen. See [Move work between organizations](#move-work-between-organizations) and [Close, archive or reopen an organization](#close-archive-or-reopen-an-organization).
 3. **[Export it](#export-an-organization), check the bundle, and store it elsewhere.** Recommended, not required. After step 9 it may be your only copy.
 4. **Run [the sweep](#the-sweep)** and settle what it finds. Close agent sessions and pause scheduled tasks.
 5. **Preview.** An agent may do this for you. Settle what stops it.
@@ -795,7 +795,7 @@ flowchart TD
    python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder>
    ```
 
-   Each `STOP` line gives a reason and what to do about it. Most reasons are the export's ([Export an organization](#export-an-organization), step 4). Two are the disposal's own: `portfolio-default`, when projects that name no portfolio would pass to another organization, and `protection-would-drop`, when names on the people roster would leave this organization's protection.
+   Each `STOP` line gives a reason and what to do about it. Most reasons are the export's ([Export an organization](#export-an-organization), step 4). Four are the disposal's own: `portfolio-default`, when projects that name no portfolio would pass to another organization; `protection-would-drop`, when names on the people roster would leave this organization's protection; and `no-trash` and `other-volume`, which the table under **If it stopped** explains.
 6. **Write the list and read all of it:** what moves, what stays and why, what you edit. If something should not go, settle that by hand and write the list again. Until step 7 is done, do not open these folders in the Finder: it writes files there, and the list goes stale. The list is a new file outside the workspace and outside every repository:
 
    ```bash
@@ -819,7 +819,7 @@ flowchart TD
    ```bash
    python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>
    ```
-9. **Finish when you are sure.** Edit the shared lines on your list; only the list names them all. Where it warns, add the name to `protection` before you remove its roster line. [Regenerate the protection list and check it](#protection). Put the named empty folders in the Trash. Delete the written list. Then delete the disposed folder from the Trash, rather than emptying a Trash that holds other things. **That is irreversible.**
+9. **Finish when you are sure.** Edit the shared lines on your list; only the list names them all. Where it warns, add the name to `protection` before you remove its roster line. [Regenerate the protection list and check it](#protection). The last message of step 7 names the folders that are now empty: put those in the Trash. Delete the written list. Then delete the disposed folder from the Trash, rather than emptying a Trash that holds other things. **That is irreversible.**
 
 **To undo,** while the folder is in the Trash: drag it into `_config/.disposal` with Go to Folder, then run `--put-back`. It makes any folder that is missing. It brings back files only: rebuild the index again, and write back by hand any shared line you removed.
 
@@ -851,7 +851,7 @@ python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects f
 
 **What this does not reach.** Backups, cloud copies, a pushed repository's remote, exported bundles, agent transcripts, other machines, and the copies your list names as staying. A password or a key in one of these files still works until you revoke it where it was issued. The Organization record keeps the names of the folders in its `owned_paths`.
 
-**With one organization** nobody can tell its files from the workspace's own, so the tool refuses. Export it if you want a copy, then remove the folder by hand; or [add the second organization](#add-an-organization) first and dispose after that.
+**With one organization** nobody can tell its files from the workspace's own, so the tool refuses. Export it if you want a copy, then remove the folder by hand; or [add the second organization](#take-on-a-client) first and dispose after that.
 
 ## What the boundary does today
 
