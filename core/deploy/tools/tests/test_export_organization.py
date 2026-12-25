@@ -1152,7 +1152,7 @@ def export_stops_on_an_interrupted_run(box):
      ('if "os-metadata" in (kind, getattr(row, "detail", None)):\n                continue', ''),
      ('    for group in groups:\n        add(group)\n', ''),
      ('f"config:{name}", "config-copy"', 'f"config:{folder}/{name}", "config-copy"'),
-     ('.read_bytes())\n    _look_at_the_lock(args.root)', '.read_bytes())'))
+     ('rule, older = chain_rule(listing)\n    _look_at_the_lock(args.root)', 'rule, older = chain_rule(listing)'))
 def export_listing_is_stable(box):
     everything(box)
     box.write("pmo-instance/people-roster.yaml",
@@ -1294,6 +1294,93 @@ def export_honors_the_rule(box):
                     same(manifest_of(box.out / "bundle")["export_rule"],
                          {"value": want, "approval": approval[1] if approval else None}, "the rule in the manifest")
                     shutil.rmtree(box.out)
+
+
+def policy_of(rule) -> str:
+    return f"policy:\n  export_rule: {rule}" if rule else ""
+
+
+@arm(('    if "not-allowed" in said:\n        return "not-allowed", said[0] != "not-allowed"\n', ''),
+     ('    if said[0] != "none-set":\n        return said[0], False\n', ''),
+     ('for rule in ("unrecognized", "approval-needed", "allowed"):', 'for rule in ("allowed", "approval-needed", "unrecognized"):'),
+     ('for rule in ("unrecognized", "approval-needed", "allowed"):', 'for rule in ("approval-needed", "unrecognized", "allowed"):'),
+     ('    if older:\n        said.append(', '    if False:\n        said.append('),
+     ('        if chain_rule(listing, copies)[0] != rule:\n', '        if False:\n'),
+     ('        if chain_rule(listing, copies)[0] != rule:\n', '        if chain_rule(listing)[0] != rule:\n'),
+     ('copies.get(path) or Path(listing.workspace_root, path)', 'copies.get(path, Path(os.devnull)) if copies else Path(listing.workspace_root, path)'),
+     ('f"{text} {OLDER_RULE}" if older else text', 'text'))
+def export_honors_the_rule_of_every_record(box):
+    """org-a replaced org-old, which had replaced org-older. The older ones' records count too."""
+    paths, ids = ("_config/org-a.md", "_config/org-old.md", "_config/org-older.md"), ("org-a", "org-old", "org-older", None)
+
+    def says(*rules) -> None:
+        for n, (path, rule) in enumerate(zip(paths, rules + (None, None))):
+            box.write(f"projects/{path}", org(ids[n], "archived" if n else "active", owned=() if n else ("projects/org-a-home",),
+                                              supersedes=ids[n + 1], extra=policy_of(rule)))
+    older = " The rule stands in a record that this one replaced."
+    for rules, rule, code, said in (
+            ((None, "not-allowed"), "not-allowed", 1, "this organization's export_rule is not-allowed." + older),
+            ((None, "allowed"), "allowed", 0, older[1:]), (("allowed", "maybe"), "allowed", 0, None), ((None,), "none-set", 0, None)):
+        says(*rules)
+        got, out, _err = box.run()
+        same((out.splitlines()[0].split()[-1], got, re.findall("(?m)^RULE    (.*)$", out)),
+             (f"rule={rule}", code, [said] if said else []), f"the preview with {rules}")
+        expect("org-old" not in out, "the preview names a replaced id")
+        code, _out, err = box.run("--bundle", box.out / "bundle")
+        same((code, "rule stands in a record" in err), (bool(got), bool(got)), f"--bundle with {rules}")
+        shutil.rmtree(box.out)
+    listing = box.list()
+    for *rules, want in (
+            ("allowed", None, "not-allowed", ("not-allowed", True)), ("approval-needed", "not-allowed", None, ("not-allowed", True)),
+            ("maybe", "not-allowed", None, ("not-allowed", True)), ("not-allowed", "allowed", None, ("not-allowed", False)),
+            ("not-allowed", "not-allowed", None, ("not-allowed", False)), ("allowed", "approval-needed", None, ("allowed", False)),
+            ("maybe", "allowed", None, ("unrecognized", False)), ("approval-needed", "maybe", "allowed", ("approval-needed", False)),
+            (None, "approval-needed", "maybe", ("unrecognized", True)), (None, "allowed", "approval-needed", ("approval-needed", True)),
+            (None, None, "allowed", ("allowed", True)), (None, None, None, ("none-set", False))):
+        says(*rules)
+        same(box.mod.chain_rule(listing), want, f"the rule of {rules}")
+
+    # The rule is taken again from the records as they were copied, without their protection entries.
+    for policy, want in RULES:
+        cut = [box.mod._without_protection(org("org-a", extra="\n".join(blocks)).encode())
+               for blocks in ((PROTECTION.format("A"), policy), (policy, PROTECTION.format("A")))]
+        same([box.mod.export_rule(data) for data in cut], [want, want], f"the rule of {policy!r} once the entries are out")
+    copy, check = box.mod.copy_file, box.mod.verify_bundle
+
+    def run(*more, then=None, back=None):
+        """--bundle while the records come to say `then` before the first copy, and `back` once all is copied."""
+        done = []
+
+        def copying(entry, target, **kw):
+            if then and not done:
+                says(*then)
+            done.append(target)
+            return copy(entry, target, **kw)
+
+        def checking(*a, **kw):
+            if back:
+                says(*back)
+            return check(*a, **kw)
+        with patched(box.mod, "copy_file", copying), patched(box.mod, "verify_bundle", checking):
+            code, _out, err = box.run("--bundle", box.out / "bundle", *more)
+        if code == 0:
+            shutil.rmtree(box.out)
+        return code, err.split(":")[0], os.listdir(box.out)
+    approved, stopped = ("--approval", "Person A, 2026-06-30"), (1, "EXPORT-STOP class=rule-changed", [])
+    for first, more, then, want in (
+            ((None,), (), ("not-allowed",), stopped), ((None,), (), (None, "not-allowed"), stopped), ((None,), (), ("allowed",), stopped),
+            (("approval-needed",), approved, ("maybe",), stopped), (("allowed", "allowed"), (), (None, "allowed"), (0, "", [])),
+            ((None,), (), None, (0, "", []))):
+        says(*first)
+        same(run(*more, then=then), want, f"{first}, then {then}")
+    says(None)
+    same(run(then=("not-allowed",), back=(None,)), stopped, "a rule that only the copied record holds")
+    # A record that is not copied, because its name looks like a secret, is read where it lies.
+    (box.root / paths[1]).rename(box.root / "_config/credentials.md")
+    paths = (paths[0], "_config/credentials.md", paths[2])
+    same(reasons(box.list(), paths[1]), [("left_out", "secret-looking")], "a record with such a name")
+    for then, want in ((None, (0, "", [])), ((None, "not-allowed"), stopped)):
+        same(run(then=then), want, f"a record that is not copied, then {then}")
 
 
 @arm(('parent = Path(os.path.realpath(folder or "."))\n    if name', 'parent = Path(folder or ".")\n    if name'),

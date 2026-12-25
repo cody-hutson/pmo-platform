@@ -186,6 +186,7 @@ class Listing:
     record: str                          # the current record's path
     root: str
     workspace_root: str
+    replaced_records: Tuple[str, ...] = ()       # the paths of the records it replaced
 
 
 # --------------------------------------------------------------------------- #
@@ -839,7 +840,8 @@ class _Lister:
             self.count > 1, _by_path(self.files), left_out, _by_path(self.parts), leftovers,
             elsewhere, tuple(sorted(self.empty, key=_bytes)),
             tuple(sorted(self.open, key=lambda r: (_bytes(r.path), OPEN_REASONS.index(r.reason), r.detail))),
-            self.rel(os.path.join(self.root, self.orgs[self.head][0])), self.root, self.ws)
+            self.rel(os.path.join(self.root, self.orgs[self.head][0])), self.root, self.ws,
+            tuple(self.rel(os.path.join(self.root, self.orgs[oid][0])) for oid in sorted(self.chain - {self.head})))
 
 
 def _by_path(rows) -> tuple:
@@ -1033,7 +1035,7 @@ def organization_listing(organization_id, *, root, workspace_root, config_root=N
 
 
 # --------------------------------------------------------------------------- #
-# The rule the organization's own record sets.
+# The rule the organization's own records set.
 # --------------------------------------------------------------------------- #
 
 NOT_ALLOWED = re.compile(r"""export_rule["']?\s*:[\s>|+\-\["']*not-allowed(?![\w-])""")
@@ -1076,6 +1078,25 @@ def export_rule(data) -> str:
     return word if word in RULES else "unrecognized"
 
 
+def chain_rule(listing, copies=None) -> tuple:
+    """(the rule of the organization's records together, whether it stands in a record that the
+    current one replaced). A `not-allowed` in any of them is final. Otherwise the current record
+    decides when it holds a rule, and the strictest of the others when it holds none. `copies`
+    is {a record's path: the copy to read in its place}."""
+    copies = copies or {}
+    said = [export_rule((copies.get(path) or Path(listing.workspace_root, path)).read_bytes())
+            for path in (listing.record, *listing.replaced_records)]
+    if "not-allowed" in said:
+        return "not-allowed", said[0] != "not-allowed"
+    if said[0] != "none-set":
+        return said[0], False
+    for rule in ("unrecognized", "approval-needed", "allowed"):
+        if rule in said:
+            return rule, True
+    return "none-set", False
+
+
+OLDER_RULE = "The rule stands in a record that this one replaced."
 RULE_STOPS = {
     "not-allowed": ("rule-not-allowed",
                     "this organization's export_rule is not-allowed. Nothing was written."),
@@ -1505,6 +1526,10 @@ def write_bundle(listing, target, *, rule, approval=None, protection=False) -> s
         if not findings.clean:
             raise _verdict(findings)
         _look_at_the_lock(listing.root)
+        copies = {row["path"]: partial / "files" / row.get("stored", row["path"]) for row in rows}
+        if chain_rule(listing, copies)[0] != rule:
+            raise _stopped("rule-changed", "export_rule changed while the files were copied. Nothing was kept. Run the "
+                           "preview again.")
         if os.path.lexists(target) or os.path.lexists(listed):
             raise _target_refused("target-exists")
         os.rename(partial_list, listed)
@@ -1669,13 +1694,14 @@ def _look_at_the_lock(root) -> None:
 
 
 def _listed(args) -> tuple:
-    """(the listing, the rule). The harness's lock is looked at before and after, never taken."""
+    """(the listing, the rule, whether an older record sets it). The harness's lock is looked at
+    before and after, never taken."""
     _look_at_the_lock(args.root)
     listing = organization_listing(args.org, root=args.root, workspace_root=args.workspace_root,
                                    config_root=args.config_root, memory_root=args.memory_root)
-    rule = export_rule(Path(listing.workspace_root, listing.record).read_bytes())
+    rule, older = chain_rule(listing)
     _look_at_the_lock(args.root)
-    return listing, rule
+    return listing, rule, older
 
 
 def _check_target(args, target, beside=()) -> None:
@@ -1717,10 +1743,13 @@ def summary(listing, rule) -> list:
 
 
 def preview(args) -> int:
-    listing, rule = _listed(args)
+    listing, rule, older = _listed(args)
     print("\n".join(summary(listing, rule)))
-    if rule in RULE_STOPS:
-        print(f"RULE    {RULE_STOPS[rule][1].replace(' Nothing was written.', '')}")
+    said = [RULE_STOPS[rule][1].replace(" Nothing was written.", "")] if rule in RULE_STOPS else []
+    if older:
+        said.append(OLDER_RULE)
+    if said:
+        print(f"RULE    {' '.join(said)}")
     if not listing.open:
         print("NEXT    nothing waits. --bundle needs no --accept.")
     elif _who_asks():
@@ -1736,7 +1765,7 @@ def write_list(args) -> int:
     _look_at_the_lock(args.root)
     _check_target(args, args.list_to)
     with _new_file(args.list_to) as out:
-        listing, rule = _listed(args)
+        listing, rule, _older = _listed(args)
         out.write(list_bytes(listing))
     print("\n".join(summary(listing, rule)))
     items = sum(len(getattr(listing, g)) for g in ("files", "left_out", "parts", "leftovers", "elsewhere"))
@@ -1750,10 +1779,11 @@ DISPOSAL_FIRST = (
     "--accept does not cover this.")
 
 
-def _may_be_written(args, listing, rule) -> None:
-    """The record's own rule first, then a disposal that did not end, then what waits."""
+def _may_be_written(args, listing, rule, older=False) -> None:
+    """The records' own rule first, then a disposal that did not end, then what waits."""
     if rule == "not-allowed" or rule in RULE_STOPS and args.approval is None:
-        raise _stopped(*RULE_STOPS[rule])
+        cls, text = RULE_STOPS[rule]
+        raise _stopped(cls, f"{text} {OLDER_RULE}" if older else text)
     if any(row.reason == "disposal-unfinished" for row in listing.open):
         raise _stopped("disposal-unfinished", DISPOSAL_FIRST)
     if args.accept is not None and args.accept != listing_digest(listing):
@@ -1773,8 +1803,8 @@ def bundle(args) -> int:
     if unfinished:
         print(f"NOTE    unfinished-folders={unfinished}: an earlier run to this target was killed. What it left lies "
               f"beside the target, under a name that begins with a dot. It is no bundle, and nothing removes it but you.")
-    listing, rule = _listed(args)
-    _may_be_written(args, listing, rule)
+    listing, rule, older = _listed(args)
+    _may_be_written(args, listing, rule, older)
     seal = write_bundle(listing, target, rule=rule, approval=args.approval, protection=args.with_protection)
     names, _bad = _checksums(Path(target, SUMS).read_bytes())
     print("\n".join(summary(listing, rule)))
