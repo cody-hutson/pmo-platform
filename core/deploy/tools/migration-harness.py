@@ -210,6 +210,9 @@ apply() asks again once it holds the lock:
   --move-record <the old one> RECORD   puts back what the first act cleared; the old one is
                                        active
   the placing field, written by hand   the only way left once the old one is archived
+The first two stop when the record at the path does not carry the id the journal gives the one
+that moved: another lies there, or the id was taken out. Its fields do not settle the move
+either. A shared page has no id, and a record may have had none, so there nothing can tell.
 An act that was interrupted is not half done: its run awaits --rollback. Until then a move of
 that record, or of a project or Program of that Portfolio, is refused with the run's id and
 the way back, whoever its fields say it belongs to.
@@ -2461,11 +2464,16 @@ def _derive_move(facts: _MoveFacts, record: str, organization_id, portfolio, ope
     """(the Move, its acts, its effects, its stops): the first act, or, when a move of this
     record is half done, the second act or the put-back."""
     opened = opened if opened is not None and opened.record == record else None
-    if opened and organization_id == opened.source:
-        return _put_back(facts, opened, portfolio)
+    going_back = opened is not None and organization_id == opened.source
     finishing = opened is not None and organization_id == opened.target
-    move = Move("register" if finishing else "deregister", record, "", opened.source if finishing else "",
-                organization_id, portfolio, (), (), (), opened.first_run if finishing else None, None)
+    ends = going_back or finishing
+    move = Move("return" if going_back else "register" if finishing else "deregister", record, "",
+                opened.source if ends else "", organization_id, portfolio, (), (), (),
+                opened.first_run if ends else None, None)
+    if opened and opened.another:
+        return move, (), (), []     # not the record that moved: the half-done stop says what is left to do
+    if going_back:
+        return _put_back(facts, opened, portfolio)
     stops, back = [], f"put the move back first (--move-record {move.source} {shlex.quote(record)})"
 
     def refuse(*reasons) -> None:
@@ -2651,6 +2659,7 @@ class OpenMove:
     can_finish: bool
     can_put_back: bool
     lines: Tuple[str, ...]
+    another: bool = False                       # the record at its path does not carry `ident`
 
 
 def _in_place(events: list) -> bool:
@@ -2713,11 +2722,11 @@ def open_move(root) -> Optional[OpenMove]:
 
 def _standing(root: Path, run_id: str, entry: dict) -> Optional[OpenMove]:
     """How a first act with nothing after it stands: None once the record's own fields settle
-    who owns it, at its path or at the one other place its id is found."""
+    who owns it, at its path or, when it is not there, at the one other place its id is found."""
     record, kind = entry["record"], entry["kind"]
     opened = OpenMove(record, kind, entry["source"], entry["target"], entry["portfolio"],
                       tuple(tuple(line) for line in entry["was"]), tuple(tuple(line) for line in entry["then"]),
-                      tuple(entry["members"]), tuple(entry["ident"]) if entry["ident"] else None, run_id,
+                      tuple(entry["members"]), tuple(entry["ident"]) if entry.get("ident") else None, run_id,
                       False, False, ())
     workspace_root = Path(entry["workspace_root"])
     if not workspace_root.is_dir() or not _inside(root, workspace_root):
@@ -2740,14 +2749,22 @@ def _how_it_stands(facts: _MoveFacts, opened: OpenMove) -> Optional[OpenMove]:
     def closed_both_ways(*lines) -> OpenMove:
         return dataclasses.replace(opened, lines=lines)
 
-    if not (facts.root / record).is_file():
+    here, ident = (facts.root / record).is_file(), opened.ident[1] if opened.ident else None
+    ids = _ids(kind, facts.scalars(record)) if here else set()
+    if not here or (ident and ident not in ids):
         found = facts.with_id(kind, opened.ident)
         if len(found) == 1 and facts.settled(found[0], kind):
             return None
-        at = f"; {opened.ident[1]} is now at {found[0]}" if len(found) == 1 else ""
-        way = "" if kind == "shared-page" else "; or write the placing field by hand where it is now"
-        return closed_both_ways(f"the move is half done: {record} is no longer there{at}",
-                                f"  put it back at that path, then finish it or put it back{way}")
+        at = f"; {ident} is now at {found[0]}" if len(found) == 1 else ""
+        by_hand = "; or write the placing field by hand where it is now"
+        if not here:
+            return closed_both_ways(f"the move is half done: {record} is no longer there{at}", "  put it back at that path, "
+                                    f"then finish it or put it back{'' if kind == 'shared-page' else by_hand}")
+        says = f"is another record now: it carries {', '.join(sorted(ids))}" if ids else "carries no id now"
+        return dataclasses.replace(closed_both_ways(
+            f"the move is half done: {record} {says}, and the move was of {ident}{at}",
+            f"  move it away and put {ident} back at that path, or write that id back in it if it is still that record; "
+            f"then finish it or put it back{by_hand if at else ''}"), another=True)
     settled = facts.settled(record, kind)
     if settled:
         return None

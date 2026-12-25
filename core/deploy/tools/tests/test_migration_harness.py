@@ -118,7 +118,8 @@ that shows the arm can pass:
     the record, the second sets the new organization's, and no file moves
     (org_move_two_acts);
   * a move stopped between its acts is reported, holds every other plan but a reopen, and is
-    finished or put back by the command it prints (org_move_half_done);
+    finished or put back by the command it prints, but never into another record that has
+    taken its place (org_move_half_done);
   * a move killed before any one of its writes is finished by the same command, once the run
     it names is rolled back (org_move_every_stop);
   * nothing moves unless both organizations are active, judged again at the apply
@@ -3758,6 +3759,84 @@ def org_move_half_done(tmp: Path, a: Arm):
         ws.add("proj-new/PROJECT.md", "portfolio_id: port-b")
         return bad + is_over(ws, tool)
 
+    # Another record at the path of a half-done move, told by its id.
+    def not_it(says, at="", rel=PROJ, ident="proj-a") -> str:
+        way = "; or write the placing field by hand where it is now" if at else ""
+        return (f"{HALF}{rel} {says}, and the move was of {ident}{at}\n  move it away and put {ident} back at that path, or write that "
+                f"id back in it if it is still that record; then finish it or put it back{way}\n")
+
+    another, there = "is another record now: it carries proj-z", "; proj-a is now at proj-new/PROJECT.md"
+
+    def takes_its_place(*lines, by_hand=False):
+        """proj-a's folder is renamed and another project is put in its place: neither way writes
+        into that one, and an owner of its own does not end the move."""
+        def case(tool):
+            ws, bad = left(tool)
+            (ws.root / "proj-a").rename(ws.root / "proj-new")
+            ws.put(PROJ, record_of("Project", "project_id: proj-z", *lines))
+            said = not_it(another, there)
+            bad += is_open(ws, tool, said) + way_shut(ws, tool, said, *FINISH) + way_shut(ws, tool, said, *PUT_BACK)
+            bad += ws.refuses(tool, HALF, *FINISH) + ws.refuses(tool, HALF, *PUT_BACK)
+            if by_hand:
+                ws.add("proj-new/PROJECT.md", "portfolio_id: port-b")
+                return bad + is_over(ws, tool)
+            shutil.rmtree(ws.root / "proj-a")
+            (ws.root / "proj-new").rename(ws.root / "proj-a")
+            return bad + ws.does(tool, *FINISH) + ws.is_at(*moved)
+        return case
+
+    def between_the_acts(tool):
+        ws, other = Moving(tmp), record_of("Project", "project_id: proj-z")
+        code, out, _seen = ws.moves(tool, *TO_B, between=(
+            "(ROOT / 'proj-a').rename(ROOT / 'proj-new'); (ROOT / 'proj-a').mkdir(); "
+            f"(ROOT / {PROJ!r}).write_text({other!r})"))
+        same = (ws.root / PROJ).read_text() == other and len(ws.runs()) == 1
+        return [] if code == 1 and not_it(another, there) in out and same else [f"exit {code}, written {not same}: {out}"]
+
+    def no_id_now(tool):
+        ws, bad = left(tool)
+        ws.swap(PROJ, "---\nid: proj-a\n", "---\n")
+        bad += ws.refuses(tool, "a move", *CLOSE) + way_open(ws, tool)       # one of its two id fields will do
+        ws.swap(PROJ, "project_id: proj-a\n", "")
+        said = not_it("carries no id now")
+        bad += way_shut(ws, tool, said, *FINISH) + way_shut(ws, tool, said, *PUT_BACK)
+        ws.add(PROJ, "id: proj-a")
+        return bad + ws.does(tool, *FINISH) + ws.is_at(*moved)
+
+    def way_open(ws, tool) -> list:
+        return [f"{action[1]}: exit {rc}, {out}" for action in (FINISH, PUT_BACK)
+                for rc, out in [ws.run(tool, *action, store=False)] if rc != 0]
+
+    def another_system(tool):
+        ws, rel = Moving(tmp), "_pmo/systems/sys-a.md"
+        ws.put(rel, SYSTEM)
+        bad = ws.stopped(tool, "--move-record", "org-b", rel)
+        ws.put(rel, record_of("System", "system_id: sys-z"))
+        said = not_it("is another record now: it carries sys-z", rel=rel, ident="sys-a")
+        return bad + [p for oid in ("org-b", "org-a") for p in way_shut(ws, tool, said, "--move-record", oid, rel)]
+
+    def nothing_to_tell_by(rel, first_text, then_text):
+        """The record had no id when it moved, so nothing can say that another one lies there."""
+        def case(tool):
+            ws = Moving(tmp)
+            ws.put(rel, first_text)
+            bad = ws.stopped(tool, "--move-record", "org-b", rel)
+            ws.put(rel, then_text)
+            bad += ws.does(tool, "--move-record", "org-b", rel)
+            return bad + ws.is_at((None, "org-b"), rels=(rel,))
+        return case
+
+    def no_id_journaled(*action, to):
+        """A journal whose moves name no id, as one written before the id was journaled."""
+        def case(tool):
+            ws, bad = left(tool)
+            events = [json.loads(line) for line in (ws.root / JOURNAL).read_text().splitlines()]
+            named = [event["move"].pop("ident") for event in events if event.get("move")]
+            ws.put(JOURNAL, "".join(json.dumps(event) + "\n" for event in events))
+            bad += [] if named == [["project_id", "proj-a"]] else [f"the journal named {named}"]
+            return bad + ws.does(tool, *action) + ws.is_at(*[(to, None)] * 2) + is_over(ws, tool)
+        return case
+
     def old_one_archived(tool):
         def both(pid):
             return f"    {PROJ}: portfolio_id: {pid}\n    {ROLLUP}: portfolio_id: {pid}"
@@ -3835,6 +3914,12 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
         "the first one, after a reopen": undone(0, others=True), "by hand": by_hand, "a roll-up only": rollup_only,
         "a roll-up that gained one": rollup_gained_one,
         "a field that settles nothing": not_settling, "an empty field": empty_is_absent, "gone": gone,
+        "another there": takes_its_place(), "another with an owner there": takes_its_place("portfolio_id: port-a", by_hand=True),
+        "another there between the acts": between_the_acts, "another System there": another_system, "no id now": no_id_now,
+        "a page has no id": nothing_to_tell_by("_pmo/terms.md", PAGE, record_of("", "title: Other terms")),
+        "it had no id": nothing_to_tell_by("_pmo/systems/sys-a.md", record_of("System", ORG_A), record_of("System", "system_id: sys-a")),
+        "an older journal, finished": no_id_journaled(*FINISH, to="port-b"),
+        "an older journal, put back": no_id_journaled(*PUT_BACK, to="port-a"),
         "the old one archived": old_one_archived, "the new one archived": new_one_archived, "closed since": closed_since,
         "someone else": someone_else,
         "a key run overlaps": overlap("--set-key", "org-a", PERSON),
@@ -3859,6 +3944,17 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
         "an empty field is a field": ("an empty field", "        if not any(_text(scalars, field) for field in _placing(kind)):\n",
                                       "        if not any(field in scalars for field in _placing(kind)):\n"),
         "an archived end is no matter": ("the old one archived", '    if ends[source] == "archived":\n', "    if False:\n"),
+        "whoever lies there moves": ("another there", "(ident and ident not in ids)", "False"),
+        "an owner of its own ends it": ("another with an owner there", "facts.settled(found[0], kind)", "facts.settled(record if here else found[0], kind)"),
+        "its own folder is judged": ("another there", "    if opened and opened.another:\n", "    if False:\n"),
+        "another is taken between the acts": ("another there between the acts", "(ident and ident not in ids)", "False"),
+        "only a project has an id": ("another System there", "(ident and ident not in ids)", '(kind == "Project" and ident and ident not in ids)'),
+        "no id is the right id": ("no id now", "(ident and ident not in ids)", "(ident and ids and ident not in ids)"),
+        "the field counts, not the id": ("no id now", "(ident and ident not in ids)", "_ident(kind, facts.scalars(record)) != opened.ident"),
+        "a kind with no id is held": ("a page has no id", "(ident and ident not in ids)", "ident not in ids"),
+        "a record that had none is held": ("it had no id", "(ident and ident not in ids)", "_ident(kind, facts.scalars(record)) != opened.ident"),
+        "an older journal is held": ("an older journal, finished", 'if entry.get("ident") else None, run_id', 'if entry.get("ident") else ("id", "?"), run_id'),
+        "an older put-back is held": ("an older journal, put back", 'if entry.get("ident") else None, run_id', 'if entry.get("ident") else ("id", "?"), run_id'),
         "the lock is no moment to ask": ("a key run overlaps", "        half = _half_done_stop(plan) ", "        half = [] "),
         "under the lock all is held": ("a reopen overlaps", "        half = _half_done_stop(plan) ", "        half = _still_open(root) "),
         "its lines are said twice": ("another move overlaps", '_still_open(plan.root, res["lines"])', "_still_open(plan.root)"),
