@@ -296,10 +296,10 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.04 | framing-claims-carry-their-probe | #7964 | #9886 | `eb12a14a8b9e2ab63ad523d1ebc0772d57c8f412` | `v7.04` | VERIFIED | 2026-12-23 |
 | v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | VERIFIED | 2026-12-23 |
 | v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | VERIFIED | 2026-12-24 |
-| v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | DEPLOYED | 2026-12-24 |
+| v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | VERIFIED | 2026-12-24 |
 
 #### Deployment Log v7.07
-**Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. The new write guard is not active yet: it is installed by the operator's `./update.sh`, which has not run. Item 3 names what waits.** Paths are repository-relative.
+**Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. The operator's `./update.sh` ran on 2026-12-24 and installed the new write guard, which runs with its dial at `warn`. Item 3 holds the read-back.** Paths are repository-relative.
 
 - **(1) The merge.** It carries 104 changed paths to `main` (13 added, 91 modified), measured at `8cba35a3` against its first parent `5a8c55a6`:
   - the write guard `core/hooks/block-org-write-guard.sh` with its mode template, the shared scan core `core/hooks/lib/org-scan.sh` and `core/deploy/tools/org-scan.py`, and the changes to the filing guard and the scope library;
@@ -317,13 +317,16 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - **Control:** one changed file of each of `file-router`, `project-initiator` and `release-hub` differs from its copy at the merge's first parent. `ppm-agent` has no changed file under its skill folder; its package was rebuilt for a shared template.
   - `file-router` and `project-initiator` read `version: v7.07`. `release-hub` stays at `v7.03` and `ppm-agent` at `v6.06`.
   - **One warning.** The deploy found five Cowork sessions and wrote to the one with the fullest skill roster. It did not update the other four, and their versions were not checked.
-- **(3) Owed, operator-side: rows 1 to 4 of the plan's Operational Deployment Manifest, which `deploy.sh --deploy` does not carry. State: pending.** Until this step runs, no session on this install has the guard, so it neither stops nor logs any write.
-  - **Row 1, the hook bundle:** the guard, the changed filing guard, the scan core and scope library, the two Python tools they call, and the mode template. Read back with Check 79.
-  - **Row 2, the wiring:** the guard's registration, from `core/settings.json.template`.
-  - **Row 3, the script-execution allowlist:** `core/config/allowlists/script-execution-allowlist.txt`, the only one of the 21 registered composition surfaces among the 104 paths. No check detects a miss here, so its new rows are read by eye.
-  - **Row 4, the home of the sweep's accepted-findings baseline.** Read back with Check 86.
-  - **The step** is one full `./update.sh`, run by the operator in the primary checkout. An exit of 75 means that a hook was left as the operator had edited it. This stage did not run it and did not read the installed copies.
-  - **After the install** the guard ships with its dial at `warn`: its always tier refuses, and its dial tier logs and lets the write through. The plan lists the operator's later steps under the manifest.
+- **(3) Operator-side: rows 1 to 4 of the plan's Operational Deployment Manifest, which `deploy.sh --deploy` does not carry. State: installed.** The operator ran one full `./update.sh` in the primary checkout on 2026-12-24, 23:48–23:49 UTC. The read-back below was read only, and made after that run.
+  - **Row 1, the hook bundle:** the guard, the changed filing guard, the scan core, the scope library and the two Python tools they call are installed, and each equals the release merge by content hash. Check 79 of `deploy.sh --check` reads 45 of 45 mapped hook files matching, with no drift and none missing. The guard's mode file reads `warn`.
+  - **Row 2, the wiring:** the workspace settings register the guard on its six matchers: Bash, Write, Edit, MultiEdit, NotebookEdit and the Terminal-panel tool.
+  - **Row 3, the script-execution allowlist:** `core/config/allowlists/script-execution-allowlist.txt`, the only one of the 21 registered composition surfaces among the 104 paths. All 20 rows this release adds are installed, and no source row is missing.
+  - **Row 4, the home of the sweep's accepted-findings baseline.** Check 86 reads the sweep as inert, which is its verdict with fewer than two organizations, and not a missing home. Its shakedown clock reads day 3 of 60.
+  - **The guard, seen working.** In a session rooted at the workspace folder, a harmless test command that spells an apply of the migration tool on the live projects folder was refused by `BLOCK-ORG-WRITE-011`, once through the shell tool (2026-12-25, 00:01:33 UTC) and once through the Terminal-panel tool (00:01:40 UTC). Each refusal is in the guard's log. An ordinary note written outside the workspace went through with no message. That session had started before the update, and it loaded the guard without a restart. These three calls say nothing about how often the guard refuses real work wrongly.
+  - **Where it does not run.** The user-level settings do not register the guard, so a session rooted in the platform repository or in one of its worktrees runs without it. The guide describes that, and the operator knows.
+  - **The dial.** At `warn`, the guard's always tier refuses, and its dial tier logs and lets the write through. The plan lists the operator's later steps under the manifest.
+  - **`deploy.sh --check` after the update**, run on 2026-12-25 from 00:00 to 00:26 UTC, exited 1 with five issues, none of them from this release. Three name the `ppm-agent` package and its template, because the check ran from the branch of #9925, whose template is newer; the installed package equals the one on `main` by content hash. The other two are older: 13 published release pages that differ from their notes, and stated counts in six places, in five files this release did not touch. Check 84 passes in `enforce` mode: the protection list is current and says whose entry is whose.
+  - **The install's own version marker reads `v7.06`.** The update read the release log before this row was on `main`. The next update corrects it.
 
 **Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
 - **The merge.** PR #9867 merged at `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` (parents `5a8c55a6` / `f9c2094a`).
@@ -342,8 +345,8 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - `FINDING newly-dark #9885 head=766fe80 conflicted-paths=1 (0 before this push)`: `core/ADRs/README.md`. The remedy is that release's own: a merge of `main` into its branch. It still read `CONFLICTING` at `23:06:41Z`.
   - `state=newly-dark`
 - **Phase B1.2:** the three process-catalog commands exited 0 on the merge commit's tree: 0 differing generated files, 487 of 487 citations current, 0 page-validation errors (7 warnings). So `repair owed at B5: no`.
-  - **The push-run read, last taken at `23:06:07Z`.** Of the 26 required contexts, 16 have a check run on the merge commit. 11 had completed `success`, none carrying a selection annotation. Five were in progress and are recorded `not-read`, all macOS: the close-out automation smoke, the hook test harness, the hook timing arms, the install regression suite and the shell harness.
-  - The other 10 have no run. Nine belong to workflows triggered only by pull requests, which is expected. The tenth, `Hook harness phase join`, belongs to the push-triggered workflow and starts after the hook harness, so it is `not-read` too.
+  - **The push-run read, taken again at Stage 13, 2026-12-25 `00:08:23Z`.** All 44 check runs on the merge commit had completed: 42 passed, one was skipped and one failed. The skipped one runs its work on pull requests only. The Stage 12 read, last taken at `23:06:07Z`, was partial, and left six required checks `not-read`.
+  - Of the 26 required contexts, 17 have a run on the merge commit, and all 17 passed, `Hook harness phase join` and the five macOS ones among them. The other nine belong to workflows triggered only by pull requests, so they have no run here, which is expected.
   - **One check that is not required failed:** `Sibling-merge dark-branch detector (verdict)`. Its message is the finding on #9885 above.
 - **The version claim** took one run of `claim-version.sh`, for bump class `minor`. It claimed **`v7.07`** by atomic ref-CAS, equal to the dry run.
   - The tag object `7f4d3319` is signed and annotated, and peels to the merge commit on `origin`. The host reads it `verified=true, reason=valid`.
@@ -354,7 +357,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-24 22:53 UTC (Thursday). The `Date` cell is the merge's `mergedAt`, `2026-12-24T22:53:13Z`. The tag was made at `23:00:57Z`, the version-binding row followed at `23:01:34Z`, and the deploy's rows run from `23:03:37Z` to `23:03:40Z`.
 **Cycle-Time:** 24m — (T_GO=2026-12-24T22:39:28Z; T_DEPLOY=2026-12-24T23:03:40Z; mechanism: compute-cycle-time.sh)
-**Result:** PARTIAL — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` (item 3) is owed, and the write guard is not active until it runs.
+**Velocity:** planned 40 pts / delivered 40 pts (1.00); files-changed 104; allocation 40/0/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of four skills, four packages and the rules mirror are complete and read back. The operator's `./update.sh` (item 3) has run, and the write guard is installed, wired and seen refusing in a live session.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 19/19 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.07
+
+**Synthesized at:** 2026-12-25T00:29:30Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.07`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-25T00:17:31Z`
+
+**Surprise:** the Stage 9 review found a changed file with no row in the plan, after two test stages passed it
+**Would-change:** compare changed files with the plan file matrix at every build push, before anything is tested
+**Watch-for:** the write guard adds about a fifth of a second to each file write
 
 #### Deployment Log v7.06
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. No operator step is owed.** Paths are repository-relative.
