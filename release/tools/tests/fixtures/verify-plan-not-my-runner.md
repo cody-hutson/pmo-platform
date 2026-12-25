@@ -10,8 +10,8 @@
 > verb is a named read, never a command (AC-18 to AC-20). A row whose probe input cannot
 > be read, whose method cell is empty, whose command names no operand, or whose command
 > states no comparator where its exit status is not the claim is ERROR (AC-7 to AC-13,
-> AC-16, AC-22, CIAC-2); the controls beside them PASS (AC-6, AC-14, AC-15, AC-17,
-> AC-21). AC-0 carries no issue value, so the markdown block shows it under a (plan)
+> AC-16, AC-21, AC-22, CIAC-2); the controls beside them PASS (AC-6, AC-14, AC-15,
+> AC-17). AC-0 carries no issue value, so the markdown block shows it under a (plan)
 > header. The roll-up line keeps what the run did not grade apart from what it could
 > not evaluate. AC-14 reads this file's own line count, at least 10.
 
@@ -45,7 +45,7 @@
 | AC-18 | grep the QC4-05 criterion in the gate criteria spec | named SKIP: prose that opens with a verb is a named read |
 | AC-19 | test the merged decision records the chosen branch | named SKIP: the same, with no routing keyword |
 | AC-20 | grep the `release/tools/verify-release-plan.sh` usage block for its family list | named SKIP: verb-initial prose beside a backticked path is still prose |
-| AC-21 | `grep -F 'Verification method' release/tools/tests/fixtures/verify-plan-not-my-runner.md` | PASS: the exit 0 of grep is its claim, a line matched |
+| AC-21 | `grep -F 'Verification method' release/tools/tests/fixtures/verify-plan-not-my-runner.md` | ERROR: a search with no quiet flag and no comparator is compared with nothing, though lines match |
 | AC-22 | `cat release/tools/tests/fixtures/verify-plan-not-my-runner.md` beside `grep -c -F 'AC-' release/tools/tests/fixtures/verify-plan-not-my-runner.md` at least 1 | ERROR: the designated command states no comparator, and exit 0 of cat is not the claim |
 
 ## Cross-Issue Acceptance Criteria (fixture-scoped)
