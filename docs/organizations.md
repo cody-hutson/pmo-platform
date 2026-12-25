@@ -831,7 +831,7 @@ python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects f
 
 | Class | What it means | What you do |
 |---|---|---|
-| `unfinished` | An earlier run was killed, or could not put every file back. Its files lie in a folder in `_config/.disposal/`. Until they are back, the tool takes no other disposal and every organization's export waits | Run `--put-back` with the run id it names |
+| `unfinished` | An earlier run was killed, or could not put every file back. Its files lie in a folder in `_config/.disposal/`. Until they are back, the tool takes no other disposal, and no organization can be exported | Run `--put-back` with the run id it names |
 | `trash-unconfirmed` | The folder left its place, and the tool could not see it arrive in the Trash | Look in the Trash for the folder it names, then undo as above or go on with step 8 |
 | `no-trash`, `trash-untested`, `other-volume` | This computer has no Trash program the tool knows, the empty folder did not arrive, or a file lies on another disk than the Trash. No file has moved | Remove the files by hand, from the written list, or leave them |
 
