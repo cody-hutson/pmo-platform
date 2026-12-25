@@ -36,7 +36,10 @@ LEFT OUT. An organization can close after the index was built, and most files ou
 store no owner. So a query over every organization, and the canonical dump, judge each row
 against the live records first (judge_rows), with two or more organizations: a file of a closed
 or an archived organization is left out, and so is a file that cannot be placed. A dump prints
-every row, so it is refused instead. With fewer than two organizations nothing is left out.
+every row, so it is refused instead. A `dangling` line, and its entry in the JSON `warnings`, is
+left out when a query would leave its file out; when the rows cannot be judged none is listed.
+The dangling count and the exit code are the index's own and stay. With fewer than two
+organizations nothing is left out.
 
 SCOPE (operator-ratified D-C4 boundary): this ships the incremental-update CAPABILITY
 (`update_file`, a tested + callable entry point) + full deterministic `rebuild` + the
@@ -89,7 +92,7 @@ Exit codes (fail-loud contract, mirroring the deploy-tool family):
   5  --update-file stored its row with no owner because it could not look one up: the per-run
      resolver stopped, the workspace root cannot be used, or the lookup failed for this file.
      One stderr line says which, the output says owner=error, and any dangling edges are still
-     listed. A file the records give no owner exits 0 (or 1), and so does an install with no
+     counted. A file the records give no owner exits 0 (or 1), and so does an install with no
      Organization record
 """
 from __future__ import annotations
@@ -531,12 +534,13 @@ def _files_row(path: Path, root: Path, md: dict) -> dict:
 
 PER_RUN_FILE = "resolve-run-organization.py"
 PER_PATH_FILE = "resolve-path-organization.py"
+NODE_TOOL_FILE = "stamp-node-frontmatter.py"      # holds the rule for a portfolio's folder
 OWNER_CLASSES = ("resolved", "unassigned", "unreadable", "outside-project", "error")
 _RESOLVERS: dict = {}
 
 
 def _resolver(filename: str):
-    """One sibling resolver, loaded by path once (a hyphenated name cannot be imported)."""
+    """One sibling tool, loaded by path once (a hyphenated name cannot be imported)."""
     if filename not in _RESOLVERS:
         name = "_doc_index_" + filename[:-len(".py")].replace("-", "_")
         spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / filename)
@@ -738,7 +742,8 @@ def _project_representatives(conn: sqlite3.Connection) -> dict:
 
 def _resolve_and_insert_edges(conn: sqlite3.Connection, filename_to_id: dict) -> list:
     """Second pass: resolve every file's relationships[] target to a file_id and insert.
-    Returns a list of dangling-edge WARN tuples (skipped rows).
+    Returns a list of dangling-edge WARN tuples (skipped rows): the source file's name, the
+    target, the reason, and the source file's id, because many files share one name.
 
     Resolution order for `target`:
       1. exact `files.filename` match (the primary READ contract — bare filename);
@@ -756,18 +761,20 @@ def _resolve_and_insert_edges(conn: sqlite3.Connection, filename_to_id: dict) ->
             etype = (edge.get("type") or "").strip()
             target = (edge.get("target") or "").strip()
             if etype not in MVP_VERBS:
-                warnings.append((source_filename, target, f"verb '{etype}' not in 7-set"))
+                warnings.append((source_filename, target, f"verb '{etype}' not in 7-set", source_id))
                 continue
             tgt_id = name_map.get(target)
             if tgt_id == "AMBIGUOUS":
-                warnings.append((source_filename, target, "ambiguous target (>1 file same filename)"))
+                warnings.append((source_filename, target, "ambiguous target (>1 file same filename)",
+                                 source_id))
                 continue
             if tgt_id is None:
                 # Fallback: a project-name target → the project's representative node.
                 tgt_id = project_reps.get(target)
                 if tgt_id is None:
                     warnings.append((source_filename, target,
-                                     "dangling target (no matching filename or project representative)"))
+                                     "dangling target (no matching filename or project representative)",
+                                     source_id))
                     continue
             if tgt_id == source_id:
                 # A self-edge (e.g. a project's own governance root BELONGS_TO its project)
@@ -782,7 +789,7 @@ def _resolve_and_insert_edges(conn: sqlite3.Connection, filename_to_id: dict) ->
                      edge.get("created_date") or "", None),
                 )
             except sqlite3.IntegrityError as exc:
-                warnings.append((source_filename, target, f"insert rejected: {exc}"))
+                warnings.append((source_filename, target, f"insert rejected: {exc}", source_id))
     return warnings
 
 
@@ -805,7 +812,8 @@ def rebuild(db_path: str, root: Path, workspace_root=None) -> dict:
     """Full deterministic drop+rebuild of all 7 tables from corpus frontmatter.
 
     Returns a summary dict {files, edges, dangling, syntheses, warnings, owners}; `owners` is
-    the owner lookup's tally, or None when the column was not evaluated. This is the
+    the owner lookup's tally, or None when the column was not evaluated. `warnings` holds every
+    dangling edge: ask listed_warnings which of them may be shown. This is the
     AC1/AC2/AC3 surface. navigation_pages is populated EMPTY (no generator exists yet —
     it is a read-target for a future consumer, correctly empty now).
 
@@ -897,7 +905,7 @@ def update_file(db_path: str, path, root: Path, workspace_root=None) -> dict:
       6. append a `lifecycle_events` row iff state changed
 
     THIS IS THE CAPABILITY ONLY — no event source calls it here (that is #1153). Returns
-    a summary dict. The row's owner is looked up again; other files' rows keep theirs, so a
+    a summary dict, its `warnings` as rebuild's. The row's owner is looked up again; other files' rows keep theirs, so a
     changed owner key or portfolio needs a full rebuild. The summary's `owner` is the answer's
     OWNER_CLASSES word, "error" also when the lookup never started, and None with no
     Organization record; on "error" the row stores NULL and one stderr line says why. Edges are resolved against the
@@ -1132,6 +1140,9 @@ RECORDS_UNREADABLE = ("the Organization or Portfolio records under --root can't 
                       "resolve-run-organization.py --root for the reason")
 WORKSPACE_UNUSABLE = ("the workspace root is missing, unreadable or not above --root; pass "
                       "--workspace-root")
+NO_NODE_TOOL = f"core/deploy/tools/{NODE_TOOL_FILE} can't be loaded; run this from a whole checkout"
+NO_ROOT = ("--update-file was given no --root, and a folder above the file holds two or more "
+           "Organization records, or records that can't be read; give the projects folder as --root")
 DUMPS_EVERY_ROW = ("it prints every row, and {} file(s) of a closed or an archived organization and {} "
                    "file(s) that can't be placed are among them")
 
@@ -1150,9 +1161,10 @@ def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
     placed, and how many rows no organization owns, which are shown. With fewer than two
     organizations nothing is left out, and the three counts are None.
 
-    A row is asked about by the owner it stores or, when it stores none, by its path; and by the
-    owner key in its metadata block, when it stores no owner or when that block is a sidecar,
-    which the path lookup does not read. It is left out when any answer says so. A row that
+    A row is asked about by the owner it stores or, when it stores none, by its path; by the
+    owner key of the Portfolio record whose folder it is in; and by the owner key in its metadata
+    block, when it stores no owner or when that block is a sidecar, which the path lookup does not
+    read. It is left out when any answer says so. A row that
     stores no owner and whose file, sidecar or block is gone cannot be placed: the build read
     them, so "no organization" would be a guess.
 
@@ -1190,6 +1202,11 @@ def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
                        for owner in {owner for _id, _path, owner in rows if owner}):
                     raise NotServed(OTHER_RECORDS)
                 return frozenset(), None, None, None
+            try:
+                node = _resolver(NODE_TOOL_FILE)
+            except Exception:                    # whatever the reason, the rule can't be asked
+                raise NotServed(NO_NODE_TOOL) from None
+            folder_answer = node.portfolio_folder_answers(root, per_run, per_path)
         except unreadable:
             raise NotServed(RECORDS_UNREADABLE) from None
         workspace = _workspace(root, workspace_root)
@@ -1208,6 +1225,9 @@ def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
                     said.add(by_value(owner))
                 else:
                     said.add(by_path(place) if block and place.is_file() else "unplaced")
+                in_folder = folder_answer(path)
+                if in_folder is not None:
+                    said.add(_verdict(in_folder))
                 key = (block.get("owner_org_id") or "").strip()
                 if key and key != "neutral":
                     said.add(by_value(key))
@@ -1218,6 +1238,43 @@ def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
         except unreadable:
             raise NotServed(RECORDS_UNREADABLE) from None
     return frozenset(hidden), counts["closed"], counts["unplaced"], counts["unowned"]
+
+
+def listed_warnings(db_path: str, root, workspace_root, warnings: list, updated=None) -> tuple:
+    """(entries, why): the dangling edges a run may list, as (name, target, reason), and what to
+    say of the ones it keeps back, or None. With fewer than two organizations every one is
+    listed. With two or more, one is kept back when a query would leave its file out, and all are
+    when the rows cannot be judged. `root` is None for an --update-file given no --root: the
+    folders above the file `updated` then say whether there are two."""
+    if not warnings:
+        return [], None
+    per_run = _resolver(PER_RUN_FILE)
+    try:
+        folders = [Path(root)] if root else Path(updated).resolve().parents
+        alone = all(per_run.resolve_run(folder).organization_count < 2 for folder in folders)
+    except per_run.Refusal:
+        alone = False
+    if alone:
+        return [entry[:3] for entry in warnings], None
+    try:
+        if not root:
+            raise NotServed(NO_ROOT)
+        hidden = judge_rows(db_path, Path(root), workspace_root)[0]
+    except NotServed as exc:
+        return [], f"{len(warnings)} dangling edge(s) not listed: {exc}"
+    except sqlite3.Error:
+        return [], f"{len(warnings)} dangling edge(s) not listed: the index can't be read back"
+    shown = [entry[:3] for entry in warnings if entry[3] not in hidden]
+    if len(shown) == len(warnings):
+        return shown, None
+    return shown, (f"{len(warnings) - len(shown)} dangling edge(s) not listed: their file belongs to a "
+                   f"closed or an archived organization, or can't be placed")
+
+
+def _print_warnings(warnings: list) -> None:
+    """listed_warnings' entries on stdout, the first 50."""
+    for src, tgt, reason in warnings[:50]:
+        print(f"dangling\t{src} -> {tgt}\t{reason}")
 
 
 ORGANIZATION_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -1788,6 +1845,7 @@ def main(argv=None) -> int:
             print(f"build-doc-index: --root unresolvable: {root}", file=sys.stderr)
             return 3
         summary = rebuild(args.db, root, args.workspace_root)
+        summary["warnings"], why = listed_warnings(args.db, root, args.workspace_root, summary["warnings"])
         if args.output_format == "json":
             print(json.dumps(summary, indent=2, default=str))
         else:
@@ -1796,8 +1854,9 @@ def main(argv=None) -> int:
                   f"\tsyntheses={summary['syntheses']}\tdangling={summary['dangling']}")
             if summary["owners"] is not None:
                 print("owners\t" + "\t".join(f"{k}={v}" for k, v in summary["owners"].items()))
-            for src, tgt, why in summary["warnings"][:50]:
-                print(f"dangling\t{src} -> {tgt}\t{why}")
+            _print_warnings(summary["warnings"])
+        if why:
+            print(f"build-doc-index: {why}", file=sys.stderr)
         return 1 if summary["dangling"] else 0
 
     if args.update_file:
@@ -1811,12 +1870,17 @@ def main(argv=None) -> int:
                       f"first): {args.db}", file=sys.stderr)
                 return 3
         res = update_file(args.db, args.update_file, root, args.workspace_root)
+        why = None
+        if "warnings" in res:
+            res["warnings"], why = listed_warnings(args.db, args.root and root, args.workspace_root,
+                                                   res["warnings"], args.update_file)
         if args.output_format == "json":
             print(json.dumps(res, indent=2, default=str))
         else:
             print("\t".join(f"{k}={v}" for k, v in res.items() if k != "warnings" and v is not None))
-            for src, tgt, why in res.get("warnings", [])[:50]:
-                print(f"dangling\t{src} -> {tgt}\t{why}")
+            _print_warnings(res.get("warnings", []))
+        if why:
+            print(f"build-doc-index: {why}", file=sys.stderr)
         if res.get("owner") == "error":
             return 5
         return 1 if res.get("dangling") else 0

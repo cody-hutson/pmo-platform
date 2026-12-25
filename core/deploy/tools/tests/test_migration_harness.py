@@ -145,7 +145,9 @@ that shows the arm can pass:
     (node_tools_refuse_records_nobody_can_read); with fewer than two organizations they print and
     write what they would with no filter (node_tools_say_nothing_new_with_one_organization); in a
     checkout without a resolver they count the records themselves, and stop at two
-    (node_tools_without_the_resolver).
+    (node_tools_without_the_resolver);
+  * they and the document index list the same files, answer by answer
+    (node_tools_and_the_index_agree).
 
 The mn_, cr_, org_ and node_ arms run each of their cases on the harness, then plant one break at a time in a
 copy of the tools folder (the walks: in the guide's text) and run the case that break must fail. An arm fails if a planted
@@ -5060,6 +5062,80 @@ for text in {texts!r}:
             "        except OSError:\n            alone = True\n", STAMP),
         "a line before the block hides it": (
             "the count", "text.lstrip(_LEAD).splitlines()", "text.splitlines()", STAMP)})
+
+
+# One file for each answer the resolvers can give, once org-b has ended: {rel: (what stands in its
+# frontmatter besides the core fields, whether it is listed)}. proj-loose has no organization, and
+# proj-lost names one that has no record.
+CLASSES = {
+    "proj-a/plan.md": ("", True), "proj-b/plan.md": ("", False), "org-a-home/brief.md": ("", True),
+    "org-b-home/brief.md": ("", False), "proj-loose/plan.md": ("", True), "Reference/nobody.md": ("", True),
+    "proj-lost/plan.md": ("", False), "proj-loose/theirs.md": (f"{KEY}: org-b\n", False),
+    "Reference/ours.md": (f"{KEY}: org-a\n", True), "Reference/theirs.md": (f"{KEY}: org-b\n", False),
+    "Reference/anyones.md": (f"{KEY}: neutral\n", True), "Reference/unknown.md": (f"{KEY}: org-gone\n", False),
+    "Reference/polluted.md": (f"{KEY}: org-a # later\n", False), "Reference/deck.docx": (f"{KEY}: org-b\n", False),
+    "proj-a/deck.docx": (f"{KEY}: org-b\n", False), "proj-a/plain.docx": ("", True),
+    "_config/port-a/board.md": ("", True), "_config/port-b/board.md": ("", False)}
+
+
+@arm
+def node_tools_and_the_index_agree(tmp: Path, a: Arm):
+    """The label tool, the link tool and a query of the document index list the same files of one
+    tree. The link tool lists nothing of `_config/`, an ended organization's or not."""
+    def agree(state, portfolio="active"):
+        def case(tool):
+            ws = Ending(tmp, state=state)
+            for side in "ab":
+                record = ws.root / f"_config/port-{side}/portfolio-record.md"
+                record.write_text(record.read_text().replace("lifecycle_state: active", f"lifecycle_state: {portfolio}"))
+            for pid, key in (("proj-loose", ""), ("proj-lost", f"{KEY}: org-gone\n")):
+                write(ws.root / pid / "PROJECT.md", f"---\nid: {pid}\nentity_type: Project\nproject_id: {pid}\n{key}---\n")
+            for rel, (extra, _listed) in CLASSES.items():
+                project, name = rel.split("/")[0], rel.split("/")[-1]
+                block = (f"path: {rel}\nfilename: {name}\nfile_format: {name[-4:].strip('.')}\ndomain: managed\n"
+                         f"type: charter\nproject: {project}\nfolder: {project}\nmanaged_by: file-router\n"
+                         f"lifecycle_state: active\ntrust_category: controlled-truth\ncreated_date: 2026-06-01\n{extra}")
+                if name.endswith(".md"):
+                    write(ws.root / rel, f"---\n{block}---\nA page.\n")
+                else:
+                    write(ws.root / rel, "slides\n")
+                    write(ws.root / (rel + ".meta.yml"), block)
+            db, bad = str(ws.home / "index.db"), []
+            given = [sys.executable, str(tool.parent / "build-doc-index.py"), "--db", db, "--root", str(ws.root),
+                     "--workspace-root", str(ws.ws)]
+            for more in (["--rebuild"], ["--query", "staleness", "--param", "domain=managed", "--output-format", "json"]):
+                proc = subprocess.run(given + more, capture_output=True, text=True, env=ws.env(), cwd=str(ws.home), timeout=300)
+                if proc.returncode != 0:
+                    return [f"the index, {more[0]}: exit {proc.returncode}: {proc.stdout}{proc.stderr}"]
+            said = {"build-doc-index.py": proc.stdout}
+            for name in NODE_TOOLS:
+                said[name] = subprocess.run([sys.executable, str(tool.parent / name), "--root", str(ws.root), "--workspace-root",
+                                             str(ws.ws), "--output-format", "json"], capture_output=True, text=True,
+                                            env=ws.env(), cwd=str(ws.home), timeout=300).stdout
+            for name, text in said.items():
+                for rel, (_extra, listed) in CLASSES.items():
+                    if name == LINK and rel.startswith("_config/"):
+                        listed = False
+                    if (f'"{rel}"' in text) != listed:
+                        bad.append(f"{state}: {name} {'leaves out' if listed else 'lists'} {rel}")
+            return bad
+        return case
+
+    tables = {STAMP: ('return "shown" if answer.lifecycle_state == "active" else "closed"',
+                      'return "shown" if answer.cls in ("neutral", "unassigned") else "unplaced"'),
+              "build-doc-index.py": ('return "active" if answer.lifecycle_state == "active" else "closed"',
+                                     'return "unowned" if answer.cls in ("neutral", "unassigned") else "unplaced"')}
+    probed(a, tmp, {"closed": agree("closed"), "archived": agree("archived"),
+                    "the portfolios archived too": agree("closed", "archived")}, {
+        f"{name}: {what}": (case, tables[name][row], tables[name][row].replace(old, new), name)
+        for name in tables for what, case, row, old, new in (
+            ("an archived one counts as active", "archived", 0, '== "active"', '!= "closed"'),
+            ("an unassigned file can't be placed", "closed", 1, '("neutral", "unassigned")', '("neutral",)'),
+            ("a neutral file can't be placed", "closed", 1, '("neutral", "unassigned")', '("unassigned",)'),
+            ("one nobody can place is shown", "closed", 1, '"unassigned")', '"unassigned", "unreadable")'))} | {
+        "the index has no rule for a portfolio's folder": (
+            "the portfolios archived too", "                if in_folder is not None:\n", "                if False:\n",
+            "build-doc-index.py")})
 
 
 def main() -> int:
