@@ -211,7 +211,7 @@ Axis-1 (verbatim §4): `active → closed → archived` · reopen `closed → ac
 | `active` → `archived` | — | — | — | `[INVALID-TRANSITION]` (must pass through `closed`) |
 | `archived` → any | — | — | — | `[INVALID-TRANSITION]` (terminal) |
 
-**Which state a write is judged by.** Which fields an Organization record takes in each state is owned by [`entity-field-lifecycle-matrix.md`](/core/schemas/entity-field-lifecycle-matrix.md) § 6.20. One plan can change the state and other fields together, so the migration harness judges each write by the column of the state the record has **after the plan**: a plan that archives an organization and renames it is refused, and one that reopens it and corrects its `relationship` is not. Only an organization's current record changes state; a record that another one supersedes does not.
+**Which state a write is judged by.** Which fields an Organization record takes in each state is owned by `core/schemas/entity-field-lifecycle-matrix.md` § 6.20. One plan can change the state and other fields together, so the migration harness judges each write by the column of the state the record has **after the plan**: a plan that archives an organization and renames it is refused, and one that reopens it and corrects its `relationship` is not. Only an organization's current record changes state; a record that another one supersedes does not.
 
 ---
 
