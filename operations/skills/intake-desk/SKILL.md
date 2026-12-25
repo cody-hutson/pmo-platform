@@ -437,7 +437,10 @@ project's `PROJECT.md` `work_tracker:` field (see
 declared, a private-scope project with an UNSET `work_tracker` MUST NOT fall
 through to a `scope: public` destination — surface the ambiguity and require an
 explicit destination selection (or route to a non-public safe default) rather
-than silently filing private-origin work to a public tracker. When NO
+than silently filing private-origin work to a public tracker. The same holds,
+with or without `[trackers.*]`, for a project this run may not open (§ Which
+organization this run serves): its `work_tracker` is not read, so no item about
+it is filed until the operator names the destination. When NO
 `[trackers.*]` are declared at all, filing uses today's single-GitHub default
 (zero operator action — back-compat). The scope-segregation guardrail
 (`core/hooks/block-scope-segregation.sh`) is the filing-time enforcing backstop:
