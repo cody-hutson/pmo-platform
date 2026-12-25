@@ -812,6 +812,8 @@ flowchart TD
    ```bash
    python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder> --dispose <digest>
    ```
+
+   Before a file moves, the tool sends one empty folder, `disposal-check-<run-id>`, to the Trash to see that it arrives. The files follow in one folder, `disposed-org-a-<run-id>`.
 8. **Check while you can still undo.** Rebuild the document index in full. Run the preview again: nothing is left to move. Run `build-handoff-index.py --check` and the sweep.
 
    ```bash
@@ -831,7 +833,7 @@ python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects f
 |---|---|---|
 | `unfinished` | An earlier run was killed, or could not put every file back. Its files lie in a folder in `_config/.disposal/`. Until they are back, the tool takes no other disposal and every organization's export waits | Run `--put-back` with the run id it names |
 | `trash-unconfirmed` | The folder left its place, and the tool could not see it arrive in the Trash | Look in the Trash for the folder it names, then undo as above or go on with step 8 |
-| `no-trash`, `other-volume` | This computer has no Trash program the tool knows, or a file lies on another disk than the Trash. Nothing has moved | Remove the files by hand, from the written list, or leave them |
+| `no-trash`, `trash-untested`, `other-volume` | This computer has no Trash program the tool knows, the empty folder did not arrive, or a file lies on another disk than the Trash. No file has moved | Remove the files by hand, from the written list, or leave them |
 
 **Who still knows the files.** Most readers go on as before. Three wait for you:
 

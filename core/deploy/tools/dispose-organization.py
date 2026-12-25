@@ -29,7 +29,7 @@ NEVER A DELETION. This file holds no call that removes anything, a folder it mad
 where no Trash can be confirmed it refuses. A disposal needs macOS.
 
 EXIT CODES. 0: done, or there was nothing to do. 1: DISPOSE-STOP, it began and stopped, and the
-message says where the files are. 2: DISPOSE-REFUSED, nothing was changed.
+message says where the files are. 2: DISPOSE-REFUSED, and no file has moved.
 """
 import argparse
 import collections
