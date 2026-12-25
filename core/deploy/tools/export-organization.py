@@ -1,0 +1,952 @@
+#!/usr/bin/env python3
+"""export-organization.py: one organization's records, listed and written out as a bundle that
+anyone can check.
+
+AUTHORITY. ADR-245, Decision item 11: export takes one organization, in any lifecycle state, and
+changes nothing where the records lie. The operator's steps are in docs/organizations.md
+(Export an organization). The bundle and its list are a registered surface of the
+instance-data placement standard.
+
+IT CARRIES NO RULE OF ITS OWN ABOUT OWNERSHIP. resolve-path-organization.py places each file,
+compose-portfolio.py reads the records and judges a key, the migration harness knows its own
+copies, its journal and the operator config's trackers, and generate-protection-needles.py says
+whose a roster entry is. All are loaded by path from this folder or the one above it.
+
+WHAT IT LISTS. Every entry under the projects folder and under each folder the organization's
+record owns is seen once and lands in exactly one place: a file the bundle takes, an entry of
+this organization that is left out (git data, links, special files, names that look like a
+secret, what the platform composes itself), a leftover copy, or an entry that is not this
+organization's. It enters no link, no `.git`, no platform place (this repository and its
+worktrees, the workspace's `.claude`, the instance container) and no folder a disposal gathered.
+
+A DOUBT WAITS. With two or more organizations a file is taken only when something the operator
+wrote says whose it is. Placed by nothing, by a key that cannot be read, by a default alone, or
+by two things that disagree: the entry is `open`, the same for every organization, and it is in
+no bundle until the operator has settled it. With one organization there is nobody to compare
+with, so every listing carries the open row `ownership-not-checked`.
+
+WHAT IT NEVER DOES. It writes nothing under a source, takes no lock, creates no key and removes
+no file but its own unfinished ones.
+"""
+import contextlib
+import dataclasses
+import errno
+import fnmatch
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import stat
+import sys
+import unicodedata
+from pathlib import Path
+from typing import NamedTuple, Optional, Tuple
+
+sys.dont_write_bytecode = True           # before the first shipped module is loaded
+
+TOOLS = Path(__file__).resolve().parent
+LISTING_FORMAT = "pmo-organization-listing/1"
+CONFIG = "_config"
+DISPOSAL = ".disposal"                   # in _config/: what a disposal gathers lies under it
+GATHERED = re.compile(r"disposed-(.+)-([0-9]{8}T[0-9]{6}Z-[0-9a-f]{6})")
+HANDOFF_ARCHIVE = re.compile(r"\.SESSION_STATE\.md\.pre-split-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}")
+OWNER_KEY = "owner_org_id"
+
+# Every reason an entry is not in the bundle, in the order the entries are numbered in.
+WAITING = ("unclassified", "unassigned", "unplaceable", "project-owner-unclear",
+           "changed-while-listing", "folder-unreadable", "file-unreadable",
+           "owned-path-outside-workspace", "owned-path-not-entered", "roster-unreadable",
+           "config-unreadable", "tracker-unbound")
+LEFTOVER_KINDS = ("harness-copy", "harness-set-aside", "harness-temporary", "handoff-archive",
+                  "harness-journal", "harness-lock", "config-copy", "memory-copy", "task-state",
+                  "accepted-findings")
+ELSEWHERE_ORDER = (("neutral",) + WAITING + ("operator-entry",) + LEFTOVER_KINDS
+                   + ("another-organization", "private-list", "platform"))
+# The open rows that stand for no entry on disk, so they carry no number.
+CONDITIONS = ("owned-path-absent", "config-root-not-given", "memory-root-not-given",
+              "ownership-not-checked", "disposal-unfinished")
+OPEN_REASONS = WAITING + CONDITIONS
+
+# Names that look like a secret, matched on the whole path in lower case, `*` across folders.
+# The first two groups are core/hooks/block-credential-reads.sh's, its exceptions first. The
+# rest are this tool's: it also takes files git ignores, where local secrets usually live.
+SECRET_EXCEPTIONS = ("*.env.example", "*.env.sample", "*.env.template", "*.pub")
+SECRET_PATTERNS = (
+    "*/.ssh/*", "*/.aws/*", "*/.config/gh/*", "*.env", "*.env.local", "*.env.production",
+    "*.env.dev", "*.env.development", "*.env.staging", "*.env.test", "*.env.testing",
+    "*.env.prod", "*.env.secrets", "*.env.secret", "*/id_rsa", "*/id_ed25519", "*/id_ecdsa",
+    "*/id_dsa", "*.pem", "*.key", "*.p12", "*.pfx", "*.keystore")
+SECRET_ADDED = (
+    "*/.npmrc", "*/.yarnrc.yml", "*/.pypirc", "*/.netrc", "*/_netrc", "*/.git-credentials",
+    "*/.env.*", "*/.envrc", "*/.pgpass", "*/.my.cnf", "*/.htpasswd", "*/credentials",
+    "*/credentials.*", "*/client_secret*.json", "*/service-account*.json",
+    "*/service_account*.json", "*/kubeconfig", "*/.kube/*", "*/.docker/*", "*/.azure/*",
+    "*/.gnupg/*", "*/gcloud/*", "*.tfvars", "*.tfstate", "*.tfstate.*", "*/secrets.*",
+    "*.jks", "*.p8", "*.ppk", "*.kdbx", "*.ovpn")
+
+
+class ListingError(Exception):
+    """No listing can be given. `cls` is a class token; `lines` are another tool's own lines for
+    the operator, which hold paths and are for the operator's terminal only."""
+
+    def __init__(self, cls, lines=()):
+        super().__init__(cls)
+        self.cls, self.lines = cls, tuple(lines)
+
+
+class FileRow(NamedTuple):
+    """A regular file of this organization, and what it was when it was listed."""
+    path: str
+    kind: str
+    size: int
+    device: int
+    inode: int
+    mtime: int                           # nanoseconds
+    source: str                          # where it lies: never printed, never in a bundle
+
+
+class LeftOut(NamedTuple):
+    """An entry of this organization that the bundle does not take."""
+    number: int
+    path: str
+    reason: str
+    size: Optional[int] = None
+    device: Optional[int] = None
+    inode: Optional[int] = None
+    mtime: Optional[int] = None
+
+
+class Part(NamedTuple):
+    """One entry of a shared file: a roster entry or a tracker, and its text for the bundle."""
+    name: str
+    path: str
+    text: str
+
+
+class Leftover(NamedTuple):
+    number: int
+    path: str
+    reason: str
+    owner: str                           # an organization id, `shared` or `unknown`
+    size: Optional[int] = None
+
+
+class Elsewhere(NamedTuple):
+    """An entry that is not in this organization's groups. Its path is for no output but the
+    operator's own list, and another organization's is in no output at all."""
+    number: Optional[int]
+    path: str
+    reason: str
+    detail: str
+    size: Optional[int] = None
+
+
+class OpenRow(NamedTuple):
+    """Something the operator has to settle or to accept."""
+    reason: str
+    path: str
+    detail: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Listing:
+    organization_id: str                 # the current record's, whichever id was asked for
+    replaced_ids: Tuple[str, ...]
+    state: str
+    ownership_checked: bool              # False with one organization
+    files: Tuple[FileRow, ...]
+    left_out: Tuple[LeftOut, ...]
+    parts: Tuple[Part, ...]
+    leftovers: Tuple[Leftover, ...]
+    elsewhere: Tuple[Elsewhere, ...]
+    empty_folders: Tuple[str, ...]
+    open: Tuple[OpenRow, ...]
+    root: str
+    workspace_root: str
+
+
+# --------------------------------------------------------------------------- #
+# The shipped tools, each loaded once by path.
+# --------------------------------------------------------------------------- #
+
+_LOADED = {}
+
+
+def _load(filename):
+    if filename not in _LOADED:
+        path = (TOOLS / filename).resolve()
+        name = "_export_" + path.stem.replace("-", "_")
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(name, None)
+            raise
+        _LOADED[filename] = module
+    return _LOADED[filename]
+
+
+def sweep():
+    return _load("sweep-organization-crossings.py")
+
+
+def resolver():
+    """The sweep's own copy, so that one module's errors and memory serve both."""
+    return sweep().paths()
+
+
+def harness():
+    return _load("migration-harness.py")
+
+
+def protection():
+    module = _load("../generate-protection-needles.py")
+    module._load_dependencies()
+    return module
+
+
+# --------------------------------------------------------------------------- #
+# Small rules.
+# --------------------------------------------------------------------------- #
+
+def _bytes(path) -> bytes:
+    return os.fsencode(path)
+
+
+def _os_metadata(name) -> bool:
+    """A file the system makes when a folder is opened or copied to another disk."""
+    return name == ".DS_Store" or name.startswith("._")
+
+
+def secret_looking(path) -> bool:
+    """Whether a workspace-relative path looks like a credential, by its name alone."""
+    whole = "/" + path.casefold()
+    return (not any(fnmatch.fnmatchcase(whole, p) for p in SECRET_EXCEPTIONS)
+            and any(fnmatch.fnmatchcase(whole, p) for p in SECRET_PATTERNS + SECRET_ADDED))
+
+
+def stored_names(paths) -> dict:
+    """{path: the path it is stored under}. A name part is changed only when it holds a control
+    character, a backslash or bytes that are not UTF-8, or when it equals an earlier name in the
+    same folder once both are normalized and folded: then two disks could disagree on whether
+    they are one file. The bad characters become `_`, and `~2`, `~3` … is added until the name
+    is free. A name that would turn into one of the system's own files gains a `_` in front,
+    because a count of the bundle's files passes those over."""
+    done, taken, out = {(): ()}, {}, {}
+    for path in sorted(set(paths), key=_bytes):
+        parts = tuple(path.split("/"))
+        for depth in range(1, len(parts) + 1):
+            here = parts[:depth]
+            if here in done:
+                continue
+            name = "".join("_" if c == "\\" or unicodedata.category(c) in ("Cc", "Cs") else c
+                           for c in here[-1])
+            if name != here[-1] and _os_metadata(name):
+                name = "_" + name
+            used, stored, n = taken.setdefault(here[:-1], set()), name, 1
+            while _folded(stored) in used:
+                n += 1
+                stored = f"{name}~{n}"
+            used.add(_folded(stored))
+            done[here] = done[here[:-1]] + (stored,)
+        out[path] = "/".join(done[parts])
+    return out
+
+
+def _folded(name) -> str:
+    once = unicodedata.normalize("NFC", name).casefold()
+    return unicodedata.normalize("NFC", once)
+
+
+def listing_digest(listing, groups=("files", "left_out", "parts", "open")) -> str:
+    """SHA-256 over the listing's format, the organization, the names of the groups, and each
+    row's group, reason and path in the listing's order, every value ended by a NUL byte, which
+    no path can hold. A file added, removed, renamed or placed differently changes it; an edit
+    inside a file does not. The system's own files are not in it, because opening a folder to
+    read the list makes one. It reaches the operator only as the last line of a written list."""
+    digest = hashlib.sha256()
+
+    def add(value):
+        digest.update(_bytes(value) + b"\0")
+
+    add(LISTING_FORMAT)
+    add(listing.organization_id)
+    for group in groups:
+        add(group)
+    for group in groups:
+        for row in getattr(listing, group):
+            kind = row.kind if group == "files" else row.name if group == "parts" else row.reason
+            if "os-metadata" in (kind, getattr(row, "detail", None)):
+                continue
+            for value in (group, kind, row.path):
+                add(value)
+    return digest.hexdigest()
+
+
+def unfinished_disposals(root) -> list:
+    """The run ids of the disposals that gathered files and stopped before their end: each folder
+    `disposed-<organization id>-<run id>` directly in _config/.disposal/ that holds, at any
+    depth, anything but folders and the system's own files. What cannot be read counts as
+    something."""
+    top = os.path.join(os.fspath(root), CONFIG, DISPOSAL)
+    try:
+        names = sorted(os.listdir(top))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as exc:
+        raise ListingError("disposal-unreadable") from exc
+    return [match.group(2) for name in names
+            for match in [_gathered(top, name)] if match and _holds_something(os.path.join(top, name))]
+
+
+def _gathered(top, name):
+    """The name's match when it is a folder a disposal gathered files in."""
+    match = GATHERED.fullmatch(name)
+    try:
+        return match if match and stat.S_ISDIR(os.lstat(os.path.join(top, name)).st_mode) else None
+    except OSError:
+        return None
+
+
+def _holds_something(folder) -> bool:
+    failed = []
+    for _here, folders, files in os.walk(folder, onerror=failed.append):
+        if any(not _os_metadata(name) for name in files) or \
+                any(os.path.islink(os.path.join(_here, name)) for name in folders):
+            return True
+    return bool(failed)
+
+
+# --------------------------------------------------------------------------- #
+# The listing.
+# --------------------------------------------------------------------------- #
+
+class _Verdict(NamedTuple):
+    """Whose an entry is: `reason` None is this organization's, else why it is not."""
+    reason: Optional[str]
+    detail: str = ""
+
+
+OWN = _Verdict(None)
+
+
+class _Lister:
+    """One listing in the making. Every read of the records goes through one run context, so
+    each is read once and the tree is judged as it was first seen."""
+
+    def __init__(self, organization_id, context, asked, config_root, memory_root):
+        self.asked, self.context = asked, context
+        self.rpo, self.cp = resolver(), resolver()._composer()
+        self.root, self.ws = str(context.root), str(context.workspace_root)
+        self.config_root, self.memory_root = config_root, memory_root
+        self.leak_risk = self.rpo._leak_risk_paths(context.workspace_root)      # asked for once
+        self.orgs, self.heads, self.count, _n = self.rpo._organizations(self.cp, context.root)
+        if organization_id not in self.orgs:
+            raise ListingError("unknown-organization")
+        self.head = self.heads[organization_id]
+        self.chain = {oid for oid, head in self.heads.items() if head == self.head}
+        records = self.cp.discover_portfolio_records(context.root)
+        self.composed = self._composed(self.cp.portfolio_owner_keys(context.root, records))
+        self.records = {os.path.join(self.root, self.orgs[oid][0]) for oid in self.chain}
+        self.home = self._home()
+        self.owned = [str(f) for f, head in context.owned_paths if head == self.head]
+        self.projects, self.seen = {}, set()
+        self.places = [Path(p) for p in harness()._repository_roots()] + [
+            Path(p) for p in sorted(sweep()._state_folders(Path(self.ws), Path(self.root)))]
+        self.platform = {(i.st_dev, i.st_ino) for i in map(_stat, self.places) if i}
+        self.files, self.left_out, self.parts, self.leftovers = [], [], [], []
+        self.elsewhere, self.empty, self.open = [], [], []
+
+    # -- what the records say ------------------------------------------------ #
+
+    def _composed(self, keys) -> dict:
+        """{the path of each portfolio's composed file: that portfolio's organization}. The
+        resolver places that folder only while the portfolio is active, so it is known by path."""
+        out = {}
+        for pid, (raw, conflicting) in keys.items():
+            found, head = self.cp.owner_key_disposition(raw, self.orgs, self.heads)
+            if self.count == 1:
+                found, head = "ok", self.head
+            if found == "ok" and not conflicting:
+                out[os.path.join(self.root, CONFIG, pid, self.cp.ROOT_COMPOSED_NAME)] = head
+        return out
+
+    def _home(self):
+        try:
+            home = self.rpo.organization_home(self.head, root=self.root, workspace_root=self.ws,
+                                              leak_risk=self.leak_risk)
+        except self.rpo.ResolverConfigError:
+            return None                  # it has none that can be used; its files are still its own
+        return str(home) if home else None
+
+    # -- one entry ------------------------------------------------------------ #
+
+    def rel(self, path) -> str:
+        return os.path.relpath(path, self.ws)
+
+    def wait(self, reason, path, detail="", size=None) -> None:
+        """An entry nobody can place, or that could not be read: listed, and it waits."""
+        self.elsewhere.append(Elsewhere(None, path, reason, detail, size))
+        self.open.append(OpenRow(reason, path, detail))
+
+    def not_own(self, path, verdict, size=None, detail="") -> None:
+        if verdict.reason in WAITING:
+            self.wait(verdict.reason, path, detail or verdict.detail, size)
+        else:
+            self.elsewhere.append(Elsewhere(None, path, verdict.reason, verdict.detail, size))
+
+    def leave(self, path, reason, info=None) -> None:
+        self.left_out.append(LeftOut(0, path, reason, *(
+            (info.st_size, info.st_dev, info.st_ino, info.st_mtime_ns) if info else ())))
+
+    def place(self, path, folder=False) -> tuple:
+        """(whose the entry is, by the resolver and by the project's own record; the resolver's
+        answer). A link, a special file or git data is asked for by its folder: the resolver
+        follows a link."""
+        try:
+            res = self.rpo.resolve_path(path, root=self.asked[0], workspace_root=self.asked[1],
+                                        leak_risk=self.leak_risk, context=self.context)
+        except (self.rpo.ResolverConfigError, self.rpo.ResolverPathError) as exc:
+            raise ListingError("records-unreadable") from exc
+        if res.cls == "leak-risk":
+            return _Verdict("private-list"), res
+        if res.cls == "neutral":
+            return _Verdict("unclassified" if res.rung == "none" else "neutral"), res
+        if res.cls == "unassigned":
+            return _Verdict("unassigned"), res
+        if res.cls != "resolved":
+            return _Verdict("unplaceable", res.reason or ""), res
+        doubt = self.project_doubt(path, folder, res) if self.count > 1 else None
+        if doubt:
+            return doubt, res
+        if res.organization_id != self.head:
+            return _Verdict("another-organization", f"owner={res.organization_id}"), res
+        return OWN, res
+
+    def project_doubt(self, path, folder, res) -> Optional[_Verdict]:
+        """The resolver gives a project to its portfolio's organization, and one that names no
+        portfolio to the only active portfolio's. It does not compare a key the project carries.
+        So the project's own record has the last word: a key it holds has to name the same
+        organization, and with no key and no portfolio only an owned folder settles it. The
+        whole project waits, the same for every organization."""
+        record = self.project_record(path if folder else os.path.dirname(path))
+        if record is None and not folder:
+            scalars = self.rpo.read_frontmatter(Path(path))[0]
+            if scalars.get("entity_type") == "Project":
+                record = path, scalars
+        if record is None:
+            return None
+        key = (record[1].get(OWNER_KEY) or "").strip()
+        if key:
+            return self.key_doubt(key, res, "project-owner-unclear")
+        if (record[1].get("portfolio_id") or "").strip() or res.rung == "owned-paths":
+            return None
+        return _Verdict("project-owner-unclear", f"placed={res.organization_id} own-key=none")
+
+    def project_record(self, folder) -> Optional[tuple]:
+        """(the nearest PROJECT.md at or above `folder`, its frontmatter), or None."""
+        if folder not in self.projects:
+            found = self.cp.project_organization(Path(folder), self.context.root, {}, self.orgs,
+                                                 self.heads)[2]
+            self.projects[folder] = (str(found), self.rpo.read_frontmatter(found)[0]) if found else None
+        return self.projects[folder]
+
+    def key_doubt(self, key, res, reason) -> Optional[_Verdict]:
+        """None when the key names the organization the entry was placed with. A key that is no
+        known id is shown as what is wrong with it, never copied."""
+        found, head = self.cp.owner_key_disposition(key, self.orgs, self.heads)
+        if found in ("ok", "unkeyed") and head in (None, res.organization_id):
+            return None
+        return _Verdict(reason, f"placed={res.organization_id} own-key={head or found}")
+
+    def file_doubt(self, path, key, res) -> Optional[_Verdict]:
+        """What the file's own key, and its sidecar's, say against where it was placed."""
+        record = self.project_record(os.path.dirname(path))
+        if record is None or record[0] != path:
+            doubt = self.key_doubt(key, res, "unplaceable")
+            if doubt:
+                return doubt
+        beside = path + harness().SIDECAR_SUFFIX
+        if path.lower().endswith(".md") or not os.path.lexists(beside):
+            return None
+        try:
+            return self.key_doubt(harness()._carried_key(Path(beside)), res, "unplaceable")
+        except OSError:
+            return _Verdict("unplaceable", f"placed={res.organization_id} own-key=sidecar-unreadable")
+
+    def judge(self, path) -> tuple:
+        """(this organization's group or None, the kind or the reason in it, the verdict) of one
+        regular file. A sidecar goes where its file goes."""
+        folder, name = os.path.split(path)
+        suffix = harness().SIDECAR_SUFFIX
+        if name.endswith(suffix) and not name[:-len(suffix)].lower().endswith(".md"):
+            subject = path[:-len(suffix)]
+            info = _lstat(subject)
+            if info and stat.S_ISREG(info.st_mode) and not harness()._leftover(os.path.basename(subject)):
+                return self.judge(subject)
+        owner = self.composed.get(path)
+        if owner:
+            return ("left_out", "derived", OWN) if owner == self.head else (
+                None, "", _Verdict("another-organization", f"owner={owner}"))
+        verdict, res = self.place(path)
+        if res.cls == "resolved" and verdict.reason != "project-owner-unclear":
+            try:
+                key = harness()._carried_key(Path(path))     # opened, whatever the count is
+            except OSError:
+                return ("left_out" if verdict is OWN else None, "file-unreadable",
+                        _Verdict("file-unreadable"))
+            doubt = self.file_doubt(path, key, res) if self.count > 1 else None
+            if doubt:
+                return None, "", doubt
+        if verdict is not OWN:
+            return None, "", verdict
+        if secret_looking(self.rel(path)):
+            return "left_out", "secret-looking", OWN
+        return "files", self.kind(path, folder), OWN
+
+    def kind(self, path, folder) -> str:
+        if path in self.records:
+            return "organization-record"
+        inside_root = path.startswith(self.root + os.sep)
+        if inside_root and path.lower().endswith(".md"):
+            scalars, status = self.rpo.read_frontmatter(Path(path))
+            found = harness()._classify(os.path.relpath(path, self.root), scalars, status)
+            if found:
+                return found.lower()
+        if self.project_record(folder):
+            return "project"
+        if self.home and (path + os.sep).startswith(self.home + os.sep):
+            return "home"
+        if any(path == f or path.startswith(f + os.sep) for f in self.owned):
+            return "owned-path"
+        return "other"
+
+    def regular(self, path, info) -> None:
+        """One regular file. It is looked at again after it was judged: the resolver answers "no
+        owner" for a file that is gone, and that must not read as a fact about the file."""
+        rel = self.rel(path)
+        for _attempt in range(2):
+            leftover = self.leftover(path)
+            group, kind, verdict = (None, "", OWN) if leftover else self.judge(path)
+            now = _lstat(path)
+            if now and _same_file(info, now):
+                break
+            if now is None or not stat.S_ISREG(now.st_mode):
+                return self.wait("changed-while-listing", rel)
+            info = now
+        else:
+            return self.wait("changed-while-listing", rel, "", info.st_size)
+        if leftover:
+            reason, owner, verdict = leftover
+            if verdict is OWN:
+                self.leftovers.append(Leftover(0, rel, reason, owner, info.st_size))
+            else:
+                self.not_own(rel, verdict, info.st_size)
+        elif group == "files":
+            self.files.append(FileRow(rel, kind, info.st_size, info.st_dev, info.st_ino,
+                                      info.st_mtime_ns, path))
+        elif group == "left_out":
+            self.leave(rel, kind, info)
+            if verdict is not OWN:
+                self.open.append(OpenRow(verdict.reason, rel, verdict.detail))
+        else:
+            self.not_own(rel, verdict, info.st_size)
+
+    def leftover(self, path) -> Optional[tuple]:
+        """(kind, owner, verdict) of a copy or a file of the harness, or None. A copy belongs
+        where the file it was made of belongs, and is nobody's record. With no such file beside
+        it, it is `shared`: it may hold anyone's lines."""
+        h, (folder, name) = harness(), os.path.split(path)
+        at_top = folder == os.path.join(self.root, CONFIG)
+        if at_top and name in (h.JOURNAL_NAME, h.LOCK_NAME):
+            return ("harness-journal" if name == h.JOURNAL_NAME else "harness-lock"), "shared", OWN
+        if at_top and HANDOFF_ARCHIVE.fullmatch(name):
+            return "handoff-archive", "shared", OWN
+        if not h._leftover(name):
+            return None
+        match = h._LEFTOVER_RE.fullmatch(name)
+        reason = ("harness-temporary" if not match else
+                  "harness-copy" if sweep().COPY.fullmatch(name) else "harness-set-aside")
+        original = os.path.join(folder, match.group(1)) if match else None
+        info = _lstat(original) if original else None
+        if info is None or not stat.S_ISREG(info.st_mode) or h._leftover(match.group(1)):
+            return reason, "shared", OWN
+        _group, _kind, verdict = self.judge(original)
+        if verdict.reason == "file-unreadable":
+            return reason, "unknown", OWN
+        return reason, self.head, verdict
+
+    # -- the walk --------------------------------------------------------------- #
+
+    def walk(self) -> None:
+        self.tree(self.root)
+        for folder, reason in self.owned_folders():
+            info = _lstat(folder) if reason is None else None
+            if reason == "owned-path-absent":            # nothing is there, so nothing is left out
+                self.open.append(OpenRow(reason, folder, ""))
+            elif reason:
+                self.wait(reason, folder)
+            elif info is None or stat.S_ISDIR(info.st_mode):
+                self.tree(folder)
+            elif not folder.startswith(self.root + os.sep):
+                self.entry(folder, info)                 # a record may own a single file
+
+    def owned_folders(self) -> list:
+        """[(folder, None)] for each folder the chain's records own and the walk enters, else
+        [(its workspace-relative path, why it is not entered)]."""
+        out, inside = [], harness()._inside
+        for oid in sorted(self.chain):
+            # One record at a time, as the resolver reads them, and as the operator wrote them.
+            for lexical in self.rpo._owned_paths(self.cp, self.context.root, self.context.workspace_root,
+                                                 {oid: self.orgs[oid]}, self.heads,
+                                                 lambda p: Path(os.path.normpath(p))):
+                written = str(lexical[0])
+                real, rel = Path(written).resolve(), self.rel(written)
+                if not inside(real, Path(self.ws)):
+                    out.append((rel, "owned-path-outside-workspace"))
+                elif not real.exists():
+                    out.append((rel, "owned-path-absent"))
+                elif _through_a_link(written, self.ws) or any(
+                        inside(real, p) or inside(p, real) for p in self.places):
+                    out.append((rel, "owned-path-not-entered"))
+                else:
+                    out.append((str(self.context._place(written)), None))
+        return out
+
+    def tree(self, top) -> None:
+        waiting = [top]
+        while waiting:
+            waiting += reversed(self.folder(waiting.pop()))
+
+    def folder(self, path) -> list:
+        """Every entry of one folder is handled, and its folders are returned. The folder is
+        opened without following a link, so one that was swapped for a link meanwhile is not
+        read as if it lay here."""
+        rel = self.rel(path)
+        try:
+            handle = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError as exc:
+            gone = exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+            self.wait("changed-while-listing" if gone else "folder-unreadable", rel)
+            return []
+        try:
+            info = os.fstat(handle)
+            identity = info.st_dev, info.st_ino
+            if identity in self.seen:
+                return []
+            self.seen.add(identity)
+            if identity in self.platform:
+                self.elsewhere.append(Elsewhere(None, rel, "platform", ""))
+                return []
+            names = sorted(os.listdir(handle), key=_bytes)
+        except OSError:
+            self.wait("folder-unreadable", rel)
+            return []
+        finally:
+            os.close(handle)
+        if not names and path != self.root and self.place(path, folder=True)[0] is OWN:
+            self.empty.append(rel)
+        inner = []
+        gathers = path == os.path.join(self.root, CONFIG, DISPOSAL)
+        for name in names:
+            entry = os.path.join(path, name)
+            try:
+                info = os.lstat(entry)
+            except OSError as exc:
+                gone = exc.errno in (errno.ENOENT, errno.ENOTDIR)
+                self.wait("changed-while-listing" if gone else "file-unreadable", self.rel(entry))
+                continue
+            if not stat.S_ISDIR(info.st_mode) or name.casefold() == ".git":
+                self.entry(entry, info)
+            elif not (gathers and GATHERED.fullmatch(name)):
+                inner.append(entry)
+        return inner
+
+    def entry(self, path, info) -> None:
+        """Anything but a folder to enter, by its type first: only a regular file is opened."""
+        folder, name = os.path.split(path)
+        if name.casefold() == ".git":
+            reason = "git-data"
+        elif stat.S_ISLNK(info.st_mode):
+            reason = "symbolic-link"
+        elif not stat.S_ISREG(info.st_mode):
+            reason = "special-file"
+        elif _os_metadata(name):
+            reason = "os-metadata"
+        else:
+            return self.regular(path, info)
+        verdict, _res = self.place(folder, folder=True)
+        if verdict is OWN:
+            self.leave(self.rel(path), reason, info)
+        else:
+            self.not_own(self.rel(path), verdict, None, "os-metadata" if reason == "os-metadata" else "")
+
+    # -- entries of shared files, and copies outside the walk --------------------- #
+
+    def roster(self) -> None:
+        """Whose each roster entry is, by the protection generator's own rule. A row it reports
+        on an entry is a doubt, so that entry waits."""
+        g = protection()
+        try:
+            path = g.resolve_paths(self.ws)[2]
+            entries = g.read_roster(path)
+            if not entries:
+                return
+            _n, heads, orgs, head_of = g.read_records_full(self.root)
+            keys = g.read_person_keys(self.root)
+            lines = path.read_bytes().decode("utf-8", errors="surrogateescape").split("\n")
+        except (g.InputFailure, OSError) as exc:
+            return self.wait("roster-unreadable", "roster:", getattr(exc, "cls", "") or "")
+        for entry in entries:
+            pid = entry["person_id"]
+            if pid is None:
+                self.wait("unplaceable", f"roster:line-{entry['line']}", "no-person-id")
+                continue
+            token = f"roster:{pid}"
+            owner, rows, unowned = g.roster_owner(entry, heads, orgs, head_of, keys)
+            if owner is None:
+                self.elsewhere.append(Elsewhere(None, token, "operator-entry", ""))
+            elif unowned or rows:
+                nobody = any(row.startswith("UNASSIGNED") for row in rows)
+                self.wait("unassigned" if nobody else "unplaceable", token,
+                          " ".join(sorted(row.split(" ")[0].lower() for row in rows)))
+            elif owner != self.head:
+                self.elsewhere.append(Elsewhere(None, token, "another-organization", f"owner={owner}"))
+            else:
+                self.parts.append(Part("people-roster", token, _roster_entry(lines, entry["line"])))
+
+    def trackers(self) -> None:
+        """The operator config's trackers, by the reader and the scan the harness compares. Only
+        five fields of a tracker leave the file, each written fresh."""
+        if self.config_root is None:
+            self.open.append(OpenRow("config-root-not-given", "", ""))
+            return
+        h, folder = harness(), Path(self.config_root)
+        token = f"config:{h.CONFIG_FILE}"
+        try:
+            if not stat.S_ISREG(os.lstat(folder / h.CONFIG_FILE).st_mode):
+                raise OSError
+            rows = [row.split("\t") for row in h._TrackerConfig(self.context.root, folder).rows]
+            copies = [name for name in sorted(os.listdir(folder), key=_bytes)
+                      for match in [h._LEFTOVER_RE.fullmatch(name)]
+                      if match and match.group(1) == h.CONFIG_FILE]
+        except (OSError, h.HarnessStop):
+            return self.wait("config-unreadable", token)
+        for name in copies:
+            self.leftovers.append(Leftover(0, f"config:{name}", "config-copy", "shared"))
+        if any(len(row) != 5 for row in rows):
+            return self.wait("config-unreadable", token, "a value holds a tab")
+        for row in rows:
+            here = f"{token}#{row[0]}"
+            found, owner = self.cp.owner_key_disposition(row[4], self.orgs, self.heads)
+            if found == "unkeyed":
+                self.wait("tracker-unbound", here)
+            elif found != "ok":
+                self.wait("unplaceable", here, f"organization={found}")
+            elif owner != self.head:
+                self.elsewhere.append(Elsewhere(None, here, "another-organization", f"owner={owner}"))
+            else:
+                self.parts.append(Part("trackers", here, _tracker_block(row)))
+
+    def memory(self) -> None:
+        """The copies the harness left in the memory store. Only names are read there, and a
+        note's name does not say whose it was."""
+        if self.memory_root is None:
+            self.open.append(OpenRow("memory-root-not-given", "", ""))
+            return
+        top = os.fspath(self.memory_root)
+        if _lstat(os.path.join(top, harness().MEMORY_INDEX)) is None:
+            self.open.append(OpenRow("memory-root-not-given", "", "that folder is no memory store"))
+            return
+        failed = []
+        for here, _folders, names in os.walk(top, onerror=failed.append):
+            for name in names:
+                if harness()._LEFTOVER_RE.fullmatch(name):
+                    rel = os.path.relpath(os.path.join(here, name), top)
+                    self.leftovers.append(Leftover(0, f"memory:{rel}", "memory-copy", "unknown"))
+        for exc in failed:
+            self.wait("folder-unreadable", f"memory:{os.path.relpath(exc.filename or top, top)}")
+
+    def platform_state(self) -> None:
+        """What the platform keeps under this organization's name outside the projects folder: a
+        task's own folder in the instance container, and the findings accepted in the sweep."""
+        for place in sorted(sweep()._state_folders(Path(self.ws), Path(self.root))):
+            if os.path.basename(place) == ".claude":
+                continue
+            for task in _folders(place):
+                for name in _folders(os.path.join(place, task)):
+                    if name in self.chain:
+                        self.leftovers.append(Leftover(0, f"state:{task}/{name}", "task-state", self.head))
+        home = sweep().default_home(self.ws)
+        try:
+            key = Path(home, ".key").read_bytes() if home else b""
+        except OSError:
+            key = b""                    # no key, so no name there can be told apart
+        for oid in sorted(self.chain) if key else ():
+            name = f"{sweep().partition_id(key, oid)}.baseline"
+            if _lstat(os.path.join(home, name)):
+                self.leftovers.append(Leftover(0, f"state:{os.path.basename(home)}/{name}",
+                                               "accepted-findings", self.head))
+
+    # -- the end ------------------------------------------------------------------ #
+
+    def listing(self) -> Listing:
+        self.walk()
+        self.roster()
+        self.trackers()
+        self.memory()
+        self.platform_state()
+        if self.count == 1:
+            self.open.append(OpenRow("ownership-not-checked", "", ""))
+        self.open += [OpenRow("disposal-unfinished", "", f"run={run}")
+                      for run in unfinished_disposals(self.root)]
+        left_out, leftovers, elsewhere = _numbered(self.left_out, self.leftovers, self.elsewhere)
+        return Listing(
+            self.head, tuple(sorted(self.chain - {self.head})), self.orgs[self.head][1],
+            self.count > 1, _by_path(self.files), left_out, _by_path(self.parts), leftovers,
+            elsewhere, tuple(sorted(self.empty, key=_bytes)),
+            tuple(sorted(self.open, key=lambda r: (_bytes(r.path), OPEN_REASONS.index(r.reason), r.detail))),
+            self.root, self.ws)
+
+
+def _by_path(rows) -> tuple:
+    return tuple(sorted(rows, key=lambda row: _bytes(row.path)))
+
+
+def _numbered(left_out, leftovers, elsewhere) -> tuple:
+    """Every entry left out gets a number, from 1 and with no gap: this organization's own
+    first, then one reason after another, and by path within a reason. A platform place is
+    counted and not numbered: nothing in it was listed."""
+    own = tuple(row._replace(number=n) for n, row in enumerate(_by_path(left_out), 1))
+    rest = sorted(leftovers + elsewhere, key=lambda r: (ELSEWHERE_ORDER.index(r.reason), _bytes(r.path)))
+    rest = [row if row.reason == "platform" else
+            row._replace(number=n, path="" if row.reason == "private-list" else row.path)
+            for n, row in enumerate(rest, len(own) + 1)]
+    return (own, _by_path([r for r in rest if isinstance(r, Leftover)]),
+            tuple(r for r in rest if isinstance(r, Elsewhere)))
+
+
+def _lstat(path):
+    try:
+        return os.lstat(path)
+    except OSError:
+        return None
+
+
+def _stat(path):
+    try:
+        return os.stat(path)
+    except OSError:
+        return None
+
+
+def _same_file(a, b) -> bool:
+    return (a.st_dev, a.st_ino, a.st_size, a.st_mtime_ns, stat.S_IFMT(a.st_mode)) == (
+        b.st_dev, b.st_ino, b.st_size, b.st_mtime_ns, stat.S_IFMT(b.st_mode))
+
+
+def _folders(place) -> list:
+    """The names of the folders directly in `place`, links left out."""
+    try:
+        return sorted(e.name for e in os.scandir(place) if e.is_dir(follow_symlinks=False))
+    except OSError:
+        return []
+
+
+def _through_a_link(path, top) -> bool:
+    """Whether a part of `path` below `top` is a link."""
+    while len(path) > len(top):
+        if os.path.islink(path):
+            return True
+        path = os.path.dirname(path)
+    return False
+
+
+def _roster_entry(lines, first) -> str:
+    """The lines of the roster entry that opens at line `first`, up to the next line that is not
+    indented deeper, without comments and blank lines."""
+    dash = len(lines[first - 1]) - len(lines[first - 1].lstrip())
+    kept = [lines[first - 1]]
+    for line in lines[first:]:
+        if line.strip() and not line.lstrip().startswith("#"):
+            if len(line) - len(line.lstrip()) <= dash:
+                break
+            kept.append(line)
+    return "".join(_without_comment(line) + "\n" for line in kept)
+
+
+def _without_comment(line) -> str:
+    """The line without a trailing `# …`. A `#` inside quotes, or one no blank stands before, is
+    text. A quote opens only where a value can begin."""
+    quote, skip = "", False
+    for n, c in enumerate(line):
+        before = line[n - 1] if n else " "
+        if skip:
+            skip = False
+        elif quote:
+            skip = c == "\\" and quote == '"'
+            quote = "" if c == quote else quote
+        elif c in "\"'" and (before.isspace() or before in "{[,:"):
+            quote = c
+        elif c == "#" and before.isspace():
+            return line[:n].rstrip()
+    return line.rstrip()
+
+
+def _tracker_block(row) -> str:
+    fields = ("id", "platform", "identifier", "scope", "organization")
+    header = row[0] if re.fullmatch(r"[A-Za-z0-9_-]+", row[0]) else json.dumps(row[0])
+    return f"[trackers.{header}]\n" + "".join(
+        f"{field} = {json.dumps(value)}\n" for field, value in zip(fields, row))
+
+
+@contextlib.contextmanager
+def _records(root, workspace_root):
+    """One run context over the two roots as given, and every way the records fail as a set."""
+    rpo = resolver()
+    try:
+        with rpo.run_context(root=root, workspace_root=workspace_root) as context:
+            yield context
+    except (rpo.ResolverConfigError, rpo.ResolverPathError) as exc:
+        wrong = exc.args and exc.args[0] in ("usage", "path")
+        raise ListingError("usage" if wrong else "records-unreadable") from exc
+    except (rpo._composer().PortfolioScopeError, sweep().SweepError) as exc:
+        raise ListingError("records-unreadable") from exc
+
+
+def _half_done_move(root) -> None:
+    """Between a move's two acts the record belongs to no organization, so any listing would
+    leave it out. The harness says what is half done, and what ends it."""
+    try:
+        opened = harness().open_move(root)
+    except (OSError, ValueError, KeyError, harness().HarnessStop) as exc:
+        raise ListingError("journal-unreadable") from exc
+    if opened is not None:
+        raise ListingError("half-done-move", opened.lines)
+
+
+def organization_listing(organization_id, *, root, workspace_root, config_root=None,
+                         memory_root=None) -> Listing:
+    """Everything of one organization, in any state, and everything that is not. It writes
+    nothing, takes no lock and prints nothing. It raises ListingError when the records cannot be
+    read as a set, when a move between two organizations is half done, or when one organization
+    is counted and there may be another; it never returns a part of a listing.
+
+    `files`, `left_out`, `parts` and `leftovers` are this organization's (or, of `leftovers`,
+    shared); `elsewhere` holds every other entry, other organizations' paths included; `open`
+    is what waits for the operator. An entry in doubt is never in `files` or `left_out`, but
+    for an own file that cannot be read, which is in `left_out` and waits too."""
+    asked = os.fspath(root), os.fspath(workspace_root)
+    with _records(*asked) as context:
+        if harness().in_platform_repository(context.root):
+            raise ListingError("usage")
+        _half_done_move(context.root)
+        lister = _Lister(organization_id, context, asked, config_root, memory_root)
+        if lister.count == 1:
+            answer = sweep().ask_run_resolver(context.root)[0]
+            if sweep().may_hold_another(context.root, context.workspace_root, answer):
+                raise ListingError("records-unreadable")
+        return lister.listing()
