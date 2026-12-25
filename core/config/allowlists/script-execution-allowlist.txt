@@ -1202,7 +1202,7 @@ core/deploy/tests/test_deploy_path_literals.sh
 # blocks graduation, and its remedy is a sanctioned form for that logic, not a row.
 # The `.pl`, `.pm`, `.rb`, `.js`, `.mjs` and `.cjs` domains hold no row yet.
 #
-# THIRTY-TWO GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
+# THIRTY-SIX GROUPS SINCE, NOT READ FROM THE DRAIN. release/tools/check-dark-branch.py was
 # rowed when this section first met a mainline that added it: a pipeline
 # specification mandates that tool, and with this section holding `.py` rows Arm F
 # of release/tools/check-selftest-coverage.py grades an unrowed mandated tool as
@@ -1292,7 +1292,14 @@ core/deploy/tests/test_deploy_path_literals.sh
 # and the suite that runs it end to end. A row lets an agent run a preview or a check,
 # which print no names; the tool itself refuses a list or a bundle outside the operator's
 # own terminal. Rowing them at birth keeps both runnable once this arm reads `enforce`.
-# These thirty-four are the groups below that did not come from the drain.
+# core/deploy/tools/dispose-organization.py and
+# core/deploy/tools/tests/test_dispose_organization.py were rowed by the release that
+# added them: the tool that moves an archived organization's files to the Trash after the
+# operator's sign-off, and the suite that runs it end to end. A row lets an agent run a
+# preview, which prints no names; the tool itself refuses everything else outside the
+# operator's own terminal. Rowing them at birth keeps both runnable once this arm reads
+# `enforce`.
+# These thirty-six are the groups below that did not come from the drain.
 #
 # WHAT A ROW CHANGES. A row stops the drain recording that tool, so the next reading
 # measures what remains. It also opens one shape the walk does not see past: with no
@@ -1424,6 +1431,10 @@ core/deploy/tools/check-workflow-concurrency.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/compose-portfolio.py
 ./core/deploy/tools/compose-portfolio.py
 core/deploy/tools/compose-portfolio.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/dispose-organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/dispose-organization.py
+./core/deploy/tools/dispose-organization.py
+core/deploy/tools/dispose-organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/export-organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/export-organization.py
 ./core/deploy/tools/export-organization.py
@@ -1480,6 +1491,10 @@ core/deploy/tools/tests/test_build_doc_index_owner.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_build_handoff_index.py
 ./core/deploy/tools/tests/test_build_handoff_index.py
 core/deploy/tools/tests/test_build_handoff_index.py
+[PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_dispose_organization.py
+[PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_dispose_organization.py
+./core/deploy/tools/tests/test_dispose_organization.py
+core/deploy/tools/tests/test_dispose_organization.py
 [PMO_PLATFORM_ROOT]/core/deploy/tools/tests/test_export_organization.py
 [PMO_PLATFORM_ROOT]/.claude/worktrees/*/core/deploy/tools/tests/test_export_organization.py
 ./core/deploy/tools/tests/test_export_organization.py
