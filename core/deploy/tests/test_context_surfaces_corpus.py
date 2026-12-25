@@ -321,6 +321,13 @@ LAYER_2 = (
     'asks for each project first, by "A run on a project" in '
     "`core/standards/portfolio-writeback-contract.md` § 8.6, reads only those that answer 0 "
     "or 10, and says how many it left out.")
+# What file-router's section says of an item that matches nothing while Layer 2 left a project out.
+HELD = (
+    "An item that matches no project is held too when Layer 2 left one out, because it may "
+    "belong to that project.")
+NO_DESTINATION = (
+    "Layer 2 still asks for each project there, and an item that matches none while one was "
+    "left out gets no destination.")
 WHOSE_PROJECTS = (
     "**Whose projects.** Before a portfolio-level run opens the served portfolio's composed "
     'file or any file of a member project, it asks for each member project, by "A run on a '
@@ -366,6 +373,9 @@ def does_not_ask(name: str, text: str) -> str:
         out.append("its Layer 2 does not open with the projects this run may open")
     if not rollup and not serves:
         out.append(f"it has no section {SERVES[4:]!r}")
+    if name == "file-router":
+        out += [f"its section does not say {said[:40]!r}"
+                for said in (HELD, NO_DESTINATION) if said not in serves]
     if name in WIDER_SECTION:
         out += [f"its section still says {then[:40]!r}" if then in serves else
                 f"its section does not say {now[:40]!r}"
@@ -415,8 +425,9 @@ def skills_ask_whose_project(tree: Tree) -> list:
         WIDER_SECTION[0]: (skill(f" {POINTER}", rest=f"{SERVES}\n\n{'. '.join(pieces)}.\n\n"),
                            [POINTER, *pieces]),
         "file-router": (skill(f" {POINTER}", rest="### Layer 2: Project Identification\n\n"
-                                                  f"{LAYER_2} Look.\n\n{SERVES}\n\nAsk.\n\n"),
-                        [POINTER, LAYER_2, SERVES]),
+                                                  f"{LAYER_2} Look.\n\n{SERVES}\n\nAsk. {HELD} "
+                                                  f"{NO_DESTINATION}\n\n"),
+                        [POINTER, LAYER_2, SERVES, HELD, NO_DESTINATION]),
         "weekly-status-rollup": (skill(f" {ROLLUP_POINTER}", f"{WHOSE_PROJECTS}\n\n"),
                                  [ROLLUP_POINTER, WHOSE_PROJECTS]),
     }
@@ -437,8 +448,12 @@ def skills_ask_whose_project(tree: Tree) -> list:
     for then, now in WIDER:
         if not does_not_ask(name, right[name][0].replace(now, f"{now}. {then}", 1)):
             problems.append(f"planted old wording {then[:40]!r} still passes")
+    for said in (HELD, NO_DESTINATION):
+        wrong = does_not_ask("file-router", right["file-router"][0].replace(said, "", 1))
+        if wrong != f"its section does not say {said[:40]!r}":
+            problems.append(f"planted without {said[:40]!r}, file-router answers {wrong!r}")
 
-    ten = section(tree.text(INVENTORY), 10)
+    ten =section(tree.text(INVENTORY), 10)
     live = (skills, ten)
     row, reason = line_of(ten, "| artifact-lint |") + "\n", line_of(ten, "- adr-helper: ") + "\n"
     problems += check(live)
