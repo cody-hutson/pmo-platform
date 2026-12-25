@@ -9,7 +9,7 @@
 
 One workspace can hold work for more than one organization — an employer, the clients you serve, and your own work. This page explains how the platform knows which organization owns a record, and what it does with a record whose owner it cannot place.
 
-If your workspace serves one organization, nothing here changes how it behaves, except that an agent cannot edit an Organization record or an owner key, apply the organization tools to your projects folder, or show or accept a finding of the sweep ([Catching crossings](#catching-crossings)).
+If your workspace serves one organization, nothing here changes how it behaves, except that an agent cannot edit an Organization record or an owner key, apply the organization tools to your projects folder, or show or accept a finding of the sweep ([Catching crossings](#catching-crossings)), and that a query of the document index has to name your projects folder ([Which organization a run serves](#which-organization-a-run-serves)).
 
 This page describes the rules of the model. [What the boundary does today](#what-the-boundary-does-today) says which of them the platform enforces.
 
@@ -17,7 +17,7 @@ This page describes the rules of the model. [What the boundary does today](#what
 
 ### Organization
 
-An organization is the party that owns the information you hold, and to whom you owe confidentiality. Each one is an Organization record, and the model allows only the add-organization tool to create one. The record names your relationship to the organization — `employer`, `client` or `self` — and its lifecycle: `active`, `closed` or `archived`, and a closed organization can reopen through the tool.
+An organization is the party that owns the information you hold, and to whom you owe confidentiality. Each one is an Organization record, and the model allows only the add-organization tool to create one. The record names your relationship to the organization — `employer`, `client` or `self` — and its lifecycle: `active`, `closed` or `archived`. The migration harness [closes, archives and reopens one](#close-archive-or-reopen-an-organization). A closed organization can reopen; an archived one cannot.
 
 Your own work is an organization too, with the relationship `self`.
 
@@ -89,7 +89,7 @@ Every other surface that reads shared records follows the same order once per ru
 
 Scheduled tasks never ask. A scheduled task that reads across your projects resolves once with no organization named. With zero or one organization it runs once, exactly as before. With two or more active organizations it starts one run per active organization, each naming it, and each run reads and writes only that organization's data. Any other answer stops the task with no output and a report in its run summary; a sweep that keeps a run-log also records the stop there, so it shows as an error rather than as a run that never happened. A task anchored on one project resolves by that project. The [agent handoff framework](../core/standards/agent-handoff-framework.md) states the rule in its per-organization fan-out section (§ 12).
 
-The document index, the searchable database `core/deploy/tools/build-doc-index.py` builds from your files, stores the owner of every file inside a project in the column `owner_org_id`. The value is a chain head, and it is empty when the owner cannot be placed. A query given `--organization <organization_id>` and `--root <projects folder>` reads only that organization's files, and it refuses a closed organization, an id it does not know, and an index built before your organizations existed. Without the flag a query still reads every organization's files. Rebuild the index in full after you change an owner key or move a project to another portfolio: `python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>`. An index built before the tool stored an owner needs that rebuild once on every install, with one organization or none too: until then an update of a single file is refused with exit 3, and says to rebuild first.
+The document index, the searchable database `core/deploy/tools/build-doc-index.py` builds from your files, stores the owner of every file inside a project in the column `owner_org_id`. The value is a chain head, and it is empty when the owner cannot be placed. A query given `--organization <organization_id>` and `--root <projects folder>` reads only that organization's files, and it refuses a closed organization, an id it does not know, and an index built before your organizations existed. Every query needs `--root`, and a folder the index was not built from is refused. With two or more organizations, a query without `--organization` leaves out the files of a closed or an archived organization and the files it cannot place, and says how many of each. With one organization or none it reads every file, a closed organization's included. Rebuild the index in full after you change an owner key or move a project to another portfolio: `python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>`. An index built before the tool stored an owner needs that rebuild once on every install, with one organization or none too: until then an update of a single file is refused with exit 3, and says to rebuild first.
 
 Tools you run yourself — operator-local scripts and scheduled jobs outside the platform — adopt the same rule themselves: call `core/deploy/tools/resolve-run-organization.py` once per run and act on its exit code as § 8.6's table states. Nothing in the platform reaches them to enforce it.
 
@@ -237,7 +237,7 @@ It also refuses the changes that decide who owns what, because those belong to t
 
 **Before it can compare anything,** the needle list must say whose entry is whose. A list filled by hand before your organizations existed has no organization headers, so the guard reports each write as not checked, never as clean. [Migrate the list](#migrating-an-existing-list) first. The guard says the same of a list that is missing, cannot be read, or has a header line that is not well formed (`list-malformed`).
 
-**What it does not see.** It reads an agent's file writes, the two tools' apply commands and the sweep's show and accept commands, nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. [The sweep](#the-sweep) finds what such a write leaves in your projects folder; a document outside your workspace it does not. The guard's own header lists its fourteen gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
+**What it does not see.** It reads an agent's file writes, the two tools' apply commands and the sweep's show and accept commands, nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. [The sweep](#the-sweep) finds what such a write leaves in your projects folder; a document outside your workspace it does not. The guard's own header lists its thirteen gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
 
 ### The sweep
 
@@ -328,11 +328,11 @@ Set a dial to `enforce` when the sample shows that its rules catch real crossing
 
 ## Changing live data safely
 
-Your organization data changes through one tool, the migration harness (`core/deploy/tools/migration-harness.py`). It is the only tool that writes an owner key, or an Organization record after the record is created; the lifecycle matrix names it as that writer (`core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8, and § 6.20). The one field of that record you add by hand is `owned_paths` ([Take on a client](#take-on-a-client), step 6). It also creates the records the add-organization tool asks it to create, your Organization record and your own Person record in each organization, and when you take on a second organization it moves an initiative's sponsor to free text (row CW-9). With two or more organizations it also [moves the notes you name out of your memory store](#move-organization-facts-out-of-memory), and it can [add the missing organization key to a tracker](platform-config-reference.md#adding-the-key-to-an-existing-tracker) in your operator config. You run it yourself; an update never does (UPDATE.md § 3.7). Applying and rolling back are yours to run, from your own terminal: an agent never runs `--apply` or `--rollback … --apply` on your projects folder or your memory store (`core/rules/operations-bridge.md`, rules 1 and 2), nor on your operator config, which is your own file. The write guard refuses the command if one tries (`BLOCK-ORG-WRITE-011`). An agent may run the preview, `--verify`, and an apply in which every folder it names is a copy elsewhere, written out as a path and not held in a variable, but never an applied rollback.
+Your organization data changes through one tool, the migration harness (`core/deploy/tools/migration-harness.py`). It is the only tool that writes an owner key, or an Organization record after the record is created; the lifecycle matrix names it as that writer (`core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8, and § 6.20). The one field of that record you add by hand is `owned_paths` ([Take on a client](#take-on-a-client), step 6). It also creates the records the add-organization tool asks it to create, your Organization record and your own Person record in each organization, and when you take on a second organization it moves an initiative's sponsor to free text (row CW-9). It [closes, archives and reopens an organization](#close-archive-or-reopen-an-organization). With two or more organizations it also [moves the notes you name out of your memory store](#move-organization-facts-out-of-memory), and it can [add the missing organization key to a tracker](platform-config-reference.md#adding-the-key-to-an-existing-tracker) in your operator config. You run it yourself; an update never does (UPDATE.md § 3.7). Applying and rolling back are yours to run, from your own terminal: an agent never runs `--apply` or `--rollback … --apply` on your projects folder or your memory store (`core/rules/operations-bridge.md`, rules 1 and 2), nor on your operator config, which is your own file. The write guard refuses the command if one tries (`BLOCK-ORG-WRITE-011`). An agent may run the preview, `--verify`, and an apply in which every folder it names is a copy elsewhere, written out as a path and not held in a variable, but never an applied rollback.
 
 A run has four steps, and nothing is written before the second:
 
-1. **Preview.** Run it without `--apply`. It lists every file it would change, the lines it would write and the reason, and ends with a plan digest. It writes nothing.
+1. **Preview.** Run it without `--apply`. It lists every file it would change, the lines it would write and the reason, and ends with a plan digest. When it closes, archives or reopens an organization, it also prints an `effect` line for each thing that follows from the change; an effect never stops a run. It writes nothing.
 2. **Apply.** Run the same command with `--apply --plan <digest>`. The digest is your confirmation of the plan you saw: if a file the plan depends on has changed since the preview, the digest no longer matches and the harness refuses. Before it writes a file, it copies it beside itself as `.<name>.pre-migration-<run-id>`, and it replaces each file in one step, so no file is left half-written. Only the planned lines change.
 3. **Verify.** As soon as it has applied a run, the harness checks that the files it planned to change are exactly the files that changed, and that nothing else under your projects folder did, nor, in a run that moves memory notes, anything else in your memory store. A run that keys a tracker checks `operator.toml` and no other file in your config folder. If a file it planned does not read as planned, or one of its copies changed, it puts its own changes back and says what failed. If only a file outside its plan changed, it keeps its own changes, names that file and reports a finding, so you can check the file and roll the run back if you need to. `--verify <run-id>` repeats the check later.
 4. **Roll back.** `--rollback <run-id>` previews, and with `--apply --plan <digest>` performs, a byte-for-byte restore of every file the run changed. It refuses if one of those files has changed since the run, so it never overwrites later work. Records the run created are set aside as `.<name>.rolled-back-<run-id>`, never deleted, and folders it created stay. It restores every folder the run changed, so rehearse one with the preview alone, never by applying it in a copy of your projects folder.
@@ -341,11 +341,11 @@ A run has four steps, and nothing is written before the second:
 
 **What it keeps.** Its copies stay beside the files they came from: in your projects folder, in your memory store for the notes a run moved and for `MEMORY.md`, or beside `operator.toml` for a run that keyed a tracker. Its journal, `_config/.migration-harness-journal.jsonl` in your projects folder, records every run. Neither enters the platform repository. A rollback also leaves any record it set aside beside the record it came from. [The sweep](#the-sweep) reads each copy as it reads the file beside it, so text you take out of a file is still found in its copy. Delete a run's copies once you no longer need to roll it back.
 
-**What it refuses.** It does not change an owner key that already names another organization: moving work between organizations is two acts, never a key edit (the lifecycle matrix, CW-7 and CW-8). When it keys a portfolio, it clears, in the same act, each of that portfolio's projects whose own key names the same organization, and it stops if one names a different organization (the entity schema, § 3.0d). It refuses a change that would leave an employer or client organization with no protection entry. It creates only the two records the add-organization tool names, and refuses an owner key, `sponsor` or `sponsor_external` inside a record it creates: keys arrive as their own changes. It moves an initiative's sponsor only while the initiative is proposed or active. It adds a tracker's missing organization key, and never changes one that is there.
+**What it refuses.** It does not change an owner key that already names another organization: moving work between organizations is two acts, never a key edit (the lifecycle matrix, CW-7 and CW-8). When it keys a portfolio, it clears, in the same act, each of that portfolio's projects whose own key names the same organization, and it stops if one names a different organization (the entity schema, § 3.0d). It refuses a change that would leave an employer or client organization with no protection entry. It creates only the two records the add-organization tool names, and refuses an owner key, `sponsor` or `sponsor_external` inside a record it creates: keys arrive as their own changes. It moves an initiative's sponsor only while the initiative is proposed or active. It adds a tracker's missing organization key, and never changes one that is there. It writes a field of an Organization record only while the record's state allows it, judged by the state the plan leaves: a closed organization keeps its relationship, and an archived one changes only its protection entries. While two or more organizations share one session handoff, it refuses to close or archive one, and to create one beside a closed or an archived one ([Close, archive or reopen an organization](#close-archive-or-reopen-an-organization)).
 
 ## Runbooks
 
-The first two runbooks use the add-organization tool, `core/deploy/tools/add-organization.py`; the third uses the migration harness itself. The add-organization tool reads a spec you write, a small JSON file, and does only what the spec says: nothing the spec leaves out is guessed. It creates records and asks the migration harness for every key, so a run previews, applies, verifies and rolls back the way [Changing live data safely](#changing-live-data-safely) describes. Keep each spec outside every repository, and delete it after a verified apply: it holds your organizations' names. The tool refuses a spec inside the platform repository.
+The first two runbooks use the add-organization tool, `core/deploy/tools/add-organization.py`. The third and the last use the migration harness itself, and the fourth, changing jobs, uses both. The add-organization tool reads a spec you write, a small JSON file, and does only what the spec says: nothing the spec leaves out is guessed. It creates records and asks the migration harness for every key, so a run previews, applies, verifies and rolls back the way [Changing live data safely](#changing-live-data-safely) describes. Keep each spec outside every repository, and delete it after a verified apply: it holds your organizations' names. The tool refuses a spec inside the platform repository.
 
 To try either of the first two runbooks first, copy `core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio` to a folder outside the repository and use that copy as `--root`.
 
@@ -442,9 +442,127 @@ flowchart TD
 
 To undo a run, preview `--root <projects folder> --rollback <run-id>`, then add `--apply --plan <digest>`. Each note and `MEMORY.md` go back as they were, and the note in the organization's home is set aside as `.<name>.rolled-back-<run-id>`. It refuses if you have edited a moved note, or `MEMORY.md`, since the run.
 
+### Change jobs
+<!-- design-artifact: flow-class=human-process; name=change-jobs; depicts=docs/organizations.md,core/deploy/tools/migration-harness.py -->
+
+Do this when you leave one employer for another. Here Organization A is the job you leave and Organization B the one you start. Both stay active until the old one owns everything it should, because a closed organization takes no moved note, no tracker key and no filing.
+
+```mermaid
+flowchart TD
+    A[Add the new organization] --> B[Key everything the old one owns]
+    B --> C[Give each organization a home, split the handoff]
+    C --> D[Move its notes, key its trackers, rebuild the index]
+    D --> E[Preview the close]
+    E --> F{Effects acceptable?}
+    F -- no --> B
+    F -- yes --> G[Apply with the digest]
+    G --> H[Do what the effect lines asked]
+    H --> I{Will it ever reopen?}
+    I -- maybe --> J[Leave it closed]
+    I -- no --> K[Archive it]
+```
+
+1. Add the new organization with the steps of [Take on a client](#take-on-a-client), its `relationship` set to `employer`. Close nothing yet.
+2. Key everything the old organization owns: its Portfolio records, any project outside them, and its people, systems and vendors. The preview in step 2 of [Take on a client](#take-on-a-client) lists what has no key. A project with no key is not closed with it.
+3. Give every active organization a home, the old one included, and split the session handoff, if you have not done both already ([Take on a client](#take-on-a-client), steps 6 and 7). Until then the close is refused. This names each active organization that has no home. Once every one has a home, it exits 5 until the split has run, and 0 after it:
+
+   ```bash
+   python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --check
+   ```
+4. While the old organization is still active, [move its notes out of memory](#move-organization-facts-out-of-memory) and give its trackers their [`organization` key](platform-config-reference.md#adding-the-key-to-an-existing-tracker). Neither can be done for it once it is closed.
+5. Rebuild the document index in full, if you keep one, as after any change of an owner key:
+
+   ```bash
+   python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>
+   ```
+6. Preview the close, with the day the job ended as the end date:
+
+   ```bash
+   python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --close-organization org-a --end-date 2026-01-31
+   ```
+
+   Read each `effect` line. If one names a project that belongs to no organization and is the old job's, go back to step 2. Then run the same command with `--apply --plan <digest>`, and keep the run id it prints.
+7. Do what the effect lines asked for. The handoff index is out of date after every close, so refresh it:
+
+   ```bash
+   python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --apply
+   ```
+8. Check which organization a run serves now. The first command exits 31, because the old organization is closed; the second exits 0:
+
+   ```bash
+   python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org org-a
+   python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org org-b
+   ```
+9. Archive the old organization once nothing about it will reopen. An archive is undone only by rolling that run back. Preview, apply with the digest, then refresh the handoff index as in step 7:
+
+   ```bash
+   python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --archive-organization org-a
+   ```
+
+*If the old job is your only organization,* add the new one first and follow the steps. If it is closed already, first move `SESSION_STATE.md` out of the projects folder. It holds the old organization's work, and the new one is not added while the two would share it.
+
+### Close, archive or reopen an organization
+<!-- design-artifact: flow-class=state-lifecycle; name=organization-lifecycle; depicts=core/standards/entity-lifecycle-protocol-shared-portfolio.md,core/deploy/tools/migration-harness.py -->
+
+Close an organization when its work has ended, archive it when that work will not come back, and reopen a closed one when it does. The [lifecycle protocol](../core/standards/entity-lifecycle-protocol-shared-portfolio.md) states the transitions (§ 3.9). There are no others: an active organization is closed before it is archived, and an archived one cannot reopen.
+
+```mermaid
+stateDiagram-v2
+    [*] --> active: add-organization tool
+    active --> closed: close, with an end date
+    closed --> active: reopen
+    closed --> archived: archive
+    archived --> [*]
+```
+
+Each act is one run of the migration harness on one Organization record. Preview the one you need:
+
+```bash
+python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --close-organization org-a --end-date 2026-01-31
+python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --archive-organization org-a
+python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --reopen-organization org-a
+```
+
+The preview shows the change, then an `effect` line for each thing that follows from it, then the digest. Run the same command with `--apply --plan <digest>`, keep the run id it prints, and do what the effect lines asked for.
+
+- **The end date.** A close needs one, and it cannot be before the record's start date. A date after today is accepted, and the organization is still closed when you apply, not on that date. To correct the date, run the close again with the right one, before you archive.
+- **A reopen** clears the end date.
+
+**The handoff comes first.** Before the split, `SESSION_STATE.md` is one file for every organization, so sessions would go on reading a closed organization's lines in it. With two or more organizations the harness therefore refuses to close or archive one while that file is still the shared handoff, and refuses to add one beside a closed or an archived one. It never refuses a reopen for this. The way forward:
+
+1. Run `build-handoff-index.py --check`, as in step 3 of [Change jobs](#change-jobs). It names each active organization that has no home. Give each an `owned_paths` entry by hand ([Take on a client](#take-on-a-client), step 6).
+2. Preview the split, naming the active organization whose work the file holds:
+
+   ```bash
+   python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --split-to org-a
+   ```
+3. If that is refused because the file names another organization's projects, move each such part into its own organization's `_config/HANDOFF.md`, or out of the projects folder, and preview again.
+4. If it is refused because that organization already has a handoff, merge the file into it by hand and move `SESSION_STATE.md` out of the projects folder. The same command with `--apply` in place of `--split-to org-a` then writes the index.
+5. Apply the split by adding `--apply` to the command in step 2, then preview the close again.
+6. If no organization is active, or the file holds only a closed one's work, move the file out of the projects folder instead. The next session writes a new one.
+
+**What changes for each reader.** With two or more organizations, a closed organization and an archived one read the same:
+
+| Reader | Closed or archived | After a reopen |
+|---|---|---|
+| A session or a skill run that names it | Stops: the per-run resolver exits 31 | Served |
+| A scheduled task that runs once for each organization | No run for it | One run again |
+| The portfolio composer and the organization-level roll-up | Its portfolios and projects are in no output | Composed again |
+| The session handoff | No session is given it | Given to its sessions |
+| The document index | A query, which always needs `--root`, leaves its files out and counts them; a dump is refused; a query with `--organization` naming it is refused | Read again, with no rebuild |
+| A write to its records or into its folders | Refused by the [write guard](#the-write-guard) | Judged as before |
+| A filing to one of its trackers | Refused by the filing guard, whatever the text says (`BLOCK-SCOPE-SEG-008`) | Judged as before |
+| Protection: the needle list, Check 84 and the sweep | Still read it, so its names stay out of what you publish | The same |
+
+With one organization the state is recorded and nothing else changes: every reader goes on as before, and no write or filing is refused because of it. The state takes effect when you add a second organization.
+
+**What stays.** The record, its protection, every owner key that names it, its portfolios, its projects and its files all stay as they are and where they are. No key changes and nothing is deleted. The preview names each active portfolio that stays keyed to it. What the record itself still takes depends on its state: a closed one takes any change but one to its relationship, and an archived one takes changes to its protection entries alone (`core/schemas/entity-field-lifecycle-matrix.md`, § 6.20).
+
+**To undo.** Reopen a closed organization, or roll its run back as [Changing live data safely](#changing-live-data-safely) describes. An archive is undone only by rolling its run back. Then refresh the handoff index, as in step 7 of [Change jobs](#change-jobs).
+
 ## What the boundary does today
 
-The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). It also composes the organization-level roll-up across the portfolios one organization owns, from the same selection, so the two never disagree. Scheduled tasks follow the per-organization rule because their instructions state it: a test checks the rule's call shape on a fixture, and nothing checks a task you register yourself. The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection` and from the people roster: a roster name it can attribute goes under its organization, and the rest go in the `neutral` block. Check 84 fails when an employer or client organization has no entry or the list is stale. The list's readers are named in [Protection](#protection); among them, the commit hook blocks on every entry. With two or more organizations, the tracker-filing guard also checks a filing bound for an organization's private tracker against the other organizations' entries. A `high` entry is refused at every setting of the guard's mode dial but `off` (`BLOCK-SCOPE-SEG-005`). A `fuzzy` entry follows the dial (`BLOCK-SCOPE-SEG-006`): under `enforce` the filing is refused, and under `warn`, the setting the dial ships at, a would-block is logged and the filing goes through. When the guard cannot place the destination's organization, it scans for every organization's entries (`BLOCK-SCOPE-SEG-006`). If it finds none, it fails closed (`BLOCK-SCOPE-SEG-007`). Both follow the same dial. Check 85 (`tracker-organization-policy`) reports a tracker whose organization binding is not that organization's chain head, names a closed or archived organization, or names one whose policy does not allow the tracker's connector; with two or more organizations, it also reports a tracker bound to none. It is advisory: no finding moves `deploy.sh --check`'s exit code. Check 86 runs the sweep: with two or more organizations, it reads the files already on disk and warns when one organization's entry stands where it does not belong ([The sweep](#the-sweep)). It reports, and stops nothing. The migration harness adds a tracker's missing binding and never changes one. A read that prints only the served organization's trackers exists ([Served tracker read](platform-config-reference.md#served-tracker-read)), and nothing calls it yet. The handoff index tool names the one session handoff a session may read, from the live records, and refuses to split a handoff that names another organization's project; a session reads only that file, and only its own organization's corrections beside it, because its instructions say so, and nothing checks that it does. The same holds for an organization's facts: the harness moves the notes you name into its home, but nothing stops a session from saving an organization's fact to memory, or from reading another organization's folder. Apart from these, the composer and the migration harness, the skills that read shared records apply the per-run rule by the text of their instructions — no runtime guard checks that they do, and nothing enforces the per-run rule. The file router's check of each destination, and project setup's hand-off of a system or vendor page, are instructions in the same way; the write guard and the sweep stand behind them. The document index stores the owner of each file in a project, and limits a query to one organization only when the query asks for it. The keying rules are enforced where a record is written by a tool or an agent. The migration harness applies them to the writes it makes, and refuses a key change that would move a record between organizations. The write guard refuses an agent's edit of an owner key or of an Organization record, an agent's new shared record with no owner, and an agent's write that carries another organization's `high` entry into a record; it logs the less certain cases until you set its dial to `enforce` ([Catching crossings](#catching-crossings)). Nothing stops your own hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
+The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). It also composes the organization-level roll-up across the portfolios one organization owns, from the same selection, so the two never disagree. Scheduled tasks follow the per-organization rule because their instructions state it: a test checks the rule's call shape on a fixture, and nothing checks a task you register yourself. The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection` and from the people roster: a roster name it can attribute goes under its organization, and the rest go in the `neutral` block. Check 84 fails when an employer or client organization has no entry or the list is stale. The list's readers are named in [Protection](#protection); among them, the commit hook blocks on every entry. With two or more organizations, the tracker-filing guard also checks a filing bound for an organization's private tracker against the other organizations' entries. A `high` entry is refused at every setting of the guard's mode dial but `off` (`BLOCK-SCOPE-SEG-005`). A `fuzzy` entry follows the dial (`BLOCK-SCOPE-SEG-006`): under `enforce` the filing is refused, and under `warn`, the setting the dial ships at, a would-block is logged and the filing goes through. When the guard cannot place the destination's organization, it scans for every organization's entries (`BLOCK-SCOPE-SEG-006`). If it finds none, it fails closed (`BLOCK-SCOPE-SEG-007`). Both follow the same dial. A filing to a tracker whose organization is closed or archived is refused, private or public and whatever the text says, at every setting but `off` (`BLOCK-SCOPE-SEG-008`). Check 85 (`tracker-organization-policy`) reports a tracker whose organization binding is not that organization's chain head, names a closed or archived organization, or names one whose policy does not allow the tracker's connector; with two or more organizations, it also reports a tracker bound to none. It is advisory: no finding moves `deploy.sh --check`'s exit code. Check 86 runs the sweep: with two or more organizations, it reads the files already on disk and warns when one organization's entry stands where it does not belong ([The sweep](#the-sweep)). It reports, and stops nothing. The migration harness adds a tracker's missing binding and never changes one. A read that prints only the served organization's trackers exists ([Served tracker read](platform-config-reference.md#served-tracker-read)), and nothing calls it yet. The handoff index tool names the one session handoff a session may read, from the live records, and refuses to split a handoff that names another organization's project; a session reads only that file, and only its own organization's corrections beside it, because its instructions say so, and nothing checks that it does. The same holds for an organization's facts: the harness moves the notes you name into its home, but nothing stops a session from saving an organization's fact to memory, or from reading another organization's folder. Apart from these, the composer and the migration harness, the skills that read shared records apply the per-run rule by the text of their instructions — no runtime guard checks that they do, and nothing enforces the per-run rule. The file router's check of each destination, and project setup's hand-off of a system or vendor page, are instructions in the same way; the write guard and the sweep stand behind them. The document index stores the owner of each file in a project. With two or more organizations every query leaves out the files of a closed or an archived organization and the files it cannot place; among the active ones, it limits a query to one organization only when the query asks for it. The keying rules are enforced where a record is written by a tool or an agent. The migration harness applies them to the writes it makes, and refuses a key change that would move a record between organizations. It is also the only tool that closes, archives or reopens an organization ([Close, archive or reopen an organization](#close-archive-or-reopen-an-organization)); nothing stops your own hand edit of a record's state. The write guard refuses an agent's edit of an owner key or of an Organization record, an agent's new shared record with no owner, and an agent's write that carries another organization's `high` entry into a record; it logs the less certain cases until you set its dial to `enforce` ([Catching crossings](#catching-crossings)). Nothing stops your own hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
 
 ## Related
 

@@ -200,9 +200,9 @@ Axis-1 (verbatim §4): `active → closed → archived` · reopen `closed → ac
 | From → To | Triggering agent | Qualifying evidence | Side-effects | Marker |
 |---|---|---|---|---|
 | (none) → `active` | add-organization tool (create) | the tool's verified run writes the operator's Person record unkeyed, then this record in `projects/_config/` with `organization_name` / `organization_id` / `relationship` / `operator_person_id` (resolving to that Person) / `protection` (at least one entry for an `employer` or `client`) (§4 entity 20), then the migration harness keys the Person to it | — (Organization is the partition root: the TARGET of §5.1 chain 22 Portfolio→Organization and chain 23 Person→Organization `BELONGS_TO`; its own outbound edge is chain 24 `SUPERSEDES` only) | valid |
-| `active` → `closed` | migration harness | the operator's close instruction through the lifecycle tool; `end_date` set | **Pre-condition FLAG, not cascade:** inbound chain 22/23 members keep their owner key; nothing is re-keyed (moving work between organizations is two acts through the migration harness) | valid |
-| `closed` → `archived` | migration harness | the operator's archive instruction through the lifecycle tool | — ; `protection` stays in the union | valid |
-| `closed` → `active` | migration harness | the operator's reopen instruction through the lifecycle tool | — ; inbound edges unchanged | valid |
+| `active` → `closed` | migration harness | the operator's close instruction: `migration-harness.py --close-organization`, with `--end-date`; `end_date` set | **Pre-condition FLAG, not cascade:** inbound chain 22/23 members keep their owner key; nothing is re-keyed (moving work between organizations is two acts through the migration harness) | valid |
+| `closed` → `archived` | migration harness | the operator's archive instruction: `migration-harness.py --archive-organization`; `end_date` already set | — ; `protection` stays in the union | valid |
+| `closed` → `active` | migration harness | the operator's reopen instruction: `migration-harness.py --reopen-organization` | — ; `end_date` cleared; inbound edges unchanged | valid |
 
 **Forbidden transitions (entity 20):**
 
@@ -210,6 +210,8 @@ Axis-1 (verbatim §4): `active → closed → archived` · reopen `closed → ac
 |---|---|---|---|---|
 | `active` → `archived` | — | — | — | `[INVALID-TRANSITION]` (must pass through `closed`) |
 | `archived` → any | — | — | — | `[INVALID-TRANSITION]` (terminal) |
+
+**Which state a write is judged by.** Which fields an Organization record takes in each state is owned by [`entity-field-lifecycle-matrix.md`](/core/schemas/entity-field-lifecycle-matrix.md) § 6.20. One plan can change the state and other fields together, so the migration harness judges each write by the column of the state the record has **after the plan**: a plan that archives an organization and renames it is refused, and one that reopens it and corrects its `relationship` is not. Only an organization's current record changes state; a record that another one supersedes does not.
 
 ---
 

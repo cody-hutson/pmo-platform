@@ -111,10 +111,12 @@ that shows the arm can pass:
     (org_lifecycle_usage); each verb rolls back byte for byte (org_lifecycle_rollback); a
     superseded record takes none of them (org_lifecycle_superseded_refused);
   * with one shared handoff and two or more organizations, none is closed or archived, and
-    none is added beside a closed one (org_close_needs_the_split).
+    none is added beside a closed one (org_close_needs_the_split);
+  * the guide's two runbooks for an organization that ends run as they are printed, in
+    order, and cover their four topics (org_lifecycle_runbook_walk).
 
 The mn_, cr_ and org_ arms run each of their cases on the harness, then plant one break at a time in a
-copy of the tools folder and run the case that break must fail. An arm fails if a planted
+copy of the tools folder (the walk: in the guide's text) and run the case that break must fail. An arm fails if a planted
 copy passes its case, or crashes instead of answering.
 
 The CLI keys and clears owner keys, moves memory notes, keys trackers and closes, archives
@@ -139,6 +141,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -3205,6 +3208,164 @@ def org_close_needs_the_split(tmp: Path, a: Arm):
         "one organization is stopped": ("one organization", "    current = set(heads.values())\n    if len(current) < 2:\n        return []\n", "    current = set(heads.values())\n"),
         "an unread file is no handoff": ("it can't be read", '    if shape in ("absent", "index"):\n', '    if shape in ("absent", "index", None):\n'),
         "the index is a handoff": ("after the split", '    if shape in ("absent", "index"):\n', '    if shape in ("absent",):\n')})
+
+
+GUIDE = TOOLS_DIR.parents[2] / "docs" / "organizations.md"
+JOBS, ENDINGS = "Change jobs", "Close, archive or reopen an organization"
+# What each runbook must say of its four topics; the walks below hold the text to it.
+TOPICS = (("the handoff index", JOBS, "The handoff index is out of date after every close"),
+          ("the handoff index", ENDINGS, "Then refresh the handoff index"),
+          ("the portfolios", JOBS, "its Portfolio records"),
+          ("the portfolios", ENDINGS, "names each active portfolio that stays keyed to it"),
+          ("one organization", JOBS, "*If the old job is your only organization,*"),
+          ("one organization", ENDINGS, "With one organization the state is recorded and nothing else changes"))
+
+
+def guide_section(text: str, title: str) -> str:
+    found = re.search(rf"^### {re.escape(title)}$\n(.*?)(?=^##+ |\Z)", text, re.M | re.S)
+    return found.group(1) if found else ""
+
+
+def guide_commands(section: str) -> list:
+    """The commands of its bash blocks, in the order printed."""
+    return [line.strip() for block in re.findall(r"^ *```bash$\n(.*?)^ *```$", section, re.M | re.S)
+            for line in block.splitlines() if line.strip()]
+
+
+class Walk(Ending):
+    """A reader of one runbook, who runs its commands from the repository as they are printed,
+    with only the three folders filled in. org-a is the organization that ends."""
+
+    def __init__(self, tmp: Path, section: str, **kw):
+        super().__init__(tmp, **{"shared": True, **kw})
+        self.left, self.problems = guide_commands(section), []
+
+    def runs(self, line: str, *more, want: int = 0, says=()) -> str:
+        for blank, path in (("<projects folder>", self.root), ("<workspace folder>", self.ws),
+                            ("<index file>", self.home / "index.db")):
+            line = line.replace(blank, shlex.quote(str(path)))
+        python, *argv = shlex.split(line) or [""]
+        if python != "python3":
+            self.problems.append(f"no command where one is due: {line!r}")
+            return ""
+        proc = subprocess.run([sys.executable, *argv, *more], capture_output=True, text=True,
+                              env=self.env(), cwd=str(GUIDE.parents[1]), timeout=300)
+        out = proc.stdout + proc.stderr
+        shown = " ".join([Path(argv[0]).name, *argv[1:], *more])
+        if proc.returncode != want:
+            self.problems.append(f"{shown}: exit {proc.returncode}, want {want}: {out}")
+        self.problems += [f"{shown}: does not say {words!r}: {out}" for words in says if words not in out]
+        return out
+
+    def next(self, holds: str) -> str:
+        """The next printed command, which must be the one that holds `holds`."""
+        line = self.left.pop(0) if self.left else ""
+        if holds not in line:
+            self.problems.append(f"the next command is {line!r}, not the one with {holds!r}")
+        return line
+
+    def applies(self, line: str, says=()) -> None:
+        """Preview, then the same command on the digest it printed."""
+        digest = re.search(r"^plan digest: ([0-9a-f]{64})$", self.runs(line, says=says), flags=re.M)
+        self.runs(line, "--apply", "--plan", digest.group(1) if digest else "none")
+
+    def is_now(self, state: str, end) -> None:
+        got = (self.field("lifecycle_state", "org-a"), self.field("end_date", "org-a"))
+        if got != (state, end):
+            self.problems.append(f"org-a's state and end date are {got}, want {(state, end)}")
+
+
+@arm
+def org_lifecycle_runbook_walk(tmp: Path, a: Arm):
+    def topics(text):
+        steps = re.split(r"^(?=\d+\. )", guide_section(text, JOBS), flags=re.M)[1:]
+        at = {words: [n for n, step in enumerate(steps) if words in step] for words in ("Key everything", "--close-organization")}
+        keyed, closed = at.values()
+        bad = [] if keyed and closed and keyed[0] < closed[0] else ["keying does not come before the close"]
+        return bad + [f"{title!r} does not cover {topic}" for topic, title, words in TOPICS
+                      if words not in guide_section(text, title)]
+
+    def split_line(text):
+        return next((c for c in guide_commands(guide_section(text, ENDINGS)) if "--split-to org-a" in c), "")
+
+    def change_jobs(text):
+        ws = Walk(tmp, guide_section(text, JOBS), homes={"org-a": None})
+        check = ws.next("--check")
+        ws.runs(check, says=("org-a",))
+        ws.edit("org-a", "relationship:", "owned_paths:\n- projects/org-a-home\nrelationship:")
+        ws.runs(check, want=5)
+        ws.runs(split_line(text))
+        ws.runs(split_line(text), "--apply")
+        ws.runs(check)
+        ws.runs(ws.next("--rebuild"))
+        ws.applies(ws.next("--close-organization org-a"), says=("effect (handoff): ", "effect (portfolio): _config/port-a/portfolio-record.md stays active"))
+        ws.is_now("closed", ENDED)
+        ws.runs(check, want=1)
+        refresh = ws.next("--apply")
+        ws.runs(refresh)
+        ws.runs(check)
+        ws.runs(ws.next("--org org-a"), want=31)
+        ws.runs(ws.next("--org org-b"))
+        ws.applies(ws.next("--archive-organization org-a"))
+        ws.is_now("archived", ENDED)
+        ws.runs(refresh)
+        return ws.problems + [f"a command nobody ran: {line}" for line in ws.left]
+
+    def endings(text):
+        ws = Walk(tmp, guide_section(text, ENDINGS))
+        close, archive, reopen, split = (ws.next(holds) for holds in (
+            "--close-organization org-a", "--archive-organization org-a", "--reopen-organization org-a", "--split-to org-a"))
+        ws.runs(close, want=1, says=(SPLIT_FIRST,))
+        ws.runs(split)
+        ws.runs(split, "--apply")
+        ws.runs(archive, want=1)            # an active organization is closed first
+        ws.applies(close)
+        ws.applies(reopen)
+        ws.is_now("active", None)
+        ws.applies(close)
+        ws.applies(archive)
+        ws.runs(reopen, want=1)             # an archived one stays archived
+        ws.is_now("archived", ENDED)
+        return ws.problems + [f"a command nobody ran: {line}" for line in ws.left]
+
+    def has_a_handoff(text):
+        """Step 4 of the way forward: the file is merged by hand and moved out."""
+        ws, split = Walk(tmp, guide_section(text, ENDINGS)), split_line(text)
+        write(ws.root / "org-a-home/_config/HANDOFF.md", "# Session state\n")
+        ws.runs(split, want=2)
+        (ws.root / HANDOFF).rename(ws.home / "moved-out.md")
+        ws.runs(split.replace("--split-to org-a", "--apply"))
+        ws.applies(ws.next("--close-organization org-a"))
+        ws.is_now("closed", ENDED)
+        return ws.problems
+
+    def one_organization(text):
+        ws = Walk(tmp, guide_section(text, ENDINGS), organizations=("org-a",))
+        ws.applies(ws.next("--close-organization org-a"), says=("effect (one-organization): ",))
+        ws.is_now("closed", ENDED)
+        return ws.problems
+
+    walks = {fn.__name__: fn for fn in (topics, change_jobs, endings, has_a_handoff, one_organization)}
+    guide = GUIDE.read_text(encoding="utf-8")
+    drifts = {
+        "the keying step is gone": ("topics", "2. Key everything", "2. Look at everything"),
+        "the way of one organization is gone": ("topics", "*If the old job is your only organization,*", "*Then,*"),
+        "a flag no tool takes": ("change_jobs", "--end-date 2026-01-31\n   ```", "--ended 2026-01-31\n   ```"),
+        "the index is not refreshed": ("change_jobs", "<workspace folder> --apply\n   ```\n8.", "<workspace folder> --check\n   ```\n8."),
+        "a close with no end date": ("endings", "--close-organization org-a --end-date 2026-01-31\npython3", "--close-organization org-a\npython3"),
+        "a tool that is not there": ("endings", "migration-harness.py --root <projects folder> --workspace-root <workspace folder> --reopen",
+                                     "lifecycle.py --root <projects folder> --workspace-root <workspace folder> --reopen")}
+    for title in (JOBS, ENDINGS):
+        a.check(guide_section(guide, title), f"the guide has no section {title!r}")
+    for name, (walk, old, new) in drifts.items():
+        a.check(guide.count(old) == 1, f"{name}: {guide.count(old)} matches for {old!r}")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        real = {name: pool.submit(walk, guide) for name, walk in walks.items()}
+        drifted = {name: pool.submit(walks[walk], guide.replace(old, new)) for name, (walk, old, new) in drifts.items()}
+    for name, walked in real.items():
+        a.problems.extend(f"{name}: {p}" for p in walked.result())
+    for name, walked in drifted.items():
+        a.check(walked.result(), f"the walk passes a guide where this drifted: {name}")
 
 
 def main() -> int:
