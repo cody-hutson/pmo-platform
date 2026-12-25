@@ -148,7 +148,7 @@ class StandIn:
         return os.path.samefile(os.path.dirname(place), self.folder)
 
 
-def by_program(box, act='/bin/mv -n "$1" "{trash}/"', later=None):
+def by_program(box, act='/bin/mv -n "$1" "{trash}/"', later=None, patience=60):
     """The tool's own mover, with the arm's home folder, and a program of the arm's in place of a
     Trash program. The program notes how it was called and does `act`: it renames what it gets into
     a folder of that home, written out in it. `later` is what it does after the test folder."""
@@ -163,7 +163,7 @@ case "$1" in */disposal-check-*) {act};; *) {later};; esac
     program.chmod(0o755)
 
     class ByProgram(box.mod.SystemTrash):
-        PROGRAMS, PATIENCE, folder, sent = (str(program),), 1, own / ".Trash", []
+        PROGRAMS, PATIENCE, folder, sent = (str(program),), patience, own / ".Trash", []
 
         def home(self):
             return str(own)
@@ -1206,14 +1206,16 @@ def dispose_refuses_without_a_trash(box):
     # The test folder is not confirmed: no file has moved, whatever the program's exit code says.
     for what, act in (("exits 0 and moves nothing", "exit 0"), ("moves it to another folder of that name", elsewhere),
                       ("moves it and fails", moving + "; exit 1"), ("never ends", "exec /bin/sleep 30")):
-        box.refuses("trash-untested", "--dispose", digest, typed="org-a\n", mover=by_program(box, act))
+        box.refuses("trash-untested", "--dispose", digest, typed="org-a\n", mover=by_program(
+            box, act, patience=1 if "sleep" in act else 60))
         same((box.places(), box.gathered()), (before, set()), f"the files, with a program that {what}")
     same("disposal" in (box.root / "_config" / JOURNAL).read_text(encoding="utf-8"), False, "whether a run began")
 
     # The test folder arrives and the files' own folder does not.
     count = len(box.plan().moves)
     for what, act in (("exits 0 and moves nothing", "exit 0"), ("never ends", "exec /bin/sleep 30")):
-        told = box.stops("trash-failed", digest=digest, mover=by_program(box, moving, act))
+        told = box.stops("trash-failed", digest=digest, mover=by_program(
+            box, moving, act, patience=10 if "sleep" in act else 60))      # the test folder has to arrive first
         expect(f"Put back: {count}. Still in the gather folder: 0." in told, f"the counts: {told}")
         same((box.places(), box.gathered()), (before, set()), f"the files, with a program that {what} the second time")
     for act in (elsewhere, moving + "; exit 1"):
@@ -1442,14 +1444,25 @@ def dispose_keeps_the_operator_person(box):
     box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old")
     box.record("org-old", state="archived", person="elder")
     box.record("org-b", owned=("projects/org-b-home",), person="helper")
+    spec = box.tmp / "spec.json"
+
+    def adopted() -> list:
+        """What the add tool says of each organization, by its id alone. Its digest covers the
+        records' text, so that line changes with any file."""
+        said = []
+        for oid in ("org-a", "org-b"):
+            box.put(spec, json.dumps({"spec_version": 1, "organizations": [{"organization_id": oid}]}))
+            code, text = shipped(box, "add-organization.py", "--root", box.root, "--spec", spec)
+            said.append((code, re.sub(r"(?m)^plan digest: .*\n", "", text)))
+        return said
     rows = {row.path: (row.outcome, row.why) for row in box.plan().rows if row.reason == "person"}
     same(rows, {**{path: ("stays", "operator-person") for path in stay}, goes: ("moves", "")}, "the people")
+    was = adopted()
     box.disposed()
     same({path: (box.ws / path).exists() for path in stay | {goes}}, {**dict.fromkeys(stay, True), goes: False}, "after it")
-    spec = box.put(box.tmp / "spec.json", json.dumps({"spec_version": 1, "organizations": [
-        {"organization_id": "org-a"}]}))
-    code, out = shipped(box, "add-organization.py", "--root", box.root, "--spec", spec)
-    expect(code in (0, 1) and "V-ORG-05" not in out, f"the add tool refuses the organization: {out}")
+    now = adopted()
+    same(now, was, "what the add tool says of both organizations")
+    expect(now[0][0] in (0, 1) and "V-ORG-05" not in str(now), f"an operator Person is missed: {now}")
 
 
 @arm(('        if os.path.lexists(harness()._lock_path(Path(plan.listing.root))):\n', '        if False:\n'),
