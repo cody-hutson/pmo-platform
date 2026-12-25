@@ -117,7 +117,7 @@ The pattern tables above (Transcripts → PMO Operations) are all **direction 1 
 |------|--------|------|-----------------------|
 | Layer-2 resolves the file to a project **other than** the active project | `<winning-project>/<closed-set bin per classification>` | **Confidence-threshold** (Layer-2 scored) **+ mandatory approval** — a cross-project write is always approval-gated, even into that project's 4-Evidence/ or _generated/ auto-write folders | Context: `Context-Captured → Context-Structured` **in the target project's tree** (mechanism 1 at cross-project altitude) |
 
-- Resolver: (1) score all active PROJECT.md files; (2) if the winner ≠ active project **and** the top-two gap is ≥ 10 points, resolve to the winning project's closed-set bins; (3) if the gap is < 10 points, it is a tie — present both and ask.
+- Resolver: (1) score the PROJECT.md files Layer 2 reads; (2) if the winner ≠ active project **and** the top-two gap is ≥ 10 points, resolve to the winning project's closed-set bins; (3) if the gap is < 10 points, it is a tie — present both and ask.
 - **The new gate this skill owns:** auto-write is scoped to the *active* project, so a cross-project placement is never an auto-write. Surface the route for approval with the winning-project score and the second-place gap; write only on confirmation.
 - Cited state basis: [`context-lifecycle-model.md` §5](../../../../core/disciplines/context-lifecycle-model.md) — the resolver decides *which project's* Context machine advances.
 

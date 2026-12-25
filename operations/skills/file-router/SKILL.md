@@ -254,8 +254,8 @@ This skill files content into places that belong to an organization: a project's
    - **The `Transcripts/` staging folder at the projects root** holds transcripts whose project is not known yet. It takes no call and counts as organization-neutral.
 4. **An item whose own frontmatter carries `owner_org_id`** and whose destination is inside a project is held: a project's files carry no key.
 5. **A cross-project move (Direction 4)** makes step 3's call on the source project and on the destination, and moves only when both answer exit 0.
-6. **A held item stays where it is**, unmoved, and is listed under `NOT PLACED (no organization)` in the summary with its reason: the answer's class where it has one, and the exit code. An item held by step 4 gives its own key as the reason. A hold is a designed outcome, not a guess put off: a later run files the item once its destination resolves to the organization that run serves.
-7. **As the placement step of the ambient intake sweep**, this skill takes none of the steps above: it writes nothing and returns only the destination. The sweep's dispatcher makes the call for each placed file (`core/standards/c2-intake-sweep-path-a.md` § 11).
+6. **A held item stays where it is**, unmoved, and is listed under `NOT PLACED (no organization)` in the summary with its reason: the answer's class where it has one, and the exit code. An item held by step 4 gives its own key as the reason. A hold is a designed outcome, not a guess put off: a later run files the item once its destination resolves to the organization that run serves. An item that matches no project is held too when Layer 2 left one out, because it may belong to that project.
+7. **As the placement step of the ambient intake sweep**, this skill takes none of the steps above: it writes nothing and returns only the destination. Layer 2 still asks for each project there, and an item that matches none while one was left out gets no destination. The sweep's dispatcher makes the call for each placed file (`core/standards/c2-intake-sweep-path-a.md` § 11).
 8. **This skill never writes `owner_org_id`.** Only the migration harness writes it. This skill creates no Person record; if it gains Person creation, that follows `operations/templates/people-graph-clarification-queue-template.md` § Keying at two or more organizations.
 9. **Report off the stakeholder surface.** With two or more organizations each routed line in the summary carries `org: <organization_id>`. At zero or one organization, omit it.
 
@@ -407,7 +407,7 @@ For files from sources that serve multiple projects (Google Drive transcripts, s
 1. Check content against ALL PROJECT.md files Layer 2 reads
 2. If clear single-project match (≥90%): route to that project
 3. If multiple projects match: present matches with scores, ask user
-4. If no project matches but content is project-related: route to `_inbox/_unsorted/` with note
+4. If no project matches but content is project-related: route to `_inbox/_unsorted/` with note. With two or more organizations, only when Layer 2 left no project out (§ Which organization this run serves, step 6)
 5. If content is not project-related (1:1s, general meetings, personal): route to `Non-Project/` folder or discard per user preference. With two or more organizations, `Non-Project/` takes the item only when § Which organization this run serves, step 3, files it there
 
 ## Batch Processing
