@@ -848,8 +848,9 @@ import ast, os, re, subprocess, sys
 root, guard = sys.argv[1:]
 # A caller may be left out of a line whose act needs one of these while it names none of them.
 ONLY = {"op_other_folder_is_live": ("--config-root", "--memory-root")}
-# (file, tool): how often its code names the tool, the module it loads it as, what it takes
-# from that module, and the options it never spells.
+# (file, tool): how often its code names the tool, the module it loads it as (or the function
+# that hands the module out, written with its brackets), what it takes from that module, and the
+# options it never spells.
 REVIEWED = {
     ("core/deploy/generate-protection-needles.py", "add-organization.py"):   # lists and readers
         (1, "ADD_ORG", {"CONFIDENCES", "EMPLOYER_OR_CLIENT", "PROTECTION_KINDS", "RELATIONSHIPS",
@@ -857,6 +858,25 @@ REVIEWED = {
     ("core/deploy/tools/build-doc-index.py", "add-organization.py"): (1, "", set(), ()),   # a message
     ("core/deploy/deploy.sh", "sweep-organization-crossings.py"):            # the report run
         (2, "", set(), ("--show", "--accept")),
+    # The export tool reads with the harness and the sweep, and the disposal tool with the export
+    # tool. "itself" is each one's self-test, which looks every borrowed name up. None takes a
+    # function that applies, rolls back, shows, accepts or writes a list or a bundle.
+    ("core/deploy/tools/export-organization.py", "migration-harness.py"):
+        (1, "harness()", {"CONFIG_FILE", "HarnessStop", "JOURNAL_NAME", "LOCK_NAME", "MEMORY_INDEX", "SIDECAR_SUFFIX",
+                          "WriterRefusal", "_LEFTOVER_RE", "_TrackerConfig", "_carried_key", "_classify", "_extent",
+                          "_fence", "_inside", "_leftover", "_lines", "_repository_roots", "_write_block",
+                          "in_platform_repository", "itself", "open_move"}, ("--apply", "--rollback")),
+    ("core/deploy/tools/export-organization.py", "sweep-organization-crossings.py"):
+        (1, "sweep()", {"COPY", "Refused", "SweepError", "_printable", "_state_folders", "ask_run_resolver",
+                        "default_home", "itself", "may_hold_another", "operator_only", "partition_id", "paths"},
+         ("--show",)),
+    ("core/deploy/tools/export-organization.py", "dispose-organization.py"): (1, "", set(), ("--dispose",)),   # a message
+    ("core/deploy/tools/dispose-organization.py", "export-organization.py"):
+        (1, "export()", {"CONDITIONS", "CONFIG", "DISPOSAL", "FileRow", "LeftOut", "Leftover", "Listing", "ListingError",
+                         "NO_LISTING", "OPEN_REASONS", "OpenRow", "Part", "_bytes", "_folders", "_holds_something",
+                         "_os_metadata", "_records", "_target_refused", "_who_asks", "harness", "itself",
+                         "listing_digest", "organization_listing", "protection", "resolver", "sweep", "target_refusal",
+                         "unfinished_disposals"}, ("--bundle",)),
 }
 problems = []
 
@@ -878,6 +898,19 @@ def code(path, text):      # the strings and imports of a Python file, the lines
 
 def taken(text, module):   # what a file reads off a module, and "itself" where it hands the module on
     nodes = list(ast.walk(ast.parse(text)))
+    if module.endswith("()"):                 # a function hands it out: its calls, and the names they are given
+        def held(n):
+            return (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id + "()" == module
+                    or isinstance(n, ast.Name) and n.id in names and isinstance(n.ctx, ast.Load))
+        names, given = set(), []
+        for n in [n for n in nodes if isinstance(n, ast.Assign)]:
+            for t in n.targets:
+                pair = isinstance(t, ast.Tuple) and isinstance(n.value, ast.Tuple)
+                given += [(a, b) for a, b in (zip(t.elts, n.value.elts) if pair else [(t, n.value)])
+                          if isinstance(a, ast.Name) and held(b)]
+        names = {a.id for a, _b in given}
+        reads = [n for n in nodes if isinstance(n, ast.Attribute) and held(n.value)]
+        return {n.attr for n in reads} | ({"itself"} if sum(map(held, nodes)) != len(reads) + len(given) else set())
     reads = [n for n in nodes if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == module]
     tests = [n for n in nodes if isinstance(n, ast.Compare) and isinstance(n.left, ast.Name) and n.left.id == module]
     loads = [n for n in nodes if isinstance(n, ast.Name) and n.id == module and isinstance(n.ctx, ast.Load)]
@@ -982,6 +1015,47 @@ arm "[12-commit] a commit message about it, refused too" enforce "$REV" "$(p_bas
 arm "[12-commit-folder] in another folder, refused too" enforce "$REV" "$(p_bash "git -C \"${SB}/w4\" commit -m 'the sweep (sweep-organization-crossings.py): --show; --accept'")"
 arm "[12-off] mode off" off 0 "$(p_bash "$SWEEP --show $FID")"
 CASE_ENV="CLAUDE_HOOK_BYPASS=1"; arm "[12-bypass] the operator's bypass" enforce 0 "$(p_bash "$SWEEP --show $FID")"
+
+# The export tool and the disposal tool. Each option of theirs that writes a list, writes a bundle
+# or moves a file is the operator's; every other option is an agent's too, because without one of
+# those a run prints counts and no name.
+XD="--org org-a --root $OPS4 --workspace-root ${SB}/w4"
+for o in "export list-to ${OUT}/list.txt" "export bundle ${OUT}/bundle" "dispose list-to ${OUT}/list.txt" \
+         "dispose dispose 0123abcd" "dispose put-back run-1"; do
+  t="${o%% *}"; o="${o#* }"; v="${o#* }"; o="${o%% *}"
+  X="python3 core/deploy/tools/${t}-organization.py $XD --${o} $v"; OPR="2 012 operator-act $t"; N12="[12-${t}-${o}]"
+  arm "$N12 by path, warn" warn "$OPR" "$(p_bash "$X")"
+  arm "$N12 by path, enforce" enforce "$OPR" "$(p_bash "$X")"
+  says "$N12 the message gives the preview" "preview without the option, which prints counts and no name, or hand the operator the command"
+  for w in w0 w1 w2c; do WORLD="$w"; arm "$N12 in $w, warn" warn "$OPR" "$(p_bash "$X")"; done
+  WORLD=w0; HOOKS=no-module; arm "$N12 no organization yet, and the scan core missing" enforce "$OPR" "$(p_bash "$X")"
+  arm "$N12 run as a module" warn "$OPR" "$(p_bash "$IN_TOOLS ${t}-organization $XD --${o} $v")"
+  arm "$N12 the value joined to its option" warn "$OPR" "$(p_bash "python3 core/deploy/tools/${t}-organization.py $XD --${o}=$v")"
+  arm "$N12 piped to a shell" warn "$OPR" "$(p_bash "echo '$X' | sh")"
+  arm "$N12 the Terminal panel" warn "$OPR" "$(p_panel "$X")"
+  arm "$N12 with the agent marker removed" warn "$OPR" "$(p_bash "env -u CLAUDECODE $X")"
+  arm "$N12 the option split by quotes" warn "$OPR" "$(p_bash "python3 core/deploy/tools/${t}-organization.py $XD --${o%??}''${o#"${o%??}"} $v")"
+  arm "$N12 a commit message about it, refused too" enforce "$OPR" "$(p_bash "git commit -m '${t}-organization.py: say what --${o} writes'")"
+done
+says "[12-dispose-said] the message names the runbook" "docs/organizations.md § Dispose of an organization"
+# free TOOL OPTION... — the tool's options are the two lists here, the guarded one and this one,
+# and an agent may use each of these. An option neither list has fails until somebody decides.
+free() {
+  local t="$1" guarded="$2" file="${CHECKOUT}/core/deploy/tools/$1-organization.py" shown o; shift 2
+  shown="$(sed -n 's/.*\.add_argument("\(--[a-z-]*\)".*/\1/p' "$file" 2>/dev/null | sort | tr '\n' ' ')"
+  if [ ! -r "$file" ]; then
+    printf 'RESIDUAL: [12-%s-options] SKIPPED — no source tree at %s.\n' "$t" "$CHECKOUT"
+  elif [ "$shown" = "$(printf '%s\n' $guarded "$@" | sort | tr '\n' ' ')" ]; then ok "[12-${t}-options] every option of the tool is guarded or free"
+  else bad "[12-${t}-options] every option of the tool is guarded or free" "the tool has: ${shown}"; fi
+  for o in "$@"; do arm "[12-${t}-free] $o" enforce 0 "$(p_bash "python3 core/deploy/tools/${t}-organization.py $o x")"; done
+}
+free export "--list-to --bundle" --org --root --workspace-root --config-root --memory-root --accept --approval --with-protection --verify --seal --self-test
+free dispose "--list-to --dispose --put-back" --org --root --workspace-root --config-root --memory-root --self-test
+for t in export dispose; do
+  arm "[12-${t}-preview] a preview" enforce 0 "$(p_bash "python3 core/deploy/tools/${t}-organization.py $XD --config-root ${SB}/home/config --memory-root ${SB}/home/.claude")"
+  arm "[12-${t}-tests] the tool's own suite" enforce 0 "$(p_bash "python3 core/deploy/tools/tests/test_${t}_organization.py --times")"
+  arm "[12-${t}-log] the tool's history" enforce 0 "$(p_bash "git log -p --date=short --decorate --pretty=oneline -- core/deploy/tools/${t}-organization.py")"
+done
 
 echo "===== Sessions rooted elsewhere ====="
 CASE_CWD="$OUT"; arm "[6-out-session-write] an entry" warn "$HIGH" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "$B_HIGH")"

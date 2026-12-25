@@ -29,7 +29,8 @@
 #   -011 always  a command applies the migration harness or the add-organization tool   0
 #                to the live projects folder, or the harness to the live operator config
 #                folder or the live memory store; or it applies a rollback, on any folder
-#   -012 always  a command shows or accepts a finding of the at-rest sweep              0
+#   -012 always  a command shows or accepts a finding of the at-rest sweep, or lists,   0
+#                exports, disposes of or puts back an organization's files
 # Order for a file write: -001, -009, -010, -002, -008, -003, -004, -005, -006, -007.
 #
 # WHAT MATCHES AN ENTRY. Its words in order, in any case, with only whitespace between them: any
@@ -108,10 +109,11 @@
 #   11 Placement moves the field compare does not see: a Portfolio state change that re-homes the
 #      projects carrying no portfolio_id, or a new PROJECT.md that claims a folder of files.
 #      Monitor: the sweep's cross-organization findings.
-#   12 An agent that shows or accepts a sweep finding through a spelling -012 cannot read (a script
-#      file, an alias, a copied or renamed tool, an import of the module) and removes the
-#      agent-session marker the sweep itself refuses on. Monitor: the process names on each line
-#      of the sweep's access journal, and the ACCESS row of its report.
+#   12 An agent that takes an act of -012 (the sweep's, the export tool's or the disposal tool's)
+#      through a spelling -012 cannot read (a script file, an alias, a copied or renamed tool, an
+#      import of the module) and removes the agent-session marker the tool itself refuses on.
+#      Monitor: the process names on each line of the sweep's access journal, and the ACCESS row
+#      of its report; and the disposal lines of the harness's journal.
 #   13 An organization whose record is gone or cannot be recognized as one, and that nothing else
 #      names any more: no header of the protection list, and no key of a page in a record's place.
 #      Or the whole _config folder is gone, and the list names one organization or none. Monitor:
@@ -351,7 +353,15 @@ rule_text() {
       esac ;;
     012)
       WHAT="revealing or accepting a sweep finding is the operator's act: it shows text an agent session must not read, or clears it"
-      REMEDY="hand the operator the command, to run in their own terminal. ${infile}" ;;
+      REMEDY="hand the operator the command, to run in their own terminal. ${infile}"
+      case "$2" in
+        export)
+          WHAT="listing or exporting an organization's files is the operator's act: the list and the bundle hold what an agent session must not read (docs/organizations.md § Export an organization)"
+          REMEDY="preview without the option, which prints counts and no name, or ${REMEDY}" ;;
+        dispose)
+          WHAT="listing, disposing of or putting back an organization's files is the operator's act, signed off at their own terminal (docs/organizations.md § Dispose of an organization)"
+          REMEDY="preview without the option, which prints counts and no name, or ${REMEDY}" ;;
+      esac ;;
   esac
 }
 
@@ -574,8 +584,11 @@ op_other_folder_is_live() {
 # restores every folder its run changed, so a copy of the projects folder is no scratch run.
 op_rollback_applies() { OP_CAUSE="rollback"; has_option --a:--apply; }
 
-# op_reveals — the scope of BLOCK-ORG-WRITE-012: every command that spells one of its options.
+# op_reveals, op_exports, op_disposes — the scopes of BLOCK-ORG-WRITE-012, one for each tool:
+# every command that spells one of the options its line names. They only say which tool it was.
 op_reveals() { OP_CAUSE="reveal"; }
+op_exports() { OP_CAUSE="export"; }
+op_disposes() { OP_CAUSE="dispose"; }
 
 # operator_act RULE TOOLS OPTIONS SCOPE — one act. It fires when the command names one of TOOLS
 # (file names, matched without case because the disk is), spells one of OPTIONS (see
@@ -610,6 +623,8 @@ operator_acts() {
   operator_act 011   "migration-harness.py"                     "--a:--apply"     op_other_folder_is_live
   operator_act 011   "migration-harness.py add-organization.py" "--rol:--rollback" op_rollback_applies
   operator_act 012   "sweep-organization-crossings.py" "--s:--show --a:--accept-current" op_reveals
+  operator_act 012   "export-organization.py"  "--l:--list-to --b:--bundle" op_exports
+  operator_act 012   "dispose-organization.py" "--l:--list-to --d:--dispose --p:--put-back" op_disposes
 }
 
 if [ "$TOOL_NAME" = Bash ] || [ "$TOOL_NAME" = mcp__terminal__run_in_terminal ]; then
