@@ -210,6 +210,9 @@ apply() asks again once it holds the lock:
   --move-record <the old one> RECORD   puts back what the first act cleared; the old one is
                                        active
   the placing field, written by hand   the only way left once the old one is archived
+An act that was interrupted is not half done: its run awaits --rollback. Until then a move of
+that record, or of a project or Program of that Portfolio, is refused with the run's id and
+the way back, whoever its fields say it belongs to.
 
 EFFECTS. A plan that closes, archives or reopens an organization, corrects the date one ended,
 or moves a record says what follows from it and what the operator does next: `Plan.effects`, one
@@ -2579,9 +2582,28 @@ def build_move_plan(root, record, organization_id, *, workspace_root, portfolio=
     return dataclasses.replace(plan, acts=acts, consulted=consulted, effects=effects, move=move)
 
 
+def _cut_short(root: Path, record: str) -> Optional[str]:
+    """What stops a move of `record` after a run of its move, or of the move of the Portfolio it
+    goes with, was interrupted, or None. Such a run can leave the record with no owner or with
+    the new one, and neither is its owner until that run is rolled back."""
+    runs = _runs(root)
+    for run_id in _interrupted(root):
+        move = next(e for e in runs[run_id] if e["event"] == "intent").get("move") or {}
+        if record != move.get("record") and record not in move.get("members", ()):
+            continue
+        act = {"deregister": "act 1", "register": "act 2"}.get(move["act"], "the put-back")
+        whose = "its move" if record == move["record"] else f"the move of {move['record']}"
+        return (f"{record}: run {run_id}, {act} of {whose} from {move['source']} to {move['target']}, was interrupted, "
+                f"or is still running. Once no run is in progress, delete {CONFIG_DIR}/{LOCK_NAME} if it is there, roll "
+                f"that run back (--rollback {run_id}), then give this command again (docs/organizations.md § Changing "
+                f"live data safely, One run at a time): refused")
+    return None
+
+
 def _move_stops(plan: Plan) -> list:
     """admit()'s judgement of the anchor class: the move is derived again from the records, and
-    a plan that says anything else is refused."""
+    a plan that says anything else is refused. An interrupted run of the move comes first: until
+    it is rolled back the records do not say whose they are."""
     move = plan.move
     if move is None:
         return []
@@ -2597,6 +2619,9 @@ def _move_stops(plan: Plan) -> list:
         return [f"{_rel_refusal(move.record)}: refused"]
     root = Path(plan.root).resolve()
     try:
+        cut = _cut_short(root, move.record)
+        if cut:
+            return [cut]
         _consulted, (again, acts, effects, stops) = _move_now(
             root, Path(plan.workspace_root).resolve(), move.record,
             move.source if move.act == "return" else move.target, move.portfolio)

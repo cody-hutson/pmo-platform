@@ -119,6 +119,8 @@ that shows the arm can pass:
     (org_move_two_acts);
   * a move stopped between its acts is reported, holds every other plan but a reopen, and is
     finished or put back by the command it prints (org_move_half_done);
+  * a move killed before any one of its writes is finished by the same command, once the run
+    it names is rolled back (org_move_every_stop);
   * nothing moves unless both organizations are active, judged again at the apply
     (org_move_refused_unless_both_active);
   * after a move the composed body of the old organization no longer lists the project and
@@ -3848,6 +3850,143 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
                                "or plan.config_edits or plan.move) and not _only_reopens(")})
 
 
+# For ask(), after COMMAND_LINE. KILLED(n, *action) applies the action in a process of its own,
+# which dies just before its write `n`, as a kill does: nothing is cleaned up. Its exit is 9, or
+# 0 when there are fewer writes. FOLLOWED(*action) gives the command, does what the answer says
+# to do, and gives it again until it is through: the first answer, and what happened on the way.
+KILLS = """
+import os, re, shutil
+def KILLED(n, *action):
+    pid = os.fork()
+    if pid == 0:
+        left, code = [n], 1
+        def counted(owner, name):
+            real = getattr(owner, name)
+            def write(*args, **kw):
+                left[0] -= 1
+                if left[0] == 0:
+                    os._exit(9)
+                return real(*args, **kw)
+            setattr(owner, name, write)
+        try:
+            for owner, name in ((H, '_take_lock'), (H, '_append'), (shutil, 'copy2'), (os, 'replace'), (H, '_release_lock')):
+                counted(owner, name)
+            APPLIED(*action)
+            code = 0
+        finally:
+            os._exit(code)
+    return os.waitpid(pid, 0)[1] >> 8
+def FOLLOWED(*action):
+    said, way = None, []
+    for _ in range(4):
+        code, text = APPLIED(*action)
+        said = said or text
+        if code == 0:
+            return said, way + ['through']
+        held = re.search(r'is held \\(.*"run_id": "([^"]+)"', text)
+        cut = re.search(r'delete _config/.migration-harness.lock if it is there, .*--rollback ([^ )]+)', text)
+        if not (held or cut):
+            return said, way + ['refused']
+        way.append('a run holds the lock' if held else 'a run was interrupted')
+        if (ROOT / '_config/.migration-harness.lock').exists():
+            (ROOT / '_config/.migration-harness.lock').unlink()
+        code, text = APPLIED('--rollback', (held or cut).group(1))
+        way.append('rolled back' if code == 0 else 'nothing to roll back' if 'no run ' in text else text)
+    return said, way
+"""
+
+
+@arm
+def org_move_every_stop(tmp: Path, a: Arm):
+    """A move is killed just before each of its 20 writes, ten to an act: the lock, the intent,
+    for each of its two files the copy, the new text and the journal line, the verified line, the
+    unlock. The same command then says what to do, and doing that ends the move."""
+    cut = ["a run was interrupted", "rolled back", "through"]
+    early = {1: ["through"], 2: ["a run holds the lock", "nothing to roll back", "through"], **dict.fromkeys(range(3, 10), cut),
+             10: ["a run holds the lock", "rolled back", "through"]}
+    ways = {**early, **{n + 10: way for n, way in early.items()}, 20: ["refused"]}      # at 20 the move is done
+    there = (f"{PROJ}: it already belongs to org-b through port-b; a change of portfolio inside one organization is an edit of "
+             "portfolio_id, not a move: refused")
+
+    def cut_short(run_id, what) -> str:
+        return (f"run {run_id}, {what} from org-a to org-b, was interrupted, or is still running. Once no run is in progress, delete "
+                f"{LOCK} if it is there, roll that run back (--rollback {run_id}), then give this command again "
+                "(docs/organizations.md § Changing live data safely, One run at a time): refused")
+
+    def stopped_at(*stops):
+        def case(tool):
+            bad = []
+            for n in stops:
+                ws = Moving(tmp)
+                got = ws.ask(tool, COMMAND_LINE + KILLS + f"""
+out['killed'] = KILLED({n}, *{TO_B!r})
+out['said'], out['way'] = FOLLOWED(*{TO_B!r})
+out['open'] = H.open_move(ROOT) is not None
+""")
+                stops_, want = re.findall(r"^STOP: (.*)$", got["said"], flags=re.M), [there] if n == 20 else []
+                if ways[n] is cut:
+                    want = [f"{PROJ}: {cut_short(ws.runs()[n > 10][0], f'act {1 + (n > 10)} of its move')}"]
+                bad += [] if stops_ == want else [f"stop {n} says {stops_}, want {want}"]
+                bad += [] if got["way"] == ways[n] else [f"stop {n} goes {got['way']}, want {ways[n]}"]
+                bad += [f"stop {n}: {p}" for p in ws.is_at(("port-b", None), ("port-b", None))]
+                bad += [] if got["killed"] == 9 and not got["open"] else [f"stop {n}: exit {got['killed']}, open {got['open']}"]
+            return bad
+        return case
+
+    def twenty(tool):
+        got = Moving(tmp).ask(tool, COMMAND_LINE + KILLS + f"out['killed'] = KILLED(21, *{TO_B!r})")
+        return [] if got["killed"] == 0 else ["a move has more than 20 writes, and a stop has no case"]
+
+    def a_put_back(tool):
+        """The put-back of a move, killed once its first file is written."""
+        ws = Moving(tmp)
+        bad = ws.stopped(tool)
+        got = ws.ask(tool, COMMAND_LINE + KILLS + f"""
+out['killed'] = KILLED(5, *{PUT_BACK!r})
+out['said'], out['way'] = FOLLOWED(*{PUT_BACK!r})
+""")
+        want = f"STOP: {PROJ}: {cut_short(ws.runs()[1][0], 'the put-back of its move')}\n"
+        ok = got["killed"] == 9 and want in got["said"] and got["way"] == cut
+        return bad + ([] if ok else [f"{got}, want {want!r}"]) + ws.is_at(("port-a", None), ("port-a", None))
+
+    def a_member(tool):
+        """A Portfolio's move is killed, its lock deleted by hand: its project has no owner either."""
+        ws = Moving(tmp)
+        got = ws.ask(tool, COMMAND_LINE + KILLS + f"""
+out['killed'] = KILLED(5, '--move-record', 'org-b', {PORT_A!r})
+(ROOT / {LOCK!r}).unlink()
+out['said'], out['way'] = FOLLOWED(*{TO_B!r})
+""")
+        want = f"STOP: {PROJ}: {cut_short(ws.runs()[0][0], f'act 1 of the move of {PORT_A}')}\n"
+        ok = got["killed"] == 9 and want in got["said"] and got["way"] == cut
+        return ([] if ok else [f"{got}, want {want!r}"]) + ws.is_at(("port-b", None), ("port-b", None))
+
+    def another_reason(*killed):
+        def case(tool):
+            """A record nobody owns is told to be placed, whatever other run was interrupted."""
+            ws = Moving(tmp)
+            ws.put(PERSON, record_of("Person", "person_id: person-a"))
+            ws.put("_pmo/systems/sys-a.md", record_of("System", "system_id: sys-a"))
+            got = ws.ask(tool, COMMAND_LINE + KILLS + f"out['killed'] = KILLED(4, *{killed!r})")
+            bad = [] if got["killed"] == 9 else [f"the other run was not killed: {got}"]
+            return bad + ws.refuses(tool, "_pmo/systems/sys-a.md: it belongs to no organization, so there is nothing to move; place it first "
+                                    "(docs/organizations.md § Changing live data safely): refused", "--move-record", "org-b", "_pmo/systems/sys-a.md")
+        return case
+
+    probed(a, tmp, {
+        "stops 1 to 5": stopped_at(1, 2, 3, 4, 5), "stops 6 to 10": stopped_at(6, 7, 8, 9, 10),
+        "stops 11 to 15": stopped_at(11, 12, 13, 14, 15), "stops 16 to 20": stopped_at(16, 17, 18, 19, 20),
+        "there is no other": twenty, "a put-back": a_put_back, "a portfolio's project": a_member,
+        "beside a move of another": another_reason(*TO_B), "beside a key run": another_reason("--set-key", "org-a", PERSON)}, {
+        "a preview does not look": ("stops 6 to 10", "        if cut:\n            return [cut]\n", ""),
+        "a second act is left out": ("stops 16 to 20", '"register": "act 2"}.get(move["act"], "the put-back")', '"register": "act 1"}.get(move["act"], "the put-back")'),
+        "a Portfolio's own move only": ("a portfolio's project", ' and record not in move.get("members", ()):\n', ":\n"),
+        "any interrupted move will do": ("beside a move of another", '        if record != move.get("record") and record not in',
+                                         '        if move == {} and record not in'),
+        "any interrupted run will do": ("beside a key run", '            continue\n        act = {"deregister"',
+                                       '            return f"{record}: run {run_id} was interrupted: refused"\n        act = {"deregister"')})
+
+
 @arm
 def org_move_refused_unless_both_active(tmp: Path, a: Arm):
     def refused(oid, state, way):
@@ -4392,6 +4531,7 @@ MOVE_TOPICS = {
     "the files still in the old home": "it lists those still there",
     "the full rebuild of the index": "build-doc-index.py --rebuild --db <index file> --root <projects folder>",
     "what waits while a move is half done": "every organization's export waits",
+    "a run that was interrupted": "a run of the move was interrupted, the move is not half done yet",
     "a project's line by hand": "For a project that is `portfolio_id`, with the new portfolio's id, in `PROJECT.md` and in each rollup",
     "another record's line by hand": "for any other record, `owner_org_id`, with the new organization's id"}
 
@@ -4443,6 +4583,7 @@ def org_move_runbook_walk(tmp: Path, a: Arm):
     drifts = {
         "files are not said to stay": ("topics", MOVE_TOPICS["that files do not move"], "**Ownership moves.**"),
         "the export is not said to wait": ("topics", " and every organization's export waits", ""),
+        "an interrupted run is left out": ("topics", "If it says that a run of the move was interrupted, the move is not half done yet, and the", "The"),
         "a line by hand is gone": ("topics", "; for any other record, `owner_org_id`, with the new organization's id", ""),
         "an option the harness does not take": ("topics", "check the second with `--verify <run-id>`", "check the second with `--check <run-id>`"),
         "the portfolio is left out": ("in_order", move, move.replace(" --portfolio port-b", "")),
