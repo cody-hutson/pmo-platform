@@ -1,0 +1,764 @@
+#!/usr/bin/env python3
+"""dispose-organization.py: what a disposal of one archived organization's files would do.
+
+AUTHORITY. ADR-245, Decision item 11: disposal is the operator's act alone. It lists every file
+first, needs an explicit sign-off, and moves files to the Trash, never deletes them. The
+operator's steps are in docs/organizations.md (Dispose of an organization).
+
+IT CARRIES NO RULE OF ITS OWN ABOUT OWNERSHIP. export-organization.py lists what is one
+organization's, and this tool says of each entry whether it moves, stays, or is a line the
+operator edits. Where it reads a folder itself (the work tree of a `.git`, a leftover folder the
+listing names) it counts and checks, and adds no entry of another owner.
+
+WHAT STAYS. The Organization record, the Person that any Organization record names as its
+operator, whatever nobody could read, and every record that says whose a staying file is: the
+nearest PROJECT.md above it, the Portfolio records that one names, a `.git` with any staying file
+in its work tree. Nothing outside the workspace moves, and nothing in the platform repository.
+
+WHO SEES A NAME. A preview runs anywhere and prints kinds, reasons and counts.
+
+EXIT CODES. 0: previewed. 2: DISPOSE-REFUSED, nothing was changed.
+"""
+import argparse
+import collections
+import dataclasses
+import fcntl
+import hashlib
+import importlib.util
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+from typing import NamedTuple, Optional, Tuple
+
+sys.dont_write_bytecode = True           # before the first shipped module is loaded
+
+TOOLS = Path(__file__).resolve().parent
+FORMAT = "pmo-organization-disposal/1"
+ARCHIVED = "archived"                    # the last of the harness's ORG_STATES
+GROUPS = ("files", "left_out", "parts", "open", "leftovers")     # the listing's, all in the digest
+MOVES, STAYS, YOURS = "moves", "stays", "yours"
+
+# What happens to an entry the export leaves out, by the listing's reason. A reason that is in no
+# table here has no outcome: the run ends before anything is done.
+LEFT_OUT = {"symbolic-link": MOVES, "special-file": MOVES, "os-metadata": MOVES, "derived": MOVES,
+            "secret-looking": MOVES, "git-data": MOVES, "file-unreadable": STAYS}
+# An open reason that can hide a file or a line of this organization's stops a disposal.
+STOPPING = {
+    "ownership-not-checked": "add the second organization first",
+    "changed-while-listing": "close what writes there",
+    "project-owner-unclear": "write the project's portfolio_id, or its owner, in its PROJECT.md",
+    "folder-unreadable": "make the folder readable",
+    "roster-unreadable": "repair the people roster",
+    "config-unreadable": "repair the operator config",
+    "config-root-not-given": "give --config-root",
+    "memory-root-not-given": "give --memory-root, the folder with MEMORY.md",
+    "disposal-unfinished": "put the files back with --put-back"}
+# The others stay where they are. The list names them, and the sign-off accepts that they stay.
+STAYING = ("unclassified", "unplaceable", "unassigned", "file-unreadable", "owned-path-absent",
+           "owned-path-outside-workspace", "owned-path-not-entered", "tracker-unbound")
+DEFAULTED = "portfolio-default"          # this tool's own reason to stop
+KEPT = ("organization-record", "operator-person", "file-unreadable", "git-kept", "says-whose")
+
+
+class Ended(Exception):
+    """A run that ends here: the exit code, the class token, the message, and more lines for the
+    operator's own terminal."""
+
+    def __init__(self, code, cls, text="", lines=()):
+        super().__init__(cls)
+        self.code, self.cls, self.text, self.lines = code, cls, text, tuple(lines)
+
+
+class Asked(NamedTuple):
+    organization_id: str
+    root: str
+    workspace_root: str
+    config_root: Optional[str] = None
+    memory_root: Optional[str] = None
+
+
+class Seen(NamedTuple):
+    """What an entry is on disk, read without following a link or opening a file."""
+    type: str                            # file, link, special, git (a folder) or system
+    device: int
+    inode: int
+    size: int
+    mtime: int                           # nanoseconds
+    more: tuple = ()                     # a link's target, a special file's type, a .git's count and size
+
+    def bound(self, path) -> tuple:
+        """What the digest holds of an entry that moves. The device is left out, because the
+        system can number its disks differently after a restart. A system file is bound by its
+        path alone: opening a folder writes it again."""
+        if self.type == "system":
+            return self.type, path
+        return (self.type, path, self.inode) + (self.more or (self.size, self.mtime))
+
+
+class Row(NamedTuple):
+    """One entry of the list, and what happens to it."""
+    group: str
+    reason: str                          # the listing's kind or reason
+    path: str                            # workspace-relative, or the listing's own word for it
+    outcome: str
+    why: str = ""                        # of what stays; or a note for the operator
+    kept_for: str = ""                   # the entry it stays for
+    size: Optional[int] = None
+    seen: Optional[Seen] = None
+
+
+@dataclasses.dataclass(frozen=True)
+class Plan:
+    asked: Asked
+    listing: object
+    organizations: int
+    rows: Tuple[Row, ...]
+    moves: Tuple[Row, ...]               # in the order they move
+    stops: Tuple[Tuple[str, int], ...]   # (reason, how many): each stops a disposal
+    dropped: int                         # roster names that would leave the protection
+    digest: str
+
+
+# --------------------------------------------------------------------------- #
+# The shipped tools. All come through the export tool, so each is loaded once.
+# --------------------------------------------------------------------------- #
+
+_LOADED = {}
+
+
+def export():
+    if "export" not in _LOADED:
+        name, path = "_dispose_export_organization", TOOLS / "export-organization.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        _LOADED["export"] = module
+    return _LOADED["export"]
+
+
+def sweep():
+    return export().sweep()
+
+
+def resolver():
+    return export().resolver()
+
+
+def composer():
+    return resolver()._composer()
+
+
+def harness():
+    return export().harness()
+
+
+def protection():
+    return export().protection()
+
+
+# --------------------------------------------------------------------------- #
+# What plan() has to know beside the listing.
+# --------------------------------------------------------------------------- #
+
+def look(path) -> Optional[Seen]:
+    """What lies at `path` now, or None."""
+    try:
+        info = os.lstat(path)
+        kind, more = "file", ()
+        if stat.S_ISLNK(info.st_mode):
+            kind, more = "link", (os.readlink(path),)
+        elif stat.S_ISDIR(info.st_mode):
+            kind, more = "git", _held(path)
+        elif not stat.S_ISREG(info.st_mode):
+            kind, more = "special", (stat.S_IFMT(info.st_mode),)
+        elif export()._os_metadata(os.path.basename(path)):
+            kind = "system"
+    except OSError:
+        return None
+    return Seen(kind, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, more)
+
+
+def _held(folder) -> tuple:
+    """(how many files a `.git` holds, their size). Raises OSError when a part cannot be read."""
+    failed, count, size = [], 0, 0
+    for here, _folders, names in os.walk(folder, onerror=failed.append):
+        for name in names:
+            count, size = count + 1, size + os.lstat(os.path.join(here, name)).st_size
+    if failed:
+        raise failed[0]
+    return count, size
+
+
+class Facts:
+    """What the disk says beside one listing. Read by plan() alone, and changed by nothing."""
+
+    def __init__(self, listing):
+        self.listing = listing
+        self.root, self.ws = Path(listing.root), Path(listing.workspace_root)
+        cp = composer()
+        self.orgs = cp.discover_organization_records(self.root)
+        self.heads = cp.organization_heads(self.orgs)
+        self.portfolios = cp.discover_portfolio_records(self.root)
+        self.repositories = harness()._repository_roots()
+        self._projects, self._repository = {}, {}
+
+    def at(self, path) -> str:
+        return os.path.join(self.ws, path)
+
+    def rel(self, path) -> str:
+        return os.path.relpath(path, self.ws)
+
+    def scalars(self, path) -> dict:
+        """The frontmatter of a regular file. A pipe is never opened."""
+        found = look(self.at(path))
+        return resolver().read_frontmatter(Path(self.at(path)))[0] if found and found.type == "file" else {}
+
+    def in_repository(self, path) -> bool:
+        """Whether an entry lies in the platform repository, by the folders' identity on disk."""
+        folder = os.path.dirname(self.at(path))
+        if folder not in self._repository:
+            self._repository[folder] = any(harness()._inside(Path(folder), top) for top in self.repositories)
+        return self._repository[folder]
+
+    def operators(self) -> set:
+        """The Person records that a remaining Organization record names: all of those remain."""
+        named = {(self.scalars(self.rel(self.root / rel)).get("operator_person_id") or "").strip()
+                 for rel, _state, _target in self.orgs.values()} - {""}
+        return {row.path for row in self.listing.files if row.kind == "person"
+                and (self.scalars(row.path).get("person_id") or "").strip() in named}
+
+    # -- what says whose a staying entry is --------------------------------------- #
+
+    def project(self, path) -> Optional[str]:
+        """The nearest PROJECT.md at or above an entry."""
+        folder = os.path.dirname(self.at(path))
+        if folder not in self._projects:
+            found = composer()._own_project_record(Path(folder, "PROJECT.md"), self.root)
+            self._projects[folder] = self.rel(found) if found else None
+        return self._projects[folder]
+
+    def portfolio_records(self, path, page=True) -> list:
+        """The Portfolio records of the portfolio whose folder in _config/ an entry lies in, and
+        of the one that a PROJECT.md, or a page outside every project, names."""
+        ids, parts = set(), Path(os.path.relpath(self.at(path), self.root)).parts
+        if len(parts) > 2 and parts[0] == composer().CONFIG_DIRNAME:
+            ids.add(parts[1])
+        if page and self.project(path) in (None, path):
+            ids.add((self.scalars(path).get("portfolio_id") or "").strip())
+        ids = {value.casefold() for value in ids}
+        return [self.rel(self.root / rel) for rel, pid, _state in self.portfolios if pid.casefold() in ids]
+
+    def work_tree(self, git) -> set:
+        """Every entry in the work tree of a `.git`, but that one. A folder that cannot be read
+        counts as an entry nobody has listed."""
+        found, top = set(), os.path.dirname(self.at(git))
+        for here, folders, names in os.walk(top, onerror=lambda exc: found.add(str(exc.filename))):
+            whole = [n for n in folders if n.casefold() == ".git" or os.path.islink(os.path.join(here, n))]
+            folders[:] = [n for n in folders if n not in whole]
+            found.update(self.rel(os.path.join(here, name)) for name in names + whole)
+        return found - {git}
+
+    def state_entries(self, token) -> Optional[list]:
+        """The entries of a folder the platform keeps under this organization's name, which the
+        listing names as one row: [their paths], or None when it lies outside the workspace or
+        cannot be read whole."""
+        out = []
+        for place in sorted(sweep()._state_folders(self.ws, self.root)):
+            top = os.path.join(place, token.split(":", 1)[1])
+            if os.path.basename(place) == ".claude" or not os.path.isdir(top) or os.path.islink(top):
+                continue
+            if not harness()._inside(Path(top), self.ws):
+                return None
+            failed = []
+            for here, folders, names in os.walk(top, onerror=failed.append):
+                whole = [n for n in folders if n.casefold() == ".git" or os.path.islink(os.path.join(here, n))]
+                folders[:] = [n for n in folders if n not in whole]
+                out += [self.rel(os.path.join(here, name)) for name in names + whole]
+            if failed:
+                return None
+        return sorted(out, key=os.fsencode)
+
+    # -- what would change for the others ------------------------------------------ #
+
+    def reowned(self, moving) -> list:
+        """The PROJECT.md files that stay, whoever's they are, and would have another owner once
+        the Portfolio records in `moving` are gone: with one portfolio left active, a project that
+        names none counts as that one's."""
+        cp = composer()
+        left = [row for row in self.portfolios if self.rel(self.root / row[0]) not in moving]
+        if left == self.portfolios:
+            return []
+        keys = {len(records): cp.portfolio_owner_keys(self.root, records) for records in (self.portfolios, left)}
+
+        def owner(record, records):
+            return cp.project_organization(record, self.root, keys[len(records)], self.orgs, self.heads, strict=True,
+                                           portfolio_id=cp.project_portfolio(record, self.root, records))[:2]
+        out = []
+        for here, folders, _names in os.walk(self.root):
+            folders[:] = [n for n in folders if n.casefold() != ".git"
+                          and not (n == export().DISPOSAL and here == str(self.root / cp.CONFIG_DIRNAME))]
+            record = Path(here, "PROJECT.md")
+            if here != str(self.root) and record.is_file() and self.rel(record) not in moving and \
+                    owner(record, self.portfolios) != owner(record, left):
+                out.append(self.rel(record))
+        return out
+
+    def roster(self, moving) -> tuple:
+        """(how many roster names would leave this organization's protection once the Person
+        records in `moving` are gone, the ids of the roster entries with a name that the
+        record's own `protection` does not hold). Raises the generator's InputFailure."""
+        g, head = protection(), self.listing.organization_id
+        list_path, _projects, roster_path = g.resolve_paths(self.ws)
+        entries = g.read_roster(roster_path)
+        _n, heads, orgs, head_of = g.read_records_full(self.root)
+        keys, exempt = g.read_person_keys(self.root), g.read_exempt(Path(f"{list_path}.exempt"))
+        gone = {(self.scalars(path).get("person_id") or "").strip() for path in moving}
+        own = {g.ascii_fold(value) for value, _confidence in heads[head]["entries"]}
+
+        def held(person_keys) -> set:
+            placed = g.roster_join(entries, heads, orgs, head_of, person_keys, exempt).placed
+            return {g.ascii_fold(value) for owner, value, _confidence in placed if owner == head}
+        after = held({pid: key for pid, key in keys.items() if pid not in gone})
+        return len(held(keys) - after - own), {entry["person_id"] for entry in entries if any(
+            g.ascii_fold(value) not in own for value, _line in entry["names"])}
+
+
+# --------------------------------------------------------------------------- #
+# What happens to each entry.
+# --------------------------------------------------------------------------- #
+
+def _first(listing, facts) -> list:
+    """Each entry's outcome by its own kind or reason, before anything stays for another."""
+    rows, operators = [], facts.operators()
+
+    def moving(group, reason, path, size=None, seen=None, note=""):
+        seen = seen or look(facts.at(path))
+        if facts.in_repository(path):
+            return Row(group, reason, path, YOURS, "in the platform repository", size=size)
+        if seen is None and reason == "git-data" and os.path.isdir(facts.at(path)):
+            return Row(group, reason, path, STAYS, "git-kept", path, size)
+        if seen is None or seen.type == "git" and os.path.basename(path).casefold() != ".git":
+            return Row(group, reason, path, STAYS, "changed-while-listing", size=size)
+        if reason == "git-data":
+            size, note = (seen.more[1], f"files={seen.more[0]}") if seen.type == "git" else (
+                size, "its history lies elsewhere")
+        return Row(group, reason, path, MOVES, note, size=size, seen=seen)
+
+    for row in listing.files:
+        why = row.kind if row.kind == "organization-record" else "operator-person" if row.path in operators else ""
+        rows.append(Row("files", row.kind, row.path, STAYS, why, size=row.size) if why else moving(
+            "files", row.kind, row.path, row.size, Seen("file", row.device, row.inode, row.size, row.mtime)))
+    for row in listing.left_out:
+        if LEFT_OUT[row.reason] == STAYS:
+            rows.append(Row("left_out", row.reason, row.path, STAYS, row.reason, size=row.size))
+        else:
+            rows.append(moving("left_out", row.reason, row.path, row.size, note=(
+                "revoke or change this secret: moving the file does not" if row.reason == "secret-looking" else "")))
+    walked = set()
+    for row in listing.leftovers:
+        if row.path in walked:               # one name in two places: both were walked at the first
+            continue
+        walked.add(row.path)
+        if row.reason == "task-state":
+            entries = facts.state_entries(row.path)
+            rows += [moving("leftovers", row.reason, path) for path in entries or ()] or [
+                Row("leftovers", row.reason, row.path, STAYS, "outside-workspace" if entries is None else "holds-nothing")]
+        elif row.reason == "accepted-findings" or row.owner != listing.organization_id:
+            rows.append(Row("leftovers", row.reason, row.path, STAYS,
+                            row.reason if row.reason == "accepted-findings" else row.owner, size=row.size))
+        else:
+            rows.append(moving("leftovers", row.reason, row.path, row.size))
+    return rows
+
+
+def _settled(rows, facts) -> list:
+    """The rows, with each record that says whose a staying entry is staying too. It is asked
+    again for every entry that comes to stay, until nothing changes."""
+    at = {row.path: n for n, row in enumerate(rows) if row.outcome == MOVES}
+    trees = {row.path: facts.work_tree(row.path) for row in rows
+             if row.outcome == MOVES and row.seen.type == "git"}
+    waiting = [(row.path, row.group in ("files", "left_out", "open")) for row in rows
+               if row.outcome != MOVES and row.path and os.path.lexists(facts.at(row.path))]
+
+    def keep(path, why, kept_for):
+        if path in at:
+            n = at.pop(path)
+            rows[n] = rows[n]._replace(outcome=STAYS, why=why, kept_for=kept_for, seen=None)
+            waiting.append((path, True))
+
+    for git, tree in trees.items():
+        other = sorted(tree - at.keys())
+        if other:
+            keep(git, "git-kept", other[0])
+    while waiting:
+        path, page = waiting.pop()
+        record = facts.project(path)
+        for needed in ([record] if record else []) + facts.portfolio_records(path, page):
+            keep(needed, "says-whose", path)
+        for git, tree in trees.items():
+            if path in tree:
+                keep(git, "git-kept", path)
+    return rows
+
+
+def _turn(row) -> tuple:
+    """The order rows move in: a record that says whose others are goes after all of them, so
+    that a run that is killed leaves every file with the owner it had."""
+    last = 2 if (row.group, row.reason) == ("files", "portfolio") else int(
+        os.path.basename(row.path) == "PROJECT.md")
+    return last, -row.path.count("/") if last == 1 else 0, os.fsencode(row.path)
+
+
+def digest(listing, moves) -> str:
+    """SHA-256 over this tool's format word, the organization, the listing's own digest of every
+    group, and what each entry that moves is on disk. Each value ends with a NUL byte, which no
+    path can hold."""
+    out = hashlib.sha256()
+    for value in (FORMAT, listing.organization_id, export().listing_digest(listing, groups=GROUPS)):
+        out.update(os.fsencode(value) + b"\0")
+    for row in sorted(moves, key=lambda r: os.fsencode(r.path)):
+        for value in row.seen.bound(row.path):
+            out.update(os.fsencode(str(value)) + b"\0")
+        out.update(b"\0")
+    return out.hexdigest()
+
+
+def plan(listing, facts, asked=None, organizations=0) -> Plan:
+    """The outcome of every entry of the listing, what stops a disposal, and the digest that
+    signs it off. It reads the disk through `facts` alone and changes nothing."""
+    waits = [Row("open", row.reason, row.path, STAYS, row.reason, size=None) for row in listing.open]
+    rows = _settled(_first(listing, facts) + waits, facts)
+    moves = tuple(sorted((row for row in rows if row.outcome == MOVES), key=_turn))
+    moving = {row.path for row in moves}
+    stops = collections.Counter(row.reason for row in listing.open if row.reason not in STAYING)
+    stops.update(row.why for row in rows if row.group != "open" and row.why == "changed-while-listing")
+    unprotected, dropped = set(), 0
+    try:
+        dropped, unprotected = facts.roster({row.path for row in moves if row.reason == "person"})
+    except protection().InputFailure:
+        stops["roster-unreadable"] = stops["roster-unreadable"] or 1
+    reowned = facts.reowned(moving)
+    if reowned:
+        # Another organization's project is counted. Its path is in no output.
+        own = {row.path for row in rows}
+        stops[DEFAULTED] = len(reowned)
+        rows += [Row("open", DEFAULTED, path if path in own else "", STAYS, DEFAULTED) for path in reowned]
+    for part in listing.parts:
+        note = "remove this line when the disposal is done"
+        if part.name == "people-roster" and part.path.split(":", 1)[1] in unprotected:
+            note = "remove this line only after the name is in the record's protection"
+        rows.append(Row("parts", part.name, part.path, YOURS, note))
+    unknown = set(stops) - set(STOPPING) - {DEFAULTED}
+    if unknown:
+        raise KeyError(f"no outcome for {sorted(unknown)}")
+    return Plan(asked, listing, organizations, tuple(rows), moves, tuple(sorted(stops.items())), dropped,
+                digest(listing, moves))
+
+
+# --------------------------------------------------------------------------- #
+# The tests before anything else, in the order they are made in.
+# --------------------------------------------------------------------------- #
+
+REFUSALS = {
+    "target-in-repository": "--root and --workspace-root must lie outside the platform repository. Nothing in it is "
+                            "ever disposed of.",
+    "one-organization": 'with one organization nobody can tell its files from the workspace\'s. See the runbook, '
+                        '"Dispose of an organization".',
+    "harness-running": "a harness run is in progress.",
+    "harness-interrupted": "a harness run was interrupted. Finish or roll it back first.",
+    "move-open": "a move between two organizations is half done. End it first; the harness prints the ways open.",
+    "another-disposal": "another disposal is running in this workspace."}
+
+
+def _refused(cls, text=None, lines=()) -> Ended:
+    return Ended(2, cls, REFUSALS[cls] if text is None else text, lines)
+
+
+def _from_listing(exc) -> Ended:
+    """The export tool's reason for giving no listing, as this tool's refusal."""
+    if exc.cls == "half-done-move":
+        return _refused("move-open", lines=exc.lines)
+    return _refused(exc.cls, export().NO_LISTING[exc.cls][1])
+
+
+def _outside_the_repository(*paths) -> None:
+    for path in paths:
+        real = Path(os.path.realpath(path))
+        if any(harness()._inside(real, top) for top in harness()._repository_roots()):
+            raise _refused("target-in-repository")
+
+
+def _organization(asked) -> tuple:
+    """(the current record's id, how many organizations, the projects folder)."""
+    e = export()
+    with e._records(asked.root, asked.workspace_root) as context:
+        orgs, heads, count, _notices = resolver()._organizations(composer(), context.root)
+        if asked.organization_id not in orgs:
+            raise e.ListingError("unknown-organization")
+        if count == 1:
+            answer = sweep().ask_run_resolver(context.root)[0]
+            if sweep().may_hold_another(context.root, context.workspace_root, answer):
+                raise e.ListingError("records-unreadable")
+            raise _refused("one-organization")
+        head = heads[asked.organization_id]
+        if orgs[head][1] != ARCHIVED:
+            raise _refused("not-archived", f"this organization is {orgs[head][1]}. Only an archived organization can "
+                                           f"be disposed of: close and archive it first.")
+        return head, count, context.root
+
+
+def _harness_rests(root) -> None:
+    """No harness run holds the lock. It is looked at and never taken: a disposal that was killed
+    would leave a lock whose message is about a harness run."""
+    if os.path.lexists(harness()._lock_path(Path(root))):
+        raise _refused("harness-running")
+
+
+def _nothing_half_done(root) -> None:
+    """No harness run was interrupted, and no move of any record is between its two acts. A
+    journal that cannot be read says nothing, so it stops the run too."""
+    h = harness()
+    try:
+        interrupted, opened = h._interrupted(root), h.open_move(root)
+    except (OSError, ValueError, KeyError, h.HarnessStop) as exc:
+        raise export().ListingError("journal-unreadable") from exc
+    if opened is not None:
+        raise _refused("move-open", lines=opened.lines)
+    if interrupted:
+        raise _refused("harness-interrupted")
+
+
+def _gathering_place(root) -> str:
+    return os.path.join(root, export().CONFIG, export().DISPOSAL)
+
+
+def _take(root, how) -> Optional[int]:
+    """The folder disposals gather files in, opened and locked, or None when there is none. The
+    system lets go of the lock when the process ends, however it ends."""
+    try:
+        handle = os.open(_gathering_place(root), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise export().ListingError("disposal-unreadable") from exc
+    try:
+        fcntl.flock(handle, how | fcntl.LOCK_NB)
+    except OSError as exc:
+        os.close(handle)
+        raise _refused("another-disposal") from exc
+    return handle
+
+
+def _nobody_disposes(root) -> None:
+    handle = _take(root, fcntl.LOCK_SH)
+    if handle is not None:
+        os.close(handle)
+
+
+def _nothing_unfinished(root) -> None:
+    runs = export().unfinished_disposals(root)
+    if runs:
+        raise _refused("unfinished", f"run {', '.join(runs)} did not finish. Its files are in the projects config "
+                                     f"folder, under .disposal. Put them back with --put-back <run-id>, then start "
+                                     f"again.")
+
+
+def read(asked, *, alone=False) -> Plan:
+    """The plan for what is there now, or the first reason that there is none. `alone` says that
+    this process holds the disposals' lock already."""
+    try:
+        head, count, root = _organization(asked)
+        _harness_rests(root)
+        _nothing_half_done(root)
+        if not alone:
+            _nobody_disposes(root)
+        _nothing_unfinished(root)
+        listing = export().organization_listing(
+            head, root=asked.root, workspace_root=asked.workspace_root, config_root=asked.config_root,
+            memory_root=asked.memory_root)
+        return plan(listing, Facts(listing), asked, count)
+    except export().ListingError as exc:
+        raise _from_listing(exc) from exc
+
+
+# --------------------------------------------------------------------------- #
+# What is printed: kinds, reasons and counts.
+# --------------------------------------------------------------------------- #
+
+def _counted(rows) -> list:
+    return [f"{name}={count}" for name, count in rows]
+
+
+def summary(plan) -> list:
+    """Counts by kind and reason. Never a path, a name, a date or a digest."""
+    listing, count = plan.listing, collections.Counter()
+    for row in plan.rows:
+        count[row.group, row.outcome, row.reason] += 1
+        count[row.group, row.outcome] += 1
+        count["kept", row.why] += row.outcome == STAYS and row.group in ("files", "left_out", "leftovers")
+        count["copy", row.why] += row.outcome == STAYS and row.group == "leftovers"
+    waits = collections.Counter(row.reason for row in listing.open if row.reason in STAYING)
+    words = (("links", "symbolic-link"), ("special", "special-file"), ("system", "os-metadata"),
+             ("secret-looking", "secret-looking"), ("derived", "derived"), ("git", "git-data"))
+    lines = [
+        ["DISPOSE", f"org={listing.organization_id}", f"state={listing.state}", f"organizations={plan.organizations}"],
+        ["MOVE", f"files={count['files', MOVES]}"] + _counted(
+            (word, count["left_out", MOVES, reason]) for word, reason in words),
+        ["COPIES", f"moves={count['leftovers', MOVES]}"] + _counted((f"stays-{word}", count["copy", why]) for word, why in (
+            ("shared", "shared"), ("unknown", "unknown"), ("accepted-findings", "accepted-findings"),
+            ("outside", "outside-workspace"))),
+        ["STAY"] + _counted((why, count["kept", why]) for why in KEPT),
+        ["YOURS"] + _counted((("roster", count["parts", YOURS, "people-roster"]), ("config", count["parts", YOURS, "trackers"]),
+                              ("in-repository", sum(count[group, YOURS] for group in ("files", "left_out", "leftovers"))))),
+        ["OPEN"] + _counted((reason, waits[reason]) for reason in STAYING
+                            if waits[reason] or reason in ("unclassified", "owned-path-absent"))]
+    return [" ".join(line) for line in lines]
+
+
+def stop_lines(plan) -> list:
+    """Why a disposal would not start, with what ends each reason."""
+    lines = [f"STOP open-items {reason}={count}: " + (
+        f"{count} projects name no portfolio and would count as the work of the only one left active. In each "
+        f"PROJECT.md, and in its rollup, write the portfolio_id it belongs to. Then write the list again."
+        if reason == DEFAULTED else f"{STOPPING[reason]}.") for reason, count in plan.stops]
+    if plan.dropped:
+        lines.append(f"STOP protection-would-drop: {plan.dropped} roster names would leave this organization's "
+                     f"protection. Add each to protection in its Organization record, then write the list again.")
+    return lines
+
+
+def preview(asked) -> int:
+    plan = read(asked)
+    print("\n".join(summary(plan) + stop_lines(plan)))
+    if plan.stops or plan.dropped:
+        print("NEXT settle what stops it, then preview again")
+    elif not plan.moves:
+        absent = sum(row.reason == "owned-path-absent" for row in plan.listing.open)
+        print(f"NOTHING no file would move. Owned paths that are absent and were not checked: {absent}")
+    else:
+        print("NEXT nothing stops it")
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# --self-test: what needs no workspace.
+# --------------------------------------------------------------------------- #
+
+def _borrowed() -> list:
+    """Every name this file takes from a shipped tool that is no longer there. The names are read
+    out of this file, so that a new one is covered without a list to keep."""
+    holders = {"export()": export(), "sweep()": sweep(), "resolver()": resolver(), "composer()": composer(),
+               "harness()": harness(), "protection()": protection(), "e": export(), "h": harness(), "g": protection(),
+               "cp": composer()}
+    source = Path(__file__).read_text(encoding="utf-8")
+    found = set(re.findall(r"(?<![\w.])((?:export|sweep|resolver|composer|harness|protection)\(\)|e|h|g|cp)\.([A-Za-z_]\w+)",
+                           source))
+    if len(found) < 35:
+        return [f"only {len(found)} borrowed names were read out of this file"]
+    return [f"{holder}.{name}" for holder, name in sorted(found) if not hasattr(holders[holder], name)]
+
+
+def self_test() -> int:
+    e = export()
+
+    def signed(seen=None, path="w/a", oid="org-a", **groups) -> str:
+        fields = dict.fromkeys(("files", "left_out", "parts", "leftovers", "elsewhere", "empty_folders", "open"), ())
+        fields.update(groups)
+        listing = e.Listing(oid, (), ARCHIVED, True, record="", root="", workspace_root="", **fields)
+        return digest(listing, [Row("files", "project", path, MOVES, seen=seen)] if seen else [])
+
+    file, link, special, git, system = (Seen("file", 1, 2, 3, 4), Seen("link", 1, 2, 3, 4, ("t",)),
+                                        Seen("special", 1, 2, 3, 4, (5,)), Seen("git", 1, 2, 3, 4, (5, 6)),
+                                        Seen("system", 1, 2, 3, 4))
+    changed = {"a file's inode": (file, file._replace(inode=9)), "its size": (file, file._replace(size=9)),
+               "its time": (file, file._replace(mtime=9)), "a link's inode": (link, link._replace(inode=9)),
+               "its target": (link, link._replace(more=("u",))), "a special file's inode": (special, special._replace(inode=9)),
+               "its type": (special, special._replace(more=(6,))), "a .git's inode": (git, git._replace(inode=9)),
+               "its count": (git, git._replace(more=(9, 6))), "its size on disk": (git, git._replace(more=(5, 9)))}
+    held = {"a device": (file, file._replace(device=9)), "a system file's rewrite": (system, Seen("system", 9, 9, 9, 9))}
+    one = {"files": e.FileRow("w/a", "project", 1, 1, 1, 1, ""), "left_out": e.LeftOut(1, "w/a", "derived"),
+           "parts": e.Part("trackers", "w/a", ""), "open": e.OpenRow("unclassified", "w/a", ""),
+           "leftovers": e.Leftover(1, "w/a", "harness-copy", "org-a")}
+    checks = (
+        ("the shipped tools still have what is borrowed", _borrowed(), []),
+        ("the state it accepts is the last one", harness().ORG_STATES[-1], ARCHIVED),
+        ("every open reason stops or stays", sorted((*STOPPING, *STAYING)), sorted(e.OPEN_REASONS)),
+        ("the digest changes with", [what for what, (a, b) in changed.items() if signed(a) == signed(b)], []),
+        ("the digest does not change with", [what for what, (a, b) in held.items() if signed(a) != signed(b)], []),
+        ("the digest covers a path", signed(file) == signed(file, path="w/b"), False),
+        ("the digest covers the organization", signed(file) == signed(file, oid="org-b"), False),
+        ("the digest covers each group", [g for g in GROUPS if signed(**{g: (one[g],)}) == signed()], []),
+        ("an export's digest never fits", signed() == e.listing_digest(e.Listing(
+            "org-a", (), ARCHIVED, True, (), (), (), (), (), (), (), "", "", ""), groups=GROUPS), False),
+        ("a record moves after what it speaks for", [row.path for row in sorted((
+            Row("files", "portfolio", "p/_config/x/r.md", MOVES), Row("files", "project", "p/a/PROJECT.md", MOVES),
+            Row("files", "project", "p/a/b/PROJECT.md", MOVES), Row("files", "project", "p/z.md", MOVES)), key=_turn)],
+         ["p/z.md", "p/a/b/PROJECT.md", "p/a/PROJECT.md", "p/_config/x/r.md"]))
+    wrong = [(what, got, want) for what, got, want in checks if got != want]
+    for what, got, want in wrong:
+        print(f"FAIL {what}: got {got!r}, want {want!r}")
+    print(f"self-test: {len(checks) - len(wrong)} of {len(checks)} passed")
+    return 1 if wrong else 0
+
+
+# --------------------------------------------------------------------------- #
+# The command line.
+# --------------------------------------------------------------------------- #
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        """argparse repeats what was typed after some of its messages; this never does."""
+        kept = message if re.match(r"argument [^:]*: (expected|not allowed)|the following", message) else (
+            message.split(":")[0])
+        raise _refused("usage", f"{kept}.")
+
+
+def _arguments(argv):
+    p = _Parser(prog="dispose-organization.py", allow_abbrev=False,
+                description="Preview the disposal of one archived organization's files.")
+    p.add_argument("--org", metavar="ID", help="the organization's id")
+    p.add_argument("--root", metavar="PROJECTS", help="the projects folder")
+    p.add_argument("--workspace-root", metavar="WS", help="the workspace folder")
+    p.add_argument("--config-root", metavar="DIR", help="the operator config's folder")
+    p.add_argument("--memory-root", metavar="DIR", help="the memory store")
+    p.add_argument("--self-test", action="store_true", help="test what needs no workspace")
+    args = p.parse_args(argv)
+    given = [name for name, value in vars(args).items() if value not in (None, False)]
+    if args.self_test:
+        if len(given) > 1:
+            p.error("argument --self-test: not allowed with another option")
+        return args
+    missing = [f"--{name.replace('_', '-')}" for name in ("org", "root", "workspace_root") if name not in given]
+    if missing:
+        p.error(f"the following arguments are required: {', '.join(missing)}")
+    return args
+
+
+def main(argv=None) -> int:
+    try:
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(errors="backslashreplace")
+        args = _arguments(argv)
+        if args.self_test:
+            return self_test()
+        _outside_the_repository(args.root, args.workspace_root)
+        asked = Asked(args.org, args.root, args.workspace_root, args.config_root, args.memory_root)
+        return preview(asked)
+    except Ended as exc:
+        ended = exc
+    except KeyboardInterrupt:
+        ended = Ended(1, "interrupted", "stopped by hand. Nothing was changed.")
+    except SystemExit as exc:                            # --help
+        return exc.code if isinstance(exc.code, int) else 2
+    except Exception:                                    # never a traceback: it would print paths
+        ended = Ended(1, "internal")
+    word = "DISPOSE-REFUSED" if ended.code == 2 else "DISPOSE-STOP"
+    print(f"{word} class={ended.cls}" + (f": {ended.text}" if ended.text else ""), file=sys.stderr)
+    return ended.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
