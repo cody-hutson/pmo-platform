@@ -410,7 +410,8 @@ python3 core/deploy/tools/build-handoff-index.py --served --root <projects folde
 | 30 | two or more organizations are active and none was named | asks which one, reads no organization's file until one is named, then runs the command again with `--org` |
 | 5 | state `unsplit` | stops until the one-time split has run; this is the only stop |
 | 4 | state `split`, and the served organization has no home | reads no organization's file, says why, and goes on with the platform-wide and project files |
-| any other | no organization was served (the per-run resolver's 10 to 15 and 31 to 33), or the tool refused (2) or could not resolve a folder (3) | the same as 4 |
+| 31 | the organization, or the named project's organization, is closed or archived | the same as 4, and leaves that project's files unopened as well |
+| any other | no organization was served (the per-run resolver's 10 to 15, 32 and 33), or the tool refused (2) or could not resolve a folder (3) | the same as 4 |
 
 Where the tool cannot run, `SESSION_STATE.md` is the handoff if `projects/_config/` holds at most one Organization record, as `core/standards/portfolio-writeback-contract.md` § 8.6 counts them. If it holds more, or the file is still the index (its first line says `GENERATED handoff index`), the session does the same as at 4.
 
@@ -436,9 +437,11 @@ flowchart TD
   R -- "30: none named" --> Q["Ask which organization; read no organization's file"]
   Q --> R
   R -- "5: unsplit" --> X["Stop until the one-time split has run"]
+  R -- "31: closed or archived" --> NC["Read no organization's file; say why; leave that project's files unopened"]
   R -- "4 or any other exit" --> NH["Read no organization's file; say why"]
   H0 --> N
   H1 --> N
+  NC -- "without that project's files" --> N
   NH --> N
   E["Session end"] --> F{"Was a file served?"}
   F -- "no" --> D0["Write no handoff; say so in the summary"]

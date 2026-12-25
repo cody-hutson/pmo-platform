@@ -534,7 +534,9 @@ def served_handoff_answers(tree: Tree) -> list:
     """What a session does with each `--served` exit, in the charter and in the inventory's
     table. Only an unsplit workspace stops a session; nothing named is a question to ask. Where
     the tool cannot run, the file is taken for the handoff only after the Organization records
-    are counted and its first line is read: an index says so there, in the tool's own words."""
+    are counted and its first line is read: an index says so there, in the tool's own words.
+    Exit 31 is the one answer that closes a project's own files too: the charter, the table and
+    the guide's readers table each say so, and the table's last row no longer counts it in."""
     lead, no_tool = "**Served handoff:**", "Where the tool cannot run"
     mark = re.search(r'^HEADER_MARK = "<!-- ([^"]+)"$', tree.text(INDEX_TOOL), re.M)
     if not mark:
@@ -574,6 +576,34 @@ def served_handoff_answers(tree: Tree) -> list:
         "the index taken for a handoff, charter": (charter.replace(index, ",", 1), inventory),
         "the index taken for a handoff, inventory": (charter, inventory.replace(index, ",", 1)),
         "another first line": tuple(t.replace(mark.group(1), "handoff list") for t in live),
+    })
+
+    closed = "On exit 31 the organization, or the named project's organization, is closed or archived"
+    left, own = "that project's files unopened as well", "its projects' files included"
+    rest = "10 to 15, 32 and 33"
+
+    def closed_check(texts: tuple) -> list:
+        line, rows = line_of(texts[0], lead), section(texts[1], 11)
+        return [f"{where}, on exit 31, does not say {w!r}" for where, text, w in (
+            ("the charter", line, f"{closed}: leave {left}."),
+            ("the inventory", line_of(rows, "| 31 |"), "is closed or archived"),
+            ("the inventory", line_of(rows, "| 31 |"), f"the same as 4, and leaves {left}"),
+            ("the inventory's last row", line_of(rows, "| any other |"), f"resolver's {rest})"),
+            ("the guide", line_of(texts[2], "| A session that names it |"), f"none of its files, {own}"),
+            ("the guide", line_of(texts[2], "| A skill run that names it or one of its projects"),
+             "the per-run resolver exits 31")) if w not in text]
+
+    guide = tree.text(GUIDE)
+    live = (charter, inventory, guide)
+    problems += closed_check(live)
+    planted(problems, closed_check, live, {
+        "the charter opens a closed organization's project": (
+            charter.replace(f" {closed}: leave {left}.", "", 1), inventory, guide),
+        "the table opens it": (charter, inventory.replace(f", and leaves {left}", "", 1), guide),
+        "the last row counts 31 in": (charter, inventory.replace(rest, "10 to 15 and 31 to 33", 1), guide),
+        "the guide says nothing of its projects": (charter, inventory, guide.replace(f", {own}", "", 1)),
+        "the guide lets a skill run go on": (charter, inventory, guide.replace(
+            "Stops, with the reason: the per-run resolver exits 31", "Goes on", 1)),
     })
     return problems
 
