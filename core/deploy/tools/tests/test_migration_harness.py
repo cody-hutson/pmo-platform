@@ -3258,11 +3258,14 @@ def org_close_needs_the_split(tmp: Path, a: Arm):
 
 GUIDE = TOOLS_DIR.parents[2] / "docs" / "organizations.md"
 JOBS, ENDINGS = "Change jobs", "Close, archive or reopen an organization"
-# What each runbook must say of its four topics; the walks below hold the text to it.
+# What each runbook must say of its five topics; the walks below hold the text to it.
 TOPICS = (("the handoff index", JOBS, "The handoff index is out of date after every close"),
           ("the handoff index", ENDINGS, "Then refresh the handoff index"),
           ("the portfolios", JOBS, "its Portfolio records"),
           ("the portfolios", ENDINGS, "names each active portfolio that stays keyed to it"),
+          ("scheduled tasks", JOBS, "List the scheduled tasks that name one of the old organization's projects, and turn them off"),
+          ("scheduled tasks", ENDINGS, "list the scheduled tasks that name one of its projects and turn them off"),
+          ("scheduled tasks", ENDINGS, "Turn the scheduled tasks you turned off for the close on again"),
           ("one organization", JOBS, "*If the old job is your only organization,*"),
           ("one organization", ENDINGS, "With one organization the state is recorded and nothing else changes"))
 
@@ -3396,6 +3399,9 @@ def org_lifecycle_runbook_walk(tmp: Path, a: Arm):
     drifts = {
         "the keying step is gone": ("topics", "2. Key everything", "2. Look at everything"),
         "the way of one organization is gone": ("topics", "*If the old job is your only organization,*", "*Then,*"),
+        "scheduled tasks stay on": ("topics", "projects, and turn them off. One left on", "projects. One left on"),
+        "scheduled tasks stay on, the short way": ("topics", "its projects and turn them off; one left on", "its projects; one left on"),
+        "scheduled tasks stay off": ("topics", " Turn the scheduled tasks you turned off for the close on again.", ""),
         "a flag no tool takes": ("change_jobs", "--end-date 2026-01-31\n   ```", "--ended 2026-01-31\n   ```"),
         "the index is not refreshed": ("change_jobs", "<workspace folder> --apply\n   ```\n8.", "<workspace folder> --check\n   ```\n8."),
         "a close with no end date": ("endings", "--close-organization org-a --end-date 2026-01-31\npython3", "--close-organization org-a\npython3"),
