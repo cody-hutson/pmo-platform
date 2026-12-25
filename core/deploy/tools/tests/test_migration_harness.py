@@ -147,7 +147,9 @@ that shows the arm can pass:
     checkout without a resolver they count the records themselves, and stop at two
     (node_tools_without_the_resolver);
   * they and the document index list the same files, answer by answer
-    (node_tools_and_the_index_agree).
+    (node_tools_and_the_index_agree);
+  * deploy.sh takes no setting from a composed portfolio page while there are two or more
+    organizations (settings_lookup_reads_no_page_beside_two_organizations).
 
 The mn_, cr_, org_ and node_ arms run each of their cases on the harness, then plant one break at a time in a
 copy of the tools folder (the walks: in the guide's text) and run the case that break must fail. An arm fails if a planted
@@ -5136,6 +5138,92 @@ def node_tools_and_the_index_agree(tmp: Path, a: Arm):
         "the index has no rule for a portfolio's folder": (
             "the portfolios archived too", "                if in_folder is not None:\n", "                if False:\n",
             "build-doc-index.py")})
+
+
+DEPLOY = TOOLS_DIR.parent / "deploy.sh"
+TEMPLATE = Path("core/config/platform-config.toml.template")
+SETTING, OURS, THEIRS = "bundle_doctrine_frame", "F1", "FROM-A-PAGE"
+READS_THE_PAGE = 'hit="$([ -r "$_pf" ] && [ "$('
+
+
+@arm
+def settings_lookup_reads_no_page_beside_two_organizations(tmp: Path, a: Arm):
+    """resolve_platform_config(), its text taken out of deploy.sh and run on the fixture: a setting
+    in a composed PORTFOLIO.md counts only while the resolver counts fewer than two organizations."""
+    text = DEPLOY.read_text(encoding="utf-8")
+    found = re.findall(r"^resolve_platform_config\(\) \{\n.*?^\}\n", text, flags=re.M | re.S)
+    a.check(len(found) == 1 and found[0].count(READS_THE_PAGE) == 1, "deploy.sh has not the one function this arm runs")
+    a.check(f'{SETTING} = "{OURS}"' in (TOOLS_DIR.parents[2] / TEMPLATE).read_text(encoding="utf-8"),
+            f"the template no longer sets {SETTING} to {OURS}")
+    if a.problems:
+        return
+    line = next(ln for ln in found[0].splitlines(keepends=True) if READS_THE_PAGE in ln)
+    outside = tmp / "outside" / "lookup.sh"
+
+    def lookup(function, organizations, *, page="PORTFOLIO.md", state="active", spoil=None, stub=None, beside=True):
+        """What the function answers for SETTING. `stub` stands in the resolver's place, `beside`
+        says whether the function finds the checkout by its own place or by the working folder."""
+        ws = Ending(tmp, organizations=organizations, homes={"org-b": None})
+        for side in "ab":
+            (ws.root / f"_config/port-{side}/PORTFOLIO.md").unlink()
+        if page:
+            write(ws.root / "_config" / page, f'---\nplatform_config:\n  {SETTING} = "{THEIRS}"\n---\n')
+        if state != "active":
+            ws.by_hand(organizations[-1], state)
+        if spoil:
+            spoil(ws)
+        checkout = planted(tmp, "API_VERSION = 1\n", "API_VERSION = 1\n").parents[3]
+        (checkout / TEMPLATE.parent).mkdir(parents=True)
+        shutil.copy2(TOOLS_DIR.parents[2] / TEMPLATE, checkout / TEMPLATE)
+        resolver = checkout / "core/deploy/tools/resolve-run-organization.py"
+        if stub is not None:
+            resolver.write_text(stub) if stub else resolver.unlink()
+        script = write(checkout / "core/deploy/lookup.sh" if beside else outside, function)
+        proc = subprocess.run(["bash", "-c", f'set -euo pipefail; source "$1"; resolve_platform_config {SETTING}',
+                               "-", str(script)], capture_output=True, text=True, timeout=120,
+                              env={**ws.env(), "CLAUDE_WORKSPACE_ROOT": str(ws.ws)}, cwd=str(checkout))
+        return proc.returncode, proc.stdout, proc.stderr
+
+    both, one, own = ("org-a", "org-b"), ("org-a",), "port-b/PORTFOLIO.md"
+    marks = "import sys\nprint('asked', file=open(sys.argv[0] + '.asked', 'a'))\nprint('\\t'.join('1' * 10))\n"
+
+    def asked(function, page):
+        before = set(tmp.glob("planted-*/core/deploy/tools/*.asked"))
+        got = lookup(function, one, page=page, stub=marks)
+        return (*got, len(set(tmp.glob("planted-*/core/deploy/tools/*.asked")) - before))
+
+    cases = {
+        "one organization": (lambda f: lookup(f, one), (0, THEIRS, "")),
+        "one organization, a portfolio's page": (lambda f: lookup(f, one, page=own), (0, THEIRS, "")),
+        "one organization, closed": (lambda f: lookup(f, one, state="closed"), (0, THEIRS, "")),
+        "no organization": (lambda f: lookup(f, ()), (0, THEIRS, "")),
+        "one, from the working folder": (lambda f: lookup(f, one, beside=False), (0, THEIRS, "")),
+        "two active": (lambda f: lookup(f, both), (0, OURS, "")),
+        "one of two closed": (lambda f: lookup(f, both, state="closed"), (0, OURS, "")),
+        "one of two closed, its portfolio's page": (lambda f: lookup(f, both, state="closed", page=own), (0, OURS, "")),
+        "one of two archived, its portfolio's page": (lambda f: lookup(f, both, state="archived", page=own), (0, OURS, "")),
+        "two, from the working folder": (lambda f: lookup(f, both, beside=False), (0, OURS, "")),
+        "records nobody can read": (lambda f: lookup(f, both, spoil=lambda ws: ws.edit(
+            "org-b", "entity_type: Organization", "entity_type: organisation")), (0, OURS, "")),
+        "no resolver": (lambda f: lookup(f, one, stub=""), (0, OURS, "")),
+        "a page to read": (lambda f: asked(f, "PORTFOLIO.md"), (0, THEIRS, "", 1)),
+        "no page to read": (lambda f: asked(f, None), (0, OURS, "", 0))}
+    for name, (ask, want) in cases.items():
+        got = ask(found[0])
+        a.check(got == want, f"{name}: {got}, want {want}")
+    old = '  hit="$(_toml_field "$_pf" "$field")"\n'
+    by_exit_code = line.replace(READS_THE_PAGE, 'hit="$([ -r "$_pf" ] && ').replace(
+        ' 2>/dev/null | /usr/bin/cut -f6)" -lt 2 ] 2>/dev/null &&', " >/dev/null 2>&1 &&")
+    for name, case, broken in (
+            ("no condition", "two active", old), ("no condition, a portfolio's page", "one of two closed, its portfolio's page", old),
+            ("the exit code is tested", "one of two closed", by_exit_code),
+            ("two count as fewer", "two active", line.replace("-lt 2", "-lt 3")),
+            ("the resolver is asked with no page", "no page to read", line.replace('[ -r "$_pf" ] && ', "")),
+            ("one organization reads none", "one organization", line.replace("-lt 2", "-lt 1"))):
+        ask, want = cases[case]
+        a.check(broken != line, f"the planted break '{name}' changes nothing")
+        got = ask(found[0].replace(line, broken))
+        a.check(got != want and got[0] == 0, f"the planted break '{name}' passes the case '{case}', or crashes: {got}")
 
 
 def main() -> int:
