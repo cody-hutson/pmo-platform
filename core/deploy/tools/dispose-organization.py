@@ -25,14 +25,18 @@ message says where the files are. 2: DISPOSE-REFUSED, nothing was changed.
 import argparse
 import collections
 import contextlib
+import ctypes
 import dataclasses
+import errno
 import fcntl
 import hashlib
 import importlib.util
 import os
 import re
 import secrets
+import signal
 import stat
+import subprocess
 import sys
 import termios
 import unicodedata
@@ -492,7 +496,8 @@ REFUSALS = {
     "not-a-terminal": "this needs a terminal on both stdin and stdout.",
     "no-trash": "no supported Trash command was found on this system. Nothing was moved, and this tool never deletes.",
     "stale-list": "the digest does not fit what is there now. Write the list again, read it, and use its last line.",
-    "not-confirmed": "the id was not typed. Nothing was moved."}
+    "not-confirmed": "the id was not typed. Nothing was moved.",
+    "trash-untested": "a test folder sent to the Trash could not be confirmed there. Nothing was moved."}
 
 
 def _refused(cls, text=None, lines=()) -> Ended:
@@ -684,7 +689,10 @@ def _nothing_moves(plan) -> str:
 
 
 def preview(asked) -> Result:
-    plan = read(asked)
+    try:
+        plan = read(asked)
+    except Ended as exc:                                 # without its lines: a preview prints no name, to nobody
+        raise Ended(exc.code, exc.cls, exc.text) from exc
     lines, stops = summary(plan), _what_stops(plan)
     if not stops and plan.moves:
         try:
@@ -827,7 +835,370 @@ def dispose(plan, digest, mover=SystemTrash()) -> Result:
     _reach(plan, mover)
     _fits(plan, digest)
     _confirmed(plan)
-    return Result()
+    root = plan.listing.root
+    with _Signals() as signals:
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(_gathering_place(root), 0o700)
+        with _in_our_words():
+            lock = _take(root, fcntl.LOCK_EX)
+        try:
+            # Time passed at the prompt: all of it has to hold again, now that no other disposal can start.
+            plan = read(plan.asked, alone=True)
+            for stop in _what_stops(plan):
+                raise stop
+            _fits(plan, digest)
+            _reach(plan, mover)
+            signals.look()
+            run_id = harness()._new_run_id()
+            _try_the_trash(root, run_id, mover)
+            return _carry_out(plan, run_id, mover, signals)
+        finally:
+            os.close(lock)
+
+
+# --------------------------------------------------------------------------- #
+# The moves. Each file is renamed into one folder, so the Trash gets all of them or none.
+# --------------------------------------------------------------------------- #
+
+RENAME_EXCL = 0x4                        # <sys/stdio.h>: fail when anything is at the new name
+
+
+def _rename(old, new) -> None:
+    """Rename, and fail when anything is at `new`. The system itself refuses that, so nothing
+    fits between a look and the rename; os.rename() would replace a file without a word."""
+    call = ctypes.CDLL(None, use_errno=True).renamex_np
+    call.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+    if call(os.fsencode(old), os.fsencode(new), RENAME_EXCL):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), old)
+
+
+class _Signals:
+    """Ctrl-C, a closed terminal and a request to end are noted, and acted on between two files:
+    none of them can catch a file halfway, or stop the files from going back."""
+
+    def __enter__(self):
+        self.seen = False
+        self.before = {number: signal.signal(number, self._note)
+                       for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+        return self
+
+    def _note(self, _number, _frame):
+        self.seen = True
+
+    def __exit__(self, *_exc):
+        for number, handler in self.before.items():
+            signal.signal(number, handler)
+
+    def look(self) -> None:
+        if self.seen:
+            raise _stopped("interrupted", "stopped by hand.")
+
+
+class _Way:
+    """The folders on the way to a file's new place, made as they are needed, each with the
+    permissions of the folder it stands for. What is no folder is not passed through, and
+    nothing is made in the platform repository."""
+
+    def __init__(self, old, new):
+        self.old, self.new, self.known, self.repositories = old, new, set(), harness()._repository_roots()
+
+    def to(self, path) -> str:
+        folder, parts = "", os.path.dirname(path).split("/")
+        for part in [""] + [p for p in parts if p]:
+            folder = os.path.join(folder, part)
+            if folder in self.known:
+                continue
+            here = os.path.join(self.new, folder) if folder else self.new
+            try:
+                info = os.lstat(here)
+            except FileNotFoundError:
+                os.mkdir(here, 0o700)
+                os.chmod(here, stat.S_IMODE(os.lstat(os.path.join(self.old, folder)).st_mode) | 0o700)
+                info = os.lstat(here)
+            if not stat.S_ISDIR(info.st_mode):
+                raise NotADirectoryError(errno.ENOTDIR, "no folder", here)
+            if any(harness()._inside(Path(here), top) for top in self.repositories):
+                raise PermissionError(errno.EPERM, "in the platform repository", here)
+            self.known.add(folder)
+        return os.path.join(self.new, path)
+
+
+def _stopped(cls, text, lines=()) -> Ended:
+    return Ended(1, cls, text, lines)
+
+
+def _journal(root, event, run_id, **fields) -> None:
+    """A line in the harness's journal: counts, and never a path or a name of a file."""
+    harness()._append(Path(root), event, run_id, "dispose-organization", **fields)
+
+
+def _sent(path, mover) -> str:
+    """Send a folder to the Trash: "" when it is there now, else the class of what went wrong.
+    An exit code alone proves nothing: the folder is held open, so that the system can say
+    where it lies afterwards."""
+    handle = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            there = mover.send(path) and mover.confirmed(handle)
+        except (OSError, subprocess.SubprocessError):
+            there = False
+        if os.path.lexists(path):
+            return "trash-failed"
+        return "" if there else "trash-unconfirmed"
+    finally:
+        os.close(handle)
+
+
+def _try_the_trash(root, run_id, mover) -> None:
+    """Send one empty folder first. No file has moved when this Trash cannot be confirmed."""
+    name = f"disposal-check-{run_id}"
+    folder = os.path.join(_gathering_place(root), name)
+    try:
+        os.mkdir(folder, 0o700)
+        why = _sent(folder, mover)
+    except OSError:
+        why = "trash-failed"
+    if why:
+        raise _refused("trash-untested", lines=(f"The empty folder {name} may be left, in _config/.disposal or in the "
+                                                f"Trash.",))
+
+
+def _contents(top) -> set:
+    """What the gather folder holds, by the paths it had in the workspace. A `.git` is one entry."""
+    found, failed = set(), []
+    for here, folders, names in os.walk(top, onerror=failed.append):
+        whole = [n for n in folders if n.casefold() == ".git" or os.path.islink(os.path.join(here, n))]
+        folders[:] = [n for n in folders if n not in whole]
+        found.update(os.path.relpath(os.path.join(here, name), top) for name in names + whole)
+    if failed:
+        raise failed[0]
+    return found
+
+
+def _is_as_listed(row, path) -> bool:
+    now = look(path)
+    return now is not None and (now.type == "system" if row.seen.type == "system" else now == row.seen)
+
+
+def _gather(plan, top, signals) -> None:
+    """Rename each file that moves to the same path below `top`, and read it before and after: a
+    file that was swapped in between is caught by the second reading."""
+    way, ws = _Way(plan.listing.workspace_root, top), plan.listing.workspace_root
+    for row in plan.moves:
+        signals.look()
+        if os.path.lexists(harness()._lock_path(Path(plan.listing.root))):
+            raise _stopped("harness-running", "a harness run began.")
+        old = os.path.join(ws, row.path)
+        try:
+            new = way.to(row.path)
+            as_listed = _is_as_listed(row, old)
+            if as_listed:
+                _rename(old, new)
+                as_listed = _is_as_listed(row, new)
+        except OSError as exc:
+            raise _stopped("io-error", "a file could not be moved.", (f"{row.path}: {exc.strerror}",)) from exc
+        if not as_listed:
+            raise _stopped("file-changed", "a file changed, was replaced or is gone since the list was written.",
+                           (row.path,))
+    strange = [path for path in _contents(top) ^ {row.path for row in plan.moves}
+               if not export()._os_metadata(os.path.basename(path))]
+    if strange:
+        raise _stopped("file-changed", "the gather folder does not hold what was moved there.", sorted(strange))
+
+
+def _standing(listing, run_id) -> dict:
+    """{path: what a listing says of the entry}. Left out are the system's own files, this run's
+    own row, and lines of shared files: a roster entry loses its owner when its Person record
+    moves, and the protection test has judged that."""
+    out = collections.defaultdict(set)
+    for group in ("files", "left_out", "leftovers", "elsewhere", "open"):
+        for row in getattr(listing, group):
+            reason, detail = row.kind if group == "files" else row.reason, getattr(row, "detail", "")
+            if group == "open" and reason in export().CONDITIONS:
+                if reason == "disposal-unfinished" and detail != f"run={run_id}":
+                    out[detail].add((group, reason, ""))
+            elif "os-metadata" not in (reason, detail) and not re.match("roster:|config:[^#]*#", row.path):
+                owner = getattr(row, "owner", detail if group == "elsewhere" else "")
+                out[row.path or f"({reason})"].add((group, reason, owner))
+    return out
+
+
+def _look_at_the_rest(plan, run_id):
+    """List everything again before the Trash. A file that stays has the owner it had, and no
+    file of this organization is new: the records that say so have just moved."""
+    advice = "Write the list again."
+    try:
+        after = _listing(plan.asked, plan.listing.organization_id)
+    except export().ListingError as exc:
+        raise _stopped("rest-changed", f"what stays could not be listed again ({exc.cls}). {advice}") from exc
+    moved = {row.path for row in plan.moves}
+    was = {path: says for path, says in _standing(plan.listing, run_id).items() if path not in moved}
+    changed = []
+    for path, says in _standing(after, run_id).items():
+        ours = any(group in ("files", "left_out", "open") or (group, owner) == (
+            "leftovers", plan.listing.organization_id) for group, _reason, owner in says)
+        if says != was[path] if path in was else ours:
+            changed.append(path)
+    if changed:
+        raise _stopped("rest-changed", f"{len(changed)} files that stay are new, or would have another owner or none. "
+                                       f"{advice}")
+    return after
+
+
+def _back(root, ws, top) -> tuple:
+    """Put back everything the gather folder holds: (how many went, what stays there). It needs
+    no other record of where a file was. Records that say whose others are go first."""
+    config = os.path.relpath(os.path.join(root, export().CONFIG), ws)
+
+    def turn(path):
+        folder = os.path.dirname(path)
+        record = os.path.basename(path) == "PROJECT.md"
+        return 0 if config in (folder, os.path.dirname(folder)) else 2 - record, path.count("/"), os.fsencode(path)
+    way, back, left = _Way(top, ws), 0, []
+    for path in sorted(_contents(top), key=turn):
+        try:
+            _rename(os.path.join(top, path), way.to(path))
+            back += 1
+        except OSError:
+            if not export()._os_metadata(os.path.basename(path)):
+                left.append(path)
+    return back, left
+
+
+def _carry_out(plan, run_id, mover, signals) -> Result:
+    """Gather, look at the rest, send. Whatever ends it early, every file goes back first."""
+    listing = plan.listing
+    root, ws = listing.root, listing.workspace_root
+    name = f"disposed-{listing.organization_id}-{run_id}"
+    top = os.path.join(_gathering_place(root), name)
+    folders = _its_folders(plan)                         # while the records that say so are there
+    counts = collections.Counter(row.group for row in plan.moves)
+    try:
+        _journal(root, "disposal-started", run_id, organization_id=listing.organization_id, digest=plan.digest,
+                 counts=dict(counts), workspace=os.stat(ws).st_ino, ancestry=sweep().ancestry())
+        os.mkdir(top, 0o700)
+        _gather(plan, top, signals)
+        after = _look_at_the_rest(plan, run_id)
+        message = _last_message(plan, after, folders, name, run_id)      # before the files go, so that nothing
+        signals.look()                                                   # after that can fail without a word
+        why = _sent(top, mover)
+        if why == "trash-unconfirmed":
+            with contextlib.suppress(OSError):
+                _journal(root, "disposal-stopped", run_id, **{"class": why, "put_back": 0})
+            raise _stopped(why, f"the folder left its place and could not be confirmed in the Trash. Look there for "
+                                f"{name}.")
+        if why:
+            raise _stopped(why, "the Trash command did not take the folder.")
+    except BaseException as exc:
+        if isinstance(exc, Ended) and exc.cls == "trash-unconfirmed":
+            raise
+        ended = exc if isinstance(exc, Ended) else _stopped(
+            *(("io-error", "the disk or the journal could not be written.") if isinstance(exc, OSError) else
+              ("internal", "")))
+        back, left = _back(root, ws, top) if os.path.isdir(top) else (0, [])
+        with contextlib.suppress(OSError):
+            _journal(root, "disposal-stopped", run_id, **{"class": ended.cls, "put_back": back, "left": len(left)})
+        told = f"{ended.text} Put back: {back}. Still in the gather folder: {len(left)}."
+        if left:
+            told += f" Clear their places, then --put-back {run_id}."
+        raise _stopped(ended.cls, told.strip(), ended.lines + tuple(f"put-back-blocked {path}" for path in left)) from exc
+    with contextlib.suppress(OSError):                   # the files are in the Trash, whatever the journal says
+        _journal(root, "disposal-finished", run_id, moved=len(plan.moves))
+    return Result(run_id, len(plan.moves), message)
+
+
+def put_back(asked, run_id) -> Result:
+    """Put back what a disposal gathered: after a run that was killed, or once the operator has
+    dragged its folder out of the Trash into _config/.disposal."""
+    _operator_only()
+    h, root, ws = harness(), os.path.realpath(asked.root), os.path.realpath(asked.workspace_root)
+    if not h._RUN_ID_RE.fullmatch(run_id):
+        raise _refused("usage", "argument --put-back: not a run id.")
+    if not (os.path.isdir(os.path.join(root, export().CONFIG)) and h._inside(Path(root), Path(ws))):
+        raise _refused("usage", export().NO_LISTING["usage"][1])
+    with _in_our_words():
+        _harness_rests(root)
+        lock = _take(root, fcntl.LOCK_EX)
+        try:
+            events = h._runs(Path(root)).get(run_id, [])
+        except OSError as exc:
+            raise export().ListingError("journal-unreadable") from exc
+    try:
+        started = [line for line in events if line["event"] == "disposal-started"
+                   and line.get("organization_id") == asked.organization_id]
+        if not started:
+            raise _refused("unknown-run", f"the journal has no disposal {run_id} of this organization.")
+        if started[0].get("workspace") != os.stat(ws).st_ino:
+            raise _refused("usage", "--workspace-root is not the folder this run took the files from.")
+        name = f"disposed-{asked.organization_id}-{run_id}"
+        top = os.path.join(_gathering_place(root), name)
+        if not os.path.isdir(top) or os.path.islink(top):
+            raise _refused("folder-missing", f"{name} is not in the projects config folder, under .disposal. If it is "
+                                             f"in the Trash, drag it there first.")
+        with _Signals():
+            back, left = _back(root, ws, top)
+            if back or left:
+                _journal(root, "disposal-put-back", run_id, put_back=back, left=len(left))
+    finally:
+        if lock is not None:
+            os.close(lock)
+    if left:
+        raise _stopped("put-back-blocked", f"something lies in the place of some files. Put back: {back}. Still in the "
+                                           f"gather folder: {len(left)}. Clear their places, then --put-back {run_id}.",
+                       left)
+    return Result(run_id, back, (f"PUT BACK {back} files of run {run_id}" if back else
+                                 f"NOTHING every file of run {run_id} is back already",))
+
+
+# --------------------------------------------------------------------------- #
+# The last message.
+# --------------------------------------------------------------------------- #
+
+def _its_folders(plan) -> list:
+    """The folders that are this organization's: its projects, its portfolios' folders in
+    _config/, its home and its owned paths. A folder below another one is left out."""
+    e, listing = export(), plan.listing
+    found = {os.path.dirname(row.path) for row in listing.files if os.path.basename(row.path) == "PROJECT.md"}
+    with e._records(plan.asked.root, plan.asked.workspace_root) as context:
+        found |= {os.path.relpath(path, listing.workspace_root) for path, head in context.owned_paths
+                  if head == listing.organization_id and harness()._inside(Path(path), Path(listing.workspace_root))}
+    for row in listing.files:
+        if row.kind == "portfolio":
+            pid = resolver().read_frontmatter(Path(listing.workspace_root, row.path))[0].get("portfolio_id") or ""
+            found.add(os.path.relpath(os.path.join(listing.root, e.CONFIG, pid.strip()), listing.workspace_root))
+    config = os.path.relpath(os.path.join(listing.root, e.CONFIG), listing.workspace_root)
+    found = {path for path in found if path != config and os.path.isdir(os.path.join(listing.workspace_root, path))}
+    return sorted(path for path in found if not any(path.startswith(f"{other}/") for other in found))
+
+
+def _empty(ws, folder) -> list:
+    """The topmost folders at or below `folder` that hold nothing but folders."""
+    if not export()._holds_something(os.path.join(ws, folder)):
+        return [folder]
+    return [path for name in export()._folders(os.path.join(ws, folder)) if name.casefold() != ".git"
+            for path in _empty(ws, os.path.join(folder, name))]
+
+
+def _last_message(plan, after, folders, name, run_id) -> tuple:
+    ws = plan.listing.workspace_root
+    still = {path for path in _standing(after, run_id) if any(path.startswith(f"{folder}/") for folder in folders)
+             and not os.path.isdir(os.path.join(ws, path))}
+    named = {row.path for row in plan.rows if row.outcome == STAYS and row.path and row.reason != "organization-record"}
+    records = {row.path for row in plan.rows if row.why == "says-whose"}
+    absent = sum(row.reason == "owned-path-absent" for row in after.open)
+    empty = [path for folder in folders for path in _empty(ws, folder)]
+    return (
+        f"MOVED {len(plan.moves)} to the Trash, in one folder: {name}",
+        f"STAYS the Organization record ({after.state}), {len(named)} named on your list",
+        f"STILL IN ITS FOLDERS {len(still)} files, {len(still & records)} of them records that say whose others are",
+        f"NOT CHECKED {absent} owned paths that are absent",
+        "STILL SEARCHABLE the document index holds these files' text until you rebuild it",
+        f"EMPTY FOLDERS {', '.join(empty) or 'none'}" + (": put them in the Trash when you are sure" if empty else ""),
+        NOT_REACHED,
+        f"UNDO in the Finder, drag the folder from the Trash into _config/.disposal, then --put-back {run_id}. This works "
+        f"only while it is in the Trash. The Finder can be set to remove items after 30 days.",
+        IRREVERSIBLE)
 
 
 # --------------------------------------------------------------------------- #
@@ -914,6 +1285,7 @@ def _arguments(argv):
     act = p.add_mutually_exclusive_group()
     act.add_argument("--list-to", metavar="FILE", help="write every name, and the digest, to a new file")
     act.add_argument("--dispose", metavar="DIGEST", help="move the listed files to the Trash, after your sign-off")
+    act.add_argument("--put-back", metavar="RUN", help="put back the files a disposal gathered")
     p.add_argument("--self-test", action="store_true", help="test what needs no workspace")
     args = p.parse_args(argv)
     given = [name for name, value in vars(args).items() if value not in (None, False)]
@@ -937,7 +1309,7 @@ def _run(act) -> int:
     except Ended as exc:
         ended = exc
     except KeyboardInterrupt:
-        ended = Ended(1, "interrupted", "stopped by hand. Nothing was changed.")
+        ended = Ended(1, "interrupted", "stopped by hand. The preview says whether a run is unfinished.")
     except SystemExit as exc:                            # --help
         return exc.code if isinstance(exc.code, int) else 2
     except Exception:                                    # never a traceback: it would print paths
@@ -961,6 +1333,8 @@ def _act(argv) -> Result:
     if args.dispose is not None:
         _operator_only()                                 # before anything of the workspace is read
         return dispose(read(asked), args.dispose)
+    if args.put_back is not None:
+        return put_back(asked, args.put_back)
     return preview(asked)
 
 

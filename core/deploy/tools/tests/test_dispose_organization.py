@@ -26,10 +26,13 @@ import functools
 import importlib.util
 import inspect
 import io
+import json
 import multiprocessing
 import os
 import pty
 import re
+import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -45,7 +48,7 @@ DISPOSE = HERE.parent / "dispose-organization.py"
 REPO = HERE.parents[3]
 FIXTURE = HERE / "fixtures/portfolio-composer-two-organization"
 ALARM = "DISPOSE_SUITE_ALARM"            # the folder an attempt to start a Trash program is noted in
-ARMS = {}
+ARMS, MOVING = {}, set()
 
 
 # --------------------------------------------------------------------------- #
@@ -79,10 +82,13 @@ Failed, expect, same, patched = theirs.Failed, theirs.expect, theirs.same, their
 rec, org, everything, trackers, RUN = theirs.rec, theirs.org, theirs.everything, theirs.trackers, theirs.RUN
 
 
-def arm(*faults):
-    """Register an arm and the faults it catches, each `(text in the tool, what replaces it)`."""
+def arm(*faults, moves=False):
+    """Register an arm and the faults it catches, each `(text in the tool, what replaces it)`.
+    An arm that `moves` files needs macOS, as the tool does."""
     def keep(fn):
         ARMS[fn.__name__] = (fn, faults)
+        if moves:
+            MOVING.add(fn.__name__)
         return fn
     return keep
 
@@ -151,6 +157,7 @@ class Screen(io.TextIOWrapper):
         return self.buffer.getvalue().decode("utf-8")
 
 
+JOURNAL = ".migration-harness-journal.jsonl"
 QUESTION = "Type the organization's id to move these files to the Trash: "
 
 
@@ -185,17 +192,21 @@ class Box(theirs.Box):
             return self.mod.export().organization_listing(
                 oid, root=self.root, workspace_root=self.ws, config_root=self.config, memory_root=self.memory)
 
-    def run(self, *more, typed="", early="", mover=None, terminal=(0, 1), agent=False, oid="org-a", bare=False,
+    def run(self, *more, typed="", early="", meanwhile=None, mover=None, terminal=(0, 1), agent=False, oid="org-a", bare=False,
             args=None) -> tuple:
         """The command in this process, at a real pseudo-terminal: (exit code, stdout, stderr).
-        `typed` answers the question and `early` is typed before it; `terminal` names which of
-        stdin and stdout are the terminal. A disposal gets the arm's mover, never the tool's own."""
+        `typed` answers the question, `early` is typed before it, and `meanwhile` happens while it
+        waits; `terminal` names which of stdin and stdout are the terminal. A disposal gets the arm's mover, never the tool's own."""
         argv = self.args(*more, oid=oid, bare=bare) if args is None else args
         master, slave = pty.openpty()
         nothing = os.open(os.devnull, os.O_RDWR)
         keep = [os.dup(0), os.dup(1)]
         # With nothing to type the input ends, so that no arm can wait for an answer.
-        out, err = Screen(lambda: os.write(master, (typed or "\x04").encode())), Screen(None)
+        def answer():
+            if meanwhile:
+                meanwhile()
+            os.write(master, (typed or "\x04").encode())
+        out, err = Screen(answer), Screen(None)
         own = functools.partial(self.mod.dispose, mover=mover or self.trash)
         try:
             for fd in (0, 1):
@@ -229,6 +240,86 @@ class Box(theirs.Box):
 
     def dispose(self, digest=None, typed="org-a\n", **kw) -> tuple:
         return self.run("--dispose", self.digest() if digest is None else digest, typed=typed, **kw)
+
+    def disposed(self, **kw) -> tuple:
+        """A disposal that has to end well: (its last message, its folder in the arm's Trash)."""
+        code, out, err = self.dispose(**kw)
+        same((code, err), (0, ""), "a disposal")
+        told = out[out.index(QUESTION) + len(QUESTION):].splitlines()
+        name = re.fullmatch(r"MOVED [0-9]+ to the Trash, in one folder: (disposed-org-a-\S+)", told[0])
+        expect(name and self.trash.sent[-1] == name.group(1), "the folder in the Trash is not named")
+        return told, self.trash.folder / name.group(1)
+
+    def stops(self, cls, **kw) -> str:
+        """What a disposal says that stops with `cls` after its sign-off."""
+        code, _out, err = self.dispose(**kw)
+        same((code, err.split(":")[0].rstrip()), (1, f"DISPOSE-STOP class={cls}"), f"a disposal that stops: {err}")
+        return err
+
+    @contextlib.contextmanager
+    def at_rename(self, *acts):
+        """Run `act(old, new)` just before the n-th rename, for each `(n, act)`; from 1."""
+        real, count, acts = self.mod._rename, [0], dict(acts)
+
+        def rename(old, new):
+            count[0] += 1
+            if count[0] in acts:
+                acts[count[0]](old, new)
+            return real(old, new)
+        with patched(self.mod, "_rename", rename):
+            yield count
+
+    def trash_paths(self, folder, whole="") -> set:
+        """What a disposed folder holds; a folder named `whole` counts once."""
+        found = set()
+        for here, folders, names in os.walk(folder):
+            once = [n for n in folders if n == whole or os.path.islink(os.path.join(here, n))]
+            folders[:] = [n for n in folders if n not in once]
+            found.update(os.path.relpath(os.path.join(here, n), folder) for n in names + once)
+        return found
+
+    @contextlib.contextmanager
+    def after(self):
+        """Nothing changes but the operator's lists, once a disposal has made its folder."""
+        before = self.state()
+        yield
+        after, out = self.state(), str(self.out)
+        same(sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p) and not p.startswith(out)), [],
+             "changed")
+
+    def killed(self, at, *more, typed="org-a\n") -> None:
+        """The command in a process of its own that is killed just before its `at`-th rename."""
+        pid = os.fork()
+        if not pid:
+            try:
+                with self.at_rename((at, lambda *_: os.kill(os.getpid(), signal.SIGKILL))):
+                    self.run(*more, typed=typed)
+            finally:
+                os._exit(3)
+        same(os.WTERMSIG(os.waitpid(pid, 0)[1]), signal.SIGKILL, "how the command ended")
+
+    def places(self) -> dict:
+        """{path: what it is} of every entry of the workspace but folders, the journal and what
+        lies in the gather folder."""
+        found = {}
+        for here, folders, names in os.walk(self.ws):
+            folders[:] = [n for n in folders if n != ".disposal"]
+            for name in names + [n for n in folders if os.path.islink(os.path.join(here, n))]:
+                path = os.path.join(here, name)
+                info = os.lstat(path)
+                if name != JOURNAL:
+                    found[os.path.relpath(path, self.ws)] = (info.st_mode, info.st_ino, info.st_size, info.st_mtime_ns)
+        return found
+
+    def journal(self) -> list:
+        """The disposal lines of the journal."""
+        text = (self.root / "_config" / JOURNAL).read_text(encoding="utf-8")
+        return [line for line in map(json.loads, text.splitlines()) if line["event"].startswith("disposal")]
+
+    def gathered(self) -> set:
+        top = self.root / "_config/.disposal"
+        return {re.sub("^[^/]*/", "", os.path.relpath(os.path.join(here, name), top))
+                for here, _folders, names in os.walk(top) for name in names}
 
     def refuses(self, cls, *more, **kw) -> str:
         """The message of a command that has to be refused with `cls`."""
@@ -405,7 +496,7 @@ def dispose_list_matches_export_list(box):
      ('    _confirmed(plan)\n    ', '    '),
      ('    termios.tcflush(0, termios.TCIFLUSH)\n', ''),
      ('if os.read(0, 4096).rstrip(b"\\n") != plan.listing.organization_id.encode():',
-      'if os.read(0, 4096).strip() not in (plan.listing.organization_id.encode(), b""):'))
+      'if os.read(0, 4096).strip() not in (plan.listing.organization_id.encode(), b""):'), moves=True)
 def dispose_refuses_without_sign_off(box):
     old = box.digest()
     box.write("projects/proj-a/notes/plan-a.md", "another plan\n")
@@ -428,8 +519,9 @@ def dispose_refuses_without_sign_off(box):
                 box.refuses(cls, "--dispose", digest, **{"typed": "org-a\n", **kw})
             same(box.questions, int(cls == "not-confirmed"), f"questions asked, {cls}")
     same(box.trash.sent, [], "what went to the Trash")
-    code, out, err = box.dispose(new)
-    same((code, err, box.questions), (0, "", 1), "the right digest and id")
+    _told, folder = box.disposed(digest=new)
+    same((box.questions, (folder / "projects/proj-a/notes/plan-a.md").read_text()), (1, "another plan\n"),
+         "with the right digest and id: the questions asked, and a file in the Trash")
 
 
 def in_order(box) -> list:
@@ -515,7 +607,7 @@ def dispose_sign_off_holds_with_stand_in(box):
 
 
 OPTIONS = {"--help", "--org", "--root", "--workspace-root", "--config-root", "--memory-root", "--list-to", "--dispose",
-           "--self-test"}
+           "--put-back", "--self-test"}
 
 
 @arm(('allow_abbrev=False', 'allow_abbrev=True'),
@@ -625,6 +717,607 @@ def dispose_refuses_one_organization(box):
         for more in ((), ("--list-to", box.out / "refused"), ("--dispose", digest)):
             text = box.refuses("one-organization", *more, typed="org-a\n")
             expect('"Dispose of an organization"' in text, "the runbook is not named")
+
+
+# --------------------------------------------------------------------------- #
+# The moves.
+# --------------------------------------------------------------------------- #
+
+@arm(('os.fsencode(new), RENAME_EXCL):', 'os.fsencode(new), 0):'),
+     ('        signals.look()\n        if os.path', '        if os.path'),
+     ('    except BaseException as exc:\n        if isinstance', '    except Ended as exc:\n        if isinstance'),
+     ('        with contextlib.suppress(OSError):\n            _journal(root, "disposal-stopped", run_id, **{"class": ended.cls', '        if False:\n            _journal(root, "disposal-stopped", run_id, **{"class": ended.cls'),
+     ('                left.append(path)\n', '                pass\n'),
+     ('        with _Signals():\n            back', '        if True:\n            back'),
+     ('        if os.path.lexists(path):\n            return "trash-failed"\n', ''), moves=True)
+def dispose_puts_back_after_a_stop(box):
+    everything(box)
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    before, digest = box.places(), box.digest()
+
+    def back(what, count, cls) -> None:
+        same(box.places(), before, f"the files after {what}")
+        same(box.gathered(), set(), f"the gather folder after {what}")
+        last = box.journal()[-1]
+        same(tuple(map(last.get, ("event", "class", "put_back", "left"))), ("disposal-stopped", cls, count, 0), what)
+
+    def again(_old, _new):
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    def fail(*_):
+        raise OSError(5, "planted")
+
+    def crash(*_):
+        raise ValueError("planted")
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        # A second signal, while the files go back, does not leave them where they are.
+        with box.at_rename((3, lambda *_, number=number: os.kill(os.getpid(), number)), (5, again)):
+            told = box.stops("interrupted", digest=digest)
+        expect("Put back: 3. Still in the gather folder: 0." in told, "the counts are not told")
+        back(signal.Signals(number).name, 3, "interrupted")
+    with box.at_rename((4, fail)):
+        told = box.stops("io-error", digest=digest)
+    expect(re.search(r"^\S+: planted$", told, re.M), "the file is not named")
+    back("an error", 3, "io-error")
+    with box.at_rename((4, crash)):
+        try:
+            box.dispose(digest)
+        except RuntimeError:
+            back("an unforeseen error", 3, "internal")
+        else:
+            raise Failed("an unforeseen error is not told")
+    full = len(box.plan().moves)
+    for name in ("fails", "says it worked"):
+        lazy = StandIn(box)
+        lazy.send = lambda path, name=name: StandIn.send(lazy, path) if "check" in path else name == "says it worked"
+        box.stops("trash-failed", digest=digest, mover=lazy)
+        back(f"a mover that {name}", full, "trash-failed")
+    same(sorted({name[:14] for name in os.listdir(box.trash.folder)}), ["disposal-check"], "what is in the Trash")
+
+    # Something new lies where a file has to go back: neither of the two is lost.
+    first = []
+
+    def block(old, _new):
+        first.append(old)
+
+    def fill(*_):
+        Path(first[0]).write_text("new")
+        os.kill(os.getpid(), signal.SIGINT)
+    with box.at_rename((1, block), (3, fill)):
+        told = box.stops("interrupted", digest=digest)
+    rel = os.path.relpath(first[0], box.ws)
+    expect("Put back: 2. Still in the gather folder: 1." in told and f"put-back-blocked {rel}" in told, "the blocked file")
+    same((Path(first[0]).read_text(), box.gathered()), ("new", {rel}), "the new file, and the one that waits")
+    run = box.journal()[-1]["run_id"]
+    expect(run in box.refuses("unfinished"), "the preview does not name the run")
+    code, _out, err = box.run("--put-back", run)
+    same((code, err.split(":")[0], rel in err), (1, "DISPOSE-STOP class=put-back-blocked", True), "with the place still taken")
+    os.unlink(first[0])
+    with box.at_rename((1, lambda *_: os.kill(os.getpid(), signal.SIGINT))):
+        same(box.run("--put-back", run), (0, f"PUT BACK 1 files of run {run}\n", ""), "with the place clear")
+    same(box.places(), before, "the files at the end")
+
+
+@arm(('        _nothing_unfinished(root)\n', '        pass\n'),
+     ("                os.chmod(here, stat.S_IMODE(os.lstat(os.path.join(self.old, folder)).st_mode) | 0o700)\n", ''),
+     ('            if not stat.S_ISDIR(info.st_mode):\n', '            if False:\n'),
+     ('\n                   and line.get("organization_id") == asked.organization_id]', ']'),
+     ('        if started[0].get("workspace") != os.stat(ws).st_ino:\n', '        if False:\n'), moves=True)
+def dispose_finishes_after_a_kill(box):
+    everything(box)
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    (box.root / "proj-a/notes").chmod(0o750)
+    before, digest = box.places(), box.digest()
+    box.killed(5, "--dispose", digest)
+    run = box.journal()[-1]["run_id"]
+    same((len(box.gathered()), box.journal()[-1]["event"]), (4, "disposal-started"), "when it was killed")
+    for more in ((), ("--list-to", box.out / "refused"), ("--dispose", digest)):
+        expect(f"run {run} did not finish" in box.refuses("unfinished", *more), "the run is not named")
+    other = "20990101T000000Z-000000"
+    box.refuses("unknown-run", "--put-back", other)
+    box.refuses("unknown-run", "--put-back", run, oid="org-b")
+    box.refuses("usage", "--put-back", "planted")
+    wide = box.args("--put-back", run)
+    wide[5] = str(box.tmp)
+    box.refuses("usage", args=wide)
+    box.refuses("agent-session", "--put-back", run, agent=True)
+    box.refuses("not-a-terminal", "--put-back", run, terminal=())
+    # Killed again while the files go back; the next one ends it.
+    box.killed(3, "--put-back", run)
+    same(len(box.gathered()), 2, "after the second kill")
+    same(box.run("--put-back", run), (0, f"PUT BACK 2 files of run {run}\n", ""), "the undo")
+    same(box.run("--put-back", run), (0, f"NOTHING every file of run {run} is back already\n", ""), "a second undo")
+    same((box.places(), box.gathered()), (before, set()), "the files after the undo")
+    _told, folder = box.disposed(digest=digest)          # the digest from before still fits
+    run = folder.name[len("disposed-org-a-"):]
+
+    # The undo out of the Trash, after the operator has cleared the empty folders away.
+    box.refuses("folder-missing", "--put-back", run)
+    folder.rename(box.root / "_config/.disposal" / folder.name)
+    for name in ("proj-a", "org-a-home"):
+        shutil.rmtree(box.root / name)
+    elsewhere = box.tmp / "elsewhere"
+    elsewhere.mkdir()
+    os.symlink(elsewhere, box.root / "proj-a")
+    code, _out, err = box.run("--put-back", run)
+    same((code, err.split(":")[0], "projects/proj-a/PROJECT.md" in err), (1, "DISPOSE-STOP class=put-back-blocked", True),
+         "with a link in place of a folder")
+    same(os.listdir(elsewhere), [], "what went through the link")
+    (box.root / "proj-a").unlink()
+    same(box.run("--put-back", run)[0], 0, "the undo of a whole disposal")
+    same(box.places(), before, "the files at the end")
+    same(stat.S_IMODE((box.root / "proj-a/notes").stat().st_mode), 0o750, "a folder's permissions")
+
+
+@arm(('    if not plan.moves:\n        return Result(lines=(_nothing_moves(plan),))\n    _reach', '    _reach'),
+     ('return f"NOTHING no file would move. Owned paths that are absent and were not checked: {absent}"',
+      'return "NOTHING no file would move."'), moves=True)
+def dispose_second_run_ends_cleanly(box):
+    box.record("org-a", owned=("projects/org-a-home", "work-gone"))
+    told, _folder = box.disposed()
+    expect("NOT CHECKED 1 owned paths that are absent" in told, "the absent path is not counted")
+    nothing, lines = "NOTHING no file would move. Owned paths that are absent and were not checked: 1\n", box.journal()
+    with box.after():
+        same(box.run("--dispose", "x", typed="org-a\n"), (0, nothing, ""), "a second run")
+        same(box.questions, 0, "questions asked")
+        same(box.run()[1].splitlines()[-1] + "\n", nothing, "the preview")
+    same((box.journal(), len(box.trash.sent)), (lines, 2), "what the second run left")
+
+
+@arm(('                as_listed = _is_as_listed(row, new)\n', ''),
+     ('            if as_listed:\n', '            if True:\n'),
+     ('            plan = read(plan.asked, alone=True)\n', '            read(plan.asked, alone=True)\n'),
+     ('(now.type == "system" if row.seen.type == "system" else now == row.seen)',
+      '(now.type == "system" if row.seen.type == "system" else now._replace(inode=0) == row.seen._replace(inode=0))'), moves=True)
+def dispose_stops_on_a_changed_file(box):
+    for name in "123":
+        box.write(f"projects/proj-a/plan-{name}.md", f"plan {name}\n")
+    victim, keep = box.root / "proj-a/plan-3.md", box.tmp / "keep"
+    rows = [row.path for row in box.plan().moves]
+    turn = rows.index("projects/proj-a/plan-3.md") + 1
+
+    def edited(*_):
+        victim.write_text("plan 4\n")
+
+    def removed(*_):
+        victim.rename(keep)
+
+    def replaced(*_):                                    # by one of the same size and time
+        info = victim.stat()
+        victim.rename(keep)
+        victim.write_text("plan 4\n")
+        os.utime(victim, ns=(info.st_atime_ns, info.st_mtime_ns))
+    for change in (edited, removed, replaced):
+        for when in (1, turn):                           # before the file's turn, and in the middle of it
+            if change is removed and when == turn:
+                continue                                 # the rename itself fails then
+            victim.write_text("plan 3\n")
+            before, digest = box.places(), box.digest()
+            with box.at_rename((when, change)):
+                told = box.stops("file-changed", digest=digest)
+            expect("projects/proj-a/plan-3.md" in told, "the file is not named")
+            after, name = box.places(), "projects/proj-a/plan-3.md"
+            was, now = before.pop(name), after.pop(name, None)
+            same((after, box.gathered()), (before, set()), f"the other files, {change.__name__} at {when}")
+            expect(now != was, "the file is as it was")
+            if keep.exists():
+                keep.unlink()
+    # At the prompt: the list no longer fits, and nothing has moved.
+    victim.write_text("plan 3\n")
+    digest = box.digest()
+    box.refuses("stale-list", "--dispose", digest, typed="org-a\n", meanwhile=edited)
+    same([line["event"] for line in box.journal()][-1:], ["disposal-stopped"], "no run began")
+
+
+@arm(('            rows.append(moving("leftovers", row.reason, row.path, row.size))\n    return rows\n',
+      '            rows.append(moving("leftovers", row.reason, row.path, row.size))\n    return rows + ['
+      'moving("files", r.reason, r.path) for r in listing.elsewhere if r.path and ":" not in r.path]\n'),
+     ('        if says != was[path] if path in was else ours:\n', '        if True:\n'), moves=True)
+def dispose_leaves_other_owners_files(box):
+    everything(box)
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    mine = on_disk(box)
+    others = {p: was for p, was in box.places().items() if not any(p == m or p.startswith(f"{m}/") for m in mine)}
+    expect({"projects/_pmo/page-odd.md", "projects/_pmo/people/person-b.md", "projects/CLAUDE.md"} <= set(others),
+           "the workspace holds nothing of others in shared folders")
+    late = box.root / "proj-b/late.md"
+    with box.at_rename((4, lambda *_: late.write_text("late\n"))):
+        told, folder = box.disposed()
+    now = box.places()
+    expect("projects/proj-b/late.md" in now, "the file added during the run is gone")
+    same({p for p, was in others.items() if now.get(p) != was}, set(), "files of others that are changed or gone")
+    held = {os.path.relpath(os.path.join(here, name), folder) for here, _f, names in os.walk(folder) for name in names}
+    same({re.sub("/[.]git/.*", "/.git", p) for p in held}, mine - {"projects/_config/org-a.md"}, "what is in the Trash")
+
+
+@arm(('    if not export()._holds_something(os.path.join(ws, folder)):\n        return [folder]\n', ''),
+     ('    found = {path for path in found if path != config and', '    found = {path for path in () if path != config and'),
+     ('"STILL IN ITS FOLDERS {len(still)} files', '"STILL IN ITS FOLDERS 0 files'), moves=True)
+def dispose_leaves_and_names_empty_folders(box):
+    box.write("projects/proj-a/deep/er/x.md")
+    box.write("projects/proj-a/shut/x.md")
+    before = {here for here, _folders, _names in os.walk(box.ws)}
+    with box.shut("proj-a/shut/x.md"):
+        told, _folder = box.disposed()
+    after = {here for here, _folders, _names in os.walk(box.ws) if ".disposal" not in here}
+    same(before - after, set(), "folders that are gone")
+    names = "projects/org-a-home, projects/proj-a/deep, projects/proj-a/notes"
+    expect(f"EMPTY FOLDERS {names}: put them in the Trash when you are sure" in told, f"the empty folders: {told}")
+    # The file, its PROJECT.md, and the Portfolio record that one names.
+    expect("STILL IN ITS FOLDERS 3 files, 2 of them records that say whose others are" in told, f"what is left: {told}")
+    expect("STAYS the Organization record (archived), 4 named on your list" in told, f"those, and the journal: {told}")
+
+
+@arm(('        if other:\n            keep(git, "git-kept", other[0])\n', ''),
+     ('            whole = [n for n in folders if n.casefold() == ".git" or os.path.islink(os.path.join(here, n))]\n            folders[:] = [n for n in folders if n not in whole]\n            found.update(self.rel(',
+      '            whole = []\n            found.update(self.rel('),
+     ('                size, "its history lies elsewhere")', '                size, "")'),
+     ('            kind, more = "git", _held(path)', '            kind, more = "git", (0, 0)'), moves=True)
+def dispose_git_rules(box):
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    box.write("work-a/repo/.git/config", "[core]\n")
+    box.write("work-a/repo/.git/objects/ab/planted-name", "blob")
+    box.write("work-a/repo/tracked.txt", "tracked\n")
+    box.write("work-a/tree/.git", "gitdir: /nowhere\n")
+    lines = [line for line in box.listed() if line[2:3] == ["git-data"]]
+    same(lines, [["moves", "left_out", "git-data", "work-a/repo/.git", "11", "files=2"],
+                 ["moves", "left_out", "git-data", "work-a/tree/.git", "17", "its history lies elsewhere"]], "on the list")
+    digest = box.digest()
+    box.write("work-a/repo/.git/objects/cd/later", "blob")       # a commit after the list
+    box.refuses("stale-list", "--dispose", digest, typed="org-a\n")
+    # One file of the work tree stays, and so does the history that may hold it.
+    shut = box.write("work-a/repo/shut.txt")
+    shut.chmod(0)
+    try:
+        plan = box.plan()
+        same(kept(plan, "git-kept"), {"work-a/repo/.git": "work-a/repo/shut.txt"}, "a kept .git")
+        expect("git-kept=1" in box.run()[1], "the preview does not count it")
+    finally:
+        shut.chmod(0o600)
+    shut.unlink()
+    # So does one with a project of org-b's in its work tree, and the list does not say which.
+    box.write("projects/proj-a/.git/config", "[core]\n")
+    box.project("proj-a/planted-b", portfolio_id="port-b")
+    lines = [line for line in box.listed() if line[3:4] == ["projects/proj-a/.git"]]
+    same(lines[0][0::5], ["stays", "git-kept for an entry that is not this organization's"], "a .git shared with org-b")
+    expect("planted-b" not in str(box.listed()), "a file of org-b's is on the list")
+    shutil.rmtree(box.root / "proj-a/planted-b")
+    with box.at_rename() as count:
+        _told, folder = box.disposed()
+    same(count[0], len(box.trash_paths(folder, whole=".git")), "one rename for each entry, a .git whole")
+    same(sorted(p.name for p in (folder / "work-a/repo/.git").rglob("*") if p.is_file()), ["config", "later", "planted-name"],
+         "the .git in the Trash")
+    expect((folder / "work-a/tree/.git").is_file(), "the .git file")
+
+
+@arm(('LEFT_OUT = {"symbolic-link": MOVES, "special-file": MOVES,', 'LEFT_OUT = {"symbolic-link": MOVES, "special-file": STAYS,'),
+     ('"secret-looking": MOVES, "git-data"', '"secret-looking": STAYS, "git-data"'),
+     ('"file-unreadable": STAYS}', '"file-unreadable": MOVES}'),
+     ('                "revoke or change this secret: moving the file does not" if', '                "" if'), moves=True)
+def dispose_left_out_rows(box):
+    everything(box)
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    target = box.put(box.tmp / "outside/target.md", "outside\n")
+    os.symlink(target, box.root / "proj-a/notes/out")
+    os.symlink(target.parent, box.root / "proj-a/notes/folder")
+    box.write("projects/proj-a/02-shut/shut.md")
+    with box.shut("proj-a/02-shut/shut.md"):
+        lines = {(line[2], line[3]): line for line in box.listed() if line[1:2] == ["left_out"]}
+        same({(reason, line[0]) for (reason, _path), line in lines.items()}, {
+            ("symbolic-link", "moves"), ("special-file", "moves"), ("os-metadata", "moves"), ("derived", "moves"),
+            ("secret-looking", "moves"), ("git-data", "moves"), ("file-unreadable", "stays")}, "the outcomes")
+        same(lines["secret-looking", "projects/proj-a/local.pem"][5], "revoke or change this secret: moving the file does "
+             "not", "a secret's advice")
+        _told, folder = box.disposed()
+    for (reason, path), line in lines.items():
+        there, here = os.path.lexists(folder / path), os.path.lexists(box.ws / path)
+        same((there, here), (line[0] == "moves", line[0] == "stays"), f"{reason} {path}: in the Trash, in its place")
+    same(target.read_text(), "outside\n", "the target of two links")
+
+
+@arm(('elif row.reason == "accepted-findings" or row.owner != listing.organization_id:',
+      'elif row.reason == "accepted-findings" or row.owner == "unknown":'),
+     ('            if not harness()._inside(Path(top), self.ws):\n                return None\n', ''),
+     ('        if facts.in_repository(path):\n', '        if False:\n'),
+     ('        if row.reason == "task-state":\n', '        if False:\n'), moves=True)
+def dispose_leftovers_by_owner(box):
+    own = [box.write(f"projects/{p}") for p in (f"_config/.org-a.md.pre-migration-{RUN}", f"proj-a/.PROJECT.md.rolled-back-{RUN}")]
+    own += [box.write("pmo-instance/ambient/org-a/run.json", "{}"), box.write("pmo-instance/ambient/org-a/deep/er.json", "{}")]
+    others = [box.write(f"projects/{p}") for p in (f"_config/.SESSION_STATE.md.pre-split-{RUN}", f"_pmo/.gone.md.pre-migration-{RUN}",
+                                                   f"proj-b/.PROJECT.md.pre-migration-{RUN}")]
+    others += [box.write("pmo-instance/ambient/org-b/run.json", "{}"),
+               box.put(box.config / f".operator.toml.pre-migration-{RUN}", "x"),
+               box.put(box.memory / f".note.md.pre-migration-{RUN}", "x")]
+    lines = [line for line in box.listed() if line[1:2] == ["leftovers"]]
+    same({line[3] for line in lines if line[0] == "moves"}, {os.path.relpath(p, box.ws) for p in own}, "the copies that move")
+    same({line[5] for line in lines if line[0] == "stays"}, {"shared", "unknown"}, "why the others stay")
+    expect(not any("proj-b" in line[3] or "org-b" in line[3] for line in lines), "a copy of org-b is on the list")
+
+    # In the platform repository: never a target. Outside the workspace: never a target.
+    module = box.mod
+    with patched(module.Facts, "in_repository", lambda _self, path: "ambient" in path):
+        same({r.outcome for r in box.plan().rows if "ambient" in r.path}, {"yours"}, "a copy in the platform repository")
+    with box.environ():
+        inside, h = module.harness()._inside, module.harness()
+    with patched(h, "_repository_roots", lambda: (box.ws / "pmo-instance",)):
+        same({r.outcome for r in box.plan().rows if "ambient" in r.path}, {"yours"}, "a copy below a repository's top")
+    with patched(h, "_inside", lambda p, top: "ambient" not in str(p) and inside(p, top)):
+        same({(r.outcome, r.why) for r in box.plan().rows if r.reason == "task-state"}, {("stays", "outside-workspace")},
+             "a copy outside the workspace")
+    _told, folder = box.disposed()
+    same([p.exists() for p in own + others], [False] * len(own) + [True] * len(others), "what is still in its place")
+    expect(all((folder / os.path.relpath(p, box.ws)).exists() for p in own), "an own copy is not in the Trash")
+
+
+# --------------------------------------------------------------------------- #
+# What the others keep, and what the other tools still find.
+# --------------------------------------------------------------------------- #
+
+def owners(box) -> dict:
+    """{path: what the path resolver says} of every file that lies in its place."""
+    resolver = box.mod.resolver()
+    with box.environ(), resolver.run_context(root=box.root, workspace_root=box.ws) as context:
+        return {path: tuple(resolver.resolve_path(box.ws / path, root=box.root, workspace_root=box.ws,
+                                                  context=context)[:3]) for path in box.places()}
+
+
+def shipped(box, script, *argv) -> tuple:
+    """Another shipped tool on the throwaway workspace: (exit code, what it printed)."""
+    with box.environ() as env:
+        env = dict(env)
+    done = subprocess.run([sys.executable, str(HERE.parent / script), *map(str, argv)], capture_output=True, text=True,
+                          env=env, stdin=subprocess.DEVNULL)
+    return done.returncode, done.stdout + done.stderr
+
+
+@arm(('        for needed in ([record] if record else []) + facts.portfolio_records(path, page):\n',
+      '        for needed in facts.portfolio_records(path, page):\n'),
+     ('        for needed in ([record] if record else []) + facts.portfolio_records(path, page):\n',
+      '        for needed in ([record] if record else []):\n'),
+     ('        if len(parts) > 2 and parts[0] == composer().CONFIG_DIRNAME:\n', '        if False:\n'),
+     ('    reowned = facts.reowned(moving)\n', '    reowned = []\n'),
+     ('owner(record, self.portfolios) != owner(record, left):', 'owner(record, self.portfolios)[1] is None:'),
+     ('key=_turn))', 'key=lambda row: os.fsencode(row.path)))'),
+     ('        after = _look_at_the_rest(plan, run_id)\n', '        after = _listing(plan.asked, listing.organization_id)\n'),
+     ('and not re.match("roster:|config:[^#]*#", row.path):', 'and row.path is not None:'), moves=True)
+def dispose_keeps_owner_of_what_stays(box):
+    # What stays, and every record that says whose it is; a second run then has nothing to move.
+    with tempfile.TemporaryDirectory(prefix="dispose-org-") as tmp:
+        one = Box(tmp, box.mod)
+        one.write("projects/proj-a/sub/PROJECT.md", rec(entity_type="Project", project_id="sub", portfolio_id="port-a2"))
+        one.write("projects/_config/port-a2/portfolio-record.md", one.portfolio("a2", owner="org-a"))
+        one.write("projects/_config/port-a3/portfolio-record.md", one.portfolio("a3", owner="org-a"))
+        one.write("projects/_config/port-a3/shut.txt")
+        one.project("whole", portfolio_id="port-a")
+        one.write("projects/whole/x.md")
+        shut = one.write("projects/proj-a/sub/shut.md")
+        one.write("projects/proj-a/sub/.git/config", "[core]\n")
+        with one.shut("proj-a/sub/shut.md", "_config/port-a3/shut.txt"):
+            plan = one.plan()
+            same(kept(plan, "says-whose", "git-kept"), {
+                "proj-a/sub/PROJECT.md": "proj-a/sub/.git", "proj-a/sub/.git": "proj-a/sub/shut.md",
+                "_config/port-a2/portfolio-record.md": "proj-a/sub/PROJECT.md",
+                "_config/port-a3/portfolio-record.md": "_config/port-a3/shut.txt"}, "the records that stay, and for what")
+            was = owners(one)
+            one.disposed()
+            now = owners(one)
+            same(now, {path: was[path] for path in now}, "whose the staying files are")
+            expect(str(shut.relative_to(one.ws)) in now and "projects/whole/x.md" not in now, "what stayed")
+            same(one.run("--dispose", "x")[0::2], (0, ""), "a second run")
+            same(one.questions, 0, "questions asked by the second run")
+
+    # With one portfolio left active, a project that names none would count as that one's.
+    with tempfile.TemporaryDirectory(prefix="dispose-org-") as tmp:
+        two = Box(tmp, box.mod)
+        two.record("org-c", owned=("projects/org-c-home",))
+        two.project("proj-b2", owner_org_id="org-b")
+        same(two.plan().stops, (), "a project that is org-b's either way")
+        two.project("proj-c", owner_org_id="neutral")
+        two.project("proj-d", owner_org_id="org-c")
+        with two.unchanged("a disposal that stops"):
+            told = two.refuses("open-items", "--dispose", "x")
+            expect("portfolio-default=2: 2 projects name no portfolio" in told, f"the two projects: {told}")
+            expect("proj-d" not in str(two.listed()), "a project of org-c's is on the list")
+        two.write("projects/_config/port-c/portfolio-record.md", two.portfolio("c"))
+        same(two.plan().stops, (), "with a third active portfolio")
+        shutil.rmtree(two.root / "_config/port-c")
+        for name in ("proj-c", "proj-d"):
+            two.project(name, portfolio_id="port-b")
+        same(two.plan().stops, (), "with both ids written")
+
+    # Killed after the first move, before the first record, and between records.
+    for name in ("sub", "sub/deeper"):
+        box.project(f"proj-a/{name}", portfolio_id="port-a")
+        box.write(f"projects/proj-a/{name}/x.md")
+    was, before, digest = owners(box), box.places(), box.digest()
+    turns = [os.path.basename(row.path) for row in box.plan().moves]
+    record = turns.index("PROJECT.md") + 1
+    for at in (2, record, record + 1, record + 2, len(turns)):
+        box.killed(at, "--dispose", digest)
+        now = owners(box)
+        same(now, {path: was[path] for path in now}, f"whose the files in place are, killed at {at} of {len(turns)}")
+        run = box.journal()[-1]["run_id"]
+        if len(box.gathered()) > 1:                      # and killed once more on the way back
+            box.killed(2, "--put-back", run)
+            now = owners(box)
+            same(now, {path: was[path] for path in now}, f"whose they are on the way back from {at}")
+        same((box.run("--put-back", run)[0], box.places()), (0, before), f"the undo of {at}")
+
+    # A file that arrives during the run: in org-a's project it stops it, in org-b's it does not.
+    late, stays = box.root / "proj-a/late.md", box.root / "proj-b/late.md"
+    with box.at_rename((2, lambda *_: late.write_text("late\n"))):
+        told = box.stops("rest-changed", digest=digest)
+    expect(": 1 files that stay are new, or would have another owner or none. Write the list again. Put back: "
+           f"{len(turns)}. Still in the gather folder: 0." in told, f"the new file: {told}")
+    late.unlink()
+    same(box.places(), before, "the files after a new one")
+    # A roster entry loses its owner with its Person record. That is no change of a file.
+    box.write("projects/_pmo/people/ann.md", rec(entity_type="Person", person_id="ann", owner_org_id="org-a"))
+    box.write("pmo-instance/people-roster.yaml", 'people:\n  - person_id: ann\n    preferred_name: { value: "Ann Example" }\n')
+    box.record("org-a", owned=("projects/org-a-home",),
+               extra='protection:\n  - kind: name\n    value: "Ann Example"\n    confidence: high')
+    with box.at_rename((2, lambda *_: stays.write_text("late\n"))):
+        box.disposed()
+
+
+RECORD_MOVES = ('why = row.kind if row.kind == "organization-record" else "operator-person"', 'why = "operator-person"')
+
+
+@arm(RECORD_MOVES, moves=True)
+def dispose_keeps_organization_count(box):
+    def answer() -> tuple:
+        code, out = shipped(box, "resolve-run-organization.py", "--root", box.root, "--json")
+        return code, json.loads(out)["organization_count"]
+    box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old")
+    box.record("org-old", state="archived")
+    before = answer()
+    same(before[1], 2, "the organizations before")
+    box.disposed()
+    same(answer(), before, "the per-run resolver's answer after")
+
+
+@arm(('        if orgs[head][1] != ARCHIVED:\n', '        if orgs[head][1] == "active":\n'), RECORD_MOVES, moves=True)
+def dispose_requires_archived_and_keeps_record(box):
+    h, place = box.mod.harness(), ("--root", box.root, "--workspace-root", box.ws)
+    protected = {"owned": ("projects/org-a-home",),
+                 "extra": 'protection:\n  - kind: name\n    value: "Ann Example"\n    confidence: high'}
+    box.write("projects/_pmo/people/ann.md", rec(entity_type="Person", person_id="ann", owner_org_id="org-a"))
+    box.write("pmo-instance/people-roster.yaml", 'people:\n  - person_id: ann\n    preferred_name: { value: "Ann Example" }\n')
+    box.record("org-a", state="active", **protected)
+    box.record("org-b", owned=("projects/org-b-home",), extra=theirs.PROTECTION.format("B"))
+    for state, act in (("active", ("--close-organization", "org-a", "--end-date", "2026-06-30")),
+                       ("closed", ("--archive-organization", "org-a"))):
+        for more in ((), ("--list-to", box.out / "refused"), ("--dispose", "x")):
+            told = box.refuses("not-archived", *more, typed="org-a\n")
+            expect(f"this organization is {state}. Only an archived" in told, f"the state is not told: {told}")
+        theirs.harnessed(box, *act)
+
+    def block() -> list:
+        """What the generated protection list holds for org-a."""
+        code, out = shipped(box, "../generate-protection-needles.py", "--workspace-root", box.ws, "--apply")
+        same(code, 0, f"the generator: {out}")
+        text = (box.ws / "pmo-instance/localized-context-needles.txt").read_text(encoding="utf-8")
+        found, own = [], False
+        for line in text.splitlines():
+            own = "organization=org-a " in line if line.startswith("# protection:") else own
+            found += [line] if own else []
+        return found
+    same(shipped(box, "build-handoff-index.py", *place, "--apply")[0], 0, "the handoff index is made")
+    index = shipped(box, "build-handoff-index.py", *place, "--check")
+    record, needles = box.root / "_config/org-a.md", block()
+    same((index[0], needles[1:]), (0, ["Ann Example"]), "the index and the protection before")
+    was = record.read_bytes(), look_at(record)
+    _told, folder = box.disposed()
+    same((record.read_bytes(), look_at(record)), was, "the Organization record")
+    expect((folder / "projects/_pmo/people/ann.md").exists(), "the Person record is not in the Trash")
+    same(shipped(box, "build-handoff-index.py", *place, "--check"), index, "the handoff index after")
+    same(block(), needles, "org-a's part of the generated protection list after")
+    # The harness still takes an edit of the archived record's protection.
+    view, rel = h._View(box.root), "_config/org-a.md"
+    view.consult(rel)
+    change = h.Change(rel, "set", "protection", ("- kind: name", "  value: Example Client", "  confidence: high"), "org-field", "t")
+    same(h.admit(h.Plan(box.root, h.PRODUCER, (h.Act("t", (change,)),), (), view.consulted_tuple())).stops, (),
+         "an edit of the archived record's protection")
+
+
+def look_at(path) -> tuple:
+    info = os.lstat(path)
+    return info.st_mode, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+@arm(('rows, operators = [], facts.operators()', 'rows, operators = [], set()'),
+     ('for rel, _state, _target in self.orgs.values()} - {""}',
+      'for rel, _state, _target in self.orgs.values() if "org-a" in rel} - {""}'), moves=True)
+def dispose_keeps_the_operator_person(box):
+    def person(pid, oid) -> str:
+        path = f"projects/_pmo/people/{pid}.md"
+        box.write(path, rec(entity_type="Person", person_id=pid, full_name=f"Person {pid}", primary_role="operator",
+                            owner_org_id=oid))
+        return path
+    stay = {person(pid, "org-a") for pid in ("operator-a", "helper", "elder")}     # each is named by one record
+    goes = person("ann", "org-a")
+    person("operator-b", "org-b")
+    box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old")
+    box.record("org-old", state="archived", person="elder")
+    box.record("org-b", owned=("projects/org-b-home",), person="helper")
+    rows = {row.path: (row.outcome, row.why) for row in box.plan().rows if row.reason == "person"}
+    same(rows, {**{path: ("stays", "operator-person") for path in stay}, goes: ("moves", "")}, "the people")
+    box.disposed()
+    same({path: (box.ws / path).exists() for path in stay | {goes}}, {**dict.fromkeys(stay, True), goes: False}, "after it")
+    spec = box.put(box.tmp / "spec.json", json.dumps({"spec_version": 1, "organizations": [
+        {"organization_id": "org-a"}]}))
+    code, out = shipped(box, "add-organization.py", "--root", box.root, "--spec", spec)
+    expect(code in (0, 1) and "V-ORG-05" not in out, f"the add tool refuses the organization: {out}")
+
+
+@arm(('        if os.path.lexists(harness()._lock_path(Path(plan.listing.root))):\n', '        if False:\n'),
+     ('        raise Ended(exc.code, exc.cls, exc.text) from exc\n', '        raise\n'),
+     ('    harness()._append(Path(root), event, run_id, "dispose-organization", **fields)\n',
+      '    harness()._append(Path(root), "intent", run_id, "dispose-organization", **fields)\n'), moves=True)
+def dispose_respects_the_harness(box):
+    h, lock = box.mod.harness(), box.root / "_config/.migration-harness.lock"
+    system, project = "_pmo/systems/system-a.md", "proj-b/PROJECT.md"
+    # A record of org-a's was moved to org-b, then the harness closed and archived org-a.
+    box.record("org-a", state="active", owned=("projects/org-a-home",), extra=theirs.PROTECTION.format("A"))
+    box.record("org-c", owned=("projects/org-c-home",))
+    box.write("projects/_config/port-c/portfolio-record.md", box.portfolio("c"))
+    box.write(f"projects/{system}", rec(entity_type="System", system_id="system-a", owner_org_id="org-a"))
+    for act in (("--move-record", "org-b", system), ("--close-organization", "org-a", "--end-date", "2026-06-30"),
+                ("--archive-organization", "org-a")):
+        theirs.harnessed(box, *act)
+    copies = [p for p in box.places() if ".pre-migration-" in p]
+    expect(len([p for p in copies if "system-a" in p]) >= 1 and len(copies) >= 3, f"the harness's copies: {copies}")
+
+    # A move between org-b and org-c is half done: org-a's disposal waits for it all the same.
+    act = ("--move-record", "org-c", project, "--portfolio", "port-c")
+    shown = theirs.harness_run(box, *act)[1]
+
+    def stop(_root):
+        raise OSError("planted")
+    h._FAULT["between_acts"] = stop
+    try:
+        with box.environ(), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = h.main(["--root", str(box.root), "--workspace-root", str(box.ws), *act, "--apply", "--plan",
+                           re.findall("plan digest: ([0-9a-f]{64})", shown)[-1]])
+    finally:
+        h._FAULT["between_acts"] = None
+    same(code, 1, "the move that stops")
+    for more in ((), ("--list-to", box.out / "refused"), ("--dispose", "x")):
+        with box.unchanged(f"a command while a move is half done {more[:1]}"):
+            told = box.refuses("move-open", *more, typed="org-a\n")
+        same((project in told, "finish it:" in told), (bool(more),) * 2, f"the harness's own lines, {more[:1]}")
+    theirs.harnessed(box, *act[:3])
+
+    # A harness run that begins between two moves.
+    before, digest = box.places(), box.digest()
+    with box.at_rename((3, lambda *_: lock.write_text(""))):
+        told = box.stops("harness-running", digest=digest)
+    expect("Put back: 3. Still in the gather folder: 0." in told, "the counts")
+    lock.unlink()
+    same(box.places(), before, "the files after it")
+
+    # The harness's own checks, before and after a disposal.
+    lines = [json.loads(line) for line in (box.root / "_config" / JOURNAL).read_text(encoding="utf-8").splitlines()]
+    runs = list(dict.fromkeys(line["run_id"] for line in lines if line["event"] == "intent"))
+
+    def answers() -> tuple:
+        """(interrupted runs, the open move, what a check of two earlier runs says of files that
+        are still there, the files it says are gone since)."""
+        said = [shipped(box, "migration-harness.py", "--root", box.root, "--verify", run)[1].splitlines()
+                for run in (runs[0], runs[-1])]
+        gone = [set(re.findall("(?m)^V2: (.*) removed outside the plan$", "\n".join(lines))) for lines in said]
+        return (h._interrupted(box.root), h.open_move(box.root), [
+            [line for line in lines if line.startswith("V") and not line.endswith(" removed outside the plan")] for lines in said]), gone
+    was, moving = answers(), {p for p in moved(box.plan()) if p.endswith(".md") and "/." not in p}
+    same((was[0][:2], was[0][2][1], was[1]), (([], None), [], [set(), set()]), "the harness's checks before")
+    expect(was[0][2][0], "the check of the first run has nothing to say")
+    told, folder = box.disposed(digest=digest)
+    now = answers()
+    same(now, (was[0], [moving, moving]), "the harness's checks after")
+    same([os.path.lexists(box.ws / p) for p in copies], ["system-a" in p for p in copies], "the copies that stay")
+    theirs.harnessed(box, "--move-record", "org-b", project, "--portfolio", "port-b")
+    lock.write_text("")
+    box.refuses("harness-running", "--put-back", folder.name[len("disposed-org-a-"):])
 
 
 # --------------------------------------------------------------------------- #
