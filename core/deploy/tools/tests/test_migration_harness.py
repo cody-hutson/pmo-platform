@@ -135,9 +135,19 @@ that shows the arm can pass:
     and an apply is refused when one of those lines has changed (org_move_effects);
   * the guide's runbook for a move runs as it is printed, in order, names no option the
     harness does not take, and a half-done move ends by the command it prints
-    (org_move_runbook_walk).
+    (org_move_runbook_walk);
+  * the two tools that label and link files leave out what a closed or an archived organization
+    owns, and what nobody can place, and count both; an active and a reopened one's files are
+    listed (node_tools_leave_out_an_ended_organization, and the reader table above);
+  * neither of them writes into a file it leaves out, or beside it
+    (node_tools_write_nothing_into_a_left_out_file);
+  * records or a workspace root nobody can read stop both, with nothing printed or written
+    (node_tools_refuse_records_nobody_can_read); with fewer than two organizations they print and
+    write what they would with no filter (node_tools_say_nothing_new_with_one_organization); in a
+    checkout without a resolver they count the records themselves, and stop at two
+    (node_tools_without_the_resolver).
 
-The mn_, cr_ and org_ arms run each of their cases on the harness, then plant one break at a time in a
+The mn_, cr_, org_ and node_ arms run each of their cases on the harness, then plant one break at a time in a
 copy of the tools folder (the walks: in the guide's text) and run the case that break must fail. An arm fails if a planted
 copy passes its case, or crashes instead of answering.
 
@@ -291,7 +301,8 @@ def copies(root: Path) -> list:
 
 
 TOOL_FILES = (HARNESS.name, "resolve-path-organization.py", "compose-portfolio.py", "_frontmatter.py",
-              "build-handoff-index.py", "resolve-run-organization.py", "build-doc-index.py")
+              "build-handoff-index.py", "resolve-run-organization.py", "build-doc-index.py",
+              "stamp-node-frontmatter.py", "backfill-relationship-edges.py")
 READER = Path("hooks/lib/tracker-config.sh")      # beneath core/
 FIXTURE = TOOLS_DIR / "tests" / "fixtures" / "portfolio-composer-two-organization"
 NOTE_ORG, NOTE_K5 = "org-a-fiscal-calendar.md", "k5-prefers-short-briefs.md"
@@ -416,16 +427,17 @@ def planted(tmp: Path, old: str, new: str, name: str = HARNESS.name) -> Path:
 
 def probed(a, tmp: Path, cases: dict, breaks: dict) -> None:
     """`cases` maps a name to case(tool), which returns the problems it finds. The harness
-    passes every case. `breaks` maps a break to (case name, old, new): the case must fail on
-    a copy that carries it, by a wrong answer and not by a crash. Each run is its own
-    process in its own folder, so they run side by side."""
+    passes every case. `breaks` maps a break to (case name, old, new), and the name of the tool
+    it is planted in when that is not the harness: the case must fail on a copy that carries it,
+    by a wrong answer and not by a crash. Each run is its own process in its own folder, so they
+    run side by side."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         real = {name: pool.submit(case, HARNESS) for name, case in cases.items()}
-        broken = {name: pool.submit(cases[case], planted(tmp, old, new))
-                  for name, (case, old, new) in breaks.items()}
+        broken = {name: pool.submit(cases[case], planted(tmp, old, new, *where))
+                  for name, (case, old, new, *where) in breaks.items()}
     for name, run_ in real.items():
         a.problems.extend(f"{name}: {p}" for p in run_.result())
-    for name, (case, _old, _new) in breaks.items():
+    for name, (case, *_break) in breaks.items():
         found = broken[name].result()
         a.check(found, f"the planted break '{name}' passes the case '{case}'")
         a.check(not any("Traceback" in p for p in found), f"the planted break '{name}' crashes: {found}")
@@ -2711,6 +2723,9 @@ plan = H.admit({plan})
             raise AssertionError(f"the split: exit {rc}, {out}")
 
 
+NODE_TOOLS = ("stamp-node-frontmatter.py", "backfill-relationship-edges.py")
+
+
 def read_by_the_tools(ws: Ending, tool: Path) -> dict:
     """What each tool of the reader table (operational-artifact inventory § 10) answers for
     org-b. proj-b/notes.md names Organization A, so the sweep has a crossing to report. The
@@ -2754,6 +2769,9 @@ def read_by_the_tools(ws: Ending, tool: Path) -> dict:
         ws.other("build-doc-index.py", "--rebuild", "--db", str(index))
     rc, text = ws.other("build-doc-index.py", "--query", "orphan", "--db", str(index))
     out["the document index"] = (rc, "proj-a/plan.md" in text, "proj-b/plan.md" in text)
+    for row, name in (("the label tool", NODE_TOOLS[0]), ("the link tool", NODE_TOOLS[1])):
+        rc, text = ws.other(name, "--output-format", "json")
+        out[row] = ("proj-a/plan.md" in text, "proj-b/plan.md" in text, json.loads(text)["left_out"]["closed"] > 0)
     rc, text = ws.other("sweep-organization-crossings.py", "--baseline-dir", str(baseline))
     found = re.findall(r"^FINDING\t(p-\w+)\tf-\w+\tkind=crossing", text, flags=re.M)
     out["the sweep"] = (rc, [re.findall(rf"^PARTITION\t{p}\tkind=(\w+)\tstate=(\w+)", text, flags=re.M)[0] for p in found])
@@ -2776,6 +2794,8 @@ def reader_answers(state: str) -> dict:
         "a write into its home": (0, "allow", "-", "placed") if active else (0, "always", "002", "closed-org"),
         "a filing to its tracker": (0, "allow", "-", "bound") if active else (0, "always", "SEG-008", "closed-org"),
         "the document index": (0, True, active),
+        "the label tool": (True, active, not active),
+        "the link tool": (True, active, not active),
         "the sweep": (1, [("active" if active else "closed", "EVALUATED")])}
 
 
@@ -4751,6 +4771,295 @@ def org_move_runbook_walk(tmp: Path, a: Arm):
         a.problems.extend(f"{name}: {p}" for p in walked.result())
     for name, walked in drifted.items():
         a.check(walked.result(), f"the walk passes a guide where this drifted: {name}")
+
+
+STAMP, LINK = NODE_TOOLS
+# Files of each class, beside the fixture's own: {rel: text}. org-b owns each one of OF_B, by its
+# project, by its home, by its portfolio's folder or by a key of its own; nobody can place NOWHERE.
+OF_B = {"proj-b/notes.md": "Notes.\n", "org-b-home/brief.md": "A brief.\n",
+        "_config/port-b/pages/board.md": "A page.\n",
+        "_pmo/vendors/vendor-b.md": f"---\nentity_type: Vendor\nvendor_id: vendor-b\n{KEY}: org-b\n---\n",
+        "loose/table.csv": "a,b\n"}
+OF_ANYONE = {"proj-a/notes.md": "Notes.\n", "org-a-home/brief.md": "A brief.\n",
+             "_pmo/terms.md": "Terms.\n", "loose/plain.md": "Nobody's.\n"}
+NOWHERE = {"_pmo/vendors/vendor-x.md": f"---\nentity_type: Vendor\nvendor_id: vendor-x\n{KEY}: org-gone\n---\n"}
+SIDECAR = {"loose/table.csv.meta.yml": f"title: Table\n{KEY}: org-b\n"}
+FIXTURE_B = ("_config/org-b.md", "_config/port-b/portfolio-record.md", "_config/port-b/PORTFOLIO.md",
+             "proj-b/PROJECT.md", "proj-b/04-PMO-Operations/proj-b_Rollup.md")
+
+
+class Labels(Ending):
+    """Ending with files of every class, for the two tools that label and link files."""
+
+    def __init__(self, tmp: Path, **kw):
+        super().__init__(tmp, **kw)
+        for rel, text in {**OF_B, **OF_ANYONE, **NOWHERE, **SIDECAR}.items():
+            write(self.root / rel, text)
+
+    def node(self, tool: Path, name: str, *args, workspace=None) -> tuple:
+        """One of NODE_TOOLS, in the folder `tool` is in: (exit, stdout, stderr)."""
+        proc = subprocess.run([sys.executable, str(tool.parent / name), "--root", str(self.root),
+                               "--workspace-root", str(workspace or self.ws), *args],
+                              capture_output=True, text=True, env=self.env(), cwd=str(self.home), timeout=300)
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def write_with(self, tool: Path, name: str, **kw) -> tuple:
+        return self.node(tool, name, "--stamp" if name == STAMP else "--emit", "--i-am-at-stage-12", **kw)
+
+    def differ(self, tool: Path, name: str, out: set, left: tuple) -> list:
+        """The problems with one listing: every path of `out` is missing, every other one of the
+        tree the tool reads is there, and `left` is what it says it left out, closed and unplaced."""
+        rc, text, said = self.node(tool, name, "--output-format", "json")
+        if rc not in (0, 1) or not text:
+            return [f"{name}: exit {rc}: {said}"]
+        got = json.loads(text)
+        listed = {rel for rel in tree_hash(self.root) if f'"{rel}"' in text}
+        unread = () if name == STAMP else ("_config/", "_pmo/")
+        want = {rel for rel in tree_hash(self.root) if is_corpus_path(self.root / rel, self.root)
+                and not rel.endswith(".yml") and not rel.startswith(unread)} - out
+        bad = [f"{name}: listed {sorted(listed ^ want)} wrongly"] if listed != want else []
+        if got.get("left_out") != dict(zip(("closed", "unplaced"), left)):
+            bad.append(f"{name}: the JSON says left out {got.get('left_out')}, want {left}")
+        line = (f"left out: {left[0]} file(s) of a closed or an archived organization, {left[1]} that can't be "
+                "placed\n")
+        if said != f"{name[:-3]}: {line}":
+            bad.append(f"{name}: on stderr {said!r}")
+        return bad
+
+
+@arm
+def node_tools_leave_out_an_ended_organization(tmp: Path, a: Arm):
+    theirs = {*OF_B, *FIXTURE_B}
+
+    def ended(state, portfolio="active"):
+        def case(tool):
+            ws = Labels(tmp, state=state)
+            page = ws.root / "_config/port-b/portfolio-record.md"
+            page.write_text(page.read_text().replace("lifecycle_state: active", f"lifecycle_state: {portfolio}"))
+            out, left = {*NOWHERE}, (0, len(NOWHERE))
+            if state != "active":
+                out, left = out | theirs, (len(theirs), len(NOWHERE))
+            return [p for name in NODE_TOOLS for p in ws.differ(tool, name, out, left)]
+        return case
+
+    def reopened(tool):
+        ws = Labels(tmp, state="closed")
+        bad = ws.acts(tool, *REOPEN)
+        return bad + [p for name in NODE_TOOLS for p in ws.differ(tool, name, {*NOWHERE}, (0, len(NOWHERE)))]
+
+    unfiltered = "    files, left_out = iter_corpus_files(root), {'closed': 0, 'unplaced': 0}\n"
+    probed(a, tmp, {
+        "both active": ended("active"), "one closed": ended("closed"), "one archived": ended("archived"),
+        "its portfolio archived too": ended("closed", "archived"), "reopened": reopened}, {
+        "the label tool asks nobody": (
+            "one closed", "    files, left_out = served_files(root, workspace_root)\n", unfiltered, STAMP),
+        "the link tool asks nobody": (
+            "one closed", "        files, left_out = _node.served_files(root, workspace_root)\n",
+            "        files, left_out = _node.iter_corpus_files(root), {'closed': 0, 'unplaced': 0}\n", LINK),
+        "only closed counts as ended": (
+            "one archived", '"shown" if answer.lifecycle_state == "active" else "closed"',
+            '"closed" if answer.lifecycle_state == "closed" else "shown"', STAMP),
+        "a reopened one stays out": (
+            "both active", '"shown" if answer.lifecycle_state == "active" else "closed"', '"closed"', STAMP),
+        "an archived portfolio's folder is nobody's": (
+            "its portfolio archived too", "        if in_folder is not None:\n", "        if False:\n", STAMP),
+        "a sidecar's key is not read": (
+            "one closed", "        if sidecar or not settled:\n", "        if not sidecar and not settled:\n", STAMP),
+        "a file nobody can place is shown": (
+            "both active", 'in ("neutral", "unassigned") else "unplaced"',
+            'in ("neutral", "unassigned", "unreadable") else "unplaced"', STAMP)})
+
+
+@arm
+def node_tools_write_nothing_into_a_left_out_file(tmp: Path, a: Arm):
+    def case(name):
+        def written(tool):
+            ws = Labels(tmp, state="closed")
+            before = tree_hash(ws.root)
+            rc, _out, said = ws.write_with(tool, name)
+            after, kept = tree_hash(ws.root), {*OF_B, *FIXTURE_B, *NOWHERE, *SIDECAR}
+            changed = {rel for rel in {**before, **after} if before.get(rel) != after.get(rel)}
+            bad = [] if rc in (0, 1) else [f"exit {rc}: {said}"]
+            bad += [f"wrote into {rel}" for rel in sorted(changed) if rel in kept or rel not in before]
+            return bad if "proj-a/PROJECT.md" in changed else bad + ["it wrote nothing at all"]
+        return written
+
+    probed(a, tmp, {name: case(name) for name in NODE_TOOLS}, {
+        f"{name} only counts them": (
+            name, "                        left_out[kept_back] += 1\n",
+            "                        left_out[kept_back] += 1\n                        files.append(path)\n", STAMP)
+        for name in NODE_TOOLS})
+
+
+@arm
+def node_tools_refuse_records_nobody_can_read(tmp: Path, a: Arm):
+    def refused(want, spoil=None, workspace=None, given=lambda ws: None):
+        def case(tool):
+            bad = []
+            for name in NODE_TOOLS:
+                ws = Labels(tmp)
+                if spoil:
+                    rel, old, new = spoil
+                    page = ws.root / rel
+                    page.write_text(page.read_text().replace(old, new))
+                before = tree_hash(ws.root)
+                for rc, out, said in (ws.node(tool, name, workspace=given(ws)),
+                                      ws.write_with(tool, name, workspace=given(ws))):
+                    refusal = f"{name[:-3]}: refused: {want}"
+                    if (rc, out) != (2, "") or not said.startswith(refusal) or said.count("\n") != 1:
+                        bad.append(f"{name}: exit {rc}, stdout {out[:80]!r}, stderr {said!r}")
+                    if re.search(r"org-|port-|proj-", said):
+                        bad.append(f"{name}: the refusal names an id: {said!r}")
+                if tree_hash(ws.root) != before:
+                    bad.append(f"{name}: a refused run wrote")
+            return bad
+        return case
+
+    def control(tool):
+        ws = Labels(tmp)
+        return [f"{name}: exit {rc}: {said}" for name in NODE_TOOLS
+                for rc, out, said in [ws.write_with(tool, name)] if rc not in (0, 1) or not out]
+
+    records, place = "the Organization or Portfolio records under --root can't be read", "the workspace root is missing"
+    go_on = "return iter_corpus_files(root), None"
+    probed(a, tmp, {
+        "control": control,
+        "an Organization record": refused(records, ("_config/org-b.md", "entity_type: Organization", "entity_type: organisation")),
+        "a Portfolio record": refused(records, ("_config/port-b/portfolio-record.md", "lifecycle_state: active", "lifecycle_state: paused")),
+        "the workspace root": refused(place, given=lambda ws: ws.home / "elsewhere")}, {
+        "goes on without the filter": (
+            "an Organization record", "        folder_answer = portfolio_folder_answers(here, per_run, per_path)\n    except unreadable:\n"
+            "        raise NotRead(RECORDS_UNREADABLE) from None\n",
+            f"        folder_answer = portfolio_folder_answers(here, per_run, per_path)\n    except unreadable:\n        {go_on}\n", STAMP),
+        "goes on without a workspace root": (
+            "the workspace root", "        raise NotRead(WORKSPACE_UNUSABLE) from None\n", f"        {go_on}\n", STAMP)})
+
+
+@arm
+def node_tools_say_nothing_new_with_one_organization(tmp: Path, a: Arm):
+    """Beside the tools, a copy in which the filter is one line that returns the walk itself: with
+    fewer than two organizations nobody can tell the two apart, in what is printed or written."""
+    def alone(organizations, state="active"):
+        def case(tool):
+            bare = planted(tmp, "    root = Path(root)\n    loaded = _resolvers()\n",
+                           "    return iter_corpus_files(Path(root)), None\n    loaded = None\n", STAMP)
+            bad = []
+            for name in NODE_TOOLS:
+                ws = Labels(tmp, organizations=organizations, homes={"org-b": None})
+                if state != "active":
+                    ws.by_hand("org-a", state)
+                fresh = {rel: (ws.root / rel).read_bytes() for rel in tree_hash(ws.root)}
+                got = {}
+                for which in (tool, bare):
+                    for rel in tree_hash(ws.root):
+                        if rel in fresh:
+                            (ws.root / rel).write_bytes(fresh[rel])
+                        else:
+                            (ws.root / rel).unlink()
+                    got[which] = [ws.node(which, name), ws.node(which, name, "--output-format", "json"),
+                                  ws.write_with(which, name), tree_hash(ws.root)]
+                if got[tool] != got[bare]:
+                    bad.append(f"{name}: {got[tool]}, want {got[bare]}")
+                if "left" in str(got[tool][:3]) or tree_hash(ws.root) == {
+                        rel: hashlib.sha256(data).hexdigest() for rel, data in fresh.items()}:
+                    bad.append(f"{name}: it speaks of what it left out, or it wrote nothing: {got[tool][:3]}")
+            return bad
+        return case
+
+    probed(a, tmp, {"one": alone(("org-a",)), "one, closed": alone(("org-a",), "closed"), "none": alone(())}, {
+        "the filter is on with one": ("one", "organization_count < 2:", "organization_count < 1:", STAMP),
+        "the count line is always printed": (
+            "none", "    if left_out is not None:\n",
+            "    left_out = left_out or {'closed': 0, 'unplaced': 0}\n    if left_out:\n", STAMP)})
+
+
+@arm
+def node_tools_without_the_resolver(tmp: Path, a: Arm):
+    def without(gone, plant=None, *, organizations=("org-a",), refused=True):
+        """`gone` is not in the checkout, `plant` is what stands beside org-a's record."""
+        def case(tool):
+            own = planted(tmp, "API_VERSION = 1\n", "API_VERSION = 1\n") if tool == HARNESS else tool
+            (own.parent / gone).unlink()
+            bad = []
+            for name in NODE_TOOLS:
+                ws = Labels(tmp, organizations=organizations)
+                shut = ws.root / "_config/port-b"
+                if callable(plant):
+                    plant(ws.root / "_config")
+                before = tree_hash(ws.root)
+                try:
+                    if plant == "a folder nobody can open":
+                        shut.chmod(0)
+                    rc, out, said = ws.write_with(own, name)
+                finally:
+                    shut.chmod(0o755)
+                if not refused:
+                    if rc not in (0, 1) or not out or said or "proj-b/PROJECT.md" not in out + "".join(
+                            rel for rel, sha in tree_hash(ws.root).items() if before.get(rel) != sha):
+                        bad.append(f"{name}: exit {rc}, stderr {said!r}")
+                elif (rc, out) != (2, "") or "this checkout can't run the organization resolver" not in said:
+                    bad.append(f"{name}: exit {rc}, stdout {out[:80]!r}, stderr {said!r}")
+                elif tree_hash(ws.root) != before:
+                    bad.append(f"{name}: a refused run wrote")
+            return bad
+        return case
+
+    def recount(tool):
+        """The tool's own count of candidates is never below the composer's, page by page."""
+        texts = ["", " \n", "\0", "Text.\n", "---\ntitle: x\n---\n", "---\norganization_id: org-c\n---\n",
+                 "---\nentity_type: Portfolio\norganization_id: org-c\n---\n", "---\nentity_type: Vendor\n---\n"]
+        texts += [f"{lead}---\nentity_type: {word}\n---\n" for lead in ("", "\n", "\ufeff") for word in (
+            "Organization", "organisation", "'Organizations'", "\u201cOrganization\u201d", "Organization  # ours",
+            "\"'organization'\"", "Reorganization", "Organizational Unit")]
+        ws = Labels(tmp, organizations=())
+        body = f"""
+import importlib
+sys.path.insert(0, sys.argv[1].rpartition('/')[0])
+node, composer = importlib.import_module({STAMP[:-3]!r}), H._composer()
+out = {{'fewer': [], 'found': 0}}
+for text in {texts!r}:
+    for name in ('org-c.md', 'port-b/org-c.md', 'Notes.md', '.org-c.md', 'releases/org-c.md', 'Folder/org-c.md'):
+        page = ROOT / '_config' / name
+        page.parent.mkdir(exist_ok=True)
+        page.write_text(text, encoding='utf-8')
+        places = composer.organization_places(ROOT)
+        theirs = [p for p in composer._record_candidates(places[0], ROOT) if composer._organization_candidate(p)]
+        if node.organization_candidates(ROOT) < len(theirs):
+            out['fewer'].append([name, text])
+        out['found'] += len(theirs)
+        page.unlink()
+"""
+        got = ws.ask(tool, body)
+        return ([f"it counts fewer than the composer for {got['fewer']}"] if got["fewer"] else []) + (
+            [] if got["found"] > 20 else [f"the composer finds {got['found']} candidates, so this shows nothing"])
+
+    def beside(name, text):
+        return lambda config: write(config / name, text)
+
+    near = beside("org-c.md", "---\nentity_type: Organisation\n---\n")
+    run_, path_, page_ = "resolve-run-organization.py", "resolve-path-organization.py", "compose-portfolio.py"
+    probed(a, tmp, {
+        "no per-run resolver, one record": without(run_, refused=False),
+        "no per-path resolver, no record": without(path_, organizations=(), refused=False),
+        "no composer, one record": without(page_, refused=False),
+        "no per-run resolver, two records": without(run_, organizations=("org-a", "org-b")),
+        "no per-path resolver, two records": without(path_, organizations=("org-a", "org-b")),
+        "no composer, two records": without(page_, organizations=("org-a", "org-b")),
+        "a damaged second record": without(run_, near), "an empty second record": without(run_, beside("port-a/org-c.md", "")),
+        "a folder nobody can open": without(run_, "a folder nobody can open", organizations=()),
+        "the count": recount}, {
+        "a missing resolver switches the filter off": (
+            "no per-run resolver, two records", "        if not alone:\n", "        if False:\n", STAMP),
+        "only a whole record counts": (
+            "a damaged second record", 'bool(re.match(r"\\W*organi[sz]ations?(?!\\w)", keys["entity_type"], re.I))',
+            'keys["entity_type"] == "Organization"', STAMP),
+        "an empty page is no candidate": (
+            "an empty second record", ' or not text.strip(_LEAD)):', '):', STAMP),
+        "a folder it can't read holds nothing": (
+            "a folder nobody can open", "        except OSError:\n            alone = False\n",
+            "        except OSError:\n            alone = True\n", STAMP),
+        "a line before the block hides it": (
+            "the count", "text.lstrip(_LEAD).splitlines()", "text.splitlines()", STAMP)})
 
 
 def main() -> int:
