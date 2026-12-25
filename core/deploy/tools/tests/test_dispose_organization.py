@@ -615,6 +615,7 @@ def in_order(box) -> list:
      ('    _reach(plan, mover)\n    _fits(plan, digest)\n', '    _fits(plan, digest)\n    _reach(plan, mover)\n'),
      ('        if not alone:\n            _nobody_disposes(root)\n', ''),
      ('    if opened is not None:\n        raise _refused("move-open", lines=opened.lines)\n', ''),
+     ('    if interrupted:\n        raise _refused("harness-interrupted")\n', ''),
      ('        _operator_only()                                 # before anything of the workspace is read\n', ''),
      ('fcntl.flock(handle, how | fcntl.LOCK_NB)', 'pass'),
      ('        handle = os.open(_gathering_place(root), os', '        os.makedirs(_gathering_place(root), exist_ok=True)\n        handle = os.open(_gathering_place(root), os'))
@@ -639,6 +640,8 @@ def dispose_sign_off_holds_with_stand_in(box):
                 before = box.state()
                 code, out, err = box.run(args=args + acts[letter], **given)
                 same((code, err.split(":")[0].rstrip()), (2, f"DISPOSE-REFUSED class={cls}"), f"{letter} with {seen[-3:]}")
+                if cls == "harness-interrupted":         # the export stops for it too, in other words
+                    expect(": a harness run was interrupted. Finish or roll it back first." in err, f"not its own text: {err}")
                 same(sorted(p for p, was in box.state().items() if before.get(p) != was), [], f"changed by {letter} {cls}")
     same(box.trash.sent + kw["mover"].sent, [], "what went to the Trash")
 

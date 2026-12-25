@@ -3,7 +3,8 @@
 
 Every arm builds its own workspace in a temporary folder, with its own home folder and config
 folders, two synthetic organizations (`org-a`, `org-b`) and every project keyed to a portfolio.
-No arm reaches a real projects folder, home folder, roster or config, and no arm runs a rollback.
+No arm reaches a real projects folder, home folder, roster or config. One arm rolls harness runs
+back, those it stopped itself in its own workspace.
 
 An arm names the faults it has to catch. After it passed on the shipped tool it runs again on a
 copy of the tool's source held in memory, with one fault planted at a time, and each of those
@@ -1102,6 +1103,47 @@ def export_stops_on_a_half_done_move(box):
         journal.chmod(0o600)
 
 
+def stopped_run(box, write, *action) -> str:
+    """The id of a harness run that died just before its write number `write`, by the harness
+    suite's own way to stop one. Its lock is deleted afterwards, as the harness says to do."""
+    spec = importlib.util.spec_from_file_location("harness_suite", HERE / "test_migration_harness.py")
+    suite = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(suite)
+    names = {"H": box.mod.harness(), "ROOT": box.root, "WS": box.ws}
+    exec(suite.COMMAND_LINE + suite.KILLS, names)
+    with box.environ():
+        same(names["KILLED"](write, *action), 9, f"the exit of a run killed at write {write}")
+    (box.root / "_config/.migration-harness.lock").unlink()
+    lines = map(json.loads, (box.root / "_config/.migration-harness-journal.jsonl").read_text(encoding="utf-8").splitlines())
+    return [line["run_id"] for line in lines if line["event"] == "intent"][-1]
+
+
+@arm(('    if interrupted:\n        raise ListingError("harness-interrupted"', '    if False:\n        raise ListingError("harness-interrupted"'))
+def export_stops_on_an_interrupted_run(box):
+    move = ("--move-record", "org-b", "proj-a/PROJECT.md", "--portfolio", "port-b")
+    record, whole = box.root / "proj-a/PROJECT.md", paths_of(box.list(), "files")
+    whose = {5: None, 12: "port-b"}                      # what the record says, seven writes to an act
+    for write, portfolio in whose.items():
+        run = stopped_run(box, write, *move)
+        same(re.findall(r"(?m)^portfolio_id: (.*)$", record.read_text(encoding="utf-8")), [portfolio] if portfolio else [],
+             f"the record, stopped at write {write}")
+        for oid in ("org-a", "org-b"):
+            refusal = box.refused(oid)
+            same((refusal.cls, [run in line for line in refusal.lines]), ("harness-interrupted", [True]), f"{oid}, stopped at {write}")
+        for more in ((), ("--list-to", box.out / "list"), ("--bundle", box.out / "bundle")):
+            code, out, err = box.run(*more)
+            same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=harness-interrupted"), f"{more[:1]}, stopped at {write}")
+            expect("was interrupted" in err and "Roll it back first" in err, f"the message: {err}")
+        same(os.listdir(box.out), [], "what the stopped commands left")
+        harnessed(box, "--rollback", run)
+        if write == 5:
+            same((paths_of(box.list(), "files"), box.list().open), (whole, ()), "org-a's files after the rollback of the first act")
+    same(box.refused().cls, "half-done-move", "after the rollback of the second act, the first one stands")
+    harnessed(box, *move)
+    same([reasons(box.list(oid), "proj-a/PROJECT.md") for oid in ("org-a", "org-b")],
+         [[("elsewhere", "another-organization")], [("files", "project")]], "once the move is through")
+
+
 # --------------------------------------------------------------------------- #
 # Order, digest and names.
 # --------------------------------------------------------------------------- #
@@ -1698,7 +1740,7 @@ def export_reads_closed_and_archived(box):
 def harness_run(box, *action, plan=None) -> tuple:
     argv = [sys.executable, str(EXPORT.parent / "migration-harness.py"), "--root", str(box.root), "--workspace-root",
             str(box.ws), *action]
-    if action[0] in ("--set-key", "--clear-key"):        # these name the projects folder alone
+    if action[0] in ("--set-key", "--clear-key", "--rollback"):      # these name the projects folder alone
         argv[4:6] = []
     with box.environ() as env:
         env = dict(env)

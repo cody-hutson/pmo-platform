@@ -991,13 +991,18 @@ def _records(root, workspace_root):
         raise ListingError("records-unreadable") from exc
 
 
-def _half_done_move(root) -> None:
+def _nothing_half_done(root) -> None:
     """Between a move's two acts the record belongs to no organization, so any listing would
-    leave it out. The harness says what is half done, and what ends it."""
+    leave it out. The harness says what is half done, and what ends it. After a run that was
+    interrupted a record can name no owner, or already the new one, until that run is rolled
+    back; so every such run stops the listing, whatever it was about."""
+    h = harness()
     try:
-        opened = harness().open_move(root)
-    except (OSError, ValueError, KeyError, harness().HarnessStop) as exc:
+        interrupted, opened = h._interrupted(root), h.open_move(root)
+    except (OSError, ValueError, KeyError, h.HarnessStop) as exc:
         raise ListingError("journal-unreadable") from exc
+    if interrupted:
+        raise ListingError("harness-interrupted", [f"  roll it back:  --rollback {run}" for run in interrupted])
     if opened is not None:
         raise ListingError("half-done-move", opened.lines)
 
@@ -1006,8 +1011,9 @@ def organization_listing(organization_id, *, root, workspace_root, config_root=N
                          memory_root=None) -> Listing:
     """Everything of one organization, in any state, and everything that is not. It writes
     nothing, takes no lock and prints nothing. It raises ListingError when the records cannot be
-    read as a set, when a move between two organizations is half done, or when one organization
-    is counted and there may be another; it never returns a part of a listing.
+    read as a set, when a move between two organizations is half done, when a harness run was
+    interrupted, or when one organization is counted and there may be another; it never returns
+    a part of a listing.
 
     `files`, `left_out`, `parts` and `leftovers` are this organization's (or, of `leftovers`,
     shared); `elsewhere` holds every other entry, other organizations' paths included; `open`
@@ -1017,7 +1023,7 @@ def organization_listing(organization_id, *, root, workspace_root, config_root=N
     with _records(*asked) as context:
         if harness().in_platform_repository(context.root):
             raise ListingError("usage")
-        _half_done_move(context.root)
+        _nothing_half_done(context.root)
         lister = _Lister(organization_id, context, asked, config_root, memory_root)
         if lister.count == 1:
             answer = sweep().ask_run_resolver(context.root)[0]
@@ -1634,7 +1640,10 @@ NO_LISTING = {
     "disposal-unreadable": (1, "the folder a disposal gathers files in cannot be read, so nobody can say whether "
                                "one stopped before its end."),
     "journal-unreadable": (1, "the migration harness's journal cannot be read, so nobody can say whether a move "
-                              "between two organizations is half done."),
+                              "between two organizations is half done, or whether a run was interrupted."),
+    "harness-interrupted": (1, "a run of the migration harness was interrupted, so a record may not say whose it is. "
+                               "Roll it back first: with no run in progress, delete the harness's lock if it is there, "
+                               "then give the harness --rollback with the run's id."),
     "half-done-move": (1, "a move between two organizations is half done, so its record belongs to neither. End it "
                           "first: in the operator's own terminal this command says how.")}
 
