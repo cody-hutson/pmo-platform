@@ -864,8 +864,8 @@ REVIEWED = {
     ("core/deploy/tools/export-organization.py", "migration-harness.py"):
         (1, "harness()", {"CONFIG_FILE", "HarnessStop", "JOURNAL_NAME", "LOCK_NAME", "MEMORY_INDEX", "SIDECAR_SUFFIX",
                           "WriterRefusal", "_LEFTOVER_RE", "_TrackerConfig", "_carried_key", "_classify", "_extent",
-                          "_fence", "_inside", "_leftover", "_lines", "_repository_roots", "_write_block",
-                          "in_platform_repository", "itself", "open_move"}, ("--apply", "--rollback")),
+                          "_fence", "_inside", "_interrupted", "_leftover", "_lines", "_repository_roots",
+                          "_write_block", "in_platform_repository", "itself", "open_move"}, ("--apply", "--rollback")),
     ("core/deploy/tools/export-organization.py", "sweep-organization-crossings.py"):
         (1, "sweep()", {"COPY", "Refused", "SweepError", "_printable", "_state_folders", "ask_run_resolver",
                         "default_home", "itself", "may_hold_another", "operator_only", "partition_id", "paths"},
