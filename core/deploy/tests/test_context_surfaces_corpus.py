@@ -303,10 +303,11 @@ WIDER = (
     ("Any other exit stops the run before its first shared-record read",
      "Any other exit stops the run before it touches a project's file or reads a shared record"),
     ("**One resolver call per run.**",
-     "**One resolver call per run, and one for each further project.** Before the run touches a "
-     'file of a second project, it asks for that one too, by "A run on a project" in the same '
-     "§ 8.6, with the served organization as `--org`, and leaves it out unless the answer is 0 "
-     "or 10."),
+     "**One resolver call per run, and one for each project it did not name.** Before the run "
+     "touches a file of a project the first call did not name, it asks for that one too, by "
+     '"A run on a project" in the same § 8.6, with the served organization as `--org`, and '
+     "leaves out that project alone unless the answer is 0 or 10; step 3 is about the first "
+     "call."),
     ("use them and resolve nothing.",
      "use them for the project that answer was asked about, and ask by step 1 for any other."),
 )
