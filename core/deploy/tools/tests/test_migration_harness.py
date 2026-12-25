@@ -4779,14 +4779,14 @@ def org_move_runbook_walk(tmp: Path, a: Arm):
 
 STAMP, LINK = NODE_TOOLS
 # Files of each class, beside the fixture's own: {rel: text}. org-b owns each one of OF_B, by its
-# project, by its home, by its portfolio's folder or by a key of its own; nobody can place NOWHERE.
+# project, by its home, by its portfolio's folder or by a key of its own; nobody can place OWNED_BY_NO_RECORD.
 OF_B = {"proj-b/notes.md": "Notes.\n", "org-b-home/brief.md": "A brief.\n",
         "_config/port-b/pages/board.md": "A page.\n",
         "_pmo/vendors/vendor-b.md": f"---\nentity_type: Vendor\nvendor_id: vendor-b\n{KEY}: org-b\n---\n",
         "loose/table.csv": "a,b\n"}
 OF_ANYONE = {"proj-a/notes.md": "Notes.\n", "org-a-home/brief.md": "A brief.\n",
              "_pmo/terms.md": "Terms.\n", "loose/plain.md": "Nobody's.\n"}
-NOWHERE = {"_pmo/vendors/vendor-x.md": f"---\nentity_type: Vendor\nvendor_id: vendor-x\n{KEY}: org-gone\n---\n"}
+OWNED_BY_NO_RECORD = {"_pmo/vendors/vendor-x.md": f"---\nentity_type: Vendor\nvendor_id: vendor-x\n{KEY}: org-gone\n---\n"}
 SIDECAR = {"loose/table.csv.meta.yml": f"title: Table\n{KEY}: org-b\n"}
 FIXTURE_B = ("_config/org-b.md", "_config/port-b/portfolio-record.md", "_config/port-b/PORTFOLIO.md",
              "proj-b/PROJECT.md", "proj-b/04-PMO-Operations/proj-b_Rollup.md")
@@ -4797,7 +4797,7 @@ class Labels(Ending):
 
     def __init__(self, tmp: Path, **kw):
         super().__init__(tmp, **kw)
-        for rel, text in {**OF_B, **OF_ANYONE, **NOWHERE, **SIDECAR}.items():
+        for rel, text in {**OF_B, **OF_ANYONE, **OWNED_BY_NO_RECORD, **SIDECAR}.items():
             write(self.root / rel, text)
 
     def node(self, tool: Path, name: str, *args, workspace=None) -> tuple:
@@ -4840,16 +4840,16 @@ def node_tools_leave_out_an_ended_organization(tmp: Path, a: Arm):
             ws = Labels(tmp, state=state)
             page = ws.root / "_config/port-b/portfolio-record.md"
             page.write_text(page.read_text().replace("lifecycle_state: active", f"lifecycle_state: {portfolio}"))
-            out, left = {*NOWHERE}, (0, len(NOWHERE))
+            out, left = {*OWNED_BY_NO_RECORD}, (0, len(OWNED_BY_NO_RECORD))
             if state != "active":
-                out, left = out | theirs, (len(theirs), len(NOWHERE))
+                out, left = out | theirs, (len(theirs), len(OWNED_BY_NO_RECORD))
             return [p for name in NODE_TOOLS for p in ws.differ(tool, name, out, left)]
         return case
 
     def reopened(tool):
         ws = Labels(tmp, state="closed")
         bad = ws.acts(tool, *REOPEN)
-        return bad + [p for name in NODE_TOOLS for p in ws.differ(tool, name, {*NOWHERE}, (0, len(NOWHERE)))]
+        return bad + [p for name in NODE_TOOLS for p in ws.differ(tool, name, {*OWNED_BY_NO_RECORD}, (0, len(OWNED_BY_NO_RECORD)))]
 
     unfiltered = "    files, left_out = iter_corpus_files(root), {'closed': 0, 'unplaced': 0}\n"
     probed(a, tmp, {
@@ -4881,7 +4881,7 @@ def node_tools_write_nothing_into_a_left_out_file(tmp: Path, a: Arm):
             ws = Labels(tmp, state="closed")
             before = tree_hash(ws.root)
             rc, _out, said = ws.write_with(tool, name)
-            after, kept = tree_hash(ws.root), {*OF_B, *FIXTURE_B, *NOWHERE, *SIDECAR}
+            after, kept = tree_hash(ws.root), {*OF_B, *FIXTURE_B, *OWNED_BY_NO_RECORD, *SIDECAR}
             changed = {rel for rel in {**before, **after} if before.get(rel) != after.get(rel)}
             bad = [] if rc in (0, 1) else [f"exit {rc}: {said}"]
             bad += [f"wrote into {rel}" for rel in sorted(changed) if rel in kept or rel not in before]
