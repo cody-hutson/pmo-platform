@@ -15,6 +15,8 @@ the arm crash instead of fail, is a failure of its own. The shipped file is neve
 `--reds` prints what each planted fault made the arm say.
 """
 import contextlib
+import dataclasses
+import hashlib
 import importlib.util
 import io
 import json
@@ -92,13 +94,16 @@ def tool(fault=None, shared=None):
     return module
 
 
-# A run in a process of its own, with the same fault planted.
-CHILD = """import importlib.util, json, sys
+# A run in a process of its own, with the same fault planted. STOP is where it is killed, if at all.
+CHILD = """import importlib.util, json, os, signal, sys
 spec = importlib.util.spec_from_file_location("suite", sys.argv[1])
 suite = importlib.util.module_from_spec(spec)
 sys.modules["suite"] = suite
 spec.loader.exec_module(suite)
-sys.exit(suite.tool(json.loads(sys.argv[2])).main(sys.argv[3:]))
+tool = suite.tool(json.loads(sys.argv[2]))
+if sys.argv[3]:
+    setattr(tool, sys.argv[3], lambda *a, **kw: os.kill(os.getpid(), signal.SIGKILL))
+sys.exit(tool.main(sys.argv[4:]))
 """
 
 
@@ -115,6 +120,10 @@ def patched(owner, name, value):
 # --------------------------------------------------------------------------- #
 # The throwaway workspace.
 # --------------------------------------------------------------------------- #
+
+PROTECTION = ('protection:\n  - kind: name\n    value: "Organization {0}"\n    confidence: high\n'
+              '  - kind: domain\n    value: "planted-{0}.example"\n    confidence: high')
+
 
 def rec(body="# record\n", **kv) -> str:
     return "---\n" + "".join(f"{k}: {v}\n" for k, v in kv.items()) + "---\n" + body
@@ -217,9 +226,11 @@ class Box:
             raise RuntimeError("the tool ended with class=internal")
         return (code, *text)
 
-    def child(self, *more, terminal=True, agent=False) -> tuple:
-        """The command in a process of its own, at a real pseudo-terminal or at pipes."""
-        argv = [sys.executable, "-c", CHILD, str(Path(__file__).resolve()), json.dumps(self.mod.PLANTED), *self.args(*more)]
+    def child(self, *more, terminal=True, agent=False, killed_in="") -> tuple:
+        """The command in a process of its own, at a real pseudo-terminal or at pipes, killed when
+        it calls the tool's function `killed_in`."""
+        argv = [sys.executable, "-c", CHILD, str(Path(__file__).resolve()), json.dumps(self.mod.PLANTED), killed_in,
+                *self.args(*more)]
         with self.environ(**({AGENT_MARKER: "1"} if agent else {})) as env:
             env = dict(env)
         if not terminal:
@@ -242,6 +253,30 @@ class Box:
             os.close(slave)
             os.close(master)
         return proc.returncode, b"".join(out).decode().replace("\r\n", "\n"), b"".join(errors).decode()
+
+    def bundle(self, name="bundle", *more, oid="org-a", **kw):
+        """A bundle written with what waits accepted: its folder, below a folder of its own."""
+        target = self.out / name
+        listing = self.list(oid)
+        accept = ("--accept", self.mod.listing_digest(listing)) if listing.open else ()
+        code, out, err = self.run("--bundle", target, *accept, *more, oid=oid, **kw)
+        same((code, err), (0, ""), f"--bundle {name}")
+        seal = re.search(r"^SEAL    ([0-9a-f]{64})$", out, re.M)
+        expect(seal, "no seal is printed")
+        self.seal = seal.group(1)
+        return target
+
+    @property
+    def out(self) -> Path:
+        folder = self.tmp / "out"
+        folder.mkdir(exist_ok=True)
+        return folder
+
+    def verify(self, folder, seal=None) -> tuple:
+        """(exit code, the one line --verify gives)."""
+        code, out, err = self.run(args=["--verify", str(folder)] + (["--seal", seal] if seal else []), agent=True,
+                                  terminal=False)
+        return code, (out + err).strip()
 
     def refused(self, oid="org-a", **kw):
         """The ListingError of a listing that cannot be given."""
@@ -442,7 +477,10 @@ def paths_of_empty(listing) -> list:
      ('doubt = self.file_doubt(path, key, res) if self.count > 1 else None', 'doubt = None'),
      ('beside = path + harness().SIDECAR_SUFFIX', 'beside = path + ".none"'),
      ('return self.judge(subject)', 'pass'),
-     ('return ("left_out", "derived", OWN) if owner == self.head else (', 'return ("files", "other", OWN) if owner == self.head else ('))
+     ('return ("left_out", "derived", OWN) if owner == self.head else (', 'return ("files", "other", OWN) if owner == self.head else ('),
+     ('if row.kind == "organization-record" and not protection:', 'if False:'),
+     ('if row.kind == "organization-record" and not protection:', 'if row.kind == "organization-record":'),
+     ('{"altered": "protection-removed"} if row.path in altered', '{"altered": "protection-removed"} if False'))
 def only_this_organization(box):
     everything(box)
     a, b = box.list("org-a"), box.list("org-b")
@@ -467,6 +505,36 @@ def only_this_organization(box):
     same(reasons(a, "work-a/repo/tracked.txt"), [("files", "owned-path")], "an owned folder outside the projects")
     same(opened(a), ["unassigned", "unclassified", "unplaceable"], "what waits")
     same([r[:2] for r in a.open], [r[:2] for r in b.open], "both organizations see the same open rows")
+
+    # Nothing of the others is in the bundle, in no form.
+    with_shared_files(box)
+    folder = box.bundle()
+    held = b"".join([n.encode() + data for n, data in files_in(folder).items()])
+    for planted in ("plan of b", "plan-b", "proj-b", "handoff of b", "page of nobody", "page-unkeyed", "neutral page",
+                    "page-neutral", "page-odd", "workspace text", "org-b", "roster-b", "track-b", "Composed for"):
+        expect(planted.encode() not in held, f"the bundle holds {planted!r}")
+    expect(b"plan of a" in held and b"page of a" in held, "the bundle holds nothing of its own")
+
+    # The names an organization is known by stay behind, unless the operator keeps them.
+    def protected(extra, *more) -> tuple:
+        text = org("org-a", owned=("projects/org-a-home", "work-a"), extra=extra)
+        box.write("projects/_config/org-a.md", text)
+        name = f"kept-{len(os.listdir(box.out))}"
+        folder = box.bundle(name, *more)
+        row, = [f for f in manifest_of(folder)["files"] if f["kind"] == "organization-record"]
+        copy = (folder / "files/projects/_config/org-a.md").read_text(encoding="utf-8")
+        same(row["bytes"], len(copy.encode()), "the record's size in the manifest")
+        return row.get("altered"), copy, text
+    plain = org("org-a", owned=("projects/org-a-home", "work-a"))
+    same(protected(PROTECTION.format("A"))[:2], ("protection-removed", plain), "a record with protection entries")
+    altered, copy, text = protected(PROTECTION.format("A"), "--with-protection")
+    same((altered, copy), (None, text), "the same with --with-protection")
+    same(protected("")[:2], (None, plain), "a record with none")
+    box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-a"),
+                                               extra='"protection": [{kind: name, value: planted-a}]'))
+    code, out, err = box.run("--bundle", box.out / "odd", "--accept", box.mod.listing_digest(box.list()))
+    same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=protection-unreadable"), "a block nothing can cut out")
+    box.write("projects/_config/org-a.md", plain)
 
     # A composed file of an archived portfolio is still that portfolio's.
     box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", "archived"))
@@ -691,7 +759,11 @@ def leftover_copies(box):
      ('if not inside(real, Path(self.ws)):', 'if False:'),
      ('self.open += [OpenRow("disposal-unfinished"', 'self.open and [OpenRow("disposal-unfinished"'),
      ('if any(not _os_metadata(name) for name in files) or \\', 'if files or \\'),
-     ('if now and _same_file(info, now):', 'if now:'))
+     ('if now and _same_file(info, now):', 'if now:'),
+     ('if any(row.reason == "disposal-unfinished" for row in listing.open):', 'if False:'),
+     ('if args.accept is not None and args.accept != listing_digest(listing):', 'if False:'),
+     ('if listing.open and args.accept is None:', 'if False:'),
+     ('    for group in groups:\n        add(group)\n', '    groups = [g for g in groups if g != "open"]\n'))
 def open_items(box):
     same(box.list().open, (), "a clean workspace has nothing open")
     bare = box.list(bare=True)
@@ -753,11 +825,55 @@ def open_items(box):
         listing = box.list(oid)
         same(listing.open, (box.mod.OpenRow("disposal-unfinished", "", f"run={RUN}"),), f"for {oid}")
         expect("planted-name" not in repr(listing), "the listing names a gathered file")
+        # The preview and the list show it; no digest accepts it.
+        code, out, err = box.run(oid=oid)
+        expect(code == 1 and "OPEN    reason=disposal-unfinished count=1" in out.splitlines(), "the preview")
+        code, printed, _err = box.run("--list-to", box.out / "list", oid=oid)
+        text = (box.out / "list").read_text(encoding="utf-8")
+        expect(code == 0 and f"run={RUN}" in text and "planted-name" not in text + out + printed, "the list")
+        for accept in (), ("--accept", text.splitlines()[-1].split("\t")[1]):
+            code, out, err = box.run("--bundle", box.out / "bundle", *accept, oid=oid)
+            same((code, out, err), (1, "", "EXPORT-STOP class=disposal-unfinished: a disposal stopped before its end. "
+                 "Its files lie in the projects config folder, under .disposal. Put them back first, in your own "
+                 "terminal: dispose-organization.py --put-back <run-id>, with --org from the folder's name. --accept "
+                 "does not cover this.\n"), f"--bundle with {accept}")
+        same(os.listdir(box.out), ["list"], "what --bundle left")
+        (box.out / "list").unlink()
     (box.ws / gathered / "projects/proj-b/planted-name.md").rename(
         box.ws / gathered / "projects/proj-b/.DS_Store")
     same(box.list().open, (), "a gathered folder with nothing but folders and the system's files")
     box.write("projects/_config/.disposal/loose.md")
     same(opened(box.list()), ["unclassified"], "a loose file beside it")
+
+    # The digest on the list's last line accepts this list, whatever waits in it, and no other.
+    def digest() -> str:
+        same(box.run("--list-to", box.out / "list")[0], 0, "the list")
+        last = (box.out / "list").read_text(encoding="utf-8").splitlines()[-1]
+        (box.out / "list").unlink()
+        return last.split("\t")[1]
+    how = "Write the list with --list-to <file>, read it, then give --accept the digest on its last line.\n"
+    first = digest()
+    same(box.run("--bundle", box.out / "one"), (1, "", f"EXPORT-STOP class=open-items: 1 item waits. {how}"), "no digest")
+    box.write("projects/proj-a/added.md")
+    same(box.run("--bundle", box.out / "one", "--accept", first), (1, "", "EXPORT-STOP class=open-items: the list changed "
+         f"since the one you accepted. 1 item waits. {how}"), "a digest from before a file was added")
+    same(os.listdir(box.out), [], "what the stopped runs left")
+    second = digest()
+    box.write("projects/proj-a/.DS_Store", "x")
+    same(box.run("--bundle", box.out / "one", "--accept", second)[0::2], (0, ""), "a digest from before a .DS_Store")
+    same(manifest_of(box.out / "one")["accepted_open"], [{"reason": "unclassified", "count": 1}], "what was accepted")
+    listing = box.list()
+    for reason in box.mod.OPEN_REASONS:
+        if reason != "disposal-unfinished":
+            waits = dataclasses.replace(listing, open=(box.mod.OpenRow(reason, "projects/x", ""),))
+            more = dataclasses.replace(listing, open=waits.open + (box.mod.OpenRow(reason, "projects/y", ""),))
+            for have, accept, want in ((waits, None, "open-items"), (more, waits, "open-items"), (waits, waits, None)):
+                args = types.SimpleNamespace(accept=accept and box.mod.listing_digest(accept), approval=None)
+                try:
+                    got = box.mod._may_be_written(args, have, "none-set")
+                except box.mod.Ended as exc:
+                    got = exc.cls
+                same(got, want, f"{reason} with {'a' if accept else 'no'} digest")
 
 
 @arm("export_with_one_organization",
@@ -772,6 +888,8 @@ def one_organization(box):
     listing = box.list()
     same((listing.ownership_checked, opened(listing)), (False, ["ownership-not-checked"]), "the row is always there")
     same(reasons(listing, "anything.md"), [("files", "other")], "everything is taken")
+    same(box.run("--bundle", box.out / "one")[0], 1, "--bundle without the digest")
+    same(manifest_of(box.bundle("one"))["ownership_checked"], False, "what the manifest says")
     same(box.refused("org-z").cls, "unknown-organization", "an unknown id")
     same(box.refused("").cls, "unknown-organization", "an empty id")
     # The protection list names a second organization that has no record here.
@@ -884,6 +1002,17 @@ def clashing_names(box):
         folded = [unicodedata.normalize("NFC", p.casefold()) for p in got.values()]
         expect(len(set(folded)) == len(given), f"two of {given!r} are stored under one name")
 
+    # From end to end: names this disk can hold and a list of checksums cannot.
+    for name in ("two\nlines.md", "back\\slash.md", " blanks .md ", "bell\x07.md"):
+        box.write(f"projects/proj-a/{name}", f"text of {name}")
+    folder = box.bundle()
+    rows = {f["path"]: f.get("stored") for f in manifest_of(folder)["files"]}
+    for name, want in (("two\nlines.md", "two_lines.md"), ("back\\slash.md", "back_slash.md"), (" blanks .md ", None),
+                       ("bell\x07.md", "bell_.md")):
+        same(rows[f"projects/proj-a/{name}"], want and f"projects/proj-a/{want}", f"the stored name of {name!r}")
+        same((folder / "files/projects/proj-a" / (want or name)).read_text(), f"text of {name}", f"the copy of {name!r}")
+    same((box.verify(folder, box.seal)[0], recipient(folder)), (0, (False, box.seal)), "the check of odd names")
+
 
 # --------------------------------------------------------------------------- #
 # The command: its rule, its targets, its list and what it prints.
@@ -919,7 +1048,10 @@ RULES = (                                                # the record's `policy`
      ('return "none-set" if mapping else "unrecognized"', 'return "none-set"'),
      ('return word if word in RULES else "unrecognized"', 'return word if word in RULES else "none-set"'),
      ('or len(found) != 1 or text.count("export_rule") != 1:', 'or not found:'),
-     ('return 1 if listing.open or rule in RULE_STOPS else 0', 'return 1 if listing.open else 0'))
+     ('return 1 if listing.open or rule in RULE_STOPS else 0', 'return 1 if listing.open else 0'),
+     ('if rule == "not-allowed" or rule in RULE_STOPS and args.approval is None:', 'if rule in RULE_STOPS and args.approval is None:'),
+     ('or rule in RULE_STOPS and args.approval is None:', 'or False:'),
+     ('"export_rule": {"value": rule, "approval": approval}', '"export_rule": {"value": rule, "approval": None}'))
 def honors_the_rule(box):
     for policy, want in RULES:
         text = org("org-a", owned=("projects/org-a-home",), extra=policy)
@@ -933,10 +1065,23 @@ def honors_the_rule(box):
             same(head, f"EXPORT  organization=org-a state={state} ownership-checked=yes rule={want}", "the first line")
             same(code, 0 if want in ("none-set", "allowed") else 1, f"the preview's exit with {want} on {state}")
             expect("planted-value" not in out, "the record's own value is printed")
+            stop = {"approval-needed": "rule-approval", "unrecognized": "rule-unrecognized",
+                    "not-allowed": "rule-not-allowed"}.get(want)
+            for approval in (), ("--approval", "Person A, 2026-06-30"):
+                code, out, err = box.run("--bundle", box.out / "bundle", *approval)
+                if stop and (not approval or want == "not-allowed"):
+                    same((code, out, err.split(":")[0], os.listdir(box.out)), (1, "", f"EXPORT-STOP class={stop}", []),
+                         f"--bundle with {want} on {state}, approval {approval}")
+                    expect("planted-value" not in err, "a stop repeats the record's own value")
+                else:
+                    same((code, err), (0, ""), f"--bundle with {want} on {state}, approval {approval}")
+                    same(manifest_of(box.out / "bundle")["export_rule"],
+                         {"value": want, "approval": approval[1] if approval else None}, "the rule in the manifest")
+                    shutil.rmtree(box.out)
 
 
 @arm("export_refuses_a_target",
-     ('parent = Path(os.path.realpath(folder or "."))', 'parent = Path(folder or ".")'),
+     ('parent = Path(os.path.realpath(folder or "."))\n    if name', 'parent = Path(folder or ".")\n    if name'),
      ('for end in ("", *beside)):', 'for end in ("",)):'),
      ('if not parent.is_dir():', 'if False:'),
      ('protection().inside_git_work_tree(parent) or any(', 'any('),
@@ -1058,7 +1203,17 @@ def no_names_in_a_session(box):
         code, out, err = box.run(agent=agent, terminal=terminal)
         same((code, err, out.splitlines()[-1]), (1, "", f"NEXT    {waits} items wait. {end}"), "a preview")
         clean(out, "a preview")
-    for more in (("--planted-option", "x"), ("--list-to",), ("planted-word",), ("--accept=planted",)):
+    folder, seal = box.bundle("checked"), box.seal
+    for more, want in (((), 0), (("--seal", "0" * 64), 1)):
+        code, out, err = box.run(args=["--verify", str(folder), *more], agent=True)
+        same(code, want, "--verify in a session")
+        clean(out + err, "what --verify prints")
+        expect(seal not in out + err, "--verify prints the seal")
+    for more in (("--planted-option", "x"), ("--list-to",), ("planted-word",), ("--accept=planted",),
+                 ("--bundle", "x", "--accept", "planted"), ("--bundle", "x", "--approval", "planted\nline"),
+                 ("--bundle", "x", "--approval", "planted" * 30), ("--bundle", "x", "--approval", " "),
+                 ("--bundle", "planted", "--list-to", "x"), ("--seal", "planted"), ("--verify", "planted"),
+                 ("--with-protection",), ("--approval", "planted")):
         code, out, err = box.run(*more)
         same((code, out, err.split(":")[0]), (2, "", "EXPORT-REFUSED class=usage"), f"with {more}")
         expect("planted" not in err, f"a usage refusal repeats {more}")
@@ -1074,12 +1229,423 @@ def no_names_in_a_session(box):
     # The operator's own terminal, for real: a session's marker or a missing terminal refuses.
     target = box.tmp / "home/listed"
     for kw, cls in (({"agent": True}, "agent-session"), ({"terminal": False}, "not-a-terminal")):
-        code, out, err = box.child("--list-to", target, **kw)
-        same((code, out, err.split(":")[0]), (2, "", f"EXPORT-REFUSED class={cls}"), f"--list-to with {kw}")
-        expect(not target.exists(), "a refused run wrote a list")
+        for option in ("--list-to", "--bundle"):
+            code, out, err = box.child(option, target, **kw)
+            same((code, out, err.split(":")[0]), (2, "", f"EXPORT-REFUSED class={cls}"), f"{option} with {kw}")
+            expect(not target.exists(), "a refused run wrote something")
     code, out, err = box.child("--list-to", target)
     same((code, err, target.exists()), (0, "", True), "--list-to at the operator's terminal")
     clean(out, "what --list-to prints")
+
+
+# --------------------------------------------------------------------------- #
+# The bundle and its check.
+# --------------------------------------------------------------------------- #
+
+def manifest_of(folder) -> dict:
+    return json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+
+
+def sums_of(folder) -> dict:
+    return {line[66:]: line[:64] for line in (folder / "SHA256SUMS").read_text(encoding="utf-8").splitlines()}
+
+
+def files_in(folder) -> dict:
+    """{path: content} of every entry that is not a folder."""
+    return {os.path.relpath(os.path.join(here, n), folder): Path(here, n).read_bytes()
+            for here, _folders, names in os.walk(folder) for n in names}
+
+
+def checked(folder, **counts) -> str:
+    """The verdict line `--verify` gives for these problems."""
+    want = {"changed": 0, "missing": 0, "extra": 0, "not-regular": 0, "manifest": "ok", "seal": "not-given"}
+    want.update({k.replace("_", "-"): v for k, v in counts.items()})
+    return ("EXPORT-STOP class=verify: " + " ".join(f"{k}={v}" for k, v in want.items())
+            + ". For names, run the commands in README.txt.")
+
+
+def with_shared_files(box) -> None:
+    """The roster and the operator config, each with an entry of both organizations."""
+    box.write("pmo-instance/people-roster.yaml", "people:\n" + "".join(
+        f"  - person_id: roster-{x}\n    owner_org_hint: org-{x}\n" for x in "ab"))
+    box.put(box.config / "operator.toml", trackers(("track-a", "org-a"), ("track-b", "org-b")))
+
+
+@arm("export_writes_manifest_and_checksums",
+     ('if counts[reason] or reason in ALWAYS_COUNTED}', 'if counts[reason]}'),
+     ('"not_taken": [{"number": r.number, "reason": r.reason}', '"not_taken": [{"number": r.number, "reason": r.reason, "path": r.path}'),
+     ('+ list(listing.leftovers)\n    parts', '\n    parts'),
+     ('"left_out": [{"number": r.number, "path": r.path, "reason": r.reason} for r in listing.left_out]', '"left_out": []'),
+     ('list_sha256=hashlib.sha256(data).hexdigest()', 'list_sha256=listing_digest(listing)'),
+     ('"empty_folders": list(listing.empty_folders)', '"empty_folders": []'),
+     ('umask = os.umask(0o077)', 'umask = os.umask(0o022)'),
+     ('    os.utime(target, ns=(before.st_mtime_ns, before.st_mtime_ns))\n', ''),
+     ('put(PART_FILES["trackers"], _bytes(', '(lambda *a: None)(PART_FILES["trackers"], _bytes('))
+def manifest_and_checksums(box):
+    counts = manifest_of(box.bundle("clean"))["not_taken_counts"]
+    same(counts, {"another-organization": 5, "neutral": 0, "platform": 0, "unassigned": 0, "unclassified": 0,
+                  "unplaceable": 0}, "the counts with nothing of most kinds")
+
+    everything(box)
+    with_shared_files(box)
+    old = 1_600_000_000_123_456_789
+    os.utime(box.root / "proj-a/notes/plan-a.md", ns=(old, old))
+    listing, folder = box.list(), box.bundle()
+    manifest, sums, there = manifest_of(folder), sums_of(folder), files_in(folder)
+    same(sorted(os.listdir(folder)), ["README.txt", "SHA256SUMS", "files", "manifest.json", "parts"], "the bundle")
+    same(sorted(os.listdir(box.out)), ["bundle", "bundle.list.tsv", "clean", "clean.list.tsv"], "beside it")
+    same(sums, {n: hashlib.sha256(data).hexdigest() for n, data in there.items() if n != "SHA256SUMS"}, "checksums")
+    same({k: manifest[k] for k in ("format", "organization", "ownership_checked", "export_rule")},
+         {"format": "pmo-organization-bundle/1", "organization": {"id": "org-a", "replaced_ids": [], "state": "active"},
+          "ownership_checked": True, "export_rule": {"value": "none-set", "approval": None}}, "the manifest's head")
+    expect(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", manifest["written_at"]), "written_at")
+
+    # Every class is there: the files by their kinds, and the two shared files' entries.
+    same([(f["path"], f["kind"], f["bytes"]) for f in manifest["files"]],
+         [(r.path, r.kind, r.size) for r in listing.files], "the files")
+    same({f["kind"] for f in manifest["files"]}, {"organization-record", "portfolio", "project", "person", "system",
+                                                  "vendor", "shared-page", "home", "owned-path"}, "the kinds")
+    for row in listing.files:
+        same(there["files/" + row.path], (box.ws / row.path).read_bytes(), f"the copy of {row.path}")
+    kept = folder / "files/projects/proj-a/notes/plan-a.md"
+    same(({f["path"]: f["modified"] for f in manifest["files"]}["projects/proj-a/notes/plan-a.md"],
+          kept.stat().st_mtime_ns // 10 ** 9), ("2020-09-13T12:26:40Z", 1_600_000_000), "a file's own time")
+    same(manifest["parts"], [{"name": "people-roster", "items": 1}, {"name": "trackers", "items": 1}], "the parts")
+    same(there["parts/people-roster.yaml"], b"people:\n  - person_id: roster-a\n    owner_org_hint: org-a\n", "roster")
+    same(there["parts/trackers.toml"], b'[trackers.track-a]\nid = "track-a"\nplatform = "jira"\nidentifier = "KEY"\n'
+         b'scope = "private"\norganization = "org-a"\n', "trackers")
+    same(manifest["empty_folders"], ["projects/proj-a/empty"], "empty folders")
+
+    # Every entry left out: one row, a number, a reason, and the same ones in the list.
+    same([(r["number"], r["path"], r["reason"]) for r in manifest["left_out"]],
+         [(r.number, r.path, r.reason) for r in listing.left_out], "what the bundle leaves out")
+    same({r["reason"] for r in manifest["left_out"]}, {"git-data", "secret-looking", "symbolic-link", "special-file",
+                                                      "os-metadata", "derived"}, "the reasons")
+    rows = manifest["not_taken"]
+    same([set(r) for r in rows], [{"number", "reason"}] * len(rows), "a row for an entry that is not its own")
+    numbered = [(r["number"], r["reason"]) for r in manifest["left_out"] + rows]
+    same([n for n, _reason in numbered], list(range(1, len(numbered) + 1)), "the numbers")
+    listed = [line.split("\t") for line in (box.out / "bundle.list.tsv").read_text(encoding="utf-8").splitlines()]
+    same([(int(r[0]), r[2]) for r in listed[2:] if r[0].isdigit()], numbered, "the list's numbers and reasons")
+    for reason in ("neutral", "unassigned", "another-organization", "unplaceable", "unclassified", "harness-copy"):
+        same(manifest["not_taken_counts"][reason], sum(1 for r in rows if r["reason"] == reason), f"the count of {reason}")
+        expect(manifest["not_taken_counts"][reason], f"nothing is counted for {reason}")
+    same(manifest["accepted_open"], [{"count": 1, "reason": r} for r in ("unassigned", "unclassified", "unplaceable")],
+         "what was accepted")
+    same(manifest["list_sha256"], hashlib.sha256((box.out / "bundle.list.tsv").read_bytes()).hexdigest(), "the list")
+    text = (folder / "manifest.json").read_text(encoding="utf-8")
+    for row in listing.elsewhere:
+        expect(not row.path or row.path not in text, f"the manifest names {row.path}")
+    expect(box.mod.listing_digest(listing) not in text, "the manifest holds the digest")
+    for here, folders, names in os.walk(box.out):
+        for name in folders + names:
+            mode = stat.S_IMODE(os.lstat(os.path.join(here, name)).st_mode)
+            same(mode, 0o700 if name in folders else 0o600, f"the mode of {name}")
+
+
+@arm("export_verify_rejects_tampered_copy",
+     ('        changed += found != sums[name]\n', ''),
+     ('changed, len(sums) - len(where), extra', 'changed, 0, extra'),
+     ('extra = sum(1 for', 'extra = sum(0 for'),
+     ('                not_regular += 1\n                there.add(name)', '                pass'),
+     ('and _manifest_agrees(folder, sums)', 'and True'),
+     ('seal.strip().casefold() else "differs")', 'seal.strip().casefold() else "ok")'),
+     ('        if same:\n', '        if False:\n'),
+     ('any(part in ("", ".", "..") for part in name.split("/"))', 'False'),
+     ("find . ! -type d ! -name .DS_Store", "find . -type f ! -name .DS_Store"))
+def tampered_copy(box):
+    composed = unicodedata.normalize("NFC", "caf\u00e9.md")
+    box.write(f"projects/proj-a/{composed}", "accent\n")
+    good, seal = box.bundle(), box.seal
+    code, line = box.verify(good, seal)
+    expect(code == 0 and line.startswith("VERIFIED ") and line.endswith(" manifest=ok seal=ok system-files=0"), line)
+    same(box.verify(good)[0], 0, "a good copy without the seal")
+    same(box.verify(good, "0" * 64), (1, checked(good, seal="differs")), "a good copy with another seal")
+    plan, record = "files/projects/proj-a/notes/plan-a.md", "files/projects/proj-a/PROJECT.md"
+    planted = box.put(box.tmp / "outside.txt", (good / plan).read_bytes())
+
+    def tampered(act):
+        copy = Path(tempfile.mkdtemp(dir=box.tmp)) / "copy"
+        shutil.copytree(good, copy)
+        act(copy)
+        return copy
+
+    def edit(name, old, new):
+        def act(copy):
+            data = (copy / name).read_bytes()
+            expect(old in data, f"{old!r} is not in {name}")
+            (copy / name).write_bytes(data.replace(old, new, 1))
+        return act
+
+    def link(copy):
+        (copy / plan).unlink()
+        os.symlink(planted, copy / plan)
+
+    def manifest_and_list(copy):
+        """A file taken away, and both the manifest and the checksums made to fit."""
+        (copy / plan).unlink()
+        manifest = manifest_of(copy)
+        manifest["files"] = [f for f in manifest["files"] if "files/" + f["path"] != plan]
+        (copy / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        fit(copy)
+
+    def fit(copy):
+        (copy / "SHA256SUMS").unlink()
+        (copy / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256(data).hexdigest()}  {n}\n" for n, data in sorted(files_in(copy).items())), encoding="utf-8")
+
+    def another_accent(copy):
+        folder = copy / "files/projects/proj-a"
+        (folder / composed).unlink()
+        (folder / unicodedata.normalize("NFD", composed)).write_text("accent\n")
+
+    def outside(copy):
+        sums = copy / "SHA256SUMS"
+        sums.write_text(sums.read_text(encoding="utf-8") + hashlib.sha256(planted.read_bytes()).hexdigest()
+                        + "  ../../outside.txt\n", encoding="utf-8")
+
+    for what, act, want in (
+            ("a changed file", edit(plan, b"plan", b"plot"), {"changed": 1}),
+            ("a missing file", lambda c: (c / plan).unlink(), {"missing": 1}),
+            ("an extra file", lambda c: (c / "files/extra.md").write_text("x"), {"extra": 1}),
+            ("an added link", lambda c: os.symlink("plan-a.md", c / (plan + ".x")), {"not_regular": 1}),
+            ("an added link to a folder", lambda c: os.symlink(".", c / "files/again"), {"not_regular": 1}),
+            ("an added pipe", lambda c: os.mkfifo(c / "files/pipe"), {"not_regular": 1}),
+            ("a file replaced by a link to its double", link, {"changed": 1, "not_regular": 1}),
+            ("a changed manifest", edit("manifest.json", b'"active"', b'"closed"'), {"changed": 1, "manifest": "changed"}),
+            ("a file more, and checksums that fit", lambda c: ((c / "files/extra.md").write_text("x"), fit(c)),
+             {"manifest": "changed"}),
+            ("a line that leads out of the folder", outside, {"changed": 1})):
+        copy = tampered(act)
+        same(box.verify(copy), (1, checked(copy, **want)), what)
+        # The ordinary commands follow a link to the same bytes, and know nothing of the manifest.
+        same(recipient(copy)[0], want not in ({"manifest": "changed"}, {"changed": 1, "not_regular": 1}),
+             f"what the commands in README.txt see of {what}")
+    copy = tampered(manifest_and_list)
+    same(box.verify(copy)[0], 0, "a manifest and checksums that were changed together, without the seal")
+    same(box.verify(copy, seal), (1, checked(copy, seal="differs")), "the same with the seal")
+    expect(recipient(copy)[1] != seal and recipient(good) == (False, seal), "what the recipient's commands say")
+    same(box.verify(tampered(another_accent))[0], 0, "an accent stored in another form")
+
+    def by_the_system(copy):
+        (copy / ".DS_Store").write_text("x")
+        (copy / "files/._projects").write_text("x")
+    copy = tampered(by_the_system)
+    code, line = box.verify(copy)
+    expect(code == 0 and line.endswith("system-files=2"), f"with the system's own files: {line}")
+    same(recipient(copy)[0], False, "the recipient's count with the system's own files")
+    for act in (lambda c: (c / "SHA256SUMS").unlink(), lambda c: shutil.rmtree(c)):
+        same(box.verify(tampered(act)), (1, "EXPORT-STOP class=not-a-bundle: there is no SHA256SUMS here, so this is "
+                                            "not a finished bundle."), "no list of checksums")
+
+
+def recipient(folder) -> tuple:
+    """(whether the commands in README.txt show a problem, the seal they give): the commands as
+    they stand there, in the form of this system."""
+    text = (folder / "README.txt").read_text(encoding="utf-8")
+    commands = re.findall(r"^     (\S.*)$", text, re.M)
+    expect(len(commands) == 4, f"README.txt holds {len(commands)} commands")
+    found = []
+    for command in commands:
+        here, _gap, linux = command.partition("(on Linux: ")
+        if linux and not shutil.which("shasum"):
+            here = linux.rstrip(")")
+        done = subprocess.run(["bash", "-c", here], cwd=folder, capture_output=True, text=True, timeout=60)
+        found.append((done.returncode, done.stdout.split()))
+    (sums, _lines), (_rc, there), (_rc, listed), (_rc, seal) = found
+    return bool(sums) or int(there[0]) != int(listed[0]) + 1, seal[0]
+
+
+@arm("export_leaves_source_unchanged",
+     ('def _look_at_the_lock(root) -> None:\n', 'def _look_at_the_lock(root) -> None:\n    open(os.path.join(root, CONFIG, ".taken"), "w").close()\n'),
+     ('    os.utime(target, ns=(before.st_mtime_ns', '    os.utime(entry.source)\n    os.utime(target, ns=(before.st_mtime_ns'),
+     ('            key = Path(home, ".key").read_bytes() if home else b""', '            Path(home, ".key").touch()\n            key = b""'))
+def source_unchanged(box):
+    everything(box)
+    with_shared_files(box)
+    with box.environ():
+        accepted = Path(box.mod.sweep().default_home(box.ws))
+    box.put(accepted / "some.baseline", "")
+    box.write("pmo-instance/ambient/org-a/run.json", "{}")
+    out = box.out
+
+    def state() -> dict:
+        found = {}
+        for here, folders, names in os.walk(box.tmp):
+            if here == str(box.tmp):
+                folders.remove("out")
+                continue
+            for path in [here] + [os.path.join(here, n) for n in names]:
+                info = os.lstat(path)
+                found[path] = (info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino,
+                               Path(path).read_bytes() if stat.S_ISREG(info.st_mode) else sorted(os.listdir(path))
+                               if stat.S_ISDIR(info.st_mode) else None)
+        return found
+    before = state()
+    for name, want, run in (
+            ("a preview", 1, lambda: box.run()),
+            ("a preview in a session", 1, lambda: box.run(agent=True)),
+            ("a list", 0, lambda: box.run("--list-to", out / "list")),
+            ("a run that waits", 1, lambda: box.run("--bundle", out / "none")),
+            ("a refused run", 2, lambda: box.run("--bundle", box.root / "none")),
+            ("a bundle", 0, lambda: (0, box.bundle())),
+            ("a check", 0, lambda: box.verify(out / "bundle"))):
+        same(run()[0], want, f"the exit of {name}")
+        after = state()
+        same(sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p)), [], f"changed by {name}")
+
+
+def content_of(folder) -> dict:
+    """The bundle's files but the record, and what the manifest says of them."""
+    manifest = manifest_of(folder)
+    return {"files": {n: data for n, data in files_in(folder).items()
+                      if n.startswith(("files/", "parts/")) and not n.endswith("_config/org-a.md")},
+            "rows": [f for f in manifest["files"] if f["kind"] != "organization-record"], "parts": manifest["parts"],
+            "left_out": manifest["left_out"], "empty_folders": manifest["empty_folders"]}
+
+
+@arm("export_reads_closed_and_archived",
+     ('if organization_id not in self.orgs:\n', 'if self.orgs.get(organization_id, ("", ""))[1] != "active":\n'),
+     ('"state": listing.state}', '"state": "active"}'))
+def closed_and_archived(box):
+    everything(box)
+    with_shared_files(box)
+    record, was = box.root / "_config/org-a.md", None
+    box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-a"),
+                                               extra=PROTECTION.format("A")))
+    for state, verb in (("active", ()), ("closed", ("--close-organization", "org-a", "--end-date", "2026-06-30")),
+                        ("archived", ("--archive-organization", "org-a"))):
+        if verb:
+            harnessed(box, *verb)
+        text = record.read_bytes()
+        expect(f"lifecycle_state: {state}".encode() in text, f"the harness left the state other than {state}")
+        folder = box.bundle(state, "--with-protection")
+        same(manifest_of(folder)["organization"]["state"], state, "the state in the manifest")
+        same((folder / "files/projects/_config/org-a.md").read_bytes(), text, "the record in the bundle")
+        same(record.read_bytes(), text, "the record on disk")
+        now = content_of(folder)
+        same(now, was or now, f"the bundle of a {state} organization")
+        was = now
+
+
+def harnessed(box, *action) -> None:
+    """One act of the migration harness on the throwaway workspace: its preview, then the act."""
+    argv = [sys.executable, str(EXPORT.parent / "migration-harness.py"), "--root", str(box.root), "--workspace-root",
+            str(box.ws), *action]
+    with box.environ() as env:
+        env = dict(env)
+    shown = subprocess.run(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+    digest = re.findall(r"^plan digest: ([0-9a-f]{64})$", shown.stdout, re.M)
+    expect(digest, f"the harness's preview: exit {shown.returncode}, {shown.stdout}{shown.stderr}")
+    done = subprocess.run([*argv, "--apply", "--plan", digest[-1]], capture_output=True, text=True, env=env,
+                          stdin=subprocess.DEVNULL)
+    same(done.returncode, 0, f"the harness: {done.stdout}{done.stderr}")
+
+
+@arm("export_stops_when_a_file_changes",
+     ('if _what(os.fstat(keep)) != _what(before) or size != before.st_size:', 'if False:'),
+     ('for _attempt in range(2):\n        try:\n            return _copy_once', 'for _attempt in range(1):\n        try:\n            return _copy_once'),
+     ('    if late:\n        listing = _as_copied(listing, late)\n', ''),
+     ('or (row.device, row.inode, row.size, row.mtime) != copied[1:]:', 'or False:'),
+     ('        _look_at_the_lock(listing.root)\n', ''),
+     ('        shutil.rmtree(partial, ignore_errors=True)\n', ''),
+     ('            os.unlink(partial_list)\n        raise', '            pass\n        raise'),
+     ('.free < sum(row.size for row in listing.files):', '.free < 0:'))
+def file_changes(box):
+    page = box.write("projects/proj-a/notes/moving.md", "first\n")
+    copy = box.mod.copy_file
+
+    def appender(times):
+        """A reader that adds to the source after it read it, so many times."""
+        left = [times]
+
+        def read(handle, size):
+            data = os.read(handle, size)
+            if left[0] and data.startswith(b"first"):
+                left[0] -= 1
+                with open(page, "a") as out:
+                    out.write("more\n")
+            return data
+        return read
+    row = next(r for r in box.list().files if r.path.endswith("moving.md"))
+    target = box.out / "copy"
+    for times, text in ((0, "first\n"), (1, "first\nmore\n")):
+        same(copy(row, target, read=appender(times)).size, len(text), f"the size after {times} changes")
+        same(target.read_text(), text, f"the copy after {times} changes")
+        target.unlink()
+    try:
+        copy(row, target, read=appender(2))
+        raise Failed("a file that changed twice was copied")
+    except box.mod.Ended as exc:
+        same((exc.code, exc.cls, target.exists()), (1, "changed-while-copying", False), "after two changes")
+
+    def run(reader=os.read, act=None):
+        """--bundle with this reader; `act` happens after the listing and before the first copy."""
+        def copying(entry, target, _done=[], **_kw):
+            if act and not _done:
+                _done.append(act())
+            return copy(entry, target, read=reader)
+        with patched(box.mod, "copy_file", copying):
+            return box.run("--bundle", box.out / "bundle")
+    page.write_text("first\n")
+    code, _out, err = run(appender(2))
+    same((code, err.split(":")[0], os.listdir(box.out)), (1, "EXPORT-STOP class=changed-while-copying", []), "two changes")
+    expect("projects/proj-a/notes/moving.md" in err, "the operator is not told which file")
+    page.write_text("first\n")
+    same(run(appender(1))[0], 0, "one change")
+    same({f["path"]: f["bytes"] for f in manifest_of(box.out / "bundle")["files"]}["projects/proj-a/notes/moving.md"],
+         len("first\nmore\n"), "the size in the manifest")
+    shutil.rmtree(box.out)
+
+    # A file that changed after it was listed is copied only while it is this organization's still.
+    def replaced():
+        page.unlink()
+        os.symlink("plan-a.md", page)
+    for what, act, cls in (
+            ("another owner", lambda: page.write_text(rec(owner_org_id="org-b")), "changed-while-copying"),
+            ("a link", replaced, "changed-while-copying"), ("gone", page.unlink, "changed-while-copying"),
+            ("a harness run", lambda: (box.root / "_config/.migration-harness.lock").write_text(""), "harness-running"),
+            ("unreadable", lambda: page.chmod(0), "file-unreadable")):
+        page.unlink(missing_ok=True)
+        page.write_text("first\n")
+        code, _out, err = run(act=act)
+        same((code, err.split(":")[0], os.listdir(box.out)), (1, f"EXPORT-STOP class={cls}", []), what)
+        (box.root / "_config/.migration-harness.lock").unlink(missing_ok=True)
+    page.chmod(0o600)
+    page.write_text("first\n")
+    again, calls = box.mod.organization_listing, []
+
+    def listing_again(*a, **kw):
+        if calls:                                        # the tool lists once more after a change
+            page.write_text("another text\n")
+        calls.append(1)
+        return again(*a, **kw)
+    with patched(box.mod, "organization_listing", listing_again):
+        code, _out, err = run(appender(1))
+    same((len(calls), code, err.split(":")[0], os.listdir(box.out)),
+         (2, 1, "EXPORT-STOP class=changed-while-copying", []), "a change after the copy, before it is listed again")
+    with patched(shutil, "disk_usage", lambda _p: types.SimpleNamespace(free=10)):
+        code, _out, err = run()
+    same((code, err, os.listdir(box.out)), (1, "EXPORT-STOP class=no-space: the target's disk has less free space than "
+                                               "the files need.\n", []), "a disk with no room")
+
+
+@arm("export_interrupted_run_is_no_bundle",
+     ('        partial.mkdir()\n', '        partial.mkdir()\n        (partial / SUMS).write_text("")\n'),
+     ('    unfinished = len(_unfinished(target))\n', '    unfinished = 0\n'),
+     ('    unfinished = len(_unfinished(target))\n', '    unfinished = len([shutil.rmtree(os.path.join(os.path.dirname(target), n)) for n in _unfinished(target)])\n'))
+def interrupted_run(box):
+    code, _out, _err = box.child("--bundle", box.out / "bundle", killed_in="_json")
+    same(code, -9, "the killed run")
+    left = os.listdir(box.out)
+    partial = [n for n in left if re.fullmatch(r"\.bundle\.partial-[0-9a-f]{6}", n)]
+    same((len(partial), len(left)), (1, 2), f"what a killed run leaves: {left}")
+    expect((box.out / partial[0] / "files/projects/proj-a/PROJECT.md").exists(), "it was killed before it copied")
+    code, line = box.verify(box.out / partial[0])
+    same((code, line.split(":")[0]), (1, "EXPORT-STOP class=not-a-bundle"), "a check of what it leaves")
+    code, out, err = box.run("--bundle", box.out / "bundle")
+    same((code, err, out.split(":")[0]), (0, "", "NOTE    unfinished-folders=1"), "the next run")
+    same(sorted(os.listdir(box.out)), sorted(left + ["bundle", "bundle.list.tsv"]), "it removes nothing")
 
 
 # --------------------------------------------------------------------------- #
@@ -1093,8 +1659,8 @@ def attempt(fn, module):
             fn(Box(tmp, module))
         except Failed as exc:
             return exc
-        except module.ListingError as exc:               # a wrong answer of the tool, not a crash
-            return Failed(f"ListingError {exc.cls}")
+        except (module.ListingError, module.Ended) as exc:      # a wrong answer of the tool, no crash
+            return Failed(f"{type(exc).__name__} {exc.cls}")
         except Exception as exc:                         # noqa: BLE001  reported by its type
             return exc
     return None

@@ -40,6 +40,7 @@ import argparse
 import collections
 import contextlib
 import dataclasses
+import datetime
 import errno
 import fnmatch
 import hashlib
@@ -48,8 +49,10 @@ import json
 import os
 import re
 import secrets
+import shutil
 import stat
 import sys
+import time
 import unicodedata
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
@@ -59,6 +62,9 @@ sys.dont_write_bytecode = True           # before the first shipped module is lo
 TOOLS = Path(__file__).resolve().parent
 LISTING_FORMAT = "pmo-organization-listing/1"
 LIST_FORMAT = "pmo-organization-list/1"
+BUNDLE_FORMAT = "pmo-organization-bundle/1"
+SUMS, MANIFEST, README = "SHA256SUMS", "manifest.json", "README.txt"
+PART_FILES = {"people-roster": "parts/people-roster.yaml", "trackers": "parts/trackers.toml"}
 RULES = ("allowed", "approval-needed", "not-allowed")          # policy.export_rule
 CONFIG = "_config"
 DISPOSAL = ".disposal"                   # in _config/: what a disposal gathers lies under it
@@ -370,8 +376,8 @@ class _Lister:
         self.home = self._home()
         self.owned = [str(f) for f, head in context.owned_paths if head == self.head]
         self.projects, self.seen = {}, set()
-        self.places = [Path(p) for p in harness()._repository_roots()] + [
-            Path(p) for p in sorted(sweep()._state_folders(Path(self.ws), Path(self.root)))]
+        self.state_folders = sorted(sweep()._state_folders(Path(self.ws), Path(self.root)))
+        self.places = [Path(p) for p in (*harness()._repository_roots(), *self.state_folders)]
         self.platform = {(i.st_dev, i.st_ino) for i in map(_stat, self.places) if i}
         self.files, self.left_out, self.parts, self.leftovers = [], [], [], []
         self.elsewhere, self.empty, self.open = [], [], []
@@ -789,7 +795,7 @@ class _Lister:
     def platform_state(self) -> None:
         """What the platform keeps under this organization's name outside the projects folder: a
         task's own folder in the instance container, and the findings accepted in the sweep."""
-        for place in sorted(sweep()._state_folders(Path(self.ws), Path(self.root))):
+        for place in self.state_folders:
             if os.path.basename(place) == ".claude":
                 continue
             for task in _folders(place):
@@ -1087,6 +1093,27 @@ def _new_file(path):
 
 
 # --------------------------------------------------------------------------- #
+# How a run ends early.
+# --------------------------------------------------------------------------- #
+
+class Ended(Exception):
+    """A run that ends here: the exit code, the class token, the message, and more lines for the
+    operator's terminal."""
+
+    def __init__(self, code, cls, text, lines=()):
+        super().__init__(cls)
+        self.code, self.cls, self.text, self.lines = code, cls, text, tuple(lines)
+
+
+def _refused(cls, text) -> Ended:
+    return Ended(2, cls, text)
+
+
+def _stopped(cls, text, lines=()) -> Ended:
+    return Ended(1, cls, text, lines)
+
+
+# --------------------------------------------------------------------------- #
 # Where a list or a bundle may be written.
 # --------------------------------------------------------------------------- #
 
@@ -1098,6 +1125,12 @@ TARGETS = {
     "target-in-owned-path": "it would lie in a folder that an organization owns",
     "target-in-private-home": "it would lie in a private folder: the operator config's, the memory "
                               "store, or the roster's or the protection list's"}
+
+
+def _target_refused(cls) -> Ended:
+    return _refused(cls, f"{TARGETS[cls]}. Choose a new folder outside the workspace and outside every repository.")
+
+
 PRIVATE_MARKS = ("MEMORY.md", "operator.toml", "platform-config.toml", CONFIG)
 LIST_SUFFIX = ".list.tsv"
 
@@ -1131,25 +1164,409 @@ def target_refusal(target, *, root, workspace_root, config_root=None, memory_roo
 
 
 # --------------------------------------------------------------------------- #
-# The command line.
+# The bundle.
 # --------------------------------------------------------------------------- #
 
-class Ended(Exception):
-    """A run that ends here: the exit code, the class token, the message, and more lines for the
-    operator's terminal."""
+README_TEXT = """This folder is a copy of one organization's records, written by its platform's export tool.
+The organization's id is {id}.
 
-    def __init__(self, code, cls, text, lines=()):
-        super().__init__(cls)
-        self.code, self.cls, self.text, self.lines = code, cls, text, tuple(lines)
+  files/          the files, under the paths they had
+  parts/          entries taken out of files that several organizations share, when there are any
+  manifest.json   what is here, and a number and a reason for every entry that was left out
+  SHA256SUMS      a checksum for every other file
+
+To check the copy you need only ordinary tools. Open a terminal in this folder.
+
+1. Every line has to end in OK:
+
+     shasum -a 256 -c SHA256SUMS            (on Linux: sha256sum -c SHA256SUMS)
+
+2. The first number has to be one more than the second. If it is not, something was added:
+
+     find . ! -type d ! -name .DS_Store ! -name '._*' | wc -l
+     wc -l < SHA256SUMS
+
+3. This is the seal. It has to equal the one you were sent by another route:
+
+     shasum -a 256 SHA256SUMS               (on Linux: sha256sum SHA256SUMS)
+
+A name that some disks cannot hold was changed: manifest.json gives such a file's own path as
+"path" and its name here as "stored". A file marked "altered" is not the original, byte for byte.
+Permissions and owners of the files are not kept. To ask about an entry that was left out, give
+its number.
+"""
 
 
-def _refused(cls, text) -> Ended:
-    return Ended(2, cls, text)
+NO_SPACE = "the target's disk has less free space than the files need."
 
 
-def _stopped(cls, text, lines=()) -> Ended:
-    return Ended(1, cls, text, lines)
+class Copied(NamedTuple):
+    """What a copy is a copy of."""
+    sha256: str
+    device: int
+    inode: int
+    size: int
+    mtime: int
 
+
+class Findings(NamedTuple):
+    """What is wrong with a bundle. `system_files` is a note: macOS adds them by itself."""
+    files: int
+    bytes: int
+    changed: int
+    missing: int
+    extra: int
+    not_regular: int
+    manifest: str                        # ok | changed
+    seal: str                            # ok | differs | not-given
+    system_files: int
+
+    @property
+    def clean(self) -> bool:
+        return not (self.changed or self.missing or self.extra or self.not_regular) and (
+            self.manifest == "ok" and self.seal != "differs")
+
+
+class _Moved(Exception):
+    """The file is not, or no longer, what it was."""
+
+
+def _what(info) -> tuple:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _chunks(handle, read):
+    """The file's bytes from an open handle, which is closed at the end."""
+    try:
+        while True:
+            chunk = read(handle, 1 << 20)
+            if not chunk:
+                return
+            yield chunk
+    finally:
+        os.close(handle)
+
+
+def _copy_once(entry, target, read) -> Copied:
+    try:
+        handle = os.open(entry.source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            raise _Moved from exc
+        raise
+    keep = os.dup(handle)
+    try:
+        before = os.fstat(keep)
+        if not stat.S_ISREG(before.st_mode):
+            os.close(handle)
+            raise _Moved
+        digest, size = hashlib.sha256(), 0
+        with _new_file(target) as out:
+            for chunk in _chunks(handle, read):
+                digest.update(chunk)
+                size += len(chunk)
+                out.write(chunk)
+            if _what(os.fstat(keep)) != _what(before) or size != before.st_size:
+                raise _Moved
+    finally:
+        os.close(keep)
+    os.utime(target, ns=(before.st_mtime_ns, before.st_mtime_ns))
+    return Copied(digest.hexdigest(), *_what(before))
+
+
+def copy_file(entry, target, *, read=os.read) -> Copied:
+    """Copy a listed file to the new file `target`, never through a link and never waiting for a
+    special file. The file has to stay what it is until its last byte is read. If it does not, it
+    is copied once more; a second change ends the run. What comes back says what was copied: the
+    caller compares it with the row, because the file may have changed since it was listed."""
+    for _attempt in range(2):
+        try:
+            return _copy_once(entry, target, read)
+        except _Moved:
+            continue
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise _stopped("no-space", NO_SPACE) from exc
+            if exc.filename is not None and os.fspath(exc.filename) == os.fspath(target):
+                raise                                    # the bundle's side, not the source
+            raise _stopped("file-unreadable", f"{sweep()._printable(entry.path)} cannot be opened. Nothing was "
+                           "kept.") from exc
+    raise _changed_twice(entry.path)
+
+
+def _changed_twice(path) -> Ended:
+    return _stopped("changed-while-copying", f"{sweep()._printable(path)} changed twice while it was copied. Close "
+                    "what is writing to it and run again. Nothing was kept.")
+
+
+def _without_protection(data) -> Optional[bytes]:
+    """The record without its `protection` block, or None when it has none. Whatever still looks
+    like the field afterwards ends the run: those are the names an organization is known by."""
+    h = harness()
+    try:
+        lines = h._lines(data)
+        close = h._fence(lines)
+        there = h._extent(lines, close, "protection") is not None
+        data = h._write_block(data, "protection", "clear", None) if there else data
+        lines = h._lines(data)
+        if not any(re.match(rb"""\s*["']?protection["']?\s*:""", line) for line in lines[1:h._fence(lines)]):
+            return data if there else None
+    except (h.WriterRefusal, TypeError):
+        pass
+    raise _stopped("protection-unreadable", "the protection entries of an Organization record cannot be taken out. "
+                   "Correct the record, or give --with-protection to copy it as it is. Nothing was kept.")
+
+
+def _utc(ns) -> Optional[str]:
+    try:
+        when = datetime.datetime.fromtimestamp(ns // 10 ** 9, datetime.timezone.utc)
+    except (OverflowError, ValueError, OSError):
+        return None
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _json(value) -> bytes:
+    """UTF-8 with sorted keys. A byte of a name that is no UTF-8 becomes the JSON escape of what
+    Python reads it as."""
+    text = json.dumps(value, ensure_ascii=False, sort_keys=True, indent=1) + "\n"
+    return text.encode("utf-8", "backslashreplace")
+
+
+def _manifest(listing, files, *, rule, approval, list_sha256) -> dict:
+    """What the bundle says of itself. An entry that is not this organization's own has a number
+    and a reason and nothing else; the listing's digest is not in it, because someone who knows
+    most of the paths could test guesses at the rest against it."""
+    not_own = [r for r in listing.elsewhere if r.reason != "platform"] + list(listing.leftovers)
+    parts = collections.Counter(row.name for row in listing.parts)
+    waits = collections.Counter(row.reason for row in listing.open)
+    return {
+        "format": BUNDLE_FORMAT,
+        "organization": {"id": listing.organization_id, "replaced_ids": list(listing.replaced_ids),
+                         "state": listing.state},
+        "written_at": _utc(time.time_ns()),
+        "ownership_checked": listing.ownership_checked,
+        "export_rule": {"value": rule, "approval": approval},
+        "files": files,
+        "parts": [{"name": name, "items": parts[name]} for name in sorted(parts)],
+        "left_out": [{"number": r.number, "path": r.path, "reason": r.reason} for r in listing.left_out],
+        "not_taken": [{"number": r.number, "reason": r.reason} for r in sorted(not_own, key=lambda r: r.number)],
+        "not_taken_counts": {"platform": 0, **not_taken_counts(listing)},
+        "accepted_open": [{"reason": reason, "count": waits[reason]} for reason in sorted(waits)],
+        "list_sha256": list_sha256,
+        "empty_folders": list(listing.empty_folders)}
+
+
+def _as_copied(listing, late) -> Listing:
+    """The listing with the rows of the files in `late`, which changed after they were listed. A
+    changed file may carry another owner by now, so the tree is listed again, and the file has to
+    be this organization's still, exactly as it was copied."""
+    again = {r.path: r for r in organization_listing(
+        listing.organization_id, root=listing.root, workspace_root=listing.workspace_root).files}
+    for path, copied in late.items():
+        row = again.get(path)
+        if row is None or (row.device, row.inode, row.size, row.mtime) != copied[1:]:
+            raise _changed_twice(path)
+    return dataclasses.replace(listing, files=tuple(
+        again[r.path] if r.path in late else r for r in listing.files))
+
+
+def _copy_all(listing, folder, protection) -> tuple:
+    """(the listing as copied, the manifest's file rows, {name in the bundle: checksum})."""
+    stored, late = stored_names([row.path for row in listing.files]), {}
+    sums, altered = {}, set()
+    for row in listing.files:
+        name = "files/" + stored[row.path]
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copied = copy_file(row, target)
+        sums[name] = copied.sha256
+        if copied[1:] != (row.device, row.inode, row.size, row.mtime):
+            late[row.path] = copied
+        if row.kind == "organization-record" and not protection:
+            data = _without_protection(target.read_bytes())
+            if data is not None:
+                target.write_bytes(data)
+                os.utime(target, ns=(copied.mtime, copied.mtime))
+                sums[name] = hashlib.sha256(data).hexdigest()
+                altered.add(row.path)
+    if late:
+        listing = _as_copied(listing, late)
+    rows = []
+    for row in listing.files:
+        name = stored[row.path]
+        rows.append({"path": row.path, "kind": row.kind, "bytes": (folder / "files" / name).stat().st_size,
+                     "modified": _utc(row.mtime), **({"stored": name} if name != row.path else {}),
+                     **({"altered": "protection-removed"} if row.path in altered else {})})
+    return listing, rows, sums
+
+
+def _unfinished(target) -> list:
+    """The folders that runs to this target left when they were killed."""
+    parent, name = os.path.split(target)
+    return [n for n in os.listdir(parent) if re.fullmatch(re.escape(f".{name}.partial-") + "[0-9a-f]{6}", n)]
+
+
+def write_bundle(listing, target, *, rule, approval=None, protection=False) -> str:
+    """Write the bundle and the list beside it, and return its seal: the checksum of its list of
+    checksums. Everything is made under other names and checked as a recipient would check it;
+    the bundle's own name is there only when all of it is. A run that ends early leaves nothing."""
+    folder, name = os.path.split(os.fspath(target).rstrip("/"))
+    parent = Path(os.path.realpath(folder or "."))
+    target, listed = parent / name, parent / (name + LIST_SUFFIX)
+    if shutil.disk_usage(parent).free < sum(row.size for row in listing.files):
+        raise _stopped("no-space", NO_SPACE)
+    partial = parent / f".{name}.partial-{secrets.token_hex(3)}"
+    partial_list = parent / (partial.name + LIST_SUFFIX)
+    umask = os.umask(0o077)
+    try:
+        partial.mkdir()
+        listing, rows, sums = _copy_all(listing, partial, protection)
+
+        def put(name, data):
+            (partial / name).parent.mkdir(exist_ok=True)
+            with _new_file(partial / name) as out:
+                out.write(data)
+            sums[name] = hashlib.sha256(data).hexdigest()
+
+        texts = {part: [row.text for row in listing.parts if row.name == part] for part in PART_FILES}
+        if texts["people-roster"]:
+            put(PART_FILES["people-roster"], _bytes("people:\n" + "".join(texts["people-roster"])))
+        if texts["trackers"]:
+            put(PART_FILES["trackers"], _bytes("\n".join(texts["trackers"])))
+        data = list_bytes(listing)
+        with _new_file(partial_list) as out:
+            out.write(data)
+        put(MANIFEST, _json(_manifest(listing, rows, rule=rule, approval=approval,
+                                      list_sha256=hashlib.sha256(data).hexdigest())))
+        put(README, README_TEXT.format(id=listing.organization_id).encode("utf-8"))
+        data = b"".join(f"{sums[n]}  ".encode() + _bytes(n) + b"\n" for n in sorted(sums, key=_bytes))
+        with _new_file(partial / SUMS) as out:           # last: without it nothing is a bundle
+            out.write(data)
+        seal = hashlib.sha256(data).hexdigest()
+        findings = verify_bundle(partial, seal=seal)
+        if not findings.clean:
+            raise _verdict(findings)
+        _look_at_the_lock(listing.root)
+        if os.path.lexists(target) or os.path.lexists(listed):
+            raise _target_refused("target-exists")
+        os.rename(partial_list, listed)
+        try:
+            os.rename(partial, target)
+        except BaseException:
+            os.unlink(listed)
+            raise
+        return seal
+    except BaseException:
+        shutil.rmtree(partial, ignore_errors=True)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(partial_list)
+        raise
+    finally:
+        os.umask(umask)
+
+
+def _checksums(data) -> tuple:
+    """({name: checksum}, how many lines cannot be used). A name that leads out of the folder, one
+    given twice and a line in another form cannot."""
+    *lines, rest = data.split(b"\n")
+    found, bad = {}, 1 if rest else 0
+    for line in lines:
+        m = re.fullmatch(rb"([0-9a-f]{64})  ([^\0]+)", line)
+        name = os.fsdecode(m.group(2)) if m else ""
+        if not m or name in found or any(part in ("", ".", "..") for part in name.split("/")):
+            bad += 1
+        else:
+            found[name] = m.group(1).decode()
+    return found, bad
+
+
+def _checksum(path) -> tuple:
+    """(checksum, size) of a regular file, or (None, 0) when it cannot be read as one."""
+    digest, size = hashlib.sha256(), 0
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            os.close(handle)
+            return None, 0
+        for chunk in _chunks(handle, os.read):
+            digest.update(chunk)
+            size += len(chunk)
+    except OSError:
+        return None, 0
+    return digest.hexdigest(), size
+
+
+def _manifest_agrees(folder, listed) -> bool:
+    """Whether the manifest names exactly the files the checksums name."""
+    try:
+        with open(folder / MANIFEST, "rb") as stream:
+            manifest = json.loads(stream.read().decode("utf-8"))
+        named = ["files/" + row.get("stored", row["path"]) for row in manifest["files"]]
+        named += [PART_FILES[row["name"]] for row in manifest["parts"]] + [MANIFEST, README]
+        return manifest["format"] == BUNDLE_FORMAT and sorted(named) == sorted(listed)
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        return False
+
+
+def verify_bundle(folder, *, seal=None) -> Findings:
+    """Check a bundle against its checksums, its manifest and, when it is given, its seal. Names
+    are compared as they are first. What is then left over on both sides is compared again after
+    Unicode normalization, one to one, because some disks store an accent in another form."""
+    folder = Path(os.path.realpath(folder))
+    try:
+        handle = os.open(folder / SUMS, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        handle = None
+    if handle is None or not stat.S_ISREG(os.fstat(handle).st_mode):
+        if handle is not None:
+            os.close(handle)
+        raise _stopped("not-a-bundle", "there is no SHA256SUMS here, so this is not a finished bundle.")
+    data = b"".join(_chunks(handle, os.read))
+    sums, changed = _checksums(data)
+
+    there, not_regular, system_files, unread = set(), 0, 0, []
+    for here, folders, names in os.walk(folder, onerror=unread.append):
+        for entry in names + [n for n in folders if os.path.islink(os.path.join(here, n))]:
+            path = os.path.join(here, entry)
+            name = os.path.relpath(path, folder)
+            if not stat.S_ISREG(os.lstat(path).st_mode):
+                not_regular += 1
+                there.add(name)
+            elif name not in sums and _os_metadata(entry):
+                system_files += 1
+            elif name != SUMS:
+                there.add(name)
+    not_regular += len(unread)
+
+    where = {name: name for name in sums if name in there}
+    left, over = [n for n in sums if n not in where], sorted(there - set(where))
+    for name in left:
+        same = [n for n in over if unicodedata.normalize("NFC", n) == unicodedata.normalize("NFC", name)]
+        if same:
+            where[name] = same[0]
+            over.remove(same[0])
+    size = 0
+    for name, path in where.items():
+        found, n = _checksum(folder / path)
+        size += n
+        changed += found != sums[name]
+    extra = sum(1 for n in over if stat.S_ISREG(os.lstat(folder / n).st_mode))
+    agrees = MANIFEST in where and _checksum(folder / MANIFEST)[0] == sums[MANIFEST] and _manifest_agrees(folder, sums)
+    ours = "not-given" if seal is None else (
+        "ok" if hashlib.sha256(data).hexdigest() == seal.strip().casefold() else "differs")
+    return Findings(len(where), size, changed, len(sums) - len(where), extra, not_regular,
+                    "ok" if agrees else "changed", ours, system_files)
+
+
+def _verdict(findings) -> Ended:
+    f = findings
+    return _stopped("verify", f"changed={f.changed} missing={f.missing} extra={f.extra} not-regular={f.not_regular} "
+                    f"manifest={f.manifest} seal={f.seal}. For names, run the commands in README.txt.")
+
+
+# --------------------------------------------------------------------------- #
+# The command line.
+# --------------------------------------------------------------------------- #
 
 NOT_THE_OPERATOR = {
     "agent-session": "an agent session never lists or copies an organization's files. This is a control, not an "
@@ -1204,7 +1621,7 @@ def _check_target(args, target, beside=()) -> None:
     cls = target_refusal(target, root=args.root, workspace_root=args.workspace_root,
                          config_root=args.config_root, memory_root=args.memory_root, beside=beside)
     if cls:
-        raise _refused(cls, f"{TARGETS[cls]}. Choose a new folder outside the workspace and outside every repository.")
+        raise _target_refused(cls)
 
 
 def _waiting(listing) -> str:
@@ -1266,6 +1683,54 @@ def write_list(args) -> int:
     return 0
 
 
+DISPOSAL_FIRST = (
+    "a disposal stopped before its end. Its files lie in the projects config folder, under .disposal. Put them back "
+    "first, in your own terminal: dispose-organization.py --put-back <run-id>, with --org from the folder's name. "
+    "--accept does not cover this.")
+
+
+def _may_be_written(args, listing, rule) -> None:
+    """The record's own rule first, then a disposal that did not end, then what waits."""
+    if rule == "not-allowed" or rule in RULE_STOPS and args.approval is None:
+        raise _stopped(*RULE_STOPS[rule])
+    if any(row.reason == "disposal-unfinished" for row in listing.open):
+        raise _stopped("disposal-unfinished", DISPOSAL_FIRST)
+    if args.accept is not None and args.accept != listing_digest(listing):
+        raise _stopped("open-items", "the list changed since the one you accepted. " + (
+            _how_to_accept(listing) if listing.open else "Nothing waits now, so --accept can be left out."))
+    if listing.open and args.accept is None:
+        raise _stopped("open-items", _how_to_accept(listing))
+
+
+def bundle(args) -> int:
+    _operator_only()
+    _look_at_the_lock(args.root)
+    _check_target(args, args.bundle, beside=(LIST_SUFFIX,))
+    target = os.path.join(os.path.realpath(os.path.dirname(args.bundle.rstrip("/")) or "."),
+                          os.path.basename(args.bundle.rstrip("/")))
+    unfinished = len(_unfinished(target))
+    if unfinished:
+        print(f"NOTE    unfinished-folders={unfinished}: an earlier run to this target was killed. What it left lies "
+              f"beside the target, under a name that begins with a dot. It is no bundle, and nothing removes it but you.")
+    listing, rule = _listed(args)
+    _may_be_written(args, listing, rule)
+    seal = write_bundle(listing, target, rule=rule, approval=args.approval, protection=args.with_protection)
+    names, _bad = _checksums(Path(target, SUMS).read_bytes())
+    print("\n".join(summary(listing, rule)))
+    print(f"BUNDLE  files={len(names)} bytes={sum(os.lstat(os.path.join(target, name)).st_size for name in names)}")
+    print(f"SEAL    {seal}")
+    return 0
+
+
+def verify(args) -> int:
+    findings = verify_bundle(args.verify, seal=args.seal)
+    if not findings.clean:
+        raise _verdict(findings)
+    print(f"VERIFIED files={findings.files} bytes={findings.bytes} manifest=ok seal={findings.seal} "
+          f"system-files={findings.system_files}")
+    return 0
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
         """argparse repeats what was typed after some of its messages; this never does."""
@@ -1283,11 +1748,38 @@ def _arguments(argv):
     p.add_argument("--config-root", metavar="DIR", help="the operator config's folder")
     p.add_argument("--memory-root", metavar="DIR", help="the memory store")
     p.add_argument("--list-to", metavar="FILE", help="write the list of every entry, for the operator")
+    p.add_argument("--bundle", metavar="NEW_FOLDER", help="write the bundle, for the operator")
+    p.add_argument("--accept", metavar="DIGEST", help="the last line of the list you read, when something waits")
+    p.add_argument("--approval", metavar="TEXT", help="who approved the export and when; it goes into the manifest")
+    p.add_argument("--with-protection", action="store_true", help="keep the record's protection entries")
+    p.add_argument("--verify", metavar="FOLDER", help="check a bundle")
+    p.add_argument("--seal", metavar="HEX", help="the seal that was printed when the bundle was written")
     args = p.parse_args(argv)
+
+    def given(*names) -> list:
+        return [f"--{name}" for name in names if getattr(args, name.replace("-", "_")) not in (None, False)]
+
+    if args.verify is not None:
+        others = given("org", "root", "workspace-root", "config-root", "memory-root", "list-to", "bundle", "accept",
+                       "approval", "with-protection")
+        if others:
+            p.error(f"argument --verify: not allowed with {', '.join(others)}")
+        return args
     missing = [f"--{name}" for name in ("org", "root", "workspace-root")
                if getattr(args, name.replace("-", "_")) is None]
     if missing:
         p.error(f"the following arguments are required: {', '.join(missing)}")
+    if args.list_to is not None and args.bundle is not None:
+        p.error("argument --bundle: not allowed with --list-to")
+    if args.seal is not None:
+        p.error("argument --seal: not allowed without --verify")
+    if args.bundle is None and given("accept", "approval", "with-protection"):
+        p.error(f"argument {given('accept', 'approval', 'with-protection')[0]}: not allowed without --bundle")
+    if args.accept is not None and not re.fullmatch("[0-9a-f]{64}", args.accept):
+        p.error("argument --accept: expected the 64 characters on the list's last line")
+    if args.approval is not None and not (
+            args.approval.strip() and len(args.approval) <= 200 and args.approval.isprintable()):
+        p.error("argument --approval: expected one line of 1 to 200 printable characters")
     return args
 
 
@@ -1296,12 +1788,16 @@ def main(argv=None) -> int:
         for stream in (sys.stdout, sys.stderr):
             stream.reconfigure(errors="backslashreplace")
         args = _arguments(argv)
-        return write_list(args) if args.list_to is not None else preview(args)
+        run = (verify if args.verify is not None else bundle if args.bundle is not None else
+               write_list if args.list_to is not None else preview)
+        return run(args)
     except Ended as exc:
         ended = exc
     except ListingError as exc:
         code, text = NO_LISTING[exc.cls]
         ended = Ended(code, exc.cls, text, exc.lines)
+    except KeyboardInterrupt:
+        ended = _stopped("interrupted", "stopped by hand. Nothing was kept.")
     except SystemExit as exc:                            # --help
         return exc.code if isinstance(exc.code, int) else 2
     except Exception:                                    # never a traceback: it would print paths
