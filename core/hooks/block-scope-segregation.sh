@@ -25,7 +25,9 @@
 #                              takes filings again.
 #     scope:public           → CONTENT SCAN (reused PII substrate, a line at a time),
 #                              then the localized entries again by the one matching rule
-#                              every tracker shares. A non-exempt needle → BLOCK.
+#                              every tracker shares. A non-exempt needle → BLOCK. A bound
+#                              tracker whose organization cannot be placed, two or more
+#                              organizations → SEG-007, after all of it found nothing.
 #     unmapped + trackers configured → FAIL CLOSED (CD-1). The operator opted into
 #                              segregation; an unmapped filing target is unsafe by
 #                              default (do NOT silently allow toward public). With two
@@ -617,7 +619,8 @@ load_needles() {
 
 # ==========================================================================
 # THE SCAN CORE'S SCANS — the organization scans (#9289), used on the private and unmapped
-# branches only, and the public branch's scan of the localized entries (#9290)
+# branches and to place a bound public tracker's organization, and the public branch's scan of
+# the localized entries (#9290)
 # ==========================================================================
 # The list's grammar, the shared-value rule and the match live in the scan core (org-scan.py),
 # which this guard and the write guard share. This hook asks it one question per filing and
@@ -748,8 +751,11 @@ unplaceable_hit() {
 # unplaceable_block REASON — step 2 of the unplaceable branch: SEG-007, on the dial; under
 # enforce it fails closed. REASON is a class token, never an organization id. When the number of
 # organizations is in doubt, the first step is the record that is missing: a list regenerated
-# without it no longer shows that organization.
+# without it no longer shows that organization. What is left open depends on the scope: at a private
+# destination whose entries may reach it, at a public one, where none may, the organization's state.
 unplaceable_block() {
+  local open="another organization's entries cannot be ruled out"
+  if [ "$SCOPE" != private ]; then open="nothing shows whether this tracker's organization is closed or archived"; fi
   local what="the destination's organization cannot be placed while two or more organizations exist (${1})"
   local remedy="bind the tracker with organization = \"<organization id>\" (a chain head that resolves) in operator.toml [trackers.<id>], regenerate the protection list from your Organization records, check that every Organization record parses"
   if [ "$1" = count-disagreement ]; then
@@ -757,7 +763,7 @@ unplaceable_block() {
     remedy="first restore or repair the record of the organization that is missing, or correct an owner key that names none (python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> names a damaged record). Only when that organization is really gone, regenerate the protection list"
   fi
   apply_block "BLOCK-SCOPE-SEG-007" \
-    "${what}, so another organization's entries cannot be ruled out (fail-closed). Destination hint: '${DEST_ID:-<none parsed>}', tool: ${TOOL_NAME}." \
+    "${what}, so ${open} (fail-closed). Destination hint: '${DEST_ID:-<none parsed>}', tool: ${TOOL_NAME}." \
     "${remedy}, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "${DEST_ID}:${TOOL_NAME}:${1}"
 }
@@ -833,12 +839,25 @@ if [ -z "$SCOPE" ]; then
   exit 0
 fi
 
-# A public tracker may be bound to an organization too, and its state decides first. No other
-# answer of that scan is acted on here: STEP 5 holds every entry back from a public destination,
-# whoever it is tagged for. The scan's answer is cleared, so STEP 5 starts from its own.
+# A public tracker may be bound to an organization too, and its state decides first. When the
+# organization cannot be placed its state is unknown, so the cause is kept here and SEG-007
+# answers at the end of STEP 5. It has to wait: under warn a rule on the dial ends the hook, and
+# an entry in the text must still be blocked. STEP 5 finds every entry this scan can (SEG-006
+# included), whoever it is tagged for.
+# Two causes are not kept. list-*: the organization was placed and is active, and only the list's
+# tags are at fault, which decide nothing at a public destination. resolver-unavailable beside one
+# record and no second organization shown: that is one organization, whose state refuses nothing.
+# The scan's answer is then cleared, so STEP 5 starts from its own.
+PUBLIC_UNPLACED=""
 if [ -n "$BINDING" ]; then
   org_filing_scan "$BINDING"
   inactive_org_block
+  if [ "$OS_RULE" = SEG-007 ]; then
+    case "${OS_CAUSE}:${OS_COUNT:-unknown}:${OS_NAMED:-0}" in
+      list-*|resolver-unavailable:1:[01]) ;;
+      *) PUBLIC_UNPLACED="$OS_CAUSE" ;;
+    esac
+  fi
   OS_VERDICT=allow; OS_RULE="-"; OS_REASON=none; OS_CAUSE="-"; ORG_EVIDENCE_DIGEST=""
 fi
 
@@ -951,6 +970,10 @@ if [ -n "$NE_WHAT" ]; then
     "make the body readable before the call (give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it), reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "${DEST_ID}:${TOOL_NAME}:incomplete-extraction"
 fi
+
+# The content is clean and was read in full, and the organization this tracker is bound to could
+# not be placed: SEG-007 with the cause kept before STEP 5, on the dial, as on the private branch.
+if [ -n "$PUBLIC_UNPLACED" ]; then unplaceable_block "$PUBLIC_UNPLACED"; fi
 
 # Needle-clean content to a public destination → allow.
 exit 0

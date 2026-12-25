@@ -857,7 +857,63 @@ run "[state:closed] control: the only organization is closed, public tracker, cl
 clear_orgs; seed_org "$OR" "" closed; seed_org "$OA" "" active "$OR"; seed_org "$OB"
 seed_org_trackers "organization = \"${OR}\""; CUR_NEEDLES="$TAGGED"
 run "[state:closed] control: a superseded id whose current record is active, clean → allow" "$P_CLEAN" enforce 0
-clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"
+
+echo "===== ORGANIZATIONS: a bound public tracker whose organization cannot be placed ====="
+# The content rules decide first, in both modes; SEG-007 answers only when they found nothing.
+SEG4='BLOCK-SCOPE-SEG-004\] BLOCKED'
+STATE_OPEN='so nothing shows whether this tracker.s organization is closed or archived'
+P_PUB_UNREAD="$(p_bash "F=\$(mktemp); gh issue comment 1 --repo owner/public-repo --body-file \"\$F\"")"
+# bind_pub [BINDING-LINE] — both trackers, the public one bound by the given line, or unbound.
+bind_pub() { seed_org_trackers "$BIND_A"; [ -z "${1:-}" ] || printf '%s\n' "$1" >> "$OPTOML"; }
+# unplaced_pub WHAT CAUSE — the four answers of one way the organization cannot be placed.
+unplaced_pub() {
+  run "[state:unplaced] ${1}, clean → SEG-007 ${2} (enforce)" "$P_PUB_CLEAN" enforce 2 "${SEG7_BLOCK}.*${2}.*${STATE_OPEN}"
+  run "[state:unplaced] ${1}, clean → SEG-007 would-block (warn)" "$P_PUB_CLEAN" warn 0 "${SEG7_WARN}.*${2}.*${STATE_OPEN}"
+  run "[state:unplaced] ${1}, an entry in the text → SEG-004 (enforce)" "$P_PUB_HIGH" enforce 2 "$SEG4"
+  run "[state:unplaced] ${1}, an entry in the text → SEG-004 (warn: always-block)" "$P_PUB_HIGH" warn 2 "$SEG4"
+}
+clear_orgs; seed_org "$OA"; seed_org "$OB"; CUR_NEEDLES="$TAGGED"
+bind_pub "organization = \"${OG}\""
+unplaced_pub "the binding names an unknown organization" binding-unresolvable
+_wr0="$(wl_rows)"
+run "[state:unplaced] the warn answer again, for its log row" "$P_PUB_CLEAN" warn 0 "$SEG7_WARN"
+_wrule="$(wl_rows) $("$JQ" -s -r 'last.rule // "none"' "$WLOG" 2>/dev/null || printf 'unreadable')"
+_ok=0; [ "$_wrule" = "$((_wr0 + 1)) BLOCK-SCOPE-SEG-007" ] && _ok=1
+assert_cond "[state:unplaced] and it adds one warn-log row, with rule SEG-007" "$_ok" "rows ${_wr0}, then ${_wrule}"
+run "[state:unplaced] a body nobody can read → SEG-002, not SEG-007 (enforce)" "$P_PUB_UNREAD" enforce 2 'BLOCK-SCOPE-SEG-002\] BLOCKED'
+run "[state:unplaced] a body nobody can read → SEG-002, not SEG-007 (warn)" "$P_PUB_UNREAD" warn 0 'BLOCK-SCOPE-SEG-002\] WARN'
+bind_pub
+run "[state:unplaced] control: the public tracker is unbound, clean → allow" "$P_PUB_CLEAN" enforce 0
+bind_pub "$BIND_A"
+run "[state:unplaced] control: placed and active, clean → allow" "$P_PUB_CLEAN" enforce 0
+CUR_NEEDLES="$NEEDLES"
+run "[state:unplaced] control: placed and active, a list with no tags, clean → allow" "$P_PUB_CLEAN" enforce 0
+CUR_NEEDLES="$TAGGED_BAD"
+run "[state:unplaced] control: placed and active, a list with a malformed header, clean → allow" "$P_PUB_CLEAN" enforce 0
+clear_orgs; seed_org "$OA"; CUR_NEEDLES="$TAGGED"
+unplaced_pub "one record, a list that names two organizations" count-disagreement
+
+# The scan gives no answer: first with no resolver, then with no scan core at all. With no core the
+# line scan still reads the list, and the pass that is missing there is SEG-003, before SEG-007.
+clear_orgs; seed_org "$OA"; seed_org "$OB"
+mv "${HDIR}/lib/resolve-path-organization.py" "${SB}/resolver.parked"
+unplaced_pub "no resolver" resolver-unavailable
+bind_pub
+run "[state:unplaced] control: no resolver, the public tracker is unbound, clean → allow" "$P_PUB_CLEAN" enforce 0
+bind_pub "$BIND_A"; clear_orgs; seed_org "$OA"; CUR_NEEDLES="$TAGGED_ONE"
+run "[state:unplaced] control: no resolver, one organization, clean → allow" "$P_PUB_CLEAN" enforce 0
+mv "${SB}/resolver.parked" "${HDIR}/lib/resolve-path-organization.py"
+bind_pub "organization = \"${OG}\""
+run "[state:unplaced] control: one organization, a binding that names an unknown one, clean → allow" "$P_PUB_CLEAN" enforce 0
+bind_pub "$BIND_A"; seed_org "$OB"; CUR_NEEDLES="$TAGGED"
+mv "${HDIR}/lib/org-scan.py" "${SB}/org-scan.parked"
+run "[state:unplaced] no scan core, clean → SEG-003, not SEG-007" "$P_PUB_CLEAN" enforce 2 'BLOCK-SCOPE-SEG-003\] BLOCKED.*scan-core-unavailable'
+run "[state:unplaced] no scan core, an entry in the text → SEG-004 (warn: always-block)" "$P_PUB_HIGH" warn 2 "$SEG4"
+CUR_NEEDLES="${SB}/no-such-list.txt"
+run "[state:unplaced] no scan core and no list, clean → SEG-007 resolver-unavailable (enforce)" "$P_PUB_CLEAN" enforce 2 "${SEG7_BLOCK}.*resolver-unavailable"
+run "[state:unplaced] no scan core and no list, clean → SEG-007 would-block (warn)" "$P_PUB_CLEAN" warn 0 "${SEG7_WARN}.*resolver-unavailable"
+mv "${SB}/org-scan.parked" "${HDIR}/lib/org-scan.py"
+clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"; CUR_NEEDLES="$TAGGED"
 
 echo "===== ORGANIZATIONS: no organization id in any output (D-CR-X1, 9289/INT-10) ====="
 ACCUM_ERR=""
@@ -869,7 +925,7 @@ assert_absent() {
     printf 'PASS: %s\n' "$1"; PASS=$((PASS+1))
   fi
 }
-for _id in "$OA" "$OB" "$OC" "$OR"; do
+for _id in "$OA" "$OB" "$OC" "$OR" "$OG"; do
   assert_absent "INT-10: the organization arms' stderr names no organization id (${_id:0:4}…)" "$ORG_ERR_ALL" "$_id"
   assert_absent "INT-10: the warn log names no organization id (${_id:0:4}…)" "${HDIR}/scope-segregation-warn-log.jsonl" "$_id"
   assert_absent "INT-10: the block log names no organization id (${_id:0:4}…)" "${HDIR}/block-log.jsonl" "$_id"
