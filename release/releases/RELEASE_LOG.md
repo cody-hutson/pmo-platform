@@ -297,7 +297,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | VERIFIED | 2026-12-23 |
 | v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | VERIFIED | 2026-12-24 |
 | v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | VERIFIED | 2026-12-24 |
-| v7.08 | plan-verifier-never-passes-unread-rows | #7646, #7899, #7898 | #9885 | `e03d2c322401c8fbc3a4a6ee3b1c8ffbe10eb86b` | `v7.08` | DEPLOYED | 2026-12-25 |
+| v7.08 | plan-verifier-never-passes-unread-rows | #7646, #7899, #7898 | #9885 | `e03d2c322401c8fbc3a4a6ee3b1c8ffbe10eb86b` | `v7.08` | VERIFIED | 2026-12-25 |
 
 #### Deployment Log v7.08
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Nothing else is owed by this merge.** Paths are repository-relative.
@@ -343,8 +343,21 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-25 14:24 UTC (Friday). The `Date` cell is the merge's `mergedAt`, `2026-12-25T14:24:33Z`. The tag was made at `14:29:34Z`, the version-binding row followed at `14:30:13Z`, and the deploy's row at `14:30:15Z`.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v7.08, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written))
-N/A
+**Velocity:** planned 12 pts / delivered 12 pts (1.00); files-changed 19; allocation 0/12/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy are complete and read back.
+**Outcome:** PARTIAL
+**Outcome rationale:** QC4-06 PARTIALLY-ATTAINED: a criterion can still pass on the command of the next line, or leave no record, in two rare layouts, and a number after a command can be read short (`expect 3-5` as 3); no recorded plan is graded in any of these ways, and the operator accepted these limits at the Stage 9 GO
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 16/16 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.08
+
+**Synthesized at:** 2026-12-25T16:41:34Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.08`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-25T14:32:19Z`
+
+**Surprise:** a small label reader took six test passes, as each repair fitted only the layouts it was shown
+**Would-change:** write the generator of made-up plan layouts before the reader, not after
+**Watch-for:** a criterion that leaves no record still exits 0 until the missing-record check lands
 
 #### Deployment Log v7.07
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. The operator's `./update.sh` ran on 2026-12-24 and installed the new write guard, which runs with its dial at `warn`. Item 3 holds the read-back.** Paths are repository-relative.
