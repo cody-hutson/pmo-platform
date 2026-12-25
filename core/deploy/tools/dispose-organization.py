@@ -15,20 +15,27 @@ operator, whatever nobody could read, and every record that says whose a staying
 nearest PROJECT.md above it, the Portfolio records that one names, a `.git` with any staying file
 in its work tree. Nothing outside the workspace moves, and nothing in the platform repository.
 
-WHO SEES A NAME. A preview runs anywhere and prints kinds, reasons and counts.
+WHO SEES A NAME. A preview runs anywhere and prints kinds, reasons and counts. Names and the
+digest that signs a disposal off are written by --list-to alone, into a new file outside the
+workspace, and only for the operator at their own terminal.
 
-EXIT CODES. 0: previewed. 2: DISPOSE-REFUSED, nothing was changed.
+EXIT CODES. 0: done, or there was nothing to do. 1: DISPOSE-STOP, it began and stopped, and the
+message says where the files are. 2: DISPOSE-REFUSED, nothing was changed.
 """
 import argparse
 import collections
+import contextlib
 import dataclasses
 import fcntl
 import hashlib
 import importlib.util
 import os
 import re
+import secrets
 import stat
 import sys
+import termios
+import unicodedata
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 
@@ -36,6 +43,7 @@ sys.dont_write_bytecode = True           # before the first shipped module is lo
 
 TOOLS = Path(__file__).resolve().parent
 FORMAT = "pmo-organization-disposal/1"
+LIST_FORMAT = "pmo-organization-disposal-list/1"
 ARCHIVED = "archived"                    # the last of the harness's ORG_STATES
 GROUPS = ("files", "left_out", "parts", "open", "leftovers")     # the listing's, all in the digest
 MOVES, STAYS, YOURS = "moves", "stays", "yours"
@@ -119,6 +127,13 @@ class Plan:
     stops: Tuple[Tuple[str, int], ...]   # (reason, how many): each stops a disposal
     dropped: int                         # roster names that would leave the protection
     digest: str
+
+
+class Result(NamedTuple):
+    """What a disposal did, with the lines for the operator's own terminal."""
+    run_id: str = ""
+    moved: int = 0
+    lines: Tuple[str, ...] = ()
 
 
 # --------------------------------------------------------------------------- #
@@ -470,18 +485,24 @@ REFUSALS = {
     "harness-running": "a harness run is in progress.",
     "harness-interrupted": "a harness run was interrupted. Finish or roll it back first.",
     "move-open": "a move between two organizations is half done. End it first; the harness prints the ways open.",
-    "another-disposal": "another disposal is running in this workspace."}
+    "another-disposal": "another disposal is running in this workspace.",
+    "agent-session": "an agent session never lists or disposes of an organization's files. This is a control, not an "
+                     "error to work around: the operator runs the command in their own terminal, outside any agent "
+                     "session.",
+    "not-a-terminal": "this needs a terminal on both stdin and stdout.",
+    "no-trash": "no supported Trash command was found on this system. Nothing was moved, and this tool never deletes.",
+    "stale-list": "the digest does not fit what is there now. Write the list again, read it, and use its last line.",
+    "not-confirmed": "the id was not typed. Nothing was moved."}
 
 
 def _refused(cls, text=None, lines=()) -> Ended:
     return Ended(2, cls, REFUSALS[cls] if text is None else text, lines)
 
 
-def _from_listing(exc) -> Ended:
-    """The export tool's reason for giving no listing, as this tool's refusal."""
-    if exc.cls == "half-done-move":
-        return _refused("move-open", lines=exc.lines)
-    return _refused(exc.cls, export().NO_LISTING[exc.cls][1])
+def _operator_only() -> None:
+    who = export()._who_asks()
+    if who:
+        raise _refused(who)
 
 
 def _outside_the_repository(*paths) -> None:
@@ -525,10 +546,10 @@ def _nothing_half_done(root) -> None:
         interrupted, opened = h._interrupted(root), h.open_move(root)
     except (OSError, ValueError, KeyError, h.HarnessStop) as exc:
         raise export().ListingError("journal-unreadable") from exc
-    if opened is not None:
-        raise _refused("move-open", lines=opened.lines)
     if interrupted:
         raise _refused("harness-interrupted")
+    if opened is not None:
+        raise _refused("move-open", lines=opened.lines)
 
 
 def _gathering_place(root) -> str:
@@ -566,22 +587,41 @@ def _nothing_unfinished(root) -> None:
                                      f"again.")
 
 
-def read(asked, *, alone=False) -> Plan:
-    """The plan for what is there now, or the first reason that there is none. `alone` says that
-    this process holds the disposals' lock already."""
+@contextlib.contextmanager
+def _in_our_words():
+    """The export tool's reasons for giving no listing, as this tool's refusals."""
     try:
+        yield
+    except export().ListingError as exc:
+        if exc.cls == "half-done-move":
+            raise _refused("move-open", lines=exc.lines) from exc
+        raise _refused(exc.cls, export().NO_LISTING[exc.cls][1]) from exc
+
+
+def _before_listing(asked, alone=False) -> tuple:
+    """(the current record's id, how many organizations), when nothing stands in the way of a
+    listing. `alone` says that this process holds the disposals' lock already."""
+    with _in_our_words():
         head, count, root = _organization(asked)
         _harness_rests(root)
         _nothing_half_done(root)
         if not alone:
             _nobody_disposes(root)
         _nothing_unfinished(root)
-        listing = export().organization_listing(
-            head, root=asked.root, workspace_root=asked.workspace_root, config_root=asked.config_root,
-            memory_root=asked.memory_root)
+        return head, count
+
+
+def _listing(asked, head):
+    return export().organization_listing(head, root=asked.root, workspace_root=asked.workspace_root,
+                                         config_root=asked.config_root, memory_root=asked.memory_root)
+
+
+def read(asked, *, alone=False) -> Plan:
+    """The plan for what is there now, or the first reason that there is none."""
+    head, count = _before_listing(asked, alone)
+    with _in_our_words():
+        listing = _listing(asked, head)
         return plan(listing, Facts(listing), asked, count)
-    except export().ListingError as exc:
-        raise _from_listing(exc) from exc
 
 
 # --------------------------------------------------------------------------- #
@@ -618,29 +658,176 @@ def summary(plan) -> list:
     return [" ".join(line) for line in lines]
 
 
-def stop_lines(plan) -> list:
-    """Why a disposal would not start, with what ends each reason."""
-    lines = [f"STOP open-items {reason}={count}: " + (
+def _open_items(plan) -> list:
+    """What each open reason that stops a disposal asks for."""
+    return [f"{reason}={count}: " + (
         f"{count} projects name no portfolio and would count as the work of the only one left active. In each "
         f"PROJECT.md, and in its rollup, write the portfolio_id it belongs to. Then write the list again."
         if reason == DEFAULTED else f"{STOPPING[reason]}.") for reason, count in plan.stops]
+
+
+def _what_stops(plan) -> list:
+    """The refusals that wait for a disposal of this plan, in their order."""
+    out = []
+    if plan.stops:
+        out.append(_refused("open-items", " ".join(_open_items(plan))))
     if plan.dropped:
-        lines.append(f"STOP protection-would-drop: {plan.dropped} roster names would leave this organization's "
-                     f"protection. Add each to protection in its Organization record, then write the list again.")
+        out.append(_refused("protection-would-drop", f"{plan.dropped} roster names would leave this organization's "
+                            f"protection. Add each to protection in its Organization record, then write the list "
+                            f"again."))
+    return out
+
+
+def _nothing_moves(plan) -> str:
+    absent = sum(row.reason == "owned-path-absent" for row in plan.listing.open)
+    return f"NOTHING no file would move. Owned paths that are absent and were not checked: {absent}"
+
+
+def preview(asked) -> Result:
+    plan = read(asked)
+    lines, stops = summary(plan), _what_stops(plan)
+    if not stops and plan.moves:
+        try:
+            _reach(plan, SystemTrash())
+        except Ended as exc:
+            stops.append(exc)
+    lines += [f"STOP {stop.cls}: {stop.text}" for stop in stops]
+    if stops:
+        lines.append("NEXT settle what stops it, then preview again")
+    elif not plan.moves:
+        lines.append(_nothing_moves(plan))
+    else:
+        lines.append("NEXT in your own terminal: --list-to FILE writes the names and the digest")
+    return Result(lines=tuple(lines))
+
+
+# --------------------------------------------------------------------------- #
+# The operator's list.
+# --------------------------------------------------------------------------- #
+
+def retention(plan) -> list:
+    """What the record says of how long the files are to be kept. Nothing is judged from it."""
+    record = Path(plan.listing.workspace_root, plan.listing.record)
+    found = re.findall(r"""(?m)^(?!\s*#).*?\bretention_days["']?\s*:\s*["']?([^\s,"'}#]*)""",
+                       composer()._frontmatter_body(record))
+    ended = (resolver().read_frontmatter(record)[0].get("end_date") or "").strip()
+    if not found:
+        return ["RETENTION not set", "This tool does not judge whether the period has passed."]
+    days = found[0] if len(found) == 1 and re.fullmatch("[0-9]{1,6}", found[0]) else "unreadable"
+    ended = ended if re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", ended) else "not-set"
+    return [f"RETENTION days={days} ended={ended}", "This tool does not judge whether the period has passed."]
+
+
+def _cell(value) -> bytes:
+    """A value of the list. A tab, a line end or another control character in a name is spelled out."""
+    text = "" if value is None else str(value).replace("\\", "\\\\")
+    return export()._bytes("".join(ascii(c)[1:-1] if unicodedata.category(c) == "Cc" else c for c in text))
+
+
+def list_lines(plan) -> list:
+    """The written list but its last line: the listing's own groups, each entry with its outcome.
+    An entry that is not this organization's is in no line, so a record kept for one says only
+    that. The first line holds 32 random bytes, so that a checksum of the list confirms no guess
+    at a name in it."""
+    named = {row.path for row in plan.rows}
+    lines = [(LIST_FORMAT, secrets.token_hex(32)), *((line,) for line in retention(plan)),
+             ("outcome", "group", "reason", "path", "bytes", "detail")]
+    for row in plan.rows:
+        kept_for = "" if not row.kept_for else (
+            f" for {row.kept_for}" if row.kept_for in named else " for an entry that is not this organization's")
+        lines.append((row.outcome, row.group, row.reason, row.path, row.size, row.why + kept_for))
     return lines
 
 
-def preview(asked) -> int:
-    plan = read(asked)
-    print("\n".join(summary(plan) + stop_lines(plan)))
-    if plan.stops or plan.dropped:
-        print("NEXT settle what stops it, then preview again")
-    elif not plan.moves:
-        absent = sum(row.reason == "owned-path-absent" for row in plan.listing.open)
-        print(f"NOTHING no file would move. Owned paths that are absent and were not checked: {absent}")
-    else:
-        print("NEXT nothing stops it")
-    return 0
+def write_list(asked, target) -> Result:
+    _operator_only()
+    head, count = _before_listing(asked)
+    with _in_our_words():
+        why = export().target_refusal(target, root=asked.root, workspace_root=asked.workspace_root,
+                                      config_root=asked.config_root, memory_root=asked.memory_root)
+        if why:
+            raise _refused(why, export()._target_refused(why).text)
+        listing = _listing(asked, head)
+        plan_ = plan(listing, Facts(listing), asked, count)
+    stops = _what_stops(plan_)
+    last = "NO DIGEST: settle what stops it first" if stops else f"digest\t{plan_.digest}"
+    try:
+        handle = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(handle, "wb") as stream:
+            for line in list_lines(plan_):
+                stream.write(b"\t".join(map(_cell, line)) + b"\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.write(last.encode() + b"\n")
+    except OSError as exc:
+        raise Ended(1, "io-error", "the list could not be written whole. Without its last line it signs nothing off. "
+                                   "Choose another name.") from exc
+    return Result(lines=(
+        f"LISTED {len(plan_.rows)} entries, {len(plan_.moves)} of them would move",
+        *(f"STOP {stop.cls}: {stop.text}" for stop in stops),
+        "NEXT settle what stops it, then write the list again" if stops else
+        "NEXT read the list. --dispose with the digest in its last line asks for your sign-off"))
+
+
+# --------------------------------------------------------------------------- #
+# The sign-off.
+# --------------------------------------------------------------------------- #
+
+NOT_REACHED = ("NOT REACHED backups, cloud copies, a pushed repository's remote, exported bundles, agent transcripts, "
+               "other machines, the copies listed as staying")
+IRREVERSIBLE = "Emptying the Trash is irreversible: after that nothing brings these files back."
+
+
+class SystemTrash:
+    """The way to the Trash. Until the moves are built there is none."""
+
+    def find(self) -> Optional[int]:
+        return None
+
+
+def _reach(plan, mover) -> None:
+    """There is a Trash command, and every file lies on the disk its Trash is on."""
+    device = mover.find()
+    if device is None:
+        raise _refused("no-trash")
+    here = os.stat(os.path.join(plan.listing.root, export().CONFIG)).st_dev
+    far = len(plan.moves) if here != device else sum(row.seen.device != device for row in plan.moves)
+    if far:
+        raise _refused("other-volume", f"{far} files are on another disk than your home folder. This tool moves files "
+                                       f"only where it can confirm the Trash.")
+
+
+def _fits(plan, signed) -> None:
+    if not secrets.compare_digest(os.fsencode(signed), plan.digest.encode()):
+        raise _refused("stale-list")
+
+
+def _confirmed(plan) -> None:
+    """The operator reads what will happen and types the organization's id, once. What was typed
+    before the question is thrown away."""
+    runs = sum(row.group == "leftovers" and row.reason.startswith("harness") for row in plan.moves)
+    lines = retention(plan) + summary(plan)
+    lines += [f"ROLLBACK {runs} copies of harness runs move: those runs cannot be rolled back afterwards"] if runs else []
+    print("\n".join(lines + [NOT_REACHED, IRREVERSIBLE]))
+    termios.tcflush(0, termios.TCIFLUSH)
+    print("Type the organization's id to move these files to the Trash: ", end="", flush=True)
+    if os.read(0, 4096).rstrip(b"\n") != plan.listing.organization_id.encode():
+        raise _refused("not-confirmed")
+
+
+def dispose(plan, digest, mover=SystemTrash()) -> Result:
+    """Dispose of what `plan` moves. Everything that has to hold first is tested here, whoever
+    calls it: the operator at their own terminal, nothing that waits, a Trash that can be
+    confirmed, the digest of the list the operator read, and the id typed at the prompt."""
+    _operator_only()
+    for stop in _what_stops(plan):
+        raise stop
+    if not plan.moves:
+        return Result(lines=(_nothing_moves(plan),))
+    _reach(plan, mover)
+    _fits(plan, digest)
+    _confirmed(plan)
+    return Result()
 
 
 # --------------------------------------------------------------------------- #
@@ -718,12 +905,15 @@ class _Parser(argparse.ArgumentParser):
 
 def _arguments(argv):
     p = _Parser(prog="dispose-organization.py", allow_abbrev=False,
-                description="Preview the disposal of one archived organization's files.")
+                description="Preview, list or carry out the disposal of one archived organization's files.")
     p.add_argument("--org", metavar="ID", help="the organization's id")
     p.add_argument("--root", metavar="PROJECTS", help="the projects folder")
     p.add_argument("--workspace-root", metavar="WS", help="the workspace folder")
     p.add_argument("--config-root", metavar="DIR", help="the operator config's folder")
     p.add_argument("--memory-root", metavar="DIR", help="the memory store")
+    act = p.add_mutually_exclusive_group()
+    act.add_argument("--list-to", metavar="FILE", help="write every name, and the digest, to a new file")
+    act.add_argument("--dispose", metavar="DIGEST", help="move the listed files to the Trash, after your sign-off")
     p.add_argument("--self-test", action="store_true", help="test what needs no workspace")
     args = p.parse_args(argv)
     given = [name for name, value in vars(args).items() if value not in (None, False)]
@@ -737,16 +927,13 @@ def _arguments(argv):
     return args
 
 
-def main(argv=None) -> int:
+def _run(act) -> int:
+    """What an act answers, printed, and its exit code. Names go to the operator's own terminal."""
     try:
-        for stream in (sys.stdout, sys.stderr):
-            stream.reconfigure(errors="backslashreplace")
-        args = _arguments(argv)
-        if args.self_test:
-            return self_test()
-        _outside_the_repository(args.root, args.workspace_root)
-        asked = Asked(args.org, args.root, args.workspace_root, args.config_root, args.memory_root)
-        return preview(asked)
+        result = act()
+        for line in result.lines:
+            print(sweep()._printable(line))
+        return 0
     except Ended as exc:
         ended = exc
     except KeyboardInterrupt:
@@ -757,7 +944,30 @@ def main(argv=None) -> int:
         ended = Ended(1, "internal")
     word = "DISPOSE-REFUSED" if ended.code == 2 else "DISPOSE-STOP"
     print(f"{word} class={ended.cls}" + (f": {ended.text}" if ended.text else ""), file=sys.stderr)
+    if ended.lines and export()._who_asks() is None:
+        for line in ended.lines:
+            print(sweep()._printable(line), file=sys.stderr)
     return ended.code
+
+
+def _act(argv) -> Result:
+    args = _arguments(argv)
+    if args.self_test:
+        raise SystemExit(self_test())
+    _outside_the_repository(args.root, args.workspace_root)
+    asked = Asked(args.org, args.root, args.workspace_root, args.config_root, args.memory_root)
+    if args.list_to is not None:
+        return write_list(asked, args.list_to)
+    if args.dispose is not None:
+        _operator_only()                                 # before anything of the workspace is read
+        return dispose(read(asked), args.dispose)
+    return preview(asked)
+
+
+def main(argv=None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="backslashreplace")
+    return _run(lambda: _act(argv))
 
 
 if __name__ == "__main__":
