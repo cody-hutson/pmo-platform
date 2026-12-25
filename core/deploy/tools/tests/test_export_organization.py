@@ -929,6 +929,44 @@ def export_lists_leftover_copies(box):
     expect(not any("pre-migration" in p or "rolled-back" in p for p in paths_of(a, "files")), "a copy is taken")
 
 
+def shut_for(path, look):
+    """What `look()` gives while the account may not open `path`."""
+    mode = stat.S_IMODE(path.stat().st_mode)
+    path.chmod(0)
+    try:
+        return look()
+    finally:
+        path.chmod(mode)
+
+
+@arm(('            self.wait("folder-unreadable", f"state:{task}")\n', ''),
+     ('except (FileNotFoundError, NotADirectoryError):\n            return []\n        except OSError:\n            self.wait(', 'except ():\n            return []\n        except OSError:\n            self.wait('),
+     ('            self.wait("file-unreadable", f"state:{os.path.basename(home)}/.key")\n', ''),
+     ('        except (FileNotFoundError, NotADirectoryError):\n            key = b""  ', '        except ():\n            key = b""  '),
+     ('for task in self.state_folder(place, "."):', 'for task in _folders(place):'))
+def export_waits_for_state_it_cannot_read(box):
+    """The platform's own state outside the projects folder: what is not there is no question, and
+    what is there and cannot be read is one, for every organization."""
+    with box.environ():
+        home, sweep = Path(box.mod.sweep().default_home(box.ws)), box.mod.sweep()
+
+    def waits() -> list:
+        return [[(r.reason, r.path) for r in box.list(oid).open] for oid in ("org-a", "org-b")]
+    same((home.exists(), (box.ws / "pmo-instance").exists(), waits()), (False, False, [[], []]), "with no state folder at all")
+    task = box.write("pmo-instance/ambient/org-a/run.json", "{}").parent.parent
+    box.write("pmo-instance/other/org-b/run.json", "{}")
+    box.put(home / (sweep.partition_id(b"k" * 32, "org-a") + ".baseline"), "")
+    same(waits(), [[], []], "with no key in it")
+    key, folder = [("file-unreadable", f"state:{home.name}/.key")], [("folder-unreadable", "state:ambient")]
+    box.put(home / ".key", b"k" * 32)
+    same(waits(), [[], []], "with everything readable")
+    for path, want in ((home / ".key", key), (task, folder), (task / "org-a", [])):
+        same(shut_for(path, waits), [want, want], f"with {path.name} shut")
+    same(shut_for(task, lambda: [reasons(box.list("org-b"), f"state:{name}") for name in ("ambient", "other/org-b")]),
+         [[("elsewhere", "folder-unreadable")], [("leftovers", "task-state org-b")]], "the unreadable folder, and the one beside it")
+    expect(("folder-unreadable", "state:.") in shut_for(task.parent, waits)[0], "the instance folder itself is passed over")
+
+
 # --------------------------------------------------------------------------- #
 # What waits, and when there is no listing.
 # --------------------------------------------------------------------------- #

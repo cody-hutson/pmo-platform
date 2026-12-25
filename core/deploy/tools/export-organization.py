@@ -801,21 +801,36 @@ class _Lister:
         for exc in failed:
             self.wait("folder-unreadable", f"memory:{os.path.relpath(exc.filename or top, top)}")
 
+    def state_folder(self, place, task) -> list:
+        """The names of the folders in a state folder. One that is there and cannot be read may
+        hold this organization's, so it waits."""
+        try:
+            with os.scandir(os.path.join(place, task)) as entries:
+                return sorted(e.name for e in entries if e.is_dir(follow_symlinks=False))
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError:
+            self.wait("folder-unreadable", f"state:{task}")
+            return []
+
     def platform_state(self) -> None:
         """What the platform keeps under this organization's name outside the projects folder: a
         task's own folder in the instance container, and the findings accepted in the sweep."""
         for place in self.state_folders:
             if os.path.basename(place) == ".claude":
                 continue
-            for task in _folders(place):
-                for name in _folders(os.path.join(place, task)):
+            for task in self.state_folder(place, "."):
+                for name in self.state_folder(place, task):
                     if name in self.chain:
                         self.leftovers.append(Leftover(0, f"state:{task}/{name}", "task-state", self.head))
         home = sweep().default_home(self.ws)
         try:
             key = Path(home, ".key").read_bytes() if home else b""
+        except (FileNotFoundError, NotADirectoryError):
+            key = b""                    # the sweep has accepted nothing here
         except OSError:
-            key = b""                    # no key, so no name there can be told apart
+            self.wait("file-unreadable", f"state:{os.path.basename(home)}/.key")
+            key = b""                    # without it no name there can be told apart
         for oid in sorted(self.chain) if key else ():
             name = f"{sweep().partition_id(key, oid)}.baseline"
             if _lstat(os.path.join(home, name)):

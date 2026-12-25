@@ -713,6 +713,14 @@ def dispose_open_reasons(box):
         told = box.refuses("open-items", "--dispose", "x")
         expect("roster-unreadable=1: repair the people roster." in told, f"an unclear roster: {told}")
         same([line for line in box.listed() if "roster:bee" in line], [], "its entries on the list")
+    (box.ws / "pmo-instance/people-roster.yaml").unlink()
+    # A folder of the platform's own state that nobody could look into may hold more of org-a's.
+    task = box.write("pmo-instance/ambient/org-a/run.json", "{}").parent.parent
+    task.chmod(0)
+    try:
+        expect("folder-unreadable=1: make the folder readable." in box.refuses("open-items", "--dispose", "x"), "a task's folder")
+    finally:
+        task.chmod(0o700)
     try:
         planned("a-new-reason")
     except KeyError:
@@ -1048,8 +1056,14 @@ def dispose_left_out_rows(box):
     os.symlink(target, box.root / "proj-a/notes/out")
     os.symlink(target.parent, box.root / "proj-a/notes/folder")
     box.write("projects/proj-a/02-shut/shut.md")
+    with box.environ():
+        key = box.put(Path(box.mod.sweep().default_home(box.ws)) / ".key", b"k" * 32)
+    key.chmod(0)                                         # it waits on the list, and stops nothing
     with box.shut("proj-a/02-shut/shut.md"):
-        lines = {(line[2], line[3]): line for line in box.listed() if line[1:2] == ["left_out"]}
+        listed = box.listed()
+        expect(["stays", "open", "file-unreadable", f"state:{key.parent.name}/.key"] in [line[:4] for line in listed],
+               "the sweep's key file is not on the list")
+        lines = {(line[2], line[3]): line for line in listed if line[1:2] == ["left_out"]}
         same({(reason, line[0]) for (reason, _path), line in lines.items()}, {
             ("symbolic-link", "moves"), ("special-file", "moves"), ("os-metadata", "moves"), ("derived", "moves"),
             ("secret-looking", "moves"), ("git-data", "moves"), ("file-unreadable", "stays")}, "the outcomes")

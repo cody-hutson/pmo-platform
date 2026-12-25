@@ -721,7 +721,7 @@ flowchart TD
    | `unplaceable` | Two things disagree on the owner, such as the file's own key and the folder it lies in, or a key names no organization | Correct the key, or move the file |
    | `project-owner-unclear` | The project's own record does not settle whose it is: it names neither a portfolio nor an organization, and only your one active portfolio places it, or its key does not agree with its place | Use the next table |
    | `tracker-unbound` | A tracker in your `operator.toml` has no organization | [Add the key](platform-config-reference.md#adding-the-key-to-an-existing-tracker) |
-   | `folder-unreadable`, `file-unreadable` | Your account cannot read it | Make it readable |
+   | `folder-unreadable`, `file-unreadable` | Your account cannot read it. A path that begins with `state:` is the platform's own: a scheduled task's folder, or the sweep's key file, without which nobody can tell for whom you accepted a finding | Make it readable |
    | `roster-unreadable`, `config-unreadable` | The people roster or `operator.toml` cannot be read, so its entries for this organization are not known. In the roster, one person who is no entry of their own is enough: under `people:`, each entry opens with `- person_id:` and holds no second id. `detail` then names the line | Repair the file |
    | `owned-path-absent` | A folder the record lists in `owned_paths` is not there | Put it back, or accept that it is gone |
    | `owned-path-outside-workspace`, `owned-path-not-entered` | A folder the record lists lies outside your workspace, is a link, or holds or lies in a place of the platform's own, such as its repository | Hand that folder over in another way |
