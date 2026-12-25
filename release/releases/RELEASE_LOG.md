@@ -343,7 +343,6 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-25 14:24 UTC (Friday). The `Date` cell is the merge's `mergedAt`, `2026-12-25T14:24:33Z`. The tag was made at `14:29:34Z`, the version-binding row followed at `14:30:13Z`, and the deploy's row at `14:30:15Z`.
 **Cycle-Time:** N/A (1 deployment-status row(s) exist for v7.08, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written))
-N/A
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy are complete and read back.
 
 #### Deployment Log v7.07
