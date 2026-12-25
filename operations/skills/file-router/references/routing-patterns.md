@@ -134,7 +134,7 @@ When a transcript shows only one speaker but content references multiple viewpoi
 ### Non-Project Files
 Files that match no active project and contain no project-related content:
 - 1:1 meetings, personal discussions, general company meetings
-- Route to `Non-Project/` folder at workspace root
+- Route to `Non-Project/` folder at workspace root. With two or more organizations, only when the skill's § Which organization this run serves, step 3, files it there
 - Or discard per user preference setting
 
 ### Ambiguous Multi-Project Files
