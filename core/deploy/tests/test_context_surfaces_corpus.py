@@ -309,7 +309,8 @@ WIDER = (
      "leaves out that project alone unless the answer is 0 or 10; step 3 is about the first "
      "call."),
     ("use them and resolve nothing.",
-     "use them for the project that answer was asked about, and ask by step 1 for any other."),
+     "use them for shared records, and for a project only when the caller says that answer was "
+     "about it; ask by step 1 for every other project."),
 )
 POINTER = (
     "Before any file of a project is opened, written, moved or deleted, do § Which "
