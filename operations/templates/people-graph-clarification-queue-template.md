@@ -63,7 +63,7 @@ or more organizations).
 | `source_event` | which trigger event surfaced it (`TE-1`..`TE-4`) plus the source artifact (transcript / owner field / roster edit) |
 | `disambiguation` | candidate `person_id` match(es) the resolver found, if any — for confirm-or-reject; `no candidate match found` when none |
 | `proposed_disposition` | the agent's RECOMMENDED resolution — `map-to-existing <person-id>` / `add-as-new` / `mark-external` — a recommendation, **not** an action. At two or more organizations, `add-as-new <organization_id>` names the organization the new Person belongs to |
-| `status` | `pending` \| `confirmed` \| `rejected`; at two or more organizations also `unassigned`: confirmed and saved, but not yet keyed to an organization |
+| `status` | `pending` \| `confirmed` \| `rejected`; at two or more organizations also `unassigned`: confirmed and saved, but not yet keyed to an organization. A row set back to `add-as-new` because its match was rejected stays `pending` |
 | `raised` | the date the item was enqueued (`YYYY-MM-DD`) |
 
 ## Keying at two or more organizations
