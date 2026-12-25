@@ -323,11 +323,12 @@ LAYER_2 = (
     "or 10, and says how many it left out.")
 # What file-router's section says of an item that matches nothing while Layer 2 left a project out.
 HELD = (
-    "An item that matches no project is held too when Layer 2 left one out, because it may "
-    "belong to that project.")
+    "An item that no project matches with at least medium confidence is held too when Layer 2 "
+    "left one out, because it may belong to that project; its reason is `no match` and the "
+    "number left out.")
 NO_DESTINATION = (
-    "Layer 2 still asks for each project there, and an item that matches none while one was "
-    "left out gets no destination.")
+    "Layer 2 still asks for each project there, and an item step 6 would hold gets no "
+    "destination.")
 WHOSE_PROJECTS = (
     "**Whose projects.** Before a portfolio-level run opens the served portfolio's composed "
     'file or any file of a member project, it asks for each member project, by "A run on a '
@@ -453,7 +454,7 @@ def skills_ask_whose_project(tree: Tree) -> list:
         if wrong != f"its section does not say {said[:40]!r}":
             problems.append(f"planted without {said[:40]!r}, file-router answers {wrong!r}")
 
-    ten =section(tree.text(INVENTORY), 10)
+    ten = section(tree.text(INVENTORY), 10)
     live = (skills, ten)
     row, reason = line_of(ten, "| artifact-lint |") + "\n", line_of(ten, "- adr-helper: ") + "\n"
     problems += check(live)
