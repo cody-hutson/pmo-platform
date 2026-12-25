@@ -13,9 +13,9 @@ Stage-13 close-class resolver reads nothing at rung 1 and falls through to its
 default branch with nobody notified.
 
 Used by **P2** (`PROV-PRESENCE` FAIL — the negative arm), **P4** (delta FAIL when
-paired with `prov-comment-with-label.txt`), **P5a** (delta PASS *and* presence
-FAIL when paired with the thin comment — the load-bearing case) and **P5b**
-(delta SKIP when no comment is supplied).
+paired with `prov-comment-with-label.txt`), **P5a** (delta ERROR, because the thin
+comment holds nothing to compare, *and* presence FAIL — the load-bearing case) and
+**P5b** (delta SKIP when no comment is supplied).
 
 Note what IS here, and that it does not help: the bare token `domain_practice`
 appears in this prose several times, carrying no brace body. That is deliberate.
