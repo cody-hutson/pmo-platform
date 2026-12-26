@@ -960,8 +960,9 @@ def _nothing_unfinished(root, ws) -> None:
     told = [f"run {', '.join(known)} did not finish. Its files are in the projects config folder, under .disposal. Put "
             f"them back with --put-back <run-id>, then start again."] if known else []
     told += [f"run {run} did not finish, and {_without_its_line(run)}" for run in lost]
-    told += [f"the folder of run {run} in _config/.disposal holds files that it did not move, and every file it moved is "
-             f"back. Move them to where they belong, then start again." for run in mixed]
+    told += [f"every file of the organization that run {run} moved is back, but its folder in _config/.disposal holds "
+             f"something else, or cannot be read. Make it readable if it is not, move what lies there to where it "
+             f"belongs, then start again." for run in mixed]
     if told:
         raise _refused("unfinished", " ".join(told))
 
@@ -1905,7 +1906,8 @@ def put_back(asked, run_id) -> Result:
     # What the journal does not say is back, and this run has not seen: never moved, or not in the folder any more.
     rest = known - back.files - len(back.left) - len(back.missing)
     unknown = (f"NOT KNOWN of {rest} more files whether they are in their places. The run had {started[0].get('out')} to move, "
-               f"and nothing here shows that these are back. Compare the workspace with your list",) if rest > 0 else ()
+               f"and nothing here shows that these are back, or that each file put back was the run's: the journal holds "
+               f"numbers and no names. Compare the workspace with your list",) if rest > 0 else ()
     if back.left or back.unread or back.missing:
         works = _undo_works(root, ws, run_id, started[0]["organization_id"])
         raise _stopped("put-back-blocked", f"some files could not go back. {back.told()}{back.advice(name, run_id, works)}",

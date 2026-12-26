@@ -1285,7 +1285,8 @@ def dispose_moves_a_system_file_only_from_its_own_folder(box):
 def not_known(rest, total) -> str:
     """What --put-back says of the files that nothing proves to be in their places."""
     return (f"NOT KNOWN of {rest} more files whether they are in their places. The run had {total} to move, and nothing here "
-            "shows that these are back. Compare the workspace with your list\n")
+            "shows that these are back, or that each file put back was the run's: the journal holds numbers and no names. "
+            "Compare the workspace with your list\n")
 
 
 def told_truly(box, before, what, code, out, err) -> str:
@@ -1455,7 +1456,8 @@ def dispose_takes_and_puts_back_only_what_it_moved(box, moments=LAID):
                f"not-moved {laid}\n" in told and "Move it to where it belongs" in told, f"laid there {what}: {told}")
         # The preview promises no undo for it, and --put-back touches it no more than the run did.
         told = box.refuses("unfinished")
-        expect("holds files that it did not move, and every file it moved is back" in told, f"laid there {what}: the preview: {told}")
+        expect("moved is back, but its folder in _config/.disposal holds something else, or cannot be read" in told,
+               f"laid there {what}: the preview: {told}")
         told = box.refuses("folder-mixed", "--put-back", folder().name[len("disposed-org-a-"):])
         expect("holds 1 files, and by the journal at most 0 of them can be this run's" in told and laid in told,
                f"laid there {what}: the undo: {told}")
