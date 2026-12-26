@@ -108,7 +108,8 @@ class Seen(NamedTuple):
     inode: int
     size: int
     mtime: int                           # nanoseconds
-    more: tuple = ()                     # a link's target, a special file's type, a .git's count and size
+    more: tuple = ()                     # a link's target, a special file's type, a .git's count and size,
+                                         # the folders that lead to a system file
 
     def bound(self, path) -> tuple:
         """What the digest holds of an entry that moves. The device is left out, because the
@@ -209,6 +210,22 @@ def look(path) -> Optional[Seen]:
     except OSError:
         return None
     return Seen(kind, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, more)
+
+
+def _folders_to(ws, path) -> Optional[tuple]:
+    """(device, inode) of the workspace and of each folder below it that leads to an entry, or
+    None when one of them is a link or cannot be read."""
+    out, here = [], str(ws)
+    for part in path.split("/"):
+        try:
+            info = os.lstat(here)
+        except OSError:
+            return None
+        if not stat.S_ISDIR(info.st_mode):
+            return None
+        out.append((info.st_dev, info.st_ino))
+        here = os.path.join(here, part)
+    return tuple(out)
 
 
 def _held(folder) -> tuple:
@@ -435,6 +452,9 @@ def _first(listing, facts) -> list:
 
     def moving(group, reason, path, size=None, seen=None, note=""):
         seen = seen or look(facts.at(path))
+        if seen and seen.type == "system":
+            way = _folders_to(facts.ws, path)
+            seen = seen._replace(more=way) if way else None
         if facts.in_repository(path):
             return Row(group, reason, path, YOURS, "in the platform repository", size=size)
         if seen is None and reason == "git-data" and os.path.isdir(facts.at(path)):
@@ -1191,6 +1211,12 @@ def _is_as_listed(row, path) -> bool:
     return now is not None and (now.type == "system" if row.seen.type == "system" else now == row.seen)
 
 
+def _same_way(row, ws) -> bool:
+    """A system file is known by its name alone, so the folders that lead to it have to be the
+    ones they were: in another folder, a file of that name is somebody else's."""
+    return row.seen.type != "system" or _folders_to(ws, row.path) == row.seen.more
+
+
 def _gather(plan, top, signals) -> None:
     """Rename each file that moves to the same path below `top`, and read it before and after: a
     file that was swapped in between is caught by the second reading."""
@@ -1202,10 +1228,11 @@ def _gather(plan, top, signals) -> None:
         old = os.path.join(ws, row.path)
         try:
             new = way.to(row.path)
-            as_listed = _is_as_listed(row, old)
+            as_listed = _is_as_listed(row, old) and _same_way(row, ws)
             if as_listed:
                 _rename(old, new)
                 as_listed = _is_as_listed(row, new)
+            as_listed = as_listed and _same_way(row, ws)
         except OSError as exc:
             raise _stopped("io-error", "a file could not be moved.", (f"{row.path}: {exc.strerror}",)) from exc
         if not as_listed:
@@ -1263,24 +1290,47 @@ def _look_at_the_rest(plan, run_id):
     return after
 
 
-def _back(root, ws, top) -> tuple:
-    """Put back everything the gather folder holds: (how many went, what stays there). It needs
-    no other record of where a file was. Records that say whose others are go first."""
+class Back(NamedTuple):
+    """What went back, and what stays in the gather folder. The system's own files count apart:
+    the system lays them in any folder that is opened, and there is no harm in one that stays."""
+    files: int = 0
+    by_system: int = 0
+    left: Tuple[str, ...] = ()
+    left_by_system: int = 0
+
+    def told(self) -> str:
+        def also(count) -> str:
+            return f", and {count} of the system's own files" if self.by_system or self.left_by_system else ""
+        return (f"Put back: {self.files}{also(self.by_system)}. Still in the gather folder: "
+                f"{len(self.left)}{also(self.left_by_system)}.")
+
+    def counts(self) -> dict:
+        return {"put_back": self.files + self.by_system, "left": len(self.left) + self.left_by_system}
+
+
+def _back(root, ws, top) -> Back:
+    """Put back everything the gather folder holds. It needs no other record of where a file was.
+    Records that say whose others are go first."""
     config = os.path.relpath(os.path.join(root, export().CONFIG), ws)
 
     def turn(path):
         folder = os.path.dirname(path)
         record = os.path.basename(path) == "PROJECT.md"
         return 0 if config in (folder, os.path.dirname(folder)) else 2 - record, path.count("/"), os.fsencode(path)
-    way, back, left = _Way(top, ws), 0, []
+    way, back, left = _Way(top, ws), collections.Counter(), []
+    left_system = 0
     for path in sorted(_contents(top), key=turn):
+        here = os.path.join(top, path)
+        system = export()._os_metadata(os.path.basename(path)) and os.path.isfile(here) and not os.path.islink(here)
         try:
-            _rename(os.path.join(top, path), way.to(path))
-            back += 1
+            _rename(here, way.to(path))
+            back[system] += 1
         except OSError:
-            if not export()._os_metadata(os.path.basename(path)):
+            if system:
+                left_system += 1
+            else:
                 left.append(path)
-    return back, left
+    return Back(back[False], back[True], tuple(left), left_system)
 
 
 def _carry_out(plan, run_id, folders, mover, signals) -> Result:
@@ -1309,15 +1359,15 @@ def _carry_out(plan, run_id, folders, mover, signals) -> Result:
         ended = exc if isinstance(exc, Ended) else _stopped(
             *(("io-error", "the disk or the journal could not be written.") if isinstance(exc, OSError) else
               ("internal", "")))
-        back, left = _back(root, ws, top) if os.path.isdir(top) else (0, [])
+        back = _back(root, ws, top) if os.path.isdir(top) else Back()
         with contextlib.suppress(OSError):
-            _journal(root, "disposal-stopped", run_id, **{"class": ended.cls, "put_back": back, "left": len(left)})
-        if ended.cls == "io-error" and not back and not left:
+            _journal(root, "disposal-stopped", run_id, **{"class": ended.cls, **back.counts()})
+        if ended.cls == "io-error" and not any(back):
             raise _not_begun(exc if isinstance(exc, OSError) else exc.__cause__, ended.lines) from exc
-        told = f"{ended.text} Put back: {back}. Still in the gather folder: {len(left)}."
-        if left:
+        told = f"{ended.text} {back.told()}"
+        if back.left:
             told += f" Clear their places, then --put-back {run_id}."
-        raise _stopped(ended.cls, told.strip(), ended.lines + tuple(f"put-back-blocked {path}" for path in left)) from exc
+        raise _stopped(ended.cls, told.strip(), ended.lines + tuple(f"put-back-blocked {path}" for path in back.left)) from exc
     with contextlib.suppress(OSError):                   # the files are in the Trash, whatever the journal says
         _journal(root, "disposal-finished", run_id, moved=len(plan.moves))
     return Result(run_id, len(plan.moves), message)
@@ -1363,19 +1413,20 @@ def put_back(asked, run_id) -> Result:
             raise _refused("folder-missing", f"{name} is not in the projects config folder, under .disposal. If it is "
                                              f"in the Trash, drag it there first.")
         with _Signals():
-            back, left = _back(root, ws, top)
-            if back or left:
+            back = _back(root, ws, top)
+            if any(back):
                 with contextlib.suppress(OSError):       # the files are back, whatever the journal says
-                    _journal(root, "disposal-put-back", run_id, put_back=back, left=len(left))
+                    _journal(root, "disposal-put-back", run_id, **back.counts())
     finally:
         if lock is not None:
             os.close(lock)
-    if left:
-        raise _stopped("put-back-blocked", f"something lies in the place of some files. Put back: {back}. Still in the "
-                                           f"gather folder: {len(left)}. Clear their places, then --put-back {run_id}.",
-                       left)
-    return Result(run_id, back, (f"PUT BACK {back} files of run {run_id}" if back else
-                                 f"NOTHING every file of run {run_id} is back already",))
+    if back.left:
+        raise _stopped("put-back-blocked", f"something lies in the place of some files. {back.told()} Clear their "
+                                           f"places, then --put-back {run_id}.", back.left)
+    system = (f"SYSTEM FILES {back.by_system} of the system's own files went back, {back.left_by_system} stay in the gather "
+              f"folder",) if back.by_system or back.left_by_system else ()
+    return Result(run_id, back.files, (f"PUT BACK {back.files} files of run {run_id}" if back.files else
+                                       f"NOTHING every file of run {run_id} is back already",) + system)
 
 
 # --------------------------------------------------------------------------- #
@@ -1415,8 +1466,10 @@ def _last_message(plan, after, folders, name, run_id) -> tuple:
     records = {row.path for row in plan.rows if row.why == "says-whose"}
     absent = sum(row.reason == "owned-path-absent" for row in after.open)
     empty = [path for folder in folders for path in _empty(ws, folder)]
+    system = sum(row.seen.type == "system" for row in plan.moves)
     return (
-        f"MOVED {len(plan.moves)} to the Trash, in one folder: {name}",
+        f"MOVED {len(plan.moves) - system} to the Trash, in one folder: {name}",
+        *([f"SYSTEM FILES {system} of the system's own files went along"] if system else []),
         f"STAYS the Organization record ({after.state}), {len(named)} named on your list",
         f"STILL IN ITS FOLDERS {len(still)} files, {len(still & records)} of them records that say whose others are",
         f"NOT CHECKED {absent} owned paths that are absent",
