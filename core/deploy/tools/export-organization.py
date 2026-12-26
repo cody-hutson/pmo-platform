@@ -640,12 +640,12 @@ class _Lister:
                 self.entry(folder, info)                 # a record may own a single file
 
     def owned_and_shared(self) -> list:
-        """[(the path of an Organization record, an owned path of it)] for each owned path of any
-        record that is, holds or lies in the projects' `_config` folder. Every organization's record
-        lies there, and so does what they all share, so whatever an owned path says of it is wrong.
-        What counts is the place on disk: another spelling, or a link on the way, leads to the same
-        one. What a link directly in `_config` leads to, and a record that lies behind a link,
-        belong to it too."""
+        """[(the path of an Organization record, an owned path of it, the link that makes it shared
+        or "")] for each owned path of any record that is, holds or lies in the projects' `_config`
+        folder. Every organization's record lies there, and so does what they all share, so whatever
+        an owned path says of it is wrong. What counts is the place on disk: another spelling, or a
+        link on the way, leads to the same one. What a link directly in `_config` leads to, and a
+        record that lies behind a link, belong to it too: there the link is at fault, not the path."""
         config, inside = os.path.join(self.root, CONFIG), harness()._inside
         try:
             with os.scandir(config) as entries:
@@ -653,6 +653,7 @@ class _Lister:
         except OSError as exc:
             raise ListingError("records-unreadable") from exc
         shared += [os.path.join(self.root, record) for record, _state, _target in self.orgs.values()]
+        places = shared
         shared = {config, *map(os.path.realpath, shared)}
         out = []
         for oid in sorted(self.orgs):
@@ -661,8 +662,27 @@ class _Lister:
                                                         lambda p: Path(os.path.normpath(p))):
                 if any(inside(Path(a), Path(b)) or inside(Path(b), Path(a))
                        for a in {str(lexical), os.path.realpath(lexical)} for b in shared):
-                    out.append((self.rel(os.path.join(self.root, self.orgs[oid][0])), self.rel(lexical)))
+                    out += [(self.rel(os.path.join(self.root, self.orgs[oid][0])), self.rel(lexical), link)
+                            for link in self.links_to(str(lexical), places)]
         return out
+
+    def links_to(self, owned, places) -> list:
+        """The links in `_config` that make an owned path a shared one, or [""] when it is one by
+        itself. `places` are the entries of `_config` that count, as they are called there."""
+        inside, config = harness()._inside, places[0]
+
+        def meets(*others) -> bool:
+            return any(inside(Path(a), Path(b)) or inside(Path(b), Path(a))
+                       for a in {owned, os.path.realpath(owned)} for b in others)
+        if meets(config, os.path.realpath(config)):
+            return [""]
+        links = set()
+        for place in places[1:]:
+            if meets(os.path.realpath(place)):
+                way = os.path.relpath(place, config).split(os.sep)
+                steps = [os.path.join(config, *way[:n]) for n in range(1, len(way) + 1)]
+                links |= {self.rel(step) for step in steps if os.path.islink(step)}
+        return sorted(links) or [""]
 
     def owned_folders(self) -> list:
         """[(folder, None)] for each folder the chain's records own and the walk enters, else
@@ -1320,7 +1340,9 @@ def organization_listing(organization_id, *, root, workspace_root, config_root=N
                 raise ListingError("records-unreadable")
         shared = lister.owned_and_shared() if lister.count > 1 else []
         if shared:
-            raise ListingError("owned-path-shared", [f"  {record} owns:  {path}" for record, path in shared])
+            raise ListingError("owned-path-shared", [
+                f"  {record} owns:  {path}" + (f"  (shared through the link {link})" if link else "")
+                for record, path, link in shared])
         return lister.listing()
 
 
@@ -1975,10 +1997,12 @@ NO_LISTING = {
                                 "--root is the projects folder."),
     "records-unreadable": (1, "the records under --root cannot be read as a set. Run the sweep; its report names "
                               "the reason."),
-    "owned-path-shared": (1, "an Organization record owns the projects' _config folder, a folder around it, or "
-                             "something in it, by its path or through a link. All organizations share that folder, "
-                             "so nobody's files are listed. Correct owned_paths in that record. In the operator's own "
-                             "terminal, --list-to names it."),
+    "owned-path-shared": (1, "an Organization record owns the projects' _config folder, a folder around it, "
+                             "something in it, or what a link in it leads to. All organizations share that folder, "
+                             "so nobody's files are listed. In the operator's own terminal, --list-to names the "
+                             "record and the path, and the link if one is the cause. Correct owned_paths in that "
+                             "record. But when a link is named, the owned path is right and stays: remove the link, "
+                             "or put the file itself in the link's place."),
     "disposal-unreadable": (1, "the folder a disposal gathers files in cannot be read, so nobody can say whether "
                                "one stopped before its end."),
     "journal-unreadable": (1, "the migration harness's journal cannot be read, so nobody can say whether a move "

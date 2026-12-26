@@ -833,7 +833,7 @@ def export_gives_no_listing_while_a_record_owns_what_is_shared(box):
             same(exc.cls, "owned-path-shared", f"the refusal while {by} owns {paths}")
             begins = f"  projects/_config/{by}.md owns:  "
             expect(all(line.startswith(begins) for line in exc.lines), f"the lines: {exc.lines}")
-            return sorted(line[len(begins):] for line in exc.lines)
+            return sorted(line[len(begins):].split("  (shared through the link ")[0] for line in exc.lines)
         return []
 
     def judged(what, shared, own=()) -> None:
@@ -895,6 +895,93 @@ def export_gives_no_listing_while_a_record_owns_what_is_shared(box):
         (config / name).unlink()
     box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", owner="org-a"))
     same(opened(box.list()), ["ownership-not-checked"], "one organization that owns the projects folder")
+
+
+@arm(('for link in self.links_to(str(lexical), places)]\n', 'for link in [""]]\n'),
+     ('        if meets(config, os.path.realpath(config)):\n', '        if False:\n'),
+     ('        for place in places[1:]:\n', '        for place in places[1:2]:\n'),
+     ('{self.rel(step) for step in steps if os.path.islink(step)}', '{self.rel(place)}'),
+     ('for a in {owned, os.path.realpath(owned)} for b in others)', 'for a in {owned} for b in others)'),
+     ('(f"  (shared through the link {link})" if link else "")', '""'),
+     ('But when a link is named, the owned path is right and stays: remove the link, "', '"'))
+def export_names_the_link_that_makes_a_path_shared(box):
+    """A link in `_config` makes what it leads to shared, and stops every listing. The records are
+    right then: the operator's own list names the link, and to remove it is enough."""
+    box.steady()
+    config, link = box.root / "_config", box.root / "_config/short-cut"
+    box.write("projects/org-b-home/notes.md")
+    box.write("projects/_config/releases/plan.md")
+    (box.ws / "nobodys").mkdir()
+    homes = {oid: (f"projects/{oid}-home",) for oid in ("org-a", "org-b")}
+
+    def records(**more) -> None:
+        for oid, home in homes.items():
+            box.write(f"projects/_config/{oid}.md", org(oid, owned=home + more.get(oid[-1], ())))
+
+    def lines(asked) -> list:
+        try:
+            box.list(asked)
+        except box.mod.ListingError as exc:
+            same(exc.cls, "owned-path-shared", "the refusal")
+            return list(exc.lines)
+        return []
+
+    def line(oid, path, *links) -> list:
+        return [f"  projects/_config/{oid}.md owns:  {path}" + through
+                for through in ([f"  (shared through the link projects/_config/{name})" for name in links] or [""])]
+
+    def named(what, want) -> None:
+        for asked in homes:
+            same(lines(asked), want, f"{what}, for {asked}")
+    records()
+    named("control: no link", [])
+    a, b = line("org-a", *homes["org-a"], "short-cut"), line("org-b", *homes["org-b"], "short-cut")
+    for what, target, want in (("a link to org-a's home", "../org-a-home", a),
+                               ("a link to a file in org-b's home", "../org-b-home/notes.md", b),
+                               ("a link to the workspace", "../..", a + b),
+                               ("a link by its full path", str(box.root / "org-a-home"), a),
+                               ("control: a link to a folder nobody owns", "../../nobodys", []),
+                               ("control: a link out of the workspace", str(box.out), [])):
+        os.symlink(target, link)
+        named(what, want)
+        link.unlink()
+        named(f"{what}, once it is removed", [])
+
+    # Two links to one place, a path that is wrong by itself beside one that a link makes wrong, and
+    # an owned path that is itself a link to a folder below the one where the link in _config leads.
+    os.symlink("../org-a-home", link)
+    os.symlink("../org-a-home", config / "another")
+    named("two links", line("org-a", *homes["org-a"], "another", "short-cut"))
+    (config / "another").unlink()
+    records(b=("projects/_config/releases", "projects/_config/short-cut"))
+    named("both causes", a + line("org-b", "projects/_config/releases") + line("org-b", "projects/_config/short-cut"))
+    box.write("projects/org-a-home/deep/x.md")
+    os.symlink("projects/org-a-home/deep", box.ws / "beside")
+    records(b=("beside",))
+    named("an owned path that is a link", a + line("org-b", "beside", "short-cut"))
+    records()
+
+    # The command: the message has both ways out, and only a list names the link.
+    for more in ((), ("--list-to", box.out / "list"), ("--bundle", box.out / "bundle")):
+        code, out, err = box.run(*more)
+        same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=owned-path-shared"), f"the command with {more[:1]}")
+        same([words in err for words in ("Correct owned_paths in that record", "when a link is named, the owned path is right and stays: remove the link")],
+             [True, True], f"the ways out in the message: {err}")
+        same("projects/_config/short-cut" in err, bool(more), f"whether the link is named, with {more[:1]}: {err}")
+    link.unlink()
+
+    # A record behind a link one level down: the link is named, not the record it leads to.
+    record = config / "org-b.md"
+    there = record.rename(box.put(box.root / "org-a-home/records/org-b.md", ""))
+    (config / "port-x").mkdir()
+    os.symlink(there, config / "port-x/org-b.md")
+    named("a record behind a link", line("org-a", *homes["org-a"], "port-x/org-b.md"))
+    (config / "port-x/org-b.md").unlink()
+    os.symlink(there.parent, config / "records")
+    named("a folder of records behind a link", line("org-a", *homes["org-a"], "records"))
+    (config / "records").unlink()
+    there.rename(record)
+    named("control: the record in its place", [])
 
 
 def trackers(*rows, extra="") -> str:
