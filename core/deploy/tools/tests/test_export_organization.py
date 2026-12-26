@@ -1277,7 +1277,7 @@ def export_waits_for_a_task_folder_that_is_a_link(box):
         listing = box.list(oid)
         same([tuple(r) for r in listing.open], [("folder-unreadable", f"state:{name}", "is-a-link") for name in ("dead", "linked")],
              f"the links, for {oid}")
-        same([(r.path, r.reason) for r in listing.leftovers], [(f"state:ambient/{oid}", "task-state")],
+        same([(r.path, r.reason, r.owner) for r in listing.leftovers], [(f"state:ambient/{oid}", "task-state", oid)],
              f"the one in a task's folder and nothing behind the others, for {oid}")
 
 
@@ -1342,19 +1342,22 @@ def export_waits_for_findings_it_cannot_place(box):
      ('            if not _behind_a_link(home):\n', '            if not os.path.islink(home):\n'))
 def export_waits_for_a_sweep_folder_it_cannot_list(box):
     home, folder, accepted, waits = sweep_folder(box)
-    for link in (home.parent, home):                     # a disk that is not there now, for one
-        link.parent.mkdir(exist_ok=True, parents=True)
-        os.symlink("nothing", link)
-        same(waits(), [("folder-unreadable", folder, "link-to-nothing")], f"with {link.name} a link to nothing")
-        link.unlink()
-    home.write_text("")
-    same(waits(), [], "with a file in its place")
-    home.unlink()
-    home.mkdir()
+    home.mkdir(parents=True)
     box.put(accepted, "")
     box.put(home / ".key", b"k" * 32)
     for path, to, want in ((home, 0o300, ""), (home, 0, "not-named"), (home.parent, 0, "not-named")):
         same(shut_for(path, waits, to), [("folder-unreadable", folder, want)], f"with {path.name} at mode {to:o}")
+    away = home.parent.rename(home.parent.with_name("away"))
+    for link in (home.parent, home):                     # a disk that is not there now, for one
+        link.parent.mkdir(exist_ok=True)
+        os.symlink("nothing", link)
+        same(waits(), [("folder-unreadable", folder, "link-to-nothing")], f"with {link.name} a link to nothing")
+        link.unlink()
+    home.write_text("")
+    same((waits(), away.exists()), ([], True), "with a file in its place")
+    home.unlink()
+    home.parent.rmdir()
+    away.rename(home.parent)
     # An arm that asks the path library once fails when an answer did not hold to its end.
     box.steady()
     box.list()
