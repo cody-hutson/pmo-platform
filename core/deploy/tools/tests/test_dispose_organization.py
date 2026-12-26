@@ -2959,8 +2959,8 @@ def dispose_never_takes_what_is_shared(box):
 @arm(('        raise _refused(exc.cls, text, exc.lines) from exc', '        raise _refused(exc.cls, text) from exc'),
      ('        raise Ended(exc.code, exc.cls, exc.text) from exc\n', '        raise\n'))
 def dispose_names_its_own_damaged_record(box):
-    """A damaged Portfolio record stops every disposal. The list names it to the organization that
-    owns it, and to no other; the preview names it to nobody."""
+    """A damaged Portfolio record stops every disposal. A run with --list-to names it to the
+    organization that owns it, and to no other; the preview names it to nobody."""
     box.record("org-b", state="archived")
     damaged = box.write("projects/_config/port-a/portfolio-record.md", box.portfolio("a", state="zz-state"))
     for oid in ("org-a", "org-b"):

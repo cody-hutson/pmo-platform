@@ -335,7 +335,7 @@ So `excluded, another organization` adds two things: the projects of another org
 
 - **A file whose owner cannot be told is named**, and so is a file of an active organization: somebody has to mend it. The id of a portfolio in two states is named when one of its records may be named.
 - **Nothing has to be mended while the organization is closed or archived.** No run composes the rollup, and the export copies the file as it is. When the organization is reopened, the file is named again, as §7.4 sets.
-- **The export and the disposal of the organization that owns a damaged record name it**, in the operator's own terminal: the export in its preview, the disposal in the list it writes. A run for another organization does not.
+- **The export and the disposal of the organization that owns a damaged record name it**, in the operator's own terminal: the export in its preview, the disposal in the message that stops a `--list-to` run. A run for another organization does not.
 - **A tool built on the composer's functions gets the counted text without asking.** A line of its own that names what an organization owns asks the same rule (`ended_owner`), and an organization's id and state may always be said.
 
 ### §8.6 The per-run rule for surfaces other than the composer
