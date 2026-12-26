@@ -960,9 +960,10 @@ def _nothing_unfinished(root, ws) -> None:
     told = [f"run {', '.join(known)} did not finish. Its files are in the projects config folder, under .disposal. Put "
             f"them back with --put-back <run-id>, then start again."] if known else []
     told += [f"run {run} did not finish, and {_without_its_line(run)}" for run in lost]
-    told += [f"every file of the organization that run {run} moved is back, but its folder in _config/.disposal holds "
-             f"something else, or cannot be read. Make it readable if it is not, move what lies there to where it "
-             f"belongs, then start again." for run in mixed]
+    told += [f"the journal counts no file of run {run} as still out of its place, but its folder in _config/.disposal "
+             f"holds something, or cannot be read. The journal holds numbers and no names. Make the folder readable if it "
+             f"is not, and compare what lies there with your list. Move a file that is on it back into the workspace, "
+             f"to the path it has inside that folder, and anything else to where it belongs. Then start again." for run in mixed]
     if told:
         raise _refused("unfinished", " ".join(told))
 
@@ -1894,7 +1895,9 @@ def put_back(asked, run_id) -> Result:
             raise _refused("folder-mixed", f"{name} holds {len(own)} files, and by the journal at most {known} of them can be "
                                            f"this run's. Nothing was put back. Compare the lines below with your list. Move "
                                            f"each file that is not on it to where it belongs, out of _config/.disposal, and "
-                                           f"start again if any is left.", own)
+                                           f"start again if any is left. If this comes again with only files on your list, "
+                                           f"the count is wrong: move each back into the workspace by hand, to the path it has "
+                                           f"inside {name}.", own)
         with _Signals():
             back = _back(root, here, there, its, amiss)
             if any(back):
@@ -1917,7 +1920,9 @@ def put_back(asked, run_id) -> Result:
               f"folder",) if back.by_system or back.left_by_system else ()
     return Result(run_id, back.files, (f"PUT BACK {back.files} files of run {run_id}" if back.files else
                                        f"NOTHING the folder of run {run_id} holds none of its files: there is nothing to put back"
-                                       if unknown else f"NOTHING every file of run {run_id} is back already",) + unknown + system)
+                                       if unknown else
+                                       f"NOTHING by the journal's count every file of run {run_id} is back already",)
+                  + unknown + system)
 
 
 # --------------------------------------------------------------------------- #

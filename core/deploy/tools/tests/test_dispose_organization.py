@@ -1032,7 +1032,8 @@ def dispose_finishes_after_a_kill(box):
     same(os.listdir(elsewhere), [], "what went through the link")
     (box.root / "proj-a").unlink()
     same(box.run("--put-back", run)[0], 0, "the undo of a whole disposal")
-    same(box.run("--put-back", run), (0, f"NOTHING every file of run {run} is back already\n", ""), "once more: the journal proves it")
+    same(box.run("--put-back", run), (0, f"NOTHING by the journal's count every file of run {run} is back already\n", ""),
+         "once more: the journal proves it")
     same(box.places(), before, "the files at the end")
     same(stat.S_IMODE((box.root / "proj-a/notes").stat().st_mode), 0o750, "a folder's permissions")
 
@@ -1106,7 +1107,8 @@ def dispose_tells_the_truth_after_every_kill(box):
             same((code, out, err), (0, f"PUT BACK {count} files of run {run}\n", ""), f"killed {what}: the way back")
         else:
             nothing = " ".join((out + err).split())
-            expect("there is nothing to put back" in nothing or f"NOTHING every file of run {run} is back already" in nothing,
+            expect("there is nothing to put back" in nothing or
+                   f"NOTHING by the journal's count every file of run {run} is back already" in nothing,
                    f"killed {what}: the way back does not say that there is nothing: {nothing}")
         same(files(), before, f"killed {what}: every file, with its bytes, permissions and time")
 
@@ -1198,7 +1200,7 @@ def dispose_counts_the_systems_own_files_apart(box):
     run = stopped("with one place taken", f"Put back: {before - 2}, and 1 of the system's own files. Still in the gather "
                   "folder: 0, and 1 of the system's own files.", (before + 1, again))
     same((box.gathered(), box.journal()[-1]["left"]), ({"projects/proj-a/.DS_Store"}, 1), "what is still there, and the journal")
-    done = f"NOTHING every file of run {run} is back already\n"
+    done = f"NOTHING by the journal's count every file of run {run} is back already\n"
     same(box.run("--put-back", run), (0, f"{done}SYSTEM FILES 0 of the system's own files went back, 1 stay in the gather folder\n", ""),
          "with nothing but a system file left")
     (box.root / "proj-a/.DS_Store").unlink()
@@ -1457,10 +1459,13 @@ def dispose_takes_and_puts_back_only_what_it_moved(box, moments=LAID):
                f"not-moved {laid}\n" in told and "Move it to where it belongs" in told, f"laid there {what}: {told}")
         # The preview promises no undo for it, and --put-back touches it no more than the run did.
         told = box.refuses("unfinished")
-        expect("moved is back, but its folder in _config/.disposal holds something else, or cannot be read" in told,
+        expect("as still out of its place, but its folder in _config/.disposal holds something, or cannot be read" in told and
+               "Move a file that is on it back into the workspace, to the path it has inside that folder" in told and
+               "moved is back" not in told,
                f"laid there {what}: the preview: {told}")
         told = box.refuses("folder-mixed", "--put-back", folder().name[len("disposed-org-a-"):])
-        expect("holds 1 files, and by the journal at most 0 of them can be this run's" in told and laid in told,
+        expect("holds 1 files, and by the journal at most 0 of them can be this run's" in told and laid in told and
+               "with only files on your list, the count is wrong: move each back into the workspace by hand" in told,
                f"laid there {what}: the undo: {told}")
         same((box.places(), there.exists()), (others, True), f"laid there {what}: the files after the undo")
         there.parent.rename(its)                         # what the messages say to do
