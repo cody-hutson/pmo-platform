@@ -1645,6 +1645,11 @@ def main(argv) -> int:
     if set(wanted) - set(ARMS) or set(options) - {"--times", "--reds", "--real-trash"}:
         print("usage: test_dispose_organization.py [arm ...] [--times] [--reds] [--real-trash]", file=sys.stderr)
         return 2
+    # A shell can start this in the background with Ctrl-C ignored, and every process below inherits
+    # that: an arm that sends itself the signal would then see nothing, and miss the fault it plants.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, signal.SIG_DFL)
     SHIPPED.append(tool())
     if "--real-trash" in options:
         if SHIPPED[0].export()._who_asks() == "agent-session":
