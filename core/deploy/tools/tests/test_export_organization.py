@@ -1980,11 +1980,14 @@ def export_honors_the_rule_of_every_record(box):
      ('        if chain_rule(listing, copies)[0] != rule:\n', '        if chain_rule(listing)[0] != rule:\n'),
      ('copies.get(path) or Path(listing.workspace_root, path)', 'copies.get(path, Path(os.devnull)) if copies else Path(listing.workspace_root, path)'),
      ('        raise _stopped("records-changed", RECORDS_CHANGED) from exc\n', '        return "none-set", False\n'),
+     ('_stopped("records-changed", RECORDS_CHANGED) from exc', '_stopped("records-changed", NOT_ITS) from exc'),
+     ('_stopped("records-changed", RECORDS_CHANGED)\n    return', '_stopped("records-changed", NOT_ITS)\n    return'),
+     ('one came, went or was replaced. Nothing was "\n                   "kept. ', 'one came, went or was replaced. "\n                   "'),
      ('    if (again.record, again.replaced_records) != (listing.record, listing.replaced_records):\n', '    if False:\n'))
 def export_takes_the_rule_again_from_the_copies(box):
     """The records of the organization may change while the run copies them."""
     box.steady()
-    says = the_records_say(box)
+    says, told = the_records_say(box), []
     copy, check = box.mod.copy_file, box.mod.verify_bundle
 
     def run(*more, then=None, back=None):
@@ -2004,6 +2007,7 @@ def export_takes_the_rule_again_from_the_copies(box):
             return check(*a, **kw)
         with patched(box.mod, "copy_file", copying), patched(box.mod, "verify_bundle", checking):
             code, _out, err = box.run("--bundle", box.out / "bundle", *more)
+        told[:] = err.partition(": ")[2:]
         if code == 0:
             shutil.rmtree(box.out)
         return code, err.split(":")[0], os.listdir(box.out)
@@ -2025,11 +2029,13 @@ def export_takes_the_rule_again_from_the_copies(box):
         same(run(then=then), want, f"a record that is not copied, then {then}")
     # The records of the organization have to be the ones that were listed, to the end of the run.
     changed, new = (1, "EXPORT-STOP class=records-changed", []), box.root / "_config/org-new.md"
+    text = ["the records of this organization changed during this run: one came, went or was replaced. Nothing was kept. "
+            "Run the preview again.\n"]
     says(None)
-    same(run(back=(box.root / paths[1]).unlink), changed, "a record that is not copied, gone after the last listing")
+    same((run(back=(box.root / paths[1]).unlink), told), (changed, text), "a record that is not copied, gone after the last listing")
     box.write(f"projects/{paths[1]}", org("org-old", "archived"))
     box.write(f"projects/{paths[0]}", org("org-a", owned=("projects/org-a-home",), supersedes="org-old"))
-    same(run(then=lambda: new.write_text(org("org-new", supersedes="org-a", extra=policy_of("not-allowed")))), changed,
+    same((run(then=lambda: new.write_text(org("org-new", supersedes="org-a", extra=policy_of("not-allowed")))), told), (changed, text),
          "a new record that replaces this one")
 
 
@@ -2561,7 +2567,8 @@ def bundled(box, reader=os.read, act=None) -> tuple:
 
 
 AWAY = "moving.md was deleted, moved or replaced by something that is no file"
-NO_MORE = "changed after it was listed, and nothing shows any more that it is this organization's"
+NO_MORE = ("is no longer shown to be this organization's. Since it was listed it has changed, or a record that says whose it is has. "
+           "Preview again, and look at what is there now. Nothing was kept.")
 
 
 @arm(('if _what(os.fstat(keep)) != _what(before) or size != before.st_size:', 'if False:'),
@@ -2670,6 +2677,7 @@ def export_stops_when_a_listed_file_moves(box):
      ('for path in (*late, *(row.path for row in listing.files if row.path not in late)):', 'for path in late:'),
      ('for path in (*late, *(row.path for row in listing.files if row.path not in late)):', 'for path in [row.path for row in listing.files]:'),
      ('        if row.path not in parts:\n', '        if False:\n'),
+     (' it has changed, or a record that says whose "\n           "it is has. Preview', ' it has changed. "\n           "Preview'),
      ('config_root=listing.config_root, memory_root', 'memory_root'))
 def export_stops_when_an_owner_changes(box):
     """Whose a file is may change while it is copied, also when the file itself does not."""

@@ -1601,8 +1601,8 @@ def copy_file(entry, target, *, read=os.read) -> Copied:
 
 CHANGED_TWICE = "changed twice while it was copied. Close what is writing to it and run again."
 GONE = "was deleted, moved or replaced by something that is no file after it was listed. Preview again."
-NOT_ITS = ("changed after it was listed, and nothing shows any more that it is this organization's. Preview again, and "
-           "look at what is there now.")
+NOT_ITS = ("is no longer shown to be this organization's. Since it was listed it has changed, or a record that says whose "
+           "it is has. Preview again, and look at what is there now.")
 
 
 def _changed(path, what) -> Ended:
