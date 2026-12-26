@@ -757,7 +757,8 @@ class _Lister:
             _n, heads, orgs, head_of = g.read_records_full(self.root)
             keys = g.read_person_keys(self.root)
         except (g.InputFailure, OSError) as exc:
-            return self.wait("roster-unreadable", "roster:", getattr(exc, "cls", "") or "")
+            at = getattr(exc, "detail", None)            # the line and the field, when it is one value
+            return self.wait("roster-unreadable", "roster:", f"line-{at[0]}" if at else getattr(exc, "cls", "") or "")
         for entry in entries:
             token = f"roster:{entry['person_id']}"
             owner, rows, unowned = g.roster_owner(entry, heads, orgs, head_of, keys)
@@ -1230,8 +1231,11 @@ def chain_rule(listing, copies=None) -> tuple:
     decides when it holds a rule, and the strictest of the others when it holds none. `copies`
     is {a record's path: the copy to read in its place}."""
     copies = copies or {}
-    said = [export_rule((copies.get(path) or Path(listing.workspace_root, path)).read_bytes())
-            for path in (listing.record, *listing.replaced_records)]
+    try:
+        said = [export_rule((copies.get(path) or Path(listing.workspace_root, path)).read_bytes())
+                for path in (listing.record, *listing.replaced_records)]
+    except OSError as exc:                               # it was there when the files were listed
+        raise _stopped("records-changed", RECORDS_CHANGED) from exc
     if "not-allowed" in said:
         return "not-allowed", said[0] != "not-allowed"
     if said[0] != "none-set":
@@ -1242,6 +1246,8 @@ def chain_rule(listing, copies=None) -> tuple:
     return "none-set", False
 
 
+RECORDS_CHANGED = ("the records of this organization changed during this run: one came, went or was replaced. Nothing was "
+                   "kept. Run the preview again.")
 OLDER_RULE = "The rule stands in a record that this one replaced."
 RULE_STOPS = {
     "not-allowed": ("rule-not-allowed",
@@ -1594,7 +1600,8 @@ def _as_copied(listing, late) -> Listing:
     """The listing with the rows of the files in `late`, which changed after they were listed.
     Whose a file is can change while it is copied, also when the file itself does not. So
     everything is listed once more, and each file and part has to be this organization's still.
-    A file in `late` has to be exactly as it was copied, too."""
+    A file in `late` has to be exactly as it was copied, too, and the organization's records
+    have to be the same ones, because the rule stands in them."""
     again = organization_listing(listing.organization_id, root=listing.root, workspace_root=listing.workspace_root,
                                  config_root=listing.config_root, memory_root=listing.memory_root)
     files, parts = {row.path: row for row in again.files}, {row.path for row in again.parts}
@@ -1607,6 +1614,8 @@ def _as_copied(listing, late) -> Listing:
     for row in listing.parts:
         if row.path not in parts:
             raise _changed(row.path, NOT_ITS)
+    if (again.record, again.replaced_records) != (listing.record, listing.replaced_records):
+        raise _stopped("records-changed", RECORDS_CHANGED)
     return dataclasses.replace(listing, files=tuple(
         files[row.path] if row.path in late else row for row in listing.files))
 

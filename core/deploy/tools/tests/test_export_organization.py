@@ -1094,7 +1094,9 @@ def export_lists_leftover_copies(box):
     expect(not any("pre-migration" in p or "rolled-back" in p for p in paths_of(a, "files")), "a copy is taken")
 
 
-@arm(('            return self.wait("roster-unreadable", "roster:", getattr(exc, "cls", "") or "")\n', '            return None\n'),
+@arm(('            return self.wait("roster-unreadable", "roster:", f"line-{at[0]}" if at else getattr(exc, "cls", "") or "")\n',
+      '            return None\n'),
+     ('f"line-{at[0]}" if at else getattr', 'getattr'),
      ('if _lstat(os.path.join(top, harness().MEMORY_INDEX)) is None:', 'if False:'),
      ('if any(len(row) != 5 for row in rows):', 'if False:'))
 def export_waits_for_shared_files_it_cannot_use(box):
@@ -1107,10 +1109,9 @@ def export_waits_for_shared_files_it_cannot_use(box):
     def found(**kw) -> tuple:
         listing = box.list(**kw)
         return [r.name for r in listing.parts], [tuple(r) for r in listing.open]
-    unreadable = (["trackers"], [("roster-unreadable", "roster:", "roster")])
-    same(shut_for(roster, found), unreadable, "a roster the account cannot open")
+    same(shut_for(roster, found), (["trackers"], [("roster-unreadable", "roster:", "roster")]), "a roster the account cannot open")
     roster.write_text("people:\n  - person_id: bee\n    preferred_name: 'Person Z'\n    owner_org_hint: org-a\n")
-    same(found(), unreadable, "a roster in a form its reader refuses")
+    same(found(), (["trackers"], [("roster-unreadable", "roster:", "line-3")]), "a roster with a value that cannot be read")
     roster.unlink()
     same(found(memory_root=box.config), (["trackers"], [("memory-root-not-given", "", "that folder is no memory store")]),
          "a memory folder with no MEMORY.md")
@@ -1569,7 +1570,9 @@ def policy_of(rule) -> str:
      ('        if chain_rule(listing, copies)[0] != rule:\n', '        if False:\n'),
      ('        if chain_rule(listing, copies)[0] != rule:\n', '        if chain_rule(listing)[0] != rule:\n'),
      ('copies.get(path) or Path(listing.workspace_root, path)', 'copies.get(path, Path(os.devnull)) if copies else Path(listing.workspace_root, path)'),
-     ('f"{text} {OLDER_RULE}" if older else text', 'text'))
+     ('f"{text} {OLDER_RULE}" if older else text', 'text'),
+     ('        raise _stopped("records-changed", RECORDS_CHANGED) from exc\n', '        return "none-set", False\n'),
+     ('    if (again.record, again.replaced_records) != (listing.record, listing.replaced_records):\n', '    if False:\n'))
 def export_honors_the_rule_of_every_record(box):
     """org-a replaced org-old, which had replaced org-older. The older ones' records count too."""
     paths, ids = ("_config/org-a.md", "_config/org-old.md", "_config/org-older.md"), ("org-a", "org-old", "org-older", None)
@@ -1609,18 +1612,19 @@ def export_honors_the_rule_of_every_record(box):
     copy, check = box.mod.copy_file, box.mod.verify_bundle
 
     def run(*more, then=None, back=None):
-        """--bundle while the records come to say `then` before the first copy, and `back` once all is copied."""
+        """--bundle while the records come to say `then` before the first copy, and `back` once all is copied.
+        Each is a list of rules, or an act."""
         done = []
 
         def copying(entry, target, **kw):
             if then and not done:
-                says(*then)
+                then() if callable(then) else says(*then)
             done.append(target)
             return copy(entry, target, **kw)
 
         def checking(*a, **kw):
             if back:
-                says(*back)
+                back() if callable(back) else says(*back)
             return check(*a, **kw)
         with patched(box.mod, "copy_file", copying), patched(box.mod, "verify_bundle", checking):
             code, _out, err = box.run("--bundle", box.out / "bundle", *more)
@@ -1642,6 +1646,14 @@ def export_honors_the_rule_of_every_record(box):
     same(reasons(box.list(), paths[1]), [("left_out", "secret-looking")], "a record with such a name")
     for then, want in ((None, (0, "", [])), ((None, "not-allowed"), stopped)):
         same(run(then=then), want, f"a record that is not copied, then {then}")
+    # The records of the organization have to be the ones that were listed, to the end of the run.
+    changed, new = (1, "EXPORT-STOP class=records-changed", []), box.root / "_config/org-new.md"
+    says(None)
+    same(run(back=(box.root / paths[1]).unlink), changed, "a record that is not copied, gone after the last listing")
+    box.write(f"projects/{paths[1]}", org("org-old", "archived"))
+    box.write(f"projects/{paths[0]}", org("org-a", owned=("projects/org-a-home",), supersedes="org-old"))
+    same(run(then=lambda: new.write_text(org("org-new", supersedes="org-a", extra=policy_of("not-allowed")))), changed,
+         "a new record that replaces this one")
 
 
 @arm(('parent = Path(os.path.realpath(folder or "."))\n    if name', 'parent = Path(folder or ".")\n    if name'),
