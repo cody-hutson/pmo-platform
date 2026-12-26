@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.08] - 2026-12-25
+
+Release-plan checks that passed without comparing a result now fail, and the message says what could not be read.
+
+[Full notes](release/releases/notes/v7.08_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.08)
+
 ## [v7.07] - 2026-12-25
 
 An agent's file writes are now checked for another organization's protected names, and a new sweep checks the files you already have.

@@ -297,6 +297,67 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.05 | context-surfaces-scope-by-organization | #9297, #9298, #9299, #9300 | #9846 | `59373903fd93de25fac4d879951ed04227bbdcba` | `v7.05` | VERIFIED | 2026-12-23 |
 | v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | VERIFIED | 2026-12-24 |
 | v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | VERIFIED | 2026-12-24 |
+| v7.08 | plan-verifier-never-passes-unread-rows | #7646, #7899, #7898 | #9885 | `e03d2c322401c8fbc3a4a6ee3b1c8ffbe10eb86b` | `v7.08` | VERIFIED | 2026-12-25 |
+
+#### Deployment Log v7.08
+**Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Nothing else is owed by this merge.** Paths are repository-relative.
+
+- **(1) The merge.** It carries 19 changed paths to `main` (6 added, 13 modified), measured at `e03d2c32` against its first parent `32c7a5bb`:
+  - the plan checker `release/tools/verify-release-plan.sh` and its suite `release/tools/tests/test_verify_release_plan.sh`, with ten fixtures (4 added, 6 modified);
+  - ADR-254 (added), ADR-207 and ADR-208, and the two ADR index files;
+  - `release/references/pipeline/stage-04-planning.md`;
+  - this release's plan (added).
+- **(2) Phase B4, the release-stamped deploy, was run by the hub.**
+  - The Stage 12 executor did not run it, because it writes a permanent event row and the hub writes this release's events. The executor made the B4.3 derivation and gave the hub the command.
+  - The B4.3 derivation reads 0 of the merge's 19 paths under a skill root or `packages/`; the same derivation on the v7.07 merge reads 11, the control. So the target set is empty, with 0 non-members.
+  - `bash core/deploy/deploy.sh --deploy --release plan-verifier-never-passes-unread-rows --no-targets` exited 0, from a worktree detached at `origin/main`, which read the merge commit. The B4.2 join key is the slug. The hub reports 9 rules-mirror files written, all byte-identical to their sources, and that the run did not print `Deploy mode: user-local only`.
+  - The stamped rows for the slug went from 0 to 1: `deploy-rules-mirror`, `outcome=resolved`, at `14:30:15Z`. There is no `deploy-skill` or `deploy-package` row, as `--no-targets` requires.
+- **(3) No other carrier is owed.** None of the 19 paths is under `core/hooks/`, `core/rules/`, `core/config/` or `harness/` (control: the v7.07 merge has 15), and none is one of the 21 registered composition surfaces (control: the v7.05 merge has 3). The checker runs from the repository, so a checkout carries the change once it is synced to this merge.
+
+**Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
+- **The merge.** PR #9885 merged at `e03d2c322401c8fbc3a4a6ee3b1c8ffbe10eb86b` (parents `32c7a5bb` / `cf556338`).
+  - It used `gh pr merge --merge --match-head-commit`, pinned to the GO head `cf556338`, with no `--admin` and no `--auto`.
+  - It verified as `MERGED` with a non-null merge commit. The three member cards, #7646, #7899 and #7898, read `CLOSED/COMPLETED` after it.
+  - The merge commit's tree (`e4dea21f`) equals the tested head's, and the first parent is an ancestor of the head, so the merge is identical-tree.
+- **The pre-merge state, on head `cf556338`:** 66 of 66 checks passed, 26 of 26 required.
+  - **A.4:** no merge strategy is declared, and the repository allows merge commits.
+  - **A.5 and B1.0:** 0 commits on `main` past the head.
+  - **A.5.6:** one dry run, at the head, read `v7.08`. Origin's `v7` tags ended at `v7.07`.
+  - **A.5.7:** `adr-number-freeness = FREE (254)`. The stamp check reads 0 residual tokens over 19 in-scope files.
+  - **A.5.8:** `process-catalog repair = not needed`. The staleness report exited 1, which decides nothing; it reads the same on `main` without this release. The plan declares no publication hold, and the release adds no file under the catalog root.
+  - **A.6, A.7 and B0:** `MERGEABLE` / `CLEAN`, `isDraft=false`, and no open pull request based on the release branch.
+- **Phase B1.1:** no other pull request was open on `main`. The sweep exited 0:
+  - `dark-branch sweep: base=main mode=push before=32c7a5b after=e03d2c3 status=fetched open=0 clear=0 newly-dark=0 still-dark=0 dark-unattributed=0 clear-disagrees=0 clear-unchecked=0 census-dark=0 not-evaluated=0`
+  - `state=none-new`
+- **Phase B1.2:** the three process-catalog commands exited 0 on the merge commit's tree: 0 differing generated files, 487 of 487 citations current, 0 page-validation errors (7 warnings). So `repair owed at B5: no`.
+  - **The push-run read, taken at `15:26:42Z`.** All 44 check runs on the merge commit had completed: 43 passed and one was skipped. The skipped one runs its work on pull requests only.
+  - Of the 26 required contexts, 17 have a run on the merge commit, and all 17 passed, `Hook harness phase join` and the five macOS ones among them. The other nine belong to workflows triggered only by pull requests, so they have no run here, which is expected.
+  - The selection notes on four macOS jobs (the install suite, both hook jobs and the shell harness) read `identical-tree selection verdict=run`, so they ran on this commit instead of relying on the pull request's run. The install suite leaves its hook part to `Hook harness phase join`, as designed.
+- **The version claim** took one run of `claim-version.sh`, for bump class `minor`. It claimed **`v7.08`** by atomic ref-CAS on the first attempt, with no collision, equal to the dry run. So the claim has still not been seen meeting a number that is already taken.
+  - The tag object `f0729d1b` is signed and annotated, and peels to the merge commit on `origin`. The host reads it `verified=true, reason=valid`.
+  - **Re-version ledger input:** none. The claimed sequence is `v7.08` alone.
+- **The claim-time stamp.** The manifest was plan-only, staling no package. The stamp commit `f271e49d` renamed the plan to `release/releases/plans/v7/v7.08_RELEASE_PLAN.md` and resolved its placeholder.
+- **The version-binding row (B3.1)** is written by the hub and read back: one row carries `claimed:v7.08`. The event-record integrity cutover was already bound, so B3.2 was a no-op.
+- **Functional read on the merged code.** The checker, run on two of the release's fixtures that hold rows it must not pass, exited 3 with those rows graded `ERROR` or `FAIL`. On their two control fixtures it exited 0.
+- **Phase B5.5, the GitHub Release, is left to the Stage 13 backstop.** No release note for `v7.08` is on the merged tree yet.
+
+**Timestamp:** 2026-12-25 14:24 UTC (Friday). The `Date` cell is the merge's `mergedAt`, `2026-12-25T14:24:33Z`. The tag was made at `14:29:34Z`, the version-binding row followed at `14:30:13Z`, and the deploy's row at `14:30:15Z`.
+**Cycle-Time:** N/A (1 deployment-status row(s) exist for v7.08, none of an anchor subtype — T_DEPLOY anchors only on deploy-skill and deploy-harness, per deployment-cycle-time.md § 2.1, so it is excluded by definition, not by an anchor target failing: deploy-rules-mirror 1 (1 resolved, 1 by the deploy emitter, 0 hand-written))
+**Velocity:** planned 12 pts / delivered 12 pts (1.00); files-changed 19; allocation 0/12/0 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy are complete and read back.
+**Outcome:** PARTIAL
+**Outcome rationale:** QC4-06 PARTIALLY-ATTAINED: a criterion can still pass on the command of the next line, or leave no record, in two rare layouts, and a number after a command can be read short (`expect 3-5` as 3); no recorded plan is graded in any of these ways, and the operator accepted these limits at the Stage 9 GO
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 16/16 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.08
+
+**Synthesized at:** 2026-12-25T16:41:34Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.08`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-25T14:32:19Z`
+
+**Surprise:** a small label reader took six test passes, as each repair fitted only the layouts it was shown
+**Would-change:** write the generator of made-up plan layouts before the reader, not after
+**Watch-for:** a criterion that leaves no record still exits 0 until the missing-record check lands
 
 #### Deployment Log v7.07
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. The operator's `./update.sh` ran on 2026-12-24 and installed the new write guard, which runs with its dial at `warn`. Item 3 holds the read-back.** Paths are repository-relative.
