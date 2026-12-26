@@ -1016,8 +1016,11 @@ def shut_for(path, look):
 
 @arm(('            self.wait("folder-unreadable", f"state:{task}")\n', ''),
      ('except (FileNotFoundError, NotADirectoryError):\n            return []\n        except OSError:\n            self.wait(', 'except ():\n            return []\n        except OSError:\n            self.wait('),
-     ('            self.wait("file-unreadable", f"state:{os.path.basename(home)}/.key")\n', ''),
-     ('        except (FileNotFoundError, NotADirectoryError):\n            key = b""  ', '        except ():\n            key = b""  '),
+     ('            wrong = ""\n', '            pass\n'),
+     ('        except (FileNotFoundError, NotADirectoryError):\n            pass  ', '        except ():\n            pass  '),
+     ('if key is not None and len(key) != 32 else', 'if False else'),
+     ('if key is not None and len(key) != 32 else', 'if key and len(key) != 32 else'),
+     ('if key is not None and len(key) != 32 else', 'if key is not None and len(key) < 32 else'),
      ('for task in self.state_folder(place, "."):', 'for task in _folders(place):'))
 def export_waits_for_state_it_cannot_read(box):
     """The platform's own state outside the projects folder: what is not there is no question, and
@@ -1040,6 +1043,15 @@ def export_waits_for_state_it_cannot_read(box):
     same(shut_for(task, lambda: [reasons(box.list("org-b"), f"state:{name}") for name in ("ambient", "other/org-b")]),
          [[("elsewhere", "folder-unreadable")], [("leftovers", "task-state org-b")]], "the unreadable folder, and the one beside it")
     expect(("folder-unreadable", "state:.") in shut_for(task.parent, waits)[0], "the instance folder itself is passed over")
+    for size in (0, 31, 33):                             # the sweep refuses such a key, so no name fits it
+        box.put(home / ".key", b"k" * size)
+        same(waits(), [key, key], f"with a key of {size} bytes")
+        same([r.detail for r in box.list().open], ["not-32-bytes"], f"what is wrong with a key of {size} bytes")
+    # The guide's way on: the row is accepted, for none of the sweep's own files is in a bundle.
+    done = box.run("--bundle", box.out / "accepted", "--accept", box.mod.listing_digest(box.list()))
+    same((done[0], done[2]), (0, ""), "a bundle with the row accepted")
+    held, taken = set(os.listdir(home)), {p.name for p in (box.out / "accepted").rglob("*")}
+    same((len(held), "PROJECT.md" in taken, held & taken), (2, True, set()), "the sweep's files in the bundle")
 
 
 # --------------------------------------------------------------------------- #
@@ -1870,7 +1882,7 @@ def recipient(folder) -> tuple:
 
 @arm(('def _look_at_the_lock(root) -> None:\n', 'def _look_at_the_lock(root) -> None:\n    open(os.path.join(root, CONFIG, ".taken"), "w").close()\n'),
      ('    os.utime(target, ns=(before.st_mtime_ns', '    os.utime(entry.source)\n    os.utime(target, ns=(before.st_mtime_ns'),
-     ('            key = Path(home, ".key").read_bytes() if home else b""', '            Path(home, ".key").touch()\n            key = b""'))
+     ('            key = Path(home, ".key").read_bytes() if home else None', '            Path(home, ".key").touch()\n            key = None'))
 def export_leaves_source_unchanged(box):
     everything(box)
     with_shared_files(box)

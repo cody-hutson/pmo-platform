@@ -843,15 +843,17 @@ class _Lister:
                 for name in self.state_folder(place, task):
                     if name in self.chain:
                         self.leftovers.append(Leftover(0, f"state:{task}/{name}", "task-state", self.head))
-        home = sweep().default_home(self.ws)
+        home, key, wrong = sweep().default_home(self.ws), None, None
         try:
-            key = Path(home, ".key").read_bytes() if home else b""
+            key = Path(home, ".key").read_bytes() if home else None
+            wrong = "not-32-bytes" if key is not None and len(key) != 32 else None     # the sweep refuses it
         except (FileNotFoundError, NotADirectoryError):
-            key = b""                    # the sweep has accepted nothing here
+            pass                         # the sweep has accepted nothing here
         except OSError:
-            self.wait("file-unreadable", f"state:{os.path.basename(home)}/.key")
-            key = b""                    # without it no name there can be told apart
-        for oid in sorted(self.chain) if key else ():
+            wrong = ""
+        if wrong is not None:            # without the key no name there can be told apart
+            self.wait("file-unreadable", f"state:{os.path.basename(home)}/.key", wrong)
+        for oid in sorted(self.chain) if key and not wrong else ():
             name = f"{sweep().partition_id(key, oid)}.baseline"
             if _lstat(os.path.join(home, name)):
                 self.leftovers.append(Leftover(0, f"state:{os.path.basename(home)}/{name}",
