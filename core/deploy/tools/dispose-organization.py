@@ -222,6 +222,21 @@ def _held(folder) -> tuple:
     return count, size
 
 
+def _git_lines(path) -> list:
+    """The lines of one of git's own small files, or [] when there is none. No git command is run,
+    and what is no plain file is not opened: that raises OSError, as an unreadable file does."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise OSError(errno.EINVAL, "no plain file")
+        text = os.fsdecode(Path(path).read_bytes())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    lines = [line.rstrip("\r") for line in text.split("\n") if line.strip() and not line.startswith("#")]
+    if any(line.startswith('"') for line in lines):
+        raise OSError(errno.EINVAL, "a quoted path")
+    return lines
+
+
 class Facts:
     """What the disk says beside one listing. Read by plan() alone, and changed by nothing."""
 
@@ -290,6 +305,59 @@ class Facts:
             folders[:] = [n for n in folders if n not in whole]
             found.update(self.rel(os.path.join(here, name)) for name in names + whole)
         return found - {git}
+
+    def linked_trees(self, git) -> set:
+        """The `.git` file of each work tree that is linked to a `.git` folder and exists, wherever
+        it lies. A link that cannot be read is given by its own place in that folder."""
+        out, top = set(), os.path.join(self.at(git), "worktrees")
+        for name in os.listdir(top) if os.path.isdir(top) else ():
+            place = os.path.join(top, name)
+            if not os.path.isdir(place):
+                continue
+            try:
+                pointer = os.path.join(place, (_git_lines(os.path.join(place, "gitdir")) or [""])[0])
+                tree = os.path.dirname(pointer)
+                if tree == place:
+                    raise OSError(errno.EINVAL, "names no work tree")
+                if stat.S_ISDIR(os.stat(tree).st_mode):
+                    out.add(self.rel(os.path.join(os.path.realpath(tree), os.path.basename(pointer))))
+            except (FileNotFoundError, NotADirectoryError):
+                continue                                 # its folder is gone
+            except OSError:
+                out.add(self.rel(place))
+        return out
+
+    def git_entries(self) -> list:
+        """Every `.git` the listing walked, whoever's it is."""
+        return sorted({row.path for group in ("left_out", "elsewhere", "open") for row in getattr(self.listing, group)
+                       if os.path.basename(row.path).casefold() == ".git"})
+
+    def leans_on(self, git) -> Optional[set]:
+        """(device, inode) of each place a `.git` has its history in, and of the folders around it:
+        what a file or a link of that name leads to, what it shares with other work trees, whose
+        objects it borrows, and whose objects those borrow in turn. None when one cannot be read."""
+        found, seen, places = set(), set(), [self.at(git)]
+        try:
+            while places:
+                place = os.path.realpath(places.pop())
+                if place in seen:
+                    continue
+                seen.add(place)
+                for here in (place, *map(str, Path(place).parents)):
+                    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+                        info = os.stat(here)
+                        found.add((info.st_dev, info.st_ino))
+                if os.path.isfile(place):
+                    places += [os.path.join(os.path.dirname(place), line[len("gitdir:"):].lstrip())
+                               for line in _git_lines(place) if line.startswith("gitdir:")]
+                    continue
+                places += [os.path.join(place, line) for name in ("commondir", "info/alternates")
+                           for line in _git_lines(os.path.join(place, name))]
+                if os.path.lexists(os.path.join(place, "objects")):
+                    places.append(os.path.join(place, "objects"))
+        except OSError:
+            return None
+        return found
 
     def state_entries(self, token) -> tuple:
         """The entries of a folder the platform keeps under this organization's name, which the
@@ -407,18 +475,37 @@ def _first(listing, facts) -> list:
     return rows
 
 
+def _needed_by(rows, at, facts) -> dict:
+    """{a `.git` folder that moves: every entry that needs it, whether that moves or stays}."""
+    gits = {row.path: (row.seen.device, row.seen.inode) for row in rows if row.outcome == MOVES and row.seen.type == "git"}
+    here = {(rows[n].seen.device, rows[n].seen.inode): path for path, n in at.items()}
+    others = {path: facts.leans_on(path) for path in facts.git_entries()} if gits else {}
+    out = {}
+    for git, itself in gits.items():
+        out[git] = facts.work_tree(git) | {
+            path for path, places in others.items() if path != git and (places is None or itself in places)}
+        for pointer in facts.linked_trees(git):
+            with contextlib.suppress(OSError):           # by what it is, however its path is spelled
+                info = os.lstat(facts.at(pointer))
+                pointer = here.get((info.st_dev, info.st_ino), pointer)
+            out[git] |= {pointer} | (facts.work_tree(pointer) if pointer in at else set())
+    return out
+
+
 def _settled(rows, facts) -> list:
-    """The rows, with each record that says whose a staying entry is staying too. It is asked
-    again for every entry that comes to stay, until nothing changes."""
+    """The rows, with each record that says whose a staying entry is staying too, and each `.git`
+    that a staying entry needs: one of its work tree or of a tree linked to it, or another `.git`
+    that has its history in it. It is asked again for every entry that comes to stay, until
+    nothing changes."""
     at = {row.path: n for n, row in enumerate(rows) if row.outcome == MOVES}
-    trees = {row.path: facts.work_tree(row.path) for row in rows
-             if row.outcome == MOVES and row.seen.type == "git"}
+    trees = _needed_by(rows, at, facts)
     waiting = [(row.path, row.group in ("files", "left_out", "open")) for row in rows
                if row.outcome != MOVES and row.path and os.path.lexists(facts.at(row.path))]
 
     def keep(path, why, kept_for):
         if path in at:
             n = at.pop(path)
+            kept_for = path if kept_for.startswith(f"{path}/") else kept_for      # a link in it that cannot be read
             rows[n] = rows[n]._replace(outcome=STAYS, why=why, kept_for=kept_for, seen=None)
             waiting.append((path, True))
 

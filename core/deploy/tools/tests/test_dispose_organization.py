@@ -1252,6 +1252,100 @@ def dispose_git_rules(box):
     expect((folder / "work-a/tree/.git").is_file(), "the .git file")
 
 
+@arm(('        for pointer in facts.linked_trees(git):\n', '        for pointer in ():\n'),
+     ('                if stat.S_ISDIR(os.stat(tree).st_mode):\n', '                if True:\n'),
+     ('            except OSError:\n                out.add(self.rel(place))\n', '            except OSError:\n                pass\n'),
+     ('{pointer} | (facts.work_tree(pointer) if pointer in at else set())', '{pointer}'),
+     ('pointer = here.get((info.st_dev, info.st_ino), pointer)', 'pointer = pointer'),
+     ('pointer = os.path.join(place, (_git_lines(', 'pointer = os.path.join("/", (_git_lines('),
+     ('if path != git and (places is None or itself in places)}', 'if path != git and places is None}'),
+     ('if path != git and (places is None or itself in places)}', 'if path != git and itself in (places or ())}'),
+     ('for line in _git_lines(place) if line.startswith("gitdir:")]', 'for line in ()]'),
+     ('for name in ("commondir", "info/alternates")', 'for name in ("commondir",)'),
+     ('for name in ("commondir", "info/alternates")', 'for name in ("info/alternates",)'),
+     ('            while places:\n', '            while places and len(seen) < 3:\n'),
+     ('        if not stat.S_ISREG(os.stat(path).st_mode):\n            raise OSError(errno.EINVAL, "no plain file")\n        text', '        text'),
+     ("    if any(line.startswith('\"') for line in lines):\n", '    if False:\n'), moves=True)
+def dispose_keeps_a_git_folder_that_others_need(box):
+    """A `.git` stays while a work tree that is linked to it, a `.git` file that leads into it, or a `.git` that
+    borrows its objects stays. When all of those move along, it moves."""
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    main, ours = box.ws / "work-a/main/.git", "work-a/main/.git"
+    box.write(f"{ours}/config", "[core]\n")
+    box.write(f"{ours}/objects/ab/blob", "blob")
+    box.write("work-a/main/tracked.txt")
+    alternates, linked, foreign = "objects/info/alternates", f"{ours}/worktrees/l/gitdir", "projects/proj-b/.git"
+    outside = box.tmp / "outside"
+
+    def judged(what, want, files, shut="") -> None:
+        """What keeps the `.git`, while these files are there: "" for nothing, else an entry's path."""
+        made = [box.put(box.ws / path, text) for path, text in files.items()]
+        if shut:
+            (box.ws / shut).chmod(0)
+        try:
+            found = kept(box.plan(), "git-kept")
+        finally:
+            if shut:
+                (box.ws / shut).chmod(0o600)
+            for path in made:
+                path.unlink()
+            shutil.rmtree(main / "worktrees", ignore_errors=True)
+            for path in ("projects/proj-b/.git", "work-a/other", "projects/proj-b/tree", "mid"):
+                shutil.rmtree(box.ws / path, ignore_errors=True)
+            shutil.rmtree(outside, ignore_errors=True)
+        same(found, want if isinstance(want, dict) else {ours: want} if want else {}, what)
+    up = os.path.relpath(box.ws, main)                   # from the .git to the workspace
+    # Work trees linked to it, that exist and stay, wherever they lie.
+    judged("a linked work tree outside the workspace", "../outside/tree/.git", {
+        linked: f"{outside}/tree/.git\n", "../outside/tree/.git": f"gitdir: {main}/worktrees/l\n"})
+    judged("one named by a relative path", "proj-b/tree/.git", {
+        linked: f"../../{up}/projects/proj-b/tree/.git\n", "projects/proj-b/tree/.git": f"gitdir: {main}/worktrees/l\n"})
+    judged("a linked folder without its .git file", "../outside/tree/.git", {linked: f"{outside}/tree/.git\n", "../outside/tree/x": ""})
+    judged("control: one whose folder is gone", "", {linked: f"{outside}/tree/.git\n"})
+    judged("a link that cannot be read", ours, {linked: f"{outside}/tree/.git\n"}, shut=linked)
+    judged("a link that names nothing", ours, {linked: "\n"})
+    judged("a link that names the whole disk", os.path.relpath("/", box.ws), {linked: "/\n"})
+    along = {"work-a/other/.git": f"gitdir: {main}/worktrees/l\n", "work-a/other/x.txt": "x\n"}
+    judged("control: a linked work tree that moves along", "", {linked: f"{box.ws}/work-a/other/.git\n", **along})
+    judged("control: one spelled in other letters", "", {linked: f"{box.ws}/WORK-A/other/.git\n", **along})
+    judged("a linked work tree with one file that stays", "work-a/other/x.txt",
+           {linked: f"{box.ws}/work-a/other/.git\n", **along}, shut="work-a/other/x.txt")
+    # Another .git that stays and leads into it, or borrows its objects.
+    into = f"{ours}/modules/m/HEAD"
+    judged("a .git file that leads into it", "proj-b/.git", {into: "x", foreign: f"gitdir: {main}/modules/m\n"})
+    judged("one with a relative path", "proj-b/.git", {into: "x", foreign: "gitdir: ../../work-a/main/.git/modules/m\n"})
+    judged("control: a .git file that leads elsewhere", "", {foreign: f"gitdir: {box.ws}/work-a/main\n"})
+    judged("a .git that borrows its objects", "proj-b/.git", {f"{foreign}/{alternates}": f"# planted\n\n{main}/objects\n"})
+    judged("one with a relative path", "proj-b/.git", {f"{foreign}/{alternates}": "../../../../work-a/main/.git/objects\n"})
+    judged("one that borrows from a borrower", "proj-b/.git", {
+        f"{foreign}/{alternates}": f"{box.ws}/mid/objects\n", "mid/objects/info/alternates": f"{main}/objects\n"})
+    judged("one that shares its folder", "proj-b/.git", {f"{foreign}/commondir": f"{main}\n"})
+    judged("control: a plain clone", "", {f"{foreign}/objects/ab/blob": "blob", f"{foreign}/config": "[core]\n"})
+    judged("control: one that borrows elsewhere", "", {f"{foreign}/{alternates}": f"{box.ws}/mid/objects\n", "mid/objects/x": ""})
+    judged("one whose borrowing cannot be read", "proj-b/.git", {f"{foreign}/{alternates}": "x\n"}, shut=f"{foreign}/{alternates}")
+    judged("one with a path in quotes", "proj-b/.git", {f"{foreign}/{alternates}": '"/nowhere"\n'})
+    borrower = {f"work-a/other/.git/{alternates}": f"{main}/objects\n", "work-a/other/x.txt": "x\n"}
+    judged("control: a borrower that moves along", "", borrower)
+    # It is asked again for each entry that comes to stay.
+    judged("a borrower that stays for a file of its own", {"work-a/other/.git": "work-a/other/x.txt", ours: "work-a/other/.git"},
+           borrower, shut="work-a/other/x.txt")
+    # A pipe in the place of one of git's files is not opened.
+    (box.ws / foreign / "objects/info").mkdir(parents=True)
+    pipe = box.ws / foreign / alternates
+    os.mkfifo(pipe)
+    with theirs.opened_by_nobody(pipe) as opened:
+        same(kept(box.plan(), "git-kept"), {ours: "proj-b/.git"}, "a pipe in the place of the list of borrowed objects")
+        expect(not opened(), "a pipe among git's files was opened")
+    shutil.rmtree(box.ws / foreign)
+    # The list names no entry of another organization, and what keeps the .git holds until the Trash.
+    tree = box.put(outside / "tree/.git", f"gitdir: {main}/worktrees/l\n")
+    box.write(linked, f"{tree}\n")
+    line = [line for line in box.listed() if line[3:4] == [ours]]
+    same([cells[0::5] for cells in line], [["stays", "git-kept for an entry that is not this organization's"]], "the line on the list")
+    _told, folder = box.disposed()
+    same(((main / "objects/ab/blob").exists(), (folder / "work-a/main/tracked.txt").exists()), (True, True), "the .git, and a file")
+
+
 @arm(('LEFT_OUT = {"symbolic-link": MOVES, "special-file": MOVES,', 'LEFT_OUT = {"symbolic-link": MOVES, "special-file": STAYS,'),
      ('"secret-looking": MOVES, "git-data"', '"secret-looking": STAYS, "git-data"'),
      ('"file-unreadable": STAYS}', '"file-unreadable": MOVES}'),
