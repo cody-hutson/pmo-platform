@@ -165,7 +165,7 @@ The calling surface passes S to the composer (`--portfolio`). The composer reads
 ### §7.4 Fail closed; report off the stakeholder surface
 
 - No project enters a portfolio's output on a guess.
-- **The report line.** Each surface states, in its own run summary or approval checkpoint, `Portfolio: <served portfolio_id, or unscoped> — unassigned: <project ids or none>; unresolved portfolio_id: <project ids or none>`. The composer writes the same leading fields to standard error, with what it alone can compute besides — the member count, the active Portfolio records, inactive, held and polluted-key projects, another portfolio's projects (counted, never named), and contract drift outside the served portfolio. The line is **never** in the stakeholder-facing output: the composed body is selection-only and names no portfolio, so a single-portfolio install composes the bytes it composed before.
+- **The report line.** Each surface states, in its own run summary or approval checkpoint, `Portfolio: <served portfolio_id, or unscoped> — unassigned: <project ids or none>; unresolved portfolio_id: <project ids or none>`. The composer writes the same leading fields to standard error, with what it alone can compute besides — the member count, the active Portfolio records, inactive, held and polluted-key projects, another portfolio's projects (counted, never named), and contract drift outside the served portfolio. With two or more organizations, §8.5 decides which of these ids the composer prints and which it only counts. The line is **never** in the stakeholder-facing output: the composed body is selection-only and names no portfolio, so a single-portfolio install composes the bytes it composed before.
 - **Drift.** Join-key drift in any rollup halts every portfolio's run, because membership is undecidable. Contract-field drift halts only the run of the portfolio its rollup belongs to, and is counted, not named, in every other run.
 - **Cross-portfolio references.** In S's output, a member's cross-project reference (`key_dependencies[]` `from` / `to`; `cross_project_conflicts[]` `projects_affected`, a list or a comma-separated value) to a rollup the composer discovered outside S renders `[OTHER PORTFOLIO]` in its place — whether the reference is that project's `project_id`, an entity id that `project_id` prefixes (`<project_id>-…`), or exactly its `PROJECT.md` `id`. A `PROJECT.md` `id` matches exactly, never as a prefix, so a portfolio-neutral id that merely shares its first words is not rewritten; where a prefix matches both a member's `project_id` and another's, the longer one decides. This is defense in depth, not the selection guarantee: an identifier the composer did not discover renders unchanged, and free text is never rewritten.
 
@@ -271,7 +271,7 @@ A portfolio-level run takes no organization flag. A portfolio belongs to exactly
 | scoped (`--portfolio S`) | the organization S's Portfolio record names; none when S's key is unkeyed or unreadable |
 | unscoped (no active Portfolio record) | the one active organization; none when two or more are active, or none is |
 
-The composer never falls back to another organization: a run whose S names none serves none. When O is closed or archived, no project is composed.
+The composer never falls back to another organization: a run whose S names none serves none. When O is closed or archived, no project is composed, and the report line counts O's own ids and does not name them (§8.5).
 
 A project's organization is that of its Portfolio record, in any state; when that record carries no key, its own key; a carried key decides, and an unreadable key excludes the project as owner key unreadable. Within the portfolio tier's output (§7.2):
 
@@ -301,15 +301,28 @@ A run stops — exit 2, no body — when the install has two or more organizatio
 
 With two or more organizations the composer appends to its §7.4 report line:
 
-`; Organization: <O> (<N> organizations) — unassigned Portfolio record(s): <portfolio_id list or none>; unassigned project(s): <project id list or none>; owner key unreadable: <id (reason) list or none>; excluded, another organization: <count>`
+`; Organization: <O> (<N> organizations) — unassigned Portfolio record(s): <portfolio_id list or none>; unassigned project(s): <project id list or none>; owner key unreadable: <id (reason) list or none>; excluded, another organization: <count><own>`
 
-`<O>` is `none`, an `organization_id`, or an `organization_id` followed by ` [closed]` or ` [archived]`. An unscoped run prints the line whenever the segment is present. With zero or one organization the segment is absent. The segment is never in the composed body.
+`<O>` is `none`, an `organization_id`, or an `organization_id` followed by ` [closed]` or ` [archived]`. `<own>` is there only when `<O>` is followed by one of those two; it is `; served organization's own, not named: <count>`. An unscoped run prints the line whenever the segment is present. With zero or one organization the segment is absent. The segment is never in the composed body.
 
 The organization-level run (§8.3) prints its own line in place of the portfolio line, at every organization count:
 
-`compose-portfolio: Organization: <O> (<N> organizations) — portfolios: <portfolio_id (member count) list or none>; <M> member rollup(s); unassigned: <project ids or none>; unresolved portfolio_id: <…>; names an inactive Portfolio record: <…>; held for re-emission (rollup key disagrees with its PROJECT.md): <…>; PROJECT.md portfolio_id polluted (remove the inline comment): <…>; unassigned Portfolio record(s): <portfolio_id list or none>; owner key unreadable: <portfolio_id or project id (reason) list or none>; excluded, another organization: <count>; contract drift outside the served organization: <count>`
+`compose-portfolio: Organization: <O> (<N> organizations) — portfolios: <portfolio_id (member count) list or none>; <M> member rollup(s); unassigned: <project ids or none>; unresolved portfolio_id: <…>; names an inactive Portfolio record: <…>; held for re-emission (rollup key disagrees with its PROJECT.md): <…>; PROJECT.md portfolio_id polluted (remove the inline comment): <…>; unassigned Portfolio record(s): <portfolio_id list or none>; owner key unreadable: <portfolio_id or project id (reason) list or none>; excluded, another organization: <count>; contract drift outside the served organization: <count><own>`
 
-`<O>` takes the forms above; with zero or one organization it is the bare `organization_id`, because no lifecycle state is read. `<M>` is the number of rollups the body composes, and equals the sum of the portfolio counts. With two or more organizations each listed project is placed by its own organization: the served organization, or none, is named as above; another organization's is added to `excluded, another organization` and never named; an unreadable key is listed under `owner key unreadable` with its reason. The line is never in the composed body.
+`<O>` and `<own>` take the forms above; with zero or one organization `<O>` is the bare `organization_id` and `<own>` is absent, because no lifecycle state is read. `<M>` is the number of rollups the body composes, and equals the sum of the portfolio counts. An unreadable key is listed under `owner key unreadable` with its reason. The line is never in the composed body.
+
+**Which ids are printed.** With two or more organizations one rule holds for every project and portfolio id in every list of both lines, the §7.4 fields included:
+
+| The id belongs to | In the line |
+|---|---|
+| O, while O is active | named |
+| O, while O is closed or archived | counted in `<own>` |
+| another organization, in any state | counted under `excluded, another organization` |
+| no organization, or its owner key is unreadable | named |
+
+- **A refusal that lists portfolios** serves no organization. It names those of every active organization, those of none and those whose key is unreadable, and closes the list with `not named, of a closed or archived organization: <count>` when there are others.
+- **What the run was given** may be repeated: the `--portfolio` or `--organization` value stays in the line and in a refusal, whoever owns it.
+- **How a listed id is placed.** A project goes by its `PROJECT.md`, as §8.3 sets; when that gives no organization, by the portfolio its rollup names. An unscoped run, which composes by the rollup's key, asks the rollup first. A portfolio goes by its record. One with no record goes by the projects whose rollups name it, and is named when one of them may be.
 
 ### §8.6 The per-run rule for surfaces other than the composer
 
