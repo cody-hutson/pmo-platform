@@ -1824,7 +1824,8 @@ def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
             + (f" Not moved by this run: {len(amiss.strange)}. Not found any more: {len(amiss.missing)}. Folders in it that "
                f"cannot be read: {len(amiss.unread)}. Compare the folder with your list. Move what is not on your list out "
                f"of it, to where it belongs, before anything else." if any(amiss) else "")
-            + f" To undo this, lay it in _config/.disposal, then --put-back {run_id}.",
+            + (f" To undo this, lay it in _config/.disposal, then --put-back {run_id}."
+               if _undo_works(root, ws, run_id, listing.organization_id) else f" But {_without_its_line(run_id)}"),
             (*amiss.lines(), f"the system says it lies at {_where(there.handle)}"))
     with contextlib.suppress(OSError):                   # the files are in the Trash, whatever the journal says
         _journal(root, "disposal-finished", run_id, moved=len(plan.moves))
