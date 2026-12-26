@@ -147,11 +147,14 @@ def org(oid, state="active", owned=(), supersedes=None, extra="", person=None) -
     return "\n".join(lines + ["---", "# record", ""])
 
 
+START, PATH_QUESTION = subprocess.run, re.compile(r"pmo_\w+_path_for|pmo_localized_need")
+
+
 class Box:
     """Two active organizations, each with a home, a portfolio and a project of its own."""
 
     def __init__(self, tmp, module, orgs=("org-a", "org-b")):
-        self.tmp, self.mod = Path(os.path.realpath(tmp)), module
+        self.tmp, self.mod, self.answers = Path(os.path.realpath(tmp)), module, None
         self.ws, self.root = self.tmp / "ws", self.tmp / "ws" / "projects"
         self.config, self.memory = self.tmp / "home/config", self.tmp / "home/memory"
         for folder in (self.root, self.config, self.memory):
@@ -197,10 +200,32 @@ class Box:
         os.environ.clear()
         os.environ.update(mine)
         try:
-            yield mine
+            with contextlib.nullcontext() if self.answers is None else patched(subprocess, "run", self.ask_once):
+                yield mine
         finally:
             os.environ.clear()
             os.environ.update(keep)
+
+    def steady(self) -> None:
+        """From here on the path library is asked each question once: where the platform keeps its
+        state for this workspace, in this environment. Half of a listing's time goes to those
+        questions. It is for an arm that leaves those places as they are, and `still_steady`,
+        at the arm's end, fails one that does not."""
+        self.answers = {}
+
+    def ask_once(self, argv, **kw):
+        if list(argv[:2]) != ["/bin/bash", "-c"] or not PATH_QUESTION.search(argv[2]):
+            return START(argv, **kw)
+        kw["env"] = dict(os.environ if kw.get("env") is None else kw["env"])
+        key = tuple(map(os.fspath, argv)), repr(sorted(kw["env"].items())), repr(sorted(k for k in kw.items() if k[0] != "env"))
+        if key not in self.answers:
+            self.answers[key] = START(argv, **kw), argv, kw
+        return self.answers[key][0]
+
+    def still_steady(self) -> None:
+        for said, argv, kw in (self.answers or {}).values():
+            now = START(argv, **kw)
+            same((now.returncode, now.stdout), (said.returncode, said.stdout), "what the path library says at the end of the arm")
 
     def list(self, oid="org-a", *, bare=False, **kw):
         """The listing, with the config and memory folders given unless `bare`."""
@@ -352,6 +377,7 @@ def everything(box) -> None:
      ('"*/.env.*", ', ''),
      ('whole = "/" + path.casefold()', 'whole = "/" + path'))
 def export_names_git_and_secret_looking_files(box):
+    box.steady()
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-a")))
     for rel in ("one/.git/config", "one/.git/objects/ab", "one/tracked.txt", "one/ignored.txt",
                 "one/deploy.pem", "two/.git", "two/code.py"):
@@ -441,6 +467,7 @@ def export_never_opens_a_special_file(box):
      ('self.empty.append(rel)', 'pass'),
      ('if identity in self.seen:', 'if False:'))
 def export_places_every_entry_once(box):
+    box.steady()
     everything(box)
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-a", "work-a/repo")))
     (box.ws / "work-a/repo/empty").mkdir()               # in two owned folders
@@ -476,14 +503,9 @@ def paths_of_empty(listing) -> list:
 
 @arm(('if res.organization_id != self.head:\n            return _Verdict("another-organization"', 'if False:\n            return _Verdict("another-organization"'),
      ('return _Verdict("unclassified" if res.rung == "none" else "neutral"), res', 'return OWN, res'),
-     ('doubt = self.file_doubt(path, key, res) if self.count > 1 else None', 'doubt = None'),
-     ('beside = path + harness().SIDECAR_SUFFIX', 'beside = path + ".none"'),
-     ('return self.judge(subject)', 'pass'),
-     ('return ("left_out", "derived", OWN) if owner == self.head else (', 'return ("files", "other", OWN) if owner == self.head else ('),
-     ('if row.kind == "organization-record" and not protection:', 'if False:'),
-     ('if row.kind == "organization-record" and not protection:', 'if row.kind == "organization-record":'),
-     ('{"altered": "protection-removed"} if row.path in altered', '{"altered": "protection-removed"} if False'))
+     ('return ("left_out", "derived", OWN) if owner == self.head else (', 'return ("files", "other", OWN) if owner == self.head else ('))
 def export_takes_only_this_organization(box):
+    box.steady()
     everything(box)
     a, b = box.list("org-a"), box.list("org-b")
     for rel, for_a, for_b in (
@@ -517,7 +539,20 @@ def export_takes_only_this_organization(box):
         expect(planted.encode() not in held, f"the bundle holds {planted!r}")
     expect(b"plan of a" in held and b"page of a" in held, "the bundle holds nothing of its own")
 
-    # The names an organization is known by stay behind, unless the operator keeps them.
+    # A composed file of an archived portfolio is still that portfolio's.
+    box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", "archived"))
+    same(reasons(box.list("org-b"), "_config/port-b/PORTFOLIO.md"), [("left_out", "derived")], "composed, archived")
+
+
+@arm(('if row.kind == "organization-record" and not protection:', 'if False:'),
+     ('if row.kind == "organization-record" and not protection:', 'if row.kind == "organization-record":'),
+     ('{"altered": "protection-removed"} if row.path in altered', '{"altered": "protection-removed"} if False'))
+def export_leaves_the_known_names_behind(box):
+    """The names an organization is known by stay behind, unless the operator keeps them."""
+    box.steady()
+    everything(box)
+    with_shared_files(box)
+
     def protected(extra, *more) -> tuple:
         text = org("org-a", owned=("projects/org-a-home", "work-a"), extra=extra)
         box.write("projects/_config/org-a.md", text)
@@ -538,11 +573,14 @@ def export_takes_only_this_organization(box):
     same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=protection-unreadable"), "a block nothing can cut out")
     box.write("projects/_config/org-a.md", plain)
 
-    # A composed file of an archived portfolio is still that portfolio's.
-    box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", "archived"))
-    same(reasons(box.list("org-b"), "_config/port-b/PORTFOLIO.md"), [("left_out", "derived")], "composed, archived")
 
-    # A file's own key: on a page, in a text file with a block, and in a sidecar.
+@arm(('doubt = self.file_doubt(path, key, res) if self.count > 1 else None', 'doubt = None'),
+     ('beside = path + harness().SIDECAR_SUFFIX', 'beside = path + ".none"'),
+     ('return self.judge(subject)', 'pass'))
+def export_reads_the_own_key_of_a_file(box):
+    """A file's own key: on a page, in a text file with a block, and in a sidecar."""
+    box.steady()
+    box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", "archived"))
     box.write("projects/_config/org-c.md", org("org-c", "archived"))
     box.write("projects/_config/org-b.md", org("org-b", owned=("projects/org-b-home",), supersedes="org-c"))
     taken, waits = ("files", "project"), ("elsewhere", "unplaceable")
@@ -568,6 +606,7 @@ def export_takes_only_this_organization(box):
      ('or res.rung == "owned-paths":\n            return None', 'or False:\n            return None'),
      ('return _Verdict("project-owner-unclear", f"placed={res.organization_id} own-key=none")', 'return None'))
 def export_waits_for_an_unclear_project(box):
+    box.steady()
     box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", "archived"))
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "projects/own-a")))
     box.write("projects/_config/org-b.md", org("org-b", owned=("projects/org-b-home", "projects/own-b")))
@@ -610,7 +649,10 @@ def export_waits_for_an_unclear_project(box):
          [[("elsewhere", "unassigned")], [taken], [other]], "with two active portfolios")
     expect("project-owner-unclear" not in
            [r.reason for r in a.open if not r.path.startswith("projects/p8/")], "a project waits with no default")
-    repairs(Box(box.tmp / "second", box.mod))
+    second = Box(box.tmp / "second", box.mod)
+    second.steady()
+    repairs(second)
+    second.still_steady()
 
 
 def repairs(box) -> None:
@@ -698,6 +740,7 @@ def export_follows_replaced_ids(box):
 def export_lists_an_owned_file_once(box):
     """A file, one that stays behind, one that cannot be read, one two organizations own, and two
     names of one file, each reached in every way `owned_paths` can."""
+    box.steady()
     kinds = {"note.txt": [("files", "owned-path")], "twin.txt": [("files", "owned-path")],
              "local.pem": [("left_out", "secret-looking")], "shut.txt": [("left_out", "file-unreadable")],
              "both.txt": [("elsewhere", "unplaceable")]}
@@ -1069,6 +1112,7 @@ def export_lists_leftover_copies(box):
     names = {oid: sweep.partition_id(b"k" * 32, oid) + ".baseline" for oid in ("org-a", "org-b")}
     for name in names.values():
         box.put(home / name, "")
+    box.steady()
     a = box.list()
     same([r for r in a.leftovers if r.reason == "accepted-findings"], [], "accepted findings without a key file")
     expect(not (home / ".key").exists(), "the listing made the sweep's key file")
@@ -1128,6 +1172,7 @@ def export_waits_for_shared_files_it_cannot_use(box):
 def export_names_both_sides(box):
     """The guide says of `detail` that it gives both sides of a disagreement. The resolver says only
     that there is one, and where."""
+    box.steady()
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home", "work-both", "work-a", "projects/proj-b")))
     box.write("projects/_config/org-b.md", org("org-b", owned=("projects/org-b-home", "work-both/sub")))
     box.write("work-both/sub/plan.md")
@@ -1165,12 +1210,7 @@ def shut_for(path, look, to=0):
 
 
 @arm(('            self.wait("folder-unreadable", f"state:{task}")\n', ''),
-     ('except (FileNotFoundError, NotADirectoryError):\n            return []\n        except OSError:\n            self.wait(', 'except ():\n            return []\n        except OSError:\n            self.wait('),
-     ('for task in self.state_folder(place, "."):', 'for task in _folders(place):'),
-     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if False:\n'),
-     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if True:\n'),
-     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if os.path.isdir(os.path.join(place, task)):\n'),
-     ('if e.is_symlink() or e.is_dir(follow_symlinks=False)', 'if e.is_dir(follow_symlinks=False)'))
+     ('except (FileNotFoundError, NotADirectoryError):\n            return []\n        except OSError:\n            self.wait(', 'except ():\n            return []\n        except OSError:\n            self.wait('))
 def export_waits_for_state_it_cannot_read(box):
     """The platform's own state outside the projects folder: what is not there is no question, and
     what is there and cannot be read is one, for every organization."""
@@ -1186,8 +1226,18 @@ def export_waits_for_state_it_cannot_read(box):
     same(shut_for(task, lambda: [reasons(box.list("org-b"), f"state:{name}") for name in ("ambient", "other/org-b")]),
          [[("elsewhere", "folder-unreadable")], [("leftovers", "task-state org-b")]], "the unreadable folder, and the one beside it")
     expect(("folder-unreadable", "state:.") in shut_for(task.parent, waits)[0], "the instance folder itself is passed over")
-    # Nothing behind a link is looked at, so a task's folder that is one waits. A link inside a
-    # task's folder is an entry with a name, like a folder.
+
+
+@arm(('for task in self.state_folder(place, "."):', 'for task in _folders(place):'),
+     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if False:\n'),
+     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if True:\n'),
+     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if os.path.isdir(os.path.join(place, task)):\n'),
+     ('if e.is_symlink() or e.is_dir(follow_symlinks=False)', 'if e.is_dir(follow_symlinks=False)'))
+def export_waits_for_a_task_folder_that_is_a_link(box):
+    """Nothing behind a link is looked at, so a task's folder that is one waits. A link inside a
+    task's folder is an entry with a name, like a folder."""
+    box.steady()
+    task = box.write("pmo-instance/ambient/org-a/run.json", "{}").parent.parent
     box.write("elsewhere/org-b/run.json", "{}")
     for name, target in (("linked", box.ws / "elsewhere"), ("dead", "nothing"), ("one-file", task / "org-a/run.json"),
                          ("ambient/org-b", box.ws / "elsewhere/org-b")):
@@ -1199,12 +1249,21 @@ def export_waits_for_state_it_cannot_read(box):
         same(reasons(listing, f"state:ambient/{oid}"), [("leftovers", f"task-state {oid}")], f"the one in a task's folder, for {oid}")
 
 
-@arm(('            self.wait("folder-unreadable", "state:organization-sweep", "not-named")\n', ''),
-     ('            self.wait("folder-unreadable", f"state:{folder}", why)\n', ''),
-     ('            if not _behind_a_link(home):\n', '            if True:\n'),
-     ('            if not _behind_a_link(home):\n', '            if False:\n'),
-     ('            if not _behind_a_link(home):\n', '            if not os.path.islink(home):\n'),
-     ('            wrong = ""\n', '            wrong = None\n'),
+def sweep_folder(box) -> tuple:
+    """The sweep's own folder, where the findings accepted for each organization lie under a name
+    that only the key file can place: its path, its name in a list, one such file, and what waits."""
+    with box.environ():
+        home, sweep = Path(box.mod.sweep().default_home(box.ws)), box.mod.sweep()
+
+    def waits() -> list:
+        both = [[tuple(r) for r in box.list(oid).open] for oid in ("org-a", "org-b")]
+        same(both[1], both[0], "the two organizations")
+        return both[0]
+    same((home.name, home.exists(), waits()), ("organization-sweep", False, []), "with no folder")
+    return home, f"state:{home.name}", home / (sweep.partition_id(b"k" * 32, "org-a") + ".baseline"), waits
+
+
+@arm(('            wrong = ""\n', '            wrong = None\n'),
      ('            wrong = ("link-to-nothing" if os.path.islink(key_file) else "missing") if accepted else None\n', '            wrong = None\n'),
      ('if os.path.islink(key_file) else "missing") if accepted else None', 'if os.path.islink(key_file) else "missing")'),
      ('("link-to-nothing" if os.path.islink(key_file) else "missing")', '("missing")'),
@@ -1213,21 +1272,14 @@ def export_waits_for_state_it_cannot_read(box):
      ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if len(key) < 32 else'),
      ('            if name in names:\n                self.leftovers', '            if False:\n                self.leftovers'))
 def export_waits_for_findings_it_cannot_place(box):
-    """The sweep's own folder, where the findings accepted for each organization lie under a name
-    that only the key file can place. What is not there is no question. What is there and cannot
-    be placed is one, for every organization."""
-    with box.environ():
-        home, sweep = Path(box.mod.sweep().default_home(box.ws)), box.mod.sweep()
-    folder, key = f"state:{home.name}", f"state:{home.name}/.key"
-
-    def waits() -> list:
-        both = [[tuple(r) for r in box.list(oid).open] for oid in ("org-a", "org-b")]
-        same(both[1], both[0], "the two organizations")
-        return both[0]
-    same((home.name, home.exists(), waits()), ("organization-sweep", False, []), "with no folder")
+    """What is not there is no question. A finding that is there and cannot be placed is one, for
+    every organization."""
+    box.steady()
+    home, folder, accepted, waits = sweep_folder(box)
+    key = f"{folder}/.key"
     home.mkdir(parents=True)
     same(waits(), [], "with nothing in it")
-    accepted = box.put(home / (sweep.partition_id(b"k" * 32, "org-a") + ".baseline"), "")
+    box.put(accepted, "")
     same(waits(), [("file-unreadable", key, "missing")], "with accepted findings and no key")
     os.symlink("nothing", home / ".key")
     same(waits(), [("file-unreadable", key, "link-to-nothing")], "with a key that is a link to nothing")
@@ -1235,28 +1287,49 @@ def export_waits_for_findings_it_cannot_place(box):
     same(waits(), [], "with such a link, and nothing accepted")
     (home / ".key").unlink()
     box.put(accepted, "")
-    box.put(home / ".key", b"k" * 32)
-    same((waits(), reasons(box.list(), f"{folder}/{accepted.name}")), ([], [("leftovers", "accepted-findings org-a")]), "with its key")
-    for path, to, want in ((home / ".key", 0, ("file-unreadable", key, "")), (home, 0o300, ("folder-unreadable", folder, "")),
-                           (home, 0, ("folder-unreadable", folder, "not-named")), (home.parent, 0, ("folder-unreadable", folder, "not-named"))):
-        same(shut_for(path, waits, to), [want], f"with {path.name} at mode {to:o}")
     for size in (0, 31, 33):                             # the sweep refuses such a key, so no name fits it
         box.put(home / ".key", b"k" * size)
         same(waits(), [("file-unreadable", key, "not-32-bytes")], f"with a key of {size} bytes")
+    box.put(home / ".key", b"k" * 32)
+    same((waits(), reasons(box.list(), f"{folder}/{accepted.name}")), ([], [("leftovers", "accepted-findings org-a")]), "with its key")
+    same(shut_for(home / ".key", waits), [("file-unreadable", key, "")], "with a key it cannot read")
     # The guide's way on: the row is accepted, for none of the sweep's own files is in a bundle.
+    box.put(home / ".key", b"k" * 33)
     done = box.run("--bundle", box.out / "accepted", "--accept", box.mod.listing_digest(box.list()))
     same((done[0], done[2]), (0, ""), "a bundle with the row accepted")
     held, taken = set(os.listdir(home)), {p.name for p in (box.out / "accepted").rglob("*")}
     same((len(held), "PROJECT.md" in taken, held & taken), (2, True, set()), "the sweep's files in the bundle")
-    away = home.parent.rename(home.parent.with_name("away"))
+
+
+@arm(('            self.wait("folder-unreadable", "state:organization-sweep", "not-named")\n', ''),
+     ('            self.wait("folder-unreadable", f"state:{folder}", why)\n', ''),
+     ('            if not _behind_a_link(home):\n', '            if True:\n'),
+     ('            if not _behind_a_link(home):\n', '            if False:\n'),
+     ('            if not _behind_a_link(home):\n', '            if not os.path.islink(home):\n'))
+def export_waits_for_a_sweep_folder_it_cannot_list(box):
+    home, folder, accepted, waits = sweep_folder(box)
     for link in (home.parent, home):                     # a disk that is not there now, for one
-        link.parent.mkdir(exist_ok=True)
+        link.parent.mkdir(exist_ok=True, parents=True)
         os.symlink("nothing", link)
         same(waits(), [("folder-unreadable", folder, "link-to-nothing")], f"with {link.name} a link to nothing")
         link.unlink()
     home.write_text("")
-    same((waits(), away.exists()), ([], True), "with a file in its place")
-
+    same(waits(), [], "with a file in its place")
+    home.unlink()
+    home.mkdir()
+    box.put(accepted, "")
+    box.put(home / ".key", b"k" * 32)
+    for path, to, want in ((home, 0o300, ""), (home, 0, "not-named"), (home.parent, 0, "not-named")):
+        same(shut_for(path, waits, to), [("folder-unreadable", folder, want)], f"with {path.name} at mode {to:o}")
+    # An arm that asks the path library once fails when an answer did not hold to its end.
+    box.steady()
+    box.list()
+    box.still_steady()
+    try:
+        shut_for(home.parent, box.still_steady)
+    except Failed:
+        return
+    raise Failed("an answer that no longer holds is not noticed")
 
 # --------------------------------------------------------------------------- #
 # What waits, and when there is no listing.
@@ -1266,14 +1339,9 @@ def export_waits_for_findings_it_cannot_place(box):
      ('elif _through_a_link(written, self.ws) or any(', 'elif any('),
      ('inside(real, p) or inside(p, real) for p in self.places):', 'inside(real, p) for p in self.places):'),
      ('if not inside(real, Path(self.ws)):', 'if False:'),
-     ('self.open += [OpenRow("disposal-unfinished"', 'self.open and [OpenRow("disposal-unfinished"'),
-     ('if any(not _os_metadata(name) for name in files) or \\', 'if files or \\'),
-     ('if now and _same_file(info, now):', 'if now:'),
-     ('if any(row.reason == "disposal-unfinished" for row in listing.open):', 'if False:'),
-     ('if args.accept is not None and args.accept != listing_digest(listing):', 'if False:'),
-     ('if listing.open and args.accept is None:', 'if False:'),
-     ('    for group in groups:\n        add(group)\n', '    groups = [g for g in groups if g != "open"]\n'))
+     ('if now and _same_file(info, now):', 'if now:'))
 def export_waits_for_open_items(box):
+    box.steady()
     same(box.list().open, (), "a clean workspace has nothing open")
     bare = box.list(bare=True)
     same(opened(bare), ["config-root-not-given", "memory-root-not-given"], "without the two folders")
@@ -1327,7 +1395,13 @@ def export_waits_for_open_items(box):
             same(reasons(box.list(), "proj-a/late.md"), [("elsewhere", "changed-while-listing")], "a file on the move")
     late.unlink()
 
-    # A disposal that stopped before its end: one row for every organization, and no name.
+
+@arm(('self.open += [OpenRow("disposal-unfinished"', 'self.open and [OpenRow("disposal-unfinished"'),
+     ('if any(not _os_metadata(name) for name in files) or \\', 'if files or \\'),
+     ('if any(row.reason == "disposal-unfinished" for row in listing.open):', 'if False:'))
+def export_waits_for_an_unfinished_disposal(box):
+    """A disposal that stopped before its end: one row for every organization, and no name."""
+    box.steady()
     gathered = "projects/_config/.disposal/disposed-org-b-" + RUN
     box.write(f"{gathered}/projects/proj-b/planted-name.md")
     for oid in ("org-a", "org-b"):
@@ -1354,7 +1428,14 @@ def export_waits_for_open_items(box):
     box.write("projects/_config/.disposal/loose.md")
     same(opened(box.list()), ["unclassified"], "a loose file beside it")
 
-    # The digest on the list's last line accepts this list, whatever waits in it, and no other.
+
+@arm(('if args.accept is not None and args.accept != listing_digest(listing):', 'if False:'),
+     ('if listing.open and args.accept is None:', 'if False:'),
+     ('    for group in groups:\n        add(group)\n', '    groups = [g for g in groups if g != "open"]\n'))
+def export_accepts_only_the_list_that_was_read(box):
+    """The digest on the list's last line accepts this list, whatever waits in it, and no other."""
+    box.steady()
+    box.write("projects/_config/.disposal/loose.md")     # what waits
     def digest() -> str:
         same(box.run("--list-to", box.out / "list")[0], 0, "the list")
         last = (box.out / "list").read_text(encoding="utf-8").splitlines()[-1]
@@ -1449,6 +1530,7 @@ def stopped_run(box, write, *action) -> str:
 
 @arm(('    if interrupted:\n        raise ListingError("harness-interrupted"', '    if False:\n        raise ListingError("harness-interrupted"'))
 def export_stops_on_an_interrupted_run(box):
+    box.steady()
     move = ("--move-record", "org-b", "proj-a/PROJECT.md", "--portfolio", "port-b")
     record, whole = box.root / "proj-a/PROJECT.md", paths_of(box.list(), "files")
     whose = {5: None, 12: "port-b"}                      # what the record says, seven writes to an act
@@ -1599,6 +1681,7 @@ RULES = (                                                # the record's `policy`
      ('or rule in RULE_STOPS and args.approval is None:', 'or False:'),
      ('"export_rule": {"value": rule, "approval": approval}', '"export_rule": {"value": rule, "approval": None}'))
 def export_honors_the_rule(box):
+    box.steady()
     for policy, want in RULES:
         text = org("org-a", owned=("projects/org-a-home",), extra=policy)
         same(box.mod.export_rule(text.encode()), want, f"the rule of {policy!r}")
@@ -1630,25 +1713,30 @@ def policy_of(rule) -> str:
     return f"policy:\n  export_rule: {rule}" if rule else ""
 
 
-@arm(('    if "not-allowed" in said:\n        return "not-allowed", said[0] != "not-allowed"\n', ''),
-     ('    if said[0] != "none-set":\n        return said[0], False\n', ''),
-     ('for rule in ("unrecognized", "approval-needed", "allowed"):', 'for rule in ("allowed", "approval-needed", "unrecognized"):'),
-     ('for rule in ("unrecognized", "approval-needed", "allowed"):', 'for rule in ("approval-needed", "unrecognized", "allowed"):'),
-     ('    if older:\n        said.append(', '    if False:\n        said.append('),
-     ('        if chain_rule(listing, copies)[0] != rule:\n', '        if False:\n'),
-     ('        if chain_rule(listing, copies)[0] != rule:\n', '        if chain_rule(listing)[0] != rule:\n'),
-     ('copies.get(path) or Path(listing.workspace_root, path)', 'copies.get(path, Path(os.devnull)) if copies else Path(listing.workspace_root, path)'),
-     ('f"{text} {OLDER_RULE}" if older else text', 'text'),
-     ('        raise _stopped("records-changed", RECORDS_CHANGED) from exc\n', '        return "none-set", False\n'),
-     ('    if (again.record, again.replaced_records) != (listing.record, listing.replaced_records):\n', '    if False:\n'))
-def export_honors_the_rule_of_every_record(box):
-    """org-a replaced org-old, which had replaced org-older. The older ones' records count too."""
-    paths, ids = ("_config/org-a.md", "_config/org-old.md", "_config/org-older.md"), ("org-a", "org-old", "org-older", None)
+OLDER = ("_config/org-a.md", "_config/org-old.md", "_config/org-older.md")
+
+
+def the_records_say(box, paths=OLDER):
+    """org-a replaced org-old, which had replaced org-older: a way to give each record its rule."""
+    ids = ("org-a", "org-old", "org-older", None)
 
     def says(*rules) -> None:
         for n, (path, rule) in enumerate(zip(paths, rules + (None, None))):
             box.write(f"projects/{path}", org(ids[n], "archived" if n else "active", owned=() if n else ("projects/org-a-home",),
                                               supersedes=ids[n + 1], extra=policy_of(rule)))
+    return says
+
+
+@arm(('    if "not-allowed" in said:\n        return "not-allowed", said[0] != "not-allowed"\n', ''),
+     ('    if said[0] != "none-set":\n        return said[0], False\n', ''),
+     ('for rule in ("unrecognized", "approval-needed", "allowed"):', 'for rule in ("allowed", "approval-needed", "unrecognized"):'),
+     ('for rule in ("unrecognized", "approval-needed", "allowed"):', 'for rule in ("approval-needed", "unrecognized", "allowed"):'),
+     ('    if older:\n        said.append(', '    if False:\n        said.append('),
+     ('f"{text} {OLDER_RULE}" if older else text', 'text'))
+def export_honors_the_rule_of_every_record(box):
+    """org-a replaced org-old, which had replaced org-older. The older ones' records count too."""
+    box.steady()
+    says = the_records_say(box)
     older = " The rule stands in a record that this one replaced."
     for rules, rule, code, said in (
             ((None, "not-allowed"), "not-allowed", 1, "this organization's export_rule is not-allowed." + older),
@@ -1677,6 +1765,17 @@ def export_honors_the_rule_of_every_record(box):
         cut = [box.mod._without_protection(org("org-a", extra="\n".join(blocks)).encode())
                for blocks in ((PROTECTION.format("A"), policy), (policy, PROTECTION.format("A")))]
         same([box.mod.export_rule(data) for data in cut], [want, want], f"the rule of {policy!r} once the entries are out")
+
+
+@arm(('        if chain_rule(listing, copies)[0] != rule:\n', '        if False:\n'),
+     ('        if chain_rule(listing, copies)[0] != rule:\n', '        if chain_rule(listing)[0] != rule:\n'),
+     ('copies.get(path) or Path(listing.workspace_root, path)', 'copies.get(path, Path(os.devnull)) if copies else Path(listing.workspace_root, path)'),
+     ('        raise _stopped("records-changed", RECORDS_CHANGED) from exc\n', '        return "none-set", False\n'),
+     ('    if (again.record, again.replaced_records) != (listing.record, listing.replaced_records):\n', '    if False:\n'))
+def export_takes_the_rule_again_from_the_copies(box):
+    """The records of the organization may change while the run copies them."""
+    box.steady()
+    says = the_records_say(box)
     copy, check = box.mod.copy_file, box.mod.verify_bundle
 
     def run(*more, then=None, back=None):
@@ -1709,8 +1808,9 @@ def export_honors_the_rule_of_every_record(box):
     says(None)
     same(run(then=("not-allowed",), back=(None,)), stopped, "a rule that only the copied record holds")
     # A record that is not copied, because its name looks like a secret, is read where it lies.
-    (box.root / paths[1]).rename(box.root / "_config/credentials.md")
-    paths = (paths[0], "_config/credentials.md", paths[2])
+    (box.root / OLDER[1]).rename(box.root / "_config/credentials.md")
+    paths = (OLDER[0], "_config/credentials.md", OLDER[2])
+    says = the_records_say(box, paths)
     same(reasons(box.list(), paths[1]), [("left_out", "secret-looking")], "a record with such a name")
     for then, want in ((None, (0, "", [])), ((None, "not-allowed"), stopped)):
         same(run(then=then), want, f"a record that is not copied, then {then}")
@@ -1735,6 +1835,7 @@ def export_honors_the_rule_of_every_record(box):
      ('for above in (parent, *parent.parents) for mark', 'for above in (parent,) for mark'),
      ('    _check_target(args, args.list_to)\n', ''))
 def export_refuses_a_target(box):
+    box.steady()
     out, elsewhere = box.tmp / "out", box.tmp / "elsewhere"
     for folder in (out, elsewhere, box.tmp / "repo/.git", box.tmp / "repo/sub", box.tmp / "tree", box.tmp / "inst",
                    box.tmp / "plain", box.memory / "sub"):
@@ -1786,6 +1887,7 @@ def export_refuses_a_target(box):
      ('secrets.token_hex(32)', '"0" * 64'),
      ('group = "open" if (r.reason, r.path) in waits else "elsewhere"', 'group = "elsewhere"'))
 def export_writes_the_list(box):
+    box.steady()
     everything(box)
     box.write("projects/proj-a/two\nlines.md")
     out = box.tmp / "out"
@@ -1829,6 +1931,7 @@ def export_writes_the_list(box):
      ('kept = message if re.match(', 'kept = message if True or re.match('),
      ('ended = _stopped("internal", "")', 'raise'))
 def export_prints_no_names_in_a_session(box):
+    box.steady()
     everything(box)
     names = {n for _h, folders, files in os.walk(box.ws) for n in folders + files if "." in n or "-" in n}
     names = names - {"org-a"} | {"Organization A", "Organization B", str(box.tmp)}
@@ -2171,6 +2274,7 @@ def export_verify_counts_what_it_cannot_name(box):
     """A hidden file that was added is a file more, like any other: only the two kinds the system
     makes itself are counted apart. And what lies in a folder nobody can open is not known, so
     that folder is no clean part of a bundle."""
+    box.steady()
     good = box.bundle()
     same(box.verify(good)[0], 0, "the bundle as it was written")
     for name in (".DS_Store", "files/._plan-a.md"):
@@ -2221,101 +2325,96 @@ def harnessed(box, *action) -> None:
     same(code, 0, f"the harness: {done}")
 
 
+def appender(page, times):
+    """A reader that adds to `page` after it read it, so many times."""
+    left = [times]
+
+    def read(handle, size):
+        data = os.read(handle, size)
+        if left[0] and data.startswith(b"first"):
+            left[0] -= 1
+            with open(page, "a") as out:
+                out.write("more\n")
+        return data
+    return read
+
+
+def bundled(box, reader=os.read, act=None) -> tuple:
+    """--bundle with this reader; `act` happens after the listing and before the first copy."""
+    copy = box.mod.copy_file
+
+    def copying(entry, target, _done=[], **_kw):
+        if act and not _done:
+            _done.append(act())
+        return copy(entry, target, read=reader)
+    with patched(box.mod, "copy_file", copying):
+        return box.run("--bundle", box.out / "bundle")
+
+
+AWAY = "moving.md was deleted, moved or replaced by something that is no file"
+NO_MORE = "changed after it was listed, and nothing shows any more that it is this organization's"
+
+
 @arm(('if _what(os.fstat(keep)) != _what(before) or size != before.st_size:', 'if False:'),
      ('for _attempt in range(2):\n        try:\n            return _copy_once', 'for _attempt in range(1):\n        try:\n            return _copy_once'),
-     ('    listing = _as_copied(listing, late)\n', ''),
-     ('    listing = _as_copied(listing, late)\n', '    if late:\n        listing = _as_copied(listing, late)\n'),
-     ('for path in (*late, *(row.path for row in listing.files if row.path not in late)):', 'for path in late:'),
-     ('for path in (*late, *(row.path for row in listing.files if row.path not in late)):', 'for path in [row.path for row in listing.files]:'),
-     ('        if row.path not in parts:\n', '        if False:\n'),
-     ('config_root=listing.config_root, memory_root', 'memory_root'),
+     ('        shutil.rmtree(partial, ignore_errors=True)\n', ''),
+     ('.free < sum(row.size for row in listing.files):', '.free < 0:'))
+def export_stops_when_a_file_changes(box):
+    box.steady()
+    page = box.write("projects/proj-a/notes/moving.md", "first\n")
+    copy = box.mod.copy_file
+    row = next(r for r in box.list().files if r.path.endswith("moving.md"))
+    target = box.out / "copy"
+    for times, text in ((0, "first\n"), (1, "first\nmore\n")):
+        same(copy(row, target, read=appender(page, times)).size, len(text), f"the size after {times} changes")
+        same(target.read_text(), text, f"the copy after {times} changes")
+        target.unlink()
+    try:
+        copy(row, target, read=appender(page, 2))
+        raise Failed("a file that changed twice was copied")
+    except box.mod.Ended as exc:
+        same((exc.code, exc.cls, target.exists()), (1, "changed-while-copying", False), "after two changes")
+
+    page.write_text("first\n")
+    code, _out, err = bundled(box, appender(page, 2))
+    same((code, err.split(":")[0], os.listdir(box.out)), (1, "EXPORT-STOP class=changed-while-copying", []), "two changes")
+    expect("projects/proj-a/notes/moving.md changed twice" in err, "the operator is not told which file")
+    page.write_text("first\n")
+    same(bundled(box, appender(page, 1))[0], 0, "one change")
+    same({f["path"]: f["bytes"] for f in manifest_of(box.out / "bundle")["files"]}["projects/proj-a/notes/moving.md"],
+         len("first\nmore\n"), "the size in the manifest")
+    shutil.rmtree(box.out)
+
+    with patched(shutil, "disk_usage", lambda _p: types.SimpleNamespace(free=10)):
+        code, _out, err = bundled(box)
+    same((code, err, os.listdir(box.out)), (1, "EXPORT-STOP class=no-space: the target's disk has less free space than "
+                                               "the files need.\n", []), "a disk with no room")
+
+
+@arm(('    listing = _as_copied(listing, late)\n', ''),
      ('if path in late and (row.device, row.inode, row.size, row.mtime) != late[path][1:]:', 'if False:'),
      ('GONE if isinstance(exc, _Gone) else CHANGED_TWICE', 'CHANGED_TWICE'),
      ('NOT_ITS if os.path.lexists(os.path.join(listing.workspace_root, path)) else GONE', 'NOT_ITS'),
      ('NOT_ITS if os.path.lexists(os.path.join(listing.workspace_root, path)) else GONE', 'GONE'),
      ('        _look_at_the_lock(listing.root)\n', ''),
-     ('        shutil.rmtree(partial, ignore_errors=True)\n', ''),
-     ('            os.unlink(partial_list)\n        raise', '            pass\n        raise'),
-     ('.free < sum(row.size for row in listing.files):', '.free < 0:'))
-def export_stops_when_a_file_changes(box):
+     ('            os.unlink(partial_list)\n        raise', '            pass\n        raise'))
+def export_stops_when_a_listed_file_moves(box):
+    """A file that was listed and is another one, or none, when it is copied or once it is."""
+    box.steady()
     page = box.write("projects/proj-a/notes/moving.md", "first\n")
-    copy = box.mod.copy_file
 
-    def appender(times):
-        """A reader that adds to the source after it read it, so many times."""
-        left = [times]
-
-        def read(handle, size):
-            data = os.read(handle, size)
-            if left[0] and data.startswith(b"first"):
-                left[0] -= 1
-                with open(page, "a") as out:
-                    out.write("more\n")
-            return data
-        return read
-    row = next(r for r in box.list().files if r.path.endswith("moving.md"))
-    target = box.out / "copy"
-    for times, text in ((0, "first\n"), (1, "first\nmore\n")):
-        same(copy(row, target, read=appender(times)).size, len(text), f"the size after {times} changes")
-        same(target.read_text(), text, f"the copy after {times} changes")
-        target.unlink()
-    try:
-        copy(row, target, read=appender(2))
-        raise Failed("a file that changed twice was copied")
-    except box.mod.Ended as exc:
-        same((exc.code, exc.cls, target.exists()), (1, "changed-while-copying", False), "after two changes")
-
-    def run(reader=os.read, act=None):
-        """--bundle with this reader; `act` happens after the listing and before the first copy."""
-        def copying(entry, target, _done=[], **_kw):
-            if act and not _done:
-                _done.append(act())
-            return copy(entry, target, read=reader)
-        with patched(box.mod, "copy_file", copying):
-            return box.run("--bundle", box.out / "bundle")
-    page.write_text("first\n")
-    code, _out, err = run(appender(2))
-    same((code, err.split(":")[0], os.listdir(box.out)), (1, "EXPORT-STOP class=changed-while-copying", []), "two changes")
-    expect("projects/proj-a/notes/moving.md changed twice" in err, "the operator is not told which file")
-    page.write_text("first\n")
-    same(run(appender(1))[0], 0, "one change")
-    same({f["path"]: f["bytes"] for f in manifest_of(box.out / "bundle")["files"]}["projects/proj-a/notes/moving.md"],
-         len("first\nmore\n"), "the size in the manifest")
-    shutil.rmtree(box.out)
-
-    # Whose a file is may change while it is copied, also when the file itself does not.
     def replaced():
         page.unlink()
         os.symlink("plan-a.md", page)
-    project, theirs, ours = box.root / "proj-a/PROJECT.md", box.root / "_config/org-b.md", box.root / "_config/org-a.md"
-    config, people = box.config / "operator.toml", box.write("pmo-instance/people-roster.yaml", f"people:\n{BEE}{ZED}")
-    box.write("projects/proj-a/01-first.md")             # listed before the project's own record
-    config.write_text(trackers(("one", "org-a")))
-    was = {path: path.read_text() for path in (project, theirs, ours, config, people)}
-    away, no_more = "moving.md was deleted, moved or replaced by something that is no file", "changed after it was listed, and nothing shows any more"
     for what, act, cls, said in (
             ("another owner", lambda: page.write_text(rec(owner_org_id="org-b")), "changed-while-copying",
-             "moving.md changed after it was listed, and nothing shows any more that it is this organization's"),
-            ("a project of another owner", lambda: project.write_text(was[project].replace("port-a", "port-b")), "changed-while-copying",
-             f"proj-a/PROJECT.md {no_more}"),
-            ("a folder another record owns", lambda: theirs.write_text(org("org-b", owned=("projects/org-b-home", "projects/proj-a/notes"))),
-             "changed-while-copying", f"proj-a/notes/moving.md {no_more}"),
-            ("a folder its own record gives up", lambda: ours.write_text(org("org-a")), "changed-while-copying",
-             f"org-a-home/_config/HANDOFF.md {no_more}"),
-            ("a person of another owner", lambda: people.write_text(was[people].replace("org-a", "org-b")), "changed-while-copying",
-             f"roster:zed {no_more}"),
-            ("a tracker of another owner", lambda: config.write_text(trackers(("one", "org-b"))), "changed-while-copying",
-             f"config:operator.toml#one {no_more}"),
-            ("records that cannot be read", lambda: box.write("projects/_config/org-b2.md", org("org-b")), "records-unreadable", ""),
-            ("a link", replaced, "changed-while-copying", away), ("gone", page.unlink, "changed-while-copying", away),
+             f"moving.md {NO_MORE}"),
+            ("a link", replaced, "changed-while-copying", AWAY), ("gone", page.unlink, "changed-while-copying", AWAY),
             ("a harness run", lambda: (box.root / "_config/.migration-harness.lock").write_text(""), "harness-running", ""),
             ("unreadable", lambda: page.chmod(0), "file-unreadable", "moving.md cannot be opened")):
         page.unlink(missing_ok=True)
         page.write_text("first\n")
-        code, _out, err = run(act=act)
-        for path, text in was.items():
-            path.write_text(text)
-        (box.root / "_config/org-b2.md").unlink(missing_ok=True)
+        code, _out, err = bundled(box, act=act)
         same((code, err.split(":")[0], os.listdir(box.out)), (1, f"EXPORT-STOP class={cls}", []), what)
         expect(said in err and "changed twice" not in err, f"{what}: {err}")
         (box.root / "_config/.migration-harness.lock").unlink(missing_ok=True)
@@ -2323,8 +2422,8 @@ def export_stops_when_a_file_changes(box):
     page.write_text("first\n")
     again, calls = box.mod.organization_listing, []
 
-    for times, act, said in ((1, lambda: page.write_text("another text\n"), "moving.md changed twice"), (1, page.unlink, away),
-                             (0, page.unlink, away)):
+    for times, act, said in ((1, lambda: page.write_text("another text\n"), "moving.md changed twice"), (1, page.unlink, AWAY),
+                             (0, page.unlink, AWAY)):
         def listing_again(*a, **kw):
             if calls:                                    # the tool lists once more after the copy
                 act()
@@ -2333,23 +2432,54 @@ def export_stops_when_a_file_changes(box):
         page.write_text("first\n")
         calls.clear()
         with patched(box.mod, "organization_listing", listing_again):
-            code, _out, err = run(appender(times))
+            code, _out, err = bundled(box, appender(page, times))
         same((len(calls), code, err.split(":")[0], os.listdir(box.out)),
              (2, 1, "EXPORT-STOP class=changed-while-copying", []), "a change after the copy, before it is listed again")
         expect(said in err, f"a change after the copy: {err}")
     page.write_text("first\n")
-    same(run()[0], 0, "no change at all")
-    shutil.rmtree(box.out)
-    with patched(shutil, "disk_usage", lambda _p: types.SimpleNamespace(free=10)):
-        code, _out, err = run()
-    same((code, err, os.listdir(box.out)), (1, "EXPORT-STOP class=no-space: the target's disk has less free space than "
-                                               "the files need.\n", []), "a disk with no room")
+    same(bundled(box)[0], 0, "no change at all")
+
+
+@arm(('    listing = _as_copied(listing, late)\n', '    if late:\n        listing = _as_copied(listing, late)\n'),
+     ('for path in (*late, *(row.path for row in listing.files if row.path not in late)):', 'for path in late:'),
+     ('for path in (*late, *(row.path for row in listing.files if row.path not in late)):', 'for path in [row.path for row in listing.files]:'),
+     ('        if row.path not in parts:\n', '        if False:\n'),
+     ('config_root=listing.config_root, memory_root', 'memory_root'))
+def export_stops_when_an_owner_changes(box):
+    """Whose a file is may change while it is copied, also when the file itself does not."""
+    box.steady()
+    box.write("projects/proj-a/notes/moving.md", "first\n")
+    project, theirs, ours = box.root / "proj-a/PROJECT.md", box.root / "_config/org-b.md", box.root / "_config/org-a.md"
+    config, people = box.config / "operator.toml", box.write("pmo-instance/people-roster.yaml", f"people:\n{BEE}{ZED}")
+    box.write("projects/proj-a/01-first.md")             # listed before the project's own record
+    config.write_text(trackers(("one", "org-a")))
+    was = {path: path.read_text() for path in (project, theirs, ours, config, people)}
+    for what, act, cls, said in (
+            ("a project of another owner", lambda: project.write_text(was[project].replace("port-a", "port-b")), "changed-while-copying",
+             f"proj-a/PROJECT.md {NO_MORE}"),
+            ("a folder another record owns", lambda: theirs.write_text(org("org-b", owned=("projects/org-b-home", "projects/proj-a/notes"))),
+             "changed-while-copying", f"proj-a/notes/moving.md {NO_MORE}"),
+            ("a folder its own record gives up", lambda: ours.write_text(org("org-a")), "changed-while-copying",
+             f"org-a-home/_config/HANDOFF.md {NO_MORE}"),
+            ("a person of another owner", lambda: people.write_text(was[people].replace("org-a", "org-b")), "changed-while-copying",
+             f"roster:zed {NO_MORE}"),
+            ("a tracker of another owner", lambda: config.write_text(trackers(("one", "org-b"))), "changed-while-copying",
+             f"config:operator.toml#one {NO_MORE}"),
+            ("records that cannot be read", lambda: box.write("projects/_config/org-b2.md", org("org-b")), "records-unreadable", "")):
+        code, _out, err = bundled(box, act=act)
+        for path, text in was.items():
+            path.write_text(text)
+        (box.root / "_config/org-b2.md").unlink(missing_ok=True)
+        same((code, err.split(":")[0], os.listdir(box.out)), (1, f"EXPORT-STOP class={cls}", []), what)
+        expect(said in err and "changed twice" not in err, f"{what}: {err}")
+    same(bundled(box)[0], 0, "no change at all")
 
 
 @arm(('        partial.mkdir()\n', '        partial.mkdir()\n        (partial / SUMS).write_text("")\n'),
      ('    unfinished = len(_unfinished(target))\n', '    unfinished = 0\n'),
      ('    unfinished = len(_unfinished(target))\n', '    unfinished = len([shutil.rmtree(os.path.join(os.path.dirname(target), n)) for n in _unfinished(target)])\n'))
 def export_interrupted_run_is_no_bundle(box):
+    box.steady()
     code, _out, _err = box.child("--bundle", box.out / "bundle", killed_in="_json")
     same(code, -9, "the killed run")
     left = os.listdir(box.out)
@@ -2527,7 +2657,9 @@ def attempt(fn, module):
     """None when the arm passed, the Failed it raised, or another exception."""
     with tempfile.TemporaryDirectory(prefix="export-org-") as tmp:
         try:
-            fn(Box(tmp, module))
+            box = Box(tmp, module)
+            fn(box)
+            box.still_steady()
         except Failed as exc:
             return exc
         except (module.ListingError, module.Ended) as exc:      # a wrong answer of the tool, no crash
