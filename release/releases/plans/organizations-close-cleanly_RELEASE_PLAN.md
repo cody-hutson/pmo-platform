@@ -541,7 +541,7 @@ The other four of the Stage 4 roster are merged and lie inside the branch's star
 ### D-Version
 
 - **Mode:** `versioned`, trigger WV-1. **Bump class: minor**, provisional `v7.09`. The highest tag on the remote is `v7.08`.
-- **Basis:** two new operator tools and three new harness modes; no input a shipped command accepts today is removed, except that a document-index query or dump now needs `--root`. 31 skills change: each asks whose project it is before it touches a project's files. With two or more organizations a skill then leaves two kinds of project alone and says why: one of a closed or an archived organization, and one with no owner. With zero or one organization nothing changes. `project-initiator` also has a new hand-over sentence.
+- **Basis:** two new operator tools and three new harness modes; no input a shipped command accepts today is removed, except that a document-index query or dump now needs `--root`. 31 skills change: each asks whose project it is before it touches a project's files. With two or more organizations a skill then leaves two kinds of project alone and says why: one of a closed or an archived organization, and one with no owner. With zero or one organization a skill goes on as before, except where a second Organization record cannot be read, or where the platform checkout has no run resolver and the records cannot be counted. `project-initiator` also has a new hand-over sentence.
 - The operator renders the class at Stage 9. The number binds only at the Stage 12 claim.
 
 ### Release Class
