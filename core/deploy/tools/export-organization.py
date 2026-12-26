@@ -844,12 +844,11 @@ class _Lister:
     def platform_state(self) -> None:
         """What the platform keeps under this organization's name outside the projects folder: a
         task's own folder in the instance container, and the findings accepted in the sweep. No
-        link is followed, so a task's folder that is one waits. The sweep gives a container by the
-        place that its name leads to, so a dead link is looked for on the way to the names: the
-        folder of the roster and of the protection list, which lie in the container unless a setting
-        moves them, and the folder that the container's own setting gives."""
+        link is followed, so a task's folder that is one waits. `state_folders` holds the place that
+        each container's name leads to. So a dead link is looked for on the way to the names: the
+        folders the roster and the protection list can lie in, and the one a setting gives."""
         named = [path.parent for paths in self.leak_risk.values() for path in paths]
-        named.append(os.environ.get("PMO_INSTANCE_PATH") or self.ws)
+        named += [folder for folder in [os.environ.get("PMO_INSTANCE_PATH")] if folder]
         dead = {os.path.realpath(folder) for folder in named if _behind_a_dead_link(folder)}
         for _place in dead.intersection(self.state_folders):
             self.wait("folder-unreadable", "state:.", "link-to-nothing")

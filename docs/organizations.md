@@ -750,7 +750,7 @@ flowchart TD
 
    | `detail` | What it means | What you do |
    |---|---|---|
-   | `link-to-nothing` | The place is a link, or lies behind one, and what the link leads to is not there. A disk that is not connected, for one | Bring back what the link leads to, or put the thing itself in the place of the link |
+   | `link-to-nothing` | The place is a link, or lies behind one, and what the link leads to is not there. A disk that is not connected, for one | Bring back what the link leads to, or put the thing itself in the place of the link. For the sweep's key file you can also accept the row, as for `missing` |
    | `is-a-link` | A scheduled task's folder is a link. The tool follows no link there, so it looked at nothing behind this one | Put the folder itself in the place of the link |
    | `not-named` | The platform names no folder for the sweep. Your account cannot enter that folder or one above it, or a link there leads in a circle. Or `PMO_PLATFORM_CONFIG_ROOT` is set and `XDG_STATE_HOME` is not. Or the folder would lie inside a repository, as when your home folder is one | Let your account enter the folders, or correct the link. In the other two cases, set `XDG_STATE_HOME` for good to a folder outside every repository, **and move the sweep's folder along if there is one**: from `~/.local/state/`, or from where the setting pointed before, to the same place in the new folder, `pmo-platform/organization-sweep/`. Left behind, the findings you accepted are passed over, and no row says so |
    | `missing`, `not-32-bytes` | You accepted findings, and the sweep's key file is gone. Or the key file has another length, and is no key | Put the key file back from a backup, or accept the row (step 5): the sweep's own files are in no bundle |

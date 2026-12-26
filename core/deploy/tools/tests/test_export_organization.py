@@ -1634,7 +1634,7 @@ ROW = {"roster": ("roster-unreadable", "roster:"), "state": ("folder-unreadable"
      ('dead = {os.path.realpath(folder) for folder in named if _behind_a_dead_link(folder)}',
       'dead = {os.path.realpath(folder) for folder in named if not os.path.lexists(folder)}'),
      ('for _place in dead.intersection(self.state_folders):', 'for _place in dead:'),
-     ('named.append(os.environ.get("PMO_INSTANCE_PATH") or self.ws)', 'named.append(self.ws)'),
+     ('        named += [folder for folder in [os.environ.get("PMO_INSTANCE_PATH")] if folder]\n', ''),
      (' and os.path.join(place, task) != roster:', ':'),
      ('roster = os.path.join(os.path.realpath(roster.parent), roster.name)', 'roster = os.fspath(roster)'),
      ('roster = self.leak_risk["roster"][0] ', 'roster = self.leak_risk["roster"][-1] '))
@@ -1671,6 +1671,7 @@ def export_names_a_place_behind_a_dead_link(box):
     os.symlink("nothing", inst)
     for oid in ("org-a", "org-b"):
         same(waits(oid=oid), behind("roster", "state"), f"the workspace's own instance folder as such a link, for {oid}")
+    same(waits(own), behind("state"), "the same with the roster and the list put elsewhere")
     inst.unlink()
     inst.mkdir()
     os.symlink("nothing", inst / "people-roster.yaml")
