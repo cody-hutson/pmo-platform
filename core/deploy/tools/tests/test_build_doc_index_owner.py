@@ -1549,8 +1549,12 @@ OTHER_RECORDS = ("the index stores an owner that no Organization record under --
 UNREADABLE = ("the Organization or Portfolio records under --root can't be read; run "
               "resolve-run-organization.py --root for the reason")
 WORKSPACE = "the workspace root is missing, unreadable or not above --root; pass --workspace-root"
+LEFT_OUT_OF_ONE = ("build-doc-index: left out: {} file(s) of a closed or an archived organization, {} that "
+                   "can't be placed\n")
 # Every file of org-b in sandbox(): four in its project, and one its own key places.
 B_FILES = 5
+# Every file of org-a: four in its project, one in an archived one, and one its own key places.
+A_FILES = 6
 
 
 def everything(ws: Path, root: Path, db: Path, *more, **env) -> tuple:
@@ -1630,6 +1634,134 @@ def org_closed_home_and_shared_page_left_out(tmp: Path) -> list:
     rc, paths, err = everything(ws, root, db)
     expect(p, rc == 0 and not mine & paths and "_pmo/terms.md" in paths
            and err == LEFT_OUT.format(B_FILES + 2, 0, 0), f"closed: exit {rc} {paths} {err}")
+    return p
+
+
+# What everything() shows of each organization's own project and pages: their managed files.
+B_SHOWN = {"proj-b/2-Delivery/b-fdd.md", "proj-b/1-Governance/b-plan.md"}
+A_SHOWN = {"proj-a/2-Delivery/a-fdd.md", "proj-a/1-Governance/a-plan.md", "_pmo/terms.md",
+           "Archive/proj-old/1-Governance/old-plan.md"}
+
+
+def one_organization(ws: Path, root: Path, db: Path, org: str, *more) -> tuple:
+    """(exit, the paths `--organization org` shows, stderr), as everything() asks it."""
+    return everything(ws, root, db, "--organization", org, *more)
+
+
+def later_owner(tmp: Path, change, hers: set, count: int) -> list:
+    """An index that stores org-b for its project's files. After `change(root)`, and no rebuild,
+    `count` of them are org-a's, and everything() shows `hers` of those. While org-a is active
+    every answer is as it was; once its record says closed or archived, they are left out of both
+    kinds of query and counted. org-b's other files stay in both."""
+    p = []
+    ws, root = sandbox(tmp)
+    db = build(ws, root)[0]
+    every, own = everything(ws, root, db), one_organization(ws, root, db, "org-b")
+    expect(p, own == (0, B_SHOWN, "") and hers <= own[1] and A_SHOWN | B_SHOWN <= every[1], f"control: {own} {every}")
+    change(root)
+    for state in ("active", "closed", "archived"):
+        fm(root / "_config/org-a.md", "lifecycle_state", state)
+        got = everything(ws, root, db), one_organization(ws, root, db, "org-b")
+        want = ((0, every[1] - hers - A_SHOWN, LEFT_OUT.format(A_FILES + count, 0, 0)),
+                (0, own[1] - hers, LEFT_OUT_OF_ONE.format(count, 0)))
+        expect(p, got == ((every, own) if state == "active" else want), f"{state}: {got}")
+    return p
+
+
+@arm
+def moved_project_left_out(tmp: Path) -> list:
+    """A project that went to another organization after the build: its record names the other
+    portfolio."""
+    return later_owner(tmp, lambda root: fm(root / "proj-b/PROJECT.md", "portfolio_id", "port-a"),
+                       B_SHOWN, 4)
+
+
+@arm
+def moved_portfolio_left_out(tmp: Path) -> list:
+    """The same when the whole portfolio went: its record names the other organization."""
+    return later_owner(tmp, lambda root: fm(root / "_config/port-b/portfolio-record.md", KEY, "org-a"),
+                       B_SHOWN, 4)
+
+
+@arm
+def rekeyed_file_left_out(tmp: Path) -> list:
+    """The same for one file that names the other organization itself, in a project that does
+    not: what a folder is asked says nothing of a file's own key."""
+    return later_owner(tmp, lambda root: fm(root / "proj-b/2-Delivery/b-fdd.md", KEY, "org-a"),
+                       {"proj-b/2-Delivery/b-fdd.md"}, 1)
+
+
+@arm
+def moved_project_every_query(tmp: Path) -> list:
+    """No named query, of either kind, shows a file of the moved project, and a dump, which
+    prints every row, is refused with the counts. Control: before the other organization closed,
+    where two of the queries have no row of org-b alone."""
+    p = []
+    ws, root = sandbox(tmp)
+    db = build(ws, root)[0]
+    fm(root / "proj-b/PROJECT.md", "portfolio_id", "port-a")
+    for now, shows in (("active", True), ("closed", False)):
+        fm(root / "_config/org-a.md", "lifecycle_state", now)
+        for name in QUERIES:
+            for more in ((), ("--organization", "org-b")):
+                rc, out, err = query(ws, db, name, "--root", root, *more)
+                there = bool(B_ROW.search(out))
+                expect(p, rc == 0 and there == (shows and not (more and name in ("blast-radius", "cross-project-deps"))),
+                       f"{now}, {name} {more}: exit {rc} {out} {err}")
+        got = dump(ws, root, db)
+        want = (4, "", "build-doc-index: dump not answered: it prints every row, and "
+                f"{A_FILES + 4} file(s) of a closed or an archived organization and 0 file(s) that "
+                "can't be placed are among them\n")
+        expect(p, got[0] == 0 if shows else got == want, f"{now}, dump: {got}")
+    return p
+
+
+@arm
+def stored_owner_stays_when_the_path_says_nothing(tmp: Path) -> list:
+    """A row that stores an active owner keeps it, in both kinds of query, when its path cannot
+    be placed or belongs to nobody now: whose it is can't be told, so nothing changes."""
+    p = []
+    for name, change in (
+            ("a portfolio with no record", lambda root: fm(root / "proj-b/PROJECT.md", "portfolio_id", "port-none")),
+            ("a project of nobody", lambda root: fm(root / "proj-b/PROJECT.md", "portfolio_id", None)),
+            ("a key nobody can read", lambda root: fm(root / "proj-b/2-Delivery/b-fdd.md", KEY, "Not A Slug")),
+            ("a project gone from the disk", lambda root: shutil.rmtree(root / "proj-b"))):
+        ws, root = sandbox(tmp / name.replace(" ", "-"))
+        db = build(ws, root)[0]
+        fm(root / "_config/org-a.md", "lifecycle_state", "closed")
+        before = everything(ws, root, db), one_organization(ws, root, db, "org-b")
+        expect(p, B_SHOWN <= before[0][1] and B_SHOWN == before[1][1], f"{name}, control: {before}")
+        change(root)
+        after = everything(ws, root, db), one_organization(ws, root, db, "org-b")
+        expect(p, after == before, f"{name}: {after}, before {before}")
+    return p
+
+
+@arm
+def one_organization_not_checked_is_said(tmp: Path) -> list:
+    """`--organization` answers as before where the rows cannot be judged, and says that it did
+    not check them: no exit code changes. With one organization it says nothing, although the
+    index still stores another owner, and although it was built from another folder."""
+    p = []
+    ws, root = sandbox(tmp / "two")
+    db = build(ws, root)[0]
+    want = one_organization(ws, root, db, "org-b")
+    expect(p, want == (0, B_SHOWN, ""), f"control: {want}")
+    said = "build-doc-index: not checked for files of a closed or an archived organization: {}\n"
+    for label, reason, more in (("missing", WORKSPACE, ("--workspace-root", ws / "gone")),
+                                ("not above --root", WORKSPACE, ("--workspace-root", ws / "home"))):
+        got = one_organization(ws, root, db, "org-b", *more)
+        expect(p, got == (0, B_SHOWN, said.format(reason)), f"a workspace root {label}: {got}")
+    other = sandbox(tmp / "other", content=False)[1]
+    got = one_organization(ws, other, db, "org-b")
+    expect(p, got == (0, B_SHOWN, said.format(OTHER_FOLDER)), f"another folder: {got}")
+    fm(root / "_config/org-a.md", "owned_paths", "nonsense")
+    got = one_organization(ws, root, db, "org-b")
+    expect(p, got[:2] == (0, B_SHOWN), f"an unreadable owned_paths: {got}")
+    for folder in (root, other):
+        (folder / "_config/org-a.md").unlink()
+        got = one_organization(ws, folder, db, "org-b")
+        expect(p, got == (0, B_SHOWN, ""), f"one organization, {folder.parent.name}: {got}")
     return p
 
 

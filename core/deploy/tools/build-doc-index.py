@@ -32,11 +32,13 @@ NULL when that resolver cannot place the file, when the file is in no project, a
 everywhere when there is no Organization record or the run-level resolver stops. A file's own
 `owner_org_id` line is never read into it. Both resolvers are loaded by path.
 
-LEFT OUT. An organization can close after the index was built, and most files outside a project
-store no owner. So a query over every organization, and the canonical dump, judge each row
+LEFT OUT. An organization can close after the index was built, a project can go to another one,
+and most files outside a project store no owner. So a query and the canonical dump judge each row
 against the live records first (judge_rows), with two or more organizations: a file of a closed
-or an archived organization is left out, and so is a file that cannot be placed. A dump prints
-every row, so it is refused instead. A `dangling` line, and its entry in the JSON `warnings`, is
+or an archived organization is left out, and so is a file that cannot be placed. A query with
+`--organization` judges that organization's rows the same way; where they cannot be judged it
+answers from the stored owners alone and says so. A dump prints every row, so it is refused
+instead. A `dangling` line, and its entry in the JSON `warnings`, is
 left out when a query would leave its file out; when the rows cannot be judged none is listed.
 The dangling count and the exit code are the index's own and stay. With fewer than two
 organizations nothing is left out.
@@ -69,7 +71,8 @@ CLI:
                                            the index was built from. With two or more
                                            organizations one stderr line counts what the
                                            answer leaves out
-      [--organization ID]                  … over one active organization's files only
+      [--organization ID]                  … over one active organization's files only; the
+                                           stderr line comes only when some are left out
   --workspace-root PATH                    the folder the owner lookup resolves owned paths
                                            and instance paths against, with --rebuild and
                                            --update-file, and with a query or a dump at two or
@@ -1155,11 +1158,11 @@ def _verdict(answer) -> str:
     return "unowned" if answer.cls in ("neutral", "unassigned") else "unplaced"
 
 
-def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
-    """(hidden, closed, unplaced, unowned): the file_ids a query over every organization leaves
-    out, how many of them belong to a closed or an archived organization, how many cannot be
-    placed, and how many rows no organization owns, which are shown. With fewer than two
-    organizations nothing is left out, and the three counts are None.
+def judge_rows(db_path: str, root: Path, workspace_root=None, organization=None) -> tuple:
+    """(hidden, closed, unplaced, unowned): the file_ids a query leaves out, how many of them
+    belong to a closed or an archived organization, how many cannot be placed, and how many rows
+    no organization owns, which are shown. With fewer than two organizations nothing is left out,
+    and the three counts are None. With `organization` only the rows that store it are judged.
 
     A row is asked about by the owner it stores or, when it stores none, by its path; by the
     owner key of the Portfolio record whose folder it is in; and by the owner key in its metadata
@@ -1167,6 +1170,11 @@ def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
     read. It is left out when any answer says so. A row that
     stores no owner and whose file, sidecar or block is gone cannot be placed: the build read
     them, so "no organization" would be a guess.
+
+    A project can go to another organization after the build. So a row that stores an owner is
+    asked about by its folder too, once for each folder, and by the key in its own block, which a
+    folder's answer does not see. Either one leaves it out when it names a closed or an archived
+    organization. When it names none, or cannot be had, the stored owner's answer stands.
 
     Raises NotServed when `root` is not the folder the index was built from, and when the records
     or the workspace root cannot be read."""
@@ -1181,7 +1189,9 @@ def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
     if rows and not any(_metadata_file(root / path).is_file() for path in telling):
         raise NotServed(OTHER_FOLDER)
 
-    owners = {}                                  # an owner's or a key's value -> its verdict
+    if organization is not None:
+        rows = [row for row in rows if row[2] == organization]
+    owners, folders = {}, {}                     # an owner's or a key's value, a folder -> its verdict
 
     def by_value(value: str) -> str:
         if value not in owners:
@@ -1194,6 +1204,14 @@ def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
             return _verdict(per_path.resolve_path(place, root=root, workspace_root=workspace, context=ctx))
         except (per_path.ResolverPathError, OSError):
             return "unplaced"
+
+    def by_folder(folder: Path) -> str:
+        if folder not in folders:
+            try:
+                folders[folder] = by_path(folder)
+            except per_path.ResolverConfigError:
+                folders[folder] = "unplaced"
+        return folders[folder]
 
     with contextlib.ExitStack() as stack:
         try:
@@ -1220,17 +1238,19 @@ def judge_rows(db_path: str, root: Path, workspace_root=None) -> tuple:
             for file_id, path, owner in rows:
                 place, said = root / path, set()
                 sidecar = place.suffix.lower() not in MARKDOWN_SUFFIXES
-                block = _live_block(place) if sidecar or not owner else {}
+                block = _live_block(place)
+                key = (block.get("owner_org_id") or "").strip()
+                of_key = by_value(key) if key and key != "neutral" else None
                 if owner:
                     said.add(by_value(owner))
+                    said |= {"closed"} & {by_folder(place.parent), of_key}
                 else:
                     said.add(by_path(place) if block and place.is_file() else "unplaced")
                 in_folder = folder_answer(path)
                 if in_folder is not None:
                     said.add(_verdict(in_folder))
-                key = (block.get("owner_org_id") or "").strip()
-                if key and key != "neutral":
-                    said.add(by_value(key))
+                if of_key and (sidecar or not owner):
+                    said.add(of_key)
                 verdict = next(v for v in ("closed", "unplaced", "active", "unowned") if v in said)
                 counts[verdict] += 1
                 if verdict in ("closed", "unplaced"):
@@ -1280,9 +1300,10 @@ def _print_warnings(warnings: list) -> None:
 ORGANIZATION_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
-def served_organization(db_path: str, root: Path, organization: str) -> str:
-    """The organization `--organization` reads rows for: the chain head the per-run resolver
-    answers for the id, when that head is active and the index evaluated the owner column.
+def served_organization(db_path: str, root: Path, organization: str) -> tuple:
+    """(the organization `--organization` reads rows for, how many organizations there are): the
+    chain head the per-run resolver answers for the id, when that head is active and the index
+    evaluated the owner column.
     Raises NotServed otherwise, because an empty result would read as "nothing there"."""
     per_run = _resolver(PER_RUN_FILE)
     try:
@@ -1303,7 +1324,7 @@ def served_organization(db_path: str, root: Path, organization: str) -> str:
     if not evaluated:
         raise NotServed("owner column not evaluated; rebuild with --root at an install with "
                         "Organization records")
-    return answer.organization_id
+    return answer.organization_id, answer.organization_count
 
 
 def _named_query(name: str) -> tuple:
@@ -1784,6 +1805,21 @@ def _judged(args, mode: str) -> tuple:
         return 4, None
 
 
+def _judged_for_one(args, head: str, count: int) -> tuple:
+    """(the file_ids, what stderr says of them or None) that a query with `--organization` leaves
+    out of `head`'s rows, when there are `count` organizations. Rows that cannot be judged are
+    shown, as their stored owner says."""
+    if count < 2:
+        return frozenset(), None
+    try:
+        hidden, closed, unplaced, _unowned = judge_rows(args.db, Path(args.root).expanduser(),
+                                                        args.workspace_root, head)
+    except NotServed as exc:
+        return frozenset(), f"not checked for files of a closed or an archived organization: {exc}"
+    return hidden, (f"left out: {closed} file(s) of a closed or an archived organization, {unplaced} "
+                    f"that can't be placed" if hidden else None)
+
+
 def _say_left_out(rows: tuple) -> None:
     """The counts of judge_rows' answer on stderr, with two or more organizations."""
     _hidden, closed, unplaced, unowned = rows
@@ -1910,8 +1946,11 @@ def main(argv=None) -> int:
         try:
             _named_query(args.query)
             if args.organization is not None:
-                head = served_organization(args.db, Path(args.root).expanduser(), args.organization)
-                print(_emit_rows(run_query(args.db, args.query, params, head), args.output_format))
+                head, count = served_organization(args.db, Path(args.root).expanduser(), args.organization)
+                hidden, said = _judged_for_one(args, head, count)
+                print(_emit_rows(run_query(args.db, args.query, params, head, hidden), args.output_format))
+                if said:
+                    print(f"build-doc-index: {said}", file=sys.stderr)
                 return 0
             code, judged = _judged(args, "query")
             if code:
