@@ -320,6 +320,8 @@ The organization-level run (§8.3) prints its own line in place of the portfolio
 | another organization, in any state | counted under `excluded, another organization` |
 | no organization, or its owner key is unreadable | named |
 
+So `excluded, another organization` adds two things: the projects of another organization that §8.3 leaves out of the output, and the project and portfolio ids of another organization that this rule leaves out of the lists.
+
 - **A refusal that lists portfolios** serves no organization. It names those of every active organization, those of none and those whose key is unreadable, and closes the list with `not named, of a closed or archived organization: <count>` when there are others.
 - **What the run was given** may be repeated: the `--portfolio` or `--organization` value stays in the line and in a refusal, whoever owns it.
 - **How a listed id is placed.** A project goes by its `PROJECT.md`, as §8.3 sets; when that gives no organization, by the portfolio its rollup names. An unscoped run, which composes by the rollup's key, asks the rollup first. A portfolio goes by its record. One with no record goes by the projects whose rollups name it, and is named when one of them may be.
