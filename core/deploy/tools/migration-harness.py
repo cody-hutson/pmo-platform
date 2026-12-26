@@ -141,7 +141,9 @@ A V1, V3 or V4 failure restores the run's own files (ROLLBACK below), journals
 `verify-failed` and exits 1. A moved note whose own place in the store reads as a foreign
 edit cannot go back there, so its moved file stays, and the message names the file that
 holds the note's content. A V2-only failure exits 1, keeps the run applied,
-journals `verify-failed` with `kept: true` and the foreign paths, and names them.
+journals `verify-failed` with `kept: true` and the foreign paths, and names them; a file of
+a closed or an archived organization that the run is not for is counted in the message, and
+named in the journal entry alone.
 The copy idiom is repair-warn-log-escapes.py's, keyed by run id.
 
 ROLLBACK classifies each planned file against its intent:
@@ -230,6 +232,8 @@ the way back, whoever its fields say it belongs to.
 EFFECTS. A plan that closes, archives or reopens an organization, corrects the date one ended,
 or moves a record says what follows from it and what the operator does next: `Plan.effects`, one
 (class, text) pair each, printed as `effect (<class>): <text>`. An effect never stops a plan.
+What a closed or an archived organization owns, when the plan is not for that organization, an
+effect counts by the organization's id and state, and so do V2 and an apply's refusal (_counted()).
 The digest covers the effects, so an apply is refused when one of them has changed since the
 preview.
 
