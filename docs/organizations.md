@@ -643,7 +643,7 @@ stateDiagram-v2
    ```bash
    python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>
    ```
-9. Finish by hand. Go through the `old-home` and `reference` lines. If a tracker in your operator config served only this work, change its `organization` line. Run [the sweep](#the-sweep), because Organization A's protection entries may name the work that moved. Delete the runs' copies once you are sure. To go back, move it back the same way.
+9. Finish by hand. Go through the `old-home` and `reference` lines. If a tracker in your operator config served only this work, change its `organization` line. Run [the sweep](#the-sweep), because Organization A's protection entries may name the work that moved. Delete the runs' copies once you are sure. To go back, move it back the same way. Until you delete the copies you can also roll the runs back, the last one first: while a later run on that record stands, the harness refuses an earlier one and names the run to start with.
 
 ### Export an organization
 <!-- design-artifact: flow-class=human-process; name=export-organization; depicts=docs/organizations.md,core/deploy/tools/export-organization.py -->

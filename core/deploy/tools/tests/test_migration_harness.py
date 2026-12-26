@@ -125,6 +125,8 @@ that shows the arm can pass:
     taken its place (org_move_half_done);
   * while a put-back stands, the first act of its move is not rolled back, and a record that
     ends up with no owner is reported (org_move_put_back_stands);
+  * the acts of moves on one record are rolled back last one first, however often it came and
+    went (org_move_rolled_back_last_first);
   * a move killed before any one of its writes is finished by the same command, once the run
     it names is rolled back (org_move_every_stop);
   * nothing moves unless both organizations are active, judged again at the apply
@@ -4217,24 +4219,24 @@ def org_move_put_back_stands(tmp: Path, a: Arm):
         return bad + goes_back(ws, tool, ws.runs()[0][0]) + ws.is_at(*[("port-a", None)] * 2)
 
     def finished(tool):
-        """After a second act the rollback of the first is judged as any other run's."""
+        """While a second act stands, the first is not rolled back either."""
         ws = Moving(tmp)
         bad = ws.does(tool, *TO_B)
         first, second = [run_id for run_id, _intent, _events in ws.runs()]
         rc, out = ws.roll_back(tool, first)
-        bad += [] if rc == 1 and out.count("changed since the run (a foreign edit)") == 2 and "rollback refused" not in out else [
+        bad += [] if rc == 1 and out.endswith(f"run {second} moved this record later. Roll that run back first (--rollback {second})\n") else [
             f"the first act: exit {rc}, {out}"]
         return bad + goes_back(ws, tool, second) + reported(ws, tool, PROJ) + goes_back(ws, tool, first) + \
             ws.is_at(*[("port-a", None)] * 2)
 
-    def of_another_move(tool):
+    def of_another_record(tool):
         ws = Moving(tmp)
         ws.put(system, SYSTEM)
-        bad = ws.stopped(tool, "--move-record", "org-b", system) + ws.does(tool, "--move-record", "org-a", system)
-        bad += ws.stopped(tool)
-        return bad + goes_back(ws, tool, ws.runs()[-1][0]) + ws.is_at(*[("port-a", None)] * 2)
+        bad = ws.does(tool, *TO_B) + ws.does(tool, "--move-record", "org-b", system)
+        first, second, *_others = [run_id for run_id, _intent, _events in ws.runs()]
+        return bad + goes_back(ws, tool, second) + goes_back(ws, tool, first) + ws.is_at(*[("port-a", None)] * 2)
 
-    asked, on = "    stands = _put_back_stands(root, run_id, intent, events)\n    if stands:\n        ", ("--portfolio", "port-b")
+    asked, on = "    stands = _later_act_stands(root, run_id, intent, events)\n    if stands:\n        ", ("--portfolio", "port-b")
     probed(a, tmp, {
         "a System": put_back(system, plant=lambda ws: ws.put(system, SYSTEM)), "a Portfolio": put_back(PORT_A),
         "a project": put_back(PROJ, *on), "its roll-up's last line": put_back(PROJ, *on, plant=last_line),
@@ -4242,17 +4244,55 @@ def org_move_put_back_stands(tmp: Path, a: Arm):
                                                  verifying="raise OSError('planted')"),
         "the put-back left its record": put_back(system, plant=lambda ws: ws.put(system, SYSTEM), exits=1, verifying=(
             f"(ROOT / {system!r}).write_text((ROOT / {system!r}).read_text() + 'Another line.\\n')")),
-        "its files went back": files_went_back, "a second act": finished, "the put-back of another move": of_another_move}, {
-        "a first act is always rolled back": ("a System", asked + "res[", asked.replace("_put_back_stands(root, run_id, intent, events)", "None") + "res["),
+        "its files went back": files_went_back, "a second act": finished, "a later move of another record": of_another_record}, {
+        "a first act is always rolled back": ("a System", asked + "res[", asked.replace("_later_act_stands(root, run_id, intent, events)", "None") + "res["),
         "the preview keeps quiet": ("a System", asked + "out.append(stands)\n", asked + "pass\n"),
         "an interrupted one is no matter": ("the put-back was interrupted", "        if not any(e[\"event\"] in TERMINAL_EVENTS for e in found):\n            return (",
                                             "        if False:\n            return ("),
         "one that left its record is none": ("the put-back left its record", "        if _in_place(found) or _left_its_record(found):\n", "        if _in_place(found):\n"),
         "one taken back still stands": ("a System", "        if _in_place(found) or _left_its_record(found):\n", "        if _took_hold(found):\n"),
         "one that failed stands": ("its files went back", "        if _in_place(found) or _left_its_record(found):\n", "        if True:\n"),
-        "a second act counts too": ("a second act", '!= ("return", run_id):\n', 'not in (("return", run_id), ("register", run_id)):\n'),
-        "any put-back will do": ("the put-back of another move", '        if (move.get("act"), move.get("first_run")) != ("return", run_id):\n',
-                                 '        if move.get("act") != "return":\n')})
+        "a second act is no matter": ("a second act", '        if move.get("record") != record:\n', '        if move.get("record") != record or move.get("act") == "register":\n'),
+        "any record will do": ("a later move of another record", '        if move.get("record") != record:\n', '        if not move:\n')})
+
+
+@arm
+def org_move_rolled_back_last_first(tmp: Path, a: Arm):
+    """An act of a move goes back only when no later act on that record stands. A record comes back
+    to a state it had before, so its bytes alone cannot tell which act may go."""
+    system = "_pmo/systems/sys-a.md"
+    there, home = ("--move-record", "org-b", system), ("--move-record", "org-a", system)
+
+    def in_order(*moves, tries):
+        def case(tool):
+            ws = Moving(tmp)
+            ws.put(system, SYSTEM)
+            was, bad = ws.places(system), []
+            for move in moves:
+                bad += ws.does(tool, *move)
+            ids = [run_id for run_id, _intent, _events in ws.runs()]
+            bad += [] if len(ids) == 2 * len(moves) else [f"{len(ids)} runs"]
+            before, last = tree_hash(ws.home), ids[-1]
+            for n in tries:
+                rc, out = ws.roll_back(tool, ids[n])
+                said = f"rollback refused: run {last} moved this record later. Roll that run back first (--rollback {last})\n"
+                bad += [] if rc == 1 and out.endswith(said) else [f"act {n + 1} of {len(ids)}: exit {rc}, want {said!r}: {out}"]
+            bad += [] if tree_hash(ws.home) == before else ["a refused rollback wrote something"]
+            ws.put(PERSON, record_of("Person", "person_id: person-a"))
+            for n in reversed(range(len(ids))):
+                rc, out = ws.roll_back(tool, ids[n])
+                bad += [] if rc == 0 else [f"last first, act {n + 1}: exit {rc}, {out}"]
+                rc, out = ws.plain(tool, "--set-key", "org-a", PERSON)
+                told = f"a move of {system} from " in out and " is half done (run " in out
+                bad += [] if (rc, told) == ((1, True) if n % 2 else (0, False)) else [f"after act {n + 1} went back: exit {rc}, {out}"]
+            return bad + ws.is_at(*was, rels=[system])
+        return case
+    probed(a, tmp, {"there and home": in_order(there, home, tries=(0, 1, 2)),
+                    "there, home and there": in_order(there, home, there, tries=(1, 3, 0))}, {
+        "only a put-back counts": ("there and home", '        if move.get("record") != record:\n',
+                                   '        if move.get("record") != record or (move.get("act"), move.get("first_run")) != ("return", run_id):\n'),
+        "only the next act counts": ("there, home and there", "    for later, found in reversed(runs[here + 1:]):\n",
+                                     "    for later, found in runs[here + 1:here + 2]:\n")})
 
 
 # For ask(), after COMMAND_LINE. KILLED(n, *action) applies the action in a process of its own,
