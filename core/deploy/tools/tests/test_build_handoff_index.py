@@ -814,6 +814,59 @@ def split_by_project(tmp: Path) -> list:
     return p
 
 
+def without(text: str, said: str) -> str:
+    """`text` without the lines that `said` ("8, 11 to 12") counts, as an operator takes them out."""
+    gone = set()
+    for first, last in re.findall(r"(\d+)(?: to (\d+))?", said):
+        gone |= set(range(int(first), int(last or first) + 1))
+    return "\n".join(line for n, line in enumerate(text.split("\n"), 1) if n not in gone)
+
+
+@arm
+def split_counts_an_ended_organization(tmp: Path) -> list:
+    """The projects of a closed or an archived organization are counted, never named: one row
+    gives the organization, its state and the lines of SESSION_STATE.md that name them, and the
+    split is refused as before. Without those lines it goes through. Named as before: an active
+    organization's project, one in the archive folder included, and a project of no organization."""
+    p = []
+    text = (BODY_A + "Waiting on Project\nB for a date.\n\nproj-c: waiting.\n"
+            "see proj-b-notes\nold-b is closed.\nproj-a: a date.\n")
+    counted = "    2 project(s) of org-b [{}], not named: SESSION_STATE.md, line(s) {}   <- blocks the split\n"
+    active = re.compile(r"projects/(?:proj-b|Archive/old-b)  org-b   <- blocks the split\n")
+    other = "    projects/proj-c  unassigned   <- blocks the split\n"
+    hers = re.compile(r"(?i)proj-b|old-b|project\s+b\b")
+    refusal = ("build-handoff-index: 3 mentioned project(s) are not org-a's. Move each one's part into "
+               "its own organization's handoff, or take it out, then run this again. Nothing was changed\n")
+    naming = planted(tmp, ("if owner in ended:", "if False:"))
+    for state in ("active", "closed", "archived"):
+        ws = workspace(tmp, state, state=text)
+        write(ws, "projects/Archive/old-b/PROJECT.md",
+              "---\nentity_type: Project\nproject_id: old-b\nportfolio_id: port-b\n---\n")
+        write(ws, "projects/proj-c/PROJECT.md", "---\nentity_type: Project\nproject_id: proj-c\n---\n")
+        edit_record(ws, "org-b", state=state)
+        before = digest(ws)
+        for mode in ((), ("--apply",)):
+            rc, out, err = run(ws, "--split-to", "org-a", *mode)
+            label = f"{state} {mode}"
+            same(p, f"{label}: exit and refusal", (rc, err), (2, refusal))
+            expect(p, "    projects/proj-a  org-a\n" in out and other in out, f"{label}: control: {out!r}")
+            same(p, f"{label}: org-b's projects by name", len(active.findall(out)), 2 if state == "active" else 0)
+            same(p, f"{label}: the row that counts them", out.count(counted.format(state, "8 to 9, 12 to 13")),
+                 0 if state == "active" else 1)
+            expect(p, bool(hers.search(out + err)) == (state == "active"), f"{label}: names: {out + err!r}")
+        same(p, f"{state}: the workspace is unchanged", digest(ws), before)
+        if state == "active":
+            continue
+        breaks(p, f"{state}: org-b's projects by name",
+               bool(hers.search(run(ws, "--split-to", "org-a", tool=naming)[1])), False)
+        write(ws, STATE, without(text, "8 to 9, 12 to 13"))
+        rc, out, _e = run(ws, "--split-to", "org-a")
+        expect(p, rc == 2 and "org-b" not in out and other in out, f"{state}: without those lines: {rc} {out!r}")
+        write(ws, STATE, without(text, "8 to 9, 11 to 13"))
+        same(p, f"{state}: without proj-c's line too", run(ws, "--split-to", "org-a", "--apply")[0], 0)
+    return p
+
+
 @arm
 def split_by_written_form(tmp: Path) -> list:
     """Refused, with nothing changed, however the file writes the name: its words broken over
@@ -849,9 +902,21 @@ def split_by_written_form(tmp: Path) -> list:
             path.unlink(missing_ok=True)
         return rc, re.findall(r"projects/(\S+)\s+(org-\w+)\b", out), kept
 
+    def lines_left(ws, folder, line, tool=TOOL) -> tuple:
+        """(whether BODY_A stays whole, whether `folder` is still named) in the text without the
+        lines the tool counts for that project."""
+        mod, text = module(tool), BODY_A + line + "\n"
+        pattern = mod.Workspace(ws / "projects", ws).project_pattern(ws / "projects" / folder / "PROJECT.md")
+        rest = without(text, mod.spans(mod.lines_naming(text, [pattern])))
+        return rest.startswith(BODY_A), any(pattern.search(r) for r in mod.handoff_readings(rest))
+
     for label, line in forms.items():
         folder = "proj-e" if "decomposed" in label else "proj-b"
         same(p, label, ask(line, "--apply"), (2, [("proj-a", "org-a"), (folder, "org-b")], True))
+        same(p, f"{label}: without the lines that name it", lines_left(ws, folder, line), (True, False))
+    alone = planted(tmp, ("    for _run in range(len(lines)):", "    for _run in ():"))
+    breaks(p, "a name over two lines, each line taken by itself",
+           lines_left(ws, "proj-b", forms["wrapped"], alone), (True, False))
     for label in ("wrapped", "wrapped in a quote", "hyphenated"):
         breaks(p, label, ask(forms[label], tool=literal)[0], 2)
     for label, line in others.items():
@@ -898,6 +963,8 @@ def split_by_written_form(tmp: Path) -> list:
         for label, (_display, line) in cases.items():
             same(p, label, ask(line, "--apply"),
                  (2, [("proj-a", "org-a"), (folders[label], "org-b")], True))
+            same(p, f"{label}: without the lines that name it", lines_left(ws, folders[label], line),
+                 (True, False))
         for label, line in (bare if cases is symbols else {}).items():
             same(p, f"control: {label}, the word alone", ask(line)[:2], (0, [("proj-a", "org-a")]))
         if cases is names:
@@ -995,6 +1062,15 @@ def every_recorded_name_is_found(tmp: Path) -> list:
     expect(p, not missed, f"{len(missed)} of {len(held)} texts missed, in {len({n for n, _t in missed})} of "
            f"{len(names)} names, the first {missed[:3]!r}")
     expect(p, not found("Beta App", "Alphabeta Apple is waiting"), "control: it finds a name that is not there")
+    # The lines to take out, with each name broken over lines wherever it has a space.
+    mod, kept = module(), []
+    for i, name in enumerate(names[:600]):
+        text = "First line.\n" + frames[i % len(frames)].format(name.replace(" ", "\n")) + "\nLast line.\n"
+        if found(name, text):
+            rest = without(text, mod.spans(mod.lines_naming(text, [mod.name_pattern({name, "unrelated-0"})])))
+            kept.append((name, not found(name, rest) and "First line." in rest and "Last line." in rest))
+    expect(p, len(kept) > 500 and all(ok for _n, ok in kept), f"{len(kept)} names in broken lines; still named, "
+           f"or a line too many, without the lines counted: {[n for n, ok in kept if not ok][:3]!r}")
     replaced = finder(planted(tmp, AS_WRITTEN))
     expect(p, not all(replaced(n, t) for n, t in held[:200]),
            "sensitivity: the planted copy that replaces the text by its decoded form misses nothing")
