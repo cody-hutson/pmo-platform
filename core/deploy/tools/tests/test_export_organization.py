@@ -892,6 +892,10 @@ UNCLEAR = tuple((what, f"people:\n{BEE}{text}", line) for what, line, text in ( 
     ("such an entry with nothing below it", 4, "--- - person_id: zed\n"),
     ("a word beside the other sign", 4, "... person_id: zed\n"),
     ("a tab beside it", 4, "---\t- person_id: zed\n"),
+    ("an id at the margin without its dash", 4, "person_id: zed\nrole: lead\n"),
+    ("such an id, its key in quotes", 4, "\"person_id\": zed\n"),
+    ("one in single quotes, a blank after it", 4, "'person_id' : zed\n"),
+    ("one below a section of the operator's own", 6, "own:\n  - { person_id: x }\nperson_id: zed\n"),
     # The id is one plain word.
     ("an id in quotes", 4, "  - person_id: \"zed\"\n    owner_org_hint: org-a\n"),
     ("an id in single quotes", 4, "  -  person_id:  'zed'\n     owner_org_hint: org-a\n"),
@@ -968,6 +972,8 @@ UNCLEAR = tuple((what, f"people:\n{BEE}{text}", line) for what, line, text in ( 
     ("a file that begins with a blank", 1, " people:\n  - { person_id: zed }\n"),
     ("a first line further in than the list", 1, f" version: 1\npeople:\n{BEE}"),
     ("a dash and no blank after it, at the margin", 3, "people:\n- person_id: bee\n-person_id: zed\n"),
+    ("a lost dash in a list at the margin", 4, "people:\n- person_id: bee\n  owner_org_hint: org-b\nperson_id: zed\nrole: lead\n"),
+    ("an id before the list", 1, f"person_id: zed\npeople:\n{BEE}"),
     ("a word before the list", 1, f"word\npeople:\n{BEE}")))
 CLEAR = (                                                # a whole file, and what it says of bee and zed
     ("the plain form", f"people:\n{BEE}{ZED}"),
@@ -980,7 +986,8 @@ CLEAR = (                                                # a whole file, and wha
                        f"      - b\n{ZED}own: |\n  person_id: c\n"),
     ("a hint below a block of text", f"people:\n{BEE}" + entry_of("notes: |", "  a", "owner_org_hint: org-a")),
     ("blanks before a colon", f"people\t :\n{BEE}    a : b\n    c\t: d\n{ZED}"),
-    ("keys of the operator's own", f"\ufeff$schema: x\n_v.1: 1\n\"people\":\n{BEE}{ZED}own:\n  - {{ person_id: x, name: y }}\n  - z\nmore:\n- a\n"),
+    ("keys of the operator's own", f"\ufeff$schema: x\n_v.1: 1\n\"people\":\n{BEE}{ZED}own:\n  - {{ person_id: x, name: y }}\n  - z\nmore:\n- a\n"
+                                  "one: { person_id: x }\nperson_ids: [x]\n"),
     ("quotes and signs in a text", f"people:\n{BEE}    a: don't\n    b: 6 [x\" - {{y}} #1, a:b\n    c: 'it''s: # one'\n    d: \"a \\\" # b\"\n"
                                    f"    e: [a, \"b]\", {{ c: 'd' }}, [], e:f]   # ]\n    f g: -1\n    h: {{\"i\":\"j\", k: l#m}}\n{ZED}"),
     ("a hint in braces", f"people:\n{BEE}" + entry_of('owner_org_hint: { value: "org-a", source: operator, last_verified: "2026-01-01" }   # c')),
@@ -1034,7 +1041,10 @@ ROSTERS = ("operations/templates/people-roster-template.yaml",
      ('first is None and (read.indent or read.item)', 'first is None and read.item'),
      ('if not OWN_KEY.match(read.key) or inside', 'if inside'),
      ('if not OWN_KEY.match(read.key) or inside', 'if not read.key or inside'),
-     ('OWN_KEY = re.compile(r"""[\\w$', 'OWN_KEY = re.compile(r"""[\\w'),
+     ('person_id\\1$)[\\w$', 'person_id\\1$)[\\w'),
+     ('(?!(["\']?)person_id\\1$)', ''),
+     ('(?!(["\']?)person_id\\1$)', '(?!()person_id\\1$)'),
+     ('(?!(["\']?)person_id\\1$)', '(?!(["\']?)person_id\\1)'),
      ('ROSTER_FIELD.fullmatch(', 'ROSTER_FIELD.match('),
      ('ROSTER_HINT.fullmatch(', 'ROSTER_HINT.match('),
      ('key.group(1).rstrip(" \\t")', 'key.group(1)'),

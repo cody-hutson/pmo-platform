@@ -988,7 +988,7 @@ NO_TEXT = re.compile("[\r\x85\u2028\u2029\ufeff]")               # another line 
 
 ROSTER_ENTRY = re.compile(rf" *- +(person_id):[ \t]+({WORD})")                               # the line that opens an entry
 ROSTER_ID = re.compile(r"""(?:^|[{\[,])[\s-]*["']?person_id["']?\s*:""")
-OWN_KEY = re.compile(r"""[\w$"']""")                                                         # how a key of the file's own begins
+OWN_KEY = re.compile(r"""(?!(["']?)person_id\1$)[\w$"']""")                                  # how a key of the file's own begins
 ROSTER_FIELD = re.compile(r"\w[\w .-]*")
 HINT = "owner_org_hint"
 ROSTER_HINT = re.compile(
@@ -1061,8 +1061,9 @@ def _own_reading(lines) -> tuple:
     word, and holds no other id. Its fields begin below that id, each with a plain key. One of
     them may be the hint: `<id>`, or `{ value: <id>, … }`, once, and its name stands nowhere else
     in the file. No further line goes on with the id or the hint. Another key of the file's own
-    begins with a letter, a digit, `_`, `$` or a quote. The file is one document, its lines end as
-    text files' lines do, and what its comments say counts for nothing."""
+    begins with a letter, a digit, `_`, `$` or a quote, and is not `person_id`: that is an entry
+    without its dash. The file is one document, its lines end as text files' lines do, and what its
+    comments say counts for nothing."""
     entries, entry, block = {}, None, None
     first = people = None                                # the first line that says anything, and the list's own line
     inside = empty = ended = whole = False               # `whole`: nothing may go on with the line before
