@@ -825,7 +825,7 @@ def entry_of(*fields) -> str:
     return "  - person_id: zed\n" + "".join(f"    {line}\n" for line in fields)
 
 
-UNCLEAR = (                                              # a roster after `people:` and bee, and the line it waits with
+UNCLEAR = tuple((what, f"people:\n{BEE}{text}", line) for what, line, text in (     # what, the roster, the line it waits with
     ("an id below the first line", 4, "  - roles: { value: [lead] }\n    person_id: zed\n    owner_org_hint: org-a\n"),
     ("an item in braces", 4, "  - { person_id: zed, owner_org_hint: org-a }\n"),
     ("a dash on a line of its own", 4, "  -\n    person_id: zed\n    owner_org_hint: org-a\n"),
@@ -899,8 +899,8 @@ UNCLEAR = (                                              # a roster after `peopl
     ("a lone carriage return", 5, entry_of("role: x # c\r    owner_org_hint: org-a")),
     ("a line separator", 5, entry_of("role: x # c\u2028    owner_org_hint: org-a")),
     ("a next-line sign", 5, entry_of("role: x # c\x85    owner_org_hint: org-a")),
-    ("the sign of a file's start inside it", 4, "\ufeff  - person_id: zed\n    owner_org_hint: org-a\n"))
-NO_LIST = (                                              # a whole file, and the line it waits with
+    ("the sign of a file's start inside it", 4, "\ufeff  - person_id: zed\n    owner_org_hint: org-a\n"))) + tuple(
+        (what, text, line) for what, line, text in (     # and these are whole files
     ("such an item before the others", 2, f"people:\n  - roles: {{ value: [lead] }}\n    person_id: zed\n{BEE}"),
     ("a second id on the first line", 2, "people:\n  - person_id: bee, person_id: zed\n    owner_org_hint: org-a\n"),
     ("a list in brackets", 1, "people: [{ person_id: zed, owner_org_hint: org-a }]\n"),
@@ -912,7 +912,7 @@ NO_LIST = (                                              # a whole file, and the
     ("another key", 1, "persons:\n  - { person_id: zed }\n"),
     ("a file in braces", 1, "{ people: [{ person_id: zed }] }\n"),
     ("a file that is a list", 1, f"- people:\n{BEE}"),
-    ("a file that begins with a blank", 1, " people:\n  - { person_id: zed }\n"))
+    ("a file that begins with a blank", 1, " people:\n  - { person_id: zed }\n")))
 CLEAR = (                                                # a whole file, and what it says of bee and zed
     ("the plain form", f"people:\n{BEE}{ZED}"),
     ("dashes at the margin", "people:\n- person_id: bee\n  owner_org_hint: org-b\n- person_id: zed\n  owner_org_hint: org-a\n"),
@@ -989,7 +989,7 @@ def export_reads_the_roster_itself(box):
     def own(text) -> list:
         odd, entries = box.mod._own_reading(text.split("\n"))
         return [odd, *((entry.id, entry.hint) for entry in entries.values())]
-    for what, line, text in [(w, n, f"people:\n{BEE}{text}") for w, n, text in UNCLEAR] + list(NO_LIST):
+    for what, text, line in UNCLEAR:
         same(waits(text), line, what)
     for what, text in CLEAR:
         same((own(text), waits(text)), ([None, ("bee", "org-b"), ("zed", "org-a")], None), what)
@@ -1020,13 +1020,13 @@ def export_waits_for_an_unclear_roster(box):
         return sorted([("parts", r.path) for r in listing.parts if r.name == "people-roster"]
                       + [(r.reason, r.path) for r in listing.elsewhere if r.path.startswith("roster:")])
     roster = "pmo-instance/people-roster.yaml"
-    forms = {what: (line, f"people:\n{BEE}{text}") for what, line, text in UNCLEAR}
+    forms = {what: (text, line) for what, text, line in UNCLEAR}
     for oid in ("org-a", "org-b"):
         for what in ("another hint in the comment", "an id below the first line"):
-            box.write(roster, forms[what][1])
+            box.write(roster, forms[what][0])
             listing = box.list(oid)
             same((rows(listing), [(r.reason, r.path, r.detail) for r in listing.open]),
-                 ([("roster-unreadable", "roster:")], [("roster-unreadable", "roster:", f"line-{forms[what][0]}")]), f"{what}, for {oid}")
+                 ([("roster-unreadable", "roster:")], [("roster-unreadable", "roster:", f"line-{forms[what][1]}")]), f"{what}, for {oid}")
         box.write(roster, CLEAR[0][1])
         same(rows(box.list(oid)), [("another-organization", "roster:" + ("bee" if oid == "org-a" else "zed")),
                                    ("parts", "roster:" + ("zed" if oid == "org-a" else "bee"))], f"a clear one, for {oid}")
