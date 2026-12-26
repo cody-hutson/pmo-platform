@@ -248,76 +248,128 @@ unsure, the narrower file is the safer home.
 | task | how it is registered | reads organization data | at two or more organizations | per-organization state |
 |---|---|---|---|---|
 | `weekly-status-rollup` scheduled run | a scheduled task the operator registers, per the skill's § Generation Schedule | yes: every active project's roll-up and the Portfolio records | class 3: one run per active organization, each producing the roll-ups § Generation Schedule gives that organization | none kept between runs |
-| `ambient-intake-sweep` | an automation registry row; entry point `core/standards/c2-intake-sweep-path-a.md` | yes: inbox files once placed, transcripts and the trackers the intake steps write | class 3: a dispatcher plus one pass per active organization (C2 § 11) | the run-log, keyed per organization (C2 § 11); the inbox and its cursor stay organization-neutral |
+| `ambient-intake-sweep` | an automation registry row; entry point `core/standards/c2-intake-sweep-path-a.md` | yes: the `PROJECT.md` files it places by, inbox files once placed, transcripts and the trackers the intake steps write | class 3: a dispatcher plus one pass per active organization; before that, its placement step asks for each active project and reads only those that answer 0 or 10 (C2 § 11) | the run-log, keyed per organization (C2 § 11); the inbox and its cursor stay organization-neutral |
 | `external-sync-path-b` | an automation registry row; entry point `core/standards/c3-external-sync-path-b.md` | yes: each project's tracked external keys | class 3: a dispatcher plus one pass per active organization (C3 § 12) | the snapshot and the run-log, keyed per organization (C3 § 12) |
 | `organization-crossing-sweep` | an automation registry row; entry point `core/standards/organization-crossing-sweep.md` | yes: where every file under the projects root and every owned folder belongs, and the content and name of each file in the pass that owns it, with the names of the folders above it | class 3: a dispatcher plus one pass per active organization, plus one protection pass that serves none (`core/standards/agent-handoff-framework.md` § 12); inert below two organizations | the accepted findings, one file per organization, in the install-level home the placement standard registers as S-52 |
-| scheduled `health-check timeline` and `generated-cleanup` | a scheduled task that names one project | one project's records | class 2: one run, no fan-out; the project decides (health-check resolves by its project, generated-cleanup makes no resolver call) | none |
+| scheduled `health-check timeline` and `generated-cleanup` | a scheduled task that names one project | one project's records | class 2: one run, no fan-out; the project decides, and each of the two asks the resolver about its project before it opens a file of it | none |
 | the registry's `security-scan`, `-sentinel` and `platform-health-` rows | automation registry rows | no | class 1: unchanged; no resolver call | none |
 
 A scheduled task added later classifies itself against `core/standards/agent-handoff-framework.md` § 12 in its own entry point and adds a row here.
 
 ## 10. Shared-Record Read Sites
 
-**This section is ADDITIVE — §1–§9 and the AC Build-Checklist are unchanged by it.** It lists every platform surface that reads shared records (`core/standards/portfolio-writeback-contract.md` § 8.4): the Portfolio records; the Person, System and Vendor records; the non-entity shared pages under `_pmo/`. For each surface it records how the read happens and where the per-run rule (contract § 8.6) it follows is written down. At zero or one organization no row below changes what a run reads.
+A surface **reads** an organization when it returns, to a session or in an output, the content or the index row of a file that organization owns, or composes from one. A file that holds the work of several organizations, such as the handoff before the split, is read for each of them. Looking at an Organization record's id, state, owned paths or key in order to refuse, leave out or place something is not a read.
 
-**How the list was found.** The search below runs from the repository root over every skill, deploy and hook file, leaving out evals, tests and fixtures:
+**This section is ADDITIVE — §1–§9 and the AC Build-Checklist are unchanged by it.** It lists every platform surface that reads shared records (`core/standards/portfolio-writeback-contract.md` § 8.4) — the Portfolio records; the Person, System and Vendor records; the non-entity shared pages under `_pmo/` — and every skill that opens a project's files. For each surface it records how the read happens and where the per-run rule (contract § 8.6) it follows is written down. At zero or one organization no row below changes what a run reads.
+
+**How the list was found.** Skills are listed by folder, because no search can tell a skill that opens a project's file from one that only names it: each folder `<module>/skills/<name>/` with a `SKILL.md` in it has a row in the table or a reason under "Skills that read none", and `core/deploy/tests/test_context_surfaces_corpus.py` holds the fixed list of the skills that read. Every other surface is found by its words. The search below runs from the repository root over every skill, deploy and hook file, leaving out evals, tests and fixtures:
 
 ```python
 import re,subprocess
 pop=[p for p in subprocess.run(["git","ls-tree","-r","--name-only","HEAD","--","operations/skills","core/skills","release/skills","core/deploy","core/hooks"],capture_output=True,text=True,check=True).stdout.split("\n") if p and not any(x in p for x in ("/evals/","/tests/","fixtures/")) and p.endswith((".md",".py",".sh",".yaml"))]
-pat=re.compile(r"people[- ]roster|person_id|vendor_id|system_id|person record|system record|vendor record|entity_type|_pmo/|people layer|people-coverage|owner_org_id|shared record|portfolio record|served portfolio|portfolio scoping|portfolio-writeback-contract",re.I)
+pat=re.compile(r"people[- ]roster|person_id|vendor_id|system_id|person record|system record|vendor record|entity_type|_pmo/|people layer|people-coverage|owner_org_id|shared record|portfolio record|served portfolio|portfolio scoping|portfolio-writeback-contract|organization record",re.I)
 hits=[p for p in pop if pat.search(open(p,encoding="utf-8",errors="replace").read())]
 print(len(pop),len(hits)); print("\n".join(hits))
 ```
 
-- **Counts at the last reconciliation:** 389 files searched, 33 hits; when this section was written they were 375 and 25. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 33.
+- **Counts at the last reconciliation:** 391 files searched, 60 hits; at the reconciliation before, when 22 of the skills that open a project's files did not name the contract yet, they were 391 and 38. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 60.
+- **Scope:** the search covers skills, deploy tools and hooks, and does not cover a procedure in a governance or standards text.
 - **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
 - **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
 - A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.
 
-| Surface | Shared records it reads | Read | Edit scope | Where its rule lives | Basis |
+| Surface | Shared records and project files it reads | Read | Edit scope | Where its rule lives | Basis |
 |---|---|---|---|---|---|
-| ppm-agent | Person (escalation owner); the project's Portfolio record | direct | in scope | the skill's "Which organization this run serves" block | search hit |
-| comms-writer | Person (named person, owner, Strategic Initiative sponsor) | direct | in scope | the skill's "Which organization this run serves" block | search hit |
-| delivery-engine | Person (Mode D coverage query) | direct | in scope | the skill's "Which organization this run serves" block | search hit |
-| tracker-manager | Person (RAID owner, Decision maker) | direct | in scope | the skill's "Which organization this run serves" block | search hit |
-| project-initiator | Portfolio; Person and `_pmo/` pages (people linking) | direct | in scope | the skill's "Which organization this run serves" block | search hit |
-| health-check (and its `references/mode-intents.md`, `references/rollup-mode.md`) | Portfolio | direct | in scope | the skill's "Which organization this run serves" block | search hit |
-| daily-status | Portfolio; the ambient-sweep run-logs, keyed per organization | direct | in scope | the skill's "Which organization this run serves" block, and `references/ambient-sweep-digest.md` § 1 | search hit |
-| weekly-status-rollup (and its `references/metric-registry.md`, `references/roll-up-input-coverage-checklist.md`) | Portfolio; Person (`owner_person_id`) | direct | in scope: one sentence for its Person reads | its own SKILL.md: § Organization-Level Roll-Up step 1, and the Person-read sentence after the S6 per-leg table | search hit |
-| file-router | Organization (`owned_paths`, chain heads); Portfolio and Project (the destination's chain); the owner key in the item's frontmatter | through the per-run and per-path resolvers | in scope | the skill's "Which organization this run serves" block | search hit |
+| ppm-agent | Person (escalation owner); the project's Portfolio record; the project's trackers | direct | in scope | the skill's "Which organization this run serves" block, which its `## Role` points to | search hit |
+| comms-writer | Person (named person, owner, Strategic Initiative sponsor); `PROJECT.md` and the project's trackers | direct | in scope | the skill's "Which organization this run serves" block, which its `## Role` points to | search hit |
+| delivery-engine | Person (Mode D coverage query); `PROJECT.md` | direct | in scope | the skill's "Which organization this run serves" block, which its `## Role` points to | search hit |
+| tracker-manager | Person (RAID owner, Decision maker); the project's trackers | direct | in scope | the skill's "Which organization this run serves" block, which its `## Role` points to | search hit |
+| project-initiator | Portfolio; Person and `_pmo/` pages (people linking); `PROJECT.md` and the project's folder | direct | in scope | the skill's "Which organization this run serves" block, which its `## Role` points to | search hit |
+| health-check (and its `references/mode-intents.md`, `references/rollup-mode.md`) | Portfolio; `PROJECT.md`, the project's trackers, transcripts, emails and generated files | direct | in scope | the skill's "Which organization this run serves" block, which its `## Role` points to | search hit |
+| daily-status | Portfolio; the ambient-sweep run-logs, keyed per organization; `PROJECT.md` and the Daily Status Log | direct | in scope | the skill's "Which organization this run serves" block, which its `## Role` points to, and `references/ambient-sweep-digest.md` § 1 | search hit |
+| weekly-status-rollup (and its `references/metric-registry.md`, `references/roll-up-input-coverage-checklist.md`) | Portfolio; Person (`owner_person_id`); the served portfolio's composed file; the `PROJECT.md` and trackers of each project it opens, a member or not | direct | in scope | its own SKILL.md: **Whose projects** at the head of § Inputs, which its `## Role` points to; § Organization-Level Roll-Up step 1; and the Person-read sentence after the S6 per-leg table | search hit |
+| file-router | Organization (`owned_paths`, chain heads); Portfolio and Project (the destination's chain); the owner key in the item's frontmatter; the `PROJECT.md` of each active project that answers 0 or 10, each asked for first | through the per-run and per-path resolvers; `PROJECT.md` direct | in scope | the skill's "Which organization this run serves" block, which its `## Role` points to, and the first sentence of its Layer 2 | search hit |
+| artifact-generator | `PROJECT.md`, the project's trackers and generated files; it also moves, promotes and removes generated files | direct | in scope | the "Which organization this run serves" section in its `## Role` | its `SKILL.md` names the file it opens |
+| artifact-lint | the project's generated files, staged and promoted | direct | in scope | the "Which organization this run serves" section in its `## Role` | its `SKILL.md` names the file it opens |
+| generated-cleanup | the project's generated files, staged and promoted, and artifact-lint's report | direct | in scope | the "Which organization this run serves" section in its `## Role` | its `SKILL.md` names the file it opens |
+| change-management | `PROJECT.md` and the project's change documents | direct | in scope | the "Which organization this run serves" section in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-process-designer | related documents of the project: FDDs, ticket exports, RAID log, transcripts | direct | in scope | the "Which organization this run serves" section in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-technical-analyst | `PROJECT.md`; related documents of the project: ticket exports, RAID log, FDDs, transcripts | direct | in scope | the "Which organization this run serves" section in its `## Role` | its `SKILL.md` names the file it opens |
+| intake-desk | `PROJECT.md` (`work_tracker:`) | direct | in scope | the "Which organization this run serves" section in its `## Role` | its `SKILL.md` names the file it opens |
+| eval-writer | one research file in one fixed project | direct | in scope | the "Which organization this run serves" section in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-business-analyst | a requirements source, an FDD, a ticket export | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-knowledge-manager | `PROJECT.md`, the project's `07-Reference/` index | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-ocm-lead | `PROJECT.md`, RAID log, change matrix | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-portfolio-manager | `PORTFOLIO.md`, a project's RAID log; Portfolio and Person through ppm-agent and weekly-status-rollup | direct, optional; the records through a composed skill | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-product-owner | a backlog source | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-program-coordinator | a project's status framework, a tracker, the carry-forward log | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-program-manager | a project's RAID log, a program's metric registry; Person and Portfolio through ppm-agent and delivery-engine | direct, optional; the records through a composed skill | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-project-manager | the project's RAID log and milestone plan | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-release-train-engineer | the program board, a metric registry | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-scrum-master | a team's sprint board and velocity history, RAID log | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-technical-program-manager | a project's RAID log, a program's metric registry | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-tier-1-support | a project reference, a runbook or an FAQ | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-tier-2-support | a project reference, a runbook or a knowledge base | direct, optional | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
+| pmo-qa-auditor | a project's outputs, and a weekly sample of about five generated files | direct | in scope | the "Whose project it is" sentence in its `## Role` | its `SKILL.md` names the file it opens |
 | the organization-level roll-up | Organization; Portfolio; the served organization's projects | direct | listed; owners: weekly-status-rollup § Organization-Level Roll-Up and the portfolio composer | contract § 8.3, § 8.5 and § 8.6 | listed by design |
-| the scheduled fan-out | none itself; each run it starts reads as its skill does | through a composed skill | listed; owner: `core/standards/agent-handoff-framework.md` § 12, with entry points `core/standards/c2-intake-sweep-path-a.md` § 11, `core/standards/c3-external-sync-path-b.md` § 12 and `operations/skills/weekly-status-rollup/SKILL.md` § Generation Schedule | contract § 8.6 and framework § 12 | listed by design |
+| the scheduled fan-out | each run it starts reads as its skill does. Ahead of those runs, the intake sweep's placement step places files as file-router does: it asks for each active project and reads the `PROJECT.md` of those that answer 0 or 10 | through a composed skill | listed; owner: `core/standards/agent-handoff-framework.md` § 12, with entry points `core/standards/c2-intake-sweep-path-a.md` § 11, `core/standards/c3-external-sync-path-b.md` § 12 and `operations/skills/weekly-status-rollup/SKILL.md` § Generation Schedule | contract § 8.6 and framework § 12 | listed by design |
 | `core/deploy/tools/compose-portfolio.py` | Portfolio; Person (the § 8.4 walk only) | direct | listed | contract § 8 | search hit |
 | `core/deploy/tools/resolve-run-organization.py` | Organization; Portfolio; Project (entity-field schema § 3.0d) | direct | listed; it implements the rule | contract § 8.6 | search hit |
 | `core/deploy/tools/resolve-path-organization.py` | Organization (`owned_paths`, chain heads); Portfolio and Project (the project chain); the owner key in the destination's and the payload's frontmatter, Person, System, Vendor and `_pmo/` pages included (entity-field schema § 3.0d) | direct, through the composer's binding API | listed; it implements the per-payload rule | ADR-245 Decision item 7, and entity-field schema § 3.0d | search hit |
-| `core/deploy/tools/org-scan.py` | Organization (chain heads, lifecycle state); Portfolio and Project (a project move); the record a write replaces, Person, System, Vendor and `_pmo/` pages included | direct, through the per-path resolver | listed; it applies the per-payload rule to a write and to a filing | ADR-253, and ADR-245 Decision items 7 and 8 | search hit |
+| `core/deploy/tools/org-scan.py` | Organization (chain heads, lifecycle state); Portfolio and Project (a project move); the record a write replaces, Person, System, Vendor and `_pmo/` pages included | direct, through the per-path resolver | listed; it applies the per-payload rule to a write and to a filing, and refuses both for a closed or an archived organization | ADR-253, and ADR-245 Decision items 7 and 8 | search hit |
 | `core/deploy/tools/sweep-organization-crossings.py` | Organization (chain heads, lifecycle state, `relationship`, and whether `protection` holds an entry); Portfolio and Project (the project chain); and the content of every shared record, Person, System, Vendor and `_pmo/` pages included, read only to match protection entries | direct in the pass that holds the file; placement through `resolve-path-organization.py`, matching through `org-scan.py`; the Organization fields in the dispatcher, through `core/deploy/generate-protection-needles.py` | listed; a protection read, exempt by ADR-245 Decision item 11. Its passes are divided per organization all the same | `core/standards/organization-crossing-sweep.md` § How a run is divided | search hit |
-| `core/deploy/tools/build-doc-index.py` | Organization; Portfolio; Project (per indexed file inside a project, the per-path resolver's answer; for `--organization`, the per-run resolver at query time) | direct, through `resolve-path-organization.py`'s and `resolve-run-organization.py`'s binding APIs, loaded by path | listed; it stores the owner and never writes a key | ADR-245 Decision item 7 (per payload) and contract § 8.6 (the filter) | search hit |
+| `core/deploy/tools/stamp-node-frontmatter.py` and `core/deploy/tools/backfill-relationship-edges.py` | Organization (chain heads, lifecycle state, `owned_paths`); Portfolio and Project (the project chain, and the Portfolio record of a `_config/<portfolio_id>/` folder); the name and the frontmatter of every file under the projects root, its owner key included where its path does not settle the owner. Neither labels a `_pmo/` page | direct, through `resolve-run-organization.py`'s and `resolve-path-organization.py`'s binding APIs, loaded by path; the second tool asks through the first | listed; the operator's labelling tools. With two or more organizations neither lists or writes a file of a closed or an archived one, or a file that cannot be placed; each gives the two counts, and refuses with nothing written when the records cannot be read | contract § 8.6 | search hit for the first; the second is listed because it asks through it |
+| `core/deploy/tools/build-doc-index.py` | Organization; Portfolio; Project (per indexed file inside a project, the per-path resolver's answer; at query time, the per-run resolver for `--organization`, and for any other query and for a dump the state of each file's organization) | direct, through `resolve-path-organization.py`'s and `resolve-run-organization.py`'s binding APIs, loaded by path | listed; it stores the owner and never writes a key. With two or more organizations a query leaves out the files of a closed or an archived one and those that cannot be placed, a dump that would print one is refused, and a dangling edge is listed only for a file a query would show and otherwise counted (an update given no `--root` lists none) | ADR-245 Decision item 7 (per payload) and contract § 8.6 (the filter) | search hit |
 | `core/hooks/block-org-write-guard.sh` | none itself: it hands the write to `org-scan.py` | through `org-scan.py` | listed; the write guard | ADR-253 | search hit |
+| `core/hooks/block-scope-segregation.sh` | none itself: it hands the filing and the tracker's organization to `org-scan.py` | through `org-scan.py` | listed; the filing guard | ADR-253, and ADR-245 Decision item 7 | search hit |
 | `core/deploy/tools/build-handoff-index.py` | Organization (id, lifecycle, chain heads; `owned_paths` through the per-path resolver), and the ids and names of the projects the shared handoff mentions, at the one-time split only | direct, through the composer's binding API | listed; it names one organization's handoff to a session, and the organization comes from the per-run resolver | § 11 | search hit |
 | `core/deploy/tools/add-organization.py` | Person; Organization | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
-| `core/deploy/tools/migration-harness.py` | every keyed record | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 | search hit |
+| `core/deploy/tools/migration-harness.py` | every keyed record; the Organization record it closes, archives or reopens, with the portfolios and projects its preview names; for a move, every rollup, a Portfolio's projects, the old organization's home and the frontmatter of each file that moves | direct | listed; organization-aware already | `core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8 and § 6.20 | search hit |
+| `core/deploy/tools/export-organization.py` | every shared record of one organization, with the Organization record itself (lifecycle state, `owned_paths`, `policy`, `protection`); its rows of the people roster; the owner key of every file it places | direct; placement through `resolve-path-organization.py`, a roster row's owner through `core/deploy/generate-protection-needles.py` | listed; the operator's export tool. It reads the organization it is given, in any state, under ADR-245 item 11 | `docs/organizations.md` § Export an organization | search hit |
+| `core/deploy/tools/dispose-organization.py` | the same records as the export tool, of one archived organization; the state and the chain of every Organization record; each project's portfolio, to see whether a staying one would change hands | direct; through the export tool's listing, the per-run and per-path resolvers and the composer's binding API, and a roster name's owner through `core/deploy/generate-protection-needles.py` | listed; the operator's disposal tool. It reads the organization it is given, only while that one is archived, under ADR-245 item 11 | `docs/organizations.md` § Dispose of an organization | search hit |
 | `core/deploy/generate-protection-needles.py` | Person (the roster's names and hints, and each Person record's `owner_org_id`), every organization; Organization (`protection`) | direct | listed; a protection read, exempt by ADR-245 Decision item 11 | none | search hit |
 | `core/deploy/extract-roster-needles.sh` | none itself: it checks that the roster exists, then runs the generator's `--apply` | through the generator | listed; a protection read, exempt by ADR-245 Decision item 11 | none | search hit |
-| pmo-portfolio-manager | Portfolio; Person | through a composed skill (ppm-agent, weekly-status-rollup) | listed | the composed skills' blocks | composition |
-| pmo-program-manager | Person; Portfolio | through a composed skill (ppm-agent, delivery-engine) | listed | the composed skills' blocks | composition |
-| change-management | Vendor | declared, no read site | listed | none | entity model § 6, Vendor row |
-| pmo-technical-analyst | System | declared, no read site | listed | none | entity model § 6, System row |
-| every other operations skill | Person; Organization ("all PMO skills") | declared, no read site | listed | none | entity model § 6, Person and Organization rows |
 
 **Near-misses.** Each of these hits was read, and none reads a shared record:
 
-- `core/deploy/deploy.sh`: the skills mirror map; the configuration reader's portfolio rung, which counts composed `PORTFOLIO.md` files rather than records; a layout check; Check 85's count of Organization records; and the synthetic Organization records that the self-tests of Checks 84, 85 and 86 write. It reads no shared record itself: Check 84 runs the protection generator and Check 86 runs the sweep, and each tool's row covers its read.
+- `core/deploy/deploy.sh`: the skills mirror map; the configuration reader's portfolio rung, which reads a setting from a composed `PORTFOLIO.md` page only when the per-run resolver counts fewer than two organizations, and to pick that page counts composed files, not records; a layout check; Check 85's count of Organization records; and the synthetic Organization records that the self-tests of Checks 84, 85 and 86 write. It reads no shared record itself: Check 84 runs the protection generator and Check 86 runs the sweep, and each tool's row covers its read.
 - `core/deploy/lib-instance-path.sh`: resolves the roster's path and reads no record.
 - `core/deploy/lib-leak-risk-modes.sh`: its match is the phrase "people roster" in its list of leak-risk files. It resolves the roster's path only to read and set the file's mode, and never reads the file's contents.
 - `core/hooks/block-external-seam-shape.sh`: its match is the phrase "the destination system records".
 - `core/hooks/lib/org-scan.sh`: its match is its count of Organization records, damaged ones included, which both organization guards take before they start the scan core. For that count it reads the frontmatter of the pages in `_config/`, and it acts on no other record.
-- `core/deploy/tools/stamp-node-frontmatter.py`: guards that exclude `_pmo/` pages.
+- `core/hooks/git-pre-commit-pii.sh`: its match is advice text, which says to generate the protection list from the Organization records. It reads the generated list and no record.
 - `core/deploy/tools/README.md`: tool documentation.
 - `release/skills/build-reviewer/references/dimension-packs/pmo-platform-dimensions.md` and `release/skills/pmo-skill-refiner/references/pmo-platform-context.md`: they describe the Layer-2 read rules and read nothing themselves.
 
-**The declared rows.** The same search over `operations/skills/change-management/` (15 files) and `operations/skills/pmo-technical-analyst/` (4 files) returns 0 hits, so neither skill has a read site today, although the entity model § 6 names each as a reader. Control: the same search over `operations/skills/ppm-agent/` returns 1 hit. A declared skill that gains a read site moves to an in-scope row and carries the "Which organization this run serves" block.
+**Skills that read none.** None of these skills opens a shared record or a project's file:
+
+- adr-helper: it names no project file.
+- context-budget-auditor: its script measures two platform files and returns counts. It puts its report into the project it runs in.
+- finops-usage-extractor: it reads Claude Code's own session logs, in another folder that is also named `projects`.
+- pmo-skill-router: it names no project file.
+- prompt-builder: it names no project file.
+- session-retro: it names no project file.
+- skill-compliance-auditor: it measures platform files. It puts its report into the project it runs in.
+- build-reviewer: it names `PROJECT.md` only as a tier in a hierarchy it checks, and reviews what it is handed.
+- implementation-planner: its one step that reads `PROJECT.md` is a deferred TODO, which the skill says not to implement yet.
+- pipeline-triage: it names no project file.
+- pmo-architect: its one line on project files says how to read an optional reference, and sends the agent to no project.
+- pmo-data-engineer: as pmo-architect: how to read an optional reference, and no project to open.
+- pmo-devops-sre: it names no project file.
+- pmo-principal-engineer: as pmo-architect: how to read an optional reference, and no project to open.
+- pmo-qa-lead: as pmo-architect: how to read an optional reference, and no project to open.
+- pmo-release-manager: it names no project file.
+- pmo-skill-editor: it names project files only in rules and examples for writing skills.
+- pmo-skill-refiner: it names project files only in rules and examples for writing skills.
+- pmo-skill-refiner-selftest-canary: it is pmo-skill-refiner's test skill and names no project file.
+- pmo-software-engineer: as pmo-architect: how to read an optional reference, and no project to open.
+- release-executor: it names no project file.
+- release-hub: it names no project file.
+- release-planner: it names no project file.
+- roadmap-curator: it names no project file.
+- pmo-wms-specialist: it reads its own shipped documents. What it needs from a project it gets through artifact-generator and intake-desk, and each of those asks.
+
+**Declared, with no read site.** The entity model § 6 names change-management as a reader of Vendor records, pmo-technical-analyst of System records, and all PMO skills of Person and Organization records. change-management and pmo-technical-analyst have no step that opens such a record, and a skill's row names a Person or an Organization record only where it has one. A skill that gains such a step adds the record to its row. A skill listed under "Skills that read none" that gains a step opening a shared record or a project's file loses its reason there, gets a row, joins the test's fixed list, and carries one of the texts the rows above name.
 
 ## 11. Session Handoff and Its Index
 
@@ -359,7 +411,8 @@ python3 core/deploy/tools/build-handoff-index.py --served --root <projects folde
 | 30 | two or more organizations are active and none was named | asks which one, reads no organization's file until one is named, then runs the command again with `--org` |
 | 5 | state `unsplit` | stops until the one-time split has run; this is the only stop |
 | 4 | state `split`, and the served organization has no home | reads no organization's file, says why, and goes on with the platform-wide and project files |
-| any other | no organization was served (the per-run resolver's 10 to 15 and 31 to 33), or the tool refused (2) or could not resolve a folder (3) | the same as 4 |
+| 31 | the organization, or the named project's organization, is closed or archived | the same as 4, and leaves that project's files unopened as well |
+| any other | no organization was served (the per-run resolver's 10 to 15, 32 and 33), or the tool refused (2) or could not resolve a folder (3) | the same as 4 |
 
 Where the tool cannot run, `SESSION_STATE.md` is the handoff if `projects/_config/` holds at most one Organization record, as `core/standards/portfolio-writeback-contract.md` § 8.6 counts them. If it holds more, or the file is still the index (its first line says `GENERATED handoff index`), the session does the same as at 4.
 
@@ -385,9 +438,11 @@ flowchart TD
   R -- "30: none named" --> Q["Ask which organization; read no organization's file"]
   Q --> R
   R -- "5: unsplit" --> X["Stop until the one-time split has run"]
+  R -- "31: closed or archived" --> NC["Read no organization's file; say why; leave that project's files unopened"]
   R -- "4 or any other exit" --> NH["Read no organization's file; say why"]
   H0 --> N
   H1 --> N
+  NC -- "without that project's files" --> N
   NH --> N
   E["Session end"] --> F{"Was a file served?"}
   F -- "no" --> D0["Write no handoff; say so in the summary"]

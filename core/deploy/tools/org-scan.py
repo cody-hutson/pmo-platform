@@ -10,8 +10,8 @@ stands in it as whole words.
 
 Callers:
   - block-org-write-guard.sh, for a Write, Edit, MultiEdit or NotebookEdit (`write`);
-  - block-scope-segregation.sh, for a filing to a scope:private tracker (`filing`) or to a
-    scope:public one (`public`).
+  - block-scope-segregation.sh, for a filing to a tracker that is scope:private or bound to an
+    organization (`filing`), and for the text of one to a scope:public tracker (`public`).
 Both reach it through core/hooks/lib/org-scan.sh, which forks it once per evaluated call. One
 matching rule, below, serves every tracker.
 tagged_entries, read_list, scan_set, match_lines, match_name and several_organizations are also its
@@ -577,12 +577,13 @@ def evidence_digest(lines, hit):
 ALLOW, ALWAYS, DIAL = "allow", "always", "dial"
 NONE = "-"
 _SEG_CROSS, _SEG_DIAL, _SEG_UNPLACED = "SEG-005", "SEG-006", "SEG-007"
-_SEG_PUBLIC, _SEG_NOT_SCANNED = "SEG-004", "SEG-003"
+_SEG_PUBLIC, _SEG_NOT_SCANNED, _SEG_INACTIVE = "SEG-004", "SEG-003", "SEG-008"
 
 
 def _filing_placement(binding, *, root, named, candidates):
-    """("none", None) with zero or one organization, the signals agreeing; ("bound", head); or
-    ("unplaceable", reason). `named` is the set of organizations the list's headers name."""
+    """("none", None) with zero or one organization, the signals agreeing; ("inactive", its state)
+    when the binding's organization is closed or archived; ("bound", head); or ("unplaceable",
+    reason). `named` is the set of organizations the list's headers name."""
     if candidates == "unknown":
         return "unplaceable", "resolver-unavailable"
     try:
@@ -597,6 +598,8 @@ def _filing_placement(binding, *, root, named, candidates):
         if not _count_agrees(candidates, named, root):
             return "unplaceable", "count-disagreement"
         return "none", None
+    if r.cls == "resolved" and r.lifecycle_state in ("closed", "archived"):
+        return "inactive", r.lifecycle_state
     if r.cls == "resolved" and r.organization_id:
         return ("bound", r.organization_id) if named else ("unplaceable", "list-untagged")
     if not binding:
@@ -607,13 +610,16 @@ def _filing_placement(binding, *, root, named, candidates):
 
 
 def evaluate_filing(content, binding, *, root, needles, allowlist, candidates=None):
-    """The verdict row for `content` filed to a tracker bound to `binding`. A hit is reported
+    """The verdict row for `content` filed to a tracker bound to `binding`. A closed or an archived
+    organization's tracker takes no filing, so nothing is scanned for it. A hit is reported
     before a placement failure, and a high hit before an earlier fuzzy one."""
     listed, cause = _list_state(needles)
     state, detail = _filing_placement(binding, root=root, named=listed.named,
                                       candidates=candidates)
     if state == "none":
         return ALLOW, NONE, "none", NONE, NONE
+    if state == "inactive":
+        return ALWAYS, _SEG_INACTIVE, "closed-org", detail, NONE
     lines = content.split("\n")
     head = detail if state == "bound" else None
     hits = match_lines(lines, scan_set(listed.entries, head, root=root),

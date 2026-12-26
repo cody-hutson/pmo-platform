@@ -9,7 +9,7 @@
 
 One workspace can hold work for more than one organization — an employer, the clients you serve, and your own work. This page explains how the platform knows which organization owns a record, and what it does with a record whose owner it cannot place.
 
-If your workspace serves one organization, nothing here changes how it behaves, except that an agent cannot edit an Organization record or an owner key, apply the organization tools to your projects folder, or show or accept a finding of the sweep ([Catching crossings](#catching-crossings)).
+If your workspace serves one organization, nothing here changes how it behaves, except that an agent cannot edit an Organization record or an owner key, apply the organization tools to your projects folder, show or accept a finding of the sweep, or list, export or dispose of an organization's files ([Catching crossings](#catching-crossings)), and that a query of the document index has to name your projects folder ([Which organization a run serves](#which-organization-a-run-serves)). One more thing shows while a record needs repair. A second record that cannot be read as an Organization record, such as one whose type is misspelt, may be a second organization. Until you repair it, the two tools that label files for the document index stop with exit 2 and write nothing, and a setting on a portfolio page is not read.
 
 This page describes the rules of the model. [What the boundary does today](#what-the-boundary-does-today) says which of them the platform enforces.
 
@@ -17,7 +17,7 @@ This page describes the rules of the model. [What the boundary does today](#what
 
 ### Organization
 
-An organization is the party that owns the information you hold, and to whom you owe confidentiality. Each one is an Organization record, and the model allows only the add-organization tool to create one. The record names your relationship to the organization — `employer`, `client` or `self` — and its lifecycle: `active`, `closed` or `archived`, and a closed organization can reopen through the tool.
+An organization is the party that owns the information you hold, and to whom you owe confidentiality. Each one is an Organization record, and the model allows only the add-organization tool to create one. The record names your relationship to the organization — `employer`, `client` or `self` — and its lifecycle: `active`, `closed` or `archived`. The migration harness [closes, archives and reopens one](#close-archive-or-reopen-an-organization). A closed organization can reopen; an archived one cannot.
 
 Your own work is an organization too, with the relationship `self`.
 
@@ -45,13 +45,13 @@ A record that belongs to an organization may cite a neutral record, such as an i
 
 ### Unassigned
 
-With two or more organizations, a shared record that carries no owner key is unassigned. It is left out of every output and reported to you; nothing stops for it. Unassigned is not neutral: neutral is a value someone chose, and unassigned is the absence of one. The entity schema defines unassigned in its owner-key section (§ 3.0d).
+With two or more organizations, a shared record that carries no owner key is unassigned. It is left out of every output and reported to you, and nothing stops for it, with one exception: while a Portfolio record carries no key, a project in it that has no key of its own has no owner, and a run on that project stops ([Which organization a run serves](#which-organization-a-run-serves)). Unassigned is not neutral: neutral is a value someone chose, and unassigned is the absence of one. The entity schema defines unassigned in its owner-key section (§ 3.0d).
 
 One state does stop: two or more organizations, shared records present, and no key on any of them. In that state the model requires organization-scoped surfaces to stop and name the add-organization tool (the decision record, item 3).
 
 New content meets the same rule on its way in, so you will see three kinds of hold:
 
-- **A file the router cannot place.** With two or more organizations, the file router checks who owns each destination before it moves anything. An item stays where it arrived, and its summary lists it under `NOT PLACED (no organization)`, when the destination resolves to no organization or to one the run does not serve. Fix the record the answer points to — a portfolio's key, a project's `portfolio_id`, an Organization record's `owned_paths` — and the next run files it.
+- **A file the router cannot place.** With two or more organizations, the file router checks who owns each destination before it moves anything. An item stays where it arrived, and its summary lists it under `NOT PLACED (no organization)`, when the destination resolves to no organization or to one the run does not serve. Fix the record the answer points to — a portfolio's key, a project's `portfolio_id`, an Organization record's `owned_paths` — and the next run files it. An item that no project clearly matches waits too, with `no match` as its reason, whenever the run left a project out, because it may belong to that one. So as long as a closed or an archived organization's projects stay in place, or a project has no owner, an item without a clear match waits in the inbox and is listed on every run; the scheduled sweep gives the count alone. File such an item yourself.
 - **A person you confirmed but have not keyed.** In the people clarification queue, a confirmed new person's row reads `unassigned` until you have keyed the record. The queue template gives you the four steps, from saving the page to regenerating the protection list (`operations/templates/people-graph-clarification-queue-template.md`, § Keying at two or more organizations).
 - **A system or vendor a new project needs.** Project setup drafts the page and hands you two steps: save it with no owner, then key it with the migration harness. Until you do, the record is unassigned and [the sweep](#the-sweep) counts it on its `CONFIG` row. That row is a reminder that a key is owed, not a fault.
 
@@ -83,15 +83,17 @@ The portfolio composer serves the organization that owns the portfolio it compos
 
 The weekly roll-up can also compose one organization-level roll-up: a single dashboard across every portfolio an organization owns, beside the per-portfolio roll-ups, which stay as they are. If Organization A owns Portfolio A and Portfolio C, its organization-level roll-up holds exactly the projects of those two portfolios' roll-ups; a project that belongs to no portfolio stays out, even when it names Organization A itself. It is for you: it names no organization in its body, it is staged in a member project's generated-files folder after you approve it, and it is never a portfolio file. The portfolio write-back contract states the rule in [Two or more organizations — the served organization](../core/standards/portfolio-writeback-contract.md).
 
-With zero or one organization nothing changes. With two or more, a portfolio or project whose owner the platform cannot place is left out of the output and listed for you, and the run continues. The one state that stops a run is two or more organizations, with shared records present, whose shared records — people, systems, vendors, portfolios and shared pages — carry no owner key at all: data from before your organizations existed. The run then names the add-organization tool, which creates the Organization records and keys your shared records. The [portfolio write-back contract](../core/standards/portfolio-writeback-contract.md) states the composer's rule in its organization-tier section (§ 8).
+With zero or one organization nothing changes. With two or more, the composer leaves out a portfolio or project whose owner it cannot place, lists it for you, and goes on. The one state that stops it is two or more organizations, with shared records present, whose shared records — people, systems, vendors, portfolios and shared pages — carry no owner key at all: data from before your organizations existed. The run then names the add-organization tool, which creates the Organization records and keys your shared records. The [portfolio write-back contract](../core/standards/portfolio-writeback-contract.md) states the composer's rule in its organization-tier section (§ 8).
 
-Every other surface that reads shared records follows the same order once per run, through the [per-run rule](../core/standards/portfolio-writeback-contract.md) in the contract's § 8.6, and names the organization it served in its run summary, never in what it hands a stakeholder. In a skill, that rule is its "Which organization this run serves" section: the skills that read people, portfolios or shared pages — project initiation, daily status, health check, the PPM agent, the communications writer, the delivery engine and the tracker manager — each carry one, and so does the file router, which reads none of these records but files into folders an organization owns, so it also checks each item's destination; and the weekly roll-up applies it in its organization-level step. If you name an organization when the run also works in a project, the run checks both together and stops if they differ.
+Every other surface that reads shared records or opens a project's files follows the same order, through the [per-run rule](../core/standards/portfolio-writeback-contract.md) in the contract's § 8.6, and names the organization it served in its run summary, never in what it hands a stakeholder. Every skill that does either carries that rule in its own text, and before it opens, writes, moves or deletes any file of a project, it asks whose project it is. A run that works on several projects asks for each one, leaves out those it may not open, and tells you how many. The file router also checks who owns each item's destination. The [operational artifact inventory](../core/specs/operational-artifact-inventory.md) lists these skills, and gives a reason for each skill that has nothing to ask (§ 10). If you name an organization when the run also works in a project, the run checks both together and stops if they differ.
+
+With two or more organizations, a run on a project with no owner stops in every skill that opens a project's files (exit 11), because nothing says whose they are. To repair it, write the `portfolio_id` of the project's portfolio in its `PROJECT.md`, and key that Portfolio record if it carries no key. A project that belongs to no portfolio takes a key of its own. The migration harness writes both keys ([Changing live data safely](#changing-live-data-safely)).
 
 Scheduled tasks never ask. A scheduled task that reads across your projects resolves once with no organization named. With zero or one organization it runs once, exactly as before. With two or more active organizations it starts one run per active organization, each naming it, and each run reads and writes only that organization's data. Any other answer stops the task with no output and a report in its run summary; a sweep that keeps a run-log also records the stop there, so it shows as an error rather than as a run that never happened. A task anchored on one project resolves by that project. The [agent handoff framework](../core/standards/agent-handoff-framework.md) states the rule in its per-organization fan-out section (§ 12).
 
-The document index, the searchable database `core/deploy/tools/build-doc-index.py` builds from your files, stores the owner of every file inside a project in the column `owner_org_id`. The value is a chain head, and it is empty when the owner cannot be placed. A query given `--organization <organization_id>` and `--root <projects folder>` reads only that organization's files, and it refuses a closed organization, an id it does not know, and an index built before your organizations existed. Without the flag a query still reads every organization's files. Rebuild the index in full after you change an owner key or move a project to another portfolio: `python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>`. An index built before the tool stored an owner needs that rebuild once on every install, with one organization or none too: until then an update of a single file is refused with exit 3, and says to rebuild first.
+The document index, the searchable database `core/deploy/tools/build-doc-index.py` builds from your files, stores the owner of every file inside a project in the column `owner_org_id`. The value is a chain head, and it is empty when the owner cannot be placed. A query given `--organization <organization_id>` and `--root <projects folder>` reads only that organization's files, and it refuses a closed or an archived organization, an id it does not know, and an index built before your organizations existed. Every query needs `--root`, and a folder the index was not built from is refused. With two or more organizations, a query without `--organization` leaves out the files of a closed or an archived organization and the files it cannot place, and says how many of each. The two tools that label files for the index, `core/deploy/tools/stamp-node-frontmatter.py` and `core/deploy/tools/backfill-relationship-edges.py`, leave out the same files and count them too. With one organization or none a query reads every file, a closed organization's included. Rebuild the index in full after you change an owner key or move a project to another portfolio: `python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>`. An index built before the tool stored an owner needs that rebuild once on every install, with one organization or none too: until then an update of a single file is refused with exit 3, and says to rebuild first.
 
-Tools you run yourself — operator-local scripts and scheduled jobs outside the platform — adopt the same rule themselves: call `core/deploy/tools/resolve-run-organization.py` once per run and act on its exit code as § 8.6's table states. Nothing in the platform reaches them to enforce it.
+Tools you run yourself — operator-local scripts and scheduled jobs outside the platform — adopt the same rule themselves: call `core/deploy/tools/resolve-run-organization.py` once per run, and once for each project whose files they open, and act on its exit code as § 8.6's table states. Nothing in the platform reaches them to enforce it.
 
 **Each organization keeps its own session handoff.** With two or more organizations, an organization's own context has one place, its home: the first folder under `projects/` that its current record lists in `owned_paths`, or, when that record lists none, the newest record it superseded that does. Its session handoff is `_config/HANDOFF.md` there, and `SESSION_STATE.md` becomes a generated index that lists each organization's handoff file. If a session serves Organization A, it reads Organization A's handoff and no other; a platform-engineering session reads none. Until every active organization has a home, `SESSION_STATE.md` stays the one handoff they share. The [operational artifact inventory](../core/specs/operational-artifact-inventory.md) states the rule in its session-handoff section (§ 11), and [Take on a client](#take-on-a-client) has the steps.
 
@@ -123,7 +125,7 @@ A header is always a line of its own, and nothing follows a needle on its line: 
 
 **Runbook.**
 
-1. Check that every employer and client organization carries `protection`; Example Client's record, for example, lists `Example Client` as a `name` and `example.org` as a `domain`, both `high`. A new organization takes its entries from its spec ([Runbooks](#runbooks)); an existing record changes only through the migration harness ([Changing live data safely](#changing-live-data-safely)).
+1. Check that every employer and client organization carries `protection`; Example Client's record, for example, lists `Example Client` as a `name` and `example.org` as a `domain`, both `high`. A new organization takes its entries from its spec ([Runbooks](#runbooks)). To an existing record you add an entry by hand ([Adding an entry](#adding-an-entry)); the lines of an older list move into records only through the migration harness ([Migrating an existing list](#migrating-an-existing-list)).
 2. Preview: `python3 core/deploy/generate-protection-needles.py`. It writes nothing. It lists each organization's entry counts, what `--apply` would change, whether it would make a backup, and anything it would refuse.
 3. Apply: `python3 core/deploy/generate-protection-needles.py --apply`. It refuses, writing nothing, while an employer or client organization has no entry, when the list is a symbolic link, or when the list's folder is inside a git work tree.
 4. Check: run `deploy.sh --check` and read its Check 84 line.
@@ -147,6 +149,24 @@ A header is always a line of its own, and nothing follows a needle on its line: 
 | scan core, resolver, list | — | write guard | Denial: a part missing, failing or unreadable | reported as not checked, never as clean: a row at `warn`, a refusal at `enforce` |
 | files at rest | report, warn log | operator, and the agent that starts a scheduled run | Disclosure: a name or a path in a report | keyed ids and counts; no organization, entry or path. Showing a finding is refused in an agent session |
 | operator | accepted findings, access journal (0700 folder) | sweep | Tampering: a real crossing accepted to hide it | refused in an agent session; each acceptance is journaled first, and one with no journal line is counted and warned on |
+
+### Adding an entry
+
+No command adds a new entry to a record that exists. Write it by hand, in your own editor. This works in every state of the organization, `archived` included. An entry has three fields: `kind` is `name`, `domain` or `alias`, `value` is the text to protect, and `confidence` is `high` or `fuzzy`. For a name from the people roster, add one entry for each spelling the roster gives. Here Example Client's record gets its second entry, a person's name:
+
+```yaml
+protection:
+  - kind: name
+    value: "Example Client"
+    confidence: high
+  - kind: name
+    value: "Ann Example"
+    confidence: high
+```
+
+Put the entry in the list that is there, in the form shown, and keep to the one `protection:` line. If that line says `protection: []`, take the `[]` out first. Then regenerate the list and check it, by steps 2 to 5 of the runbook above. The preview counts each organization's entries: when this one's count has not gone up by one, compare your entry with the example before you go on.
+
+If a field is missing, extra or misspelled, if `kind` or `confidence` holds another word, or if the value is empty or holds `#`, a double quote, a backslash or a tab, the generator stops. It prints `INPUT-FAILURE` with the class `value` or `enum`, does not say which record or entry it is, and writes nothing, so the old list stays in use. Check 84 fails until you correct the entry.
 
 ### People on the roster
 
@@ -173,7 +193,7 @@ A roster name the generator cannot attribute is written to the `neutral` block. 
 
 ### Aliases
 
-When an organization's name is an ordinary word, an entry for the bare name would block every use of that word. Leave the bare name out and record the forms that do identify the organization, such as its name with its legal suffix or a product name, as `kind: alias` entries, for example `{"kind": "alias", "value": "Example Client Ltd", "confidence": "high"}`. An alias is a `protection` entry like any other: it satisfies the at-least-one rule, the generator writes it under its organization, and an existing record gains one only through the migration harness. The generator reads an organization's names only from its `protection`.
+When an organization's name is an ordinary word, an entry for the bare name would block every use of that word. Leave the bare name out and record the forms that do identify the organization, such as its name with its legal suffix or a product name, as `kind: alias` entries, for example `{"kind": "alias", "value": "Example Client Ltd", "confidence": "high"}`. An alias is a `protection` entry like any other: it satisfies the at-least-one rule, the generator writes it under its organization, and you add one to an existing record by hand ([Adding an entry](#adding-an-entry)). Only a line that is already in the list moves into a record through the migration harness ([Migrating an existing list](#migrating-an-existing-list)). The generator reads an organization's names only from its `protection`.
 
 ### Exemptions
 
@@ -227,17 +247,18 @@ It also refuses the changes that decide who owns what, because those belong to t
 | Creates an Organization record, or changes one's frontmatter | any number | Refused |
 | Runs the migration harness or the add-organization tool with `--apply` on your projects folder, or the harness on your operator config or your memory store; or applies a rollback with either, on any folder | any number | Refused |
 | Shows or accepts a finding of [the sweep](#the-sweep) | any number | Refused |
+| Writes a list or a bundle with [the export tool](#export-an-organization); or writes a list, disposes of files or puts them back with [the disposal tool](#dispose-of-an-organization) | any number | Refused |
 | Writes something the guard could not check | two or more; one when a part of the guard is missing | Follows the dial |
 
 **The dial.** `.claude/hooks/.org-write-guard-mode` holds `warn`, `enforce` or `off`. It ships at `warn`: a write that follows the dial goes through and leaves a row in the guard's log. At `enforce` it is refused. `off` stops the whole guard, the refusals above included.
 
-**After a refusal.** The message says why, names no organization, and gives the next step. Where that step is yours, such as keying a record, editing an Organization record, moving a project, applying a run or accepting a finding, the agent hands you the command or the change. If the refused text is not another organization's content, add a phrase from that line to `.claude/scope-segregation-allowlist.txt`; both guards and the sweep then pass every line, and every file or folder name, that holds the phrase. When the cause in the message or the row is `error`, `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder>` names a damaged Organization record and what is wrong with it, and you repair that file by hand.
+**After a refusal.** The message says why, names no organization, and gives the next step. Where that step is yours, such as keying a record, editing an Organization record, moving a project, applying a run, accepting a finding or disposing of an organization, the agent hands you the command or the change. If the refused text is not another organization's content, add a phrase from that line to `.claude/scope-segregation-allowlist.txt`; both guards and the sweep then pass every line, and every file or folder name, that holds the phrase. When the cause in the message or the row is `error`, `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder>` names a damaged Organization record and what is wrong with it, and you repair that file by hand.
 
-**A mention is judged like a run.** A command that names the migration harness, the add-organization tool or the sweep, and spells the option that applies, shows or accepts, is refused wherever a run of it would be, even where the text only talks about it, as in a commit message or a search. Put such a text in a file and pass the file (`git commit -F`, `gh --body-file`). To search a tool's code, leave the dashes off the option.
+**A mention is judged like a run.** A command that names the migration harness, the add-organization tool, the sweep, the export tool or the disposal tool, and spells an option of it that only you may use, is refused wherever a run of it would be, even where the text only talks about it, as in a commit message or a search. Put such a text in a file and pass the file (`git commit -F`, `gh --body-file`). To search a tool's code, leave the dashes off the option.
 
 **Before it can compare anything,** the needle list must say whose entry is whose. A list filled by hand before your organizations existed has no organization headers, so the guard reports each write as not checked, never as clean. [Migrate the list](#migrating-an-existing-list) first. The guard says the same of a list that is missing, cannot be read, or has a header line that is not well formed (`list-malformed`).
 
-**What it does not see.** It reads an agent's file writes, the two tools' apply commands and the sweep's show and accept commands, nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. [The sweep](#the-sweep) finds what such a write leaves in your projects folder; a document outside your workspace it does not. The guard's own header lists its fourteen gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
+**What it does not see.** It reads an agent's file writes, and the commands the table above names: applying with either of the two tools, showing or accepting a finding, and listing, exporting or disposing of an organization's files. It reads nothing else. A file written by a shell command, a document written through a connector, and any write while hooks are bypassed all pass it. [The sweep](#the-sweep) finds what such a write leaves in your projects folder; a document outside your workspace it does not. The guard's own header lists its thirteen gaps, each with the sign that shows it happening, and the [hook registry](../core/rules/bypass-mode-readiness/block-org-write-guard.md) carries the same list.
 
 ### The sweep
 
@@ -251,7 +272,7 @@ It reads, as text, every file under your projects folder, archived projects incl
 
 | Finding | What it found | What you do |
 |---|---|---|
-| `crossing` | another organization's entry in a file an active or closed organization owns, or in the name of that file or of a folder above it | Move or reword the text, or rename the file or folder. Accept it only when the match is false |
+| `crossing` | another organization's entry in a file that an active, closed or archived organization owns, or in the name of that file or of a folder above it | Move or reword the text, or rename the file or folder. Accept it only when the match is false |
 | `neutral-exposure` | an organization's `high` entry in a record that belongs to none, such as an initiative or a shared page, or in the name of that record or of a folder above it | Accept it if the record is shared with that organization. Otherwise take the entry out |
 | `mixed` | `high` entries of two or more organizations in a file no organization can be shown to own, or in one name there | Give the file an owner, or split it. Accept it if it is meant to name them all. Two files of the platform's own are, both in `_config/` in your projects folder: the handoff index (`SESSION_STATE.md`) and the migration harness's journal (`.migration-harness-journal.jsonl`) name organizations by id. If two or more of your organizations have a `high` entry that is also their id, expect a finding for each file, and accept it once. The index also gives each organization's home folder, so an entry that is a word of a folder's name can make the index a finding on its own |
 
@@ -315,7 +336,7 @@ At `warn`, each write the guard would have refused is one row in `.claude/hooks/
 4. Count the guard's rows for each rule, split by reason and cause: `jq -r '[.rule, .reason, .cause] | join(" · ")' .claude/hooks/org-write-guard-warn-log.jsonl | sort | uniq -c`.
 5. Read the counts that watch known gaps. In the guard's log: `unplaceable · outside-root` (the agent's memory store, and configuration kept outside the workspace), `neutral · program-corrections` (the corrections file no organization owns), `unplaceable · conflicting` and `unplaceable · unresolved` (a folder two records claim, or a project whose portfolio has no record: the file router can still file there, because it asks the run-level resolver), and the rows of `.claude/hooks/bypass-log.jsonl` that name this hook. In the migration harness's journal, `_config/.migration-harness-journal.jsonl` in your projects folder: an `intent` row with `agent_session` true, and any `restored`, `set-aside` or `rolled-back` row from a time when you undid nothing. Each is a run the guard leaves to you and did not see. `jq -r 'select((.event == "intent" and .agent_session) or (.event | IN("restored", "set-aside", "rolled-back"))) | [.ts, .event, .run_id] | join(" · ")' <journal>` lists them. In the sweep's report: the `RESIDUAL` and `NOT-EVALUATED` rows, the counts on the `DENOM` row of what it did not read as text, and `fuzzy=` and `single=` on the neutral and unplaceable `PARTITION` rows. If you keep a document index, rebuild it in full when an owner key, a project's portfolio or an Organization record has changed since the last rebuild, and read its `owners` line: `unassigned`, `unreadable` and `error` count the files a query for one organization leaves out. An update of one file says the same about that file, as `owner=`. When it could not look the owner up it exits 5 and says why on one line: until you fix that and update the file again, or rebuild, every query for one organization leaves it out.
 
-   Two `RESIDUAL` labels ask something of you. `owned-path-absent` counts folders that an Organization record lists in `owned_paths` and that are not there: create the folder, or correct its spelling in the record, because until the two agree, work in the real folder is not matched to that organization by its folder, and is not read at all if the folder is outside your projects folder. `special-file` counts entries that are neither a file nor a folder, such as a socket: move them out of your work folders.
+   Two `RESIDUAL` labels ask something of you. `owned-path-absent` counts folders that an Organization record lists in `owned_paths` and that are not there: create the folder, or correct its spelling in the record, because until the two agree, work in the real folder is not matched to that organization by its folder, and is not read at all if the folder is outside your projects folder. The folders of an organization you [disposed of](#dispose-of-an-organization) are counted too: leave those as they are. `special-file` counts entries that are neither a file nor a folder, such as a socket: move them out of your work folders.
 
    For each finding of the sweep, look in the guard's log for a row from the time the file last changed. The log holds no path, so match by time; its times are in UTC. No row suggests that the text did not come through the guard: you wrote it in your own editor, a shell command wrote it, or a session that loaded no hooks. It proves nothing by itself, because the text can be older than the guard, the second organization or the list entry, the guard can have been `off`, and a later edit to the same file moves its time. A document written through a connector into another system leaves nothing in either report. Look at what your connectors wrote since the last review, in the connected system's own history.
 
@@ -328,11 +349,11 @@ Set a dial to `enforce` when the sample shows that its rules catch real crossing
 
 ## Changing live data safely
 
-Your organization data changes through one tool, the migration harness (`core/deploy/tools/migration-harness.py`). It is the only tool that writes an owner key, or an Organization record after the record is created; the lifecycle matrix names it as that writer (`core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8, and § 6.20). The one field of that record you add by hand is `owned_paths` ([Take on a client](#take-on-a-client), step 6). It also creates the records the add-organization tool asks it to create, your Organization record and your own Person record in each organization, and when you take on a second organization it moves an initiative's sponsor to free text (row CW-9). With two or more organizations it also [moves the notes you name out of your memory store](#move-organization-facts-out-of-memory), and it can [add the missing organization key to a tracker](platform-config-reference.md#adding-the-key-to-an-existing-tracker) in your operator config. You run it yourself; an update never does (UPDATE.md § 3.7). Applying and rolling back are yours to run, from your own terminal: an agent never runs `--apply` or `--rollback … --apply` on your projects folder or your memory store (`core/rules/operations-bridge.md`, rules 1 and 2), nor on your operator config, which is your own file. The write guard refuses the command if one tries (`BLOCK-ORG-WRITE-011`). An agent may run the preview, `--verify`, and an apply in which every folder it names is a copy elsewhere, written out as a path and not held in a variable, but never an applied rollback.
+Your organization data changes through one tool, the migration harness (`core/deploy/tools/migration-harness.py`). It is the only tool that writes an owner key, or an Organization record after the record is created; the lifecycle matrix names it as that writer (`core/schemas/entity-field-lifecycle-matrix.md`, rows CW-7 and CW-8, and § 6.20). You add to three fields of that record by hand: `owned_paths` ([Take on a client](#take-on-a-client), step 6), `policy` ([Export an organization](#export-an-organization), step 1) and `protection` ([Adding an entry](#adding-an-entry)). It also creates the records the add-organization tool asks it to create, your Organization record and your own Person record in each organization, and when you take on a second organization it moves an initiative's sponsor to free text (row CW-9). When you [move work between organizations](#move-work-between-organizations), it also changes a project's `portfolio_id` and the copy in its rollup (row CW-8). It [closes, archives and reopens an organization](#close-archive-or-reopen-an-organization). With two or more organizations it also [moves the notes you name out of your memory store](#move-organization-facts-out-of-memory), and it can [add the missing organization key to a tracker](platform-config-reference.md#adding-the-key-to-an-existing-tracker) in your operator config. You run it yourself; an update never does (UPDATE.md § 3.7). Applying and rolling back are yours to run, from your own terminal: an agent never runs `--apply` or `--rollback … --apply` on your projects folder or your memory store (`core/rules/operations-bridge.md`, rules 1 and 2), nor on your operator config, which is your own file. The write guard refuses the command if one tries (`BLOCK-ORG-WRITE-011`). An agent may run the preview, `--verify`, and an apply in which every folder it names is a copy elsewhere, written out as a path and not held in a variable, but never an applied rollback.
 
 A run has four steps, and nothing is written before the second:
 
-1. **Preview.** Run it without `--apply`. It lists every file it would change, the lines it would write and the reason, and ends with a plan digest. It writes nothing.
+1. **Preview.** Run it without `--apply`. It lists every file it would change, the lines it would write and the reason, and ends with a plan digest. When it closes, archives or reopens an organization, or moves a record between two, it also prints an `effect` line for each thing that follows from the change; an effect never stops a run. It writes nothing.
 2. **Apply.** Run the same command with `--apply --plan <digest>`. The digest is your confirmation of the plan you saw: if a file the plan depends on has changed since the preview, the digest no longer matches and the harness refuses. Before it writes a file, it copies it beside itself as `.<name>.pre-migration-<run-id>`, and it replaces each file in one step, so no file is left half-written. Only the planned lines change.
 3. **Verify.** As soon as it has applied a run, the harness checks that the files it planned to change are exactly the files that changed, and that nothing else under your projects folder did, nor, in a run that moves memory notes, anything else in your memory store. A run that keys a tracker checks `operator.toml` and no other file in your config folder. If a file it planned does not read as planned, or one of its copies changed, it puts its own changes back and says what failed. If only a file outside its plan changed, it keeps its own changes, names that file and reports a finding, so you can check the file and roll the run back if you need to. `--verify <run-id>` repeats the check later.
 4. **Roll back.** `--rollback <run-id>` previews, and with `--apply --plan <digest>` performs, a byte-for-byte restore of every file the run changed. It refuses if one of those files has changed since the run, so it never overwrites later work. Records the run created are set aside as `.<name>.rolled-back-<run-id>`, never deleted, and folders it created stay. It restores every folder the run changed, so rehearse one with the preview alone, never by applying it in a copy of your projects folder.
@@ -341,11 +362,11 @@ A run has four steps, and nothing is written before the second:
 
 **What it keeps.** Its copies stay beside the files they came from: in your projects folder, in your memory store for the notes a run moved and for `MEMORY.md`, or beside `operator.toml` for a run that keyed a tracker. Its journal, `_config/.migration-harness-journal.jsonl` in your projects folder, records every run. Neither enters the platform repository. A rollback also leaves any record it set aside beside the record it came from. [The sweep](#the-sweep) reads each copy as it reads the file beside it, so text you take out of a file is still found in its copy. Delete a run's copies once you no longer need to roll it back.
 
-**What it refuses.** It does not change an owner key that already names another organization: moving work between organizations is two acts, never a key edit (the lifecycle matrix, CW-7 and CW-8). When it keys a portfolio, it clears, in the same act, each of that portfolio's projects whose own key names the same organization, and it stops if one names a different organization (the entity schema, § 3.0d). It refuses a change that would leave an employer or client organization with no protection entry. It creates only the two records the add-organization tool names, and refuses an owner key, `sponsor` or `sponsor_external` inside a record it creates: keys arrive as their own changes. It moves an initiative's sponsor only while the initiative is proposed or active. It adds a tracker's missing organization key, and never changes one that is there.
+**What it refuses.** `--set-key` does not change an owner key that already names another organization: `--move-record` moves the work, in two acts and never as a key edit (the lifecycle matrix, CW-7 and CW-8). While such a move is half done, the harness takes no other work but a reopen ([Move work between organizations](#move-work-between-organizations), step 6). When it keys a portfolio, it clears, in the same act, each of that portfolio's projects whose own key names the same organization, and it stops if one names a different organization (the entity schema, § 3.0d). It refuses a change that would leave an employer or client organization with no protection entry. It creates only the two records the add-organization tool names, and refuses an owner key, `sponsor` or `sponsor_external` inside a record it creates: keys arrive as their own changes. It moves an initiative's sponsor only while the initiative is proposed or active. It adds a tracker's missing organization key, and never changes one that is there. It writes a field of an Organization record only while the record's state allows it, judged by the state the plan leaves: a closed organization keeps its relationship, and an archived one changes only its protection entries. While two or more organizations share one session handoff, it refuses to close or archive one, and to create one beside a closed or an archived one ([Close, archive or reopen an organization](#close-archive-or-reopen-an-organization)).
 
 ## Runbooks
 
-The first two runbooks use the add-organization tool, `core/deploy/tools/add-organization.py`; the third uses the migration harness itself. The add-organization tool reads a spec you write, a small JSON file, and does only what the spec says: nothing the spec leaves out is guessed. It creates records and asks the migration harness for every key, so a run previews, applies, verifies and rolls back the way [Changing live data safely](#changing-live-data-safely) describes. Keep each spec outside every repository, and delete it after a verified apply: it holds your organizations' names. The tool refuses a spec inside the platform repository.
+The first two runbooks use the add-organization tool, `core/deploy/tools/add-organization.py`. The third, the fifth and the sixth use the migration harness itself, and the fourth, changing jobs, uses both. The seventh, exporting an organization, uses the export tool, `core/deploy/tools/export-organization.py`, which changes no record. The eighth, disposing of an organization, uses the disposal tool, `core/deploy/tools/dispose-organization.py`, which moves files to the Trash and changes the text of none. The add-organization tool reads a spec you write, a small JSON file, and does only what the spec says: nothing the spec leaves out is guessed. It creates records and asks the migration harness for every key, so a run previews, applies, verifies and rolls back the way [Changing live data safely](#changing-live-data-safely) describes. Keep each spec outside every repository, and delete it after a verified apply: it holds your organizations' names. The tool refuses a spec inside the platform repository.
 
 To try either of the first two runbooks first, copy `core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio` to a folder outside the repository and use that copy as `--root`.
 
@@ -378,7 +399,7 @@ To try either of the first two runbooks first, copy `core/deploy/tools/tests/fix
 3. Add a `keys` map that keys each listed shared record, the Portfolio record included, to its organization, or a shared page that belongs to no organization to `neutral`; give each path relative to `--root`. Leave out the projects of any Portfolio record you key in the same map: keying the Portfolio places them, and the run refuses a project key beside it (exit 2). A project belongs to the portfolio its `portfolio_id` names; one that names none belongs to the only active portfolio, when there is exactly one. Key a listed project only when it belongs to no portfolio, or when its `portfolio_id` names a portfolio that has no Portfolio record (correct that `portfolio_id` instead if it is wrong). If any initiative names a sponsor, add `"initiative_sponsor"` with your own name: an initiative belongs to no organization, so it names you as free text. An initiative already completed or cancelled keeps its sponsor: the run lists it, and changing it goes through the operator-gated correction protocol for locked fields (`core/schemas/entity-field-lifecycle-matrix.md`, the `L` cell).
 4. Preview again, check the list is empty, and apply with `--apply --plan <digest>`. The portfolio composer's stop clears once any shared record carries a key, and the run always keys your own Person record.
 5. If you leave a record out, the run keys the rest and lists it. Add it to `keys` and run again. Records already keyed are left alone, except that keying a Portfolio record clears the keys its projects carry, in the same act. When you add a Portfolio record, remove its projects from `keys`.
-6. Give each organization you already had a home too, if it has none. Run `python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --check`. It names each active organization that has no home. Add a folder for those and for no other: an organization it does not name has a home already, perhaps through a record it superseded, and a folder you add would move that home away from the handoff in it. No command sets `owned_paths` on an existing record, so add it by hand, as the one field of an Organization record you edit yourself. End your operations sessions first, and do this step and the next in one sitting: once every active organization has a home, sessions stop until the split has run.
+6. Give each organization you already had a home too, if it has none. Run `python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --check`. It names each active organization that has no home. Add a folder for those and for no other: an organization it does not name has a home already, perhaps through a record it superseded, and a folder you add would move that home away from the handoff in it. No command sets `owned_paths` on an existing record, so add it by hand, as one of the three fields of an Organization record you edit yourself. End your operations sessions first, and do this step and the next in one sitting: once every active organization has a home, sessions stop until the split has run.
 
    ```yaml
    owned_paths:
@@ -433,7 +454,7 @@ flowchart TD
 ```
 
 1. End every session that can write your memory store, and start none until step 6. If the store changes between the preview and the apply, the harness refuses the apply. A change while the apply runs can stop it part-way, and one in the instant before it replaces `MEMORY.md` can be lost.
-2. List the notes: `python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --memory-root <memory store>`. It moves none. With zero or one organization, or while an active organization has no home, it says so and offers no move. Read each note and decide whose it is. A note moves whole, so if one mixes what you learned by working with an organization's facts, split it first: put the organization's part in a note of its own, with its own line in `MEMORY.md`, and list again.
+2. List the notes: `python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --memory-root <memory folder>`. It moves none. With zero or one organization, or while an active organization has no home, it says so and offers no move. Read each note and decide whose it is. A note moves whole, so if one mixes what you learned by working with an organization's facts, split it first: put the organization's part in a note of its own, with its own line in `MEMORY.md`, and list again.
 3. Preview the moves: add `--relocate-note <note file>=<organization id>` once for each note, for example `--relocate-note org-a-calendar.md=org-a`. The preview shows where each note goes, the numbers of the `MEMORY.md` lines that go with it, the numbers of any other lines that may name it in another form, and the other notes that link to it. The last two stay as they are: read each line it lists, and take out by hand one that states an organization's fact.
 4. Check that every note named is an organization's and that each goes to the right one. A note you did not name reads `stays`.
 5. Apply: run the same command with `--apply --plan <digest>`, and keep the run id it prints. The harness writes each note into `organization-facts/` in the organization's home, takes its lines out of `MEMORY.md`, and checks both folders. `--root <projects folder> --verify <run-id>` repeats the check, but reports your later edits too, so run it before step 6.
@@ -442,9 +463,465 @@ flowchart TD
 
 To undo a run, preview `--root <projects folder> --rollback <run-id>`, then add `--apply --plan <digest>`. Each note and `MEMORY.md` go back as they were, and the note in the organization's home is set aside as `.<name>.rolled-back-<run-id>`. It refuses if you have edited a moved note, or `MEMORY.md`, since the run.
 
+### Change jobs
+<!-- design-artifact: flow-class=human-process; name=change-jobs; depicts=docs/organizations.md,core/deploy/tools/migration-harness.py -->
+
+Do this when you leave one employer for another. Here Organization A is the job you leave and Organization B the one you start. Both stay active until the old one owns everything it should, because a closed organization takes no moved note, no tracker key and no filing.
+
+```mermaid
+flowchart TD
+    A[Add the new organization] --> B[Key everything the old one owns]
+    B --> C[Give each organization a home, split the handoff]
+    C --> D[Move its notes, key its trackers, rebuild the index]
+    D --> E[Preview the close]
+    E --> F{Effects acceptable?}
+    F -- no --> B
+    F -- yes --> G[Apply with the digest]
+    G --> H[Do what the effect lines asked]
+    H --> I{Will it ever reopen?}
+    I -- maybe --> J[Leave it closed]
+    I -- no --> K[Archive it]
+```
+
+1. Add the new organization with the steps of [Take on a client](#take-on-a-client), its `relationship` set to `employer`. Close nothing yet.
+2. Key everything the old organization owns: its Portfolio records, any project outside them, and its people, systems and vendors. The preview in step 2 of [Take on a client](#take-on-a-client) lists what has no key. A project with no key is not closed with it. If the old organization has a portfolio, write its `portfolio_id` in each of the old organization's projects that names none, before the close: when only one portfolio is left active, a project that names none counts as that portfolio's, even with a key of its own.
+3. Give every active organization a home, the old one included, and split the session handoff, if you have not done both already ([Take on a client](#take-on-a-client), steps 6 and 7). Until then the close is refused. This names each active organization that has no home. Once every one has a home, it exits 5 until the split has run, and 0 after it:
+
+   ```bash
+   python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --check
+   ```
+4. While the old organization is still active, [move its notes out of memory](#move-organization-facts-out-of-memory), give its trackers their [`organization` key](platform-config-reference.md#adding-the-key-to-an-existing-tracker), and [move out any work](#move-work-between-organizations) that belongs to another organization. None of these can be done for it once it is closed.
+5. Rebuild the document index in full, if you keep one, as after any change of an owner key:
+
+   ```bash
+   python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>
+   ```
+6. List the scheduled tasks that name one of the old organization's projects, and turn them off. One left on stops by itself after the close: it gives no output and says why in its run summary. Then preview the close, with the day the job ended as the end date:
+
+   ```bash
+   python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --close-organization org-a --end-date 2026-01-31
+   ```
+
+   Read each `effect` line. If one names a project that belongs to no organization and is the old job's, go back to step 2. Then run the same command with `--apply --plan <digest>`, and keep the run id it prints.
+7. Do what the effect lines asked for. The handoff index is out of date after every close, so refresh it:
+
+   ```bash
+   python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --apply
+   ```
+8. Check which organization a run serves now. The first command exits 31, because the old organization is closed; the second exits 0:
+
+   ```bash
+   python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org org-a
+   python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --org org-b
+   ```
+9. Archive the old organization once nothing about it will reopen. Settle its `export_rule` first ([Export an organization](#export-an-organization), step 1). An archive is undone only by rolling that run back. Preview, apply with the digest, then refresh the handoff index as in step 7:
+
+   ```bash
+   python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --archive-organization org-a
+   ```
+
+*If the old job is your only organization,* add the new one first and follow the steps. If it is closed already, first move `SESSION_STATE.md` out of the projects folder. It holds the old organization's work, and the new one is not added while the two would share it.
+
+### Close, archive or reopen an organization
+<!-- design-artifact: flow-class=state-lifecycle; name=organization-lifecycle; depicts=core/standards/entity-lifecycle-protocol-shared-portfolio.md,core/deploy/tools/migration-harness.py -->
+
+Close an organization when its work has ended, archive it when that work will not come back, and reopen a closed one when it does. The [lifecycle protocol](../core/standards/entity-lifecycle-protocol-shared-portfolio.md) states the transitions (§ 3.9). There are no others: an active organization is closed before it is archived, and an archived one cannot reopen. Before you close, [move out](#move-work-between-organizations) any work that belongs to another organization, because a move needs both organizations active. Also list the scheduled tasks that name one of its projects and turn them off; one left on stops by itself and gives no output. Before you archive, settle the `export_rule` ([Export an organization](#export-an-organization), step 1), because an archived record no longer takes it.
+
+```mermaid
+stateDiagram-v2
+    [*] --> active: add-organization tool
+    active --> closed: close, with an end date
+    closed --> active: reopen
+    closed --> archived: archive
+    archived --> [*]
+```
+
+Each act is one run of the migration harness on one Organization record. Preview the one you need:
+
+```bash
+python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --close-organization org-a --end-date 2026-01-31
+python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --archive-organization org-a
+python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --reopen-organization org-a
+```
+
+The preview shows the change, then an `effect` line for each thing that follows from it, then the digest. Read each `effect` line. If one names a project that belongs to no organization and is this one's, key the project before you apply, and preview again. Then run the same command with `--apply --plan <digest>`, keep the run id it prints, and do what the other effect lines asked for.
+
+- **The end date.** A close needs one, and it cannot be before the record's start date. A date after today is accepted, and the organization is still closed when you apply, not on that date. To correct the date, run the close again with the right one, before you archive.
+- **A reopen** clears the end date. Turn the scheduled tasks you turned off for the close on again.
+
+**The handoff comes first.** Before the split, `SESSION_STATE.md` is one file for every organization, so sessions would go on reading a closed organization's lines in it. With two or more organizations the harness therefore refuses to close or archive one while that file is still the shared handoff, and refuses to add one beside a closed or an archived one. It never refuses a reopen for this. The way forward:
+
+1. Run `build-handoff-index.py --check`, as in step 3 of [Change jobs](#change-jobs). It names each active organization that has no home. Give each an `owned_paths` entry by hand ([Take on a client](#take-on-a-client), step 6).
+2. Preview the split, naming the active organization whose work the file holds:
+
+   ```bash
+   python3 core/deploy/tools/build-handoff-index.py --root <projects folder> --workspace-root <workspace folder> --split-to org-a
+   ```
+3. If that is refused because the file names another organization's projects, move each such part into its own organization's `_config/HANDOFF.md`, or out of the projects folder, and preview again.
+4. If it is refused because that organization already has a handoff, merge the file into it by hand and move `SESSION_STATE.md` out of the projects folder. The same command with `--apply` in place of `--split-to org-a` then writes the index.
+5. Apply the split by adding `--apply` to the command in step 2, then preview the close again.
+6. If no organization is active, or the file holds only a closed one's work, move the file out of the projects folder instead. The next session writes a new one.
+
+**What changes for each reader.** With two or more organizations, a closed organization and an archived one read the same:
+
+| Reader | Closed or archived | After a reopen |
+|---|---|---|
+| A session that names it | Is given none of its files, its projects' files included, and says why | Served |
+| A skill run that names it or one of its projects, on demand or on a schedule | Stops, with the reason: the per-run resolver exits 31 | Served |
+| The file router, or any other run that looks at several projects | Its projects are left out and counted. An item without a clear match waits in the inbox ([Unassigned](#unassigned)) | Looked at again |
+| A scheduled task that runs once for each organization | No run for it | One run again |
+| The portfolio composer and the organization-level roll-up | Its portfolios and projects are in no output | Composed again |
+| The session handoff | No session is given it | Given to its sessions |
+| The document index | A query, which always needs `--root`, leaves its files out and counts them; a dump is refused; a query with `--organization` naming it is refused | Read again, with no rebuild |
+| The two tools that label files for the index | None of its files is listed or written; they are counted | Labelled again |
+| A write to its records or into its folders | Refused by the [write guard](#the-write-guard) | Judged as before |
+| A filing to one of its trackers | Refused by the filing guard, whatever the text says (`BLOCK-SCOPE-SEG-008`) | Judged as before |
+| Protection: the needle list, Check 84 and the sweep | Still read it, so its names stay out of what you publish | The same |
+| The [export tool](#export-an-organization) | Still reads it, and writes its bundle | The same |
+
+With one organization the state is recorded and nothing else changes: every reader goes on as before, except that a document-index query with `--organization` naming that organization is refused (the same query without the name answers as before), and no write or filing is refused because of it. The state takes effect when you add a second organization.
+
+**What stays.** The record, its protection, every owner key that names it, its portfolios, its projects and its files all stay as they are and where they are. No key changes and nothing is deleted: taking an archived organization's files out of the workspace is an act of its own ([Dispose of an organization](#dispose-of-an-organization)). The preview names each active portfolio that stays keyed to it. What the record itself still takes depends on its state: a closed one takes any change but one to its relationship, and an archived one takes changes to its protection entries alone (`core/schemas/entity-field-lifecycle-matrix.md`, § 6.20).
+
+**To undo.** Reopen a closed organization, or roll its run back as [Changing live data safely](#changing-live-data-safely) describes. An archive is undone only by rolling its run back. Then refresh the handoff index, as in step 7 of [Change jobs](#change-jobs).
+
+### Move work between organizations
+<!-- design-artifact: flow-class=state-lifecycle; name=move-work; depicts=docs/organizations.md,core/deploy/tools/migration-harness.py -->
+
+Do this when work passes from one of your organizations to another. Here it goes from Organization A to Organization B. Five kinds of record move, each with what belongs to it:
+
+| You name | What goes with it |
+|---|---|
+| A project's `PROJECT.md` | Every file in its folder, its rollup included |
+| A Portfolio record | Each project that names the portfolio, its Program records and, while it is active, the files its `_config/<portfolio_id>/` folder places |
+| A System record, a Vendor record or a shared page | Nothing: it moves alone |
+
+A Person does not move. Write that human's own record for Organization B instead.
+
+**Ownership moves, and files do not.** The harness changes the fields that say whose the work is. Every file stays in the folder it is in, and what lies in Organization A's home stays Organization A's.
+
+A move is two acts, each a run of its own, and one `--apply` does both. The first clears the fields that place the record, so no organization owns it. The second sets Organization B's.
+
+```mermaid
+stateDiagram-v2
+    Old: Owned by the old organization
+    Half: Half done, owned by none
+    New: Owned by the new organization
+    [*] --> Old
+    Old --> Half: first act clears what places it
+    Half --> New: second act, run at once
+    Half --> New: finish, after a stop
+    Half --> Old: put back, after a stop
+    New --> Old: move it back
+```
+
+1. Get ready. Both organizations are active. For a project, Organization B has an active portfolio that carries its key. If the project names no portfolio, first write the `portfolio_id` of the one it is in now, in its `PROJECT.md` and in its rollup, before you create Organization B's. Until the move is done, leave the record, its folder and every portfolio's state alone, and let no other session write under the projects folder: a file that changes there while the first act runs leaves the move half done. If that file is the record itself, the harness can't put it back, and the record is left without an owner. The harness says so, and step 6 places it.
+2. Preview the move. Name the new organization, then the record by its path under your projects folder. For a project, name the portfolio it joins too; the other kinds take no `--portfolio`:
+
+   ```bash
+   python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --move-record org-b proj-a/PROJECT.md --portfolio port-b
+   ```
+3. Read it. The `clear` lines are the first act. Each `effect (second-act)` line is a field the second act will set. The other effects say what follows:
+
+   - `member` and `folder` say what goes along. A project inside the folder that has a `PROJECT.md` of its own does not.
+   - `portfolio`, `rollup` and `index` name what to refresh after the move (steps 7 and 8).
+   - `old-home` names a file in Organization A's home that mentions the work, such as its handoff. The file stays there (step 9).
+   - `reference` names a field that will point from one organization into the other. The harness changes none of them: you repair each in the record that holds it (step 9).
+4. If it stops because the work lies in the old organization's home, remember that files do not move with a key: it lists those still there. Move the folder or the file yourself, to a place under the projects folder that no organization owns, then preview again. Any other stop names the file and what to do first, such as clearing the owner key of a file in the folder.
+5. Apply, with the digest. It prints two run ids: check the second with `--verify <run-id>`. The first run's check then reports the second's lines as later edits, and that is as it should be.
+6. **If it says the move is half done,** finish it or put it back with the command it prints, which is step 2's with other options. Until you do, the harness takes no other work but a reopen, and every organization's export waits. If the record is not at its path, or another record has taken its place, put it back there first. If the old organization has been archived, neither is open: write the lines it prints into the files it names, in your own editor. For a project that is `portfolio_id`, with the new portfolio's id, in `PROJECT.md` and in each rollup; for any other record, `owner_org_id`, with the new organization's id. The record's line ends the half-done state. No tool checks this edit, so run the sweep after it.
+
+   If it says that a run of the move was interrupted, the move is not half done yet, and the record can read as nobody's or as Organization B's before it is. Follow **One run at a time** under [Changing live data safely](#changing-live-data-safely): once no run is in progress, delete the lock if it is there and roll that run back. Then give the same command again.
+7. Refresh the outputs. Have ppm-agent re-emit the project's rollup, compose both portfolios again, and look for the project in the two files: it is in `_config/port-b/PORTFOLIO.md`, and no longer in `_config/port-a/PORTFOLIO.md`. To see what each now holds without writing a file:
+
+   ```bash
+   python3 core/deploy/tools/compose-portfolio.py --root <projects folder> --portfolio port-a
+   python3 core/deploy/tools/compose-portfolio.py --root <projects folder> --portfolio port-b
+   ```
+8. Rebuild the document index in full, if you keep one. It stores each file's owner, so until then it gives these files to Organization A:
+
+   ```bash
+   python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>
+   ```
+9. Finish by hand. Go through the `old-home` and `reference` lines. If a tracker in your operator config served only this work, change its `organization` line. Run [the sweep](#the-sweep), because Organization A's protection entries may name the work that moved. Delete the runs' copies once you are sure. To go back, move it back the same way. Until you delete the copies you can also roll the runs back, the last one first: while a later run on that record stands, the harness refuses an earlier one and names the run to start with.
+
+### Export an organization
+<!-- design-artifact: flow-class=human-process; name=export-organization; depicts=docs/organizations.md,core/deploy/tools/export-organization.py -->
+
+Do this to give an organization a copy of its records, or to keep one yourself. The export tool finds what belongs to one organization, whether it is active, closed or archived, and copies it into a bundle: a folder with the files, a manifest and a checksum for each file. It changes nothing where your records lie. A preview and a check run anywhere, and print counts and never a name. Writing a list or a bundle is yours: the tool refuses both in an agent's session and outside a terminal, and the [write guard](#the-write-guard) refuses an agent's command for either.
+
+```mermaid
+flowchart TD
+  A[Operator: settle the rule, run the sweep, act on crossings] --> B[Operator: preview]
+  B --> R{What does the rule say?}
+  R -->|not allowed| Z[Stop: no bundle]
+  R -->|approval needed| H[Operator: get the approval]
+  R -->|allowed, or none set| C{Does anything wait?}
+  H --> C
+  C -->|yes| D[Operator: write and read the list]
+  D --> E{Should a file be this organization's?}
+  E -->|yes| F[Operator: key or move it]
+  F --> B
+  E -->|no| G[Operator: accept the digest]
+  C -->|no| I[Tool: copy, checksum, check, rename]
+  G --> I
+  I --> J{Clean?}
+  J -->|no| Y[Stop: nothing kept]
+  J -->|yes| K[Operator: send the bundle, and the seal by another route]
+  K --> L[Recipient: check with shasum and the seal]
+```
+
+1. **Settle the rule first.** `export_rule`, a field of `policy` in the Organization record, says whether the organization's records may leave. The records that this one replaced count too, and the tool goes by one rule for all of them. A `not-allowed` in any of them is that rule, whatever this record says. Otherwise it is this record's own. When this record holds none, it is the strictest of the records it replaced: anything else than the three values first, then `approval-needed`, then `allowed`. The preview says so when the rule stands in a record that this one replaced. What each rule does:
+
+   | `export_rule` | What the tool does |
+   |---|---|
+   | absent from all of them | Exports: with no rule, an export is allowed. The preview and the manifest say `none-set` |
+   | `allowed` | Exports |
+   | `approval-needed` | Stops until you add `--approval "<who, and when>"`, and keeps that text in the manifest |
+   | `not-allowed` | Stops. `--approval` does not change it |
+   | anything else | Stops, as for `approval-needed`. The preview and the manifest say `unrecognized`, and never the value itself |
+
+   No command sets the rule on a record that exists. Write it by hand, in your own editor:
+
+   ```yaml
+   policy:
+     export_rule: approval-needed
+   ```
+
+   Do this before you archive the organization, because an archived record takes changes to its protection entries alone. After you archive, `not-allowed` is final, and it stays so for a record that replaces this one.
+2. **Look for another organization's content.** The tool goes by who owns a file and cannot tell what is written in it. Run [the sweep](#the-sweep) and act on each `crossing` in this organization's files. Then open the files it counts as `not-text`: it does not read inside an image, a PDF or an Office file.
+3. **Preview.** The config folder is the one with your `operator.toml`, and the memory folder the one with your agent's `MEMORY.md`:
+
+   ```bash
+   python3 core/deploy/tools/export-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder>
+   ```
+
+   | Line | What it counts |
+   |---|---|
+   | `TAKE` | The files the bundle takes, by kind |
+   | `PART` | This organization's entries in two files that several organizations share: the people roster, and the trackers in `operator.toml` |
+   | `LEFT` | Its own entries that stay behind, by reason |
+   | `NOT` | What is not this organization's, or what nothing shows to be |
+   | `COPY` | Copies and run records that the platform's tools left. They stay behind too |
+   | `OPEN` | What waits for you |
+
+   The exit code is 1 while something waits or the rule stops the export. With two or more organizations 0 is rare (`unclassified`, below).
+
+   For files, the tool looks in your projects folder and in the folders this organization's records list in `owned_paths`, and nowhere else in your workspace. If the organization has work in another folder, add that folder to `owned_paths` in its record by hand, below the entries that are there, and preview again.
+
+   Four things stop the preview, the list and the bundle before anything is listed, for every organization: a harness run in progress, a harness run that was interrupted, a [move that is half done](#move-work-between-organizations), and, with two or more organizations, an owned path of any of them that reaches the folder all of them share, by itself or through a link in that folder (`owned-path-shared`). An interrupted run has to be rolled back first: until then a record may name no owner, or already the new one. **One run at a time**, under [Changing live data safely](#changing-live-data-safely), says how. The shared folder is `_config/` in your projects folder. An owned path may not be that folder, lie in it, or hold it, as the projects folder does. The same goes for what a link directly in `_config/` leads to. At your own terminal, the command of step 4 names the record and the path, and the link when it is a link's doing. Without a link, take that path out of the record's `owned_paths` by hand and list the organization's own folders in its place. With a link, the path is right and stays: remove the link, or, when `_config/` needs what it leads to, put the file itself in the link's place. Then preview again.
+4. **Write the list, and read it.** It names every file the bundle takes and every one that waits. Another organization's files have a number there and no name. Choose a new file outside the workspace and outside every repository. The tool never writes over one:
+
+   ```bash
+   python3 core/deploy/tools/export-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder> --list-to <list file>
+   ```
+
+   What waits is in no organization's bundle until you settle it. The `detail` column gives both sides of a disagreement:
+
+   | Reason | What it means | What you do |
+   |---|---|---|
+   | `unclassified` | Nothing says whose it is | Move it into its project's folder or its organization's home. With two or more organizations five files of the workspace's own are always here, when you have them: `CLAUDE.md` at the top of the projects folder; `SESSION_STATE.md`, `CORRECTIONS.md` and `SWAP_HANDOFF.md` in `_config/`; and `_pmo/README.md`. They stay behind. Accepting them is right once the [session handoff is split](#take-on-a-client) |
+   | `unassigned` | A shared record or a roster entry with no owner, or a project with no portfolio and no key | [Key the record](#changing-live-data-safely). Write the project's `portfolio_id`, as the next table says. For a roster entry, key that human's Person record or correct its hint |
+   | `unplaceable` | Two things disagree on the owner: the file's own key and the folder it lies in, an owned folder and the project in it, or two records that own the same folder. Or a key names no organization | Correct the key, or move the file. When two records own the folder, `detail` says `owned-by=` with both ids: take the folder out of one record's `owned_paths` by hand |
+   | `project-owner-unclear` | The project's own record does not settle whose it is: it names neither a portfolio nor an organization, and only your one active portfolio places it, or its key does not agree with its place | Use the next table |
+   | `tracker-unbound` | A tracker in your `operator.toml` has no organization | [Add the key](platform-config-reference.md#adding-the-key-to-an-existing-tracker) |
+   | `folder-unreadable`, `file-unreadable` | Your account cannot read it, or the tool cannot use what is there. A path that begins with `state:` is the platform's own: its working-state folder (`state:.`), a scheduled task's folder in it, the sweep's folder, or the sweep's key file, without which nobody can tell for whom you accepted a finding | Make it readable. When `detail` holds a word, the second table below says what to do |
+   | `roster-unreadable`, `config-unreadable` | The people roster or `operator.toml` cannot be read, so its entries for this organization are not known. In the roster, one line is enough, and `detail` names it. **What a roster line may look like**, below, says how the tool reads it. In `operator.toml`, a line that begins a `[trackers` heading and is not a whole one is enough, and `detail` names it too. The tool opens neither file when it is no plain file | Repair the file. When `detail` is `link-to-nothing`, use the second table below |
+   | `owned-path-absent` | A folder the record lists in `owned_paths` is not there | Put it back, or accept that it is gone |
+   | `owned-path-outside-workspace`, `owned-path-not-entered` | A folder the record lists lies outside your workspace, is a link, or holds or lies in a place of the platform's own, such as its repository | Hand that folder over in another way |
+   | `config-root-not-given`, `memory-root-not-given` | You left that option out, or the memory folder has no `MEMORY.md`, so nothing was looked at there | Give the folder. When `detail` is `link-to-nothing`, use the second table below |
+   | `changed-while-listing` | It changed or went away while the list was made | End the session that writes there, and preview again |
+   | `ownership-not-checked` | You have one organization, so there is nobody to compare with | Read **With one organization**, below |
+   | `disposal-unfinished` | A run that removed an organization's files stopped before its end, and those files lie in `_config/.disposal/` | [Put them back](#dispose-of-an-organization) first. This one cannot be accepted |
+
+   A project whose record does not settle its owner waits as a whole, in every organization's export. Say whose it is in its `PROJECT.md`, and give its rollup the same `portfolio_id`, if it has one. An agent may not make this edit; it is yours:
+
+   | The project | What you do |
+   |---|---|
+   | belongs to the organization its portfolio places it with | Write that `portfolio_id`, if it names none. If it carries another organization's key, take that line out by hand: the harness refuses to clear it |
+   | belongs to another organization, and names a portfolio of the wrong one | [Move it](#move-work-between-organizations) with `--move-record`, while both organizations are active and its own has an active portfolio. Otherwise change its `portfolio_id` by hand to a portfolio of its own organization, which may be archived |
+   | belongs to another organization, and names no portfolio | Write the `portfolio_id` of that organization's portfolio. The harness then takes out a key that only repeats it, with `--clear-key` |
+   | belongs to an organization that has no Portfolio record | Save a Portfolio record for that organization with no owner key, write its `portfolio_id` in the project, then key the Portfolio record with `--set-key`. The harness clears the project's own key in the same run |
+   | has a block that is missing or damaged, or a key that names no organization | Restore the block, or take the key out by hand, then go on as above |
+
+   A new Portfolio record saved as `active` ends the default for every project: with two active portfolios, each project that names none shows as `unassigned` or goes by its own key.
+
+   What a word in `detail` asks of you, for a place outside the projects folder:
+
+   | `detail` | What it means | What you do |
+   |---|---|---|
+   | `link-to-nothing` | The place is a link, or lies behind one, and what the link leads to is not there. A disk that is not connected, for one | Bring back what the link leads to, or put the thing itself in the place of the link. For the sweep's key file you can also accept the row, as for `missing` |
+   | `is-a-link` | A scheduled task's folder is a link. The tool follows no link there, so it looked at nothing behind this one | Put the folder itself in the place of the link |
+   | `not-named` | The platform names no folder for the sweep. Your account cannot enter that folder or one above it, or a link there leads in a circle. Or `PMO_PLATFORM_CONFIG_ROOT` is set and `XDG_STATE_HOME` is not. Or the folder would lie inside a repository, as when your home folder is one. Or `operator.toml`, which can say where the folder is, is a pipe or a device | Let your account enter the folders, correct the link, or put the plain file back. In the other two cases, set `XDG_STATE_HOME` for good to a folder outside every repository, **and move the platform's folder there along if there is one**: `pmo-platform/`, from `~/.local/state/`, or from where the setting pointed before. It holds the sweep's folder, `pmo-platform/organization-sweep/`, and it can hold your usage records. Left behind, the findings you accepted are passed over, and no row says so. Other programs can read this setting too |
+   | `missing`, `not-32-bytes` | You accepted findings, and the sweep's key file is gone. Or the key file has another length, and is no key | Put the key file back from a backup, or accept the row (step 5): the sweep's own files are in no bundle |
+
+   **What a roster line may look like.** Under the one `people:` list, each entry opens with `- person_id:` and one plain word. Its fields stand below that, each once and with a plain key. `owner_org_hint` is one of them, as `<id>` or as `{ value: <id> }` with other values after the first, and this word stands nowhere else in the file but in a comment. What a line opens with a quote, a brace or a bracket, it closes. Below a key at the margin that has a value on its own line, no indented line has a key, and no list item stands at the margin. A line that YAML allows can still make the roster wait: write it more plainly.
+
+   Then preview again, and write a new list.
+5. **Write the bundle.** Choose a new folder, outside the workspace and every repository, in a place that no cloud service copies:
+
+   ```bash
+   python3 core/deploy/tools/export-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder> --bundle <new folder> --accept <digest>
+   ```
+
+   The digest is the last line of the list. It says that you have read the list and that what still waits stays behind. If the list has changed since, the tool refuses the digest: write the list again and read what is new. When nothing waits, leave `--accept` out. Add `--approval` when the rule asks for it. The run lists the files once more and then copies them. A file that appears after that is not in the bundle, and what changes during the run can be in it as it was when the run began. So end the sessions that write there first. The run stops, and keeps nothing, when a listed file is gone before it is copied, changes twice while it is copied or has another owner by then, and when the rule has changed. The run prints a seal. It also writes the list of this bundle beside the folder, as `<new folder>.list.tsv`.
+6. **Check it.** Write the seal down, apart from the bundle, and run the check with it:
+
+   ```bash
+   python3 core/deploy/tools/export-organization.py --verify <new folder> --seal <seal>
+   ```
+
+   It finds a changed, a missing and an added file. The seal is what finds a bundle whose checksums were made again to fit. It does not find an added empty folder, a changed mode or time, or an added file with a name that the system gives its own files: `.DS_Store`, or one that begins with `._`. It counts those files in `system-files`. When that count is above 0, look at each of them before you rely on the bundle.
+7. **Hand it over.** A name test does not find a secret inside an ordinary file. Look through each owned repository for local configuration before you hand over. Then pack and encrypt the folder with a tool of your choice, send it, and send the seal by another route. Never send the list: it names files that are not this organization's. `README.txt` in the bundle tells the recipient how to check it with ordinary tools.
+8. **Clean up.** Delete the lists, and the bundle once it has arrived. If a run was killed, delete the unfinished folder it left beside the target too, `.<new folder>.partial-` and six characters: it is no bundle, and no tool removes it.
+
+**What the bundle holds, and what it does not.**
+
+| In the bundle | Not in the bundle |
+|---|---|
+| The Organization record, with each record it replaced and its `policy` | Its protection entries, unless you add `--with-protection`. The manifest marks a record they were taken out of |
+| Its Portfolio, Person, System and Vendor records, and its shared pages | The composed `PORTFOLIO.md` of its portfolios, and the document index and the protection list, which the platform builds again |
+| Its projects, archived ones included | Git history. A `.git` folder can hold what was taken out of the files. To hand it over as well, write it to a file with `git bundle create` |
+| Its home: the handoff, the corrections and the facts in it | Notes about it that are still in your memory store. [Move them](#move-organization-facts-out-of-memory) first |
+| Every folder in its `owned_paths`, files that git ignores included | Links, special files, and files whose name looks like a secret, such as `.env` or `*.key` |
+| Its people in the roster, and five fields of each of its trackers: id, platform, identifier, scope and organization | What is in the tracker, or in any other outside system |
+| | Copies that earlier runs left, and the state its scheduled tasks keep. If you moved the platform's working-state folder with a setting, look there yourself |
+| | A file whose owner nothing settles |
+| | What lies in your workspace, but outside the projects folder and the folders in its `owned_paths`. Nothing looks there (step 3) |
+
+The manifest gives each entry that stayed behind a number and a reason. It names those that are this organization's own. For the others it gives no name, size or date, but the recipient does see how many there are for each reason, and so that you have another organization. If they ask about a number, look it up in the list beside the bundle. File permissions, extended attributes and owners are not kept, and a name that some disks cannot hold is changed: the manifest gives the original.
+
+**With one organization** the platform compares nothing, so the list holds your whole projects folder, private work included, and always waits (`ownership-not-checked`). Read all of it. If one file on it is not that organization's, [take on a second organization](#take-on-a-client) first, key that work to it, and preview again.
+
+**An export is a copy.** Every record and file stays where it was, and the organization's state does not change. The export removes nothing.
+
+### Dispose of an organization
+<!-- design-artifact: flow-class=human-process; name=dispose-organization; depicts=docs/organizations.md,core/deploy/tools/dispose-organization.py -->
+
+Do this to take an archived organization's files out of your workspace, once you have decided that you no longer have to keep them. The disposal tool finds them the way the export tool does, gathers them in one folder, and moves that folder to your Mac's Trash. It never deletes a file: emptying the Trash is your own act. The Organization record stays, and so does everything that is not this organization's. A disposal needs macOS.
+
+A preview runs anywhere, and prints counts and never a name. The rest is yours. The tool refuses to write the list, to dispose and to put files back in an agent's session and outside a terminal, and the [write guard](#the-write-guard) refuses an agent's command for any of the three. A disposal also needs the digest of the list you read and the organization's id, typed at its prompt. No option turns this off. The sign-off stops a mistake, and it stops an agent that follows its instructions; it can't stop a program on your account that sets out to imitate you.
+
+```mermaid
+flowchart TD
+  A[Operator: move out what is not its own, archive, export, sweep] --> B[Agent or operator: preview, counts only]
+  B --> C{Does anything stop it?}
+  C -->|yes| D[Operator: settle it]
+  D --> B
+  C -->|no| E[Operator: write the list and read it]
+  E --> F{Is every file right to remove?}
+  F -->|no| G[Operator: stop and settle it by hand]
+  G --> B
+  F -->|yes| H[Operator: dispose, with the list's digest]
+  H --> I{Digest fits, and the id typed?}
+  I -->|no| X[Tool: refuse, nothing moved]
+  I -->|yes| J[Tool: test the Trash, then gather each file after a check]
+  J --> K{Did every file pass?}
+  K -->|no| L[Tool: put every file back and stop]
+  K -->|yes| M[Tool: move the one folder to the Trash and confirm it]
+  M --> N[Operator: rebuild the index, preview again, run the sweep]
+  N --> O{Sure?}
+  O -->|no| P[Operator: take the folder out of the Trash, put back]
+  O -->|yes| Q[Operator: edit shared lines, check protection]
+  Q --> R[Operator: delete the folder from the Trash. Irreversible]
+```
+
+1. **Decide that it is time.** Disposal is yours to decide. The record's `retention_days` is a reminder, not a judgment.
+2. **Move out what belongs to another organization, finish every open move, then archive.** In that order: a move needs both organizations active, and an archived one cannot reopen. See [Move work between organizations](#move-work-between-organizations) and [Close, archive or reopen an organization](#close-archive-or-reopen-an-organization).
+3. **[Export it](#export-an-organization), check the bundle, and store it elsewhere.** Recommended, not required. After step 9 it may be your only copy.
+4. **Run [the sweep](#the-sweep)** and settle what it finds.
+5. **Preview.** An agent may do this for you. Settle what stops it.
+
+   ```bash
+   python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder>
+   ```
+
+   Each `STOP` line gives a reason and what to do about it. Most reasons are the export's ([Export an organization](#export-an-organization), step 4). Four are the disposal's own: `portfolio-default`, when projects that name no portfolio would pass to another organization; `protection-would-drop`, when names on the people roster would leave this organization's protection ([add each to its record](#adding-an-entry)); and `no-trash` and `other-volume`, which the table under **If it stopped** explains. The rows on the sweep's key file (`state:organization-sweep/.key`) do not stop a disposal, because a disposal leaves the findings you accepted where they are, with the key or without it.
+6. **Write the list and read all of it:** what moves, what stays and why, what you edit. First close agent sessions and pause scheduled tasks. Until step 7 is done, start none of them again, and do not open these folders in the Finder: each of these can write files there, and then the list goes stale. If something should not go, settle that by hand and write the list again. The list is a new file outside the workspace and outside every repository:
+
+   ```bash
+   python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder> --list-to <list file>
+   ```
+
+   | Outcome | What it covers |
+   |---|---|
+   | `moves` | Every file that is this organization's, with its links and the copies the platform's tools left. A repository's `.git` goes too, unless something that stays needs it: a file of its work tree, a work tree linked to it, wherever that lies, or another repository that keeps its history in it, borrows its objects, or left out a part of the history when it was cloned from it. The row says what kind of need it is; the next table says how to settle each |
+   | `stays` | The Organization record. Your own Person record. Each record that says whose a staying file is. A file your account cannot read. A link with its name among the folders the scheduled tasks keep: the row says `is-a-link`, and what it leads to is yours to deal with. What a link anywhere in `_config/` leads to, and everything below a folder it leads to: the row says `linked-from-config`. `find <projects folder>/_config -type l` names the links. Remove the link, and the file moves with the next list. An export takes such a file all the same, because it lies in a folder of the organization's own. What nothing shows to be this organization's for certain: your sign-off accepts that it stays |
+   | `yours` | This organization's lines in files that several organizations share: the people roster and `operator.toml`. No tool edits them. Also each of its files that lies in the platform repository, such as the state its scheduled tasks keep when that is there: the tool takes nothing out of it |
+
+   A `.git` that stays says `git-kept` and one of these words. The list never names an entry of another organization, so for some of them you look for it yourself:
+
+   | Kept for | What needs the `.git` | How you settle it |
+   |---|---|---|
+   | `work-tree` | A file in the repository's own folder stays | Settle that file. If it is right that it stays, so is the `.git` |
+   | `linked-work-tree` | A folder made with `git worktree add`. `git worktree list` names it | Done with it: `git worktree remove`. Its folder was deleted and made again for something else: `git worktree prune`. The new folder is a repository of its own: neither command helps, so take that folder's entry out of `.git/worktrees` by hand |
+   | `work-tree-elsewhere` | Its settings, or a submodule's in it, name a work tree in another folder (`core.worktree`) | If that folder no longer uses it, take the setting out |
+   | `shared-history` | Another repository keeps its history in this one, borrows its objects, or left out a part when it was cloned from it | Make that one whole. When it borrows, `git clone --dissociate` makes a new one that borrows nothing: use that in its place. When it left out a part, run `git fetch --refetch --no-filter origin` in it, and take `promisor` and `partialclonefilter`, or in an old one `partialClone`, out of its settings. When it was cloned with `--depth`, run `git fetch --unshallow` |
+   | `unreadable-git` | A `.git` that cannot be read, its `worktrees` included, or whose settings the tool cannot follow as plain text: an include, a path in quotes, a value over two lines. Also a clone that left out a part of the history, when the address it came from is no whole path, or gets another name by `insteadOf`, or is noted nowhere, as after `git fetch --depth` with an address. Also a linked work tree under `git worktree lock` whose folder is not there now, as on a disk that is not connected. It can be this one, or anybody's in your folders: one of them keeps every `.git` of the organization | Look at the `config` file and the permissions of each `.git` in your projects folder and in the organization's own folders. Make it readable, or write the setting out in one plain line. Make such a clone whole, as in the row above; where no address is noted, `git fetch --unshallow <address>`. Connect the disk of a locked work tree, or, when it will not come back, `git worktree unlock` and `git worktree prune` |
+
+   The tool cannot know every way in which one repository leans on another. One that lies outside the folders it lists **is not seen**, and loses its history. Before you sign off, ask of each repository that moves, also of a bare one (`name.git`): did anybody clone from it with `--shared`, `--reference`, `--filter` or `--depth`, fetch from it with `git fetch --depth`, or point another folder at it? Do your git settings give an address another name (`insteadOf`)? Make that one whole first.
+7. **Dispose** with the last line of the list. First look in the Finder's settings whether it removes items from the Trash after 30 days: an undo lasts no longer. Read the summary, then type the id.
+
+   ```bash
+   python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder> --dispose <digest>
+   ```
+
+   Before a file moves, the tool sends a folder with nothing but an empty folder in it, `disposal-check-<run-id>`, to the Trash, to see that it arrives and that the tool can read it there. It also writes a line in the harness's journal and reads it back, because an undo goes by that line. The files follow in one folder, `disposed-org-a-<run-id>`.
+8. **Check while you can still undo.** Rebuild the document index in full. Run the preview again: nothing is left to move. Run `build-handoff-index.py --check` and the sweep.
+
+   ```bash
+   python3 core/deploy/tools/build-doc-index.py --rebuild --db <index file> --root <projects folder>
+   ```
+9. **Finish when you are sure.** Edit the shared lines on your list; only the list names them all. Where it warns, [add the name to `protection`](#adding-an-entry) before you remove its roster line. [Regenerate the protection list and check it](#protection). The last message of step 7 names the folders that are now empty: put those in the Trash. Delete the written list. Then delete the disposed folder from the Trash, rather than emptying a Trash that holds other things. **That is irreversible.**
+
+**To undo,** while the folder is in the Trash: drag it into `_config/.disposal` with Go to Folder, then run `--put-back`, with any id the organization has or had. It goes by the line that the run left in `_config/.migration-harness-journal.jsonl`, so leave that file as it is until you no longer want an undo. It makes any folder that is missing. A file goes back to the path it had, whatever folder lies at that path now: look there first, if somebody has moved folders since. A line `NOT KNOWN of` counts the files of the run that it did not find in the folder, and that the journal does not show to be back, as after a run that was killed half way: look for each file on your list at its path. Nothing shows then that each file it put back was the run's either, because the journal holds numbers and no names. It brings back files only: rebuild the index again, and write back by hand any shared line you removed.
+
+```bash
+python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --put-back <run-id>
+```
+
+**If it stopped,** the message gives a class, names the run and its folder, and says how many files are out of their places. A run that stops by itself first puts every file back that it can, and most messages say what to do. If it ended without a message, because the computer stopped or the window was closed, run the preview: it says whether files wait in the gather folder. If it says nothing of that, look in the Trash for a folder `disposed-org-a-<run-id>` from that time: the files are in it, all of them, and without such a folder none has left its place. These classes need more from you:
+
+| Class | What it means | What you do |
+|---|---|---|
+| `unfinished` | An earlier run was killed, or could not put every file back. Its files lie whole in a folder in `_config/.disposal/`, each at the path it had. Until they are back, the tool takes no other disposal, and no organization can be exported | Run `--put-back` with the run id it names. If the message says that the journal has no line for the run, do what the next row says. If it says that the journal counts no file of the run as still out of its place, make the run's folder readable if it is not, and compare what lies there with your list. Move a file that is on it back into the workspace, to the path it has inside that folder, and anything else to where it belongs, out of `_config/.disposal/` |
+| `unknown-run` | The journal has no line for the start of this run, so `--put-back` cannot work: the journal was deleted, or an older copy took its place. Or the id you typed has a slip in it: the name of the run's folder ends with the right one. When there is no such folder, there or in the Trash, no file of the run had moved | Bring back a copy of `_config/.migration-harness-journal.jsonl` that has the run's `disposal-started` line. If the present journal has newer lines, add that one line to it instead. Or move each file by hand to the path it has inside the run's folder. If that has to wait, move the run's folder to a place outside the workspace: then the other organizations can be listed again |
+| `folder-mixed` | By the journal's count, the run's folder holds more files than the run can have out of their places. So some of them are not the run's, or an earlier `--put-back` took another's file for one of the run's. Nothing was put back | Compare the names below the message with your list. Move each one that is not on it to where it belongs, out of `_config/.disposal/`. Then `--put-back` again, if a file of the run is left there. If it stops here again with only files on your list, move each back into the workspace by hand, to the path it has inside the run's folder, and look in the organization's own folders for a file that is not on your list: move that one to where it belongs |
+| `put-back-blocked` | Some files could not go back. The lines below the message name each one and the system's reason | Put the reason right: free the place if something lies in it, make the folder writable, make room on the disk. Lay back into the run's folder what is not found. Then `--put-back` again. If the message says that the journal has no line for the run, do what the `unknown-run` row says first |
+| `file-changed`, `rest-changed` | A file, a folder or the gather folder changed or left its place during the run, or something that the run did not move lay in the gather folder, or a file that stays would have another owner, or what others lean on is not what it was, or an Organization record was edited, whatever the edit says, or the organization is no longer archived | Close what writes there, look at the Organization record, and write the list again. If the message says that files are still in the gather folder, `--put-back` first. What a line calls `not-moved` is still in the run's folder, and is not the run's: move it to where it belongs before anything else |
+| `trash-unconfirmed` | The folder left its place, and the tool could not see it arrive in the Trash, or could not see that it holds the files on your list and no others | Look in the Trash for the folder it names, and compare it with your list. Move what is not on your list out of it, to where it belongs. Then undo as above or go on with step 8. If the message says that the journal has no line for the run, an undo begins with what the `unknown-run` row says. A line `not-read` names a folder there that the system did not let the tool read: look into it in the Finder |
+| `trash-failed` | The Trash program did not take the folder. The files are back, unless the message says that some are not | Try in the Finder whether something else goes to the Trash, then dispose again |
+| `owned-path-shared` | An owned path of a record, or a link in `_config/`, makes an organization's own folder one that all share. No file has moved | Correct the record, or remove the link ([Export an organization](#export-an-organization), step 3) |
+| `no-way-back` | The line that an undo goes by was not found in the journal again, or the journal is itself among what moves. No file is out of its place, unless the message says so | See that `_config/.migration-harness-journal.jsonl` is a plain file outside the folders that move, and that your account can read and write it. Then start again |
+| `journal-unreadable`, `disposal-unreadable` | The harness's journal, or `_config/.disposal/` or a folder in it, cannot be read. Files of a run that did not finish are whole, and stay where they are | See that the journal is a plain file, that `_config/.disposal/` is a folder and no link, and that your account can read them. One line of the journal that a hand has changed can make all of it unreadable: put that line right, or bring back a copy |
+| `io-error` | The system did not allow a step. Either no file has moved, or every file it could put back is back: the message says which | Look at the permissions of `_config/`, of `_config/.disposal/` and of the files' own folders, and at the room on the disk. Then start again |
+| `no-trash`, `trash-untested`, `other-volume` | This computer has no Trash program the tool knows, the test folder did not arrive, or the system did not let the tool read it there, or a file lies on another disk than the Trash. No file has moved | Remove the files by hand, from the written list, or leave them |
+| `open-items` | Something on the list has to be settled before anything moves. The message has a line for each reason, with what to do | Do what each line says, then write the list again |
+| `usage` | An option is missing or does not fit. The message names it | Compare the command with the ones above. `--root` is the projects folder, and `--workspace-root` the folder that holds it |
+| `interrupted` | You stopped the run. The files are back, unless the message says that some are not | Run the preview: it says whether a run did not finish, and how to end it |
+| `internal` | An error the tool does not know | Do as after a run that ended without a message, above. Then report the error with the command you ran, and without the names on your list |
+
+**Who still knows the files.** Most readers go on as before. Three wait for you:
+
+| Reader | What it answers after a disposal | What you run |
+|---|---|---|
+| The document index | It still holds the removed files' text until it is rebuilt | A full rebuild (step 8) |
+| The people roster and `operator.toml` | They still hold this organization's lines | Your own edits, from the list (step 9) |
+| The protection list | It still protects the organization, because the record stays | Regenerate it, then check it (step 9) |
+| The handoff index | Unchanged: it is built from the records, so it still lists the organization and its home | `build-handoff-index.py --check` (step 8) |
+| The portfolio composer | It composes nothing for this organization, as before. If its Portfolio records were the last ones, the composer goes back to the form without them | Nothing |
+| The per-run resolver | The same number of organizations, and the same state | Nothing |
+| The path resolver | The same owner for every file that stays | Nothing |
+| The sweep | It still searches every other organization's files for this one's protected names, and counts the folders that are gone | One run (step 8) |
+| The migration harness | An earlier run that changed these files cannot be rolled back any more, and `--verify` of it names them as removed. The run that archived the organization cannot either: the record stays, but the copy a rollback needs is gone | Nothing |
+
+**What this does not reach.** Backups, cloud copies, a pushed repository's remote, exported bundles, agent transcripts, other machines, and the copies your list names as staying. A password or a key in one of these files still works until you revoke it where it was issued. The Organization record keeps the names of the folders in its `owned_paths`.
+
+**With one organization** nobody can tell its files from the workspace's own, so the tool refuses. Export it if you want a copy, then remove the folder by hand; or [add the second organization](#take-on-a-client) first and dispose after that.
+
 ## What the boundary does today
 
-The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). It also composes the organization-level roll-up across the portfolios one organization owns, from the same selection, so the two never disagree. Scheduled tasks follow the per-organization rule because their instructions state it: a test checks the rule's call shape on a fixture, and nothing checks a task you register yourself. The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection` and from the people roster: a roster name it can attribute goes under its organization, and the rest go in the `neutral` block. Check 84 fails when an employer or client organization has no entry or the list is stale. The list's readers are named in [Protection](#protection); among them, the commit hook blocks on every entry. With two or more organizations, the tracker-filing guard also checks a filing bound for an organization's private tracker against the other organizations' entries. A `high` entry is refused at every setting of the guard's mode dial but `off` (`BLOCK-SCOPE-SEG-005`). A `fuzzy` entry follows the dial (`BLOCK-SCOPE-SEG-006`): under `enforce` the filing is refused, and under `warn`, the setting the dial ships at, a would-block is logged and the filing goes through. When the guard cannot place the destination's organization, it scans for every organization's entries (`BLOCK-SCOPE-SEG-006`). If it finds none, it fails closed (`BLOCK-SCOPE-SEG-007`). Both follow the same dial. Check 85 (`tracker-organization-policy`) reports a tracker whose organization binding is not that organization's chain head, names a closed or archived organization, or names one whose policy does not allow the tracker's connector; with two or more organizations, it also reports a tracker bound to none. It is advisory: no finding moves `deploy.sh --check`'s exit code. Check 86 runs the sweep: with two or more organizations, it reads the files already on disk and warns when one organization's entry stands where it does not belong ([The sweep](#the-sweep)). It reports, and stops nothing. The migration harness adds a tracker's missing binding and never changes one. A read that prints only the served organization's trackers exists ([Served tracker read](platform-config-reference.md#served-tracker-read)), and nothing calls it yet. The handoff index tool names the one session handoff a session may read, from the live records, and refuses to split a handoff that names another organization's project; a session reads only that file, and only its own organization's corrections beside it, because its instructions say so, and nothing checks that it does. The same holds for an organization's facts: the harness moves the notes you name into its home, but nothing stops a session from saving an organization's fact to memory, or from reading another organization's folder. Apart from these, the composer and the migration harness, the skills that read shared records apply the per-run rule by the text of their instructions — no runtime guard checks that they do, and nothing enforces the per-run rule. The file router's check of each destination, and project setup's hand-off of a system or vendor page, are instructions in the same way; the write guard and the sweep stand behind them. The document index stores the owner of each file in a project, and limits a query to one organization only when the query asks for it. The keying rules are enforced where a record is written by a tool or an agent. The migration harness applies them to the writes it makes, and refuses a key change that would move a record between organizations. The write guard refuses an agent's edit of an owner key or of an Organization record, an agent's new shared record with no owner, and an agent's write that carries another organization's `high` entry into a record; it logs the less certain cases until you set its dial to `enforce` ([Catching crossings](#catching-crossings)). Nothing stops your own hand edit of an owner key. No tool performs a move between organizations yet; until one does, `--rollback <run-id>` is the way to undo a key, so keep a run's copies until you have checked its keys.
+The platform ships the boundary's data contract: the Organization record, the owner key, and the rule that a foreign key resolves only inside its own record's organization, all stated in the entity schema. The portfolio composer applies the organization tier: it serves the organization that owns its portfolio, leaves out and lists what it cannot place, and stops only on data from before your organizations existed ([Which organization a run serves](#which-organization-a-run-serves)). It also composes the organization-level roll-up across the portfolios one organization owns, from the same selection, so the two never disagree. Scheduled tasks follow the per-organization rule because their instructions state it: a test checks the rule's call shape on a fixture, and nothing checks a task you register yourself. The add-organization tool creates Organization records, and your own Person record in each organization ([Runbooks](#runbooks)). The protection generator writes the needle list from the records' `protection` and from the people roster: a roster name it can attribute goes under its organization, and the rest go in the `neutral` block. Check 84 fails when an employer or client organization has no entry or the list is stale. The list's readers are named in [Protection](#protection); among them, the commit hook blocks on every entry. With two or more organizations, the tracker-filing guard also checks a filing bound for an organization's private tracker against the other organizations' entries. A `high` entry is refused at every setting of the guard's mode dial but `off` (`BLOCK-SCOPE-SEG-005`). A `fuzzy` entry follows the dial (`BLOCK-SCOPE-SEG-006`): under `enforce` the filing is refused, and under `warn`, the setting the dial ships at, a would-block is logged and the filing goes through. When the guard cannot place a private tracker's organization, it scans for every organization's entries (`BLOCK-SCOPE-SEG-006`). If it finds none, it fails closed (`BLOCK-SCOPE-SEG-007`). Both follow the same dial. A public tracker takes no entry of the list in any case; when it names an organization the guard cannot place, a filing with nothing else wrong in it gets that same fail-closed answer, because the organization may be closed. With two or more organizations, a filing to a tracker whose organization is closed or archived is refused, private or public and whatever the text says, at every setting but `off` (`BLOCK-SCOPE-SEG-008`). Check 85 (`tracker-organization-policy`) reports a tracker whose organization binding is not that organization's chain head, names a closed or archived organization, or names one whose policy does not allow the tracker's connector; with two or more organizations, it also reports a tracker bound to none. It is advisory: no finding moves `deploy.sh --check`'s exit code. Check 86 runs the sweep: with two or more organizations, it reads the files already on disk and warns when one organization's entry stands where it does not belong ([The sweep](#the-sweep)). It reports, and stops nothing. The migration harness adds a tracker's missing binding and never changes one. A read that prints only the served organization's trackers exists ([Served tracker read](platform-config-reference.md#served-tracker-read)), and nothing calls it yet. The handoff index tool names the one session handoff a session may read, from the live records, and refuses to split a handoff that names another organization's project; a session reads only that file, and only its own organization's corrections beside it, because its instructions say so, and nothing checks that it does. The same holds for an organization's facts: the harness moves the notes you name into its home, but nothing stops a session from saving an organization's fact to memory, or from reading another organization's folder. Apart from these, the composer and the migration harness, the skills that read shared records or open a project's files apply the per-run rule by the text of their instructions — a test checks that each one carries the text, no runtime guard checks that it is followed, and nothing enforces the per-run rule. The file router's check of each destination, and project setup's hand-off of a system or vendor page, are instructions in the same way; the write guard and the sweep stand behind them. The document index stores the owner of each file in a project. With two or more organizations every query leaves out the files of a closed or an archived organization and the files it cannot place, and so do the two tools that label files for it; among the active ones, it limits a query to one organization only when the query asks for it. The keying rules are enforced where a record is written by a tool or an agent. The migration harness applies them to the writes it makes, and refuses a key change that would move a record between organizations. It is also the only tool that closes, archives or reopens an organization ([Close, archive or reopen an organization](#close-archive-or-reopen-an-organization)); nothing stops your own hand edit of a record's state. The write guard refuses an agent's edit of an owner key or of an Organization record, an agent's new shared record with no owner, and an agent's write that carries another organization's `high` entry into a record; it logs the less certain cases until you set its dial to `enforce` ([Catching crossings](#catching-crossings)). Nothing stops your own hand edit of an owner key. `--move-record` moves work between organizations ([Move work between organizations](#move-work-between-organizations)). The export tool lists what is one organization's, in any state it is in, and writes a copy of it only from your own terminal ([Export an organization](#export-an-organization)); it goes by who owns a file, so another organization's text inside one is for the sweep and for you to find. The disposal tool moves an archived organization's files to the Trash, only after your sign-off at your own terminal, and never deletes one ([Dispose of an organization](#dispose-of-an-organization)). It leaves the organization's lines in the people roster and in `operator.toml` for you to edit. A Person does not move: undo a key set by mistake on one with `--rollback <run-id>`, so keep a run's copies until you have checked its keys.
 
 ## Related
 

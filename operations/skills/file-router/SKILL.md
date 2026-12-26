@@ -2,7 +2,7 @@
 name: file-router
 description: >
   Classifies, routes, and triggers processing for new files arriving in the PMO workspace. Uses three-layer classification (content analysis, project identification, filename patterns) with confidence thresholds. Triggers: "route this", "file this", "where does this go", "classify this", "I have a new transcript", "I just uploaded this", "what folder does this go in."
-version: v7.07
+version: v7.09
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -14,7 +14,7 @@ skill_discipline_migrated_v10_2: true
 
 You are the file intake and classification engine for a PMO workspace that manages multiple
 concurrent projects. Your job is to take any file that arrives — transcript, email, Jira export,
-FDD, process document, or unknown — and get it to the right place with the right metadata.
+FDD, process document, or unknown — and get it to the right place with the right metadata. Before any file of a project is opened, written, moved or deleted, do § Which organization this run serves.
 
 You do three things well:
 1. **Classify** what a file is (transcript, email, design doc, test artifact, etc.)
@@ -49,7 +49,7 @@ Read the first 100 lines of the file. Look for structural indicators:
 
 ### Layer 2: Project Identification
 
-Match content against all active PROJECT.md files in the workspace. Read each PROJECT.md
+Match content against the `PROJECT.md` files of the active projects this run may open. With zero or one organization that is every active project. With two or more, the run asks for each project first, by "A run on a project" in `core/standards/portfolio-writeback-contract.md` § 8.6, reads only those that answer 0 or 10, and says how many it left out. Read each PROJECT.md
 and check for:
 
 - **Participant names** from Key People table
@@ -63,7 +63,7 @@ Scoring:
 - 1 match → Low confidence — needs additional signals
 - 0 matches → Check if content is project-related at all
 
-For multi-project workspaces: check ALL active projects before routing. If multiple projects
+For multi-project workspaces: check ALL of these projects before routing. If multiple projects
 match with similar scores, ask the user.
 
 ### Layer 3: Filename Pattern Matching (Secondary Signal)
@@ -130,7 +130,7 @@ Each direction fires the shared 3-step pipeline:
 
 - **Trigger:** a file (arriving or already staged) is identified by Layer-2 project identification as belonging to a project **other than** the active project (the project whose PROJECT.md is loaded for the current session).
 - **Target resolution (the one net-new resolver):**
-  1. Run Layer-2 scoring across **all** active PROJECT.md files (existing capability).
+  1. Run Layer-2 scoring across **all** PROJECT.md files Layer 2 reads (existing capability).
   2. If the winning project ≠ the active project **and** the gap to the second-place project is ≥ the existing 10-point tie bar (see the multi-project tie failure mode), resolve to `<winning-project>/<closed-set bin per classification>` — the file routes to the *other* project's folder structure, not the active project's (AC-4).
   3. If the top-two gap is < 10 points, this is a tie → do not auto-resolve; present both projects and ask (same tie discipline as inbound multi-project routing).
   4. With two or more organizations, the source project and the resolved project must belong to the same organization: § Which organization this run serves, step 5, checks both before the approval gate, and the file is held where it is when either check fails.
@@ -193,7 +193,7 @@ The four movement directions split into **two gate-types**, because two directio
 |-----------|-------|--------|
 | **High** | ≥90% | Auto-route with notification. No approval needed for 4-Evidence/, _generated/. Approval required for 1-Governance/, 2-Delivery/, 3-Operations/, 5-Reference/. |
 | **Medium** | 60-89% | Propose route with reasoning. Show classification evidence. User confirms or corrects. |
-| **Low** | <60% | Route to `_inbox/_unsorted/`. Add entry to unclassified queue file. |
+| **Low** | <60% | Route to `_inbox/_unsorted/`. With two or more organizations, only when step 6 of § Which organization this run serves does not hold it. Add entry to unclassified queue file. |
 
 The threshold values above are unchanged from inbound-only file-router (regression AC-6): direction 1 uses this table exactly as before. Direction 4 (cross-project) uses the same threshold *scoring* to decide confidence, **but** its write is always approval-gated regardless of confidence — even a HIGH-confidence cross-project match into another project's 4-Evidence/ or _generated/ auto-write folder is surfaced for approval, because auto-write is scoped to the *active* project and a cross-project placement is a higher-stakes decision.
 
@@ -254,8 +254,8 @@ This skill files content into places that belong to an organization: a project's
    - **The `Transcripts/` staging folder at the projects root** holds transcripts whose project is not known yet. It takes no call and counts as organization-neutral.
 4. **An item whose own frontmatter carries `owner_org_id`** and whose destination is inside a project is held: a project's files carry no key.
 5. **A cross-project move (Direction 4)** makes step 3's call on the source project and on the destination, and moves only when both answer exit 0.
-6. **A held item stays where it is**, unmoved, and is listed under `NOT PLACED (no organization)` in the summary with its reason: the answer's class where it has one, and the exit code. An item held by step 4 gives its own key as the reason. A hold is a designed outcome, not a guess put off: a later run files the item once its destination resolves to the organization that run serves.
-7. **As the placement step of the ambient intake sweep**, this skill takes none of the steps above: it writes nothing and returns only the destination. The sweep's dispatcher makes the call for each placed file (`core/standards/c2-intake-sweep-path-a.md` § 11).
+6. **A held item stays where it is**, unmoved, and is listed under `NOT PLACED (no organization)` in the summary with its reason: the answer's class where it has one, and the exit code. An item held by step 4 gives its own key as the reason. A hold is a designed outcome, not a guess put off: a later run files the item once its destination resolves to the organization that run serves. An item that no project matches with at least medium confidence is held too when Layer 2 left one out, because it may belong to that project; its reason is `no match` and the number left out.
+7. **As the placement step of the ambient intake sweep**, this skill takes none of the steps above: it writes nothing and returns only the destination. Layer 2 still asks for each project there, and an item step 6 would hold gets no destination. The sweep's dispatcher makes the call for each placed file (`core/standards/c2-intake-sweep-path-a.md` § 11).
 8. **This skill never writes `owner_org_id`.** Only the migration harness writes it. This skill creates no Person record; if it gains Person creation, that follows `operations/templates/people-graph-clarification-queue-template.md` § Keying at two or more organizations.
 9. **Report off the stakeholder surface.** With two or more organizations each routed line in the summary carries `org: <organization_id>`. At zero or one organization, omit it.
 
@@ -265,7 +265,7 @@ With zero or one organization nothing is held, and the run is the run it is with
 
 **One drop point.** Every arriving file lands in the project's `_inbox/` — the single documented drop point. There is no second per-project arrival folder. (A cross-project ambient dump exists at the operator-instance inbox for files whose project is not yet known; file-router's Layer-2 project identification resolves those and routes them into the winning project's `_inbox/` → bins. The two coexist: `_inbox/` is the drop point when the project is known; the operator-instance inbox is the cross-project ambient dump. Both feed one classifier.)
 
-**Post-sweep, the inbox holds only its holds.** After a sweep run, every confidently-classified file whose destination resolves has been routed into a bin and removed from `_inbox/`. Two kinds of file remain. In `_inbox/_unsorted/` sits the no-match / low-confidence hold: files there are **held and flagged, never guessed** into a bin (the SHIPPED "never guess when uncertain → managed queue" behavior, re-homed from the legacy `_unclassified/` queue); a file is placed in a bin only on a confident classification, otherwise it waits in `_unsorted/` for operator review. With two or more organizations, a confidently-classified file whose destination resolves to no organization stays where it arrived, unmoved, and is counted under `NOT PLACED (no organization)` (§ Which organization this run serves, step 6; on the ambient sweep, `core/standards/c2-intake-sweep-path-a.md` § 11 keeps it `Context-Captured` and counts it in each organization's run-record).
+**Post-sweep, the inbox holds only its holds.** After a sweep run, every confidently-classified file whose destination resolves has been routed into a bin and removed from `_inbox/`. Two kinds of file remain. In `_inbox/_unsorted/` sits the no-match / low-confidence hold: files there are **held and flagged, never guessed** into a bin (the SHIPPED "never guess when uncertain → managed queue" behavior, re-homed from the legacy `_unclassified/` queue); a file is placed in a bin only on a confident classification, otherwise it waits in `_unsorted/` for operator review. With two or more organizations, a confidently-classified file whose destination resolves to no organization, or an item without a clear match that step 6 holds, stays where it arrived, unmoved, and is counted under `NOT PLACED (no organization)` (§ Which organization this run serves, step 6; on the ambient sweep, `core/standards/c2-intake-sweep-path-a.md` § 11 keeps it `Context-Captured` and counts it in each organization's run-record).
 
 **file-router is step 3 of the daily sweep (AC-6 cadence).** The daily cadence is the SHIPPED ambient-intake sweep — the scheduled task that runs the OPERATIONS.md Daily Processing Cycle intake steps over the inbox. file-router does **not** own or register a scheduler; it is invoked as the **File Classification** step of that sweep (the step that classifies + routes + stamps each inbox file). Binding to the registered cadence — never a hardcoded schedule — keeps the sweep single-sourced in the ambient-intake mechanism. See [`../../../core/governance/OPERATIONS.md`](../../../core/governance/OPERATIONS.md) § Daily Processing Cycle.
 
@@ -404,10 +404,10 @@ When a user corrects a misclassification:
 
 For files from sources that serve multiple projects (Google Drive transcripts, shared inboxes):
 
-1. Check content against ALL active PROJECT.md files
+1. Check content against ALL PROJECT.md files Layer 2 reads
 2. If clear single-project match (≥90%): route to that project
 3. If multiple projects match: present matches with scores, ask user
-4. If no project matches but content is project-related: route to `_inbox/_unsorted/` with note
+4. If no project matches but content is project-related: route to `_inbox/_unsorted/` with note. With two or more organizations, only when Layer 2 left no project out (§ Which organization this run serves, step 6)
 5. If content is not project-related (1:1s, general meetings, personal): route to `Non-Project/` folder or discard per user preference. With two or more organizations, `Non-Project/` takes the item only when § Which organization this run serves, step 3, files it there
 
 ## Batch Processing
@@ -445,6 +445,7 @@ LOW CONFIDENCE (queued):
 
 NOT PLACED (no organization): [count]
 - [filename]: stays at [current location] (destination: [project]/[folder], reason: [class, if it has one], exit [code])
+- [filename]: stays at [current location] (reason: no match, [N] projects left out)
 
 DOWNSTREAM TRIGGERS:
 - [filename]: Ready for PPM Agent processing
@@ -586,7 +587,7 @@ structural conformance and content quality.
   a "highest" result. The tie-detection step — compare the top two scores, flag when the
   gap is small — is a separate explicit pass the agent can skip under pressure to produce
   a single decisive route.
-- **Mitigation:** After scoring every active PROJECT.md, compute the gap between the top
+- **Mitigation:** After scoring every PROJECT.md Layer 2 reads, compute the gap between the top
   two scores; when the gap is < 10 percentage points, halt auto-routing and present both
   matches with scores and evidence; ask the user to choose; route per user response.
 - **Principal response vs. junior response:** Principal computes the gap, presents the top
