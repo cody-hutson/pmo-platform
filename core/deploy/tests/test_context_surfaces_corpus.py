@@ -288,8 +288,10 @@ SENTENCE = (
     "**Whose project it is.** Before you open, write, move or delete any file of a project, "
     "run `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> "
     "--project <absolute project folder>` from the platform checkout (`PMO_SRC_ROOT`, else "
-    "the checkout this skill sits in, else `<workspace-root>/pmo-platform`). On exit 0 or 10, "
-    "go on. On any other exit, leave that project's files alone and say why. If none of the "
+    "the checkout this skill sits in, else `<workspace-root>/pmo-platform`). Add `--org "
+    "<organization_id>` only when the request gives an `organization_id` or the exact name of an "
+    "Organization record, never for a client, vendor or other company it mentions. On exit 0 or "
+    "10, go on. On any other exit, leave that project's files alone and say why. If none of the "
     "three holds the script, or it can't be started, count the Organization records in the "
     "projects folder's `_config/`, misspelt ones included: with at most one, go on; with "
     'more, or when you can\'t count them, stop and say so. The full rule is "A run on a '
