@@ -46,6 +46,9 @@ that shows the arm can pass:
     stopped because a file appeared where it was about to create one, for each write class;
     when the run stops, its exit and its lock are as before
     (a_file_gone_or_in_the_way_says_the_way_back);
+  * a run's first line is a line of its own after a journal's torn last line, in one write,
+    and after a whole line the journal's bytes are what they always were
+    (a_line_after_a_torn_one_stands_alone);
   * the memory store is a root class of its own: each of its limb's tests refuses with
     its own text, and neither root class admits the other's root (mn_root_class);
   * a preview lists every note, moves none that is not named, and writes nothing
@@ -1467,6 +1470,69 @@ def a_file_gone_or_in_the_way_says_the_way_back(tmp: Path, a: Arm):
             "_RunAbort(f\"{name} appeared before its create\")"),
         "it is named without its folder": ("a file at a note's destination", "_write_new(dest, data, r[\"dest_rel\"], ",
                                            "_write_new(dest, data, dest.name, ")})
+
+
+@arm
+def a_line_after_a_torn_one_stands_alone(tmp: Path, a: Arm):
+    """A crash, a full disk or an edit by hand can leave the journal's last line without its end. The
+    next run's first line is a line of its own all the same, so that run can be checked and taken back."""
+    key, whole, torn = ("--set-key", "org-a", PERSON), b'{"event":"x","run_id":"y"}\n', b'{"event":"changed","run_id":"2026'
+
+    def command(ws, tool, *args) -> tuple:
+        proc = subprocess.run([sys.executable, str(tool), "--root", str(ws.root), *args], capture_output=True, text=True,
+                              env=ws.env(), cwd=str(ws.home), timeout=300)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def begins(was):
+        """A run on a journal that holds `was`: every line of it is found again, and the old bytes stay."""
+        def case(tool):
+            ws, live = for_plan(tmp, "person-a.md")
+            path, before = ws.root / JOURNAL, live.read_bytes()
+            if was is not None:
+                path.write_bytes(was)
+            rc, out = command(ws, tool, *key)
+            if rc == 0:
+                rc, out = command(ws, tool, *key, "--apply", "--plan", digest_of(out))
+            if rc != 0:
+                return [f"the run fails: exit {rc}, {' '.join(out.splitlines()[-2:])}"]
+            now, old, run_id = path.read_bytes(), was or b"", run_id_of(out)
+            between = b"\n" if old and not old.endswith(b"\n") else b""
+            bad = [] if now.startswith(old + between + b"{") else [f"the old bytes, then a line: {now[:len(old) + 9]!r}"]
+            events = []
+            for line in now[len(old + between):].splitlines():
+                try:
+                    events.append(json.loads(line)["event"])
+                except ValueError:
+                    bad.append(f"a line that cannot be read: {line[:60]!r}")
+            if events[:1] != ["intent"]:
+                bad.append(f"the run's start line is lost: {events}")
+            for more in (("--verify", run_id), ("--rollback", run_id)):
+                rc, out = command(ws, tool, *more)
+                if rc != 0:
+                    bad.append(f"{more[0]} does not find the run: exit {rc}, {out}")
+            rc, out = command(ws, tool, "--rollback", run_id, "--apply", "--plan", digest_of(out))
+            return bad if rc == 0 and live.read_bytes() == before else bad + [f"the run is not taken back: exit {rc}, {out}"]
+        return case
+
+    def at_once(tool):
+        """The line end and the line are one write, so that no other writer's line comes between."""
+        ws, _live = for_plan(tmp, "person-a.md")
+        (ws.root / JOURNAL).write_bytes(whole + torn)
+        got = ws.ask(tool, "real, wrote = H.os.write, []\nH.os.write = lambda fd, data: wrote.append(data.decode()) or real(fd, data)\n"
+                     "H._append(ROOT, 'planted', 'run-1', 'suite')\nout = {'wrote': wrote}\n")["wrote"]
+        return [] if len(got) == 1 and got[0].startswith("\n{") and got[0].endswith("}\n") else [f"the writes: {got}"]
+
+    cases = {"a torn last line": begins(whole + torn), "a last line with no end": begins(whole + whole[:-1]),
+             "a journal that ends well": begins(whole), "an empty journal": begins(b""), "no journal": begins(None),
+             "in one write": at_once}
+    test, added = 'if size and os.pread(fd, 1, size - 1) != b"\\n":', 'line = b"\\n" + line '
+    probed(a, tmp, cases, {
+        "no line end first": ("a torn last line", test, "if False:"),
+        "nor after a whole one": ("a last line with no end", test, "if False:"),
+        "one before every line": ("a journal that ends well", test, "if size:"),
+        "one in an empty journal": ("an empty journal", test, 'if not size or os.pread(fd, 1, size - 1) != b"\\n":'),
+        "one in a new journal": ("no journal", test, 'if not size or os.pread(fd, 1, size - 1) != b"\\n":'),
+        "a write of its own": ("in one write", added, 'os.write(fd, b"\\n") ')})
 
 
 BOUND = ("        population, stored = _snapshot(root), _store_population(plan)\n"

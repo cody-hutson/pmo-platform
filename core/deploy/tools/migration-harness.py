@@ -3613,8 +3613,11 @@ def _append(root: Path, event: str, run_id: str, producer: str, **fields) -> Non
     record.update(fields)
     line = (json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             + "\n").encode("utf-8")
-    fd = os.open(_journal_path(root), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666 & ~_umask())
+    fd = os.open(_journal_path(root), os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666 & ~_umask())
     try:
+        size = os.fstat(fd).st_size
+        if size and os.pread(fd, 1, size - 1) != b"\n":
+            line = b"\n" + line     # the last line was torn: this one starts on a line of its own
         os.write(fd, line)
         os.fsync(fd)
     finally:
