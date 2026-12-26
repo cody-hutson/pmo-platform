@@ -4131,6 +4131,113 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
                                "or plan.config_edits or plan.move) and not _only_reopens(")})
 
 
+@arm
+def org_move_put_back_stands(tmp: Path, a: Arm):
+    """While a put-back stands, the first act of its move is not rolled back: the journal would
+    say that the move never was, and nothing would tell when the put-back is rolled back too."""
+    system = "_pmo/systems/sys-a.md"
+
+    def put_back_by(run_id) -> str:
+        return (f"rollback refused: run {run_id} put this move back, so there is nothing to roll back. To undo that, roll back "
+                f"run {run_id} (--rollback {run_id})\n")
+
+    def cut_short(run_id) -> str:
+        return (f"rollback refused: run {run_id}, the put-back of this move, was interrupted, or is still running. Once no run is "
+                f"in progress, roll that run back first (--rollback {run_id})\n")
+
+    def shut(ws, tool, run_id, said) -> list:
+        """The preview says it, and so does the rollback, which writes nothing and leaves no lock."""
+        before = tree_hash(ws.home)
+        rc, out = ws.run(tool, "--rollback", run_id)
+        bad = [] if rc == 0 and said in out else [f"the preview: exit {rc}, want {said!r}: {out}"]
+        rc, out = ws.roll_back(tool, run_id)
+        bad += [] if rc == 1 and out.endswith(said) else [f"the rollback: exit {rc}, want {said!r}: {out}"]
+        return bad + ([] if tree_hash(ws.home) == before else ["the refused rollback wrote something"])
+
+    def goes_back(ws, tool, run_id) -> list:
+        rc, out = ws.roll_back(tool, run_id)
+        return [] if rc == 0 else [f"the rollback of {run_id}: exit {rc}, {out}"]
+
+    def reported(ws, tool, rel) -> list:
+        """The record has no owner now, and another run is told so."""
+        ws.put(PERSON, record_of("Person", "person_id: person-a"))
+        rc, out = ws.plain(tool, "--set-key", "org-a", PERSON)
+        return [] if rc == 1 and half_done(record=rel) in out else [f"nobody's, and not reported: exit {rc}, {out}"]
+
+    def put_back(rel, *portfolio, plant=None, verifying="", exits=0, said=put_back_by):
+        """The put-back stands, so the first act is left alone. Once the put-back is rolled back
+        the move is half done again, and then the first act goes back too."""
+        def case(tool):
+            ws, rels = Moving(tmp), (rel, ROLLUP) if rel == PROJ else (rel,)
+            if plant:
+                plant(ws)
+            was = ws.places(*rels)
+            bad = ws.stopped(tool, "--move-record", "org-b", rel, *portfolio)
+            code, out, _seen = ws.moves(tool, "--move-record", "org-a", rel, verifying=verifying)
+            first, back = [run_id for run_id, _intent, _events in ws.runs()]
+            bad += [] if code == exits else [f"the put-back: exit {code}, {out}"]
+            (ws.root / LOCK).unlink(missing_ok=True)            # an interrupted run leaves it
+            bad += shut(ws, tool, first, said(back))
+            text = (ws.root / rel).read_text()
+            write(ws.root / rel, text.replace("Another line.\n", ""))
+            bad += goes_back(ws, tool, back) + reported(ws, tool, rel) + goes_back(ws, tool, first)
+            return bad + ws.is_at(*was, rels=rels)
+        return case
+
+    def last_line(ws):
+        """A roll-up that names its portfolio last reads the same, byte for byte, once put back."""
+        line, end = "portfolio_id: port-a\n", 'mitigation: "Sequence the two cutover windows one week apart"\n'
+        ws.swap(ROLLUP, line, "")
+        ws.swap(ROLLUP, end + "---\n", end + line + "---\n")
+
+    def files_went_back(tool):
+        """A put-back that failed its check and put its own files back does not stand."""
+        ws = Moving(tmp)
+        bad = ws.stopped(tool)
+        code, out, _seen = ws.moves(tool, *PUT_BACK, verifying=f"SWAP({PORT_A!r}, '{KEY}: org-a', '{KEY}: org-b')")
+        ws.swap(PORT_A, f"{KEY}: org-b", f"{KEY}: org-a")
+        bad += [] if code == 1 and "2 restored" in out else [f"the put-back: exit {code}, {out}"]
+        return bad + goes_back(ws, tool, ws.runs()[0][0]) + ws.is_at(*[("port-a", None)] * 2)
+
+    def finished(tool):
+        """After a second act the rollback of the first is judged as any other run's."""
+        ws = Moving(tmp)
+        bad = ws.does(tool, *TO_B)
+        first, second = [run_id for run_id, _intent, _events in ws.runs()]
+        rc, out = ws.roll_back(tool, first)
+        bad += [] if rc == 1 and out.count("changed since the run (a foreign edit)") == 2 and "rollback refused" not in out else [
+            f"the first act: exit {rc}, {out}"]
+        return bad + goes_back(ws, tool, second) + reported(ws, tool, PROJ) + goes_back(ws, tool, first) + \
+            ws.is_at(*[("port-a", None)] * 2)
+
+    def of_another_move(tool):
+        ws = Moving(tmp)
+        ws.put(system, SYSTEM)
+        bad = ws.stopped(tool, "--move-record", "org-b", system) + ws.does(tool, "--move-record", "org-a", system)
+        bad += ws.stopped(tool)
+        return bad + goes_back(ws, tool, ws.runs()[-1][0]) + ws.is_at(*[("port-a", None)] * 2)
+
+    asked, on = "    stands = _put_back_stands(root, run_id, intent, events)\n    if stands:\n        ", ("--portfolio", "port-b")
+    probed(a, tmp, {
+        "a System": put_back(system, plant=lambda ws: ws.put(system, SYSTEM)), "a Portfolio": put_back(PORT_A),
+        "a project": put_back(PROJ, *on), "its roll-up's last line": put_back(PROJ, *on, plant=last_line),
+        "the put-back was interrupted": put_back(system, plant=lambda ws: ws.put(system, SYSTEM), exits=1, said=cut_short,
+                                                 verifying="raise OSError('planted')"),
+        "the put-back left its record": put_back(system, plant=lambda ws: ws.put(system, SYSTEM), exits=1, verifying=(
+            f"(ROOT / {system!r}).write_text((ROOT / {system!r}).read_text() + 'Another line.\\n')")),
+        "its files went back": files_went_back, "a second act": finished, "the put-back of another move": of_another_move}, {
+        "a first act is always rolled back": ("a System", asked + "res[", asked.replace("_put_back_stands(root, run_id, intent, events)", "None") + "res["),
+        "the preview keeps quiet": ("a System", asked + "out.append(stands)\n", asked + "pass\n"),
+        "an interrupted one is no matter": ("the put-back was interrupted", "        if not any(e[\"event\"] in TERMINAL_EVENTS for e in found):\n            return (",
+                                            "        if False:\n            return ("),
+        "one that left its record is none": ("the put-back left its record", "        if _in_place(found) or _left_its_record(found):\n", "        if _in_place(found):\n"),
+        "one taken back still stands": ("a System", "        if _in_place(found) or _left_its_record(found):\n", "        if _took_hold(found):\n"),
+        "one that failed stands": ("its files went back", "        if _in_place(found) or _left_its_record(found):\n", "        if True:\n"),
+        "a second act counts too": ("a second act", '!= ("return", run_id):\n', 'not in (("return", run_id), ("register", run_id)):\n'),
+        "any put-back will do": ("the put-back of another move", '        if (move.get("act"), move.get("first_run")) != ("return", run_id):\n',
+                                 '        if move.get("act") != "return":\n')})
+
+
 # For ask(), after COMMAND_LINE. KILLED(n, *action) applies the action in a process of its own,
 # which dies just before its write `n`, as a kill does: nothing is cleaned up. Its exit is 9, or
 # 0 when there are fewer writes. FOLLOWED(*action) gives the command, does what the answer says

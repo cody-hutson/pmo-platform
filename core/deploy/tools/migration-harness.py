@@ -159,6 +159,9 @@ ROLLBACK classifies each planned file against its intent:
   a destination that is absent                 -> nothing to do
   anything else                                -> a foreign edit: the whole
                                                   rollback refuses (exit 1)
+The first act of a move is not rolled back while the put-back of that move still stands
+(exit 1): there is nothing to roll back, and the refusal names the run that put the record
+back, or that was interrupted while it did. Any other run is judged by the table alone.
 A copy that no longer matches its before-sha cannot restore, and reads as a foreign
 edit. --verify and --rollback read the memory store's folder, or the config root, from the
 run's intent and judge it by its root rule again before they use it.
@@ -4528,6 +4531,26 @@ def _ways_back(root: Path, run_id: str, say: _Say) -> str:
     return "".join(f". {way}" for way in out)
 
 
+def _put_back_stands(root: Path, run_id: str, intent: dict, events: list) -> Optional[str]:
+    """Why the first act of a move is not rolled back, or None, as for every other run. While the
+    put-back of its move stands, the record is with its old organization already. A `rolled-back`
+    line would only end the first act, and once the put-back was rolled back too, no run would
+    say that the record has no owner."""
+    if (intent.get("move") or {}).get("act") != "deregister" or any(e["event"] == "rolled-back" for e in events):
+        return None
+    for later, found in _runs(root).items():
+        move = found[0].get("move") or {}
+        if (move.get("act"), move.get("first_run")) != ("return", run_id):
+            continue
+        if _in_place(found) or _left_its_record(found):
+            return (f"rollback refused: run {later} put this move back, so there is nothing to roll back. To undo "
+                    f"that, roll back run {later} (--rollback {later})")
+        if not any(e["event"] in TERMINAL_EVENTS for e in found):
+            return (f"rollback refused: run {later}, the put-back of this move, was interrupted, or is still running. "
+                    f"Once no run is in progress, roll that run back first (--rollback {later})")
+    return None
+
+
 def _rollback_digest(run_id: str, actions: list) -> str:
     blob = json.dumps({"run_id": run_id, "actions": sorted([list(a) for a in actions])},
                       sort_keys=True, separators=(",", ":"))
@@ -4542,6 +4565,9 @@ def rollback_preview(root, run_id) -> str:
     out = [f"migration harness — rollback preview of run {run_id} (writes nothing)"]
     if any(e["event"] == "rolled-back" for e in events):
         out.append(f"run {run_id} is already rolled back")
+    stands = _put_back_stands(root, run_id, intent, events)
+    if stands:
+        out.append(stands)
     labels = {"restore": "restore from its copy", "nothing": "nothing to do",
               "set-aside": f"set aside as .<name>{SET_ASIDE_INFIX}{run_id}",
               "restore+set-aside": "restore the created bytes, then set aside",
@@ -4612,8 +4638,8 @@ def _at_before_state(root: Path, intent: dict) -> list:
 def rollback(root, run_id, *, plan_digest) -> dict:
     """Whole-file restore from copies, by the ROLLBACK table, gated by the rollback
     preview's digest, which is checked again under the lock. Exit 0 done, 1 refused (a
-    foreign edit) or incomplete, 2 unknown run, 3 gate refused (no or stale digest, or
-    one gone stale before the lock was taken; lock held)."""
+    foreign edit, or a put-back that stands) or incomplete, 2 unknown run, 3 gate refused
+    (no or stale digest, or one gone stale before the lock was taken; lock held)."""
     root = Path(root).resolve()
     intent, events = _load_run(root, run_id)
     producer = intent.get("producer", PRODUCER)
@@ -4625,6 +4651,12 @@ def rollback(root, run_id, *, plan_digest) -> dict:
         res["exit"] = EXIT_GATE
         res["findings"].append("rollback refused: --plan does not match the rollback preview's "
                                "digest (none given, or the tree moved since the preview)")
+        res["lines"] += res["findings"]
+        return res
+    stands = _put_back_stands(root, run_id, intent, events)
+    if stands:
+        res["exit"] = EXIT_FINDINGS
+        res["findings"].append(stands)
         res["lines"] += res["findings"]
         return res
     foreign = [rel for rel, a, _c in actions if a == "foreign"]
