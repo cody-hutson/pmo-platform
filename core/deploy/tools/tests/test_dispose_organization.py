@@ -1657,7 +1657,7 @@ def dispose_says_what_moved_whatever_happens_to_its_folder(box):
      ('        works = _undo_works(root, ws, run_id, started[0]["organization_id"])\n', '        works = True\n'),
      ('    with contextlib.suppress(OSError, TypeError, AttributeError):\n        return any(', '    if True:\n        return any('),
      ('text = export().NO_LISTING[exc.cls][1] + WAY_OUT.get(exc.cls, "")', 'text = export().NO_LISTING[exc.cls][1]'),
-     ('               if _undo_works(root, ws, run_id, listing.organization_id) else f" But', '               if True else f" But'), moves=True)
+     ('               if _undo_works(root, ws, run_id, listing.organization_id) else\n', '               if True else\n'), moves=True)
 def dispose_says_how_to_undo_without_its_line(box):
     """An undo goes by one line in the harness's journal. When the line is there, the preview promises the undo.
     When it is not, or cannot be read, the preview and --put-back say what is true, and what they say to do works."""
@@ -1713,7 +1713,7 @@ def dispose_says_how_to_undo_without_its_line(box):
         name = mover.sent[-1]
         run = name[len("disposed-org-a-"):]
         same(f"--put-back {run}" in told, not loses, f"{what}: whether the undo is promised: {told}")
-        same([word for word in (run, *true) if loses and word not in told], [], f"{what}: not said: {told}")
+        same([word for word in ("lay it in _config/.disposal", *(true if loses else ())) if word not in told], [], f"{what}: not said: {told}")
         journal.write_bytes(kept[-1])                    # followed: the copy that has the line, and the folder in its place
         (mover.folder / name).rename(box.root / "_config/.disposal" / name)
         same((box.run("--put-back", run)[0], box.places(), box.gathered()), (0, before, set()), f"{what}: the undo")

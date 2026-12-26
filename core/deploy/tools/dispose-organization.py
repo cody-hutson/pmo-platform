@@ -945,7 +945,7 @@ def _undo_works(root, ws, run, oid) -> bool:
 
 def _without_its_line(run) -> str:
     return (f"the journal has no line for the start of run {run} in this workspace, or cannot be read, and --put-back "
-            f"goes by that line. The files of the run are whole, in the folder whose name ends with its id, each at the path it had. "
+            f"goes by that line. The files in the folder whose name ends with its id are whole, each at the path it had. "
             f"Bring back a copy of _config/.migration-harness-journal.jsonl that has the line, or add that one line to "
             f"the journal, and --put-back works again. Or put the files back by hand. Until then, move the folder "
             f"out of _config/.disposal, to a place outside the workspace, and the listings of the other "
@@ -1826,7 +1826,8 @@ def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
                f"cannot be read: {len(amiss.unread)}. Compare the folder with your list. Move what is not on your list out "
                f"of it, to where it belongs, before anything else." if any(amiss) else "")
             + (f" To undo this, lay it in _config/.disposal, then --put-back {run_id}."
-               if _undo_works(root, ws, run_id, listing.organization_id) else f" But {_without_its_line(run_id)}"),
+               if _undo_works(root, ws, run_id, listing.organization_id) else
+               f" To undo this, lay it in _config/.disposal once --put-back works again: {_without_its_line(run_id)}"),
             (*amiss.lines(), f"the system says it lies at {_where(there.handle)}"))
     with contextlib.suppress(OSError):                   # the files are in the Trash, whatever the journal says
         _journal(root, "disposal-finished", run_id, moved=len(plan.moves))
