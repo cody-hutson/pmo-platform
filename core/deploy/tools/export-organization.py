@@ -1071,16 +1071,18 @@ def _names_a_person(text) -> bool:
 def _own_reading(lines) -> tuple:
     """(the number of the first line that keeps the roster from being one `people:` list, or None;
     {the line an entry opens on: the RosterEntry}). An entry opens with its `person_id`, one plain
-    word, and holds no other id. Its fields begin below that id, each with a plain key. One of
-    them may be the hint: `<id>`, or `{ value: <id>, … }`, once, and its name stands nowhere else
-    in the file. No further line goes on with the id or the hint. Another key of the file's own
-    begins with a letter, a digit, `_`, `$` or a quote, and does not end in `person_id`: that is an
-    entry without its dash, or one that ran into the text before it. The file is one document, its
-    lines end as text files' lines do, and what its comments say counts for nothing."""
+    word, and holds no other id. Its fields begin below that id, each with a plain key and each
+    once: where one comes again, the line that opens the next entry may be gone. One of them may be
+    the hint: `<id>`, or `{ value: <id>, … }`, and its name stands nowhere else in the file. No
+    further line goes on with the id or the hint. Another key of the file's own begins with a
+    letter, a digit, `_`, `$` or a quote, and does not end in `person_id`: that is an entry without
+    its dash, or one that ran into the text before it. The file is one document, its lines end as
+    text files' lines do, and what its comments say counts for nothing."""
     entries, entry, block = {}, None, None
     first = people = None                                # the first line that says anything, and the list's own line
     inside = empty = ended = whole = False               # `whole`: nothing may go on with the line before
     margin = field = None                                # where the list's items begin, and an item's fields
+    named = set()                                        # the fields this entry has so far
     keeps = comment = False                              # the block of text keeps the blank lines at its end; a comment was last
     for n, line in enumerate(lines, 1):
         if n == len(lines) and not line:                 # the end of the last line is no line
@@ -1126,16 +1128,18 @@ def _own_reading(lines) -> tuple:
             opens = ROSTER_ENTRY.fullmatch(read.text)
             if not opens or empty:
                 return n, entries
-            margin, field, whole = read.indent, opens.start(1), True
+            margin, field, whole, named = read.indent, opens.start(1), True, set()
             entry = entries[n] = RosterEntry(opens.group(2), [read.text])
         elif inside:
             own = read.indent == field and not read.item             # a field of the entry, or what belongs to one
             if read.indent < field or whole and not own or own and not ROSTER_FIELD.fullmatch(read.key) or \
-                    _names_a_person(read.text):
+                    own and read.key in named or _names_a_person(read.text):
                 return n, entries
+            if own:
+                named.add(read.key)
             entry.text.append(read.text)
             entry.said = len(entry.text)
-            hint = ROSTER_HINT.fullmatch(read.text) if own and not entry.hint_line else None
+            hint = ROSTER_HINT.fullmatch(read.text) if own else None
             whole = hint is not None
             if hint:
                 said = hint.group(1) or hint.group(2) or hint.group(3) or ""

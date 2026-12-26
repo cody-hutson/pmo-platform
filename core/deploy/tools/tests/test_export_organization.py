@@ -945,6 +945,10 @@ UNCLEAR = tuple((what, f"people:\n{BEE}{text}", line) for what, line, text in ( 
     ("a hint in another field's braces", 5, entry_of("former: { owner_org_hint: org-a }")),
     ("the word in a text", 5, entry_of("notes: see owner_org_hint")),
     ("the word in a block of text", 6, entry_of("notes: |", "  owner_org_hint: org-a")),
+    # A field that comes again may be the next person's, whose first line is gone.
+    ("a field twice", 7, entry_of("role: lead", "team: one", "role: two")),
+    ("a field twice, a blank before one colon", 6, entry_of("role: lead", "role : two")),
+    ("a field twice, the first with nothing on its line", 7, entry_of("roles:", "- lead", "roles: [two]")),
     ("a hint after the list", 5, "defaults:\n    owner_org_hint: org-a\n"),
     ("a hint in a block of text after the list", 5, "notes: |\n    owner_org_hint: org-a\n"),
     ("a hint in a second file", 5, "---\n    owner_org_hint: org-a\n"),
@@ -1001,6 +1005,8 @@ CLEAR = (                                                # a whole file, and wha
                                    f"    e: [a, \"b]\", {{ c: 'd' }}, [], e:f]   # ]\n    f g: -1\n    h: {{\"i\":\"j\", k: l#m}}\n"
                                    f"    l: \"of person_id: x\"   # person_id: y\n    m: ['person_id: x', a]\n    old_person_id: x\n"
                                    f"{ZED}last_person_id: 'x'\n"),
+    ("a word that comes again further in", f"people:\n{BEE}    role: lead\n{ZED}    more:\n      role: a\n    role: {{ role: b }}\n    past:\n"
+                                           "    - role: c\n    - role: d\nrole: e\n"),
     ("a hint in braces", f"people:\n{BEE}" + entry_of('owner_org_hint: { value: "org-a", source: operator, last_verified: "2026-01-01" }   # c')),
     ("such a hint without quotes", f"people:\n{BEE}" + entry_of("owner_org_hint: {value: org-a}")),
     ("a comment that says the same", f"people:\n{BEE}" + entry_of('owner_org_hint: { value: "org-a" }   # was { value: "org-a" }')))
@@ -1041,11 +1047,15 @@ ROSTERS = ("operations/templates/people-roster-template.yaml",
      ('if read.indent < field or whole', 'if whole'),
      (' or whole and not own or own and', ' or own and'),
      (' or own and not ROSTER_FIELD.fullmatch(read.key) or', ' or'),
-     (' or \\\n                    _names_a_person(read.text):', ':'),
-     ('margin, field, whole = read.indent, opens.start(1), True', 'margin, field = read.indent, opens.start(1)'),
+     (' or _names_a_person(read.text):', ':'),
+     ('own and read.key in named or', 'read.key in named or'),
+     ('margin, field, whole, named = read.indent, opens.start(1), True, set()', 'margin, field, named = read.indent, opens.start(1), set()'),
      ('            whole = hint is not None\n', '            whole = False\n'),
-     ('if own and not entry.hint_line else None', 'if own else None'),
-     ('if own and not entry.hint_line else None', 'if not entry.hint_line else None'),
+     ('ROSTER_HINT.fullmatch(read.text) if own else None', 'ROSTER_HINT.fullmatch(read.text)'),
+     ('own and read.key in named or', ''),
+     ('own and read.key in named or', 'own and read.text in named or'),
+     ('            if own:\n                named.add(read.key)\n', '            named.add(read.key)\n'),
+     ('margin, field, whole, named = read.indent, opens.start(1), True, set()', 'margin, field, whole = read.indent, opens.start(1), True'),
      ('        if HINT in read.text and not hint:\n', '        if False:\n'),
      ('return None if people else first, entries', 'return None, entries'),
      ('for n in sorted({*own, *given}):', 'for n in sorted(own):'),
@@ -1167,7 +1177,8 @@ def export_keeps_what_an_entry_says(box):
             same([row.text for row in box.list(oid).parts], [text], f"{what}, in the parts of {oid}")
 
 
-@arm(('            if odd:\n                return self.wait(', '            if False:\n                return self.wait('))
+@arm(('            if odd:\n                return self.wait(', '            if False:\n                return self.wait('),
+     ('own and read.key in named or', ''))
 def export_waits_for_an_unclear_roster(box):
     def rows(listing) -> list:
         """What the listing says of the roster: its parts, and every row elsewhere."""
@@ -1199,6 +1210,19 @@ def export_waits_for_an_unclear_roster(box):
                 listing = box.list(oid)
                 same((rows(listing), [(r.reason, r.path, r.detail) for r in listing.open]), ([row[:2] for row in want], want),
                      f"{pid} with {key}, for {oid}")
+        # Two people without a hint, whose owners stand in their Person records: with the line that opens the
+        # second one gone, that person's fields would go into the first one's organization's bundle.
+        box.write("projects/_pmo/people/ann.md", rec(entity_type="Person", person_id="ann", owner_org_id="org-a"))
+        people = [f"  - person_id: {pid}\n    preferred_name: {{ value: \"Name of {pid}\", source: operator }}\n" for pid in ("ann", "bee")]
+        whole, opens = "people:\n" + "".join(people), "  - person_id: bee\n"
+        for oid, own in zip(("org-a", "org-b"), people):
+            box.write(roster, whole)
+            same([r.text for r in box.list(oid).parts], [own], f"two people, for {oid}")
+            for what, text, line in (("gone", "", 4), ("a comment", f"#{opens}", 5)):
+                box.write(roster, whole.replace(opens, text))
+                listing = box.list(oid)
+                same(([r.text for r in listing.parts], [(r.reason, r.path, r.detail) for r in listing.open]),
+                     ([], [("roster-unreadable", "roster:", f"line-{line}")]), f"the line that opens the second one {what}, for {oid}")
 
 
 @arm(('if not h._leftover(name):\n            return None', 'if True:\n            return None'),
