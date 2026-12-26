@@ -116,13 +116,15 @@ that shows the arm can pass:
   * with one shared handoff and two or more organizations, none is closed or archived, and
     none is added beside a closed one (org_close_needs_the_split);
   * the guide's two runbooks for an organization that ends run as they are printed, in
-    order, and cover their four topics (org_lifecycle_runbook_walk);
+    order, and cover their five topics (org_lifecycle_runbook_walk);
   * a move is two runs, each journaled and checked: the first clears the fields that place
     the record, the second sets the new organization's, and no file moves
     (org_move_two_acts);
   * a move stopped between its acts is reported, holds every other plan but a reopen, and is
     finished or put back by the command it prints, but never into another record that has
     taken its place (org_move_half_done);
+  * while a put-back stands, the first act of its move is not rolled back, and a record that
+    ends up with no owner is reported (org_move_put_back_stands);
   * a move killed before any one of its writes is finished by the same command, once the run
     it names is rolled back (org_move_every_stop);
   * nothing moves unless both organizations are active, judged again at the apply
