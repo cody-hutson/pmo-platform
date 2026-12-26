@@ -1555,6 +1555,83 @@ def opened_by_nobody(path):
         watch.join()
 
 
+@arm(('            if odd:\n                return self.wait("config-unreadable", token, f"line-{odd}")\n', ''),
+     ('            if odd:\n                return self.wait("config-unreadable", token, f"line-{odd}")\n',
+      '            if odd:\n                return self.wait("config-unreadable", token, "")\n'),
+     ('(?:trackers(?![\\w-])|(["\'])trackers\\1[ \\t]*\\.)', '(?:trackers(?![\\w-]))'),
+     ('(?:trackers(?![\\w-])|(["\'])trackers\\1[ \\t]*\\.)', '(?:trackers(?![\\w-])|(["\'])trackers\\1)'),
+     ('(?:trackers(?![\\w-])|', '(?:trackers|'),
+     ('r"""\\ufeff?[ \\t]*\\[+[ \\t]*', 'r"""\\ufeff?[ \\t]*\\['),
+     ('r"""\\ufeff?[ \\t]*', 'r"""[ \\t]*'),
+     ('\\][ \\t\\r]*(?:#.*)?")', '\\].*")'),
+     ('\\][ \\t\\r]*(?:#.*)?")', '\\][ \\t]*")'))
+def export_waits_for_a_tracker_heading_it_cannot_read(box):
+    """The tracker reader passes over a heading that is not whole, and over the tracker below it. A
+    listing without a row for that would read as if the config held nothing more."""
+    config, good = box.config / "operator.toml", trackers(("one", "org-a"))
+    first = len(good.splitlines()) + 1
+
+    def found(text) -> tuple:
+        config.write_bytes(text.encode("utf-8"))
+        listing = box.list()
+        return [r.path for r in listing.parts if r.name == "trackers"], [tuple(r) for r in listing.open if r.path.startswith("config:")]
+    one = ["config:operator.toml#one"]
+    same(found(good), (one, []), "a config with whole headings")
+    for heading in ("[trackers.two", "[trackers", "[trackers.two] id", "[trackers.]", "[ trackers.two ]", "\t[trackers .two]",
+                    "[[trackers.two]]", '["trackers".two]', "['trackers' . two]"):
+        text = f'{good}{heading}\nid = "two"\nplatform = "jira"\nidentifier = "KEY"\nscope = "private"\norganization = "org-a"\n'
+        same(found(text), ([], [("config-unreadable", "config:operator.toml", f"line-{first}")]), f"with the heading {heading}")
+    same(found("\ufeff" + good), ([], [("config-unreadable", "config:operator.toml", "line-1")]), "a mark before the first heading")
+    # What is whole, and what is no heading of a tracker.
+    for more in ("[trackers]\n", "[trackers]  # all of them\n", "\t[trackers]\t\r\n", "[trackers_old]\nx = 1\n", "[trackers-old]\nx = 1\n",
+                 "[other]\nx = 1 # [trackers.two\n", "# [trackers.two\n",
+                 '[other]\nnames = [\n  ["trackers", "x"],\n  ["trackers"],\n  [1, 2],\n]\n'):
+        same(found(more + good), (one, []), f"with {more!r} before it")
+
+
+@arm(('            if not os.path.isfile(path):                 # a pipe', '            if False:                                    # a pipe'),
+     ('            if not os.path.isfile(path):                 # a pipe', '            if not os.path.isfile(path) and not os.path.islink(path):  # a pipe'),
+     ('                raise g.InputFailure("roster")\n', '                return\n'),
+     ('            if not stat.S_ISREG(os.lstat(folder / h.CONFIG_FILE).st_mode):\n', '            if False:\n'),
+     ('        home = None if odd else sweep()', '        home = sweep()'),
+     ('for root in roots if root]\n', 'for root in roots[:1] if root]\n'),
+     ('for root in roots if root]\n', 'for root in roots[1:] if root]\n'))
+def export_opens_no_roster_or_config_that_is_no_file(box):
+    """Reading a pipe or a device could wait for ever. Neither is opened, and the listing says it could not be read."""
+    with_shared_files(box)
+    for path, waits, rest in (
+            (box.ws / "pmo-instance/people-roster.yaml", [("roster-unreadable", "roster")], ["trackers"]),
+            (box.config / "operator.toml", [("config-unreadable", ""), ("folder-unreadable", "not-named")], ["people-roster"])):
+        kept, pipe = path.rename(box.tmp / "kept"), box.tmp / "pipe"
+        same(len(box.list().parts), 1, f"the parts without {path.name}")
+        os.mkfifo(pipe)
+        for what, place in (("a pipe", lambda: os.mkfifo(path)), ("a link to a pipe", lambda: os.symlink(pipe, path)),
+                            ("a link to a device", lambda: os.symlink("/dev/null", path)), ("a folder", path.mkdir)):
+            place()
+            with opened_by_nobody(path) if "pipe" in what else contextlib.nullcontext(lambda: False) as opened:
+                listing = box.list()
+                expect(not opened(), f"{what} in the place of {path.name} was opened")
+            same(([r.name for r in listing.parts], [(r.reason, r.detail) for r in listing.open]), (rest, waits),
+                 f"{what} in the place of {path.name}")
+            path.rmdir() if what == "a folder" else path.unlink()
+        pipe.unlink()
+        kept.rename(path)
+    # The platform's own scripts read the config of the environment, whatever --config-root says.
+    other = box.tmp / "other-config"
+    box.put(other / "operator.toml", (box.config / "operator.toml").read_text())
+    not_named = [("folder-unreadable", "state:organization-sweep", "not-named")]
+    for shut, given in ((box.config, other), (other, other)):
+        kept, pipe = (shut / "operator.toml").rename(box.tmp / "kept"), shut / "operator.toml"
+        os.mkfifo(pipe)
+        with opened_by_nobody(pipe) as opened:
+            found = [tuple(row) for row in box.list(config_root=given).open if row.reason != "config-unreadable"]
+            expect(not opened(), "a pipe as one of two configs was opened")
+        same(found, not_named, "with a pipe as one of two configs")
+        pipe.unlink()
+        kept.rename(pipe)
+    same((len(box.list().parts), box.list().open), (2, ()), "with both files in their places again")
+
+
 @arm(('            wrong = ""\n', '            wrong = None\n'),
      ('            wrong = ("link-to-nothing" if os.path.islink(key_file) else "missing") if accepted else None\n', '            wrong = None\n'),
      ('if os.path.islink(key_file) else "missing") if accepted else None', 'if os.path.islink(key_file) else "missing")'),

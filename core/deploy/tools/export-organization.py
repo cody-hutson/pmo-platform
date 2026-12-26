@@ -773,6 +773,8 @@ class _Lister:
                 return self.wait("roster-unreadable", "roster:", "link-to-nothing")
             if not os.path.lexists(path):
                 return
+            if not os.path.isfile(path):                 # a pipe or a device is not opened: it could wait for ever
+                raise g.InputFailure("roster")
             entries = g.read_roster(path)
             lines = path.read_bytes().decode("utf-8", errors="surrogateescape").split("\n")
             odd = _odd_roster_line(lines, entries)
@@ -811,6 +813,9 @@ class _Lister:
         try:
             if not stat.S_ISREG(os.lstat(folder / h.CONFIG_FILE).st_mode):
                 raise OSError
+            odd = _odd_tracker_heading((folder / h.CONFIG_FILE).read_bytes())
+            if odd:
+                return self.wait("config-unreadable", token, f"line-{odd}")
             rows = [row.split("\t") for row in h._TrackerConfig(self.context.root, folder).rows]
             copies = [name for name in sorted(os.listdir(folder), key=_bytes)
                       for match in [h._LEFTOVER_RE.fullmatch(name)]
@@ -897,7 +902,12 @@ class _Lister:
         """The findings accepted for this organization, in the sweep's own folder. Each file there
         has a name that only the key file can place. So the folder waits when it cannot be looked
         into, and the key file when there are findings that it does not place."""
-        home = sweep().default_home(self.ws)
+        roots = (self.config_root, os.environ.get("PMO_PLATFORM_CONFIG_ROOT")
+                 or os.path.join(os.environ.get("HOME", ""), ".config", "pmo-platform"))
+        configs = [os.path.join(root, harness().CONFIG_FILE) for root in roots if root]
+        # The scripts that name the sweep's folder read the config, so with a pipe there they are not asked.
+        odd = any(os.path.lexists(path) and not os.path.isfile(path) for path in configs)
+        home = None if odd else sweep().default_home(self.ws)
         if home is None:
             self.wait("folder-unreadable", "state:organization-sweep", "not-named")
             return
@@ -1194,6 +1204,19 @@ def _own_reading(lines) -> tuple:
         if HINT in read.text and not hint:
             return n, entries
     return None if people else first, entries
+
+
+# A line that begins the heading of a tracker, however it is spelled, and one that the tracker
+# reader takes for a whole heading. `["trackers", 1],` is a value in a list over several lines.
+_TRACKERS_BEGIN = re.compile(r"""\ufeff?[ \t]*\[+[ \t]*(?:trackers(?![\w-])|(["'])trackers\1[ \t]*\.)""")
+_TRACKERS_WHOLE = re.compile(r"[ \t]*\[trackers(?:\.[^\]]+)?\][ \t\r]*(?:#.*)?")
+
+
+def _odd_tracker_heading(data) -> int:
+    """The number of the first line that begins a `[trackers` heading and is no whole one, or 0.
+    The reader passes over such a line, and over the tracker below it, without a word."""
+    return next((n for n, line in enumerate(data.decode("utf-8", errors="surrogateescape").split("\n"), 1)
+                 if _TRACKERS_BEGIN.match(line) and not _TRACKERS_WHOLE.fullmatch(line)), 0)
 
 
 def _odd_roster_line(lines, entries) -> Optional[int]:

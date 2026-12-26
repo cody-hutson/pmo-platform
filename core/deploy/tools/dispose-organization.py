@@ -71,7 +71,9 @@ STOPPING = {
     "ownership-not-checked": "add the second organization first",
     "changed-while-listing": "close what writes there",
     "project-owner-unclear": "write the project's portfolio_id, or its owner, in its PROJECT.md",
-    "folder-unreadable": "make the folder readable, or put the folder itself in the place of a link",
+    "folder-unreadable": "make the folder readable, or put the folder itself in the place of a link. In "
+                         "docs/organizations.md, step 4 of \"Export an organization\" says what to do for each path "
+                         "and detail",
     "roster-unreadable": "repair the people roster",
     "config-unreadable": "repair the operator config",
     "config-root-not-given": "give --config-root",
@@ -428,6 +430,8 @@ class Facts:
         record's own `protection` does not hold). Raises the generator's InputFailure."""
         g, head = protection(), self.listing.organization_id
         list_path, _projects, roster_path = g.resolve_paths(self.ws)
+        if os.path.lexists(roster_path) and not os.path.isfile(roster_path):
+            raise g.InputFailure("roster")               # a pipe or a device is not opened: it could wait for ever
         entries = g.read_roster(roster_path)
         _n, heads, orgs, head_of = g.read_records_full(self.root)
         keys, exempt = g.read_person_keys(self.root), g.read_exempt(Path(f"{list_path}.exempt"))

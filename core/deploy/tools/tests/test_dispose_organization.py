@@ -691,7 +691,25 @@ WAIT = {"unclassified", "unplaceable", "unassigned", "file-unreadable", "owned-p
         "owned-path-not-entered", "tracker-unbound"}
 
 
+@arm(('        if os.path.lexists(roster_path) and not os.path.isfile(roster_path):\n', '        if False:\n'), moves=True)
+def dispose_opens_no_roster_that_is_no_file(box):
+    """A pipe in the place of the roster or of the operator config: the run waits for a repair and opens neither."""
+    for path, reason in ((box.ws / "pmo-instance/people-roster.yaml", "roster-unreadable"), (box.config / "operator.toml", "config-unreadable")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        kept = path.rename(box.tmp / "kept") if path.exists() else None
+        os.mkfifo(path)
+        with box.unchanged(f"a disposal with a pipe as {path.name}"), theirs.opened_by_nobody(path) as opened:
+            told = box.refuses("open-items", "--dispose", "x")
+            expect(not opened(), f"a pipe in the place of {path.name} was opened")
+        expect(f"{reason}=1: " in told, f"with a pipe as {path.name}: {told}")
+        path.unlink()
+        if kept:
+            kept.rename(path)
+    box.disposed()
+
+
 @arm(('if row.reason not in STAYING)', 'if row.reason not in STAYING + ("folder-unreadable",))'),
+     ('step 4 of \\"Export an organization\\" says', 'step 3 of \\"Export an organization\\" says'),
      ('GROUPS = ("files", "left_out", "parts", "open", "leftovers")', 'GROUPS = ("files", "left_out", "parts", "leftovers")'),
      ('if waits[reason] or reason in ("unclassified", "owned-path-absent"))]', 'if reason == "unclassified")]'),
      ('f"{STOPPING[reason]}.") for reason, count in plan.stops]', 'f"see the runbook.") for reason, count in plan.stops]'),
@@ -727,8 +745,11 @@ def dispose_open_reasons(box):
     task = box.write("pmo-instance/ambient/org-a/run.json", "{}").parent.parent
     task.chmod(0)
     try:
-        expect("folder-unreadable=1: make the folder readable, or put the folder itself in the place of a link." in
-               box.refuses("open-items", "--dispose", "x"), "a task's folder")
+        told = box.refuses("open-items", "--dispose", "x")
+        expect("folder-unreadable=1: make the folder readable, or put the folder itself in the place of a link." in told,
+               "a task's folder")
+        expect('step 4 of "Export an organization" says what to do for each path and detail.' in told, f"no word of the table: {told}")
+        expect(re.search(r"\n4\. .*?`folder-unreadable`.*?\n5\. ", theirs.guide(), re.S), "that step has no row for it")
     finally:
         task.chmod(0o700)
     try:
