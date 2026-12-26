@@ -273,6 +273,7 @@ print(len(pop),len(hits)); print("\n".join(hits))
 ```
 
 - **Counts at the last reconciliation:** 391 files searched, 60 hits; at the reconciliation before, when 22 of the skills that open a project's files did not name the contract yet, they were 391 and 38. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 60.
+- **Scope:** the search covers skills, deploy tools and hooks, and does not cover a procedure in a governance or standards text; a run that follows such a procedure keeps to the per-run rule (contract § 8.6) all the same.
 - **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
 - **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
 - A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.

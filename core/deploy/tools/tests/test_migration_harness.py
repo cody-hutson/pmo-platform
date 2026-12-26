@@ -3342,6 +3342,7 @@ TOPICS = (("the handoff index", JOBS, "The handoff index is out of date after ev
           ("scheduled tasks", JOBS, "List the scheduled tasks that name one of the old organization's projects, and turn them off"),
           ("scheduled tasks", ENDINGS, "list the scheduled tasks that name one of its projects and turn them off"),
           ("scheduled tasks", ENDINGS, "Turn the scheduled tasks you turned off for the close on again"),
+          ("the effect lines", ENDINGS, "key the project before you apply, and preview again. Then run the same command with `--apply"),
           ("one organization", JOBS, "*If the old job is your only organization,*"),
           ("one organization", ENDINGS, "With one organization the state is recorded and nothing else changes"))
 
@@ -3478,6 +3479,7 @@ def org_lifecycle_runbook_walk(tmp: Path, a: Arm):
         "scheduled tasks stay on": ("topics", "projects, and turn them off. One left on", "projects. One left on"),
         "scheduled tasks stay on, the short way": ("topics", "its projects and turn them off; one left on", "its projects; one left on"),
         "scheduled tasks stay off": ("topics", " Turn the scheduled tasks you turned off for the close on again.", ""),
+        "an effect line is dealt with after the apply": ("topics", "key the project before you apply, and preview again. Then", "key the project. Then"),
         "a flag no tool takes": ("change_jobs", "--end-date 2026-01-31\n   ```", "--ended 2026-01-31\n   ```"),
         "the index is not refreshed": ("change_jobs", "<workspace folder> --apply\n   ```\n8.", "<workspace folder> --check\n   ```\n8."),
         "a close with no end date": ("endings", "--close-organization org-a --end-date 2026-01-31\npython3", "--close-organization org-a\npython3"),

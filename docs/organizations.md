@@ -544,7 +544,7 @@ python3 core/deploy/tools/migration-harness.py --root <projects folder> --worksp
 python3 core/deploy/tools/migration-harness.py --root <projects folder> --workspace-root <workspace folder> --reopen-organization org-a
 ```
 
-The preview shows the change, then an `effect` line for each thing that follows from it, then the digest. Run the same command with `--apply --plan <digest>`, keep the run id it prints, and do what the effect lines asked for.
+The preview shows the change, then an `effect` line for each thing that follows from it, then the digest. Read each `effect` line. If one names a project that belongs to no organization and is this one's, key the project before you apply, and preview again. Then run the same command with `--apply --plan <digest>`, keep the run id it prints, and do what the other effect lines asked for.
 
 - **The end date.** A close needs one, and it cannot be before the record's start date. A date after today is accepted, and the organization is still closed when you apply, not on that date. To correct the date, run the close again with the right one, before you archive.
 - **A reopen** clears the end date. Turn the scheduled tasks you turned off for the close on again.
