@@ -987,8 +987,10 @@ IN_BRACKETS = re.compile(
 NO_TEXT = re.compile("[\r\x85\u2028\u2029\ufeff]")               # another line end, or a file's start
 
 ROSTER_ENTRY = re.compile(rf" *- +(person_id):[ \t]+({WORD})")                               # the line that opens an entry
-ROSTER_ID = re.compile(r"""(?:^|[{\[,])[\s-]*["']?person_id["']?\s*:""")
-OWN_KEY = re.compile(r"""(?!(["']?)person_id\1$)[\w$"']""")                                  # how a key of the file's own begins
+ROSTER_ID = re.compile(r"""(?:^|[{\[,])[\s-]*["']?person_id["']?\s*:""")                      # in a block of text
+PERSON_ID = re.compile(r"""\bperson_id["']?[ \t]*:""")
+IN_QUOTES = re.compile(rf"(?<!\w)(?:({QUOTED}[ \t]*:)|{QUOTED})")                             # 1: this one is a key
+OWN_KEY = re.compile(r"""[\w$"']""")                                                         # how a key of the file's own begins
 ROSTER_FIELD = re.compile(r"\w[\w .-]*")
 HINT = "owner_org_hint"
 ROSTER_HINT = re.compile(
@@ -1060,15 +1062,21 @@ def _roster_line(line) -> Optional[RosterLine]:
                       line[at:end], line[:end].rstrip(" \t"), column if block else None)
 
 
+def _names_a_person(text) -> bool:
+    """Whether a line has a `person_id` with a value, which only the first line of an entry may. In
+    quotes the word is text, unless it is a key."""
+    return bool(PERSON_ID.search(IN_QUOTES.sub(r"\1", text)))
+
+
 def _own_reading(lines) -> tuple:
     """(the number of the first line that keeps the roster from being one `people:` list, or None;
     {the line an entry opens on: the RosterEntry}). An entry opens with its `person_id`, one plain
     word, and holds no other id. Its fields begin below that id, each with a plain key. One of
     them may be the hint: `<id>`, or `{ value: <id>, … }`, once, and its name stands nowhere else
     in the file. No further line goes on with the id or the hint. Another key of the file's own
-    begins with a letter, a digit, `_`, `$` or a quote, and is not `person_id`: that is an entry
-    without its dash. The file is one document, its lines end as text files' lines do, and what its
-    comments say counts for nothing."""
+    begins with a letter, a digit, `_`, `$` or a quote, and does not end in `person_id`: that is an
+    entry without its dash, or one that ran into the text before it. The file is one document, its
+    lines end as text files' lines do, and what its comments say counts for nothing."""
     entries, entry, block = {}, None, None
     first = people = None                                # the first line that says anything, and the list's own line
     inside = empty = ended = whole = False               # `whole`: nothing may go on with the line before
@@ -1109,7 +1117,8 @@ def _own_reading(lines) -> tuple:
         hint = None
         if not read.indent and not read.item:            # a key of the file's own
             inside = read.key in ("people", '"people"', "'people'")
-            if not OWN_KEY.match(read.key) or inside and (people or not re.fullmatch(r"(?:\[[ \t]*\])?", read.value)):
+            if not OWN_KEY.match(read.key) or _names_a_person(f"{read.key}:") or \
+                    inside and (people or not re.fullmatch(r"(?:\[[ \t]*\])?", read.value)):
                 return n, entries
             if inside:
                 people, empty = n, bool(read.value)
@@ -1122,7 +1131,7 @@ def _own_reading(lines) -> tuple:
         elif inside:
             own = read.indent == field and not read.item             # a field of the entry, or what belongs to one
             if read.indent < field or whole and not own or own and not ROSTER_FIELD.fullmatch(read.key) or \
-                    ROSTER_ID.search(read.text):
+                    _names_a_person(read.text):
                 return n, entries
             entry.text.append(read.text)
             entry.said = len(entry.text)
