@@ -2099,6 +2099,8 @@ def export_rule_values_match_the_schema(box):
     row, = [line for line in SCHEMA.read_text(encoding="utf-8").splitlines() if line.startswith("| `policy` | object |")]
     stated = re.findall(r"`export_rule` is one of ((?:`[a-z-]+`(?:, )?)+); absent means allowed\.", row)
     same([re.findall(r"`([a-z-]+)`", s) for s in stated], [list(box.mod.RULES)], "the values the schema states")
+    same(re.findall(r"counts the rules of the records this one replaced: a `([a-z-]+)` in any of them stops the export\.", row),
+         [box.mod.RULES[-1]], "the rule the schema says no later record lifts")
     same([value for value in table(guide(), "`export_rule`") if value.startswith("`")],
          [f"`{value}`" for value in box.mod.RULES], "the values the guide states")
 
