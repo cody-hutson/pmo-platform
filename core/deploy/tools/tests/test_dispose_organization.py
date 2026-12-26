@@ -2398,6 +2398,11 @@ def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
     git(box, "submodule", "--quiet", "add", address, "lib", cwd=main)
     expect("worktree = " in (main / ".git/modules/lib/config").read_text(), "the submodule's settings name no work tree")
     same(git_needs(box), {}, "control: a repository with a submodule")
+    git(box, "commit", "-q", "-m", "lib", cwd=main)
+    git(box, "worktree", "add", "-q", str(home / "linked"), cwd=main)
+    git(box, "submodule", "--quiet", "update", "--init", "lib", cwd=home / "linked")
+    expect((main / ".git/worktrees/linked/modules/lib/HEAD").exists(), "the linked work tree's submodule has no history of its own")
+    same(git_needs(box), {}, "control: a linked work tree with that submodule, which moves as well")
     git(box, "config", "core.worktree", str(box.tmp / "elsewhere"), cwd=main)
     same(git_needs(box), {"main/.git": ("../elsewhere", "work-tree-elsewhere")}, "a work tree elsewhere, by git's own command")
     line = [cells[5] for cells in box.listed() if cells[3:4] == ["work-a/main/.git"]]
