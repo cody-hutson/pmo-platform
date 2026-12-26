@@ -988,6 +988,7 @@ NO_TEXT = re.compile("[\r\x85\u2028\u2029\ufeff]")               # another line 
 
 ROSTER_ENTRY = re.compile(rf" *- +(person_id):[ \t]+({WORD})")                               # the line that opens an entry
 ROSTER_ID = re.compile(r"""(?:^|[{\[,])[\s-]*["']?person_id["']?\s*:""")
+OWN_KEY = re.compile(r"""[\w$"']""")                                                         # how a key of the file's own begins
 ROSTER_FIELD = re.compile(r"\w[\w .-]*")
 HINT = "owner_org_hint"
 ROSTER_HINT = re.compile(
@@ -1059,8 +1060,9 @@ def _own_reading(lines) -> tuple:
     {the line an entry opens on: the RosterEntry}). An entry opens with its `person_id`, one plain
     word, and holds no other id. Its fields begin below that id, each with a plain key. One of
     them may be the hint: `<id>`, or `{ value: <id>, … }`, once, and its name stands nowhere else
-    in the file. No further line goes on with the id or the hint. The file is one document, its
-    lines end as text files' lines do, and what its comments say counts for nothing."""
+    in the file. No further line goes on with the id or the hint. Another key of the file's own
+    begins with a letter, a digit, `_`, `$` or a quote. The file is one document, its lines end as
+    text files' lines do, and what its comments say counts for nothing."""
     entries, entry, block = {}, None, None
     first = people = None                                # the first line that says anything, and the list's own line
     inside = empty = ended = whole = False               # `whole`: nothing may go on with the line before
@@ -1093,7 +1095,7 @@ def _own_reading(lines) -> tuple:
         hint = None
         if not read.indent and not read.item:            # a key of the file's own
             inside = read.key in ("people", '"people"', "'people'")
-            if not read.key or inside and (people or not re.fullmatch(r"(?:\[[ \t]*\])?", read.value)):
+            if not OWN_KEY.match(read.key) or inside and (people or not re.fullmatch(r"(?:\[[ \t]*\])?", read.value)):
                 return n, entries
             if inside:
                 people, empty = n, bool(read.value)
