@@ -1140,10 +1140,10 @@ def export_names_both_sides(box):
             **({"work-a/keyed.md": "placed=org-a own-key=org-b"} if oid == "org-a" else {})}, f"for {oid}")
 
 
-def shut_for(path, look):
+def shut_for(path, look, to=0):
     """What `look()` gives while the account may not open `path`."""
     mode = stat.S_IMODE(path.stat().st_mode)
-    path.chmod(0)
+    path.chmod(to)
     try:
         return look()
     finally:
@@ -1152,42 +1152,96 @@ def shut_for(path, look):
 
 @arm(('            self.wait("folder-unreadable", f"state:{task}")\n', ''),
      ('except (FileNotFoundError, NotADirectoryError):\n            return []\n        except OSError:\n            self.wait(', 'except ():\n            return []\n        except OSError:\n            self.wait('),
-     ('            wrong = ""\n', '            pass\n'),
-     ('        except (FileNotFoundError, NotADirectoryError):\n            pass  ', '        except ():\n            pass  '),
-     ('if key is not None and len(key) != 32 else', 'if False else'),
-     ('if key is not None and len(key) != 32 else', 'if key and len(key) != 32 else'),
-     ('if key is not None and len(key) != 32 else', 'if key is not None and len(key) < 32 else'),
-     ('for task in self.state_folder(place, "."):', 'for task in _folders(place):'))
+     ('for task in self.state_folder(place, "."):', 'for task in _folders(place):'),
+     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if False:\n'),
+     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if True:\n'),
+     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if os.path.isdir(os.path.join(place, task)):\n'),
+     ('if e.is_symlink() or e.is_dir(follow_symlinks=False)', 'if e.is_dir(follow_symlinks=False)'))
 def export_waits_for_state_it_cannot_read(box):
     """The platform's own state outside the projects folder: what is not there is no question, and
     what is there and cannot be read is one, for every organization."""
-    with box.environ():
-        home, sweep = Path(box.mod.sweep().default_home(box.ws)), box.mod.sweep()
-
     def waits() -> list:
         return [[(r.reason, r.path) for r in box.list(oid).open] for oid in ("org-a", "org-b")]
-    same((home.exists(), (box.ws / "pmo-instance").exists(), waits()), (False, False, [[], []]), "with no state folder at all")
+    same(((box.ws / "pmo-instance").exists(), waits()), (False, [[], []]), "with no state folder at all")
     task = box.write("pmo-instance/ambient/org-a/run.json", "{}").parent.parent
     box.write("pmo-instance/other/org-b/run.json", "{}")
-    box.put(home / (sweep.partition_id(b"k" * 32, "org-a") + ".baseline"), "")
-    same(waits(), [[], []], "with no key in it")
-    key, folder = [("file-unreadable", f"state:{home.name}/.key")], [("folder-unreadable", "state:ambient")]
-    box.put(home / ".key", b"k" * 32)
+    folder = [("folder-unreadable", "state:ambient")]
     same(waits(), [[], []], "with everything readable")
-    for path, want in ((home / ".key", key), (task, folder), (task / "org-a", [])):
+    for path, want in ((task, folder), (task / "org-a", [])):
         same(shut_for(path, waits), [want, want], f"with {path.name} shut")
     same(shut_for(task, lambda: [reasons(box.list("org-b"), f"state:{name}") for name in ("ambient", "other/org-b")]),
          [[("elsewhere", "folder-unreadable")], [("leftovers", "task-state org-b")]], "the unreadable folder, and the one beside it")
     expect(("folder-unreadable", "state:.") in shut_for(task.parent, waits)[0], "the instance folder itself is passed over")
+    # Nothing behind a link is looked at, so a task's folder that is one waits. A link inside a
+    # task's folder is an entry with a name, like a folder.
+    box.write("elsewhere/org-b/run.json", "{}")
+    for name, target in (("linked", box.ws / "elsewhere"), ("dead", "nothing"), ("one-file", task / "org-a/run.json"),
+                         ("ambient/org-b", box.ws / "elsewhere/org-b")):
+        os.symlink(target, task.parent / name)
+    for oid in ("org-a", "org-b"):
+        listing = box.list(oid)
+        same([tuple(r) for r in listing.open], [("folder-unreadable", f"state:{name}", "is-a-link") for name in ("dead", "linked")],
+             f"the links, for {oid}")
+        same(reasons(listing, f"state:ambient/{oid}"), [("leftovers", f"task-state {oid}")], f"the one in a task's folder, for {oid}")
+
+
+@arm(('            self.wait("folder-unreadable", "state:organization-sweep", "not-named")\n', ''),
+     ('            self.wait("folder-unreadable", f"state:{folder}", why)\n', ''),
+     ('            if not _behind_a_link(home):\n', '            if True:\n'),
+     ('            if not _behind_a_link(home):\n', '            if False:\n'),
+     ('            if not _behind_a_link(home):\n', '            if not os.path.islink(home):\n'),
+     ('            wrong = ""\n', '            wrong = None\n'),
+     ('            wrong = ("link-to-nothing" if os.path.islink(key_file) else "missing") if accepted else None\n', '            wrong = None\n'),
+     ('if os.path.islink(key_file) else "missing") if accepted else None', 'if os.path.islink(key_file) else "missing")'),
+     ('("link-to-nothing" if os.path.islink(key_file) else "missing")', '("missing")'),
+     ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if False else'),
+     ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if key and len(key) != 32 else'),
+     ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if len(key) < 32 else'),
+     ('            if name in names:\n                self.leftovers', '            if False:\n                self.leftovers'))
+def export_waits_for_findings_it_cannot_place(box):
+    """The sweep's own folder, where the findings accepted for each organization lie under a name
+    that only the key file can place. What is not there is no question. What is there and cannot
+    be placed is one, for every organization."""
+    with box.environ():
+        home, sweep = Path(box.mod.sweep().default_home(box.ws)), box.mod.sweep()
+    folder, key = f"state:{home.name}", f"state:{home.name}/.key"
+
+    def waits() -> list:
+        both = [[tuple(r) for r in box.list(oid).open] for oid in ("org-a", "org-b")]
+        same(both[1], both[0], "the two organizations")
+        return both[0]
+    same((home.name, home.exists(), waits()), ("organization-sweep", False, []), "with no folder")
+    home.mkdir(parents=True)
+    same(waits(), [], "with nothing in it")
+    accepted = box.put(home / (sweep.partition_id(b"k" * 32, "org-a") + ".baseline"), "")
+    same(waits(), [("file-unreadable", key, "missing")], "with accepted findings and no key")
+    os.symlink("nothing", home / ".key")
+    same(waits(), [("file-unreadable", key, "link-to-nothing")], "with a key that is a link to nothing")
+    accepted.unlink()
+    same(waits(), [], "with such a link, and nothing accepted")
+    (home / ".key").unlink()
+    box.put(accepted, "")
+    box.put(home / ".key", b"k" * 32)
+    same((waits(), reasons(box.list(), f"{folder}/{accepted.name}")), ([], [("leftovers", "accepted-findings org-a")]), "with its key")
+    for path, to, want in ((home / ".key", 0, ("file-unreadable", key, "")), (home, 0o300, ("folder-unreadable", folder, "")),
+                           (home, 0, ("folder-unreadable", folder, "not-named")), (home.parent, 0, ("folder-unreadable", folder, "not-named"))):
+        same(shut_for(path, waits, to), [want], f"with {path.name} at mode {to:o}")
     for size in (0, 31, 33):                             # the sweep refuses such a key, so no name fits it
         box.put(home / ".key", b"k" * size)
-        same(waits(), [key, key], f"with a key of {size} bytes")
-        same([r.detail for r in box.list().open], ["not-32-bytes"], f"what is wrong with a key of {size} bytes")
+        same(waits(), [("file-unreadable", key, "not-32-bytes")], f"with a key of {size} bytes")
     # The guide's way on: the row is accepted, for none of the sweep's own files is in a bundle.
     done = box.run("--bundle", box.out / "accepted", "--accept", box.mod.listing_digest(box.list()))
     same((done[0], done[2]), (0, ""), "a bundle with the row accepted")
     held, taken = set(os.listdir(home)), {p.name for p in (box.out / "accepted").rglob("*")}
     same((len(held), "PROJECT.md" in taken, held & taken), (2, True, set()), "the sweep's files in the bundle")
+    away = home.parent.rename(home.parent.with_name("away"))
+    for link in (home.parent, home):                     # a disk that is not there now, for one
+        link.parent.mkdir(exist_ok=True)
+        os.symlink("nothing", link)
+        same(waits(), [("folder-unreadable", folder, "link-to-nothing")], f"with {link.name} a link to nothing")
+        link.unlink()
+    home.write_text("")
+    same((waits(), away.exists()), ([], True), "with a file in its place")
 
 
 # --------------------------------------------------------------------------- #
@@ -2029,7 +2083,7 @@ def recipient(folder) -> tuple:
 
 @arm(('def _look_at_the_lock(root) -> None:\n', 'def _look_at_the_lock(root) -> None:\n    open(os.path.join(root, CONFIG, ".taken"), "w").close()\n'),
      ('    os.utime(target, ns=(before.st_mtime_ns', '    os.utime(entry.source)\n    os.utime(target, ns=(before.st_mtime_ns'),
-     ('            key = Path(home, ".key").read_bytes() if home else None', '            Path(home, ".key").touch()\n            key = None'))
+     ('            key = Path(key_file).read_bytes()\n', '            Path(key_file).touch()\n            key = Path(key_file).read_bytes()\n'))
 def export_leaves_source_unchanged(box):
     everything(box)
     with_shared_files(box)

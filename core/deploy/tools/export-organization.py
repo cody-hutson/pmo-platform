@@ -826,11 +826,11 @@ class _Lister:
             self.wait("folder-unreadable", f"memory:{os.path.relpath(exc.filename or top, top)}")
 
     def state_folder(self, place, task) -> list:
-        """The names of the folders in a state folder. One that is there and cannot be read may
-        hold this organization's, so it waits."""
+        """The names of the folders and the links in a state folder. One that is there and cannot
+        be read may hold this organization's, so it waits."""
         try:
             with os.scandir(os.path.join(place, task)) as entries:
-                return sorted(e.name for e in entries if e.is_dir(follow_symlinks=False))
+                return sorted(e.name for e in entries if e.is_symlink() or e.is_dir(follow_symlinks=False))
         except (FileNotFoundError, NotADirectoryError):
             return []
         except OSError:
@@ -839,29 +839,56 @@ class _Lister:
 
     def platform_state(self) -> None:
         """What the platform keeps under this organization's name outside the projects folder: a
-        task's own folder in the instance container, and the findings accepted in the sweep."""
+        task's own folder in the instance container, and the findings accepted in the sweep. No
+        link is followed, so a task's folder that is one waits."""
         for place in self.state_folders:
             if os.path.basename(place) == ".claude":
                 continue
             for task in self.state_folder(place, "."):
+                if os.path.islink(os.path.join(place, task)):
+                    if not os.path.isfile(os.path.join(place, task)):
+                        self.wait("folder-unreadable", f"state:{task}", "is-a-link")
+                    continue
                 for name in self.state_folder(place, task):
                     if name in self.chain:
                         self.leftovers.append(Leftover(0, f"state:{task}/{name}", "task-state", self.head))
-        home, key, wrong = sweep().default_home(self.ws), None, None
+        self.accepted_findings()
+
+    def accepted_findings(self) -> None:
+        """The findings accepted for this organization, in the sweep's own folder. Each file there
+        has a name that only the key file can place. So the folder waits when it cannot be looked
+        into, and the key file when there are findings that it does not place."""
+        home = sweep().default_home(self.ws)
+        if home is None:
+            self.wait("folder-unreadable", "state:organization-sweep", "not-named")
+            return
+        folder, key_file, key = os.path.basename(home), os.path.join(home, ".key"), b""
         try:
-            key = Path(home, ".key").read_bytes() if home else None
-            wrong = "not-32-bytes" if key is not None and len(key) != 32 else None     # the sweep refuses it
+            names, why = os.listdir(home), ""
         except (FileNotFoundError, NotADirectoryError):
-            pass                         # the sweep has accepted nothing here
+            if not _behind_a_link(home):
+                return                                   # the sweep has accepted nothing here
+            names, why = None, "link-to-nothing"
+        except OSError:
+            names, why = None, ""
+        if names is None:
+            self.wait("folder-unreadable", f"state:{folder}", why)
+            return
+        accepted = any(name.endswith(".baseline") for name in names)
+        try:
+            key = Path(key_file).read_bytes()
+            wrong = "not-32-bytes" if len(key) != 32 else None                         # the sweep refuses it
+        except FileNotFoundError:
+            wrong = ("link-to-nothing" if os.path.islink(key_file) else "missing") if accepted else None
         except OSError:
             wrong = ""
-        if wrong is not None:            # without the key no name there can be told apart
-            self.wait("file-unreadable", f"state:{os.path.basename(home)}/.key", wrong)
-        for oid in sorted(self.chain) if key and not wrong else ():
+        if wrong is not None:
+            self.wait("file-unreadable", f"state:{folder}/.key", wrong)
+            return
+        for oid in sorted(self.chain):
             name = f"{sweep().partition_id(key, oid)}.baseline"
-            if _lstat(os.path.join(home, name)):
-                self.leftovers.append(Leftover(0, f"state:{os.path.basename(home)}/{name}",
-                                               "accepted-findings", self.head))
+            if name in names:
+                self.leftovers.append(Leftover(0, f"state:{folder}/{name}", "accepted-findings", self.head))
 
     # -- the end ------------------------------------------------------------------ #
 
@@ -928,6 +955,13 @@ def _folders(place) -> list:
         return sorted(e.name for e in os.scandir(place) if e.is_dir(follow_symlinks=False))
     except OSError:
         return []
+
+
+def _behind_a_link(path) -> bool:
+    """Whether a `path` that is not there is missing because a link on the way leads to nothing."""
+    while not os.path.lexists(path):
+        path = os.path.dirname(path)
+    return os.path.islink(path)
 
 
 def _through_a_link(path, top) -> bool:

@@ -71,7 +71,7 @@ STOPPING = {
     "ownership-not-checked": "add the second organization first",
     "changed-while-listing": "close what writes there",
     "project-owner-unclear": "write the project's portfolio_id, or its owner, in its PROJECT.md",
-    "folder-unreadable": "make the folder readable",
+    "folder-unreadable": "make the folder readable, or put the folder itself in the place of a link",
     "roster-unreadable": "repair the people roster",
     "config-unreadable": "repair the operator config",
     "config-root-not-given": "give --config-root",
@@ -290,25 +290,26 @@ class Facts:
             found.update(self.rel(os.path.join(here, name)) for name in names + whole)
         return found - {git}
 
-    def state_entries(self, token) -> Optional[list]:
+    def state_entries(self, token) -> tuple:
         """The entries of a folder the platform keeps under this organization's name, which the
-        listing names as one row: [their paths], or None when it lies outside the workspace or
-        cannot be read whole."""
-        out = []
+        listing names as one row: ([their paths], whether a link has that name). The paths are
+        None when it lies outside the workspace or cannot be read whole. No link is followed."""
+        out, linked = [], False
         for place in sorted(sweep()._state_folders(self.ws, self.root)):
             top = os.path.join(place, token.split(":", 1)[1])
             if os.path.basename(place) == ".claude" or not os.path.isdir(top) or os.path.islink(top):
+                linked = linked or os.path.islink(top)
                 continue
             if not harness()._inside(Path(top), self.ws):
-                return None
+                return None, linked
             failed = []
             for here, folders, names in os.walk(top, onerror=failed.append):
                 whole = [n for n in folders if n.casefold() == ".git" or os.path.islink(os.path.join(here, n))]
                 folders[:] = [n for n in folders if n not in whole]
                 out += [self.rel(os.path.join(here, name)) for name in names + whole]
             if failed:
-                return None
-        return sorted(out, key=os.fsencode)
+                return None, linked
+        return sorted(out, key=os.fsencode), linked
 
     # -- what would change for the others ------------------------------------------ #
 
@@ -392,9 +393,11 @@ def _first(listing, facts) -> list:
             continue
         walked.add(row.path)
         if row.reason == "task-state":
-            entries = facts.state_entries(row.path)
-            rows += [moving("leftovers", row.reason, path) for path in entries or ()] or [
-                Row("leftovers", row.reason, row.path, STAYS, "outside-workspace" if entries is None else "holds-nothing")]
+            entries, linked = facts.state_entries(row.path)
+            rows += [moving("leftovers", row.reason, path) for path in entries or ()]
+            if entries is None or linked or not entries:
+                rows.append(Row("leftovers", row.reason, row.path, STAYS, "outside-workspace" if entries is None else
+                                "is-a-link" if linked else "holds-nothing"))
         elif row.reason == "accepted-findings" or row.owner != listing.organization_id:
             rows.append(Row("leftovers", row.reason, row.path, STAYS,
                             row.reason if row.reason == "accepted-findings" else row.owner, size=row.size))
@@ -664,7 +667,7 @@ def summary(plan) -> list:
             (word, count["left_out", MOVES, reason]) for word, reason in words),
         ["COPIES", f"moves={count['leftovers', MOVES]}"] + _counted((f"stays-{word}", count["copy", why]) for word, why in (
             ("shared", "shared"), ("unknown", "unknown"), ("accepted-findings", "accepted-findings"),
-            ("outside", "outside-workspace"))),
+            ("outside", "outside-workspace"), ("link", "is-a-link"))),
         ["STAY"] + _counted((why, count["kept", why]) for why in KEPT),
         ["YOURS"] + _counted((("roster", count["parts", YOURS, "people-roster"]), ("config", count["parts", YOURS, "trackers"]),
                               ("in-repository", sum(count[group, YOURS] for group in ("files", "left_out", "leftovers"))))),

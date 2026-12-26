@@ -718,7 +718,8 @@ def dispose_open_reasons(box):
     task = box.write("pmo-instance/ambient/org-a/run.json", "{}").parent.parent
     task.chmod(0)
     try:
-        expect("folder-unreadable=1: make the folder readable." in box.refuses("open-items", "--dispose", "x"), "a task's folder")
+        expect("folder-unreadable=1: make the folder readable, or put the folder itself in the place of a link." in
+               box.refuses("open-items", "--dispose", "x"), "a task's folder")
     finally:
         task.chmod(0o700)
     try:
@@ -1078,9 +1079,11 @@ def dispose_left_out_rows(box):
 
 @arm(('elif row.reason == "accepted-findings" or row.owner != listing.organization_id:',
       'elif row.reason == "accepted-findings" or row.owner == "unknown":'),
-     ('            if not harness()._inside(Path(top), self.ws):\n                return None\n', ''),
+     ('            if not harness()._inside(Path(top), self.ws):\n                return None, linked\n', ''),
      ('        if facts.in_repository(path):\n', '        if False:\n'),
-     ('        if row.reason == "task-state":\n', '        if False:\n'), moves=True)
+     ('        if row.reason == "task-state":\n', '        if False:\n'),
+     ('                linked = linked or os.path.islink(top)\n', ''),
+     ('            if entries is None or linked or not entries:\n', '            if not entries:\n'), moves=True)
 def dispose_leftovers_by_owner(box):
     own = [box.write(f"projects/{p}") for p in (f"_config/.org-a.md.pre-migration-{RUN}", f"proj-a/.PROJECT.md.rolled-back-{RUN}")]
     own += [box.write("pmo-instance/ambient/org-a/run.json", "{}"), box.write("pmo-instance/ambient/org-a/deep/er.json", "{}")]
@@ -1089,9 +1092,17 @@ def dispose_leftovers_by_owner(box):
     others += [box.write("pmo-instance/ambient/org-b/run.json", "{}"),
                box.put(box.config / f".operator.toml.pre-migration-{RUN}", "x"),
                box.put(box.memory / f".note.md.pre-migration-{RUN}", "x")]
+    # A link with its name in a task's folder: neither it nor what it leads to is taken.
+    behind = box.write("elsewhere/kept.json", "{}")
+    (box.ws / "pmo-instance/other").mkdir()
+    link = box.ws / "pmo-instance/other/org-a"
+    os.symlink(behind.parent, link)
+    others += [behind, link]
     lines = [line for line in box.listed() if line[1:2] == ["leftovers"]]
     same({line[3] for line in lines if line[0] == "moves"}, {os.path.relpath(p, box.ws) for p in own}, "the copies that move")
-    same({line[5] for line in lines if line[0] == "stays"}, {"shared", "unknown"}, "why the others stay")
+    same({line[5] for line in lines if line[0] == "stays"}, {"shared", "unknown", "is-a-link"}, "why the others stay")
+    same([line[3] for line in lines if line[5] == "is-a-link"], ["state:other/org-a"], "the link")
+    expect(re.search(r"(?m)^COPIES .* stays-link=1$", box.run()[1]), "the preview does not count the link")
     expect(not any("proj-b" in line[3] or "org-b" in line[3] for line in lines), "a copy of org-b is on the list")
 
     # In the platform repository: never a target. Outside the workspace: never a target.
@@ -1103,8 +1114,17 @@ def dispose_leftovers_by_owner(box):
     with patched(h, "_repository_roots", lambda: (box.ws / "pmo-instance",)):
         same({r.outcome for r in box.plan().rows if "ambient" in r.path}, {"yours"}, "a copy below a repository's top")
     with patched(h, "_inside", lambda p, top: "ambient" not in str(p) and inside(p, top)):
-        same({(r.outcome, r.why) for r in box.plan().rows if r.reason == "task-state"}, {("stays", "outside-workspace")},
+        same({(r.outcome, r.why) for r in box.plan().rows if "ambient" in r.path}, {("stays", "outside-workspace")},
              "a copy outside the workspace")
+    # The name in two places, a folder in one and a link in the other.
+    second = box.ws / "second/ambient/org-a"
+    second.parent.mkdir(parents=True)
+    os.symlink(behind.parent, second)
+    with patched(module.sweep(), "_state_folders", lambda *_a: {str(box.ws / "pmo-instance"), str(box.ws / "second")}):
+        same(sorted((r.outcome, r.path, r.why) for r in box.plan().rows if "ambient/org-a" in r.path), [
+            ("moves", "pmo-instance/ambient/org-a/deep/er.json", ""), ("moves", "pmo-instance/ambient/org-a/run.json", ""),
+            ("stays", "state:ambient/org-a", "is-a-link")], "a folder in one place, a link in the other")
+    second.unlink()
     _told, folder = box.disposed()
     same([p.exists() for p in own + others], [False] * len(own) + [True] * len(others), "what is still in its place")
     expect(all((folder / os.path.relpath(p, box.ws)).exists() for p in own), "an own copy is not in the Trash")
