@@ -1581,6 +1581,48 @@ def export_looks_behind_a_link_that_leads_somewhere(box):
                     shutil.rmtree(top)
 
 
+@arm(('            self.wait("folder-unreadable", "state:organization-sweep", "not-named")\n', ''),
+     ('                self.leftovers.append(Leftover(0, f"state:{folder}/{name}", "accepted-findings", self.head))\n', '                pass\n'))
+def export_finds_the_sweep_folder_at_its_new_place(box):
+    """The guide's way out where the platform names no folder for the sweep: `XDG_STATE_HOME`, and the
+    folder that is there already moves along. Without the second half the row goes away, and what
+    was accepted before is passed over without a word."""
+    remedy = table(guide(), "`detail`")["`not-named`"][-1]
+    expect("`XDG_STATE_HOME`" in remedy and "`pmo-platform/organization-sweep/`" in remedy, f"the guide's way out: {remedy}")
+    given, home, state = box.environ, box.tmp / "home", box.tmp / "state of its own"
+    old, new = (top / "pmo-platform/organization-sweep" for top in (home / ".local/state", state))
+    accepted = box.mod.sweep().partition_id(b"k" * 32, "org-a") + ".baseline"
+
+    def waits(moved, own_config) -> tuple:
+        """What waits, and what is found of the accepted findings."""
+        @contextlib.contextmanager
+        def environ(**extra):
+            with given(**extra) as mine:
+                os.environ["XDG_STATE_HOME"] = str(state) if moved else ""
+                if not own_config:
+                    del os.environ["PMO_PLATFORM_CONFIG_ROOT"]
+                yield mine
+        with patched(box, "environ", environ):
+            listing = box.list()
+        return [tuple(r) for r in listing.open], [r.path for r in listing.leftovers]
+    not_named, found = [("folder-unreadable", "state:organization-sweep", "not-named")], [f"state:organization-sweep/{accepted}"]
+    for what, own_config in (("a home folder inside a repository", False), ("a config folder that a setting names", True)):
+        same(waits(False, False), ([], []), f"{what}, before")
+        if not own_config:
+            subprocess.run(["git", "init", "-q", str(home)], check=True, env={"PATH": os.environ["PATH"], "HOME": str(home)})
+        same(waits(False, own_config), (not_named, []), f"{what}, nothing accepted yet")
+        same(waits(True, own_config), ([], []), f"{what}, nothing accepted yet, with a new place")
+        box.put(old / accepted, "")
+        box.put(old / ".key", b"k" * 32)
+        same(waits(False, own_config), (not_named, []), f"{what}, with a finding accepted before")
+        same(waits(True, own_config), ([], []), f"{what}, with a new place, and the folder left behind")
+        new.parent.mkdir(parents=True)
+        old.rename(new)
+        same(waits(True, own_config), ([], found), f"{what}, with the folder moved along")
+        for made in (state, home / ".local", home / ".git"):
+            shutil.rmtree(made, ignore_errors=True)
+
+
 ROW = {"roster": ("roster-unreadable", "roster:"), "state": ("folder-unreadable", "state:."),       # a place, its reason and its path
        "config": ("config-unreadable", "config:operator.toml"), "memory": ("memory-root-not-given", "")}
 
@@ -2899,6 +2941,8 @@ def export_follows_the_runbook(box):
     text = guide()
     reasons_named = [r for cell in table(text, "Reason") for r in re.findall(r"`([a-z-]+)`", cell)]
     same(sorted(reasons_named), sorted(box.mod.OPEN_REASONS), "the reasons the guide explains")
+    same(re.findall(r"`([a-z0-9-]+)`", " ".join(table(text, "`detail`"))),
+         ["link-to-nothing", "is-a-link", "not-named", "missing", "not-32-bytes"], "the words in detail that the guide explains")
     places = {"<projects folder>": box.root, "<workspace folder>": box.ws, "<config folder>": box.config,
               "<memory folder>": box.memory, "<list file>": box.out / "list one.tsv", "<new folder>": box.out / "handed over"}
     commands = {}
