@@ -397,6 +397,15 @@ class Box(theirs.Box):
                 path.chmod(mode)
 
 
+@contextlib.contextmanager
+def a_reason(what):
+    """An act that ends with a class of its own. What run() makes of class=internal is a wrong answer here."""
+    try:
+        yield
+    except RuntimeError as exc:
+        raise Failed(f"{what}: {exc}") from exc
+
+
 def outcomes(plan, group=None) -> dict:
     """{path: (outcome, why)}, the projects folder's name left out."""
     return {re.sub("^projects/", "", r.path): (r.outcome, r.why) for r in plan.rows if group in (None, r.group)}
@@ -856,7 +865,7 @@ def dispose_puts_back_after_a_stop(box):
 @arm(('        _nothing_unfinished(root)\n', '        pass\n'),
      ("                os.chmod(here, stat.S_IMODE(os.lstat(os.path.join(self.old, folder)).st_mode) | 0o700)\n", ''),
      ('            if not stat.S_ISDIR(info.st_mode):\n', '            if False:\n'),
-     ('\n                   and line.get("organization_id") == asked.organization_id]', ']'),
+     ('\n            and line.get("organization_id") in ids]', ']'),
      ('        if started[0].get("workspace") != os.stat(ws).st_ino:\n', '        if False:\n'), moves=True)
 def dispose_finishes_after_a_kill(box):
     everything(box)
@@ -903,6 +912,203 @@ def dispose_finishes_after_a_kill(box):
     same(box.run("--put-back", run)[0], 0, "the undo of a whole disposal")
     same(box.places(), before, "the files at the end")
     same(stat.S_IMODE((box.root / "proj-a/notes").stat().st_mode), 0o750, "a folder's permissions")
+
+
+@arm(('                started = _started(root, run_id, _ids(asked.organization_id, root))\n',
+      '                started = _started(root, run_id, (asked.organization_id,))\n'),
+     ("name = f\"disposed-{started[0]['organization_id']}-{run_id}\"", 'name = f"disposed-{asked.organization_id}-{run_id}"'),
+     ('(oid for oid, head in heads.items() if head == heads.get(typed))', '(oid for oid, head in heads.items())'),
+     ('    except (rpo.ResolverConfigError, OSError, ValueError):\n        return (typed,)\n',
+      '    except ZeroDivisionError:\n        return (typed,)\n'),
+     ('        if lock is not None:\n            os.close(lock)\n    if left:\n', '        pass\n    if left:\n'), moves=True)
+def dispose_put_back_takes_each_id_of_the_organization(box):
+    """An organization that replaced another has two ids and one set of files, and each id finds them."""
+    box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old")
+    box.record("org-old", state="archived")
+    before, digest = box.places(), box.digest()
+
+    def undone(oid, what) -> None:
+        run = box.journal()[-1]["run_id"]
+        expect(os.path.isdir(box.root / f"_config/.disposal/disposed-org-a-{run}"), "the gather folder has another name")
+        for other in ("org-b", "org-z"):
+            box.refuses("unknown-run", "--put-back", run, oid=other)
+        same(box.run("--put-back", run, oid=oid), (0, f"PUT BACK 2 files of run {run}\n", ""), f"by {oid}, {what}")
+        same(box.gathered(), set(), f"the gather folder, by {oid}, {what}")
+    box.killed(3, "--dispose", digest)
+    undone("org-old", "the id that was replaced")
+    same(box.places(), before, "the files after it")
+    # After the disposal the organization is replaced itself, and its files come back by the new id, and by the old one.
+    for oid in ("org-new", "org-a"):
+        box.killed(3, "--dispose", digest)
+        box.record("org-new", state="active", supersedes="org-a")
+        undone(oid, "once org-new has replaced org-a")
+        (box.root / "_config/org-new.md").unlink()
+    same(box.places(), before, "the files after them")
+    # When the records cannot be read as a set, the id that was typed is all there is.
+    box.killed(3, "--dispose", digest)
+    box.write("projects/_config/org-x.md", org("org-b"))
+    with a_reason("with records that cannot be read"):
+        box.refuses("unknown-run", "--put-back", box.journal()[-1]["run_id"], oid="org-old")
+        undone("org-a", "with records that cannot be read")
+
+
+def refused_after_the_prompt(box, cls, digest, what, written="", **kw) -> str:
+    """The message of a disposal that ends with `cls` once the id was typed: a refusal, with a reason, and
+    every file is where it was. A run writes into the journal, so of the file `written` only its place counts."""
+    def places() -> dict:
+        return {path: was if path != written else was[:2] for path, was in box.places().items()}
+    before = places()
+    with a_reason(what):
+        code, _out, told = box.run("--dispose", digest, typed="org-a\n", **kw)
+    same((code, told.split(":")[0].rstrip()), (2, f"DISPOSE-REFUSED class={cls}"), what)
+    same(box.questions, 1, f"questions asked, {what}")
+    expect("Nothing was moved." in told, f"{what}: {told}")
+    same((places(), box.gathered()), (before, set()), f"the files, {what}")
+    expect(not [name for name in box.trash.sent if name.startswith("disposed-")], f"files went to the Trash, {what}")
+    return told
+
+
+@arm(('    if not found or found[0].get("workspace") != workspace:\n', '    if False:\n'),
+     ('    if not found or found[0].get("workspace") != workspace:\n', '    if not found:\n'),
+     ('        if not _on_the_way(str(harness()._journal_path(Path(root)))) & moves:\n', '        if True:\n'),
+     ('        found.add((info.st_dev, info.st_ino))\n        if stat.S_ISLNK(info.st_mode):\n',
+      '        found = {(info.st_dev, info.st_ino)}\n        if stat.S_ISLNK(info.st_mode):\n'),
+     ('        _journal_is_a_file(root)\n        interrupted', '        interrupted'),
+     ('                _journal_is_a_file(root)\n                started', '                started'), moves=True)
+def dispose_moves_nothing_it_could_not_put_back(box):
+    """The line a put-back goes by is found again before the first file moves, or nothing moves."""
+    h, digest = box.mod.harness(), box.digest()
+    journal, append = box.root / "_config" / JOURNAL, h._append
+
+    def undone(what) -> None:
+        """A disposal that is killed with one file left to move is undone by its run id."""
+        before = box.places()
+        box.killed(len(box.plan().moves), "--dispose", box.digest())
+        run = json.loads(journal.read_text(encoding="utf-8").splitlines()[-1])["run_id"]
+        same(box.run("--put-back", run)[0], 0, f"the undo after a kill, {what}")
+        same((box.places(), box.gathered()), (before, set()), f"the files after it, {what}")
+
+    def torn(root, event, run_id, producer, **fields):   # what is written stands behind a torn line
+        with open(journal, "a") as stream:
+            stream.write('{"event": "changed", "run')
+            stream.write(json.dumps({"event": event, "run_id": run_id, "producer": producer, **fields}) + "\n")
+
+    def lost(*a, **fields):                              # written, and gone at once
+        was = journal.read_bytes()
+        append(*a, **fields)
+        journal.write_bytes(was)
+
+    def other(root, event, run_id, producer, **fields):  # the line is there, and says another workspace
+        append(root, event, run_id, producer, **{**fields, "workspace": 1})
+
+    def fails(*_a, **_fields):
+        raise PermissionError(13, "Permission denied")
+    was = journal.read_bytes()
+    for what, writes in (("behind a torn line", torn), ("a line that is lost", lost), ("no line", lambda *_a, **_f: None),
+                         ("another workspace's line", other), ("a journal that takes no line", fails)):
+        with patched(h, "_append", writes):
+            told = refused_after_the_prompt(box, "no-way-back", digest, what)
+        expect("could not be written so that this disposal can be undone" in told, f"{what}: {told}")
+        journal.write_bytes(was)
+    # One that cannot be read from the prompt on, and one that is a pipe: no line of it says anything.
+    def shut():
+        journal.chmod(0)
+    try:
+        code, _out, err = box.run("--dispose", digest, typed="org-a\n", meanwhile=shut)
+    finally:
+        journal.chmod(0o600)
+    same((code, err.split(":")[0], box.gathered()), (2, "DISPOSE-REFUSED class=journal-unreadable", set()), "with no way to read it")
+    kept = journal.rename(box.tmp / "journal")
+    os.mkfifo(journal)
+    with theirs.opened_by_nobody(journal) as opened:
+        for more in ((), ("--dispose", digest), ("--put-back", RUN)):
+            box.refuses("journal-unreadable", *more)
+        expect(not opened(), "a pipe in the journal's place was opened")
+    journal.unlink()
+
+    # A journal behind a link, in a file that stays: the disposal goes on, and is undone.
+    os.symlink(kept, journal)
+    undone("with the journal behind a link")
+    # And in one of the files that move, or behind a link that moves.
+    journal.unlink()
+    inside = box.root / "proj-a/journal.jsonl"
+    kept.rename(inside)
+    os.symlink("../proj-a/journal.jsonl", journal)
+    expect("proj-a/journal.jsonl" in moved(box.plan()), "the journal is not among the files that move")
+    refused_after_the_prompt(box, "no-way-back", box.digest(), "the journal is a file that moves", written="projects/proj-a/journal.jsonl")
+    inside.rename(kept)
+    os.symlink(kept, inside)
+    refused_after_the_prompt(box, "no-way-back", box.digest(), "a link to the journal moves")
+    for link in (inside, journal):
+        link.unlink()
+    kept.rename(journal)
+
+    # With a last line that is torn, by a crash or by hand, the run's own line stands alone.
+    with open(journal, "a") as stream:
+        stream.write('{"event": "changed", "run_id": "2026')
+    undone("with a torn last line")
+    box.disposed()
+
+
+@arm(('    except OSError as exc:\n        raise _not_begun(exc) from exc\n', '    except ZeroDivisionError as exc:\n        raise _not_begun(exc) from exc\n'),
+     ('        if ended.cls == "io-error" and not back and not left:\n', '        if False:\n'),
+     ('                if lock is None:\n                    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))\n', ''),
+     ('                with _in_our_words():\n                    folders = _its_folders(plan) ', '                if True:\n                    folders = _its_folders(plan) '), moves=True)
+def dispose_refuses_until_the_first_move(box):
+    """A system error between the prompt and the first rename is a refusal, with a reason and what to do."""
+    config, digest = box.root / "_config", box.digest()
+    gathering, real = config / ".disposal", box.mod._rename
+
+    def told(what, **kw) -> None:
+        text = refused_after_the_prompt(box, "io-error", digest, what, **kw)
+        expect("Permission denied" in text and "Look at the permissions of _config" in text, f"{what}: {text}")
+
+    def denied(*_a, **_kw):
+        raise PermissionError(13, "Permission denied")
+    # The first folder this tool makes, on a disk where nothing may be made.
+    config.chmod(0o500)
+    try:
+        told("the disposals' folder cannot be made")
+    finally:
+        config.chmod(0o700)
+    expect(not gathering.exists(), "the folder is there")
+    # The folder that gathers the files, once the test folder has arrived in the Trash.
+    lazy = StandIn(box)
+    lazy.send = lambda path: StandIn.send(lazy, path) and not gathering.chmod(0o500)
+    try:
+        told("the gather folder cannot be made", mover=lazy)
+    finally:
+        gathering.chmod(0o700)
+    # Every other call on the way there.
+    e, h = box.mod.export(), box.mod.harness()
+    for what, owner, name in (("the plan is read again", box.mod, "_nothing_unfinished"), ("the run's id is made", h, "_new_run_id"),
+                              ("its folders are looked up", box.mod, "_its_folders"), ("the first folder on the way is made", box.mod._Way, "to"),
+                              ("the first file is renamed", box.mod, "_rename")):
+        calls, shipped_one = [], getattr(owner, name)
+
+        def second(*a, _name=name, _one=shipped_one, _calls=calls, **kw):
+            _calls.append(a)                             # what is read before the prompt too fails the second time
+            return denied() if _name != "_nothing_unfinished" or len(_calls) == 2 else _one(*a, **kw)
+        with patched(owner, name, second):
+            told(f"no permission when {what}")
+        same(len(calls), 2 if name == "_nothing_unfinished" else 1, f"calls when {what}")
+    # The disposals' folder is gone again, and the records can no longer be read: each has its own reason.
+    took = box.mod._take
+    with patched(box.mod, "_take", lambda root, how: None if how == fcntl.LOCK_EX else took(root, how)):
+        text = refused_after_the_prompt(box, "io-error", digest, "the disposals' folder is gone")
+        expect("No such file or directory" in text, f"the reason: {text}")
+
+    def unread(_plan):
+        raise e.ListingError("records-unreadable")
+    with patched(box.mod, "_its_folders", unread), a_reason("with records nobody can read"):
+        box.refuses("records-unreadable", "--dispose", digest, typed="org-a\n")
+    # Control: once one file has moved, it goes back and the run is a stop.
+    before = box.places()
+    with box.at_rename((2, denied)):
+        text = box.stops("io-error", digest=digest)
+    expect("Put back: 1. Still in the gather folder: 0." in text, f"after the first move: {text}")
+    same((box.places(), box.gathered()), (before, set()), "the files after it")
+    box.disposed(digest=digest)
 
 
 @arm(('    if not plan.moves:\n        return Result(lines=(_nothing_moves(plan),))\n    _reach', '    _reach'),

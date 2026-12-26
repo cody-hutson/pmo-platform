@@ -515,6 +515,10 @@ REFUSALS = {
     "no-trash": "no supported Trash command was found on this system. Nothing was moved, and this tool never deletes.",
     "stale-list": "the digest does not fit what is there now. Write the list again, read it, and use its last line.",
     "not-confirmed": "the id was not typed. Nothing was moved.",
+    "no-way-back": "the harness's journal could not be written so that this disposal can be undone: the line that "
+                   "--put-back goes by was not found in it again, or the journal is itself among what moves. Nothing "
+                   "was moved. See that _config/.migration-harness-journal.jsonl is a plain file that can be read and "
+                   "written, then start again.",
     "trash-untested": "a test folder sent to the Trash could not be confirmed there. Nothing was moved."}
 
 
@@ -561,11 +565,19 @@ def _harness_rests(root) -> None:
         raise _refused("harness-running")
 
 
+def _journal_is_a_file(root) -> None:
+    """A pipe or a device in the journal's place is not opened: reading it could wait for ever."""
+    with contextlib.suppress(FileNotFoundError):
+        if not stat.S_ISREG(os.stat(harness()._journal_path(Path(root))).st_mode):
+            raise OSError(errno.EINVAL, "no plain file")
+
+
 def _nothing_half_done(root) -> None:
     """No harness run was interrupted, and no move of any record is between its two acts. A
     journal that cannot be read says nothing, so it stops the run too."""
     h = harness()
     try:
+        _journal_is_a_file(root)
         interrupted, opened = h._interrupted(root), h.open_move(root)
     except (OSError, ValueError, KeyError, h.HarnessStop) as exc:
         raise export().ListingError("journal-unreadable") from exc
@@ -886,25 +898,32 @@ def dispose(plan, digest, mover=SystemTrash()) -> Result:
     _reach(plan, mover)
     _fits(plan, digest)
     _confirmed(plan)
-    root = plan.listing.root
+    root, lock = plan.listing.root, None
     with _Signals() as signals:
-        with contextlib.suppress(FileExistsError):
-            os.mkdir(_gathering_place(root), 0o700)
-        with _in_our_words():
-            lock = _take(root, fcntl.LOCK_EX)
         try:
-            # Time passed at the prompt: all of it has to hold again, now that no other disposal can start.
-            plan = read(plan.asked, alone=True)
-            for stop in _what_stops(plan):
-                raise stop
-            _fits(plan, digest)
-            _reach(plan, mover)
-            signals.look()
-            run_id = harness()._new_run_id()
-            _try_the_trash(root, run_id, mover)
-            return _carry_out(plan, run_id, mover, signals)
+            with _before_the_first_move():
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(_gathering_place(root), 0o700)
+                with _in_our_words():
+                    lock = _take(root, fcntl.LOCK_EX)
+                if lock is None:
+                    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
+                # Time passed at the prompt: all of it has to hold again, now that no other disposal can start.
+                plan = read(plan.asked, alone=True)
+                for stop in _what_stops(plan):
+                    raise stop
+                _fits(plan, digest)
+                _reach(plan, mover)
+                signals.look()
+                run_id = harness()._new_run_id()
+                _try_the_trash(root, run_id, mover)
+                with _in_our_words():
+                    folders = _its_folders(plan)         # while the records that say so are there
+                _start(plan, run_id)
+            return _carry_out(plan, run_id, folders, mover, signals)
         finally:
-            os.close(lock)
+            if lock is not None:
+                os.close(lock)
 
 
 # --------------------------------------------------------------------------- #
@@ -979,9 +998,62 @@ def _stopped(cls, text, lines=()) -> Ended:
     return Ended(1, cls, text, lines)
 
 
+def _not_begun(exc, lines=()) -> Ended:
+    return _refused("io-error", f"the system did not allow a step before the first file had moved ({exc.strerror or 'it gave no reason'}). "
+                                f"Nothing was moved. Look at the permissions of _config, of its .disposal folder and of "
+                                f"the files' own folders, and at the room on the disk, then start again.", lines)
+
+
+@contextlib.contextmanager
+def _before_the_first_move():
+    """A system error in here is a refusal with a reason: nothing has moved."""
+    try:
+        yield
+    except OSError as exc:
+        raise _not_begun(exc) from exc
+
+
 def _journal(root, event, run_id, **fields) -> None:
     """A line in the harness's journal: counts, and never a path or a name of a file."""
     harness()._append(Path(root), event, run_id, "dispose-organization", **fields)
+
+
+def _started(root, run_id, ids) -> list:
+    """What a put-back goes by: the journal's lines for the start of this run, by one of `ids`."""
+    return [line for line in harness()._runs(Path(root)).get(run_id, []) if line["event"] == "disposal-started"
+            and line.get("organization_id") in ids]
+
+
+def _on_the_way(path) -> set:
+    """(device, inode) of every folder and link that leads to a file, and of the file itself."""
+    found, here, left = set(), "/", path.split("/")
+    for _step in range(1000):                            # a loop of links ends too
+        if not left:
+            break
+        here = os.path.normpath(os.path.join(here, left.pop(0)))
+        info = os.lstat(here)
+        found.add((info.st_dev, info.st_ino))
+        if stat.S_ISLNK(info.st_mode):
+            target = os.readlink(here)
+            left, here = target.split("/") + left, "/" if target.startswith("/") else os.path.dirname(here)
+    return found
+
+
+def _start(plan, run_id) -> None:
+    """Write the line a put-back goes by, and find it again as a put-back does. Until that holds
+    nothing moves, because a run that is killed later could not be undone."""
+    listing, found, moves = plan.listing, [], {(row.seen.device, row.seen.inode) for row in plan.moves}
+    root, workspace = listing.root, os.stat(listing.workspace_root).st_ino
+    with contextlib.suppress(OSError):
+        _journal(root, "disposal-started", run_id, organization_id=listing.organization_id, digest=plan.digest,
+                 counts=dict(collections.Counter(row.group for row in plan.moves)), workspace=workspace,
+                 ancestry=sweep().ancestry())
+        if not _on_the_way(str(harness()._journal_path(Path(root)))) & moves:
+            found = _started(root, run_id, (listing.organization_id,))
+    if not found or found[0].get("workspace") != workspace:
+        with contextlib.suppress(OSError):
+            _journal(root, "disposal-stopped", run_id, **{"class": "no-way-back", "put_back": 0, "left": 0})
+        raise _refused("no-way-back")
 
 
 def _sent(path, mover) -> str:
@@ -1124,17 +1196,13 @@ def _back(root, ws, top) -> tuple:
     return back, left
 
 
-def _carry_out(plan, run_id, mover, signals) -> Result:
+def _carry_out(plan, run_id, folders, mover, signals) -> Result:
     """Gather, look at the rest, send. Whatever ends it early, every file goes back first."""
     listing = plan.listing
     root, ws = listing.root, listing.workspace_root
     name = f"disposed-{listing.organization_id}-{run_id}"
     top = os.path.join(_gathering_place(root), name)
-    folders = _its_folders(plan)                         # while the records that say so are there
-    counts = collections.Counter(row.group for row in plan.moves)
     try:
-        _journal(root, "disposal-started", run_id, organization_id=listing.organization_id, digest=plan.digest,
-                 counts=dict(counts), workspace=os.stat(ws).st_ino, ancestry=sweep().ancestry())
         os.mkdir(top, 0o700)
         _gather(plan, top, signals)
         after = _look_at_the_rest(plan, run_id)
@@ -1157,6 +1225,8 @@ def _carry_out(plan, run_id, mover, signals) -> Result:
         back, left = _back(root, ws, top) if os.path.isdir(top) else (0, [])
         with contextlib.suppress(OSError):
             _journal(root, "disposal-stopped", run_id, **{"class": ended.cls, "put_back": back, "left": len(left)})
+        if ended.cls == "io-error" and not back and not left:
+            raise _not_begun(exc if isinstance(exc, OSError) else exc.__cause__, ended.lines) from exc
         told = f"{ended.text} Put back: {back}. Still in the gather folder: {len(left)}."
         if left:
             told += f" Clear their places, then --put-back {run_id}."
@@ -1166,30 +1236,41 @@ def _carry_out(plan, run_id, mover, signals) -> Result:
     return Result(run_id, len(plan.moves), message)
 
 
+def _ids(typed, root) -> tuple:
+    """Every id of the organization with this one: an id that replaced it, or that it replaced,
+    names the same organization. When the records cannot be read, the id as typed is all there is."""
+    rpo = resolver()
+    try:
+        _orgs, heads, _count, _notices = rpo._organizations(composer(), Path(root))
+    except (rpo.ResolverConfigError, OSError, ValueError):
+        return (typed,)
+    return (typed, *(oid for oid, head in heads.items() if head == heads.get(typed)))
+
+
 def put_back(asked, run_id) -> Result:
     """Put back what a disposal gathered: after a run that was killed, or once the operator has
-    dragged its folder out of the Trash into _config/.disposal."""
+    dragged its folder out of the Trash into _config/.disposal. Any id of the organization will do."""
     _operator_only()
     h, root, ws = harness(), os.path.realpath(asked.root), os.path.realpath(asked.workspace_root)
     if not h._RUN_ID_RE.fullmatch(run_id):
         raise _refused("usage", "argument --put-back: not a run id.")
     if not (os.path.isdir(os.path.join(root, export().CONFIG)) and h._inside(Path(root), Path(ws))):
         raise _refused("usage", export().NO_LISTING["usage"][1])
-    with _in_our_words():
-        _harness_rests(root)
-        lock = _take(root, fcntl.LOCK_EX)
-        try:
-            events = h._runs(Path(root)).get(run_id, [])
-        except OSError as exc:
-            raise export().ListingError("journal-unreadable") from exc
+    lock = None
     try:
-        started = [line for line in events if line["event"] == "disposal-started"
-                   and line.get("organization_id") == asked.organization_id]
+        with _in_our_words():
+            _harness_rests(root)
+            lock = _take(root, fcntl.LOCK_EX)
+            try:
+                _journal_is_a_file(root)
+                started = _started(root, run_id, _ids(asked.organization_id, root))
+            except OSError as exc:
+                raise export().ListingError("journal-unreadable") from exc
         if not started:
             raise _refused("unknown-run", f"the journal has no disposal {run_id} of this organization.")
         if started[0].get("workspace") != os.stat(ws).st_ino:
             raise _refused("usage", "--workspace-root is not the folder this run took the files from.")
-        name = f"disposed-{asked.organization_id}-{run_id}"
+        name = f"disposed-{started[0]['organization_id']}-{run_id}"
         top = os.path.join(_gathering_place(root), name)
         if not os.path.isdir(top) or os.path.islink(top):
             raise _refused("folder-missing", f"{name} is not in the projects config folder, under .disposal. If it is "
@@ -1197,7 +1278,8 @@ def put_back(asked, run_id) -> Result:
         with _Signals():
             back, left = _back(root, ws, top)
             if back or left:
-                _journal(root, "disposal-put-back", run_id, put_back=back, left=len(left))
+                with contextlib.suppress(OSError):       # the files are back, whatever the journal says
+                    _journal(root, "disposal-put-back", run_id, put_back=back, left=len(left))
     finally:
         if lock is not None:
             os.close(lock)
