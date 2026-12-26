@@ -24,17 +24,17 @@ Terms: "the harness" is `core/deploy/tools/migration-harness.py`. "The write gua
 | **Release Manager** | Agent-assisted (release-hub) |
 | **Status** | Approved. Stage 4 plan approved and scope locked on 2026-12-25 (UTC) |
 | **Branch** | `release/organizations-close-cleanly` |
-| **PR** | none yet; opened at Stage 6, once current `origin/main` is merged in and the coordinator has been told |
+| **PR** | opened on 2026-12-26 from this branch, after `main` was taken in for the last time |
 | **Milestone** | `organizations-close-cleanly` (milestone 463, epic #9279) |
 
-**Baseline pin:** `origin/main` = `5560c6276b43bff68fb44a4eb3c372d25f60c52c` (`5560c6276`). Every line number, count and "reads 0" in this file was read there, except what the reader change added: that was counted on this branch. The branch starts at `32c7a5bbe`, 12 files later; none of them is a tool or a hook, and `docs/organizations.md` is one. It has since taken in `main` at `e03d2c322`, the `v7.08` merge. Stage 9 re-checks divergence against this pin.
+**Baseline pin:** `origin/main` = `5560c6276b43bff68fb44a4eb3c372d25f60c52c` (`5560c6276`). Every line number, count and "reads 0" in this file was read there, except what the reader change added: that was counted on this branch. The branch starts at `32c7a5bbe`, 12 files later; none of them is a tool or a hook, and `docs/organizations.md` is one. It has since taken in `main` twice: at `e03d2c322`, the `v7.08` merge, and at `fc9baacc2`, just before the pull request. Stage 9 re-checks divergence against this pin.
 
 `domain_practice: { source: N/A — pipeline-internal release, date: 2026-12-24, domain: software }`
 
 ## Summary
 
 - **Scope.** Four cards, 48 raw points, 62 effective, 141 different files. 62 of the files are built packages and their checksums.
-- **Order.** Commit 0, then W1 (#9301), W2 (#9304), W3 (#9302), W4 (#9303), W5 (release-wide). After the first Dev Testing: W6a (#9304), W6b (#9301, the reader change) and W3b to W3d (#9302). One branch, one pull request, one merge.
+- **Order.** Commit 0, then W1 (#9301), W2 (#9304), W3 (#9302), W4 (#9303), W5 (release-wide). After the first Dev Testing: W6a (#9304), W6b (#9301, the reader change) and W3b to W3d (#9302). After the tests of those: W4b to W4d (#9303) and W6c (#9301, #9304). One branch, one pull request, one merge.
 - **Operator gates left:** Stage 9 GO and Stage 12 Execute, asked separately.
 - **Live data:** nothing in this release closes, moves, exports or disposes of a real organization.
 
@@ -258,7 +258,7 @@ core/specs/operational-artifact-inventory.md  edit
 docs/organizations.md  edit
 ```
 
-The repairs W3b to W3d also changed three files of W4's list: the disposal tool, its test and the write guard's test. They are counted there.
+The repairs W3b to W3d also changed three files of W4's list: the disposal tool, its test and the write guard's test. They are counted there. The repairs W4b to W4d and W6c added no file.
 
 **W4, #9303: 16 files**
 
@@ -314,7 +314,7 @@ core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio/  NOT EDITE
 
 ● planned. Nothing is conditional any more
 
-The repairs and the reader change came after W5, also one writer at a time. They wrote again in the guide, the tools README, the inventory, the harness and its test, and the write guard's test. W6b also shares the write-back contract and `project-initiator` with W2.
+The repairs and the reader change came after W5, also one writer at a time. They wrote again in the guide, the tools README, the inventory, the harness and its test, and the write guard's test. W6b also shares the write-back contract and `project-initiator` with W2. W4b to W4d and W6c came last: W4b to W4d wrote in the export and disposal tools, their suites and the guide, W6c in the harness, its suite and five texts of W1, W2 and W6b.
 
 **Structural blast radius.** This release renames, moves and deletes nothing, so its mover set is empty. The only cross-release axis is the version slot; see D-Version.
 
@@ -347,6 +347,10 @@ The repairs and the reader change came after W5, also one writer at a time. They
 | W6a | #9304 | W2 | five corrections to the move, after its first Dev Testing |
 | W6b | #9301 | W1, W6a | the reader change: the rule for a run on a project; the two labelling tools, the document index and the settings lookup; 31 skills; the texts. Its last pass, after W3d, is this plan and the packages |
 | W3b to W3d | #9302 | W3, W6b's texts | repairs to the export tool, its suite and the guide, after its Dev Testing |
+| W4b | #9303 | W4, W3d | repairs to the disposal tool after its Dev Testing; no listing while an owned path reaches the folder that all organizations share, in the export tool too |
+| W6c | #9301, #9304 | W6a, W6b, W4b | small repairs after the second test of both: the harness, five texts and one package. The hub wrote two of its commits: the runs of a move go back last one first, and an arm that holds the new sentences |
+| W4c | #9303 | W4b, W6c | repairs after the second test: files move through open folders only, every message on where files are goes by what was renamed, and more kinds of need keep a `.git` |
+| W4d | #9303 | W4c | repairs after the third test: a run puts back and sends only what it moved itself, looks into its folder again before and after the send, and three more cases keep a `.git`. The hub wrote four commits of #9303 and #9304 after W4c: the last correction to a half-done move, the faster suite, one line of the disposal's suite, and the words of the undo's messages |
 
 Fully serial: all four edit the guide and the tools README, and W1 and W2 edit the same function. Why #9304 comes second: it reuses W1's admission change while that is fresh, and it is needed by no later card.
 
@@ -440,8 +444,8 @@ All in `docs/organizations.md`, graded at Stage 13: `organization-lifecycle` and
 | Stage | #9301 | #9304 | #9302 | #9303 | Why |
 |---|---|---|---|---|---|
 | 5 Solutioning | Yes | Yes | Yes | Yes | Each card has an open design choice (table below). Each gets a design spec and its own adversarial review, both finished before the Collective Review scope-lock |
-| 6 Engineering | W1, W6b | W2, W6a | W3, W3b to W3d | W4 | Serial, one writer on the branch |
-| 7 Dev Testing | Yes | Yes | Yes | Yes | Every new arm is shown failing without its change before it is accepted |
+| 6 Engineering | W1, W6b, W6c | W2, W6a, W6c | W3, W3b to W3d | W4, W4b to W4d | Serial, one writer on the branch |
+| 7 Dev Testing | Yes | Yes | Yes | Yes | Every new arm is shown failing without its change before it is accepted. The branch tests came before the pull request, and each round of repairs was tested again by a tester who had no part in it |
 | 8 QA | Yes | Yes | Yes | Yes | Per-criterion verdicts against the Verification Plan |
 | 9 Plan Review | Release | | | | Deep review under either class |
 | 10–11 | Compressed | | | | Git-native release |
@@ -528,20 +532,14 @@ Lint result on this plan: `CIAC-LINT-SUMMARY declared=5 parsed=5 clean=5 declare
 
 ### In-Flight Release Roster
 
-Measured again at the scope lock, 2026-12-25. This is a measurement, not a verdict.
-
-| Branch | Pull request | Files | Shared with this plan |
-|---|---|---|---|
-| `release/plan-verifier-never-passes-unread-rows` | #9885, draft | 19 | none by file; it changes the plan verifier. If it merges first, re-run the verifier on this plan |
-
-The other four of the Stage 4 roster are merged and lie inside the branch's starting point.
+Read again just before the pull request opened, 2026-12-26 (Saturday): no other pull request is open. #9885 (`plan-verifier-never-passes-unread-rows`, 19 files, none of them of this plan) merged on 2026-12-25 and changed the plan verifier; the verifier was run again on this plan after `main` was taken in. The other four of the Stage 4 roster are merged and lie inside the branch's starting point.
 
 ## Version, Class and Stamps
 
 ### D-Version
 
 - **Mode:** `versioned`, trigger WV-1. **Bump class: minor**, provisional `v7.09`. The highest tag on the remote is `v7.08`.
-- **Basis:** two new operator tools and three new harness modes; no input a shipped command accepts today is removed, except that a document-index query or dump now needs `--root`. 31 skills change: each asks whose project it is before it touches a project's files. With two or more organizations a skill then leaves two kinds of project alone and says why: one of a closed or an archived organization, and one with no owner. With zero or one organization a skill goes on as before, except where a second Organization record cannot be read, or where the platform checkout has no run resolver and the records cannot be counted. `project-initiator` also has a new hand-over sentence.
+- **Basis:** two new operator tools and four new harness modes: close, archive, reopen and the two-act move; no input a shipped command accepts today is removed, except that a document-index query or dump now needs `--root`. 31 skills change: each asks whose project it is before it touches a project's files. With two or more organizations a skill then leaves two kinds of project alone and says why: one of a closed or an archived organization, and one with no owner. With zero or one organization a skill goes on as before, except where a second Organization record cannot be read, or where the platform checkout has no run resolver and the records cannot be counted. `project-initiator` also has a new hand-over sentence.
 - The operator renders the class at Stage 9. The number binds only at the Stage 12 claim.
 
 ### Release Class
@@ -610,13 +608,23 @@ No schema migration and no memory eviction.
 | DEV-8 | 7 | The reader change. To the first test's finding that two tools and the skills still read a closed organization's project, the operator answered "Fix them now", and to its size "Approve up to 156". The design is amendment 2 of #9301. Its review was accepted with changes: 31 skills are edited, not 36, because five release role skills open no project's file; that is named at Stage 9. The size grants G3-12 and G3-15 were given when #9301 had 22 card surfaces; it now has 67. The points do not move: 48 raw, 62 effective | Operator, 2026-12-25, comments 8068460217 and 8070617595 on #9949. Design 8070082755 and the review's outcome 8072198328, both on #9937 |
 | DEV-9 | 6 | Additions to that design, made while the skills were built. A file a run did not open is reported as not read, never as absent or empty. A run asks for each project its first call did not name. An answer handed on by another skill counts only for the project it was asked about. A run asks nothing about a project folder it creates itself. An item with no match or a weak one is held where it arrived when a project was left out. `weekly-status-rollup` asks for every project it opens, and the intake sweep's placement step asks too | Hub, comments 8074585425, 8074891596, 8075026472, 8075131326, 8075500657, 8075686431 and 8075911432 on #9949 |
 | DEV-10 | 7 | Repairs after the first Dev Testing. #9304: five corrections to the move in the harness, with their arms and the runbook. #9302: the export tool waits or stops in more unclear cases and says why, with its suite, the guide and one row of the entity schema. No criterion and no size changed | Hub. #9304, on #9950: 8069281287, 8069306447, 8072055678, 8072191537. #9302, on #9951: 8077756721, 8077899522, 8080714158, 8081317058, 8081433589, 8084047103, 8084667417, 8084697162, 8085911455 |
+| DEV-12 | 7 | Repairs after the second tests, for #9304 after a third, and for #9303 after a third and a fourth. #9301 and #9304: small repairs to the harness, five texts and one package; a rollback of a run of a move is refused while a later run on the same record stands; and a half-done move is reported again after an act that had left its record is rolled back. #9303: no file moves out of a folder the list did not see, no message says that nothing moved when something did, and a `.git` or a file that others lean on stays; a run puts back and sends only what it moved itself, looks into its folder once more before and after the send, and says what an undo cannot know. The disposal's suite asks the path library once for each arm, a third less processor time, with every arm and fault kept. No criterion, no file count and no size changed | Hub. #9301, on #9949: 8086999380, 8087020333, 8090727663. #9304, on #9950: 8087589585, 8087727741, 8090727952, 8093619898, 8093989523. #9303, on #9952: 8086568024, 8086747841, 8088960149, 8090061539, 8090159183, 8093413639, 8093989053, 8095288281, 8097831368, 8099499841 |
 | DEV-11 | 6 | In `pmo-product-owner` the sentence on whose project it is stands as a paragraph of its own | Operator, 2026-12-25, comment 8084814883 on #9949 |
 
 Minor review findings are settled in the outcome comments on #9938, #9942, #9943 and #9944.
 
 ## Verification Evidence
 
-None yet. Each wave records its evidence on its sub-task.
+Each wave and each test records its evidence on its sub-task. The rows here say where, and what the last one read.
+
+| Stage | Card | Evidence | Result |
+|---|---|---|---|
+| 7, branch tests | #9301 | #9949, comment 8093340408, and the decision 8093493072 | The six repairs hold at `52db613d2`. Two Informational findings on what the arms notice go into a follow-up |
+| 7, branch tests | #9304 | #9950, comments 8093340861 and 8095053369, and the decisions 8093619898 and 8095074589 | The four checks hold at `42abeda1f`; 82 of 82 arms. F-13, a known limit that stops work and hides nothing, is named at Stage 9; F-10 to F-16 go into a follow-up |
+| 7, branch tests | #9302 | #9951, comment 8084667417, the decision 8084697162 and the last repairs 8085911455; the later changes to the export tool on #9952, comment 8095017369 | All four criteria hold at `ac3f7a6d1`; the suite is 55 of 55 at `42abeda1f` |
+| 7, branch tests | #9303 | #9952, comments 8095017369 and 8099313694, and the decisions 8095288281 and 8099499841 | The five criteria hold and N-1 to N-7 are repaired, tested at `709e0e5fe`; no Major. One finding is corrected in words by the hub, `a0c94bc65`, which Stage 8 reads first. Three go into a follow-up. Whether a computer that keeps programs out of the Trash stops the tool is read from the pull request's run with the real Trash |
+| Before the pull request | all | The local suites and the plan verifier, run again after `main` was taken in | All twelve suites pass at `31279fa4f`: harness 82 of 82, add 33, disposal 42 of 42 (one more needs the real Trash), export 55, person keys 33, crossing sweep 148, path resolver 40, run resolver 71, document index 75, fan-out 14 with 21 of 21 mutants red, handoff index 28, context surfaces 27. The plan verifier: 37 pass, 0 fail, 4 left for the pull request |
+| 7, part 2, and 8 | all | The pull request's checks, and the QA records on #9953, #9954, #9955 and #9956 | Recorded on the pull request and in those sub-tasks |
 
 ## Deployment Execution Log
 
