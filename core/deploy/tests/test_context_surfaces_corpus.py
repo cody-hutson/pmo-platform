@@ -63,7 +63,9 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
   * operator_config_ships_no_live_trackers: the template ships no tracker section that is not a
     comment, so a fresh install has none;
   * tracker_key_step_stated: the reference, the guide, the placement register, the tools list and the
-    Check 85 remedy agree on the harness step that adds the key, and name only flags it takes.
+    Check 85 remedy agree on the harness step that adds the key, and name only flags it takes;
+  * run_scope_sentences: a stop the operator can repair names a section the guide has, no run opens
+    the composed page of a portfolio it does not serve, and § 10 says what its search leaves out.
 
 To add an arm: write a function taking a Tree, decorate it with @arm, give it planted texts.
 
@@ -1495,6 +1497,41 @@ def tracker_key_step_stated(tree: Tree) -> list:
         "the copy has no home": swap(register, "S-29's class", "no class"),
         "the remedy stops short": swap(deploy, " (the migration harness's config-root class sets it: "
                                        "docs/platform-config-reference.md)", "")})
+    return problems
+
+
+@arm
+def run_scope_sentences(tree: Tree) -> list:
+    contract, initiator = "core/standards/portfolio-writeback-contract.md", "operations/skills/project-initiator/SKILL.md"
+    stops = {31: "Close, archive or reopen an organization", 11: "Which organization a run serves"}
+    wanted = {
+        (contract, "**Scope.** Every surface other than"): (
+            "a run opens it only when the portfolio is in the `portfolios` of the answer",),
+        (contract, "**A run on a project.**"): tuple(f'"{name}" for exit {code}' for code, name in stops.items()),
+        (initiator, "7. **No cross-registration:**"): (
+            "no other portfolio in the resolver answer's `portfolios`", "open no other portfolio's file"),
+        (INVENTORY, "- **Scope:** the search covers"): ("does not cover a procedure in a governance or standards text",),
+    }
+
+    def check(texts: dict) -> list:
+        out = [f"{rel} {lead!r} does not say {w!r}" for (rel, lead), said in wanted.items()
+               for w in said if w not in line_of(texts[rel], lead)]
+        return out + [f"the guide has no section {name!r}" for name in stops.values()
+                      if not re.search(rf"^##+ {re.escape(name)}$", texts[GUIDE], re.M)]
+
+    live = {rel: tree.text(rel) for rel in (contract, initiator, INVENTORY, GUIDE)}
+    problems = check(live)
+
+    def swap(rel: str, old: str, new: str) -> dict:
+        return {**live, rel: live[rel].replace(old, new, 1)}
+
+    planted(problems, check, live, {
+        "a composed page is anyone's": swap(contract, "a run opens it only when", "a run opens it also when"),
+        "the two sections are swapped": swap(contract, f'"{stops[31]}" for exit 31', f'"{stops[11]}" for exit 31'),
+        "a section is renamed": swap(GUIDE, f"## {stops[11]}\n", "## Which organization is served\n"),
+        "every portfolio's file is opened": swap(initiator, "open no other portfolio's file", "open each portfolio's file"),
+        "the search is said to cover all": swap(INVENTORY, "and does not cover a procedure", "and also a procedure"),
+    })
     return problems
 
 
