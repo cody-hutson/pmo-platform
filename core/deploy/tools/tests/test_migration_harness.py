@@ -2794,6 +2794,13 @@ plan = H.admit({plan})
 
 
 NODE_TOOLS = ("stamp-node-frontmatter.py", "backfill-relationship-edges.py")
+RESOLVER = "resolve-run-organization.py"
+
+
+def project_served_when(state: str) -> tuple:
+    """The break that serves a run on a project (--project) of an organization in `state`."""
+    old = '        if orgs[org][1] != "active":\n'
+    return "split", old, old.replace(":\n", f' and (rung, orgs[org][1]) != ("anchor", "{state}"):\n'), RESOLVER
 
 
 def read_by_the_tools(ws: Ending, tool: Path) -> dict:
@@ -2807,8 +2814,9 @@ def read_by_the_tools(ws: Ending, tool: Path) -> dict:
     baseline.mkdir(exist_ok=True)
     dest = str(ws.root / "org-b-home" / "new.md")
     out = {}
-    out["a run that names it"] = ws.other("resolve-run-organization.py", "--org", "org-b", roots=1)[0]
-    rc, text = ws.other("resolve-run-organization.py", "--json", roots=1)
+    out["a run that names it"] = ws.other(RESOLVER, "--org", "org-b", roots=1)[0]
+    out["a run on its project"] = ws.other(str(tool.parent / RESOLVER), "--project", str(ws.root / "proj-b"), roots=1)[0]
+    rc, text = ws.other(RESOLVER, "--json", roots=1)
     out["a run that names none"] = (rc, json.loads(text)["organization_id"])
     placed = json.loads(ws.other("resolve-path-organization.py", str(ws.root / "proj-b/PROJECT.md"), "--json")[1])
     out["its path"] = (placed["class"], placed["organization_id"], placed["lifecycle_state"])
@@ -2852,7 +2860,7 @@ def reader_answers(state: str) -> dict:
     """read_by_the_tools() after the split, with org-b in `state` and org-a active."""
     active = state == "active"
     return {
-        "a run that names it": 0 if active else 31,
+        "a run that names it": 0 if active else 31, "a run on its project": 0 if active else 31,
         "a run that names none": (30, None) if active else (0, "org-a"),
         "its path": ("resolved", "org-b", state),
         "its roll-up": (0, active),
@@ -2911,6 +2919,7 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
     probed(a, tmp, {"split": split, "every one has a home": before_the_split(),
                     "one has no home": before_the_split("org-b"), "no handoff file": no_handoff}, {
         "the state is not written": ("no handoff file", "    if state != target_state:\n        write(", "    if False:\n        write("),
+        "a run on a closed one's project is served": project_served_when("closed"),
         "no stop while every one has a home": ("every one has a home", "    stops.extend(_handoff_stops(", "    list(_handoff_stops("),
         "no stop while one has no home": ("one has no home", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
 
@@ -2934,6 +2943,7 @@ def org_archive_read_by_protection_only(tmp: Path, a: Arm):
         return bad
 
     probed(a, tmp, {"split": split, "before the split": before_the_split}, {
+        "a run on an archived one's project is served": project_served_when("archived"),
         "no stop": ("before the split", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
 
 
@@ -5068,8 +5078,9 @@ class Labels(Ending):
         return self.node(tool, name, "--stamp" if name == STAMP else "--emit", "--i-am-at-stage-12", **kw)
 
     def differ(self, tool: Path, name: str, out: set, left: tuple) -> list:
-        """The problems with one listing: every path of `out` is missing, every other one of the
-        tree the tool reads is there, and `left` is what it says it left out, closed and unplaced."""
+        """The problems with one listing, in both its forms: every path of `out` is missing, every
+        other one of the tree the tool reads is there, and `left` is what it says it left out,
+        closed and unplaced. The plain text gives the paths and the counts of the JSON."""
         rc, text, said = self.node(tool, name, "--output-format", "json")
         if rc not in (0, 1) or not text:
             return [f"{name}: exit {rc}: {said}"]
@@ -5085,6 +5096,13 @@ class Labels(Ending):
                 "placed\n")
         if said != f"{name[:-3]}: {line}":
             bad.append(f"{name}: on stderr {said!r}")
+        text_rc, plain, text_said = self.node(tool, name)
+        listed = {rel for rel in tree_hash(self.root) if f"\t{rel}\t" in plain}
+        if (text_rc, listed, text_said) != (rc, want, said):
+            bad.append(f"{name}: the text form listed {sorted(listed ^ want)} wrongly: exit {text_rc}, stderr {text_said!r}")
+        counts = {**got["counts"], **{k: got[k] for k in ("total_edges",) if k in got}}
+        bad += [f"{name}: the text form does not count {k} as {n}: {plain}" for k, n in counts.items()
+                if not re.search(rf"(?m)(?:^|\t){k}[=\t]{n}(?:\t|$)", plain)]
         return bad
 
 
@@ -5126,6 +5144,15 @@ def node_tools_leave_out_an_ended_organization(tmp: Path, a: Arm):
             "its portfolio archived too", "        if in_folder is not None:\n", "        if False:\n", STAMP),
         "a sidecar's key is not read": (
             "one closed", "        if sidecar or not settled:\n", "        if not sidecar and not settled:\n", STAMP),
+        "the link tool's text shows them": (
+            "one closed", '        mode = "EMIT (wrote edges)" if do_emit else "DRY-RUN (no writes)"\n',
+            '        mode = "EMIT (wrote edges)" if do_emit else "DRY-RUN (no writes)"\n        flagged += [(str(p.relative_to(root)), '
+            '"orphan", "") for p in _node.iter_corpus_files(root) if p not in files]\n', LINK),
+        "the link tool's text counts them": (
+            "one closed", '            print(f"{k}\\t{v}")\n', '            print(f"{k}\\t{v + sum(left_out.values())}")\n', LINK),
+        "the label tool's text shows them": (
+            "one closed", '    for rel, reason in result["orphans"]:\n', '    for rel, reason in result["orphans"] + [(str(p.relative_to('
+            'result["root"])), "") for p in iter_corpus_files(Path(result["root"]))]:\n', STAMP),
         "a file nobody can place is shown": (
             "both active", 'in ("neutral", "unassigned") else "unplaced"',
             'in ("neutral", "unassigned", "unreadable") else "unplaced"', STAMP)})
