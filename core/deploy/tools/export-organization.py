@@ -813,9 +813,9 @@ class _Lister:
         try:
             if not stat.S_ISREG(os.lstat(folder / h.CONFIG_FILE).st_mode):
                 raise OSError
-            odd = _odd_tracker_heading((folder / h.CONFIG_FILE).read_bytes())
-            if odd:
-                return self.wait("config-unreadable", token, f"line-{odd}")
+            line = _odd_tracker_heading((folder / h.CONFIG_FILE).read_bytes())
+            if line:
+                return self.wait("config-unreadable", token, f"line-{line}")
             rows = [row.split("\t") for row in h._TrackerConfig(self.context.root, folder).rows]
             copies = [name for name in sorted(os.listdir(folder), key=_bytes)
                       for match in [h._LEFTOVER_RE.fullmatch(name)]
@@ -898,16 +898,22 @@ class _Lister:
                         self.leftovers.append(Leftover(0, f"state:{task}/{name}", "task-state", self.head))
         self.accepted_findings()
 
+    def sweep_home(self) -> Optional[str]:
+        """The sweep's own folder, or None when nothing names it. The operator config can say where
+        it is, so a config that is a pipe or a device leaves it unnamed."""
+        roots = (self.config_root, os.environ.get("PMO_PLATFORM_CONFIG_ROOT")
+                 or os.path.join(os.environ.get("HOME", ""), ".config", "pmo-platform"))
+        configs = [os.path.join(root, harness().CONFIG_FILE) for root in roots if root]
+        if any(os.path.exists(path) and not os.path.isfile(path) and not os.path.isdir(path) for path in configs):
+            return None
+        home = sweep().default_home(self.ws)
+        return home
+
     def accepted_findings(self) -> None:
         """The findings accepted for this organization, in the sweep's own folder. Each file there
         has a name that only the key file can place. So the folder waits when it cannot be looked
         into, and the key file when there are findings that it does not place."""
-        roots = (self.config_root, os.environ.get("PMO_PLATFORM_CONFIG_ROOT")
-                 or os.path.join(os.environ.get("HOME", ""), ".config", "pmo-platform"))
-        configs = [os.path.join(root, harness().CONFIG_FILE) for root in roots if root]
-        # The scripts that name the sweep's folder read the config, so with a pipe there they are not asked.
-        odd = any(os.path.lexists(path) and not os.path.isfile(path) for path in configs)
-        home = None if odd else sweep().default_home(self.ws)
+        home = self.sweep_home()
         if home is None:
             self.wait("folder-unreadable", "state:organization-sweep", "not-named")
             return

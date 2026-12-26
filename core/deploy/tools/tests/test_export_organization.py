@@ -1555,9 +1555,8 @@ def opened_by_nobody(path):
         watch.join()
 
 
-@arm(('            if odd:\n                return self.wait("config-unreadable", token, f"line-{odd}")\n', ''),
-     ('            if odd:\n                return self.wait("config-unreadable", token, f"line-{odd}")\n',
-      '            if odd:\n                return self.wait("config-unreadable", token, "")\n'),
+@arm(('            if line:\n                return self.wait("config-unreadable", token, f"line-{line}")\n', ''),
+     ('token, f"line-{line}")\n', 'token, "")\n'),
      ('(?:trackers(?![\\w-])|(["\'])trackers\\1[ \\t]*\\.)', '(?:trackers(?![\\w-]))'),
      ('(?:trackers(?![\\w-])|(["\'])trackers\\1[ \\t]*\\.)', '(?:trackers(?![\\w-])|(["\'])trackers\\1)'),
      ('(?:trackers(?![\\w-])|', '(?:trackers|'),
@@ -1593,15 +1592,18 @@ def export_waits_for_a_tracker_heading_it_cannot_read(box):
      ('            if not os.path.isfile(path):                 # a pipe', '            if not os.path.isfile(path) and not os.path.islink(path):  # a pipe'),
      ('                raise g.InputFailure("roster")\n', '                return\n'),
      ('            if not stat.S_ISREG(os.lstat(folder / h.CONFIG_FILE).st_mode):\n', '            if False:\n'),
-     ('        home = None if odd else sweep()', '        home = sweep()'),
+     ('for path in configs):\n            return None\n', 'for path in configs):\n            pass\n'),
+     (' and not os.path.isdir(path) for path in configs)', ' for path in configs)'),
+     ('any(os.path.exists(path) and not os.path.isfile(path)', 'any(os.path.lexists(path) and not os.path.isfile(path)'),
      ('for root in roots if root]\n', 'for root in roots[:1] if root]\n'),
      ('for root in roots if root]\n', 'for root in roots[1:] if root]\n'))
 def export_opens_no_roster_or_config_that_is_no_file(box):
     """Reading a pipe or a device could wait for ever. Neither is opened, and the listing says it could not be read."""
     with_shared_files(box)
-    for path, waits, rest in (
-            (box.ws / "pmo-instance/people-roster.yaml", [("roster-unreadable", "roster")], ["trackers"]),
-            (box.config / "operator.toml", [("config-unreadable", ""), ("folder-unreadable", "not-named")], ["people-roster"])):
+    not_named = ("folder-unreadable", "state:organization-sweep", "not-named")       # the config can say where that is
+    for path, row, more, rest in (
+            (box.ws / "pmo-instance/people-roster.yaml", ("roster-unreadable", "roster:", "roster"), [], ["trackers"]),
+            (box.config / "operator.toml", ("config-unreadable", "config:operator.toml", ""), [not_named], ["people-roster"])):
         kept, pipe = path.rename(box.tmp / "kept"), box.tmp / "pipe"
         same(len(box.list().parts), 1, f"the parts without {path.name}")
         os.mkfifo(pipe)
@@ -1611,22 +1613,27 @@ def export_opens_no_roster_or_config_that_is_no_file(box):
             with opened_by_nobody(path) if "pipe" in what else contextlib.nullcontext(lambda: False) as opened:
                 listing = box.list()
                 expect(not opened(), f"{what} in the place of {path.name} was opened")
-            same(([r.name for r in listing.parts], [(r.reason, r.detail) for r in listing.open]), (rest, waits),
-                 f"{what} in the place of {path.name}")
+            same(([r.name for r in listing.parts], [tuple(r) for r in listing.open]),
+                 (rest, [row] + (more if what != "a folder" else [])), f"{what} in the place of {path.name}")
             path.rmdir() if what == "a folder" else path.unlink()
         pipe.unlink()
         kept.rename(path)
-    # The platform's own scripts read the config of the environment, whatever --config-root says.
+    os.symlink(box.tmp / "nowhere", box.config / "dead")
+    kept = (box.config / "operator.toml").rename(box.tmp / "kept")
+    (box.config / "dead").rename(box.config / "operator.toml")
+    same([tuple(r) for r in box.list().open], [("config-unreadable", "config:operator.toml", "link-to-nothing")], "a dead link as the config")
+    (box.config / "operator.toml").unlink()
+    kept.rename(box.config / "operator.toml")
+    # The same for the config of the environment, whatever --config-root says.
     other = box.tmp / "other-config"
     box.put(other / "operator.toml", (box.config / "operator.toml").read_text())
-    not_named = [("folder-unreadable", "state:organization-sweep", "not-named")]
     for shut, given in ((box.config, other), (other, other)):
         kept, pipe = (shut / "operator.toml").rename(box.tmp / "kept"), shut / "operator.toml"
         os.mkfifo(pipe)
         with opened_by_nobody(pipe) as opened:
             found = [tuple(row) for row in box.list(config_root=given).open if row.reason != "config-unreadable"]
             expect(not opened(), "a pipe as one of two configs was opened")
-        same(found, not_named, "with a pipe as one of two configs")
+        same(found, [not_named], "with a pipe as one of two configs")
         pipe.unlink()
         kept.rename(pipe)
     same((len(box.list().parts), box.list().open), (2, ()), "with both files in their places again")
