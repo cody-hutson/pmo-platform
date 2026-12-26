@@ -41,6 +41,12 @@ tool's promises exists to catch, beside a control that shows the arm can pass:
     unresolved key (qf02_project_key_unresolved), a Person's
     (qf02_person_key_unresolved) and a shared page's
     (qf02_shared_page_key_unresolved);
+  * a file of a closed or an archived organization that the spec does not list is
+    counted, with the organization's id and state, and never named: an initiative
+    (ended_initiatives_counted, ended_sponsor_act_not_named), a listed record or
+    project (ended_lists_counted), and the file a refusal is about
+    (ended_refusals_name_no_file); at one organization every line names its file as
+    before (ended_alone_still_named);
   * --migrate-protection moves a flat list's entries into protection through the
     migration harness and never writes the list (the pm1_ arms): each line takes its
     D-7 class (pm1_preview_classes); the moved bytes land, verify and roll back byte
@@ -1049,6 +1055,215 @@ def ac5_client_runbook_walk(tmp: Path) -> list:
            "(d) a project still carries its own key after its Portfolio was keyed")
     crc, seg = _segment(root)
     expect(p, crc == 0 and seg == ("none", "none", "none"), f"(d) the composer: exit {crc}, {seg}")
+    return p
+
+
+# --------------------------------------------------------------------------- #
+# A closed or an archived organization the spec does not list: counted, never named.
+# --------------------------------------------------------------------------- #
+
+B_HOME = "org-b-home"
+ONLY_A, WITH_B = ADOPT_BOTH[:1], ADOPT_BOTH[:1] + [{"organization_id": "org-b"}]
+SEE = "list org-b in the spec by its id alone to see which"
+
+
+def _keyed(text: str, value: str) -> str:
+    """A record's text with an owner key line added."""
+    return text.replace("\n---\n", f"\n{KEY}: {value}\n---\n", 1)
+
+
+def _person(pid: str) -> str:
+    return (f"---\nentity_type: Person\nperson_id: {pid}\nfull_name: \"Somebody\"\n"
+            "primary_role: \"Role\"\nlifecycle_state: active\n---\n# Somebody\n")
+
+
+def _ended(tmp: Path, name: str, state: str, plant: dict) -> tuple:
+    """(base, root): the two-organization fixture with org-b in `state` and org-b-home/ as its
+    home. Its operator's Person is there, so that a spec can list org-b by its id alone."""
+    base = tmp / name
+    base.mkdir()
+    root = copy_tree(TWO_ORG, base, plant={
+        "_pmo/people/person-org-b-operator.md": _keyed(_person("person-org-b-operator"), "org-b"), **plant})
+    record = root / "_config/org-b.md"
+    record.write_text(record.read_text(encoding="utf-8").replace(
+        "lifecycle_state: active", f'lifecycle_state: {state}\nowned_paths:\n  - "projects/{B_HOME}"', 1),
+        encoding="utf-8")
+    return base, root
+
+
+def _names(out: str, *words) -> list:
+    return [w for w in words if w in out]
+
+
+@arm
+def ended_initiatives_counted(tmp: Path) -> list:
+    """Both kinds of initiative line, for files in org-b's home and in one of its projects.
+    Named as before: a file of org-a and one of nobody, and org-b's own while it is active or
+    when the spec lists it."""
+    p = []
+    both = _initiative("active").replace("sponsor: person", "sponsor_external: \"Somebody\"\nsponsor: person")
+    lost = _initiative("active").replace("person-sponsor", "person-none")
+    hers = {f"{B_HOME}/plans/b-done.md": _initiative("completed"), f"{B_HOME}/plans/b-both.md": both,
+            f"{B_HOME}/plans/b-lost.md": lost, "proj-b/b-cancelled.md": _initiative("cancelled"),
+            f"{B_HOME}/plans/b-open.md": _initiative("active"), "proj-b/b-proposed.md": _initiative("proposed")}
+    others = {"_pmo/initiatives/x-done.md": _initiative("completed"), "proj-a/a-open.md": _initiative("active"),
+              "_pmo/initiatives/x-open.md": _initiative("active")}
+    sponsor = {"_pmo/people/person-sponsor.md": _keyed(SPONSOR_PERSON, "org-a")}
+    for state, orgs in (("active", ONLY_A), ("closed", ONLY_A), ("archived", ONLY_A), ("closed", WITH_B)):
+        label, counted = f"{state}, {len(orgs)} listed", state != "active" and orgs is ONLY_A
+        base, root = _ended(tmp, label.replace(", ", "-").replace(" ", "-"), state, {**hers, **others, **sponsor})
+        rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": orgs})))
+        expect(p, rc == 0, f"{label}: exit {rc}: {out[-300:]}")
+        named = _names(out, *hers, "person-none")
+        expect(p, named == ([] if counted else [*hers, "person-none"]), f"{label}: names {named}")
+        expect(p, _names(out, *others) == list(others), f"{label}: control: {_names(out, *others)}")
+        lines = [f"initiative reported: 4 file(s) of org-b [{state}], not named: {SEE}, and why",
+                 f"initiative left uncovered: 2 file(s) of org-b [{state}], not named: the spec gives no "
+                 f"initiative_sponsor, so their sponsors are not moved; {SEE}"]
+        expect(p, [ln in out.splitlines() for ln in lines] == [counted] * 2, f"{label}: the counts: {out[:900]}")
+    return p
+
+
+@arm
+def ended_sponsor_act_not_named(tmp: Path) -> list:
+    """The name of the act that moves a sponsor. What the run writes does not change."""
+    p = []
+    rel = f"{B_HOME}/plans/b-open.md"
+    for state in ("active", "closed"):
+        base, root = _ended(tmp, state, state, {
+            rel: _initiative("active"), "proj-a/a-open.md": _initiative("active"),
+            "_pmo/people/person-sponsor.md": _keyed(SPONSOR_PERSON, "org-a")})
+        spec = {"spec_version": 1, "organizations": ONLY_A, "initiative_sponsor": OPERATOR}
+        rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(base, spec))
+        expect(p, rc == 0 and arc == 0, f"{state}: preview {rc}, apply {arc}: {aout[-300:]}")
+        acts = [ln for ln in out.splitlines() if ln.startswith("act: move the sponsor")]
+        hers = rel if state == "active" else "an initiative of org-b [closed]"
+        expect(p, sorted(acts) == sorted(f"act: move the sponsor of {x} to sponsor_external"
+                                         for x in (hers, "proj-a/a-open.md")), f"{state}: {acts}")
+        for path in (rel, "proj-a/a-open.md"):
+            expect(p, own_scalars(root / path).get("sponsor_external") == OPERATOR, f"{state}: {path} is not moved")
+    return p
+
+
+@arm
+def ended_lists_counted(tmp: Path) -> list:
+    """The two lists after the plan: a record with no key and one whose key cannot be read, in
+    org-b's home, in its project and in its portfolio's folder. The header's number and the
+    exit stay; org-a's, nobody's and an active or listed org-b's stay named."""
+    p = []
+    vendor = _keyed("---\nentity_type: Vendor\nvendor_id: vendor-x\n---\n# Vendor\n", "org-none")
+    lost = _keyed("---\nentity_type: Portfolio\nportfolio_id: port-lost\nlifecycle_state: active\n---\n# Lost\n",
+                  "org-none")
+    member = "---\nentity_type: Project\nproject_id: {}\nportfolio_id: port-lost\n---\n# Project\n"
+    plain = {f"{B_HOME}/systems/sys-b.md": SYSTEM, "proj-b/person-b-9.md": _person("person-b-9"),
+             f"{B_HOME}/proj-b9/PROJECT.md": UNFILED_PROJECT.replace("proj-c", "proj-b9")}
+    unread = {"_config/port-b/vendor-b.md": vendor}
+    others = {"_pmo/systems/sys-a.md": SYSTEM, "proj-a/person-a-9.md": _person("person-a-9"),
+              "proj-c/PROJECT.md": UNFILED_PROJECT}
+    odd = {"_pmo/vendors/vendor-x.md": vendor, "_config/port-lost/portfolio-record.md": lost}
+    # The projects of the portfolio whose key cannot be read: org-b's by its own key; one in
+    # org-b's home whose owner nothing tells, which stays named; and one of nobody.
+    members = {"proj-b8/PROJECT.md": _keyed(member.format("proj-b8"), "org-b"),
+               f"{B_HOME}/proj-e/PROJECT.md": member.format("proj-e"), "proj-d/PROJECT.md": member.format("proj-d")}
+    for state, orgs in (("active", ONLY_A), ("closed", ONLY_A), ("archived", ONLY_A), ("closed", WITH_B)):
+        label, counted = f"{state}, {len(orgs)} listed", state != "active" and orgs is ONLY_A
+        base, root = _ended(tmp, label.replace(", ", "-").replace(" ", "-"), state,
+                            {**plain, **unread, **others, **odd, **members})
+        rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": orgs})))
+        expect(p, rc == 1 and f"after the plan ({len(plain) + len(others)}): add" in out
+               and f"after the plan ({len(unread) + len(odd)}): repair" in out, f"{label}: exit {rc}: {out[:900]}")
+        want = set(others) | (set() if counted else set(plain))
+        expect(p, {rel for rel, _c, _i in listed(out)} == want, f"{label}: lists {listed(out)}")
+        want = {**dict.fromkeys(odd), **({} if counted else unread)}
+        got = {e[0]: e[4] for e in unreadable_entries(out)}
+        expect(p, set(got) == set(want), f"{label}: unreadable {got}")
+        expect(p, ", ".join(got.get("_config/port-lost/portfolio-record.md", [])) == (
+            f"proj-d, proj-e, 1 of org-b [{state}], not named" if counted else "proj-b8, proj-d, proj-e"), f"{label}: {got}")
+        lines = [f"  - 3 file(s) of org-b [{state}], not named: {SEE}", f"  ! 1 file(s) of org-b [{state}], not named: {SEE}"]
+        expect(p, [ln in out.splitlines() for ln in lines] == [counted] * 2, f"{label}: the counts: {out[:900]}")
+        expect(p, not counted or not _names(out, B_HOME, "proj-b", "person-b", "port-b", "vendor-b"),
+               f"{label}: names {_names(out, B_HOME, 'proj-b', 'person-b', 'port-b', 'vendor-b')}")
+    return p
+
+
+@arm
+def ended_refusals_name_no_file(tmp: Path) -> list:
+    """Each refusal that is about a file: with org-b active it names the file, with org-b closed
+    it says whose file it is and what to do. Exit 2 either way. What the operator typed is
+    repeated: an id, or a path given in keys."""
+    p = []
+    whole = dict(new_org("org-c"), operator_person=dict(operator("org-c"), person_id="person-b-1"))
+    alone = dict(new_org("org-c"), operator_person={"person_id": "person-b-1"})
+    hers, system = _keyed(_person("person-b-1"), "org-b"), _keyed(SYSTEM, "org-b")
+    where = "in a file of org-b [closed] that is not named"
+    cases = {
+        "taken": (whole, {}, {f"{B_HOME}/people/b-one.md": hers},
+                  f"Person 'person-b-1' already exists ({B_HOME}/people/b-one.md) (V-PER-02): name it by person_id alone",
+                  f"Person 'person-b-1' already exists, {where} (V-PER-02): give the new Person another person_id"),
+        "twice": (alone, {}, {f"{B_HOME}/people/b-one.md": hers, "_pmo/people/a-one.md": _keyed(hers, "org-a")
+                              .replace(f"{KEY}: org-b\n", "")},
+                  f"person_id 'person-b-1' is carried by 2 records (_pmo/people/a-one.md, {B_HOME}/people/b-one.md) "
+                  "(V-PER-02); repair them by hand first",
+                  "person_id 'person-b-1' is carried by 2 records (_pmo/people/a-one.md, 1 of org-b [closed], not "
+                  "named) (V-PER-02); search the projects folder for the person_id and repair them by hand first"),
+        "keyed": (alone, {}, {f"{B_HOME}/people/b-one.md": hers},
+                  f"the operator Person {B_HOME}/people/b-one.md carries owner key 'org-b' (ok), not organization "
+                  "'org-c': a key change between organizations is a move, never part of adding one",
+                  f"the operator Person 'person-b-1', {where}, carries owner key 'org-b' (ok), not organization "
+                  "'org-c': a key change between organizations is a move, never part of adding one"),
+        "key not read": (alone, {}, {f"{B_HOME}/people/b-one.md": _keyed(_person("person-b-1"), "org-none")},
+                         f"the operator Person {B_HOME}/people/b-one.md carries owner key 'org-none' (unresolved), "
+                         "not organization 'org-c': a key change between organizations is a move, never part of "
+                         "adding one",
+                         f"the operator Person 'person-b-1', {where}, carries an owner key that cannot be read "
+                         "(unresolved), not organization 'org-c': a key change between organizations is a move, "
+                         "never part of adding one"),
+        "person file": (whole, {}, {"_pmo/people/person-b-1.md": system},
+                        "_pmo/people/person-b-1.md already exists and carries no Person 'person-b-1': move it aside first",
+                        "the file for Person 'person-b-1' already exists, is of org-b [closed] and carries no such "
+                        "Person: give the new Person another person_id"),
+        "organization file": (whole, {}, {"_config/org-c.md": system},
+                              "_config/org-c.md already exists and is not an Organization record the composer reads: "
+                              "move it aside first",
+                              "the file for organization 'org-c' already exists, is of org-b [closed] and is not an "
+                              "Organization record the composer reads: give the new organization another organization_id"),
+        "portfolio": (ONLY_A[0], {"proj-b/PROJECT.md": "org-a"}, {},
+                      "keys: proj-b/PROJECT.md is a project of portfolio port-b, whose Portfolio record carries a key "
+                      "or gets one in this plan; a project's own key is a fallback only while its Portfolio carries "
+                      "none (V-PRJ-12)",
+                      "keys: proj-b/PROJECT.md is a project of a portfolio of org-b [closed], not named, whose "
+                      "Portfolio record carries a key; a project's own key is a fallback only while its Portfolio "
+                      "carries none (V-PRJ-12): leave it out of keys")}
+    for name, (org, keys, plant, before, after) in cases.items():
+        for state, want in (("active", before), ("closed", after)):
+            base, root = _ended(tmp, f"{name}-{state}".replace(" ", "-"), state, plant)
+            spec = {"spec_version": 1, "organizations": [org], "keys": keys}
+            rc, out = run_tool(root, "--spec", str(write_spec(base, spec)))
+            expect(p, (rc, out) == (2, f"add-organization: {want}\n"), f"{name}, {state}: exit {rc}: {out[-500:]}")
+    for state, who in (("active", "_config/port-b/a-op.md"), ("closed", "the operator Person 'person-org-a-operator'")):
+        base, root = _ended(tmp, f"assigned-{state}", state, {
+            "_config/port-b/a-op.md": _keyed(_person("person-org-a-operator"), "org-a")})
+        rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": [
+            {"organization_id": "org-a"}]})))
+        expect(p, rc == 0 and f"already assigned: {who} (org-a)" in out.splitlines(), f"assigned, {state}: {rc}: {out}")
+    return p
+
+
+@arm
+def ended_alone_still_named(tmp: Path) -> list:
+    """With one organization on disk every line names its file, a closed organization's too, also
+    when this run adds the second."""
+    p = []
+    rel, sys_b = f"{B_HOME}/plans/b-done.md", f"{B_HOME}/systems/sys-b.md"
+    base, root = _ended(tmp, "alone", "closed", {
+        rel: _initiative("completed"), sys_b: SYSTEM, f"{B_HOME}/people/b-one.md": _person("person-b-1")})
+    (root / "_config/org-a.md").unlink()
+    rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": [new_org("org-a")]})))
+    expect(p, "organizations: 1 before this run, 2 after it" in out and f"initiative reported: {rel} is completed" in out
+           and (sys_b, "System", "") in listed(out) and "not named" not in out, f"exit {rc}: {out[:900]}")
+    whole = dict(new_org("org-a"), operator_person=dict(operator("org-a"), person_id="person-b-1"))
+    rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": [whole]}, "two.json")))
+    expect(p, rc == 2 and f"already exists ({B_HOME}/people/b-one.md)" in out, f"a refusal: exit {rc}: {out[-300:]}")
     return p
 
 
