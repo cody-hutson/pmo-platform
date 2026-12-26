@@ -2714,6 +2714,13 @@ def _left_its_record(events: list) -> bool:
         any(record in e.get("left", ()) for e in events if e["event"] == "verify-failed")
 
 
+def _stood_until_taken_back(events: list) -> bool:
+    """An act of a move that was rolled back, and until then let other runs through: it had held,
+    or it had failed its check and left its record as it had written it."""
+    before = [e for e in events if e["event"] != "rolled-back"]
+    return len(before) < len(events) and (_took_hold(before) or _left_its_record(before))
+
+
 def _only_reopens(changes: list) -> bool:
     """Whether `changes`, as (path, op, field, value, class), only make organizations active
     again: the one thing a half-done move lets through, since it only helps."""
@@ -2725,16 +2732,17 @@ def _only_reopens(changes: list) -> bool:
 def _ended(later: list, first_run: str) -> bool:
     """Whether a run after `first_run` ended its move: its second act or put-back, in place, or
     a run of another kind, which was applied only because the move was settled by then: apply()
-    asks under the lock, so no such run lands on a half-done move. A second act that held for
-    a while lets other runs through too, so none after it is a proof."""
-    held = False
+    asks under the lock, so no such run lands on a half-done move. A second act or a put-back
+    that stood for a while lets other runs through too. Once it is rolled back, none of the runs
+    after it is a proof."""
+    stood = False
     for _run_id, events in later:
         intent = events[0]
         if (intent.get("move") or {}).get("first_run") == first_run:
             if _in_place(events):
                 return True
-            held = held or _took_hold(events)
-        elif _in_place(events) and not held and not _only_reopens(
+            stood = stood or _stood_until_taken_back(events)
+        elif _in_place(events) and not stood and not _only_reopens(
                 [c[:5] for act in intent.get("acts", []) for c in act["changes"]]):
             return True
     return False

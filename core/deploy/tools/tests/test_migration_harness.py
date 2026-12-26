@@ -127,6 +127,8 @@ that shows the arm can pass:
     ends up with no owner is reported (org_move_put_back_stands);
   * the acts of moves on one record are rolled back last one first, however often it came and
     went (org_move_rolled_back_last_first);
+  * an act that failed its check and left its record, rolled back after other runs went
+    through, leaves a half-done move that is reported (org_move_left_then_taken_back);
   * a move killed before any one of its writes is finished by the same command, once the run
     it names is rolled back (org_move_every_stop);
   * nothing moves unless both organizations are active, judged again at the apply
@@ -4114,7 +4116,7 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
                                                   "            return True\n"),
         "a first act taken back is still open": ("the first run rolled back", "and _in_place(events) and not _ended",
                                                  "and _took_hold(events) and not _ended"),
-        "work done since is a proof": ("the second one, after other work", " and not held and not _only_reopens(", " and not _only_reopens("),
+        "work done since is a proof": ("the second one, after other work", " and not stood and not _only_reopens(", " and not _only_reopens("),
         "a roll-up's portfolio is left": ("a roll-up that gained one", "    for path in facts.rollups(record) if opened.kind == \"Project\" else ():\n",
                                           "    for path in ():\n"),
         "a record that was left is nobody's matter": ("the record was left", "        if not half and _left_its_record(events):\n", "        if False:\n"),
@@ -4293,6 +4295,57 @@ def org_move_rolled_back_last_first(tmp: Path, a: Arm):
                                    '        if move.get("record") != record or (move.get("act"), move.get("first_run")) != ("return", run_id):\n'),
         "only the next act counts": ("there, home and there", "    for later, found in reversed(runs[here + 1:]):\n",
                                      "    for later, found in runs[here + 1:here + 2]:\n")})
+
+
+@arm
+def org_move_left_then_taken_back(tmp: Path, a: Arm):
+    """The second act or the put-back failed its check and left its record, which another writer
+    had changed by then. The record has an owner again, so other runs go through. Once that act is
+    rolled back the move is half done again, and the runs since are no proof that it had ended."""
+    system, other = "_pmo/systems/sys-a.md", "_pmo/people/person-b.md"
+
+    def left(tool, rel, to) -> tuple:
+        """The move of `rel`, stopped between its acts, then ended by an act that leaves the
+        record, and another run after it: (the folder, what is wrong, where the record was)."""
+        ws = Moving(tmp)
+        ws.put(system, SYSTEM)
+        ws.put(PERSON, record_of("Person", "person_id: person-a"))
+        ws.put(other, record_of("Person", "person_id: person-b"))
+        was = ws.places(rel)
+        bad = ws.stopped(tool, "--move-record", "org-b", rel, *(TO_B[3:] if rel == PROJ else ()))
+        code, out, _seen = ws.moves(tool, "--move-record", to, rel, verifying=(
+            f"(ROOT / {rel!r}).write_text((ROOT / {rel!r}).read_text() + 'Another line.\\n')"))
+        bad += [] if code == 1 and f"left as found: {rel})" in out else [f"the act to {to}: exit {code}, {out}"]
+        return ws, bad + ws.keyed(tool, "--set-key", "org-a", PERSON), was
+
+    def taken_back(rel, to):
+        def case(tool):
+            ws, bad, was = left(tool, rel, to)
+            first, second = [run_id for run_id, intent, _events in ws.runs() if intent.get("move")]
+            ws.swap(rel, "Another line.\n", "")
+            rc, out = ws.roll_back(tool, second)
+            bad += [] if rc == 0 else [f"the rollback of the act to {to}: exit {rc}, {out}"]
+            rc, out = ws.plain(tool, "--set-key", "org-a", other)
+            bad += [] if rc == 1 and half_done(record=rel) in out else [f"nobody's, and not reported: exit {rc}, {out}"]
+            rc, out = ws.roll_back(tool, first)
+            bad += [] if rc == 0 else [f"the rollback of the first act: exit {rc}, {out}"]
+            return bad + ws.is_at(*was, rels=[rel])
+        return case
+
+    def not_taken_back(tool):
+        """While that act stands the move has ended, wherever the operator takes the record later."""
+        ws, bad, _was = left(tool, system, "org-b")
+        (ws.root / system).unlink()
+        return bad + ws.keyed(tool, "--set-key", "org-a", other)
+
+    kinds, ends = {"a System": system, "a project": PROJ, "a Portfolio": PORT_A}, {"finished": "org-b", "put back": "org-a"}
+    stood = "len(before) < len(events) and (_took_hold(before) or _left_its_record(before))\n"
+    probed(a, tmp, {**{f"{kind}, {end}": taken_back(rel, to) for kind, rel in kinds.items() for end, to in ends.items()},
+                    "it stands": not_taken_back}, {
+        **{f"one that left its record is forgotten: {kind}, {end}": (
+            f"{kind}, {end}", stood, "len(before) < len(events) and _took_hold(before)\n")
+           for kind, end in (("a System", "finished"), ("a project", "put back"), ("a Portfolio", "finished"))},
+        "one that stands is no end": ("it stands", stood, "_took_hold(before) or _left_its_record(before)\n")})
 
 
 # For ask(), after COMMAND_LINE. KILLED(n, *action) applies the action in a process of its own,
