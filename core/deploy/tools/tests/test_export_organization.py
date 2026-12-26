@@ -806,7 +806,8 @@ def trackers(*rows, extra="") -> str:
      ('            if inside:\n                entry.text.append(line)\n', '            if inside:\n'),
      ('elif owner != self.head:\n                self.elsewhere.append(Elsewhere(None, token,', 'elif False:\n                self.elsewhere.append(Elsewhere(None, token,'),
      ('elif unowned or rows:', 'elif unowned:'),
-     ('except (OSError, h.HarnessStop):\n            return self.wait("config-unreadable", token)', 'except (OSError, h.HarnessStop):\n            return None'),
+     ('except (OSError, h.HarnessStop):\n            return self.wait("config-unreadable", token,',
+      'except (OSError, h.HarnessStop):\n            return max(token,'),
      ('            if inside:\n                entry.text.append(line)\n', '            if entry:\n                entry.text.append(line)\n'))
 def export_takes_parts_only(box):
     box.write("projects/_pmo/people/person-k.md", rec(entity_type="Person", person_id="person-k", owner_org_id="org-a"))
