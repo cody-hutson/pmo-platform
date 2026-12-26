@@ -899,7 +899,7 @@ def dispose_puts_back_after_a_stop(box):
     same(box.places(), before, "the files at the end")
 
 
-@arm(('        _nothing_unfinished(root)\n', '        pass\n'),
+@arm(('        _nothing_unfinished(root, asked.workspace_root)\n', '        pass\n'),
      ('            os.fchmod(made, mode | 0o700)\n', ''),
      ('FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW ', 'FOLDER = os.O_RDONLY | os.O_DIRECTORY '),
      ('\n            and line.get("organization_id") in ids]', ']'),
@@ -1116,6 +1116,9 @@ def told_truly(box, before, what, code, out, err) -> str:
     are out of their places, that they were moved at all, their paths, the run and its folder. The run's id."""
     now, told = box.places(), out + err
     gone, run = sorted(path for path, was in before.items() if now.get(path) != was), box.journal()[-1]["run_id"]
+    if not code:
+        same(gone, [], f"{what}: files out of their places after a run that ended well")
+        return run
     counts = re.search(r"Still in the gather folder: ([0-9]+).*?[.](?: Not found any more: ([0-9]+)[.])?", told)
     expect(counts, f"{what}: no count of what is out of its place: {told}")
     same(sum(int(n or 0) for n in counts.groups()), len(gone), f"{what}: files out of their places, by {told!r}")
@@ -1198,6 +1201,187 @@ def dispose_takes_nothing_from_a_folder_that_was_swapped(box):
     with box.at_rename(*at_its_turn(1)):
         code, out, err = box.run("--put-back", box.journal()[-1]["run_id"])
     check("a link while --put-back works", code, out, err, restore, 3)
+
+
+@arm(('if there else Back()\n', 'if os.path.isdir(top) else Back()\n'),
+     ('            unread[at] = exc.strerror or "the system gave no reason"\n', '            raise\n'),
+     ('            missing.append(path)\n', '            pass\n'),
+     ('        if not (here.there() and there.there()):\n', '        if False:\n'),
+     ('        if not there.there():\n', '        if False:\n'),
+     ('    except OSError:\n        return _where(handle) == was\n', '    except OSError:\n        return False\n'),
+     ('getattr(exc, "strerror", None) or f"an error nobody foresaw ({type(exc).__name__})"\n', '"something lies in its place"\n'),
+     moves=True)
+def dispose_says_what_moved_whatever_happens_to_its_folder(box):
+    """Another hand moves the gather folder, or takes its permissions, while a run or an undo works, with
+    Ctrl-C at the same moment too. No ending says that nothing moved, or that all is back, when that is untrue."""
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    for name in ("one.md", "two.md", "zz.md"):
+        box.write(f"work-a/{name}", name)
+    before, place, digest = box.places(), box.root / "_config/.disposal", box.digest()
+
+    def folder() -> Path:
+        return place / f"disposed-org-a-{box.journal()[-1]['run_id']}"
+
+    def renamed(top):
+        away = top.rename(place / f"renamed-{len(os.listdir(place))}")
+        return lambda: away.rename(top)
+
+    def moved_away(_top):
+        place.rename(box.tmp / "away")
+        return lambda: (box.tmp / "away").rename(place)
+
+    def shut(path):
+        path.chmod(0)
+        return lambda: path.chmod(0o700)
+
+    def taken_out(top):
+        (top / "work-a").rename(box.tmp / "taken")
+        return lambda: ((top / "work-a").exists() and shutil.rmtree(top / "work-a"), (box.tmp / "taken").rename(top / "work-a"))
+    troubles = {"the gather folder is renamed": (renamed, 0), "a folder is taken out of it": (taken_out, 2),
+                "the gather folder is shut": (shut, 4), "a folder in it is shut": (lambda top: shut(top / "projects"), 2),
+                "the disposals' folder is moved away": (moved_away, 0), "the disposals' folder is shut": (lambda _top: shut(place), 0)}
+
+    def ended(what, acts, left, *more, **kw) -> str:
+        """One command with a trouble in it: what it says is true, and once the trouble is over all comes back."""
+        undo = []
+        with box.at_rename(*((n, lambda *_, act=act: undo.append(act())) for n, act in acts)), a_reason(what):
+            code, out, err = box.run(*more, typed="org-a\n", **kw)
+        run = told_truly(box, before, what, code, out, err)
+        same(len(before.keys() - box.places().keys()), left, f"{what}: files out of their places: {err}")
+        for back in undo:
+            back()
+        if left:
+            expect(run in box.refuses("unfinished"), f"{what}: the preview does not name the run")
+            same(box.run("--put-back", run), (0, f"PUT BACK {left} files of run {run}\n", ""), f"{what}: the undo")
+        same((box.places(), box.gathered()), (before, set()), f"{what}: the files at the end")
+        same(box.run()[0], 0, f"{what}: the next preview")
+        return err
+    full = len(box.plan().moves)
+    # The folder is gone from its place when everything is ready for the Trash, or is shut by then.
+    last, undo = box.mod._last_message, []
+
+    def late(*a):
+        undo.append(renamed(folder()))
+        return last(*a)
+    with patched(box.mod, "_last_message", late):
+        told = box.stops("file-changed", digest=digest)
+    expect(f"Put back: {full}." in told, f"renamed before it is sent: {told}")
+    lazy = StandIn(box)
+    lazy.send = lambda path: StandIn.send(lazy, path) if "check" in path else bool(place.chmod(0))
+    told = box.stops("trash-failed", digest=digest, mover=lazy)
+    place.chmod(0o700)
+    expect(f"Put back: {full}." in told and box.places() == before, f"shut when it is sent: {told}")
+    # Each file that stays has the system's own reason, and before an undo begins too.
+    box.killed(full, "--dispose", digest)
+    run, notes, taken = box.journal()[-1]["run_id"], box.root / "proj-a/notes", box.ws / "work-a/one.md"
+    top = folder()
+    with box.shut(top.relative_to(box.root)):
+        same(run in box.refuses("disposal-unreadable", "--put-back", run), True, "a gather folder that is shut")
+    notes.chmod(0o500)
+    taken.write_text("new")
+    code, out, err = box.run("--put-back", run)
+    same(code, 1, "with two files that cannot go back")
+    lines = dict(re.findall("^put-back-blocked (.*?): (.*)$", err, re.M))
+    same(lines, {"projects/proj-a/notes/plan-a.md": "Permission denied", "work-a/one.md": "something lies in its place"}, "the reasons")
+    notes.chmod(0o755)
+    taken.unlink()
+    same(box.run("--put-back", run)[0], 0, "once both are put right")
+    same((box.places(), box.gathered()), (before, set()), "the files after the undo")
+    for what, (act, left) in troubles.items():
+        # Four files are out: two below projects/, and two below work-a/.
+        told = ended(what, [(4, lambda act=act: act(folder()))], left, "--dispose", digest)
+        expect(re.match("DISPOSE-STOP class=(file-changed|io-error):", told) and (left or "Put back: 4." in told), f"{what}: {told}")
+        told = ended(f"{what}, and Ctrl-C", [(4, lambda act=act: (act(folder()), os.kill(os.getpid(), signal.SIGINT))[0])], left,
+                     "--dispose", digest)
+        expect(told.startswith("DISPOSE-STOP class=interrupted:"), f"{what}, and Ctrl-C: {told}")
+    # While --put-back works: a folder that is shut keeps its files and is named, and the rest goes back.
+    for what, (act, _left) in troubles.items():
+        box.killed(full, "--dispose", digest)
+        run, undo = box.journal()[-1]["run_id"], []
+        with box.at_rename((2, lambda *_, act=act: undo.append(act(folder())))), a_reason(what):
+            code, out, err = box.run("--put-back", run)
+        told_truly(box, before, f"{what} during the undo", code, out, err)
+        undo[0]()
+        if box.gathered():
+            same(box.run("--put-back", run)[0], 0, f"{what}: a second undo")
+        same((box.places(), box.gathered()), (before, set()), f"{what} during the undo: the files at the end")
+
+
+@arm(('        (known if _has_its_line(root, ws, run) else lost).append(run)\n', '        known.append(run)\n'),
+     ('            raise _refused("unknown-run", f"{_without_its_line(run_id)} ', '            raise _refused("unknown-run", f"the journal has no disposal {run_id} of this organization. '),
+     ('KeyError, TypeError, AttributeError, h.HarnessStop) as exc:', 'KeyError, h.HarnessStop) as exc:'),
+     ('            except (OSError, TypeError, AttributeError) as exc:\n', '            except OSError as exc:\n'),
+     ('        if not sure:\n', '        if False:\n'),
+     ('text = export().NO_LISTING[exc.cls][1] + WAY_OUT.get(exc.cls, "")', 'text = export().NO_LISTING[exc.cls][1]'), moves=True)
+def dispose_says_how_to_undo_without_its_line(box):
+    """An undo goes by one line in the harness's journal. When the line is there, the preview promises the undo.
+    When it is not, or cannot be read, the preview and --put-back say what is true, and what they say to do works."""
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    box.write("work-a/one.md", "one")
+    before, digest, journal = box.places(), box.digest(), box.root / "_config" / JOURNAL
+    older, promise = journal.read_bytes(), "Put them back with --put-back"
+    true = ("are whole", "at the path it had", "Bring back", "by hand", "out of _config/.disposal")
+
+    # The journal is an older copy when the files are gathered: they go back, and nothing is sent.
+    with box.at_rename((4, lambda *_: journal.write_bytes(older))):
+        told = box.stops("no-way-back", digest=digest)
+    expect("Nothing was moved" not in told and "Put back: 5." in told, f"a journal that was replaced: {told}")
+    same((box.places(), box.gathered()), (before, set()), "the files after that")
+
+    box.killed(4, "--dispose", digest)
+    run, whole = box.journal()[-1]["run_id"], journal.read_bytes()
+    line = next(text for text in whole.decode().splitlines(True) if "disposal-started" in text and run in text)
+    folder, kept = box.root / f"_config/.disposal/disposed-org-a-{run}", box.tmp / "kept"
+    expect(promise in box.refuses("unfinished"), "the preview does not promise the undo that works")
+
+    def lost(what) -> None:
+        for more in ((), ("--put-back", run)):
+            told = box.refuses("unknown-run" if more else "unfinished", *more)
+            same([word for word in (run, *true) if word not in told], [], f"{what}: not said by {more or 'the preview'}: {told}")
+            expect(promise not in told, f"{what}: an undo that does not work is promised: {told}")
+            expect(more or "org-a" not in told, f"{what}: a preview names the organization")
+    journal.write_bytes(older)
+    lost("an older journal")
+    journal.unlink()
+    lost("no journal")
+    # What it says, followed: with the folder elsewhere the listings go on, and with the line back in the journal the undo works.
+    folder.rename(kept)
+    same((box.run()[0], box.run(oid="org-b")[2].split(":")[0]), (0, "DISPOSE-REFUSED class=not-archived"), "with the folder out of the way")
+    same([row.reason for row in box.listing("org-b").open], [], "what waits in org-b's listing")
+    journal.write_bytes(older + line.encode())
+    kept.rename(folder)
+    same(box.run("--put-back", run), (0, f"PUT BACK 3 files of run {run}\n", ""), "the undo, with the one line back in its place")
+    same((box.places(), box.gathered()), (before, set()), "the files after it")
+    # Or by hand: each file lies at the path it had, and an empty folder that stays stops nothing.
+    box.killed(4, "--dispose", digest)
+    run = box.journal()[-1]["run_id"]
+    folder = box.root / f"_config/.disposal/disposed-org-a-{run}"
+    journal.write_bytes(older)
+    for path in box.trash_paths(folder):
+        (folder / path).rename(box.ws / path)
+    same((box.places(), box.run()[0]), (before, 0), "the files after a hand has put them back, and the preview")
+
+    # A line of another workspace, as in a copy of the workspace folder, and an id that is another organization's.
+    box.killed(4, "--dispose", digest)
+    run, whole = box.journal()[-1]["run_id"], journal.read_text()
+    said = box.refuses("unknown-run", "--put-back", run, oid="org-b")
+    expect("--org" in said and "journal has no line" not in said, f"another organization's id: {said}")
+    journal.write_text(whole.replace(f'"workspace":{os.stat(box.ws).st_ino}', '"workspace":1'))
+    expect(journal.read_text() != whole and promise not in box.refuses("unfinished"), "an undo is promised for another workspace's line")
+    said = box.refuses("usage", "--put-back", run)
+    expect("by hand" in said and f"disposed-org-a-{run}" in said, f"another workspace's line: {said}")
+    # A journal that nobody can read: an entry whose run id is a list, which only a hand can write, and one that is shut.
+    for what, spoil in (("a run id that is a list", lambda: journal.write_text(whole + '{"event": "x", "run_id": ["y"]}\n')),
+                        ("a journal that is shut", lambda: journal.chmod(0))):
+        spoil()
+        for more in ((), ("--put-back", run)):
+            with a_reason(what):
+                said = box.refuses("journal-unreadable", *more)
+            expect(all(word in said for word in ("are whole", "at the path it had", "plain file")), f"{what}: {said}")
+        journal.chmod(0o600)
+        journal.write_text(whole)
+    same(box.run("--put-back", run)[0], 0, "the undo at the end")
+    same((box.places(), box.gathered()), (before, set()), "the files at the end")
 
 
 def refused_after_the_prompt(box, cls, digest, what, written="", **kw) -> str:
@@ -1970,7 +2154,7 @@ def three(box) -> None:
         box.write(f"projects/_config/{name}")
 
 
-@arm(('exc.cls][1], exc.lines) from exc', 'exc.cls][1]) from exc'),
+@arm(('        raise _refused(exc.cls, text, exc.lines) from exc', '        raise _refused(exc.cls, text) from exc'),
      ('        raise Ended(exc.code, exc.cls, exc.text) from exc\n', '        raise\n'), moves=True)
 def dispose_never_takes_what_is_shared(box):
     """No organization's files move while a record owns the folder all of them share, or a part of it."""

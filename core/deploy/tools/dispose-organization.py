@@ -78,7 +78,7 @@ STOPPING = {
     "config-unreadable": "repair the operator config",
     "config-root-not-given": "give --config-root",
     "memory-root-not-given": "give --memory-root, the folder with MEMORY.md",
-    "disposal-unfinished": "put the files back with --put-back"}
+    "disposal-unfinished": "a disposal did not end: start this command again, and it says how to end that one"}
 # The others stay where they are. The list names them, and the sign-off accepts that they stay.
 STAYING = ("unclassified", "unplaceable", "unassigned", "file-unreadable", "owned-path-absent",
            "owned-path-outside-workspace", "owned-path-not-entered", "tracker-unbound")
@@ -654,6 +654,17 @@ REFUSALS = {
     "trash-untested": "a test folder sent to the Trash could not be confirmed there. Nothing was moved."}
 
 
+# What the operator does about two of the export tool's reasons, whose own words name no way out.
+WAY_OUT = {
+    "journal-unreadable": " See that _config/.migration-harness-journal.jsonl is a plain file that your account can "
+                          "read, and that every whole line in it is one the harness or a disposal wrote: one that a "
+                          "hand has changed can make it unreadable. If a disposal did not end, its files are whole, "
+                          "in the folder of its run in _config/.disposal, each at the path it had, and --put-back "
+                          "needs this journal.",
+    "disposal-unreadable": " See that _config/.disposal is a folder, and no link, and that your account can read and "
+                           "open it and every folder in it. Then start again."}
+
+
 def _refused(cls, text=None, lines=()) -> Ended:
     return Ended(2, cls, REFUSALS[cls] if text is None else text, lines)
 
@@ -711,7 +722,7 @@ def _nothing_half_done(root) -> None:
     try:
         _journal_is_a_file(root)
         interrupted, opened = h._interrupted(root), h.open_move(root)
-    except (OSError, ValueError, KeyError, h.HarnessStop) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, h.HarnessStop) as exc:
         raise export().ListingError("journal-unreadable") from exc
     if interrupted:
         raise _refused("harness-interrupted")
@@ -746,12 +757,33 @@ def _nobody_disposes(root) -> None:
         os.close(handle)
 
 
-def _nothing_unfinished(root) -> None:
-    runs = export().unfinished_disposals(root)
-    if runs:
-        raise _refused("unfinished", f"run {', '.join(runs)} did not finish. Its files are in the projects config "
-                                     f"folder, under .disposal. Put them back with --put-back <run-id>, then start "
-                                     f"again.")
+def _has_its_line(root, ws, run) -> bool:
+    """Whether the journal has the line an undo of this run goes by: for the organization that a
+    folder of the run is named after, and for this workspace."""
+    return any(os.path.lexists(os.path.join(_gathering_place(root), f"disposed-{line.get('organization_id')}-{run}"))
+               for line in harness()._runs(Path(root)).get(run, [])
+               if line["event"] == "disposal-started" and line.get("workspace") == os.stat(ws).st_ino)
+
+
+def _without_its_line(run) -> str:
+    return (f"the journal has no line for the start of run {run} in this workspace, and --put-back goes by that line. "
+            f"The files of the run are whole, in the folder whose name ends with its id, each at the path it had. "
+            f"Bring back a copy of _config/.migration-harness-journal.jsonl that has the line, or add that one line to "
+            f"the journal, and --put-back works again. Or put the files back by hand. Until then, move the folder "
+            f"out of _config/.disposal, to a place outside the workspace, and the listings of the other "
+            f"organizations go on.")
+
+
+def _nothing_unfinished(root, ws) -> None:
+    """An undo is promised for a run that the journal knows, and for no other."""
+    known, lost = [], []
+    for run in export().unfinished_disposals(root):
+        (known if _has_its_line(root, ws, run) else lost).append(run)
+    told = [f"run {', '.join(known)} did not finish. Its files are in the projects config folder, under .disposal. Put "
+            f"them back with --put-back <run-id>, then start again."] if known else []
+    told += [f"run {run} did not finish, and {_without_its_line(run)}" for run in lost]
+    if told:
+        raise _refused("unfinished", " ".join(told))
 
 
 @contextlib.contextmanager
@@ -762,7 +794,8 @@ def _in_our_words():
     except export().ListingError as exc:
         if exc.cls == "half-done-move":
             raise _refused("move-open", lines=exc.lines) from exc
-        raise _refused(exc.cls, export().NO_LISTING[exc.cls][1], exc.lines) from exc
+        text = export().NO_LISTING[exc.cls][1] + WAY_OUT.get(exc.cls, "")
+        raise _refused(exc.cls, text, exc.lines) from exc
 
 
 def _before_listing(asked, alone=False) -> tuple:
@@ -774,7 +807,7 @@ def _before_listing(asked, alone=False) -> tuple:
         _nothing_half_done(root)
         if not alone:
             _nobody_disposes(root)
-        _nothing_unfinished(root)
+        _nothing_unfinished(root, asked.workspace_root)
         return head, count
 
 
@@ -1185,9 +1218,9 @@ class _Way:
         return False
 
     def there(self) -> bool:
-        """Whether the top folder still lies in its place, and can be reached there."""
+        """Whether the top folder still lies in its place, and can be reached and read there."""
         with contextlib.suppress(OSError):
-            return os.path.samestat(os.lstat(self.place), os.fstat(self.handle))
+            return os.path.samestat(os.lstat(self.place), os.fstat(self.handle)) and os.access(self.place, os.R_OK | os.X_OK)
         return False
 
 
@@ -1262,7 +1295,7 @@ def _start(plan, run_id) -> None:
     nothing moves, because a run that is killed later could not be undone."""
     listing, found, moves = plan.listing, [], {(row.seen.device, row.seen.inode) for row in plan.moves}
     root, workspace = listing.root, os.stat(listing.workspace_root).st_ino
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError, TypeError, AttributeError):
         _journal(root, "disposal-started", run_id, organization_id=listing.organization_id, digest=plan.digest,
                  counts=dict(collections.Counter(row.group for row in plan.moves)), workspace=workspace,
                  ancestry=sweep().ancestry())
@@ -1529,6 +1562,11 @@ def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
         signals.look()                                                   # after that can fail without a word
         if not there.there():
             raise _stopped("file-changed", "the gather folder is no longer in its place, or cannot be reached there.")
+        sure = False
+        with contextlib.suppress(OSError, TypeError, AttributeError):
+            sure = _has_its_line(root, ws, run_id)
+        if not sure:
+            raise _stopped("no-way-back", "the journal has lost the line that an undo of this run goes by, or cannot be read.")
         why = _sent(top, mover, there.handle)
         if why == "trash-unconfirmed":
             with contextlib.suppress(OSError):
@@ -1586,18 +1624,31 @@ def put_back(asked, run_id) -> Result:
             try:
                 _journal_is_a_file(root)
                 started = _started(root, run_id, _ids(asked.organization_id, root))
-            except OSError as exc:
+                elsewhere = not started and _has_its_line(root, ws, run_id)
+            except (OSError, TypeError, AttributeError) as exc:
                 raise export().ListingError("journal-unreadable") from exc
+        if elsewhere:
+            raise _refused("unknown-run", f"run {run_id} is not a disposal of this organization. Give --org the id in "
+                                          f"the name of its folder: disposed-<organization id>-{run_id}.")
         if not started:
-            raise _refused("unknown-run", f"the journal has no disposal {run_id} of this organization.")
-        if started[0].get("workspace") != os.stat(ws).st_ino:
-            raise _refused("usage", "--workspace-root is not the folder this run took the files from.")
+            raise _refused("unknown-run", f"{_without_its_line(run_id)} If there is no such folder, look at the run "
+                                          f"id again: the name of the folder in the Trash ends with it.")
         name = f"disposed-{started[0]['organization_id']}-{run_id}"
+        if started[0].get("workspace") != os.stat(ws).st_ino:
+            raise _refused("usage", f"--workspace-root is not the folder this run took the files from. If it is a copy "
+                                    f"of that one, put the files back by hand: they are whole, in {name}, each at the "
+                                    f"path it had.")
         top = os.path.join(_gathering_place(root), name)
         if lock is None or not os.path.isdir(top) or os.path.islink(top):
             raise _refused("folder-missing", f"{name} is not in the projects config folder, under .disposal. If it is "
-                                             f"in the Trash, drag it there first.")
-        here, there = held.enter_context(_both_ends(ws, top, lock))
+                                             f"in the Trash, drag it there first. If it is in neither place, no file "
+                                             f"had moved when the run ended, or the folder was deleted since: there "
+                                             f"is nothing to put back.")
+        try:
+            here, there = held.enter_context(_both_ends(ws, top, lock))
+        except OSError as exc:
+            raise _refused("disposal-unreadable", f"{name} cannot be opened ({exc.strerror}). The files of run {run_id} "
+                                                  f"are still in it. Make it readable, then start again.") from exc
         with _Signals():
             back = _back(root, here, there)
             if any(back):
@@ -1663,7 +1714,8 @@ def _last_message(plan, after, folders, name, run_id) -> tuple:
         f"EMPTY FOLDERS {', '.join(empty) or 'none'}" + (": put them in the Trash when you are sure" if empty else ""),
         NOT_REACHED,
         f"UNDO in the Finder, drag the folder from the Trash into _config/.disposal, then --put-back {run_id}. This works "
-        f"only while it is in the Trash. The Finder can be set to remove items after 30 days.",
+        f"only while it is in the Trash, and while the harness's journal keeps the line of this run. The Finder can be "
+        f"set to remove items after 30 days.",
         IRREVERSIBLE)
 
 
