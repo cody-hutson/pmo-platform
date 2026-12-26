@@ -804,7 +804,8 @@ def trackers(*rows, extra="") -> str:
      ('            if inside:\n                entry.text.append(line)\n', ''),
      ('elif owner != self.head:\n                self.elsewhere.append(Elsewhere(None, token,', 'elif False:\n                self.elsewhere.append(Elsewhere(None, token,'),
      ('elif unowned or rows:', 'elif unowned:'),
-     ('except (OSError, h.HarnessStop):\n            return self.wait("config-unreadable", token)', 'except (OSError, h.HarnessStop):\n            return None'))
+     ('except (OSError, h.HarnessStop):\n            return self.wait("config-unreadable", token)', 'except (OSError, h.HarnessStop):\n            return None'),
+     ('            if inside:\n                entry.text.append(line)\n', '            if entry:\n                entry.text.append(line)\n'))
 def export_takes_parts_only(box):
     box.write("projects/_pmo/people/person-k.md", rec(entity_type="Person", person_id="person-k", owner_org_id="org-a"))
     box.write("pmo-instance/people-roster.yaml", """people:
@@ -833,6 +834,8 @@ def export_takes_parts_only(box):
     owner_org_hint: org-a
 other_section:
     planted: text after the entries
+    more: |
+      planted text in a block of its own
 """)
     box.put(box.config / "operator.toml", trackers(("one", "org-a"), ("two", "org-b"), ("none", None), ("odd", "org-x"),
                                                    extra='api_note = "planted key"\n'))
@@ -911,6 +914,7 @@ UNCLEAR = tuple((what, f"people:\n{BEE}{text}", line) for what, line, text in ( 
     ("a hint that stands below its key", 6, entry_of("owner_org_hint:", "  org-a")),
     ("such a hint as a list", 6, entry_of("owner_org_hint:", "- org-a")),
     ("a hint in a block of text", 5, entry_of("owner_org_hint: >-", "  org-a")),
+    ("a list in the hint's braces", 5, entry_of('owner_org_hint: { value: "unknown", seen: [org-b] }')),
     ("two hints", 6, entry_of("owner_org_hint: org-a", "owner_org_hint: org-a")),
     ("a hint whose key is in quotes", 5, entry_of('"owner_org_hint": org-a')),
     ("such a key in single quotes", 5, entry_of("'owner_org_hint' : org-a")),
@@ -938,6 +942,8 @@ UNCLEAR = tuple((what, f"people:\n{BEE}{text}", line) for what, line, text in ( 
     ("a key inside a value", 5, entry_of('x "y: [z"')),
     ("a comment inside braces", 5, entry_of("more: { a: b # }", "  c: d }")),
     ("a block of text with no key", 6, entry_of("more:", "  |", "  a")),
+    ("a line below a block of text that has ended", 8, entry_of("notes: |", "  a") + "  # b\n      \"c\n"),
+    ("a field whose name is no plain one", 5, entry_of("notes/2: lead")),
     ("a tab before a field", 5, "  - person_id: zed\n\t role: lead\n"),
     ("a lone carriage return", 5, entry_of("role: x # c\r    owner_org_hint: org-a")),
     ("a line separator", 5, entry_of("role: x # c\u2028    owner_org_hint: org-a")),
@@ -955,7 +961,9 @@ UNCLEAR = tuple((what, f"people:\n{BEE}{text}", line) for what, line, text in ( 
     ("another key", 1, "persons:\n  - { person_id: zed }\n"),
     ("a file in braces", 1, "{ people: [{ person_id: zed }] }\n"),
     ("a file that is a list", 1, f"- people:\n{BEE}"),
-    ("a file that begins with a blank", 1, " people:\n  - { person_id: zed }\n")))
+    ("a file that begins with a blank", 1, " people:\n  - { person_id: zed }\n"),
+    ("a first line further in than the list", 1, f" version: 1\npeople:\n{BEE}"),
+    ("a word before the list", 1, f"word\npeople:\n{BEE}")))
 CLEAR = (                                                # a whole file, and what it says of bee and zed
     ("the plain form", f"people:\n{BEE}{ZED}"),
     ("dashes at the margin", "people:\n- person_id: bee\n  owner_org_hint: org-b\n- person_id: zed\n  owner_org_hint: org-a\n"),
@@ -964,7 +972,9 @@ CLEAR = (                                                # a whole file, and wha
                                  "# person_id: f\n    # owner_org_hint: org-b\n    owner_org_hint: org-a\n---   # g\n...\n"),
     ("lists inside an entry", f"people:\n{BEE}    projects:\n      - one\n      - {{ id: two }}\n    roles:\n    - lead\n{ZED}"),
     ("blocks of text", f"people:\n{BEE}    notes: |\n      - a line # and \"more\n\n        [ of it\n    more:\n      - >-2\n         {{ a\n"
-                       f"      - b\n{ZED}"),
+                       f"      - b\n{ZED}own: |\n  person_id: c\n"),
+    ("a hint below a block of text", f"people:\n{BEE}" + entry_of("notes: |", "  a", "owner_org_hint: org-a")),
+    ("blanks before a colon", f"people\t :\n{BEE}    a : b\n    c\t: d\n{ZED}"),
     ("keys of the operator's own", f"\ufeffversion: 1\n\"people\":\n{BEE}{ZED}own:\n  - {{ person_id: x, name: y }}\n  - z\nmore:\n- a\n"),
     ("quotes and signs in a text", f"people:\n{BEE}    a: don't\n    b: 6 [x\" - {{y}} #1, a:b\n    c: 'it''s: # one'\n    d: \"a \\\" # b\"\n"
                                    f"    e: [a, \"b]\", {{ c: 'd' }}, [], e:f]   # ]\n    f g: -1\n    h: {{\"i\":\"j\", k: l#m}}\n{ZED}"),
@@ -1012,7 +1022,17 @@ ROSTERS = ("operations/templates/people-roster-template.yaml",
      ('            if opened[-1] + m.group(2) not in ("[]", "{}"):\n                return None\n', ''),
      ('not LINE_END.match(line, end) or', 'False or'),
      ('or block and column is None:', ':'),
-     ('(?=[^\\s,\\[\\]{}]))(?:(?![,\\[\\]{}]|:(?:[ \\t,\\[\\]{}]|$)|[ \\t]#).)*)', '(?=[^\\s,\\[\\]{}]))(?:(?![,\\[\\]{}]|:(?:[ \\t,\\[\\]{}]|$)).)*)'))
+     ('(?=[^\\s,\\[\\]{}]))(?:(?![,\\[\\]{}]|:(?:[ \\t,\\[\\]{}]|$)|[ \\t]#).)*)', '(?=[^\\s,\\[\\]{}]))(?:(?![,\\[\\]{}]|:(?:[ \\t,\\[\\]{}]|$)).)*)'),
+     ('HINT in line or inside and ROSTER_ID.search(line)', 'HINT in line or ROSTER_ID.search(line)'),
+     ('len(line) - len(line.lstrip(" ")) > block):', 'len(line) - len(line.lstrip(" ")) >= block):'),
+     ('        block = None\n        if not bare', '        if not bare'),
+     ('first is None and (read.indent or read.item)', 'first is None and read.item'),
+     ('if not read.key or inside and (people', 'if inside and (people'),
+     ('ROSTER_FIELD.fullmatch(', 'ROSTER_FIELD.match('),
+     ('ROSTER_HINT.fullmatch(', 'ROSTER_HINT.match('),
+     ('key.group(1).rstrip(" \\t")', 'key.group(1)'),
+     ('return own[n].hint_line or given[n]["hint_line"]', 'return own[n].hint_line'),
+     ('return own[n].hint_line or given[n]["hint_line"]', 'return given[n]["hint_line"]'))
 def export_reads_the_roster_itself(box):
     """The check of the roster alone: what the export reads for itself, line by line, against the
     entries it is given. The other arm puts a few of these through the whole tool."""
@@ -1053,6 +1073,12 @@ def export_reads_the_roster_itself(box):
                                ("an entry more", 5, lambda e: e.append({**e[1], "line": 5})), ("an entry less", 4, lambda e: e.pop())):
         entries = given(text)
         change(entries)
+        same(box.mod._odd_roster_line(text.split("\n"), entries), line, f"given {what}")
+    text = f"people:\n{BEE}{entry_of('role: lead')}"
+    for what, line, n, hint in (("no hint where one stands", 3, 0, {"hint": "", "hint_line": None}),
+                                ("a hint where none stands", 5, 1, {"hint": "org-a", "hint_line": 5})):
+        entries = given(text)
+        entries[n].update(hint)
         same(box.mod._odd_roster_line(text.split("\n"), entries), line, f"given {what}")
 
 
@@ -1232,13 +1258,18 @@ def export_waits_for_state_it_cannot_read(box):
      ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if False:\n'),
      ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if True:\n'),
      ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if os.path.isdir(os.path.join(place, task)):\n'),
-     ('if e.is_symlink() or e.is_dir(follow_symlinks=False)', 'if e.is_dir(follow_symlinks=False)'))
+     ('if e.is_symlink() or e.is_dir(follow_symlinks=False)', 'if e.is_dir(follow_symlinks=False)'),
+     ('            if os.path.basename(place) == ".claude":\n                continue\n', ''),
+     ('"is-a-link")\n                    continue\n', '"is-a-link")\n'),
+     ('                    if name in self.chain:\n', '                    if True:\n'))
 def export_waits_for_a_task_folder_that_is_a_link(box):
     """Nothing behind a link is looked at, so a task's folder that is one waits. A link inside a
     task's folder is an entry with a name, like a folder."""
     box.steady()
     task = box.write("pmo-instance/ambient/org-a/run.json", "{}").parent.parent
-    box.write("elsewhere/org-b/run.json", "{}")
+    box.write(".claude/skills/org-a/run.json", "{}")     # the platform's own files are no task's
+    for oid in ("org-a", "org-b"):
+        box.write(f"elsewhere/{oid}/run.json", "{}")
     for name, target in (("linked", box.ws / "elsewhere"), ("dead", "nothing"), ("one-file", task / "org-a/run.json"),
                          ("ambient/org-b", box.ws / "elsewhere/org-b")):
         os.symlink(target, task.parent / name)
@@ -1246,7 +1277,8 @@ def export_waits_for_a_task_folder_that_is_a_link(box):
         listing = box.list(oid)
         same([tuple(r) for r in listing.open], [("folder-unreadable", f"state:{name}", "is-a-link") for name in ("dead", "linked")],
              f"the links, for {oid}")
-        same(reasons(listing, f"state:ambient/{oid}"), [("leftovers", f"task-state {oid}")], f"the one in a task's folder, for {oid}")
+        same([(r.path, r.reason) for r in listing.leftovers], [(f"state:ambient/{oid}", "task-state")],
+             f"the one in a task's folder and nothing behind the others, for {oid}")
 
 
 def sweep_folder(box) -> tuple:
@@ -1270,7 +1302,8 @@ def sweep_folder(box) -> tuple:
      ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if False else'),
      ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if key and len(key) != 32 else'),
      ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if len(key) < 32 else'),
-     ('            if name in names:\n                self.leftovers', '            if False:\n                self.leftovers'))
+     ('            if name in names:\n                self.leftovers', '            if False:\n                self.leftovers'),
+     ('            if name in names:\n                self.leftovers', '            if True:\n                self.leftovers'))
 def export_waits_for_findings_it_cannot_place(box):
     """What is not there is no question. A finding that is there and cannot be placed is one, for
     every organization."""
@@ -1292,6 +1325,7 @@ def export_waits_for_findings_it_cannot_place(box):
         same(waits(), [("file-unreadable", key, "not-32-bytes")], f"with a key of {size} bytes")
     box.put(home / ".key", b"k" * 32)
     same((waits(), reasons(box.list(), f"{folder}/{accepted.name}")), ([], [("leftovers", "accepted-findings org-a")]), "with its key")
+    same(box.list("org-b").leftovers, (), "what is accepted for org-b")
     same(shut_for(home / ".key", waits), [("file-unreadable", key, "")], "with a key it cannot read")
     # The guide's way on: the row is accepted, for none of the sweep's own files is in a bundle.
     box.put(home / ".key", b"k" * 33)
@@ -2358,7 +2392,9 @@ NO_MORE = "changed after it was listed, and nothing shows any more that it is th
 @arm(('if _what(os.fstat(keep)) != _what(before) or size != before.st_size:', 'if False:'),
      ('for _attempt in range(2):\n        try:\n            return _copy_once', 'for _attempt in range(1):\n        try:\n            return _copy_once'),
      ('        shutil.rmtree(partial, ignore_errors=True)\n', ''),
-     ('.free < sum(row.size for row in listing.files):', '.free < 0:'))
+     ('.free < sum(row.size for row in listing.files):', '.free < 0:'),
+     ('files[row.path] if row.path in late else row', 'files[row.path]'),
+     ('files[row.path] if row.path in late else row', 'row'))
 def export_stops_when_a_file_changes(box):
     box.steady()
     page = box.write("projects/proj-a/notes/moving.md", "first\n")
@@ -2379,11 +2415,26 @@ def export_stops_when_a_file_changes(box):
     code, _out, err = bundled(box, appender(page, 2))
     same((code, err.split(":")[0], os.listdir(box.out)), (1, "EXPORT-STOP class=changed-while-copying", []), "two changes")
     expect("projects/proj-a/notes/moving.md changed twice" in err, "the operator is not told which file")
+    def noted() -> tuple:
+        row, = [f for f in manifest_of(box.out / "bundle")["files"] if f["path"] == "projects/proj-a/notes/moving.md"]
+        shutil.rmtree(box.out)
+        return row["bytes"], row["modified"]
     page.write_text("first\n")
+    os.utime(page, (0, 0))
     same(bundled(box, appender(page, 1))[0], 0, "one change")
-    same({f["path"]: f["bytes"] for f in manifest_of(box.out / "bundle")["files"]}["projects/proj-a/notes/moving.md"],
-         len("first\nmore\n"), "the size in the manifest")
-    shutil.rmtree(box.out)
+    same(noted(), (len("first\nmore\n"), box.mod._utc(page.stat().st_mtime_ns)), "the size and the time in the manifest")
+    page.write_text("first\n")
+    os.utime(page, (0, 0))
+    again, calls = box.mod.organization_listing, []
+
+    def saved_late(*a, **kw):
+        if calls:                                        # the tool lists once more after the copy
+            page.write_text("saved after it was copied\n")
+        calls.append(1)
+        return again(*a, **kw)
+    with patched(box.mod, "organization_listing", saved_late):
+        same(bundled(box)[0], 0, "a change after the copy")
+    same(noted(), (len("first\n"), box.mod._utc(0)), "the manifest says what was copied")
 
     with patched(shutil, "disk_usage", lambda _p: types.SimpleNamespace(free=10)):
         code, _out, err = bundled(box)

@@ -1051,7 +1051,7 @@ def _roster_line(line) -> Optional[RosterLine]:
     if end is None or not LINE_END.match(line, end) or block and column is None:
         return None
     return RosterLine(indent, item, key.group(1).rstrip(" \t") if key else "",
-                      line[at:end].rstrip(" \t"), line[:end].rstrip(" \t"), column if block else None)
+                      line[at:end], line[:end].rstrip(" \t"), column if block else None)
 
 
 def _own_reading(lines) -> tuple:
