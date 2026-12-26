@@ -691,6 +691,22 @@ WAIT = {"unclassified", "unplaceable", "unassigned", "file-unreadable", "owned-p
         "owned-path-not-entered", "tracker-unbound"}
 
 
+@arm(('    "no-way-back": "the harness', '    "no-undo": "the harness'),
+     ('_refused("io-error", f"the system', '_refused("not-begun", f"the system'))
+def dispose_guide_explains_what_stops_it(box):
+    """The classes in the guide's table are the tool's own, and the ones that ask for a repair are in it."""
+    guide = theirs.GUIDE.read_text(encoding="utf-8").split("\n### Dispose of an organization\n")
+    same(len(guide), 2, "sections of the guide on the disposal")
+    section = re.split(r"\n#{2,3} ", guide[1])[0]
+    named = [cls for cell in theirs.table(section, "Class") for cls in re.findall(r"`([a-z-]+)`", cell)]
+    known = {*box.mod.REFUSALS, *box.mod.export().NO_LISTING, box.mod._not_begun(OSError(5, "planted")).cls,
+             "unfinished", "other-volume", "trash-unconfirmed"}                       # each has an arm that sees it
+    same(sorted(set(named) - known), [], "classes the guide explains and the tool does not have")
+    same([cls for cls in ("owned-path-shared", "no-way-back", "io-error") if cls not in named], [], "a class the guide does not explain")
+    for said in ("a work tree linked to it", "borrows its objects", "**is not seen**", "reads it back, because an undo goes by that line"):
+        expect(said in section, f"the guide does not say: {said}")
+
+
 @arm(('        if os.path.lexists(roster_path) and not os.path.isfile(roster_path):\n', '        if False:\n'), moves=True)
 def dispose_opens_no_roster_that_is_no_file(box):
     """A pipe in the place of the roster or of the operator config: the run waits for a repair and opens neither."""
