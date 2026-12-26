@@ -2803,7 +2803,7 @@ NODE_TOOLS = ("stamp-node-frontmatter.py", "backfill-relationship-edges.py")
 RESOLVER = "resolve-run-organization.py"
 
 
-def project_served_when(state: str) -> tuple:
+def serves_a_project_when(state: str) -> tuple:
     """The break that serves a run on a project (--project) of an organization in `state`."""
     old = '        if orgs[org][1] != "active":\n'
     return "split", old, old.replace(":\n", f' and (rung, orgs[org][1]) != ("anchor", "{state}"):\n'), RESOLVER
@@ -2925,7 +2925,7 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
     probed(a, tmp, {"split": split, "every one has a home": before_the_split(),
                     "one has no home": before_the_split("org-b"), "no handoff file": no_handoff}, {
         "the state is not written": ("no handoff file", "    if state != target_state:\n        write(", "    if False:\n        write("),
-        "a run on a closed one's project is served": project_served_when("closed"),
+        "a run on a closed one's project is served": serves_a_project_when("closed"),
         "no stop while every one has a home": ("every one has a home", "    stops.extend(_handoff_stops(", "    list(_handoff_stops("),
         "no stop while one has no home": ("one has no home", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
 
@@ -2949,7 +2949,7 @@ def org_archive_read_by_protection_only(tmp: Path, a: Arm):
         return bad
 
     probed(a, tmp, {"split": split, "before the split": before_the_split}, {
-        "a run on an archived one's project is served": project_served_when("archived"),
+        "a run on an archived one's project is served": serves_a_project_when("archived"),
         "no stop": ("before the split", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
 
 
