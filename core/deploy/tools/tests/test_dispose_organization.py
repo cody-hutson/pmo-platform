@@ -1067,10 +1067,11 @@ def dispose_tells_the_truth_after_every_kill(box):
     # (when it is killed; the call, which one, just after it; what the journal has of the run; where the files are)
     for what, of, at, after, lines, place in (
             ("in the listing before the run", listing, 2, False, None, "home"),
+            ("with the test folder made", (box.mod, "_both_ends"), 1, False, None, "home"),
             ("at the test of the Trash", send, 1, False, None, "home"),
             ("before the journal's first line", journal, 1, False, None, "home"),
             ("after the journal's first line", journal, 1, True, [line], "home"),
-            ("with the gather folder made", (box.mod, "_both_ends"), 1, False, [line], "home"),
+            ("with the gather folder made", (box.mod, "_both_ends"), 2, False, [line], "home"),
             ("after the last rename", (box.mod, "_rename"), count, True, [line], "gathered"),
             ("in the listing after the moves", listing, 3, False, [line], "gathered"),
             ("just before the Trash gets the folder", send, 2, False, [line], "gathered"),
