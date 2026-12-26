@@ -1413,7 +1413,7 @@ def dispose_takes_nothing_from_a_folder_that_was_swapped(box):
 
 
 LAID = ("before the comparison", "after the last look at the rest", "in the place of a file", "at the send",
-        "at the send, with a folder shut there", "before --put-back")
+        "at the send, with a folder shut there", "at the send, and the system names no place", "before --put-back")
 
 
 @arm(('    its = {path for path, inode in found.items() if moved is None or', '    its = {path for path, inode in found.items() if True or'),
@@ -1423,7 +1423,8 @@ LAID = ("before the comparison", "after the last look at the rest", "in the plac
      ('        if len(own) > known:\n', '        if False:\n'),
      ('           or path in out and out[path].inode == inode}\n', '           or path in out}\n'),
      ('    if why or any(amiss):\n', '    if why or amiss.unread:\n'),
-     ('    if why or any(amiss):\n', '    if why or amiss.strange:\n'), moves=True)
+     ('    if why or any(amiss):\n', '    if why or amiss.strange:\n'),
+     ('    with contextlib.suppress(OSError):\n        return os.fsdecode(fcntl', '    if True:\n        return os.fsdecode(fcntl'), moves=True)
 def dispose_takes_and_puts_back_only_what_it_moved(box, moments=LAID):
     """Another hand lays a folder with a file of org-b's in the folder of the run. It is never put into a folder of
     org-a's, no run ends well with it in the Trash, and it is named. What the message says to do about it works."""
@@ -1510,23 +1511,31 @@ def dispose_takes_and_puts_back_only_what_it_moved(box, moments=LAID):
             lay()
             undone(what)
         else:
-            lazy, shut = StandIn(box), "shut" in what
+            lazy, shut, silent, real = StandIn(box), "shut" in what, "no place" in what, fcntl.fcntl
+
+            def no_answer(handle, act, *more):
+                if act == 50:                            # F_GETPATH
+                    raise OSError(5, "Input/output error")
+                return real(handle, act, *more)
 
             def send(path) -> bool:
                 if "disposed-" in path:
                     lay()
                 StandIn.send(lazy, path)
+                if "disposed-" in path and silent:
+                    fcntl.fcntl = no_answer
                 if "disposed-" in path and shut:
                     (lazy.folder / os.path.basename(path) / "work-a").chmod(0)
                 return True
             lazy.send = send
-            code, out, told = box.dispose(digest, mover=lazy)
+            with patched(fcntl, "fcntl", real), a_reason(what):
+                code, out, told = box.dispose(digest, mover=lazy)
             top = lazy.folder / lazy.sent[-1]
             (top / "work-a").chmod(0o700)
             same((code, told.split(":")[0], "MOVED" in out), (1, "DISPOSE-STOP class=trash-unconfirmed", False), f"laid there {what}: {out}{told}")
             expect(("not-read work-a: Permission denied\n" if shut else f"not-moved {laid}\n") in told and
                    "Move what is not on your list out of it, to where it belongs" in told and
-                   f"the system says it lies at {top}\n" in told, f"laid there {what}: {told}")
+                   f"the system says it lies at {'an unknown place' if silent else top}\n" in told, f"laid there {what}: {told}")
             same((box.places().keys() & moves, (top / laid).exists()), (set(), True), f"laid there {what}: the files")
             top.rename(waiting / top.name)
             undone(what)

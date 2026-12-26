@@ -1310,8 +1310,10 @@ def _rename(old, new) -> None:
 
 
 def _where(handle) -> str:
-    """Where the system says that an open folder lies now."""
-    return os.fsdecode(fcntl.fcntl(handle, F_GETPATH, bytes(1024)).rstrip(b"\0"))
+    """Where the system says that an open folder lies now. No message is lost when it does not say."""
+    with contextlib.suppress(OSError):
+        return os.fsdecode(fcntl.fcntl(handle, F_GETPATH, bytes(1024)).rstrip(b"\0"))
+    return "an unknown place"
 
 
 class _Signals:
