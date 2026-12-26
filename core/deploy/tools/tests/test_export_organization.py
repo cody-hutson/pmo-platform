@@ -707,7 +707,8 @@ def repairs(box) -> None:
 @arm(('self.head = self.heads[organization_id]', 'self.head = organization_id'),
      ('elif owner != self.head:\n                self.elsewhere.append(Elsewhere(None, here,', 'elif row[4] != self.head:\n                self.elsewhere.append(Elsewhere(None, here,'),
      ('if name in self.chain:', 'if name == self.head:'),
-     ('owner, rows, unowned = g.roster_owner(entry, heads, orgs, head_of, keys)', 'owner, rows, unowned = entry["hint"] or None, [], False'))
+     ('owner, rows, unowned = g.roster_owner(entry, heads, orgs, head_of, keys)', 'owner, rows, unowned = entry["hint"] or None, [], False'),
+     ('"replaced_ids": list(listing.replaced_ids)', '"replaced_ids": []'))
 def export_follows_replaced_ids(box):
     box.write("projects/_config/org-old.md", org("org-old", "archived", owned=("work-old",)))
     box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home",), supersedes="org-old"))
@@ -729,6 +730,7 @@ def export_follows_replaced_ids(box):
                        ("config:operator.toml#old", ("parts", "trackers")),
                        ("state:ambient/org-old", ("leftovers", "task-state org-a"))):
         same(reasons(current, path), [want], path)
+    same(manifest_of(box.bundle())["organization"], {"id": "org-a", "replaced_ids": ["org-old"], "state": "active"}, "the manifest")
 
 
 @arm(('if path in spelled or (info.st_dev, info.st_ino) in spelled.values():', 'if path in spelled:'),
@@ -2343,11 +2345,15 @@ def export_writes_manifest_and_checksums(box):
      ('extra = sum(1 for', 'extra = sum(0 for'),
      ('                not_regular += 1\n                there.add(name)', '                pass'),
      ('and _manifest_agrees(folder, sums)', 'and True'),
+     ('return manifest["format"] == BUNDLE_FORMAT and sorted', 'return sorted'),
+     ('named += [PART_FILES[row["name"]] for row in manifest["parts"]] + [MANIFEST, README]',
+      'named += [n for n in listed if n in PART_FILES.values()] + [MANIFEST, README]'),
      ('seal.strip().casefold() else "differs")', 'seal.strip().casefold() else "ok")'),
      ('        if same:\n', '        if False:\n'),
      ('any(part in ("", ".", "..") for part in name.split("/"))', 'False'),
      ("find . ! -type d ! -name .DS_Store", "find . -type f ! -name .DS_Store"))
 def export_verify_rejects_tampered_copy(box):
+    with_shared_files(box)
     composed = unicodedata.normalize("NFC", "caf\u00e9.md")
     box.write(f"projects/proj-a/{composed}", "accent\n")
     good, seal = box.bundle(), box.seal
@@ -2383,6 +2389,13 @@ def export_verify_rejects_tampered_copy(box):
         (copy / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         fit(copy)
 
+    def said(**values):
+        """These values in the manifest, and checksums that fit."""
+        def act(copy):
+            (copy / "manifest.json").write_text(json.dumps({**manifest_of(copy), **values}), encoding="utf-8")
+            fit(copy)
+        return act
+
     def fit(copy):
         (copy / "SHA256SUMS").unlink()
         (copy / "SHA256SUMS").write_text("".join(
@@ -2409,6 +2422,8 @@ def export_verify_rejects_tampered_copy(box):
             ("a changed manifest", edit("manifest.json", b'"active"', b'"closed"'), {"changed": 1, "manifest": "changed"}),
             ("a file more, and checksums that fit", lambda c: ((c / "files/extra.md").write_text("x"), fit(c)),
              {"manifest": "changed"}),
+            ("a manifest of another format, and checksums that fit", said(format="pmo-organization-bundle/2"), {"manifest": "changed"}),
+            ("a manifest that lacks a part, and checksums that fit", said(parts=manifest_of(good)["parts"][1:]), {"manifest": "changed"}),
             ("a line that leads out of the folder", outside, {"changed": 1})):
         copy = tampered(act)
         same(box.verify(copy), (1, checked(copy, **want)), what)
@@ -2452,13 +2467,13 @@ def recipient(folder) -> tuple:
 
 @arm(('def _look_at_the_lock(root) -> None:\n', 'def _look_at_the_lock(root) -> None:\n    open(os.path.join(root, CONFIG, ".taken"), "w").close()\n'),
      ('    os.utime(target, ns=(before.st_mtime_ns', '    os.utime(entry.source)\n    os.utime(target, ns=(before.st_mtime_ns'),
-     ('            if not stat.S_ISREG(os.stat(key_file)', '            Path(key_file).touch()\n            if not stat.S_ISREG(os.stat(key_file)'))
+     ('            if not stat.S_ISREG(os.stat(key_file)', '            Path(key_file).touch()\n            if not stat.S_ISREG(os.stat(key_file)'),
+     ('        home = sweep().default_home(self.ws)\n', '        home = sweep().default_home(self.ws)\n        os.makedirs(home, exist_ok=True)\n'))
 def export_leaves_source_unchanged(box):
     everything(box)
     with_shared_files(box)
     with box.environ():
         accepted = Path(box.mod.sweep().default_home(box.ws))
-    box.put(accepted / "some.baseline", "")
     box.write("pmo-instance/ambient/org-a/run.json", "{}")
     out = box.out
 
@@ -2474,7 +2489,15 @@ def export_leaves_source_unchanged(box):
                                Path(path).read_bytes() if stat.S_ISREG(info.st_mode) else sorted(os.listdir(path))
                                if stat.S_ISDIR(info.st_mode) else None)
         return found
-    before = state()
+
+    def unchanged(name, want, run):
+        before = state()
+        same(run()[0], want, f"the exit of {name}")
+        after = state()
+        same(sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p)), [], f"changed by {name}")
+    unchanged("a preview before the first run of the sweep", 1, lambda: box.run())
+    expect(not accepted.exists(), "the sweep has a folder")
+    box.put(accepted / "some.baseline", "")
     for name, want, run in (
             ("a preview", 1, lambda: box.run()),
             ("a preview in a session", 1, lambda: box.run(agent=True)),
@@ -2483,9 +2506,7 @@ def export_leaves_source_unchanged(box):
             ("a refused run", 2, lambda: box.run("--bundle", box.root / "none")),
             ("a bundle", 0, lambda: (0, box.bundle())),
             ("a check", 0, lambda: box.verify(out / "bundle"))):
-        same(run()[0], want, f"the exit of {name}")
-        after = state()
-        same(sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p)), [], f"changed by {name}")
+        unchanged(name, want, run)
 
 
 def content_of(folder) -> dict:
