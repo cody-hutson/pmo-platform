@@ -905,6 +905,16 @@ UNCLEAR = tuple((what, f"people:\n{BEE}{text}", line) for what, line, text in ( 
     ("an id behind a list in braces", 5, entry_of("more: { a: ['b'] person_id: cee }")),
     ("an id in braces after an apostrophe", 5, entry_of("more: { a: don't, person_id: cee, b: 'x' }")),
     ("an id in quotes in braces", 5, entry_of('more: { "person_id": "cee" }')),
+    # A key of the file's own with a value on its line has nothing below it but the rest of a text.
+    ("a field that lost its indentation, and the one below it", 6, entry_of() + "role: lead\n    team: one\n"),
+    ("such a field in quotes, and an item with a key below it", 6, entry_of() + "role: \"lead\"\n      - id: one\n"),
+    ("such a field in brackets, and the next entry", 6, entry_of() + "roles: [lead]\n  - person_id: cee\n"),
+    ("such a field in braces, and an entry at the margin whose dash ran into it", 6,
+     entry_of() + "er_org_hint: { value: org-b }\n- ---person_id: cee\n"),
+    ("such a field, and an item that is a word at the margin", 6, entry_of() + "role: lead\n- one\n"),
+    ("such a field with a comment and a blank line below it", 8, entry_of() + "role: lead   # a\n\n# b\n    team: one\n"),
+    ("such a field with a block of text, and an item at the margin", 7, entry_of() + "notes: |\n      one\n- two\n"),
+    ("a text that goes on, and a key below it", 7, entry_of() + "role: lead\n    of one\n    team: one\n"),
     # The id is one plain word.
     ("an id in quotes", 4, "  - person_id: \"zed\"\n    owner_org_hint: org-a\n"),
     ("an id in single quotes", 4, "  -  person_id:  'zed'\n     owner_org_hint: org-a\n"),
@@ -1001,6 +1011,8 @@ CLEAR = (                                                # a whole file, and wha
     ("blanks before a colon", f"people\t :\n{BEE}    a : b\n    c\t: d\n{ZED}"),
     ("keys of the operator's own", f"\ufeff$schema: x\n_v.1: 1\n\"people\":\n{BEE}{ZED}own:\n  - {{ person_id: x, name: y }}\n  - z\nmore:\n- a\n"
                                   "one: { person_id: x }\nperson_ids: [x]\n"),
+    ("what may stand below such keys", f"people:\n{BEE}{ZED}own: one\n  two\n  - three\n\n  four\nmore:\n- a: b\n- c\nless:   # d\n  - a: b\n  - c\n"
+                                       "text: |\n  a: b\n  - c: d\n\"last\":\n  a: b\n"),
     ("quotes and signs in a text", f"people:\n{BEE}    a: don't\n    b: 6 [x\" - {{y}} #1, a:b\n    c: 'it''s: # one'\n    d: \"a \\\" # b\"\n"
                                    f"    e: [a, \"b]\", {{ c: 'd' }}, [], e:f]   # ]\n    f g: -1\n    h: {{\"i\":\"j\", k: l#m}}\n"
                                    f"    l: \"of person_id: x\"   # person_id: y\n    m: ['person_id: x', a]\n    old_person_id: x\n"
@@ -1058,6 +1070,12 @@ ROSTERS = ("operations/templates/people-roster-template.yaml",
      ('margin, field, whole, named = read.indent, opens.start(1), True, set()', 'margin, field, whole = read.indent, opens.start(1), True'),
      ('        if HINT in read.text and not hint:\n', '        if False:\n'),
      ('return None if people else first, entries', 'return None, entries'),
+     ('        elif valued and (read.key or not read.indent):\n            return n, entries\n', ''),
+     ('elif valued and (read.key or not read.indent):', 'elif valued and read.key:'),
+     ('elif valued and (read.key or not read.indent):', 'elif valued and not read.indent:'),
+     ('elif valued and (read.key or not read.indent):', 'elif valued:'),
+     ('elif valued and (read.key or not read.indent):', 'elif read.key or not read.indent:'),
+     ('valued = bool(read.value)\n', 'valued = bool(read.value) and block is None\n'),
      ('for n in sorted({*own, *given}):', 'for n in sorted(own):'),
      ('for n in sorted({*own, *given}):', 'for n in sorted(given):'),
      (' or own[n].id != given[n]["person_id"]:', ':'),

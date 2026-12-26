@@ -1076,13 +1076,16 @@ def _own_reading(lines) -> tuple:
     the hint: `<id>`, or `{ value: <id>, … }`, and its name stands nowhere else in the file. No
     further line goes on with the id or the hint. Another key of the file's own begins with a
     letter, a digit, `_`, `$` or a quote, and does not end in `person_id`: that is an entry without
-    its dash, or one that ran into the text before it. The file is one document, its lines end as
-    text files' lines do, and what its comments say counts for nothing."""
+    its dash, or one that ran into the text before it. Below one that has a value on its line, only
+    a text may go on, or it is a field that lost its place, with the fields and entries after it.
+    The file is one document, its lines end as text files' lines do, and what its comments say
+    counts for nothing."""
     entries, entry, block = {}, None, None
     first = people = None                                # the first line that says anything, and the list's own line
     inside = empty = ended = whole = False               # `whole`: nothing may go on with the line before
     margin = field = None                                # where the list's items begin, and an item's fields
     named = set()                                        # the fields this entry has so far
+    valued = False                                       # the last key of the file's own has a value on its line
     keeps = comment = False                              # the block of text keeps the blank lines at its end; a comment was last
     for n, line in enumerate(lines, 1):
         if n == len(lines) and not line:                 # the end of the last line is no line
@@ -1124,6 +1127,7 @@ def _own_reading(lines) -> tuple:
                 return n, entries
             if inside:
                 people, empty = n, bool(read.value)
+            valued = bool(read.value)
         elif inside and margin in (None, read.indent):   # an entry
             opens = ROSTER_ENTRY.fullmatch(read.text)
             if not opens or empty:
@@ -1144,6 +1148,8 @@ def _own_reading(lines) -> tuple:
             if hint:
                 said = hint.group(1) or hint.group(2) or hint.group(3) or ""
                 entry.hint, entry.hint_line = "" if said == "unknown" or said.startswith("[") else said, n
+        elif valued and (read.key or not read.indent):
+            return n, entries
         if HINT in read.text and not hint:
             return n, entries
     return None if people else first, entries
