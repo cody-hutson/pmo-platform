@@ -3,23 +3,23 @@ title: Release Plan — organizations-close-cleanly (close, move, export and dis
 type: release-plan
 plan_type: release
 status: ACTIVE
-release: versioned (WV-1, bump class minor, v7.08 provisional; the operator renders the class at Stage 9, and the number binds only at the Stage 12 atomic claim)
+release: versioned (WV-1, bump class minor, v7.09 provisional; the operator renders the class at Stage 9, and the number binds only at the Stage 12 atomic claim)
 milestone: organizations-close-cleanly
 release_class: cross-cutting
 reversibility: MODERATE / Confidence HIGH for the code (one merge commit, reverted as a unit); an act the operator runs with the new tools stays after a revert, by design
 ---
 # Release Plan: organizations-close-cleanly — an organization can end, move its work, leave with its records, and be disposed of
 
-This file states the plan as it stands at Engineering Commit 0. It folds in the approved Stage 4 plan, Plan Amendment 1 and every operator decision to date. § Deviation Log lists each one with its comment id. The design detail stays in the Stage 5 comments that § Scope names; where a design and its amendment differ, the amendment wins.
+This file states the plan as it stands after the reader change to #9301 and the repairs that followed the first Dev Testing. It folds in the approved Stage 4 plan, Plan Amendment 1, design amendment 2 of #9301 and every operator decision to date. § Deviation Log lists each one with its comment id. The design detail stays in the Stage 5 comments that § Scope names; where a design and its amendment differ, the amendment wins.
 
-Terms: "the harness" is `core/deploy/tools/migration-harness.py`. "The write guard" is `core/hooks/block-org-write-guard.sh`. "The filing guard" is `core/hooks/block-scope-segregation.sh`. "The guide" is `docs/organizations.md`.
+Terms: "the harness" is `core/deploy/tools/migration-harness.py`. "The write guard" is `core/hooks/block-org-write-guard.sh`. "The filing guard" is `core/hooks/block-scope-segregation.sh`. "The guide" is `docs/organizations.md`. "The reader change" is wave W6b: no tool and no skill opens a project of a closed or an archived organization.
 
 ## Header
 
 | Field | Value |
 |-------|-------|
 | **Version** | {{RELEASE_VERSION}} |
-| **Bump Class** | minor, `v7.08` provisional. The operator renders it at Stage 9 |
+| **Bump Class** | minor, `v7.09` provisional. The operator renders it at Stage 9 |
 | **Date Created** | 2026-12-25 (Friday, UTC) |
 | **Release Manager** | Agent-assisted (release-hub) |
 | **Status** | Approved. Stage 4 plan approved and scope locked on 2026-12-25 (UTC) |
@@ -27,14 +27,14 @@ Terms: "the harness" is `core/deploy/tools/migration-harness.py`. "The write gua
 | **PR** | none yet; opened at Stage 6, once current `origin/main` is merged in and the coordinator has been told |
 | **Milestone** | `organizations-close-cleanly` (milestone 463, epic #9279) |
 
-**Baseline pin:** `origin/main` = `5560c6276b43bff68fb44a4eb3c372d25f60c52c` (`5560c6276`). Every line number, count and "reads 0" in this file was read there. The branch starts at `32c7a5bbe`, 12 files later; none of them is a tool or a hook, and `docs/organizations.md` is one. Stage 9 re-checks divergence against this pin.
+**Baseline pin:** `origin/main` = `5560c6276b43bff68fb44a4eb3c372d25f60c52c` (`5560c6276`). Every line number, count and "reads 0" in this file was read there, except what the reader change added: that was counted on this branch. The branch starts at `32c7a5bbe`, 12 files later; none of them is a tool or a hook, and `docs/organizations.md` is one. It has since taken in `main` at `e03d2c322`, the `v7.08` merge. Stage 9 re-checks divergence against this pin.
 
 `domain_practice: { source: N/A — pipeline-internal release, date: 2026-12-24, domain: software }`
 
 ## Summary
 
-- **Scope.** Four cards, 48 raw points, 62 effective, 38 different files.
-- **Order.** Commit 0, then W1 (#9301), W2 (#9304), W3 (#9302), W4 (#9303), W5 (release-wide). One branch, one pull request, one merge.
+- **Scope.** Four cards, 48 raw points, 62 effective, 141 different files. 62 of the files are built packages and their checksums.
+- **Order.** Commit 0, then W1 (#9301), W2 (#9304), W3 (#9302), W4 (#9303), W5 (release-wide). After the first Dev Testing: W6a (#9304), W6b (#9301, the reader change) and W3b to W3d (#9302). One branch, one pull request, one merge.
 - **Operator gates left:** Stage 9 GO and Stage 12 Execute, asked separately.
 - **Live data:** nothing in this release closes, moves, exports or disposes of a real organization.
 
@@ -52,12 +52,12 @@ Terms: "the harness" is `core/deploy/tools/migration-harness.py`. "The write gua
 
 | Issue | Title | Size | Files | Design (sub-task: comments) | Stage 6 |
 |---|---|---|---|---|---|
-| #9301 | Organizations close, archive and reopen through the tool | XL, 16 | 22 | #9937: 8052285845, 8052413525, amendment 8053387412 | #9945 |
-| #9304 | Moving a project or record between organizations is two verified acts | L, 8 | 11 | #9939: 8054184908, amendment 8054960540 | #9946 |
-| #9302 | An organization's records export as a verifiable bundle | L, 8 | 10 | #9940: 8053177775, amendment 8053937713 | #9947 |
+| #9301 | Organizations close, archive and reopen through the tool | XL, 16 | 67 | #9937: 8052285845, 8052413525, amendment 8053387412; amendment 2 8070082755, as 8072198328 settles it | #9945; the reader change on #9949 |
+| #9304 | Moving a project or record between organizations is two verified acts | L, 8 | 11 | #9939: 8054184908, amendment 8054960540 | #9946; corrections on #9950 |
+| #9302 | An organization's records export as a verifiable bundle | L, 8 | 10 | #9940: 8053177775, amendment 8053937713 | #9947; repairs on #9951 |
 | #9303 | Disposing of an organization's records is a Tier-0 act | XL, 16 | 16 | #9941: 8054685797, amendment 8055536387 | #9948 |
 
-**Size:** 48 raw × 1.3 (`cross-cutting`) = 62 effective, above the 15–25 band and kept whole by operator Override. A recount above 62 returns to the operator.
+**Size:** 48 raw × 1.3 (`cross-cutting`) = 62 effective, above the 15–25 band and kept whole by operator Override. A recount above 62 returns to the operator. The reader change took #9301 from 22 files to 67, built packages not counted, and moved no points. The operator's ceiling for the release is 156 files, this plan not counted (comment 8070617595 on #9949).
 
 ### Dependency Graph
 
@@ -86,7 +86,9 @@ One row per file and card. A file that two cards write appears once under each. 
 release/releases/plans/organizations-close-cleanly_RELEASE_PLAN.md  add
 ```
 
-**W1, #9301: 22 files**
+**W1 and W6b, #9301: 67 files**
+
+The first 22 are W1's. W6b added the other 45, and changed six of the 22 again.
 
 ```
 core/deploy/tools/migration-harness.py  edit
@@ -111,6 +113,118 @@ core/process-catalog/definitions/pack.json  edit
 core/process-catalog/views/controls-hook-rule.md  edit
 core/process-catalog/views/controls-overview.md  edit
 docs/platform-config-reference.md  edit
+core/deploy/deploy.sh  edit
+core/deploy/tools/stamp-node-frontmatter.py  edit
+core/deploy/tools/backfill-relationship-edges.py  edit
+core/deploy/tests/test_context_surfaces_corpus.py  edit
+core/standards/portfolio-writeback-contract.md  edit
+core/standards/agent-handoff-framework.md  edit
+core/standards/c2-intake-sweep-path-a.md  edit
+core/standards/gate-efficacy-standard.md  edit
+core/schemas/platform-config-schema.md  edit
+core/schemas/routing-rules.md  edit
+core/CLAUDE.md.template  edit
+core/README.md  edit
+docs/module-apis.md  edit
+core/skills/eval-writer/SKILL.md  edit
+core/skills/pmo-qa-auditor/SKILL.md  edit
+operations/skills/artifact-generator/SKILL.md  edit
+operations/skills/artifact-lint/SKILL.md  edit
+operations/skills/change-management/SKILL.md  edit
+operations/skills/comms-writer/SKILL.md  edit
+operations/skills/daily-status/SKILL.md  edit
+operations/skills/delivery-engine/SKILL.md  edit
+operations/skills/file-router/SKILL.md  edit
+operations/skills/file-router/references/routing-patterns.md  edit
+operations/skills/generated-cleanup/SKILL.md  edit
+operations/skills/health-check/SKILL.md  edit
+operations/skills/intake-desk/SKILL.md  edit
+operations/skills/pmo-business-analyst/SKILL.md  edit
+operations/skills/pmo-knowledge-manager/SKILL.md  edit
+operations/skills/pmo-ocm-lead/SKILL.md  edit
+operations/skills/pmo-portfolio-manager/SKILL.md  edit
+operations/skills/pmo-process-designer/SKILL.md  edit
+operations/skills/pmo-product-owner/SKILL.md  edit
+operations/skills/pmo-program-coordinator/SKILL.md  edit
+operations/skills/pmo-program-manager/SKILL.md  edit
+operations/skills/pmo-project-manager/SKILL.md  edit
+operations/skills/pmo-release-train-engineer/SKILL.md  edit
+operations/skills/pmo-scrum-master/SKILL.md  edit
+operations/skills/pmo-technical-analyst/SKILL.md  edit
+operations/skills/pmo-technical-program-manager/SKILL.md  edit
+operations/skills/pmo-tier-1-support/SKILL.md  edit
+operations/skills/pmo-tier-2-support/SKILL.md  edit
+operations/skills/ppm-agent/SKILL.md  edit
+operations/skills/project-initiator/SKILL.md  edit
+operations/skills/tracker-manager/SKILL.md  edit
+operations/skills/weekly-status-rollup/SKILL.md  edit
+```
+
+**Built packages of the edited skills: 60 files, counted under no card**
+
+The two of `project-initiator` stand in W2's list.
+
+```
+packages/artifact-generator.skill  edit
+packages/artifact-generator.skill.sha256  edit
+packages/artifact-lint.skill  edit
+packages/artifact-lint.skill.sha256  edit
+packages/change-management.skill  edit
+packages/change-management.skill.sha256  edit
+packages/comms-writer.skill  edit
+packages/comms-writer.skill.sha256  edit
+packages/daily-status.skill  edit
+packages/daily-status.skill.sha256  edit
+packages/delivery-engine.skill  edit
+packages/delivery-engine.skill.sha256  edit
+packages/eval-writer.skill  edit
+packages/eval-writer.skill.sha256  edit
+packages/file-router.skill  edit
+packages/file-router.skill.sha256  edit
+packages/generated-cleanup.skill  edit
+packages/generated-cleanup.skill.sha256  edit
+packages/health-check.skill  edit
+packages/health-check.skill.sha256  edit
+packages/intake-desk.skill  edit
+packages/intake-desk.skill.sha256  edit
+packages/pmo-business-analyst.skill  edit
+packages/pmo-business-analyst.skill.sha256  edit
+packages/pmo-knowledge-manager.skill  edit
+packages/pmo-knowledge-manager.skill.sha256  edit
+packages/pmo-ocm-lead.skill  edit
+packages/pmo-ocm-lead.skill.sha256  edit
+packages/pmo-portfolio-manager.skill  edit
+packages/pmo-portfolio-manager.skill.sha256  edit
+packages/pmo-process-designer.skill  edit
+packages/pmo-process-designer.skill.sha256  edit
+packages/pmo-product-owner.skill  edit
+packages/pmo-product-owner.skill.sha256  edit
+packages/pmo-program-coordinator.skill  edit
+packages/pmo-program-coordinator.skill.sha256  edit
+packages/pmo-program-manager.skill  edit
+packages/pmo-program-manager.skill.sha256  edit
+packages/pmo-project-manager.skill  edit
+packages/pmo-project-manager.skill.sha256  edit
+packages/pmo-qa-auditor.skill  edit
+packages/pmo-qa-auditor.skill.sha256  edit
+packages/pmo-release-train-engineer.skill  edit
+packages/pmo-release-train-engineer.skill.sha256  edit
+packages/pmo-scrum-master.skill  edit
+packages/pmo-scrum-master.skill.sha256  edit
+packages/pmo-technical-analyst.skill  edit
+packages/pmo-technical-analyst.skill.sha256  edit
+packages/pmo-technical-program-manager.skill  edit
+packages/pmo-technical-program-manager.skill.sha256  edit
+packages/pmo-tier-1-support.skill  edit
+packages/pmo-tier-1-support.skill.sha256  edit
+packages/pmo-tier-2-support.skill  edit
+packages/pmo-tier-2-support.skill.sha256  edit
+packages/ppm-agent.skill  edit
+packages/ppm-agent.skill.sha256  edit
+packages/tracker-manager.skill  edit
+packages/tracker-manager.skill.sha256  edit
+packages/weekly-status-rollup.skill  edit
+packages/weekly-status-rollup.skill.sha256  edit
 ```
 
 **W2, #9304: 11 files**
@@ -144,6 +258,8 @@ core/specs/operational-artifact-inventory.md  edit
 docs/organizations.md  edit
 ```
 
+The repairs W3b to W3d also changed three files of W4's list: the disposal tool, its test and the write guard's test. They are counted there.
+
 **W4, #9303: 16 files**
 
 ```
@@ -168,7 +284,6 @@ core/standards/instance-data-placement-standard.md  edit
 **NOT EDITED (release-wide explicit non-scope)**
 
 ```
-core/deploy/deploy.sh  NOT EDITED
 core/governance/OPERATIONS.md  NOT EDITED
 core/ADRs/ADR-245-organization-boundary.md  NOT EDITED
 core/deploy/tools/tests/fixtures/portfolio-composer-two-organization/  NOT EDITED
@@ -176,7 +291,7 @@ core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio/  NOT EDITE
 ```
 
 - **New executables.** Both `add` tools carry their allowlist row in the same wave. Their CI runner is the organization step in `release-tooling-smoke.yml` (macOS job), with the self-test also reached on Linux through self-test discovery.
-- **`deploy.sh` stays untouched on purpose.** Editing it moves line citations across the process catalog, and no criterion needs it.
+- **`deploy.sh` changes in one condition.** Its settings lookup reads a composed portfolio page only while the per-run resolver counts fewer than two organizations. The plan first kept this file out, because a moved line breaks citations across the process catalog. #9301's first check needs the condition, the operator's size decision names the file, and no line is added or removed.
 - **The combined registry page is generated.** Edit the shard, then regenerate `core/rules/bypass-mode-readiness.md`; never edit the page by hand.
 
 ### File Contention Map
@@ -199,9 +314,11 @@ core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio/  NOT EDITE
 
 ● planned. Nothing is conditional any more
 
+The repairs and the reader change came after W5, also one writer at a time. They wrote again in the guide, the tools README, the inventory, the harness and its test, and the write guard's test. W6b also shares the write-back contract and `project-initiator` with W2.
+
 **Structural blast radius.** This release renames, moves and deletes nothing, so its mover set is empty. The only cross-release axis is the version slot; see D-Version.
 
-**Parallelization Map, re-derived 2026-12-25T00:25Z** (replaces the 2026-11-29 map). I searched 755 open issues and 44 open milestones for the file names in this plan's matrix. **25 of the 43 other open milestones share at least one.** Control: `deploy.sh`, which is not in this set, matches 29. The readiness run counted 27 with a wider file list. A card that does not name its files is missed by both.
+**Parallelization Map, re-derived 2026-12-25T00:25Z** (replaces the 2026-11-29 map). I searched 755 open issues and 44 open milestones for the file names this plan's matrix had then. **25 of the 43 other open milestones share at least one.** Control: `deploy.sh`, which was not in the set then, matches 29. The readiness run counted 27 with a wider file list. A card that does not name its files is missed by both. **The reader change put 43 more files into the matrix, `deploy.sh` among them, and 60 packages. This map was not derived again, so read its counts as a lower bound.** The divergence check at Stage 9 and the sync before Stage 12 read the full list.
 
 | Other milestone | Shared files | Kind | Handling |
 |---|---|---|---|
@@ -227,6 +344,9 @@ core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio/  NOT EDITE
 | W3 | #9302 | W1 | the export tool with its verify command; the reusable file list; the values of `export_rule`; the export runbook |
 | W4 | #9303 | W1, W3 | the disposal tool; its sign-off; the irreducible-human entry; the disposal runbook |
 | W5 | release-wide | W1–W4 | regenerated catalog views, citation check, final guide read |
+| W6a | #9304 | W2 | five corrections to the move, after its first Dev Testing |
+| W6b | #9301 | W1, W6a | the reader change: the rule for a run on a project; the two labelling tools, the document index and the settings lookup; 31 skills; the texts. Its last pass, after W3d, is this plan and the packages |
+| W3b to W3d | #9302 | W3, W6b's texts | repairs to the export tool, its suite and the guide, after its Dev Testing |
 
 Fully serial: all four edit the guide and the tools README, and W1 and W2 edit the same function. Why #9304 comes second: it reuses W1's admission change while that is fresh, and it is needed by no later card.
 
@@ -269,17 +389,18 @@ block 2
 
 | Card | Write-set path | Tier-0 ∩ | Skill-gate ∩ | Path class | Card class | Execution path |
 |---|---|---|---|---|---|---|
-| #9301 | all 22 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
+| #9301 | the other 35 rows | ∅ | ∅ | unconstrained | mixed | ordinary Engineering spoke |
+| #9301 | 32 rows: the 31 `SKILL.md` files and `operations/skills/file-router/references/routing-patterns.md` | ∅ | **hit** | skill gate | mixed | inside a skill-editor Targeted-edit session per skill, then one package rebuild at the end |
 | #9304 | ten rows | ∅ | ∅ | unconstrained | mixed | ordinary Engineering spoke |
 | #9304 | `operations/skills/project-initiator/SKILL.md` | ∅ | **hit** | skill gate | mixed | inside a skill-editor Targeted-edit session, then the package rebuild |
 | #9302 | all 10 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
 | #9303 | all 16 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
 
-Probe P-2 recorded both intersections as empty at Stage 4; the skill row was added at Stage 5. "Unconstrained" means no control refuses the write; every change still needs this plan's approval. `core/specs/autonomy-tiers.md` deserves a named look at Stage 9, because W4 adds a permanent operator-only act to it; see D-Operator-Only-Act.
+Probe P-2 recorded both intersections as empty at Stage 4; #9304's skill row was added at Stage 5, and #9301's with the reader change. Neither control's file has changed since the commit above. "Unconstrained" means no control refuses the write; every change still needs this plan's approval. `core/specs/autonomy-tiers.md` deserves a named look at Stage 9, because W4 adds a permanent operator-only act to it; see D-Operator-Only-Act.
 
 ## Integration Points
 
-Each design carries its integration criteria, `INT-1` to `INT-4`, in the comment § Scope names. Stage 7 runs them with the card that comes later in the order. The harness interface W2 to W4 use (`ORG_STATES`, `Plan.effects`, `admit()`) is W1's; the listing W4 uses (`organization_listing()`, `listing_digest()`, `unfinished_disposals()`) is W3's.
+Each design carries its integration criteria, `INT-1` to `INT-4`, in the comment § Scope names. The reader change has its own, `IAC-1` to `IAC-4`, in amendment 2 of #9301, with `IAC-2` as comment 8072198328 words it. Stage 7 runs them with the card that comes later in the order. The harness interface W2 to W4 use (`ORG_STATES`, `Plan.effects`, `admit()`) is W1's; the listing W4 uses (`organization_listing()`, `listing_digest()`, `unfinished_disposals()`) is W3's.
 
 ### Tier-A activated design artifacts
 
@@ -289,7 +410,7 @@ All in `docs/organizations.md`, graded at Stage 13: `organization-lifecycle` and
 
 | ID | Class | Risk | Likelihood · impact | Mitigation and owner | Tier |
 |---|---|---|---|---|---|
-| R1 | Planning | **Size is above the band by operator Override.** 48 raw, 62 effective, exactly at the ceiling | Certain · Medium | Any recount above 62 returns to the operator. Hub | CHEAP |
+| R1 | Planning | **Size is above the band by operator Override.** 48 raw, 62 effective, exactly at the ceiling | Certain · Medium | Any recount above 62 returns to the operator, and so does a file count above 156. Hub | CHEAP |
 | R2 | Planning | Settled: #9304 is a harness mode, 11 files, L | — | None left | CHEAP |
 | R3 | Data loss | Disposal removes something it should not | Low · Severe | Archived organizations only; full list first; unplaceable files never taken; nothing inside the platform repository; the Trash, never `rm`. #9303 engineer | IRREVERSIBLE once the Trash is emptied |
 | R4 | Control | The disposal sign-off can be produced by a program on the same account that sets out to imitate the operator | Medium · Severe | **Accepted by the operator, 2026-12-24** (comment 8055270687). Stated in the guide and shown at Stage 9; a stronger check for all the organization tools is a follow-up. #9303 engineer | MODERATE |
@@ -319,7 +440,7 @@ All in `docs/organizations.md`, graded at Stage 13: `organization-lifecycle` and
 | Stage | #9301 | #9304 | #9302 | #9303 | Why |
 |---|---|---|---|---|---|
 | 5 Solutioning | Yes | Yes | Yes | Yes | Each card has an open design choice (table below). Each gets a design spec and its own adversarial review, both finished before the Collective Review scope-lock |
-| 6 Engineering | W1 | W2 | W3 | W4 | Serial, one writer on the branch |
+| 6 Engineering | W1, W6b | W2, W6a | W3, W3b to W3d | W4 | Serial, one writer on the branch |
 | 7 Dev Testing | Yes | Yes | Yes | Yes | Every new arm is shown failing without its change before it is accepted |
 | 8 QA | Yes | Yes | Yes | Yes | Per-criterion verdicts against the Verification Plan |
 | 9 Plan Review | Release | | | | Deep review under either class |
@@ -344,12 +465,12 @@ All in `docs/organizations.md`, graded at Stage 13: `organization-lifecycle` and
 
 ## Verification Plan
 
-**Criterion baseline**: #9301 has 6, #9304 has 4, #9302 has 4, #9303 has 5. 19 rows. #9301's first and second criteria carry the operator's wording of 2026-12-24 (comment 8055270437 on #9937); no count changed. A changed count means the rows must be bound again.
+**Criterion baseline**: #9301 has 6, #9304 has 4, #9302 has 4, #9303 has 5. 19 rows. #9301's first and second criteria carry the operator's wording of 2026-12-24 (comment 8055270437 on #9937); no count changed. Since the reader change their evidence stands in three suites, so each of the two probes names every arm it rests on. A changed count means the rows must be bound again.
 
 | Issue | AC | Verification Method | Expected Result |
 |---|---|---|---|
-| #9301 | AC-1 | `grep -c -F "def org_close_leaves_every_reader" core/deploy/tools/tests/test_migration_harness.py` at least 1 | The arm runs every tool reader on a two-organization tree, one closed; none reads it, as inventory § 10 defines reading; protection unchanged; the guard refuses a write |
-| #9301 | AC-2 | `grep -c -F "def org_archive_read_by_protection_only" core/deploy/tools/tests/test_migration_harness.py` at least 1 | With two or more organizations, only the protection list, Check 84 and the sweep read it, and the operator's own export or disposal |
+| #9301 | AC-1 | `grep -h -F -e "def org_close_leaves_every_reader(" -e "def node_tools_leave_out_an_ended_organization(" -e "def settings_lookup_reads_no_page_beside_two_organizations(" -e "def dangling_rows_of_an_ended_organization_left_out(" -e "def skills_ask_whose_project(" core/deploy/tools/tests/test_migration_harness.py core/deploy/tools/tests/test_build_doc_index_owner.py core/deploy/tests/test_context_surfaces_corpus.py` exactly 5 | The arms run every tool reader on a two-organization tree, one closed; none reads it, as inventory § 10 defines reading; protection unchanged; the guard refuses a write. The last arm reads that each skill with a row in § 10 asks the per-run resolver first |
+| #9301 | AC-2 | `grep -h -F -e "def org_archive_read_by_protection_only(" -e "def node_tools_leave_out_an_ended_organization(" -e "def node_tools_and_the_index_agree(" -e "def dangling_rows_of_an_ended_organization_left_out(" -e "def skills_ask_whose_project(" core/deploy/tools/tests/test_migration_harness.py core/deploy/tools/tests/test_build_doc_index_owner.py core/deploy/tests/test_context_surfaces_corpus.py` exactly 5 | With two or more organizations, only the protection list, Check 84 and the sweep read it, and the operator's own export or disposal. The two labelling tools and a document-index query without `--organization` leave out an archived one too |
 | #9301 | AC-3 | `grep -c -F "def org_reopen_through_harness" core/deploy/tools/tests/test_migration_harness.py` at least 1 | `closed` returns to `active`; reopening an archived one and archiving an active one are refused |
 | #9301 | AC-4 | `grep -c -F "def org_lifecycle_runbook_walk" core/deploy/tools/tests/test_migration_harness.py` at least 1 | The runbook's commands run in order on the fixture copy |
 | #9301 | AC-5 | `grep -c -F "def org_transition_locked_field_refused" core/deploy/tools/tests/test_migration_harness.py` at least 1 | The harness refuses `organization_name` at archive; the same edit is accepted while active |
@@ -376,7 +497,9 @@ I ran the plan verifier on this draft at the pin. It read all 19 rows and graded
 |---|---|---|
 | The write guard no longer lists the filing gap | `grep -c -F "A filing to the tracker of a closed or an archived organization" core/hooks/block-org-write-guard.sh` expect 0 | 0. It reads 1 at the pin, which is the control |
 | Shared composer fixtures unchanged | `git diff --name-only origin/main...HEAD -- core/deploy/tools/tests/fixtures/portfolio-composer-two-organization core/deploy/tools/tests/fixtures/portfolio-composer-single-portfolio` expect 0 | 0 |
-| `deploy.sh` unchanged | `git diff --name-only origin/main...HEAD -- core/deploy/deploy.sh` expect 0 | 0 |
+| `deploy.sh` is an edited file of this release | `git diff --name-only origin/main...HEAD -- core/deploy/deploy.sh` expect 1 | 1 |
+| In `deploy.sh`, only the one condition changes | declared, verification deferred to `git diff --numstat origin/main...HEAD -- core/deploy/deploy.sh` and to the arm `settings_lookup_reads_no_page_beside_two_organizations`, which runs the shipped function and fails when the condition is taken out or changed | 8 lines added and 8 removed, all in `resolve_platform_config()`: the condition and the seven comment lines above it. The arm passes |
+| The packages of the 31 edited skills, and no other | `git diff --name-only origin/main...HEAD -- packages` expect 62 | 62 |
 | Close keywords in commits | declared, verification deferred to `core/deploy/tools/check-commit-close-keywords.py` in CI and before each push | exit 0 |
 | Catalog views and citations current | declared, verification deferred to `process-catalog-check.yml` on the release PR | green |
 
@@ -417,8 +540,8 @@ The other four of the Stage 4 roster are merged and lie inside the branch's star
 
 ### D-Version
 
-- **Mode:** `versioned`, trigger WV-1. **Bump class: minor**, provisional `v7.08`. The highest tag on the remote is `v7.07`.
-- **Basis:** two new operator tools and three new harness modes; no input a shipped command accepts today is removed, except that a document-index query or dump now needs `--root`. One hand-over sentence in the project-initiator skill changes.
+- **Mode:** `versioned`, trigger WV-1. **Bump class: minor**, provisional `v7.09`. The highest tag on the remote is `v7.08`.
+- **Basis:** two new operator tools and three new harness modes; no input a shipped command accepts today is removed, except that a document-index query or dump now needs `--root`. 31 skills change: each asks whose project it is before it touches a project's files. With two or more organizations a skill then leaves two kinds of project alone and says why: one of a closed or an archived organization, and one with no owner. With zero or one organization nothing changes. `project-initiator` also has a new hand-over sentence.
 - The operator renders the class at Stage 9. The number binds only at the Stage 12 claim.
 
 ### Release Class
@@ -431,7 +554,7 @@ The other four of the Stage 4 roster are merged and lie inside the branch's star
 |---|---|---|
 | The plan file, § Header, Version cell | the release-version token, once | `release/tools/claim-version.sh` at the Stage 12 claim |
 
-No other file carries it.
+No other file carries it. The 31 skills carry the provisional number itself in their `version:` line. If the number changes before the claim, those lines change and the packages are built again.
 
 ## Commit-0 Version Re-Verify Record
 
@@ -466,7 +589,8 @@ The Commit 0 comment on #9945 records the re-verify: the tag read, the next free
 | Surface | Step at Stage 12 |
 |---|---|
 | The filing guard, the write guard and the scan core | Hook refresh, then the drift check. They run from deployed copies |
-| `project-initiator` | Skill deploy |
+| The 31 edited skills: `artifact-generator`, `artifact-lint`, `change-management`, `comms-writer`, `daily-status`, `delivery-engine`, `eval-writer`, `file-router`, `generated-cleanup`, `health-check`, `intake-desk`, `pmo-business-analyst`, `pmo-knowledge-manager`, `pmo-ocm-lead`, `pmo-portfolio-manager`, `pmo-process-designer`, `pmo-product-owner`, `pmo-program-coordinator`, `pmo-program-manager`, `pmo-project-manager`, `pmo-qa-auditor`, `pmo-release-train-engineer`, `pmo-scrum-master`, `pmo-technical-analyst`, `pmo-technical-program-manager`, `pmo-tier-1-support`, `pmo-tier-2-support`, `ppm-agent`, `project-initiator`, `tracker-manager`, `weekly-status-rollup` | Skill deploy, each named. `file-router` also carries a changed reference page |
+| The workspace charter's template, one sentence | The operator's surfaces update. A skill deploy does not carry it |
 | The two new tools | Their allowlist rows go live with the operator's surfaces update |
 | The rules mirror | Deploy, then the mirror check |
 
@@ -483,6 +607,10 @@ No schema migration and no memory eviction.
 | DEV-5 | 5 | Files settled at 22, 11, 10 and 16; all conditional rows resolved; first skill edit of the release (#9304) | Collective Review and Plan Amendment 1, comments 8055608736 and 8055610926 on #9935 |
 | DEV-6 | 5 | The plan's answer to S5-5 replaced: between the two acts of a move no organization owns the record | The same |
 | DEV-7 | 5 | Adding an organization is refused while another is closed and the handoff file is still shared | Hub, comment 8053410138 on #9937; named at Stage 9 |
+| DEV-8 | 7 | The reader change. To the first test's finding that two tools and the skills still read a closed organization's project, the operator answered "Fix them now", and to its size "Approve up to 156". The design is amendment 2 of #9301. Its review was accepted with changes: 31 skills are edited, not 36, because five release role skills open no project's file; that is named at Stage 9. The size grants G3-12 and G3-15 were given when #9301 had 22 card surfaces; it now has 67. The points do not move: 48 raw, 62 effective | Operator, 2026-12-25, comments 8068460217 and 8070617595 on #9949. Design 8070082755 and the review's outcome 8072198328, both on #9937 |
+| DEV-9 | 6 | Additions to that design, made while the skills were built. A run asks for each project its first call did not name. An answer handed on by another skill counts only for the project it was asked about. A new project's folder is not asked about before it exists. An item with no match or a weak one is held where it arrived when a project was left out. A portfolio roll-up asks for every project it opens, and the intake sweep's placement step asks too | Hub, comments 8074585425, 8074891596, 8075026472, 8075131326, 8075500657, 8075686431 and 8075911432 on #9949 |
+| DEV-10 | 7 | Repairs after the first Dev Testing. #9304: five corrections to the move in the harness, with their arms and the runbook. #9302: the export tool waits or stops in more unclear cases and says why, with its suite, the guide and one row of the entity schema. No criterion and no size changed | Hub. #9304, on #9950: 8069281287, 8069306447, 8072055678, 8072191537. #9302, on #9951: 8077756721, 8077899522, 8080714158, 8081317058, 8081433589, 8084047103, 8084667417, 8084697162, 8085911455 |
+| DEV-11 | 6 | In `pmo-product-owner` the sentence on whose project it is stands as a paragraph of its own | Operator, 2026-12-25, comment 8084814883 on #9949 |
 
 Minor review findings are settled in the outcome comments on #9938, #9942, #9943 and #9944.
 
