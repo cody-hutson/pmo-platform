@@ -737,8 +737,8 @@ class _Lister:
 
     def roster(self) -> None:
         """Whose each roster entry is, by the protection generator's own rule. A row it reports
-        on an entry is a doubt, so that entry waits. When a line of the list is in no entry of
-        its own, whose the lines around it are is a doubt too, so the whole roster waits."""
+        on an entry is a doubt, so that entry waits. A line that is written in no way the export
+        reads leaves a doubt on the lines around it too, so then the whole roster waits."""
         g = protection()
         try:
             path = g.resolve_paths(self.ws)[2]
@@ -751,6 +751,7 @@ class _Lister:
                 return self.wait("roster-unreadable", "roster:", f"line-{odd}")
             if not entries:
                 return
+            own = _own_reading(lines)[1]
             _n, heads, orgs, head_of = g.read_records_full(self.root)
             keys = g.read_person_keys(self.root)
         except (g.InputFailure, OSError) as exc:
@@ -767,7 +768,7 @@ class _Lister:
             elif owner != self.head:
                 self.elsewhere.append(Elsewhere(None, token, "another-organization", f"owner={owner}"))
             else:
-                self.parts.append(Part("people-roster", token, _roster_entry(lines, entry["line"])))
+                self.parts.append(Part("people-roster", token, "\n".join(own[entry["line"]].text).rstrip() + "\n"))
 
     def trackers(self) -> None:
         """The operator config's trackers, by the reader and the scan the harness compares. Only
@@ -934,66 +935,166 @@ def _through_a_link(path, top) -> bool:
     return False
 
 
-ROSTER_KEY = re.compile(r"""\ufeff?["']?people["']?\s*:\s*(\[\s*\])?""")
+# What one line of a roster may hold. A text ends before `: ` and before ` #`.
+WORD = r"[A-Za-z0-9][A-Za-z0-9._-]*"
+QUOTED = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')"""
+TEXT = r"""(?:[^\s\-?:,\[\]{}#&*!|>'"%@`]|[-?:](?=\S))(?:(?!:(?:[ \t]|$)|[ \t]#).)*"""
+LINE_DASH = re.compile(r"-(?: +|$)")
+LINE_KEY = re.compile(rf"""("[^"\\]*"|'[^']*'|{TEXT})[ \t]*:(?=[ \t]|$)[ \t]*""")
+LINE_VALUE = re.compile(rf"{QUOTED}|{TEXT}|([|>](?:[1-9][+-]?|[+-][1-9]?)?)")                 # 1: a block of text follows
+LINE_END = re.compile(r"[ \t]*(?:$|(?<=[ \t])#)")
+IN_BRACKETS = re.compile(
+    rf"""[ \t]*(?:([\[{{])|([\]}}])|,|:(?=[ \t,\[\]{{}}"']|$)|{QUOTED}|"""
+    r"""(?:[^\s\-?:,\[\]{}#&*!|>'"%@`]|[-:](?=[^\s,\[\]{}]))(?:(?![,\[\]{}]|:(?:[ \t,\[\]{}]|$)|[ \t]#).)*)""")
+NO_TEXT = re.compile("[\r\x85\u2028\u2029\ufeff]")               # another line end, or a file's start
+
+ROSTER_ENTRY = re.compile(rf" *- +(person_id):[ \t]+({WORD})")                               # the line that opens an entry
 ROSTER_ID = re.compile(r"""(?:^|[{\[,])[\s-]*["']?person_id["']?\s*:""")
-ROSTER_ENTRY = re.compile(r"\s*-\s+person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*")      # the line that opens an entry
-QUOTED_HINT = re.compile(r"""\s*["']owner_org_hint["']\s*:""")
+ROSTER_FIELD = re.compile(r"\w[\w .-]*")
+HINT = "owner_org_hint"
+ROSTER_HINT = re.compile(
+    rf""" *{HINT}:(?:[ \t]+(?:({WORD})|\{{[ \t]*value:(?:[ \t]+(?:({WORD})|"({WORD}|\[[A-Z0-9_]+\]|)"))?[ \t]*"""
+    r"""(?:,[ \t]*(?!value:)\w[\w-]*:(?:[ \t]+(?:"[^"\\]*"|'[^']*'|"""                            # what else it holds
+    r"""\w(?:[^,\[\]{}"'#:]*[^\s,\[\]{}"'#:])?))?[ \t]*)*\}))?""")
+
+
+class RosterLine(NamedTuple):
+    indent: int
+    item: bool                                           # it begins with a dash
+    key: str                                             # as it is written, or ""
+    value: str
+    text: str                                            # the whole line without its comment
+    block: Optional[int]                                 # the lines below it that lie deeper than this are text
+
+
+@dataclasses.dataclass
+class RosterEntry:
+    id: str
+    text: list                                           # its lines, without comments
+    hint: str = ""                                       # "" when it says nothing
+    hint_line: Optional[int] = None
+
+
+def _closed_at(line, at) -> Optional[int]:
+    """The end of what is in brackets or braces from `at` on, or None when this line does not
+    close it."""
+    opened = ""
+    while True:
+        m = IN_BRACKETS.match(line, at)
+        if not m:
+            return None
+        at = m.end()
+        if m.group(1):
+            opened += m.group(1)
+        elif m.group(2):
+            if opened[-1] + m.group(2) not in ("[]", "{}"):
+                return None
+            opened = opened[:-1]
+            if not opened:
+                return at
+
+
+def _roster_line(line) -> Optional[RosterLine]:
+    """What one line says, or None when no line of a roster is written so. It may hold dashes, a
+    key and a value, in this order. The value is a text, a text in quotes, a list in brackets, a
+    mapping in braces, or the sign that a block of text follows. What a line opens, it closes."""
+    indent = at = len(line) - len(line.lstrip(" "))
+    column = None
+    dash = LINE_DASH.match(line, at)
+    while dash:
+        column, at = at, dash.end()
+        dash = LINE_DASH.match(line, at)
+    item, key = column is not None, LINE_KEY.match(line, at)
+    if key:
+        column, at = at, key.end()
+    value = LINE_VALUE.match(line, at)
+    end = _closed_at(line, at) if line.startswith(("[", "{"), at) else value.end() if value else at
+    block = value is not None and value.group(1) is not None
+    if end is None or not LINE_END.match(line, end) or block and column is None:
+        return None
+    return RosterLine(indent, item, key.group(1).rstrip(" \t") if key else "",
+                      line[at:end].rstrip(" \t"), line[:end].rstrip(" \t"), column if block else None)
+
+
+def _own_reading(lines) -> tuple:
+    """(the number of the first line that keeps the roster from being one `people:` list, or None;
+    {the line an entry opens on: the RosterEntry}). An entry opens with its `person_id`, one plain
+    word, and holds no other id. Its fields begin below that id, each with a plain key. One of
+    them may be the hint: `<id>`, or `{ value: <id>, … }`, once, and its name stands nowhere else
+    in the file. No further line goes on with the id or the hint. The file is one document, its
+    lines end as text files' lines do, and what its comments say counts for nothing."""
+    entries, entry, block = {}, None, None
+    first = people = None                                # the first line that says anything, and the list's own line
+    inside = empty = ended = whole = False               # `whole`: nothing may go on with the line before
+    margin = field = None                                # where the list's items begin, and an item's fields
+    for n, line in enumerate(lines, 1):
+        line = line[1:] if n == 1 and line.startswith("\ufeff") else line
+        line = line[:-1] if line.endswith("\r") else line
+        bare = line.strip(" \t")
+        if NO_TEXT.search(line):
+            return n, entries
+        if block is not None and (not bare or len(line) - len(line.lstrip(" ")) > block):
+            if HINT in line or inside and ROSTER_ID.search(line):
+                return n, entries
+            if inside:
+                entry.text.append(line)
+            continue
+        block = None
+        if not bare or bare.startswith("#"):
+            continue
+        read = _roster_line(line)
+        if read is None:
+            return n, entries
+        block = read.block
+        if read.text in ("---", "..."):
+            ended = first is not None
+            continue
+        if ended or first is None and (read.indent or read.item):
+            return n, entries
+        first = first or n
+        hint = None
+        if not read.indent and not read.item:            # a key of the file's own
+            inside = read.key in ("people", '"people"', "'people'")
+            if not read.key or inside and (people or not re.fullmatch(r"(?:\[[ \t]*\])?", read.value)):
+                return n, entries
+            if inside:
+                people, empty = n, bool(read.value)
+        elif inside and margin in (None, read.indent):   # an entry
+            opens = ROSTER_ENTRY.fullmatch(read.text)
+            if not opens or empty:
+                return n, entries
+            margin, field, whole = read.indent, opens.start(1), True
+            entry = entries[n] = RosterEntry(opens.group(2), [read.text])
+        elif inside:
+            own = read.indent == field and not read.item             # a field of the entry, or what belongs to one
+            if read.indent < field or whole and not own or own and not ROSTER_FIELD.fullmatch(read.key) or \
+                    ROSTER_ID.search(read.text):
+                return n, entries
+            entry.text.append(read.text)
+            hint = ROSTER_HINT.fullmatch(read.text) if own and not entry.hint_line else None
+            whole = hint is not None
+            if hint:
+                said = hint.group(1) or hint.group(2) or hint.group(3) or ""
+                entry.hint, entry.hint_line = "" if said == "unknown" or said.startswith("[") else said, n
+        if HINT in read.text and not hint:
+            return n, entries
+    return None if people else first, entries
 
 
 def _odd_roster_line(lines, entries) -> Optional[int]:
-    """The number of the first line that keeps the roster from being one `people:` list, each
-    item of it one of `entries`, or None. An item opens with its `person_id` and holds no other,
-    and what an entry says of its owner stands among that item's own fields. A Person record is
-    looked up by the id, so the id has to be one plain word, with nothing after it; and the key
-    `owner_org_hint` stands without quotes."""
-    kept = [(n, _without_comment(line)) for n, line in enumerate(lines, 1)]
-    kept = [(n, line) for n, line in kept if line and line not in ("---", "...")]
-    starts = [i for i, (_n, line) in enumerate(kept) if ROSTER_KEY.match(line)]
-    if not kept:
-        return None
-    if len(starts) != 1:
-        return kept[starts[1] if starts else 0][0]
-    start = starts[0]
-    if not ROSTER_KEY.fullmatch(kept[start][1]):
-        return kept[start][0]
-    items, margin, end = set(), None, len(lines) + 1
-    for n, line in kept[start + 1:]:
-        text = line.lstrip()
-        indent, item = len(line) - len(text), text.startswith("-")
-        if not indent and not item:
-            end = n                                      # another key
-            break
-        if margin is None:
-            margin = indent
-            if kept[start][1].endswith("]"):
-                return n
-        opens = ROSTER_ENTRY.fullmatch(line) is not None
-        if indent < margin or opens != (indent == margin) or \
-                not opens and ROSTER_ID.search(line) or QUOTED_HINT.match(line):
+    """The number of the first line on which the roster is no plain list of people, or on which
+    the export's own reading differs from the `entries` it was given: in who has an entry, or in
+    what a hint says. None when there is no such line."""
+    odd, own = _own_reading(lines)
+    if odd:
+        return odd
+    given = {entry["line"]: entry for entry in entries}
+    for n in sorted({*own, *given}):
+        if n not in own or n not in given or own[n].id != given[n]["person_id"]:
             return n
-        if opens:
-            items.add(n)
-    for entry in entries:
-        if entry["line"] not in items:
-            return entry["line"]
-        field = re.match(r"\s*-\s*", lines[entry["line"] - 1]).end()
-        if entry["hint_line"] and (entry["hint_line"] >= end or re.match(
-                r"\s*", lines[entry["hint_line"] - 1]).end() != field):
-            return entry["hint_line"]
+        if own[n].hint != given[n]["hint"]:
+            return own[n].hint_line or given[n]["hint_line"]
     return None
-
-
-def _roster_entry(lines, first) -> str:
-    """The lines of the roster entry that opens at line `first`, up to the next line that is not
-    indented deeper, without comments and blank lines."""
-    dash = len(lines[first - 1]) - len(lines[first - 1].lstrip())
-    kept = [lines[first - 1]]
-    for line in lines[first:]:
-        if line.strip() and not line.lstrip().startswith("#"):
-            if len(line) - len(line.lstrip()) <= dash:
-                break
-            kept.append(line)
-    return "".join(_without_comment(line) + "\n" for line in kept)
 
 
 def _without_comment(line) -> str:

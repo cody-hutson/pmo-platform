@@ -38,6 +38,7 @@ import time
 import types
 import unicodedata
 from pathlib import Path
+from typing import Optional
 
 sys.dont_write_bytecode = True
 
@@ -755,8 +756,9 @@ def trackers(*rows, extra="") -> str:
     return text
 
 
-@arm(('"".join(_without_comment(line) + "\\n" for line in kept)', '"".join(line + "\\n" for line in kept)'),
-     ('if len(line) - len(line.lstrip()) <= dash:\n                break', 'if False:\n                break'),
+@arm(('line[:end].rstrip(" \\t"), column if block', 'line, column if block'),
+     ('inside = read.key in (', 'inside = inside or read.key in ('),
+     ('            if inside:\n                entry.text.append(line)\n', ''),
      ('elif owner != self.head:\n                self.elsewhere.append(Elsewhere(None, token,', 'elif False:\n                self.elsewhere.append(Elsewhere(None, token,'),
      ('elif unowned or rows:', 'elif unowned:'),
      ('except (OSError, h.HarnessStop):\n            return self.wait("config-unreadable", token)', 'except (OSError, h.HarnessStop):\n            return None'))
@@ -768,6 +770,11 @@ def export_takes_parts_only(box):
     preferred_name: { value: "Person A", source: operator }   # planted trailing comment
     roles: { value: ["Lead # one"], source: operator }
     owner_org_hint: org-a
+    hours: |
+      # not a comment
+
+      Monday   # nor this
+
   - person_id: person-b
     preferred_name: { value: "Person B", source: operator }
     owner_org_hint: org-b
@@ -781,7 +788,8 @@ def export_takes_parts_only(box):
     owner_org_hint: org-a
   - person_id: person-z
     owner_org_hint: org-a
-other_section: planted text after the entries
+other_section:
+    planted: text after the entries
 """)
     box.put(box.config / "operator.toml", trackers(("one", "org-a"), ("two", "org-b"), ("none", None), ("odd", "org-x"),
                                                    extra='api_note = "planted key"\n'))
@@ -789,7 +797,8 @@ other_section: planted text after the entries
     text = {row.path: row.text for row in a.parts}
     same(sorted(text), ["config:operator.toml#one", "roster:person-a", "roster:person-z"], "the parts of org-a")
     same(text["roster:person-a"], '  - person_id: person-a\n    preferred_name: { value: "Person A", source: operator }\n'
-         '    roles: { value: ["Lead # one"], source: operator }\n    owner_org_hint: org-a\n', "a roster entry")
+         '    roles: { value: ["Lead # one"], source: operator }\n    owner_org_hint: org-a\n'
+         '    hours: |\n      # not a comment\n\n      Monday   # nor this\n', "a roster entry")
     same(text["config:operator.toml#one"], '[trackers.one]\nid = "one"\nplatform = "jira"\nidentifier = "KEY"\n'
          'scope = "private"\norganization = "org-a"\n', "a tracker")
     expect("planted" not in "".join(text.values()), "a planted line is in a part")
@@ -808,103 +817,229 @@ other_section: planted text after the entries
 
 
 BEE = "  - person_id: bee\n    owner_org_hint: org-b\n"
-UNCLEAR = (                                              # a roster, and what in it is no entry of its own
-    ("an id below the first line", f"people:\n{BEE}  - roles: {{ value: [lead] }}\n    person_id: zed\n    owner_org_hint: org-a\n"),
-    ("such an item before the others", f"people:\n  - roles: {{ value: [lead] }}\n    person_id: zed\n{BEE}"),
-    ("an item in braces", f"people:\n{BEE}  - {{ person_id: zed, owner_org_hint: org-a }}\n"),
-    ("a dash on a line of its own", f"people:\n{BEE}  -\n    person_id: zed\n    owner_org_hint: org-a\n"),
-    ("an item that is a word", f"people:\n{BEE}  - zed\n"),
-    ("a second id in one entry", f"people:\n{BEE}    person_id: zed\n    owner_org_hint: org-a\n"),
-    ("a second id on the first line", "people:\n  - person_id: bee, person_id: zed\n    owner_org_hint: org-a\n"),
-    ("a second id in braces", f"people:\n{BEE}    covers: {{ person_id: zed }}\n"),
-    ("an entry inside an entry", f"people:\n{BEE}    covers:\n      - person_id: zed\n        owner_org_hint: org-a\n"),
-    ("an item further left", f"people:\n{BEE} - person_id: zed\n   owner_org_hint: org-a\n"),
-    ("a word further left", f"people:\n{BEE} - zed\n"),
-    ("a list in brackets", "people: [{ person_id: zed, owner_org_hint: org-a }]\n"),
-    ("brackets on the next line", "people:\n  [{ person_id: zed, owner_org_hint: org-a }]\n"),
-    ("items below empty brackets", f"people: []\n{BEE}"),
-    ("a word", "people: zed\n"),
-    ("people by their ids", "people:\n  zed: { owner_org_hint: org-a }\n"),
-    ("another key", "persons:\n  - { person_id: zed, owner_org_hint: org-a }\n"),
-    ("two lists", f"people:\n{BEE}people:\n  - {{ person_id: zed, owner_org_hint: org-a }}\n"),
-    ("an entry of another list", f"people:\n{BEE}former:\n  - person_id: zed\n"),
-    ("a hint after the list", f"people:\n{BEE}defaults:\n    owner_org_hint: org-a\n"),
-    ("a hint further in", f"people:\n{BEE}    former:\n      owner_org_hint: org-a\n"),
-    ("an id in quotes", f"people:\n{BEE}  - person_id: \"zed\"\n    owner_org_hint: org-a\n"),
-    ("an id in single quotes", f"people:\n{BEE}  -  person_id:  'zed'\n     owner_org_hint: org-a\n"),
-    ("an id in braces", f"people:\n{BEE}  - person_id: {{ value: zed }}\n    owner_org_hint: org-a\n"),
-    ("an id with an anchor", f"people:\n{BEE}  - person_id: &z zed\n    owner_org_hint: org-a\n"),
-    ("an id with a tag", f"people:\n{BEE}  - person_id: !!str zed\n    owner_org_hint: org-a\n"),
-    ("an id and a comma", f"people:\n{BEE}  - person_id: zed,\n    owner_org_hint: org-a\n"),
-    ("an id and a second word", f"people:\n{BEE}  - person_id: zed two\n    owner_org_hint: org-a\n"),
-    ("an id that begins with a hyphen", f"people:\n{BEE}  - person_id: -zed\n    owner_org_hint: org-a\n"),
-    ("a hint whose key is in quotes", f"people:\n{BEE}  - person_id: zed\n    \"owner_org_hint\": org-a\n"),
-    ("such a key in single quotes", f"people:\n{BEE}  - person_id: zed\n    'owner_org_hint' : org-a\n"))
-ZED = "- person_id: zed\n  owner_org_hint: org-a\n"
-CLEAR = (                                                # rosters of two entries, bee and zed
-    ("the plain form", f"people:\n{BEE}  - person_id: zed\n    owner_org_hint: org-a\n"),
-    ("dashes at the margin", f"people:\n- person_id: bee\n  owner_org_hint: org-b\n{ZED}"),
-    ("line ends of two characters", f"people:\n{BEE}  - person_id: zed\n    owner_org_hint: org-a\n".replace("\n", "\r\n")),
-    ("comments and blank lines", f"# a\n---\npeople:   # b\n\n  # - person_id: c\n{BEE}\n# d\n  - person_id: zed   # e\n"
-                                 "# person_id: f\n    owner_org_hint: org-a\n"),
-    ("lists inside an entry", f"people:\n{BEE}    projects:\n      - one\n      - {{ id: two }}\n    roles:\n    - lead\n"
-                              "  - person_id: zed\n    notes: |\n      - a line\n    owner_org_hint: org-a\n"),
-    ("keys of the operator's own", f"\ufeffversion: 1\n\"people\":\n{BEE}  - person_id: zed\n    owner_org_hint: org-a\n"
-                                   "own:\n  - { person_id: x, name: y }\n  - z\n"))
+ZED = "  - person_id: zed\n    owner_org_hint: org-a\n"
+
+
+def entry_of(*fields) -> str:
+    """The roster entry of zed with these lines below its id."""
+    return "  - person_id: zed\n" + "".join(f"    {line}\n" for line in fields)
+
+
+UNCLEAR = (                                              # a roster after `people:` and bee, and the line it waits with
+    ("an id below the first line", 4, "  - roles: { value: [lead] }\n    person_id: zed\n    owner_org_hint: org-a\n"),
+    ("an item in braces", 4, "  - { person_id: zed, owner_org_hint: org-a }\n"),
+    ("a dash on a line of its own", 4, "  -\n    person_id: zed\n    owner_org_hint: org-a\n"),
+    ("an item that is a word", 4, "  - zed\n"),
+    ("a second id in one entry", 4, "    person_id: zed\n    owner_org_hint: org-a\n"),
+    ("a second id in braces", 4, "    covers: { person_id: zed }\n"),
+    ("an entry inside an entry", 5, "    covers:\n      - person_id: zed\n        owner_org_hint: org-a\n"),
+    ("a second id in a block of text", 5, "    covers: |\n      person_id: zed\n"),
+    ("an item further left", 4, " - person_id: zed\n   owner_org_hint: org-a\n"),
+    ("a word further left", 4, " - zed\n"),
+    ("a field further left", 6, entry_of("role: lead") + "   more: one\n"),
+    ("two lists", 4, "people:\n  - { person_id: zed, owner_org_hint: org-a }\n"),
+    ("two lists, one key in quotes", 4, "\"people\":\n  - { person_id: zed }\n"),
+    ("an entry of another list", 5, "former:\n  - person_id: zed\n"),
+    ("an entry in a second file", 5, "---\npeople:\n  - { person_id: zed }\n"),
+    ("a second file after the end of the first", 5, "...\nmore: 1\n"),
+    # The id is one plain word.
+    ("an id in quotes", 4, "  - person_id: \"zed\"\n    owner_org_hint: org-a\n"),
+    ("an id in single quotes", 4, "  -  person_id:  'zed'\n     owner_org_hint: org-a\n"),
+    ("an id in braces", 4, "  - person_id: { value: zed }\n    owner_org_hint: org-a\n"),
+    ("an id with an anchor", 4, "  - person_id: &z zed\n    owner_org_hint: org-a\n"),
+    ("an id with a tag", 4, "  - person_id: !!str zed\n    owner_org_hint: org-a\n"),
+    ("an id and a comma", 4, "  - person_id: zed,\n    owner_org_hint: org-a\n"),
+    ("an id and a second word", 4, "  - person_id: zed two\n    owner_org_hint: org-a\n"),
+    ("an id that goes on below", 5, entry_of("  two", "owner_org_hint: org-a")),
+    ("an id that begins with a hyphen", 4, "  - person_id: -zed\n    owner_org_hint: org-a\n"),
+    ("an id key with an escape", 5, entry_of("\"person\\x5fid\": yes")),
+    # The hint has two forms, and one place.
+    ("another hint in the comment", 5, entry_of('owner_org_hint: { value: "org-b" }   # was { value: "org-a" }')),
+    ("another key that ends in value", 5, entry_of('owner_org_hint: { value: "org-b", previous_value: "org-a" }')),
+    ("a value inside a text", 5, entry_of('owner_org_hint: { value: "org-b", note: "value: org-a" }')),
+    ("the value twice", 5, entry_of('owner_org_hint: { value: "org-b", value: "org-b" }')),
+    ("the value again, its key in quotes", 5, entry_of('owner_org_hint: { value: "org-b", "value": "org-a" }')),
+    ("the value in second place", 5, entry_of('owner_org_hint: { source: x, value: "org-b" }')),
+    ("a value in braces of its own", 5, entry_of('owner_org_hint: { value: { value: "org-b" } }')),
+    ("braces that close on the next line", 5, entry_of('owner_org_hint: { value: "org-b",', '  value: "org-a" }')),
+    ("a hint and a second word", 5, entry_of("owner_org_hint: org-a two")),
+    ("a hint and a comma", 5, entry_of("owner_org_hint: org-a,")),
+    ("a hint that goes on below", 6, entry_of("owner_org_hint: org-a", "  two")),
+    ("a hint that stands below its key", 6, entry_of("owner_org_hint:", "  org-a")),
+    ("such a hint as a list", 6, entry_of("owner_org_hint:", "- org-a")),
+    ("a hint in a block of text", 5, entry_of("owner_org_hint: >-", "  org-a")),
+    ("two hints", 6, entry_of("owner_org_hint: org-a", "owner_org_hint: org-a")),
+    ("a hint whose key is in quotes", 5, entry_of('"owner_org_hint": org-a')),
+    ("such a key in single quotes", 5, entry_of("'owner_org_hint' : org-a")),
+    ("a hint and a blank before its colon", 5, entry_of("owner_org_hint : org-a")),
+    ("such a hint after a plain one", 6, entry_of("owner_org_hint: org-b", "owner_org_hint : org-a")),
+    ("a hint with a tag", 6, entry_of("owner_org_hint: org-b", "!!str owner_org_hint: org-a")),
+    ("a hint with a question mark", 6, entry_of("owner_org_hint: org-b", "? owner_org_hint", ": org-a")),
+    ("a hint with an escape in its key", 6, entry_of("owner_org_hint: org-b", '"owner\\x5forg_hint": org-a')),
+    ("a hint merged in", 5, entry_of('<<: { "owner\\x5forg_hint": org-a }')),
+    ("a hint further in", 6, entry_of("former:", "  owner_org_hint: org-a")),
+    ("a hint in another field's braces", 5, entry_of("former: { owner_org_hint: org-a }")),
+    ("the word in a text", 5, entry_of("notes: see owner_org_hint")),
+    ("the word in a block of text", 6, entry_of("notes: |", "  owner_org_hint: org-a")),
+    ("a hint after the list", 5, "defaults:\n    owner_org_hint: org-a\n"),
+    ("a hint in a block of text after the list", 5, "notes: |\n    owner_org_hint: org-a\n"),
+    ("a hint in a second file", 5, "---\n    owner_org_hint: org-a\n"),
+    # What a line opens, it closes, and its end is a text file's.
+    ("a text in quotes over two lines", 5, entry_of('notes: "one', 'owner_org_hint: org-a"')),
+    ("such a text at the margin", 5, entry_of('notes: "one') + "- two\"\n  - { person_id: cee, owner_org_hint: org-a }\n"),
+    ("one in single quotes, after two of them", 5, entry_of("notes: 'it''s", "owner_org_hint: org-a", "x'")),
+    ("braces over two lines", 5, entry_of("more: { a: b,", "owner_org_hint: org-a }")),
+    ("brackets over two lines", 5, entry_of("more: [ a,", "owner_org_hint: org-a ]")),
+    ("brackets that a brace closes", 5, entry_of("more: [ a }")),
+    ("brackets, and a text after them", 5, entry_of("more: [ a ] b")),
+    ("a key inside a value", 5, entry_of('x "y: [z"')),
+    ("a comment inside braces", 5, entry_of("more: { a: b # }", "  c: d }")),
+    ("a block of text with no key", 6, entry_of("more:", "  |", "  a")),
+    ("a tab before a field", 5, "  - person_id: zed\n\t role: lead\n"),
+    ("a lone carriage return", 5, entry_of("role: x # c\r    owner_org_hint: org-a")),
+    ("a line separator", 5, entry_of("role: x # c\u2028    owner_org_hint: org-a")),
+    ("a next-line sign", 5, entry_of("role: x # c\x85    owner_org_hint: org-a")),
+    ("the sign of a file's start inside it", 4, "\ufeff  - person_id: zed\n    owner_org_hint: org-a\n"))
+NO_LIST = (                                              # a whole file, and the line it waits with
+    ("such an item before the others", 2, f"people:\n  - roles: {{ value: [lead] }}\n    person_id: zed\n{BEE}"),
+    ("a second id on the first line", 2, "people:\n  - person_id: bee, person_id: zed\n    owner_org_hint: org-a\n"),
+    ("a list in brackets", 1, "people: [{ person_id: zed, owner_org_hint: org-a }]\n"),
+    ("brackets on the next line", 2, "people:\n  [{ person_id: zed, owner_org_hint: org-a }]\n"),
+    ("items below empty brackets", 2, f"people: []\n{BEE}"),
+    ("a first id that goes on below", 3, "people:\n  - person_id: zed\n      two\n    owner_org_hint: org-a\n"),
+    ("a word", 1, "people: zed\n"),
+    ("people by their ids", 2, "people:\n  zed: { owner_org_hint: org-a }\n"),
+    ("another key", 1, "persons:\n  - { person_id: zed }\n"),
+    ("a file in braces", 1, "{ people: [{ person_id: zed }] }\n"),
+    ("a file that is a list", 1, f"- people:\n{BEE}"),
+    ("a file that begins with a blank", 1, " people:\n  - { person_id: zed }\n"))
+CLEAR = (                                                # a whole file, and what it says of bee and zed
+    ("the plain form", f"people:\n{BEE}{ZED}"),
+    ("dashes at the margin", "people:\n- person_id: bee\n  owner_org_hint: org-b\n- person_id: zed\n  owner_org_hint: org-a\n"),
+    ("line ends of two characters", f"people:\n{BEE}{ZED}".replace("\n", "\r\n")),
+    ("comments and blank lines", f"# a\n---\npeople:   # b\n\n  # - person_id: c\n{BEE}\n# owner_org_hint: d\n  - person_id: zed   # e\n"
+                                 "# person_id: f\n    # owner_org_hint: org-b\n    owner_org_hint: org-a\n---   # g\n...\n"),
+    ("lists inside an entry", f"people:\n{BEE}    projects:\n      - one\n      - {{ id: two }}\n    roles:\n    - lead\n{ZED}"),
+    ("blocks of text", f"people:\n{BEE}    notes: |\n      - a line # and \"more\n\n        [ of it\n    more:\n      - >-2\n         {{ a\n"
+                       f"      - b\n{ZED}"),
+    ("keys of the operator's own", f"\ufeffversion: 1\n\"people\":\n{BEE}{ZED}own:\n  - {{ person_id: x, name: y }}\n  - z\nmore:\n- a\n"),
+    ("quotes and signs in a text", f"people:\n{BEE}    a: don't\n    b: 6 [x\" - {{y}} #1, a:b\n    c: 'it''s: # one'\n    d: \"a \\\" # b\"\n"
+                                   f"    e: [a, \"b]\", {{ c: 'd' }}, [], e:f]   # ]\n    f g: -1\n    h: {{\"i\":\"j\", k: l#m}}\n{ZED}"),
+    ("a hint in braces", f"people:\n{BEE}" + entry_of('owner_org_hint: { value: "org-a", source: operator, last_verified: "2026-01-01" }   # c')),
+    ("such a hint without quotes", f"people:\n{BEE}" + entry_of("owner_org_hint: {value: org-a}")),
+    ("a comment that says the same", f"people:\n{BEE}" + entry_of('owner_org_hint: { value: "org-a" }   # was { value: "org-a" }')))
+SAYS_NOTHING = ("", " unknown", ' { value: "unknown", source: operator }', ' { value: "[ORGANIZATION_ID]" }', ' { value: "" }', " { value: }")
 ROSTERS = ("operations/templates/people-roster-template.yaml",
            "core/disciplines/evals/people-graph-consumption/fixtures/roster-fixture.yaml")
 
 
-@arm(('            if odd:\n', '            if False:\n'),
-     ('not opens and ROSTER_ID.search(line) or', ''),
-     ('opens != (indent == margin)', 'opens and indent != margin'),
-     ('opens != (indent == margin)', 'indent == margin and not opens'),
-     ('if indent < margin or', 'if'),
-     (r'person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*', r'person_id:\s+\S+'),
-     (r'person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*', r'person_id:\s+[A-Za-z0-9._-]+'),
-     (r'person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*', r'person_id:\s+[A-Za-z0-9][A-Za-z0-9-]*'),
-     (r'person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*', r'person_id:\s+[a-z][A-Za-z0-9._-]*'),
-     ('ROSTER_ENTRY.fullmatch(line)', 'ROSTER_ENTRY.match(line)'),
-     (' or QUOTED_HINT.match(line):', ':'),
-     ('    if not ROSTER_KEY.fullmatch(kept[start][1]):\n', '    if False:\n'),
-     ('    if len(starts) != 1:\n', '    if not starts:\n'),
-     ('        if entry["line"] not in items:\n', '        if False:\n'),
-     ('if kept[start][1].endswith("]"):', 'if False:'),
-     ('(entry["hint_line"] >= end or ', '('),
-     ('\n                r"\\s*", lines[entry["hint_line"] - 1]).end() != field):', '\n                r"\\s*", "").end()):'))
+@arm(('    if odd:\n        return odd\n', ''),
+     ('        if NO_TEXT.search(line):\n', '        if False:\n'),
+     ('            if HINT in line or inside and ROSTER_ID.search(line):\n', '            if inside and ROSTER_ID.search(line):\n'),
+     ('            if HINT in line or inside and ROSTER_ID.search(line):\n', '            if HINT in line:\n'),
+     ('        if read is None:\n            return n, entries\n', '        if read is None:\n            continue\n'),
+     ('            ended = first is not None\n', ''),
+     ('if ended or first is None and (read.indent or read.item):', 'if ended:'),
+     ('if not read.key or inside and (people or not', 'if not read.key or inside and (not'),
+     ('or not re.fullmatch(r"(?:\\[[ \\t]*\\])?", read.value)):', '):'),
+     ('            if not opens or empty:\n                return n, entries\n', '            if not opens or empty:\n                continue\n'),
+     ('            if not opens or empty:\n', '            if not opens:\n'),
+     ('if read.indent < field or whole', 'if whole'),
+     (' or whole and not own or own and', ' or own and'),
+     (' or own and not ROSTER_FIELD.fullmatch(read.key) or', ' or'),
+     (' or \\\n                    ROSTER_ID.search(read.text):', ':'),
+     ('margin, field, whole = read.indent, opens.start(1), True', 'margin, field = read.indent, opens.start(1)'),
+     ('            whole = hint is not None\n', '            whole = False\n'),
+     ('if own and not entry.hint_line else None', 'if own else None'),
+     ('if own and not entry.hint_line else None', 'if not entry.hint_line else None'),
+     ('        if HINT in read.text and not hint:\n', '        if False:\n'),
+     ('return None if people else first, entries', 'return None, entries'),
+     ('for n in sorted({*own, *given}):', 'for n in sorted(own):'),
+     ('for n in sorted({*own, *given}):', 'for n in sorted(given):'),
+     (' or own[n].id != given[n]["person_id"]:', ':'),
+     ('if own[n].hint != given[n]["hint"]:', 'if False:'),
+     ('"" if said == "unknown" or said.startswith("[") else said, n', '"" if said == "unknown" else said, n'),
+     ('"" if said == "unknown" or said.startswith("[") else said, n', '"" if said.startswith("[") else said, n'),
+     ('(?!value:)', ''),
+     (r' *- +(person_id):[ \t]+({WORD})', r' *- +(person_id):[ \t]+(\S+)'),
+     ('WORD = r"[A-Za-z0-9][A-Za-z0-9._-]*"', 'WORD = r"[A-Za-z0-9._-]+"'),
+     ('WORD = r"[A-Za-z0-9][A-Za-z0-9._-]*"', 'WORD = r"[a-z][A-Za-z0-9._-]*"'),
+     ('WORD = r"[A-Za-z0-9][A-Za-z0-9._-]*"', 'WORD = r"[A-Za-z0-9][A-Za-z0-9-]*"'),
+     ("""'(?:[^']|'')*')""" + '"""\nTEXT', """'[^']*')""" + '"""\nTEXT'),
+     ('            if opened[-1] + m.group(2) not in ("[]", "{}"):\n                return None\n', ''),
+     ('not LINE_END.match(line, end) or', 'False or'),
+     ('or block and column is None:', ':'),
+     ('(?=[^\\s,\\[\\]{}]))(?:(?![,\\[\\]{}]|:(?:[ \\t,\\[\\]{}]|$)|[ \\t]#).)*)', '(?=[^\\s,\\[\\]{}]))(?:(?![,\\[\\]{}]|:(?:[ \\t,\\[\\]{}]|$)).)*)'))
+def export_reads_the_roster_itself(box):
+    """The check of the roster alone: what the export reads for itself, line by line, against the
+    entries it is given. The other arm puts a few of these through the whole tool."""
+    path, g = box.write("pmo-instance/people-roster.yaml"), box.mod.protection()
+
+    def given(text) -> list:
+        path.write_bytes(text.encode("utf-8"))
+        return g.read_roster(path)
+
+    def waits(text) -> Optional[int]:
+        """The line a roster waits with: the check's own, else the one where its entries cannot be had."""
+        try:
+            return box.mod._odd_roster_line(text.split("\n"), given(text))
+        except g.InputFailure as exc:
+            return box.mod._own_reading(text.split("\n"))[0] or exc.detail[0]
+
+    def own(text) -> list:
+        odd, entries = box.mod._own_reading(text.split("\n"))
+        return [odd, *((entry.id, entry.hint) for entry in entries.values())]
+    for what, line, text in [(w, n, f"people:\n{BEE}{text}") for w, n, text in UNCLEAR] + list(NO_LIST):
+        same(waits(text), line, what)
+    for what, text in CLEAR:
+        same((own(text), waits(text)), ([None, ("bee", "org-b"), ("zed", "org-a")], None), what)
+    for said in SAYS_NOTHING:
+        text = f"people:\n{ZED}  - person_id: 4.Z_e-d  # f\n    owner_org_hint:{said}\n"
+        same((own(text), waits(text)), ([None, ("zed", "org-a"), ("4.Z_e-d", "")], None), f"a hint that says nothing:{said}")
+    for what, text in (("an empty file", ""), ("comments alone", "# nobody\n---\n"), ("no item", "people:\nversion: 1\n"),
+                       ("empty brackets", "people: [ ]   # nobody\n")):
+        same((own(text), waits(text)), ([None], None), what)
+    for path_ in ROSTERS:
+        text = (REPO / path_).read_text(encoding="utf-8")
+        ids = re.findall(r"(?m)^  - person_id: (\S+)", text)
+        expect(ids, f"no entry in {path_}")
+        same((own(text), waits(text)), ([None, *((pid, "") for pid in ids)], None), path_)
+    # What it is given has to be what it reads.
+    text = CLEAR[0][1]
+    for what, line, change in (("another hint", 3, lambda e: e[0].update(hint="org-a")), ("another id", 4, lambda e: e[1].update(person_id="cee")),
+                               ("an entry more", 5, lambda e: e.append({**e[1], "line": 5})), ("an entry less", 4, lambda e: e.pop())):
+        entries = given(text)
+        change(entries)
+        same(box.mod._odd_roster_line(text.split("\n"), entries), line, f"given {what}")
+
+
+@arm(('            if odd:\n                return self.wait(', '            if False:\n                return self.wait('))
 def export_waits_for_an_unclear_roster(box):
     def rows(listing) -> list:
         """What the listing says of the roster: its parts, and every row elsewhere."""
         return sorted([("parts", r.path) for r in listing.parts if r.name == "people-roster"]
                       + [(r.reason, r.path) for r in listing.elsewhere if r.path.startswith("roster:")])
     roster = "pmo-instance/people-roster.yaml"
+    forms = {what: (line, f"people:\n{BEE}{text}") for what, line, text in UNCLEAR}
     for oid in ("org-a", "org-b"):
-        box.write(roster, UNCLEAR[0][1])
-        listing = box.list(oid)
-        same((rows(listing), opened(listing)), ([("roster-unreadable", "roster:")], ["roster-unreadable"]), f"for {oid}")
+        for what in ("another hint in the comment", "an id below the first line"):
+            box.write(roster, forms[what][1])
+            listing = box.list(oid)
+            same((rows(listing), [(r.reason, r.path, r.detail) for r in listing.open]),
+                 ([("roster-unreadable", "roster:")], [("roster-unreadable", "roster:", f"line-{forms[what][0]}")]), f"{what}, for {oid}")
         box.write(roster, CLEAR[0][1])
         same(rows(box.list(oid)), [("another-organization", "roster:" + ("bee" if oid == "org-a" else "zed")),
                                    ("parts", "roster:" + ("zed" if oid == "org-a" else "bee"))], f"a clear one, for {oid}")
-    waits, clear = [("roster-unreadable", "roster:")], [("another-organization", "roster:bee"), ("parts", "roster:zed")]
-    forms = [(what, text, waits) for what, text in UNCLEAR] + [(what, text, clear) for what, text in CLEAR]
-    for path in ROSTERS:
-        text = (REPO / path).read_text(encoding="utf-8")
-        ids = re.findall(r"(?m)^  - person_id: (\S+)", text)
-        expect(ids, f"no entry in {path}")
-        forms.append((path, text, sorted(("unassigned", f"roster:{pid}") for pid in ids)))
-    forms += [("an empty file", "", []), ("comments alone", "# nobody\n---\n", []), ("no item", "people:\nversion: 1\n", []),
-              ("empty brackets", "people: [ ]   # nobody\n", []),
-              ("an id of every kind of sign", f"people:\n{BEE}  - person_id: 4.Z_e-d  # f\n    owner_org_hint: org-a\n",
-               [("another-organization", "roster:bee"), ("parts", "roster:4.Z_e-d")])]
     with patched(box.mod._Lister, "walk", lambda self: None):      # the folders say nothing of a roster
-        for what, text, want in forms:
+        for path in ROSTERS:
+            text = (REPO / path).read_text(encoding="utf-8")
             box.write(roster, text)
-            same(rows(box.list()), want, what)
+            same(rows(box.list()), sorted(("unassigned", f"roster:{pid}") for pid in re.findall(r"(?m)^  - person_id: (\S+)", text)), path)
         # A Person record of org-b, and a hint that says org-a: a conflict however it is written.
         box.write("projects/_pmo/people/bee.md", rec(entity_type="Person", person_id="bee", owner_org_id="org-b"))
         for pid, key, want in (("bee", "owner_org_hint", [("unplaceable", "roster:bee", "conflict")]),
                                ('"bee"', "owner_org_hint", [("roster-unreadable", "roster:", "line-2")]),
-                               ("bee", '"owner_org_hint"', [("roster-unreadable", "roster:", "line-3")])):
+                               ("bee", "owner_org_hint ", [("roster-unreadable", "roster:", "line-3")])):
             box.write(roster, f"people:\n  - person_id: {pid}\n    {key}: org-a\n")
             for oid in ("org-a", "org-b"):
                 listing = box.list(oid)
