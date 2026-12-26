@@ -110,8 +110,7 @@ class Seen(NamedTuple):
     inode: int
     size: int
     mtime: int                           # nanoseconds
-    more: tuple = ()                     # a link's target, a special file's type, a .git's count and size,
-                                         # the folders that lead to a system file
+    more: tuple = ()                     # a link's target, a special file's type, a .git's count and size
 
     def bound(self, path) -> tuple:
         """What the digest holds of an entry that moves. The device is left out, because the
@@ -132,6 +131,7 @@ class Row(NamedTuple):
     kept_for: str = ""                   # the entry it stays for
     size: Optional[int] = None
     seen: Optional[Seen] = None
+    way: tuple = ()                      # (device, inode) of the workspace and of each folder that leads to it
 
 
 @dataclasses.dataclass(frozen=True)
@@ -145,6 +145,7 @@ class Plan:
     dropped: int                         # roster names that would leave the protection
     digest: str
     known: tuple = ()                    # (id, record) of every organization the platform finds
+    folders: dict = dataclasses.field(default_factory=dict)      # {folder on the way to what moves: (device, inode)}
 
 
 class Result(NamedTuple):
@@ -198,13 +199,18 @@ def protection():
 
 def look(path) -> Optional[Seen]:
     """What lies at `path` now, or None."""
+    return _seen(path)
+
+
+def _seen(path, folder=None) -> Optional[Seen]:
+    """What lies at `path` now, or None. With an open `folder`, `path` is a name in it."""
     try:
-        info = os.lstat(path)
+        info = os.lstat(path, dir_fd=folder)
         kind, more = "file", ()
         if stat.S_ISLNK(info.st_mode):
-            kind, more = "link", (os.readlink(path),)
+            kind, more = "link", (os.readlink(path, dir_fd=folder),)
         elif stat.S_ISDIR(info.st_mode):
-            kind, more = "git", _held(path)
+            kind, more = "git", _held(path, folder)
         elif not stat.S_ISREG(info.st_mode):
             kind, more = "special", (stat.S_IFMT(info.st_mode),)
         elif export()._os_metadata(os.path.basename(path)):
@@ -230,12 +236,12 @@ def _folders_to(ws, path) -> Optional[tuple]:
     return tuple(out)
 
 
-def _held(folder) -> tuple:
+def _held(path, folder=None) -> tuple:
     """(how many files a `.git` holds, their size). Raises OSError when a part cannot be read."""
     failed, count, size = [], 0, 0
-    for here, _folders, names in os.walk(folder, onerror=failed.append):
+    for _path, _folders, names, here in os.fwalk(path, onerror=failed.append, dir_fd=folder):
         for name in names:
-            count, size = count + 1, size + os.lstat(os.path.join(here, name)).st_size
+            count, size = count + 1, size + os.lstat(name, dir_fd=here).st_size
     if failed:
         raise failed[0]
     return count, size
@@ -267,10 +273,18 @@ class Facts:
         self.heads = cp.organization_heads(self.orgs)
         self.portfolios = cp.discover_portfolio_records(self.root)
         self.repositories = harness()._repository_roots()
-        self._projects, self._repository = {}, {}
+        self._projects, self._repository, self._ways = {}, {}, {}
 
     def at(self, path) -> str:
         return os.path.join(self.ws, path)
+
+    def way(self, path) -> Optional[tuple]:
+        """The folders that lead to an entry, or None when one is a link: what lies behind it is not
+        what the listing saw."""
+        folder = os.path.dirname(path)
+        if folder not in self._ways:
+            self._ways[folder] = _folders_to(self.ws, path)
+        return self._ways[folder]
 
     def rel(self, path) -> str:
         return os.path.relpath(path, self.ws)
@@ -458,10 +472,8 @@ def _first(listing, facts) -> list:
     rows, operators = [], facts.operators()
 
     def moving(group, reason, path, size=None, seen=None, note=""):
-        seen = seen or look(facts.at(path))
-        if seen and seen.type == "system":
-            way = _folders_to(facts.ws, path)
-            seen = seen._replace(more=way) if way else None
+        way = facts.way(path)
+        seen = (seen or look(facts.at(path))) if way else None
         if facts.in_repository(path):
             return Row(group, reason, path, YOURS, "in the platform repository", size=size)
         if seen is None and reason == "git-data" and os.path.isdir(facts.at(path)):
@@ -471,7 +483,7 @@ def _first(listing, facts) -> list:
         if reason == "git-data":
             size, note = (seen.more[1], f"files={seen.more[0]}") if seen.type == "git" else (
                 size, "its history lies elsewhere")
-        return Row(group, reason, path, MOVES, note, size=size, seen=seen)
+        return Row(group, reason, path, MOVES, note, size=size, seen=seen, way=way)
 
     for row in listing.files:
         why = row.kind if row.kind == "organization-record" else "operator-person" if row.path in operators else ""
@@ -573,6 +585,12 @@ def digest(listing, moves) -> str:
     return out.hexdigest()
 
 
+def _ways(moves) -> dict:
+    """{each folder on the way to an entry that moves, "" for the workspace: (device, inode)}. The
+    run goes through these folders, and through no other that lies in the place of one."""
+    return {"/".join(row.path.split("/")[:n]): one for row in moves for n, one in enumerate(row.way)}
+
+
 def _known(orgs) -> tuple:
     return tuple(sorted((oid, record) for oid, (record, _state, _target) in orgs.items()))
 
@@ -606,7 +624,7 @@ def plan(listing, facts, asked=None, organizations=0) -> Plan:
     if unknown:
         raise KeyError(f"no outcome for {sorted(unknown)}")
     return Plan(asked, listing, organizations, tuple(rows), moves, tuple(sorted(stops.items())), dropped,
-                digest(listing, moves), _known(facts.orgs))
+                digest(listing, moves), _known(facts.orgs), _ways(moves))
 
 
 # --------------------------------------------------------------------------- #
@@ -1013,7 +1031,7 @@ def dispose(plan, digest, mover=SystemTrash()) -> Result:
     _fits(plan, digest)
     _confirmed(plan)
     root, lock = plan.listing.root, None
-    with _Signals() as signals:
+    with _Signals() as signals, contextlib.ExitStack() as held:
         try:
             with _before_the_first_move():
                 with contextlib.suppress(FileExistsError):
@@ -1034,7 +1052,7 @@ def dispose(plan, digest, mover=SystemTrash()) -> Result:
                 with _in_our_words():
                     folders = _its_folders(plan)         # while the records that say so are there
                 _start(plan, run_id)
-            return _carry_out(plan, run_id, folders, mover, signals)
+            return _carry_out(plan, run_id, folders, mover, signals, lock, held)
         finally:
             if lock is not None:
                 os.close(lock)
@@ -1045,16 +1063,40 @@ def dispose(plan, digest, mover=SystemTrash()) -> Result:
 # --------------------------------------------------------------------------- #
 
 RENAME_EXCL = 0x4                        # <sys/stdio.h>: fail when anything is at the new name
+FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW        # a folder itself, never what a link leads to
+
+
+class _At(str):
+    """An entry, by its name in a folder that is held open. As a text it is the entry's path."""
+
+    def __new__(cls, path, folder, modes):
+        at = super().__new__(cls, path)
+        at.folder, at.modes = folder, modes              # modes: the permissions of each folder on the way
+        return at
+
+    @property
+    def name(self) -> str:
+        return os.path.basename(self)
+
+
+class _Swapped(OSError):
+    """A folder on the way to a file is not the folder it has to be."""
 
 
 def _rename(old, new) -> None:
     """Rename, and fail when anything is at `new`. The system itself refuses that, so nothing
-    fits between a look and the rename; os.rename() would replace a file without a word."""
-    call = ctypes.CDLL(None, use_errno=True).renamex_np
-    call.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
-    if call(os.fsencode(old), os.fsencode(new), RENAME_EXCL):
+    fits between a look and the rename; os.rename() would replace a file without a word. Each name
+    is one in an open folder: no path is followed, so a folder that is swapped changes nothing."""
+    call = ctypes.CDLL(None, use_errno=True).renameatx_np
+    call.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    if call(old.folder, os.fsencode(old.name), new.folder, os.fsencode(new.name), RENAME_EXCL):
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code), old)
+
+
+def _where(handle) -> str:
+    """Where the system says that an open folder lies now."""
+    return os.fsdecode(fcntl.fcntl(handle, F_GETPATH, bytes(1024)).rstrip(b"\0"))
 
 
 class _Signals:
@@ -1080,32 +1122,94 @@ class _Signals:
 
 
 class _Way:
-    """The folders on the way to a file's new place, made as they are needed, each with the
-    permissions of the folder it stands for. What is no folder is not passed through, and
-    nothing is made in the platform repository."""
+    """One end of the moves: a folder that is held open, and the folders below it that lead to an
+    entry. Each is opened by its name in the one before, never through a link, and is the one that
+    `known` holds for its path, by (device, inode). Beside the top one, one is open at a time."""
 
-    def __init__(self, old, new):
-        self.old, self.new, self.known, self.repositories = old, new, set(), harness()._repository_roots()
+    def __init__(self, place, handle, known=()):
+        self.place, self.handle, self.known, self.allowed = place, handle, dict(known), set()
 
-    def to(self, path) -> str:
-        folder, parts = "", os.path.dirname(path).split("/")
-        for part in [""] + [p for p in parts if p]:
-            folder = os.path.join(folder, part)
-            if folder in self.known:
-                continue
-            here = os.path.join(self.new, folder) if folder else self.new
-            try:
-                info = os.lstat(here)
-            except FileNotFoundError:
-                os.mkdir(here, 0o700)
-                os.chmod(here, stat.S_IMODE(os.lstat(os.path.join(self.old, folder)).st_mode) | 0o700)
-                info = os.lstat(here)
-            if not stat.S_ISDIR(info.st_mode):
-                raise NotADirectoryError(errno.ENOTDIR, "no folder", here)
-            if any(harness()._inside(Path(here), top) for top in self.repositories):
-                raise PermissionError(errno.EPERM, "in the platform repository", here)
-            self.known.add(folder)
-        return os.path.join(self.new, path)
+    @contextlib.contextmanager
+    def folder(self, path, modes=None):
+        """(the folder at `path`, open; the permissions of each folder on the way to it). With
+        `modes`, what is not there yet is made with those, and nothing in the platform repository."""
+        here, names, found = os.dup(self.handle), [name for name in path.split("/") if name], []
+        try:
+            for depth in range(len(names) + 1):
+                at = "/".join(names[:depth])
+                if depth:
+                    below = self._entered(here, names[depth - 1], at, modes[depth] if modes else None)
+                    os.close(here)
+                    here = below
+                info = os.fstat(here)
+                if self.known.get(at, (info.st_dev, info.st_ino)) != (info.st_dev, info.st_ino):
+                    raise _Swapped(errno.ESTALE, f"another folder lies in the place of {at or 'the workspace'}")
+                if modes and at not in self.allowed:
+                    if any(harness()._inside(Path(self.place, at), top) for top in harness()._repository_roots()):
+                        raise PermissionError(errno.EPERM, f"{at or 'its place'} is in the platform repository")
+                    self.allowed.add(at)
+                found.append(stat.S_IMODE(info.st_mode))
+            yield here, found
+        finally:
+            os.close(here)
+
+    def _entered(self, here, name, at, mode) -> int:
+        try:
+            return os.open(name, FOLDER, dir_fd=here)
+        except NotADirectoryError:
+            raise _Swapped(errno.ENOTDIR, f"a link, or something else that is no folder, lies in the place of {at}") from None
+        except FileNotFoundError:
+            if mode is None:
+                raise _Swapped(errno.ENOENT, f"the folder {at} is gone") from None
+        os.mkdir(name, 0o700, dir_fd=here)
+        made = os.open(name, FOLDER, dir_fd=here)
+        try:
+            os.fchmod(made, mode | 0o700)
+            info = os.fstat(made)
+        except OSError:
+            os.close(made)
+            raise
+        self.known[at] = (info.st_dev, info.st_ino)
+        return made
+
+    @contextlib.contextmanager
+    def to(self, path, modes=None):
+        """The place of an entry, in its folder, which is open for as long as this lasts."""
+        with self.folder(os.path.dirname(path), modes) as (here, found):
+            yield _At(os.path.join(self.place, path), here, found)
+
+    def holds(self, path, at) -> bool:
+        """Whether the folder that `at` names an entry in still is the one on the way to `path`."""
+        with contextlib.suppress(OSError), self.folder(os.path.dirname(path)) as (here, _modes):
+            return os.path.samestat(os.fstat(here), os.fstat(at.folder))
+        return False
+
+    def there(self) -> bool:
+        """Whether the top folder still lies in its place, and can be reached there."""
+        with contextlib.suppress(OSError):
+            return os.path.samestat(os.lstat(self.place), os.fstat(self.handle))
+        return False
+
+
+@contextlib.contextmanager
+def _both_ends(ws, top, lock, known=()):
+    """The workspace and the gather folder, each held open: a file can go back through them,
+    wherever another hand lays the folders meanwhile."""
+    handles = []
+    try:
+        handles.append(os.open(ws, os.O_RDONLY | os.O_DIRECTORY))
+        handles.append(os.open(os.path.basename(top), FOLDER, dir_fd=lock))
+        yield _Way(ws, handles[0], known), _Way(top, handles[1])
+    finally:
+        for handle in handles:
+            os.close(handle)
+
+
+@dataclasses.dataclass
+class _Moved:
+    """What a run has renamed. Every word on where the files are goes by this."""
+    out: dict = dataclasses.field(default_factory=dict)      # {path: whether it is the system's own}, of what is out
+    returned: collections.Counter = dataclasses.field(default_factory=collections.Counter)       # what went back at once
 
 
 def _stopped(cls, text, lines=()) -> Ended:
@@ -1170,21 +1274,33 @@ def _start(plan, run_id) -> None:
         raise _refused("no-way-back")
 
 
-def _sent(path, mover) -> str:
+def _sent(path, mover, folder=None) -> str:
     """Send a folder to the Trash: "" when it is there now, else the class of what went wrong.
     An exit code alone proves nothing: the folder is held open, so that the system can say
-    where it lies afterwards."""
-    handle = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    where it lies afterwards. `folder` is the one at `path`, when it is open already."""
+    handle = os.open(path, FOLDER) if folder is None else os.dup(folder)
     try:
+        was = _where(handle)
         try:
             there = mover.send(path) and mover.confirmed(handle)
         except (OSError, subprocess.SubprocessError):
             there = False
-        if os.path.lexists(path):
+        if _still_there(path, handle, was):
             return "trash-failed"
         return "" if there else "trash-unconfirmed"
     finally:
         os.close(handle)
+
+
+def _still_there(path, handle, was) -> bool:
+    """Whether a folder lies where it lay. When its place cannot be looked at, the system says it."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return _where(handle) == was
+    return True
 
 
 def _try_the_trash(root, run_id, mover) -> None:
@@ -1201,51 +1317,67 @@ def _try_the_trash(root, run_id, mover) -> None:
                                                 f"Trash.",))
 
 
-def _contents(top) -> set:
-    """What the gather folder holds, by the paths it had in the workspace. A `.git` is one entry."""
-    found, failed = set(), []
-    for here, folders, names in os.walk(top, onerror=failed.append):
-        whole = [n for n in folders if n.casefold() == ".git" or os.path.islink(os.path.join(here, n))]
-        folders[:] = [n for n in folders if n not in whole]
-        found.update(os.path.relpath(os.path.join(here, name), top) for name in names + whole)
-    if failed:
-        raise failed[0]
-    return found
+def _contents(there) -> tuple:
+    """({what the gather folder holds, by the paths it had in the workspace}, {each folder in it
+    that cannot be read: the system's reason}). A `.git` is one entry."""
+    found, unread, waiting = set(), {}, [""]
+    while waiting:
+        at = waiting.pop()
+        try:
+            with there.folder(at) as (here, _modes), os.scandir(here) as entries:
+                for entry in entries:
+                    path = os.path.join(at, entry.name)
+                    if entry.is_dir(follow_symlinks=False) and entry.name.casefold() != ".git":
+                        waiting.append(path)
+                    else:
+                        found.add(path)
+        except OSError as exc:
+            unread[at] = exc.strerror or "the system gave no reason"
+    return found, unread
 
 
-def _is_as_listed(row, path) -> bool:
-    now = look(path)
+def _is_as_listed(row, at) -> bool:
+    now = _seen(at.name, at.folder)
     return now is not None and (now.type == "system" if row.seen.type == "system" else now == row.seen)
 
 
-def _same_way(row, ws) -> bool:
-    """A system file is known by its name alone, so the folders that lead to it have to be the
-    ones they were: in another folder, a file of that name is somebody else's."""
-    return row.seen.type != "system" or _folders_to(ws, row.path) == row.seen.more
-
-
-def _gather(plan, top, signals) -> None:
-    """Rename each file that moves to the same path below `top`, and read it before and after: a
-    file that was swapped in between is caught by the second reading."""
-    way, ws = _Way(plan.listing.workspace_root, top), plan.listing.workspace_root
+def _gather(plan, here, there, moved, signals) -> None:
+    """Rename each file that moves to the same path in the gather folder, through the open folders
+    the listing saw, and look at it before and after. What the second look does not know again, or
+    what came out of a folder that was swapped meanwhile, goes back at once into the folder it was
+    taken from, so that nothing of another owner is ever gathered."""
     for row in plan.moves:
         signals.look()
         if os.path.lexists(harness()._lock_path(Path(plan.listing.root))):
             raise _stopped("harness-running", "a harness run began.")
-        old = os.path.join(ws, row.path)
+        if not (here.there() and there.there()):
+            raise _stopped("file-changed", "the workspace or the gather folder is no longer in its place, or cannot be reached there.")
+        went = ""
         try:
-            new = way.to(row.path)
-            as_listed = _is_as_listed(row, old) and _same_way(row, ws)
-            if as_listed:
-                _rename(old, new)
-                as_listed = _is_as_listed(row, new)
-            as_listed = as_listed and _same_way(row, ws)
+            with here.to(row.path) as old, there.to(row.path, old.modes) as new:
+                as_listed = _is_as_listed(row, old)
+                if as_listed:
+                    _rename(old, new)
+                    moved.out[row.path] = row.seen.type == "system"
+                    as_listed = _is_as_listed(row, new)
+                    as_listed = as_listed and here.holds(row.path, old)
+                    if not as_listed:
+                        with contextlib.suppress(OSError):
+                            _rename(new, old)
+                            moved.returned[moved.out.pop(row.path)] += 1
+                            went = f": it went back at once into the folder it came from, now at {_where(old.folder)}"
+        except _Swapped as exc:
+            raise _stopped("file-changed", "a folder on the way to a file was replaced, or is gone, since the list was "
+                                           "written.", (f"{row.path}: {exc.strerror}",)) from exc
         except OSError as exc:
             raise _stopped("io-error", "a file could not be moved.", (f"{row.path}: {exc.strerror}",)) from exc
         if not as_listed:
-            raise _stopped("file-changed", "a file changed, was replaced or is gone since the list was written.",
-                           (row.path,))
-    strange = [path for path in _contents(top) ^ {row.path for row in plan.moves}
+            raise _stopped("file-changed", "a file, or a folder on the way to it, changed, was replaced or is gone since "
+                                           "the list was written.", (row.path + went,))
+    found, unread = _contents(there)
+    if unread:
+        raise _stopped("io-error", "a part of the gather folder cannot be read.")
+    strange = [path for path in found ^ {row.path for row in plan.moves}
                if not export()._os_metadata(os.path.basename(path))]
     if strange:
         raise _stopped("file-changed", "the gather folder does not hold what was moved there.", sorted(strange))
@@ -1298,83 +1430,129 @@ def _look_at_the_rest(plan, run_id):
 
 
 class Back(NamedTuple):
-    """What went back, and what stays in the gather folder. The system's own files count apart:
-    the system lays them in any folder that is opened, and there is no harm in one that stays."""
+    """What went back, and what did not. The system's own files count apart: the system lays them
+    in any folder that is opened, and there is no harm in one that stays."""
     files: int = 0
     by_system: int = 0
-    left: Tuple[str, ...] = ()
+    left: Tuple[Tuple[str, str], ...] = ()   # (path, why) of what stays in the gather folder
     left_by_system: int = 0
+    missing: Tuple[str, ...] = ()        # out of the workspace by this run, and in the gather folder no more
+    unread: Tuple[Tuple[str, str], ...] = ()     # (folder in the gather folder, why it cannot be read)
 
     def told(self) -> str:
         def also(count) -> str:
             return f", and {count} of the system's own files" if self.by_system or self.left_by_system else ""
         return (f"Put back: {self.files}{also(self.by_system)}. Still in the gather folder: "
-                f"{len(self.left)}{also(self.left_by_system)}.")
+                f"{len(self.left)}{also(self.left_by_system)}."
+                + (f" Not found any more: {len(self.missing)}." if self.missing else "")
+                + (f" Folders in it that cannot be read: {len(self.unread)}." if self.unread else ""))
+
+    def advice(self, name, run_id) -> str:
+        """What the operator does about the files that are not back."""
+        return ((f" They lie whole in the folder {name}, in the projects config folder under .disposal, each at the "
+                 f"path it had. Put right what the lines below say, then --put-back {run_id}." if self.left or self.unread else "")
+                + (f" Another hand has taken out of the folder {name} what was not found. Lay it back there, each at the "
+                   f"path it had, then --put-back {run_id}." if self.missing else ""))
+
+    def lines(self) -> tuple:
+        return (*(f"put-back-blocked {path}: {why}" for path, why in self.left), *(f"not-found {path}" for path in self.missing),
+                *(f"not-read {folder or 'the gather folder itself'}: {why}" for folder, why in self.unread))
 
     def counts(self) -> dict:
-        return {"put_back": self.files + self.by_system, "left": len(self.left) + self.left_by_system}
+        return {"put_back": self.files + self.by_system,
+                "left": len(self.left) + self.left_by_system + len(self.missing)}
 
 
-def _back(root, ws, top) -> Back:
+def _returned(path, here, there) -> tuple:
+    """Rename one entry back: (whether it is one of the system's own files, why it stays or "")."""
+    system = False
+    try:
+        with there.to(path) as old:
+            system = export()._os_metadata(old.name) and stat.S_ISREG(os.lstat(old.name, dir_fd=old.folder).st_mode)
+            with here.to(path, old.modes) as new:
+                _rename(old, new)
+                if here.holds(path, new):
+                    return system, ""
+                _rename(new, old)
+                return system, "a folder on the way to its place was replaced at that moment"
+    except FileExistsError:
+        return system, "something lies in its place"
+    except Exception as exc:                             # one file that cannot go back holds up no other
+        return system, getattr(exc, "strerror", None) or f"an error nobody foresaw ({type(exc).__name__})"
+
+
+def _back(root, here, there, moved=None) -> Back:
     """Put back everything the gather folder holds. It needs no other record of where a file was.
-    Records that say whose others are go first."""
-    config = os.path.relpath(os.path.join(root, export().CONFIG), ws)
+    Records that say whose others are go first. What a run `moved` and this does not find is told."""
+    config = os.path.relpath(os.path.join(root, export().CONFIG), here.place)
 
     def turn(path):
         folder = os.path.dirname(path)
         record = os.path.basename(path) == "PROJECT.md"
         return 0 if config in (folder, os.path.dirname(folder)) else 2 - record, path.count("/"), os.fsencode(path)
-    way, back, left = _Way(top, ws), collections.Counter(), []
-    left_system = 0
-    for path in sorted(_contents(top), key=turn):
-        here = os.path.join(top, path)
-        system = export()._os_metadata(os.path.basename(path)) and os.path.isfile(here) and not os.path.islink(here)
-        try:
-            _rename(here, way.to(path))
+    moved = moved or _Moved()
+    found, unread = _contents(there)
+    back, left, missing, left_system = moved.returned.copy(), [], [], 0
+    for path in sorted(found, key=turn):
+        system, why = _returned(path, here, there)
+        if not why:
             back[system] += 1
-        except OSError:
-            if system:
-                left_system += 1
-            else:
-                left.append(path)
-    return Back(back[False], back[True], tuple(left), left_system)
+        elif system:
+            left_system += 1
+        else:
+            left.append((path, why))
+    for path in sorted(moved.out.keys() - found):
+        shut = next((folder for folder in unread if not folder or path.startswith(f"{folder}/")), None)
+        if moved.out[path]:
+            left_system += shut is not None
+        elif shut is None:
+            missing.append(path)
+        else:
+            left.append((path, f"its folder in the gather folder cannot be read ({unread[shut]})"))
+    return Back(back[False], back[True], tuple(left), left_system, tuple(missing), tuple(sorted(unread.items())))
 
 
-def _carry_out(plan, run_id, folders, mover, signals) -> Result:
-    """Gather, look at the rest, send. Whatever ends it early, every file goes back first."""
+def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
+    """Gather, look at the rest, send. Whatever ends it early, every file goes back first. What it
+    opens is closed with `held`."""
     listing = plan.listing
     root, ws = listing.root, listing.workspace_root
     name = f"disposed-{listing.organization_id}-{run_id}"
     top = os.path.join(_gathering_place(root), name)
+    moved, there = _Moved(), None
     try:
-        os.mkdir(top, 0o700)
-        _gather(plan, top, signals)
+        os.mkdir(name, 0o700, dir_fd=lock)
+        here, there = held.enter_context(_both_ends(ws, top, lock, plan.folders))
+        _gather(plan, here, there, moved, signals)
         after = _look_at_the_rest(plan, run_id)
         message = _last_message(plan, after, folders, name, run_id)      # before the files go, so that nothing
         signals.look()                                                   # after that can fail without a word
-        why = _sent(top, mover)
+        if not there.there():
+            raise _stopped("file-changed", "the gather folder is no longer in its place, or cannot be reached there.")
+        why = _sent(top, mover, there.handle)
         if why == "trash-unconfirmed":
             with contextlib.suppress(OSError):
                 _journal(root, "disposal-stopped", run_id, **{"class": why, "put_back": 0})
             raise _stopped(why, f"the folder left its place and could not be confirmed in the Trash. Look there for "
-                                f"{name}.")
+                                f"{name}, or where the last line says. To undo this, lay it in _config/.disposal, "
+                                f"then --put-back {run_id}.", (f"the system says it lies at {_where(there.handle)}",))
         if why:
             raise _stopped(why, "the Trash command did not take the folder.")
     except BaseException as exc:
         if isinstance(exc, Ended) and exc.cls == "trash-unconfirmed":
             raise
         ended = exc if isinstance(exc, Ended) else _stopped(
-            *(("io-error", "the disk or the journal could not be written.") if isinstance(exc, OSError) else
-              ("internal", "")))
-        back = _back(root, ws, top) if os.path.isdir(top) else Back()
+            *(("io-error", "the disk or the journal could not be read or written.") if isinstance(exc, OSError) else
+              ("internal", "an error nobody foresaw ended the run.")))
+        back = _back(root, here, there, moved) if there else Back()
         with contextlib.suppress(OSError):
             _journal(root, "disposal-stopped", run_id, **{"class": ended.cls, **back.counts()})
         if ended.cls == "io-error" and not any(back):
             raise _not_begun(exc if isinstance(exc, OSError) else exc.__cause__, ended.lines) from exc
-        told = f"{ended.text} {back.told()}"
-        if back.left:
-            told += f" Clear their places, then --put-back {run_id}."
-        raise _stopped(ended.cls, told.strip(), ended.lines + tuple(f"put-back-blocked {path}" for path in back.left)) from exc
+        lost = () if there is None or there.there() or not (back.left or back.unread) else (
+            f"the gather folder lies at {_where(there.handle)}",)
+        raise _stopped(ended.cls, f"{ended.text} {back.told()} The gather folder of this run is {name}."
+                                  f"{back.advice(name, run_id)}", ended.lines + back.lines() + lost) from exc
     with contextlib.suppress(OSError):                   # the files are in the Trash, whatever the journal says
         _journal(root, "disposal-finished", run_id, moved=len(plan.moves))
     return Result(run_id, len(plan.moves), message)
@@ -1400,7 +1578,7 @@ def put_back(asked, run_id) -> Result:
         raise _refused("usage", "argument --put-back: not a run id.")
     if not (os.path.isdir(os.path.join(root, export().CONFIG)) and h._inside(Path(root), Path(ws))):
         raise _refused("usage", export().NO_LISTING["usage"][1])
-    lock = None
+    lock, held = None, contextlib.ExitStack()
     try:
         with _in_our_words():
             _harness_rests(root)
@@ -1416,20 +1594,21 @@ def put_back(asked, run_id) -> Result:
             raise _refused("usage", "--workspace-root is not the folder this run took the files from.")
         name = f"disposed-{started[0]['organization_id']}-{run_id}"
         top = os.path.join(_gathering_place(root), name)
-        if not os.path.isdir(top) or os.path.islink(top):
+        if lock is None or not os.path.isdir(top) or os.path.islink(top):
             raise _refused("folder-missing", f"{name} is not in the projects config folder, under .disposal. If it is "
                                              f"in the Trash, drag it there first.")
+        here, there = held.enter_context(_both_ends(ws, top, lock))
         with _Signals():
-            back = _back(root, ws, top)
+            back = _back(root, here, there)
             if any(back):
                 with contextlib.suppress(OSError):       # the files are back, whatever the journal says
                     _journal(root, "disposal-put-back", run_id, **back.counts())
     finally:
+        held.close()
         if lock is not None:
             os.close(lock)
-    if back.left:
-        raise _stopped("put-back-blocked", f"something lies in the place of some files. {back.told()} Clear their "
-                                           f"places, then --put-back {run_id}.", back.left)
+    if back.left or back.unread:
+        raise _stopped("put-back-blocked", f"some files could not go back. {back.told()}{back.advice(name, run_id)}", back.lines())
     system = (f"SYSTEM FILES {back.by_system} of the system's own files went back, {back.left_by_system} stay in the gather "
               f"folder",) if back.by_system or back.left_by_system else ()
     return Result(run_id, back.files, (f"PUT BACK {back.files} files of run {run_id}" if back.files else

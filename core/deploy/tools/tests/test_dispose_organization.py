@@ -824,13 +824,13 @@ def dispose_refuses_one_organization(box):
 # The moves.
 # --------------------------------------------------------------------------- #
 
-@arm(('os.fsencode(new), RENAME_EXCL):', 'os.fsencode(new), 0):'),
+@arm(('os.fsencode(new.name), RENAME_EXCL):', 'os.fsencode(new.name), 0):'),
      ('        signals.look()\n        if os.path', '        if os.path'),
      ('    except BaseException as exc:\n        if isinstance', '    except Ended as exc:\n        if isinstance'),
      ('        with contextlib.suppress(OSError):\n            _journal(root, "disposal-stopped", run_id, **{"class": ended.cls', '        if False:\n            _journal(root, "disposal-stopped", run_id, **{"class": ended.cls'),
-     ('                left.append(path)\n', '                pass\n'),
+     ('            left.append((path, why))\n', '            pass\n'),
      ('        with _Signals():\n            back', '        if True:\n            back'),
-     ('        if os.path.lexists(path):\n            return "trash-failed"\n', ''), moves=True)
+     ('        if _still_there(path, handle, was):\n            return "trash-failed"\n', ''), moves=True)
 def dispose_puts_back_after_a_stop(box):
     everything(box)
     box.record("org-a", owned=("projects/org-a-home", "work-a"))
@@ -900,8 +900,8 @@ def dispose_puts_back_after_a_stop(box):
 
 
 @arm(('        _nothing_unfinished(root)\n', '        pass\n'),
-     ("                os.chmod(here, stat.S_IMODE(os.lstat(os.path.join(self.old, folder)).st_mode) | 0o700)\n", ''),
-     ('            if not stat.S_ISDIR(info.st_mode):\n', '            if False:\n'),
+     ('            os.fchmod(made, mode | 0o700)\n', ''),
+     ('FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW ', 'FOLDER = os.O_RDONLY | os.O_DIRECTORY '),
      ('\n            and line.get("organization_id") in ids]', ']'),
      ('        if started[0].get("workspace") != os.stat(ws).st_ino:\n', '        if False:\n'), moves=True)
 def dispose_finishes_after_a_kill(box):
@@ -957,7 +957,7 @@ def dispose_finishes_after_a_kill(box):
      ('(oid for oid, head in heads.items() if head == heads.get(typed))', '(oid for oid, head in heads.items())'),
      ('    except (rpo.ResolverConfigError, OSError, ValueError):\n        return (typed,)\n',
       '    except ZeroDivisionError:\n        return (typed,)\n'),
-     ('        if lock is not None:\n            os.close(lock)\n    if back.left:\n', '        pass\n    if back.left:\n'), moves=True)
+     ('        if lock is not None:\n            os.close(lock)\n    if back.left or back.unread:\n', '        pass\n    if back.left or back.unread:\n'), moves=True)
 def dispose_put_back_takes_each_id_of_the_organization(box):
     """An organization that replaced another has two ids and one set of files, and each id finds them."""
     box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old")
@@ -989,12 +989,12 @@ def dispose_put_back_takes_each_id_of_the_organization(box):
         undone("org-a", "with records that cannot be read")
 
 
-@arm(('            if system:\n                left_system += 1\n', '            if system:\n                pass\n'),
+@arm(('        elif system:\n            left_system += 1\n', '        elif system:\n            pass\n'),
      ('            back[system] += 1\n', '            back[False] += 1\n'),
      ('f", and {count} of the system\'s own files" if self.by_system or self.left_by_system else ""', 'f", and {count} of the system\'s own files" if self.by_system else ""'),
      ('f"MOVED {len(plan.moves) - system} to the Trash', 'f"MOVED {len(plan.moves)} to the Trash'),
      ('if back.by_system or back.left_by_system else ()\n', 'if back.by_system else ()\n'),
-     ('and os.path.isfile(here) and not os.path.islink(here)\n', '\n'), moves=True)
+     (' and stat.S_ISREG(os.lstat(old.name, dir_fd=old.folder).st_mode)\n', '\n'), moves=True)
 def dispose_counts_the_systems_own_files_apart(box):
     """Every message says how many of the organization's files it means, and how many the system laid there."""
     for path in ("projects/proj-a/.DS_Store", "projects/proj-a/._plan"):
@@ -1053,10 +1053,10 @@ def dispose_counts_the_systems_own_files_apart(box):
                                          "back, 0 stay in the gather folder\n", ""), "the undo")
 
 
-@arm(('_is_as_listed(row, old) and _same_way(row, ws)\n', '_is_as_listed(row, old)\n'),
-     ('            as_listed = as_listed and _same_way(row, ws)\n', ''),
+@arm(('                if self.known.get(at, (info.st_dev, info.st_ino)) != (info.st_dev, info.st_ino):\n', '                if False:\n'),
+     ('                    as_listed = as_listed and here.holds(row.path, old)\n', ''),
      ('        if not stat.S_ISDIR(info.st_mode):\n            return None\n        out.append', '        out.append'),
-     ('            seen = seen._replace(more=way) if way else None\n', '            seen = seen._replace(more=way or ())\n'), moves=True)
+     ('        way = facts.way(path)\n', '        way = facts.way(path) or ((0, 0),)\n'), moves=True)
 def dispose_moves_a_system_file_only_from_its_own_folder(box):
     """A folder that was replaced during the run: the file of that name in it is somebody else's."""
     box.record("org-a", owned=("projects/org-a-home", "work-a"))
@@ -1089,6 +1089,13 @@ def dispose_moves_a_system_file_only_from_its_own_folder(box):
     expect("Put back: " in told and not [name for name in box.trash.sent if name.startswith("disposed-")], f"at the rename: {told}")
     same((ours / ".DS_Store").read_text(), "another folder's", "the other folder's file, put back")
     restored()
+    # And a link to org-b's folder at that moment: org-b's own file does not even change its place for a while.
+    was = theirs_too.stat()
+    with box.at_rename((turn, linked)):
+        told = box.stops("file-changed")
+    same(theirs_too.stat(), was, f"org-b's own file, with a link at the rename: {told}")
+    expect(not [name for name in box.trash.sent if name.startswith("disposed-")], f"with a link at the rename: {told}")
+    restored()
     # A link before the run began: what lies behind it is not on the list, and stays.
     linked()
     expect("work-a/b/.DS_Store" not in moved(box.plan()), "a file behind a link is on the list")
@@ -1102,6 +1109,95 @@ def dispose_moves_a_system_file_only_from_its_own_folder(box):
     with box.at_rename((turn - 1, lambda *_: box.write("work-a/b/.DS_Store", "written again"))):
         _told, folder = box.disposed()
     same((folder / "work-a/b/.DS_Store").read_text(), "written again", "the system's own rewrite")
+
+
+def told_truly(box, before, what, code, out, err) -> str:
+    """Whatever ended a run, what it says of the files is what the disk says: how many of the files `before` it
+    are out of their places, that they were moved at all, their paths, the run and its folder. The run's id."""
+    now, told = box.places(), out + err
+    gone, run = sorted(path for path, was in before.items() if now.get(path) != was), box.journal()[-1]["run_id"]
+    counts = re.search(r"Still in the gather folder: ([0-9]+).*?[.](?: Not found any more: ([0-9]+)[.])?", told)
+    expect(counts, f"{what}: no count of what is out of its place: {told}")
+    same(sum(int(n or 0) for n in counts.groups()), len(gone), f"{what}: files out of their places, by {told!r}")
+    if gone:
+        same(code, 1, f"{what}: the exit code with {len(gone)} files out of their places")
+        for wrong in ("Nothing was moved", "before the first file", "is back already"):
+            expect(wrong not in told, f"{what}: {wrong!r} is said: {told}")
+        expect(f"disposed-org-a-{run}" in told and f"--put-back {run}" in told, f"{what}: the run or its folder is not named: {told}")
+        same([path for path in gone if path not in told], [], f"{what}: files out of their places that are not named")
+    return run
+
+
+@arm(('call(old.folder, os.fsencode(old.name), new.folder', 'call(-2, os.fsencode(old), new.folder'),
+     ('                    as_listed = as_listed and here.holds(row.path, old)\n', ''),
+     ('                            _rename(new, old)\n                            moved.returned[moved.out.pop(row.path)] += 1\n',
+      '                            pass\n'),
+     ('                if self.known.get(at, (info.st_dev, info.st_ino)) != (info.st_dev, info.st_ino):\n', '                if False:\n'),
+     ('                if here.holds(path, new):\n', '                if True:\n'), moves=True)
+def dispose_takes_nothing_from_a_folder_that_was_swapped(box):
+    """A folder on the way to a file is replaced, between the look and the rename too: by a link to
+    org-b's folder, and by org-b's folder itself. Nothing of org-b's moves, not even for a moment, and
+    each file of org-a's goes back to org-a."""
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    for name in ("a.md", "plan.md"):
+        box.write(f"work-a/deep/er/{name}", f"org-a {name}")
+        box.write(f"projects/proj-b/deep/er/{name}", f"org-b {name}")
+    box.write("work-a/deep/er/mine.md", "org-a alone")   # nothing in org-b's folder would keep it from being laid there
+    before, aside = box.places(), box.tmp / "aside"
+    turn = [row.path for row in box.plan().moves].index("work-a/deep/er/plan.md") + 1
+    ours, others = box.ws / "work-a/deep", box.root / "proj-b/deep"
+
+    def swap(below, by_link):
+        """(the act, and what undoes it) for the folder itself, or for one two levels above the file."""
+        mine, its = ours / below, others / below
+
+        def act(*_):
+            mine.rename(aside)
+            os.symlink(its, mine) if by_link else its.rename(mine)
+
+        def restore() -> None:
+            mine.unlink() if by_link else mine.rename(its)
+            aside.rename(mine)
+        return act, restore
+
+    def of_b() -> dict:
+        """org-b's files, wherever its folder is: a file that was moved and came back shows it by its time."""
+        return {path.name: (path.read_bytes(), *path.stat()[:3], path.stat().st_ctime_ns)
+                for folder in (others / "er", ours / "er") if "org-b" in "".join(p.read_text() for p in folder.glob("*"))
+                for path in folder.iterdir()}
+    theirs_too = of_b()
+    same(sorted(theirs_too), ["a.md", "plan.md"], "org-b's files")
+
+    def check(what, code, out, err, restore, still) -> None:
+        same((code, of_b()), (1, theirs_too), f"org-b's files, {what}: {err}")
+        restore()
+        run = told_truly(box, before, what, code, out, err)
+        expect(f"Still in the gather folder: {still}." in err, f"{what}: {err}")
+        code, out, err = box.run("--put-back", run)
+        same((code, err), (0, ""), f"the undo, {what}")
+        same((box.places(), box.gathered(), of_b()), (before, set(), theirs_too), f"the files after the undo, {what}")
+        expect(not [name for name in box.trash.sent if name.startswith("disposed-")], f"files went to the Trash, {what}")
+    for by_link in (True, False):
+        for below in ("er", ""):
+            for when in (turn, 1):                       # at the very moment of the rename, and before the look
+                act, restore = swap(below, by_link)
+                what = f"{'a link' if by_link else 'a folder'} for work-a/deep/{below} at rename {when} of {turn}"
+                with box.at_rename((when, act)):
+                    code, out, err = box.dispose()
+                expect(err.startswith("DISPOSE-STOP class=file-changed"), f"{what}: {(code, err)}")
+                check(what, code, out, err, restore, 2 if when == turn else 0)
+    # At the very moment when the first of the two goes back: neither is laid behind what lies there now.
+    act, restore = swap("er", by_link=True)
+
+    def at_its_turn(first) -> list:
+        return [(n, lambda old, _new: old.endswith("er/a.md") and not aside.exists() and act()) for n in range(first, 3 * turn)]
+    with box.at_rename((turn, lambda *_: os.kill(os.getpid(), signal.SIGINT)), *at_its_turn(turn + 1)):
+        code, out, err = box.dispose()
+    check("a link on the way back", code, out, err, restore, 3)
+    box.killed(turn + 1, "--dispose", box.digest())
+    with box.at_rename(*at_its_turn(1)):
+        code, out, err = box.run("--put-back", box.journal()[-1]["run_id"])
+    check("a link while --put-back works", code, out, err, restore, 3)
 
 
 def refused_after_the_prompt(box, cls, digest, what, written="", **kw) -> str:
@@ -1278,7 +1374,7 @@ def dispose_second_run_ends_cleanly(box):
     same((box.journal(), len(box.trash.sent)), (lines, 2), "what the second run left")
 
 
-@arm(('                as_listed = _is_as_listed(row, new)\n', ''),
+@arm(('                    as_listed = _is_as_listed(row, new)\n', ''),
      ('            if as_listed:\n', '            if True:\n'),
      ('            plan = read(plan.asked, alone=True)\n', '            read(plan.asked, alone=True)\n'),
      ('(now.type == "system" if row.seen.type == "system" else now == row.seen)',
@@ -1366,7 +1462,7 @@ def dispose_leaves_and_names_empty_folders(box):
      ('            whole = [n for n in folders if n.casefold() == ".git" or os.path.islink(os.path.join(here, n))]\n            folders[:] = [n for n in folders if n not in whole]\n            found.update(self.rel(',
       '            whole = []\n            found.update(self.rel('),
      ('                size, "its history lies elsewhere")', '                size, "")'),
-     ('            kind, more = "git", _held(path)', '            kind, more = "git", (0, 0)'), moves=True)
+     ('            kind, more = "git", _held(path, folder)', '            kind, more = "git", (0, 0)'), moves=True)
 def dispose_git_rules(box):
     box.record("org-a", owned=("projects/org-a-home", "work-a"))
     box.write("work-a/repo/.git/config", "[core]\n")
