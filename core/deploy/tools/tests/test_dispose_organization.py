@@ -2596,13 +2596,36 @@ def planted(box) -> Path:
 
 
 def arrives(box, path, digest=None) -> tuple:
-    """A whole disposal into `box.trash`, in which the system itself follows the file at `path`:
-    (the last message, the folder in that Trash)."""
-    with open(path, "rb") as followed:
+    """A whole disposal into `box.trash`, in which the system itself follows the file at `path`, and the tool looks
+    into the test folder and into the organization's while they lie in that Trash, and can read all of both:
+    (the last message, the folder in that Trash, the names of the folders it looked into)."""
+    looks, contents = [], box.mod._contents
+
+    def look(there) -> tuple:
+        found, unread = contents(there)
+        place = Path(os.fsdecode(fcntl.fcntl(there.handle, 50, bytes(1024)).rstrip(b"\0")))       # F_GETPATH
+        if box.ws not in place.parents:
+            looks.append((place.name, str(place.parent), unread))
+        return found, unread
+    with open(path, "rb") as followed, patched(box.mod, "_contents", look):
         told, folder = box.disposed(digest=digest)
-        place = fcntl.fcntl(followed.fileno(), 50, bytes(1024)).rstrip(b"\0")            # F_GETPATH
+        place = fcntl.fcntl(followed.fileno(), 50, bytes(1024)).rstrip(b"\0")
     same(os.fsdecode(place), str(folder / path.relative_to(box.ws)), "where the system says a file of org-a's is")
-    return told, folder
+    run = folder.name[len("disposed-org-a-"):]
+    same(looks, [(name, str(box.trash.folder), {}) for name in (f"disposal-check-{run}", folder.name)],
+         "what the tool looked into outside the workspace, where that lay, and what it could not read there")
+    return told, folder, [name for name, _place, _unread in looks]
+
+
+def looked_into(looks, trash) -> str:
+    """For the log: what was looked into, and whether this account may open its Trash itself. The system can refuse
+    that, and a run where it does not says nothing of a computer where it does."""
+    try:
+        os.close(os.open(trash, os.O_RDONLY | os.O_DIRECTORY))
+        may = "yes"
+    except OSError as exc:
+        may = f"no ({exc.strerror})"
+    return f"LOOKED INTO in this account's Trash: {' and '.join(looks) or 'not confirmed'}. May this account open that Trash itself: {may}"
 
 
 def writes(event, args) -> bool:
@@ -2620,7 +2643,9 @@ REMOVERS = {"remove", "unlink", "rmdir", "removedirs", "rmtree", "rename", "rena
      ('[self.program(), path]', '[self.program(), "-v", path]'),
      ('env={"HOME": self.home()}', 'env=None'),
      ('IRREVERSIBLE = "Emptying the Trash is irreversible: after that nothing brings these files back."', 'IRREVERSIBLE = ""'),
-     ('        rows.append(Row("parts", part.name, part.path, YOURS, note))\n', ''), moves=True)
+     ('        rows.append(Row("parts", part.name, part.path, YOURS, note))\n', ''),
+     ('            unread = {} if why else _contents(there)[1]\n', ''),
+     ('    amiss = _compared(there, moved)[1]                   # once more', '    amiss = Back()                   # once more'), moves=True)
 def dispose_uses_trash_only(box):
     path, gathering = planted(box), box.root / "_config/.disposal"
     (gathering / "planted").mkdir(parents=True)
@@ -2629,7 +2654,7 @@ def dispose_uses_trash_only(box):
     digest, yours, was = box.digest(), [line[1:4] for line in box.listed() if line[0] == "yours"], [p.read_bytes() for p in shared]
     WATCHED.append([])
     try:
-        told, folder = arrives(box, path, digest)
+        told, folder, _looks = arrives(box, path, digest)
     finally:
         seen = WATCHED.pop()
 
@@ -2758,10 +2783,11 @@ def dispose_to_the_real_trash(box):
         def send(self, path):
             self.sent.append(os.path.basename(path))
             return super().send(path)
-    box.trash = Shipped()
+    box.trash, looks = Shipped(), ()
     try:
-        arrives(box, planted(box))
+        _told, _folder, looks = arrives(box, planted(box))
     finally:
+        print(looked_into(looks, box.trash.folder), flush=True)
         print(f"LEFT in this account's Trash: {' and '.join(box.trash.sent) or 'nothing'}", flush=True)
 
 
