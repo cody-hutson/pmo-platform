@@ -204,8 +204,10 @@ not move. A file that lies in the moved folder is read for an owner key first, s
 names another organization would leave the file with no owner anyone can state. A record has
 one name, the path its folders list: one that differs in a link, in letter case or in Unicode
 form is refused, and the refusal gives the listed one.
-A move whose first act is in place and that nothing has ended is half done (open_move()).
-That is told from the journal and from the record's own fields, never from who owns the
+A move whose first act is in place and that nothing has ended is half done (open_move()). So
+is one whose first act failed its check and could not put the record itself back, since
+another writer had changed it by then: the record is left without its placing fields.
+Both are told from the journal and from the record's own fields, never from who owns the
 record at that moment. While one is, admit() takes only what ends it, and a reopen, and
 apply() asks again once it holds the lock:
   --move-record <the new one> RECORD   finishes it; both organizations are active
@@ -2698,6 +2700,14 @@ def _took_hold(events: list) -> bool:
     return any(e["event"] == "verified" or (e["event"] == "verify-failed" and e.get("kept")) for e in events)
 
 
+def _left_its_record(events: list) -> bool:
+    """An act of a move whose check failed, and that could not put its record back, since another
+    writer had changed it by then: what the act did to the placing fields is still there."""
+    record = (events[0].get("move") or {}).get("record")
+    return not any(e["event"] == "rolled-back" for e in events) and \
+        any(record in e.get("left", ()) for e in events if e["event"] == "verify-failed")
+
+
 def _only_reopens(changes: list) -> bool:
     """Whether `changes`, as (path, op, field, value, class), only make organizations active
     again: the one thing a half-done move lets through, since it only helps."""
@@ -2726,9 +2736,9 @@ def _ended(later: list, first_run: str) -> bool:
 
 def open_move(root) -> Optional[OpenMove]:
     """The move of any record that is half done, or None. It needs no run id: the journal says
-    which first act is in place with nothing after it, and the record itself says whether its
-    placing fields have been settled by hand since. Raises OSError when the journal cannot be
-    read."""
+    which first act is in place, or left its record cleared, with nothing after it, and the
+    record itself says whether its placing fields have been settled by hand since. Raises OSError
+    when the journal cannot be read."""
     root = Path(root).resolve()
     try:
         if b'"deregister"' not in _journal_path(root).read_bytes():
@@ -2739,7 +2749,10 @@ def open_move(root) -> Optional[OpenMove]:
     for n in range(len(runs) - 1, -1, -1):
         run_id, events = runs[n]
         entry = events[0].get("move") or {}
-        if entry.get("act") == "deregister" and _in_place(events) and not _ended(runs[n + 1:], run_id):
+        half = entry.get("act") == "deregister" and _in_place(events) and not _ended(runs[n + 1:], run_id)
+        if not half and _left_its_record(events):
+            half = entry["act"] == "deregister" and not _ended(runs[n + 1:], run_id)
+        if half:
             state = _standing(root, run_id, entry)
             if state is not None:
                 return state

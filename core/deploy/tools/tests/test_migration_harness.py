@@ -3819,6 +3819,66 @@ def org_move_half_done(tmp: Path, a: Arm):
         rc, out = ws.run(tool, "--verify", ws.runs()[0][0])
         return bad + ([] if "half done" not in out else [f"--verify still says half done: {out}"])
 
+    # A first act that fails its check while another writer has the record open.
+    names_one = f"  {ROLLUP} already names a portfolio; the record decides, and either way resets it\n"
+
+    def edited(rel) -> str:
+        """Another writer adds a line to `rel` before the act checks itself."""
+        return f"(ROOT / {rel!r}).write_text((ROOT / {rel!r}).read_text() + 'Another line.\\n')"
+
+    def nobodys_by_hand(ws, tool, pid="port-a") -> list:
+        """The operator takes the record's portfolio out later. No move did that, so none is half
+        done, and other runs go on."""
+        ws.swap(PROJ, f"portfolio_id: {pid}\n", "")
+        return is_over(ws, tool)
+
+    def record_left(*action, to):
+        """The act's own files go back and the record, which reads otherwise by then, does not."""
+        def case(tool):
+            ws = Moving(tmp)
+            code, out, _seen = ws.moves(tool, *TO_B, verifying=edited(PROJ))
+            said = f"left as found: {PROJ})\n{half_done()}{names_one}"
+            bad = [] if code == 1 and said in out else [f"the first act: exit {code}, want {said!r}: {out}"]
+            bad += ws.is_at((None, None), ("port-a", None)) + is_open(ws, tool, half_done() + names_one)
+            bad += [] if len(ws.runs()) == 1 else ["the second act ran"]
+            bad += ws.does(tool, *action) + ws.is_at((to, None), (to, None))
+            return bad or nobodys_by_hand(ws, tool, to)
+        return case
+
+    def a_system_left(tool):
+        ws, rel = Moving(tmp), "_pmo/systems/sys-a.md"
+        ws.put(rel, SYSTEM)
+        code, out, _seen = ws.moves(tool, "--move-record", "org-b", rel, verifying=edited(rel))
+        said = f"left as found: {rel})\n{half_done(record=rel)}"
+        bad = [] if code == 1 and said in out else [f"the first act: exit {code}, want {said!r}: {out}"]
+        return bad + ws.does(tool, "--move-record", "org-a", rel) + ws.is_at((None, "org-a"), rels=(rel,)) + is_over(ws, tool)
+
+    def rollup_left(tool):
+        """The record itself went back, so it still is org-a's and nothing is half done."""
+        ws = Moving(tmp)
+        code, out, _seen = ws.moves(tool, *TO_B, verifying=edited(ROLLUP))
+        bad = [] if code == 1 and f"left as found: {ROLLUP})" in out and HALF not in out else [f"exit {code}, {out}"]
+        bad += ws.is_at(("port-a", None), (None, None))
+        bad += [] if ws.owner(PROJ) == ("resolved", "org-a") else [f"{PROJ} is {ws.owner(PROJ)}"]
+        return bad or nobodys_by_hand(ws, tool)
+
+    def all_put_back(tool):
+        ws = Moving(tmp)
+        code, out, _seen = ws.moves(tool, *TO_B, verifying=(
+            f"SWAP({PORT_B!r}, 'lifecycle_state: active', 'lifecycle_state: archived')"))
+        ws.swap(PORT_B, "lifecycle_state: archived", "lifecycle_state: active")
+        bad = [] if code == 1 and "left as found" not in out else [f"the first act: exit {code}, {out}"]
+        bad += ws.is_at(*[("port-a", None)] * 2)
+        return bad or nobodys_by_hand(ws, tool)
+
+    def left_and_rolled_back(tool):
+        ws = Moving(tmp)
+        ws.moves(tool, *TO_B, verifying=edited(PROJ))
+        ws.swap(PROJ, "Another line.\n", "")
+        rc, out = ws.roll_back(tool, ws.runs()[0][0])
+        bad = ([] if rc == 0 else [f"the rollback: exit {rc}, {out}"]) + ws.is_at(*[("port-a", None)] * 2)
+        return bad or nobodys_by_hand(ws, tool)
+
     def rollup_only(tool):
         ws, bad = left(tool)
         ws.add(ROLLUP, "portfolio_id: port-b")
@@ -4010,6 +4070,9 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
         "the first run rolled back": undone(0), "the second one, after other work": undone(1, others=True),
         "the first one, after a reopen": undone(0, others=True), "by hand": by_hand, "a roll-up only": rollup_only,
         "a roll-up that gained one": rollup_gained_one,
+        "the record was left": record_left(*FINISH, to="port-b"), "the record was left, put back": record_left(*PUT_BACK, to="port-a"),
+        "a System was left": a_system_left, "only the roll-up was left": rollup_left, "all was put back": all_put_back,
+        "left, then rolled back": left_and_rolled_back,
         "a field that settles nothing": not_settling, "an empty field": empty_is_absent, "gone": gone,
         "another there": takes_its_place(), "another with an owner there": takes_its_place("portfolio_id: port-a", by_hand=True),
         "another there between the acts": between_the_acts, "another System there": another_system, "no id now": no_id_now,
@@ -4037,6 +4100,15 @@ out = {{'exit': res['exit'], 'run': res['run_id'], 'text': '\\n'.join([*res['lin
         "work done since is a proof": ("the second one, after other work", " and not held and not _only_reopens(", " and not _only_reopens("),
         "a roll-up's portfolio is left": ("a roll-up that gained one", "    for path in facts.rollups(record) if opened.kind == \"Project\" else ():\n",
                                           "    for path in ():\n"),
+        "a record that was left is nobody's matter": ("the record was left", "        if not half and _left_its_record(events):\n", "        if False:\n"),
+        "a System that was left is none's": ("a System was left", "        if not half and _left_its_record(events):\n",
+                                             "        if not half and _left_its_record(events) and entry['kind'] == 'Project':\n"),
+        "nothing ends a record that was left": ("the record was left, put back", "            half = entry[\"act\"] == \"deregister\" and not _ended(runs[n + 1:], run_id)\n",
+                                                "            half = entry[\"act\"] == \"deregister\"\n"),
+        "any failed first act is open": ("all was put back", "any(record in e.get(\"left\", ()) for e in events if", "any(True for e in events if"),
+        "a rollback does not end it": ("left, then rolled back", "    return not any(e[\"event\"] == \"rolled-back\" for e in events) and \\\n        any(record in",
+                                       "    return any(record in"),
+        "any file left is the record": ("only the roll-up was left", "any(record in e.get(\"left\", ()) for e in events if", "any(True for e in events if"),
         "any placing field ends it": ("a field that settles nothing", "        return res.cls == \"resolved\" and (\n", "        return True or (\n"),
         "an empty field is a field": ("an empty field", "        if not any(_text(scalars, field) for field in _placing(kind)):\n",
                                       "        if not any(field in scalars for field in _placing(kind)):\n"),
@@ -4776,6 +4848,7 @@ MOVE_TOPICS = {
     "that files do not move": "**Ownership moves, and files do not.**",
     "the files still in the old home": "it lists those still there",
     "the full rebuild of the index": "build-doc-index.py --rebuild --db <index file> --root <projects folder>",
+    "a record left with no owner": "the harness can't put it back, and the record is left without an owner",
     "what waits while a move is half done": "every organization's export waits",
     "a run that was interrupted": "a run of the move was interrupted, the move is not half done yet",
     "a project's line by hand": "For a project that is `portfolio_id`, with the new portfolio's id, in `PROJECT.md` and in each rollup",
@@ -4829,6 +4902,8 @@ def org_move_runbook_walk(tmp: Path, a: Arm):
     drifts = {
         "files are not said to stay": ("topics", MOVE_TOPICS["that files do not move"], "**Ownership moves.**"),
         "the export is not said to wait": ("topics", " and every organization's export waits", ""),
+        "the record itself is left out": ("topics", " If that file is the record itself, the harness can't put it back, and the record is left "
+                                                    "without an owner. The harness says so, and step 6 places it.", ""),
         "an interrupted run is left out": ("topics", "If it says that a run of the move was interrupted, the move is not half done yet, and the", "The"),
         "a line by hand is gone": ("topics", "; for any other record, `owner_org_id`, with the new organization's id", ""),
         "an option the harness does not take": ("topics", "check the second with `--verify <run-id>`", "check the second with `--check <run-id>`"),

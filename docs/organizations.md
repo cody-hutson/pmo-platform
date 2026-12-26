@@ -615,7 +615,7 @@ stateDiagram-v2
     New --> Old: move it back
 ```
 
-1. Get ready. Both organizations are active. For a project, Organization B has an active portfolio that carries its key. If the project names no portfolio, first write the `portfolio_id` of the one it is in now, in its `PROJECT.md` and in its rollup, before you create Organization B's. Until the move is done, leave the record, its folder and every portfolio's state alone, and let no other session write under the projects folder: a file that changes there while the first act runs leaves the move half done.
+1. Get ready. Both organizations are active. For a project, Organization B has an active portfolio that carries its key. If the project names no portfolio, first write the `portfolio_id` of the one it is in now, in its `PROJECT.md` and in its rollup, before you create Organization B's. Until the move is done, leave the record, its folder and every portfolio's state alone, and let no other session write under the projects folder: a file that changes there while the first act runs leaves the move half done. If that file is the record itself, the harness can't put it back, and the record is left without an owner. The harness says so, and step 6 places it.
 2. Preview the move. Name the new organization, then the record by its path under your projects folder. For a project, name the portfolio it joins too; the other kinds take no `--portfolio`:
 
    ```bash
