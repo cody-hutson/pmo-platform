@@ -80,8 +80,10 @@ WAITING = ("unclassified", "unassigned", "unplaceable", "project-owner-unclear",
 LEFTOVER_KINDS = ("harness-copy", "harness-set-aside", "harness-temporary", "handoff-archive",
                   "harness-journal", "harness-lock", "config-copy", "memory-copy", "task-state",
                   "accepted-findings")
+# Another organization's, by its place, and nobody can read whether its own key agrees.
+ANOTHERS_UNREAD = "another-organization-unread"
 ELSEWHERE_ORDER = (("neutral",) + WAITING + ("operator-entry",) + LEFTOVER_KINDS
-                   + ("another-organization", "private-list", "platform"))
+                   + ("another-organization", ANOTHERS_UNREAD, "private-list", "platform"))
 # The open rows that stand for no entry on disk, so they carry no number.
 CONDITIONS = ("owned-path-absent", "config-root-not-given", "memory-root-not-given",
               "ownership-not-checked", "disposal-unfinished")
@@ -528,6 +530,15 @@ class _Lister:
         except OSError:
             return _Verdict("unplaceable", f"placed={res.organization_id} own-key=sidecar-unreadable")
 
+    @staticmethod
+    def unread(verdict) -> _Verdict:
+        """The verdict of a file that cannot be opened, given that of its place. In another
+        organization's folder it is counted apart and never named: its own key may name this
+        organization, so whoever makes it readable and lists again learns whether it does."""
+        if verdict.reason == "another-organization":
+            return _Verdict(ANOTHERS_UNREAD, verdict.detail)
+        return _Verdict("file-unreadable")
+
     def judge(self, path) -> tuple:
         """(this organization's group or None, the kind or the reason in it, the verdict) of one
         regular file. A sidecar goes where its file goes."""
@@ -547,8 +558,7 @@ class _Lister:
             try:
                 key = harness()._carried_key(Path(path))     # opened, whatever the count is
             except OSError:
-                return ("left_out" if verdict is OWN else None, "file-unreadable",
-                        _Verdict("file-unreadable"))
+                return "left_out" if verdict is OWN else None, "file-unreadable", self.unread(verdict)
             doubt = self.file_doubt(path, key, res) if self.count > 1 else None
             if doubt:
                 return None, "", doubt
@@ -753,7 +763,8 @@ class _Lister:
                 info = os.lstat(entry)
             except OSError as exc:
                 gone = exc.errno in (errno.ENOENT, errno.ENOTDIR)
-                self.wait("changed-while-listing" if gone else "file-unreadable", self.rel(entry))
+                self.not_own(self.rel(entry), _Verdict("changed-while-listing") if gone else
+                             self.unread(self.place(os.path.dirname(path), folder=True)[0]))      # `path` is shut
                 continue
             if not stat.S_ISDIR(info.st_mode) or name.casefold() == ".git":
                 self.entry(entry, info)
@@ -1451,7 +1462,7 @@ def list_rows(listing) -> list:
     for r in listing.elsewhere:
         if r.reason == "platform":
             places += 1
-        elif r.reason in ("another-organization", "private-list"):
+        elif r.reason in ("another-organization", ANOTHERS_UNREAD, "private-list"):
             rows.append((r.number, "elsewhere", r.reason, "", None, ""))
         else:
             group = "open" if (r.reason, r.path) in waits else "elsewhere"

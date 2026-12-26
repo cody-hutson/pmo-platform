@@ -2009,8 +2009,8 @@ def export_waits_for_open_items(box):
     try:
         a, b = box.list(), box.list("org-b")
         same(reasons(a, "proj-a/shut.md"), [("left_out", "file-unreadable")], "an own file that cannot be read")
-        same(reasons(b, "proj-a/shut.md"), [("elsewhere", "file-unreadable")], "the same for org-b")
-        same([opened(a), opened(b)], [["file-unreadable", "folder-unreadable"]] * 2, "what waits")
+        same(reasons(b, "proj-a/shut.md"), [("elsewhere", "another-organization-unread")], "the same for org-b")
+        same([opened(a), opened(b)], [["file-unreadable", "folder-unreadable"], ["folder-unreadable"]], "what waits")
     finally:
         secret.chmod(0o600)
         folder.chmod(0o700)
@@ -2029,6 +2029,43 @@ def export_waits_for_open_items(box):
         with patched(box.mod._Lister, "judge", meanwhile):
             same(reasons(box.list(), "proj-a/late.md"), [("elsewhere", "changed-while-listing")], "a file on the move")
     late.unlink()
+
+
+@arm(('if verdict.reason == "another-organization":\n            return _Verdict(ANOTHERS_UNREAD', 'if False:\n            return _Verdict(ANOTHERS_UNREAD'),
+     ('self.unread(self.place(os.path.dirname(path), folder=True)[0]))', '_Verdict("file-unreadable"))'),
+     ('("another-organization", ANOTHERS_UNREAD, "private-list"):', '("another-organization", "private-list"):'))
+def export_names_no_unreadable_file_of_another(box):
+    """A file that cannot be opened belongs where it lies. In another organization's folder it is
+    counted and never named, in any state of that organization: its own key, which nobody can read,
+    may name this one, so it is not lost silently. The exported organization's own is named."""
+    box.steady()
+    theirs = ("proj-a/shut.md", "proj-a/shut.txt", f"proj-a/.shut.md.pre-migration-{RUN}", "proj-a/listed/inside.md")
+    shut = [box.write(f"projects/{rel}") for rel in ("proj-b/mine.md", *theirs)]
+    out = box.tmp / "out"
+    out.mkdir()
+    folder = shut[-1].parent                             # its files can be listed, and not looked at
+    for path in shut[:3]:
+        path.chmod(0)
+    folder.chmod(0o444)
+    try:
+        for state in ("active", "closed", "archived"):
+            box.write("projects/_config/org-a.md", org("org-a", state=state, owned=("projects/org-a-home",)))
+            listing = box.list("org-b")
+            same([reasons(listing, rel) for rel in theirs], [[("elsewhere", "another-organization-unread")]] * 4,
+                 f"the files of another organization, {state}")
+            same([(r.reason, r.path) for r in listing.open], [("file-unreadable", "projects/proj-b/mine.md")], "what waits")
+            code, printed, err = box.run("--list-to", out / state, oid="org-b")
+            same((code, err), (0, ""), "the command")
+            expect("NOT     reason=another-organization-unread count=4\n" in printed, f"the count, {state}: {printed}")
+            rows = [line.split("\t") for line in (out / state).read_text(encoding="utf-8").splitlines()[2:-1]]
+            same([row[1:] for row in rows if row[2] == "another-organization-unread"],
+                 [["elsewhere", "another-organization-unread", "", "", ""]] * 4, "their rows on the list")
+            same([row[3] for row in rows if "proj-a" in row[3]], [], f"what the list names of another organization, {state}")
+        same(reasons(box.list(), "proj-a/shut.md"), [("left_out", "file-unreadable")], "the same file for its own organization")
+    finally:
+        folder.chmod(0o700)
+        for path in shut[:3]:
+            path.chmod(0o600)
 
 
 @arm(('self.open += [OpenRow("disposal-unfinished"', 'self.open and [OpenRow("disposal-unfinished"'),
@@ -2551,7 +2588,7 @@ def export_refuses_a_target(box):
     same(sorted(os.listdir(box.ws)), before, "the workspace after a refused target")
 
 
-@arm(('elif r.reason in ("another-organization", "private-list"):', 'elif r.reason in ("private-list",):'),
+@arm(('elif r.reason in ("another-organization", ANOTHERS_UNREAD, "private-list"):', 'elif r.reason in ("private-list",):'),
      ('os.O_NOFOLLOW, 0o600)', 'os.O_NOFOLLOW, 0o644)'),
      ('("digest", listing_digest(listing))', '("digest", listing_digest(listing, ("files",)))'),
      ('    except BaseException:\n        os.unlink(path)\n        raise', '    except BaseException:\n        raise'),

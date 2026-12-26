@@ -2527,12 +2527,14 @@ def dispose_left_out_rows(box):
     target = box.put(box.tmp / "outside/target.md", "outside\n")
     os.symlink(target, box.root / "proj-a/notes/out")
     os.symlink(target.parent, box.root / "proj-a/notes/folder")
-    box.write("projects/proj-a/02-shut/shut.md")
+    for x in "ab":
+        box.write(f"projects/proj-{x}/02-shut/shut.md")
     with box.environ():
         key = box.put(Path(box.mod.sweep().default_home(box.ws)) / ".key", b"k" * 32)
     key.chmod(0)                                         # it waits on the list, and stops nothing
-    with box.shut("proj-a/02-shut/shut.md"):
+    with box.shut("proj-a/02-shut/shut.md", "proj-b/02-shut/shut.md"):
         listed = box.listed()
+        same([line for line in listed if "proj-b" in "".join(line)], [], "another organization's file on the list")
         expect(["stays", "open", "file-unreadable", f"state:{key.parent.name}/.key"] in [line[:4] for line in listed],
                "the sweep's key file is not on the list")
         lines = {(line[2], line[3]): line for line in listed if line[1:2] == ["left_out"]}
