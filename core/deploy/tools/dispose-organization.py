@@ -946,11 +946,16 @@ def _undo_works(root, ws, run, oid) -> bool:
     return False
 
 
+# Every text that has the operator move a file back without --put-back ends with this.
+BY_HAND = ("If a file lies there already, look whose it is before you replace it. Then look in the organization's own "
+           "folders for a file that is not on your list, and move that one to where it belongs.")
+
+
 def _without_its_line(run) -> str:
     return (f"the journal has no line for the start of run {run} in this workspace, or cannot be read, and --put-back "
             f"goes by that line. The files in the folder whose name ends with its id are whole, each at the path it had. "
             f"Bring back a copy of _config/.migration-harness-journal.jsonl that has the line, or add that one line to "
-            f"the journal, and --put-back works again. Or put the files back by hand. Until then, move the folder "
+            f"the journal, and --put-back works again. Or put the files back by hand. {BY_HAND} Until then, move the folder "
             f"out of _config/.disposal, to a place outside the workspace, and the listings of the other "
             f"organizations go on.")
 
@@ -966,8 +971,8 @@ def _nothing_unfinished(root, ws) -> None:
     told += [f"the journal counts no file of run {run} as still out of its place, but its folder in _config/.disposal "
              f"holds something, or cannot be read. The journal holds numbers and no names. Make the folder readable if it "
              f"is not, and compare what lies there with your list. Move a file that is on it back into the workspace, "
-             f"to the path it has inside that folder, and anything else to where it belongs. If a file lies there already, "
-             f"look whose it is before you replace it. Then start again." for run in mixed]
+             f"to the path it has inside that folder, and anything else to where it belongs. {BY_HAND} "
+             f"Then start again." for run in mixed]
     if told:
         raise _refused("unfinished", " ".join(told))
 
@@ -1882,7 +1887,7 @@ def put_back(asked, run_id) -> Result:
         if started[0].get("workspace") != os.stat(ws).st_ino:
             raise _refused("usage", f"--workspace-root is not the folder this run took the files from. If it is a copy "
                                     f"of that one, put the files back by hand: they are whole, in {name}, each at the "
-                                    f"path it had.")
+                                    f"path it had. {BY_HAND}")
         top = os.path.join(_gathering_place(root), name)
         if lock is None or not os.path.isdir(top) or os.path.islink(top):
             raise _refused("folder-missing", f"{name} is not in the projects config folder, under .disposal. If it is "
@@ -1902,9 +1907,7 @@ def put_back(asked, run_id) -> Result:
                                            f"each file that is not on it to where it belongs, out of _config/.disposal, and "
                                            f"start again if any is left. If this comes again with only files on your list, "
                                            f"the count is wrong: move each back into the workspace by hand, to the path it has "
-                                           f"inside {name}. If a file lies there already, look whose it is before you "
-                                           f"replace it. Then look in the organization's own folders for a file that is "
-                                           f"not on your list, and move that one to where it belongs.", own)
+                                           f"inside {name}. {BY_HAND}", own)
         with _Signals():
             back = _back(root, here, there, its, amiss)
             if any(back):

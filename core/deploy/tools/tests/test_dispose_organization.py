@@ -764,11 +764,12 @@ def classes(mod) -> dict:
      ('_stopped("interrupted", "stopped by hand.")', '_stopped(str("interrupted"), "stopped by hand.")'),
      ('disposal is running in this workspace. Let it end, then start again."', 'disposal is running in this workspace."'),
      ('needed(facts.tree_elsewhere(git), "work-tree-elsewhere")', 'needed(facts.tree_elsewhere(git), "tree-elsewhere")'),
-     ('NOT REACHED notes in your memory store, ', 'NOT REACHED '))
+     ('NOT REACHED notes in your memory store, ', 'NOT REACHED '), ('path it had. {BY_HAND}")', 'path it had.")'))
 def dispose_guide_explains_what_stops_it(box):
     """Every class the tool can end with has a way out, in the guide's table or in its message. The
     guide explains no class that the tool does not have, and settles each kind of need of a .git.
-    Both name the same places that a disposal does not reach."""
+    Both name the same places that a disposal does not reach, and both say the same wherever a file is
+    moved back by hand."""
     guide = theirs.GUIDE.read_text(encoding="utf-8").split("\n### Dispose of an organization\n")
     same(len(guide), 2, "sections of the guide on the disposal")
     section = re.split(r"\n#{2,3} ", guide[1])[0]
@@ -783,6 +784,7 @@ def dispose_guide_explains_what_stops_it(box):
                  "The tool cannot know every way in which one repository leans on another", "`linked-from-config`",
                  "An export takes such a file all the same", "the run's `disposal-started` line"):
         expect(said in section, f"the guide does not say: {said}")
+    same((box.mod.TEXT.count("{BY_HAND}"), section.count(box.mod.BY_HAND.rstrip("."))), (4, 3), "texts on the way back by hand")
     unreached = [p for p in section.split("\n") if p.startswith("**What this does not reach.**")]
     same(len(unreached), 1, "paragraphs of the guide on what a disposal does not reach")
     for place in ("memory store", "outside the projects folder", "backups", "cloud copies", "a pushed repository's remote",
@@ -1468,12 +1470,13 @@ def dispose_takes_and_puts_back_only_what_it_moved(box, moments=LAID):
         told = box.refuses("unfinished")
         expect("as still out of its place, but its folder in _config/.disposal holds something, or cannot be read" in told and
                "Move a file that is on it back into the workspace, to the path it has inside that folder" in told and
+               box.mod.BY_HAND in told and
                "moved is back" not in told,
                f"laid there {what}: the preview: {told}")
         told = box.refuses("folder-mixed", "--put-back", folder().name[len("disposed-org-a-"):])
         expect("holds 1 files, and by the journal at most 0 of them can be this run's" in told and laid in told and
                "with only files on your list, the count is wrong: move each back into the workspace by hand" in told and
-               "look whose it is before you replace it" in told and "Then look in the organization's own folders" in told,
+               box.mod.BY_HAND in told,
                f"laid there {what}: the undo: {told}")
         same((box.places(), there.exists()), (others, True), f"laid there {what}: the files after the undo")
         there.parent.rename(its)                         # what the messages say to do
@@ -1679,7 +1682,7 @@ def dispose_says_how_to_undo_without_its_line(box):
     box.write("work-a/one.md", "one")
     before, digest, journal = box.places(), box.digest(), box.root / "_config" / JOURNAL
     older, promise = journal.read_bytes(), "Put them back with --put-back"
-    true = ("are whole", "at the path it had", "Bring back", "by hand", "out of _config/.disposal")
+    true = ("are whole", "at the path it had", "Bring back", "by hand", "out of _config/.disposal", box.mod.BY_HAND)
 
     # The journal is an older copy when the files are gathered: they go back, and nothing is sent.
     with box.at_rename((4, lambda *_: journal.write_bytes(older))):
