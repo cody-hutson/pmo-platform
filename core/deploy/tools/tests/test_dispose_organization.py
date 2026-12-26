@@ -1412,13 +1412,16 @@ def dispose_moves_nothing_it_could_not_put_back(box):
     h, digest = box.mod.harness(), box.digest()
     journal, append = box.root / "_config" / JOURNAL, h._append
 
-    def undone(what) -> None:
-        """A disposal that is killed with one file left to move is undone by its run id."""
-        before = box.places()
+    def undone(what, written="") -> None:
+        """A disposal that is killed with one file left to move is undone by its run id. A run writes
+        into the journal, so of the file `written` only its place counts."""
+        def places() -> dict:
+            return {path: was if path != written else was[:2] for path, was in box.places().items()}
+        before = places()
         box.killed(len(box.plan().moves), "--dispose", box.digest())
         run = json.loads(journal.read_text(encoding="utf-8").splitlines()[-1])["run_id"]
         same(box.run("--put-back", run)[0], 0, f"the undo after a kill, {what}")
-        same((box.places(), box.gathered()), (before, set()), f"the files after it, {what}")
+        same((places(), box.gathered()), (before, set()), f"the files after it, {what}")
 
     def torn(root, event, run_id, producer, **fields):   # what is written stands behind a torn line
         with open(journal, "a") as stream:
@@ -1461,19 +1464,37 @@ def dispose_moves_nothing_it_could_not_put_back(box):
     # A journal behind a link, in a file that stays: the disposal goes on, and is undone.
     os.symlink(kept, journal)
     undone("with the journal behind a link")
-    # And in one of the files that move, or behind a link that moves.
+    # And in a file of org-a's, or behind a link of org-a's: the link in _config keeps both, and the disposal is undone.
     journal.unlink()
     inside = box.root / "proj-a/journal.jsonl"
     kept.rename(inside)
     os.symlink("../proj-a/journal.jsonl", journal)
-    expect("proj-a/journal.jsonl" in moved(box.plan()), "the journal is not among the files that move")
-    refused_after_the_prompt(box, "no-way-back", box.digest(), "the journal is a file that moves", written="projects/proj-a/journal.jsonl")
+    expect("proj-a/journal.jsonl" not in moved(box.plan()), "the journal is among the files that move")
+    undone("with the journal in a file of org-a's", written="projects/proj-a/journal.jsonl")
     inside.rename(kept)
     os.symlink(kept, inside)
-    refused_after_the_prompt(box, "no-way-back", box.digest(), "a link to the journal moves")
+    expect("proj-a/journal.jsonl" not in moved(box.plan()), "a link to the journal is among the files that move")
+    undone("with the journal behind a link of org-a's")
     for link in (inside, journal):
         link.unlink()
     kept.rename(journal)
+
+    # A journal that comes to lie in a file that moves, or behind a link that moves, only once the list is made.
+    def comes_there(root, *a, **fields):
+        append(root, *a, **fields)
+        inside.write_bytes(journal.read_bytes())         # through the link, when it is one
+        journal.unlink()
+        os.symlink("../proj-a/journal.jsonl", journal)
+    for what, make in (("the journal is a file that moves", lambda: inside.write_text("x")),
+                       ("a link to the journal moves", lambda: os.symlink(box.put(kept, "x"), inside))):
+        make()
+        was = journal.read_bytes()
+        expect("proj-a/journal.jsonl" in moved(box.plan()), f"{what}: it is not among the files that move")
+        with patched(h, "_append", comes_there):
+            refused_after_the_prompt(box, "no-way-back", box.digest(), what, written="projects/proj-a/journal.jsonl")
+        for path in (journal, inside):
+            path.unlink()
+        journal.write_bytes(was)
 
     # With a last line that is torn, by a crash or by hand, the run's own line stands alone.
     with open(journal, "a") as stream:
@@ -1673,7 +1694,7 @@ def dispose_git_rules(box):
     box.write("projects/proj-a/.git/config", "[core]\n")
     box.project("proj-a/planted-b", portfolio_id="port-b")
     lines = [line for line in box.listed() if line[3:4] == ["projects/proj-a/.git"]]
-    same(lines[0][0::5], ["stays", "git-kept for an entry that is not this organization's"], "a .git shared with org-b")
+    same(lines[0][0::5], ["stays", "git-kept (work-tree) for an entry that is not this organization's"], "a .git shared with org-b")
     expect("planted-b" not in str(box.listed()), "a file of org-b's is on the list")
     shutil.rmtree(box.root / "proj-a/planted-b")
     with box.at_rename() as count:
@@ -1685,8 +1706,8 @@ def dispose_git_rules(box):
 
 
 @arm(('        for pointer in facts.linked_trees(git):\n', '        for pointer in ():\n'),
-     ('                 if "HEAD" in names and "objects" in folders]\n', '                 if False]\n'),
-     ('                 if "HEAD" in names and "objects" in folders]\n', '                 if "HEAD" in names]\n'),
+     ('            if "HEAD" in names and "objects" in folders]\n', '            if False]\n'),
+     ('            if "HEAD" in names and "objects" in folders]\n', '            if "HEAD" in names]\n'),
      ('                if stat.S_ISDIR(os.stat(tree).st_mode):\n', '                if True:\n'),
      ('            except OSError:\n                out.add(self.rel(place))\n', '            except OSError:\n                pass\n'),
      ('{pointer} | (facts.work_tree(pointer) if pointer in at else set())', '{pointer}'),
@@ -1781,9 +1802,208 @@ def dispose_keeps_a_git_folder_that_others_need(box):
     tree = box.put(outside / "tree/.git", f"gitdir: {main}/worktrees/l\n")
     box.write(linked, f"{tree}\n")
     line = [line for line in box.listed() if line[3:4] == [ours]]
-    same([cells[0::5] for cells in line], [["stays", "git-kept for an entry that is not this organization's"]], "the line on the list")
+    same([cells[0::5] for cells in line], [["stays", "git-kept (linked-work-tree) for an entry that is not this organization's"]],
+         "the line on the list")
     _told, folder = box.disposed()
     same(((main / "objects/ab/blob").exists(), (folder / "work-a/main/tracked.txt").exists()), (True, True), "the .git, and a file")
+
+
+def git(box, *argv, cwd=None, fails=False) -> str:
+    """Runs git itself, with an identity of its own and none of this machine's settings."""
+    who = {f"GIT_{role}_{what}": text for role in ("AUTHOR", "COMMITTER")
+           for what, text in (("NAME", "Example"), ("EMAIL", "example@example.invalid"))}
+    done = subprocess.run(["git", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", *argv], cwd=cwd or box.ws,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, env={
+                              "PATH": os.environ["PATH"], "HOME": str(box.tmp), "GIT_CONFIG_NOSYSTEM": "1",
+                              "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", **who})
+    expect((done.returncode != 0) == fails, f"git {argv[0]}: {done.returncode}, {done.stderr[-300:]}")
+    return done.stdout
+
+
+def git_needs(box) -> dict:
+    """{a `.git` that stays: (the entry it stays for, the kind of need)}."""
+    short = functools.partial(re.sub, "^(projects|work-a)/", "")
+    return {short(row.path): (short(row.kept_for), row.need) for row in box.plan().rows if row.why == "git-kept"}
+
+
+@arm(('                places += _left_out_history(place)\n', ''),
+     ('            places = _histories(self.at(git))\n', '            places = [self.at(git)]\n'),
+     ('        needed(facts.tree_elsewhere(git), "work-tree-elsewhere")\n', ''),
+     ('            for top in _histories(self.at(git)):\n', '            for top in [self.at(git)]:\n'),
+     ('                    if not any(os.path.samestat(own, here) for here in around):\n', '                    if True:\n'),
+     ('                        out |= not rel.startswith("..") and self._entries(tree) or {rel}\n', '                        out |= {rel}\n'),
+     ('                        out |= not rel.startswith("..") and self._entries(tree) or {rel}\n',
+      '                        out |= self._entries(tree)\n'),
+     ('                        continue                         # its folder is gone\n', '                        around = []\n'),
+     ('os.fsdecode(urllib.parse.unquote_to_bytes(os.fsencode(path)))', 'path'),
+     ('for end in ("/.git", "", ".git/.git", ".git")]', 'for end in ("/.git", "")]'),
+     ('key == "partialclonefilter" or key == "promisor"', 'key == "promisor"'),
+     ('    remotes |= {name for', '    remotes = {name for'),
+     (' and str(value).lower() not in ("false", "no", "off", "0", ""))}', ')}'),
+     ('    if scheme.lower() in ELSEWHERE if sep else re.match("[^/:]+:(?!:)", address):\n', '    if False:\n'),
+     ('    if sep and scheme != "file" or not all(path.startswith("/") for path in paths):\n', '    if False:\n'),
+     ('        if not named or any(section == "url" for section, *_more in settings):\n', '        if not named:\n'),
+     ('        if not named or any(section == "url" for section, *_more in settings):\n',
+      '        if any(section == "url" for section, *_more in settings):\n'),
+     ('section[0] in ("include", "includeif") or line.endswith("\\\\"):\n', 'line.endswith("\\\\"):\n'),
+     ('section[0] in ("include", "includeif") or line.endswith("\\\\"):\n', 'section[0] in ("include", "includeif"):\n'),
+     ('                    if value is None:\n                        raise OSError(errno.EINVAL, "a quoted path")\n',
+      '                    if value is None:\n                        continue\n'),
+     ('    for name in ("config", "config.worktree"):\n', '    for name in ("config",):\n'),
+     ('                section, line = (word.lower(), old if head[2] is None else head[2]), head[3]\n',
+      '                section, line = (word.lower(), head[2]), head[3]\n'),
+     ('re.split("[#;]", value)[0].strip()', 'value'),
+     ('        need = f" ({row.need})" if row.need else ""\n', '        need = ""\n'),
+     ('path: "unreadable-git" if places is None else "shared-history" for', 'path: "shared-history" for'))
+def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
+    """Git knows more ways to lean on a `.git` than its links. A repository that left out a part of its history when
+    it was cloned, the history of a submodule in another `.git`, and settings that name a work tree elsewhere keep
+    it. The settings are read as text, and what is not plain in them keeps it too. The list says what kind of need."""
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    home, theirs_ = box.ws / "work-a", box.root / "proj-b"
+    # Each repository of org-b's leans on one of org-a's, by settings of one form.
+    def fetches(url, more="promisor = true") -> str:
+        return f'[core]\n\tbare = false ; plain\n[remote "o"]\n\turl = {url}\n\t{more}\n'
+    pairs = {"file": fetches("file://{}"), "path": fetches("{}/ # the first"), "percent": fetches("file://{}"),
+             "git": fetches("{}/.git"), "filter": fetches("{}", "partialclonefilter = blob:none"),
+             "old": '[extensions] partialClone = o\n[remote.o]\nURL = {}\n', "ending": fetches("file://{}")}
+    controls = {"host": fetches("https://example.invalid{}"), "ssh": fetches("example.invalid:{}"), "off": fetches("{}", "promisor = Off"),
+                "plain": fetches("{}", "; a word with \\")}
+    folders = {name: {"percent": "a b", "ending": "ending.git"}.get(name, name) for name in (*pairs, *controls)}
+    for name, text in {**pairs, **controls}.items():
+        repo = home / folders[name]
+        box.write(f"work-a/{repo.name}/.git/objects/x")
+        repo = str(repo).replace(" ", "%20").replace("ending.git", "ending")      # git tries the address with .git behind it
+        box.write(f"projects/proj-b/{name}/.git/config", text.format(repo))
+    box.write("projects/proj-b/module/.git/modules/m/HEAD")
+    box.write("projects/proj-b/module/.git/modules/m/objects/info/alternates", f"{home}/borrowed/.git/objects\n")
+    box.write("work-a/borrowed/.git/objects/x")
+    box.write("projects/proj-b/tree/.git/config.worktree", fetches(f"{home}/second"))
+    box.write("work-a/second/.git/objects/x")
+    want = {f"{folders[name]}/.git": (f"proj-b/{name}/.git", "shared-history") for name in pairs}
+    same(git_needs(box), {**want, "borrowed/.git": ("proj-b/module/.git", "shared-history"),
+                          "second/.git": ("proj-b/tree/.git", "shared-history")}, "what leans on what, by the settings")
+    shutil.rmtree(theirs_)
+    shutil.rmtree(home)
+    (box.tmp / "elsewhere").mkdir()
+    # A `.git` whose own settings, or a submodule's in it, name a work tree elsewhere.
+    tree = "[core]\n\tworktree = {}\n".format
+    for name, text in (("gone", tree(box.tmp / "gone")), ("moves", tree("../../along")), ("empty", tree("../../nothing")),
+                       ("own", tree("..")), ("quoted", tree(f'"{box.tmp}/elsewhere"'))):
+        box.write(f"work-a/{name}/.git/config", text)
+    for name, text in (("sub", tree("../../../lib")), ("subaway", tree(box.tmp / "elsewhere"))):      # with an empty folder
+        (home / name / "lib").mkdir(parents=True)
+        box.write(f"work-a/{name}/.git/modules/m/HEAD")
+        box.write(f"work-a/{name}/.git/modules/m/objects/x")
+        box.write(f"work-a/{name}/.git/modules/m/config", text)
+    box.write("work-a/along/x.md")
+    (home / "nothing").mkdir()
+    away = {"empty/.git": ("nothing", "work-tree-elsewhere"), "subaway/.git": ("../elsewhere", "work-tree-elsewhere"),
+            "quoted/.git": ("quoted/.git", "unreadable-git")}
+    same(git_needs(box), away, "what a .git's own settings name")
+    with box.shut("../work-a/along/x.md"):
+        same(git_needs(box), {**away, "moves/.git": ("along/x.md", "work-tree-elsewhere")}, "with one file there that stays")
+    shutil.rmtree(home)
+    # Settings that are not plain keep a .git, and those of anybody's keep every one.
+    box.write("work-a/main/.git/objects/x")
+    box.write("work-a/main/.git/config", "[include]\n\tpath = more\n")
+    same(git_needs(box), {"main/.git": ("main/.git", "unreadable-git")}, "an include in its own settings")
+    facts, nowhere = box.mod.Facts(box.listing("org-b")), box.tmp / "nowhere"
+    not_plain = {
+        "no whole path": fetches("../main"), "a program": fetches("ext::sh"), "a quoted address": fetches(f'"{nowhere}"'),
+        "no address": '[remote "o"]\n\tpromisor = true\n', "another word for it": fetches(nowhere) + '[url "x"]\n\tinsteadOf = y\n',
+        "an include": '[includeIf "gitdir:x"]\n\tpath = more\n', "a value over two lines": "[alias]\n\tl = log \\\n\tbare = x\n",
+        "a line of no section": "bare = true\n", "no setting": "[core]\n\t= x\n"}
+    for what, text in {**not_plain, "control": fetches(nowhere), "control: an ordinary one": fetches(nowhere, 'fetch = "+refs"')}.items():
+        box.write(f"projects/proj-b/{what}/.git/config", text)
+    same([what for what in os.listdir(theirs_) if facts.leans_on(f"projects/proj-b/{what}/.git") is not None],
+         [what for what in os.listdir(theirs_) if what.startswith("control")], "settings that are read as plain")
+    shutil.rmtree(theirs_)
+    box.write("work-a/main/.git/config", "[core]\n")
+    box.write("projects/proj-b/x/.git/modules/m/HEAD")
+    with box.shut("proj-b/x/.git/modules/m"):
+        same(git_needs(box), {"main/.git": ("proj-b/x/.git", "unreadable-git")}, "a submodule's history that is shut")
+    same(git_needs(box), {}, "control: the same, open")
+    shutil.rmtree(theirs_)
+    shutil.rmtree(home)
+    # Made with git itself: its own answer, with the first repository out of the way, is the one the tool gives.
+    main = home / "main"
+    git(box, "init", "-q", str(main))
+    git(box, "config", "uploadpack.allowFilter", "true", cwd=main)
+    for text in ("first", "second"):
+        box.write("work-a/main/plan.md", text)
+        git(box, "add", "plan.md", cwd=main)
+        git(box, "commit", "-q", "-m", text, cwd=main)
+    address = main.as_uri()
+
+    def drawn_on(what, folder, want, look_in=None) -> None:
+        aside = main.rename(box.tmp / "aside")
+        git(box, "--git-dir", str(look_in or folder / ".git"), "log", "-p", fails=bool(want))
+        aside.rename(main)
+        same(git_needs(box), {"main/.git": want} if want else {}, what)
+    for what, how, want in (("a clone without the files' text", ("--filter=blob:none", address), ("proj-b/two/.git", "shared-history")),
+                            ("control: a plain clone", (str(main),), None), ("control: one by address", (address,), None),
+                            ("control: a shallow one", ("--depth", "1", address), None)):
+        git(box, "clone", "-q", *how, str(theirs_ / "two"))
+        text = (theirs_ / "two/.git/config").read_text()
+        expect(("promisor = true" in text) == bool(want), f"{what}: its settings say {text}")
+        drawn_on(what, theirs_ / "two", want)
+        shutil.rmtree(theirs_ / "two")
+    git(box, "init", "-q", str(theirs_ / "two"))
+    git(box, "submodule", "--quiet", "add", "--reference", str(main), address, "lib", cwd=theirs_ / "two")
+    git(box, "commit", "-q", "-m", "lib", cwd=theirs_ / "two")
+    git(box, "submodule", "--quiet", "deinit", "-f", "lib", cwd=theirs_ / "two")
+    expect(not (theirs_ / "two/lib/.git").exists(), "the submodule still has a .git of its own")
+    drawn_on("a submodule that is put away", theirs_ / "two", ("proj-b/two/.git", "shared-history"), theirs_ / "two/.git/modules/lib")
+    shutil.rmtree(theirs_ / "two")
+    git(box, "submodule", "--quiet", "add", address, "lib", cwd=main)
+    expect("worktree = " in (main / ".git/modules/lib/config").read_text(), "the submodule's settings name no work tree")
+    same(git_needs(box), {}, "control: a repository with a submodule")
+    git(box, "config", "core.worktree", str(box.tmp / "elsewhere"), cwd=main)
+    same(git_needs(box), {"main/.git": ("../elsewhere", "work-tree-elsewhere")}, "a work tree elsewhere, by git's own command")
+    line = [cells[5] for cells in box.listed() if cells[3:4] == ["work-a/main/.git"]]
+    same(line, ["git-kept (work-tree-elsewhere) for an entry that is not this organization's"], "its line on the list")
+
+
+@arm(('        if facts.linked_from_config(seen, way):\n', '        if False:\n'),
+     (' or bool(ends & set(way))\n', '\n'),
+     ('                        _on_the_way(link, on_the_way)\n', '                        pass\n'),
+     ('for name in folders + names)):\n', 'for name in names)):\n'),
+     ('            for here, folders, names in os.walk(self.root / composer().CONFIG_DIRNAME):\n',
+      '            for here, folders, names in [next(os.walk(self.root / composer().CONFIG_DIRNAME))]:\n'),
+     ('    "linked-from-config": ": a link in the projects\' _config folder leads there"}', '    "linked-from-config": ""}'),
+     ('"git-kept", "linked-from-config", "says-whose")', '"git-kept", "says-whose")'), moves=True)
+def dispose_leaves_what_a_link_in_the_shared_folder_leads_to(box):
+    """What a link anywhere in the projects' `_config` leads to stays: a file, each link on the way to it, everything
+    below a folder, and a `.git` that it leads into. The list says why, and the listing and the export go on."""
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    for path in ("plan.md", "roll/one.md", "roll/sub/two.md", "behind.md", "free.md", "free-too.md", "repo/tracked.md"):
+        box.write(f"work-a/{path}", path)
+    box.write("work-a/repo/.git/HEAD", "x")
+    config = box.root / "_config"
+    links = {box.ws / "work-a/hop": "behind.md", config / "releases/plan": "../../../work-a/plan.md",
+             config / "port-b/roll": "../../../work-a/roll", config / "port-b/hop": "../../../work-a/hop",
+             config / "releases/git": "../../../work-a/repo/.git/HEAD", config / "direct": "../proj-a/notes/plan-a.md",
+             config / "releases/gone": "../../../work-a/gone.md",
+             box.root / "proj-b/link": "../../work-a/free-too.md"}
+    for place, target in links.items():
+        place.parent.mkdir(exist_ok=True)
+        os.symlink(target, place)
+    stays = {"projects/proj-a/notes/plan-a.md", *(f"work-a/{path}" for path in (
+        "plan.md", "roll/one.md", "roll/sub/two.md", "behind.md", "hop", "repo/.git"))}
+    rows = {row.path: row for row in box.plan().rows}
+    same({path for path, row in rows.items() if row.why == "linked-from-config"}, stays, "what stays for a link")
+    moving = {"work-a/free.md", "work-a/free-too.md", "work-a/repo/tracked.md"}
+    same({path for path in moving if rows[path].outcome != "moves"}, set(), "control: what no link there leads to")
+    line = [cells[5] for cells in box.listed() if cells[3:4] == ["work-a/plan.md"]]
+    same(line, ["linked-from-config: a link in the projects' _config folder leads there"], "its line on the list")
+    expect(f"linked-from-config={len(stays)}" in box.run()[1], "the preview does not count them")
+    taken = {row.path for row in box.listing().files}
+    expect("work-a/plan.md" in taken and "work-a/roll/sub/two.md" in taken, "the export does not take a file for a link that leads to it")
+    led = {place: os.path.exists(place) for place in links if place.parent.name in ("releases", "port-b", "_config")}
+    _told, folder = box.disposed()
+    same({place: os.path.exists(place) for place in led}, led, "where the links in _config lead to afterwards")
+    same({path for path in moving if not os.path.lexists(folder / path)}, set(), "what moved")
 
 
 @arm(('LEFT_OUT = {"symbolic-link": MOVES, "special-file": MOVES,', 'LEFT_OUT = {"symbolic-link": MOVES, "special-file": STAYS,'),
@@ -2233,7 +2453,8 @@ def dispose_keeps_organization_count(box):
     same(answer(), before, "the per-run resolver's answer after")
 
 
-@arm(('        if orgs[head][1] != ARCHIVED:\n', '        if orgs[head][1] == "active":\n'), RECORD_MOVES, moves=True)
+@arm(('        if orgs[head][1] != ARCHIVED:\n', '        if orgs[head][1] == "active":\n'), RECORD_MOVES,
+     ('        if after.state != ARCHIVED:\n', '        if False:\n'), moves=True)
 def dispose_requires_archived_and_keeps_record(box):
     h, place = box.mod.harness(), ("--root", box.root, "--workspace-root", box.ws)
     protected = {"owned": ("projects/org-a-home",),
@@ -2263,6 +2484,14 @@ def dispose_requires_archived_and_keeps_record(box):
     index = shipped(box, "build-handoff-index.py", *place, "--check")
     record, needles = box.root / "_config/org-a.md", block()
     same((index[0], needles[1:]), (0, ["Ann Example"]), "the index and the protection before")
+    # A record that says another state once files move: every file goes back.
+    archived, before, last = record.read_bytes(), box.places(), len(box.plan().moves)
+    for state, number in (("active", 1), ("closed", last)):
+        with box.at_rename((number, lambda *_, state=state: box.record("org-a", state=state, **protected))):
+            told = box.stops("rest-changed", digest=box.digest())
+        expect(f"the organization is {state} now" in told and f"Put back: {last}." in told, f"{state} at rename {number}: {told}")
+        record.write_bytes(archived)
+        same({path for path, was in box.places().items() if before.get(path) != was}, {"projects/_config/org-a.md"}, "the files after it")
     was = record.read_bytes(), look_at(record)
     _told, folder = box.disposed()
     same((record.read_bytes(), look_at(record)), was, "the Organization record")

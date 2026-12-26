@@ -50,6 +50,7 @@ import subprocess
 import sys
 import termios
 import unicodedata
+import urllib.parse
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 
@@ -83,7 +84,9 @@ STOPPING = {
 STAYING = ("unclassified", "unplaceable", "unassigned", "file-unreadable", "owned-path-absent",
            "owned-path-outside-workspace", "owned-path-not-entered", "tracker-unbound")
 DEFAULTED = "portfolio-default"          # this tool's own reason to stop
-KEPT = ("organization-record", "operator-person", "file-unreadable", "git-kept", "says-whose")
+KEPT = ("organization-record", "operator-person", "file-unreadable", "git-kept", "linked-from-config", "says-whose")
+TOLD = {                                 # what the list says behind a word of its own
+    "linked-from-config": ": a link in the projects' _config folder leads there"}
 
 
 class Ended(Exception):
@@ -129,6 +132,7 @@ class Row(NamedTuple):
     outcome: str
     why: str = ""                        # of what stays; or a note for the operator
     kept_for: str = ""                   # the entry it stays for
+    need: str = ""                       # what kind of need keeps a `.git`
     size: Optional[int] = None
     seen: Optional[Seen] = None
     way: tuple = ()                      # (device, inode) of the workspace and of each folder that leads to it
@@ -262,6 +266,77 @@ def _git_lines(path) -> list:
     return lines
 
 
+def _histories(git) -> list:
+    """A `.git` folder, and the history of each submodule in it. Raises OSError when a part cannot be read."""
+    failed = []
+    tops = [here for here, folders, names in os.walk(os.path.join(git, "modules"), onerror=failed.append)
+            if "HEAD" in names and "objects" in folders]
+    for exc in failed:
+        if not isinstance(exc, (FileNotFoundError, NotADirectoryError)):
+            raise exc
+    return [git, *tops]
+
+
+SECTION = re.compile(r'\[\s*([A-Za-z0-9.-]+)\s*(?:"((?:[^"\\]|\\.)*)"\s*)?\]\s*(.*)')
+SETTING = re.compile(r"([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?")
+ELSEWHERE = ("http", "https", "ssh", "git", "ftp", "ftps", "git+ssh", "ssh+git")       # addresses of other computers
+
+
+def _settings(git) -> list:
+    """(section, the name in its quotes, key, value) of each of a repository's own settings, read as
+    text. A value in quotes, or with a backslash, is None. What only git can follow, such as an
+    include or a value over two lines, raises OSError."""
+    out = []
+    for name in ("config", "config.worktree"):
+        section = None
+        for line in map(str.strip, _git_lines(os.path.join(git, name))):
+            head = SECTION.fullmatch(line)
+            if head:
+                word, _dot, old = head[1].partition(".")
+                section, line = (word.lower(), old if head[2] is None else head[2]), head[3]
+            if not line or line[0] in "#;":
+                continue
+            pair = SETTING.fullmatch(line)
+            if pair is None or section is None or section[0] in ("include", "includeif") or line.endswith("\\"):
+                raise OSError(errno.EINVAL, "a setting that only git can follow")
+            value = "true" if pair[2] is None else pair[2]
+            out.append((*section, pair[1].lower(),
+                        None if '"' in value or "\\" in value else re.split("[#;]", value)[0].strip()))
+    return out
+
+
+def _on_this_computer(address) -> list:
+    """Where a repository that an address names lies, when that is on this computer: git looks in
+    more than one place."""
+    scheme, sep, path = address.partition("://")
+    if scheme.lower() in ELSEWHERE if sep else re.match("[^/:]+:(?!:)", address):
+        return []
+    paths = {path, os.fsdecode(urllib.parse.unquote_to_bytes(os.fsencode(path)))} if sep else {address}
+    if sep and scheme != "file" or not all(path.startswith("/") for path in paths):
+        raise OSError(errno.EINVAL, "an address that is no whole path")
+    out = []
+    for place in [path.rstrip("/") + end for path in paths for end in ("/.git", "", ".git/.git", ".git")]:
+        with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+            if not stat.S_ISDIR(os.stat(place).st_mode) or os.stat(os.path.join(place, "objects")):
+                out.append(place)
+    return out
+
+
+def _left_out_history(git) -> list:
+    """Where a repository gets the part of its history that it left out when it was cloned."""
+    settings = _settings(git)
+    remotes = {value for section, _name, key, value in settings if (section, key) == ("extensions", "partialclone")}
+    remotes |= {name for section, name, key, value in settings if section == "remote" and (
+        key == "partialclonefilter" or key == "promisor" and str(value).lower() not in ("false", "no", "off", "0", ""))}
+    out = []
+    for remote in remotes:
+        named = [value for section, name, key, value in settings if (section, name, key) == ("remote", remote, "url")]
+        if not named or any(section == "url" for section, *_more in settings):
+            raise OSError(errno.EINVAL, "a remote whose place is not plain")
+        out += [place for address in named for place in _on_this_computer(address or "")]
+    return out
+
+
 class Facts:
     """What the disk says beside one listing. Read by plan() alone, and changed by nothing."""
 
@@ -273,7 +348,7 @@ class Facts:
         self.heads = cp.organization_heads(self.orgs)
         self.portfolios = cp.discover_portfolio_records(self.root)
         self.repositories = harness()._repository_roots()
-        self._projects, self._repository, self._ways = {}, {}, {}
+        self._projects, self._repository, self._ways, self._linked = {}, {}, {}, None
 
     def at(self, path) -> str:
         return os.path.join(self.ws, path)
@@ -285,6 +360,20 @@ class Facts:
         if folder not in self._ways:
             self._ways[folder] = _folders_to(self.ws, path)
         return self._ways[folder]
+
+    def linked_from_config(self, seen, way) -> bool:
+        """Whether a link anywhere in the projects' `_config` leads to an entry: as its end, as a link
+        on the way, as a `.git` it leads into, or as what lies below the folder it leads to."""
+        if self._linked is None:
+            self._linked = on_the_way, ends = set(), set()
+            for here, folders, names in os.walk(self.root / composer().CONFIG_DIRNAME):
+                for link in filter(os.path.islink, (os.path.join(here, name) for name in folders + names)):
+                    with contextlib.suppress(OSError):   # one that leads to nothing keeps what is on its way
+                        _on_the_way(link, on_the_way)
+                        end = os.stat(link)
+                        ends.add((end.st_dev, end.st_ino))
+        on_the_way, ends = self._linked
+        return (seen.device, seen.inode) in on_the_way or bool(ends & set(way))
 
     def rel(self, path) -> str:
         return os.path.relpath(path, self.ws)
@@ -332,21 +421,50 @@ class Facts:
     def work_tree(self, git) -> set:
         """Every entry in the work tree of a `.git`, but that one. A folder that cannot be read
         counts as an entry nobody has listed."""
-        found, top = set(), os.path.dirname(self.at(git))
+        return self._entries(os.path.dirname(self.at(git))) - {git}
+
+    def _entries(self, top) -> set:
+        found = set()
         for here, folders, names in os.walk(top, onerror=lambda exc: found.add(str(exc.filename))):
             whole = [n for n in folders if n.casefold() == ".git" or os.path.islink(os.path.join(here, n))]
             folders[:] = [n for n in folders if n not in whole]
             found.update(self.rel(os.path.join(here, name)) for name in names + whole)
-        return found - {git}
+        return found
+
+    def tree_elsewhere(self, git) -> set:
+        """Every entry of a work tree that the settings of a `.git` folder, or of a submodule in it,
+        name outside the folder that `.git` lies in. A folder outside the workspace, or one with no
+        entry, counts itself. Settings that cannot be read are given by the `.git`'s own `config`."""
+        out = set()
+        try:
+            own = os.stat(os.path.dirname(self.at(git)))
+            for top in _histories(self.at(git)):
+                for section, _name, key, value in _settings(top):
+                    if (section, key) != ("core", "worktree"):
+                        continue
+                    if value is None:
+                        raise OSError(errno.EINVAL, "a quoted path")
+                    tree = os.path.realpath(os.path.join(top, value))
+                    try:
+                        around = [os.stat(here) for here in (tree, *map(str, Path(tree).parents))]
+                    except (FileNotFoundError, NotADirectoryError):
+                        continue                         # its folder is gone
+                    if not any(os.path.samestat(own, here) for here in around):
+                        rel = self.rel(tree)
+                        out |= not rel.startswith("..") and self._entries(tree) or {rel}
+        except OSError:
+            out.add(f"{git}/config")
+        return out - {git}
 
     def linked_trees(self, git) -> set:
         """The `.git` file of each work tree that is linked to a `.git` folder, or to the history of
         a submodule in it, and exists, wherever it lies. A link that cannot be read is given by
         its own place in that folder."""
-        out, tops = set(), [self.at(git)]
-        tops += [here for here, folders, names in os.walk(os.path.join(tops[0], "modules"))
-                 if "HEAD" in names and "objects" in folders]
-        tops = [os.path.join(top, "worktrees") for top in tops]
+        out, tops = set(), []
+        try:
+            tops = [os.path.join(top, "worktrees") for top in _histories(self.at(git))]
+        except OSError:
+            out.add(f"{git}/modules")
         for place in [os.path.join(top, name) for top in tops if os.path.isdir(top) for name in os.listdir(top)]:
             if not os.path.isdir(place):
                 continue
@@ -371,9 +489,11 @@ class Facts:
     def leans_on(self, git) -> Optional[set]:
         """(device, inode) of each place a `.git` has its history in, and of the folders around it:
         what a file or a link of that name leads to, what it shares with other work trees, whose
-        objects it borrows, and whose objects those borrow in turn. None when one cannot be read."""
-        found, seen, places = set(), set(), [self.at(git)]
+        objects it or a submodule in it borrows, what it was cloned from when it left out a part of
+        the history, and the same for each of those in turn. None when one cannot be read."""
+        found, seen = set(), set()
         try:
+            places = _histories(self.at(git))
             while places:
                 place = os.path.realpath(places.pop())
                 if place in seen:
@@ -389,6 +509,7 @@ class Facts:
                     continue
                 places += [os.path.join(place, line) for name in ("commondir", "info/alternates")
                            for line in _git_lines(os.path.join(place, name))]
+                places += _left_out_history(place)
                 if os.path.lexists(os.path.join(place, "objects")):
                     places.append(os.path.join(place, "objects"))
         except OSError:
@@ -477,9 +598,11 @@ def _first(listing, facts) -> list:
         if facts.in_repository(path):
             return Row(group, reason, path, YOURS, "in the platform repository", size=size)
         if seen is None and reason == "git-data" and os.path.isdir(facts.at(path)):
-            return Row(group, reason, path, STAYS, "git-kept", path, size)
+            return Row(group, reason, path, STAYS, "git-kept", path, "unreadable-git", size)
         if seen is None or seen.type == "git" and os.path.basename(path).casefold() != ".git":
             return Row(group, reason, path, STAYS, "changed-while-listing", size=size)
+        if facts.linked_from_config(seen, way):
+            return Row(group, reason, path, STAYS, "linked-from-config", size=size)
         if reason == "git-data":
             size, note = (seen.more[1], f"files={seen.more[0]}") if seen.type == "git" else (
                 size, "its history lies elsewhere")
@@ -515,19 +638,25 @@ def _first(listing, facts) -> list:
 
 
 def _needed_by(rows, at, facts) -> dict:
-    """{a `.git` folder that moves: every entry that needs it, whether that moves or stays}."""
+    """{a `.git` folder that moves: {every entry that needs it, whether that moves or stays: the
+    kind of need}}. The kinds are words of the guide."""
     gits = {row.path: (row.seen.device, row.seen.inode) for row in rows if row.outcome == MOVES and row.seen.type == "git"}
     here = {(rows[n].seen.device, rows[n].seen.inode): path for path, n in at.items()}
     others = {path: facts.leans_on(path) for path in facts.git_entries()} if gits else {}
     out = {}
     for git, itself in gits.items():
-        out[git] = facts.work_tree(git) | {
-            path for path, places in others.items() if path != git and (places is None or itself in places)}
+        def needed(paths, kind):
+            out[git].update({path: "unreadable-git" if path.startswith(f"{git}/") else kind for path in paths})
+        out[git] = {}
+        needed(facts.work_tree(git), "work-tree")
+        needed(facts.tree_elsewhere(git), "work-tree-elsewhere")
+        out[git].update({path: "unreadable-git" if places is None else "shared-history" for path, places in others.items()
+                         if path != git and (places is None or itself in places)})
         for pointer in facts.linked_trees(git):
             with contextlib.suppress(OSError):           # by what it is, however its path is spelled
                 info = os.lstat(facts.at(pointer))
                 pointer = here.get((info.st_dev, info.st_ino), pointer)
-            out[git] |= {pointer} | (facts.work_tree(pointer) if pointer in at else set())
+            needed({pointer} | (facts.work_tree(pointer) if pointer in at else set()), "linked-work-tree")
     return out
 
 
@@ -544,12 +673,13 @@ def _settled(rows, facts) -> list:
     def keep(path, why, kept_for):
         if path in at:
             n = at.pop(path)
-            kept_for = path if kept_for.startswith(f"{path}/") else kept_for      # a link in it that cannot be read
-            rows[n] = rows[n]._replace(outcome=STAYS, why=why, kept_for=kept_for, seen=None)
+            need = trees[path][kept_for] if why == "git-kept" else ""
+            kept_for = path if kept_for.startswith(f"{path}/") else kept_for      # a part of it that cannot be read
+            rows[n] = rows[n]._replace(outcome=STAYS, why=why, kept_for=kept_for, need=need, seen=None)
             waiting.append((path, True))
 
     for git, tree in trees.items():
-        other = sorted(tree - at.keys())
+        other = sorted(tree.keys() - at.keys())
         if other:
             keep(git, "git-kept", other[0])
     while waiting:
@@ -938,7 +1068,8 @@ def list_lines(plan) -> list:
     for row in plan.rows:
         kept_for = "" if not row.kept_for else (
             f" for {row.kept_for}" if row.kept_for in named else " for an entry that is not this organization's")
-        lines.append((row.outcome, row.group, row.reason, row.path, row.size, row.why + kept_for))
+        need = f" ({row.need})" if row.need else ""
+        lines.append((row.outcome, row.group, row.reason, row.path, row.size, row.why + TOLD.get(row.why, "") + need + kept_for))
     return lines
 
 
@@ -1275,9 +1406,10 @@ def _started(root, run_id, ids) -> list:
             and line.get("organization_id") in ids]
 
 
-def _on_the_way(path) -> set:
-    """(device, inode) of every folder and link that leads to a file, and of the file itself."""
-    found, here, left = set(), "/", path.split("/")
+def _on_the_way(path, found=None) -> set:
+    """(device, inode) of every folder and link that leads to a file, and of the file itself. A set
+    that is given holds what was found before a step that failed."""
+    found, here, left = set() if found is None else found, "/", path.split("/")
     for _step in range(1000):                            # a loop of links ends too
         if not left:
             break
@@ -1446,6 +1578,9 @@ def _look_at_the_rest(plan, run_id):
                                            "run, or one has another record. Look at the Organization records and at "
                                            "their owned_paths first. " + advice)
         after = _listing(plan.asked, plan.listing.organization_id)
+        if after.state != ARCHIVED:
+            raise _stopped("rest-changed", f"the organization is {after.state} now, and only an archived one is disposed of. "
+                                           f"Look at its Organization record first. {advice}")
     except export().ListingError as exc:
         raise _stopped("rest-changed", f"what stays could not be listed again ({exc.cls}). {advice}") from exc
     moved = {row.path for row in plan.moves}
