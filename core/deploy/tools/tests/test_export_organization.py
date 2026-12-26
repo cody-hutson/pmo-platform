@@ -1140,6 +1140,20 @@ def export_names_both_sides(box):
             **({"work-a/keyed.md": "placed=org-a own-key=org-b"} if oid == "org-a" else {})}, f"for {oid}")
 
 
+@arm(('            return f"placed={project or owners[0]} own-key={own}"\n', '            return f"placed={project or owners[0]} own-key={key}"\n'),
+     ('own-key={head or found}")', 'own-key={key if head else found}")'))
+def export_names_the_current_id_of_a_key(box):
+    """A key may still name an organization by the id of a record that was replaced since."""
+    box.write("projects/_config/org-old.md", org("org-old", "archived"))
+    box.write("projects/_config/org-a.md", org("org-a", owned=("projects/org-a-home",), supersedes="org-old"))
+    box.write("projects/proj-b/keyed.md", rec(owner_org_id="org-old"))
+    box.project("proj-c", portfolio_id="port-b", owner_org_id="org-old")
+    for oid in ("org-a", "org-b"):
+        same({r.path: (r.reason, r.detail) for r in box.list(oid).open}, {
+            "projects/proj-b/keyed.md": ("unplaceable", "placed=org-b own-key=org-a"),
+            "projects/proj-c/PROJECT.md": ("project-owner-unclear", "placed=org-b own-key=org-a")}, f"for {oid}")
+
+
 def shut_for(path, look, to=0):
     """What `look()` gives while the account may not open `path`."""
     mode = stat.S_IMODE(path.stat().st_mode)
@@ -2149,6 +2163,41 @@ def export_reads_closed_and_archived(box):
         now = content_of(folder)
         same(now, was or now, f"the bundle of a {state} organization")
         was = now
+
+
+@arm(('elif name not in sums and _os_metadata(entry):', 'elif name not in sums and entry.startswith("."):'),
+     ('    not_regular += len(unread)\n', ''))
+def export_verify_counts_what_it_cannot_name(box):
+    """A hidden file that was added is a file more, like any other: only the two kinds the system
+    makes itself are counted apart. And what lies in a folder nobody can open is not known, so
+    that folder is no clean part of a bundle."""
+    good = box.bundle()
+    same(box.verify(good)[0], 0, "the bundle as it was written")
+    for name in (".DS_Store", "files/._plan-a.md"):
+        box.put(good / name, "x")
+    code, line = box.verify(good)
+    same((code, line.split()[-1]), (0, "system-files=2"), "with the system's own files")
+    for name in (".hidden", "files/projects/.note.md"):
+        box.put(good / name, "x")
+    same(box.verify(good), (1, checked(good, extra=2)), "with two hidden files more")
+    for name in (".hidden", "files/projects/.note.md"):
+        (good / name).unlink()
+    box.put(good / "files/more/inside.md", "x")
+    same(shut_for(good / "files/more", lambda: box.verify(good)), (1, checked(good, not_regular=1)), "with a folder that cannot be opened")
+
+
+@arm(('    if interrupted:\n        raise ListingError("harness-interrupted"', '    if interrupted and opened is None:\n        raise ListingError("harness-interrupted"'))
+def export_names_an_interrupted_run_first(box):
+    """With an open move and an interrupted run at once, the run has to be rolled back first."""
+    h, told = box.mod.harness(), {}
+    for what, runs, opened in (("harness-interrupted", ["run-1"], None), ("half-done-move", [], ("line",)),
+                               ("harness-interrupted", ["run-1"], ("line",))):
+        with patched(h, "_interrupted", lambda _root, runs=runs: runs), \
+                patched(h, "open_move", lambda _root, opened=opened: opened and types.SimpleNamespace(lines=opened)):
+            refusal = box.refused()
+        same(refusal.cls, what, f"with {len(runs)} runs interrupted and {'a' if opened else 'no'} move open")
+        told[what] = refusal.lines
+    same(told, {"harness-interrupted": ("  interrupted run:  run-1",), "half-done-move": ("line",)}, "what the operator is told")
 
 
 def harness_run(box, *action, plan=None) -> tuple:
