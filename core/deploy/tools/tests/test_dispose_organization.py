@@ -2838,10 +2838,15 @@ def dispose_respects_the_harness(box):
 # --------------------------------------------------------------------------- #
 
 def attempt(fn, module):
-    """None when the arm passed, the Failed it raised, or another exception."""
+    """None when the arm passed, the Failed it raised, or another exception. The path library is
+    asked each question once in an arm, and all of them again at its end: no arm moves the places
+    that it names. A command in a process of its own asks for itself."""
     with tempfile.TemporaryDirectory(prefix="dispose-org-") as tmp:
         try:
-            fn(Box(tmp, module))
+            box = Box(tmp, module)
+            box.steady()
+            fn(box)
+            box.still_steady()
         except Failed as exc:
             return exc
         except (module.Ended, module.export().ListingError) as exc:      # a wrong answer, no crash
