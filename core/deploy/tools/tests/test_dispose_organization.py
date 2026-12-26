@@ -666,7 +666,7 @@ def dispose_sign_off_holds_with_stand_in(box):
                 code, out, err = box.run(args=args + acts[letter], **given)
                 same((code, err.split(":")[0].rstrip()), (2, f"DISPOSE-REFUSED class={cls}"), f"{letter} with {seen[-3:]}")
                 if cls == "harness-interrupted":         # the export stops for it too, in other words
-                    expect(": a harness run was interrupted. Finish or roll it back first." in err, f"not its own text: {err}")
+                    expect(": a harness run was interrupted. Roll it back first: " in err, f"not its own text: {err}")
                 same(sorted(p for p, was in box.state().items() if before.get(p) != was), [], f"changed by {letter} {cls}")
     same(box.trash.sent + kw["mover"].sent, [], "what went to the Trash")
 
@@ -763,10 +763,12 @@ def classes(mod) -> dict:
      ('            return "trash-failed"\n', '            return "trash-refused"\n'),
      ('_stopped("interrupted", "stopped by hand.")', '_stopped(str("interrupted"), "stopped by hand.")'),
      ('disposal is running in this workspace. Let it end, then start again."', 'disposal is running in this workspace."'),
-     ('needed(facts.tree_elsewhere(git), "work-tree-elsewhere")', 'needed(facts.tree_elsewhere(git), "tree-elsewhere")'))
+     ('needed(facts.tree_elsewhere(git), "work-tree-elsewhere")', 'needed(facts.tree_elsewhere(git), "tree-elsewhere")'),
+     ('NOT REACHED notes in your memory store, ', 'NOT REACHED '))
 def dispose_guide_explains_what_stops_it(box):
     """Every class the tool can end with has a way out, in the guide's table or in its message. The
-    guide explains no class that the tool does not have, and settles each kind of need of a .git."""
+    guide explains no class that the tool does not have, and settles each kind of need of a .git.
+    Both name the same places that a disposal does not reach."""
     guide = theirs.GUIDE.read_text(encoding="utf-8").split("\n### Dispose of an organization\n")
     same(len(guide), 2, "sections of the guide on the disposal")
     section = re.split(r"\n#{2,3} ", guide[1])[0]
@@ -781,6 +783,11 @@ def dispose_guide_explains_what_stops_it(box):
                  "The tool cannot know every way in which one repository leans on another", "`linked-from-config`",
                  "An export takes such a file all the same", "the run's `disposal-started` line"):
         expect(said in section, f"the guide does not say: {said}")
+    unreached = [p for p in section.split("\n") if p.startswith("**What this does not reach.**")]
+    same(len(unreached), 1, "paragraphs of the guide on what a disposal does not reach")
+    for place in ("memory store", "outside the projects folder", "backups", "cloud copies", "a pushed repository's remote",
+                  "exported bundles", "agent transcripts", "other machines", "copies"):
+        expect(place in box.mod.NOT_REACHED and place in unreached[0], f"not named as out of reach, by the tool or the guide: {place}")
     needs = [n for n in ast.walk(ast.parse(box.mod.TEXT)) if isinstance(n, ast.FunctionDef) and n.name == "_needed_by"]
     kinds = {n.value for n in ast.walk(needs[0]) if isinstance(n, ast.Constant) and re.fullmatch("[a-z]+(-[a-z]+)+", str(n.value))}
     same({cell.strip("`") for cell in theirs.table(section, "Kept for")}, kinds, "the kinds of need the guide settles")
@@ -1465,7 +1472,8 @@ def dispose_takes_and_puts_back_only_what_it_moved(box, moments=LAID):
                f"laid there {what}: the preview: {told}")
         told = box.refuses("folder-mixed", "--put-back", folder().name[len("disposed-org-a-"):])
         expect("holds 1 files, and by the journal at most 0 of them can be this run's" in told and laid in told and
-               "with only files on your list, the count is wrong: move each back into the workspace by hand" in told,
+               "with only files on your list, the count is wrong: move each back into the workspace by hand" in told and
+               "look whose it is before you replace it" in told and "Then look in the organization's own folders" in told,
                f"laid there {what}: the undo: {told}")
         same((box.places(), there.exists()), (others, True), f"laid there {what}: the files after the undo")
         there.parent.rename(its)                         # what the messages say to do

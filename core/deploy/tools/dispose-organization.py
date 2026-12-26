@@ -805,8 +805,10 @@ REFUSALS = {
                             "ever disposed of.",
     "one-organization": 'with one organization nobody can tell its files from the workspace\'s. See the runbook, '
                         '"Dispose of an organization".',
-    "harness-running": "a harness run is in progress. Let it end, then start again.",
-    "harness-interrupted": "a harness run was interrupted. Finish or roll it back first.",
+    "harness-running": "a run of the migration harness holds its lock. Let it end, then start again. If none is in "
+                       'progress, one was killed: docs/organizations.md, "One run at a time", says what to do.',
+    "harness-interrupted": 'a harness run was interrupted. Roll it back first: docs/organizations.md, "One run at a '
+                           'time", says how.',
     "move-open": "a move between two organizations is half done. End it first; the harness prints the ways open.",
     "another-disposal": "another disposal is running in this workspace. Let it end, then start again.",
     "agent-session": "an agent session never lists or disposes of an organization's files. This is a control, not an "
@@ -814,7 +816,8 @@ REFUSALS = {
                      "session.",
     "not-a-terminal": "this needs a terminal on both stdin and stdout. Run it by hand in your own terminal, without a "
                       "pipe or a file at either end.",
-    "no-trash": "no supported Trash command was found on this system. Nothing was moved, and this tool never deletes.",
+    "no-trash": "no supported Trash command was found on this system. This tool knows Apple's, which macOS 15 and later "
+                "have, and Homebrew's `trash`. Nothing was moved, and this tool never deletes.",
     "stale-list": "the digest does not fit what is there now. Write the list again, read it, and use its last line.",
     "not-confirmed": "the id was not typed. Nothing was moved. To go on, start again, and type the id when it is "
                      "asked for.",
@@ -963,7 +966,8 @@ def _nothing_unfinished(root, ws) -> None:
     told += [f"the journal counts no file of run {run} as still out of its place, but its folder in _config/.disposal "
              f"holds something, or cannot be read. The journal holds numbers and no names. Make the folder readable if it "
              f"is not, and compare what lies there with your list. Move a file that is on it back into the workspace, "
-             f"to the path it has inside that folder, and anything else to where it belongs. Then start again." for run in mixed]
+             f"to the path it has inside that folder, and anything else to where it belongs. If a file lies there already, "
+             f"look whose it is before you replace it. Then start again." for run in mixed]
     if told:
         raise _refused("unfinished", " ".join(told))
 
@@ -1160,8 +1164,9 @@ def write_list(asked, target) -> Result:
 # The sign-off.
 # --------------------------------------------------------------------------- #
 
-NOT_REACHED = ("NOT REACHED backups, cloud copies, a pushed repository's remote, exported bundles, agent transcripts, "
-               "other machines, the copies listed as staying")
+NOT_REACHED = ("NOT REACHED notes in your memory store, what lies in the workspace outside the projects folder and this "
+               "organization's own folders, backups, cloud copies, a pushed repository's remote, exported bundles, agent "
+               "transcripts, other machines, the copies listed as staying")
 F_GETPATH = 50                           # <sys/fcntl.h>, macOS: the path of an open file
 IRREVERSIBLE = "Emptying the Trash is irreversible: after that nothing brings these files back."
 
@@ -1897,7 +1902,9 @@ def put_back(asked, run_id) -> Result:
                                            f"each file that is not on it to where it belongs, out of _config/.disposal, and "
                                            f"start again if any is left. If this comes again with only files on your list, "
                                            f"the count is wrong: move each back into the workspace by hand, to the path it has "
-                                           f"inside {name}.", own)
+                                           f"inside {name}. If a file lies there already, look whose it is before you "
+                                           f"replace it. Then look in the organization's own folders for a file that is "
+                                           f"not on your list, and move that one to where it belongs.", own)
         with _Signals():
             back = _back(root, here, there, its, amiss)
             if any(back):
