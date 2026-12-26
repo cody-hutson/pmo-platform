@@ -218,8 +218,10 @@ apply() asks again once it holds the lock:
                                        active
   the placing field, written by hand   the only way left once the old one is archived
 The first two stop when the record at the path does not carry the id the journal gives the one
-that moved: another lies there, or the id was taken out. Its fields do not settle the move
-either. A shared page has no id, and a record may have had none, so there nothing can tell.
+that moved: another lies there, or the id was taken out. The journal gives the id's field too:
+while the record has that field, it decides, and once it is gone the other one will do. Its
+placing fields do not settle the move either. A shared page has no id, and a record may have
+had none, so there nothing can tell.
 An act that was interrupted is not half done: its run awaits --rollback. Until then a move of
 that record, or of a project or Program of that Portfolio, is refused with the run's id and
 the way back, whoever its fields say it belongs to.
@@ -2793,6 +2795,9 @@ def _how_it_stands(facts: _MoveFacts, opened: OpenMove) -> Optional[OpenMove]:
 
     here, ident = (facts.root / record).is_file(), opened.ident[1] if opened.ident else None
     ids = _ids(kind, facts.scalars(record)) if here else set()
+    own = _text(facts.scalars(record), opened.ident[0]) if here and ident else ""
+    if own:                                     # the field the id came from decides while it is there
+        ids = {own}
     if not here or (ident and ident not in ids):
         found = facts.with_id(kind, opened.ident)
         if len(found) == 1 and facts.settled(found[0], kind):
