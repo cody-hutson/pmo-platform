@@ -771,7 +771,7 @@ class _Lister:
             elif owner != self.head:
                 self.elsewhere.append(Elsewhere(None, token, "another-organization", f"owner={owner}"))
             else:
-                self.parts.append(Part("people-roster", token, "\n".join(own[entry["line"]].text).rstrip() + "\n"))
+                self.parts.append(Part("people-roster", token, own[entry["line"]].part()))
 
     def trackers(self) -> None:
         """The operator config's trackers, by the reader and the scan the harness compares. Only
@@ -1012,6 +1012,11 @@ class RosterEntry:
     text: list                                           # its lines, without comments
     hint: str = ""                                       # "" when it says nothing
     hint_line: Optional[int] = None
+    said: int = 1                                        # how many of its lines there are up to the last that says something
+
+    def part(self) -> str:
+        """The entry as a bundle holds it. Each value says what it says in the roster."""
+        return "\n".join(self.text[:self.said]) + "\n"
 
 
 def _closed_at(line, at) -> Optional[int]:
@@ -1068,7 +1073,10 @@ def _own_reading(lines) -> tuple:
     first = people = None                                # the first line that says anything, and the list's own line
     inside = empty = ended = whole = False               # `whole`: nothing may go on with the line before
     margin = field = None                                # where the list's items begin, and an item's fields
+    keeps = comment = False                              # the block of text keeps the blank lines at its end; a comment was last
     for n, line in enumerate(lines, 1):
+        if n == len(lines) and not line:                 # the end of the last line is no line
+            break
         line = line[1:] if n == 1 and line.startswith("\ufeff") else line
         line = line[:-1] if line.endswith("\r") else line
         bare = line.strip(" \t")
@@ -1079,14 +1087,19 @@ def _own_reading(lines) -> tuple:
                 return n, entries
             if inside:
                 entry.text.append(line)
+                if keeps or len(line) > block + 1:       # a shorter line of blanks at a block's end is no text
+                    entry.said = len(entry.text)
             continue
         block = None
         if not bare or bare.startswith("#"):
+            comment = comment or bool(bare)
+            if entry and not comment:                    # it may stand inside a value, which a comment ends
+                entry.text.append("")
             continue
         read = _roster_line(line)
         if read is None:
             return n, entries
-        block = read.block
+        block, keeps, comment = read.block, "+" in read.value, False
         if read.text in ("---", "..."):
             ended = first is not None
             continue
@@ -1112,6 +1125,7 @@ def _own_reading(lines) -> tuple:
                     ROSTER_ID.search(read.text):
                 return n, entries
             entry.text.append(read.text)
+            entry.said = len(entry.text)
             hint = ROSTER_HINT.fullmatch(read.text) if own and not entry.hint_line else None
             whole = hint is not None
             if hint:

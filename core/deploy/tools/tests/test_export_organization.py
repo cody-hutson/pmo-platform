@@ -801,7 +801,7 @@ def trackers(*rows, extra="") -> str:
 
 @arm(('line[:end].rstrip(" \\t"), column if block', 'line, column if block'),
      ('inside = read.key in (', 'inside = inside or read.key in ('),
-     ('            if inside:\n                entry.text.append(line)\n', ''),
+     ('            if inside:\n                entry.text.append(line)\n', '            if inside:\n'),
      ('elif owner != self.head:\n                self.elsewhere.append(Elsewhere(None, token,', 'elif False:\n                self.elsewhere.append(Elsewhere(None, token,'),
      ('elif unowned or rows:', 'elif unowned:'),
      ('except (OSError, h.HarnessStop):\n            return self.wait("config-unreadable", token)', 'except (OSError, h.HarnessStop):\n            return None'),
@@ -993,6 +993,24 @@ CLEAR = (                                                # a whole file, and wha
     ("a hint in braces", f"people:\n{BEE}" + entry_of('owner_org_hint: { value: "org-a", source: operator, last_verified: "2026-01-01" }   # c')),
     ("such a hint without quotes", f"people:\n{BEE}" + entry_of("owner_org_hint: {value: org-a}")),
     ("a comment that says the same", f"people:\n{BEE}" + entry_of('owner_org_hint: { value: "org-a" }   # was { value: "org-a" }')))
+KEPT = (                                                 # lines of an entry, and those of its part where they differ
+    ("a blank line inside a value over several lines", ("notes: one", "    two", None, "    three"), None),
+    ("two of them, and a blank line between two fields", ("notes: one", None, None, "    two", None, "role: lead"), None),
+    ("a no-break space at the end of a value", ("role: lead\u00a0",), None),
+    ("a wide space at the end of a value", ("role: lead\u3000   # c",), ("role: lead\u3000",)),
+    ("a blank at the end of a block of text", ("notes: |", "  one", "  two "), None),
+    ("a line of blanks that is text", ("notes: |", "  one", "    "), None),
+    ("a block of text that keeps its last blank lines", ("notes: |+", "  one", None, None), None),
+    ("such a block with nothing else in it", ("notes: >+", None), None),
+    ("such a block, a comment and a blank line", ("notes: |2+", "  one", None, "# c", None, "role: lead"),
+     ("notes: |2+", "  one", None, "role: lead")),
+    ("a comment between two fields", ("notes: one", "# c", "role: lead"), ("notes: one", "role: lead")),
+    ("a comment above such a value", ("# c", "notes: one", "    two", None, "    three"), ("notes: one", "    two", None, "    three")),
+    ("blank lines at the end", ("role: lead", None, None), ("role: lead",)),
+    ("a comment and blank lines at the end", ("role: lead", None, "# c", None), ("role: lead",)),
+    ("blank lines after a block of text", ("notes: |", "  one", None, None), ("notes: |", "  one")),
+    ("a line of blanks after it that is too short for text", ("notes: |", "  one", " "), ("notes: |", "  one")),
+    ("blank lines after a plain field that has a plus", ("role: a+b", None), ("role: a+b",)))
 SAYS_NOTHING = ("", " unknown", ' { value: "unknown", source: operator }', ' { value: "[ORGANIZATION_ID]" }', ' { value: "" }', " { value: }")
 ROSTERS = ("operations/templates/people-roster-template.yaml",
            "core/disciplines/evals/people-graph-consumption/fixtures/roster-fixture.yaml")
@@ -1097,6 +1115,39 @@ def export_reads_the_roster_itself(box):
         entries = given(text)
         entries[n].update(hint)
         same(box.mod._odd_roster_line(text.split("\n"), entries), line, f"given {what}")
+
+
+@arm(('return "\\n".join(self.text[:self.said]) + "\\n"', 'return "\\n".join(line for line in self.text if line).rstrip() + "\\n"'),
+     ('return "\\n".join(self.text[:self.said]) + "\\n"', 'return "\\n".join(self.text[:self.said]).rstrip() + "\\n"'),
+     ('self.text[:self.said]', 'self.text'),
+     ('            if entry and not comment: ', '            if False: '),
+     ('            if entry and not comment: ', '            if entry: '),
+     ('if keeps or len(line) > block + 1:', 'if len(line) > block + 1:'),
+     ('if keeps or len(line) > block + 1:', 'if keeps or line.strip():'),
+     ('if keeps or len(line) > block + 1:', 'if keeps or len(line) > block:'),
+     ('if keeps or len(line) > block + 1:', 'if True:'),
+     ('        if n == len(lines) and not line: ', '        if False: '),
+     ('"+" in read.value, False', '"+" in read.value, comment'))
+def export_keeps_what_an_entry_says(box):
+    """An entry's comments stay behind, and so do the blank lines at its end that no value holds. All
+    else of it is in the bundle as it is written, so each value says the same there."""
+    def written(fields) -> str:
+        return "  - person_id: zed\n" + "".join("\n" if f is None else f"    {f}\n" for f in fields)
+
+    for what, fields, part in KEPT:
+        for where, below in (("last in the file", ""), ("before another entry", BEE), ("before another key", "own: 1\n\n"),
+                             ("before a sign", "---\n")):
+            odd, entries = box.mod._own_reading(f"people:\n{written(fields)}{below}".split("\n"))
+            same((odd, entries[2].part()), (None, written(part or fields)), f"{what}, {where}")
+    same(box.mod._own_reading(["people:", "  - person_id: zed", "    role: lead"])[1][2].part(), written(["role: lead"]),
+         "a file with no end to its last line")
+    # And through the whole tool.
+    owned = {"org-a": "zed", "org-b": "bee"}
+    for what, fields, part in (KEPT[0], KEPT[2], KEPT[6]):
+        texts = [written([*fields, f"owner_org_hint: {oid}"]).replace("zed", pid) for oid, pid in owned.items()]
+        box.write("pmo-instance/people-roster.yaml", "people:\n" + "".join(texts))
+        for oid, text in zip(owned, texts):
+            same([row.text for row in box.list(oid).parts], [text], f"{what}, in the parts of {oid}")
 
 
 @arm(('            if odd:\n                return self.wait(', '            if False:\n                return self.wait('))
