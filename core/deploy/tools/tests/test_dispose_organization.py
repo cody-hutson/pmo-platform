@@ -20,6 +20,7 @@ runs has to give a wrong answer. The shipped file is never written.
 `--reds` prints what each planted fault made the arm say. The arms that move files need macOS.
 """
 import ast
+import collections
 import contextlib
 import dataclasses
 import fcntl
@@ -324,12 +325,23 @@ class Box(theirs.Box):
         same(sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p) and not p.startswith(out)), [],
              "changed")
 
-    def killed(self, at, *more, typed="org-a\n") -> None:
-        """The command in a process of its own that is killed just before its `at`-th rename."""
+    def killed(self, at, *more, typed="org-a\n", of=None, after=False) -> None:
+        """The command in a process of its own that is killed just before, or just `after`, the
+        `at`-th call of a function: of its rename, or of `of` = (what it belongs to, its name)."""
+        owner, name = of or (self.mod, "_rename")
+        real, count = getattr(owner, name), [0]
+
+        def counted(*args, **kw):
+            count[0] += 1
+            now = count[0] == at
+            result = real(*args, **kw) if after or not now else None
+            if now:
+                os.kill(os.getpid(), signal.SIGKILL)
+            return result
         pid = os.fork()
         if not pid:
             try:
-                with self.at_rename((at, lambda *_: os.kill(os.getpid(), signal.SIGKILL))):
+                with patched(owner, name, counted):
                     self.run(*more, typed=typed)
             finally:
                 os._exit(3)
@@ -541,6 +553,8 @@ def dispose_list_matches_export_list(box):
      ('    _fits(plan, digest)\n    _confirmed', '    _confirmed'),
      ('    _confirmed(plan)\n    ', '    '),
      ('    termios.tcflush(0, termios.TCIFLUSH)\n', ''),
+     ('    if not secrets.compare_digest(os.fsencode(signed), plan.digest.encode()):\n',
+      '    if not signed or not plan.digest.startswith(signed):\n'),
      ('if os.read(0, 4096).rstrip(b"\\n") != plan.listing.organization_id.encode():',
       'if os.read(0, 4096).strip() not in (plan.listing.organization_id.encode(), b""):'), moves=True)
 def dispose_refuses_without_sign_off(box):
@@ -552,7 +566,9 @@ def dispose_refuses_without_sign_off(box):
     plan = box.plan()
     direct = functools.partial(box.mod.dispose, plan, new, mover=box.trash)
     cases = [("agent-session", new, {"agent": True}), ("stale-list", old, {}), ("stale-list", box.mod.export().listing_digest(plan.listing), {}),
-             ("stale-list", "", {}), ("stale-list", new.upper(), {}), ("not-a-terminal", new, {"terminal": (1,)}),
+             ("stale-list", "", {}), ("stale-list", new.upper(), {}), ("stale-list", new[:8], {}), ("stale-list", new[:-1], {}),
+             ("stale-list", new[1:], {}), ("stale-list", new + "0", {}),
+             ("not-a-terminal", new, {"terminal": (1,)}),
              ("not-a-terminal", new, {"terminal": (0,)})]
     cases += [("not-confirmed", new, kw) for kw in (
         {"typed": "org-b\n"}, {"typed": "\n"}, {"typed": "\x04"}, {"typed": "ORG-A\n"}, {"typed": " org-a\n"},
@@ -691,20 +707,83 @@ WAIT = {"unclassified", "unplaceable", "unassigned", "file-unreadable", "owned-p
         "owned-path-not-entered", "tracker-unbound"}
 
 
+# What the message of a class says to do, for the classes that the guide's table does not explain.
+WAYS = {
+    "one-organization": "See the runbook", "not-archived": "close and archive it first",
+    "harness-running": "Let it end, then start again", "another-disposal": "Let it end, then start again",
+    "harness-interrupted": "[Rr]oll it back first", "move-open": "End it first", "half-done-move": "End it first",
+    "agent-session": "the operator runs the command in their own terminal", "not-a-terminal": "Run it by hand in your own terminal",
+    "stale-list": "Write the list again", "not-confirmed": "start again, and type the id",
+    "protection-would-drop": "Add each to protection", "unknown-organization": "Check the id", "records-unreadable": "Run the sweep",
+    "folder-missing": "drag it there first", "target-in-repository": "must lie outside|Choose a new folder",
+    **dict.fromkeys(("target-exists", "target-parent", "target-in-workspace", "target-in-owned-path", "target-in-private-home"),
+                    "Choose a new folder")}
+
+
+def classes(mod) -> dict:
+    """{class: the texts it comes with} for every way the tool can end, out of its own code, so that a
+    new one is seen. A class that is no plain word there has to be of a kind this arm knows."""
+    export, tree, out = mod.export(), ast.parse(mod.TEXT), collections.defaultdict(list)
+
+    def words(node) -> list:
+        return [n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    sent = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_sent"]
+    after = {word for n in ast.walk(sent[0]) if isinstance(n, ast.Return) for word in words(n) if word}
+    refusal = {cls: export._target_refused(cls).text for cls in export.TARGETS}
+    listing = {cls: text + mod.WAY_OUT.get(cls, "") for cls, (_code, text) in export.NO_LISTING.items()}
+    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        name = getattr(call.func, "id", getattr(call.func, "attr", ""))
+        if name not in ("_refused", "_stopped", "Ended", "ListingError"):
+            continue
+        cls, *more = call.args[1:] if name == "Ended" else call.args
+        text = "".join(word for node in more for word in words(node))
+        if isinstance(cls, ast.Constant):
+            if name == "ListingError" or name == "_refused" and not more:
+                expect(cls.value in (listing if name == "ListingError" else mod.REFUSALS), f"a class without a text: {cls.value}")
+                text = (listing if name == "ListingError" else mod.REFUSALS)[cls.value]
+            out[cls.value].append(text)
+        elif isinstance(cls, ast.Starred):               # one of several (class, text)
+            for pair in (n for n in ast.walk(cls) if isinstance(n, ast.Tuple)):
+                out[pair.elts[0].value].append("".join(words(pair)[1:]))
+        else:
+            how = ast.unparse(cls)
+            expect(how in ("cls", "who", "why", "exc.cls", "ended.cls"), f"a class this arm cannot read: {ast.unparse(call)}")
+            for one in {"who": export.NOT_THE_OPERATOR}.get(how, ()):
+                out[one].append(mod.REFUSALS[one])
+            for one in after if how == "why" and name == "_stopped" else ():
+                out[one].append(text)
+    for one, text in [*refusal.items(), *listing.items()]:
+        out[one].append(text)
+    return out
+
+
 @arm(('    "no-way-back": "the harness', '    "no-undo": "the harness'),
-     ('_refused("io-error", f"the system', '_refused("not-begun", f"the system'))
+     ('_refused("io-error", f"the system', '_refused("not-begun", f"the system'),
+     ('"file-changed", "the gather folder does not hold', '"gather-mixed", "the gather folder does not hold'),
+     ('            return "trash-failed"\n', '            return "trash-refused"\n'),
+     ('_stopped("interrupted", "stopped by hand.")', '_stopped(str("interrupted"), "stopped by hand.")'),
+     ('disposal is running in this workspace. Let it end, then start again."', 'disposal is running in this workspace."'),
+     ('needed(facts.tree_elsewhere(git), "work-tree-elsewhere")', 'needed(facts.tree_elsewhere(git), "tree-elsewhere")'))
 def dispose_guide_explains_what_stops_it(box):
-    """The classes in the guide's table are the tool's own, and the ones that ask for a repair are in it."""
+    """Every class the tool can end with has a way out, in the guide's table or in its message. The
+    guide explains no class that the tool does not have, and settles each kind of need of a .git."""
     guide = theirs.GUIDE.read_text(encoding="utf-8").split("\n### Dispose of an organization\n")
     same(len(guide), 2, "sections of the guide on the disposal")
     section = re.split(r"\n#{2,3} ", guide[1])[0]
     named = [cls for cell in theirs.table(section, "Class") for cls in re.findall(r"`([a-z-]+)`", cell)]
-    known = {*box.mod.REFUSALS, *box.mod.export().NO_LISTING, box.mod._not_begun(OSError(5, "planted")).cls,
-             "unfinished", "other-volume", "trash-unconfirmed"}                       # each has an arm that sees it
-    same(sorted(set(named) - known), [], "classes the guide explains and the tool does not have")
+    known = classes(box.mod)
+    same(sorted(set(named) - set(known)), [], "classes the guide explains and the tool does not have")
     same([cls for cls in ("owned-path-shared", "no-way-back", "io-error") if cls not in named], [], "a class the guide does not explain")
-    for said in ("a work tree linked to it", "borrows its objects", "**is not seen**", "reads it back, because an undo goes by that line"):
+    same(sorted(cls for cls, texts in known.items() if cls not in named and
+                not (cls in WAYS and all(re.search(WAYS[cls], text) for text in texts))), [], "classes without a way out")
+    same(sorted(set(WAYS) - set(known) | set(WAYS) & set(named)), [], "words kept here for a class that needs none")
+    for said in ("a work tree linked to it", "borrows its objects", "**is not seen**", "reads it back, because an undo goes by that line",
+                 "The tool cannot know every way in which one repository leans on another", "`linked-from-config`",
+                 "An export takes such a file all the same", "the run's `disposal-started` line"):
         expect(said in section, f"the guide does not say: {said}")
+    needs = [n for n in ast.walk(ast.parse(box.mod.TEXT)) if isinstance(n, ast.FunctionDef) and n.name == "_needed_by"]
+    kinds = {n.value for n in ast.walk(needs[0]) if isinstance(n, ast.Constant) and re.fullmatch("[a-z]+(-[a-z]+)+", str(n.value))}
+    same({cell.strip("`") for cell in theirs.table(section, "Kept for")}, kinds, "the kinds of need the guide settles")
 
 
 @arm(('        if os.path.lexists(roster_path) and not os.path.isfile(roster_path):\n', '        if False:\n'), moves=True)
@@ -949,6 +1028,91 @@ def dispose_finishes_after_a_kill(box):
     same(box.run("--put-back", run)[0], 0, "the undo of a whole disposal")
     same(box.places(), before, "the files at the end")
     same(stat.S_IMODE((box.root / "proj-a/notes").stat().st_mode), 0o750, "a folder's permissions")
+
+
+@arm(('        _nothing_unfinished(root, asked.workspace_root)\n', '        pass\n'),
+     ('                _start(plan, run_id)\n', '                pass\n'),
+     ('        after = _look_at_the_rest(plan, run_id)\n', '        after = listing\n'),
+     ('        _journal(root, "disposal-finished", run_id, moved=len(plan.moves))\n', '        pass\n'),
+     ('        if lock is None or not os.path.isdir(top) or os.path.islink(top):\n', '        if False:\n'),
+     ('Trash, no file of the run had moved, and there is nothing to put back. Or "', 'Trash, look again. Or "'), moves=True)
+def dispose_tells_the_truth_after_every_kill(box):
+    """The command is killed at each point where a file is, or may be, out of its place. The preview
+    says how things are then, and --put-back brings every file back, or says that none had moved."""
+    box.record("org-a", owned=("projects/org-a-home", "work-a"))
+    box.write("work-a/deep/run.sh", "#!/bin/sh\n").chmod(0o750)
+    os.symlink("run.sh", box.ws / "work-a/deep/a-link")
+    os.utime(box.ws / "work-a/deep/run.sh", (10 ** 9, 10 ** 9))
+    config, waiting, sent = box.root / "_config", box.root / "_config/.disposal", box.trash.folder
+
+    def files() -> tuple:
+        """Each file's place, kind, permissions, time and bytes."""
+        places = box.places()
+        return places, {path: (box.ws / path).read_bytes() for path in places if not os.path.islink(box.ws / path)}
+    box.disposed()                                       # one whole run first, so that .disposal and the journal are there
+    first = box.journal()[-1]["run_id"]
+    (sent / f"disposed-org-a-{first}").rename(waiting / f"disposed-org-a-{first}")
+    same(box.run("--put-back", first)[0], 0, "the undo of a whole run")
+    before, preview, digest, count = files(), box.run(), box.digest(), len(box.plan().moves)
+    same((count, preview[0]), (6, 0), "control: the files that move, and the preview")
+    listing, send, journal = (box.mod.export()._Lister, "roster"), (box.trash, "send"), (box.mod, "_journal")
+    line = "disposal-started"
+    # (when it is killed; the call, which one, just after it; what the journal has of the run; where the files are)
+    for what, of, at, after, lines, place in (
+            ("in the listing before the run", listing, 2, False, None, "home"),
+            ("at the test of the Trash", send, 1, False, None, "home"),
+            ("before the journal's first line", journal, 1, False, None, "home"),
+            ("after the journal's first line", journal, 1, True, [line], "home"),
+            ("with the gather folder made", (box.mod, "_both_ends"), 1, False, [line], "home"),
+            ("after the last rename", (box.mod, "_rename"), count, True, [line], "gathered"),
+            ("in the listing after the moves", listing, 3, False, [line], "gathered"),
+            ("just before the Trash gets the folder", send, 2, False, [line], "gathered"),
+            ("just after the Trash got the folder", send, 2, True, [line], "sent"),
+            ("before the journal's last line", journal, 2, False, [line], "sent")):
+        ran, had = {one["run_id"] for one in box.journal()}, set(os.listdir(sent))
+        box.killed(at, "--dispose", digest, of=of, after=after)
+        new = [one for one in box.journal() if one["run_id"] not in ran]
+        same([one["event"] for one in new] or None, lines, f"killed {what}: the journal")
+        run = new[0]["run_id"] if new else "20990101T000000Z-000000"
+        folder = f"disposed-org-a-{run}"
+        same((len(box.gathered()), folder in set(os.listdir(sent)) - had), (count if place == "gathered" else 0, place == "sent"),
+             f"killed {what}: the files that wait, and whether the folder is in the Trash")
+        # What the preview says, against what is there.
+        code, out, err = box.run()
+        if place == "gathered":
+            same((code, err.split(":")[0]), (2, "DISPOSE-REFUSED class=unfinished"), f"killed {what}: the preview")
+            expect(f"run {run} did not finish. Its files are in the projects config folder, under .disposal. Put them back" in err,
+                   f"killed {what}: the preview: {err}")
+        elif place == "sent":
+            same((code, err, "NOTHING no file would move" in out), (0, "", True), f"killed {what}: the preview: {out}")
+        else:
+            same((files(), (code, out, err)), (before, preview), f"killed {what}: the files, and the preview")
+        # The way back.
+        code, out, err = box.run("--put-back", run)
+        if place == "sent":
+            same((code, err.split(":")[0], "If it is in the Trash, drag it there first" in err),
+                 (2, "DISPOSE-REFUSED class=folder-missing", True), f"killed {what}: the way back: {err}")
+            (sent / folder).rename(waiting / folder)
+            code, out, err = box.run("--put-back", run)
+        if place != "home":
+            same((code, out, err), (0, f"PUT BACK {count} files of run {run}\n", ""), f"killed {what}: the way back")
+        else:
+            nothing = " ".join((out + err).split())
+            expect("there is nothing to put back" in nothing or f"NOTHING every file of run {run} is back already" in nothing,
+                   f"killed {what}: the way back does not say that there is nothing: {nothing}")
+        same(files(), before, f"killed {what}: every file, with its bytes, permissions and time")
+
+    # Killed inside a line of the journal: the half line is no run, and the next one starts a line of its own.
+    path = config / JOURNAL
+    whole = path.read_bytes()
+    for half in (b'{"ts": "2026-06-30T00:00:00Z", "event": "disposal-st', b"{"):
+        path.write_bytes(whole + half)
+        same(box.run(), preview, "the preview after half a line")
+        _told, folder = box.disposed(digest=digest)
+        run = folder.name[len("disposed-org-a-"):]
+        folder.rename(waiting / folder.name)
+        same(box.run("--put-back", run)[:2], (0, f"PUT BACK {count} files of run {run}\n"), "an undo after half a line")
+        same(files(), before, "every file after half a line")
 
 
 @arm(('                started = _started(root, run_id, _ids(asked.organization_id, root))\n',
@@ -1838,7 +2002,7 @@ def git_needs(box) -> dict:
      ('os.fsdecode(urllib.parse.unquote_to_bytes(os.fsencode(path)))', 'path'),
      ('for end in ("/.git", "", ".git/.git", ".git")]', 'for end in ("/.git", "")]'),
      ('key == "partialclonefilter" or key == "promisor"', 'key == "promisor"'),
-     ('    remotes |= {name for', '    remotes = {name for'),
+     ('    remotes |= {name for section, name, key, value in', '    remotes = {name for section, name, key, value in'),
      (' and str(value).lower() not in ("false", "no", "off", "0", ""))}', ')}'),
      ('    if scheme.lower() in ELSEWHERE if sep else re.match("[^/:]+:(?!:)", address):\n', '    if False:\n'),
      ('    if sep and scheme != "file" or not all(path.startswith("/") for path in paths):\n', '    if False:\n'),
@@ -1854,7 +2018,9 @@ def git_needs(box) -> dict:
       '                section, line = (word.lower(), head[2]), head[3]\n'),
      ('re.split("[#;]", value)[0].strip()', 'value'),
      ('        need = f" ({row.need})" if row.need else ""\n', '        need = ""\n'),
-     ('path: "unreadable-git" if places is None else "shared-history" for', 'path: "shared-history" for'))
+     ('path: "unreadable-git" if places is None else "shared-history" for', 'path: "shared-history" for'),
+     ('    if os.path.lexists(os.path.join(git, "shallow")):    # and git does not note from which one\n', '    if False:\n'),
+     ('        if "git" in moving.values():\n', '        if False:\n'), moves=True)
 def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
     """Git knows more ways to lean on a `.git` than its links. A repository that left out a part of its history when
     it was cloned, the history of a submodule in another `.git`, and settings that name a work tree elsewhere keep
@@ -1936,18 +2102,19 @@ def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
         git(box, "commit", "-q", "-m", text, cwd=main)
     address = main.as_uri()
 
-    def drawn_on(what, folder, want, look_in=None) -> None:
+    def drawn_on(what, folder, want, look_in=None, ask=("log", "-p")) -> None:
         aside = main.rename(box.tmp / "aside")
-        git(box, "--git-dir", str(look_in or folder / ".git"), "log", "-p", fails=bool(want))
+        git(box, "--git-dir", str(look_in or folder / ".git"), *ask, fails=bool(want))
         aside.rename(main)
         same(git_needs(box), {"main/.git": want} if want else {}, what)
     for what, how, want in (("a clone without the files' text", ("--filter=blob:none", address), ("proj-b/two/.git", "shared-history")),
-                            ("control: a plain clone", (str(main),), None), ("control: one by address", (address,), None),
-                            ("control: a shallow one", ("--depth", "1", address), None)):
+                            ("a shallow clone", ("--depth", "1", address), ("proj-b/two/.git", "shared-history")),
+                            ("control: a plain clone", (str(main),), None), ("control: one by address", (address,), None)):
         git(box, "clone", "-q", *how, str(theirs_ / "two"))
         text = (theirs_ / "two/.git/config").read_text()
-        expect(("promisor = true" in text) == bool(want), f"{what}: its settings say {text}")
-        drawn_on(what, theirs_ / "two", want)
+        same(("promisor = true" in text, (theirs_ / "two/.git/shallow").exists()), ("--filter=blob:none" in how, "--depth" in how),
+             f"{what}: what git noted")
+        drawn_on(what, theirs_ / "two", want, ask=("fetch", "--unshallow") if "--depth" in how else ("log", "-p"))
         shutil.rmtree(theirs_ / "two")
     git(box, "init", "-q", str(theirs_ / "two"))
     git(box, "submodule", "--quiet", "add", "--reference", str(main), address, "lib", cwd=theirs_ / "two")
@@ -1955,6 +2122,14 @@ def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
     git(box, "submodule", "--quiet", "deinit", "-f", "lib", cwd=theirs_ / "two")
     expect(not (theirs_ / "two/lib/.git").exists(), "the submodule still has a .git of its own")
     drawn_on("a submodule that is put away", theirs_ / "two", ("proj-b/two/.git", "shared-history"), theirs_ / "two/.git/modules/lib")
+    shutil.rmtree(theirs_ / "two")
+    # A repository of org-b's that comes to borrow from it while the files move, which is after the list.
+    git(box, "clone", "-q", str(main), str(theirs_ / "two"))
+    borrows = theirs_ / "two/.git/objects/info/alternates"
+    with box.at_rename((len(box.plan().moves), lambda *_: borrows.write_text(f"{main}/.git/objects\n"))):
+        told = box.stops("rest-changed")
+    expect("or a .git that stays, is new or gone, or leans on another place" in told, f"one that comes to borrow: {told}")
+    same(git_needs(box), {"main/.git": ("proj-b/two/.git", "shared-history")}, "the list after that")
     shutil.rmtree(theirs_ / "two")
     git(box, "submodule", "--quiet", "add", address, "lib", cwd=main)
     expect("worktree = " in (main / ".git/modules/lib/config").read_text(), "the submodule's settings name no work tree")
@@ -1967,10 +2142,13 @@ def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
 
 @arm(('        if facts.linked_from_config(seen, way):\n', '        if False:\n'),
      (' or bool(ends & set(way))\n', '\n'),
-     ('                        _on_the_way(link, on_the_way)\n', '                        pass\n'),
+     ('                    _on_the_way(self.at(link), on_the_way)\n', '                    pass\n'),
      ('for name in folders + names)):\n', 'for name in names)):\n'),
-     ('            for here, folders, names in os.walk(self.root / composer().CONFIG_DIRNAME):\n',
-      '            for here, folders, names in [next(os.walk(self.root / composer().CONFIG_DIRNAME))]:\n'),
+     ('            for here, folders, names in os.walk(config):\n', '            for here, folders, names in [next(os.walk(config))]:\n'),
+     ('                    folders[:] = [name for name in folders if name != export().DISPOSAL]\n', '                    pass\n'),
+     ('    if rests != plan.rests:\n', '    if rests.keys() != plan.rests.keys():\n'),
+     ('self._links[self.rel(link)] = (text, end)', 'self._links[self.rel(link)] = (text, None)'),
+     ('self._links[self.rel(link)] = (text, end)', 'self._links[self.rel(link)] = ("", end)'),
      ('    "linked-from-config": ": a link in the projects\' _config folder leads there"}', '    "linked-from-config": ""}'),
      ('"git-kept", "linked-from-config", "says-whose")', '"git-kept", "says-whose")'), moves=True)
 def dispose_leaves_what_a_link_in_the_shared_folder_leads_to(box):
@@ -2001,6 +2179,29 @@ def dispose_leaves_what_a_link_in_the_shared_folder_leads_to(box):
     taken = {row.path for row in box.listing().files}
     expect("work-a/plan.md" in taken and "work-a/roll/sub/two.md" in taken, "the export does not take a file for a link that leads to it")
     led = {place: os.path.exists(place) for place in links if place.parent.name in ("releases", "port-b", "_config")}
+    # A link that gets another target while the files move: its own, that of a link on the way, or one that led nowhere.
+    os.symlink("free.md", box.ws / "work-a/moves-too")   # a link that moves, and lies in the gather folder then
+    os.symlink("nobody.md", box.ws / "beside")
+    box.write("nobody.md")
+    os.symlink("../../../beside", config / "releases/beside")
+    count = len(box.plan().moves)
+    for what, place, target in (("its own target", config / "releases/plan", "../../../work-a/free.md"),
+                                ("the target of a link on the way", box.ws / "beside", "work-a/free.md"),
+                                ("a link that led nowhere", config / "releases/gone", "../../../work-a/free.md")):
+        was, before = os.readlink(place), box.places()
+
+        def turned(*_, place=place, target=target) -> None:
+            place.unlink()
+            os.symlink(target, place)
+        with box.at_rename((count, turned)):
+            told = box.stops("rest-changed")
+        expect("a link in the projects' _config folder, or a .git that stays, is new or gone, or leans on another place" in told,
+               f"{what}: {told}")
+        same(os.path.exists(place), True, f"{what}: whether it leads to the file again")
+        turned(place=place, target=was)
+        now = box.places()
+        same({path: now.get(path) for path in before if box.ws / path != place},
+             {path: seen for path, seen in before.items() if box.ws / path != place}, f"{what}: the files afterwards")
     _told, folder = box.disposed()
     same({place: os.path.exists(place) for place in led}, led, "where the links in _config lead to afterwards")
     same({path for path in moving if not os.path.lexists(folder / path)}, set(), "what moved")
@@ -2440,17 +2641,25 @@ def dispose_finds_the_same_organizations_after_the_moves(box):
 RECORD_MOVES = ('why = row.kind if row.kind == "organization-record" else "operator-person"', 'why = "operator-person"')
 
 
-@arm(RECORD_MOVES, moves=True)
+@arm(RECORD_MOVES,
+     ('        why = _sent(top, mover, there.handle)\n',
+      '        os.rename(os.path.join(root, "_config/org-a.md"), os.path.join(top, "org-a.md"))\n'
+      '        why = _sent(top, mover, there.handle)\n'), moves=True)
 def dispose_keeps_organization_count(box):
+    """The resolver finds as many organizations as before, and the records themselves stay as they were."""
     def answer() -> tuple:
         code, out = shipped(box, "resolve-run-organization.py", "--root", box.root, "--json")
         return code, json.loads(out)["organization_count"]
     box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old")
     box.record("org-old", state="archived")
-    before = answer()
-    same(before[1], 2, "the organizations before")
+    def records() -> dict:
+        """Each record's place, kind, time and bytes: one of org-a's two would do for the count."""
+        return {path: (was, (box.ws / path).read_bytes()) for path, was in box.places().items()
+                if re.fullmatch("projects/_config/org-[a-z]+[.]md", path)}
+    before, were = answer(), records()
+    same((before[1], sorted(map(os.path.basename, were))), (2, ["org-a.md", "org-b.md", "org-old.md"]), "the organizations before")
     box.disposed()
-    same(answer(), before, "the per-run resolver's answer after")
+    same((records(), answer()), (were, before), "the records, and the per-run resolver's answer, after")
 
 
 @arm(('        if orgs[head][1] != ARCHIVED:\n', '        if orgs[head][1] == "active":\n'), RECORD_MOVES,

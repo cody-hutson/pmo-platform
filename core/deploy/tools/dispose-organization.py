@@ -150,6 +150,7 @@ class Plan:
     digest: str
     known: tuple = ()                    # (id, record) of every organization the platform finds
     folders: dict = dataclasses.field(default_factory=dict)      # {folder on the way to what moves: (device, inode)}
+    rests: dict = dataclasses.field(default_factory=dict)        # what others lean on, as Facts.rests() has it
 
 
 class Result(NamedTuple):
@@ -328,6 +329,8 @@ def _left_out_history(git) -> list:
     remotes = {value for section, _name, key, value in settings if (section, key) == ("extensions", "partialclone")}
     remotes |= {name for section, name, key, value in settings if section == "remote" and (
         key == "partialclonefilter" or key == "promisor" and str(value).lower() not in ("false", "no", "off", "0", ""))}
+    if os.path.lexists(os.path.join(git, "shallow")):    # and git does not note from which one
+        remotes |= {name for section, name, key, _value in settings if (section, key) == ("remote", "url")}
     out = []
     for remote in remotes:
         named = [value for section, name, key, value in settings if (section, name, key) == ("remote", remote, "url")]
@@ -348,7 +351,7 @@ class Facts:
         self.heads = cp.organization_heads(self.orgs)
         self.portfolios = cp.discover_portfolio_records(self.root)
         self.repositories = harness()._repository_roots()
-        self._projects, self._repository, self._ways, self._linked = {}, {}, {}, None
+        self._projects, self._repository, self._ways, self._links, self._linked = {}, {}, {}, None, None
 
     def at(self, path) -> str:
         return os.path.join(self.ws, path)
@@ -366,14 +369,38 @@ class Facts:
         on the way, as a `.git` it leads into, or as what lies below the folder it leads to."""
         if self._linked is None:
             self._linked = on_the_way, ends = set(), set()
-            for here, folders, names in os.walk(self.root / composer().CONFIG_DIRNAME):
-                for link in filter(os.path.islink, (os.path.join(here, name) for name in folders + names)):
-                    with contextlib.suppress(OSError):   # one that leads to nothing keeps what is on its way
-                        _on_the_way(link, on_the_way)
-                        end = os.stat(link)
-                        ends.add((end.st_dev, end.st_ino))
+            for link, (_text, end) in self.config_links().items():
+                with contextlib.suppress(OSError):       # one that leads to nothing keeps what is on its way
+                    _on_the_way(self.at(link), on_the_way)
+                    ends.add(end)
         on_the_way, ends = self._linked
         return (seen.device, seen.inode) in on_the_way or bool(ends & set(way))
+
+    def config_links(self) -> dict:
+        """{each link in the projects' `_config`, at any depth: (its text, (device, inode) of what it
+        leads to, or None)}. What a disposal gathers there is no part of it."""
+        if self._links is None:
+            self._links, config = {}, str(self.root / composer().CONFIG_DIRNAME)
+            for here, folders, names in os.walk(config):
+                if here == config:
+                    folders[:] = [name for name in folders if name != export().DISPOSAL]
+                for link in filter(os.path.islink, (os.path.join(here, name) for name in folders + names)):
+                    with contextlib.suppress(OSError):   # one that is gone by now is no link there
+                        text, end = os.readlink(link), None
+                        with contextlib.suppress(OSError):
+                            info = os.stat(link)
+                            end = (info.st_dev, info.st_ino)
+                        self._links[self.rel(link)] = (text, end)
+        return self._links
+
+    def rests(self, moves) -> dict:
+        """What others lean on, and has to be the same after the moves: where each link in `_config`
+        leads, and what each `.git` that does not move has its history in, when any `.git` moves."""
+        moving = {row.path: row.seen.type for row in moves}
+        out = {link: where for link, where in self.config_links().items() if link not in moving}
+        if "git" in moving.values():
+            out.update({git: self.leans_on(git) for git in self.git_entries() if git not in moving})
+        return out
 
     def rel(self, path) -> str:
         return os.path.relpath(path, self.ws)
@@ -754,7 +781,7 @@ def plan(listing, facts, asked=None, organizations=0) -> Plan:
     if unknown:
         raise KeyError(f"no outcome for {sorted(unknown)}")
     return Plan(asked, listing, organizations, tuple(rows), moves, tuple(sorted(stops.items())), dropped,
-                digest(listing, moves), _known(facts.orgs), _ways(moves))
+                digest(listing, moves), _known(facts.orgs), _ways(moves), facts.rests(moves))
 
 
 # --------------------------------------------------------------------------- #
@@ -766,17 +793,19 @@ REFUSALS = {
                             "ever disposed of.",
     "one-organization": 'with one organization nobody can tell its files from the workspace\'s. See the runbook, '
                         '"Dispose of an organization".',
-    "harness-running": "a harness run is in progress.",
+    "harness-running": "a harness run is in progress. Let it end, then start again.",
     "harness-interrupted": "a harness run was interrupted. Finish or roll it back first.",
     "move-open": "a move between two organizations is half done. End it first; the harness prints the ways open.",
-    "another-disposal": "another disposal is running in this workspace.",
+    "another-disposal": "another disposal is running in this workspace. Let it end, then start again.",
     "agent-session": "an agent session never lists or disposes of an organization's files. This is a control, not an "
                      "error to work around: the operator runs the command in their own terminal, outside any agent "
                      "session.",
-    "not-a-terminal": "this needs a terminal on both stdin and stdout.",
+    "not-a-terminal": "this needs a terminal on both stdin and stdout. Run it by hand in your own terminal, without a "
+                      "pipe or a file at either end.",
     "no-trash": "no supported Trash command was found on this system. Nothing was moved, and this tool never deletes.",
     "stale-list": "the digest does not fit what is there now. Write the list again, read it, and use its last line.",
-    "not-confirmed": "the id was not typed. Nothing was moved.",
+    "not-confirmed": "the id was not typed. Nothing was moved. To go on, start again, and type the id when it is "
+                     "asked for.",
     "no-way-back": "the harness's journal could not be written so that this disposal can be undone: the line that "
                    "--put-back goes by was not found in it again, or the journal is itself among what moves. Nothing "
                    "was moved. See that _config/.migration-harness-journal.jsonl is a plain file that can be read and "
@@ -1514,7 +1543,7 @@ def _gather(plan, here, there, moved, signals) -> None:
     for row in plan.moves:
         signals.look()
         if os.path.lexists(harness()._lock_path(Path(plan.listing.root))):
-            raise _stopped("harness-running", "a harness run began.")
+            raise _stopped("harness-running", "a harness run began. Let it end, then start again.")
         if not (here.there() and there.there()):
             raise _stopped("file-changed", "the workspace or the gather folder is no longer in its place, or cannot be reached there.")
         went = ""
@@ -1594,6 +1623,10 @@ def _look_at_the_rest(plan, run_id):
     if changed:
         raise _stopped("rest-changed", f"{len(changed)} files that stay are new, or would have another owner or none. "
                                        f"{advice}")
+    rests = Facts(after).rests(plan.moves)
+    if rests != plan.rests:
+        raise _stopped("rest-changed", "a link in the projects' _config folder, or a .git that stays, is new or gone, or "
+                                       f"leans on another place than before the run. {advice}")
     return after
 
 
@@ -1766,8 +1799,9 @@ def put_back(asked, run_id) -> Result:
             raise _refused("unknown-run", f"run {run_id} is not a disposal of this organization. Give --org the id in "
                                           f"the name of its folder: disposed-<organization id>-{run_id}.")
         if not started:
-            raise _refused("unknown-run", f"{_without_its_line(run_id)} If there is no such folder, look at the run "
-                                          f"id again: the name of the folder in the Trash ends with it.")
+            raise _refused("unknown-run", f"{_without_its_line(run_id)} If there is no such folder, there or in the "
+                                          f"Trash, no file of the run had moved, and there is nothing to put back. Or "
+                                          f"the run id has a slip in it: the folder's name ends with the right one.")
         name = f"disposed-{started[0]['organization_id']}-{run_id}"
         if started[0].get("workspace") != os.stat(ws).st_ino:
             raise _refused("usage", f"--workspace-root is not the folder this run took the files from. If it is a copy "
