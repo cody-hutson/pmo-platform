@@ -341,7 +341,7 @@ After updating PORTFOLIO.md (Step 5), validate the write before proceeding:
 4. **If discrepancies found:** Auto-correct the PORTFOLIO.md entry and present the diff to the user: "Fixed: PORTFOLIO.md listed go-live as [X] but PROJECT.md says [Y]. Updated to match PROJECT.md."
 5. **If the project's portfolio's composed file was not updated** (e.g., write failed or was skipped): Flag as critical: "⚠️ [that file's path] does not contain an entry for [Project Name]. This must be resolved before proceeding."
 6. **Record validation result** in the Step 8 summary as: "Portfolio Updated ✓ — [N] fields verified, [M] corrections applied" or "⚠️ Portfolio Update Failed — manual intervention required."
-7. **No cross-registration:** confirm the project's row is in no other active portfolio's composed file — this is the one read of another portfolio's file the skill makes, for this project's row only; if the row is there, remove it and flag it.
+7. **No cross-registration:** confirm the project's row is in the composed file of no other portfolio in the resolver answer's `portfolios` (§ Which organization this run serves), and open no other portfolio's file; with one organization or none, confirm it is in no other active portfolio's composed file — this is the one read of another portfolio's file the skill makes, for this project's row only; if the row is there, remove it and flag it.
 
 ### Step 5b: Routing-Target Registration Check
 
