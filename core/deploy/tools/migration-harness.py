@@ -322,6 +322,7 @@ Stdlib only; Python 3.9 floor. Frontmatter is read only through _frontmatter.py.
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import dataclasses
 import datetime
@@ -1325,6 +1326,51 @@ def _ask_resolver(call: str, target, root: Path, workspace_root: Path, leak_risk
         raise HarnessStop("the path resolver refuses: " + " ".join(str(a) for a in exc.args))
 
 
+def _counted(heads, orgs: dict) -> list:
+    """[(how many, whose)] for a line that counts what closed or archived organizations own,
+    given the organization of each file (contract § 8.5): one entry for each organization, by
+    its id and state."""
+    return [(n, _composer().ended_label(head, orgs)) for head, n in sorted(collections.Counter(heads).items())]
+
+
+def _ended_files(root: Path, rels, written, workspace_root=None) -> tuple:
+    """`({path: organization_id}, orgs)`: which of these files a line counts instead of naming,
+    by the composer's ended_owner(). Whose a file is, the path resolver says; when a damaged
+    record keeps it from answering, the file's own key does. The run may name the files of the
+    organizations whose records it writes (`written`). A file that is nobody's, or whose owner
+    cannot be told, is not in the answer: the line names it."""
+    cp, rp = _composer(), _resolver()
+    try:
+        orgs, heads = _organizations(root)
+    except HarnessStop:
+        return {}, {}
+    current = set(heads.values())
+    if len(current) < 2 or not rels or all(orgs[head][1] == "active" for head in current):
+        return {}, orgs
+    workspace_root = Path(workspace_root or root.parent)
+
+    def by_key(rel: str) -> tuple:
+        return cp.owner_key_disposition(read_frontmatter(root / rel)[0].get(KEY), orgs, heads)
+
+    def owner(rel: str, run, leak_risk) -> tuple:
+        try:
+            res = _ask_resolver("resolve_path", root / rel, root, workspace_root, leak_risk, context=run)
+        except HarnessStop:
+            return by_key(rel)
+        return "ok" if res.cls == "resolved" else res.cls, res.organization_id
+
+    asked = {*rels, *written}
+    try:
+        with rp.run_context(root=root, workspace_root=workspace_root) as run:
+            leak_risk = rp._leak_risk_paths(workspace_root)
+            owners = {rel: owner(rel, run, leak_risk) for rel in asked}
+    except (rp.ResolverConfigError, rp.ResolverPathError):
+        owners = {rel: by_key(rel) for rel in asked}
+    given = {head for disp, head in map(owners.get, written) if disp == "ok"}
+    ended = {rel: cp.ended_owner(*owners[rel], orgs, given) for rel in rels}
+    return {rel: head for rel, head in ended.items() if head is not None}, orgs
+
+
 def _ownership_refusal(root: Path, workspace_root: Path, dest_rel: str, organization_id: str,
                        leak_risk, payload_text=None) -> Optional[str]:
     """Why a file at `dest_rel` would not be `organization_id`'s, or None. The one ownership
@@ -1777,16 +1823,23 @@ def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, 
         if cp.owner_key_disposition(view.key(rel), orgs, heads) == ("ok", organization_id):
             out.append(("portfolio", f"{rel} stays active and keeps its owner key; it composes nothing "
                                      f"while the organization is not active"))
-    pkeys = cp.portfolio_owner_keys(root, portfolios)
+    pkeys, ended = cp.portfolio_owner_keys(root, portfolios), []
     for rel in _project_records(root):
         scalars, _status = view.frontmatter(rel)
-        owner, _head, _record = cp.project_organization(root / rel, root, pkeys, orgs, heads, strict=True)
+        owner, head, _record = cp.project_organization(
+            root / rel, root, pkeys, orgs, heads, strict=True,
+            portfolio_id=cp.project_portfolio(root / rel, root, portfolios))
         if owner == "unkeyed":
             out.append(("project", f"{rel} belongs to no organization, so it is not closed with this "
                                    f"one; key it first"))
         if not (scalars.get("portfolio_id") or "").strip() and len({pid for _rel, pid in active}) == 1:
+            if cp.ended_owner(owner, head, orgs, (organization_id,)) is not None:
+                ended.append(head)
+                continue
             out.append(("project", f"{rel} names no portfolio, so it counts as part of the one active "
                                    f"portfolio ({active[0][0]})"))
+    out += [("project", f"{n} project(s) of {whose} name no portfolio, so each counts as part of the one "
+                        f"active portfolio") for n, whose in _counted(ended, orgs)]
     return out
 
 
@@ -2031,6 +2084,7 @@ class _MoveFacts:
         self.active = sorted({pid for _rel, pid, state in self.portfolios if state == "active"})
         self.leak_risk, self.owned = self.rp._leak_risk_paths(workspace_root), run.owned_paths
         self._corpus = self._rollups = None
+        self.aside = []                 # the damaged rollups that rollups() sets aside
 
     # Reads.
 
@@ -2041,6 +2095,12 @@ class _MoveFacts:
     def owner(self, rel: str) -> Optional[str]:
         res = self.answer(rel)
         return res.organization_id if res.cls == "resolved" else None
+
+    def ended(self, rel: str) -> Optional[str]:
+        """The closed or archived organization that owns `rel`, so a line counts it; else None.
+        Both organizations of a move are active, so neither is ever the answer."""
+        res = self.answer(rel)
+        return self.cp.ended_owner("ok" if res.cls == "resolved" else res.cls, res.organization_id, self.orgs)
 
     def state(self, organization_id: str) -> str:
         return self.orgs.get(self.heads.get(organization_id), (None, None))[1] or "unset"
@@ -2081,8 +2141,11 @@ class _MoveFacts:
     def rollups(self, project: str) -> list:
         """A project's rollups: none, one or more."""
         if self._rollups is None:
+            aside = []
             try:
-                self._rollups = [p.relative_to(self.root).as_posix() for p in self.cp.discover_rollups(self.root)]
+                found = self.cp.discover_rollups(self.root, aside=aside)
+                self._rollups, self.aside = ([p.relative_to(self.root).as_posix() for p in paths]
+                                             for paths in (found, aside))
             except self.cp.ContractDrift as exc:
                 raise HarnessStop(f"the composer refuses the rollups: {exc}")
         return [rel for rel in self._rollups if self.own_project(rel) == project]
@@ -2220,9 +2283,14 @@ class _MoveFacts:
         if portfolio is None:
             if not self.active:
                 return None
+            raw, conflicting = self.pkeys.get(only, (None, False))
+            ended = None if conflicting else self.cp.ended_owner(
+                *self.cp.owner_key_disposition(raw, self.orgs, self.heads), self.orgs)
+            sole = (f"{only} is the only active portfolio" if ended is None else
+                    f"the only active portfolio is one of {self.cp.ended_label(ended, self.orgs)}")
             return f"name an active portfolio of {target} with --portfolio. " + (
-                f"A key alone would change nothing: {only} is the only active portfolio, and a project that "
-                f"names none belongs to it" if only else
+                f"A key alone would change nothing: {sole}, and a project that names none belongs to it"
+                if only else
                 "With a key alone the project would be in no composed file")
         states = [state for _rel, pid, state in self.portfolios if pid == portfolio]
         if len(states) != 1:
@@ -2407,8 +2475,9 @@ def _move_references(facts: _MoveFacts, record: str, moving: _Moving, source: st
     """Each reference that will cross between two organizations, in both directions: a file
     that stays and names a record that moves, and a file that moves and names a record the old
     organization keeps. It is listed and never changed, and it stops nothing: the record that
-    holds a crossing reference is the one to repair (entity schema § 4.1). It compares
-    frontmatter values whole. A rule for one class of key has its place here."""
+    holds a crossing reference is the one to repair (entity schema § 4.1). Those that files of
+    a closed or an archived organization hold are counted. It compares frontmatter values
+    whole. A rule for one class of key has its place here."""
     files = set(moving.files(record))
     gone, kept = set(), {}
     for rel, scalars in facts.corpus():
@@ -2418,7 +2487,7 @@ def _move_references(facts: _MoveFacts, record: str, moving: _Moving, source: st
         elif rel not in files:
             for name in ids:
                 kept.setdefault(name, []).append(rel)
-    out = []
+    out, held = [], set()
     for rel, _scalars in facts.corpus():
         moves = rel in files
         for field, value in _frontmatter_values(facts.root / rel):
@@ -2431,10 +2500,15 @@ def _move_references(facts: _MoveFacts, record: str, moving: _Moving, source: st
                 crosses = res.cls != "neutral" and res.organization_id != target
             else:
                 crosses = False
-            if crosses:
+            if crosses and not moves and facts.ended(rel) is not None:
+                held.add((rel, field, value))
+            elif crosses:
                 out.append(("reference", f"{rel} {field}: {value} will cross; repair it in the record that "
                                          f"holds it"))
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(out)) + [
+        ("reference", f"{n} reference(s) in files of {whose} will cross and stay as they are: no file of a "
+                      f"closed or an archived organization can be repaired")
+        for n, whose in _counted([facts.ended(rel) for rel, _field, _value in held], facts.orgs)]
 
 
 def _move_effects(facts: _MoveFacts, move: Move, moving: _Moving) -> tuple:
@@ -2459,10 +2533,16 @@ def _move_effects(facts: _MoveFacts, move: Move, moving: _Moving) -> tuple:
         if not rollups:
             out.append(("rollup", f"{record} has no rollup, so no composed file lists it until ppm-agent "
                                   f"emits one"))
+        out += [("rollup", f"{n} damaged rollup(s) of {whose} are set aside: no run composes them")
+                for n, whose in _counted(filter(None, map(facts.ended, facts.aside)), facts.orgs)]
     out += [("member", f"{rel} moves with it") for rel in move.members]
     out += [("folder", f"{folder}/ stays where it is; its {len(files)} file(s) are {target}'s after the move")
             for folder, files in moving.folders]
-    out += [("folder", f"{folder}/ is a project of its own and does not move") for folder in moving.nested]
+    ended = {folder: facts.ended(folder) for folder in moving.nested}
+    out += [("folder", f"{folder}/ is a project of its own and does not move")
+            for folder in moving.nested if ended[folder] is None]
+    out += [("folder", f"{n} folder(s) in it are projects of {whose} and do not move")
+            for n, whose in _counted(filter(None, ended.values()), facts.orgs)]
     out += _old_home_effects(facts, source, names)
     out += _move_references(facts, record, moving, source, target)
     out.append(("index", f"a document index gives these files to {source} until it is rebuilt in full "
@@ -3248,6 +3328,7 @@ def _judged(plan: Plan) -> Plan:
                     pid = (scalars.get("portfolio_id") or "").strip()
                     act_clears = {x.path for x in act.changes
                                   if x.write_class == "owner-key" and x.op == "clear"}
+                    ended = []
                     for member in projects:
                         if _portfolio_of(view, member, portfolios) != pid:
                             continue
@@ -3260,9 +3341,15 @@ def _judged(plan: Plan) -> Plan:
                             if member not in act_clears:
                                 stops.append(f"{where}: member {member}'s fallback {mraw} must be "
                                              f"cleared in the same act (§ 3.0d)")
+                        elif cp.ended_owner(mdisp, mhead, orgs, (new_head,)) is not None:
+                            ended.append(mhead)
                         else:
                             stops.append(f"{where}: member {member}'s own key {mraw!r} names "
                                          f"another organization ({mdisp}); the act stops (§ 3.0d)")
+                    stops += [f"{where}: {n} member(s) belong to {whose} by their own key; the act stops "
+                              f"(§ 3.0d). Name another portfolio in the projects that are not of that "
+                              f"organization, and key that one"
+                              for n, whose in _counted(ended, orgs)]
             else:  # clear
                 if raw is None:
                     stops.append(f"{where}: carries no {KEY}: nothing to clear")
@@ -4365,13 +4452,30 @@ def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
         v1_at.extend([CONFIG_KEY] * len(found))
     v4_at = []
     foreign = _v2(root, intent)
-    v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign]
+    ended, orgs = _ended_files(root, [rel for rel, _how in foreign], [f["path"] for f in _intent_files(intent)],
+                               intent.get("workspace_root") or (intent.get("move") or {}).get("workspace_root"))
+    v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign if rel not in ended]
+    for how in ("changed", "removed", "appeared"):
+        v2 += [f"V2: {n} file(s) of {whose} {how} outside the plan"
+               for n, whose in _counted([ended[rel] for rel, h in foreign if h == how and rel in ended], orgs)]
     v3 = _v3(root, run_id, intent, events, v3_at)
     return {"v1": v1, "v2": v2, "v3": v3, "foreign": [rel for rel, _how in foreign],
-            "v4": _v4(root, intent, v4_at),
+            "v4": _v4(root, intent, v4_at), "ended": sorted(ended),
             "v1_at": v1_at, "v2_how": [how for _rel, how in foreign], "v3_at": v3_at, "v4_at": v4_at,
             "planned": len(_intent_files(intent)) + len(intent.get("relocations", [])) + len(config),
             "touched": _touched(root, intent)}
+
+
+def _where_named(v: dict, events: list) -> list:
+    """The line that says where the operator finds the files V2 counts, if it counts any: the
+    run's verify-failed entry, when that lists them, else the population in its intent."""
+    if not v["ended"]:
+        return []
+    listed = {rel for e in events if e["event"] == "verify-failed" for rel in e.get("foreign", ())}
+    where = f"entry in {CONFIG_DIR}/{JOURNAL_NAME}"
+    return [f"the files that V2 counts: this run's verify-failed {where} names them"
+            if listed.issuperset(v["ended"]) else
+            f"the files that V2 counts: compare with this run's intent {where}, which holds every file as it was"]
 
 
 def verify(root, run_id) -> dict:
@@ -4391,7 +4495,7 @@ def verify(root, run_id) -> dict:
         return res
     v = _verify_run(root, run_id, intent, events)
     v1, v2, v3, v4 = _run_say(intent).verdicts(v)
-    findings = v1 + v2 + v3 + v4
+    findings = v1 + v2 + v3 + v4 + ([] if intent.get("redact") else _where_named(v, events))
     opened = open_move(root) if intent.get("move") else None
     if opened and opened.first_run == run_id:
         findings += ["the move this run began is half done, detail withheld"] if intent.get("redact") else \
@@ -4820,7 +4924,11 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     creates = {rel: data for rel, data in plan.creates}
 
     def tree_moved(names) -> dict:
-        what = f"{len(set(names))} record(s)" if say.redact else ", ".join(sorted(set(names)))
+        names = sorted(set(names))
+        ended, orgs = ({}, {}) if say.redact else _ended_files(root, names, [*creates, *edits], plan.workspace_root)
+        what = f"{len(names)} record(s)" if say.redact else ", ".join(
+            [rel for rel in names if rel not in ended]
+            + [f"{n} record(s) of {whose}" for n, whose in _counted(ended.values(), orgs)])
         return done(EXIT_GATE, f"apply refused: the tree moved since the plan was made "
                                f"({what}); preview again")
 
@@ -4918,8 +5026,9 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
                                say.record(rel)) for note, rel in held.values())
             res["rolled_back"] = not left
             _append(root, "verify-failed", run_id, plan.producer, kept=False,
-                    findings=v["v1"] + v["v3"] + v["v4"], restored=restored, set_aside=set_aside, left=left)
-            msgs = v1 + v3 + v4 + v2
+                    findings=v["v1"] + v["v3"] + v["v4"], restored=restored, set_aside=set_aside, left=left,
+                    **({"foreign": v["foreign"]} if v["ended"] else {}))
+            msgs = v1 + v3 + v4 + v2 + ([] if say.redact else _where_named(v, _runs(root).get(run_id, [])))
             msgs.append(f"verify failed: the run's own files were put back ({len(restored)} "
                         f"restored, {len(set_aside)} set aside" +
                         (f"; left as found: {', '.join(say.record(r) for r in left)}" if left
@@ -4929,7 +5038,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
             _append(root, "verify-failed", run_id, plan.producer, kept=True, foreign=v["foreign"],
                     findings=v["v2"])
             where = (f"the files this run's verify-failed entry in {CONFIG_DIR}/{JOURNAL_NAME} "
-                     f"names" if say.redact else "the files named")
+                     f"names" if say.redact or v["ended"] else "the files named")
             return done(EXIT_FINDINGS, *v2,
                         f"verify failed outside the plan: run {run_id} is kept applied; check "
                         f"{where} and --rollback {run_id} if you need to")

@@ -2948,9 +2948,11 @@ def answers_differ(ws: Ending, tool: Path, state: str) -> list:
 
 ROLLUP_A, RECORD_A = "proj-a/04-PMO-Operations/proj-a_Rollup.md", "_config/port-a/portfolio-record.md"
 OLDER_A = "_config/port-a/older-record.md"
-WORK_A = ("proj-a", "port-a")
+WORK_A = ("proj-a", "port-a")       # every id and path of org-a's work, in every tree below, holds one of these
 # What can be wrong with a file of org-a's: the files it concerns, a line, and what stands in its
-# place in the last of them. No other file holds a value that starts with zz-.
+# place in the last of them. No other file holds a value that starts with zz-. A sound file counts
+# too: org-a's rollup names org-b's project, in key_dependencies and in cross_project_conflicts.
+SOUND = "a sound rollup"
 DAMAGES = {
     "a join key": ((ROLLUP_A,), "project_id: proj-a\n", "project_id: proj-a # zz-key\n"),
     "a rollup's type": ((ROLLUP_A,), "(composed)\n", "(composed) # zz-type\n"),
@@ -2958,113 +2960,256 @@ DAMAGES = {
     "a portfolio in two states": ((RECORD_A, OLDER_A), "lifecycle_state: active\n", "lifecycle_state: archived\n")}
 
 
-def damage(ws: Ending, kind: str) -> tuple:
-    """Damage a file of org-a's: every word that would name it, the paths first."""
+def damage(ws: Ending, kind: str, twin: str = "") -> str:
+    """Damage a file of org-a's and return its path. With `twin` it is a file of a copy of
+    org-a's project or portfolio, under an id with that ending, so one tree can hold several."""
+    if kind == SOUND:
+        return ROLLUP_A
     files, line, wrong = DAMAGES[kind]
+    own = next(i for i in WORK_A if i in files[0])
+    if twin:
+        folder = ws.root / files[0][:files[0].index(own)] / own
+        for path in sorted(folder.rglob("*.md")):
+            write(ws.root / path.relative_to(ws.root).as_posix().replace(own, own + twin),
+                  path.read_text(encoding="utf-8").replace(own, own + twin))
+        files, line, wrong = [f.replace(own, own + twin) for f in files], line.replace(own, own + twin), wrong.replace(own, own + twin)
     text = (ws.root / files[0]).read_text(encoding="utf-8")
     if text.count(line) != 1:
         raise AssertionError(f"fixture edit: {text.count(line)} matches for {line!r}")
     write(ws.root / files[-1], text.replace(line, wrong))
-    return (*files, *WORK_A, *re.findall(r"zz-\w+", wrong))
+    return files[0]
 
 
 def third_organization(ws: Ending) -> None:
     """org-c, active, with a portfolio: a move out of org-b needs somewhere to go."""
-    for rel in ("_config/org-b.md", "_config/port-b/portfolio-record.md"):
+    for rel in (RECORD_B, "_config/port-b/portfolio-record.md"):
         text = (ws.root / rel).read_text(encoding="utf-8")
         write(ws.root / rel.replace("org-b", "org-c").replace("port-b", "port-c"),
               text.replace("org-b", "org-c").replace("port-b", "port-c").replace("Example Client", "Organization C"))
 
 
-def named_by_the_tools(ws: Ending, tool: Path, needles) -> dict:
-    """{(tool, stream): the needles in it}, over every tool of the reader table (operational-artifact
-    inventory § 10) in the runs that serve org-b, those that serve nobody, and those of org-a's that
-    are neither its export nor its disposal. An id the call was given is no find; a path always is."""
-    instance, baseline = kept_beside(ws)
-    needle_list, index = instance / "localized-context-needles.txt", ws.home / "index.db"
-    of_a, of_b = str(ws.root / "proj-a" / "PROJECT.md"), str(ws.root / "proj-b" / "PROJECT.md")
-    dated, store = ("--as-of", "2026-07-16"), ("--memory-root", str(ws.store))
-    spec = write(ws.home / "spec.json", json.dumps({"spec_version": 1, "organizations": [{
-        "organization_id": "org-d", "organization_name": "Organization D", "relationship": "client",
-        "protection": [{"kind": "name", "value": "Organization D", "confidence": "high"}],
-        "operator_person": {"person_id": "person-org-d", "full_name": "Operator (synthetic)",
-                            "primary_role": "Program manager"}}]}))
-    found = {}
+MOVE_B = ("--move-record", "org-c", "proj-b/PROJECT.md")
+
+
+def said_by_the_tools(ws: Ending, tool: Path, only=()) -> dict:
+    """{(tool, stream): what it says}, over every tool of the reader table (operational-artifact
+    inventory § 10), each run on every way of its own to the records and rollups: the runs that serve
+    org-b, those that serve nobody, and those on org-a that are neither its export nor its disposal.
+    An id the call was given is taken out of the answer; a path is not. `only` leaves the first
+    call of each of those tools."""
+    third_organization(ws)
+    said, done = {}, set()
+    of_a, new_b = str(ws.root / "proj-a" / "PROJECT.md"), str(ws.root / "org-b-home" / "new.md")
 
     def ask(name: str, *args, **how) -> None:
-        here = tool.parent / name
+        here, known = tool.parent / name, Path(name).name
+        if only and (known not in only or known in done):
+            return
+        done.add(known)
         rc, *streams = ws.other(str(here) if here.exists() else name, *args, **how)
         for stream, text in zip(("stdout", "stderr"), streams):
-            hits = [n for n in needles if n in text and ("/" in n or not any(n in str(arg) for arg in args))]
-            if "Traceback" in text:
-                hits.append("Traceback")
-            if hits:
-                kept = found.setdefault((Path(name).name, stream), [])
-                kept += [n for n in hits if n not in kept]
+            for given in WORK_A:
+                if any(given in str(arg) for arg in args):
+                    text = re.sub(rf"(?<![\w/-]){given}(?![\w/-])", "GIVEN", text)
+            said[known, stream] = said.get((known, stream), "") + text
 
-    ask("../generate-protection-needles.py", "--workspace-root", str(ws.ws), "--apply", roots=0)
-    for args in ((), ("--org", "org-b"), ("--org", "org-a"), ("--project", of_b), ("--project", of_a)):
-        ask(RESOLVER, *args, roots=1)
-        ask(RESOLVER, *args, "--json", roots=1)
-    for place in (of_a, of_b, str(ws.root / "org-b-home" / "new.md")):
-        ask("resolve-path-organization.py", place)
-        ask("resolve-path-organization.py", place, "--json")
-    for args in (("--portfolio", "port-b"), ("--organization", "org-b"), ("--portfolio", "port-a"),
-                 ("--organization", "org-a"), (), ("--portfolio", "port-x")):
+    dated, store = ("--as-of", "2026-07-16"), ("--memory-root", str(ws.store))
+    for args in (("--portfolio", "port-b"), ("--organization", "org-b"), (), ("--portfolio", "port-a"), ("--organization", "org-a")):
         ask(COMPOSER, *args, *dated, roots=1)
-    for args in (("--served",), ("--served", "--org", "org-b"), ("--served", "--org", "org-a"), ("--check",)):
+    for args in (("--org", "org-b", "--json"), ("--org", "org-a"), ("--project", of_a)):
+        ask(RESOLVER, *args, roots=1)
+    ask(HARNESS.name, *MOVE_B, "--portfolio", "port-c")
+    ask(HARNESS.name, "--set-key", "org-b", "proj-b/PROJECT.md", roots=1)
+    ask(HARNESS.name, "--relocate-note", f"{NOTE_K5}=org-b", *store)
+    ask(HARNESS.name, *CLOSE)
+    for args in (("--served", "--org", "org-b"), ("--served", "--org", "org-a"), ("--check",)):
         ask("build-handoff-index.py", *args)
-    ask("add-organization.py", "--spec", str(spec), roots=1)
+    if not only or "add-organization.py" in only:
+        ask("add-organization.py", "--spec", str(write(ws.home / "spec.json", json.dumps({
+            "spec_version": 1, "organizations": [{
+                "organization_id": "org-d", "organization_name": "Organization D", "relationship": "client",
+                "protection": [{"kind": "name", "value": "Organization D", "confidence": "high"}],
+                "operator_person": {"person_id": "person-org-d", "full_name": "Operator (synthetic)",
+                                    "primary_role": "Program manager"}}]}))), roots=1)
+    if only:
+        return said
+    instance, baseline = kept_beside(ws)
+    needle_list, index = str(instance / "localized-context-needles.txt"), str(ws.home / "index.db")
+    ask("../generate-protection-needles.py", "--workspace-root", str(ws.ws), "--apply", roots=0)
+    ask("resolve-path-organization.py", of_a)
+    ask("resolve-path-organization.py", new_b, "--json")
     ask("export-organization.py", "--org", "org-b", *store)
-    for dest in (of_a, str(ws.root / "org-b-home" / "new.md")):
-        ask("org-scan.py", "write", "--needles", str(needle_list), "--allowlist", os.devnull, "--tool", "Write",
-            "--destination", dest, text=json.dumps({"file_path": dest, "content": "plain\n"}))
-    for oid in ("org-a", "org-b"):
-        ask("org-scan.py", "filing", "--needles", str(needle_list), "--allowlist", os.devnull, "--binding", oid,
-            text="plain\n")
-    ask("build-doc-index.py", "--rebuild", "--db", str(index))
-    ask("build-doc-index.py", "--query", "orphan", "--db", str(index))
-    ask("build-doc-index.py", "--query", "orphan", "--db", str(index), "--output-format", "json")
+    ask("org-scan.py", "write", "--needles", needle_list, "--allowlist", os.devnull, "--tool", "Write",
+        "--destination", new_b, text=json.dumps({"file_path": new_b, "content": "plain\n"}))
+    ask("org-scan.py", "filing", "--needles", needle_list, "--allowlist", os.devnull, "--binding", "org-b", text="plain\n")
+    ask("build-doc-index.py", "--rebuild", "--db", index)
+    ask("build-doc-index.py", "--query", "orphan", "--db", index)
     for name in NODE_TOOLS:
         ask(name)
-        ask(name, "--output-format", "json")
     ask("sweep-organization-crossings.py", "--baseline-dir", str(baseline))
-    ask(HARNESS.name, "--relocate-note", f"{NOTE_K5}=org-b", *store)
-    ask(HARNESS.name, "--set-key", "org-b", "proj-b/PROJECT.md", roots=1)
-    ask(HARNESS.name, *CLOSE)
-    ask(HARNESS.name, *REOPEN)
-    third_organization(ws)
-    ask(HARNESS.name, "--move-record", "org-c", "proj-b/PROJECT.md", "--portfolio", "port-c")
     ws.by_hand("org-b", "archived")     # only then does its disposal read the records
     ask("dispose-organization.py", "--org", "org-b", *store)
-    return found
+    return said
 
 
-# Who names the damaged file while its organization is active: the control of the cases below.
+# Who names the file while its organization is active: the control of the cases below.
+_RECORDS_ARE_READ_BY = {(COMPOSER, "stderr"), (HARNESS.name, "stdout"), (RESOLVER, "stderr"),
+                        ("add-organization.py", "stderr"), ("build-handoff-index.py", "stderr")}
 SPEAKS_OF = {
-    "a join key": {(COMPOSER, "stderr")},
+    SOUND: {(HARNESS.name, "stdout")}, "a join key": {(COMPOSER, "stderr")},
     "a rollup's type": {(COMPOSER, "stderr"), (HARNESS.name, "stdout"), (RESOLVER, "stderr"), (RESOLVER, "stdout")},
-    **dict.fromkeys(("a record's field", "a portfolio in two states"), {
-        (COMPOSER, "stderr"), (HARNESS.name, "stdout"), (RESOLVER, "stderr"),
-        ("add-organization.py", "stderr"), ("build-handoff-index.py", "stderr")})}
+    "a record's field": _RECORDS_ARE_READ_BY, "a portfolio in two states": _RECORDS_ARE_READ_BY}
+# What each says instead once org-a has ended, in a tree with two damaged files of a kind: the
+# resolver and the harness read no join key, and one id in two states is two records.
+_SET_ASIDE = "damaged rollup(s) of a closed or archived organization, set aside"
+COUNTS_OF = {
+    ("a join key", "a rollup's type"): {
+        (COMPOSER, "stderr"): "damaged rollup(s) set aside, of a closed or archived organization: 2",
+        (RESOLVER, "stderr"): f"1 {_SET_ASIDE}", (RESOLVER, "stdout"): f"1 {_SET_ASIDE}",
+        (HARNESS.name, "stdout"): "1 damaged rollup(s) of organization org-a [{state}] are set aside"},
+    ("a record's field", "a portfolio in two states"): dict.fromkeys(
+        _RECORDS_ARE_READ_BY, "organization org-a [{state}]: 3 damaged Portfolio record(s), not named here")}
 
 
-def damaged(tmp: Path, state: str) -> dict:
-    """A case for each damage to a file of org-a's. While org-a is active the tools that read the
-    file name it, so that somebody mends it. Once org-a is closed or archived none does."""
-    def case_of(kind):
+def speaks(tmp: Path, kind: str):
+    """While org-a is active the tools that read the file name it, so that somebody mends it."""
+    def case(tool):
+        ws = Ending(tmp)
+        path = damage(ws, kind)
+        said = said_by_the_tools(ws, tool, only={name for name, _stream in SPEAKS_OF[kind]})
+        return [f"{name} does not name the file on {stream}" for name, stream in sorted(SPEAKS_OF[kind])
+                if path not in said.get((name, stream), "")]
+    return case
+
+
+def ended_files(tmp: Path, state: str) -> dict:
+    """A case for each kind of file, with two damaged ones of org-a's beside its sound rollup, org-a
+    closed or archived: every tool counts them where it read them, and none names one."""
+    def case_of(kinds, counts):
         def case(tool):
             ws = Ending(tmp)
-            if state != "active":
-                ws.by_hand("org-a", state)
-            needles = damage(ws, kind)
-            found = named_by_the_tools(ws, tool, needles)
-            if state == "active":
-                return [f"{name} does not name the file on {stream}" for name, stream in sorted(SPEAKS_OF[kind])
-                        if needles[0] not in found.get((name, stream), ())]
-            return [f"{name} on {stream} says {', '.join(hits)}" for (name, stream), hits in sorted(found.items())]
+            for n, kind in enumerate(kinds):
+                damage(ws, kind, twin=f"-{n}")
+            ws.by_hand("org-a", state)
+            said = said_by_the_tools(ws, tool)
+            bad = [f"{name} on {stream} says {word}" for (name, stream), text in sorted(said.items())
+                   for word in (*WORK_A, "zz-", "Traceback") if word in text]
+            return bad + [f"{name} on {stream} does not say {want!r}" for (name, stream), text in counts.items()
+                          for want in [text.format(state=state)] if want not in said[name, stream]]
         return case
-    return {f"{kind} is damaged, {state}": case_of(kind) for kind in DAMAGES}
+    return {f"{' and '.join(kinds)}, {state}": case_of(kinds, counts) for kinds, counts in COUNTS_OF.items()}
+
+
+def others_lines(tmp: Path, state: str) -> dict:
+    """Every line of the harness's own that speaks of an organization the run was not given, asked
+    for with org-a closed or archived, in runs on org-b. Each counts what is org-a's, under org-a's
+    id and state, and none holds a path or an id of its work: a line added later that names one
+    turns these cases red. The commands are previews on one tree, so nothing they say is of a write."""
+    whose = f"organization org-a [{state}]"
+
+    def project(ws: Ending, folder: str, *lines: str) -> str:
+        """A project under `folder`: proj-a's PROJECT.md under that name, with `lines` in the place
+        of the line that names its portfolio. Its path."""
+        name = folder.rsplit("/", 1)[-1]
+        text = (ws.root / "proj-a/PROJECT.md").read_text(encoding="utf-8").replace("proj-a", name)
+        write(ws.root / folder / "PROJECT.md", text.replace("portfolio_id: port-a\n", "".join(f"{line}\n" for line in lines)))
+        return f"{folder}/PROJECT.md"
+
+    def problems(what: str, said: str, *want: str) -> list:
+        return [f"{what} says {word}: {said}" for word in (*WORK_A, "Traceback") if word in said] + [
+            f"{what} does not say {text!r}: {said}" for text in want if text not in said]
+
+    def previews(tool):
+        ws = Ending(tmp)
+        third_organization(ws)
+        project(ws, "proj-b/proj-a-inside", "portfolio_id: port-a")
+        shared = "_config/port-x/portfolio-record.md"      # nobody's, with a project that is org-a's by its own key
+        text = (ws.root / "_config/port-b/portfolio-record.md").read_text(encoding="utf-8")
+        write(ws.root / shared, text.replace("port-b", "port-x").replace(f"{KEY}: org-b\n", ""))
+        project(ws, "proj-a-keyed", "portfolio_id: port-x", f"{KEY}: org-a")
+        ws.by_hand("org-a", state)
+        bad = problems("the move", ws.run(tool, *MOVE_B, "--portfolio", "port-c", store=False)[1],
+                       f"2 reference(s) in files of {whose} will cross and stay as they are: no file of a closed or an "
+                       f"archived organization can be repaired",
+                       f"1 folder(s) in it are projects of {whose} and do not move")
+        rc, said, _err = ws.other(str(tool), "--set-key", "org-b", shared, roots=1)
+        return bad + ([] if rc == 1 else [f"the key plan: exit {rc}, want a stop: {said}"]) + problems(
+            "the key plan", said, f"1 member(s) belong to {whose} by their own key; the act stops (§ 3.0d). Name another "
+                                  f"portfolio in the projects that are not of that organization, and key that one")
+
+    def one_portfolio(tool):
+        """org-a's portfolio is the only active one, so a project that names none counts as part of it."""
+        ws = Ending(tmp)
+        third_organization(ws)
+        for name in ("port-b", "port-c"):
+            path = ws.root / f"_config/{name}/portfolio-record.md"
+            write(path, path.read_text(encoding="utf-8").replace("lifecycle_state: active", "lifecycle_state: archived"))
+        project(ws, "proj-a-loose")
+        ws.by_hand("org-a", state)
+        rc, said = ws.run(tool, *MOVE_B, store=False)
+        bad = ([] if rc == 1 else [f"the move: exit {rc}, want a stop: {said}"]) + problems(
+            "the move", said, f"the only active portfolio is one of {whose}, and a project that names none belongs to it")
+        rc, said = ws.run(tool, *CLOSE, store=False)
+        bad += problems("the close", said, f"1 project(s) of {whose} name no portfolio, so each counts as part of the one active portfolio")
+        return bad + [f"the close says of a project of org-a's that it is nobody's: {said}"] * ("belongs to no organization" in said)
+
+    def applied(tool):
+        """What an apply and a verify say of org-a's files that change beside the run, in one
+        process: before the first write, beside a failed run, after a sound one, beside a kept one."""
+        ws = Ending(tmp)
+        write(ws.root / "proj-a/notes.md", "A note.\n")
+        ws.by_hand("org-a", state)
+        said = ws.ask(tool, f"""
+def PLAN(state, **kw): return H.admit(H.build_lifecycle_plan(ROOT, 'org-b', state, workspace_root=WS, **kw))
+def TOUCH(*rels):
+    for rel in rels:
+        (ROOT / rel).write_text((ROOT / rel).read_text() + 'Edited.' if (ROOT / rel).exists() else 'New.')
+def APPLY(name, plan, beside=None):
+    H._FAULT['before_verify'] = beside
+    res = H.apply(plan, plan_digest=H.digest(plan))
+    out[name] = [res['exit'], ' / '.join(res['findings'])]
+    return res['run_id']
+def BESIDE(root):
+    TOUCH('proj-a/PROJECT.md', 'proj-a/new.md')
+    (ROOT / 'proj-a/notes.md').unlink()
+def BOTH(root):
+    TOUCH({ROLLUP_A!r}, {RECORD_B!r})
+close = PLAN('closed', end_date={ENDED!r})
+TOUCH({RECORD_A!r})
+APPLY('the tree moved', close)
+mine = (ROOT / {RECORD_B!r}).read_bytes()
+APPLY('failed', PLAN('closed', end_date={ENDED!r}), BOTH)
+(ROOT / {RECORD_B!r}).write_bytes(mine)
+run = APPLY('sound', PLAN('closed', end_date={ENDED!r}))
+TOUCH({ROLLUP_A!r})
+out['verified'] = [0, ' / '.join(H.verify(ROOT, run)['findings'])]
+run = APPLY('kept', PLAN('active'), BESIDE)
+out['verified, kept'] = [0, ' / '.join(H.verify(ROOT, run)['findings'])]
+""")
+        journal = "entry in _config/.migration-harness-journal.jsonl"
+        listed = f"the files that V2 counts: this run's verify-failed {journal} names them"
+        beside = [f"V2: 1 file(s) of {whose} {how} outside the plan" for how in ("changed", "removed", "appeared")]
+        want = {"the tree moved": (f"the tree moved since the plan was made (1 record(s) of {whose}); preview again",),
+                "failed": ("the run's own files were put back", beside[0], listed), "sound": (),
+                "verified": (beside[0], f"compare with this run's intent {journal}, which holds every file as it was"),
+                "kept": (*beside, f"check the files this run's verify-failed {journal} names"), "verified, kept": (*beside, listed)}
+        bad = [p for name, texts in want.items() for p in problems(name, said[name][1], *texts)]
+        if said["sound"][0] != 0:
+            bad.append(f"control: the sound run ends with {said['sound']}")
+        events = [json.loads(line) for line in (ws.root / JOURNAL).read_text(encoding="utf-8").splitlines()]
+        listed_by = [sorted(e.get("foreign", ())) for e in events if e["event"] == "verify-failed"]
+        if listed_by != [[ROLLUP_A], ["proj-a/PROJECT.md", "proj-a/new.md", "proj-a/notes.md"]]:
+            bad.append(f"the journal does not name the files a line counts: {listed_by}")
+        return bad
+
+    return {f"the harness's lines, {name}, {state}": case for name, case in (
+        ("previews", previews), ("one portfolio", one_portfolio), ("applied", applied))}
+
+
+def names_the_ended(case: str) -> tuple:
+    """The break that lets every line name what a closed or an archived organization owns."""
+    old = "    return None if may_name or head in given else head\n"
+    return case, old, "    return None\n", COMPOSER
 
 
 @arm
@@ -3103,7 +3248,10 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
 
     probed(a, tmp, {"split": split, "every one has a home": before_the_split(),
                     "one has no home": before_the_split("org-b"), "no handoff file": no_handoff,
-                    **damaged(tmp, "active"), **damaged(tmp, "closed")}, {
+                    **{f"{kind}, active": speaks(tmp, kind) for kind in SPEAKS_OF},
+                    **ended_files(tmp, "closed"), **others_lines(tmp, "closed")}, {
+        **{f"a closed one's work is named: {name}": names_the_ended(f"the harness's lines, {name}, closed")
+           for name in ("previews", "one portfolio", "applied")},
         "the state is not written": ("no handoff file", "    if state != target_state:\n        write(", "    if False:\n        write("),
         "a run on a closed one's project is served": serves_a_project_when("closed"),
         "the composer names a closed one's ids": (
@@ -3131,7 +3279,8 @@ def org_archive_read_by_protection_only(tmp: Path, a: Arm):
             bad = ws.acts(tool, *ARCHIVE)
         return bad
 
-    probed(a, tmp, {"split": split, "before the split": before_the_split, **damaged(tmp, "archived")}, {
+    probed(a, tmp, {"split": split, "before the split": before_the_split,
+                    **ended_files(tmp, "archived"), **others_lines(tmp, "archived")}, {
         "a run on an archived one's project is served": serves_a_project_when("archived"),
         "no stop": ("before the split", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
 
@@ -3150,6 +3299,21 @@ def org_reopen_through_harness(tmp: Path, a: Arm):
         ws = Ending(tmp, state="closed", shared=True)
         return ws.acts(tool, *REOPEN) + ([] if ws.field("lifecycle_state") == "active" else ["it is not active"])
 
+    def damaged_rollup(tool):
+        """Nobody has to mend it while org-b is closed; the first run after the reopen names it."""
+        ws = Ending(tmp, state="closed")
+        rel = "proj-b/04-PMO-Operations/proj-b_Rollup.md"
+        text = (ws.root / rel).read_text(encoding="utf-8")
+        write(ws.root / rel, text.replace("(composed)\n", "(composed) # note\n"))
+
+        def said():
+            composed = ws.other(str(tool.parent / COMPOSER), "--organization", "org-a", "--as-of", "2026-07-16", roots=1)
+            resolved = ws.other(str(tool.parent / RESOLVER), "--org", "org-a", roots=1)
+            return [(rc, rel in err, "1" if "organization: 1" in err or "1 damaged" in err else "") for rc, _out, err in (composed, resolved)]
+        got = [said(), ws.acts(tool, *REOPEN), said()]
+        want = [[(0, False, "1")] * 2, [], [(1, True, ""), (0, True, "")]]
+        return [] if got == want else [f"closed, the reopen, reopened: {got}, want {want}"]
+
     def refused(state, want, *action):
         def case(tool):
             ws = Ending(tmp, state=state)
@@ -3160,11 +3324,12 @@ def org_reopen_through_harness(tmp: Path, a: Arm):
 
     pairs = 'ORG_TRANSITIONS = frozenset({("active", "closed"), ("closed", "archived"), ("closed", "active")'
     probed(a, tmp, {
-        "split": split, "while the handoff is shared": while_shared,
+        "split": split, "while the handoff is shared": while_shared, "a damaged rollup": damaged_rollup,
         "an archived one reopened": refused("archived", "lifecycle_state archived → active is not a transition "
                                             "(lifecycle protocol § 3.9); archived is terminal", *REOPEN),
         "an active one archived": refused("active", "lifecycle_state active → archived is not a transition "
                                           "(lifecycle protocol § 3.9); close it first", *ARCHIVE)}, {
+        "a closed one's damaged rollup is named": names_the_ended("a damaged rollup"),
         "an archive is undone": ("an archived one reopened", pairs, pairs + ', ("archived", "active")'),
         "a close is skipped": ("an active one archived", pairs, pairs + ', ("active", "archived")'),
         "a reopen is stopped": ("while the handoff is shared", "if oid in unread and oid in orgs and state != before]", "if oid in orgs and state != before]")})
