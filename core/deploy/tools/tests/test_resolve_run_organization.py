@@ -388,6 +388,28 @@ def ac2_shared_complete_under_drift(tmp: Path) -> list:
 
 
 @arm
+def ac2_ended_damage_counted(tmp: Path) -> list:
+    """A damaged file of org-a's is named while org-a is active, and again after a reopen. In
+    between, with org-a closed or archived, the notice and the refusal count it, on both streams."""
+    p = []
+    for n, state in enumerate(("active", "closed", "archived", "active")):
+        ended = state != "active"
+        root = tree(tmp, name=f"rollup-{n}", edits=((O_A, "lifecycle_state", state),))
+        near_miss_rollup(root)
+        for args in (("--org", "org-b"), ("--org", "org-b", "--json")):
+            rc, out, err = run(root, *args)
+            said = "1 damaged rollup(s) of a closed or archived organization, set aside" in err
+            expect(p, (rc, said, "proj-a" in out + err) == (0, ended, not ended),
+                   f"a rollup, {state}, {args[2:]}: {got(rc, out, err)}")
+        root = tree(tmp, name=f"record-{n}", edits=((O_A, "lifecycle_state", state), (P_A, "lifecycle_state", "zz-state")))
+        rc, out, err = run(root, "--org", "org-b")
+        said = f"organization org-a [{state}]: 1 damaged Portfolio record(s), not named here" in err
+        expect(p, (rc, out, said, "port-a" in err or "zz-state" in err) == (2, "", ended, not ended),
+               f"a record, {state}: {got(rc, out, err)}")
+    return p
+
+
+@arm
 def ac2_inert_named_judged(tmp: Path) -> list:
     p = []
     check(p, run(tree(tmp, SINGLE), "--org", "org-x"), 13, reason="unresolved", rung="named")
