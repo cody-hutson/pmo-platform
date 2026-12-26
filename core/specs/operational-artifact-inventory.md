@@ -272,7 +272,7 @@ hits=[p for p in pop if pat.search(open(p,encoding="utf-8",errors="replace").rea
 print(len(pop),len(hits)); print("\n".join(hits))
 ```
 
-- **Counts at the last reconciliation:** 391 files searched, 59 hits; at the reconciliation before, when 21 of the skills that open a project's files did not name the contract yet, they were 391 and 38. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 59.
+- **Counts at the last reconciliation:** 391 files searched, 60 hits; at the reconciliation before, when 22 of the skills that open a project's files did not name the contract yet, they were 391 and 38. Every hit is either a row of the table or a near-miss below, so the two lists together account for all 60.
 - **Sensitivity arm:** `operations/skills/ppm-agent/SKILL.md`, a known reader, is among the hits.
 - **Specificity arm:** `core/skills/registry.md`, which mentions a roster but reads no record, is not.
 - A later run that prints different counts means a surface was added or removed: read each new hit and give it a row or a near-miss reason.
