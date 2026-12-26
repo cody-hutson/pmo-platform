@@ -1263,7 +1263,7 @@ def dispose(plan, digest, mover=SystemTrash()) -> Result:
                 _reach(plan, mover)
                 signals.look()
                 run_id = harness()._new_run_id()
-                _try_the_trash(root, run_id, mover)
+                _try_the_trash(root, run_id, mover, lock)
                 with _in_our_words():
                     folders = _its_folders(plan)         # while the records that say so are there
                 _start(plan, run_id)
@@ -1532,18 +1532,23 @@ def _still_there(path, handle, was) -> bool:
     return True
 
 
-def _try_the_trash(root, run_id, mover) -> None:
-    """Send one empty folder first. No file has moved when this Trash cannot be confirmed."""
-    name = f"disposal-check-{run_id}"
+def _try_the_trash(root, run_id, mover, lock) -> None:
+    """Send a folder with one empty folder in it first, and look into it there as after the real send.
+    No file has moved when this Trash cannot be confirmed, or what lies in it cannot be read."""
+    name, unread = f"disposal-check-{run_id}", {}
     folder = os.path.join(_gathering_place(root), name)
     try:
         os.mkdir(folder, 0o700)
-        why = _sent(folder, mover)
+        os.mkdir(os.path.join(folder, "empty"), 0o700)
+        with _both_ends(root, folder, lock) as (_here, there):
+            why = _sent(folder, mover, there.handle)
+            unread = {} if why else _contents(there)[1]
     except OSError:
         why = "trash-failed"
-    if why:
-        raise _refused("trash-untested", lines=(f"The empty folder {name} may be left, in _config/.disposal or in the "
-                                                f"Trash.",))
+    if why or unread:
+        raise _refused("trash-untested", None if why else (
+            f"a test folder arrived in the Trash, and could not be read there ({', '.join(sorted(set(unread.values())))}). "
+            f"Nothing was moved."), (f"The test folder {name} may be left, in _config/.disposal or in the Trash.",))
 
 
 def _contents(there) -> tuple:

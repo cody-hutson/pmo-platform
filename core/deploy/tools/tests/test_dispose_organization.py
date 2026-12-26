@@ -2649,7 +2649,9 @@ def dispose_uses_trash_only(box):
       'return os.path.basename(os.path.dirname(place)) == b".Trash"'),
      ('        if sys.platform != "darwin" or self.program() is None:\n', '        if self.program() is None:\n'),
      ('sum(row.seen.device != device for row in plan.moves)', '0'),
-     ('    if why or any(amiss):\n', '    if any(amiss):\n'), moves=True)
+     ('    if why or any(amiss):\n', '    if any(amiss):\n'),
+     ('            unread = {} if why else _contents(there)[1]\n', ''),
+     ('        os.mkdir(os.path.join(folder, "empty"), 0o700)\n', ''), moves=True)
 def dispose_refuses_without_a_trash(box):
     shipped_mover = box.mod.SystemTrash()
     same(shipped_mover.PROGRAMS, ("/usr/bin/trash", "/opt/homebrew/opt/trash/bin/trash", "/usr/local/opt/trash/bin/trash"),
@@ -2682,6 +2684,20 @@ def dispose_refuses_without_a_trash(box):
         box.refuses("trash-untested", "--dispose", digest, typed="org-a\n", mover=by_program(
             box, act, patience=1 if "sleep" in act else 60))
         same((box.places(), box.gathered()), (before, set()), f"the files, with a program that {what}")
+    # It arrives, and what lies in it cannot be read there: that is found out now, and not with the files in the Trash.
+    shut = StandIn(box)
+
+    def send(path) -> bool:
+        StandIn.send(shut, path)
+        for inner in (shut.folder / os.path.basename(path)).iterdir():
+            inner.chmod(0)
+        return True
+    shut.send = send
+    told = box.refuses("trash-untested", "--dispose", digest, typed="org-a\n", mover=shut)
+    for inner in (shut.folder / shut.sent[-1]).iterdir():
+        inner.chmod(0o700)
+    expect("arrived in the Trash, and could not be read there (Permission denied). Nothing was moved." in told, f"the system's reason: {told}")
+    same((box.places(), box.gathered()), (before, set()), "the files, with a Trash that cannot be looked into")
     same("disposal" in (box.root / "_config" / JOURNAL).read_text(encoding="utf-8"), False, "whether a run began")
 
     # The test folder arrives and the files' own folder does not.

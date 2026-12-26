@@ -866,7 +866,7 @@ flowchart TD
    python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects folder> --workspace-root <workspace folder> --config-root <config folder> --memory-root <memory folder> --dispose <digest>
    ```
 
-   Before a file moves, the tool sends one empty folder, `disposal-check-<run-id>`, to the Trash to see that it arrives. It also writes a line in the harness's journal and reads it back, because an undo goes by that line. The files follow in one folder, `disposed-org-a-<run-id>`.
+   Before a file moves, the tool sends a folder with nothing but an empty folder in it, `disposal-check-<run-id>`, to the Trash, to see that it arrives and that the tool can read it there. It also writes a line in the harness's journal and reads it back, because an undo goes by that line. The files follow in one folder, `disposed-org-a-<run-id>`.
 8. **Check while you can still undo.** Rebuild the document index in full. Run the preview again: nothing is left to move. Run `build-handoff-index.py --check` and the sweep.
 
    ```bash
@@ -895,7 +895,7 @@ python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects f
 | `no-way-back` | The line that an undo goes by was not found in the journal again, or the journal is itself among what moves. No file is out of its place, unless the message says so | See that `_config/.migration-harness-journal.jsonl` is a plain file outside the folders that move, and that your account can read and write it. Then start again |
 | `journal-unreadable`, `disposal-unreadable` | The harness's journal, or `_config/.disposal/` or a folder in it, cannot be read. Files of a run that did not finish are whole, and stay where they are | See that the journal is a plain file, that `_config/.disposal/` is a folder and no link, and that your account can read them. One line of the journal that a hand has changed can make all of it unreadable: put that line right, or bring back a copy |
 | `io-error` | The system did not allow a step. Either no file has moved, or every file it could put back is back: the message says which | Look at the permissions of `_config/`, of `_config/.disposal/` and of the files' own folders, and at the room on the disk. Then start again |
-| `no-trash`, `trash-untested`, `other-volume` | This computer has no Trash program the tool knows, the empty folder did not arrive, or a file lies on another disk than the Trash. No file has moved | Remove the files by hand, from the written list, or leave them |
+| `no-trash`, `trash-untested`, `other-volume` | This computer has no Trash program the tool knows, the test folder did not arrive, or the system did not let the tool read it there, or a file lies on another disk than the Trash. No file has moved | Remove the files by hand, from the written list, or leave them |
 | `open-items` | Something on the list has to be settled before anything moves. The message has a line for each reason, with what to do | Do what each line says, then write the list again |
 | `usage` | An option is missing or does not fit. The message names it | Compare the command with the ones above. `--root` is the projects folder, and `--workspace-root` the folder that holds it |
 | `interrupted` | You stopped the run. The files are back, unless the message says that some are not | Run the preview: it says whether a run did not finish, and how to end it |
