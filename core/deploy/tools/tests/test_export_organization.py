@@ -793,6 +793,110 @@ def export_lists_an_owned_file_once(box):
     same(box.verify(folder, box.seal)[0], 0, "the check of its bundle")
 
 
+SHARED = ("SESSION_STATE.md", "CORRECTIONS.md", "SWAP_HANDOFF.md", "PORTFOLIO.md", "releases", "releases/plan.md", "port-a",
+          "port-shared", ".disposal", ".migration-harness-journal.jsonl", "org-a.md", "org-b.md", "org-c.md", "not-there/at-all")
+
+
+@arm(('        shared = lister.owned_and_shared() if lister.count > 1 else []\n', '        shared = []\n'),
+     ('lister.owned_and_shared() if lister.count > 1 else []', 'lister.owned_and_shared()'),
+     ('if any(inside(Path(a), Path(b)) or inside(Path(b), Path(a))', 'if any(inside(Path(a), Path(b))'),
+     ('if any(inside(Path(a), Path(b)) or inside(Path(b), Path(a))', 'if any(inside(Path(b), Path(a))'),
+     ('config, inside = os.path.join(self.root, CONFIG), harness()._inside', 'config, inside = os.path.join(self.root, CONFIG), lambda p, f: p == f or f in p.parents'),
+     ('config, inside = os.path.join(self.root, CONFIG), harness()._inside', 'config, inside = os.path.join(self.root, CONFIG), lambda p, f: str(p).startswith(str(f))'),
+     ('for a in {str(lexical), os.path.realpath(lexical)} for b', 'for a in {str(lexical)} for b'),
+     ('for a in {str(lexical), os.path.realpath(lexical)} for b', 'for a in {os.path.realpath(lexical)} for b'),
+     ('[config] + [entry.path for entry in entries if entry.is_symlink()]', '[config]'),
+     ('        shared += [os.path.join(self.root, record) for record, _state, _target in self.orgs.values()]\n', ''),
+     ('        shared = {config, *map(os.path.realpath, shared)}\n        out = []\n        for oid in sorted(self.orgs):',
+      '        shared = {config, *map(os.path.realpath, shared)}\n        out = []\n        for oid in sorted(self.chain):'),
+     ('        raise ListingError(exc.cls) from exc             # a preview prints no path, to nobody\n', '        raise\n'))
+def export_gives_no_listing_while_a_record_owns_what_is_shared(box):
+    """The projects' `_config` folder holds every organization's record and what they all share. While
+    an owned path of any record is that folder, holds it or lies in it, nobody gets a listing."""
+    box.steady()
+    box.write("projects/_config/org-c.md", org("org-c"))
+    for name in ("SESSION_STATE.md", "CORRECTIONS.md", "SWAP_HANDOFF.md", "PORTFOLIO.md", "releases/plan.md",
+                 "port-shared/notes.md"):
+        box.write(f"projects/_config/{name}")
+    (box.root / "_config/.disposal").mkdir()
+
+    def owns(oid, *paths) -> None:
+        for one in ("org-a", "org-b"):
+            box.write(f"projects/_config/{one}.md", org(one, owned=(f"projects/{one}-home", *(paths if one == oid else ()))))
+
+    def named(*paths, by="org-b", asked="org-a") -> list:
+        """The owned paths the refusal names while `by` owns `paths` too; [] for a listing."""
+        owns(by, *paths)
+        try:
+            box.list(asked)
+        except box.mod.ListingError as exc:
+            same(exc.cls, "owned-path-shared", f"the refusal while {by} owns {paths}")
+            begins = f"  projects/_config/{by}.md owns:  "
+            expect(all(line.startswith(begins) for line in exc.lines), f"the lines: {exc.lines}")
+            return sorted(line[len(begins):] for line in exc.lines)
+        return []
+
+    def judged(what, shared, own=()) -> None:
+        """Of all these paths of one record, the refusal names each shared one and none of its own."""
+        same(named(*shared, *own), sorted({os.path.normpath(path) for path in shared}), what)
+
+    # Each organization's listing, whoever's record it is.
+    for by, asked in (("org-a", "org-a"), ("org-a", "org-b"), ("org-b", "org-a"), ("org-b", "org-c")):
+        same(named("projects/_config/org-c.md", by=by, asked=asked), ["projects/_config/org-c.md"], f"{by} owns another's record, for {asked}")
+    # What stays an ordinary owned folder, a name that only looks like the shared one included.
+    ordinary = ("projects/_config-old", "projects/_configs/x", "projects/org-b-home/_config", "work-a", "_config", "projects/note.md",
+                "projects/proj-b", "projects/not-there")
+    for path in ordinary:
+        if path not in ("_config", "projects/not-there"):
+            box.write(path if path.endswith(".md") else f"{path}/a-file.md")
+    judged("control: ordinary owned folders", (), ordinary)
+    # Every shared entry by its own path, the same places in other spellings, and through links.
+    judged("shared places", ("projects/_config", "projects", ".", *(f"projects/_config/{name}" for name in SHARED)), ordinary)
+    judged("shared places in other spellings", ("./projects/./_config/", "projects/_CONFIG/org-a.md", "PROJECTS", "projects/_Config",
+                                                "projects/_config/correctionS.md", "projects//_config/releases"), ordinary)
+    links = {"caf\u00e9": ("projects", "cafe\u0301/_config"), "projects/conf": ("_config", "projects/conf"),
+             "projects/up": ("..", "projects/up"), "projects/one": ("_config/CORRECTIONS.md", "projects/one"),
+             "projects/two": ("conf", "projects/two/not-there"), "projects/_config/port-a/out": ("../../../work-a", "projects/_config/port-a/out")}
+    for link, (target, _path) in links.items():
+        os.symlink(target, box.ws / link)
+    judged("shared places through links", tuple(path for _target, path in links.values()), ordinary)
+    for link in links:
+        os.unlink(box.ws / link)
+
+    # A place in _config that is a link: a folder of records, one record, a shared file, or all of it.
+    record, config = box.root / "_config/org-c.md", box.root / "_config"
+    corrections = config / "CORRECTIONS.md"
+    for what, file, real, place in (("a folder of records", record, "orgs/org-c.md", config / "orgs"),
+                                    ("a record", record, "org-c.md", config / "port-b/org-c.md"),
+                                    ("a shared file", corrections, "corrections.md", corrections)):
+        for folder, want in ((box.root / "org-b-home", ["projects/org-b-home"]), (box.ws / "work-a", [])):
+            there = file.rename(box.put(folder / real, ""))
+            os.symlink(there.parent if place.name == "orgs" else there, place)
+            same(named(), want, f"{what} behind a link, in {folder.name}")
+            place.unlink()
+            there.rename(file)
+    config.rename(box.ws / "shared")
+    os.symlink("../shared", config)
+    judged("a _config folder that is a link", ("shared/releases", "projects/_config"), ("work-a",))
+
+    # The command: every act is refused, and only a list names the record, to the operator alone.
+    owns("org-b", "shared/releases")
+    for more in ((), ("--list-to", box.out / "list"), ("--bundle", box.out / "bundle")):
+        for agent in (False, True) if not more else (False,):
+            code, out, err = box.run(*more, agent=agent)
+            same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=owned-path-shared"), f"the command with {more[:1]}")
+            expect("Correct owned_paths in that record" in err, f"the message does not say what to do: {err}")
+            same("projects/_config/org-b.md owns:  shared/releases" in err, bool(more), f"whether the record is named, with {more[:1]}: {err}")
+    same(os.listdir(box.out), [], "what the refused commands left")
+
+    # With one organization nothing changes.
+    owns("org-a", "projects")
+    for name in ("org-b.md", "org-c.md"):
+        (config / name).unlink()
+    box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", owner="org-a"))
+    same(opened(box.list()), ["ownership-not-checked"], "one organization that owns the projects folder")
+
+
 def trackers(*rows, extra="") -> str:
     text = ""
     for tid, owner in rows:

@@ -141,6 +141,7 @@ class Plan:
     stops: Tuple[Tuple[str, int], ...]   # (reason, how many): each stops a disposal
     dropped: int                         # roster names that would leave the protection
     digest: str
+    known: tuple = ()                    # (id, record) of every organization the platform finds
 
 
 class Result(NamedTuple):
@@ -458,6 +459,10 @@ def digest(listing, moves) -> str:
     return out.hexdigest()
 
 
+def _known(orgs) -> tuple:
+    return tuple(sorted((oid, record) for oid, (record, _state, _target) in orgs.items()))
+
+
 def plan(listing, facts, asked=None, organizations=0) -> Plan:
     """The outcome of every entry of the listing, what stops a disposal, and the digest that
     signs it off. It reads the disk through `facts` alone and changes nothing."""
@@ -487,7 +492,7 @@ def plan(listing, facts, asked=None, organizations=0) -> Plan:
     if unknown:
         raise KeyError(f"no outcome for {sorted(unknown)}")
     return Plan(asked, listing, organizations, tuple(rows), moves, tuple(sorted(stops.items())), dropped,
-                digest(listing, moves))
+                digest(listing, moves), _known(facts.orgs))
 
 
 # --------------------------------------------------------------------------- #
@@ -613,7 +618,7 @@ def _in_our_words():
     except export().ListingError as exc:
         if exc.cls == "half-done-move":
             raise _refused("move-open", lines=exc.lines) from exc
-        raise _refused(exc.cls, export().NO_LISTING[exc.cls][1]) from exc
+        raise _refused(exc.cls, export().NO_LISTING[exc.cls][1], exc.lines) from exc
 
 
 def _before_listing(asked, alone=False) -> tuple:
@@ -1071,10 +1076,17 @@ def _standing(listing, run_id) -> dict:
 
 
 def _look_at_the_rest(plan, run_id):
-    """List everything again before the Trash. A file that stays has the owner it had, and no
-    file of this organization is new: the records that say so have just moved."""
+    """List everything again before the Trash. The organizations are the ones there were before
+    the first move, each with its own record. A file that stays has the owner it had, and no file
+    of this organization is new: the records that say so have just moved."""
     advice = "Write the list again."
     try:
+        with export()._records(plan.asked.root, plan.asked.workspace_root) as context:
+            known = _known(composer().discover_organization_records(context.root))
+        if known != plan.known:
+            raise _stopped("rest-changed", "the organizations the platform finds are not the ones it found before the "
+                                           "run, or one has another record. Look at the Organization records and at "
+                                           "their owned_paths first. " + advice)
         after = _listing(plan.asked, plan.listing.organization_id)
     except export().ListingError as exc:
         raise _stopped("rest-changed", f"what stays could not be listed again ({exc.cls}). {advice}") from exc

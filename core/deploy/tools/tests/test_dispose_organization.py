@@ -1407,6 +1407,76 @@ def dispose_keeps_owner_of_what_stays(box):
         box.disposed()
 
 
+def three(box) -> None:
+    """A third organization, and what all of them share."""
+    box.record("org-c")
+    for name in ("SESSION_STATE.md", "CORRECTIONS.md", "SWAP_HANDOFF.md", "PORTFOLIO.md", "releases/plan.md"):
+        box.write(f"projects/_config/{name}")
+
+
+@arm(('exc.cls][1], exc.lines) from exc', 'exc.cls][1]) from exc'),
+     ('        raise Ended(exc.code, exc.cls, exc.text) from exc\n', '        raise\n'), moves=True)
+def dispose_never_takes_what_is_shared(box):
+    """No organization's files move while a record owns the folder all of them share, or a part of it."""
+    three(box)
+    digest = box.digest()
+    for by, path in (("org-a", "projects/_config/org-c.md"), ("org-a", "projects/_config/SESSION_STATE.md"), ("org-a", "projects/_config"),
+                     ("org-a", "projects"), ("org-a", "projects/_CONFIG/port-b"), ("org-b", "projects/_config/org-a.md")):
+        box.record("org-a", owned=("projects/org-a-home", *((path,) if by == "org-a" else ())))
+        box.record("org-b", owned=("projects/org-b-home", *((path,) if by == "org-b" else ())))
+        with box.unchanged(f"a command while {by} owns {path}"):
+            for more in ((), ("--list-to", box.out / "refused"), ("--dispose", digest)):
+                told = box.refuses("owned-path-shared", *more, typed="org-a\n")
+                expect("Correct owned_paths in that record." in told, f"what to do is not told: {told}")
+                same(f"projects/_config/{by}.md owns:  {path}" in told, bool(more), f"the record and the path in {more[:1]}: {told}")
+    same(box.trash.sent, [], "what went to the Trash")
+    # Control: an ordinary owned folder, one whose name begins like the shared one's included.
+    box.record("org-a", owned=("projects/org-a-home", "work-a", "projects/_config-a"))
+    box.record("org-b", owned=("projects/org-b-home",))
+    own = [box.write("work-a/x.md"), box.write("projects/_config-a/x.md")]
+    shared = {path: was for path, was in box.places().items() if re.match("projects/_config/[^/]*$|projects/_config/releases", path)}
+    _told, folder = box.disposed()
+    same([(folder / p.relative_to(box.ws)).exists() for p in own], [True, True], "the owned folders' files in the Trash")
+    now = box.places()
+    same({path: now.get(path) for path in shared}, shared, "what the organizations share")
+
+
+@arm(('        if known != plan.known:\n', '        if False:\n'),
+     ('        if known != plan.known:\n', '        if [k[0] for k in known] != [k[0] for k in plan.known]:\n'),
+     ('        if known != plan.known:\n', '        if [k[1] for k in known] != [k[1] for k in plan.known]:\n'), moves=True)
+def dispose_finds_the_same_organizations_after_the_moves(box):
+    three(box)
+    record, text = box.root / "_config/org-c.md", (box.root / "_config/org-c.md").read_text()
+
+    def stopped(what, *acts) -> None:
+        before, digest = box.places(), box.digest()
+        with box.at_rename(*acts):
+            code, _out, told = box.dispose(digest)
+        same((code, told.split(":")[0]), (1, "DISPOSE-STOP class=rest-changed"), f"a disposal, {what}: {told}")
+        expect("the organizations the platform finds are not the ones it found before the run" in told, f"{what}: {told}")
+        expect("Still in the gather folder: 0." in told and not box.gathered(), f"{what}: {told}")
+        now = box.places()
+        for path in ("projects/_config/org-c.md", "projects/_config/org-c2.md"):
+            before.pop(path, None), now.pop(path, None)  # the arm's own change of that record
+        same(now, before, f"the files after {what}")
+        same(box.journal()[-1]["class"], "rest-changed", f"the journal after {what}")
+
+    # Another organization's record among the files that move, with nothing before this look to say so.
+    with patched(box.mod.export()._Lister, "owned_and_shared", lambda _self: []):
+        box.record("org-a", owned=("projects/org-a-home", "projects/_config/org-c.md"))
+        expect("_config/org-c.md" in moved(box.plan()), "the record is not among the files that move")
+        stopped("with another organization's record among the files")
+        same(record.read_text(), text, "that record")
+    box.record("org-a", owned=("projects/org-a-home",))
+    # By its file: the same organization, named by another record. By its id: another name in the same file.
+    stopped("with another record for an organization", (2, lambda *_: record.rename(record.with_name("org-c2.md"))))
+    record.with_name("org-c2.md").rename(record)
+    stopped("with another id in a record", (2, lambda *_: record.write_text(text.replace("org-c", "org-d"))))
+    record.write_text(text)
+    box.disposed()                                       # control: with the records as they were
+    same(record.read_text(), text, "that record after a disposal")
+
+
 RECORD_MOVES = ('why = row.kind if row.kind == "organization-record" else "operator-person"', 'why = "operator-person"')
 
 
