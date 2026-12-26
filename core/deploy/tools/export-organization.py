@@ -866,7 +866,7 @@ class _Lister:
         try:
             names, why = os.listdir(home), ""
         except (FileNotFoundError, NotADirectoryError):
-            if not _behind_a_link(home):
+            if not _behind_a_dead_link(home):
                 return                                   # the sweep has accepted nothing here
             names, why = None, "link-to-nothing"
         except OSError:
@@ -957,11 +957,11 @@ def _folders(place) -> list:
         return []
 
 
-def _behind_a_link(path) -> bool:
+def _behind_a_dead_link(path) -> bool:
     """Whether a `path` that is not there is missing because a link on the way leads to nothing."""
     while not os.path.lexists(path):
         path = os.path.dirname(path)
-    return os.path.islink(path)
+    return os.path.islink(path) and not os.path.exists(path)
 
 
 def _through_a_link(path, top) -> bool:

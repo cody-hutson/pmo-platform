@@ -1344,9 +1344,9 @@ def export_waits_for_findings_it_cannot_place(box):
 
 @arm(('            self.wait("folder-unreadable", "state:organization-sweep", "not-named")\n', ''),
      ('            self.wait("folder-unreadable", f"state:{folder}", why)\n', ''),
-     ('            if not _behind_a_link(home):\n', '            if True:\n'),
-     ('            if not _behind_a_link(home):\n', '            if False:\n'),
-     ('            if not _behind_a_link(home):\n', '            if not os.path.islink(home):\n'))
+     ('            if not _behind_a_dead_link(home):\n', '            if True:\n'),
+     ('            if not _behind_a_dead_link(home):\n', '            if False:\n'),
+     ('            if not _behind_a_dead_link(home):\n', '            if not os.path.islink(home):\n'))
 def export_waits_for_a_sweep_folder_it_cannot_list(box):
     home, folder, accepted, waits = sweep_folder(box)
     home.mkdir(parents=True)
@@ -1374,6 +1374,51 @@ def export_waits_for_a_sweep_folder_it_cannot_list(box):
     except Failed:
         return
     raise Failed("an answer that no longer holds is not noticed")
+
+
+@arm(('return os.path.islink(path) and not os.path.exists(path)', 'return os.path.islink(path)'),
+     ('return os.path.islink(path) and not os.path.exists(path)', 'return False'))
+def export_looks_behind_a_link_that_leads_somewhere(box):
+    """A folder on the way to the sweep's may be a link. One that leads somewhere changes nothing:
+    what lies behind it is looked at, and where the sweep has no folder there, nothing is accepted."""
+    box.steady()
+    given = box.environ
+
+    @contextlib.contextmanager
+    def alone(**extra):
+        """The home folder's own state folder, with no variable that names another."""
+        with given(**extra) as mine:
+            del os.environ["XDG_STATE_HOME"], os.environ["PMO_PLATFORM_CONFIG_ROOT"]
+            yield mine
+    for environ in (given, alone):
+        with patched(box, "environ", environ):
+            home, folder, accepted, waits = sweep_folder(box)
+            for link in (home, *list(home.parents)[:3]):
+                said, own = f"with {link.relative_to(box.tmp)} ", link in box.config.parents        # its config lies in there
+                real, between = link.with_name("real"), link.with_name("between")
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.rename(real) if own else real.mkdir()
+                link.symlink_to("real")
+                same(waits(), [], said + "a link to a folder")
+                link.unlink()
+                between.symlink_to("real")
+                link.symlink_to("between")
+                same(waits(), [], said + "a link to a link to a folder")
+                if not own:
+                    away = real.rename(real.with_name("away"))
+                    same(waits(), [("folder-unreadable", folder, "link-to-nothing")], said + "a link to a link to nothing")
+                    away.rename(real)
+                box.put(accepted, "")
+                same(waits(), [("file-unreadable", f"{folder}/.key", "missing")], said + "a link, and no key behind it")
+                box.put(home / ".key", b"k" * 32)
+                same((waits(), reasons(box.list(), f"{folder}/{accepted.name}")), ([], [("leftovers", "accepted-findings org-a")]),
+                     said + "a link, and a finding behind it")
+                for made in (link, between):
+                    made.unlink()
+                real.rename(link) if own else shutil.rmtree(real)
+                top = box.tmp / "home" / home.relative_to(box.tmp / "home").parts[0]
+                if top.exists():                         # as it was, for the next one
+                    shutil.rmtree(top)
 
 # --------------------------------------------------------------------------- #
 # What waits, and when there is no listing.
