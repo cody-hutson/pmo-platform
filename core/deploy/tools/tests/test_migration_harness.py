@@ -99,7 +99,8 @@ that shows the arm can pass:
   * the edit is a ConfigEdit and never a Change (cr_plain_change_refused);
   * a run applied redacted prints no tracker, organization or path, and a refused write
     prints no machine path (cr_run_redacted);
-  * a closed organization's work is returned by no tool of the reader table, and is refused
+  * a closed organization's work is returned by no tool of the reader table, on standard
+    output or on standard error, and is refused
     a close while sessions still share one handoff (org_close_leaves_every_reader); once
     archived it is read by protection only (org_archive_read_by_protection_only); reopened,
     its work is returned again, and no fourth transition exists (org_reopen_through_harness);
@@ -2785,22 +2786,25 @@ plan = H.admit({plan})
         return self.planned(tool, plan, "out = {'stops': plan.stops}\n")["stops"]
 
     def other(self, name: str, *args, roots: int = 2, text=None) -> tuple:
-        """Another shipped tool on this workspace: (exit, stdout). It finds the protection list
-        and the roster where an install keeps them."""
+        """Another shipped tool on this workspace: (exit, stdout, stderr). It finds the
+        protection list and the roster where an install keeps them."""
         given = ("--root", str(self.root), "--workspace-root", str(self.ws))[:2 * roots]
         env = {k: v for k, v in self.env().items() if not k.startswith("PMO_")}
         proc = subprocess.run([sys.executable, str(TOOLS_DIR / name), *args, *given], input=text,
                               capture_output=True, text=True, env=env, cwd=str(self.home), timeout=300)
-        return proc.returncode, proc.stdout
+        return proc.returncode, proc.stdout, proc.stderr
 
     def split(self) -> None:
-        rc, out = self.other("build-handoff-index.py", "--split-to", "org-a", "--apply")
+        rc, out, err = self.other("build-handoff-index.py", "--split-to", "org-a", "--apply")
         if rc != 0:
-            raise AssertionError(f"the split: exit {rc}, {out}")
+            raise AssertionError(f"the split: exit {rc}, {out}{err}")
 
 
 NODE_TOOLS = ("stamp-node-frontmatter.py", "backfill-relationship-edges.py")
 RESOLVER = "resolve-run-organization.py"
+COMPOSER = "compose-portfolio.py"
+LOOSE = "proj-loose"                                     # org-b's by its own key; it names no portfolio
+WORK_B = ("proj-b", "b-delivery", "port-b", LOOSE)       # every id of org-b's projects and portfolio
 
 
 def serves_a_project_when(state: str) -> tuple:
@@ -2809,39 +2813,77 @@ def serves_a_project_when(state: str) -> tuple:
     return "split", old, old.replace(":\n", f' and (rung, orgs[org][1]) != ("anchor", "{state}"):\n'), RESOLVER
 
 
+def names_its_work(text: str, *args) -> list:
+    """The ids of WORK_B in `text`, without those the call was given."""
+    return [i for i in WORK_B if i in text and not any(i in str(arg) for arg in args)]
+
+
 def read_by_the_tools(ws: Ending, tool: Path) -> dict:
     """What each tool of the reader table (operational-artifact inventory § 10) answers for
-    org-b. proj-b/notes.md names Organization A, so the sweep has a crossing to report. The
-    document index is built on the first call for a workspace and only asked after that, so an
-    organization that ends between two calls ends after the build."""
+    org-b, and what each of them names of org-b's work, by stream. proj-b/notes.md names
+    Organization A, so the sweep has a crossing to report; LOOSE is a loose end of org-b's, a
+    project whose rollup names no portfolio. The document index is built on the first call for a
+    workspace and only asked after that, so an organization that ends between two calls ends
+    after the build."""
     write(ws.root / "proj-b" / "notes.md", "A note that names Organization A.\n")
+    write(ws.root / LOOSE / "PROJECT.md",
+          f"---\nid: {LOOSE}\nentity_type: Project\nproject_id: {LOOSE}\n{KEY}: org-b\n---\n# A loose end\n")
+    write(ws.root / LOOSE / f"04-PMO-Operations/{LOOSE}_Rollup.md",
+          (FIXTURE / "proj-b/04-PMO-Operations/proj-b_Rollup.md").read_text(encoding="utf-8")
+          .replace("proj-b", LOOSE).replace("portfolio_id: port-b\n", ""))
     instance, baseline = ws.ws / "pmo-instance", ws.home / "baseline"
     instance.mkdir(exist_ok=True)
     baseline.mkdir(exist_ok=True)
     dest = str(ws.root / "org-b-home" / "new.md")
-    out = {}
-    out["a run that names it"] = ws.other(RESOLVER, "--org", "org-b", roots=1)[0]
-    out["a run on its project"] = ws.other(str(tool.parent / RESOLVER), "--project", str(ws.root / "proj-b"), roots=1)[0]
-    rc, text = ws.other(RESOLVER, "--json", roots=1)
+    composer, dated = str(tool.parent / COMPOSER), ("--as-of", "2026-07-16")
+    out, named = {}, {}
+
+    def heard(name: str, stream: str, text: str, *args) -> None:
+        ids = names_its_work(text, *args)
+        if ids:
+            named[name, stream] = sorted({*named.get((name, stream), ()), *ids})
+
+    def ask(name: str, *args, **how) -> tuple:
+        """(exit, stdout) of a tool. Both its streams are heard."""
+        rc, text, said = ws.other(name, *args, **how)
+        heard(Path(name).name, "stdout", text, *args)
+        heard(Path(name).name, "stderr", said, *args)
+        return rc, text
+
+    out["a run that names it"] = ask(RESOLVER, "--org", "org-b", roots=1)[0]
+    out["a run on its project"] = ask(str(tool.parent / RESOLVER), "--project", str(ws.root / "proj-b"), roots=1)[0]
+    rc, text = ask(RESOLVER, "--json", roots=1)
     out["a run that names none"] = (rc, json.loads(text)["organization_id"])
-    placed = json.loads(ws.other("resolve-path-organization.py", str(ws.root / "proj-b/PROJECT.md"), "--json")[1])
+    placed = json.loads(ask("resolve-path-organization.py", str(ws.root / "proj-b/PROJECT.md"), "--json")[1])
     out["its path"] = (placed["class"], placed["organization_id"], placed["lifecycle_state"])
     for name, args in (("its roll-up", ("--organization", "org-b")), ("its portfolio", ("--portfolio", "port-b"))):
-        rc, text = ws.other("compose-portfolio.py", *args, "--as-of", "2026-07-16", roots=1)
+        rc, text = ask(composer, *args, *dated, roots=1)
         out[name] = (rc, "proj-b" in text)
-    rc, text = ws.other("compose-portfolio.py", "--organization", "org-a", "--as-of", "2026-07-16", roots=1)
-    out["org-a's roll-up"] = (rc, "proj-a" in text, "proj-b" in text)
-    out["its handoff"] = ws.other("build-handoff-index.py", "--served", "--org", "org-b")
-    out["a note moved to its home"] = ws.run(tool, "--relocate-note", f"{NOTE_K5}=org-b")[0]
-    rc, _text = ws.other("../generate-protection-needles.py", "--workspace-root", str(ws.ws), "--apply", roots=0)
+    # A run of org-a's, or one that is refused, names what an active organization or none owns.
+    for name, args in (("org-a's roll-up", ("--organization", "org-a")), ("org-a's portfolio", ("--portfolio", "port-a")),
+                       ("no portfolio named", ()), ("a portfolio nobody has", ("--portfolio", "port-x"))):
+        rc, text, said = ws.other(composer, *args, *dated, roots=1)
+        out[name] = (rc, "proj-a" in text, "port-a" in said, names_its_work(text + said, *args))
+    out["its handoff"] = ask("build-handoff-index.py", "--served", "--org", "org-b")
+    rc, text = ws.run(tool, "--relocate-note", f"{NOTE_K5}=org-b")
+    heard(HARNESS.name, "both", text)
+    out["a note moved to its home"] = rc
+    spec = write(ws.home / "spec.json", json.dumps({"spec_version": 1, "organizations": [{
+        "organization_id": "org-c", "organization_name": "Organization C", "relationship": "client",
+        "protection": [{"kind": "name", "value": "Organization C", "confidence": "high"}],
+        "operator_person": {"person_id": "person-org-c", "full_name": "Operator (synthetic)", "primary_role": "Program manager"}}]}))
+    out["another one added"] = ask("add-organization.py", "--spec", str(spec), roots=1)[0]
+    out["org-a's export"] = ask("export-organization.py", "--org", "org-a", "--memory-root", str(ws.store))[0]
+    out["its disposal, previewed"] = ask("dispose-organization.py", "--org", "org-b", "--memory-root", str(ws.store))[0]
+    rc, _text = ask("../generate-protection-needles.py", "--workspace-root", str(ws.ws), "--apply", roots=0)
     needles = instance / "localized-context-needles.txt"
     out["the protection list"] = (rc, "organization=org-b confidence=high\nExample Client\n" in needles.read_text())
-    rc, text = ws.other("org-scan.py", "write", "--needles", str(needles), "--allowlist", os.devnull,
-                        "--tool", "Write", "--destination", dest,
-                        text=json.dumps({"file_path": dest, "content": "plain\n"}))
+    rc, text = ask("org-scan.py", "write", "--needles", str(needles), "--allowlist", os.devnull,
+                   "--tool", "Write", "--destination", dest,
+                   text=json.dumps({"file_path": dest, "content": "plain\n"}))
     out["a write into its home"] = (rc, *text.split("\t")[:3])
-    rc, text = ws.other("org-scan.py", "filing", "--needles", str(needles), "--allowlist", os.devnull,
-                        "--binding", "org-b", text="plain\n")
+    rc, text = ask("org-scan.py", "filing", "--needles", str(needles), "--allowlist", os.devnull,
+                   "--binding", "org-b", text="plain\n")
     out["a filing to its tracker"] = (rc, *text.split("\t")[:3])
     index = ws.home / "index.db"
     if not index.exists():
@@ -2850,37 +2892,47 @@ def read_by_the_tools(ws: Ending, tool: Path) -> dict:
                 f"---\npath: proj-{side}/plan.md\nfilename: plan.md\nfile_format: md\ndomain: managed\n"
                 f"type: charter\nproject: proj-{side}\nfolder: proj-{side}\nmanaged_by: file-router\n"
                 "lifecycle_state: active\ntrust_category: controlled-truth\ncreated_date: 2026-06-01\n---\nA plan.\n"))
-        ws.other("build-doc-index.py", "--rebuild", "--db", str(index))
-    rc, text = ws.other("build-doc-index.py", "--query", "orphan", "--db", str(index))
+        ask("build-doc-index.py", "--rebuild", "--db", str(index))
+    rc, text = ask("build-doc-index.py", "--query", "orphan", "--db", str(index))
     out["the document index"] = (rc, "proj-a/plan.md" in text, "proj-b/plan.md" in text)
     for row, name in (("the label tool", NODE_TOOLS[0]), ("the link tool", NODE_TOOLS[1])):
-        rc, text = ws.other(name, "--output-format", "json")
+        rc, text = ask(name, "--output-format", "json")
         out[row] = ("proj-a/plan.md" in text, "proj-b/plan.md" in text, json.loads(text)["left_out"]["closed"] > 0)
-    rc, text = ws.other("sweep-organization-crossings.py", "--baseline-dir", str(baseline))
+    rc, text = ask("sweep-organization-crossings.py", "--baseline-dir", str(baseline))
     found = re.findall(r"^FINDING\t(p-\w+)\tf-\w+\tkind=crossing", text, flags=re.M)
     out["the sweep"] = (rc, [re.findall(rf"^PARTITION\t{p}\tkind=(\w+)\tstate=(\w+)", text, flags=re.M)[0] for p in found])
+    out["what names its work"] = named
     return out
 
 
 def reader_answers(state: str) -> dict:
     """read_by_the_tools() after the split, with org-b in `state` and org-a active."""
     active = state == "active"
+    refused = (2, False, True, ["port-b"] if active else [])
     return {
         "a run that names it": 0 if active else 31, "a run on its project": 0 if active else 31,
         "a run that names none": (30, None) if active else (0, "org-a"),
         "its path": ("resolved", "org-b", state),
         "its roll-up": (0, active),
         "its portfolio": (0, active),
-        "org-a's roll-up": (0, True, False),
+        "org-a's roll-up": (0, True, True, []), "org-a's portfolio": (0, True, True, []),
+        "no portfolio named": refused, "a portfolio nobody has": refused,
         "its handoff": (0, "projects/org-b-home/_config/HANDOFF.md\n") if active else (31, ""),
         "a note moved to its home": 0 if active else 1,
+        "another one added": 0, "org-a's export": 1,
+        "its disposal, previewed": 0 if state == "archived" else 2,
         "the protection list": (0, True),
         "a write into its home": (0, "allow", "-", "placed") if active else (0, "always", "002", "closed-org"),
         "a filing to its tracker": (0, "allow", "-", "bound") if active else (0, "always", "SEG-008", "closed-org"),
         "the document index": (0, True, active),
         "the label tool": (True, active, not active),
         "the link tool": (True, active, not active),
-        "the sweep": (1, [("active" if active else "closed", "EVALUATED")])}
+        "the sweep": (1, [("active" if active else "closed", "EVALUATED")]),
+        # The control: while it is active, the same search finds its work on both streams.
+        "what names its work": {
+            (RESOLVER, "stdout"): ["port-b"], (COMPOSER, "stdout"): ["proj-b"], (COMPOSER, "stderr"): ["port-b", LOOSE],
+            ("build-doc-index.py", "stdout"): ["proj-b"], (NODE_TOOLS[0], "stdout"): ["port-b", "proj-b", LOOSE],
+            (NODE_TOOLS[1], "stdout"): ["proj-b", LOOSE]} if active else {}}
 
 
 def answers_differ(ws: Ending, tool: Path, state: str) -> list:
@@ -2909,7 +2961,7 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
             ws.split()
             bad = ws.acts(tool, *CLOSE)
             served = ws.other("build-handoff-index.py", "--served", "--org", "org-b")
-            return bad + ([] if served == (31, "") else [f"after the split and the close, --served: {served}"])
+            return bad + ([] if served[:2] == (31, "") else [f"after the split and the close, --served: {served}"])
         return case
 
     def no_handoff(tool):
@@ -2917,7 +2969,7 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
         bad = ws.acts(tool, *CLOSE)
         if ws.field("lifecycle_state") != "closed":
             bad.append("the record does not say closed")
-        rc, served = ws.other("build-handoff-index.py", "--served", "--org", "org-a")
+        rc, served, _said = ws.other("build-handoff-index.py", "--served", "--org", "org-a")
         if rc != 0 or not served.strip() or (ws.ws / served.strip()).exists():
             bad.append(f"--served names a file that holds something: exit {rc}, {served}")
         return bad
@@ -2926,6 +2978,9 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
                     "one has no home": before_the_split("org-b"), "no handoff file": no_handoff}, {
         "the state is not written": ("no handoff file", "    if state != target_state:\n        write(", "    if False:\n        write("),
         "a run on a closed one's project is served": serves_a_project_when("closed"),
+        "the composer names a closed one's ids": (
+            "split", 'return disp != "ok" or (self.orgs[head][1] == "active"',
+            'return True or (self.orgs[head][1] == "active"', COMPOSER),
         "no stop while every one has a home": ("every one has a home", "    stops.extend(_handoff_stops(", "    list(_handoff_stops("),
         "no stop while one has no home": ("one has no home", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
 
@@ -4518,12 +4573,12 @@ def org_move_refused_unless_both_active(tmp: Path, a: Arm):
 @arm
 def org_move_outputs_follow(tmp: Path, a: Arm):
     def bodies(ws) -> dict:
-        """Which of the two projects each composed body has a row for, or names anywhere."""
+        """Which of the two projects each composed body has a row for, or either stream names."""
         found = {}
         for flag, name in (("--portfolio", "port-a"), ("--organization", "org-a"), ("--portfolio", "port-b"), ("--organization", "org-b")):
-            rc, text = ws.other("compose-portfolio.py", flag, name, "--as-of", "2026-07-16", roots=1)
+            rc, text, said = ws.other(COMPOSER, flag, name, "--as-of", "2026-07-16", roots=1)
             found[name] = (rc, *(p for p in ("proj-a", "proj-c") if re.search(rf"^\| {p} \|", text, re.M)),
-                           *(f"{p} is named" for p in ("proj-a", "proj-c") if p in text and not re.search(rf"^\| {p} \|", text, re.M)))
+                           *(f"{p} is named" for p in ("proj-a", "proj-c") if p in text + said and not re.search(rf"^\| {p} \|", text, re.M)))
         return found
 
     def follow(tool):
