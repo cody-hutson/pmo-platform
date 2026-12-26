@@ -2224,7 +2224,10 @@ def git_needs(box) -> dict:
      ('        need = f" ({row.need})" if row.need else ""\n', '        need = ""\n'),
      ('path: "unreadable-git" if places is None else "shared-history" for', 'path: "shared-history" for'),
      ('    if os.path.lexists(os.path.join(git, "shallow")):    # and git does not note from which one\n', '    if False:\n'),
-     ('        if "git" in moving.values():\n', '        if False:\n'), moves=True)
+     ('        if "git" in moving.values():\n', '        if False:\n'),
+     ('    tops = [here for part in ("modules", "worktrees")\n', '    tops = [here for part in ("modules",)\n'),
+     ('        if not fetched:\n', '        if False:\n'),
+     ('                if os.path.lexists(os.path.join(place, "locked")):       # its folder', '                if False:       # its folder'), moves=True)
 def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
     """Git knows more ways to lean on a `.git` than its links. A repository that left out a part of its history when
     it was cloned, the history of a submodule in another `.git`, and settings that name a work tree elsewhere keep
@@ -2327,6 +2330,47 @@ def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
     expect(not (theirs_ / "two/lib/.git").exists(), "the submodule still has a .git of its own")
     drawn_on("a submodule that is put away", theirs_ / "two", ("proj-b/two/.git", "shared-history"), theirs_ / "two/.git/modules/lib")
     shutil.rmtree(theirs_ / "two")
+    # The history of a submodule that belongs to a linked work tree, one that lies elsewhere and has put the submodule away.
+    git(box, "init", "-q", str(theirs_ / "two"))
+    git(box, "submodule", "--quiet", "add", address, "lib", cwd=theirs_ / "two")
+    git(box, "commit", "-q", "-m", "lib", cwd=theirs_ / "two")
+    same(git_needs(box), {}, "control: another repository with a submodule")
+    git(box, "worktree", "add", "-q", str(box.tmp / "linked"), cwd=theirs_ / "two")
+    git(box, "submodule", "--quiet", "update", "--init", "--reference", str(main), "lib", cwd=box.tmp / "linked")
+    git(box, "submodule", "--quiet", "deinit", "-f", "lib", cwd=box.tmp / "linked")
+    drawn_on("a submodule of a linked work tree", theirs_ / "two", ("proj-b/two/.git", "shared-history"),
+             theirs_ / "two/.git/worktrees/linked/modules/lib")
+    shutil.rmtree(theirs_ / "two")
+    shutil.rmtree(box.tmp / "linked")
+    # A history that was cut short by an address typed once, which git notes nowhere. One of org-a's own keeps nothing.
+    for repo, want in ((theirs_ / "two", ("proj-b/two/.git", "unreadable-git")), (home / "two", None)):
+        git(box, "init", "-q", str(repo))
+        git(box, "fetch", "-q", "--depth", "1", address, cwd=repo)
+        expect((repo / ".git/shallow").exists() and address not in (repo / ".git/config").read_text(), "git noted the address")
+        drawn_on(f"a shallow fetch into {repo.parent.name}", repo, want, ask=("fetch", "--unshallow", address)) if want else same(
+            git_needs(box), {}, "control: a shallow fetch into a repository that moves as well")
+        shutil.rmtree(repo)
+    # A linked work tree on a disk that is not connected now: git keeps its link while it is locked.
+    disk, away = box.tmp / "disk", box.tmp / "away"
+    git(box, "worktree", "add", "-q", str(disk / "linked"), cwd=main)
+    git(box, "worktree", "lock", str(disk / "linked"), cwd=main)
+    disk.rename(away)
+    git(box, "worktree", "prune", cwd=main)
+    same(git_needs(box), {"main/.git": ("main/.git", "unreadable-git")}, "a locked work tree that is not there")
+    away.rename(disk)
+    git(box, "log", "-p", cwd=disk / "linked")
+    aside = main.rename(box.tmp / "aside")
+    git(box, "log", "-p", cwd=disk / "linked", fails=True)
+    aside.rename(main)
+    disk.rename(away)
+    git(box, "worktree", "unlock", str(disk / "linked"), cwd=main)
+    same(git_needs(box), {}, "control: one that is not there, and not locked")
+    git(box, "worktree", "prune", cwd=main)
+    shutil.rmtree(away)
+    git(box, "worktree", "add", "-q", str(home / "linked"), cwd=main)
+    same(git_needs(box), {}, "control: a linked work tree that moves as well")
+    git(box, "worktree", "remove", str(home / "linked"), cwd=main)
+    git(box, "branch", "-q", "-D", "linked", cwd=main)
     # A repository of org-b's that comes to borrow from it while the files move, which is after the list.
     git(box, "clone", "-q", str(main), str(theirs_ / "two"))
     borrows = theirs_ / "two/.git/objects/info/alternates"

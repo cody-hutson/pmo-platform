@@ -269,9 +269,11 @@ def _git_lines(path) -> list:
 
 
 def _histories(git) -> list:
-    """A `.git` folder, and the history of each submodule in it. Raises OSError when a part cannot be read."""
+    """A `.git` folder, and the history of each submodule in it, those of its linked work trees too.
+    Raises OSError when a part cannot be read."""
     failed = []
-    tops = [here for here, folders, names in os.walk(os.path.join(git, "modules"), onerror=failed.append)
+    tops = [here for part in ("modules", "worktrees")
+            for here, folders, names in os.walk(os.path.join(git, part), onerror=failed.append)
             if "HEAD" in names and "objects" in folders]
     for exc in failed:
         if not isinstance(exc, (FileNotFoundError, NotADirectoryError)):
@@ -331,7 +333,10 @@ def _left_out_history(git) -> list:
     remotes |= {name for section, name, key, value in settings if section == "remote" and (
         key == "partialclonefilter" or key == "promisor" and str(value).lower() not in ("false", "no", "off", "0", ""))}
     if os.path.lexists(os.path.join(git, "shallow")):    # and git does not note from which one
-        remotes |= {name for section, name, key, _value in settings if (section, key) == ("remote", "url")}
+        fetched = {name for section, name, key, _value in settings if (section, key) == ("remote", "url")}
+        if not fetched:
+            raise OSError(errno.EINVAL, "a history that was cut short, and no address that it came from")
+        remotes |= fetched
     out = []
     for remote in remotes:
         named = [value for section, name, key, value in settings if (section, name, key) == ("remote", remote, "url")]
@@ -504,7 +509,8 @@ class Facts:
                 if stat.S_ISDIR(os.stat(tree).st_mode):
                     out.add(self.rel(os.path.join(os.path.realpath(tree), os.path.basename(pointer))))
             except (FileNotFoundError, NotADirectoryError):
-                continue                                 # its folder is gone
+                if os.path.lexists(os.path.join(place, "locked")):       # its folder is on a disk that comes back
+                    out.add(self.rel(place))
             except OSError:
                 out.add(self.rel(place))
         return out
@@ -754,7 +760,8 @@ def _known(asked) -> tuple:
     stands in the records, so an edit of any part of one is a change: none has to be weighed."""
     with export()._records(asked.root, asked.workspace_root) as context:
         orgs = composer().discover_organization_records(context.root)
-        return tuple(sorted((oid, record, Path(context.root, record).read_bytes()) for oid, (record, _state, _target) in orgs.items()))
+        return tuple(sorted((oid, record, Path(context.root, record).read_bytes())
+                            for oid, (record, _state, _target) in orgs.items()))
 
 
 def plan(listing, facts, asked=None, organizations=0) -> Plan:
