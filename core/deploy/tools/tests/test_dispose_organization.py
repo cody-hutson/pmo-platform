@@ -2815,12 +2815,15 @@ def dispose_never_takes_what_is_shared(box):
 
 @arm(('        if known != plan.known:\n', '        if False:\n'),
      ('        if known != plan.known:\n', '        if [k[0] for k in known] != [k[0] for k in plan.known]:\n'),
-     ('        if known != plan.known:\n', '        if [k[1] for k in known] != [k[1] for k in plan.known]:\n'), moves=True)
+     ('        if known != plan.known:\n', '        if [k[1] for k in known] != [k[1] for k in plan.known]:\n'),
+     ('        if known != plan.known:\n', '        if [k[:2] for k in known] != [k[:2] for k in plan.known]:\n'),
+     ('        known = _known(asked)                            # before the listing, so that no edit falls between the two\n'
+      '        listing = _listing(asked, head)\n', '        listing = _listing(asked, head)\n        known = _known(asked)\n'), moves=True)
 def dispose_finds_the_same_organizations_after_the_moves(box):
     three(box)
     record, text = box.root / "_config/org-c.md", (box.root / "_config/org-c.md").read_text()
 
-    def stopped(what, *acts) -> None:
+    def stopped(what, *acts, edited=("org-c", "org-c2")) -> None:
         before, digest = box.places(), box.digest()
         with box.at_rename(*acts):
             code, _out, told = box.dispose(digest)
@@ -2828,7 +2831,7 @@ def dispose_finds_the_same_organizations_after_the_moves(box):
         expect("the organizations the platform finds are not the ones it found before the run" in told, f"{what}: {told}")
         expect("Still in the gather folder: 0." in told and not box.gathered(), f"{what}: {told}")
         now = box.places()
-        for path in ("projects/_config/org-c.md", "projects/_config/org-c2.md"):
+        for path in (f"projects/_config/{name}.md" for name in edited):
             before.pop(path, None), now.pop(path, None)  # the arm's own change of that record
         same(now, before, f"the files after {what}")
         same(box.journal()[-1]["class"], "rest-changed", f"the journal after {what}")
@@ -2845,8 +2848,34 @@ def dispose_finds_the_same_organizations_after_the_moves(box):
     record.with_name("org-c2.md").rename(record)
     stopped("with another id in a record", (2, lambda *_: record.write_text(text.replace("org-c", "org-d"))))
     record.write_text(text)
-    box.disposed()                                       # control: with the records as they were
-    same(record.read_text(), text, "that record after a disposal")
+    # By what it says: a folder whose files are on their way is another organization's now, or belongs to both. And an
+    # edit that says nothing of whose a file is: the tool does not weigh it.
+    ours, theirs = (box.record(oid, owned=(f"projects/{oid}-home", *more)) for oid, more in (("org-a", ("work-a",)), ("org-b", ())))
+    box.write("work-a/one.md", "one")
+    was = ours.read_text(), theirs.read_text()
+
+    def given(both) -> None:
+        if not both:
+            box.record("org-a", owned=("projects/org-a-home",))
+        box.record("org-b", owned=("projects/org-b-home", "work-a"))
+    for what, act in (("with a folder given to another organization", lambda *_: given(False)), ("with a folder given to both", lambda *_: given(True)),
+                      ("with a line at the end of a record", lambda *_: theirs.write_text(was[1] + "\nA note.\n"))):
+        stopped(what, (3, act), edited=("org-a", "org-b"))
+        ours.write_text(was[0]), theirs.write_text(was[1])
+    # Just after the listing that the run goes by, before the first move, too.
+    real, count = box.mod._listing, []
+
+    def listed(*a):
+        count.append(real(*a))
+        if len(count) == 3:                              # after the one for the digest, and the one before the prompt
+            theirs.write_text(was[1] + "\nA note.\n")
+        return count[-1]
+    with patched(box.mod, "_listing", listed):
+        stopped("with an edit just after the listing", edited=("org-a", "org-b"))
+    ours.write_text(was[0]), theirs.write_text(was[1])
+    with box.at_rename((3, lambda *_: os.utime(theirs))):
+        box.disposed()                                   # control: with the records as they were, one saved again unchanged
+    same((record.read_text(), ours.read_text(), theirs.read_text()), (text, *was), "the records after a disposal")
 
 
 RECORD_MOVES = ('why = row.kind if row.kind == "organization-record" else "operator-person"', 'why = "operator-person"')

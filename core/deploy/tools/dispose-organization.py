@@ -149,7 +149,7 @@ class Plan:
     stops: Tuple[Tuple[str, int], ...]   # (reason, how many): each stops a disposal
     dropped: int                         # roster names that would leave the protection
     digest: str
-    known: tuple = ()                    # (id, record) of every organization the platform finds
+    known: tuple = ()                    # what _known() found before the listing
     folders: dict = dataclasses.field(default_factory=dict)      # {folder on the way to what moves: (device, inode)}
     rests: dict = dataclasses.field(default_factory=dict)        # what others lean on, as Facts.rests() has it
 
@@ -749,8 +749,12 @@ def _ways(moves) -> dict:
     return {"/".join(row.path.split("/")[:n]): one for row in moves for n, one in enumerate(row.way)}
 
 
-def _known(orgs) -> tuple:
-    return tuple(sorted((oid, record) for oid, (record, _state, _target) in orgs.items()))
+def _known(asked) -> tuple:
+    """(id, record, all that the record says) of every organization the platform finds. Whose a file is
+    stands in the records, so an edit of any part of one is a change: none has to be weighed."""
+    with export()._records(asked.root, asked.workspace_root) as context:
+        orgs = composer().discover_organization_records(context.root)
+        return tuple(sorted((oid, record, Path(context.root, record).read_bytes()) for oid, (record, _state, _target) in orgs.items()))
 
 
 def plan(listing, facts, asked=None, organizations=0) -> Plan:
@@ -782,7 +786,7 @@ def plan(listing, facts, asked=None, organizations=0) -> Plan:
     if unknown:
         raise KeyError(f"no outcome for {sorted(unknown)}")
     return Plan(asked, listing, organizations, tuple(rows), moves, tuple(sorted(stops.items())), dropped,
-                digest(listing, moves), _known(facts.orgs), _ways(moves), facts.rests(moves))
+                digest(listing, moves), folders=_ways(moves), rests=facts.rests(moves))
 
 
 # --------------------------------------------------------------------------- #
@@ -989,8 +993,9 @@ def read(asked, *, alone=False) -> Plan:
     """The plan for what is there now, or the first reason that there is none."""
     head, count = _before_listing(asked, alone)
     with _in_our_words():
+        known = _known(asked)                            # before the listing, so that no edit falls between the two
         listing = _listing(asked, head)
-        return plan(listing, Facts(listing), asked, count)
+        return dataclasses.replace(plan(listing, Facts(listing), asked, count), known=known)
 
 
 # --------------------------------------------------------------------------- #
@@ -1614,16 +1619,15 @@ def _look_at_the_rest(plan, run_id):
     of this organization is new: the records that say so have just moved."""
     advice = "Write the list again."
     try:
-        with export()._records(plan.asked.root, plan.asked.workspace_root) as context:
-            known = _known(composer().discover_organization_records(context.root))
-        if known != plan.known:
-            raise _stopped("rest-changed", "the organizations the platform finds are not the ones it found before the "
-                                           "run, or one has another record. Look at the Organization records and at "
-                                           "their owned_paths first. " + advice)
         after = _listing(plan.asked, plan.listing.organization_id)
         if after.state != ARCHIVED:
             raise _stopped("rest-changed", f"the organization is {after.state} now, and only an archived one is disposed of. "
                                            f"Look at its Organization record first. {advice}")
+        known = _known(plan.asked)
+        if known != plan.known:
+            raise _stopped("rest-changed", "the organizations the platform finds are not the ones it found before the "
+                                           "run, or one has another record, or a record was edited since. Look at the "
+                                           "Organization records and at their owned_paths first. " + advice)
     except export().ListingError as exc:
         raise _stopped("rest-changed", f"what stays could not be listed again ({exc.cls}). {advice}") from exc
     moved = {row.path for row in plan.moves}
