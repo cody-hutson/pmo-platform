@@ -2125,6 +2125,37 @@ def export_with_one_organization(box):
     same(box.refused().cls, "records-unreadable", "a damaged second record")
 
 
+@arm(('for head, rel, defect in exc.damaged if head == self.head]', 'for head, rel, defect in exc.damaged]'),
+     ('for head, rel, defect in exc.damaged if head == self.head]', 'for head, rel, defect in ()]'),
+     ('            if self.count < 2:\n                raise\n', ''))
+def export_names_its_own_damaged_records(box):
+    """A damaged Portfolio record stops the export of every organization. The one that owns it is
+    told which, in any state, in the operator's own terminal: no other run names a closed one's."""
+    box.steady()
+    record = "projects/_config/port-a/portfolio-record.md"
+    for state in ("active", "closed", "archived"):
+        box.write("projects/_config/org-a.md", org("org-a", state=state, owned=("projects/org-a-home",)))
+        for what, rel, damaged in (("a field", record, box.portfolio("a", state="zz-state")),
+                                   ("two states", "projects/_config/port-a/older-record.md", box.portfolio("a", state="archived"))):
+            box.write(record, box.portfolio("a"))
+            box.write(rel, damaged)
+            for oid, more in (("org-a", ()), ("org-a", ("--list-to", box.tmp / "list")), ("org-b", ())):
+                said = f"{what} of org-a's, {state}, for {oid}"
+                code, out, err = box.run(*more, oid=oid)
+                same((code, out, err.split(":")[0]), (1, "", "EXPORT-STOP class=portfolio-record-damaged"), said)
+                named = [line for line in err.splitlines()[1:] if rel.replace("projects/", "", 1) in line]
+                same(bool(named), oid == "org-a", f"the record is named: {said}: {err}")
+                expect(oid == "org-a" or not re.search("port-a|zz-", err), f"what another's run says: {said}: {err}")
+            expect("port-a" not in box.run(agent=True)[2], "an agent session is told the record")
+            (box.ws / rel).unlink()
+        box.write(record, box.portfolio("a"))
+    for path in ("_config/org-a.md", "_config/port-a", "proj-a", "org-a-home"):
+        gone = box.root / path
+        shutil.rmtree(gone) if gone.is_dir() else gone.unlink()
+    box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", state="zz-state"))
+    same(box.refused("org-b").cls, "records-unreadable", "with one organization")
+
+
 @arm(('if ended.lines and not _who_asks():', 'if ended.lines:'),
      ('if opened is not None:\n        raise ListingError("half-done-move", opened.lines)', 'if False:\n        pass'),
      ('raise ListingError("journal-unreadable") from exc', 'return'))

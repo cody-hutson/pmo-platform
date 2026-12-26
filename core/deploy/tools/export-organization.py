@@ -373,7 +373,13 @@ class _Lister:
             raise ListingError("unknown-organization")
         self.head = self.heads[organization_id]
         self.chain = {oid for oid, head in self.heads.items() if head == self.head}
-        records = self.cp.discover_portfolio_records(context.root)
+        try:
+            records = self.cp.discover_portfolio_records(context.root)
+        except self.cp.PortfolioScopeError as exc:
+            if self.count < 2:
+                raise
+            raise ListingError("portfolio-record-damaged", [       # only this organization's own are named
+                f"  damaged record:  {rel}: {defect}" for head, rel, defect in exc.damaged if head == self.head]) from exc
         self.portfolios = records, self.cp.portfolio_owner_keys(context.root, records)
         self.composed = self._composed(self.portfolios[1])
         self.records = {os.path.join(self.root, self.orgs[oid][0]) for oid in self.chain}
@@ -1997,6 +2003,10 @@ NO_LISTING = {
                                 "--root is the projects folder."),
     "records-unreadable": (1, "the records under --root cannot be read as a set. Run the sweep; its report names "
                               "the reason."),
+    "portfolio-record-damaged": (1, "a Portfolio record under --root is damaged, so nobody can say whose each "
+                                    "project is. In the operator's own terminal the export's preview names each one "
+                                    "that is this organization's. For the others run resolve-run-organization.py: it "
+                                    "names the record, or the closed or archived organization whose export names it."),
     "owned-path-shared": (1, "an Organization record owns the projects' _config folder, a folder around it, "
                              "something in it, or what a link in it leads to. All organizations share that folder, "
                              "so nobody's files are listed. In the operator's own terminal, --list-to names the "

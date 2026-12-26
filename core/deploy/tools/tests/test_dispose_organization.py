@@ -715,6 +715,7 @@ WAYS = {
     "agent-session": "the operator runs the command in their own terminal", "not-a-terminal": "Run it by hand in your own terminal",
     "stale-list": "Write the list again", "not-confirmed": "start again, and type the id",
     "protection-would-drop": "Add each to protection", "unknown-organization": "Check the id", "records-unreadable": "Run the sweep",
+    "portfolio-record-damaged": "the export's preview names each one",
     "folder-missing": "drag it there first", "target-in-repository": "must lie outside|Choose a new folder",
     **dict.fromkeys(("target-exists", "target-parent", "target-in-workspace", "target-in-owned-path", "target-in-private-home"),
                     "Choose a new folder")}
@@ -2951,6 +2952,21 @@ def dispose_never_takes_what_is_shared(box):
     same([(folder / p.relative_to(box.ws)).exists() for p in own], [True, True], "the owned folders' files in the Trash")
     now = box.places()
     same({path: now.get(path) for path in shared}, shared, "what the organizations share")
+
+
+@arm(('        raise _refused(exc.cls, text, exc.lines) from exc', '        raise _refused(exc.cls, text) from exc'),
+     ('        raise Ended(exc.code, exc.cls, exc.text) from exc\n', '        raise\n'))
+def dispose_names_its_own_damaged_record(box):
+    """A damaged Portfolio record stops every disposal. The list names it to the organization that
+    owns it, and to no other; the preview names it to nobody."""
+    box.record("org-b", state="archived")
+    damaged = box.write("projects/_config/port-a/portfolio-record.md", box.portfolio("a", state="zz-state"))
+    for oid in ("org-a", "org-b"):
+        for more in ((), ("--list-to", box.out / "refused")):
+            told = box.refuses("portfolio-record-damaged", *more, oid=oid)
+            same((damaged.parent.name in told, "zz-state" in told), (oid == "org-a" and bool(more),) * 2,
+                 f"the record is named by {more[:1]} for {oid}: {told}")
+            expect("the export's preview names each one" in told, f"what to do is not told: {told}")
 
 
 @arm(('        if known != plan.known:\n', '        if False:\n'),
