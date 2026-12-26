@@ -350,7 +350,7 @@ The repairs and the reader change came after W5, also one writer at a time. They
 | W4b | #9303 | W4, W3d | repairs to the disposal tool after its Dev Testing; no listing while an owned path reaches the folder that all organizations share, in the export tool too |
 | W6c | #9301, #9304 | W6a, W6b, W4b | small repairs after the second test of both: the harness, five texts and one package. The hub wrote two of its commits: the runs of a move go back last one first, and an arm that holds the new sentences |
 | W4c | #9303 | W4b, W6c | repairs after the second test: files move through open folders only, every message on where files are goes by what was renamed, and more kinds of need keep a `.git` |
-| W4d | #9303 | W4c | repairs after the third test: a run puts back and sends only what it moved itself, looks into its folder again before and after the send, and three more cases keep a `.git`. The hub wrote four commits of #9303 and #9304 after W4c: the last correction to a half-done move, the faster suite, one line of the disposal's suite, and the words of the undo's messages |
+| W4d | #9303 | W4c | repairs after the third test: a run puts back and sends only what it moved itself, looks into its folder again before and after the send, and three more cases keep a `.git`. The hub wrote four commits of #9303 and #9304 after W4c: the last correction to a half-done move, the faster suite, one line of the disposal's suite, and the words of the undo's messages. After the pull request opened it renamed one helper of the harness's suite, whose name had the shape that a gate reserves for private notes |
 
 Fully serial: all four edit the guide and the tools README, and W1 and W2 edit the same function. Why #9304 comes second: it reuses W1's admission change while that is fresh, and it is needed by no later card.
 
@@ -471,6 +471,8 @@ All in `docs/organizations.md`, graded at Stage 13: `organization-lifecycle` and
 
 **Criterion baseline**: #9301 has 6, #9304 has 4, #9302 has 4, #9303 has 5. 19 rows. #9301's first and second criteria carry the operator's wording of 2026-12-24 (comment 8055270437 on #9937); no count changed. Since the reader change their evidence stands in three suites, so each of the two probes names every arm it rests on. A changed count means the rows must be bound again.
 
+`ac_baseline: { #9301: 6, #9304: 4, #9302: 4, #9303: 5, read_at: 642669001dc87d4e7c739a86811a3d8c273d0b44 }`
+
 | Issue | AC | Verification Method | Expected Result |
 |---|---|---|---|
 | #9301 | AC-1 | `grep -h -F -e "def org_close_leaves_every_reader(" -e "def node_tools_leave_out_an_ended_organization(" -e "def settings_lookup_reads_no_page_beside_two_organizations(" -e "def dangling_rows_of_an_ended_organization_left_out(" -e "def skills_ask_whose_project(" core/deploy/tools/tests/test_migration_harness.py core/deploy/tools/tests/test_build_doc_index_owner.py core/deploy/tests/test_context_surfaces_corpus.py` exactly 5 | The arms run every tool reader on a two-organization tree, one closed; none reads it, as inventory § 10 defines reading; protection unchanged; the guard refuses a write. The last arm reads that each skill with a row in § 10 asks the per-run resolver first |
@@ -488,7 +490,7 @@ All in `docs/organizations.md`, graded at Stage 13: `organization-lifecycle` and
 | #9302 | AC-3 | `grep -c -F "def export_leaves_source_unchanged" core/deploy/tools/tests/test_export_organization.py` at least 1 | Every source location is identical before and after |
 | #9302 | AC-4 | `grep -c -F "### Export an organization" docs/organizations.md` at least 1 | The runbook says what the bundle does not hold |
 | #9303 | AC-1 | `grep -c -F "def dispose_lists_every_file" core/deploy/tools/tests/test_dispose_organization.py` at least 1 | Full list without sign-off; leftover copies in their own group |
-| #9303 | AC-2 | `grep -c -F "def dispose_refuses_without_sign_off" core/deploy/tools/tests/test_dispose_organization.py` at least 1 | Refused with no sign-off, with a stale list digest, and outside a terminal; nothing moved |
+| #9303 | AC-2 | `grep -c -F "def dispose_refuses_without_sign_off" core/deploy/tools/tests/test_dispose_organization.py` at least 1 | Refused without the operator's explicit sign-off: with none, with a stale list digest, and outside a terminal; nothing moved. The act stands on the irreducible-human list (item 9) and in the write guard's list of operator acts (`BLOCK-ORG-WRITE-012`): read both |
 | #9303 | AC-3 | `grep -c -F "def dispose_uses_trash_only" core/deploy/tools/tests/test_dispose_organization.py` at least 1 | The mover is the only removal path; the output says emptying the Trash is irreversible |
 | #9303 | AC-4 | `grep -c -F "### Dispose of an organization" docs/organizations.md` at least 1 | The runbook states what stays; CIAC-3 grades the kept protection |
 | #9303 | AC-5 | `grep -c -F "def dispose_keeps_organization_count" core/deploy/tools/tests/test_dispose_organization.py` at least 1 | The resolver reports the same `organization_count` before and after; a Stage 8 read covers the scheduled-task half |
