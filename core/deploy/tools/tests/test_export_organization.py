@@ -2108,8 +2108,13 @@ def harnessed(box, *action) -> None:
 
 @arm(('if _what(os.fstat(keep)) != _what(before) or size != before.st_size:', 'if False:'),
      ('for _attempt in range(2):\n        try:\n            return _copy_once', 'for _attempt in range(1):\n        try:\n            return _copy_once'),
-     ('    if late:\n        listing = _as_copied(listing, late)\n', ''),
-     ('if (row.device, row.inode, row.size, row.mtime) != copied[1:]:', 'if False:'),
+     ('    listing = _as_copied(listing, late)\n', ''),
+     ('    listing = _as_copied(listing, late)\n', '    if late:\n        listing = _as_copied(listing, late)\n'),
+     ('for path in (*late, *(row.path for row in listing.files if row.path not in late)):', 'for path in late:'),
+     ('for path in (*late, *(row.path for row in listing.files if row.path not in late)):', 'for path in [row.path for row in listing.files]:'),
+     ('        if row.path not in parts:\n', '        if False:\n'),
+     ('config_root=listing.config_root, memory_root', 'memory_root'),
+     ('if path in late and (row.device, row.inode, row.size, row.mtime) != late[path][1:]:', 'if False:'),
      ('GONE if isinstance(exc, _Gone) else CHANGED_TWICE', 'CHANGED_TWICE'),
      ('NOT_ITS if os.path.lexists(os.path.join(listing.workspace_root, path)) else GONE', 'NOT_ITS'),
      ('NOT_ITS if os.path.lexists(os.path.join(listing.workspace_root, path)) else GONE', 'GONE'),
@@ -2163,24 +2168,39 @@ def export_stops_when_a_file_changes(box):
          len("first\nmore\n"), "the size in the manifest")
     shutil.rmtree(box.out)
 
-    # A file that changed after it was listed is copied only while it is this organization's still.
+    # Whose a file is may change while it is copied, also when the file itself does not.
     def replaced():
         page.unlink()
         os.symlink("plan-a.md", page)
-    project = box.root / "proj-a/PROJECT.md"
-    was, away = project.read_text(), "moving.md was deleted, moved or replaced by something that is no file"
+    project, theirs, ours = box.root / "proj-a/PROJECT.md", box.root / "_config/org-b.md", box.root / "_config/org-a.md"
+    config, people = box.config / "operator.toml", box.write("pmo-instance/people-roster.yaml", f"people:\n{BEE}{ZED}")
+    box.write("projects/proj-a/01-first.md")             # listed before the project's own record
+    config.write_text(trackers(("one", "org-a")))
+    was = {path: path.read_text() for path in (project, theirs, ours, config, people)}
+    away, no_more = "moving.md was deleted, moved or replaced by something that is no file", "changed after it was listed, and nothing shows any more"
     for what, act, cls, said in (
             ("another owner", lambda: page.write_text(rec(owner_org_id="org-b")), "changed-while-copying",
              "moving.md changed after it was listed, and nothing shows any more that it is this organization's"),
-            ("a project of another owner", lambda: project.write_text(was.replace("port-a", "port-b")), "changed-while-copying",
-             "proj-a/PROJECT.md changed after it was listed, and nothing shows any more"),
+            ("a project of another owner", lambda: project.write_text(was[project].replace("port-a", "port-b")), "changed-while-copying",
+             f"proj-a/PROJECT.md {no_more}"),
+            ("a folder another record owns", lambda: theirs.write_text(org("org-b", owned=("projects/org-b-home", "projects/proj-a/notes"))),
+             "changed-while-copying", f"proj-a/notes/moving.md {no_more}"),
+            ("a folder its own record gives up", lambda: ours.write_text(org("org-a")), "changed-while-copying",
+             f"org-a-home/_config/HANDOFF.md {no_more}"),
+            ("a person of another owner", lambda: people.write_text(was[people].replace("org-a", "org-b")), "changed-while-copying",
+             f"roster:zed {no_more}"),
+            ("a tracker of another owner", lambda: config.write_text(trackers(("one", "org-b"))), "changed-while-copying",
+             f"config:operator.toml#one {no_more}"),
+            ("records that cannot be read", lambda: box.write("projects/_config/org-b2.md", org("org-b")), "records-unreadable", ""),
             ("a link", replaced, "changed-while-copying", away), ("gone", page.unlink, "changed-while-copying", away),
             ("a harness run", lambda: (box.root / "_config/.migration-harness.lock").write_text(""), "harness-running", ""),
             ("unreadable", lambda: page.chmod(0), "file-unreadable", "moving.md cannot be opened")):
         page.unlink(missing_ok=True)
         page.write_text("first\n")
         code, _out, err = run(act=act)
-        project.write_text(was)
+        for path, text in was.items():
+            path.write_text(text)
+        (box.root / "_config/org-b2.md").unlink(missing_ok=True)
         same((code, err.split(":")[0], os.listdir(box.out)), (1, f"EXPORT-STOP class={cls}", []), what)
         expect(said in err and "changed twice" not in err, f"{what}: {err}")
         (box.root / "_config/.migration-harness.lock").unlink(missing_ok=True)
@@ -2188,20 +2208,23 @@ def export_stops_when_a_file_changes(box):
     page.write_text("first\n")
     again, calls = box.mod.organization_listing, []
 
-    for act, said in ((lambda: page.write_text("another text\n"), "moving.md changed twice"), (page.unlink, away)):
+    for times, act, said in ((1, lambda: page.write_text("another text\n"), "moving.md changed twice"), (1, page.unlink, away),
+                             (0, page.unlink, away)):
         def listing_again(*a, **kw):
-            if calls:                                    # the tool lists once more after a change
+            if calls:                                    # the tool lists once more after the copy
                 act()
             calls.append(1)
             return again(*a, **kw)
         page.write_text("first\n")
         calls.clear()
         with patched(box.mod, "organization_listing", listing_again):
-            code, _out, err = run(appender(1))
+            code, _out, err = run(appender(times))
         same((len(calls), code, err.split(":")[0], os.listdir(box.out)),
              (2, 1, "EXPORT-STOP class=changed-while-copying", []), "a change after the copy, before it is listed again")
         expect(said in err, f"a change after the copy: {err}")
     page.write_text("first\n")
+    same(run()[0], 0, "no change at all")
+    shutil.rmtree(box.out)
     with patched(shutil, "disk_usage", lambda _p: types.SimpleNamespace(free=10)):
         code, _out, err = run()
     same((code, err, os.listdir(box.out)), (1, "EXPORT-STOP class=no-space: the target's disk has less free space than "

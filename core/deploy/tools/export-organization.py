@@ -187,6 +187,8 @@ class Listing:
     root: str
     workspace_root: str
     replaced_records: Tuple[str, ...] = ()       # the paths of the records it replaced
+    config_root: Optional[str] = dataclasses.field(default=None, compare=False)      # given, to list again with
+    memory_root: Optional[str] = dataclasses.field(default=None, compare=False)
 
 
 # --------------------------------------------------------------------------- #
@@ -879,7 +881,8 @@ class _Lister:
             elsewhere, tuple(sorted(self.empty, key=_bytes)),
             tuple(sorted(self.open, key=lambda r: (_bytes(r.path), OPEN_REASONS.index(r.reason), r.detail))),
             self.rel(os.path.join(self.root, self.orgs[self.head][0])), self.root, self.ws,
-            tuple(self.rel(os.path.join(self.root, self.orgs[oid][0])) for oid in sorted(self.chain - {self.head})))
+            tuple(self.rel(os.path.join(self.root, self.orgs[oid][0])) for oid in sorted(self.chain - {self.head})),
+            self.config_root, self.memory_root)
 
 
 def _by_path(rows) -> tuple:
@@ -1588,19 +1591,24 @@ def _manifest(listing, files, *, rule, approval, list_sha256) -> dict:
 
 
 def _as_copied(listing, late) -> Listing:
-    """The listing with the rows of the files in `late`, which changed after they were listed. A
-    changed file may carry another owner by now, so the tree is listed again, and the file has to
-    be this organization's still, exactly as it was copied."""
-    again = {r.path: r for r in organization_listing(
-        listing.organization_id, root=listing.root, workspace_root=listing.workspace_root).files}
-    for path, copied in late.items():
-        row = again.get(path)
+    """The listing with the rows of the files in `late`, which changed after they were listed.
+    Whose a file is can change while it is copied, also when the file itself does not. So
+    everything is listed once more, and each file and part has to be this organization's still.
+    A file in `late` has to be exactly as it was copied, too."""
+    again = organization_listing(listing.organization_id, root=listing.root, workspace_root=listing.workspace_root,
+                                 config_root=listing.config_root, memory_root=listing.memory_root)
+    files, parts = {row.path: row for row in again.files}, {row.path for row in again.parts}
+    for path in (*late, *(row.path for row in listing.files if row.path not in late)):
+        row = files.get(path)
         if row is None:
             raise _changed(path, NOT_ITS if os.path.lexists(os.path.join(listing.workspace_root, path)) else GONE)
-        if (row.device, row.inode, row.size, row.mtime) != copied[1:]:
+        if path in late and (row.device, row.inode, row.size, row.mtime) != late[path][1:]:
             raise _changed(path, CHANGED_TWICE)
+    for row in listing.parts:
+        if row.path not in parts:
+            raise _changed(row.path, NOT_ITS)
     return dataclasses.replace(listing, files=tuple(
-        again[r.path] if r.path in late else r for r in listing.files))
+        files[row.path] if row.path in late else row for row in listing.files))
 
 
 def _copy_all(listing, folder, protection) -> tuple:
@@ -1622,8 +1630,7 @@ def _copy_all(listing, folder, protection) -> tuple:
                 os.utime(target, ns=(copied.mtime, copied.mtime))
                 sums[name] = hashlib.sha256(data).hexdigest()
                 altered.add(row.path)
-    if late:
-        listing = _as_copied(listing, late)
+    listing = _as_copied(listing, late)
     rows = []
     for row in listing.files:
         name = stored[row.path]
