@@ -1609,7 +1609,10 @@ def dispose_says_what_moved_whatever_happens_to_its_folder(box):
      ('            raise _refused("unknown-run", f"{_without_its_line(run_id)} ', '            raise _refused("unknown-run", f"the journal has no disposal {run_id} of this organization. '),
      ('KeyError, TypeError, AttributeError, h.HarnessStop) as exc:', 'KeyError, h.HarnessStop) as exc:'),
      ('            except (OSError, TypeError, AttributeError) as exc:\n', '            except OSError as exc:\n'),
-     ('        if not sure:\n', '        if False:\n'),
+     ('        if not _undo_works(root, ws, run_id, listing.organization_id):\n', '        if False:\n'),
+     ('back.advice(name, run_id, _undo_works(root, ws, run_id, listing.organization_id))', 'back.advice(name, run_id, True)'),
+     ('        works = _undo_works(root, ws, run_id, started[0]["organization_id"])\n', '        works = True\n'),
+     ('    with contextlib.suppress(OSError, TypeError, AttributeError):\n        return any(', '    if True:\n        return any('),
      ('text = export().NO_LISTING[exc.cls][1] + WAY_OUT.get(exc.cls, "")', 'text = export().NO_LISTING[exc.cls][1]'), moves=True)
 def dispose_says_how_to_undo_without_its_line(box):
     """An undo goes by one line in the harness's journal. When the line is there, the preview promises the undo.
@@ -1625,6 +1628,31 @@ def dispose_says_how_to_undo_without_its_line(box):
         told = box.stops("no-way-back", digest=digest)
     expect("Nothing was moved" not in told and "Put back: 5." in told, f"a journal that was replaced: {told}")
     same((box.places(), box.gathered()), (before, set()), "the files after that")
+
+    # The same with a file that cannot go back, and while --put-back works: what a run says of the way back is so then.
+    taken = box.ws / box.plan().moves[0].path
+    for what, spoil in (("a journal that was replaced", lambda: journal.write_bytes(older)), ("a journal that is shut", lambda: journal.chmod(0))):
+        for undo in (False, True):
+            had = {one["run_id"] for one in box.journal()}
+
+            def act(*_):
+                kept.append(journal.read_bytes())
+                spoil(), taken.write_text("new")
+            kept, place, what = [], box.root / "_config/.disposal", f"{what}{', during the undo' * undo}"
+            if undo:
+                box.killed(5, "--dispose", digest)
+                taken.write_text("new")
+            with box.at_rename((2 if undo else 4, act)), a_reason(what):
+                _code, _out, told = box.run("--put-back", box.journal()[-1]["run_id"]) if undo else box.dispose(digest)
+            journal.chmod(0o600)
+            run = next(iter({name[len("disposed-org-a-"):] for name in os.listdir(place)
+                             if box.trash_paths(place / name)}), None)
+            expect(run and run not in had, f"{what}: no file is left in the folder: {told}")
+            expect("Still in the gather folder: 1." in told and f"--put-back {run}" not in told, f"{what}: {told}")
+            same([word for word in (run, *true) if word not in told], [], f"{what}: not said: {told}")
+            journal.write_bytes(kept[0])                 # followed: the copy that has the line, and the place set free
+            taken.unlink()
+            same((box.run("--put-back", run)[0], box.places(), box.gathered()), (0, before, set()), f"{what}: the undo")
 
     box.killed(4, "--dispose", digest)
     run, whole = box.journal()[-1]["run_id"], journal.read_bytes()

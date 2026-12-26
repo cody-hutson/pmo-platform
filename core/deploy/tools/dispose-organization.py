@@ -925,9 +925,16 @@ def _has_its_line(root, ws, run) -> bool:
                if line["event"] == "disposal-started" and line.get("workspace") == os.stat(ws).st_ino)
 
 
+def _undo_works(root, ws, run, oid) -> bool:
+    """Whether the journal has the line now that --put-back goes by. One that cannot be read has not."""
+    with contextlib.suppress(OSError, TypeError, AttributeError):
+        return any(line.get("workspace") == os.stat(ws).st_ino for line in _started(root, run, (oid,)))
+    return False
+
+
 def _without_its_line(run) -> str:
-    return (f"the journal has no line for the start of run {run} in this workspace, and --put-back goes by that line. "
-            f"The files of the run are whole, in the folder whose name ends with its id, each at the path it had. "
+    return (f"the journal has no line for the start of run {run} in this workspace, or cannot be read, and --put-back "
+            f"goes by that line. The files of the run are whole, in the folder whose name ends with its id, each at the path it had. "
             f"Bring back a copy of _config/.migration-harness-journal.jsonl that has the line, or add that one line to "
             f"the journal, and --put-back works again. Or put the files back by hand. Until then, move the folder "
             f"out of _config/.disposal, to a place outside the workspace, and the listings of the other "
@@ -1656,12 +1663,14 @@ class Back(NamedTuple):
                 + (f" Folders in it that cannot be read: {len(self.unread)}." if self.unread else "")
                 + (f" Not moved by this run, and left there: {len(self.strange)}." if self.strange else ""))
 
-    def advice(self, name, run_id) -> str:
-        """What the operator does about the files that are not back."""
+    def advice(self, name, run_id, works) -> str:
+        """What the operator does about the files that are not back. `works`: whether --put-back does, now."""
+        then = f", then --put-back {run_id}." if works else "."
         return ((f" They lie whole in the folder {name}, in the projects config folder under .disposal, each at the "
-                 f"path it had. Put right what the lines below say, then --put-back {run_id}." if self.left or self.unread else "")
+                 f"path it had. Put right what the lines below say{then}" if self.left or self.unread else "")
                 + (f" Another hand has taken out of the folder {name} what was not found. Lay it back there, each at the "
-                   f"path it had, then --put-back {run_id}." if self.missing else "")
+                   f"path it had{then}" if self.missing else "")
+                + (f" But {_without_its_line(run_id)}" if not works and (self.left or self.unread or self.missing) else "")
                 + (" What a line below calls not-moved is not this run's. Move it to where it belongs first, out of "
                    "_config/.disposal: while it lies there, no organization's files can be listed." if self.strange else ""))
 
@@ -1754,10 +1763,7 @@ def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
         signals.look()                                                   # after that can fail without a word
         if not there.there():
             raise _stopped("file-changed", "the gather folder is no longer in its place, or cannot be reached there.")
-        sure = False
-        with contextlib.suppress(OSError, TypeError, AttributeError):
-            sure = _has_its_line(root, ws, run_id)
-        if not sure:
+        if not _undo_works(root, ws, run_id, listing.organization_id):
             raise _stopped("no-way-back", "the journal has lost the line that an undo of this run goes by, or cannot be read.")
         amiss = _compared(there, moved)[1]               # the last thing before the folder goes
         if amiss.unread:
@@ -1779,7 +1785,8 @@ def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
         lost = () if there is None or there.there() or not (back.left or back.unread or back.strange) else (
             f"the gather folder lies at {_where(there.handle)}",)
         raise _stopped(ended.cls, f"{ended.text} {back.told()} The gather folder of this run is {name}."
-                                  f"{back.advice(name, run_id)}", ended.lines + back.lines() + lost) from exc
+                                  f"{back.advice(name, run_id, _undo_works(root, ws, run_id, listing.organization_id))}",
+                       ended.lines + back.lines() + lost) from exc
     amiss = _compared(there, moved)[1]                   # once more, wherever it lies now: the Trash program goes by a name
     if why or any(amiss):
         with contextlib.suppress(OSError):
@@ -1873,7 +1880,8 @@ def put_back(asked, run_id) -> Result:
     unknown = (f"NOT KNOWN of {rest} more files whether they are in their places. The run had {started[0].get('out')} to move, "
                f"and nothing here shows that these are back. Compare the workspace with your list",) if rest > 0 else ()
     if back.left or back.unread:
-        raise _stopped("put-back-blocked", f"some files could not go back. {back.told()}{back.advice(name, run_id)}",
+        works = _undo_works(root, ws, run_id, started[0]["organization_id"])
+        raise _stopped("put-back-blocked", f"some files could not go back. {back.told()}{back.advice(name, run_id, works)}",
                        back.lines() + unknown)
     system = (f"SYSTEM FILES {back.by_system} of the system's own files went back, {back.left_by_system} stay in the gather "
               f"folder",) if back.by_system or back.left_by_system else ()
