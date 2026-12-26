@@ -1868,12 +1868,18 @@ def put_back(asked, run_id) -> Result:
         held.close()
         if lock is not None:
             os.close(lock)
+    # What the journal does not say is back, and this run has not seen: never moved, or not in the folder any more.
+    rest = known - back.files - len(back.left)
+    unknown = (f"NOT KNOWN of {rest} more files whether they are in their places. The run had {started[0].get('out')} to move, "
+               f"and nothing here shows that these are back. Compare the workspace with your list",) if rest > 0 else ()
     if back.left or back.unread:
-        raise _stopped("put-back-blocked", f"some files could not go back. {back.told()}{back.advice(name, run_id)}", back.lines())
+        raise _stopped("put-back-blocked", f"some files could not go back. {back.told()}{back.advice(name, run_id)}",
+                       back.lines() + unknown)
     system = (f"SYSTEM FILES {back.by_system} of the system's own files went back, {back.left_by_system} stay in the gather "
               f"folder",) if back.by_system or back.left_by_system else ()
     return Result(run_id, back.files, (f"PUT BACK {back.files} files of run {run_id}" if back.files else
-                                       f"NOTHING every file of run {run_id} is back already",) + system)
+                                       f"NOTHING the folder of run {run_id} holds none of its files: there is nothing to put back"
+                                       if unknown else f"NOTHING every file of run {run_id} is back already",) + unknown + system)
 
 
 # --------------------------------------------------------------------------- #

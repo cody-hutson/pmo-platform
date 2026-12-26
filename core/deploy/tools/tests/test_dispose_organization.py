@@ -982,12 +982,15 @@ def dispose_puts_back_after_a_stop(box):
      ('            os.fchmod(made, mode | 0o700)\n', ''),
      ('FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW ', 'FOLDER = os.O_RDONLY | os.O_DIRECTORY '),
      ('\n            and line.get("organization_id") in ids]', ']'),
-     ('        if started[0].get("workspace") != os.stat(ws).st_ino:\n', '        if False:\n'), moves=True)
+     ('        if started[0].get("workspace") != os.stat(ws).st_ino:\n', '        if False:\n'),
+     ('with your list",) if rest > 0 else ()\n', 'with your list",) if False else ()\n'),
+     ('"out": max(0, known - back.files)', '"out": 0'),
+     ('"out": max(0, known - back.files)', '"out": known'), moves=True)
 def dispose_finishes_after_a_kill(box):
     everything(box)
     box.record("org-a", owned=("projects/org-a-home", "work-a"))
     (box.root / "proj-a/notes").chmod(0o750)
-    before, digest = box.places(), box.digest()
+    before, digest, full = box.places(), box.digest(), sum(row.seen.type != "system" for row in box.plan().moves)
     box.killed(5, "--dispose", digest)
     run = box.journal()[-1]["run_id"]
     same((len(box.gathered()), box.journal()[-1]["event"]), (4, "disposal-started"), "when it was killed")
@@ -1005,8 +1008,11 @@ def dispose_finishes_after_a_kill(box):
     # Killed again while the files go back; the next one ends it.
     box.killed(3, "--put-back", run)
     same(len(box.gathered()), 2, "after the second kill")
-    same(box.run("--put-back", run), (0, f"PUT BACK 2 files of run {run}\n", ""), "the undo")
-    same(box.run("--put-back", run), (0, f"NOTHING every file of run {run} is back already\n", ""), "a second undo")
+    # Which files went back before that kill, and which had never moved, stands nowhere: it is not called back.
+    rest = not_known(full - 2, full)
+    same(box.run("--put-back", run), (0, f"PUT BACK 2 files of run {run}\n{rest}", ""), "the undo")
+    same(box.run("--put-back", run), (0, f"NOTHING the folder of run {run} holds none of its files: there is nothing to put back\n{rest}", ""),
+         "a second undo")
     same((box.places(), box.gathered()), (before, set()), "the files after the undo")
     _told, folder = box.disposed(digest=digest)          # the digest from before still fits
     run = folder.name[len("disposed-org-a-"):]
@@ -1026,6 +1032,7 @@ def dispose_finishes_after_a_kill(box):
     same(os.listdir(elsewhere), [], "what went through the link")
     (box.root / "proj-a").unlink()
     same(box.run("--put-back", run)[0], 0, "the undo of a whole disposal")
+    same(box.run("--put-back", run), (0, f"NOTHING every file of run {run} is back already\n", ""), "once more: the journal proves it")
     same(box.places(), before, "the files at the end")
     same(stat.S_IMODE((box.root / "proj-a/notes").stat().st_mode), 0o750, "a folder's permissions")
 
@@ -1121,19 +1128,19 @@ def dispose_tells_the_truth_after_every_kill(box):
      ('(oid for oid, head in heads.items() if head == heads.get(typed))', '(oid for oid, head in heads.items())'),
      ('    except (rpo.ResolverConfigError, OSError, ValueError):\n        return (typed,)\n',
       '    except ZeroDivisionError:\n        return (typed,)\n'),
-     ('        if lock is not None:\n            os.close(lock)\n    if back.left or back.unread:\n', '        pass\n    if back.left or back.unread:\n'), moves=True)
+     ('        if lock is not None:\n            os.close(lock)\n    # What the journal', '        pass\n    # What the journal'), moves=True)
 def dispose_put_back_takes_each_id_of_the_organization(box):
     """An organization that replaced another has two ids and one set of files, and each id finds them."""
     box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old")
     box.record("org-old", state="archived")
-    before, digest = box.places(), box.digest()
+    before, digest, rest = box.places(), box.digest(), not_known(2, 4)
 
     def undone(oid, what) -> None:
         run = box.journal()[-1]["run_id"]
         expect(os.path.isdir(box.root / f"_config/.disposal/disposed-org-a-{run}"), "the gather folder has another name")
         for other in ("org-b", "org-z"):
             box.refuses("unknown-run", "--put-back", run, oid=other)
-        same(box.run("--put-back", run, oid=oid), (0, f"PUT BACK 2 files of run {run}\n", ""), f"by {oid}, {what}")
+        same(box.run("--put-back", run, oid=oid), (0, f"PUT BACK 2 files of run {run}\n{rest}", ""), f"by {oid}, {what}")
         same(box.gathered(), set(), f"the gather folder, by {oid}, {what}")
     box.killed(3, "--dispose", digest)
     undone("org-old", "the id that was replaced")
@@ -1273,6 +1280,12 @@ def dispose_moves_a_system_file_only_from_its_own_folder(box):
     with box.at_rename((turn - 1, lambda *_: box.write("work-a/b/.DS_Store", "written again"))):
         _told, folder = box.disposed()
     same((folder / "work-a/b/.DS_Store").read_text(), "written again", "the system's own rewrite")
+
+
+def not_known(rest, total) -> str:
+    """What --put-back says of the files that nothing proves to be in their places."""
+    return (f"NOT KNOWN of {rest} more files whether they are in their places. The run had {total} to move, and nothing here "
+            "shows that these are back. Compare the workspace with your list\n")
 
 
 def told_truly(box, before, what, code, out, err) -> str:
@@ -1635,7 +1648,7 @@ def dispose_says_how_to_undo_without_its_line(box):
     same([row.reason for row in box.listing("org-b").open], [], "what waits in org-b's listing")
     journal.write_bytes(older + line.encode())
     kept.rename(folder)
-    same(box.run("--put-back", run), (0, f"PUT BACK 3 files of run {run}\n", ""), "the undo, with the one line back in its place")
+    same(box.run("--put-back", run), (0, f"PUT BACK 3 files of run {run}\n{not_known(2, 5)}", ""), "the undo, with the one line back in its place")
     same((box.places(), box.gathered()), (before, set()), "the files after it")
     # Or by hand: each file lies at the path it had, and an empty folder that stays stops nothing.
     box.killed(4, "--dispose", digest)
