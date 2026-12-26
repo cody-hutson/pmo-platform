@@ -2130,6 +2130,13 @@ def dispose_keeps_a_git_folder_that_git_still_draws_on(box):
         told = box.stops("rest-changed")
     expect("or a .git that stays, is new or gone, or leans on another place" in told, f"one that comes to borrow: {told}")
     same(git_needs(box), {"main/.git": ("proj-b/two/.git", "shared-history")}, "the list after that")
+    borrows.unlink()                                     # control: the same tree without it, and git's own look at both afterwards
+    _told, folder = box.disposed()
+    same(((folder / "work-a/main/.git/HEAD").exists(), main.joinpath(".git").exists()), (True, False), "a .git that nobody needs")
+    git(box, "log", "-p", cwd=theirs_ / "two")
+    folder.rename(box.root / "_config/.disposal" / folder.name)
+    same(box.run("--put-back", folder.name[len("disposed-org-a-"):])[0], 0, "the undo of that disposal")
+    git(box, "fsck", "--strict", cwd=main)
     shutil.rmtree(theirs_ / "two")
     git(box, "submodule", "--quiet", "add", address, "lib", cwd=main)
     expect("worktree = " in (main / ".git/modules/lib/config").read_text(), "the submodule's settings name no work tree")
