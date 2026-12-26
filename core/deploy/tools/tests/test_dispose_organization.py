@@ -1405,6 +1405,8 @@ def dispose_git_rules(box):
 
 
 @arm(('        for pointer in facts.linked_trees(git):\n', '        for pointer in ():\n'),
+     ('                 if "HEAD" in names and "objects" in folders]\n', '                 if False]\n'),
+     ('                 if "HEAD" in names and "objects" in folders]\n', '                 if "HEAD" in names]\n'),
      ('                if stat.S_ISDIR(os.stat(tree).st_mode):\n', '                if True:\n'),
      ('            except OSError:\n                out.add(self.rel(place))\n', '            except OSError:\n                pass\n'),
      ('{pointer} | (facts.work_tree(pointer) if pointer in at else set())', '{pointer}'),
@@ -1441,7 +1443,8 @@ def dispose_keeps_a_git_folder_that_others_need(box):
                 (box.ws / shut).chmod(0o600)
             for path in made:
                 path.unlink()
-            shutil.rmtree(main / "worktrees", ignore_errors=True)
+            for path in ("worktrees", "modules"):
+                shutil.rmtree(main / path, ignore_errors=True)
             for path in ("projects/proj-b/.git", "work-a/other", "projects/proj-b/tree", "mid"):
                 shutil.rmtree(box.ws / path, ignore_errors=True)
             shutil.rmtree(outside, ignore_errors=True)
@@ -1453,6 +1456,11 @@ def dispose_keeps_a_git_folder_that_others_need(box):
     judged("one named by a relative path", "proj-b/tree/.git", {
         linked: f"../../{up}/projects/proj-b/tree/.git\n", "projects/proj-b/tree/.git": f"gitdir: {main}/worktrees/l\n"})
     judged("a linked folder without its .git file", "../outside/tree/.git", {linked: f"{outside}/tree/.git\n", "../outside/tree/x": ""})
+    module = {f"{ours}/modules/lib/m/{name}": "x" for name in ("HEAD", "objects/x")}
+    judged("one linked to a submodule's history", "../outside/tree/.git", {
+        **module, f"{ours}/modules/lib/m/worktrees/l/gitdir": f"{outside}/tree/.git\n", "../outside/tree/x": ""})
+    judged("control: a branch with a name like that", "", {
+        **module, **{f"{ours}/modules/lib/m/refs/remotes/o/{name}": "x" for name in ("HEAD", "worktrees/a/b")}})
     judged("control: one whose folder is gone", "", {linked: f"{outside}/tree/.git\n"})
     judged("a link that cannot be read", ours, {linked: f"{outside}/tree/.git\n"}, shut=linked)
     judged("a link that names nothing", ours, {linked: "\n"})

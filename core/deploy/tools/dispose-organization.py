@@ -326,11 +326,14 @@ class Facts:
         return found - {git}
 
     def linked_trees(self, git) -> set:
-        """The `.git` file of each work tree that is linked to a `.git` folder and exists, wherever
-        it lies. A link that cannot be read is given by its own place in that folder."""
-        out, top = set(), os.path.join(self.at(git), "worktrees")
-        for name in os.listdir(top) if os.path.isdir(top) else ():
-            place = os.path.join(top, name)
+        """The `.git` file of each work tree that is linked to a `.git` folder, or to the history of
+        a submodule in it, and exists, wherever it lies. A link that cannot be read is given by
+        its own place in that folder."""
+        out, tops = set(), [self.at(git)]
+        tops += [here for here, folders, names in os.walk(os.path.join(tops[0], "modules"))
+                 if "HEAD" in names and "objects" in folders]
+        tops = [os.path.join(top, "worktrees") for top in tops]
+        for place in [os.path.join(top, name) for top in tops if os.path.isdir(top) for name in os.listdir(top)]:
             if not os.path.isdir(place):
                 continue
             try:
