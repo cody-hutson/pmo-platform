@@ -1830,18 +1830,22 @@ def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, 
     pkeys, ended = cp.portfolio_owner_keys(root, portfolios), []
     for rel in _project_records(root):
         scalars, _status = view.frontmatter(rel)
-        owner, head, _record = cp.project_organization(
-            root / rel, root, pkeys, orgs, heads, strict=True,
-            portfolio_id=cp.project_portfolio(root / rel, root, portfolios))
+        owner, _head, _record = cp.project_organization(root / rel, root, pkeys, orgs, heads, strict=True)
+        told = []
         if owner == "unkeyed":
-            out.append(("project", f"{rel} belongs to no organization, so it is not closed with this "
-                                   f"one; key it first"))
+            told.append(("project", f"{rel} belongs to no organization, so it is not closed with this "
+                                    f"one; key it first"))
         if not (scalars.get("portfolio_id") or "").strip() and len({pid for _rel, pid in active}) == 1:
-            if cp.ended_owner(owner, head, orgs, (organization_id,)) is not None:
+            told.append(("project", f"{rel} names no portfolio, so it counts as part of the one active "
+                                    f"portfolio ({active[0][0]})"))
+        if told:                                    # the one active portfolio can be an ended organization's
+            placed, head, _record = cp.project_organization(
+                root / rel, root, pkeys, orgs, heads, strict=True,
+                portfolio_id=cp.project_portfolio(root / rel, root, portfolios))
+            if cp.ended_owner(placed, head, orgs, (organization_id,)) is not None:
                 ended.append(head)
                 continue
-            out.append(("project", f"{rel} names no portfolio, so it counts as part of the one active "
-                                   f"portfolio ({active[0][0]})"))
+        out += told
     out += [("project", f"{n} project(s) of {whose} name no portfolio, so each counts as part of the one "
                         f"active portfolio") for n, whose in _counted(ended, orgs)]
     return out
@@ -2509,10 +2513,10 @@ def _move_references(facts: _MoveFacts, record: str, moving: _Moving, source: st
             elif crosses:
                 out.append(("reference", f"{rel} {field}: {value} will cross; repair it in the record that "
                                          f"holds it"))
-    return list(dict.fromkeys(out)) + [
-        ("reference", f"{n} reference(s) in files of {whose} will cross and stay as they are: no file of a "
-                      f"closed or an archived organization can be repaired")
-        for n, whose in _counted([facts.ended(rel) for rel, _field, _value in held], facts.orgs)]
+    out += [("reference", f"{n} reference(s) in files of {whose} will cross and stay as they are: no file of a "
+                          f"closed or an archived organization can be repaired")
+            for n, whose in _counted([facts.ended(rel) for rel, _field, _value in held], facts.orgs)]
+    return list(dict.fromkeys(out))
 
 
 def _move_effects(facts: _MoveFacts, move: Move, moving: _Moving) -> tuple:
@@ -2542,11 +2546,11 @@ def _move_effects(facts: _MoveFacts, move: Move, moving: _Moving) -> tuple:
     out += [("member", f"{rel} moves with it") for rel in move.members]
     out += [("folder", f"{folder}/ stays where it is; its {len(files)} file(s) are {target}'s after the move")
             for folder, files in moving.folders]
-    ended = {folder: facts.ended(folder) for folder in moving.nested}
+    nested = [(folder, facts.ended(folder)) for folder in moving.nested]
     out += [("folder", f"{folder}/ is a project of its own and does not move")
-            for folder in moving.nested if ended[folder] is None]
+            for folder, ended in nested if ended is None]
     out += [("folder", f"{n} folder(s) in it are projects of {whose} and do not move")
-            for n, whose in _counted(filter(None, ended.values()), facts.orgs)]
+            for n, whose in _counted([ended for _folder, ended in nested if ended], facts.orgs)]
     out += _old_home_effects(facts, source, names)
     out += _move_references(facts, record, moving, source, target)
     out.append(("index", f"a document index gives these files to {source} until it is rebuilt in full "
