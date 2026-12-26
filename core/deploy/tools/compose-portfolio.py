@@ -253,7 +253,7 @@ PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # and OUTSIDE the seven §2 fields, and it is OPTIONAL: an ABSENT key means "this
 # project names no portfolio". A PRESENT-but-empty key, a PRESENT-but-polluted key
 # and a near-miss key NAME are JOIN-KEY drift (exit 1, every run halts: membership is
-# undecidable), never "absent". Same kebab-slug grammar as project_id.
+# undecidable; §8.5 sets one case aside), never "absent". Same kebab-slug grammar as project_id.
 PORTFOLIO_KEY_FIELD = "portfolio_id"
 PORTFOLIO_ID_RE = PROJECT_ID_RE
 PORTFOLIO_ENTITY_TYPE = "Portfolio"     # a Portfolio record's type key (project-schema.md S2)
