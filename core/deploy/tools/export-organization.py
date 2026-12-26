@@ -934,12 +934,16 @@ def _through_a_link(path, top) -> bool:
 
 ROSTER_KEY = re.compile(r"""\ufeff?["']?people["']?\s*:\s*(\[\s*\])?""")
 ROSTER_ID = re.compile(r"""(?:^|[{\[,])[\s-]*["']?person_id["']?\s*:""")
+ROSTER_ENTRY = re.compile(r"\s*-\s+person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*")      # the line that opens an entry
+QUOTED_HINT = re.compile(r"""\s*["']owner_org_hint["']\s*:""")
 
 
 def _odd_roster_line(lines, entries) -> Optional[int]:
     """The number of the first line that keeps the roster from being one `people:` list, each
     item of it one of `entries`, or None. An item opens with its `person_id` and holds no other,
-    and what an entry says of its owner stands among that item's own fields."""
+    and what an entry says of its owner stands among that item's own fields. A Person record is
+    looked up by the id, so the id has to be one plain word, with nothing after it; and the key
+    `owner_org_hint` stands without quotes."""
     kept = [(n, _without_comment(line)) for n, line in enumerate(lines, 1)]
     kept = [(n, line) for n, line in kept if line and line not in ("---", "...")]
     starts = [i for i, (_n, line) in enumerate(kept) if ROSTER_KEY.match(line)]
@@ -947,7 +951,7 @@ def _odd_roster_line(lines, entries) -> Optional[int]:
         return None
     if len(starts) != 1:
         return kept[starts[1] if starts else 0][0]
-    start, opened = starts[0], {entry["line"] for entry in entries}
+    start = starts[0]
     if not ROSTER_KEY.fullmatch(kept[start][1]):
         return kept[start][0]
     items, margin, end = set(), None, len(lines) + 1
@@ -961,10 +965,11 @@ def _odd_roster_line(lines, entries) -> Optional[int]:
             margin = indent
             if kept[start][1].endswith("]"):
                 return n
-        if indent <= margin and not (item and n in opened) or \
-                len(ROSTER_ID.findall(line)) != (indent == margin):
+        opens = ROSTER_ENTRY.fullmatch(line) is not None
+        if indent < margin or opens != (indent == margin) or \
+                not opens and ROSTER_ID.search(line) or QUOTED_HINT.match(line):
             return n
-        if indent == margin:
+        if opens:
             items.add(n)
     for entry in entries:
         if entry["line"] not in items:

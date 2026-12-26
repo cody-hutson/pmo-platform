@@ -819,6 +819,7 @@ UNCLEAR = (                                              # a roster, and what in
     ("a second id in braces", f"people:\n{BEE}    covers: {{ person_id: zed }}\n"),
     ("an entry inside an entry", f"people:\n{BEE}    covers:\n      - person_id: zed\n        owner_org_hint: org-a\n"),
     ("an item further left", f"people:\n{BEE} - person_id: zed\n   owner_org_hint: org-a\n"),
+    ("a word further left", f"people:\n{BEE} - zed\n"),
     ("a list in brackets", "people: [{ person_id: zed, owner_org_hint: org-a }]\n"),
     ("brackets on the next line", "people:\n  [{ person_id: zed, owner_org_hint: org-a }]\n"),
     ("items below empty brackets", f"people: []\n{BEE}"),
@@ -828,7 +829,17 @@ UNCLEAR = (                                              # a roster, and what in
     ("two lists", f"people:\n{BEE}people:\n  - {{ person_id: zed, owner_org_hint: org-a }}\n"),
     ("an entry of another list", f"people:\n{BEE}former:\n  - person_id: zed\n"),
     ("a hint after the list", f"people:\n{BEE}defaults:\n    owner_org_hint: org-a\n"),
-    ("a hint further in", f"people:\n{BEE}    former:\n      owner_org_hint: org-a\n"))
+    ("a hint further in", f"people:\n{BEE}    former:\n      owner_org_hint: org-a\n"),
+    ("an id in quotes", f"people:\n{BEE}  - person_id: \"zed\"\n    owner_org_hint: org-a\n"),
+    ("an id in single quotes", f"people:\n{BEE}  -  person_id:  'zed'\n     owner_org_hint: org-a\n"),
+    ("an id in braces", f"people:\n{BEE}  - person_id: {{ value: zed }}\n    owner_org_hint: org-a\n"),
+    ("an id with an anchor", f"people:\n{BEE}  - person_id: &z zed\n    owner_org_hint: org-a\n"),
+    ("an id with a tag", f"people:\n{BEE}  - person_id: !!str zed\n    owner_org_hint: org-a\n"),
+    ("an id and a comma", f"people:\n{BEE}  - person_id: zed,\n    owner_org_hint: org-a\n"),
+    ("an id and a second word", f"people:\n{BEE}  - person_id: zed two\n    owner_org_hint: org-a\n"),
+    ("an id that begins with a hyphen", f"people:\n{BEE}  - person_id: -zed\n    owner_org_hint: org-a\n"),
+    ("a hint whose key is in quotes", f"people:\n{BEE}  - person_id: zed\n    \"owner_org_hint\": org-a\n"),
+    ("such a key in single quotes", f"people:\n{BEE}  - person_id: zed\n    'owner_org_hint' : org-a\n"))
 ZED = "- person_id: zed\n  owner_org_hint: org-a\n"
 CLEAR = (                                                # rosters of two entries, bee and zed
     ("the plain form", f"people:\n{BEE}  - person_id: zed\n    owner_org_hint: org-a\n"),
@@ -845,9 +856,16 @@ ROSTERS = ("operations/templates/people-roster-template.yaml",
 
 
 @arm(('            if odd:\n', '            if False:\n'),
-     ('len(ROSTER_ID.findall(line)) != (indent == margin)', 'False'),
-     ('not (item and n in opened) or', 'not item or'),
-     ('not (item and n in opened) or', 'n not in opened and item or'),
+     ('not opens and ROSTER_ID.search(line) or', ''),
+     ('opens != (indent == margin)', 'opens and indent != margin'),
+     ('opens != (indent == margin)', 'indent == margin and not opens'),
+     ('if indent < margin or', 'if'),
+     (r'person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*', r'person_id:\s+\S+'),
+     (r'person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*', r'person_id:\s+[A-Za-z0-9._-]+'),
+     (r'person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*', r'person_id:\s+[A-Za-z0-9][A-Za-z0-9-]*'),
+     (r'person_id:\s+[A-Za-z0-9][A-Za-z0-9._-]*', r'person_id:\s+[a-z][A-Za-z0-9._-]*'),
+     ('ROSTER_ENTRY.fullmatch(line)', 'ROSTER_ENTRY.match(line)'),
+     (' or QUOTED_HINT.match(line):', ':'),
      ('    if not ROSTER_KEY.fullmatch(kept[start][1]):\n', '    if False:\n'),
      ('    if len(starts) != 1:\n', '    if not starts:\n'),
      ('        if entry["line"] not in items:\n', '        if False:\n'),
@@ -875,11 +893,23 @@ def export_waits_for_an_unclear_roster(box):
         expect(ids, f"no entry in {path}")
         forms.append((path, text, sorted(("unassigned", f"roster:{pid}") for pid in ids)))
     forms += [("an empty file", "", []), ("comments alone", "# nobody\n---\n", []), ("no item", "people:\nversion: 1\n", []),
-              ("empty brackets", "people: [ ]   # nobody\n", [])]
+              ("empty brackets", "people: [ ]   # nobody\n", []),
+              ("an id of every kind of sign", f"people:\n{BEE}  - person_id: 4.Z_e-d  # f\n    owner_org_hint: org-a\n",
+               [("another-organization", "roster:bee"), ("parts", "roster:4.Z_e-d")])]
     with patched(box.mod._Lister, "walk", lambda self: None):      # the folders say nothing of a roster
         for what, text, want in forms:
             box.write(roster, text)
             same(rows(box.list()), want, what)
+        # A Person record of org-b, and a hint that says org-a: a conflict however it is written.
+        box.write("projects/_pmo/people/bee.md", rec(entity_type="Person", person_id="bee", owner_org_id="org-b"))
+        for pid, key, want in (("bee", "owner_org_hint", [("unplaceable", "roster:bee", "conflict")]),
+                               ('"bee"', "owner_org_hint", [("roster-unreadable", "roster:", "line-2")]),
+                               ("bee", '"owner_org_hint"', [("roster-unreadable", "roster:", "line-3")])):
+            box.write(roster, f"people:\n  - person_id: {pid}\n    {key}: org-a\n")
+            for oid in ("org-a", "org-b"):
+                listing = box.list(oid)
+                same((rows(listing), [(r.reason, r.path, r.detail) for r in listing.open]), ([row[:2] for row in want], want),
+                     f"{pid} with {key}, for {oid}")
 
 
 @arm(('if not h._leftover(name):\n            return None', 'if True:\n            return None'),
