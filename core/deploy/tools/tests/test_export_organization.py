@@ -1384,16 +1384,17 @@ def export_waits_for_state_it_cannot_read(box):
 
 
 @arm(('for task in self.state_folder(place, "."):', 'for task in _folders(place):'),
-     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if False:\n'),
-     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if True:\n'),
-     ('                    if not os.path.isfile(os.path.join(place, task)):\n', '                    if os.path.isdir(os.path.join(place, task)):\n'),
+     ('if not os.path.isfile(os.path.join(place, task)) and', 'if False and'),
+     ('if not os.path.isfile(os.path.join(place, task)) and', 'if True and'),
+     ('if not os.path.isfile(os.path.join(place, task)) and', 'if os.path.isdir(os.path.join(place, task)) and'),
      ('if e.is_symlink() or e.is_dir(follow_symlinks=False)', 'if e.is_dir(follow_symlinks=False)'),
      ('            if os.path.basename(place) == ".claude":\n                continue\n', ''),
-     ('"is-a-link")\n                    continue\n', '"is-a-link")\n'),
+     ('"link-to-nothing" if to_nothing else "is-a-link")\n                    continue\n', '"link-to-nothing" if to_nothing else "is-a-link")\n'),
+     ('"link-to-nothing" if to_nothing else "is-a-link")', '"is-a-link")'),
      ('                    if name in self.chain:\n', '                    if True:\n'))
 def export_waits_for_a_task_folder_that_is_a_link(box):
-    """Nothing behind a link is looked at, so a task's folder that is one waits. A link inside a
-    task's folder is an entry with a name, like a folder."""
+    """Nothing behind a link is looked at, so a task's folder that is one waits, and the row says
+    when it leads to nothing. A link inside a task's folder is an entry with a name, like a folder."""
     box.steady()
     task = box.write("pmo-instance/ambient/org-a/run.json", "{}").parent.parent
     box.write(".claude/skills/org-a/run.json", "{}")     # the platform's own files are no task's
@@ -1404,8 +1405,8 @@ def export_waits_for_a_task_folder_that_is_a_link(box):
         os.symlink(target, task.parent / name)
     for oid in ("org-a", "org-b"):
         listing = box.list(oid)
-        same([tuple(r) for r in listing.open], [("folder-unreadable", f"state:{name}", "is-a-link") for name in ("dead", "linked")],
-             f"the links, for {oid}")
+        same([tuple(r) for r in listing.open], [("folder-unreadable", "state:dead", "link-to-nothing"),
+                                                ("folder-unreadable", "state:linked", "is-a-link")], f"the links, for {oid}")
         same([(r.path, r.reason, r.owner) for r in listing.leftovers], [(f"state:ambient/{oid}", "task-state", oid)],
              f"the one in a task's folder and nothing behind the others, for {oid}")
 
@@ -1578,6 +1579,73 @@ def export_looks_behind_a_link_that_leads_somewhere(box):
                 top = box.tmp / "home" / home.relative_to(box.tmp / "home").parts[0]
                 if top.exists():                         # as it was, for the next one
                     shutil.rmtree(top)
+
+
+ROW = {"roster": ("roster-unreadable", "roster:"), "state": ("folder-unreadable", "state:."),       # a place, its reason and its path
+       "config": ("config-unreadable", "config:operator.toml"), "memory": ("memory-root-not-given", "")}
+
+
+@arm(('            if _behind_a_dead_link(path):\n', '            if False:\n'),
+     ('"link-to-nothing" if _behind_a_dead_link(folder / h.CONFIG_FILE) else ""', '""'),
+     ('"link-to-nothing" if _behind_a_dead_link(top) else', '"" if False else'),
+     ('dead = {os.path.realpath(folder) for folder in named if _behind_a_dead_link(folder)}', 'dead = set()'),
+     ('dead = {os.path.realpath(folder) for folder in named if _behind_a_dead_link(folder)}',
+      'dead = {os.path.realpath(folder) for folder in named if not os.path.lexists(folder)}'),
+     ('for _place in dead.intersection(self.state_folders):', 'for _place in dead:'),
+     ('named.append(os.environ.get("PMO_INSTANCE_PATH") or self.ws)', 'named.append(self.ws)'),
+     (' and os.path.join(place, task) != roster:', ':'),
+     ('roster = os.path.join(os.path.realpath(roster.parent), roster.name)', 'roster = os.fspath(roster)'),
+     ('roster = self.leak_risk["roster"][0] ', 'roster = self.leak_risk["roster"][-1] '))
+def export_names_a_place_behind_a_dead_link(box):
+    """A link to a disk that is not there now, for one. Each place outside the projects folder that
+    is behind it has one row: the instance folder has two, for the roster and for the tasks'
+    folders. A place that is not there, with no such link on the way, has the row it had, or none."""
+    box.steady()
+    given, inst, spare = box.environ, box.ws / "pmo-instance", box.tmp / "elsewhere"
+    os.symlink("nothing", box.tmp / "dead")
+    os.symlink("elsewhere", box.tmp / "live")
+    dead, live = box.tmp / "dead", box.tmp / "live"
+    spare.mkdir()
+
+    def waits(env=(), oid="org-a", **kw) -> list:
+        with patched(box, "environ", lambda **extra: given(**extra, **{k: str(v) for k, v in dict(env).items()})):
+            return [tuple(r) for r in box.list(oid, **kw).open]
+
+    def behind(*places) -> list:
+        return [(*ROW[place], "link-to-nothing") for place in places]
+    own = {"PMO_LOCALIZED_NEEDLES": spare / "list", "PMO_PEOPLE_ROSTER": spare / "roster.yaml"}
+    # The folder, or what a setting puts in its place.
+    for what, env, want in (
+            ("no instance folder", {}, ()),
+            ("a setting that names a folder that is not there", {"PMO_INSTANCE_PATH": spare / "inst"}, ()),
+            ("one behind a link that leads somewhere", {"PMO_INSTANCE_PATH": live / "inst"}, ()),
+            ("one that is a link to nothing", {"PMO_INSTANCE_PATH": dead}, ("roster", "state")),
+            ("one behind such a link", {"PMO_INSTANCE_PATH": dead / "in/inst"}, ("roster", "state")),
+            ("the same with the roster and the list put elsewhere", {"PMO_INSTANCE_PATH": dead / "inst", **own}, ("state",)),
+            ("a roster behind such a link", {"PMO_PEOPLE_ROSTER": dead / "roster.yaml"}, ("roster",)),
+            ("a roster that is such a link", {"PMO_PEOPLE_ROSTER": dead}, ("roster",)),
+            ("a relative roster that is not there", {"PMO_PEOPLE_ROSTER": "no-such-folder/roster.yaml"}, ())):
+        same(waits(env), behind(*want), what)
+    os.symlink("nothing", inst)
+    for oid in ("org-a", "org-b"):
+        same(waits(oid=oid), behind("roster", "state"), f"the workspace's own instance folder as such a link, for {oid}")
+    inst.unlink()
+    inst.mkdir()
+    os.symlink("nothing", inst / "people-roster.yaml")
+    same(waits(), behind("roster"), "its roster as such a link")
+    same(waits({"PMO_INSTANCE_PATH": live}), [("folder-unreadable", "state:people-roster.yaml", "link-to-nothing")],
+         "such a link in a folder whose roster is not in use")
+    (inst / "people-roster.yaml").rename(spare / "people-roster.yaml")
+    same(waits({"PMO_INSTANCE_PATH": live}), behind("roster"), "such a link in a folder that a link leads to")
+    (spare / "people-roster.yaml").unlink()
+    # The two folders the operator gives.
+    neither = [(*ROW["memory"], "that folder is no memory store"), (*ROW["config"], "")]
+    for folder, want in ((dead, behind("memory", "config")), (dead / "in", behind("memory", "config")), (spare / "none", neither),
+                         (live, neither), ("no-such-folder/in", neither)):
+        same(waits(config_root=folder, memory_root=folder), want, f"the config and the memory folder at {folder}")
+    os.symlink("nothing", spare / "operator.toml")
+    same(waits(config_root=live), behind("config"), "an operator.toml that is a link to nothing")
+
 
 # --------------------------------------------------------------------------- #
 # What waits, and when there is no listing.

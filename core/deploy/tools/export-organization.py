@@ -744,6 +744,8 @@ class _Lister:
         g = protection()
         try:
             path = g.resolve_paths(self.ws)[2]
+            if _behind_a_dead_link(path):
+                return self.wait("roster-unreadable", "roster:", "link-to-nothing")
             if not os.path.lexists(path):
                 return
             entries = g.read_roster(path)
@@ -789,7 +791,8 @@ class _Lister:
                       for match in [h._LEFTOVER_RE.fullmatch(name)]
                       if match and match.group(1) == h.CONFIG_FILE]
         except (OSError, h.HarnessStop):
-            return self.wait("config-unreadable", token)
+            return self.wait("config-unreadable", token,
+                             "link-to-nothing" if _behind_a_dead_link(folder / h.CONFIG_FILE) else "")
         for name in copies:
             self.leftovers.append(Leftover(0, f"config:{name}", "config-copy", "shared"))
         if any(len(row) != 5 for row in rows):
@@ -814,7 +817,8 @@ class _Lister:
             return
         top = os.fspath(self.memory_root)
         if _lstat(os.path.join(top, harness().MEMORY_INDEX)) is None:
-            self.open.append(OpenRow("memory-root-not-given", "", "that folder is no memory store"))
+            self.open.append(OpenRow("memory-root-not-given", "", "link-to-nothing" if _behind_a_dead_link(top) else
+                                     "that folder is no memory store"))
             return
         failed = []
         for here, _folders, names in os.walk(top, onerror=failed.append):
@@ -840,14 +844,25 @@ class _Lister:
     def platform_state(self) -> None:
         """What the platform keeps under this organization's name outside the projects folder: a
         task's own folder in the instance container, and the findings accepted in the sweep. No
-        link is followed, so a task's folder that is one waits."""
+        link is followed, so a task's folder that is one waits. The sweep gives a container by the
+        place that its name leads to, so a dead link is looked for on the way to the names: the
+        folder of the roster and of the protection list, which lie in the container unless a setting
+        moves them, and the folder that the container's own setting gives."""
+        named = [path.parent for paths in self.leak_risk.values() for path in paths]
+        named.append(os.environ.get("PMO_INSTANCE_PATH") or self.ws)
+        dead = {os.path.realpath(folder) for folder in named if _behind_a_dead_link(folder)}
+        for _place in dead.intersection(self.state_folders):
+            self.wait("folder-unreadable", "state:.", "link-to-nothing")
+        roster = self.leak_risk["roster"][0]                                # the one in use, which has a row of its own
+        roster = os.path.join(os.path.realpath(roster.parent), roster.name)
         for place in self.state_folders:
             if os.path.basename(place) == ".claude":
                 continue
             for task in self.state_folder(place, "."):
                 if os.path.islink(os.path.join(place, task)):
-                    if not os.path.isfile(os.path.join(place, task)):
-                        self.wait("folder-unreadable", f"state:{task}", "is-a-link")
+                    if not os.path.isfile(os.path.join(place, task)) and os.path.join(place, task) != roster:
+                        to_nothing = _behind_a_dead_link(os.path.join(place, task))
+                        self.wait("folder-unreadable", f"state:{task}", "link-to-nothing" if to_nothing else "is-a-link")
                     continue
                 for name in self.state_folder(place, task):
                     if name in self.chain:
@@ -961,7 +976,7 @@ def _folders(place) -> list:
 
 def _behind_a_dead_link(path) -> bool:
     """Whether a `path` that is not there is missing because a link on the way leads to nothing."""
-    while not os.path.lexists(path):
+    while path and not os.path.lexists(path):            # a relative one ends at ""
         path = os.path.dirname(path)
     return os.path.islink(path) and not os.path.exists(path)
 
