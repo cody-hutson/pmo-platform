@@ -1422,10 +1422,37 @@ def sweep_folder(box) -> tuple:
     return home, f"state:{home.name}", home / (sweep.partition_id(b"k" * 32, "org-a") + ".baseline"), waits
 
 
+@contextlib.contextmanager
+def opened_by_nobody(path):
+    """For a pipe: gives a function that says whether somebody opened it to read. Whoever does gets
+    32 bytes and an end, so that a tool that opens it goes on, and the arm fails and does not hang."""
+    done, opened = threading.Event(), []
+
+    def answer():
+        while not done.wait(0.02):
+            try:
+                handle = os.open(path, os.O_WRONLY | os.O_NONBLOCK)              # refused until somebody reads
+            except OSError:
+                continue
+            opened.append(path)
+            with contextlib.suppress(OSError):           # it may be gone again
+                os.write(handle, b"k" * 32)
+            os.close(handle)
+    watch = threading.Thread(target=answer, daemon=True)
+    watch.start()
+    try:
+        yield lambda: bool(opened)
+    finally:
+        done.set()
+        watch.join()
+
+
 @arm(('            wrong = ""\n', '            wrong = None\n'),
      ('            wrong = ("link-to-nothing" if os.path.islink(key_file) else "missing") if accepted else None\n', '            wrong = None\n'),
      ('if os.path.islink(key_file) else "missing") if accepted else None', 'if os.path.islink(key_file) else "missing")'),
      ('("link-to-nothing" if os.path.islink(key_file) else "missing")', '("missing")'),
+     ('            if not stat.S_ISREG(os.stat(key_file).st_mode):\n                raise OSError ', '            if False:\n                raise OSError '),
+     ('os.stat(key_file).st_mode', 'os.lstat(key_file).st_mode'),
      ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if False else'),
      ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if key and len(key) != 32 else'),
      ('"not-32-bytes" if len(key) != 32 else', '"not-32-bytes" if len(key) < 32 else'),
@@ -1454,6 +1481,16 @@ def export_waits_for_findings_it_cannot_place(box):
     same((waits(), reasons(box.list(), f"{folder}/{accepted.name}")), ([], [("leftovers", "accepted-findings org-a")]), "with its key")
     same(box.list("org-b").leftovers, (), "what is accepted for org-b")
     same(shut_for(home / ".key", waits), [("file-unreadable", key, "")], "with a key it cannot read")
+    (home / ".key").rename(home / "kept")
+    os.symlink("kept", home / ".key")
+    same((waits(), reasons(box.list(), f"{folder}/{accepted.name}")), ([], [("leftovers", "accepted-findings org-a")]), "with a link to its key")
+    for what, make in (("a pipe", os.mkfifo), ("a folder", os.mkdir)):
+        (home / ".key").unlink()
+        make(home / ".key")
+        with opened_by_nobody(home / ".key") as was_opened:
+            same((waits(), was_opened()), ([("file-unreadable", key, "")], False), f"with {what} in the key's place")
+    (home / ".key").rmdir()
+    (home / "kept").unlink()
     # The guide's way on: the row is accepted, for none of the sweep's own files is in a bundle.
     box.put(home / ".key", b"k" * 33)
     done = box.run("--bundle", box.out / "accepted", "--accept", box.mod.listing_digest(box.list()))
@@ -2415,7 +2452,7 @@ def recipient(folder) -> tuple:
 
 @arm(('def _look_at_the_lock(root) -> None:\n', 'def _look_at_the_lock(root) -> None:\n    open(os.path.join(root, CONFIG, ".taken"), "w").close()\n'),
      ('    os.utime(target, ns=(before.st_mtime_ns', '    os.utime(entry.source)\n    os.utime(target, ns=(before.st_mtime_ns'),
-     ('            key = Path(key_file).read_bytes()\n', '            Path(key_file).touch()\n            key = Path(key_file).read_bytes()\n'))
+     ('            if not stat.S_ISREG(os.stat(key_file)', '            Path(key_file).touch()\n            if not stat.S_ISREG(os.stat(key_file)'))
 def export_leaves_source_unchanged(box):
     everything(box)
     with_shared_files(box)

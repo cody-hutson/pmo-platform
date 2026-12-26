@@ -876,6 +876,8 @@ class _Lister:
             return
         accepted = any(name.endswith(".baseline") for name in names)
         try:
+            if not stat.S_ISREG(os.stat(key_file).st_mode):
+                raise OSError                            # to open a pipe would hold up the run
             key = Path(key_file).read_bytes()
             wrong = "not-32-bytes" if len(key) != 32 else None                         # the sweep refuses it
         except FileNotFoundError:
