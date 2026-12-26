@@ -1313,7 +1313,11 @@ def told_truly(box, before, what, code, out, err) -> str:
      ('                            _rename(new, old)\n                            moved.returned[moved.out.pop(row.path).type == "system"] += 1\n',
       '                            pass\n'),
      ('                if self.known.get(at, (info.st_dev, info.st_ino)) != (info.st_dev, info.st_ino):\n', '                if False:\n'),
-     ('                if here.holds(path, new):\n', '                if True:\n'), moves=True)
+     ('                if here.holds(path, new):\n', '                if True:\n'),
+     ('                if here.holds(path, new):\n', '                if not os.path.islink(os.path.join(here.place, os.path.dirname(path))):\n'),
+     ('                    self.known[at] = (info.st_dev, info.st_ino)      # the next file goes into this one, or stays\n', ''),
+     ('                    return system, f"{why}, and it lies in {_where(new.folder)} now", True\n', '                    raise\n'),
+     ('    if back.left or back.unread or back.missing:\n', '    if back.left or back.unread:\n'), moves=True)
 def dispose_takes_nothing_from_a_folder_that_was_swapped(box):
     """A folder on the way to a file is replaced, between the look and the rename too: by a link to
     org-b's folder, and by org-b's folder itself. Nothing of org-b's moves, not even for a moment, and
@@ -1374,10 +1378,38 @@ def dispose_takes_nothing_from_a_folder_that_was_swapped(box):
     with box.at_rename((turn, lambda *_: os.kill(os.getpid(), signal.SIGINT)), *at_its_turn(turn + 1)):
         code, out, err = box.dispose()
     check("a link on the way back", code, out, err, restore, 3)
-    box.killed(turn + 1, "--dispose", box.digest())
-    with box.at_rename(*at_its_turn(1)):
-        code, out, err = box.run("--put-back", box.journal()[-1]["run_id"])
-    check("a link while --put-back works", code, out, err, restore, 3)
+    for by_link in (True, False):
+        act, restore = swap("er", by_link)
+        box.killed(turn + 1, "--dispose", box.digest())
+        with box.at_rename(*at_its_turn(1)):
+            code, out, err = box.run("--put-back", box.journal()[-1]["run_id"])
+        check(f"{'a link' if by_link else 'a folder'} while --put-back works", code, out, err, restore, 3)
+
+    # And the way back into the gather folder is taken too: the file lies in the folder that was swapped away, and is said to.
+    act, restore = swap("er", by_link=False)
+    laid = []
+
+    def twice(old, new) -> None:
+        if old.endswith("er/a.md") and aside.exists() and not laid:
+            os.close(os.open(new.name, os.O_CREAT | os.O_WRONLY, 0o600, dir_fd=new.folder))
+            laid.append(new)
+        elif old.endswith("er/a.md") and not aside.exists():
+            act()
+    for undo in (False, True):
+        laid.clear()
+        if undo:
+            box.killed(turn - 1, "--dispose", box.digest())      # with a.md moved, and no other file of its folder
+        stop = [] if undo else [(turn, lambda *_: os.kill(os.getpid(), signal.SIGINT))]
+        with box.at_rename(*stop, *((n, twice) for n in range(1 if undo else turn + 1, 3 * turn))):
+            code, _out, err = box.run("--put-back", box.journal()[-1]["run_id"]) if undo else box.dispose()
+        what, run = f"with no way back into the gather folder{', during the undo' * undo}", box.journal()[-1]["run_id"]
+        same((code, len(laid), (aside / "a.md").read_text(), of_b()), (1, 1, "org-a a.md", theirs_too), f"{what}: {err}")
+        line = re.search("^not-found work-a/deep/er/a.md: .* lies in (.*) now$", err, re.M)
+        expect(line and os.path.samefile(line.group(1), aside) and f"Still in the gather folder: {0 if undo else 2}. Not found any more: 1." in err and
+               f"--put-back {run}" in err, f"{what}: {err}")
+        restore()
+        (box.root / f"_config/.disposal/disposed-org-a-{run}/work-a/deep/er/a.md").unlink()
+        same((box.run("--put-back", run)[0], box.places(), box.gathered(), of_b()), (0, before, set(), theirs_too), f"{what}: the undo")
 
 
 LAID = ("before the comparison", "after the last look at the rest", "in the place of a file", "at the send",
@@ -1506,7 +1538,7 @@ def dispose_takes_and_puts_back_only_what_it_moved(box, moments=LAID):
      ('        if not (here.there() and there.there()):\n', '        if False:\n'),
      ('        if not there.there():\n', '        if False:\n'),
      ('    except OSError:\n        return _where(handle) == was\n', '    except OSError:\n        return False\n'),
-     ('getattr(exc, "strerror", None) or f"an error nobody foresaw ({type(exc).__name__})"\n', '"something lies in its place"\n'),
+     ('getattr(exc, "strerror", None) or f"an error nobody foresaw ({type(exc).__name__})"', '"something lies in its place"'),
      moves=True)
 def dispose_says_what_moved_whatever_happens_to_its_folder(box):
     """Another hand moves the gather folder, or takes its permissions, while a run or an undo works, with

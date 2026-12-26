@@ -1351,6 +1351,7 @@ class _Way:
                     if any(harness()._inside(Path(self.place, at), top) for top in harness()._repository_roots()):
                         raise PermissionError(errno.EPERM, f"{at or 'its place'} is in the platform repository")
                     self.allowed.add(at)
+                    self.known[at] = (info.st_dev, info.st_ino)      # the next file goes into this one, or stays
                 found.append(stat.S_IMODE(info.st_mode))
             yield here, found
         finally:
@@ -1686,7 +1687,8 @@ class Back(NamedTuple):
 
 
 def _returned(path, here, there) -> tuple:
-    """Rename one entry back: (whether it is one of the system's own files, why it stays or "")."""
+    """Rename one entry back: (whether it is one of the system's own files, why it is not back or "",
+    whether it lies in the gather folder no more either)."""
     system = False
     try:
         with there.to(path) as old:
@@ -1694,13 +1696,17 @@ def _returned(path, here, there) -> tuple:
             with here.to(path, old.modes) as new:
                 _rename(old, new)
                 if here.holds(path, new):
-                    return system, ""
-                _rename(new, old)
-                return system, "a folder on the way to its place was replaced at that moment"
+                    return system, "", False
+                why = "a folder on the way to its place was replaced at that moment"
+                try:
+                    _rename(new, old)
+                except OSError:
+                    return system, f"{why}, and it lies in {_where(new.folder)} now", True
+                return system, why, False
     except FileExistsError:
-        return system, "something lies in its place"
+        return system, "something lies in its place", False
     except Exception as exc:                             # one file that cannot go back holds up no other
-        return system, getattr(exc, "strerror", None) or f"an error nobody foresaw ({type(exc).__name__})"
+        return system, getattr(exc, "strerror", None) or f"an error nobody foresaw ({type(exc).__name__})", False
 
 
 def _compared(there, moved=None) -> tuple:
@@ -1733,17 +1739,19 @@ def _back(root, here, there, its, amiss, returned=()) -> Back:
         folder = os.path.dirname(path)
         record = os.path.basename(path) == "PROJECT.md"
         return 0 if config in (folder, os.path.dirname(folder)) else 2 - record, path.count("/"), os.fsencode(path)
-    back, left, left_system = collections.Counter(returned), [], 0
+    back, left, missing, left_system = collections.Counter(returned), [], [], 0
     for path in sorted(its, key=turn):
-        system, why = _returned(path, here, there)
+        system, why, lost = _returned(path, here, there)
         if not why:
             back[system] += 1
         elif system:
             left_system += 1
+        elif lost:
+            missing.append(f"{path}: {why}")
         else:
             left.append((path, why))
     return amiss._replace(files=back[False], by_system=back[True], left=(*left, *amiss.left),
-                          left_by_system=left_system + amiss.left_by_system)
+                          left_by_system=left_system + amiss.left_by_system, missing=(*missing, *amiss.missing))
 
 
 def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
@@ -1876,10 +1884,10 @@ def put_back(asked, run_id) -> Result:
         if lock is not None:
             os.close(lock)
     # What the journal does not say is back, and this run has not seen: never moved, or not in the folder any more.
-    rest = known - back.files - len(back.left)
+    rest = known - back.files - len(back.left) - len(back.missing)
     unknown = (f"NOT KNOWN of {rest} more files whether they are in their places. The run had {started[0].get('out')} to move, "
                f"and nothing here shows that these are back. Compare the workspace with your list",) if rest > 0 else ()
-    if back.left or back.unread:
+    if back.left or back.unread or back.missing:
         works = _undo_works(root, ws, run_id, started[0]["organization_id"])
         raise _stopped("put-back-blocked", f"some files could not go back. {back.told()}{back.advice(name, run_id, works)}",
                        back.lines() + unknown)
