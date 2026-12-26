@@ -21,9 +21,10 @@ workspace, and only for the operator at their own terminal.
 
 A DISPOSAL. --dispose takes that digest and the organization's id typed at the prompt. Each file is
 renamed into one folder below _config/.disposal, what stays is listed again, and the folder goes
-to the Trash in one move, confirmed by where the system says it lies. A run that ends early puts
-every file back; one that was killed, or whose folder the operator took out of the Trash again,
-is put back by --put-back. The harness's journal gets counts, and never a name.
+to the Trash in one move, confirmed by where the system says it lies and by what it holds there. A
+run that ends early puts every file it moved back, and no other; one that was killed, or whose
+folder the operator took out of the Trash again, is put back by --put-back. The harness's journal
+gets counts, and never a name.
 
 NEVER A DELETION. This file holds no call that removes anything, a folder it made included, and
 where no Trash can be confirmed it refuses. A disposal needs macOS.
@@ -935,12 +936,14 @@ def _without_its_line(run) -> str:
 
 def _nothing_unfinished(root, ws) -> None:
     """An undo is promised for a run that the journal knows, and for no other."""
-    known, lost = [], []
+    known, lost, mixed = [], [], []
     for run in export().unfinished_disposals(root):
-        (known if _has_its_line(root, ws, run) else lost).append(run)
+        (lost if not _has_its_line(root, ws, run) else known if _still_out(root, run) else mixed).append(run)
     told = [f"run {', '.join(known)} did not finish. Its files are in the projects config folder, under .disposal. Put "
             f"them back with --put-back <run-id>, then start again."] if known else []
     told += [f"run {run} did not finish, and {_without_its_line(run)}" for run in lost]
+    told += [f"the folder of run {run} in _config/.disposal holds files that it did not move, and every file it moved is "
+             f"back. Move them to where they belong, then start again." for run in mixed]
     if told:
         raise _refused("unfinished", " ".join(told))
 
@@ -1401,7 +1404,7 @@ def _both_ends(ws, top, lock, known=()):
 @dataclasses.dataclass
 class _Moved:
     """What a run has renamed. Every word on where the files are goes by this."""
-    out: dict = dataclasses.field(default_factory=dict)      # {path: whether it is the system's own}, of what is out
+    out: dict = dataclasses.field(default_factory=dict)      # {path: what it is on disk}, of what is out
     returned: collections.Counter = dataclasses.field(default_factory=collections.Counter)       # what went back at once
 
 
@@ -1435,6 +1438,15 @@ def _started(root, run_id, ids) -> list:
             and line.get("organization_id") in ids]
 
 
+def _still_out(root, run) -> int:
+    """How many of the organization's own files a run can still have out of their places, by its last
+    line in the journal that says so."""
+    known = 0
+    for line in harness()._runs(Path(root)).get(run, []):
+        known = line["out"] if isinstance(line.get("out"), int) else known
+    return known
+
+
 def _on_the_way(path, found=None) -> set:
     """(device, inode) of every folder and link that leads to a file, and of the file itself. A set
     that is given holds what was found before a step that failed."""
@@ -1459,6 +1471,7 @@ def _start(plan, run_id) -> None:
     with contextlib.suppress(OSError, TypeError, AttributeError):
         _journal(root, "disposal-started", run_id, organization_id=listing.organization_id, digest=plan.digest,
                  counts=dict(collections.Counter(row.group for row in plan.moves)), workspace=workspace,
+                 out=sum(row.seen.type != "system" for row in plan.moves),
                  ancestry=sweep().ancestry())
         if not _on_the_way(str(harness()._journal_path(Path(root)))) & moves:
             found = _started(root, run_id, (listing.organization_id,))
@@ -1512,9 +1525,9 @@ def _try_the_trash(root, run_id, mover) -> None:
 
 
 def _contents(there) -> tuple:
-    """({what the gather folder holds, by the paths it had in the workspace}, {each folder in it
-    that cannot be read: the system's reason}). A `.git` is one entry."""
-    found, unread, waiting = set(), {}, [""]
+    """({what the gather folder holds, by the paths it had in the workspace: its inode}, {each folder
+    in it that cannot be read: the system's reason}). A `.git` is one entry."""
+    found, unread, waiting = {}, {}, [""]
     while waiting:
         at = waiting.pop()
         try:
@@ -1524,7 +1537,7 @@ def _contents(there) -> tuple:
                     if entry.is_dir(follow_symlinks=False) and entry.name.casefold() != ".git":
                         waiting.append(path)
                     else:
-                        found.add(path)
+                        found[path] = entry.inode()
         except OSError as exc:
             unread[at] = exc.strerror or "the system gave no reason"
     return found, unread
@@ -1552,13 +1565,13 @@ def _gather(plan, here, there, moved, signals) -> None:
                 as_listed = _is_as_listed(row, old)
                 if as_listed:
                     _rename(old, new)
-                    moved.out[row.path] = row.seen.type == "system"
+                    moved.out[row.path] = _seen(new.name, new.folder) or row.seen
                     as_listed = _is_as_listed(row, new)
                     as_listed = as_listed and here.holds(row.path, old)
                     if not as_listed:
                         with contextlib.suppress(OSError):
                             _rename(new, old)
-                            moved.returned[moved.out.pop(row.path)] += 1
+                            moved.returned[moved.out.pop(row.path).type == "system"] += 1
                             went = f": it went back at once into the folder it came from, now at {_where(old.folder)}"
         except _Swapped as exc:
             raise _stopped("file-changed", "a folder on the way to a file was replaced, or is gone, since the list was "
@@ -1568,13 +1581,6 @@ def _gather(plan, here, there, moved, signals) -> None:
         if not as_listed:
             raise _stopped("file-changed", "a file, or a folder on the way to it, changed, was replaced or is gone since "
                                            "the list was written.", (row.path + went,))
-    found, unread = _contents(there)
-    if unread:
-        raise _stopped("io-error", "a part of the gather folder cannot be read.")
-    strange = [path for path in found ^ {row.path for row in plan.moves}
-               if not export()._os_metadata(os.path.basename(path))]
-    if strange:
-        raise _stopped("file-changed", "the gather folder does not hold what was moved there.", sorted(strange))
 
 
 def _standing(listing, run_id) -> dict:
@@ -1639,6 +1645,7 @@ class Back(NamedTuple):
     left_by_system: int = 0
     missing: Tuple[str, ...] = ()        # out of the workspace by this run, and in the gather folder no more
     unread: Tuple[Tuple[str, str], ...] = ()     # (folder in the gather folder, why it cannot be read)
+    strange: Tuple[str, ...] = ()        # in the gather folder, and not moved there by this run
 
     def told(self) -> str:
         def also(count) -> str:
@@ -1646,21 +1653,26 @@ class Back(NamedTuple):
         return (f"Put back: {self.files}{also(self.by_system)}. Still in the gather folder: "
                 f"{len(self.left)}{also(self.left_by_system)}."
                 + (f" Not found any more: {len(self.missing)}." if self.missing else "")
-                + (f" Folders in it that cannot be read: {len(self.unread)}." if self.unread else ""))
+                + (f" Folders in it that cannot be read: {len(self.unread)}." if self.unread else "")
+                + (f" Not moved by this run, and left there: {len(self.strange)}." if self.strange else ""))
 
     def advice(self, name, run_id) -> str:
         """What the operator does about the files that are not back."""
         return ((f" They lie whole in the folder {name}, in the projects config folder under .disposal, each at the "
                  f"path it had. Put right what the lines below say, then --put-back {run_id}." if self.left or self.unread else "")
                 + (f" Another hand has taken out of the folder {name} what was not found. Lay it back there, each at the "
-                   f"path it had, then --put-back {run_id}." if self.missing else ""))
+                   f"path it had, then --put-back {run_id}." if self.missing else "")
+                + (" What a line below calls not-moved is not this run's. Move it to where it belongs first, out of "
+                   "_config/.disposal: while it lies there, no organization's files can be listed." if self.strange else ""))
 
     def lines(self) -> tuple:
         return (*(f"put-back-blocked {path}: {why}" for path, why in self.left), *(f"not-found {path}" for path in self.missing),
-                *(f"not-read {folder or 'the gather folder itself'}: {why}" for folder, why in self.unread))
+                *(f"not-read {folder or 'the gather folder itself'}: {why}" for folder, why in self.unread),
+                *(f"not-moved {path}" for path in self.strange))
 
     def counts(self) -> dict:
-        return {"put_back": self.files + self.by_system,
+        """`out` is how many of the organization's own files are out of their places now."""
+        return {"put_back": self.files + self.by_system, "out": len(self.left) + len(self.missing),
                 "left": len(self.left) + self.left_by_system + len(self.missing)}
 
 
@@ -1682,19 +1694,38 @@ def _returned(path, here, there) -> tuple:
         return system, getattr(exc, "strerror", None) or f"an error nobody foresaw ({type(exc).__name__})"
 
 
-def _back(root, here, there, moved=None) -> Back:
-    """Put back everything the gather folder holds. It needs no other record of where a file was.
-    Records that say whose others are go first. What a run `moved` and this does not find is told."""
+def _compared(there, moved=None) -> tuple:
+    """({what the gather folder holds of what the run `moved` there}, Back with all that is amiss). An
+    entry is the run's by its path and by what it is, so that nothing another hand laid there ever
+    counts as one. The system lays its own files anywhere. Without `moved`, everything is the run's."""
+    found, unread = _contents(there)
+    out = moved.out if moved else {}
+    its = {path for path, inode in found.items() if moved is None or export()._os_metadata(os.path.basename(path))
+           or path in out and out[path].inode == inode}
+    left, missing, left_system = [], [], 0
+    for path in sorted(out.keys() - its):
+        shut = next((folder for folder in unread if not folder or path.startswith(f"{folder}/")), None)
+        if out[path].type == "system":
+            left_system += shut is not None
+        elif shut is None:
+            missing.append(path)
+        else:
+            left.append((path, f"its folder in the gather folder cannot be read ({unread[shut]})"))
+    return its, Back(left=tuple(left), left_by_system=left_system, missing=tuple(missing),
+                     unread=tuple(sorted(unread.items())), strange=tuple(sorted(found.keys() - its)))
+
+
+def _back(root, here, there, its, amiss, returned=()) -> Back:
+    """Put back `its` entries of the gather folder. Records that say whose others are go first. To what
+    is `amiss` already it adds what cannot go back, and to its count what `returned` at once."""
     config = os.path.relpath(os.path.join(root, export().CONFIG), here.place)
 
     def turn(path):
         folder = os.path.dirname(path)
         record = os.path.basename(path) == "PROJECT.md"
         return 0 if config in (folder, os.path.dirname(folder)) else 2 - record, path.count("/"), os.fsencode(path)
-    moved = moved or _Moved()
-    found, unread = _contents(there)
-    back, left, missing, left_system = moved.returned.copy(), [], [], 0
-    for path in sorted(found, key=turn):
+    back, left, left_system = collections.Counter(returned), [], 0
+    for path in sorted(its, key=turn):
         system, why = _returned(path, here, there)
         if not why:
             back[system] += 1
@@ -1702,15 +1733,8 @@ def _back(root, here, there, moved=None) -> Back:
             left_system += 1
         else:
             left.append((path, why))
-    for path in sorted(moved.out.keys() - found):
-        shut = next((folder for folder in unread if not folder or path.startswith(f"{folder}/")), None)
-        if moved.out[path]:
-            left_system += shut is not None
-        elif shut is None:
-            missing.append(path)
-        else:
-            left.append((path, f"its folder in the gather folder cannot be read ({unread[shut]})"))
-    return Back(back[False], back[True], tuple(left), left_system, tuple(missing), tuple(sorted(unread.items())))
+    return amiss._replace(files=back[False], by_system=back[True], left=(*left, *amiss.left),
+                          left_by_system=left_system + amiss.left_by_system)
 
 
 def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
@@ -1735,30 +1759,40 @@ def _carry_out(plan, run_id, folders, mover, signals, lock, held) -> Result:
             sure = _has_its_line(root, ws, run_id)
         if not sure:
             raise _stopped("no-way-back", "the journal has lost the line that an undo of this run goes by, or cannot be read.")
+        amiss = _compared(there, moved)[1]               # the last thing before the folder goes
+        if amiss.unread:
+            raise _stopped("io-error", "a part of the gather folder cannot be read.")
+        if amiss.strange or amiss.missing:
+            raise _stopped("file-changed", "the gather folder does not hold what was moved there.")
         why = _sent(top, mover, there.handle)
-        if why == "trash-unconfirmed":
-            with contextlib.suppress(OSError):
-                _journal(root, "disposal-stopped", run_id, **{"class": why, "put_back": 0})
-            raise _stopped(why, f"the folder left its place and could not be confirmed in the Trash. Look there for "
-                                f"{name}, or where the last line says. To undo this, lay it in _config/.disposal, "
-                                f"then --put-back {run_id}.", (f"the system says it lies at {_where(there.handle)}",))
-        if why:
+        if why == "trash-failed":
             raise _stopped(why, "the Trash command did not take the folder.")
     except BaseException as exc:
-        if isinstance(exc, Ended) and exc.cls == "trash-unconfirmed":
-            raise
         ended = exc if isinstance(exc, Ended) else _stopped(
             *(("io-error", "the disk or the journal could not be read or written.") if isinstance(exc, OSError) else
               ("internal", "an error nobody foresaw ended the run.")))
-        back = _back(root, here, there, moved) if there else Back()
+        back = _back(root, here, there, *_compared(there, moved), moved.returned) if there else Back()
         with contextlib.suppress(OSError):
             _journal(root, "disposal-stopped", run_id, **{"class": ended.cls, **back.counts()})
         if ended.cls == "io-error" and not any(back):
             raise _not_begun(exc if isinstance(exc, OSError) else exc.__cause__, ended.lines) from exc
-        lost = () if there is None or there.there() or not (back.left or back.unread) else (
+        lost = () if there is None or there.there() or not (back.left or back.unread or back.strange) else (
             f"the gather folder lies at {_where(there.handle)}",)
         raise _stopped(ended.cls, f"{ended.text} {back.told()} The gather folder of this run is {name}."
                                   f"{back.advice(name, run_id)}", ended.lines + back.lines() + lost) from exc
+    amiss = _compared(there, moved)[1]                   # once more, wherever it lies now: the Trash program goes by a name
+    if why or any(amiss):
+        with contextlib.suppress(OSError):
+            _journal(root, "disposal-stopped", run_id, **{"class": "trash-unconfirmed", "put_back": 0})
+        raise _stopped("trash-unconfirmed", (
+            "the folder left its place and could not be confirmed in the Trash." if why else
+            "the folder is in the Trash, and this run cannot say that it holds the files on your list and no others.")
+            + f" Look there for {name}, or where the last line says."
+            + (f" Not moved by this run: {len(amiss.strange)}. Not found any more: {len(amiss.missing)}. Folders in it that "
+               f"cannot be read: {len(amiss.unread)}. Compare the folder with your list. Move what is not on your list out "
+               f"of it, to where it belongs, before anything else." if any(amiss) else "")
+            + f" To undo this, lay it in _config/.disposal, then --put-back {run_id}.",
+            (*amiss.lines(), f"the system says it lies at {_where(there.handle)}"))
     with contextlib.suppress(OSError):                   # the files are in the Trash, whatever the journal says
         _journal(root, "disposal-finished", run_id, moved=len(plan.moves))
     return Result(run_id, len(plan.moves), message)
@@ -1792,7 +1826,7 @@ def put_back(asked, run_id) -> Result:
             try:
                 _journal_is_a_file(root)
                 started = _started(root, run_id, _ids(asked.organization_id, root))
-                elsewhere = not started and _has_its_line(root, ws, run_id)
+                elsewhere, known = not started and _has_its_line(root, ws, run_id), _still_out(root, run_id)
             except (OSError, TypeError, AttributeError) as exc:
                 raise export().ListingError("journal-unreadable") from exc
         if elsewhere:
@@ -1818,11 +1852,18 @@ def put_back(asked, run_id) -> Result:
         except OSError as exc:
             raise _refused("disposal-unreadable", f"{name} cannot be opened ({exc.strerror}). The files of run {run_id} "
                                                   f"are still in it. Make it readable, then start again.") from exc
+        its, amiss = _compared(there)
+        own = [path for path in sorted(its) if not export()._os_metadata(os.path.basename(path))]
+        if len(own) > known:
+            raise _refused("folder-mixed", f"{name} holds {len(own)} files, and by the journal at most {known} of them can be "
+                                           f"this run's. Nothing was put back. Compare the lines below with your list. Move "
+                                           f"each file that is not on it to where it belongs, out of _config/.disposal, and "
+                                           f"start again if any is left.", own)
         with _Signals():
-            back = _back(root, here, there)
+            back = _back(root, here, there, its, amiss)
             if any(back):
                 with contextlib.suppress(OSError):       # the files are back, whatever the journal says
-                    _journal(root, "disposal-put-back", run_id, **back.counts())
+                    _journal(root, "disposal-put-back", run_id, **{**back.counts(), "out": max(0, known - back.files)})
     finally:
         held.close()
         if lock is not None:
