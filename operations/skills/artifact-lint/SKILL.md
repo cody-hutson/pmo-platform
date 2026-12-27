@@ -2,7 +2,7 @@
 name: artifact-lint
 description: >
   Scans a project's generated-artifact surface (08-Generated/ + promoted folders) and runs five graph-integrity checks — orphan, sibling duplicate, stale draft, displaced content, version chain — reading the horizontal-lineage frontmatter (parent_artifact / sibling_topic / supersedes) so duplicate, orphaned, stale, or displaced generated content is surfaced for operator approval instead of silently accumulating. Read-and-recommend only — no automatic file moves or deletes. Triggers: "lint the generated artifacts", "check 08-Generated for duplicates", "scan for orphaned artifacts", "find stale drafts", "run artifact lint", "are there duplicate generated artifacts", "check the artifact lineage graph", "version-chain check the generated folder."
-version: v2.20
+version: v7.09
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 delivery_approach: advisory
@@ -20,6 +20,10 @@ You do three things:
 3. **Stage** a single report to `08-Generated/artifact-lint-YYYY-MM-DD.md` with per-finding recommended actions and reversibility tiers — the operator approves every action; the lint performs **no file moves** and no deletes.
 
 This skill is the **consumer / enforcement leg** of the artifact-lineage graph. The fields it reads land in `core/schemas/frontmatter-schema.md` (Domain A / Domain C lineage scalars, plus the Domain-C `lifecycle_state` content-maturity field and the `promotion_state` promotion-location field). The operational model — the two-concern separation of content-maturity (`lifecycle_state`) from promotion-location (`promotion_state`) — is defined in `core/artifact-workflow-protocol.md` (the legacy conflated single-field workflow machine is deprecated per `lifecycle-states-canonical.md §3.2`). It does not author lineage fields — the artifact-generator stamps them; artifact-lint reads them.
+
+### Which organization this run serves
+
+Before this skill opens, writes, moves or deletes any file of a project, it asks whose project it is. It finds the project's folder by name or by a listing, not by opening a file in it. It finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and runs from there `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --project <absolute project folder>`. It adds `--org <organization_id>` only when the request gives an `organization_id` or the exact name of an Organization record, never for a client, vendor or other company it mentions. On exit 0 or 10 it goes on. On any other exit it leaves that project as it is and tells the operator the class and the reason; a scheduled run gives no output and says so in its run summary. When none of the three places holds the resolver, or it can't be started, it counts the Organization records, misspelt ones included: with at most one it goes on; with more, or when it can't count them, it stops and hands the operator the command. A caller that has already asked passes its answer on; a skill that is handed none asks itself. With zero or one organization the output is unchanged. The full rule is "A run on a project" in `core/standards/portfolio-writeback-contract.md` § 8.6.
 
 ## Triggers
 

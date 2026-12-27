@@ -1,6 +1,6 @@
 ---
 title: Controls — hook-rule
-purpose: The 103 controls whose mechanism kind is hook-rule, from the controls register
+purpose: The 104 controls whose mechanism kind is hook-rule, from the controls register
 type: reference
 status: ACTIVE
 reversibility: CHEAP / Confidence HIGH
@@ -9,7 +9,7 @@ generated_by: build-process-catalog.py
 
 # Controls — hook-rule
 
-103 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
+104 controls from the controls register. The statement, the class and the surface are the register's cells. Cited by counts the pages that cite the control; the pages and steps are on [controls-cited](controls-cited.md).
 
 | Control | Statement | Enforcement class | Surface | Source path | Cited by |
 |---|---|---|---|---|---|
@@ -103,7 +103,7 @@ generated_by: build-process-catalog.py
 | C-456 | A git commit whose index holds a tracked path under a registered in-repo git-ignored home other than that home's own README.md is refused, a forced add included, whatever the PII guard's mode dial reads and whether or not CLAUDE_HOOK_BYPASS is set; at push the same guard reads every commit the push would publish, including the commits merge, cherry-pick, revert, rebase and commit-tree make without pre-commit, unless the push runs under the bypass | code-enforce | hook | `core/hooks/git-pre-commit-homes.sh` | — |
 | C-458 | Another organization's high-confidence protection entry bound for an organization's bound scope:private destination is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-scope-segregation.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-459 | Another organization's fuzzy protection entry bound for an organization's bound scope:private destination, or any organization's entry bound for a destination whose organization cannot be placed, is refused when two or more organizations exist | code-warn | hook | `core/hooks/block-scope-segregation.sh` · `core/deploy/tools/org-scan.py` | — |
-| C-460 | A filing whose destination's organization cannot be placed (an unbound, unresolvable or neutral binding, an unavailable resolver, an untagged protection list, or a count disagreement) is refused (fail-closed) when two or more organizations exist | code-warn | hook | `core/hooks/block-scope-segregation.sh` · `core/deploy/tools/org-scan.py` | — |
+| C-460 | A filing whose destination's organization cannot be placed is refused (fail-closed) when two or more organizations exist: at any destination an unresolvable or neutral binding, an unavailable resolver or a count disagreement, and at a scope:private one an unbound tracker or an untagged protection list too | code-warn | hook | `core/hooks/block-scope-segregation.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-462 | A file write that adds, changes or clears a record's owner_org_id, or places an existing record under another owner through its payload, is refused when one or more organizations exist; only the migration harness writes the key — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-463 | A file write to a destination owned by a closed or an archived organization is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-464 | A file write that introduces another organization's high-confidence protection entry into a record an active organization owns is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` · `core/deploy/tools/org-scan.py` | — |
@@ -115,4 +115,5 @@ generated_by: build-process-catalog.py
 | C-470 | A file write that creates an Organization record, turns another record into one, or changes one's frontmatter is refused at every organization count; the text below the frontmatter is open — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-471 | A file write that changes an existing project's portfolio_id so that the project's organization changes is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` · `core/deploy/tools/org-scan.py` | — |
 | C-472 | A command that applies the migration harness or the add-organization tool to the live projects folder, or the harness to the live operator config folder or memory store, or either to a folder its text does not settle, or that applies a rollback with either on any folder, is refused at every organization count, whether it runs the tool or only mentions it — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` | — |
-| C-480 | A command that names the at-rest organization sweep and spells an option that shows or accepts a finding is refused at every organization count, whether it runs the sweep or only mentions it — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` | — |
+| C-480 | A command that names the at-rest organization sweep, the organization export tool or the organization disposal tool, and spells an option of it that is the operator's alone, is refused at every organization count, whether it runs the tool or only mentions it — always-block, mode-independent | code-enforce | hook | `core/hooks/block-org-write-guard.sh` | — |
+| C-481 | A filing to a tracker bound to a closed or an archived organization is refused when two or more organizations exist — always-block, mode-independent | code-enforce | hook | `core/hooks/block-scope-segregation.sh` · `core/deploy/tools/org-scan.py` | — |

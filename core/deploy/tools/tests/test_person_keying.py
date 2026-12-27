@@ -791,7 +791,10 @@ def fm4_portfolio_move_two_acts(tmp: Path) -> list:
                 "A move to a portfolio of another organization is two acts the operator runs, never an "
                 "edit of `portfolio_id` (`core/ADRs/ADR-245-organization-boundary.md`, Decision item "
                 "6): change nothing, and report the project, its portfolio and the requested one. The "
-                "migration harness refuses this move, so hand over the move itself, not a command.")
+                "operator makes that move with the migration harness (`docs/organizations.md` § Move work "
+                "between organizations), so hand over the move itself and run no command.")
+    expect(p, "\n### Move work between organizations\n" in (REPO / "docs" / "organizations.md").read_text(encoding="utf-8"),
+           "the guide has no section the skill sends the operator to")
     expect(p, "change `portfolio_id` in its `PROJECT.md`" in body, "control: the move's own steps are gone")
     return p
 

@@ -1249,6 +1249,39 @@ jobs:
         # stdlib-only (Python 3.9 floor).
         run: python3 core/deploy/tests/test_corrections_precedence.py
 
+      - name: Organization export — end to end on throwaway workspaces
+        # Invokes core/deploy/tools/tests/test_export_organization.py, which runs the export
+        # tool (core/deploy/tools/export-organization.py) on workspaces it builds in a temp
+        # dir, with synthetic organizations only.
+        #
+        # What rots without it: a bundle leaves the machine, so one file of another
+        # organization in it cannot be taken back. The arms hold whose each entry is, what
+        # waits for the operator, the organization's own export rule, the refused targets,
+        # the manifest, the check of a tampered copy, and that no source changes. Each arm
+        # runs again with its faults planted in a copy of the tool held in memory, and has to
+        # fail. Not redundant with --self-test, which needs no workspace: this suite runs the
+        # command, a pseudo-terminal and a killed run included, on APFS. Hermetic,
+        # stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tools/tests/test_export_organization.py
+
+      - name: Organization disposal — end to end, and once into this runner's Trash
+        # Invokes core/deploy/tools/tests/test_dispose_organization.py, which runs the disposal
+        # tool (core/deploy/tools/dispose-organization.py) on workspaces it builds in a temp
+        # dir, with synthetic organizations only.
+        #
+        # What rots without it: a disposal takes a whole organization's records away, so one file
+        # of another organization among them, or a sign-off that can be passed by, is a loss that
+        # an emptied Trash makes final. The arms hold what moves, what stays and whose it still
+        # is, every refusal before the sign-off, the put-back after a stop, a kill and an undo,
+        # and that the tool deletes nothing. Each arm runs again with its faults planted in a copy
+        # of the tool held in memory, and has to fail. The files go to a stand-in, a folder of the
+        # arm's own, but for one arm: with --real-trash it moves one synthetic workspace's files
+        # to the Trash of this runner's account with the system's own program, which no agent may
+        # do and a hosted runner can. That arm fails, and is not skipped, where the runner has no
+        # Trash program the tool knows. Not redundant with the export suite above, which moves
+        # nothing, nor with --self-test, which needs no workspace. Stdlib-only (Python 3.9 floor).
+        run: python3 core/deploy/tools/tests/test_dispose_organization.py --real-trash
+
   selftest-discovery:
     name: Discovered tool self-tests (Ubuntu)
     # THE DISCOVERY GATE. Replaces a hardcoded 6-tool roster that covered 6 of the 22

@@ -15,7 +15,8 @@ does not depend on the working directory.
 ORDER. The first step that applies decides:
   1. a configuration error (contract § 8.1 among two or more candidates; with two or
      more organizations, a malformed Portfolio record, § 7.1) or the one stop (§ 8.4):
-     exit 2;
+     exit 2. Of a closed or an archived organization a malformed record is counted and not
+     named, and a damaged rollup is a notice with a count (§ 8.5);
   2. zero or one organization: rung `inert`. No owner key and no anchor is read. Only
      --org is judged: an id an Organization record carries is inert, any other id
      exits 13;
@@ -169,9 +170,13 @@ def resolve_run(root, *, organization=None, project=None) -> RunAnswer:
     except cp.PortfolioScopeError as exc:
         raise Refusal(str(exc))
     pkeys = cp.portfolio_owner_keys(root, records)
-    shared, drift = cp.discover_shared_records(root)
+    aside = []
+    shared, drift = cp.discover_shared_records(root, aside=aside)
     if drift:
         notices.append(f"rollup contract drift (the composer halts on it): {drift}")
+    if aside:                                          # § 8.5: counted, and no run composes it
+        notices.append(f"{len(aside)} damaged rollup(s) of a closed or archived organization, set aside "
+                       f"(no run composes them)")
     stop = cp.organization_stop(count, records, shared, pkeys)
     if stop:
         raise Refusal(stop)
@@ -261,6 +266,7 @@ def render_json(a) -> str:
 TWO_ORG, SINGLE = "portfolio-composer-two-organization", "portfolio-composer-single-portfolio"
 P_A, P_B = "_config/port-a/portfolio-record.md", "_config/port-b/portfolio-record.md"
 O_A, O_B = "_config/org-a.md", "_config/org-b.md"
+R_B = "proj-b/04-PMO-Operations/proj-b_Rollup.md"
 DUPLICATE_B = ("---\nid: port-b-old\nentity_type: Portfolio\nlifecycle_state: active\n"
                "portfolio_id: port-b\nowner_org_id: org-a\n---\n# Portfolio record (fixture)\n")
 
@@ -378,6 +384,20 @@ def run_self_test() -> int:
         return (isinstance(out, Refusal) and out.code == 2
                 and "add-organization tool" in str(out) and code(tree()) == 30)
 
+    def ended_damage():
+        said = {}
+        for state in ("active", "closed"):
+            edits = ((O_B, "lifecycle_state", state),)
+            rollup = run(tree(edits=(*edits, (R_B, "entity_type", "Project Rollup (composed) # x"))))
+            record = run(tree(edits=(*edits, (P_B, "lifecycle_state", "zz"))))
+            said[state] = [" ".join(rollup.notices), str(record)]
+            if not isinstance(record, Refusal) or record.code != 2:
+                return False
+        return (all("proj-b" in t or "port-b" in t for t in said["active"])
+                and not any("proj-b" in t or "port-b" in t for t in said["closed"])
+                and said["closed"][0].startswith("1 damaged rollup(s) of a closed or archived organization")
+                and "organization org-b [closed]: 1 damaged Portfolio record(s)" in said["closed"][1])
+
     def mismatch():
         a = run(tree(), organization="org-a", project="proj-b")
         return (a.cls, a.exit_code, a.reason) == ("mismatch", 33, "named=org-a;anchor=org-b") \
@@ -412,7 +432,7 @@ def run_self_test() -> int:
                             ("only-active", only_active), ("choose", choose),
                             ("no-active", no_active), ("inactive", inactive),
                             ("unassigned", unassigned), ("unreadable x4", unreadable),
-                            ("stop", stop), ("mismatch", mismatch),
+                            ("stop", stop), ("ended-damage", ended_damage), ("mismatch", mismatch),
                             ("effective-portfolio", effective), ("columns", columns),
                             ("relative-project", relative),
                             ("api-guard", lambda: missing_api(object()) == list(REQUIRED_API)),

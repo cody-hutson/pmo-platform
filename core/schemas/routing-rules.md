@@ -23,7 +23,7 @@ Read the first 100 lines. Look for structural indicators:
 - Test case structures (Test ID, Steps, Expected, Actual) → Test Plan
 
 ### Layer 2: Project Identification (For Multi-Project)
-Match content against all active PROJECT.md files:
+Match content against the PROJECT.md files of the active projects the run may open (`file-router` Layer 2):
 - Participant names from Key People table
 - Jira ticket references (project key pattern, e.g., [KEY]-###)
 - System names from Systems Involved section
@@ -38,7 +38,7 @@ Never use as sole classifier. Supports Layer 1/2 findings.
 |-----------|-----------|--------|
 | High | ≥90% | Auto-route. No approval for the transient/evidence bins (`_inbox/`, `_generated/`, `4-Evidence/`). Approval required for `1-Governance`, `2-Delivery`, `3-Operations`, `5-Reference`. |
 | Medium | 60-89% | Propose route with reasoning. User confirms or corrects. |
-| Low | <60% | Route to `_inbox/_unsorted/`. Add to unclassified queue. |
+| Low | <60% | Route to `_inbox/_unsorted/`. With two or more organizations, only when step 6 of `file-router` § Which organization this run serves does not hold it. Add to unclassified queue. |
 
 > **ADR-080 taxonomy note (union-aware migration window).** Routing targets below are the **new closed 5-bin set** (`1-Governance`, `2-Delivery`, `3-Operations`, `4-Evidence`, `5-Reference` + transient `_inbox`/`_generated`). Legacy `01-08`-taxonomy projects remain valid during the migration window; the file-router wave (single-inbox intake) reconciles the sub-folder cadence and unclassified-queue mechanics against the closed set (transcript cadence sub-folders flatten to `4-Evidence/Transcripts/` — the closed set has no per-cadence transcript sub-folders).
 

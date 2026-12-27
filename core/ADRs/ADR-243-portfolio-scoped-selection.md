@@ -5,6 +5,7 @@ date: 2026-11-28
 release: rollups-select-projects-by-portfolio
 deciders: "Workspace owner (Stage-4 plan gate; Stage-5 design gate, two rounds); the design authored at Stage 5 Solutioning and refined by two adversarial design reviews"
 tags: [architecture, data-architecture, portfolio, selection, composer, fail-closed, reversibility-moderate]
+superseded_by: ADR-255 in-part (D6 join-key drift clause)
 source_observations:
   - "Before this record, every portfolio-level surface (the weekly roll-up and its composer, the daily-status multi-project run, the health-check portfolio roll-up audit, the ppm-agent status answer, and project-initiator's registration and closure) read one PORTFOLIO.md, and none read portfolio_id; the entity model already admitted more than one Portfolio record and gave each Project an optional portfolio_id (the card that framed the gap is in § References)."
   - "Keeping one portfolio's projects out of another portfolio's roll-ups rested on a behavioral correction and manual overrides of project-initiator Steps 5 and 5a — separation by prose, not by the surfaces."

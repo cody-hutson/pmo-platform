@@ -78,6 +78,13 @@ REFUSES unless the explicit `--i-am-at-stage-12` confirmation token is ALSO pass
 puts on its `--emit` writer. `--dry-run` (the default) and `--audit-sample` are read-only
 and are NOT gated.
 
+ORGANIZATIONS (portfolio-writeback-contract.md § 8.6). With two or more Organization records
+this tool, and backfill-relationship-edges.py through the same helper (served_files), lists and
+writes no file of a closed or an archived organization, and none that cannot be placed. One
+stderr line, and `left_out` in the JSON, give the two counts, with no id and no path; a left-out
+file is never an orphan. With fewer than two organizations nothing is judged and the output is
+what it is without Organization records.
+
 Interface:
   --root PATH          corpus root to scan (default: ~/Claude/projects)
   --scope active|all   active (default) excludes Archive/; all includes it (FIX 3)
@@ -85,6 +92,9 @@ Interface:
   --stamp              actually write frontmatter / sidecars (Stage-12-gated; REFUSES
                        unless --i-am-at-stage-12 is also set)
   --i-am-at-stage-12   explicit confirmation token required to pair with --stamp
+  --workspace-root PATH  the folder owned paths and instance paths are resolved against, at two
+                       or more organizations (default: $CLAUDE_WORKSPACE_ROOT, else the parent
+                       of --root)
   --audit-sample N     print a random N-file sample of proposed classifications
   --self-test          run the committed-fixture assertions and exit
   --output-format tsv|json   (default tsv)
@@ -93,14 +103,20 @@ Exit codes (fail-loud contract, mirroring the deploy-tool family — identical t
 backfill-relationship-edges.py so the two backfill tools share one gate convention):
   0  clean (all in-scope files classified + stamped/would-stamp; no orphans)
   1  orphans found (>=1 in-scope file could not be confidently classified)
-  2  usage error (bad flags / mutually-exclusive modes / --root unresolvable)
+  2  usage error (bad flags / mutually-exclusive modes / --root unresolvable), or refused, with
+     nothing on stdout and nothing written: the Organization or Portfolio records or the
+     workspace root cannot be read, or this checkout has no organization resolver and two or
+     more Organization-record candidates
   3  gate-refused (--stamp without --i-am-at-stage-12)
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
+import os
 import random
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -683,11 +699,217 @@ def iter_corpus_files(root):
             yield p
 
 
-def run(root, scope, do_write):
-    """Classify (and optionally stamp) the corpus. Returns a result dict."""
+# --------------------------------------------------------------------------- #
+# Whose files a run may list or write (portfolio-writeback-contract.md § 8.6)
+# --------------------------------------------------------------------------- #
+
+PER_RUN_FILE = "resolve-run-organization.py"
+PER_PATH_FILE = "resolve-path-organization.py"
+
+
+class NotRead(Exception):
+    """A run is refused (exit 2) before it lists or writes anything. The message names no id."""
+
+
+RECORDS_UNREADABLE = ("the Organization or Portfolio records under --root can't be read; run "
+                      f"core/deploy/tools/{PER_RUN_FILE} --root for the reason")
+WORKSPACE_UNUSABLE = ("the workspace root is missing, unreadable or not above --root; pass "
+                      "--workspace-root")
+NO_RESOLVER = ("this checkout can't run the organization resolver, and --root holds two or more "
+               "Organization-record candidates, or a record folder that can't be read; run the "
+               "tool from a whole checkout")
+
+
+def _resolvers():
+    """(per-run, per-path) organization resolvers beside this file, or None when this checkout
+    can't run them. Loaded here and not at import: a caller that only walks needs neither."""
+    found = []
+    try:
+        for filename in (PER_RUN_FILE, PER_PATH_FILE):
+            name = "_node_" + filename[:-len(".py")].replace("-", "_")
+            spec = importlib.util.spec_from_file_location(
+                name, Path(__file__).resolve().parent / filename)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module           # a dataclass in the module looks itself up here
+            spec.loader.exec_module(module)
+            found.append(module)
+        found[0].composer()                      # both read the records through it
+    except Exception:                            # whatever the reason, there is nothing to ask
+        return None
+    return tuple(found)
+
+
+_SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
+_LEAD = "\ufeff \t\r\n\f\v"
+
+
+def _may_be_organization(page):
+    """The composer's candidate test (contract § 8.1), for a checkout that can't ask it. Where
+    the two could differ this one says yes: an undercount is the unsafe direction."""
+    try:
+        text = page.read_bytes().decode("utf-8", errors="replace")
+    except OSError:                              # a dead link, or a page nobody can read
+        text = ""
+    if _SLUG.fullmatch(page.stem) and ("\0" in text or not text.strip(_LEAD)):
+        return True
+    lines, keys = text.lstrip(_LEAD).splitlines(), {}
+    if lines and lines[0].strip() == "---":
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            key, colon, value = line.partition(":")
+            if colon and not line[:1].isspace():
+                keys.setdefault(key.strip(), value.strip().strip("\"'"))
+    if keys.get("entity_type"):
+        return bool(re.match(r"\W*organi[sz]ations?(?!\w)", keys["entity_type"], re.I))
+    return "organization_id" in keys
+
+
+def organization_candidates(root):
+    """How many Organization-record candidates `<root>/_config/` holds, read where the composer
+    reads them: that folder and each slug-named folder in it but `releases/`. Raises OSError for
+    a folder that cannot be read, because what it holds is unknown."""
+    config = Path(root) / "_config"
+    try:
+        os.lstat(config)
+    except (FileNotFoundError, NotADirectoryError):
+        return 0
+    folders = [config] + [config / name for name in sorted(os.listdir(config))
+                          if _SLUG.fullmatch(name) and name != "releases"
+                          and ((config / name).is_dir() or not (config / name).exists())]
+    pages = [folder / name for folder in folders for name in os.listdir(folder)]
+    for page in pages:
+        os.lstat(page)                           # a folder can be listed and still not be opened
+    return sum(_may_be_organization(p) for p in pages
+               if p.suffix == ".md" and not p.name.startswith(".") and (p.is_file() or not p.exists()))
+
+
+def portfolio_folder_answers(root, per_run, per_path):
+    """`answer(rel)`: what the owner key of a Portfolio record says of a file in that portfolio's
+    folder, `_config/<portfolio_id>/`, as the per-path resolver words an answer, whatever state
+    the portfolio is in; None for a file in no such folder. The per-path resolver itself gives
+    this answer for an active portfolio only. The one copy of the rule: build-doc-index.py asks
+    here too, with the resolvers it has loaded."""
+    composer = per_run.composer()
+    keys = composer.portfolio_owner_keys(root, composer.discover_portfolio_records(root))
+
+    def answer(rel):
+        parts = rel.split("/")
+        if len(parts) < 3 or parts[0] != composer.CONFIG_DIRNAME or parts[1] not in keys:
+            return None
+        raw, conflicting = keys[parts[1]]
+        if conflicting:
+            return per_path.Resolution("unreadable", "conflicting", None, None, "org-value", None, [])
+        return per_path.resolve_org_value(raw, root=root)
+    return answer
+
+
+def _standing(answer):
+    """The filter's table: `shown` for a file of an active organization and for one no
+    organization owns, `closed` for a closed or an archived one's, `unplaced` when the resolver
+    can't say. build-doc-index.py's _verdict gives the same answers for its rows."""
+    if answer.cls == "resolved":
+        return "shown" if answer.lifecycle_state == "active" else "closed"
+    return "shown" if answer.cls in ("neutral", "unassigned") else "unplaced"
+
+
+def served_files(root, workspace_root=None):
+    """(files, left_out): the corpus files under `root` a run may list or write. With fewer than
+    two organizations that is iter_corpus_files' own walk, and `left_out` is None. With two or
+    more, `left_out` counts what is kept back, {"closed": n, "unplaced": n}, and every file is
+    judged before the caller sees the first one, so a run that is refused has written nothing.
+
+    A file is asked about by its path, by the Portfolio record of a `_config/<portfolio_id>/`
+    folder it is in, and by an owner key in its own metadata where the path lookup does not
+    settle it: a sidecar's key, or a key in a file no organization is found for. One answer that
+    keeps it back is enough. Raises NotRead."""
+    root = Path(root)
+    loaded = _resolvers()
+    if loaded is None:
+        try:
+            alone = organization_candidates(root) < 2
+        except OSError:
+            alone = False
+        if not alone:
+            raise NotRead(NO_RESOLVER)
+        return iter_corpus_files(root), None
+    per_run, per_path = loaded
+    unreadable = (per_run.Refusal, per_path.ResolverConfigError, per_path.ResolverPathError, OSError)
+    here = root.resolve()
+    try:
+        if per_run.resolve_run(here).organization_count < 2:
+            return iter_corpus_files(root), None
+        folder_answer = portfolio_folder_answers(here, per_run, per_path)
+    except unreadable:
+        raise NotRead(RECORDS_UNREADABLE) from None
+    workspace = workspace_root or os.environ.get("CLAUDE_WORKSPACE_ROOT") or here.parent
+    composer, keys = per_run.composer(), {}
+
+    def by_key(value):
+        if value not in keys:
+            keys[value] = _standing(per_path.resolve_org_value(value, root=here))
+        return keys[value]
+
+    def standing(path, context):
+        rel = path.relative_to(root).as_posix()
+        place, said, settled = here / rel, set(), False
+        try:
+            record = composer.project_organization(place, here, {}, {}, {})[2]
+            if record is not None:
+                with open(record, "rb"):         # one nobody can read answers for no file
+                    pass
+            answer = per_path.resolve_path(place, root=here, workspace_root=workspace, context=context)
+            said.add(_standing(answer))
+            settled = record is not None and answer.cls == "resolved"
+        except (per_path.ResolverPathError, OSError):
+            said.add("unplaced")
+        in_folder = folder_answer(rel)
+        if in_folder is not None:
+            said.add(_standing(in_folder))
+        sidecar = path.suffix.lower() not in MARKDOWN_SUFFIXES
+        if sidecar or not settled:
+            try:
+                with open(path, "rb"):           # read_frontmatter says "no-file" and goes on
+                    own = (_read_sidecar_keys(path.with_name(path.name + ".meta.yml")) if sidecar
+                           else read_frontmatter(path)[0])
+                key = (own.get("owner_org_id") or "").strip()
+                if key and key != "neutral":
+                    said.add(by_key(key))
+            except OSError:
+                said.add("unplaced")
+        return next(s for s in ("closed", "unplaced", "shown") if s in said)
+
+    files, left_out = [], {"closed": 0, "unplaced": 0}
+    try:
+        with per_path.run_context(root=here, workspace_root=workspace) as context:
+            try:
+                for path in iter_corpus_files(root):
+                    kept_back = standing(path, context)
+                    if kept_back == "shown":
+                        files.append(path)
+                    else:
+                        left_out[kept_back] += 1
+            except unreadable:
+                raise NotRead(RECORDS_UNREADABLE) from None
+    except unreadable:
+        raise NotRead(WORKSPACE_UNUSABLE) from None
+    return files, left_out
+
+
+def say_left_out(tool, left_out):
+    """The two counts on stderr, with two or more organizations."""
+    if left_out is not None:
+        print(f"{tool}: left out: {left_out['closed']} file(s) of a closed or an archived "
+              f"organization, {left_out['unplaced']} that can't be placed", file=sys.stderr)
+
+
+def run(root, scope, do_write, workspace_root=None):
+    """Classify (and optionally stamp) the corpus. Returns a result dict, with `left_out` in it
+    at two or more organizations. Raises NotRead, before anything is written."""
     stamped, would, skipped, created = [], [], [], []
     orphans, excluded = [], []
-    for path in iter_corpus_files(root):
+    files, left_out = served_files(root, workspace_root)
+    for path in files:
         c = classify(path, root, scope)
         if c.is_excluded:
             excluded.append((str(c.rel_path), c.reason))
@@ -716,6 +938,7 @@ def run(root, scope, do_write):
             "would_stamp": len(would), "skipped_complete": len(skipped),
             "orphans": len(orphans), "excluded": len(excluded),
         },
+        **({} if left_out is None else {"left_out": left_out}),
     }
 
 
@@ -1201,6 +1424,9 @@ def main(argv=None):
                            "requires --i-am-at-stage-12)")
     ap.add_argument("--i-am-at-stage-12", action="store_true",
                     help="explicit confirmation that this run is the Stage-12 gated execution")
+    ap.add_argument("--workspace-root", metavar="PATH",
+                    help="workspace root for the organization lookup (default: "
+                         "$CLAUDE_WORKSPACE_ROOT, else the parent of --root)")
     ap.add_argument("--audit-sample", type=int, metavar="N", default=0,
                     help="print a random N-file sample of proposed classifications")
     ap.add_argument("--output-format", choices=("tsv", "json"), default="tsv")
@@ -1227,7 +1453,11 @@ def main(argv=None):
         print(f"stamp-node-frontmatter: --root unresolvable: {root}", file=sys.stderr)
         return 2
 
-    result = run(root, scope=args.scope, do_write=do_write)
+    try:
+        result = run(root, scope=args.scope, do_write=do_write, workspace_root=args.workspace_root)
+    except NotRead as exc:
+        print(f"stamp-node-frontmatter: refused: {exc}", file=sys.stderr)
+        return 2
 
     if args.audit_sample and args.audit_sample > 0:
         print(_emit_audit_sample(result, args.audit_sample))
@@ -1236,6 +1466,7 @@ def main(argv=None):
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
         print(_emit_tsv(result))
+    say_left_out("stamp-node-frontmatter", result.get("left_out"))
 
     # exit-code contract: orphans => 1, else 0.
     return 1 if result["counts"]["orphans"] else 0

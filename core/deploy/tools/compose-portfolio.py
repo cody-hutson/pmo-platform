@@ -98,12 +98,15 @@ supersession-chain head) the tier is inert: no owner key is read and every byte 
 it was without Organization records. With two or more, the served portfolio's record
 names the served organization (an unscoped run serves the one active organization), and
 projects of any other organization, with no organization, or whose deciding key is
-unreadable are excluded, masked and reported. A run stops (exit 2) only on un-migrated
+unreadable are excluded, masked and reported. What a run prints on stderr counts another
+organization's ids and never names them, and a closed or archived organization's own run
+counts its own too (IdRule, §8.5). A run stops (exit 2) only on un-migrated
 organization data: two or more organizations and no shared record carrying an owner key.
 The module-level functions discover_organization_records, organization_heads,
 discover_portfolio_records, portfolio_owner_keys, owner_key_disposition,
 shared_record_class, project_organization, project_portfolio,
-discover_shared_records, organization_stop and effective_portfolio are a binding API:
+discover_shared_records, organization_stop, effective_portfolio, naming_rule and
+ended_owner are a binding API:
 the migration harness, the add-organization tool, the per-path organization resolver
 and the per-run organization resolver load them by path.
 
@@ -140,7 +143,9 @@ Exit codes (fail-loud family contract; #1771-F1 separates [STALE] from drift):
                   (or a missing required field); the composer HALTS, emits no body.
                   Join-key drift (project_id / portfolio_id) halts EVERY run; field
                   drift halts a scoped run only when it sits in a member rollup; an
-                  organization-level run halts on field drift in any member
+                  organization-level run halts on field drift in any member. A damaged
+                  rollup of a closed or an archived organization halts nothing: every
+                  run sets it aside and counts it (§8.5)
   2  usage or configuration error — bad / missing flags, an --out path under
                   projects/, or a §7 configuration error: --portfolio at a root holding
                   no active Portfolio record, an id naming no active record, an unnamed
@@ -159,12 +164,15 @@ Exit codes (fail-loud family contract; #1771-F1 separates [STALE] from drift):
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
+import importlib.util
 import os
 import re
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 # The ONE shared frontmatter reader (F1). This file lives beside it in
 # core/deploy/tools/; the sys.path insert makes --self-test / direct invocation robust.
@@ -249,7 +257,7 @@ PROJECT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # and OUTSIDE the seven §2 fields, and it is OPTIONAL: an ABSENT key means "this
 # project names no portfolio". A PRESENT-but-empty key, a PRESENT-but-polluted key
 # and a near-miss key NAME are JOIN-KEY drift (exit 1, every run halts: membership is
-# undecidable), never "absent". Same kebab-slug grammar as project_id.
+# undecidable; §8.5 sets one case aside), never "absent". Same kebab-slug grammar as project_id.
 PORTFOLIO_KEY_FIELD = "portfolio_id"
 PORTFOLIO_ID_RE = PROJECT_ID_RE
 PORTFOLIO_ENTITY_TYPE = "Portfolio"     # a Portfolio record's type key (project-schema.md S2)
@@ -322,7 +330,11 @@ class PortfolioScopeError(Exception):
     run, an unnamed run on a scoped root, an unmigrated layout, a malformed or near-miss
     Portfolio record; a malformed Organization record among two or more, or the one
     organization-tier stop: un-migrated organization data). Surfaced as exit 2; the
-    composer emits no body."""
+    composer emits no body. For damaged Portfolio records with two or more organizations,
+    `damaged` holds `[(organization_id, rel, defect)]` for each one whose own key names its
+    organization. The message counts those of a closed or archived one (contract §8.5), so
+    only the act that the organization itself was named for may print them."""
+    damaged = ()
 
 
 # --------------------------------------------------------------------------- #
@@ -573,7 +585,8 @@ def _portfolio_key(scalars: dict, drift: list):
 def read_rollup_keys(doc_path: Path, root: Path) -> tuple:
     """Phase 1 of a scoped compose (contract §7): read and validate ONLY the two join
     keys. Returns (rel, project_id, portfolio_id, drift). Key drift is install-level:
-    membership is undecidable, so it halts every portfolio's run and names the path."""
+    membership is undecidable, so it halts every portfolio's run and names the path, but
+    for a rollup that `_ended_rollups` sets aside."""
     scalars, status = read_frontmatter(doc_path)
     rel = doc_path.relative_to(root).as_posix()
     if status != "ok":
@@ -702,7 +715,7 @@ def _normalized_entity_type(value) -> str:
     return v
 
 
-def discover_rollups(root: Path, *, shared=None) -> list:
+def discover_rollups(root: Path, *, shared=None, aside=None) -> list:
     """Deterministic sorted-POSIX discovery of rollup entities under `root`
     (frontmatter `entity_type == ROLLUP_ENTITY_TYPE`). Sorted enumeration is the
     idempotency guarantee — filesystem order is never trusted.
@@ -714,6 +727,10 @@ def discover_rollups(root: Path, *, shared=None) -> list:
     shared page carrying no key. The return value, the near-miss raise and the walk
     itself are unchanged; it stays the composer's one corpus walker, and collecting
     shared records adds no second walk.
+
+    SET ASIDE (contract §8.5). A rollup with a polluted type key whose project belongs to a
+    closed or an archived organization raises nothing: no run composes it. When `aside` is a
+    list, its path is appended there, for the caller to count and never to name.
 
     Discovery distinguishes *no rollups here* from *a rollup whose discovery key
     was polluted*. The second case is the more dangerous of the two pollution
@@ -776,9 +793,13 @@ def discover_rollups(root: Path, *, shared=None) -> list:
         if et == ROLLUP_ENTITY_TYPE:
             found.append(path)
         elif _normalized_entity_type(et) == ROLLUP_ENTITY_TYPE:
-            near_miss.append((path.relative_to(root).as_posix(), et))
+            near_miss.append((path, et))
+    ended = _ended_rollups(root, [path for path, _et in near_miss])
+    if aside is not None:
+        aside.extend(ended)
+    near_miss = [(path, et) for path, et in near_miss if path not in ended]
     if near_miss:
-        detail = "; ".join(f"{rel}: {val!r}" for rel, val in near_miss)
+        detail = "; ".join(f"{path.relative_to(root).as_posix()}: {val!r}" for path, val in near_miss)
         raise ContractDrift(
             f"entity_type is polluted on {len(near_miss)} rollup(s) — these WOULD "
             f"BE SILENTLY SKIPPED by discovery, composing a portfolio that omits "
@@ -812,49 +833,83 @@ def discover_portfolio_records(root: Path) -> list:
     A near-miss type key, a malformed record, a composed file carrying a record, one
     portfolio_id held in conflicting states, or a reserved portfolio_id is a configuration
     error (exit 2): silently dropping or double-counting a record would move that
-    portfolio's projects in every run."""
+    portfolio's projects in every run. The message names each such record, but for one of a
+    closed or an archived organization, which it counts (contract §8.5)."""
+    found, bad, split = _read_portfolio_records(root)
+    if bad or split:
+        raise _records_error(root, bad, split)
+    return found
+
+
+def _read_portfolio_records(root: Path) -> tuple:
+    """`(found, bad, split)`: the sound records as discover_portfolio_records returns them;
+    `[(rel, portfolio_id or None, defect)]` for each damaged one, with its id when that can be
+    read; and `{portfolio_id: {state: [rel]}}` for each id held in conflicting states."""
     cfg = root / CONFIG_DIRNAME
-    if not cfg.is_dir():
-        return []
-    found, bad = [], []
-    for path in _record_candidates(cfg, root):
+    found, bad, by_id = [], [], {}
+    for path in _record_candidates(cfg, root) if cfg.is_dir() else ():
         scalars, status = read_frontmatter(path)
         if status != "ok":
             continue
         et = scalars.get("entity_type")
         rel = path.relative_to(root).as_posix()
-        if et != PORTFOLIO_ENTITY_TYPE:
-            if _normalized_entity_type(et) == PORTFOLIO_ENTITY_TYPE:
-                bad.append(f"{rel}: entity_type {et!r} is a near-miss of 'Portfolio'")
-            continue
-        if path.name.lower() == ROOT_COMPOSED_NAME.lower():
-            bad.append(f"{rel}: a composed {ROOT_COMPOSED_NAME} carries entity_type: Portfolio — "
-                       f"a composed file is never a Portfolio record; seed the record in its own "
-                       f"file (contract §7)")
-            continue
         pid = (scalars.get(PORTFOLIO_KEY_FIELD) or "").strip()
         state = (scalars.get("lifecycle_state") or "").strip().lower()
-        if not PORTFOLIO_ID_RE.match(pid):
-            bad.append(f"{rel}: portfolio_id {pid!r} is empty or not a kebab slug (V-PORT-02)")
-        elif pid.lower() in RESERVED_PORTFOLIO_IDS:
-            bad.append(f"{rel}: portfolio_id {pid!r} is reserved — it names the config folder's "
-                       f"own {pid}/ folder (contract §7)")
+        sound = pid if PORTFOLIO_ID_RE.match(pid) and pid.lower() not in RESERVED_PORTFOLIO_IDS else None
+        if et != PORTFOLIO_ENTITY_TYPE:
+            if _normalized_entity_type(et) == PORTFOLIO_ENTITY_TYPE:
+                bad.append((rel, sound, f"entity_type {et!r} is a near-miss of 'Portfolio'"))
+        elif path.name.lower() == ROOT_COMPOSED_NAME.lower():
+            bad.append((rel, None, f"a composed {ROOT_COMPOSED_NAME} carries entity_type: Portfolio — "
+                                   f"a composed file is never a Portfolio record; seed the record in its "
+                                   f"own file (contract §7)"))
+        elif not PORTFOLIO_ID_RE.match(pid):
+            bad.append((rel, None, f"portfolio_id {pid!r} is empty or not a kebab slug (V-PORT-02)"))
+        elif sound is None:
+            bad.append((rel, None, f"portfolio_id {pid!r} is reserved — it names the config folder's "
+                                   f"own {pid}/ folder (contract §7)"))
         elif state not in PORTFOLIO_STATES:
-            bad.append(f"{rel}: lifecycle_state {state!r} not in {PORTFOLIO_STATES} (V-PORT-04)")
+            bad.append((rel, pid, f"lifecycle_state {state!r} not in {PORTFOLIO_STATES} (V-PORT-04)"))
         else:
             found.append((rel, pid, state))
-    by_id: dict = {}
-    for rel, pid, state in found:
-        by_id.setdefault(pid, {}).setdefault(state, []).append(rel)
-    for pid in sorted(by_id):
-        if len(by_id[pid]) > 1:
-            where = "; ".join(f"{st} at " + ", ".join(rels) for st, rels in sorted(by_id[pid].items()))
-            bad.append(f"portfolio_id {pid!r} has records in conflicting states ({where}) — keep "
-                       f"one record per portfolio (contract §7)")
-    if bad:
-        raise PortfolioScopeError("malformed Portfolio record(s) under "
-                                  f"{CONFIG_DIRNAME}/ — " + "; ".join(bad))
-    return found
+            by_id.setdefault(pid, {}).setdefault(state, []).append(rel)
+    return found, bad, {pid: states for pid, states in by_id.items() if len(states) > 1}
+
+
+def _records_error(root: Path, bad: list, split: dict) -> PortfolioScopeError:
+    """The stop for damaged Portfolio records, as contract §8.5 lets it speak. Each record is
+    judged by itself, by its own owner key: one of a closed or an archived organization is
+    counted under that organization's id and state, and every other one is named, with its
+    portfolio_id."""
+    tier = _two_organizations(root)
+    owned, hidden = [], {}
+
+    def named(rel, defect) -> bool:
+        """Whether the message may name this record; its owner is noted either way."""
+        if tier is None:
+            return True
+        orgs, heads = tier
+        disp, head = owner_key_disposition(read_frontmatter(root / rel)[0].get(OWNER_KEY_FIELD), orgs, heads)
+        if disp == "ok":
+            owned.append((head, rel, defect))
+        ended = ended_owner(disp, head, orgs)
+        if ended is not None:
+            hidden[ended] = hidden.get(ended, 0) + 1
+        return ended is None
+
+    says = [f"{rel}: {defect}" for rel, _pid, defect in bad if named(rel, defect)]
+    for pid, states in sorted(split.items()):
+        defect = f"portfolio_id {pid!r} has records in conflicting states"
+        shown = {st: [rel for rel in rels if named(rel, defect)] for st, rels in sorted(states.items())}
+        where = "; ".join(f"{st} at " + ", ".join(rels) for st, rels in shown.items() if rels)
+        if where:
+            says.append(f"{defect} ({where}) — keep one record per portfolio (contract §7)")
+    says += [f"{ended_label(head, tier[0])}: {n} damaged Portfolio record(s), not named here; the "
+             f"preview of its own export names each one, in your own terminal (contract §8.5)"
+             for head, n in sorted(hidden.items())]
+    exc = PortfolioScopeError(f"malformed Portfolio record(s) under {CONFIG_DIRNAME}/ — " + "; ".join(says))
+    exc.damaged = tuple(owned)
+    return exc
 
 
 # --------------------------------------------------------------------------- #
@@ -1121,6 +1176,87 @@ def organization_heads(orgs: dict) -> dict:
     return heads
 
 
+def _two_organizations(root: Path):
+    """`(orgs, heads)` when the install has two or more organizations, else None: below two, or
+    when the Organization records cannot be read, nobody's file is told from another's."""
+    try:
+        orgs = discover_organization_records(root)
+        heads = organization_heads(orgs)
+    except PortfolioScopeError:
+        return None
+    return (orgs, heads) if len(set(heads.values())) >= 2 else None
+
+
+def _ended_rollups(root: Path, damaged: list) -> list:
+    """Contract §8.5: which of these damaged rollups every run sets aside, because the project
+    each lies in belongs to a closed or an archived organization. naming_rule() decides, never
+    the rollup's damaged key."""
+    tier = _two_organizations(root) if damaged else None
+    if tier is None:
+        return []
+    orgs, heads = tier
+    owner = naming_rule(root, orgs, heads)
+    return [path for path in damaged
+            if ended_owner(*owner(path), orgs) is not None]
+
+
+def _folder_holders(root: Path, orgs: dict, heads: dict, workspace_root=None):
+    """`holders(path)`: the organizations one of whose `owned_paths` folders holds a path, by the
+    path resolver's own reading, loaded when first asked. The folders are relative to the
+    workspace folder, by default the one `root` lies in. Folders nobody can read hold nothing."""
+    names = functools.lru_cache(maxsize=None)(os.listdir)
+
+    @functools.lru_cache(maxsize=None)
+    def owned() -> tuple:
+        spec = importlib.util.spec_from_file_location(
+            "_compose_path_resolver", Path(__file__).resolve().with_name("resolve-path-organization.py"))
+        rp = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(rp)
+        except FileNotFoundError:               # the composer alone, in a copy
+            return rp, [], False
+        ws = Path(workspace_root or Path(os.path.abspath(root)).parent)
+        parser = SimpleNamespace(parse_structured_fields=parse_structured_fields)
+        try:
+            return rp, rp._owned_paths(parser, root, ws, orgs, heads), rp._case_insensitive(ws)
+        except (rp.ResolverConfigError, rp.ResolverPathError):
+            return rp, [], False
+
+    def holders(path) -> list:
+        rp, folders, folds = owned()
+        place = rp._normalize(path, names) if folders else None
+        return sorted({head for folder, head in folders if rp._contains(folder, place, folds)})
+    return holders
+
+
+def naming_rule(root: Path, orgs: dict, heads: dict, records=None, pkeys=None, workspace_root=None):
+    """Contract §8.5's one reading of whose a project is, for every message that may name it,
+    its rollup, its folder or its ids. Returns `owner(path)`, which gives `(disposition, head or
+    None)` for ended_owner(). A path with no PROJECT.md above it goes by the folder too, and what
+    cannot be looked into by the folder around it. A polluted `portfolio_id` tells nobody whose the project is.
+    Otherwise its effective portfolio decides, and an id that no record carries counts as none;
+    then its own owner key; then the one organization that owns the folder it is in. Where a file
+    may be placed is a stricter question, and the path resolver's. Without `records` and `pkeys`
+    both are read here, and a damaged Portfolio record keeps its owner key, so a project stays
+    placed while its record waits for a repair."""
+    if records is None:
+        records, bad, _split = _read_portfolio_records(root)
+        pkeys = portfolio_owner_keys(root, records + [(rel, pid, None) for rel, pid, _d in bad if pid])
+    holders = _folder_holders(root, orgs, heads, workspace_root)
+
+    def owner(path: Path) -> tuple:
+        try:
+            pid, polluted = effective_portfolio(path, root, records)
+        except PermissionError:
+            return owner(path.parent)
+        if polluted:
+            return "polluted", None
+        disp, head, _project = project_organization(path, root, pkeys, orgs, heads, portfolio_id=pid)
+        held = holders(path) if disp == "unkeyed" else []
+        return ("ok", held[0]) if len(held) == 1 else (disp, head)
+    return owner
+
+
 def portfolio_owner_keys(root: Path, records: list) -> dict:
     """`{portfolio_id: (raw value or None, conflicting)}` over `discover_portfolio_records`'
     `[(rel, portfolio_id, lifecycle_state)]`. The raw `owner_org_id` is returned as read
@@ -1202,15 +1338,16 @@ def project_organization(path: Path, root: Path, pkeys: dict, orgs: dict, heads:
     return (*owner_key_disposition(_project_owner_key(prj), orgs, heads), prj)
 
 
-def discover_shared_records(root: Path) -> tuple:
+def discover_shared_records(root: Path, *, aside=None) -> tuple:
     """Contract §8.4 — `(shared, drift)`: the Person, System and Vendor records and the
     non-entity shared pages, as `discover_rollups(shared=…)` collects them in its one walk,
     `[(rel, class, carries_key)]`; and the walk's rollup near-miss message, or None. The
     near-miss raise follows the walk, so the list is complete either way; the drift is the
-    composer's to halt on, and a caller that only needs the list reports it."""
+    composer's to halt on, and a caller that only needs the list reports it. `aside` is
+    discover_rollups'."""
     shared: list = []
     try:
-        discover_rollups(root, shared=shared)
+        discover_rollups(root, shared=shared, aside=aside)
     except ContractDrift as exc:
         return shared, str(exc)
     return shared, None
@@ -1285,10 +1422,11 @@ def _project_owner_key(project_md) -> object:
     return (scalars.get(OWNER_KEY_FIELD) or "").strip() or None
 
 
-def _mask_sets(root: Path, paths: list, member_set: set) -> tuple:
+def _mask_sets(root: Path, paths: list, member_set: set, aside=()) -> tuple:
     """(redact, alias, keep_ids, keep) in the shape `select_rollups` returns, built from
     the final member set: each excluded `project_id` redacted by prefix, each excluded
-    PROJECT.md `id` by exact match through the alias set (contract §7.4, §8.3)."""
+    PROJECT.md `id` by exact match through the alias set (contract §7.4, §8.3). A rollup set
+    aside is excluded too, by whichever of its own and its PROJECT.md's ids can be read."""
     redact_ids, redact_aliases, keep_ids, keep_aliases = set(), set(), set(), set()
     for p in paths:
         _rel, project_id, _key, _d = read_rollup_keys(p, root)
@@ -1302,6 +1440,13 @@ def _mask_sets(root: Path, paths: list, member_set: set) -> tuple:
             redact_ids.add(project_id)
             if prj_id:
                 redact_aliases.add(prj_id)
+    for p in aside:
+        prj = _own_project_record(p, root)
+        ids = {(read_frontmatter(f)[0].get(JOIN_KEY_FIELD) or "").strip() for f in (p, prj) if f}
+        redact_ids |= {i for i in ids if PROJECT_ID_RE.match(i)}
+        prj_id = _project_portfolio(prj)[1] if prj else None
+        if prj_id:
+            redact_aliases.add(prj_id)
     keep = keep_ids | keep_aliases
     return (frozenset(redact_ids - keep), frozenset(redact_aliases - keep),
             frozenset(keep_ids), frozenset(keep))
@@ -1338,9 +1483,10 @@ def _project_portfolio(project_md: Path) -> tuple:
 def select_rollups(root: Path, paths: list, portfolio: str, records: list) -> tuple:
     """Contract §7 membership, applied AFTER discovery. Returns (member_paths, report,
     redact_ids, redact_aliases, keep_ids, keep). `report` counts what the composer can
-    compute: unassigned, unresolved, inactive, held and polluted-key projects are NAMED
+    compute: unassigned, unresolved, inactive, held and polluted-key projects are LISTED
     (they belong to no active portfolio, or to the served one); another portfolio's
-    projects are only COUNTED. Non-member `project_id`s redact by prefix; their
+    projects are only COUNTED. With two or more organizations IdRule then decides which of
+    the listed ids the run may print (contract §8.5). Non-member `project_id`s redact by prefix; their
     PROJECT.md `id` aliases redact by EXACT match only (contract §7.4)."""
     active = sorted({pid for _, pid, st in records if st == "active"})
     archived = {pid for _, pid, st in records if st == "archived"} - set(active)
@@ -1769,7 +1915,9 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
     from the served portfolio's record (scoped) or is the one active organization
     (unscoped); the composer never falls back to another. A project's organization is
     its Portfolio record's, in any state; when that record carries no key, its own key; a
-    carried but unreadable key excludes the project as owner key unreadable."""
+    carried but unreadable key excludes the project as owner key unreadable. An unscoped run
+    goes by the portfolio a rollup names, with no membership pass before it, so naming_rule()
+    is asked first: what it gives to a closed or an archived organization is another's (§8.5)."""
     def state_of(o):
         return orgs[o][1] if o in orgs else None
 
@@ -1784,8 +1932,14 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
     served_state = state_of(served) if served else None
     by_path = {p: (pid, key) for p, (_rel, pid, key, _d) in zip(paths, keyed)}
     composed, unassigned, unreadable, other = [], [], [], 0
+    whose = None
+    if portfolio is None and any(state_of(h) != "active" for h in heads.values()):
+        whose = naming_rule(root, orgs, heads, (), pkeys)       # no Portfolio record is active
     for p in members:
         project_id, rkey = by_path[p]
+        if whose and ended_owner(*whose(p), orgs) is not None:
+            other += 1
+            continue
         disp, head, _prj = project_organization(
             p, root, pkeys, orgs, heads,
             portfolio_id=portfolio if portfolio is not None else rkey)
@@ -1807,8 +1961,97 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
         "org_unreadable": sorted(unreadable), "org_other": other}
 
 
-# The report lists an organization-level run names, each a set-union over its portfolio runs.
+# The report line's lists of projects; an organization-level run's are each a set-union over
+# its portfolio runs.
 ORG_NAMED_LISTS = ("unassigned", "unresolved", "inactive", "held", "polluted")
+
+EVERY_ACTIVE = object()      # IdRule's `served` in a refusal, which serves no organization
+
+
+class IdRule:
+    """Contract §8.5: which project and portfolio ids a run may print when there are two or
+    more organizations. The one rule for the report line of all three runs and for a refusal
+    that lists ids. An id is named when the served organization owns it, when none does, or
+    when its owner key cannot be read. Any other organization's id is counted in `another`,
+    and the served one's own in `own` while it is closed or archived. A refusal serves no
+    organization: it names what every active one owns."""
+
+    def __init__(self, root, paths, keyed, orgs, heads, pkeys, records=(), *, served=EVERY_ACTIVE,
+                 rollup_first=False):
+        self.root, self.orgs, self.heads, self.pkeys = root, orgs, heads, pkeys
+        ended = any(orgs[head][1] != "active" for head in heads.values())
+        self.whose = naming_rule(root, orgs, heads, records, pkeys) if ended else None
+        self.served, self.rollup_first = served, rollup_first
+        self.rollups = [(p, pid, key) for p, (_rel, pid, key, _d) in zip(paths, keyed)]
+        self.by_id = {}
+        for p, pid, key in self.rollups:
+            self.by_id.setdefault(pid, (p, key))
+        self.another, self.own = set(), set()      # (kind, id), so an id is counted once
+
+    def project_owner(self, project_id) -> tuple:
+        """`(disposition, head or None)`: by its PROJECT.md, and by the portfolio its rollup
+        names when that says nothing. An unscoped run composes by the rollup's key, so there
+        the rollup is asked first. Once an organization has ended, naming_rule() has the last
+        word on what is one of its projects, in every run: its own fields and the folder it owns
+        alone come before the rollup."""
+        path, key = self.by_id[project_id]
+        for named in ((key, None) if self.rollup_first else (None, key)):
+            disp, head, _prj = project_organization(path, self.root, self.pkeys, self.orgs,
+                                                    self.heads, portfolio_id=named)
+            if disp != "unkeyed":
+                break
+        told = self.whose(path) if self.whose else ("unkeyed", None)
+        over = (told[1],) if self.rollup_first else (told[1], head)
+        if told[0] == "ok" and any(self.orgs[h][1] != "active" for h in over if h):
+            return told
+        return disp, head
+
+    def portfolio_owner(self, portfolio_id) -> tuple:
+        """`(disposition, head or None)`: by its record. A portfolio with no record is placed
+        by the projects that name it, and may be named when one of those may."""
+        if portfolio_id in self.pkeys:
+            raw, conflicting = self.pkeys[portfolio_id]
+            return (("conflicting", None) if conflicting
+                    else owner_key_disposition(raw, self.orgs, self.heads))
+        owners = [self.project_owner(pid) for _p, pid, key in self.rollups if key == portfolio_id]
+        return next((o for o in owners if self._may_name(*o)),
+                    owners[0] if owners else ("unkeyed", None))
+
+    def _may_name(self, disp, head) -> bool:
+        return disp != "ok" or (self.orgs[head][1] == "active"
+                                and self.served in (head, EVERY_ACTIVE))
+
+    def _sift(self, kind, ids, owner) -> list:
+        kept = []
+        for i in ids:
+            disp, head = owner(i)
+            if self._may_name(disp, head):
+                kept.append((i, disp))
+            else:
+                (self.own if head == self.served else self.another).add((kind, i))
+        return kept
+
+    def projects(self, ids) -> list:
+        """`[(project_id, disposition)]` for the ids that may be named; the rest are counted."""
+        return self._sift("project", ids, self.project_owner)
+
+    def portfolios(self, ids) -> list:
+        """projects(), for portfolio ids."""
+        return self._sift("portfolio", ids, self.portfolio_owner)
+
+
+def ended_owner(disp, head, orgs: dict):
+    """§8.5's rule for a message about a file, an id or a value: the organization that owns it
+    when that one is closed or archived, else None, for what may be named. The message counts
+    what an ended organization owns, and may say whose it is with `ended_label`. There is no
+    exception for a run on that organization itself."""
+    may_name = IdRule(None, (), (), orgs, {}, {})._may_name(disp, head)
+    return None if may_name else head
+
+
+def ended_label(head, orgs: dict) -> str:
+    """How a message that counts says whose the files are: the id and the state, no more."""
+    return f"organization {head} [{orgs[head][1]}]"
 
 
 def _no_record_refusal(organization, orgs: dict) -> str:
@@ -1827,7 +2070,7 @@ def _no_record_refusal(organization, orgs: dict) -> str:
 
 
 def _organization_level_select(root, paths, served, records, keyed, orgs, heads, pkeys,
-                               org_count) -> tuple:
+                               org_count, aside=()) -> tuple:
     """Contract §8.3, the organization-level run. Returns (members, report, redact,
     alias, keep_ids, keep). The members are the union of the owned portfolios' member
     sets, each selected exactly as that portfolio's own run selects it; with two or more
@@ -1837,11 +2080,10 @@ def _organization_level_select(root, paths, served, records, keyed, orgs, heads,
     reference between two of the organization's own portfolios is shown."""
     active = sorted({pid for _, pid, st in records if st == "active"})
     owned, other_ports, unassigned_ports, unreadable = [], [], [], []
-    if org_count >= 2:
+    rule = IdRule(root, paths, keyed, orgs, heads, pkeys, records, served=served) if org_count >= 2 else None
+    if rule:
         for s in active:
-            raw, conflicting = pkeys.get(s, (None, False))
-            disp, head = (("conflicting", None) if conflicting
-                          else owner_key_disposition(raw, orgs, heads))
+            disp, head = rule.portfolio_owner(s)
             if disp == "ok":
                 (owned if head == served else other_ports).append(s)
             elif disp == "unkeyed":
@@ -1864,25 +2106,16 @@ def _organization_level_select(root, paths, served, records, keyed, orgs, heads,
         for k in ORG_NAMED_LISTS:
             lists[k].update(sel[k])
     other = sum(len(select_rollups(root, paths, s, records)[0]) for s in other_ports)
-    # Each listed project is placed by its own organization (§8.5): the served one or
-    # none is named; another organization's is counted, never named; an unreadable key
-    # is listed with its disposition. Below two organizations every name is listed.
-    by_id = {}
-    for p, (_rel, pid, _key, _d) in zip(paths, keyed):
-        by_id.setdefault(pid, p)
-    named = {k: [] for k in ORG_NAMED_LISTS}
-    excluded = set()
-    for k in ORG_NAMED_LISTS:
-        for pid in sorted(lists[k]):
-            if org_count >= 2 and pid in by_id:
-                disp, head, _prj = project_organization(by_id[pid], root, pkeys, orgs, heads)
-                if disp == "ok" and head != served:
-                    excluded.add(pid)
-                    continue
-                if disp not in ("ok", "unkeyed"):
-                    unreadable.append(f"{pid} ({disp})")
-                    continue
-            named[k].append(pid)
+    # Every id the line lists goes through §8.5's rule; a project with an unreadable key is
+    # listed with its disposition. Below two organizations every name is listed.
+    named = {k: sorted(lists[k]) for k in ORG_NAMED_LISTS}
+    if rule:
+        shown = dict(rule.portfolios(owned))
+        portfolios = [(s, n) for s, n in portfolios if s in shown]
+        for k in ORG_NAMED_LISTS:
+            placed = rule.projects(named[k])
+            named[k] = [i for i, disp in placed if disp in ("ok", "unkeyed")]
+            unreadable.extend(f"{i} ({disp})" for i, disp in placed if disp not in ("ok", "unkeyed"))
     member_set = set(members)
     drift_outside = 0
     for p in paths:                                    # outside the union: count, never name
@@ -1895,10 +2128,11 @@ def _organization_level_select(root, paths, served, records, keyed, orgs, heads,
     report = {"organization": True, "org_served": served, "org_state": served_state,
               "org_count": len(set(heads.values())), "org_portfolios": portfolios,
               "members": len(members), "org_unassigned_records": sorted(unassigned_ports),
-              "org_unreadable": sorted(set(unreadable)), "org_other": other + len(excluded),
-              "drift_outside": drift_outside}
+              "org_unreadable": sorted(set(unreadable)),
+              "org_other": other + (len(rule.another) if rule else 0),
+              "org_own": len(rule.own) if rule else 0, "drift_outside": drift_outside}
     report.update(named)
-    return (members, report, *_mask_sets(root, paths, member_set))
+    return (members, report, *_mask_sets(root, paths, member_set, aside))
 
 
 def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
@@ -1913,9 +2147,9 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
     `notices`, when a list, receives each one-candidate Organization-record defect (§8.1).
     `organization`, when given, composes the organization-level roll-up for that
     organization_id instead (contract §8.3; never with `portfolio`)."""
-    shared: list = []
+    shared, aside = [], []
     organization_places(root)          # §8.1: a record folder that cannot be read stops the run here
-    paths = discover_rollups(root, shared=shared)
+    paths = discover_rollups(root, shared=shared, aside=aside)
     records = discover_portfolio_records(root)
     orgs = discover_organization_records(root, notices=notices if notices is not None else [])
     heads = organization_heads(orgs)
@@ -1924,15 +2158,31 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
     dupes = sorted({pid for _, pid, st in records
                     if st == "active" and sum(1 for _, q, s in records if q == pid and s == "active") > 1})
     keyed = [read_rollup_keys(p, root) for p in paths]   # phase 1: join keys, every rollup
+    ended = _ended_rollups(root, [p for p, (_r, _p, _k, d) in zip(paths, keyed) if d])
+    if ended:                                            # §8.5: set aside, counted, never composed
+        aside += ended
+        keyed = [k for p, k in zip(paths, keyed) if p not in ended]
+        paths = [p for p in paths if p not in ended]
     key_drift = [f"{rel} (project {pid or '<unset>'}): {'; '.join(d)}" for rel, pid, _, d in keyed if d]
     if key_drift:
         raise ContractDrift("join-key drift — membership is undecidable, so every "
                             "portfolio's run halts: " + " | ".join(key_drift))
     rep_ = {"served": portfolio, "portfolios": len(active), "active": active, "duplicates": dupes,
-            "org_count": org_count}
+            "org_count": org_count, "org_aside": len(aside)}
     redact, keep = frozenset(), frozenset()
     alias, keep_ids = frozenset(), frozenset()
     pkeys = portfolio_owner_keys(root, records) if org_count >= 2 else {}
+
+    def _listed(ids) -> str:
+        """The portfolio ids a refusal lists: all of them below two organizations, else those
+        §8.5's rule lets it name, and the count of the rest."""
+        if org_count < 2:
+            return ", ".join(ids)
+        rule = IdRule(root, paths, keyed, orgs, heads, pkeys, records)
+        names = ", ".join(i for i, _disp in rule.portfolios(ids))
+        rest = (f"not named, of a closed or archived organization: {len(rule.another)}"
+                if rule.another else "")
+        return "; ".join(filter(None, (names, rest)))
 
     def _organization_stop():
         """§8.4 — `organization_stop`'s message; the composer halts on it."""
@@ -1957,18 +2207,18 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
             raise PortfolioScopeError(f"--organization {organization} is {disp}: it names no "
                                       "Organization record under this root (contract §8.3)")
         members, org_rep, redact, alias, keep_ids, keep = _organization_level_select(
-            root, paths, head, records, keyed, orgs, heads, pkeys, org_count)
+            root, paths, head, records, keyed, orgs, heads, pkeys, org_count, aside)
         rep_.update(org_rep)
     elif portfolio is None:
         if active:
             raise PortfolioScopeError(
                 f"this root's {CONFIG_DIRNAME}/ holds {len(active)} active Portfolio record(s) "
-                f"({', '.join(active)}) — name the served portfolio with --portfolio (contract §7)")
+                f"({_listed(active)}) — name the served portfolio with --portfolio (contract §7)")
         named = sorted({k for _, _, k, _ in keyed if k})
         if len(named) >= 2:
             raise PortfolioScopeError(
                 f"rollups under this root name {len(named)} portfolios "
-                f"({', '.join(named)}) but the root holds no active Portfolio record — "
+                f"({_listed(named)}) but the root holds no active Portfolio record — "
                 f"create the Portfolio records, one per portfolio, then compose each "
                 f"portfolio (contract §7)")
         _organization_stop()
@@ -1978,7 +2228,7 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
         if portfolio not in active:   # also the root guard: a narrowed root holds no record
             raise PortfolioScopeError(
                 f"--portfolio {portfolio} names no active Portfolio record under this root's "
-                f"{CONFIG_DIRNAME}/ (active: {', '.join(active) or 'none'}) — a scoped run "
+                f"{CONFIG_DIRNAME}/ (active: {_listed(active) or 'none'}) — a scoped run "
                 f"composes at the projects root (contract §7)")
         if (root / CONFIG_DIRNAME / ROOT_COMPOSED_NAME).exists():
             raise PortfolioScopeError(
@@ -2002,7 +2252,20 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
         rep_.update(org_rep)
         if portfolio is None:
             rep_["members"] = len(members)
-        redact, alias, keep_ids, keep = _mask_sets(root, paths, set(members))
+        rule = IdRule(root, paths, keyed, orgs, heads, pkeys, records, served=rep_["org_served"],
+                      rollup_first=portfolio is None)      # §8.5: every id the line lists
+        loose = len(rep_["org_unassigned_projects"])
+        for k in ("active", "duplicates"):
+            rep_[k] = [i for i, _disp in rule.portfolios(rep_[k])]
+        for k in (*ORG_NAMED_LISTS, "org_unassigned_projects"):
+            if k in rep_:
+                rep_[k] = [i for i, _disp in rule.projects(rep_[k])]
+        # An unscoped run lists no portfolio, and its projects are all members, so
+        # _organization_select has counted them already, but for one it took for unassigned.
+        rep_["org_other"] += (len(rule.another) if portfolio is not None
+                              else loose - len(rep_["org_unassigned_projects"]))
+        rep_["org_own"] = len(rule.own)
+        redact, alias, keep_ids, keep = _mask_sets(root, paths, set(members), aside)
     if report is not None:
         report.update(rep_)
     rollups = [read_rollup(p, root) for p in members]   # phase 2: members halt on field drift
@@ -2181,7 +2444,7 @@ def run_self_test() -> int:
                      prints the active set, and labels an archived-only unscoped run "no
                      active Portfolio record". CONTROL: the committed zero-record
                      fixture's line stays empty.
-      The ten organization arms are contract §8's implementing check; each extra case
+      The organization arms are contract §8's implementing check; each extra case
       is an in-test temp copy of the two-organization fixture, which stays at 10 files.
       (organization-records) §8.1 — each defect planted among two or more candidates
                      (near-miss type; a composed PORTFOLIO.md carrying one; a `neutral`
@@ -2239,6 +2502,28 @@ def run_self_test() -> int:
                      (AC-4), zero organizations refused, the chain head, the
                      other-organization split of the line's names (AC-5), and the
                      no-Portfolio-record refusal naming its cause and remedy (AC-6).
+      The five organization-ids arms are §8.5's rule for the ids a run prints on stderr. Each
+      runs with org-b active, closed and archived, and must fail with each fault it plants
+      in IdRule.
+      (organization-ids-another) org-a's portfolio and organization runs count org-b's ids
+                     and name none, in every list of the line. CONTROL: the search finds
+                     them in port-b's own line.
+      (organization-ids-ended) while org-b is closed or archived its own runs name none of
+                     its ids and end with their count; while it is active they name them.
+      (organization-ids-nobody) an id no organization owns, or whose key cannot be read,
+                     stays named in all four runs.
+      (organization-ids-refusals) a refusal that lists portfolios names an active
+                     organization's and nobody's and counts the rest. CONTROL: with one
+                     Organization record it names them all.
+      (organization-ids-unscoped) the unscoped line follows the same rule.
+      (organization-aside) a damaged rollup of org-b's stops every run while org-b is active,
+                     and is named. Once org-b is closed or archived the runs compose the same
+                     body as with a sound one, and their line counts it. CONTROLS: a project
+                     nobody owns, a damaged key that names org-b's project in org-a's rollup,
+                     and one organization, each named.
+      (organization-refused) a damaged Portfolio record stops every run. One of an ended
+                     organization is counted under its id and state, record by record, and one
+                     whose owner cannot be told is named. `damaged` holds each with its owner.
     """
     import contextlib
     import io
@@ -3021,7 +3306,8 @@ def run_self_test() -> int:
         _S85 = re.compile(
             r"Organization: (\S+)(?: \[(closed|archived)\])? \((\d+) organizations\) — "
             r"unassigned Portfolio record\(s\): ([^;]+); unassigned project\(s\): ([^;]+); "
-            r"owner key unreadable: ([^;]+); excluded, another organization: (\d+)$")
+            r"owner key unreadable: ([^;]+); excluded, another organization: (\d+)"
+            r"(?:; served organization's own, not named: (\d+))?$")
         _NOTICE = "Organization record not read (one candidate, so the tier is inert)"
 
         def _sp_argv(r, s):
@@ -3629,6 +3915,288 @@ def run_self_test() -> int:
             failures.append(f"(organization-rollup-guards) AC-6 SPECIFICITY — a narrowed root is "
                             f"not told where the run composes: {_nar!r}")
 
+        # (organization-ids-*) §8.5 — which ids the line and the refusals may print. The last
+        # letter of an id says whose it is: a or b that organization's, n nobody's, x a project
+        # whose owner key cannot be read. Each list of the line has one project of a, b and n.
+        def _proj(pid, rollup, record, key=""):
+            """One project's files: the portfolio its rollup names, and the one its PROJECT.md
+            names beside its own owner key (record None: no PROJECT.md)."""
+            def _pf(v):
+                return f"portfolio_id: {v}\n" if v else ""
+            out = [(f"{pid}/04-PMO-Operations/{pid}_Rollup.md", None,
+                    _o2(AR2).replace("proj-a", pid).replace("portfolio_id: port-a\n", _pf(rollup)))]
+            return out + ([] if record is None else [
+                (f"{pid}/PROJECT.md", None, f"---\nid: {pid}\nentity_type: Project\n"
+                                            f"project_id: {pid}\n{_pf(record)}{key}---\n# {pid}\n")])
+
+        _ACTIVE = "lifecycle_state: active\n"
+        _cases = [("_config/port-a-again.md", None, _o2(PA)), ("_config/port-b-again.md", None, _o2(PB)),
+                  *_proj("una-x", "", "", "owner_org_id: org-b  # x\n")]
+        for _w, _k in (("a", KA), ("b", KB), ("n", "")):
+            _cases += [(f"_config/old-{_w}.md", None, _o2(PA).replace("port-a", f"old-{_w}").replace(
+                            _ACTIVE, "lifecycle_state: archived\n").replace(KA, _k)),
+                       *_proj(f"una-{_w}", "", "", _k), *_proj(f"unr-{_w}", f"gone-{_w}", f"gone-{_w}", _k),
+                       *_proj(f"ina-{_w}", f"old-{_w}", f"old-{_w}"), *_proj(f"bar-{_w}", f"old-{_w}", None),
+                       *_proj(f"hel-{_w}", f"gone-{_w}", f"old-{_w}"),
+                       *_proj(f"pol-{_w}", f"old-{_w}", f"old-{_w}  # note", _k)]
+        _ids = {"active": _variant("org-ids", o2_root, _cases)}
+        # An unscoped run: no Portfolio record is active, and every rollup names one portfolio.
+        _uns = {"active": _variant("org-ids-unscoped", o2_root, [
+            (PA, _ACTIVE, "lifecycle_state: archived\n"), (PB, _ACTIVE, "lifecycle_state: archived\n"),
+            *_proj("proj-a", "gone", "gone", KA), *_proj("proj-b", "gone", "gone", KB),
+            *_proj("proj-n", "gone", "gone"), *_proj("dis-b", "gone", "port-b")])}
+        for _st in ("closed", "archived"):
+            for _trees in (_ids, _uns):
+                _trees[_st] = _variant(f"{_trees['active'].name}-{_st}", _trees["active"],
+                                       [(OB, _ACTIVE, f"lifecycle_state: {_st}\n")])
+        _both = _variant("org-ids-both", _ids["closed"], [(OA, _ACTIVE, "lifecycle_state: closed\n")])
+        _pair = _variant("org-ids-pair", _uns["closed"], [
+            *_proj("proj-a", "gone-a", "gone-a", KA), *_proj("proj-b", "gone-b", "gone-b", KB),
+            *_proj("proj-n", "port-b", "port-b"), *_proj("mix-n", "gone", "gone")])
+        _alone = _variant("org-ids-alone", _ids["active"], [])
+        (_alone / OB).unlink()
+
+        def _said(r, *args):
+            """(exit, body, the line or refusal) of one run through main()."""
+            _rc, _out, _err = _main_capture(["--root", str(r), *_OK1, *args])
+            return _rc, _out, _err.strip()
+
+        def _of(w, text):
+            """The ids of organization w in a text; its own organization_id is no such id."""
+            return sorted(set(re.findall(rf"\b(?!org-)[a-z]+-{w}\b", text)))
+
+        def _five(own, loose=()):
+            """The line's five lists of projects in a run that may name `own`'s and nobody's."""
+            def _l(*kinds):
+                return ", ".join(sorted(f"{k}-{w}" for k in kinds for w in own + "n"))
+            return [f"unassigned: {', '.join([_l('una'), *loose])}", f"unresolved portfolio_id: {_l('unr')}",
+                    f"names an inactive Portfolio record: {_l('bar', 'ina')}",
+                    f"held for re-emission (rollup key disagrees with its PROJECT.md): {_l('hel')}",
+                    f"PROJECT.md portfolio_id polluted (remove the inline comment): {_l('pol')}"]
+
+        def _lacks(name, got, *fields):
+            """The problems with a run that must exit 0 with each of `fields` in its line."""
+            _rc, _out, _ln = got
+            return [f"{name}: no {f!r} (rc {_rc}): {_ln}" for f in fields if _rc or f" {f};" not in _ln + ";"]
+
+        def _names(name, w, text):
+            return [f"{name} names {_of(w, text)}"] if _of(w, text) else []
+
+        _TAIL = "served organization's own, not named"
+
+        def _ids_another():
+            bad = []
+            for st in _ids:
+                got = _said(_ids[st], "--portfolio", "port-a")
+                bad += _names(f"port-a's line, org-b {st},", "b", got[2]) + _lacks(
+                    f"port-a, org-b {st}", got, *_five("a", ["una-x"]), "active Portfolio record(s): port-a",
+                    "duplicate Portfolio record(s): port-a", "excluded, another organization: 7")
+                got = _said(_ids[st], "--organization", "org-a")
+                bad += _names(f"org-a's line, org-b {st},", "b", got[2]) + _lacks(
+                    f"org-a, org-b {st}", got, *_five("a"), "portfolios: port-a (1)",
+                    "excluded, another organization: 7")
+            if not _of("b", _said(_ids["active"], "--portfolio", "port-b")[2]):
+                bad.append("CONTROL FAILED — the search finds no id of org-b in port-b's own line")
+            return bad
+
+        def _ids_ended():
+            bad = []
+            for st in _ids:
+                port, org = (_said(_ids[st], *a) for a in (("--portfolio", "port-b"), ("--organization", "org-b")))
+                if st == "active":
+                    bad += _lacks("port-b, active", port, *_five("b", ["una-x"]), "duplicate Portfolio record(s): port-b")
+                    bad += _lacks("org-b, active", org, *_five("b"), "portfolios: port-b (1)")
+                    bad += [f"an active organization's line has the closed one's field: {x[2]}"
+                            for x in (port, org) if _TAIL in x[2]]
+                    continue
+                bad += _names(f"port-b's line, {st},", "b", port[2].replace("Portfolio: port-b —", ""))
+                bad += _names(f"org-b's line, {st},", "b", org[2])
+                bad += _lacks(f"port-b, {st}", port, *_five("", ["una-x"]), "active Portfolio record(s): none")
+                bad += _lacks(f"org-b, {st}", org, *_five(""), "portfolios: none", "0 member rollup(s)")
+                bad += [f"{st}: the line does not end with the count of its own ids: {x[2]}"
+                        for x in (port, org) if not x[2].endswith(f"; {_TAIL}: 7")]
+                m = _S85.search(port[2])
+                if not m or m.group(2) != st or _s1_ids(port[1]) or _s1_ids(org[1]):
+                    bad.append(f"{st}: the segment does not match its regex, or a project is composed: {port[2]}")
+            return bad
+
+        def _ids_nobody():
+            bad = []
+            for st in _ids:
+                for w, args in (("a", ("--portfolio", "port-a")), ("a", ("--organization", "org-a")),
+                                ("b", ("--portfolio", "port-b")), ("b", ("--organization", "org-b"))):
+                    got = _said(_ids[st], *args)
+                    want = ["una-x", *(f"{k}-n" for k in ("una", "unr", "ina", "bar", "hel", "pol"))]
+                    lost = [i for i in want if not re.search(rf"\b{i}\b", got[2])]
+                    if lost or got[0]:
+                        bad.append(f"{args[1]}'s line, org-b {st}, does not name {lost}: {got[2]}")
+                    if args[0] == "--organization":
+                        bad += _lacks(args[1], got, "owner key unreadable: una-x (polluted)")
+            return bad
+
+        def _ids_refusals():
+            hid = "not named, of a closed or archived organization"
+            bad = []
+            for r, listed in ((_ids["active"], "port-a, port-b"), (_ids["closed"], f"port-a; {hid}: 1"),
+                              (_ids["archived"], f"port-a; {hid}: 1"), (_both, f"{hid}: 2"),
+                              (_alone, "port-a, port-b")):
+                for args, want in (((), f"2 active Portfolio record(s) ({listed}) — name the served"),
+                                   (("--portfolio", "old-b"), f"--portfolio old-b names no active Portfolio "
+                                                              f"record under this root's _config/ (active: {listed})")):
+                    got = _said(r, *args)
+                    if got[0] != 2 or got[1] or want not in got[2]:
+                        bad.append(f"{r.name} {args}: rc {got[0]}, want {want!r}: {got[2]}")
+            got = _said(_pair)
+            if got[0] != 2 or f"name 4 portfolios (gone, gone-a; {hid}: 2) but the root" not in got[2]:
+                bad.append(f"rollups that name portfolios with no active record: rc {got[0]}: {got[2]}")
+            return bad
+
+        def _ids_unscoped():
+            bad = []
+            for st in _uns:     # with both active no organization is served, so each is another
+                got = _said(_uns[st])
+                named, n = ("proj-n", 3) if st == "active" else ("proj-a, proj-n", 2)
+                bad += _names(f"the unscoped line, org-b {st},", "b", got[2]) + _lacks(
+                    f"unscoped, org-b {st}", got, f"unresolved portfolio_id: {named}",
+                    "unassigned project(s): proj-n", f"excluded, another organization: {n}")
+            return bad
+
+        # §8.5 — a damaged file. Its path, its id and the odd value (zz-) are what a run may
+        # not say of an ended organization.
+        _K = "project_id: proj-b\n"
+        _broken = {"a join key": [(BR2, _K, "project_id: proj-b # zz-key\n")],
+                   "a key that names another's project": [(BR2, _K, "project_id: proj-a # zz-key\n")],
+                   "a type": [(BR2, "(composed)\n", "(composed) # zz-type\n")]}
+        _odd = ("lifecycle_state: active\n", "lifecycle_state: zz-state\n")
+        _refused = {"a field": ([(PB, *_odd)], 1),
+                    "a type": ([(PB, "entity_type: Portfolio\n", "entity_type: Portfolio # zz-type\n")], 1),
+                    "two states": ([("_config/old-b.md", None, _o2(PB).replace(_ACTIVE, "lifecycle_state: archived\n"))], 2)}
+        _RUNS = (("--portfolio", "port-a"), ("--organization", "org-a"))
+        _SIGNS = re.compile(r"proj-b|port-b|old-b|zz-")
+        _sound, _harmed = {}, {}
+        for _st in ("active", "closed", "archived"):
+            _sound[_st] = _variant(f"org-sound-{_st}", o2_root, [] if _st == "active" else [
+                (OB, _ACTIVE, f"lifecycle_state: {_st}\n")])
+            for _n, (_what, _edits) in enumerate([*_broken.items(), *((w, e) for w, (e, _c) in _refused.items())]):
+                _harmed[_st, _n >= len(_broken), _what] = _variant(f"org-harmed-{_st}-{_n}", _sound[_st], _edits)
+        _named = {                       # what stays named while org-b is closed, and by which path
+            "a project nobody owns": (1, BR2, _variant("org-harmed-nobody", _sound["closed"], [
+                *_broken["a join key"], (BP2, "portfolio_id: port-b\n", "portfolio_id: gone\n")])),
+            "an active organization's rollup, its key names org-b's project": (1, AR2, _variant(
+                "org-harmed-active", _sound["closed"], [(AR2, "project_id: proj-a\n", "project_id: proj-b # x\n")])),
+            "a record whose owner cannot be read": (2, PB, _variant("org-harmed-unread", _sound["closed"], [
+                (PB, *_odd), (PB, KB, "owner_org_id: org-b # x\n")])),
+            "one organization, a rollup": (1, BR2, _variant("org-harmed-one", _sound["closed"], _broken["a type"])),
+            "one organization, a record": (2, PB, _variant("org-harmed-one-r", _sound["closed"], [(PB, *_odd)]))}
+        for _what, (_rc, _rel, _r) in _named.items():
+            if _what.startswith("one organization"):
+                (_r / OB).unlink()
+        _mixed = _variant("org-harmed-mixed", _sound["closed"], [
+            ("_config/old-b.md", None, _o2(PA).replace(_ACTIVE, "lifecycle_state: archived\n").replace(KA, KB))])
+
+        def _stays_named(code):
+            return [f"{what}: rc {got[0]}, want {rc} and {rel}: {got[2]}"
+                    for what, (rc, rel, r) in _named.items() if rc == code
+                    for got in [_said(r, *_RUNS[0])] if (got[0], got[1], rel in got[2]) != (rc, "", True)]
+
+        def _aside():
+            bad = _stays_named(1)
+            for (st, is_record, what), r in _harmed.items():
+                for args in () if is_record else _RUNS:
+                    rc, body, line = _said(r, *args)
+                    name = f"{what}, org-b {st}, {args[1]}'s run"
+                    if st == "active":
+                        bad += [f"{name}: rc {rc}, want 1 and the path: {line}"] if (rc, body) != (1, "") or BR2 not in line else []
+                        continue
+                    bad += _names(name, "b", line) + ([f"{name}: {line}"] if "zz-" in line else []) + _lacks(
+                        name, (rc, body, line), "damaged rollup(s) set aside, of a closed or archived organization: 1")
+                    if body != _said(_sound[st], *args)[1]:
+                        bad.append(f"{name}: the body is not the one beside a sound rollup")
+            for st in _sound:
+                bad += [f"with nothing damaged, org-b {st}: {ln}" for args in _RUNS
+                        for ln in [_said(_sound[st], *args)[2]] if "set aside" in ln]
+            return bad
+
+        def _records():
+            bad = _stays_named(2)
+            for (st, is_record, what), r in _harmed.items():
+                for args in _RUNS if is_record else ():
+                    rc, body, line = _said(r, *args)
+                    n = _refused[what][1]
+                    want = PB if st == "active" else (
+                        f"organization org-b [{st}]: {n} damaged Portfolio record(s), not named here; the preview of its "
+                        f"own export names each one, in your own terminal")
+                    if (rc, body) != (2, "") or want not in line or (st != "active" and _SIGNS.search(line)):
+                        bad.append(f"{what}, org-b {st}, {args[1]}'s run: rc {rc}, want 2 and {want!r}: {line}")
+                try:
+                    if is_record:
+                        discover_portfolio_records(r)
+                        bad.append(f"{what}, org-b {st}: raises nothing")
+                except PortfolioScopeError as exc:
+                    if len(exc.damaged) != n or {(head, PB in rels) for head, *rels in exc.damaged} - {("org-b", True), ("org-b", False)}:
+                        bad.append(f"{what}, org-b {st}: its owner is told {exc.damaged}")
+            line = _said(_mixed, *_RUNS[0])[2]
+            if not ("portfolio_id 'port-a' has records in conflicting states" in line and f"active at {PA})" in line
+                    and "organization org-b [closed]: 1 damaged" in line and "old-b" not in line):
+                bad.append(f"one id, one record of each organization: {line}")
+            return bad
+
+        _here, _ended, _masks = globals(), ended_owner, _mask_sets
+        for _name, _arm, _faults in (
+                ("aside", _aside, (
+                    ("a closed one's rollup is named", "ended_owner", lambda d, h, o: None),
+                    ("the state is not read", "ended_owner", lambda d, h, o: h),
+                    ("nobody's rollup is set aside", "ended_owner",
+                     lambda d, h, o: _ended(d, h, o) or (None if d == "ok" else "org-b")),
+                    ("nothing is counted", "_aside_count", lambda r: ""),
+                    ("its ids are not masked", "_mask_sets", lambda r, p, m, aside=(): _masks(r, p, m)))),
+                ("refused", _records, (
+                    ("a closed one's record is named", "ended_owner", lambda d, h, o: None),
+                    ("the state is not read", "ended_owner", lambda d, h, o: h),
+                    ("a record nobody can place is counted", "ended_owner",
+                     lambda d, h, o: _ended(d, h, o) or (None if d == "ok" else "org-b"))))):
+            failures.extend(f"(organization-{_name}) {x}" for x in _arm())
+            for _what, _attr, _fn in _faults:
+                _real = _here[_attr]
+                _here[_attr] = _fn
+                try:
+                    if not _arm():
+                        failures.append(f"(organization-{_name}) the planted fault {_what!r} passes")
+                finally:
+                    _here[_attr] = _real
+
+        _may, _own = IdRule._may_name, IdRule.project_owner
+        for _name, _arm, _faults in (
+                ("another", _ids_another, (
+                    ("every id is named", "_may_name", lambda s, d, h: True),
+                    ("a project's rollup is not asked", "project_owner", lambda s, i: project_organization(
+                        s.by_id[i][0], s.root, s.pkeys, s.orgs, s.heads)[:2]))),
+                ("ended", _ids_ended, (
+                    ("the served one's state is not read", "_may_name",
+                     lambda s, d, h: _may(s, d, h) or h == s.served),)),
+                ("nobody", _ids_nobody, (
+                    ("an unkeyed id is hidden", "_may_name", lambda s, d, h: d != "unkeyed" and _may(s, d, h)),
+                    ("an id with an unreadable key is hidden", "_may_name",
+                     lambda s, d, h: d in ("ok", "unkeyed") and _may(s, d, h)))),
+                ("refusals", _ids_refusals, (
+                    ("a refusal names every id", "_may_name",
+                     lambda s, d, h: s.served is EVERY_ACTIVE or _may(s, d, h)),
+                    ("a refusal names no active one's", "_may_name",
+                     lambda s, d, h: s.served is not EVERY_ACTIVE and _may(s, d, h)))),
+                ("unscoped", _ids_unscoped, (
+                    ("the unscoped run is left out", "_may_name", lambda s, d, h: s.rollup_first or _may(s, d, h)),
+                    ("the unscoped run asks the rollup alone", "project_owner", lambda s, i: (
+                        ("unkeyed", None) if s.rollup_first and i == "dis-b" else _own(s, i)))))):
+            failures.extend(f"(organization-ids-{_name}) {x}" for x in _arm())
+            for _what, _attr, _fn in _faults:
+                _real = getattr(IdRule, _attr)
+                setattr(IdRule, _attr, _fn)
+                try:
+                    if not _arm():
+                        failures.append(f"(organization-ids-{_name}) the planted fault {_what!r} passes")
+                finally:
+                    setattr(IdRule, _attr, _real)
+
         # (guard) an --out path under projects/ is rejected.
         if not out_path_rejected(str(Path(td) / "projects" / "_config" / "PORTFOLIO.md")):
             failures.append("(guard) an --out path under projects/ was NOT rejected")
@@ -3698,8 +4266,25 @@ def run_self_test() -> int:
           "organization-records / organization-damaged / organization-byte-identity / organization-unassigned / "
           "organization-stop / organization-zero-shared / organization-chain-head / "
           "organization-key-dispositions / organization-report-line / organization-rollup / "
-          "organization-rollup-guards)")
+          "organization-rollup-guards / organization-ids-another / organization-ids-ended / "
+          "organization-ids-nobody / organization-ids-refusals / organization-ids-unscoped / "
+          "organization-aside / organization-refused)")
     return 0
+
+
+def _own_count(r: dict) -> str:
+    """The last field of both lines, only while the served organization is closed or archived:
+    how many of its own ids the line does not name (contract §8.5)."""
+    if r.get("org_state") not in ("closed", "archived"):
+        return ""
+    return f"; served organization's own, not named: {r.get('org_own', 0)}"
+
+
+def _aside_count(r: dict) -> str:
+    """The damaged rollups this run set aside, on both lines, only when there is one
+    (contract §8.5)."""
+    n = r.get("org_aside")
+    return f"; damaged rollup(s) set aside, of a closed or archived organization: {n}" if n else ""
 
 
 def portfolio_report_line(r: dict) -> str:
@@ -3721,7 +4306,7 @@ def portfolio_report_line(r: dict) -> str:
         org = (f"; Organization: {served} ({r['org_count']} organizations) — unassigned "
                f"Portfolio record(s): {nm('org_unassigned_records')}; unassigned project(s): "
                f"{nm('org_unassigned_projects')}; owner key unreadable: {nm('org_unreadable')}; "
-               f"excluded, another organization: {r.get('org_other', 0)}")
+               f"excluded, another organization: {r.get('org_other', 0)}{_aside_count(r)}{_own_count(r)}")
     if r.get("served") is None:
         if not r.get("unresolved") and not dup and not org:
             return ""
@@ -3756,7 +4341,7 @@ def organization_report_line(r: dict) -> str:
             f"inline comment): {nm('polluted')}; unassigned Portfolio record(s): "
             f"{nm('org_unassigned_records')}; owner key unreadable: {nm('org_unreadable')}; "
             f"excluded, another organization: {r.get('org_other', 0)}; contract drift outside "
-            f"the served organization: {r.get('drift_outside', 0)}")
+            f"the served organization: {r.get('drift_outside', 0)}{_aside_count(r)}{_own_count(r)}")
 
 
 # --------------------------------------------------------------------------- #

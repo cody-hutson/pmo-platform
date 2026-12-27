@@ -14,6 +14,9 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
   * session_state_read_order: § 11 resolves the served organization before its handoff is read;
   * shared_record_search: § 10's own search, run as § 10 prints it. Every hit is in its table
     or its near-miss list, so a new reader of shared records cannot join unlisted;
+  * skills_ask_whose_project: every skill folder, listed from the tree, either opens a project's
+    files, has a row in § 10 and says in its fixed place, word for word, that it asks whose
+    project it is first, or has a reason in § 10 why it opens none;
   * session_start_sentence: the charter and the memory contract state one read order, word for
     word, and every organization segment of it is for operations-rooted sessions only;
   * served_handoff_answers: both say what a session does with each answer, only an unsplit
@@ -60,7 +63,9 @@ FAILs the arm, so an arm that can no longer see its own subject cannot read gree
   * operator_config_ships_no_live_trackers: the template ships no tracker section that is not a
     comment, so a fresh install has none;
   * tracker_key_step_stated: the reference, the guide, the placement register, the tools list and the
-    Check 85 remedy agree on the harness step that adds the key, and name only flags it takes.
+    Check 85 remedy agree on the harness step that adds the key, and name only flags it takes;
+  * run_scope_sentences: a stop the operator can repair names a section the guide has, no run opens
+    the composed page of a portfolio it does not serve, and § 10 says what its search leaves out.
 
 To add an arm: write a function taking a Tree, decorate it with @arm, give it planted texts.
 
@@ -248,6 +253,237 @@ def shared_record_search(tree: Tree) -> list:
     return problems
 
 
+# What each skill that opens a project's files says, in its group's fixed words. The skills are
+# listed by name: a search cannot tell one that opens a `PROJECT.md` from one that names it.
+SERVES = "### Which organization this run serves"
+OWN_SECTION = ("artifact-generator", "artifact-lint", "generated-cleanup", "change-management",
+               "pmo-process-designer", "pmo-technical-analyst", "intake-desk", "eval-writer")
+ONE_SENTENCE = ("pmo-business-analyst", "pmo-knowledge-manager", "pmo-ocm-lead",
+                "pmo-portfolio-manager", "pmo-product-owner", "pmo-program-coordinator",
+                "pmo-program-manager", "pmo-project-manager", "pmo-release-train-engineer",
+                "pmo-scrum-master", "pmo-technical-program-manager", "pmo-tier-1-support",
+                "pmo-tier-2-support", "pmo-qa-auditor")
+WIDER_SECTION = ("ppm-agent", "comms-writer", "daily-status", "delivery-engine", "health-check",
+                 "project-initiator", "tracker-manager")
+SKILLS_THAT_READ = (*OWN_SECTION, *ONE_SENTENCE, *WIDER_SECTION,
+                    "file-router", "weekly-status-rollup")
+SECTION_TEXT = (
+    "Before this skill opens, writes, moves or deletes any file of a project, it asks whose "
+    "project it is. It finds the project's folder by name or by a listing, not by opening a "
+    "file in it. It finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, "
+    "else `<workspace-root>/pmo-platform`, and runs from there `python3 "
+    "core/deploy/tools/resolve-run-organization.py --root <projects folder> --project "
+    "<absolute project folder>`. It adds `--org <organization_id>` only when the request "
+    "gives an `organization_id` or the exact name of an Organization record, never for a "
+    "client, vendor or other company it mentions. On exit 0 or 10 it goes on. On any other "
+    "exit it leaves that project as it is and tells the operator the class and the reason; a "
+    "scheduled run gives no output and says so in its run summary. When none of the three "
+    "places holds the resolver, or it can't be started, it counts the Organization records, "
+    "misspelt ones included: with at most one it goes on; with more, or when it can't count "
+    "them, it stops and hands the operator the command. A caller that has already asked "
+    "passes its answer on; a skill that is handed none asks itself. With zero or one "
+    'organization the output is unchanged. The full rule is "A run on a project" in '
+    "`core/standards/portfolio-writeback-contract.md` § 8.6.")
+SENTENCE = (
+    "**Whose project it is.** Before you open, write, move or delete any file of a project, "
+    "run `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> "
+    "--project <absolute project folder>` from the platform checkout (`PMO_SRC_ROOT`, else "
+    "the checkout this skill sits in, else `<workspace-root>/pmo-platform`). Add `--org "
+    "<organization_id>` only when the request gives an `organization_id` or the exact name of an "
+    "Organization record, never for a client, vendor or other company it mentions. On exit 0 or "
+    "10, go on. On any other exit, leave that project's files alone and say why. If none of the "
+    "three holds the script, or it can't be started, count the Organization records in the "
+    "projects folder's `_config/`, misspelt ones included: with at most one, go on; with "
+    'more, or when you can\'t count them, stop and say so. The full rule is "A run on a '
+    'project" in `core/standards/portfolio-writeback-contract.md` § 8.6.')
+# What the seven sections said, and what they say in its place.
+WIDER = (
+    ("This skill reads shared records —",
+     "This skill opens, writes and moves a project's files, and reads shared records —"),
+    ("Before its first such read, a run settles the one organization it serves by the per-run rule",
+     "Before the first of these, a run settles the one organization it serves by the per-run rule"),
+    ("stop before the first shared-record read and hand the operator",
+     "stop before it touches a project's file or reads a shared record, and hand the operator"),
+    ("Any other exit stops the run before its first shared-record read",
+     "Any other exit stops the run before it touches a project's file or reads a shared record"),
+    ("**One resolver call per run.**",
+     "**One resolver call per run, and one for each project it did not name.** Before the run "
+     "touches a file of a project the first call did not name, it asks for that one too, by "
+     '"A run on a project" in the same § 8.6, with the served organization as `--org`, and '
+     "leaves out that project alone unless the answer is 0 or 10; step 3 is about the first "
+     "call."),
+    ("use them and resolve nothing.",
+     "use them for shared records, and for a project only when the caller says that answer was "
+     "about it; ask by step 1 for every other project."),
+)
+POINTER = (
+    "Before any file of a project is opened, written, moved or deleted, do § Which "
+    "organization this run serves.")
+LAYER_2 = (
+    "Match content against the `PROJECT.md` files of the active projects this run may open. "
+    "With zero or one organization that is every active project. With two or more, the run "
+    'asks for each project first, by "A run on a project" in '
+    "`core/standards/portfolio-writeback-contract.md` § 8.6, reads only those that answer 0 "
+    "or 10, and says how many it left out.")
+# What file-router's section says of an item without a clear match while Layer 2 left a project out.
+HELD = (
+    "An item that no project matches with at least medium confidence is held too when Layer 2 "
+    "left one out, because it may belong to that project; its reason is `no match` and the "
+    "number left out.")
+NO_DESTINATION = (
+    "Layer 2 still asks for each project there, and an item step 6 would hold gets no "
+    "destination.")
+WHOSE_PROJECTS = (
+    "**Whose projects.** Before any run of this skill opens the served portfolio's composed "
+    "file or a file of any project, be it a member, a listed or tracked one, or a `PROJECT.md` "
+    "read for its `portfolio_id` alone, it asks for each of those projects first, by "
+    '"A run on a project" in `core/standards/portfolio-writeback-contract.md` § 8.6. It leaves '
+    "out every one that does not answer 0 or 10, says how many, and never reports one of them "
+    "as missing, not assessed or dormant. When none answers, it stops, opens nothing, the "
+    "composed file included, and says why.")
+ROLLUP_POINTER = (
+    "Before any file of a project is opened, written, moved or deleted, do **Whose projects** "
+    "in § Inputs.")
+
+
+def words(text: str) -> str:
+    """The text on one line, so that a wrapped paragraph compares word for word."""
+    return " ".join(text.split())
+
+
+def part(text: str, head: str) -> str:
+    """What stands under the heading `head`, up to the next heading of its level or above, or ''
+    unless there is exactly one. A commented-out text does not stand there."""
+    found = re.findall(rf"^{re.escape(head)}\n(.*?)(?=^#{{1,{head.index(' ')}}} |\Z)",
+                       re.sub(r"<!--.*?-->", "", text, flags=re.S), re.M | re.S)
+    return found[0] if len(found) == 1 else ""
+
+
+def does_not_ask(name: str, text: str) -> str:
+    """'' when the skill `name` says in the right place, word for word, that it asks whose
+    project it is before it opens a file of it, else what is wrong."""
+    role, serves = part(text, "## Role"), words(part(text, SERVES))
+    if name in OWN_SECTION:
+        if words(role).endswith(SECTION_TEXT) and words(part(role, SERVES)) == SECTION_TEXT:
+            return ""
+        return f"its ## Role does not end with the section {SERVES[4:]!r}"
+    if name in ONE_SENTENCE:
+        ends = any(words(p).endswith(SENTENCE) for p in role.split("\n\n"))
+        return "" if ends else "no paragraph of its ## Role ends with 'Whose project it is'"
+    rollup = name == "weekly-status-rollup"
+    pointer = ROLLUP_POINTER if rollup else POINTER
+    out = [] if pointer in words(role) else ["its ## Role has no pointer"]
+    if rollup and not words(part(text, "## Inputs")).startswith(WHOSE_PROJECTS):
+        out.append("its ## Inputs does not open with 'Whose projects'")
+    layer = words(part(text, "### Layer 2: Project Identification"))
+    if name == "file-router" and not layer.startswith(LAYER_2):
+        out.append("its Layer 2 does not open with the projects this run may open")
+    if not rollup and not serves:
+        out.append(f"it has no section {SERVES[4:]!r}")
+    if name == "file-router":
+        out += [f"its section does not say {said[:40]!r}"
+                for said in (HELD, NO_DESTINATION) if said not in serves]
+    if name in WIDER_SECTION:
+        out += [f"its section still says {then[:40]!r}" if then in serves else
+                f"its section does not say {now[:40]!r}"
+                for then, now in WIDER if then in serves or now not in serves]
+    return ", ".join(out)
+
+
+@arm
+def skills_ask_whose_project(tree: Tree) -> list:
+    """Every skill folder, listed from the tree: a skill that opens a project's files asks first
+    whose project it is, and has a row in § 10; any other has its reason there."""
+    folders = [p.parent.relative_to(tree.root).as_posix()
+               for p in tree.root.glob("*/skills/*/SKILL.md")]
+    skills = {f: tree.text(f"{f}/SKILL.md") for f in folders if not f.startswith(".")}
+
+    def check(state: tuple) -> list:
+        folders, ten = state
+        lead = "**Skills that read none.**"
+        reasons = {name for name in re.findall(r"^- ([a-z0-9-]+): \S+ \S+ .+$",
+                                               ten.partition(lead)[2], re.M)}
+        rows = set(re.findall(r"^\| ([a-z0-9-]+)(?= \|| \(and its )", ten, re.M))
+        out, names = [], {folder.split("/")[-1] for folder in folders}
+        for folder, text in sorted(folders.items()):
+            name = folder.split("/")[-1]
+            if name in SKILLS_THAT_READ:
+                wrong = [does_not_ask(name, text), "" if name in rows else "§ 10 has no row for it",
+                         "§ 10 gives a reason not to ask, and it reads" * (name in reasons)]
+                out += [f"{name}: {w}" for w in wrong if w]
+            elif name not in reasons:
+                out.append(f"{name}: neither a skill that asks nor given a reason in § 10")
+            elif name in rows:
+                out.append(f"{name}: § 10 has a row and a reason for it")
+        return out + [f"{name}: there is no such skill folder"
+                      for name in sorted({*SKILLS_THAT_READ, *reasons} - names)]
+
+    # One right text for each group, made here, so that the faults are judged before any skill is
+    # edited and after all of them are. A fault takes one fixed text out of its place.
+    def skill(role: str, inputs: str = "", rest: str = "") -> str:
+        return (f"## Role\n\nYou work.{role}\n\n## Inputs\n\n{inputs}Read it.\n\n"
+                f"## Modes\n\n{rest}### Next\n\nEnd.\n")
+
+    pieces = [now for _, now in WIDER]
+    whole = f"{SERVES}\n\n{SECTION_TEXT}"
+    right = {
+        OWN_SECTION[0]: (skill(f"\n\n{whole}"), [whole, SECTION_TEXT]),
+        ONE_SENTENCE[0]: (skill(f" {SENTENCE}"), [SENTENCE]),
+        WIDER_SECTION[0]: (skill(f" {POINTER}", rest=f"{SERVES}\n\n{'. '.join(pieces)}.\n\n"),
+                           [POINTER, *pieces]),
+        "file-router": (skill(f" {POINTER}", rest="### Layer 2: Project Identification\n\n"
+                                                  f"{LAYER_2} Look.\n\n{SERVES}\n\nAsk. {HELD} "
+                                                  f"{NO_DESTINATION}\n\n"),
+                        [POINTER, LAYER_2, SERVES, HELD, NO_DESTINATION]),
+        "weekly-status-rollup": (skill(f" {ROLLUP_POINTER}", f"{WHOSE_PROJECTS}\n\n"),
+                                 [ROLLUP_POINTER, WHOSE_PROJECTS]),
+    }
+    problems = []
+    for name, (text, fixed) in right.items():
+        for shape in (text, text.replace(" any ", "\nany ").replace(" one ", "\none ")):
+            if does_not_ask(name, shape):
+                problems.append(f"the right text of {name} is refused: {does_not_ask(name, shape)}")
+        for piece in fixed:
+            parts = piece.split(" ")
+            shorter = " ".join(parts[:len(parts) // 2] + parts[len(parts) // 2 + 1:])
+            for fault, bad in (("a word left out", text.replace(piece, shorter, 1)),
+                               ("moved to the end", text.replace(piece, "", 1) + f"\n{piece}\n"),
+                               ("commented out", text.replace(piece, f"<!-- {piece} -->", 1))):
+                if bad == text or not does_not_ask(name, bad):
+                    problems.append(f"planted {fault!r}, {piece[:40]!r}, still passes for {name}")
+    name = WIDER_SECTION[0]
+    for then, now in WIDER:
+        if not does_not_ask(name, right[name][0].replace(now, f"{now}. {then}", 1)):
+            problems.append(f"planted old wording {then[:40]!r} still passes")
+    for said in (HELD, NO_DESTINATION):
+        wrong = does_not_ask("file-router", right["file-router"][0].replace(said, "", 1))
+        if wrong != f"its section does not say {said[:40]!r}":
+            problems.append(f"planted without {said[:40]!r}, file-router answers {wrong!r}")
+
+    ten = section(tree.text(INVENTORY), 10)
+    live = (skills, ten)
+    row, reason = line_of(ten, "| artifact-lint |") + "\n", line_of(ten, "- adr-helper: ") + "\n"
+    problems += check(live)
+    planted_adds(problems, check, live, {
+        "a new skill": (
+            ({**skills, "core/skills/new-skill": "## Role\n"}, ten), "new-skill: neither"),
+        "a skill's folder gone": (
+            ({k: v for k, v in skills.items() if not k.endswith("/artifact-lint")}, ten),
+            "artifact-lint: there is no such"),
+        "a row dropped": ((skills, ten.replace(row, "", 1)), "artifact-lint: § 10 has no row"),
+        "a reason dropped": ((skills, ten.replace(reason, "", 1)), "adr-helper: neither"),
+        "a reason that says nothing": (
+            (skills, ten.replace(reason, "- adr-helper: none\n", 1)), "adr-helper: neither"),
+        "a reason for a skill that reads": (
+            (skills, ten.replace(reason, f"{reason}- artifact-lint: it reads no file.\n", 1)),
+            "artifact-lint: § 10 gives a reason"),
+        "a row beside a reason": (
+            (skills, ten.replace(row, f"{row}| adr-helper | x |\n", 1)),
+            "adr-helper: § 10 has a row"),
+    })
+    return problems
+
+
 def session_start(text: str, lead: str) -> str:
     """The read-order sentence after `lead`, with the charter's platform prefix removed: the
     charter names tools from the workspace folder, the memory contract from the repository."""
@@ -302,7 +538,9 @@ def served_handoff_answers(tree: Tree) -> list:
     """What a session does with each `--served` exit, in the charter and in the inventory's
     table. Only an unsplit workspace stops a session; nothing named is a question to ask. Where
     the tool cannot run, the file is taken for the handoff only after the Organization records
-    are counted and its first line is read: an index says so there, in the tool's own words."""
+    are counted and its first line is read: an index says so there, in the tool's own words.
+    Exit 31 is the one answer that closes a project's own files too: the charter, the table and
+    the guide's readers table each say so, and the table's last row no longer counts it in."""
     lead, no_tool = "**Served handoff:**", "Where the tool cannot run"
     mark = re.search(r'^HEADER_MARK = "<!-- ([^"]+)"$', tree.text(INDEX_TOOL), re.M)
     if not mark:
@@ -342,6 +580,34 @@ def served_handoff_answers(tree: Tree) -> list:
         "the index taken for a handoff, charter": (charter.replace(index, ",", 1), inventory),
         "the index taken for a handoff, inventory": (charter, inventory.replace(index, ",", 1)),
         "another first line": tuple(t.replace(mark.group(1), "handoff list") for t in live),
+    })
+
+    closed = "On exit 31 the organization, or the named project's organization, is closed or archived"
+    left, own = "that project's files unopened as well", "its projects' files included"
+    rest = "10 to 15, 32 and 33"
+
+    def closed_check(texts: tuple) -> list:
+        line, rows = line_of(texts[0], lead), section(texts[1], 11)
+        return [f"{where}, on exit 31, does not say {w!r}" for where, text, w in (
+            ("the charter", line, f"{closed}: leave {left}."),
+            ("the inventory", line_of(rows, "| 31 |"), "is closed or archived"),
+            ("the inventory", line_of(rows, "| 31 |"), f"the same as 4, and leaves {left}"),
+            ("the inventory's last row", line_of(rows, "| any other |"), f"resolver's {rest})"),
+            ("the guide", line_of(texts[2], "| A session that names it |"), f"none of its files, {own}"),
+            ("the guide", line_of(texts[2], "| A skill run that names it or one of its projects"),
+             "the per-run resolver exits 31")) if w not in text]
+
+    guide = tree.text(GUIDE)
+    live = (charter, inventory, guide)
+    problems += closed_check(live)
+    planted(problems, closed_check, live, {
+        "the charter opens a closed organization's project": (
+            charter.replace(f" {closed}: leave {left}.", "", 1), inventory, guide),
+        "the table opens it": (charter, inventory.replace(f", and leaves {left}", "", 1), guide),
+        "the last row counts 31 in": (charter, inventory.replace(rest, "10 to 15 and 31 to 33", 1), guide),
+        "the guide says nothing of its projects": (charter, inventory, guide.replace(f", {own}", "", 1)),
+        "the guide lets a skill run go on": (charter, inventory, guide.replace(
+            "Stops, with the reason: the per-run resolver exits 31", "Goes on", 1)),
     })
     return problems
 
@@ -1233,6 +1499,41 @@ def tracker_key_step_stated(tree: Tree) -> list:
         "the copy has no home": swap(register, "S-29's class", "no class"),
         "the remedy stops short": swap(deploy, " (the migration harness's config-root class sets it: "
                                        "docs/platform-config-reference.md)", "")})
+    return problems
+
+
+@arm
+def run_scope_sentences(tree: Tree) -> list:
+    contract, initiator = "core/standards/portfolio-writeback-contract.md", "operations/skills/project-initiator/SKILL.md"
+    stops = {31: "Close, archive or reopen an organization", 11: "Which organization a run serves"}
+    wanted = {
+        (contract, "**Scope.** Every surface other than"): (
+            "a run opens it only when the portfolio is in the `portfolios` of the answer",),
+        (contract, "**A run on a project.**"): tuple(f'"{name}" for exit {code}' for code, name in stops.items()),
+        (initiator, "7. **No cross-registration:**"): (
+            "no other portfolio in the resolver answer's `portfolios`", "open no other portfolio's file"),
+        (INVENTORY, "- **Scope:** the search covers"): ("does not cover a procedure in a governance or standards text",),
+    }
+
+    def check(texts: dict) -> list:
+        out = [f"{rel} {lead!r} does not say {w!r}" for (rel, lead), said in wanted.items()
+               for w in said if w not in line_of(texts[rel], lead)]
+        return out + [f"the guide has no section {name!r}" for name in stops.values()
+                      if not re.search(rf"^##+ {re.escape(name)}$", texts[GUIDE], re.M)]
+
+    live = {rel: tree.text(rel) for rel in (contract, initiator, INVENTORY, GUIDE)}
+    problems = check(live)
+
+    def swap(rel: str, old: str, new: str) -> dict:
+        return {**live, rel: live[rel].replace(old, new, 1)}
+
+    planted(problems, check, live, {
+        "a composed page is anyone's": swap(contract, "a run opens it only when", "a run opens it also when"),
+        "the two sections are swapped": swap(contract, f'"{stops[31]}" for exit 31', f'"{stops[11]}" for exit 31'),
+        "a section is renamed": swap(GUIDE, f"## {stops[11]}\n", "## Which organization is served\n"),
+        "every portfolio's file is opened": swap(initiator, "open no other portfolio's file", "open each portfolio's file"),
+        "the search is said to cover all": swap(INVENTORY, "and does not cover a procedure", "and also a procedure"),
+    })
     return problems
 
 

@@ -31,9 +31,11 @@ MODES.
   --split-to ID [--apply]
                 move the handoff in SESSION_STATE.md to organization ID's own handoff,
                 then write the index. Preview by default: it lists each project the file
-                mentions with the organization that owns it. Refused while one of them is
-                not ID's, while an active organization has no home, and over an existing
-                handoff. --apply archives the file first, beside it, as
+                mentions with the organization that owns it. The projects of a closed or an
+                archived organization are counted, not named, with the lines of the file that
+                name them. Refused while one of the projects is not ID's, while an active
+                organization has no home, and over an existing handoff. --apply archives the
+                file first, beside it, as
                 .SESSION_STATE.md.pre-split-<run-id>.
   --served [--org ID] [--project PATH]
                 print the one handoff file this session reads, relative to
@@ -217,6 +219,59 @@ def name_pattern(names):
     return re.compile("|".join(sorted(ways)), re.I)
 
 
+def handoff_readings(text: str) -> set:
+    """The readings of a handoff's text that a project's name is looked for in."""
+    return readings(text, untagged, decoded, untagged, spaced, composed, str.lower, str.casefold)
+
+
+def nearest(no: int, yes: int, holds) -> int:
+    """By halving, a number between `no` and `yes` that holds, beside one that does not."""
+    while abs(yes - no) > 1:
+        middle = (no + yes) // 2
+        if holds(middle):
+            yes = middle
+        else:
+            no = middle
+    return yes
+
+
+def lines_naming(text: str, patterns: list) -> list:
+    """The numbers of the lines to take out of `text` so that none of `patterns` finds a name in
+    what is left: each line that names one by itself, then each run of lines that does so only
+    together, such as a name broken over two lines. Each is blanked and the rest is searched
+    again, so what stays holds none; a line too many can be listed, never one too few."""
+    lines, found = re.split(r"\r\n?|\n", text), set()
+
+    def named(first, end) -> bool:
+        part = handoff_readings("\n".join(lines[first:end]))
+        return any(pattern.search(reading) for pattern in patterns for reading in part)
+
+    def take(first, end) -> None:
+        found.update(range(first + 1, end + 1))
+        lines[first:end] = [""] * (end - first)
+
+    for n in range(len(lines)):
+        if named(n, n + 1):
+            take(n, n + 1)
+    for _run in range(len(lines)):               # each run takes a line at least
+        if not named(0, len(lines)):
+            break
+        end = nearest(0, len(lines), lambda n: named(0, n))
+        take(nearest(end, 0, lambda n: named(n, end)), end)
+    return sorted(found)
+
+
+def spans(numbers: list) -> str:
+    """Sorted numbers as text, each run of them by its ends: "3, 7 to 9"."""
+    runs = []
+    for n in numbers:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a} to {b}" for a, b in runs)
+
+
 # --------------------------------------------------------------------------- #
 # The workspace: records, homes, state.
 # --------------------------------------------------------------------------- #
@@ -369,20 +424,23 @@ class Workspace:
         note(f"wrote the index ({len(self.current)} organization(s))")
         return EXIT_OK
 
+    def project_pattern(self, record: Path):
+        """What finds the project of `record`, its PROJECT.md, by any of its names."""
+        keys, _status = load(COMPOSER_FILE).read_frontmatter(record)
+        return name_pattern({record.parent.name, *((keys.get(k) or "").strip()
+                                                   for k in ("id", "project_id", "project_name"))} - {""})
+
     def mentioned_projects(self, text: str) -> list:
         """[(project folder, owner)] for every project `text` names by folder name, id,
         project_id or project_name, however it writes the name (name_pattern), in any of the
         text's readings. `owner` is the organization the path resolver gives, or its class when
         it gives none."""
         cp, out = load(COMPOSER_FILE), []
-        texts = readings(text, untagged, decoded, untagged, spaced, composed, str.lower, str.casefold)
+        texts = handoff_readings(text)
         for record in sorted(self.root.rglob("PROJECT.md")):
             if record.parent == self.root or not cp.is_corpus_path(record, self.root):
                 continue
-            keys, _status = cp.read_frontmatter(record)
-            names = {record.parent.name, *((keys.get(k) or "").strip()
-                                           for k in ("id", "project_id", "project_name"))} - {""}
-            pattern = name_pattern(names)
+            pattern = self.project_pattern(record)
             if any(pattern.search(t) for t in texts):
                 res = self._ask("resolve_path", record, None)
                 out.append((self.rel(record.parent), res.organization_id or res.cls))
@@ -403,8 +461,12 @@ class Workspace:
         if target.exists():
             raise Refusal(f"{self.rel(target)} already exists")
         body, mode = self.state_file.read_bytes(), self.state_file.stat().st_mode
-        mentioned = self.mentioned_projects(body.decode("utf-8", "replace"))
+        shared = body.decode("utf-8", "replace")
+        mentioned = self.mentioned_projects(shared)
         blocked = [m for m in mentioned if m[1] != oid]
+        ended = {o: self.orgs[o][1] for o in self.current if o not in self.active}
+        cp = load(COMPOSER_FILE)
+        whose = cp.naming_rule(self.root, self.orgs, self.heads, workspace_root=self.ws)
         run_id = (datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                   + f"-{secrets.token_hex(3)}")
         archive = self.state_file.with_name(f".{STATE_NAME}.pre-split-{run_id}")
@@ -412,8 +474,17 @@ class Workspace:
         print(f"  the whole file goes to  {self.rel(target)}  ({oid})")
         print(f"  a copy is archived as   {self.rel(archive)}")
         print("  projects it mentions, and the organization that owns each:")
+        counted = {}
         for folder, owner in mentioned:
+            record = self.ws / folder / "PROJECT.md"
+            owner = cp.ended_owner(*whose(record), self.orgs) or owner
+            if owner in ended:
+                counted.setdefault(owner, []).append(self.project_pattern(record))
+                continue
             print(f"    {folder}  {owner}{'' if owner == oid else '   <- blocks the split'}")
+        for owner, patterns in sorted(counted.items()):
+            print(f"    {len(patterns)} project(s) of {owner} [{ended[owner]}], not named: {STATE_NAME}, "
+                  f"line(s) {spans(lines_naming(shared, patterns))}   <- blocks the split")
         if not mentioned:
             print("    none")
         if not write:

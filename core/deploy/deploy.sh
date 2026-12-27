@@ -5005,13 +5005,13 @@ resolve_platform_config() {
   # Rung 2 — portfolio (a composed PORTFOLIO.md's frontmatter platform_config block;
   # flat key match). Which file is portfolio-writeback-contract.md § Portfolio
   # scoping's: projects/_config/PORTFOLIO.md on an install with no Portfolio record,
-  # else one projects/_config/<portfolio_id>/PORTFOLIO.md per portfolio. With no
-  # project path this reader cannot tell portfolios apart, so it reads a per-portfolio
-  # file only when exactly one composed file exists, and none when two or more do —
-  # one composed file's override is never applied while another composed file exists.
-  # It counts composed files, not Portfolio records, so an archived portfolio's folder
-  # counts toward "exactly one". Per-project selection of the rung is not implemented
-  # here yet.
+  # else one projects/_config/<portfolio_id>/PORTFOLIO.md per portfolio. No page is read
+  # unless the run resolver counts fewer than two organizations (its sixth field, never
+  # its exit code; no answer, no read): with two, a page belongs to one of them, which
+  # may be closed. With no project path this reader cannot tell portfolios apart, so it
+  # reads a per-portfolio file only when exactly one composed file exists. It counts those
+  # files, not Portfolio records, so an archived portfolio's folder counts toward "exactly
+  # one". Per-project selection of the rung is not implemented here yet.
   local _pf="${ws_root}/projects/_config/PORTFOLIO.md" _pf_c _pf_n=0 _pf_one=""
   if [ ! -r "$_pf" ]; then
     for _pf_c in "${ws_root}"/projects/_config/*/PORTFOLIO.md; do
@@ -5023,7 +5023,7 @@ resolve_platform_config() {
       _pf="$_pf_one"
     fi
   fi
-  hit="$(_toml_field "$_pf" "$field")"
+  hit="$([ -r "$_pf" ] && [ "$(/usr/bin/python3 "${tmpl%core/config/platform-config.toml.template}core/deploy/tools/resolve-run-organization.py" --root "${ws_root}/projects" 2>/dev/null | /usr/bin/cut -f6)" -lt 2 ] 2>/dev/null && _toml_field "$_pf" "$field" || true)"
   [ -n "$hit" ] && val="$hit"
 
   # Rung 3 — program (program-config.toml under the project's program dir, if derivable).

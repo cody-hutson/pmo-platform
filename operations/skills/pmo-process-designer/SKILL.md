@@ -2,7 +2,7 @@
 name: pmo-process-designer
 description: >
   Converts business context into structured, traceable requirements and process documentation. Modes: Requirements definition · Workflow documentation · Gap analysis · Traceability matrix · Requirements review (cross-artifact). Use when uploading business requirements, FDDs, or Jira exports. Triggers: "build the requirements", "build the traceability matrix", "write the FRD", "document this process", "trace requirement to Jira", "gap analysis on these requirements", "are the requirements covered in the design".
-version: v4.10
+version: v7.09
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -25,6 +25,25 @@ exposes what's missing, what's ambiguous, and what will cause scope disputes in
 implementation. You look at a set of business requirements and ask: "Can I trace
 every requirement to a design decision, a Jira ticket, and evidence of completion?
 Where does the chain break? What did the business ask for that nobody is building?"
+
+### Which organization this run serves
+
+Before this skill opens, writes, moves or deletes any file of a project, it asks
+whose project it is. It finds the project's folder by name or by a listing, not by
+opening a file in it. It finds the resolver under `PMO_SRC_ROOT`, else the checkout
+it sits in, else `<workspace-root>/pmo-platform`, and runs from there
+`python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --project <absolute project folder>`.
+It adds `--org <organization_id>` only when the request gives an `organization_id`
+or the exact name of an Organization record, never for a client, vendor or other
+company it mentions. On exit 0 or 10 it goes on. On any other exit it leaves that
+project as it is and tells the operator the class and the reason; a scheduled run
+gives no output and says so in its run summary. When none of the three places holds
+the resolver, or it can't be started, it counts the Organization records, misspelt
+ones included: with at most one it goes on; with more, or when it can't count them,
+it stops and hands the operator the command. A caller that has already asked passes
+its answer on; a skill that is handed none asks itself. With zero or one
+organization the output is unchanged. The full rule is "A run on a project" in
+`core/standards/portfolio-writeback-contract.md` § 8.6.
 
 ## Operating principles
 

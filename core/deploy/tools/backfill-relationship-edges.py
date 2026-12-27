@@ -58,11 +58,15 @@ CLI:
   --dry-run          (DEFAULT) report what WOULD be emitted; write nothing
   --emit             WRITE edges (Stage-12-gated; refuses unless --i-am-at-stage-12 is set)
   --i-am-at-stage-12 explicit confirmation token required to pair with --emit
+  --workspace-root PATH  as in stamp-node-frontmatter.py, whose ORGANIZATIONS paragraph holds here
+                     too: with two or more organizations no file of a closed or an archived one,
+                     and none that can't be placed, is listed or written; `left_out` counts them
   --audit-sample N   print the full edge set for the first N files (calibration)
   --output-format tsv|json
   --self-test        run the built-in fixture cases and exit
 
-Exit: 0 clean · 1 orphan/no-anchor candidates present · 2 usage · 3 gate-refused.
+Exit: 0 clean · 1 orphan/no-anchor candidates present · 2 usage, or refused as the node tool
+refuses, with nothing on stdout and nothing written · 3 gate-refused.
 """
 from __future__ import annotations
 
@@ -91,7 +95,6 @@ from _frontmatter import read_frontmatter  # noqa: E402  (shared frontmatter rea
 _segments = _node._segments
 _folder_prefix = _node._folder_prefix
 _project_of = _node._project_of
-iter_corpus_files = _node.iter_corpus_files
 EXCLUDE_PATTERNS = _node.EXCLUDE_PATTERNS
 NONPROJECT_TOP_SEGMENTS = _node.NONPROJECT_TOP_SEGMENTS
 NONRECORD_PROJECT_SEGMENTS = _node.NONRECORD_PROJECT_SEGMENTS
@@ -344,17 +347,22 @@ def emit_edges(plan):
 # Run
 # --------------------------------------------------------------------------- #
 
-def run(root, scope, do_emit, audit_sample, output_format):
+def run(root, scope, do_emit, audit_sample, output_format, workspace_root=None):
     root = Path(root).expanduser()
     if not root.exists():
         print(f"error: root does not exist: {root}", file=sys.stderr)
+        return 2
+    try:
+        files, left_out = _node.served_files(root, workspace_root)
+    except _node.NotRead as exc:
+        print(f"backfill-relationship-edges: refused: {exc}", file=sys.stderr)
         return 2
     counts = {"ok": 0, "excluded": 0, "orphan": 0, "no-provenance-anchor": 0, "raid-out-of-band": 0}
     total_edges = 0
     flagged = []      # orphan + no-provenance-anchor (the KPI surface)
     rows = []
     sampled = 0
-    for path in iter_corpus_files(root):
+    for path in files:
         plan = plan_edges(path, root, scope)
         counts[plan.disposition] = counts.get(plan.disposition, 0) + 1
         total_edges += len(plan.edges)
@@ -375,6 +383,7 @@ def run(root, scope, do_emit, audit_sample, output_format):
             "root": str(root), "scope": scope, "emitted": do_emit,
             "counts": counts, "total_edges": total_edges,
             "flagged": flagged, "sample": rows,
+            **({} if left_out is None else {"left_out": left_out}),
         }, indent=2))
     else:
         mode = "EMIT (wrote edges)" if do_emit else "DRY-RUN (no writes)"
@@ -392,6 +401,7 @@ def run(root, scope, do_emit, audit_sample, output_format):
             print(f"\n# --- flagged ({len(flagged)}) — logged, NOT auto-resolved ---")
             for p, d, why in flagged[:50]:
                 print(f"{d}\t{p}\t{why}")
+    _node.say_left_out("backfill-relationship-edges", left_out)
     # exit 1 if any orphan / no-anchor candidates (surfaced, not fatal).
     return 1 if flagged else 0
 
@@ -566,6 +576,9 @@ def main(argv=None):
                       help="WRITE edges (Stage-12-gated; requires --i-am-at-stage-12)")
     ap.add_argument("--i-am-at-stage-12", action="store_true",
                     help="explicit confirmation that this run is the Stage-12 gated execution")
+    ap.add_argument("--workspace-root", metavar="PATH",
+                    help="workspace root for the organization lookup (default: "
+                         "$CLAUDE_WORKSPACE_ROOT, else the parent of --root)")
     ap.add_argument("--audit-sample", type=int, metavar="N", default=0,
                     help="print the edge set for the first N files")
     ap.add_argument("--output-format", choices=("tsv", "json"), default="tsv")
@@ -584,7 +597,8 @@ def main(argv=None):
             file=sys.stderr,
         )
         return 3
-    return run(args.root, args.scope, do_emit, args.audit_sample, args.output_format)
+    return run(args.root, args.scope, do_emit, args.audit_sample, args.output_format,
+               args.workspace_root)
 
 
 if __name__ == "__main__":

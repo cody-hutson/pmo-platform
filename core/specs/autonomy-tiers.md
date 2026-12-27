@@ -197,6 +197,11 @@ The following actions are **never delegable to agents**, regardless of standing 
    - *Source rule:* `core/disciplines/knowledge-architecture.md` § Memory↔corpus boundary (its EVICT phase states the mechanism).
    - *Enforcement:* `block-rm-prefer-trash.sh`, the memory-store arm of its outside-root refusal (`core/rules/bypass-mode-readiness/block-rm-prefer-trash.md` § Memory-store arm).
 
+9. **Disposal of an archived organization's files** — removing them from the workspace, by whatever means, and emptying the Trash afterwards.
+   - *Why irreducible:* one act takes away a whole organization's records, and nothing brings them back once the Trash is emptied. Whether the time to keep them has passed is a legal and business judgment. An agent may run the preview, explain its counts and hand over the command.
+   - *Source rule:* ADR-245, decision item 11 (Lifecycle).
+   - *Enforcement:* `core/deploy/tools/dispose-organization.py` moves nothing without its own sign-off, and `block-org-write-guard.sh` `BLOCK-ORG-WRITE-012`, always tier, refuses an agent's command for it. The sign-off stops a mistake and an agent that follows its instructions; it is not proof of a person. Both cover that tool only: removal by other means is forbidden here, and neither detects it.
+
 ## Failure modes
 
 Failure modes follow the `failure-mode-standard.md` 5-field template (Signature / Conditional / Root cause / Mitigation / Principal-vs-junior response) with category tag (TRIG / INPUT / PROC / OUT / HAND).

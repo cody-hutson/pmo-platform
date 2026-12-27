@@ -2,7 +2,7 @@
 name: generated-cleanup
 description: >
   Scans a project's generated-artifact surface (08-Generated/ + promoted folders), groups retirement candidates into three groups (promoted-and-stale, approaching-timeout, superseded), and stages a cleanup proposal for unconditional operator approval before any archive action. Keys on the reconciled lifecycle fields (lifecycle_state / promotion_state / lifecycle_changed) plus a derived staleness signal and the artifact-lint report; never reads the deprecated single-field workflow machine. The archive action branches by promotion_state: a staged file is swept to _archived/ (archived-in-place); a promoted file is content-retired in place (no move). Recommend-only at Autonomy Tier 1 — nothing is moved or archived without approval; a scheduled run stages a proposal that never self-applies. Distinct from cleanup-orphan-state.sh (a state-file tool, never invoked here). Triggers: "clean up 08-Generated", "run generated cleanup", "archive stale generated artifacts", "what generated files can be retired".
-version: v1.0
+version: v7.09
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 delivery_approach: advisory
@@ -20,6 +20,10 @@ You do three things:
 3. **Stage** a single grouped cleanup proposal with a per-candidate recommended archive action (branched by `promotion_state`) and a reversibility tier + confidence — the operator approves every action; the skill performs **no file moves** and no deletes.
 
 This skill is the **consuming automation** at the end of the provenance → lifecycle → lineage → cleanup chain. It does **not** author lifecycle or lineage fields (the artifact-generator stamps them), it does **not** re-derive the lineage graph (it consumes the `artifact-lint` report), and it does **not** duplicate the artifact-generator Auto-Archive sweep (it cedes the swept population — see the Auto-Archive Composition section). The fields it reads land in `core/schemas/frontmatter-schema.md`; the two-concern operational model (content-maturity `lifecycle_state` vs. promotion-location `promotion_state`) is defined in `core/artifact-workflow-protocol.md` (the legacy conflated single-field workflow machine is deprecated per `core/standards/lifecycle-states-canonical.md §3.2`, and is no longer stamped by the artifact-generator — so there is no fallback read). The trigger surface and CONFLATION boundary are recorded in ADR `generated-cleanup-trigger-surface` and `core/governance/OPERATIONS.md` § Generated-Artifact Cleanup Protocol.
+
+### Which organization this run serves
+
+Before this skill opens, writes, moves or deletes any file of a project, it asks whose project it is. It finds the project's folder by name or by a listing, not by opening a file in it. It finds the resolver under `PMO_SRC_ROOT`, else the checkout it sits in, else `<workspace-root>/pmo-platform`, and runs from there `python3 core/deploy/tools/resolve-run-organization.py --root <projects folder> --project <absolute project folder>`. It adds `--org <organization_id>` only when the request gives an `organization_id` or the exact name of an Organization record, never for a client, vendor or other company it mentions. On exit 0 or 10 it goes on. On any other exit it leaves that project as it is and tells the operator the class and the reason; a scheduled run gives no output and says so in its run summary. When none of the three places holds the resolver, or it can't be started, it counts the Organization records, misspelt ones included: with at most one it goes on; with more, or when it can't count them, it stops and hands the operator the command. A caller that has already asked passes its answer on; a skill that is handed none asks itself. With zero or one organization the output is unchanged. The full rule is "A run on a project" in `core/standards/portfolio-writeback-contract.md` § 8.6.
 
 ## Triggers
 
