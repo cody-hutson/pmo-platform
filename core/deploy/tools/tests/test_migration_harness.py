@@ -3465,9 +3465,11 @@ T_ROWS = {"polluted": ("§ 7.1: its portfolio_id cannot be read, so nobody can t
           "key": ("§ 8.3: no Portfolio record carries a key for it, so its own key decides (V-PRJ-12)", 0),
           "folder": ("§ 8.5: its fields give it to nobody, and one organization owns the folder it is in", 11),
           "nobody": ("§ 8.5: it is nobody's", 11)}
-# Where a tool goes on counting what nobody can place: the line lists a polluted portfolio_id by the
-# project's own key and its rollup, whatever org-a's state is.
-T_COUNTED = {("the report line, org-a", "polluted")}
+# Where a tool goes on counting what nobody can place, {(reader, row): own keys}: the line lists a
+# polluted portfolio_id by the project's own key and its rollup, whatever org-a's state is, and the
+# add tool changes no file that carries an ended organization's key, so it names none.
+T_COUNTED = {("the report line, org-a", "polluted"): tuple(T_KEY),
+             ("the add tool, an owner nobody can read", "conflicting"): ("orga", "older")}
 
 
 def by_the_rule(case: tuple, only=None) -> tuple:
@@ -3504,7 +3506,8 @@ def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T
     write(ws.root / "_config/port-two/second-record.md", two)
     for path in ws.root.glob("_config/port-*/*-record.md") if only else ():
         if path.parent.name != only:
-            write(path, path.read_text(encoding="utf-8").replace("lifecycle_state: active", "lifecycle_state: archived"))
+            text = path.read_text(encoding="utf-8")
+            write(path, text.replace("lifecycle_state: active", "lifecycle_state: archived"))
     rollup = (ws.root / ROLLUP_A).read_text(encoding="utf-8")
     if "portb" not in fields:                                    # then no rollup names a portfolio of a record
         for side in "ab":
@@ -3562,15 +3565,19 @@ def t_drift(ws, tool):
             "the move's stop": ws.run(tool, *T_MOVE, store=False)[1]}
 
 
+def _last_line(ws, tool, *args) -> str:
+    """The composer's report line, without the page above it."""
+    return _heard(ws, tool, COMPOSER, *args, *T_DATED, roots=1).rpartition("compose-portfolio: ")[2]
+
+
 def t_report(ws, tool):
     """Each run's report line: org-b's, one that serves nobody, and org-a's own."""
-    said = {args: _heard(ws, tool, COMPOSER, *args, *T_DATED, roots=1).rpartition("compose-portfolio: ") for args in (
+    return {f"the report line, {args[1]}": _last_line(ws, tool, *args) for args in (
         ("--organization", "org-b"), ("--portfolio", "port-b"), ("--portfolio", "port-x"), ("--organization", "org-a"))}
-    return {f"the report line, {args[1]}": line for args, (_body, _name, line) in said.items()}
 
 
 def t_unscoped(ws, tool):
-    return {"the unscoped report line": _heard(ws, tool, COMPOSER, *T_DATED, roots=1).rpartition("compose-portfolio: ")[2]}
+    return {"the unscoped report line": _last_line(ws, tool)}
 
 
 def t_move(ws, tool):
@@ -3689,7 +3696,8 @@ def by_table(a: Arm, tmp: Path, asks: dict) -> None:
             a.check(not T_PORTS.search(text), f"{name}: {reader}, org-a {state}: names {T_PORTS.findall(text)[:3]}")
             for case in sorted(spoken[reader] | named):
                 owner, row = by_the_rule(case, kw.get("only"))
-                may = owner != "org-a" and (reader, row) not in T_COUNTED and case in spoken[reader]
+                may = (owner != "org-a" and case in spoken[reader]
+                       and case[1] not in T_COUNTED.get((reader, row), ()))
                 if may != (case in named):
                     wrong.setdefault((may, row), []).append("t-" + "-".join(case))
             a.problems += [f"{name}: {reader}, org-a {state}: {'does not name' if may else 'names'} "
@@ -3719,7 +3727,8 @@ for path in ROOT.rglob('t-*/PROJECT.md'):
         "a rollup's join key is damaged": (t_halts, {"damaged": "key"}, {"the composer's stop": 96}),
         "sound rollups": (t_report, {}, {"the report line, org-b": 15, "the report line, port-b": 15,
                                          "the report line, port-x": 9, "the report line, org-a": 39}),
-        "no active portfolio": (t_unscoped, {"only": "none", "fields": ("none", "gone")}, {"the unscoped report line": 6}),
+        "no active portfolio": (t_unscoped, {"only": "none", "fields": ("none", "gone")}, {
+            "the unscoped report line": 6}),
         "the labels": (t_labels, {}, {"the document index": 42, **{name: 42 for name in NODE_TOOLS}}),
         "the guards": (t_guards, {}, {"the sweep": 0, "the protection list": 0, "the handoff index": 0})})
 
@@ -3741,7 +3750,9 @@ def org_name_table_previews(tmp: Path, a: Arm):
         "another organization": (t_add, {}, {"the add tool, an owner nobody can read": 12, "the add tool": 12}),
         "a run, checked and undone": (t_checked, {}, {
             "the check of a run": 96, "the check of a run, a keyed file": 96, "the undo of an archive": 0}),
-        "the lists": (t_lists, {}, {"another one, exported": 74, "another one, disposed of": 74, "their previews": 0})})
+        "the lists": (t_lists, {}, {"another one, exported": 74, "another one, disposed of": 74, "their previews": 0}),
+        "the lists, org-a's portfolio alone is active": (t_lists, {"only": "port-a", "fields": ("none",)}, {
+            "another one, exported": 7, "another one, disposed of": 7, "their previews": 0})})
 
 
 @arm
@@ -5711,7 +5722,7 @@ def org_move_refusals(tmp: Path, a: Arm):
         "an unread owner is none": ("it can't be read", '        if res.cls != "resolved":\n            return None, f"its organization', '        if False:\n            return None, f"its organization'),
         "any portfolio will do": ("a third organization's", "        return None if head == target else f\"portfolio", "        return None if True else f\"portfolio"),
         "two records will do": ("the moved portfolio twice", " keep one first: refused\"] if count > 1 else []\n", " keep one first: refused\"] if False else []\n"),
-        "a member's key is no matter": ("a member with a key", "        if _text(scalars, KEY):\n            how =", "        if False:\n            how ="),
+        "a member's key is no matter": ("a member with a key", "        if _text(scalars, KEY):\n            stops", "        if False:\n            stops"),
         "the last key goes": ("the only key", 'if kind != "Project" and not finishing and facts.only_key(record, kind):\n', "if False:\n"),
         "a home is no matter": ("a project at home", "        for head in facts.folder_owners(folder):\n", "        for head in ():\n"),
         "a file's home is no matter": ("a file at home", "        for head in facts.folder_owners(rel) if rel not in in_folders else ():\n", "        for head in ():\n"),
