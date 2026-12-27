@@ -3652,8 +3652,10 @@ def t_lists(ws, tool):
     said = ws.ask(tool, T_LOAD + """
 D = LOAD('dispose-organization.py')
 listing = D.export().organization_listing('org-b', root=ROOT, workspace_root=WS, memory_root=STORE)
+plan = D.plan(listing, D.Facts(listing))
+assert plan.moves and not set(listing.theirs) & {row.path for row in (*listing.files, *listing.left_out, *plan.moves)}
 out['another one, exported'] = repr(D.export().list_rows(listing))
-out['another one, disposed of'] = repr(D.list_lines(D.plan(listing, D.Facts(listing))))
+out['another one, disposed of'] = repr(D.list_lines(plan))
 """)
     return {**said, "their previews": "".join(_heard(ws, tool, name, "--org", "org-b", "--memory-root", str(ws.store))
                                              for name in ("export-organization.py", "dispose-organization.py"))}
@@ -3668,9 +3670,9 @@ def t_labels(ws, tool):
 
 def t_guards(ws, tool):
     _instance, baseline = kept_beside(ws)
-    return {"the sweep": _heard(ws, tool, "sweep-organization-crossings.py", "--baseline-dir", str(baseline)),
-            "the protection list": _heard(ws, tool, "../generate-protection-needles.py", "--workspace-root",
+    return {"the protection list": _heard(ws, tool, "../generate-protection-needles.py", "--workspace-root",
                                           str(ws.ws), "--apply", roots=0),
+            "the sweep": _heard(ws, tool, "sweep-organization-crossings.py", "--baseline-dir", str(baseline)),
             "the handoff index": "".join(_heard(ws, tool, "build-handoff-index.py", *args) for args in (
                 ("--check",), ("--served", "--org", "org-b"), ("--served", "--org", "org-a")))}
 

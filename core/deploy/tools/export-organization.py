@@ -1018,8 +1018,7 @@ class _Lister:
     def theirs(self) -> dict:
         """{path: organization} of each entry in doubt, or shared, that lies in a project of a closed
         or an archived organization other than this one, by the composer's naming_rule(). An entry
-        of a folder in that project that another record owns is not in it: nobody can tell whose
-        that is, so the lists name it."""
+        that two records claim is left out: it waits until one of them gives it up."""
         if all(self.orgs[head][1] == "active" for head in self.heads.values()):
             return {}
         whose = self.cp.naming_rule(self.context.root, self.orgs, self.heads, *self.portfolios,
