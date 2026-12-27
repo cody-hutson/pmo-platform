@@ -23,15 +23,15 @@ source_observations:
 
 Two accepted records say that join-key drift halts every run: ADR-243 in D6, and ADR-247 in its Decision item 7. The reason is sound. A rollup whose join key cannot be read may belong to any portfolio, so a run that goes on could leave a project out without saying so.
 
-With two or more organizations, the reason does not hold for one case. Whose a project is stands in its own `PROJECT.md` and in the Portfolio records, not in the damaged rollup. When that organization is closed or archived, no run composes the project, whatever its rollup says. The halt then protects no output. It only makes an active organization's report wait for another organization's file, and its message names that file to a reader who may not be told of it.
+With two or more organizations, the reason does not hold for one case. Whose a project is stands in its own `PROJECT.md`, in the Portfolio records and in the folders an organization owns, not in the damaged rollup. When that organization is closed or archived, no run composes the project, whatever its rollup says. The halt then protects no output. It only makes an active organization's report wait for another organization's file, and its message names that file to a reader who may not be told of it.
 
 ## Decision
 
 A run, here, is one of the portfolio composer's. A rollup is damaged when a join key in it or its `entity_type` cannot be used. With two or more organizations:
 
-1. **A damaged rollup of a closed or an archived organization halts no run.** The project's own record and the Portfolio records say whose it is, never the damaged key. Every run sets such a rollup aside, and its report line counts it without a name.
+1. **A damaged rollup of a closed or an archived organization halts no run.** The project's own record, the Portfolio records and, when those give no organization, the folder an organization owns say whose it is, never the damaged key. A portfolio id that no Portfolio record carries counts as none. Every message that may name a project goes by this one reading. Every run sets such a rollup aside, and its report line counts it without a name.
 2. **Every other damaged rollup halts every run and is named**, as before. That includes one whose owner cannot be told, and one of an organization that was reopened.
-3. **A damaged Portfolio record still halts every run**, whoever owns it, because every project's owner hangs on those records. When it belongs to a closed or an archived organization, the message counts it. Only that organization's own export or disposal names it.
+3. **A damaged Portfolio record still halts every run**, whoever owns it, because every project's owner hangs on those records. When it belongs to a closed or an archived organization, the message counts it. Only that organization's own tools name it, in the operator's own terminal: its export in the preview, and its disposal in the message that stops a `--list-to` run.
 
 With zero or one organization nothing changes. The rest of D6 and of item 7 stands, field drift included. The rule's text is in the portfolio write-back contract, in its sections on failing closed and on the report line.
 

@@ -324,19 +324,20 @@ So `excluded, another organization` adds two things: the projects of another org
 
 - **A refusal that lists portfolios** serves no organization. It names those of every active organization, those of none and those whose key is unreadable, and closes the list with `not named, of a closed or archived organization: <count>` when there are others.
 - **What the run was given** may be repeated: the `--portfolio` or `--organization` value stays in the line and in a refusal, whoever owns it.
-- **How a listed id is placed.** A project goes by its `PROJECT.md`, as §8.3 sets; when that gives no organization, by the portfolio its rollup names. An unscoped run, which composes by the rollup's key, asks the rollup first. A portfolio goes by its record. One with no record goes by the projects whose rollups name it, and is named when one of them may be.
+- **Whose a project is, in every message.** One reading decides whether a project, its folder, its rollup or one of its ids may be named, in every tool. A polluted `portfolio_id` in its `PROJECT.md` tells nobody whose it is. Otherwise it goes as §8.3 sets, and a `portfolio_id` that no Portfolio record carries counts as none, so the project's own `owner_org_id` decides. When that gives no organization, it is the one organization's whose `owned_paths` hold the project's folder. Where a file may be placed is a stricter question, which the path resolver answers.
+- **How a listed id is placed.** A project goes by that reading; when it gives no organization, by the portfolio its rollup names. An unscoped run, which composes by the rollup's key, asks the rollup first. A portfolio goes by its record. One with no record goes by the projects whose rollups name it, and is named when one of them may be.
 
 **What a stop or a notice may name.** With two or more organizations the same rule holds for a damaged file, its ids and the value found in it, in the composer and in every tool that reads through its functions:
 
 | The damaged file | Whose it is | What the run does |
 |---|---|---|
-| a rollup, damaged in its `entity_type` or a join key | its project's, by that project's `PROJECT.md` — never by the damaged key | of a closed or an archived organization: every run sets it aside and counts it in `<aside>`. Any other: named, and the run stops where §7.4 says so |
+| a rollup, damaged in its `entity_type` or a join key | its project's, by the reading above — never by the damaged key | of a closed or an archived organization: every run sets it aside and counts it in `<aside>`. Any other: named, and the run stops where §7.4 says so |
 | a Portfolio record, malformed or one id in two states | its own `owner_org_id`'s, each record by itself | every run stops (exit 2). Of a closed or an archived organization the message counts it, as `organization <id> [<state>]: <count> damaged Portfolio record(s), not named here`, and sends the operator to the preview of that organization's own export. Any other is named |
 
 - **A file whose owner cannot be told is named**, and so is a file of an active organization: somebody has to mend it. The id of a portfolio in two states is named when one of its records may be named.
 - **Nothing has to be mended while the organization is closed or archived.** No run composes the rollup, and the export copies the file as it is. When the organization is reopened, the file is named again, as §7.4 sets.
 - **The export and the disposal of the organization that owns a damaged record name it**, in the operator's own terminal: the export in its preview, the disposal in the message that stops a `--list-to` run. A run for another organization does not.
-- **A tool built on the composer's functions gets the counted text without asking.** A line of its own that names what an organization owns asks the same rule (`ended_owner`), and an organization's id and state may always be said.
+- **A tool built on the composer's functions gets the counted text without asking.** A line of its own that names what an organization owns takes whose a project is from the same reading (`naming_rule`) and asks the same rule (`ended_owner`). An organization's id and state may always be said.
 
 ### §8.6 The per-run rule for surfaces other than the composer
 
