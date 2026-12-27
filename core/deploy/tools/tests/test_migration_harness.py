@@ -3804,6 +3804,20 @@ for path in files:
 """)
 
 
+def t_shut(ws, tool, folder=False):
+    """Every tool, while each case's project holds a file nobody can open, or a folder nobody can list."""
+    shut = [path.with_name("shut" if folder else "shut.md") for path in ws.root.rglob("t-*/PROJECT.md")]
+    for path in shut:
+        path.mkdir() if folder else write(path, "A note.\n")
+        path.chmod(0)
+    heard = said_by_the_tools(ws, tool)
+    if not folder:
+        del heard["backfill-relationship-edges.py", "stderr"]       # not judged here
+    for path in shut:
+        path.chmod(0o755)
+    return {"every tool": "\n".join(heard.values())}
+
+
 def t_lists(ws, tool):
     said = ws.ask(tool, T_LOAD + """
 D = LOAD('dispose-organization.py')
@@ -3960,6 +3974,9 @@ def org_name_table_previews(tmp: Path, a: Arm):
         "a run that stops": (t_stopped, {"fields": ("porta", "portb", "gone")}, {
             "a move, a file nobody can open": 36, "an apply, a file nobody can open": 36, "an interrupted apply": 12,
             "a check, a file nobody can open": 36}),
+        "a file nobody can open": (t_shut, {"fields": ("porta", "gone")}, {"every tool": 24}),
+        "a folder nobody can list": (
+            lambda ws, tool: t_shut(ws, tool, folder=True), {"fields": ("porta", "gone")}, {"every tool": 24}),
         "the lists": (t_lists, {}, {"another one, exported": 74, "another one, disposed of": 74, "their previews": 0}),
         "the lists, org-a's portfolio alone is active": (t_lists, {"only": "port-a", "fields": ("none",)}, {
             "another one, exported": 7, "another one, disposed of": 7, "their previews": 0})})
