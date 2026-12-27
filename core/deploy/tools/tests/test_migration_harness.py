@@ -3673,13 +3673,16 @@ out['said'] = APPLIED(*{move!r}, first=lambda: H._FAULT.update(between_acts=BETW
     ws.edit("org-b", "- projects/org-b-home\n", "- projects/org-b-home\n" + "".join(
         f"- projects/{folder}/inner\n" for folder in folders))
     said = ws.run(tool, *move, store=False)[1]
+    stop = [x for x in ws.apply(tool, "--move-record", "org-b", move[2], store=False)[1].splitlines()
+            if " stopped: Permission denied: " in x]            # the put-back reads every file, so it stops on one
     for folder in folders:
-        (ws.root / folder / "shut.md").chmod(0o644)         # an apply reads every file
+        (ws.root / folder / "shut.md").chmod(0o644)
     ws.apply(tool, "--move-record", "org-b", move[2], store=False)
     again = set(T_NAMED.findall(ws.run(tool, *move, store=False)[1]))       # org-b's by the record again: all named
     off = [] if HALF in got["said"] else [f"not half done: {got['said']}"]
+    off += [] if len(stop) == 1 else [f"put back while files are shut, it stops with {stop}"]
     off += [f"put back, the preview names {len(again)} of {len(folders)}"] * (len(again) != len(folders))
-    return {"the finish of a move": said + "".join(f"Traceback: {what}" for what in off)}
+    return {"the finish of a move": "\n".join((said, *stop)) + "".join(f"Traceback: {what}" for what in off)}
 
 
 def t_key_plan(ws, tool):
@@ -3731,6 +3734,24 @@ def t_checked(ws, tool):
     return {"the check of a run": "\n".join(x for x in checked if "keyed.md" not in x),
             "the check of a run, a keyed file": "\n".join(x for x in checked if "keyed.md" in x),
             "the undo of an archive": undone if rc == 0 else f"Traceback: the undo ends with {rc}: {undone}"}
+
+
+def t_stopped(ws, tool):
+    """An apply reads every file before it writes one. In each case's project in turn, one file
+    cannot be opened, so the run stops there."""
+    for path in list(ws.root.rglob("t-*/PROJECT.md")):
+        write(path.with_name("shut.md"), "A note.\n")
+    said = ws.ask(tool, COMMAND_LINE + f"""
+close, out['said'] = ('--close-organization', 'org-c', *{CLOSE[2:]!r}), []
+digest = CLI(*close)[1].rsplit('plan digest: ', 1)[1].split()[0]
+for path in sorted(ROOT.rglob('t-*/shut.md')):
+    path.chmod(0)
+    code, text = CLI(*close, '--apply', '--plan', digest)
+    path.chmod(0o644)
+    out['said'].append(text if code == 1 and 'stopped: Permission denied: ' in text and 'no record was changed' in text
+                       else f'Traceback: exit {{code}}: {{text}}')
+""")["said"]
+    return {"an apply, a file nobody can open": "".join(said)}
 
 
 def t_lists(ws, tool):
@@ -3885,6 +3906,7 @@ def org_name_table_previews(tmp: Path, a: Arm):
         "another organization": (t_add, {}, {"the add tool, an owner nobody can read": 12, "the add tool": 12}),
         "a run, checked and undone": (t_checked, {}, {
             "the check of a run": 96, "the check of a run, a keyed file": 96, "the undo of an archive": 0}),
+        "a run that stops": (t_stopped, {"fields": ("porta", "portb", "gone")}, {"an apply, a file nobody can open": 36}),
         "the lists": (t_lists, {}, {"another one, exported": 74, "another one, disposed of": 74, "their previews": 0}),
         "the lists, org-a's portfolio alone is active": (t_lists, {"only": "port-a", "fields": ("none",)}, {
             "another one, exported": 7, "another one, disposed of": 7, "their previews": 0})})

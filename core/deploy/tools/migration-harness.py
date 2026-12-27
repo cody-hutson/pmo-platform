@@ -5033,10 +5033,29 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     edits = _edits_by_path(plan)
     creates = {rel: data for rel, data in plan.creates}
 
+    def counted(names) -> tuple:
+        """_ended_files() of those this plan does not change; none in a redacted run."""
+        return ({}, {}) if say.redact else _ended_files(
+            root, [rel for rel in names if rel not in creates and rel not in edits], plan.workspace_root)
+
+    def stopped_by(exc: Exception) -> str:
+        """say.error() of what stopped a run that has written nothing. It reads every file first,
+        so the one it could not open may be a closed or an archived organization's: counted."""
+        try:
+            files = [Path(os.path.abspath(os.fsdecode(f))).relative_to(root).as_posix()
+                     for f in (getattr(exc, "filename", None), getattr(exc, "filename2", None)) if f is not None]
+            ended, orgs = counted(files)
+        except (OSError, ValueError):           # whose it is cannot be told, or it lies outside the root
+            ended, orgs = {}, {}
+        if not ended:
+            return say.error(exc, root)
+        return (f"{exc.strerror or type(exc).__name__}: "
+                + ", ".join(f"{n} file(s) of {whose}" for n, whose in _counted(ended.values(), orgs))
+                + " (a run reads every file first, so each must be readable)")
+
     def tree_moved(names) -> dict:
         names = sorted(set(names))
-        ended, orgs = ({}, {}) if say.redact else _ended_files(
-            root, [rel for rel in names if rel not in creates and rel not in edits], plan.workspace_root)
+        ended, orgs = counted(names)
         what = f"{len(names)} record(s)" if say.redact else ", ".join(
             [rel for rel in names if rel not in ended]
             + [f"{n} record(s) of {whose}" for n, whose in _counted(ended.values(), orgs)])
@@ -5172,7 +5191,7 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
             crashed = True
             raise RunInterrupted(run_id, say.error(exc, root) + _ways_back(root, run_id, say)) from exc
         if isinstance(exc, OSError) or say.redact:
-            return done(EXIT_FINDINGS, f"run {run_id} stopped: {say.error(exc, root)}; no "
+            return done(EXIT_FINDINGS, f"run {run_id} stopped: {stopped_by(exc)}; no "
                                        f"record was changed. If the next apply reports run "
                                        f"{run_id} as interrupted, --rollback {run_id} clears it")
         raise
