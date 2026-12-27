@@ -3166,7 +3166,8 @@ def others_lines(tmp: Path, state: str) -> dict:
                        f"archived organization can be repaired",
                        f"1 folder(s) in it are projects of {whose} and do not move")
         reopened = "; to key this record, reopen the organization first" if state == "closed" else ""
-        way_on = "the act stops (§ 3.0d). Name another portfolio in the projects that are not of that organization, and key that one\n"
+        way_on = ("the act stops (§ 3.0d). Name another portfolio in the projects that are not of that organization, "
+                  "and key that one\n")
         placed = f"1 member(s) belong to {whose} by the folder they are in; {way_on}"
         for oid, want in (
                 ("org-b", f"1 member(s) belong to {whose} by their own key; {way_on}"), ("org-b", placed),
@@ -3768,7 +3769,8 @@ def t_stopped(ws, tool):
 def SAYS(reader, path, want, *args):
     code, text = CLI(*args)
     path.chmod(0o644)
-    sound = code == 1 and want + 'Permission denied: ' in text
+    sound = code == 1 and want + 'Permission denied: ' in text and (
+        'reads every file first' not in text or reader.startswith('an apply'))
     out[reader] = out.get(reader, '') + (text if sound else f'Traceback: exit {{code}}: {{text}}')
     return text
 def LATER(root):
