@@ -1171,9 +1171,9 @@ def _protection_count_from_value(inline: str, block: list) -> int:
 def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
     """The owner-key plan for `records` (paths relative to root): SET to
     `organization_id`, or CLEAR. Keying a Portfolio adds, in the same act, the clear of
-    each member Project's fallback naming the same chain head, unless that organization, or the
-    one the member belongs to, is closed or archived: admit() stops such an act. Nothing already
-    in place is planned, so a second run plans nothing. admit() judges the result."""
+    each member Project's fallback naming the same chain head, except of a member that belongs to
+    a closed or an archived organization: admit() stops such an act. Nothing already in place is
+    planned, so a second run plans nothing. admit() judges the result."""
     root = Path(root).resolve()
     view = _View(root)
     try:
@@ -1206,8 +1206,7 @@ def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
         changes = [Change(rel, "set", KEY, organization_id, "owner-key",
                           f"{cls or 'record'} {'unkeyed' if raw is None else 'keyed ' + raw}; "
                           f"key it to {organization_id} (CW-7)")]
-        if cls == "Portfolio" and target_head not in (None, NEUTRAL) \
-                and _ended_head("ok", target_head, orgs, heads) is None:
+        if cls == "Portfolio" and target_head not in (None, NEUTRAL):
             scalars, _status = view.frontmatter(rel)
             pid = (scalars.get("portfolio_id") or "").strip()
             if projects is None:

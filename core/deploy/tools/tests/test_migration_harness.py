@@ -3369,8 +3369,8 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
             "one organization, closed", "ended_owner(disp, head, orgs) if len(set(heads.values())) > 1 else None\n",
             "ended_owner(disp, head, orgs)\n"),
         "a closed one's key is cleared in the plan": (
-            "the harness's lines, previews, closed", '                and _ended_head("ok", target_head, orgs, heads) is None:\n',
-            "                and True:\n"),
+            "the harness's lines, previews, closed", " and mhead == target_head and ended(member) is None:\n",
+            " and mhead == target_head:\n"),
         **{f"a closed one's work is named: {name}": names_the_ended(f"the harness's lines, {name}, closed")
            for name in ("previews", "one portfolio", "applied")},
         "the state is not written": ("no handoff file", "    if state != target_state:\n        write(", "    if False:\n        write("),
