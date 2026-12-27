@@ -3515,11 +3515,11 @@ T_COUNTED = {("the report line, org-a", "polluted"), ("the report line, unscoped
              ("the add tool, an owner nobody can read", "conflicting")}
 
 
-def may_be_named(reader: str, case: tuple, only, rollup, spoken: bool) -> tuple:
+def may_be_named(reader: str, case: tuple, only, rollup, spoken: bool, bare=None) -> tuple:
     """(whether a reader names a case once org-a has ended, the row that says so). `spoken` is
     whether it did while org-a was active."""
-    owner, row = by_the_rule(case, only, rollup)
-    if owner == "org-b" and row == "folder" and rollup == "porta":      # org-a's by its rollup, until org-a ends
+    owner, row = bare_by_the_rule(case, bare) if bare else by_the_rule(case, only, rollup)
+    if owner == "org-b" and row == "folder" and (rollup == "porta" or bare == "sound" and case[0] == "old"):   # org-a's by its rollup, until org-a ends
         return reader in ("the report line, org-b", "the report line, port-b"), row
     theirs = case[1] in ("orga", "older") or (case[1] == "none" and rollup in (None, "porta") and row == "polluted")
     return spoken and owner != "org-a" and not (theirs and (reader, row) in T_COUNTED), row
@@ -3543,13 +3543,26 @@ def by_the_rule(case: tuple, only=None, rollup=None) -> tuple:
     return {"ina": ("org-a", "folder"), "inb": ("org-b", "folder"), "out": (None, "nobody")}[place]
 
 
-def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T_FIELD), rollup=None, alone=False) -> Ending:
+def bare_by_the_rule(case: tuple, bare: str) -> tuple:
+    """by_the_rule() for a rollup with no PROJECT.md above it: the folder, and for a `sound` one the
+    portfolio it names itself, asked last. What a damaged one names tells nobody."""
+    field, _key, place = case
+    if place != "out":
+        return {"ina": "org-a", "inb": "org-b"}[place], "folder"
+    if bare == "sound" and field in ("porta", "old", "bad", "portb"):
+        return "org-b" if field == "portb" else "org-a", "rollup"
+    return None, "nobody"
+
+
+def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T_FIELD), rollup=None, alone=False,
+               bare=None) -> Ending:
     """The tree of the table, with org-a in `state`. org-a has replaced org-a-old; port-old is an
     archived portfolio of org-a's, port-x is nobody's, port-two has two records with two owners, and
     no record carries port-gone. `damaged` damages every rollup, in its type or in a join key.
     `only` leaves that portfolio the only active one, or none. `fields` are the rows it holds.
     `rollup` is what every rollup names, a row of T_ROLLUP; without it, what its project names.
-    port-past is an archived portfolio of org-b's. `alone` ends org-c too."""
+    port-past is an archived portfolio of org-b's. `alone` ends org-c too. `bare` takes each
+    case's PROJECT.md away; those in nobody's folder then lie in no project either."""
     ws = Ending(tmp)
     third_organization(ws)
     nobodys_portfolio(ws)
@@ -3573,8 +3586,8 @@ def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T
             (ws.root / f"proj-{side}/04-PMO-Operations/proj-{side}_Rollup.md").unlink()
     for field, key, place in (case for case in T_CASES if case[0] in fields):
         name = f"t-{field}-{key}-{place}"
-        folder = T_PLACE[place] + name
-        project(ws, folder, *filter(None, (T_FIELD[field], T_KEY[key])))
+        folder = ("" if bare and place == "out" else T_PLACE[place]) + name
+        record = project(ws, folder, *filter(None, (T_FIELD[field], T_KEY[key])))
         line = (T_FIELD[field].replace(" # zz", "")              # the rollup's own key is a sound one
                 if rollup is None else T_ROLLUP[rollup].format(name))
         text = sheet.replace("proj-a", name).replace("portfolio_id: port-a\n", line + "\n" if line else "")
@@ -3587,6 +3600,8 @@ def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T
             f"---\npath: {folder}/plan.md\nfilename: plan.md\nfile_format: md\ndomain: managed\ntype: charter\n"
             f"project: {name}\nfolder: {folder}\nmanaged_by: file-router\nlifecycle_state: active\n"
             f"trust_category: controlled-truth\ncreated_date: 2026-06-01\n---\nA plan.\n"))
+        if bare:
+            (ws.root / record).unlink()
     if state != "active":
         ws.by_hand("org-a", state)
     if alone:
@@ -3882,7 +3897,7 @@ def by_table(a: Arm, tmp: Path, asks: dict) -> None:
             a.check("Traceback" not in text, f"{name}: {reader}, org-a {state}: {text[-600:]}")
             a.check(not T_PORTS.search(text), f"{name}: {reader}, org-a {state}: names {T_PORTS.findall(text)[:3]}")
             for case in sorted(spoken[reader] | named):
-                may, row = may_be_named(reader, case, kw.get("only"), kw.get("rollup"), case in spoken[reader])
+                may, row = may_be_named(reader, case, kw.get("only"), kw.get("rollup"), case in spoken[reader], kw.get("bare"))
                 if may != (case in named):
                     wrong.setdefault((may, row), []).append("t-" + "-".join(case))
             a.problems += [f"{name}: {reader}, org-a {state}: {'does not name' if may else 'names'} "
@@ -3915,6 +3930,12 @@ for path in ROOT.rglob('t-*/PROJECT.md'):  # tree-walk: allow — this case's ow
                                          "the report line, port-x": 9, "the report line, org-a": 39}),
         "no active portfolio": (t_unscoped, {"only": "none", "fields": ("none", "gone")}, {
             "the unscoped report line": 6}),
+        "no project record, a rollup's type is damaged": (t_drift, {"damaged": "type", "bare": "damaged"}, {
+            "the composer's stop": 96, "the per-run resolver's notice": 96, "the move's stop": 96}),
+        "no project record, a rollup's join key is damaged": (t_halts, {"damaged": "key", "bare": "damaged"}, {
+            "the composer's stop": 96}),
+        "no project record, sound rollups": (t_report, {"bare": "sound"}, {
+            "the report line, org-b": 24, "the report line, port-b": 24, "the report line, port-x": 36, "the report line, org-a": 36}),
         "the labels": (t_labels, {}, {"the document index": 42, **{name: 42 for name in NODE_TOOLS}}),
         "the guards": (t_guards, {}, {"the sweep": 0, "the protection list": 0, "the handoff index": 0})})
 

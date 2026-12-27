@@ -1783,24 +1783,24 @@ def stored_owner_stays_when_the_path_says_nothing(tmp: Path) -> list:
 
 
 @arm
-def one_organization_not_checked_is_said(tmp: Path) -> list:
-    """`--organization` answers as before where the rows cannot be judged, and says that it did
-    not check them: no exit code changes. With one organization it says nothing, although the
-    index still stores another owner, and although it was built from another folder."""
+def one_organization_not_judged_exit_4(tmp: Path) -> list:
+    """`--organization` is refused where the rows cannot be judged, as a query without it is. With
+    one organization it answers, although the index still stores another owner, and although it
+    was built from another folder."""
     p = []
     ws, root = sandbox(tmp / "two")
     db = build(ws, root)[0]
     other = sandbox(tmp / "other", content=False)[1]
-    said = "build-doc-index: not checked for files of a closed or an archived organization: {}\n"
+    said = "build-doc-index: --organization not served: {}\n"
     cases = (("control", (root, db), ""),
              ("a workspace root missing", (root, db, "--workspace-root", ws / "gone"), said.format(WORKSPACE)),
              ("a workspace root not above --root", (root, db, "--workspace-root", ws / "home"), said.format(WORKSPACE)),
              ("another folder", (other, db), said.format(OTHER_FOLDER)))
     for (label, _args, err), got in zip(cases, run_each(ws, [of_org_b(*args) for _label, args, _err in cases])):
-        expect(p, shown(*got) == (0, B_SHOWN, err), f"{label}: {got}")
+        expect(p, shown(*got) == ((4, "", err) if err else (0, B_SHOWN, err)), f"{label}: {got}")
     fm(root / "_config/org-a.md", "owned_paths", "nonsense")
     got = shown(*run(ws, BUILDER, *of_org_b(root, db)))
-    expect(p, got[:2] == (0, B_SHOWN), f"an unreadable owned_paths: {got}")
+    expect(p, got[:2] == (4, ""), f"an unreadable owned_paths: {got}")
     for folder in (root, other):
         (folder / "_config/org-a.md").unlink()
     for folder, got in zip((root, other), run_each(ws, [of_org_b(folder, db) for folder in (root, other)])):

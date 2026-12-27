@@ -367,9 +367,8 @@ code are the whole index's.
 needs `--root`. `resolve-run-organization.py` decides at query time whether the id is
 served: a closed organization is not, and an id that another record supersedes reads its
 successor's rows. With two or more organizations it leaves out, and counts, the rows a query
-without it would; when it cannot judge them it answers from the stored owners, exits 0, and
-one line on stderr says that they were not checked. A refusal exits 4 with nothing on stdout
-and no id printed, and so does an index in which no row carries an owner: an empty answer
+without it would, and it is refused when it cannot judge them. A refusal exits 4 with nothing
+on stdout and no id printed, and so does an index in which no row carries an owner: an empty answer
 would read as "this organization has none".
 
 **Domain enum (migrated).** Reads/inserts the human-readable `{source, managed,

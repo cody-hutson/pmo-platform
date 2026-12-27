@@ -1232,8 +1232,8 @@ def _folder_holders(root: Path, orgs: dict, heads: dict, workspace_root=None):
 def naming_rule(root: Path, orgs: dict, heads: dict, records=None, pkeys=None, workspace_root=None):
     """Contract §8.5's one reading of whose a project is, for every message that may name it,
     its rollup, its folder or its ids. Returns `owner(path)`, which gives `(disposition, head or
-    None)` for ended_owner(), `unkeyed` for a path in no project. What cannot be looked into goes
-    by the folder around it. A polluted `portfolio_id` tells nobody whose the project is.
+    None)` for ended_owner(). A path with no PROJECT.md above it goes by the folder too, and what
+    cannot be looked into by the folder around it. A polluted `portfolio_id` tells nobody whose the project is.
     Otherwise its effective portfolio decides, and an id that no record carries counts as none;
     then its own owner key; then the one organization that owns the folder it is in. Where a file
     may be placed is a stricter question, and the path resolver's. Without `records` and `pkeys`
@@ -1251,8 +1251,8 @@ def naming_rule(root: Path, orgs: dict, heads: dict, records=None, pkeys=None, w
             return owner(path.parent)
         if polluted:
             return "polluted", None
-        disp, head, project = project_organization(path, root, pkeys, orgs, heads, portfolio_id=pid)
-        held = holders(path) if project and disp == "unkeyed" else []
+        disp, head, _project = project_organization(path, root, pkeys, orgs, heads, portfolio_id=pid)
+        held = holders(path) if disp == "unkeyed" else []
         return ("ok", held[0]) if len(held) == 1 else (disp, head)
     return owner
 

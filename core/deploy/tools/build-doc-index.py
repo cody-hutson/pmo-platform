@@ -36,9 +36,8 @@ LEFT OUT. An organization can close after the index was built, a project can go 
 and most files outside a project store no owner. So a query and the canonical dump judge each row
 against the live records first (judge_rows), with two or more organizations: a file of a closed
 or an archived organization is left out, and so is a file that cannot be placed. A query with
-`--organization` judges that organization's rows the same way; where they cannot be judged it
-answers from the stored owners alone and says so. A dump prints every row, so it is refused
-instead. A `dangling` line, and its entry in the JSON `warnings`, is
+`--organization` judges that organization's rows the same way. Where rows cannot be judged, each
+of the three is refused; a dump, which prints every row, also when a row would be left out. A `dangling` line, and its entry in the JSON `warnings`, is
 left out when a query would leave its file out; when the rows cannot be judged none is listed.
 The dangling count and the exit code are the index's own and stay. With fewer than two
 organizations nothing is left out.
@@ -1207,10 +1206,7 @@ def judge_rows(db_path: str, root: Path, workspace_root=None, organization=None)
 
     def by_folder(folder: Path) -> str:
         if folder not in folders:
-            try:
-                folders[folder] = by_path(folder)
-            except per_path.ResolverConfigError:
-                folders[folder] = "unplaced"
+            folders[folder] = by_path(folder)
         return folders[folder]
 
     with contextlib.ExitStack() as stack:
@@ -1807,15 +1803,12 @@ def _judged(args, mode: str) -> tuple:
 
 def _judged_for_one(args, head: str, count: int) -> tuple:
     """(the file_ids, what stderr says of them or None) that a query with `--organization` leaves
-    out of `head`'s rows, when there are `count` organizations. Rows that cannot be judged are
-    shown, as their stored owner says."""
+    out of `head`'s rows, when there are `count` organizations. Raises NotServed when they cannot
+    be judged."""
     if count < 2:
         return frozenset(), None
-    try:
-        hidden, closed, unplaced, _unowned = judge_rows(args.db, Path(args.root).expanduser(),
-                                                        args.workspace_root, head)
-    except NotServed as exc:
-        return frozenset(), f"not checked for files of a closed or an archived organization: {exc}"
+    hidden, closed, unplaced, _unowned = judge_rows(args.db, Path(args.root).expanduser(),
+                                                    args.workspace_root, head)
     return hidden, (f"left out: {closed} file(s) of a closed or an archived organization, {unplaced} "
                     f"that can't be placed" if hidden else None)
 
