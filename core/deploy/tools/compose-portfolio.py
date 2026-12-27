@@ -105,7 +105,8 @@ organization data: two or more organizations and no shared record carrying an ow
 The module-level functions discover_organization_records, organization_heads,
 discover_portfolio_records, portfolio_owner_keys, owner_key_disposition,
 shared_record_class, project_organization, project_portfolio,
-discover_shared_records, organization_stop and effective_portfolio are a binding API:
+discover_shared_records, organization_stop, effective_portfolio, naming_rule and
+ended_owner are a binding API:
 the migration harness, the add-organization tool, the per-path organization resolver
 and the per-run organization resolver load them by path.
 
@@ -163,12 +164,15 @@ Exit codes (fail-loud family contract; #1771-F1 separates [STALE] from drift):
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
+import importlib.util
 import os
 import re
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 # The ONE shared frontmatter reader (F1). This file lives beside it in
 # core/deploy/tools/; the sys.path insert makes --self-test / direct invocation robust.
@@ -1185,22 +1189,72 @@ def _two_organizations(root: Path):
 
 def _ended_rollups(root: Path, damaged: list) -> list:
     """Contract §8.5: which of these damaged rollups every run sets aside, because the project
-    each lies in belongs to a closed or an archived organization. Its own PROJECT.md decides,
-    never the rollup's damaged key. A damaged Portfolio record keeps its owner key here, so a
-    project stays placed while its record waits for a repair."""
+    each lies in belongs to a closed or an archived organization. naming_rule() decides, never
+    the rollup's damaged key."""
     tier = _two_organizations(root) if damaged else None
     if tier is None:
         return []
     orgs, heads = tier
-    records, bad, _split = _read_portfolio_records(root)
-    pkeys = portfolio_owner_keys(root, records + [(rel, pid, None) for rel, pid, _d in bad if pid])
-    out = []
-    for path in damaged:
-        pid, _polluted = effective_portfolio(path, root, records)
-        disp, head, _prj = project_organization(path, root, pkeys, orgs, heads, portfolio_id=pid, strict=True)
-        if ended_owner(disp, head, orgs) is not None:
-            out.append(path)
-    return out
+    owner = naming_rule(root, orgs, heads)
+    return [path for path in damaged
+            if ended_owner(*owner(path), orgs) is not None]
+
+
+def _folder_holders(root: Path, orgs: dict, heads: dict, workspace_root=None):
+    """`holders(path)`: the organizations one of whose `owned_paths` folders holds a path, by the
+    path resolver's own reading, loaded when first asked. The folders are relative to the
+    workspace folder, by default the one `root` lies in. Folders nobody can read hold nothing."""
+    names = functools.lru_cache(maxsize=None)(os.listdir)
+
+    @functools.lru_cache(maxsize=None)
+    def owned() -> tuple:
+        spec = importlib.util.spec_from_file_location(
+            "_compose_path_resolver", Path(__file__).resolve().with_name("resolve-path-organization.py"))
+        rp = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(rp)
+        except FileNotFoundError:               # the composer alone, in a copy
+            return rp, [], False
+        ws = Path(workspace_root or Path(os.path.abspath(root)).parent)
+        parser = SimpleNamespace(parse_structured_fields=parse_structured_fields)
+        try:
+            return rp, rp._owned_paths(parser, root, ws, orgs, heads), rp._case_insensitive(ws)
+        except (rp.ResolverConfigError, rp.ResolverPathError):
+            return rp, [], False
+
+    def holders(path) -> list:
+        rp, folders, folds = owned()
+        place = rp._normalize(path, names) if folders else None
+        return sorted({head for folder, head in folders if rp._contains(folder, place, folds)})
+    return holders
+
+
+def naming_rule(root: Path, orgs: dict, heads: dict, records=None, pkeys=None, workspace_root=None):
+    """Contract §8.5's one reading of whose a project is, for every message that may name it,
+    its rollup, its folder or its ids. Returns `owner(path)`, which gives `(disposition, head or
+    None)` for ended_owner(), `unkeyed` for a path in no project. What cannot be looked into goes
+    by the folder around it. A polluted `portfolio_id` tells nobody whose the project is.
+    Otherwise its effective portfolio decides, and an id that no record carries counts as none;
+    then its own owner key; then the one organization that owns the folder it is in. Where a file
+    may be placed is a stricter question, and the path resolver's. Without `records` and `pkeys`
+    both are read here, and a damaged Portfolio record keeps its owner key, so a project stays
+    placed while its record waits for a repair."""
+    if records is None:
+        records, bad, _split = _read_portfolio_records(root)
+        pkeys = portfolio_owner_keys(root, records + [(rel, pid, None) for rel, pid, _d in bad if pid])
+    holders = _folder_holders(root, orgs, heads, workspace_root)
+
+    def owner(path: Path) -> tuple:
+        try:
+            pid, polluted = effective_portfolio(path, root, records)
+        except PermissionError:
+            return owner(path.parent)
+        if polluted:
+            return "polluted", None
+        disp, head, project = project_organization(path, root, pkeys, orgs, heads, portfolio_id=pid)
+        held = holders(path) if project and disp == "unkeyed" else []
+        return ("ok", held[0]) if len(held) == 1 else (disp, head)
+    return owner
 
 
 def portfolio_owner_keys(root: Path, records: list) -> dict:
@@ -1861,7 +1915,9 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
     from the served portfolio's record (scoped) or is the one active organization
     (unscoped); the composer never falls back to another. A project's organization is
     its Portfolio record's, in any state; when that record carries no key, its own key; a
-    carried but unreadable key excludes the project as owner key unreadable."""
+    carried but unreadable key excludes the project as owner key unreadable. An unscoped run
+    goes by the portfolio a rollup names, with no membership pass before it, so naming_rule()
+    is asked first: what it gives to a closed or an archived organization is another's (§8.5)."""
     def state_of(o):
         return orgs[o][1] if o in orgs else None
 
@@ -1876,8 +1932,14 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
     served_state = state_of(served) if served else None
     by_path = {p: (pid, key) for p, (_rel, pid, key, _d) in zip(paths, keyed)}
     composed, unassigned, unreadable, other = [], [], [], 0
+    whose = None
+    if portfolio is None and any(state_of(h) != "active" for h in heads.values()):
+        whose = naming_rule(root, orgs, heads, (), pkeys)       # no Portfolio record is active
     for p in members:
         project_id, rkey = by_path[p]
+        if whose and ended_owner(*whose(p), orgs) is not None:
+            other += 1
+            continue
         disp, head, _prj = project_organization(
             p, root, pkeys, orgs, heads,
             portfolio_id=portfolio if portfolio is not None else rkey)
@@ -1914,9 +1976,11 @@ class IdRule:
     and the served one's own in `own` while it is closed or archived. A refusal serves no
     organization: it names what every active one owns."""
 
-    def __init__(self, root, paths, keyed, orgs, heads, pkeys, *, served=EVERY_ACTIVE,
+    def __init__(self, root, paths, keyed, orgs, heads, pkeys, records=(), *, served=EVERY_ACTIVE,
                  rollup_first=False):
         self.root, self.orgs, self.heads, self.pkeys = root, orgs, heads, pkeys
+        ended = any(orgs[head][1] != "active" for head in heads.values())
+        self.whose = naming_rule(root, orgs, heads, records, pkeys) if ended else None
         self.served, self.rollup_first = served, rollup_first
         self.rollups = [(p, pid, key) for p, (_rel, pid, key, _d) in zip(paths, keyed)]
         self.by_id = {}
@@ -1927,13 +1991,19 @@ class IdRule:
     def project_owner(self, project_id) -> tuple:
         """`(disposition, head or None)`: by its PROJECT.md, and by the portfolio its rollup
         names when that says nothing. An unscoped run composes by the rollup's key, so there
-        the rollup is asked first."""
+        the rollup is asked first. Once an organization has ended, naming_rule() has the last
+        word on what is one of its projects, in every run: its own fields and the folder it owns
+        alone come before the rollup."""
         path, key = self.by_id[project_id]
         for named in ((key, None) if self.rollup_first else (None, key)):
             disp, head, _prj = project_organization(path, self.root, self.pkeys, self.orgs,
                                                     self.heads, portfolio_id=named)
             if disp != "unkeyed":
                 break
+        told = self.whose(path) if self.whose else ("unkeyed", None)
+        over = (told[1],) if self.rollup_first else (told[1], head)
+        if told[0] == "ok" and any(self.orgs[h][1] != "active" for h in over if h):
+            return told
         return disp, head
 
     def portfolio_owner(self, portfolio_id) -> tuple:
@@ -2010,7 +2080,7 @@ def _organization_level_select(root, paths, served, records, keyed, orgs, heads,
     reference between two of the organization's own portfolios is shown."""
     active = sorted({pid for _, pid, st in records if st == "active"})
     owned, other_ports, unassigned_ports, unreadable = [], [], [], []
-    rule = IdRule(root, paths, keyed, orgs, heads, pkeys, served=served) if org_count >= 2 else None
+    rule = IdRule(root, paths, keyed, orgs, heads, pkeys, records, served=served) if org_count >= 2 else None
     if rule:
         for s in active:
             disp, head = rule.portfolio_owner(s)
@@ -2108,7 +2178,7 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
         §8.5's rule lets it name, and the count of the rest."""
         if org_count < 2:
             return ", ".join(ids)
-        rule = IdRule(root, paths, keyed, orgs, heads, pkeys)
+        rule = IdRule(root, paths, keyed, orgs, heads, pkeys, records)
         names = ", ".join(i for i, _disp in rule.portfolios(ids))
         rest = (f"not named, of a closed or archived organization: {len(rule.another)}"
                 if rule.another else "")
@@ -2182,7 +2252,7 @@ def compose(root: Path, as_of: date, portfolio=None, report=None, notices=None,
         rep_.update(org_rep)
         if portfolio is None:
             rep_["members"] = len(members)
-        rule = IdRule(root, paths, keyed, orgs, heads, pkeys, served=rep_["org_served"],
+        rule = IdRule(root, paths, keyed, orgs, heads, pkeys, records, served=rep_["org_served"],
                       rollup_first=portfolio is None)      # §8.5: every id the line lists
         loose = len(rep_["org_unassigned_projects"])
         for k in ("active", "duplicates"):

@@ -191,6 +191,9 @@ class Listing:
     replaced_records: Tuple[str, ...] = ()       # the paths of the records it replaced
     config_root: Optional[str] = dataclasses.field(default=None, compare=False)      # given, to list again with
     memory_root: Optional[str] = dataclasses.field(default=None, compare=False)
+    # {a path above: the closed or archived organization whose project it lies in}, for each path that
+    # the written list leaves blank, because it is another organization's list
+    theirs: dict = dataclasses.field(default_factory=dict, compare=False)
 
 
 # --------------------------------------------------------------------------- #
@@ -1012,6 +1015,23 @@ class _Lister:
 
     # -- the end ------------------------------------------------------------------ #
 
+    def theirs(self) -> dict:
+        """{path: organization} of each entry in doubt, or shared, that lies in a project of a closed
+        or an archived organization other than this one, by the composer's naming_rule(). An entry
+        that two records claim is left out: it waits until one of them gives it up."""
+        if all(self.orgs[head][1] == "active" for head in self.heads.values()):
+            return {}
+        whose = self.cp.naming_rule(self.context.root, self.orgs, self.heads, *self.portfolios,
+                                    self.context.workspace_root)
+
+        def ended(place):
+            return self.cp.ended_owner(*whose(place), self.orgs)
+        found = {row.path: ended(Path(self.ws, row.path)) for row in (*self.open, *self.elsewhere, *self.leftovers)
+                 if row.path and row.reason not in ("another-organization", ANOTHERS_UNREAD)}
+        return {path: head for path, head in found.items() if head not in (None, self.head) and not any(
+            owner != head and harness()._inside(Path(self.ws, path), Path(folder)) and ended(Path(folder).parent) == head
+            for folder, owner in self.context.owned_paths)}
+
     def listing(self) -> Listing:
         self.walk()
         self.roster()
@@ -1030,7 +1050,7 @@ class _Lister:
             tuple(sorted(self.open, key=lambda r: (_bytes(r.path), OPEN_REASONS.index(r.reason), r.detail))),
             self.rel(os.path.join(self.root, self.orgs[self.head][0])), self.root, self.ws,
             tuple(self.rel(os.path.join(self.root, self.orgs[oid][0])) for oid in sorted(self.chain - {self.head})),
-            self.config_root, self.memory_root)
+            self.config_root, self.memory_root, self.theirs())
 
 
 def _by_path(rows) -> tuple:
@@ -1479,9 +1499,9 @@ def not_taken_counts(listing) -> dict:
 
 def list_rows(listing) -> list:
     """[(number, group, reason, path, size, detail)]: the entries left out by their numbers, then
-    the files the bundle takes. What waits is in the group `open`. Another organization's entries
-    and private lists have a number and no path, so that a list sent by mistake shows nobody
-    else's; platform places are one row with their count."""
+    the files the bundle takes. What waits is in the group `open`. Another organization's entries,
+    those in `listing.theirs` and private lists have a number and no path, so that a list sent by
+    mistake shows nobody else's; platform places are one row with their count."""
     rows = [(r.number, "left_out", r.reason, r.path, r.size, "") for r in listing.left_out]
     waits = {(r.reason, r.path) for r in listing.open}
     places = 0
@@ -1503,7 +1523,8 @@ def list_rows(listing) -> list:
     rows += [(None, "empty_folders", "", path, None, "") for path in listing.empty_folders]
     if places:
         rows.append((None, "elsewhere", "platform", "", None, f"places={places}"))
-    return rows
+    return [(*row[:3], "", None, f"owner={listing.theirs[row[3]]}") if row[3] in listing.theirs else row
+            for row in rows]
 
 
 def list_bytes(listing) -> bytes:

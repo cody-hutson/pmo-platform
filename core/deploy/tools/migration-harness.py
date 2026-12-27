@@ -1171,9 +1171,9 @@ def _protection_count_from_value(inline: str, block: list) -> int:
 def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
     """The owner-key plan for `records` (paths relative to root): SET to
     `organization_id`, or CLEAR. Keying a Portfolio adds, in the same act, the clear of
-    each member Project's fallback naming the same chain head, unless that organization is
-    closed or archived: admit() stops such an act. Nothing already in place is planned, so a
-    second run plans nothing. admit() judges the result."""
+    each member Project's fallback naming the same chain head, except of a member that belongs to
+    a closed or an archived organization: admit() stops such an act. Nothing already in place is
+    planned, so a second run plans nothing. admit() judges the result."""
     root = Path(root).resolve()
     view = _View(root)
     try:
@@ -1206,12 +1206,12 @@ def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
         changes = [Change(rel, "set", KEY, organization_id, "owner-key",
                           f"{cls or 'record'} {'unkeyed' if raw is None else 'keyed ' + raw}; "
                           f"key it to {organization_id} (CW-7)")]
-        if cls == "Portfolio" and target_head not in (None, NEUTRAL) \
-                and _ended_head("ok", target_head, orgs, heads) is None:
+        if cls == "Portfolio" and target_head not in (None, NEUTRAL):
             scalars, _status = view.frontmatter(rel)
             pid = (scalars.get("portfolio_id") or "").strip()
             if projects is None:
                 projects = _project_records(root)
+                ended = _ended_project(root, orgs, heads, portfolios)
             for member in projects:
                 if _portfolio_of(view, member, portfolios) != pid:
                     continue
@@ -1219,7 +1219,7 @@ def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
                 if mraw is None:
                     continue
                 disp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
-                if disp == "ok" and mhead == target_head:
+                if disp == "ok" and mhead == target_head and ended(member) is None:
                     changes.append(Change(
                         member, "clear", KEY, None, "owner-key",
                         f"member project of portfolio {pid}: its fallback {mraw} names the "
@@ -1345,12 +1345,30 @@ def _ended_head(disp, head, orgs: dict, heads: dict) -> Optional[str]:
     return _composer().ended_owner(disp, head, orgs) if len(set(heads.values())) > 1 else None
 
 
+def _ended_project(root: Path, orgs: dict, heads: dict, portfolios: list):
+    """`ended(project)`: the closed or archived organization the composer's naming_rule() gives a
+    project to, or None. Nothing is read while no organization has ended."""
+    cp, current = _composer(), set(heads.values())
+    if len(current) < 2 or all(orgs[head][1] == "active" for head in current):
+        return lambda rel: None
+    whose = cp.naming_rule(root, orgs, heads, portfolios, cp.portfolio_owner_keys(root, portfolios))
+    return lambda rel: cp.ended_owner(*whose(root / rel), orgs)
+
+
+def _placed(whose, root: Path, rels) -> dict:
+    """{path: (disposition, organization)} for each of these files that lies in a project the
+    composer's naming_rule() gives to an organization. It gives no other file to one."""
+    found = {rel: whose(root / rel) for rel in rels}
+    return {rel: got for rel, got in found.items() if got[0] == "ok"}
+
+
 def _ended_files(root: Path, rels, workspace_root=None) -> tuple:
     """`({path: organization_id}, orgs)`: which of these files a line counts instead of naming,
-    by the composer's ended_owner(). Whose a file is, the path resolver says; when a damaged
-    record keeps it from answering, the file's own key does. A file that is nobody's, or whose
-    owner cannot be told, is not in the answer: the line names it. The caller leaves out the
-    files its run changes, which the preview named."""
+    by the composer's ended_owner(). A file in a project is its project's, by the composer's
+    naming_rule(). Whose any other file is, the path resolver says; when a damaged record keeps
+    it from answering, the file's own key does. A file that is nobody's, or whose owner cannot
+    be told, is not in the answer: the line names it. The caller leaves out the files its run
+    changes, which the preview named."""
     cp, rp = _composer(), _resolver()
     try:
         orgs, heads = _organizations(root)
@@ -1371,13 +1389,15 @@ def _ended_files(root: Path, rels, workspace_root=None) -> tuple:
             return by_key(rel)
         return "ok" if res.cls == "resolved" else res.cls, res.organization_id
 
+    placed = _placed(cp.naming_rule(root, orgs, heads, workspace_root=workspace_root), root, rels)
+    others = [rel for rel in rels if rel not in placed]
     try:
         with rp.run_context(root=root, workspace_root=workspace_root) as run:
             leak_risk = rp._leak_risk_paths(workspace_root)
-            owners = {rel: owner(rel, run, leak_risk) for rel in rels}
+            placed.update({rel: owner(rel, run, leak_risk) for rel in others})
     except (rp.ResolverConfigError, rp.ResolverPathError):
-        owners = {rel: by_key(rel) for rel in rels}
-    ended = {rel: cp.ended_owner(*owners[rel], orgs) for rel in rels}
+        placed.update({rel: by_key(rel) for rel in others})
+    ended = {rel: cp.ended_owner(*placed[rel], orgs) for rel in rels}
     return {rel: head for rel, head in ended.items() if head is not None}, orgs
 
 
@@ -1822,7 +1842,8 @@ def _handoff_effects(root: Path, workspace_root: Path, organization_id: str, tar
     return [("handoff", text) for text in texts]
 
 
-def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, portfolios: list) -> list:
+def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, portfolios: list,
+                    workspace_root: Path) -> list:
     """The Portfolio records that stay as they are when this organization is closed or
     archived, and the projects the act does not reach."""
     cp, root, out = _composer(), view.root, []
@@ -1839,7 +1860,8 @@ def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, 
                                      f"while the organization is not active"))
     out += [("portfolio", f"{n} Portfolio record(s) of {whose} stay active and keep their owner key; they compose "
                           f"nothing while the organization is not active") for n, whose in _counted(ended, orgs)]
-    pkeys, ended = cp.portfolio_owner_keys(root, portfolios), []
+    pkeys, ended, by_folder = cp.portfolio_owner_keys(root, portfolios), [], []
+    whose_project = cp.naming_rule(root, orgs, heads, portfolios, pkeys, workspace_root)
     for rel in _project_records(root):
         scalars, _status = view.frontmatter(rel)
         owner, _head, _record = cp.project_organization(root / rel, root, pkeys, orgs, heads, strict=True)
@@ -1850,16 +1872,16 @@ def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, 
         if not (scalars.get("portfolio_id") or "").strip() and len({pid for _rel, pid in active}) == 1:
             told.append(("project", f"{rel} names no portfolio, so it counts as part of the one active "
                                     f"portfolio ({active[0][0]})"))
-        if told:                                    # the one active portfolio can be an ended organization's
-            placed, head, _record = cp.project_organization(
-                root / rel, root, pkeys, orgs, heads, strict=True,
-                portfolio_id=cp.project_portfolio(root / rel, root, portfolios))
-            if cp.ended_owner(placed, head, orgs) is not None:
-                ended.append(head)
+        if told:                                    # the project can be an ended organization's all the same
+            head = cp.ended_owner(*whose_project(root / rel), orgs)
+            if head is not None:
+                (ended if len(told) == 2 or owner != "unkeyed" else by_folder).append(head)
                 continue
         out += told
     out += [("project", f"{n} project(s) of {whose} name no portfolio, so each counts as part of the one "
                         f"active portfolio") for n, whose in _counted(ended, orgs)]
+    out += [("project", f"{n} project(s) of {whose} carry no owner key, and are its own by the folder they are "
+                        f"in; they are not closed with this one") for n, whose in _counted(by_folder, orgs)]
     return out
 
 
@@ -1883,7 +1905,7 @@ def _lifecycle_effects(view: _View, organization_id: str, target: str, planned: 
         return tuple(out)
     out += _handoff_effects(view.root, workspace_root, organization_id, target)
     if target != "active":
-        out += _member_effects(view, organization_id, orgs, heads, portfolios)
+        out += _member_effects(view, organization_id, orgs, heads, portfolios, workspace_root)
     if "active" not in {target if oid == organization_id else orgs[oid][1] for oid in current}:
         out.append(("runs", "no organization is active, so resolve-run-organization.py serves none: exit 32 "
                             "when a run names none, exit 31 when it names a closed or an archived one"))
@@ -2090,8 +2112,8 @@ def _move_facts(root: Path, workspace_root: Path):
 class _MoveFacts:
     """What decides a move, read once: the Organization and Portfolio records, the folders the
     organizations own, and the corpus. Which organization owns a path is the path resolver's
-    answer, and which portfolio a project counts as part of is the composer's; there is no
-    rule for either here."""
+    answer; which portfolio a project counts as part of, and whose a project is when a line may
+    name it, are the composer's. There is no rule for any of them here."""
 
     def __init__(self, root: Path, workspace_root: Path, run):
         self.root, self.workspace_root, self.run, self.view = root, workspace_root, run, _View(root)
@@ -2103,6 +2125,7 @@ class _MoveFacts:
         self.pkeys = self.cp.portfolio_owner_keys(root, self.portfolios)
         self.active = sorted({pid for _rel, pid, state in self.portfolios if state == "active"})
         self.leak_risk, self.owned = self.rp._leak_risk_paths(workspace_root), run.owned_paths
+        self.whose = self.cp.naming_rule(root, self.orgs, self.heads, self.portfolios, self.pkeys, workspace_root)
         self._corpus = self._rollups = None
         self.aside = []                 # the damaged rollups that rollups() sets aside
 
@@ -2119,8 +2142,17 @@ class _MoveFacts:
     def ended(self, rel: str) -> Optional[str]:
         """The closed or archived organization that owns `rel`, so a line counts it; else None.
         Both organizations of a move are active, so neither is ever the answer."""
-        res = self.answer(rel)
-        return self.cp.ended_owner("ok" if res.cls == "resolved" else res.cls, res.organization_id, self.orgs)
+        placed = _placed(self.whose, self.root, [rel])
+        if not placed:
+            res = self.answer(rel)
+            placed[rel] = "ok" if res.cls == "resolved" else res.cls, res.organization_id
+        return self.cp.ended_owner(*placed[rel], self.orgs)
+
+    def ended_members(self, moving: "_Moving") -> dict:
+        """{folder: organization} of the moving projects that ended() has an answer for: only in a
+        half-done move, where the record that placed them carries no key."""
+        found = {project.rpartition("/")[0]: self.ended(project) for project in moving.projects}
+        return {folder: head for folder, head in found.items() if head is not None}
 
     def state(self, organization_id: str) -> str:
         return self.orgs.get(self.heads.get(organization_id), (None, None))[1] or "unset"
@@ -2374,6 +2406,12 @@ def _moving(facts: _MoveFacts, record: str, kind: str) -> _Moving:
                    tuple(folder for folder in nested if folder not in own), tuple(unopened))
 
 
+def _named_again(back: str) -> str:
+    """The way on from a line of a half-done move that counts: put back, its record says whose the
+    projects are, so the preview names them."""
+    return f"{back}, then preview the move again, which names them: refused"
+
+
 def _member_stops(facts: _MoveFacts, record: str, source: str, moving: _Moving, finishing: bool,
                   back: str) -> list:
     """Why a Portfolio cannot take its projects with it: two records, a project that is a
@@ -2381,7 +2419,14 @@ def _member_stops(facts: _MoveFacts, record: str, source: str, moving: _Moving, 
     pid = _text(facts.scalars(record), PORTFOLIO_ID)
     count = sum(1 for _rel, other, _state in facts.portfolios if other == pid)
     stops = [f"{record}: {count} records carry {PORTFOLIO_ID} {pid}; keep one first: refused"] if count > 1 else []
-    for project in moving.projects:
+    how = "(--clear-key, or by hand when it names another organization)"
+    way = (f"{back}, then clear it {how}, and move it again" if finishing else f"clear it first {how}") + ": refused"
+    ended = facts.ended_members(moving)
+    stops += [f"{record}: {n} project(s) of {whose} count as part of {pid} and carry their own {KEY}, which would "
+              f"decide their organization between the two acts; {way}"
+              for n, whose in _counted([head for folder, head in ended.items()
+                                        if _text(facts.scalars(f"{folder}/{PROJECT_RECORD}"), KEY)], facts.orgs)]
+    for project in (project for project in moving.projects if project.rpartition("/")[0] not in ended):
         scalars = facts.scalars(project)
         if not _text(scalars, PORTFOLIO_ID):
             stops.append(f"{project}: it names no portfolio, and belongs to {pid} only because {pid} is the "
@@ -2389,11 +2434,8 @@ def _member_stops(facts: _MoveFacts, record: str, source: str, moving: _Moving, 
                          f"with {pid}. To keep it, give {source} another active portfolio and name that "
                          f"one: refused")
         if _text(scalars, KEY):
-            how = "(--clear-key, or by hand when it names another organization)"
             stops.append(f"{record}: its project {project} carries its own {KEY}, which would decide its "
-                         f"organization between the two acts; "
-                         + (f"{back}, then clear it {how}, and move it again" if finishing else
-                            f"clear it first {how}") + ": refused")
+                         f"organization between the two acts; {way}")
     return stops
 
 
@@ -2401,8 +2443,9 @@ def _home_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving, fi
                 back: str) -> tuple:
     """(stops, effects): what moves and lies inside a folder an organization owns. The path
     decides there, so a key that moved would disagree with it. A folder the target owns is no
-    obstacle to finishing a move."""
+    obstacle to finishing a move. A project of a closed or an archived organization is counted."""
     stops, effects = [], []
+    ended, within, around, still = facts.ended_members(moving), [], [], []
     clear = "a place under the projects folder that no organization owns"
 
     def way(what: str) -> str:
@@ -2411,15 +2454,32 @@ def _home_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving, fi
         return f". Move {what} to {clear}, then preview again"
 
     for folder, files in moving.folders:
+        if folder in ended:
+            if set(facts.folder_owners(folder)) - {target}:
+                within.append(ended[folder])
+                still += [ended[folder]] * len(files)
+            if any(head != target for _inner, head in facts.folders_owned_inside(folder)):
+                around.append(ended[folder])
+            continue
         for head in facts.folder_owners(folder):
             if head != target:
                 stops.append(f"{folder}/ is inside a folder {head} owns, and files do not move with a key"
                              f"{way('the folder')}. Still there: {len(files)} file(s): refused")
                 effects += [("old-home", f"{rel} is still in a folder {head} owns") for rel in files]
+        held = []
         for inner, head in facts.folders_owned_inside(folder):
-            if head != target:
+            if head != target and facts.ended(inner):
+                held.append(facts.ended(inner))
+            elif head != target:
                 stops.append(f"{inner}/ is a folder {head} owns inside {folder}/, and files do not move with "
                              f"a key{way('it')}: refused")
+        stops += [f"{folder}/ holds {n} folder(s) of {whose}, and files do not move with a key{way('them')}: refused"
+                  for n, whose in _counted(held, facts.orgs)]
+    for what, heads in (("are inside", within), ("hold", around)):
+        stops += [f"{record}: {n} project(s) of {whose} {what} a folder an organization owns, and files do not move "
+                  f"with a key; {_named_again(back)}" for n, whose in _counted(heads, facts.orgs)]
+    effects += [("old-home", f"{n} file(s) of {whose} are still in a folder an organization owns")
+                for n, whose in _counted(still, facts.orgs)]
     in_folders = {rel for _folder, files in moving.folders for rel in files}
     for rel in dict.fromkeys((record,) + moving.programs):
         for head in facts.folder_owners(rel) if rel not in in_folders else ():
@@ -2433,8 +2493,9 @@ def _file_key_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving
                     back: str) -> list:
     """The owner key of every file that moves, read before the first act. A key that names
     another organization, or none, would leave its file with no owner anyone can state, so it
-    is refused with the remedy that works for that file."""
-    named, unopened = {}, list(moving.unopened)
+    is refused with the remedy that works for that file. Those in a project of a closed or an
+    archived organization are counted."""
+    named, unopened, ended = {}, list(moving.unopened), facts.ended_members(moving)
     judged_already = {record, *moving.projects}
     for rel in moving.files(record):
         try:
@@ -2445,8 +2506,17 @@ def _file_key_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving
         owner, head = facts.cp.owner_key_disposition(raw, facts.orgs, facts.heads)
         if rel not in judged_already and owner != "unkeyed" and head != target:
             named[rel] = {"ok": f"names {head}", "neutral": "is neutral"}.get(owner, "names no organization")
-    stops = [f"{rel}: it can't be opened, so its owner key can't be checked; make it readable, or take it "
-             f"out: refused" for rel in sorted(set(unopened))]
+    held_by = {rel: max((folder for folder, _files in moving.folders if rel.startswith(folder + "/")), key=len, default="")
+               for rel in (*named, *unopened)}
+    theirs = {rel: ended[folder] for rel, folder in held_by.items() if folder in ended}
+    stops = [f"{record}: {n} file(s) of {whose} carry an {KEY} that is not {target}'s; {_named_again(back)}"
+             for n, whose in _counted([theirs[rel] for rel in named if rel in theirs], facts.orgs)]
+    stops += [f"{record}: {n} file(s) of {whose} can't be opened, so their owner keys can't be checked; make every "
+              f"file of its projects readable, or take them out: refused"
+              for n, whose in _counted([theirs[rel] for rel in set(unopened) if rel in theirs], facts.orgs)]
+    named = {rel: says for rel, says in named.items() if rel not in theirs}
+    stops += [f"{rel}: it can't be opened, so its owner key can't be checked; make it readable, or take it "
+              f"out: refused" for rel in sorted(set(unopened) - set(theirs))]
     clearable = _clearable(facts.root, sorted(named)) if named else set()
     for rel, says in named.items():
         et = _text(read_frontmatter(facts.root / rel)[0], "entity_type")
@@ -2471,12 +2541,13 @@ def _file_key_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving
 
 def _old_home_effects(facts: _MoveFacts, source: str, names: set) -> list:
     """Each markdown file in the old organization's home whose name or text holds one of
-    `names` as a whole word: its handoff, its corrections, its facts. They stay."""
+    `names` as a whole word: its handoff, its corrections, its facts. They stay. A project of a
+    closed or an archived organization can lie there too, and its files are counted."""
     try:
         home = _ask_resolver("organization_home", source, facts.root, facts.workspace_root, facts.leak_risk)
     except HarnessStop as exc:
         return [("old-home", f"the home of {source} cannot be read ({exc}); look there by hand")]
-    out, base = [], facts.rp._normalize(facts.root)
+    out, held, base = [], [], facts.rp._normalize(facts.root)
     for path in sorted(home.rglob("*.md")) if home is not None else ():
         if not path.is_file() or not is_corpus_path(path, base):
             continue
@@ -2484,11 +2555,15 @@ def _old_home_effects(facts: _MoveFacts, source: str, names: set) -> list:
         try:
             text = f"{path.name}\n{path.read_text(encoding='utf-8', errors='replace')}"
         except OSError:
-            out.append(("old-home", f"{rel} cannot be read; look there by hand"))
-            continue
-        out += [("old-home", f"{rel} names {name}; it stays {source}'s") for name in sorted(names)
-                if re.search(rf"(?<![A-Za-z0-9-]){re.escape(name)}(?![A-Za-z0-9-])", text)]
-    return out
+            said = ["cannot be read; look there by hand"]
+        else:
+            said = [f"names {name}; it stays {source}'s" for name in sorted(names)
+                    if re.search(rf"(?<![A-Za-z0-9-]){re.escape(name)}(?![A-Za-z0-9-])", text)]
+        ended = facts.ended(rel) if said else None
+        held += [ended] if ended else []
+        out += [("old-home", f"{rel} {what}") for what in said if not ended]
+    return out + [("old-home", f"{n} file(s) of {whose} in the home of {source} name what moves, or cannot be read; "
+                               f"they stay as they are") for n, whose in _counted(held, facts.orgs)]
 
 
 def _move_references(facts: _MoveFacts, record: str, moving: _Moving, source: str, target: str) -> list:
@@ -2720,7 +2795,7 @@ def build_move_plan(root, record, organization_id, *, workspace_root, portfolio=
     try:
         consulted, (move, acts, effects, _stops) = _move_now(root, workspace_root, record, organization_id, portfolio)
     except (HarnessStop, OSError) as exc:
-        return dataclasses.replace(plan, stops=(_error_text(exc, root),))
+        return dataclasses.replace(plan, stops=(_stopped_by(exc, root, _Say(), (record,), workspace_root),))
     return dataclasses.replace(plan, acts=acts, consulted=consulted, effects=effects, move=move)
 
 
@@ -2768,7 +2843,7 @@ def _move_stops(plan: Plan) -> list:
             root, Path(plan.workspace_root).resolve(), move.record,
             move.source if move.act == "return" else move.target, move.portfolio)
     except (HarnessStop, OSError) as exc:
-        return [_error_text(exc, root)]
+        return [_stopped_by(exc, root, _Say(), (move.record,), plan.workspace_root)]
     if not stops and (again, acts, effects) != (move, plan.acts, plan.effects):
         return [f"{move.record}: the planned lines are not the move the records give; preview again: refused"]
     return stops
@@ -2980,7 +3055,7 @@ def _half_done_stop(plan: Plan) -> list:
     try:
         opened = open_move(plan.root)
     except OSError as exc:
-        return [f"the journal cannot be read: {_error_text(exc, plan.root)}"]
+        return [f"the journal cannot be read: {_stopped_by(exc, plan.root, _Say(), (), plan.workspace_root)}"]
     if opened is None:
         return []
     ends = plan.move is not None and (plan.move.record, plan.move.first_run) == (opened.record, opened.first_run)
@@ -3025,7 +3100,7 @@ def _still_open(root: Path, said=()) -> list:
     try:
         opened = open_move(root)
     except OSError as exc:
-        return [f"the journal cannot be read: {_error_text(exc, root)}"]
+        return [f"the journal cannot be read: {_stopped_by(exc, root, _Say(), ())}"]
     told = {line for stop in said for line in stop.removeprefix("STOP: ").splitlines()}
     return [line for line in opened.lines if line not in told] if opened else []
 
@@ -3345,16 +3420,23 @@ def _judged(plan: Plan) -> Plan:
                 if cls == "Portfolio":
                     if projects is None:
                         projects = _project_records(root)
+                        ended_project = _ended_project(root, orgs, heads, portfolios)
                     pid = (scalars.get("portfolio_id") or "").strip()
                     act_clears = {x.path for x in act.changes
                                   if x.write_class == "owner-key" and x.op == "clear"}
-                    ended = []
+                    ended, by_record, by_place = [], [], []
+                    several = sum(p == pid for _r, p, _s in portfolios) > 1     # this key would settle them all
                     for member in projects:
                         if _portfolio_of(view, member, portfolios) != pid:
                             continue
                         view.consult(member)
-                        mraw = view.key(member)
+                        mraw, told = view.key(member), ended_project(member)
+                        if (told is not None and pkeys.get(pid, (None, False))[0] is not None
+                                and (several or mraw is not None)):
+                            by_record.append(told)
+                            continue
                         if mraw is None:
+                            by_place += [told] if told not in (None, new_head) else []
                             continue
                         mdisp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
                         if _ended_head(mdisp, mhead, orgs, heads) is not None:
@@ -3366,15 +3448,21 @@ def _judged(plan: Plan) -> Plan:
                         else:
                             stops.append(f"{where}: member {member}'s own key {mraw!r} names "
                                          f"another organization ({mdisp}); the act stops (§ 3.0d)")
-                    stops += [f"{where}: {n} member(s) belong to {whose} by their own key; the act stops "
+                    stops += [f"{where}: {n} member(s) belong to {whose} by {what}; the act stops "
                               f"(§ 3.0d). Name another portfolio in the projects that are not of that "
                               f"organization, and key that one"
-                              for n, whose in _counted([h for h in ended if h != new_head], orgs)]
+                              for what, theirs in (("their own key", [h for h in ended if h != new_head]),
+                                                   ("the folder they are in", by_place))
+                              for n, whose in _counted(theirs, orgs)]
                     stops += [f"{where}: this act would clear the key of {n} member(s) of {whose}, so it stops "
                               f"(§ 3.0d). They are placed by their own key as they are"
                               + ("; to key this record, reopen the organization first"
                                  if (orgs[new_head][1], "active") in ORG_TRANSITIONS else "")
                               for n, whose in _counted([h for h in ended if h == new_head], orgs)]
+                    own, way = (("", "Keep one record of that portfolio first") if several else
+                                (", and carry a key of their own", "Take those keys out by hand first"))
+                    stops += [f"{where}: {n} member(s) belong to {whose} by the key of a Portfolio record{own}; the act "
+                              f"stops (§ 3.0d). {way}" for n, whose in _counted(by_record, orgs)]
             else:  # clear
                 if raw is None:
                     stops.append(f"{where}: carries no {KEY}: nothing to clear")
@@ -3629,6 +3717,30 @@ def _run_say(intent: dict) -> _Say:
     """The redaction a run's intent records, if any."""
     return _Say(intent.get("redact"), intent.get("labels"), intent.get("memory_root"),
                 intent.get("config_root"))
+
+
+def _run_workspace(intent: dict):
+    """The workspace root a run recorded, if it had one."""
+    return intent.get("workspace_root") or (intent.get("move") or {}).get("workspace_root")
+
+
+def _stopped_by(exc: BaseException, root: Path, say: _Say, changes, workspace_root=None, why="") -> str:
+    """say.error() of what stopped a run, its check or the plan of a move. Each reads files that
+    no plan names, so the one that cannot be opened may be a closed or an archived organization's:
+    _ended_files() says so, and it is counted, with `why` after the count. The files the run
+    `changes` are named; a redacted run names and counts none."""
+    ended, orgs = {}, {}
+    try:
+        files = [Path(os.path.abspath(os.fsdecode(f))).relative_to(root).as_posix()
+                 for f in (getattr(exc, "filename", None), getattr(exc, "filename2", None)) if f is not None]
+        if not say.redact:
+            ended, orgs = _ended_files(root, [rel for rel in files if rel not in changes], workspace_root)
+    except (OSError, ValueError):               # whose it is cannot be told, or it lies outside the root
+        pass
+    if not ended:
+        return say.error(exc, root)
+    return (f"{exc.strerror or type(exc).__name__}: "
+            + ", ".join(f"{n} file(s) of {whose}" for n, whose in _counted(ended.values(), orgs)) + why)
 
 
 def _relocation_lines(plan: Plan, say: _Say) -> list:
@@ -4477,8 +4589,7 @@ def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
         v1_at.extend([CONFIG_KEY] * len(found))
     v4_at = []
     foreign = _v2(root, intent)
-    ended, orgs = _ended_files(root, [rel for rel, _how in foreign],
-                               intent.get("workspace_root") or (intent.get("move") or {}).get("workspace_root"))
+    ended, orgs = _ended_files(root, [rel for rel, _how in foreign], _run_workspace(intent))
     v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign if rel not in ended]
     for how in ("changed", "removed", "appeared"):
         v2 += [f"V2: {n} file(s) of {whose} {how} outside the plan"
@@ -4948,9 +5059,12 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     edits = _edits_by_path(plan)
     creates = {rel: data for rel, data in plan.creates}
 
+    def stopped_by(exc: Exception, why="") -> str:
+        return _stopped_by(exc, root, say, {*creates, *edits}, plan.workspace_root, why)
+
     def tree_moved(names) -> dict:
         names = sorted(set(names))
-        ended, orgs = ({}, {}) if say.redact else _ended_files(
+        ended, orgs = ({}, {}) if say.redact else _ended_files(     # those this plan does not change
             root, [rel for rel in names if rel not in creates and rel not in edits], plan.workspace_root)
         what = f"{len(names)} record(s)" if say.redact else ", ".join(
             [rel for rel in names if rel not in ended]
@@ -5085,9 +5199,10 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     except Exception as exc:
         if intent_written:
             crashed = True
-            raise RunInterrupted(run_id, say.error(exc, root) + _ways_back(root, run_id, say)) from exc
+            raise RunInterrupted(run_id, stopped_by(exc) + _ways_back(root, run_id, say)) from exc
         if isinstance(exc, OSError) or say.redact:
-            return done(EXIT_FINDINGS, f"run {run_id} stopped: {say.error(exc, root)}; no "
+            why = " (a run reads every file first, so each must be readable)"
+            return done(EXIT_FINDINGS, f"run {run_id} stopped: {stopped_by(exc, why)}; no "
                                        f"record was changed. If the next apply reports run "
                                        f"{run_id} as interrupted, --rollback {run_id} clears it")
         raise
@@ -5285,9 +5400,10 @@ def main(argv=None) -> int:
             refusal = validate_root(root, "owner-key")
             if refusal:
                 return usage(refusal)
-            say = _Say()
+            say, intent = _Say(), {}
             try:
-                say = _run_say(_load_run(root, args.verify or args.rollback)[0])
+                intent = _load_run(root, args.verify or args.rollback)[0]
+                say = _run_say(intent)
                 if args.verify:
                     res = verify(root, args.verify)
                     print("\n".join(res["lines"]))
@@ -5310,7 +5426,9 @@ def main(argv=None) -> int:
                 if isinstance(exc, UsageError) or not (isinstance(exc, OSError) or say.redact):
                     raise
                 act, run_id = ("verify", args.verify) if args.verify else ("rollback", args.rollback)
-                print(f"{act} of run {run_id} stopped: {say.error(exc, root)}. Correct the "
+                changes = {f["path"] for f in _intent_files(intent)}
+                print(f"{act} of run {run_id} stopped: "
+                      f"{_stopped_by(exc, root, say, changes, _run_workspace(intent))}. Correct the "
                       f"cause, then --{act} {run_id} again.", file=sys.stderr)
                 return EXIT_FINDINGS
 
