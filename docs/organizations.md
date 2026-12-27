@@ -913,7 +913,7 @@ python3 core/deploy/tools/dispose-organization.py --org org-a --root <projects f
 | The per-run resolver | The same number of organizations, and the same state | Nothing |
 | The path resolver | The same owner for every file that stays | Nothing |
 | The sweep | It still searches every other organization's files for this one's protected names, and counts the folders that are gone | One run (step 8) |
-| The migration harness | An earlier run that changed these files cannot be rolled back any more, and `--verify` of it names them as removed. The run that archived the organization cannot either: the record stays, but the copy a rollback needs is gone | Nothing |
+| The migration harness | An earlier run that changed these files cannot be rolled back any more, and `--verify` of it names or counts them as removed. The run that archived the organization cannot either: the record stays, but the copy a rollback needs is gone | Nothing |
 
 **What this does not reach.** Notes about it that are still in your memory store, and what lies in your workspace outside the projects folder and the folders in its `owned_paths`: the tool does not look for either, so look there yourself. Nor does it reach backups, cloud copies, a pushed repository's remote, exported bundles, agent transcripts, other machines, and the copies your list names as staying. A password or a key in one of these files still works until you revoke it where it was issued. The Organization record keeps the names of the folders in its `owned_paths`.
 

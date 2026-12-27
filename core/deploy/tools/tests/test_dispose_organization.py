@@ -3206,7 +3206,7 @@ def dispose_respects_the_harness(box):
 
     def answers() -> tuple:
         """(interrupted runs, the open move, what a check of two earlier runs says of files that
-        are still there, the files it says are gone since)."""
+        are still there, the files it names or counts as gone since)."""
         said = [shipped(box, "migration-harness.py", "--root", box.root, "--verify", run)[1].splitlines()
                 for run in (runs[0], runs[-1])]
         gone = [set(re.findall("(?m)^V2: (.*) removed outside the plan$", "\n".join(lines))) for lines in said]
@@ -3217,7 +3217,12 @@ def dispose_respects_the_harness(box):
     expect(was[0][2][0], "the check of the first run has nothing to say")
     told, folder = box.disposed(digest=digest)
     now = answers()
-    same(now, (was[0], [moving, moving]), "the harness's checks after")
+    # The records that said whose the files were are gone with them. Only a place in org-a's home
+    # still says it, and what is an archived organization's the check counts.
+    placed = {p for p in moving if p.startswith("org-a-home/")}
+    expect(placed and placed != moving, f"files in the home and beside it: {moving}")
+    gone = moving - placed | {f"{len(placed)} file(s) of organization org-a [archived]"}
+    same(now, (was[0], [gone, gone]), "the harness's checks after")
     same([os.path.lexists(box.ws / p) for p in copies], ["system-a" in p for p in copies], "the copies that stay")
     theirs.harnessed(box, "--move-record", "org-b", project, "--portfolio", "port-b")
     lock.write_text("")
