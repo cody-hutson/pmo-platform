@@ -1330,7 +1330,7 @@ def ended_refusals_name_no_file(tmp: Path) -> list:
                              f"the operator Person of 'org-b', {where}, carries an owner key that cannot be read "
                              "(unresolved), not organization 'org-b': a key change between organizations is a move, "
                              f"never part of adding one{leave}")}
-    runs, calls = [], []                  # (label, exit, how a line starts, or the whole output), the call
+    runs, calls = [], []                  # (label, exit, a whole line of the output, or all of it), the call
 
     def ask(label, state, plant, org, rc, line=None, whole=None, keys=None):
         base, root = _ended(tmp, f"{label}-{state}".replace(" ", "-"), state, plant)
@@ -1347,13 +1347,15 @@ def ended_refusals_name_no_file(tmp: Path) -> list:
         ask("assigned", state, assigned, {"organization_id": "org-a"}, 0, f"already assigned: {who} (org-a)")
         ask("in place", state, {}, in_place, 0, f"in place: {record} already exists")
     rel = f"{B_HOME}/people/b-one.md"
-    ask("keyless", "active", {rel: _person("person-b-1")}, alone, 0, f"  {rel}  set {KEY}: org-c")
+    ask("keyless", "active", {rel: _person("person-b-1")}, alone, 0,
+        f"  {rel}  set {KEY}: org-c  [owner-key] the operator's own Person in org-c: the bootstrap key, "
+        "written after the Organization record that names it (protocol § 3.9)")
     for state in ("closed", "archived"):
         ask("keyless", state, {rel: _person("person-b-1")}, alone, 2, whole=(
             f"the operator Person 'person-b-1', in a file of org-b [{state}] that is not named, carries no owner key, "
             f"and {LEAVES}: give the new organization another person_id"))
     for (label, code, line, whole), (rc, out) in zip(runs, run_each(calls)):
-        expect(p, rc == code and (out == whole if whole else f"\n{line}" in out), f"{label}: exit {rc}: {out[-700:]}")
+        expect(p, rc == code and (out == whole if whole else line in out.splitlines()), f"{label}: exit {rc}: {out[-700:]}")
     return p
 
 
