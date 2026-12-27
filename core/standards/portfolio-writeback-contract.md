@@ -273,7 +273,7 @@ A portfolio-level run takes no organization flag. A portfolio belongs to exactly
 
 The composer never falls back to another organization: a run whose S names none serves none. When O is closed or archived, no project is composed, and the report line counts O's own ids and does not name them (§8.5).
 
-A project's organization is that of its Portfolio record, in any state; when that record carries no key, its own key; a carried key decides, and an unreadable key excludes the project as owner key unreadable. Within the portfolio tier's output (§7.2):
+A project's organization is that of its Portfolio record, in any state; when that record carries no key, its own key; a carried key decides, and an unreadable key excludes the project as owner key unreadable. An unscoped run takes the portfolio from the rollup, but a project that §8.5's reading gives to a closed or an archived organization is another organization's there too, whatever its rollup names. Within the portfolio tier's output (§7.2):
 
 | The project's organization | In the output | Listed to the operator as |
 |---|---|---|
@@ -325,7 +325,7 @@ So `excluded, another organization` adds two things: the projects of another org
 - **A refusal that lists portfolios** serves no organization. It names those of every active organization, those of none and those whose key is unreadable, and closes the list with `not named, of a closed or archived organization: <count>` when there are others.
 - **What the run was given** may be repeated: the `--portfolio` or `--organization` value stays in the line and in a refusal, whoever owns it.
 - **Whose a project is, for a message that would name it.** One reading says it, for the project, its folder, its rollup and its ids. A polluted `portfolio_id` in its `PROJECT.md` tells nobody. Otherwise it goes as §8.3 sets, where a `portfolio_id` that no Portfolio record carries counts as none; and when that gives no organization, it goes to the one whose `owned_paths` alone hold the project. A tool may count more than this reading asks. Where a file may be placed is a stricter question, and the path resolver's.
-- **How a listed id is placed.** A project goes by that reading; when it gives no organization, by the portfolio its rollup names. An unscoped run, which composes by the rollup's key, asks the rollup first. A portfolio goes by its record. One with no record goes by the projects whose rollups name it, and is named when one of them may be.
+- **How a listed id is placed.** A project goes by that reading; when it gives no organization, by the portfolio its rollup names. An unscoped run, which composes by the rollup's key, asks the rollup first, except for a project the reading gives to a closed or an archived organization. A portfolio goes by its record. One with no record goes by the projects whose rollups name it, and is named when one of them may be.
 
 **What a stop or a notice may name.** With two or more organizations the same rule holds for a damaged file, its ids and the value found in it, in the composer and in every tool that reads through its functions:
 

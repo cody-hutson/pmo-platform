@@ -1915,7 +1915,9 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
     from the served portfolio's record (scoped) or is the one active organization
     (unscoped); the composer never falls back to another. A project's organization is
     its Portfolio record's, in any state; when that record carries no key, its own key; a
-    carried but unreadable key excludes the project as owner key unreadable."""
+    carried but unreadable key excludes the project as owner key unreadable. An unscoped run
+    goes by the portfolio a rollup names, with no membership pass before it, so naming_rule()
+    is asked first: what it gives to a closed or an archived organization is another's (§8.5)."""
     def state_of(o):
         return orgs[o][1] if o in orgs else None
 
@@ -1930,8 +1932,14 @@ def _organization_select(root, paths, members, portfolio, keyed, orgs, heads, pk
     served_state = state_of(served) if served else None
     by_path = {p: (pid, key) for p, (_rel, pid, key, _d) in zip(paths, keyed)}
     composed, unassigned, unreadable, other = [], [], [], 0
+    whose = None
+    if portfolio is None and any(state_of(h) != "active" for h in heads.values()):
+        whose = naming_rule(root, orgs, heads, (), pkeys)       # no Portfolio record is active
     for p in members:
         project_id, rkey = by_path[p]
+        if whose and ended_owner(*whose(p), orgs) is not None:
+            other += 1
+            continue
         disp, head, _prj = project_organization(
             p, root, pkeys, orgs, heads,
             portfolio_id=portfolio if portfolio is not None else rkey)
@@ -1984,15 +1992,17 @@ class IdRule:
         """`(disposition, head or None)`: by its PROJECT.md, and by the portfolio its rollup
         names when that says nothing. An unscoped run composes by the rollup's key, so there
         the rollup is asked first. Once an organization has ended, naming_rule() has the last
-        word on what is one of its projects: the folder it owns alone comes before the rollup."""
+        word on what is one of its projects, in every run: its own fields and the folder it owns
+        alone come before the rollup."""
         path, key = self.by_id[project_id]
         for named in ((key, None) if self.rollup_first else (None, key)):
             disp, head, _prj = project_organization(path, self.root, self.pkeys, self.orgs,
                                                     self.heads, portfolio_id=named)
             if disp != "unkeyed":
                 break
-        told = self.whose(path) if self.whose and (disp == "unkeyed" or not self.rollup_first) else None
-        if told and told[0] == "ok" and any(self.orgs[h][1] != "active" for h in (told[1], head) if h):
+        told = self.whose(path) if self.whose else ("unkeyed", None)
+        over = (told[1],) if self.rollup_first else (told[1], head)
+        if told[0] == "ok" and any(self.orgs[h][1] != "active" for h in over if h):
             return told
         return disp, head
 
