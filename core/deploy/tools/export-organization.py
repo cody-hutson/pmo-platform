@@ -1017,7 +1017,8 @@ class _Lister:
 
     def theirs(self) -> dict:
         """{path: organization} of each entry in doubt, or shared, that lies in a project of a closed
-        or an archived organization other than this one, by the composer's naming_rule(). What lies
+        or an archived organization other than this one, or in its folder outside any project, by
+        the composer's naming_rule(). What lies
         in a folder inside such a project that another record lists is left out: two claim it, so
         every list names it until one of them gives it up."""
         if all(self.orgs[head][1] == "active" for head in self.heads.values()):

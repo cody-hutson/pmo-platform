@@ -621,8 +621,8 @@ class _Tree:
 
     def told(self, rel: str) -> Optional[str]:
         """`<id> [<state>]` for a file of a closed or an archived organization, which no run changes:
-        ended(), and for a file that has no answer there its project's, by the composer's
-        naming_rule()."""
+        ended(), and for a file that has no answer there its project's, or outside any the
+        folder's, by the composer's naming_rule()."""
         by_file = self.ended(rel)
         if by_file or not self.not_named:
             return by_file

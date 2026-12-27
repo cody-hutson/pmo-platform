@@ -1356,16 +1356,17 @@ def _ended_project(root: Path, orgs: dict, heads: dict, portfolios: list):
 
 
 def _placed(whose, root: Path, rels) -> dict:
-    """{path: (disposition, organization)} for each of these files that lies in a project the
-    composer's naming_rule() gives to an organization. It gives no other file to one."""
+    """{path: (disposition, organization)} for each of these files that the composer's
+    naming_rule() gives to an organization: by its project, or outside any by its folder."""
     found = {rel: whose(root / rel) for rel in rels}
     return {rel: got for rel, got in found.items() if got[0] == "ok"}
 
 
 def _ended_files(root: Path, rels, workspace_root=None) -> tuple:
     """`({path: organization_id}, orgs)`: which of these files a line counts instead of naming,
-    by the composer's ended_owner(). A file in a project is its project's, by the composer's
-    naming_rule(). Whose any other file is, the path resolver says; when a damaged record keeps
+    by the composer's ended_owner(). A file in a project is its project's, and one outside any is
+    the one organization's that owns its folder, by the composer's naming_rule(). Whose any other
+    file is, the path resolver says; when a damaged record keeps
     it from answering, the file's own key does. A file that is nobody's, or whose owner cannot
     be told, is not in the answer: the line names it. The caller leaves out the files its run
     changes, which the preview named."""
