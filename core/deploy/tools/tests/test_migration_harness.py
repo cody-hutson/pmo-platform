@@ -3491,7 +3491,7 @@ T_FIELD = {"none": "", "porta": "portfolio_id: port-a", "portb": "portfolio_id: 
            "loose": "portfolio_id: port-x", "gone": "portfolio_id: port-gone", "bad": "portfolio_id: port-a # zz",
            "old": "portfolio_id: port-old", "two": "portfolio_id: port-two"}
 T_KEY = {"none": "", "orga": "owner_org_id: org-a", "older": "owner_org_id: org-a-old", "orgb": "owner_org_id: org-b"}
-T_PLACE = {"out": "proj-b/", "ina": "org-a-home/", "inb": "org-b-home/"}       # proj-b/ is in nobody's folder
+T_PLACE = {"out": "proj-b/", "ina": "org-a-home/plans/2026/", "inb": "org-b-home/"}     # proj-b/ is in nobody's folder
 T_CASES = tuple((field, key, place) for field in T_FIELD for key in T_KEY for place in T_PLACE)
 # What every rollup of a tree names in the place of its project's portfolio, for the composer, the
 # one tool that reads it there. {} is the project's own name, so each names a portfolio apart.
