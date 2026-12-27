@@ -31,15 +31,14 @@ name: Commit-signature verification
 # practice as a read-and-justify step, which is the same posture and the same
 # rationale skill-registry-currency-check.yml carries.
 #
-# Security: the only external inputs are the base/head SHAs and the PR number, passed
-# via env: and referenced as quoted shell vars — never interpolated into run:.
+# Security: the only external inputs are the base/head SHAs, passed via env: and
+# referenced as quoted shell vars — never interpolated into run:.
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
-  pull-requests: read
 
 # Superseded-run cancellation: on a pull request, a newer run of this
 # workflow for the same pull request (a new push, or a re-run on the same
@@ -61,19 +60,21 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
           # (1) AUTHORITATIVE POPULATION: git, which is uncapped. The API commit list
-          # caps at 250 and is used only for the verification field it alone carries.
+          # is used only for the verification field it alone carries.
           GIT_N="$(git rev-list --count "$BASE_SHA".."$HEAD_SHA")"
 
-          # (2) VERIFICATION FIELD, from the only oracle that sees both key sets.
+          # (2) VERIFICATION FIELD, from the only oracle that sees both key sets. Ask
+          # the compare endpoint, which pages through the whole range: the pull
+          # request's own commit list stops at 250 however it is paged, so a longer
+          # branch could never pass step (3).
           ROWS="$(gh api --paginate \
-            "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits?per_page=100" \
-            --jq '.[] | [.sha, (.commit.verification.verified|tostring), .commit.verification.reason] | @tsv')"
+            "repos/${GITHUB_REPOSITORY}/compare/${BASE_SHA}...${HEAD_SHA}?per_page=100" \
+            --jq '.commits[] | [.sha, (.commit.verification.verified|tostring), .commit.verification.reason] | @tsv')"
           API_N="$(printf '%s\n' "$ROWS" | grep -c . || true)"
 
           # (3) COMPLETENESS GUARD — fail closed. A count mismatch means the API view
