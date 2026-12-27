@@ -818,7 +818,8 @@ def dispose_opens_no_roster_that_is_no_file(box):
      ('GROUPS = ("files", "left_out", "parts", "open", "leftovers")', 'GROUPS = ("files", "left_out", "parts", "leftovers")'),
      ('if waits[reason] or reason in ("unclassified", "owned-path-absent"))]', 'if reason == "unclassified")]'),
      ('f"{STOPPING[reason]}.") for reason, count in plan.stops]', 'f"see the runbook.") for reason, count in plan.stops]'),
-     ('    unknown = set(stops) - set(STOPPING) - {DEFAULTED}\n    if unknown:\n', '    unknown = ()\n    if unknown:\n'))
+     ('    unknown = set(stops) - set(STOPPING) - {DEFAULTED}\n    if unknown:\n', '    unknown = ()\n    if unknown:\n'),
+     ('row.detail if row.detail.startswith("owner=") else row.reason)', 'row.reason)'))
 def dispose_open_reasons(box):
     mod, listing = box.mod, box.listing()
     same((STOP & WAIT, STOP | WAIT), (set(), set(mod.export().OPEN_REASONS)), "every open reason, once")
@@ -857,6 +858,19 @@ def dispose_open_reasons(box):
         expect(re.search(r"\n4\. .*?`folder-unreadable`.*?\n5\. ", theirs.guide(), re.S), "that step has no row for it")
     finally:
         task.chmod(0o700)
+    # Another organization's shut folder stops a disposal too, in any state of that organization: it can
+    # hide a project of org-a's. The list has whose it is and no path; that organization's own list has it.
+    (box.root / "proj-b/shut").mkdir()
+    for state in ("active", "closed", "archived"):
+        box.record("org-b", state=state, owned=("projects/org-b-home",))
+        with box.shut("proj-b/shut"):
+            told, listed = box.refuses("open-items", "--dispose", "x"), box.listed()
+            expect("folder-unreadable=1: make the folder readable" in told, f"a folder of an organization that is {state}: {told}")
+            same([line for line in listed if line[2:3] == ["folder-unreadable"]],
+                 [["stays", "open", "folder-unreadable", "", "", "owner=org-b"]], f"its row on the list, {state}")
+            same([line for line in listed if "proj-b" in "".join(line)], [], f"its name on the list, {state}")
+            same([row.path for row in box.listing("org-b").open], ["projects/proj-b/shut"], f"the list of its own, {state}")
+    box.record("org-b", owned=("projects/org-b-home",))
     try:
         planned("a-new-reason")
     except KeyError:
@@ -2548,6 +2562,41 @@ def dispose_left_out_rows(box):
         there, here = os.path.lexists(folder / path), os.path.lexists(box.ws / path)
         same((there, here), (line[0] == "moves", line[0] == "stays"), f"{reason} {path}: in the Trash, in its place")
     same(target.read_text(), "outside\n", "the target of two links")
+
+
+@arm(('    lines[-1] += [f"{export().ANOTHERS_UNREAD}={unread}"] if unread else []\n', ''),
+     ('        rows.append(Row("open", export().ANOTHERS_UNREAD, "", STAYS, f"files={unread}"))\n', '        pass\n'),
+     ('groups=GROUPS), _unread(listing)):', 'groups=GROUPS)):'),
+     ('reason == export().ANOTHERS_UNREAD or group in', 'group in'), moves=True)
+def dispose_counts_the_unread_files_of_another(box):
+    """Whose a file is can stand in the file alone. So the sign-off covers how many files in other organizations'
+    folders could not be read, and a number that changes asks for a new list. None of them is named."""
+    def shut(name) -> Path:
+        path = box.write(f"projects/proj-b/{name}.md")
+        path.chmod(0)
+        return path
+
+    def counted(listed) -> list:
+        same([line for line in listed if "proj-b" in "".join(line)], [], "another organization's file on the list")
+        return [line for line in listed if line[2:3] == ["another-organization-unread"]]
+    before = box.run()[1]
+    last = next(line for line in before.splitlines() if line.startswith("OPEN "))
+    expect("another-organization-unread" not in before, f"nothing is unread: {before}")
+    same(counted(box.listed()), [], "the row when nothing is unread")
+    first, second = shut("one"), shut("two")
+    expect(f"{last} another-organization-unread=2\n" in box.run()[1], f"the preview's count: {box.run()[1]}")
+    same(counted(box.listed()), [["stays", "open", "another-organization-unread", "", "", "files=2"]], "the row on the list")
+    digest = box.digest()
+    second.chmod(0o600)
+    box.refuses("stale-list", "--dispose", digest, typed="org-a\n")
+    digest = box.digest()
+    with box.at_rename((1, lambda *_: shut("three"))):
+        told = box.stops("rest-changed", digest=digest)
+    expect("1 files that stay are new" in told, f"one that is new during the run: {told}")
+    (box.root / "proj-b/three.md").chmod(0o600)
+    box.disposed(digest=digest)
+    expect(f"{last} another-organization-unread=1\n" in box.shown, f"what the sign-off shows: {box.shown}")
+    expect(first.exists() and second.exists(), "a file of another organization has moved")
 
 
 @arm(('elif row.reason == "accepted-findings" or row.owner != listing.organization_id:',

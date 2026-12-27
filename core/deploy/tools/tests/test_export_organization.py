@@ -463,7 +463,7 @@ def export_never_opens_a_special_file(box):
 # --------------------------------------------------------------------------- #
 
 @arm(('names = sorted(os.listdir(handle), key=_bytes)', 'names = sorted(n for n in os.listdir(handle) if n != "ignored.txt")'),
-     ('self.wait("changed-while-listing" if gone else "folder-unreadable", rel)', 'pass'),
+     ('self.not_own(rel, self.unread(self.around(path), "changed-while-listing" if gone else "folder-unreadable"))', 'pass'),
      ('self.empty.append(rel)', 'pass'),
      ('if identity in self.seen:', 'if False:'))
 def export_places_every_entry_once(box):
@@ -483,11 +483,13 @@ def export_places_every_entry_once(box):
                     git = [n for n in folders if n == ".git"]
                     links = [n for n in folders if os.path.islink(os.path.join(here, n))]
                     folders[:] = [n for n in folders if n not in git]
-                    shut = [n for n in folders if n == "locked"]
+                    shut = [n for n in folders if n == "locked" and oid == "org-a"]          # named by its owner's list
                     want += [os.path.relpath(os.path.join(here, n), box.ws) for n in names + git + links + shut]
             got = [p for g in ("files", "left_out", "leftovers", "elsewhere") for p in paths_of(listing, g)
                    if p and ":" not in p]
             same(sorted(got), sorted(want), f"the entries of {oid}'s listing")
+            same([(r.reason, r.detail) for r in listing.elsewhere if not r.path],
+                 [("folder-unreadable", "owner=org-a")] if oid == "org-b" else [], f"the entries without a path, {oid}")
             numbers = [r.number for g in ("left_out", "leftovers", "elsewhere") for r in getattr(listing, g)
                        if r.reason != "platform"]
             same(sorted(numbers), list(range(1, len(numbers) + 1)), "the numbers")
@@ -2031,8 +2033,10 @@ def export_waits_for_open_items(box):
     late.unlink()
 
 
-@arm(('if verdict.reason == "another-organization":\n            return _Verdict(ANOTHERS_UNREAD', 'if False:\n            return _Verdict(ANOTHERS_UNREAD'),
-     ('self.unread(self.place(os.path.dirname(path), folder=True)[0]))', '_Verdict("file-unreadable"))'),
+@arm(('if verdict.reason not in ("another-organization", ANOTHERS_UNREAD):\n', 'if True:\n'),
+     ('self.unread(self.around(entry, shut=path)))', '_Verdict("file-unreadable"))'),
+     ('return _Verdict(ANOTHERS_UNREAD if reason == "file-unreadable" else reason, verdict.detail)',
+      'return _Verdict(reason, verdict.detail)'),
      ('("another-organization", ANOTHERS_UNREAD, "private-list"):', '("another-organization", "private-list"):'))
 def export_names_no_unreadable_file_of_another(box):
     """A file that cannot be opened belongs where it lies. In another organization's folder it is
@@ -2066,6 +2070,146 @@ def export_names_no_unreadable_file_of_another(box):
         folder.chmod(0o700)
         for path in shut[:3]:
             path.chmod(0o600)
+
+
+COPY_OF_COPIED = ".copied-{}.md.pre-migration-" + RUN
+
+
+@contextlib.contextmanager
+def restless(box):
+    """While listings are made: in a project of each organization and in a folder of nobody's, a folder
+    that cannot be opened, one that is gone when it is opened, a file that is gone when its folder has
+    been read, one that is gone before it is judged, one that is gone after that, a harness copy that is
+    gone when the file it was made of is judged, and a file that is written each time it is judged. A
+    shared record that names its owner is written like that too. Shut as well are org-a's home, two
+    folders in org-a's project that records of org-b and org-c own, and two in a project that names no
+    owner, of which org-a's record owns one. A second folder of org-a's own can be listed and not
+    entered."""
+    lister, laid = box.mod._Lister, {}
+    real = lister.judge, lister.folder, box.mod._bytes
+
+    def lay() -> None:
+        for x, where in (("a", "proj-a"), ("b", "proj-b"), ("c", "nobody")):
+            for name in ("left-{}.md", "early-{}.md", "gone-{}.md", "grows-{}.md", "copied-{}.md", COPY_OF_COPIED):
+                laid[name.format(x)] = box.write(f"projects/{where}/{name.format(x)}")
+            for name in ("shut", "away"):
+                (box.root / where / f"{name}-{x}").mkdir(exist_ok=True)
+
+    def judge(self, path):
+        name = os.path.basename(path)
+        if name.startswith("early-"):
+            Path(path).unlink(missing_ok=True)
+        answer = real[0](self, path)
+        if name.startswith("gone-"):
+            Path(path).unlink(missing_ok=True)
+        elif name.startswith("copied-"):
+            Path(path).with_name(COPY_OF_COPIED.format(name[len("copied-")])).unlink(missing_ok=True)
+        elif name.startswith("grows-"):
+            with open(path, "a", encoding="utf-8") as out:
+                out.write("more\n")
+        return answer
+
+    def folder(self, path):
+        if path == self.root:
+            lay()
+        elif os.path.basename(path).startswith("away-"):
+            os.rmdir(path)
+        return real[1](self, path)
+
+    def in_bytes(name):
+        if name in laid and name.startswith("left-"):
+            laid[name].unlink()
+        return real[2](name)
+
+    lay()
+    box.write("projects/_pmo/people/grows-key.md", rec(entity_type="Person", person_id="person-a", owner_org_id="org-a"))
+    box.project("loose")
+    for rel in ("proj-a/of-b/x.md", "proj-a/of-c/x.md", "loose/of-a/x.md", "loose/shut-d/x.md", "second-a/x.md", "second-a/y.md"):
+        box.write(f"projects/{rel}")
+    modes = dict.fromkeys(("proj-a/shut-a", "proj-b/shut-b", "nobody/shut-c", "proj-a/of-b", "proj-a/of-c", "loose/of-a",
+                           "loose/shut-d", "org-a-home"), 0)
+    modes["second-a"] = 0o444
+    for rel, mode in modes.items():
+        (box.root / rel).chmod(mode)
+    try:
+        with patched(lister, "judge", judge), patched(lister, "folder", folder), patched(box.mod, "_bytes", in_bytes):
+            yield
+    finally:
+        for rel in modes:
+            (box.root / rel).chmod(0o700)
+
+
+@arm(('if detail.startswith("owner="):\n            path, size = "", None', 'if False:\n            path, size = "", None'),
+     ('path, size = "", None', 'path = ""'),
+     ('return _Verdict(ANOTHERS_UNREAD if reason == "file-unreadable" else reason, verdict.detail)',
+      'return _Verdict(ANOTHERS_UNREAD, verdict.detail)'),
+     ('self.not_own(rel, self.unread(self.around(path), "changed-while-listing" if gone else "folder-unreadable"))',
+      'self.wait("changed-while-listing" if gone else "folder-unreadable", rel)'),
+     ('self.not_own(rel, self.unread(verdict, "changed-while-listing"))', 'self.wait("changed-while-listing", rel)'),
+     ('self.not_own(rel, self.unread(verdict, "changed-while-listing"), info.st_size)',
+      'self.wait("changed-while-listing", rel, "", info.st_size)'),
+     ('self.unread(self.around(entry), "changed-while-listing") if gone', '_Verdict("changed-while-listing") if gone'),
+     ('verdict.reason not in ("another-organization", ANOTHERS_UNREAD)', 'verdict.reason != "another-organization"'),
+     ('(None, "", leftover[2]) if leftover', '(None, "", OWN) if leftover'),
+     ('except (self.rpo.ResolverConfigError, OSError):\n            return None                  # it has none', 'except self.rpo.ResolverConfigError:\n            return None                  # it has none'),
+     ('heads = {*owners, res.organization_id} - {None}', 'heads = {res.organization_id} - {None}'),
+     ('or len(heads) != 1:', 'or not heads:'),
+     ('rung="owned-paths" if owners else res.rung))', 'rung=res.rung))'),
+     ('return self.settled(folder, True, res._replace(', 'return self.settled(self.root, True, res._replace('),
+     ('self.unread(self.around(entry, shut=path)))', 'self.unread(self.place(os.path.dirname(path), folder=True)[0]))'))
+def export_names_no_unreadable_folder_of_another(box):
+    """A folder that cannot be opened, and an entry that changes while the list is made, wait whoever
+    they belong to: a folder can hide a project of this organization's. In another organization's place,
+    whatever state that one is in, the row has its owner and no path, and that organization's own list
+    names the entry. This organization's own is named, and so is one whose owner nobody can tell."""
+    box.steady()
+    out = box.tmp / "out"
+    out.mkdir()
+    moved, shut = "changed-while-listing", "folder-unreadable"
+
+    def told(rows) -> list:                              # the walk meets a shut folder of its own owned paths twice
+        rows = [(row.reason, row.path, row.detail, row.size is not None) for row in rows if row.reason in (moved, shut)]
+        return sorted([row for row in rows if not row[1]] + list({row for row in rows if row[1]}))
+
+    def named(x, where) -> list:
+        return [(moved, f"projects/{where}/{name.format(x)}", "", name == "grows-{}.md") for name in (
+            "away-{}", "left-{}.md", "early-{}.md", "gone-{}.md", "grows-{}.md", COPY_OF_COPIED)] + [
+                (shut, f"projects/{where}/shut-{x}", "", False)]
+    nobodys = named("c", "nobody") + [(shut, f"projects/{rel}", "", False) for rel in ("proj-a/of-b", "proj-a/of-c", "loose/shut-d")]
+    counted = [(moved, "", "owner=org-a", False)] * 7 + [(shut, "", "owner=org-a", False)] * 3
+    box.write("projects/_config/port-b/portfolio-record.md", box.portfolio("b", "archived"))
+    box.write("projects/_config/org-b.md", org("org-b", owned=("projects/org-b-home", "projects/proj-a/of-b")))
+    box.write("projects/_config/org-c.md", org("org-c", owned=("projects/proj-a/of-c",)))
+    for state in ("active", "closed", "archived"):
+        box.write("projects/_config/org-a.md", org("org-a", state=state, owned=(
+            "projects/org-a-home", "projects/second-a", "projects/loose/of-a")))
+        with restless(box):
+            listing = box.list("org-b")
+            same(told(listing.elsewhere), sorted(counted + named("b", "proj-b") + nobodys), f"what waits, {state}")
+            waits = opened(listing)
+            same(waits, sorted(row.reason for row in listing.elsewhere if row.reason in box.mod.WAITING),
+                 f"how many rows are open, {state}")
+            same(sum(row.reason == "another-organization-unread" for row in listing.elsewhere), 2,
+                 f"the entries of a folder of its own that is listed and not entered, {state}")
+            code, printed, err = box.run("--list-to", out / state, oid="org-b")
+            same((code, err), (0, ""), "the command")
+            for reason in (moved, shut):
+                expect(f"OPEN    reason={reason} count={waits.count(reason)}\n" in printed, f"the count of {reason}, {state}: {printed}")
+            same(box.run(oid="org-b")[0], 1, f"the preview's exit code, {state}")
+            rows = [line.split("\t") for line in (out / state).read_text(encoding="utf-8").splitlines()[2:-1]]
+            same(sorted(row[1:] for row in rows if row[2] in (moved, shut) and not row[3]),
+                 [["open", moved, "", "", "owner=org-a"]] * 7 + [["open", shut, "", "", "owner=org-a"]] * 3,
+                 f"their rows on the list, {state}")
+            same({row[3] for row in rows if re.search("proj-a|org-a-home|second-a|grows-key|of-a", row[3])},
+                 {"projects/proj-a/of-b", "projects/proj-a/of-c"}, f"what the list names in another organization's place, {state}")
+    with restless(box):
+        try:
+            own = told(box.list("org-a").elsewhere)
+        except PermissionError as exc:
+            raise Failed("a folder that is shut ends the list of its own organization") from exc
+    same(own, sorted([(moved, "projects/_pmo/people/grows-key.md", "", True), (shut, "projects/org-a-home", "", False),
+                      (shut, "projects/loose/of-a", "", False), *[(moved, "", "owner=org-b", False)] * 6,
+                      (shut, "", "owner=org-b", False), *named("a", "proj-a"), *nobodys]), "its own organization's list names each")
 
 
 @arm(('self.open += [OpenRow("disposal-unfinished"', 'self.open and [OpenRow("disposal-unfinished"'),
