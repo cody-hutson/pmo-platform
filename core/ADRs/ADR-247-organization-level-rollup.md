@@ -9,6 +9,7 @@ source_observations:
   - "Before this record, the portfolio composer served one portfolio per run, and the organization of that portfolio; no output covered every portfolio of one organization."
   - "The workspace owner asked that project, program, portfolio and organization roll-ups all exist, be distinct, and be coordinated across any number of organizations, portfolios, programs and projects."
 supersedes: none
+superseded_by: ADR-255 in-part (Decision item 7 join-key drift clause)
 ---
 
 # ADR-247 — An organization-level roll-up is a distinct run over the portfolios one organization owns
