@@ -3296,6 +3296,11 @@ out['run'] = APPLY('kept', PLAN('archived'), lambda root: TOUCH('proj-b/PROJECT.
                            ("its record moved", (moved.format(RECORD_B),)), ("kept", (two, "verify-failed entry"))):
             bad += problems(name, said[name][1], *want)
         bad += problems("--verify of the archive", ws.run(tool, "--verify", archived)[1], two, VERIFY_FAILED)
+        copy = f"_config/.org-b.md.pre-migration-{archived}"
+        (ws.root / copy).chmod(0)
+        bad += problems("the rollback's preview, its copy shut", ws.run(tool, "--rollback", archived)[1],
+                        f"rollback of run {archived} stopped: Permission denied: {copy}. Correct the cause")
+        (ws.root / copy).chmod(0o600)
         rc, said = ws.run(tool, "--rollback", archived)
         bad += problems("the rollback's preview", said, f"  {RECORD_B}  restore from its copy")
         rc, said = ws.run(tool, "--rollback", archived, "--apply", "--plan", digest_of(said))
@@ -3743,21 +3748,42 @@ def t_checked(ws, tool):
 
 
 def t_stopped(ws, tool):
-    """An apply reads every file before it writes one. In each case's project in turn, one file
-    cannot be opened, so the run stops there."""
+    """An apply reads every file before it writes one, and reads again what changed when it checks
+    itself; so does --verify. In each case's project in turn, one file cannot be opened, so the
+    run or the check stops there. A run that stops in its own check is undone each time."""
     for path in list(ws.root.rglob("t-*/PROJECT.md")):
         write(path.with_name("shut.md"), "A note.\n")
-    said = ws.ask(tool, COMMAND_LINE + f"""
-close, out['said'] = ('--close-organization', 'org-c', *{CLOSE[2:]!r}), []
-digest = CLI(*close)[1].rsplit('plan digest: ', 1)[1].split()[0]
-for path in sorted(ROOT.rglob('t-*/shut.md')):
-    path.chmod(0)
-    code, text = CLI(*close, '--apply', '--plan', digest)
+    return ws.ask(tool, COMMAND_LINE + f"""
+def SAYS(reader, path, want, *args):
+    code, text = CLI(*args)
     path.chmod(0o644)
-    out['said'].append(text if code == 1 and 'stopped: Permission denied: ' in text and 'no record was changed' in text
-                       else f'Traceback: exit {{code}}: {{text}}')
-""")["said"]
-    return {"an apply, a file nobody can open": "".join(said)}
+    sound = code == 1 and want + 'Permission denied: ' in text
+    out[reader] = out.get(reader, '') + (text if sound else f'Traceback: exit {{code}}: {{text}}')
+    return text
+def LATER(root):
+    path.write_text('Edited.')
+    path.chmod(0)
+close = ('--close-organization', 'org-c', *{CLOSE[2:]!r})
+close += ('--apply', '--plan', CLI(*close)[1].rsplit('plan digest: ', 1)[1].split()[0])
+files = sorted(ROOT.rglob('t-*/shut.md'))
+for path in files:
+    path.chmod(0)
+    text = SAYS('an apply, a file nobody can open', path, ' stopped: ', *close)
+    assert 'no record was changed' in text, text
+for path in files:
+    if path.parent.name.startswith('t-gone-'):
+        H._FAULT['before_verify'] = LATER
+        run_id = SAYS('an interrupted apply', path, ' was interrupted: ', *close).split('run ', 1)[1].split()[0]
+        H._FAULT['before_verify'] = None
+        (ROOT / {LOCK!r}).unlink()
+        code, text = APPLIED('--rollback', run_id)
+        assert code == 0, text
+run_id = CLI(*close)[1].split('run ', 1)[1].split(':')[0]
+for path in files:
+    LATER(ROOT)
+    SAYS('a check, a file nobody can open', path, f'verify of run {{run_id}} stopped: ', '--verify', run_id)
+    path.write_text('A note.\\n')
+""")
 
 
 def t_lists(ws, tool):
@@ -3912,7 +3938,8 @@ def org_name_table_previews(tmp: Path, a: Arm):
         "another organization": (t_add, {}, {"the add tool, an owner nobody can read": 12, "the add tool": 12}),
         "a run, checked and undone": (t_checked, {}, {
             "the check of a run": 96, "the check of a run, a keyed file": 96, "the undo of an archive": 0}),
-        "a run that stops": (t_stopped, {"fields": ("porta", "portb", "gone")}, {"an apply, a file nobody can open": 36}),
+        "a run that stops": (t_stopped, {"fields": ("porta", "portb", "gone")}, {
+            "an apply, a file nobody can open": 36, "an interrupted apply": 12, "a check, a file nobody can open": 36}),
         "the lists": (t_lists, {}, {"another one, exported": 74, "another one, disposed of": 74, "their previews": 0}),
         "the lists, org-a's portfolio alone is active": (t_lists, {"only": "port-a", "fields": ("none",)}, {
             "another one, exported": 7, "another one, disposed of": 7, "their previews": 0})})

@@ -3719,6 +3719,31 @@ def _run_say(intent: dict) -> _Say:
                 intent.get("config_root"))
 
 
+def _run_workspace(intent: dict):
+    """The workspace root a run recorded, if it had one."""
+    return intent.get("workspace_root") or (intent.get("move") or {}).get("workspace_root")
+
+
+def _stopped_by(exc: BaseException, root: Path, say: _Say, changes, workspace_root=None, why="") -> str:
+    """say.error() of what stopped a run or its check. Both read files that no plan names, so the
+    one that cannot be opened may be a closed or an archived organization's: _ended_files() says
+    so, and it is counted, with `why` after the count. The files the run `changes`, and the
+    harness's own, are named; a redacted run names and counts none."""
+    ended, orgs = {}, {}
+    try:
+        files = [Path(os.path.abspath(os.fsdecode(f))).relative_to(root).as_posix()
+                 for f in (getattr(exc, "filename", None), getattr(exc, "filename2", None)) if f is not None]
+        if not say.redact:
+            ended, orgs = _ended_files(root, [rel for rel in files if rel not in changes and not _excluded(
+                rel.rpartition("/")[2])], workspace_root)
+    except (OSError, ValueError):               # whose it is cannot be told, or it lies outside the root
+        pass
+    if not ended:
+        return say.error(exc, root)
+    return (f"{exc.strerror or type(exc).__name__}: "
+            + ", ".join(f"{n} file(s) of {whose}" for n, whose in _counted(ended.values(), orgs)) + why)
+
+
 def _relocation_lines(plan: Plan, say: _Say) -> list:
     """The memory store as the preview shows it: every note, and what becomes of it."""
     moves = {r.note: r for r in plan.relocations}
@@ -4565,8 +4590,7 @@ def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
         v1_at.extend([CONFIG_KEY] * len(found))
     v4_at = []
     foreign = _v2(root, intent)
-    ended, orgs = _ended_files(root, [rel for rel, _how in foreign],
-                               intent.get("workspace_root") or (intent.get("move") or {}).get("workspace_root"))
+    ended, orgs = _ended_files(root, [rel for rel, _how in foreign], _run_workspace(intent))
     v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign if rel not in ended]
     for how in ("changed", "removed", "appeared"):
         v2 += [f"V2: {n} file(s) of {whose} {how} outside the plan"
@@ -5036,29 +5060,13 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     edits = _edits_by_path(plan)
     creates = {rel: data for rel, data in plan.creates}
 
-    def counted(names) -> tuple:
-        """_ended_files() of those this plan does not change; none in a redacted run."""
-        return ({}, {}) if say.redact else _ended_files(
-            root, [rel for rel in names if rel not in creates and rel not in edits], plan.workspace_root)
-
-    def stopped_by(exc: Exception) -> str:
-        """say.error() of what stopped a run that has written nothing. It reads every file first,
-        so the one it could not open may be a closed or an archived organization's: counted."""
-        try:
-            files = [Path(os.path.abspath(os.fsdecode(f))).relative_to(root).as_posix()
-                     for f in (getattr(exc, "filename", None), getattr(exc, "filename2", None)) if f is not None]
-            ended, orgs = counted(files)
-        except (OSError, ValueError):           # whose it is cannot be told, or it lies outside the root
-            ended, orgs = {}, {}
-        if not ended:
-            return say.error(exc, root)
-        return (f"{exc.strerror or type(exc).__name__}: "
-                + ", ".join(f"{n} file(s) of {whose}" for n, whose in _counted(ended.values(), orgs))
-                + " (a run reads every file first, so each must be readable)")
+    def stopped_by(exc: Exception, why="") -> str:
+        return _stopped_by(exc, root, say, {*creates, *edits}, plan.workspace_root, why)
 
     def tree_moved(names) -> dict:
         names = sorted(set(names))
-        ended, orgs = counted(names)
+        ended, orgs = ({}, {}) if say.redact else _ended_files(     # those this plan does not change
+            root, [rel for rel in names if rel not in creates and rel not in edits], plan.workspace_root)
         what = f"{len(names)} record(s)" if say.redact else ", ".join(
             [rel for rel in names if rel not in ended]
             + [f"{n} record(s) of {whose}" for n, whose in _counted(ended.values(), orgs)])
@@ -5192,9 +5200,10 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
     except Exception as exc:
         if intent_written:
             crashed = True
-            raise RunInterrupted(run_id, say.error(exc, root) + _ways_back(root, run_id, say)) from exc
+            raise RunInterrupted(run_id, stopped_by(exc) + _ways_back(root, run_id, say)) from exc
         if isinstance(exc, OSError) or say.redact:
-            return done(EXIT_FINDINGS, f"run {run_id} stopped: {stopped_by(exc)}; no "
+            why = " (a run reads every file first, so each must be readable)"
+            return done(EXIT_FINDINGS, f"run {run_id} stopped: {stopped_by(exc, why)}; no "
                                        f"record was changed. If the next apply reports run "
                                        f"{run_id} as interrupted, --rollback {run_id} clears it")
         raise
@@ -5392,9 +5401,10 @@ def main(argv=None) -> int:
             refusal = validate_root(root, "owner-key")
             if refusal:
                 return usage(refusal)
-            say = _Say()
+            say, intent = _Say(), {}
             try:
-                say = _run_say(_load_run(root, args.verify or args.rollback)[0])
+                intent = _load_run(root, args.verify or args.rollback)[0]
+                say = _run_say(intent)
                 if args.verify:
                     res = verify(root, args.verify)
                     print("\n".join(res["lines"]))
@@ -5417,7 +5427,9 @@ def main(argv=None) -> int:
                 if isinstance(exc, UsageError) or not (isinstance(exc, OSError) or say.redact):
                     raise
                 act, run_id = ("verify", args.verify) if args.verify else ("rollback", args.rollback)
-                print(f"{act} of run {run_id} stopped: {say.error(exc, root)}. Correct the "
+                changes = {f["path"] for f in _intent_files(intent)}
+                print(f"{act} of run {run_id} stopped: "
+                      f"{_stopped_by(exc, root, say, changes, _run_workspace(intent))}. Correct the "
                       f"cause, then --{act} {run_id} again.", file=sys.stderr)
                 return EXIT_FINDINGS
 
