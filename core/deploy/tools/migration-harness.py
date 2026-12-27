@@ -3426,18 +3426,20 @@ def _judged(plan: Plan) -> Plan:
                     act_clears = {x.path for x in act.changes
                                   if x.write_class == "owner-key" and x.op == "clear"}
                     ended, by_record = [], []
+                    several = sum(p == pid for _r, p, _s in portfolios) > 1     # this key would settle them all
                     for member in projects:
                         if _portfolio_of(view, member, portfolios) != pid:
                             continue
                         view.consult(member)
-                        mraw = view.key(member)
+                        mraw, told = view.key(member), ended_project(member)
+                        if (told is not None and pkeys.get(pid, (None, False))[0] is not None
+                                and (several or mraw is not None)):
+                            by_record.append(told)
+                            continue
                         if mraw is None:
                             continue
                         mdisp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
-                        told = ended_project(member)
-                        if told is not None and pkeys.get(pid, (None, False))[0] is not None:
-                            by_record.append(told)
-                        elif _ended_head(mdisp, mhead, orgs, heads) is not None:
+                        if _ended_head(mdisp, mhead, orgs, heads) is not None:
                             ended.append(mhead)
                         elif mdisp == "ok" and mhead == new_head:
                             if member not in act_clears:
@@ -3455,11 +3457,10 @@ def _judged(plan: Plan) -> Plan:
                               + ("; to key this record, reopen the organization first"
                                  if (orgs[new_head][1], "active") in ORG_TRANSITIONS else "")
                               for n, whose in _counted([h for h in ended if h == new_head], orgs)]
-                    way = ("Keep one record of that portfolio first" if sum(p == pid for _r, p, _s in portfolios) > 1
-                           else "Take those keys out by hand first")
-                    stops += [f"{where}: {n} member(s) belong to {whose} by the key of a Portfolio record, and carry a "
-                              f"key of their own; the act stops (§ 3.0d). {way}"
-                              for n, whose in _counted(by_record, orgs)]
+                    own, way = (("", "Keep one record of that portfolio first") if several else
+                                (", and carry a key of their own", "Take those keys out by hand first"))
+                    stops += [f"{where}: {n} member(s) belong to {whose} by the key of a Portfolio record{own}; the act "
+                              f"stops (§ 3.0d). {way}" for n, whose in _counted(by_record, orgs)]
             else:  # clear
                 if raw is None:
                     stops.append(f"{where}: carries no {KEY}: nothing to clear")

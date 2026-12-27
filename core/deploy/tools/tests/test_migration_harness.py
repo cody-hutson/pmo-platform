@@ -3173,8 +3173,11 @@ def others_lines(tmp: Path, state: str) -> dict:
             rc, said, err = ws.other(str(tool), "--set-key", oid, PORT_X, roots=1)
             bad += ([] if rc == 1 else [f"the key plan for {oid}: exit {rc}, want a stop: {said}"]) + problems(
                 f"the key plan for {oid}", said + err, want)
-        for name, oid, key, way in (("second", "org-b", "", "Keep one record of that portfolio first"),
-                                    ("older", "org-a", "owner_org_id: org-a-old\n", "Take those keys out by hand first")):
+        for name, oid, key, want in (        # a second record would settle every member, one with a key or none
+                ("second", "org-b", "", f"3 member(s) belong to {whose} by the key of a Portfolio record; the act stops "
+                                        f"(§ 3.0d). Keep one record of that portfolio first\n"),
+                ("older", "org-a", "owner_org_id: org-a-old\n", f"1 member(s) belong to {whose} by the key of a Portfolio "
+                 f"record, and carry a key of their own; the act stops (§ 3.0d). Take those keys out by hand first\n")):
             text, record = (ws.root / PORT_X).read_text(encoding="utf-8"), f"_config/{name}/portfolio-record.md"
             write(ws.root / record, text.replace("port-x", "port-a").replace("lifecycle_state:", f"{key}lifecycle_state:", 1))
             if name == "second":
@@ -3186,8 +3189,7 @@ def others_lines(tmp: Path, state: str) -> dict:
                     path.unlink()
             rc, said, err = ws.other(str(tool), "--set-key", oid, record, roots=1)
             bad += ([] if rc == 1 else [f"the key plan for the {name} record: exit {rc}, want a stop: {said}"]) + problems(
-                f"the key plan for the {name} record", said + err, f"1 member(s) belong to {whose} by the key of a Portfolio "
-                f"record, and carry a key of their own; the act stops (§ 3.0d). {way}\n")
+                f"the key plan for the {name} record", said + err, want)
         path = ws.root / "proj-a-keyed/PROJECT.md"         # the guide's way on: that key is taken out by hand
         write(path, path.read_text(encoding="utf-8").replace("owner_org_id: org-a\n", ""))
         rc, said, err = ws.other(str(tool), "--set-key", "org-a", PORT_X, roots=1)
