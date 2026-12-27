@@ -3728,14 +3728,13 @@ def _stopped_by(exc: BaseException, root: Path, say: _Say, changes, workspace_ro
     """say.error() of what stopped a run, its check or the plan of a move. Each reads files that
     no plan names, so the one that cannot be opened may be a closed or an archived organization's:
     _ended_files() says so, and it is counted, with `why` after the count. The files the run
-    `changes`, and the harness's own, are named; a redacted run names and counts none."""
+    `changes` are named; a redacted run names and counts none."""
     ended, orgs = {}, {}
     try:
         files = [Path(os.path.abspath(os.fsdecode(f))).relative_to(root).as_posix()
                  for f in (getattr(exc, "filename", None), getattr(exc, "filename2", None)) if f is not None]
         if not say.redact:
-            ended, orgs = _ended_files(root, [rel for rel in files if rel not in changes and not _excluded(
-                rel.rpartition("/")[2])], workspace_root)
+            ended, orgs = _ended_files(root, [rel for rel in files if rel not in changes], workspace_root)
     except (OSError, ValueError):               # whose it is cannot be told, or it lies outside the root
         pass
     if not ended:

@@ -3271,8 +3271,19 @@ def own_lines(tmp: Path):
 
     def case(tool):
         ws = Ending(tmp)
+        nobodys_portfolio(ws)
+        project(ws, "org-b-home/zz-own", "portfolio_id: port-x")
+        key = (str(tool), "--set-key", "org-b", "org-b-home/zz-own/PROJECT.md")
+        rc, said, err = ws.other(*key, "--apply", "--plan", digest_of(ws.other(*key, roots=1)[1]), roots=1)
+        bad, keyed = [] if rc == 0 else [f"the key, while org-b is active: exit {rc}, {said}{err}"], run_id_of(said)
         rc, said, closed = ws.apply(tool, *CLOSE, store=False)
-        bad = problems("the close", said.rpartition("plan digest:")[2]) + ([] if rc == 0 else [f"the close: exit {rc}, {said}"])
+        bad += problems("the close", said.rpartition("plan digest:")[2]) + ([] if rc == 0 else [f"the close: exit {rc}, {said}"])
+        copy = ws.root / f"org-b-home/zz-own/.PROJECT.md.pre-migration-{keyed}"     # of a run made before the close
+        copy.chmod(0)
+        bad += problems("an older run's preview, its copy shut", ws.run(tool, "--rollback", keyed)[1],
+                        f"rollback of run {keyed} stopped: Permission denied: 1 file(s) of organization org-b [closed]. "
+                        f"Correct the cause")
+        copy.chmod(0o600)
         write(ws.root / "org-b-home/zz-own.md", "New.\n")
         path = ws.root / "proj-b/PROJECT.md"
         write(path, path.read_text(encoding="utf-8") + "Edited.\n")
