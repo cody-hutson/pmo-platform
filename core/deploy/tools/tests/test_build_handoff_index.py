@@ -63,6 +63,7 @@ import tempfile
 import types
 import unicodedata
 from pathlib import Path
+from unittest import mock
 
 TESTS_DIR = Path(__file__).resolve().parent
 TOOLS_DIR = TESTS_DIR.parent
@@ -157,11 +158,16 @@ def write_handoffs(ws: Path) -> None:
     write(ws, HANDOFF_B, "SENTINEL-B\n")
 
 
-def run(ws: Path, *args, tool: Path = TOOL) -> tuple:
+def env_for(ws: Path) -> dict:
     env = {k: v for k, v in os.environ.items()
            if not k.startswith("PMO_") and k not in ("CLAUDE_WORKSPACE_ROOT", "CLAUDECODE")}
     env["PMO_LOCALIZED_NEEDLES"] = str(ws / "inst" / "needles.txt")
     env["PMO_PEOPLE_ROSTER"] = str(ws / "inst" / "roster.yaml")
+    return env
+
+
+def run(ws: Path, *args, tool: Path = TOOL) -> tuple:
+    env = env_for(ws)
     cmd = [sys.executable, str(tool)] + [str(a) for a in args] + ["--root", str(ws / "projects")]
     if tool.name != RUN_RESOLVER.name:
         cmd += ["--workspace-root", str(ws)]
@@ -837,7 +843,7 @@ def split_counts_an_ended_organization(tmp: Path) -> list:
     hers = re.compile(r"(?i)proj-b|old-b|project\s+b\b")
     refusal = ("build-handoff-index: 3 mentioned project(s) are not org-a's. Move each one's part into "
                "its own organization's handoff, or take it out, then run this again. Nothing was changed\n")
-    naming = planted(tmp, ("if owner in ended:", "if False:"))
+    mod, naming = module(), module(planted(tmp, ("if owner in ended:", "if False:")))
     for state in ("active", "closed", "archived"):
         ws = workspace(tmp, state, state=text)
         write(ws, "projects/Archive/old-b/PROJECT.md",
@@ -846,7 +852,7 @@ def split_counts_an_ended_organization(tmp: Path) -> list:
         edit_record(ws, "org-b", state=state)
         before = digest(ws)
         for mode in ((), ("--apply",)):
-            rc, out, err = run(ws, "--split-to", "org-a", *mode)
+            rc, out, err = run_in(mod, ws, "--split-to", "org-a", *mode)
             label = f"{state} {mode}"
             same(p, f"{label}: exit and refusal", (rc, err), (2, refusal))
             expect(p, "    projects/proj-a  org-a\n" in out and other in out, f"{label}: control: {out!r}")
@@ -857,13 +863,14 @@ def split_counts_an_ended_organization(tmp: Path) -> list:
         same(p, f"{state}: the workspace is unchanged", digest(ws), before)
         if state == "active":
             continue
-        breaks(p, f"{state}: org-b's projects by name",
-               bool(hers.search(run(ws, "--split-to", "org-a", tool=naming)[1])), False)
+        if state == "closed":
+            breaks(p, f"{state}: org-b's projects by name",
+                   bool(hers.search(run_in(naming, ws, "--split-to", "org-a")[1])), False)
         write(ws, STATE, without(text, "8 to 9, 12 to 13"))
-        rc, out, _e = run(ws, "--split-to", "org-a")
+        rc, out, _e = run_in(mod, ws, "--split-to", "org-a")
         expect(p, rc == 2 and "org-b" not in out and other in out, f"{state}: without those lines: {rc} {out!r}")
         write(ws, STATE, without(text, "8 to 9, 11 to 13"))
-        same(p, f"{state}: without proj-c's line too", run(ws, "--split-to", "org-a", "--apply")[0], 0)
+        same(p, f"{state}: without proj-c's line too", run_in(mod, ws, "--split-to", "org-a", "--apply")[0], 0)
     return p
 
 
@@ -902,10 +909,12 @@ def split_by_written_form(tmp: Path) -> list:
             path.unlink(missing_ok=True)
         return rc, re.findall(r"projects/(\S+)\s+(org-\w+)\b", out), kept
 
-    def lines_left(ws, folder, line, tool=TOOL) -> tuple:
+    whole = module()
+
+    def lines_left(ws, folder, line, mod=whole) -> tuple:
         """(whether BODY_A stays whole, whether `folder` is still named) in the text without the
         lines the tool counts for that project."""
-        mod, text = module(tool), BODY_A + line + "\n"
+        text = BODY_A + line + "\n"
         pattern = mod.Workspace(ws / "projects", ws).project_pattern(ws / "projects" / folder / "PROJECT.md")
         rest = without(text, mod.spans(mod.lines_naming(text, [pattern])))
         return rest.startswith(BODY_A), any(pattern.search(r) for r in mod.handoff_readings(rest))
@@ -916,7 +925,7 @@ def split_by_written_form(tmp: Path) -> list:
         same(p, f"{label}: without the lines that name it", lines_left(ws, folder, line), (True, False))
     alone = planted(tmp, ("    for _run in range(len(lines)):", "    for _run in ():"))
     breaks(p, "a name over two lines, each line taken by itself",
-           lines_left(ws, "proj-b", forms["wrapped"], alone), (True, False))
+           lines_left(ws, "proj-b", forms["wrapped"], module(alone)), (True, False))
     for label in ("wrapped", "wrapped in a quote", "hyphenated"):
         breaks(p, label, ask(forms[label], tool=literal)[0], 2)
     for label, line in others.items():
@@ -994,6 +1003,15 @@ def module(tool: Path = TOOL):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def run_in(mod, ws: Path, *args) -> tuple:
+    """run() without a new process: the command line of `mod`, a tool that module() loaded."""
+    out, err = io.StringIO(), io.StringIO()
+    with mock.patch.dict(os.environ, env_for(ws), clear=True), \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = mod.main([*map(str, args), "--root", str(ws / "projects"), "--workspace-root", str(ws)])
+    return rc, out.getvalue(), err.getvalue()
 
 
 def finder(tool: Path = TOOL):

@@ -179,6 +179,36 @@ def run_tool(root: Path, *args) -> tuple:
     return proc.returncode, proc.stdout + proc.stderr
 
 
+# The tool's own command line, once for each (--root, arguments) on stdin.
+EACH = """
+import contextlib, importlib.util, io, json, os, sys
+spec = importlib.util.spec_from_file_location("add_organization", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+got = []
+for root, args in json.load(sys.stdin):
+    out, err = io.StringIO(), io.StringIO()
+    os.chdir(os.path.dirname(root))
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = tool.main(["--root", root, *args])
+        except SystemExit as exc:
+            code = exc.code
+    got.append((code, out.getvalue() + err.getvalue()))
+print(json.dumps(got))
+"""
+
+
+def run_each(calls: list) -> list:
+    """What run_tool(root, *args) gives for each (root, *args) in `calls`, all in one process."""
+    proc = subprocess.run([sys.executable, "-c", EACH, str(TOOL)], capture_output=True, text=True,
+                          input=json.dumps([[str(root), [str(a) for a in args]] for root, *args in calls]),
+                          env=_env(), timeout=300)
+    if proc.returncode != 0:
+        raise AssertionError(f"run_each exit {proc.returncode}: {proc.stderr[-400:]}")
+    return [tuple(got) for got in json.loads(proc.stdout)]
+
+
 def run_composer(root: Path, portfolio: str) -> tuple:
     proc = subprocess.run([sys.executable, str(COMPOSER), "--root", str(root), "--portfolio",
                            portfolio, "--as-of", AS_OF],
@@ -220,6 +250,18 @@ def preview_and_apply(root: Path, spec_path: Path) -> tuple:
     arc, aout = run_tool(root, "--spec", str(spec_path), "--apply", "--plan", m.group(1))
     rid = RUN_ID.search(aout)
     return rc, out, arc, aout, rid.group(1) if rid else None
+
+
+def apply_each(runs: list) -> list:
+    """What preview_and_apply() gives, but the run id, for each (root, spec file) in `runs`: the
+    previews in one process, the applies in another."""
+    seen = run_each([(root, "--spec", spec) for root, spec in runs])
+    plans = [DIGEST.search(out) for _rc, out in seen]
+    if not all(plans):
+        raise AssertionError(f"a preview gives no plan digest: {[out[-300:] for _rc, out in seen]}")
+    done = run_each([(root, "--spec", spec, "--apply", "--plan", m.group(1))
+                     for (root, spec), m in zip(runs, plans)])
+    return [(*preview, *applied) for preview, applied in zip(seen, done)]
 
 
 def rollback(root: Path, run_id: str) -> tuple:
@@ -1128,6 +1170,16 @@ B_EVERY = {
     "_pmo/people/person-sponsor.md": _keyed(SPONSOR_PERSON, "org-a"), "proj-a/a-open.md": _initiative("active")}
 
 
+def _by_state(tmp: Path, plant: dict) -> list:
+    """[(state, label, exit, preview)] of a spec that lists org-a, with org-b in each state, and of
+    one that lists org-b too."""
+    cases, calls = (("active", ONLY_A), ("closed", ONLY_A), ("archived", ONLY_A), ("closed", WITH_B)), []
+    for state, orgs in cases:
+        base, root = _ended(tmp, f"{state}-{len(orgs)}", state, plant)
+        calls.append((root, "--spec", write_spec(base, {"spec_version": 1, "organizations": orgs})))
+    return [(state, f"{state}, {len(orgs)} listed", *got) for (state, orgs), got in zip(cases, run_each(calls))]
+
+
 def _names(out: str, *words) -> list:
     return [w for w in words if w in out]
 
@@ -1145,10 +1197,8 @@ def ended_initiatives_counted(tmp: Path) -> list:
     others = {"_pmo/initiatives/x-done.md": _initiative("completed"), "proj-a/a-open.md": _initiative("active"),
               "_pmo/initiatives/x-open.md": _initiative("active")}
     sponsor = {"_pmo/people/person-sponsor.md": _keyed(SPONSOR_PERSON, "org-a")}
-    for state, orgs in (("active", ONLY_A), ("closed", ONLY_A), ("archived", ONLY_A), ("closed", WITH_B)):
-        label, counted = f"{state}, {len(orgs)} listed", state != "active"
-        base, root = _ended(tmp, label.replace(", ", "-").replace(" ", "-"), state, {**hers, **others, **sponsor})
-        rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": orgs})))
+    for state, label, rc, out in _by_state(tmp, {**hers, **others, **sponsor}):
+        counted = state != "active"
         expect(p, rc == 0, f"{label}: exit {rc}: {out[-300:]}")
         named = _names(out, *hers, "person-none")
         expect(p, named == ([] if counted else [*hers, "person-none"]), f"{label}: names {named}")
@@ -1181,11 +1231,8 @@ def ended_lists_counted(tmp: Path) -> list:
     # org-b's home whose owner nothing tells, which stays named; and one of nobody.
     members = {"proj-b8/PROJECT.md": _keyed(member.format("proj-b8"), "org-b"),
                f"{B_HOME}/proj-e/PROJECT.md": member.format("proj-e"), "proj-d/PROJECT.md": member.format("proj-d")}
-    for state, orgs in (("active", ONLY_A), ("closed", ONLY_A), ("archived", ONLY_A), ("closed", WITH_B)):
-        label, counted = f"{state}, {len(orgs)} listed", state != "active"
-        base, root = _ended(tmp, label.replace(", ", "-").replace(" ", "-"), state,
-                            {**plain, **unread, **others, **odd, **members})
-        rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": orgs})))
+    for state, label, rc, out in _by_state(tmp, {**plain, **unread, **others, **odd, **members}):
+        counted = state != "active"
         expect(p, rc == 1 and f"after the plan ({len(others) + (0 if counted else len(plain))}): add" in out
                and f"after the plan ({len(unread) + len(odd)}): repair" in out, f"{label}: exit {rc}: {out[:900]}")
         want = set(others) | (set() if counted else set(plain))
@@ -1281,33 +1328,30 @@ def ended_refusals_name_no_file(tmp: Path) -> list:
                              f"the operator Person of 'org-b', {where}, carries an owner key that cannot be read "
                              "(unresolved), not organization 'org-b': a key change between organizations is a move, "
                              f"never part of adding one{leave}")}
+    runs, calls = [], []                  # (label, exit, how a line starts, or the whole output), the call
+
+    def ask(label, state, plant, org, rc, line=None, whole=None, keys=None):
+        base, root = _ended(tmp, f"{label}-{state}".replace(" ", "-"), state, plant)
+        calls.append((root, "--spec", write_spec(base, {"spec_version": 1, "organizations": [org], "keys": keys or {}})))
+        runs.append((f"{label}, {state}", rc, line, whole and f"add-organization: {whole}\n"))
+
     for name, (org, keys, plant, before, after) in cases.items():
         for state, want in (("active", before), ("closed", after)):
-            base, root = _ended(tmp, f"{name}-{state}".replace(" ", "-"), state, plant)
-            spec = {"spec_version": 1, "organizations": [org], "keys": keys}
-            rc, out = run_tool(root, "--spec", str(write_spec(base, spec)))
-            expect(p, (rc, out) == (2, f"add-organization: {want}\n"), f"{name}, {state}: exit {rc}: {out[-500:]}")
-    for state, who in (("active", "_config/port-b/a-op.md"), ("closed", "the operator Person 'person-org-a-operator'")):
-        base, root = _ended(tmp, f"assigned-{state}", state, {
-            "_config/port-b/a-op.md": _keyed(_person("person-org-a-operator"), "org-a")})
-        rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": [
-            {"organization_id": "org-a"}]})))
-        expect(p, rc == 0 and f"already assigned: {who} (org-a)" in out.splitlines(), f"assigned, {state}: {rc}: {out}")
-        rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": [
-            dict(new_org("org-b", "client"), organization_name="Example Client (fixture)")]})))
-        who = "_config/org-b.md (Organization org-b)" if state == "active" else "Organization org-b"
-        expect(p, rc == 0 and f"in place: {who} already exists" in out.splitlines(), f"in place, {state}: {rc}: {out}")
+            ask(name, state, plant, org, 2, whole=want, keys=keys)
+    assigned = {"_config/port-b/a-op.md": _keyed(_person("person-org-a-operator"), "org-a")}
+    in_place = dict(new_org("org-b", "client"), organization_name="Example Client (fixture)")
+    for state, who, record in (("active", "_config/port-b/a-op.md", "_config/org-b.md (Organization org-b)"),
+                               ("closed", "the operator Person 'person-org-a-operator'", "Organization org-b")):
+        ask("assigned", state, assigned, {"organization_id": "org-a"}, 0, f"already assigned: {who} (org-a)")
+        ask("in place", state, {}, in_place, 0, f"in place: {record} already exists")
     rel = f"{B_HOME}/people/b-one.md"
-    for state in ("active", "closed", "archived"):
-        base, root = _ended(tmp, f"keyless-{state}", state, {rel: _person("person-b-1")})
-        rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": [alone]})))
-        if state == "active":
-            expect(p, rc == 0 and f"  {rel}  set {KEY}: org-c" in out, f"keyless, active: {rc}: {out}")
-        else:
-            expect(p, (rc, out) == (2, (
-                f"add-organization: the operator Person 'person-b-1', in a file of org-b [{state}] that is not named, "
-                f"carries no owner key, and {LEAVES}: give the new organization another person_id\n")),
-                f"keyless, {state}: exit {rc}: {out[:700]}")
+    ask("keyless", "active", {rel: _person("person-b-1")}, alone, 0, f"  {rel}  set {KEY}: org-c")
+    for state in ("closed", "archived"):
+        ask("keyless", state, {rel: _person("person-b-1")}, alone, 2, whole=(
+            f"the operator Person 'person-b-1', in a file of org-b [{state}] that is not named, carries no owner key, "
+            f"and {LEAVES}: give the new organization another person_id"))
+    for (label, code, line, whole), (rc, out) in zip(runs, run_each(calls)):
+        expect(p, rc == code and (out == whole if whole else f"\n{line}" in out), f"{label}: exit {rc}: {out[-700:]}")
     return p
 
 
@@ -1331,16 +1375,19 @@ def ended_keys_refused(tmp: Path) -> list:
              "a portfolio": (port, "org-b", f"  proj-b7/PROJECT.md  clear {KEY}", also),
              "a portfolio of another": (port, "org-a", "member proj-b7/PROJECT.md's own key 'org-b'", also),
              "nobody's": (free, "org-b", f"  {free}  set {KEY}: org-b", None)}
+    runs, calls = [], []
     for state, orgs in (("active", ONLY_A), ("closed", ONLY_A), ("closed", WITH_B), ("archived", ONLY_A)):
         base, root = _ended(tmp, f"{state}-{len(orgs)}", state, plant)
-        for name, (rel, value, planned, refused) in cases.items():
-            rc, out = run_tool(root, "--spec", str(write_spec(base, {
-                "spec_version": 1, "organizations": orgs, "keys": {rel: value}})))
-            if state == "active" or refused is None:
-                expect(p, rc == 1 and planned in out, f"{name}, {state}: exit {rc}: {out[-900:]}")
-            else:
-                expect(p, (rc, out) == (2, f"add-organization: {refused.format(state, _see(state))}\n"),
-                       f"{name}, {state}, {len(orgs)} listed: exit {rc}: {out[-900:]}")
+        for n, (name, (rel, value, planned, refused)) in enumerate(cases.items()):
+            runs.append((f"{name}, {state}, {len(orgs)} listed", state, planned, refused))
+            calls.append((root, "--spec", write_spec(base, {
+                "spec_version": 1, "organizations": orgs, "keys": {rel: value}}, f"{n}.json")))
+    for (label, state, planned, refused), (rc, out) in zip(runs, run_each(calls)):
+        if state == "active" or refused is None:
+            expect(p, rc == 1 and planned in out, f"{label}: exit {rc}: {out[-900:]}")
+        else:
+            expect(p, (rc, out) == (2, f"add-organization: {refused.format(state, _see(state))}\n"),
+                   f"{label}: exit {rc}: {out[-900:]}")
     return p
 
 
@@ -1352,11 +1399,12 @@ def ended_run_names_and_writes_none(tmp: Path) -> list:
     prints nothing else, so ended_refusals_name_no_file and ended_keys_refused have those."""
     p, folders = [], (B_HOME, "proj-b", "_config/port-b", "proj-b8")
     hers = {f"{B_HOME}/plans/b-open.md": _initiative("active"), "proj-b/b-proposed.md": _initiative("proposed")}
-    for state in ("active", "closed", "archived"):
-        base, root = _ended(tmp, state, state, {**B_EVERY, **hers})
-        before = _files_of(root, *folders)
-        spec = {"spec_version": 1, "organizations": BY_ID, "initiative_sponsor": OPERATOR}
-        rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(base, spec))
+    states = ("active", "closed", "archived")
+    trees = [_ended(tmp, state, state, {**B_EVERY, **hers}) for state in states]
+    was = [_files_of(root, *folders) for _base, root in trees]
+    spec = {"spec_version": 1, "organizations": BY_ID, "initiative_sponsor": OPERATOR}
+    ran = apply_each([(root, write_spec(base, spec)) for base, root in trees])
+    for state, (_base, root), before, (rc, out, arc, aout) in zip(states, trees, was, ran):
         expect(p, (rc, arc) == (1, 1), f"{state}: preview {rc}, apply {arc}: {aout[-600:]}")
         moved = [r for r in (*hers, "proj-a/a-open.md") if own_scalars(root / r).get("sponsor_external") == OPERATOR]
         expect(p, moved == ([*hers] if state == "active" else []) + ["proj-a/a-open.md"], f"{state}: moved {moved}")
@@ -1384,20 +1432,20 @@ def ended_listed_is_no_exception(tmp: Path) -> list:
     """A spec that lists org-b by its id gives, byte for byte, the preview of one that does not,
     the plan digest included. The one difference is org-b's operator Person where the record is
     nobody's: it is keyed to org-b, and named, as before."""
-    p = []
+    p, calls, person = [], [], _person("person-org-b-operator")
     for state in ("closed", "archived"):
-        base, root = _ended(tmp, state, state, {
-            **B_EVERY, B_PERSON: TERMS, f"{B_HOME}/op.md": _person("person-org-b-operator")})
-        listing = [run_tool(root, "--spec", str(write_spec(base, {
-            "spec_version": 1, "organizations": orgs, "initiative_sponsor": OPERATOR}))) for orgs in (BY_ID[:1], BY_ID)]
-        expect(p, listing[0] == listing[1] and listing[0][0] == 1 and DIGEST.search(listing[0][1]),
-               f"{state}: not listed {listing[0]}, listed {listing[1]}")
-        (root / f"{B_HOME}/op.md").unlink()
-        (root / B_PERSON).write_text(_person("person-org-b-operator"), encoding="utf-8")
-        for orgs in (BY_ID[:1], BY_ID):
-            _rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": orgs})))
-            expect(p, (f"  {B_PERSON}  set {KEY}: org-b" in out, (B_PERSON, "Person", "") in listed(out))
-                   == ((False, True) if orgs == BY_ID[:1] else (True, False)), f"{state}, nobody's: {out[:900]}")
+        for whose, plant in (("hers", {B_PERSON: TERMS, f"{B_HOME}/op.md": person}), ("nobodys", {B_PERSON: person})):
+            base, root = _ended(tmp, f"{state}-{whose}", state, {**B_EVERY, **plant})
+            calls += [(root, "--spec", write_spec(base, {
+                "spec_version": 1, "organizations": orgs, "initiative_sponsor": OPERATOR}, f"{len(orgs)}.json"))
+                for orgs in (BY_ID[:1], BY_ID)]
+    got = run_each(calls)
+    for state, (without, listing, *nobodys) in (("closed", got[:4]), ("archived", got[4:])):
+        expect(p, without == listing and without[0] == 1 and DIGEST.search(without[1]),
+               f"{state}: not listed {without}, listed {listing}")
+        for (_rc, out), want in zip(nobodys, ((False, True), (True, False))):
+            expect(p, (f"  {B_PERSON}  set {KEY}: org-b" in out, (B_PERSON, "Person", "") in listed(out)) == want,
+                   f"{state}, nobody's: {out[:900]}")
     return p
 
 
@@ -1406,18 +1454,19 @@ def ended_add_finishes(tmp: Path) -> list:
     """An organization is added beside org-b, listed by its id as the guide's steps say, whose
     operator Person has no owner key: previewed and applied, exit 0 both times, and that file is
     as it was, with no copy beside it."""
-    p, rel = [], f"{B_HOME}/op.md"
-    for state in ("closed", "archived"):
-        base, root = _ended(tmp, state, state, {rel: _person("person-org-b-operator")})
+    p, runs, was, states = [], [], [], ("closed", "archived")
+    for state in states:
+        base, root = _ended(tmp, state, state, {f"{B_HOME}/op.md": _person("person-org-b-operator")})
         (root / B_PERSON).unlink()
-        before = _files_of(root, B_HOME)
-        spec = {"spec_version": 1, "organizations": [new_org("org-c"), *WITH_B]}
-        rc, out, arc, aout, _rid = preview_and_apply(root, write_spec(base, spec))
+        was.append(_files_of(root, B_HOME))
+        runs.append((root, write_spec(base, {"spec_version": 1, "organizations": [new_org("org-c"), *WITH_B]})))
+    ran = apply_each(runs)
+    later = run_each([(root, "--spec", spec) for root, spec in runs])
+    for state, (root, _spec), before, (rc, out, arc, aout), again in zip(states, runs, was, ran, later):
         expect(p, (rc, arc) == (0, 0) and LIST_NONE in out, f"{state}: preview {rc}, apply {arc}: {out[:900]} {aout[-400:]}")
         expect(p, f"records with no owner key left as they are: 1 file(s) of org-b [{state}], not named: {LEAVES}; "
                   f"{_see(state)}" in out.splitlines(), f"{state}: the count: {out[:900]}")
         expect(p, (root / "_config/org-c.md").is_file() and _files_of(root, B_HOME) == before, f"{state}: the files")
-        again = run_tool(root, "--spec", str(write_spec(base, spec)))
         expect(p, again[0] == 0 and "nothing to do: every record the spec names is already in place" in again[1],
                f"{state}: a second run: {again}")
     return p
@@ -1429,25 +1478,25 @@ def ended_alone_still_named(tmp: Path) -> list:
     when this run adds the second."""
     p = []
     rel, sys_b = f"{B_HOME}/plans/b-done.md", f"{B_HOME}/systems/sys-b.md"
+    person, plan = f"{B_HOME}/people/b-one.md", f"{B_HOME}/plans/b-open.md"
     base, root = _ended(tmp, "alone", "closed", {
-        rel: _initiative("completed"), sys_b: SYSTEM, f"{B_HOME}/people/b-one.md": _person("person-b-1")})
+        rel: _initiative("completed"), sys_b: SYSTEM, person: _person("person-b-1"),
+        plan: _initiative("active"), "_pmo/people/person-sponsor.md": SPONSOR_PERSON})
     (root / "_config/org-a.md").unlink()
-    rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": [new_org("org-a")]})))
+    whole = dict(new_org("org-a"), operator_person=dict(operator("org-a"), person_id="person-b-1"))
+    listing, refusal, writes = run_each([(root, "--spec", write_spec(base, {"spec_version": 1, **spec}, name))
+                                         for name, spec in (
+        ("one.json", {"organizations": [new_org("org-a")]}), ("two.json", {"organizations": [whole]}),
+        ("three.json", {"initiative_sponsor": OPERATOR, "keys": {sys_b: "org-a"}, "organizations": [
+            dict(new_org("org-a"), operator_person={"person_id": "person-b-1"})]}))])
+    rc, out = listing
     expect(p, "organizations: 1 before this run, 2 after it" in out and f"initiative reported: {rel} is completed" in out
            and (sys_b, "System", "") in listed(out) and "not named" not in out, f"exit {rc}: {out[:900]}")
-    whole = dict(new_org("org-a"), operator_person=dict(operator("org-a"), person_id="person-b-1"))
-    rc, out = run_tool(root, "--spec", str(write_spec(base, {"spec_version": 1, "organizations": [whole]}, "two.json")))
-    expect(p, rc == 2 and f"already exists ({B_HOME}/people/b-one.md)" in out, f"a refusal: exit {rc}: {out[-300:]}")
-    person, plan = f"{B_HOME}/people/b-one.md", f"{B_HOME}/plans/b-open.md"
-    (root / plan).write_text(_initiative("active"), encoding="utf-8")
-    (root / "_pmo/people/person-sponsor.md").write_text(SPONSOR_PERSON, encoding="utf-8")
-    rc, out = run_tool(root, "--spec", str(write_spec(base, {
-        "spec_version": 1, "initiative_sponsor": OPERATOR, "keys": {sys_b: "org-a"},
-        "organizations": [dict(new_org("org-a"), operator_person={"person_id": "person-b-1"})]}, "three.json")))
-    expect(p, _names(out, f"  {person}  set {KEY}: org-a", f"  {plan}  set sponsor_external: {OPERATOR}",
-                     f"  {sys_b}  set {KEY}: org-a") == [f"  {person}  set {KEY}: org-a",
-                                                        f"  {plan}  set sponsor_external: {OPERATOR}",
-                                                        f"  {sys_b}  set {KEY}: org-a"], f"the writes: exit {rc}: {out[:900]}")
+    rc, out = refusal
+    expect(p, rc == 2 and f"already exists ({person})" in out, f"a refusal: exit {rc}: {out[-300:]}")
+    rc, out = writes
+    want = [f"  {person}  set {KEY}: org-a", f"  {plan}  set sponsor_external: {OPERATOR}", f"  {sys_b}  set {KEY}: org-a"]
+    expect(p, _names(out, *want) == want, f"the writes: exit {rc}: {out[:900]}")
     return p
 
 
