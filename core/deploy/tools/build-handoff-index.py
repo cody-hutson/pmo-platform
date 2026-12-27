@@ -465,6 +465,8 @@ class Workspace:
         mentioned = self.mentioned_projects(shared)
         blocked = [m for m in mentioned if m[1] != oid]
         ended = {o: self.orgs[o][1] for o in self.current if o not in self.active}
+        cp = load(COMPOSER_FILE)
+        whose = cp.naming_rule(self.root, self.orgs, self.heads, workspace_root=self.ws)
         run_id = (datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                   + f"-{secrets.token_hex(3)}")
         archive = self.state_file.with_name(f".{STATE_NAME}.pre-split-{run_id}")
@@ -474,8 +476,10 @@ class Workspace:
         print("  projects it mentions, and the organization that owns each:")
         counted = {}
         for folder, owner in mentioned:
+            record = self.ws / folder / "PROJECT.md"
+            owner = cp.ended_owner(*whose(record), self.orgs) or owner
             if owner in ended:
-                counted.setdefault(owner, []).append(self.project_pattern(self.ws / folder / "PROJECT.md"))
+                counted.setdefault(owner, []).append(self.project_pattern(record))
                 continue
             print(f"    {folder}  {owner}{'' if owner == oid else '   <- blocks the split'}")
         for owner, patterns in sorted(counted.items()):

@@ -560,8 +560,8 @@ def _own_key(scalars: dict) -> Optional[str]:
 
 class _Tree:
     """What one run reads: organizations and their heads, the corpus index, Persons
-    by person_id, Portfolio records and their keys. ended() reads through `asking`, which
-    build_run closes."""
+    by person_id, Portfolio records and their keys. ended() says which files no run changes, and
+    told() which a line counts; ended() reads through `asking`, which build_run closes."""
 
     def __init__(self, root: Path):
         H, CP = harness(), composer()
@@ -585,6 +585,7 @@ class _Tree:
         self.not_named = {h: f"{h} [{self.orgs[h][1]}]" for h in heads
                           if len(heads) > 1 and self.orgs[h][1] != "active"}
         self.asking, self._place, self._ended = contextlib.ExitStack(), None, {}
+        self._workspace = self._whose = None
 
     def consult(self, rel: str) -> None:
         self.consulted[rel] = _sha(self.root, rel)
@@ -600,22 +601,32 @@ class _Tree:
         rels = self.persons.get(pid, [])
         if len(rels) > 1:
             find = ("search the projects folder for the person_id and "
-                    if any(map(self.ended, rels)) else "")
+                    if any(map(self.told, rels)) else "")
             raise Refusal(f"{said or f'person_id {pid!r}'} is carried by {len(rels)} records "
                           f"({', '.join(self.names((rel, rel) for rel in rels))}) (V-PER-02); "
                           f"{find}repair them by hand first")
         return rels[0] if rels else None
 
     def ended(self, rel: str) -> Optional[str]:
-        """`<id> [<state>]` for a file of a closed or an archived organization, which no line
-        names and no run changes; None for every other file, and for one whose owner cannot be
-        told."""
+        """`<id> [<state>]` for a file of a closed or an archived organization, which no run
+        changes; None for every other file, and for one whose owner cannot be told."""
         if not self.not_named:
             return None
         if rel not in self._ended:
             said = {self.head_of_key(_own_key(self.scalars(rel)))[1], *self._heads_of_place(rel)}
             self._ended[rel] = next((self.not_named[h] for h in sorted(self.not_named) if h in said), None)
         return self._ended[rel]
+
+    def told(self, rel: str) -> Optional[str]:
+        """ended(), for a line that would name the file. A file that ended() has no answer for is
+        its project's organization's, by the composer's naming_rule()."""
+        by_file = self.ended(rel)
+        if by_file or not self.not_named:
+            return by_file
+        if self._whose is None:
+            self._whose = composer().naming_rule(self.root, self.orgs, self.heads, self.portfolios,
+                                                 self.pkeys, self._workspace)
+        return self.not_named.get(composer().ended_owner(*self._whose(self.root / rel), self.orgs))
 
     def _heads_of_place(self, rel: str) -> list:
         """The organizations the per-path resolver and the Portfolio record of a
@@ -632,6 +643,7 @@ class _Tree:
             for workspace in filter(None, (os.environ.get("CLAUDE_WORKSPACE_ROOT"), self.root.parent)):
                 with contextlib.suppress(*cannot_say):
                     self._place.append(reader(workspace))
+                    self._workspace = workspace
                     break
         said = []
         for ask in self._place:
@@ -644,8 +656,8 @@ class _Tree:
         """The text of each (text, rel), and one count for each organization whose files are not
         named."""
         files = list(files)
-        return ([text for text, rel in files if not self.ended(rel)]
-                + [f"{n} of {whose}, not named" for whose, n in _tally(self.ended(r) for _t, r in files)])
+        return ([text for text, rel in files if not self.told(rel)]
+                + [f"{n} of {whose}, not named" for whose, n in _tally(self.told(r) for _t, r in files)])
 
     def head_of_key(self, raw: str) -> tuple:
         """(disposition, head) for a raw owner key, by the composer's table."""
@@ -689,8 +701,8 @@ class Run:
         self.report = []
         self.unassigned = []      # [(rel, class, id or "")]
         self.unreadable = []      # [(rel, class, id or "", disposition, [project ids])]
-        self.left = []            # [_Tree.ended()'s answer] for each unassigned record it has one for
-        self.ended = {}           # {rel: _Tree.ended()'s answer} for `unreadable`
+        self.left = []            # [_Tree.told()'s answer] for each unassigned record it has one for
+        self.ended = {}           # {rel: _Tree.told()'s answer} for `unreadable`
         self.empty = False
 
 
@@ -758,8 +770,8 @@ def plan_creates(tree: _Tree, entries: list, created_date: str, run: Run) -> tup
             pid = person["person_id"]
             prel = tree.person_rel(pid)
             if prel is not None and set(person) - {"person_id"}:
-                if tree.ended(prel):
-                    raise Refusal(f"Person {pid!r} already exists, in a file of {tree.ended(prel)} "
+                if tree.told(prel):
+                    raise Refusal(f"Person {pid!r} already exists, in a file of {tree.told(prel)} "
                                   f"that is not named (V-PER-02): give the new Person another "
                                   f"person_id")
                 raise Refusal(f"Person {pid!r} already exists ({prel}) (V-PER-02): name it by "
@@ -789,6 +801,7 @@ def plan_creates(tree: _Tree, entries: list, created_date: str, run: Run) -> tup
                               f"organization another person_id")
             if not whose:
                 tree.consult(prel)
+            whose = tree.told(prel)
         if not on_disk:
             creates.append((org_rel, render_organization(org, pid, created_date)))
         if raw is None:
@@ -885,8 +898,8 @@ def plan_sponsors(tree: _Tree, text: Optional[str], run: Run) -> list:
     acts, reported, left = [], [], []
 
     def report(rel: str, text: str) -> None:
-        if tree.ended(rel):
-            reported.append(tree.ended(rel))
+        if tree.told(rel):
+            reported.append(tree.told(rel))
         else:
             run.report.append(f"initiative reported: {rel}{text}")
 
@@ -908,8 +921,9 @@ def plan_sponsors(tree: _Tree, text: Optional[str], run: Run) -> list:
             report(rel, f": its sponsor {sponsor!r} resolves to no Person (V-INIT-08); repair it "
                         f"by hand")
             continue
-        if tree.ended(rel):
-            left.append(tree.ended(rel))
+        whose = tree.told(rel) if text is None else tree.ended(rel)
+        if whose:
+            left.append(whose)
             continue
         if text is None:
             run.report.append(f"initiative left uncovered: {rel}: the spec gives no "
@@ -1038,9 +1052,9 @@ def _planned(tree: _Tree, spec: dict, created_date: str) -> Run:
         acts += key_acts
         acts += plan_sponsors(tree, spec["initiative_sponsor"], run)
         unassigned, run.unreadable = unassigned_after(tree, acts, heads_after)
-        run.unassigned = [entry for entry in unassigned if not tree.ended(entry[0])]
-        run.left = [tree.ended(entry[0]) for entry in unassigned if tree.ended(entry[0])]
-        run.ended = {entry[0]: tree.ended(entry[0]) for entry in run.unreadable}
+        run.unassigned = [entry for entry in unassigned if not tree.told(entry[0])]
+        run.left = [tree.told(entry[0]) for entry in unassigned if tree.told(entry[0])]
+        run.ended = {entry[0]: tree.told(entry[0]) for entry in run.unreadable}
     elif spec["keys"]:
         run.report.append(f"keys ignored: the run ends at one organization, so no record needs "
                           f"a key ({len(spec['keys'])} entr{'y' if len(spec['keys']) == 1 else 'ies'} "
