@@ -3455,6 +3455,10 @@ T_FIELD = {"none": "", "porta": "portfolio_id: port-a", "portb": "portfolio_id: 
 T_KEY = {"none": "", "orga": "owner_org_id: org-a", "older": "owner_org_id: org-a-old", "orgb": "owner_org_id: org-b"}
 T_PLACE = {"out": "proj-b/", "ina": "org-a-home/", "inb": "org-b-home/"}       # proj-b/ is in nobody's folder
 T_CASES = tuple((field, key, place) for field in T_FIELD for key in T_KEY for place in T_PLACE)
+# What every rollup of a tree names in the place of its project's portfolio, for the composer, the
+# one tool that reads it there. {} is the project's own name, so each names a portfolio apart.
+T_ROLLUP = {"none": "", "portb": "portfolio_id: port-b", "past": "portfolio_id: port-past", "gone": "portfolio_id: port-gone",
+            "two": "portfolio_id: port-two", "porta": "portfolio_id: port-a", "apart": "portfolio_id: {}"}
 T_NAMED = re.compile(r"(?<![a-z0-9-])t-({})-({})-({})(?![a-z0-9])".format(*map("|".join, (T_FIELD, T_KEY, T_PLACE))))
 T_STATES = ("active", "closed", "archived")
 T_PORTS = re.compile(r"(?<![a-z0-9-])port-(?:a|old)(?![a-z0-9-])")          # org-a's own portfolios
@@ -3464,18 +3468,29 @@ T_ROWS = {"polluted": ("§ 7.1: its portfolio_id cannot be read, so nobody can t
           "record": ("§ 8.3: it is its Portfolio record's organization's, in any state", 0),
           "key": ("§ 8.3: no Portfolio record carries a key for it, so its own key decides (V-PRJ-12)", 0),
           "folder": ("§ 8.5: its fields give it to nobody, and one organization owns the folder it is in", 11),
+          "rollup": ("§ 8.5: the reading gives it to nobody, and its rollup names a portfolio of org-a's", 11),
           "nobody": ("§ 8.5: it is nobody's", 11)}
-# Where a tool goes on counting what nobody can place, {(reader, row): own keys}: the line lists a
-# polluted portfolio_id by the project's own key and its rollup, whatever org-a's state is, and the
-# add tool changes no file that carries an ended organization's key, so it names none.
-T_COUNTED = {("the report line, org-a", "polluted"): tuple(T_KEY),
-             ("the add tool, an owner nobody can read", "conflicting"): ("orga", "older")}
+# Where a tool goes on counting what nobody can place, {(reader, row)}: the line lists a polluted
+# portfolio_id by the project's own key and then its rollup, whatever org-a's state is, and the add
+# tool changes no file that carries an ended organization's key, so it names none.
+T_COUNTED = {("the report line, org-a", "polluted"), ("the report line, unscoped", "polluted"),
+             ("the add tool, an owner nobody can read", "conflicting")}
 
 
-def by_the_rule(case: tuple, only=None) -> tuple:
+def may_be_named(reader: str, case: tuple, only, rollup, spoken: bool) -> tuple:
+    """(whether a reader names a case once org-a has ended, the row that says so). `spoken` is
+    whether it did while org-a was active."""
+    owner, row = by_the_rule(case, only, rollup)
+    if owner == "org-b" and row == "folder" and rollup == "porta":      # org-a's by its rollup, until org-a ends
+        return reader in ("the report line, org-b", "the report line, port-b"), row
+    theirs = case[1] in ("orga", "older") or (case[1] == "none" and rollup in (None, "porta") and row == "polluted")
+    return spoken and owner != "org-a" and not (theirs and (reader, row) in T_COUNTED), row
+
+
+def by_the_rule(case: tuple, only=None, rollup=None) -> tuple:
     """(the organization a case belongs to, or None; the row of T_ROWS that says so), from its
     place in the table and from nothing a tool answers. `only` is the one active portfolio, which
-    a project that names none is part of (§ 7.2)."""
+    a project that names none is part of (§ 7.2). `rollup` is the row of T_ROLLUP, asked last."""
     field, key, place = case
     if field in ("bad", "two"):
         return None, "polluted" if field == "bad" else "conflicting"
@@ -3485,14 +3500,18 @@ def by_the_rule(case: tuple, only=None) -> tuple:
         return "org-b" if field == "portb" else "org-a", "record"
     if key != "none":
         return "org-b" if key == "orgb" else "org-a", "key"
+    if place == "out" and rollup == "porta":
+        return "org-a", "rollup"
     return {"ina": ("org-a", "folder"), "inb": ("org-b", "folder"), "out": (None, "nobody")}[place]
 
 
-def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T_FIELD)) -> Ending:
+def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T_FIELD), rollup=None, alone=False) -> Ending:
     """The tree of the table, with org-a in `state`. org-a has replaced org-a-old; port-old is an
     archived portfolio of org-a's, port-x is nobody's, port-two has two records with two owners, and
     no record carries port-gone. `damaged` damages every rollup, in its type or in a join key.
-    `only` leaves that portfolio the only active one, or none. `fields` are the rows it holds."""
+    `only` leaves that portfolio the only active one, or none. `fields` are the rows it holds.
+    `rollup` is what every rollup names, a row of T_ROLLUP; without it, what its project names.
+    port-past is an archived portfolio of org-b's. `alone` ends org-c too."""
     ws = Ending(tmp)
     third_organization(ws)
     nobodys_portfolio(ws)
@@ -3501,6 +3520,8 @@ def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T
     record = (ws.root / RECORD_A).read_text(encoding="utf-8")
     write(ws.root / "_config/port-old/portfolio-record.md",
           record.replace("port-a", "port-old").replace("lifecycle_state: active", "lifecycle_state: archived"))
+    write(ws.root / "_config/port-past/portfolio-record.md", record.replace("port-a", "port-past").replace(
+        "lifecycle_state: active", "lifecycle_state: archived").replace("owner_org_id: org-a", "owner_org_id: org-b"))
     two = record.replace("port-a", "port-two")
     write(ws.root / "_config/port-two/first-record.md", two.replace("owner_org_id: org-a", "owner_org_id: org-b"))
     write(ws.root / "_config/port-two/second-record.md", two)
@@ -3508,16 +3529,17 @@ def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T
         if path.parent.name != only:
             text = path.read_text(encoding="utf-8")
             write(path, text.replace("lifecycle_state: active", "lifecycle_state: archived"))
-    rollup = (ws.root / ROLLUP_A).read_text(encoding="utf-8")
-    if "portb" not in fields:                                    # then no rollup names a portfolio of a record
+    sheet = (ws.root / ROLLUP_A).read_text(encoding="utf-8")
+    if "portb" not in fields or alone:                           # an unscoped run stops at two portfolios
         for side in "ab":
             (ws.root / f"proj-{side}/04-PMO-Operations/proj-{side}_Rollup.md").unlink()
     for field, key, place in (case for case in T_CASES if case[0] in fields):
         name = f"t-{field}-{key}-{place}"
         folder = T_PLACE[place] + name
         project(ws, folder, *filter(None, (T_FIELD[field], T_KEY[key])))
-        line = T_FIELD[field].replace(" # zz", "")               # the rollup's own key is a sound one
-        text = rollup.replace("proj-a", name).replace("portfolio_id: port-a\n", line + "\n" if line else "")
+        line = (T_FIELD[field].replace(" # zz", "")              # the rollup's own key is a sound one
+                if rollup is None else T_ROLLUP[rollup].format(name))
+        text = sheet.replace("proj-a", name).replace("portfolio_id: port-a\n", line + "\n" if line else "")
         if damaged:
             old, wrong = {"type": ("(composed)\n", "(composed) # zz\n"),
                           "key": (f"project_id: {name}\n", f"project_id: {name} # zz\n")}[damaged]
@@ -3529,6 +3551,8 @@ def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T
             f"trust_category: controlled-truth\ncreated_date: 2026-06-01\n---\nA plan.\n"))
     if state != "active":
         ws.by_hand("org-a", state)
+    if alone:
+        ws.by_hand("org-c", "closed")
     return ws
 
 
@@ -3578,6 +3602,24 @@ def t_report(ws, tool):
 
 def t_unscoped(ws, tool):
     return {"the unscoped report line": _last_line(ws, tool)}
+
+
+T_RUNS = ("org-b", "port-b", "port-x", "org-a")
+
+
+def t_runs(ws, tool, only=None):
+    """Every scoped run of the composer, or the unscoped one: its line, and the page it composes."""
+    runs = {run: (f"--{'portfolio' if run.startswith('port') else 'organization'}", run) for run in T_RUNS}
+    runs = {only: ()} if only else runs
+    return ws.ask(tool, T_LOAD + f"""
+import contextlib, io
+C = LOAD('compose-portfolio.py')
+for run, args in {runs!r}.items():
+    page, line = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(page), contextlib.redirect_stderr(line):
+        C.main(['--root', str(ROOT), *args, *{T_DATED!r}])
+    out['the report line, ' + run], out['the page, ' + run] = line.getvalue(), page.getvalue()
+""")
 
 
 def t_move(ws, tool):
@@ -3698,9 +3740,7 @@ def by_table(a: Arm, tmp: Path, asks: dict) -> None:
             a.check("Traceback" not in text, f"{name}: {reader}, org-a {state}: {text[-600:]}")
             a.check(not T_PORTS.search(text), f"{name}: {reader}, org-a {state}: names {T_PORTS.findall(text)[:3]}")
             for case in sorted(spoken[reader] | named):
-                owner, row = by_the_rule(case, kw.get("only"))
-                may = (owner != "org-a" and case in spoken[reader]
-                       and case[1] not in T_COUNTED.get((reader, row), ()))
+                may, row = may_be_named(reader, case, kw.get("only"), kw.get("rollup"), case in spoken[reader])
                 if may != (case in named):
                     wrong.setdefault((may, row), []).append("t-" + "-".join(case))
             a.problems += [f"{name}: {reader}, org-a {state}: {'does not name' if may else 'names'} "
@@ -3734,6 +3774,50 @@ for path in ROOT.rglob('t-*/PROJECT.md'):
             "the unscoped report line": 6}),
         "the labels": (t_labels, {}, {"the document index": 42, **{name: 42 for name in NODE_TOOLS}}),
         "the guards": (t_guards, {}, {"the sweep": 0, "the protection list": 0, "the handoff index": 0})})
+
+
+# {a row of T_ROLLUP: how many cases the line and the page of each of T_RUNS name while org-a is active}.
+T_SCOPED = {"none": (30, 0, 30, 0, 12, 0, 51, 0), "portb": (18, 12, 18, 12, 0, 0, 42, 0), "past": (30, 0, 30, 0, 0, 0, 42, 0),
+            "gone": (30, 0, 30, 0, 12, 0, 51, 0), "two": (30, 0, 30, 0, 12, 0, 51, 0),
+            "porta": (21, 0, 21, 0, 0, 0, 39, 12), "apart": (30, 0, 30, 0, 12, 0, 51, 0)}
+
+
+def the_unscoped_run(case: tuple, rollup: str) -> tuple:
+    """(whose the unscoped run takes a case for, whether its line may list it) with org-b the one
+    active organization: org-a's by the reading, whatever its rollup says; else it goes by the
+    rollup's portfolio, by its project's when that names none, and by its own key last (§ 8.3)."""
+    if by_the_rule(case)[0] == "org-a":
+        return "org-a", False
+    named = rollup if rollup != "none" else "none" if case[0] == "bad" else case[0]
+    owner = ({"porta": "org-a", "old": "org-a", "portb": "org-b", "past": "org-b", "two": None}[named]
+             if named in ("porta", "old", "portb", "past", "two") else {"none": None, "orgb": "org-b"}.get(case[1], "org-a"))
+    return owner, owner is None or (owner == "org-b" and rollup != "none")
+
+
+@arm
+def org_name_table_rollups(tmp: Path, a: Arm):
+    """A rollup that names another portfolio than its project does: every run of the composer, its
+    line and the page it composes."""
+    def unscoped(rollup, state):
+        return t_runs(table_tree(tmp, state, only="none", rollup=rollup, alone=True), HARNESS, only="unscoped")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        runs = {(rollup, state): pool.submit(unscoped, rollup, state) for rollup in T_ROLLUP if rollup != "apart"
+                for state in T_STATES[1:]}
+    for (rollup, state), run in runs.items():
+        said, serves = run.result(), {case: the_unscoped_run(case, rollup) for case in T_CASES}
+        for what, want in (("the page", {case for case, (owner, _listed) in serves.items() if owner == "org-b"}),
+                           ("the report line", {case for case, (_owner, listed) in serves.items() if listed})):
+            got = set(T_NAMED.findall(said[f"{what}, unscoped"]))
+            for word, off in (("holds", got - want), ("does not hold", want - got)):
+                a.check(not off, f"{what} of the unscoped run, a rollup's portfolio {rollup}, org-a {state}: {word} "
+                                 f"{len(off)}: {', '.join(sorted('t-' + '-'.join(case) for case in off))}")
+    readers = [f"{what}, {run}" for run in T_RUNS for what in ("the report line", "the page")]
+    by_table(a, tmp, {
+        **{f"every rollup names {rollup}": (t_runs, {"rollup": rollup}, dict(zip(readers, sizes)))
+           for rollup, sizes in T_SCOPED.items()},
+        "each rollup names a portfolio apart, and none is active": (
+            lambda ws, tool: t_runs(ws, tool, only="unscoped"), {"only": "none", "rollup": "apart"},
+            {"the report line, unscoped": 96, "the page, unscoped": 0})})
 
 
 @arm
