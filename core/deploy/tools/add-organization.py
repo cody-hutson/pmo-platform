@@ -560,9 +560,10 @@ def _own_key(scalars: dict) -> Optional[str]:
 
 class _Tree:
     """What one run reads: organizations and their heads, the corpus index, Persons
-    by person_id, Portfolio records and their keys. ended() says which files no run changes, and
-    told() which a line counts and which a keys entry may not name; ended() reads through
-    `asking`, which build_run closes."""
+    by person_id, Portfolio records and their keys. told() says which files no run changes, no
+    line names and no keys entry may give. ended() is its first half, a file's own key and place,
+    and is asked alone where no project lies and for a member that carries a key; it reads
+    through `asking`, which build_run closes."""
 
     def __init__(self, root: Path):
         H, CP = harness(), composer()
@@ -609,8 +610,8 @@ class _Tree:
         return rels[0] if rels else None
 
     def ended(self, rel: str) -> Optional[str]:
-        """`<id> [<state>]` for a file of a closed or an archived organization, which no run
-        changes; None for every other file, and for one whose owner cannot be told."""
+        """`<id> [<state>]` for a file that its own key or its place gives to a closed or an
+        archived organization; None for every other file, and for one whose owner cannot be told."""
         if not self.not_named:
             return None
         if rel not in self._ended:
@@ -619,8 +620,9 @@ class _Tree:
         return self._ended[rel]
 
     def told(self, rel: str) -> Optional[str]:
-        """ended(), for a line that would name the file. A file that ended() has no answer for is
-        its project's organization's, by the composer's naming_rule()."""
+        """`<id> [<state>]` for a file of a closed or an archived organization, which no run changes:
+        ended(), and for a file that has no answer there its project's, by the composer's
+        naming_rule()."""
         by_file = self.ended(rel)
         if by_file or not self.not_named:
             return by_file
@@ -793,7 +795,7 @@ def plan_creates(tree: _Tree, entries: list, created_date: str, run: Run) -> tup
             creates.append((prel, render_person(person, created_date)))
             raw = whose = None
         else:
-            raw, whose = _own_key(tree.scalars(prel)), tree.ended(prel)
+            raw, whose = _own_key(tree.scalars(prel)), tree.told(prel)
             if whose and raw is None:
                 if on_disk:
                     continue        # one of the records run.left counts
@@ -802,7 +804,6 @@ def plan_creates(tree: _Tree, entries: list, created_date: str, run: Run) -> tup
                               f"organization another person_id")
             if not whose:
                 tree.consult(prel)
-            whose = tree.told(prel)
         if not on_disk:
             creates.append((org_rel, render_organization(org, pid, created_date)))
         if raw is None:
@@ -893,7 +894,7 @@ def plan_sponsors(tree: _Tree, text: Optional[str], run: Run) -> list:
     """CW-9: each open initiative's sponsor moves to sponsor_external, in one act, with
     the spec's text and nothing else. Reported and never moved: an initiative the spec
     leaves uncovered, a completed or cancelled one, one with both fields, and one whose
-    sponsor resolves to no Person. One that ended() answers for is counted: with these, or, when
+    sponsor resolves to no Person. One that told() answers for is counted: with these, or, when
     it is open, as left as it is."""
     H = harness()
     acts, reported, left = [], [], []
@@ -922,7 +923,7 @@ def plan_sponsors(tree: _Tree, text: Optional[str], run: Run) -> list:
             report(rel, f": its sponsor {sponsor!r} resolves to no Person (V-INIT-08); repair it "
                         f"by hand")
             continue
-        whose = tree.told(rel) if text is None else tree.ended(rel)
+        whose = tree.told(rel)
         if whose:
             left.append(whose)
             continue

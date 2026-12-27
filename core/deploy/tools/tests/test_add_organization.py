@@ -1158,6 +1158,10 @@ def _ended(tmp: Path, name: str, state: str, plant: dict) -> tuple:
     return base, root
 
 
+# A project in org-b's home with no owner key, and no record of its portfolio: only its folder says whose it is.
+PLACED = f"{B_HOME}/proj-b9"
+PLACED_TEXT = "---\nentity_type: Project\nproject_id: proj-b9\nportfolio_id: port-none\n---\n# Project\n"
+
 # Files of org-b for every line that counts them, beside org-a's own operator Person in one of
 # org-b's folders, an open initiative of org-a, and a portfolio of nobody whose key cannot be read.
 B_EVERY = {
@@ -1346,14 +1350,16 @@ def ended_refusals_name_no_file(tmp: Path) -> list:
                                ("closed", "the operator Person 'person-org-a-operator'", "Organization org-b")):
         ask("assigned", state, assigned, {"organization_id": "org-a"}, 0, f"already assigned: {who} (org-a)")
         ask("in place", state, {}, in_place, 0, f"in place: {record} already exists")
-    rel = f"{B_HOME}/people/b-one.md"
-    ask("keyless", "active", {rel: _person("person-b-1")}, alone, 0,
-        f"  {rel}  set {KEY}: org-c  [owner-key] the operator's own Person in org-c: the bootstrap key, "
-        "written after the Organization record that names it (protocol § 3.9)")
-    for state in ("closed", "archived"):
-        ask("keyless", state, {rel: _person("person-b-1")}, alone, 2, whole=(
-            f"the operator Person 'person-b-1', in a file of org-b [{state}] that is not named, carries no owner key, "
-            f"and {LEAVES}: give the new organization another person_id"))
+    for kind, rel, project, rc in (("keyless", f"{B_HOME}/people/b-one.md", {}, 0),
+                                   ("keyless in a project", f"{PLACED}/b-one.md", {f"{PLACED}/PROJECT.md": PLACED_TEXT}, 1)):
+        keyless = {rel: _person("person-b-1"), **project}         # the project has no key either: exit 1
+        ask(kind, "active", keyless, alone, rc,
+            f"  {rel}  set {KEY}: org-c  [owner-key] the operator's own Person in org-c: the bootstrap key, "
+            "written after the Organization record that names it (protocol § 3.9)")
+        for state in ("closed", "archived"):
+            ask(kind, state, keyless, alone, 2, whole=(
+                f"the operator Person 'person-b-1', in a file of org-b [{state}] that is not named, carries no owner "
+                f"key, and {LEAVES}: give the new organization another person_id"))
     for (label, code, line, whole), (rc, out) in zip(runs, run_each(calls)):
         expect(p, rc == code and (out == whole if whole else line in out.splitlines()), f"{label}: exit {rc}: {out[-700:]}")
     return p
@@ -1367,10 +1373,10 @@ def ended_keys_refused(tmp: Path) -> list:
     every state a file of nobody that the spec keys to org-b."""
     p = []
     system, port, free = f"{B_HOME}/systems/sys-b.md", "_config/port-x/portfolio-record.md", "_pmo/systems/sys-a.md"
-    placed = f"{B_HOME}/proj-b9/PROJECT.md"     # no owner key, and no record of its portfolio: its folder tells
+    placed = f"{PLACED}/PROJECT.md"
     member = "---\nentity_type: Project\nproject_id: proj-b7\nportfolio_id: port-x\n---\n# Project\n"
     plant = {system: SYSTEM, free: SYSTEM, "proj-b7/PROJECT.md": _keyed(member, "org-b"),
-             placed: member.replace("proj-b7", "proj-b9").replace("port-x", "port-none"),
+             placed: PLACED_TEXT,
              port: "---\nentity_type: Portfolio\nportfolio_id: port-x\nlifecycle_state: active\n---\n# Portfolio\n"}
     also = (f"keys: keying {port} also concerns the own key of 1 project(s) of org-b [{{0}}], not named, and {LEAVES}: "
             f"leave {port} out of keys; {{1}}")
@@ -1404,12 +1410,13 @@ def ended_keys_refused(tmp: Path) -> list:
 def ended_run_names_and_writes_none(tmp: Path) -> list:
     """One run with every counted line in it, previewed and applied: nothing it prints, the
     harness's lines included, names an id, a folder or a file of org-b, and none of org-b's files
-    changes. With org-b active the same run names them and moves its two sponsors. A refusal
+    changes. With org-b active the same run names them and moves its three sponsors. A refusal
     prints nothing else, so ended_refusals_name_no_file and ended_keys_refused have those."""
     p, folders = [], (B_HOME, "proj-b", "_config/port-b", "proj-b8")
-    hers = {f"{B_HOME}/plans/b-open.md": _initiative("active"), "proj-b/b-proposed.md": _initiative("proposed")}
+    hers = {f"{B_HOME}/plans/b-open.md": _initiative("active"), "proj-b/b-proposed.md": _initiative("proposed"),
+            f"{PLACED}/b-later.md": _initiative("active")}
     states = ("active", "closed", "archived")
-    trees = [_ended(tmp, state, state, {**B_EVERY, **hers}) for state in states]
+    trees = [_ended(tmp, state, state, {**B_EVERY, **hers, f"{PLACED}/PROJECT.md": PLACED_TEXT}) for state in states]
     was = [_files_of(root, *folders) for _base, root in trees]
     spec = {"spec_version": 1, "organizations": BY_ID, "initiative_sponsor": OPERATOR}
     ran = apply_each([(root, write_spec(base, spec)) for base, root in trees])
@@ -1420,8 +1427,8 @@ def ended_run_names_and_writes_none(tmp: Path) -> list:
         lines = ["already assigned: the operator Person 'person-org-a-operator' (org-a)",
                  f"initiative reported: 2 file(s) of org-b [{state}], not named: each is not open, carries both sponsor "
                  f"and sponsor_external, or names a sponsor that resolves to no Person; {_see(state)}",
-                 f"initiative left as it is: 2 file(s) of org-b [{state}], not named: {LEAVES}; {_see(state)}",
-                 f"records with no owner key left as they are: 2 file(s) of org-b [{state}], not named: {LEAVES}; "
+                 f"initiative left as it is: 3 file(s) of org-b [{state}], not named: {LEAVES}; {_see(state)}",
+                 f"records with no owner key left as they are: 3 file(s) of org-b [{state}], not named: {LEAVES}; "
                  f"{_see(state)}",
                  "  ! _config/port-lost/portfolio-record.md (Portfolio port-lost) key is unresolved; projects left "
                  f"unplaced: 1 of org-b [{state}], not named",
