@@ -3763,13 +3763,17 @@ def t_split(ws, tool):
     return {"the split": _heard(ws, tool, "build-handoff-index.py", "--split-to", "org-b")}
 
 
-def t_add(ws, tool):
-    spec = write(ws.home / "spec.json", json.dumps({"spec_version": 1, "organizations": [{
+def t_spec(ws, **more) -> str:
+    """The spec that adds org-d."""
+    return str(write(ws.home / "spec.json", json.dumps({"spec_version": 1, "organizations": [{
         "organization_id": "org-d", "organization_name": "Organization D", "relationship": "client",
         "protection": [{"kind": "name", "value": "Organization D", "confidence": "high"}],
         "operator_person": {"person_id": "person-org-d", "full_name": "Operator (synthetic)",
-                            "primary_role": "Program manager"}}]}))
-    said = _heard(ws, tool, "add-organization.py", "--spec", str(spec), roots=1).splitlines()
+                            "primary_role": "Program manager"}}], **more})))
+
+
+def t_add(ws, tool):
+    said = _heard(ws, tool, "add-organization.py", "--spec", t_spec(ws), roots=1).splitlines()
     return {"the add tool, an owner nobody can read": "\n".join(x for x in said if x.startswith("  ! ")),
             "the add tool": "\n".join(x for x in said if not x.startswith("  ! "))}
 
@@ -3853,17 +3857,17 @@ def t_shut(ws, tool, folder=False):
     return {"every tool": "\n".join(heard.values())}
 
 
-def t_lists(ws, tool):
-    said = ws.ask(tool, T_LOAD + """
+def t_lists(ws, tool, oid="org-b"):
+    said = ws.ask(tool, T_LOAD + f"""
 D = LOAD('dispose-organization.py')
-listing = D.export().organization_listing('org-b', root=ROOT, workspace_root=WS, memory_root=STORE)
+listing = D.export().organization_listing({oid!r}, root=ROOT, workspace_root=WS, memory_root=STORE)
 plan = D.plan(listing, D.Facts(listing))
-theirs = getattr(listing, 'theirs', {})     # a tool without it names them all, and the table says so
-assert plan.moves and not set(theirs) & {row.path for row in (*listing.files, *listing.left_out, *plan.moves)}
+theirs = getattr(listing, 'theirs', {{}})     # a tool without it names them all, and the table says so
+assert plan.moves and not set(theirs) & {{row.path for row in (*listing.files, *listing.left_out, *plan.moves)}}
 out['another one, exported'] = repr(D.export().list_rows(listing))
 out['another one, disposed of'] = repr(D.list_lines(plan))
 """)
-    return {**said, "their previews": "".join(_heard(ws, tool, name, "--org", "org-b", "--memory-root", str(ws.store))
+    return {**said, "their previews": "".join(_heard(ws, tool, name, "--org", oid, "--memory-root", str(ws.store))
                                              for name in ("export-organization.py", "dispose-organization.py"))}
 
 
@@ -4039,6 +4043,57 @@ def org_name_table_previews(tmp: Path, a: Arm):
                      f": 7 file(s) of {whose} can't be opened, so their owner keys can't be checked; make every file of "
                      f"its projects readable, or take them out: refused"):
             a.check(want in text, f"a move, half done, org-a {state}: does not say {want!r}")
+
+
+@arm
+def org_name_outside_a_project(tmp: Path, a: Arm):
+    """A file outside any project, in org-a's folder, with a key that is not org-a's: once org-a has
+    ended, another organization's lists count it, also when the key is its own, org-a's own lists
+    name it, and the tool that adds an organization does not change that key."""
+    keys = {"orgb": T_KEY["orgb"], **T_KEY_ODD}
+
+    def tree(state, tool):
+        for path in (*TOOLS_DIR.glob("*.py"), *TOOLS_DIR.parent.glob("*.py")):
+            beside = tool.parent / os.path.relpath(path, TOOLS_DIR)
+            if not beside.exists():                              # planted() copies the harness's own few
+                shutil.copy2(path, beside)
+        ws = table_tree(tmp, state, fields=("none",), keys=("none",))
+        for key, line in keys.items():
+            write(ws.root / f"org-a-home/loose-{key}.md", f"---\n{line}\n---\nA note.\n")
+        return ws
+
+    def lists(state, oid, named):
+        def case(tool):
+            said, off = t_lists(tree(state, tool), tool, oid), []
+            for what in ("another one, exported", "another one, disposed of"):
+                got = [key for key in keys if f"org-a-home/loose-{key}.md" in said[what]]
+                counted = said[what].count("owner=org-a")
+                off += [f"{what}: names {got}"] * (got != (list(keys) if named else []))
+                off += [f"{what}: counts {counted} of org-a's"] * (counted != (0 if named else len(keys)))
+            return off
+        return case
+
+    def adds(state, want):
+        def case(tool):
+            ws = tree(state, tool)
+            before, spec = tree_hash(ws.home), t_spec(ws, keys={"org-a-home/loose-orgb.md": "org-d"})
+            how = ("--apply", "--plan", "0" * 64) if want == 2 else ()
+            rc, out, err = ws.other(str(tool.parent / "add-organization.py"), "--spec", spec, *how, roots=1)
+            after = {rel: digest for rel, digest in tree_hash(ws.home).items() if rel != "spec.json"}
+            said = f"is a file of org-a [{state}], and adding an organization changes no file of one that has ended" in out + err
+            return ([f"exit {rc}, not {want}"] * (rc != want) + ["the tree changed"] * (after != before)
+                    + [f"says {(out + err)[-300:]}"] * (said != (want == 2)))
+        return case
+
+    whole = 'held = holders(path) if disp == "unkeyed" else []'
+    rollups = whole.replace('"unkeyed"', '"unkeyed" and (_project or path.name.endswith("_Rollup.md"))')
+    probed(a, tmp, {
+        **{f"org-b's lists, org-a {state}": lists(state, "org-b", state == "active") for state in T_STATES},
+        **{f"org-a's own lists, org-a {state}": lists(state, "org-a", True) for state in T_STATES[1:]},
+        "a key for one, org-a active": adds("active", 1),
+        "a key for one, org-a closed": adds("closed", 2)}, {
+        f"the folder decides for rollups alone, {case}": (case, whole, rollups, "compose-portfolio.py")
+        for case in ("org-b's lists, org-a closed", "a key for one, org-a closed")})
 
 
 @arm
