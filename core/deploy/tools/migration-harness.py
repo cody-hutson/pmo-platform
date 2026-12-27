@@ -1171,9 +1171,9 @@ def _protection_count_from_value(inline: str, block: list) -> int:
 def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
     """The owner-key plan for `records` (paths relative to root): SET to
     `organization_id`, or CLEAR. Keying a Portfolio adds, in the same act, the clear of
-    each member Project's fallback naming the same chain head, unless that organization is
-    closed or archived: admit() stops such an act. Nothing already in place is planned, so a
-    second run plans nothing. admit() judges the result."""
+    each member Project's fallback naming the same chain head, unless that organization, or the
+    one the member belongs to, is closed or archived: admit() stops such an act. Nothing already
+    in place is planned, so a second run plans nothing. admit() judges the result."""
     root = Path(root).resolve()
     view = _View(root)
     try:
@@ -1212,6 +1212,7 @@ def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
             pid = (scalars.get("portfolio_id") or "").strip()
             if projects is None:
                 projects = _project_records(root)
+                whose = cp.naming_rule(root, orgs, heads, portfolios, cp.portfolio_owner_keys(root, portfolios))
             for member in projects:
                 if _portfolio_of(view, member, portfolios) != pid:
                     continue
@@ -1219,7 +1220,7 @@ def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
                 if mraw is None:
                     continue
                 disp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
-                if disp == "ok" and mhead == target_head:
+                if disp == "ok" and mhead == target_head and _ended_head(*whose(root / member), orgs, heads) is None:
                     changes.append(Change(
                         member, "clear", KEY, None, "owner-key",
                         f"member project of portfolio {pid}: its fallback {mraw} names the "
@@ -3374,10 +3375,11 @@ def _judged(plan: Plan) -> Plan:
                 if cls == "Portfolio":
                     if projects is None:
                         projects = _project_records(root)
+                        whose_is = cp.naming_rule(root, orgs, heads, portfolios, pkeys)
                     pid = (scalars.get("portfolio_id") or "").strip()
                     act_clears = {x.path for x in act.changes
                                   if x.write_class == "owner-key" and x.op == "clear"}
-                    ended = []
+                    ended, by_record = [], []
                     for member in projects:
                         if _portfolio_of(view, member, portfolios) != pid:
                             continue
@@ -3386,7 +3388,10 @@ def _judged(plan: Plan) -> Plan:
                         if mraw is None:
                             continue
                         mdisp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
-                        if _ended_head(mdisp, mhead, orgs, heads) is not None:
+                        told = _ended_head(*whose_is(root / member), orgs, heads)
+                        if told is not None and pkeys.get(pid, (None, False))[0] is not None:
+                            by_record.append(told)
+                        elif _ended_head(mdisp, mhead, orgs, heads) is not None:
                             ended.append(mhead)
                         elif mdisp == "ok" and mhead == new_head:
                             if member not in act_clears:
@@ -3404,6 +3409,11 @@ def _judged(plan: Plan) -> Plan:
                               + ("; to key this record, reopen the organization first"
                                  if (orgs[new_head][1], "active") in ORG_TRANSITIONS else "")
                               for n, whose in _counted([h for h in ended if h == new_head], orgs)]
+                    way = ("Keep one record of that portfolio first" if sum(p == pid for _r, p, _s in portfolios) > 1
+                           else "Take those keys out by hand first")
+                    stops += [f"{where}: {n} member(s) belong to {whose} by the key of a Portfolio record, and carry a "
+                              f"key of their own; the act stops (§ 3.0d). {way}"
+                              for n, whose in _counted(by_record, orgs)]
             else:  # clear
                 if raw is None:
                     stops.append(f"{where}: carries no {KEY}: nothing to clear")
