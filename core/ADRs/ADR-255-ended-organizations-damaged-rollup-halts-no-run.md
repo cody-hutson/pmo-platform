@@ -3,7 +3,7 @@ title: ADR-255 — A damaged rollup of a closed or an archived organization halt
 status: Proposed
 date: 2026-12-26
 release: organizations-close-cleanly
-deciders: "Workspace owner (ratification, at this release's Stage 13 close) + the release hub (the rule and its scope, at Stage 6) + Stage 6 Engineering spoke (authorship)"
+deciders: "Release hub (the rule and its scope, Stage 6) + Stage 6 Engineering spoke (authorship); proposed to the workspace owner, who ratifies at this release's Stage 13 close"
 tags: [architecture, data-architecture, organization, portfolio, composer, join-key-drift, confidentiality, supersession, reversibility-cheap]
 supersedes: ADR-243 in-part (D6 join-key drift clause), ADR-247 in-part (Decision item 7 join-key drift clause)
 source_observations:
@@ -27,7 +27,7 @@ With two or more organizations, the reason does not hold for one case. Whose a p
 
 ## Decision
 
-A rollup is damaged, here, when a join key in it or its `entity_type` cannot be used. With two or more organizations:
+A run, here, is one of the portfolio composer's. A rollup is damaged when a join key in it or its `entity_type` cannot be used. With two or more organizations:
 
 1. **A damaged rollup of a closed or an archived organization halts no run.** The project's own record and the Portfolio records say whose it is, never the damaged key. Every run sets such a rollup aside, and its report line counts it without a name.
 2. **Every other damaged rollup halts every run and is named**, as before. That includes one whose owner cannot be told, and one of an organization that was reopened.
