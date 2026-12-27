@@ -3491,13 +3491,16 @@ T_FIELD = {"none": "", "porta": "portfolio_id: port-a", "portb": "portfolio_id: 
            "loose": "portfolio_id: port-x", "gone": "portfolio_id: port-gone", "bad": "portfolio_id: port-a # zz",
            "old": "portfolio_id: port-old", "two": "portfolio_id: port-two"}
 T_KEY = {"none": "", "orga": "owner_org_id: org-a", "older": "owner_org_id: org-a-old", "orgb": "owner_org_id: org-b"}
+# A key that is there and gives no organization. A tree holds these cases when `keys` asks for them.
+T_KEY_ODD = {"neutral": "owner_org_id: neutral", "unknown": "owner_org_id: org-gone", "spoilt": "owner_org_id: org-a # zz"}
 T_PLACE = {"out": "proj-b/", "ina": "org-a-home/plans/2026/", "inb": "org-b-home/"}     # proj-b/ is in nobody's folder
 T_CASES = tuple((field, key, place) for field in T_FIELD for key in T_KEY for place in T_PLACE)
 # What every rollup of a tree names in the place of its project's portfolio, for the composer, the
 # one tool that reads it there. {} is the project's own name, so each names a portfolio apart.
 T_ROLLUP = {"none": "", "portb": "portfolio_id: port-b", "past": "portfolio_id: port-past", "gone": "portfolio_id: port-gone",
             "two": "portfolio_id: port-two", "porta": "portfolio_id: port-a", "apart": "portfolio_id: {}"}
-T_NAMED = re.compile(r"(?<![a-z0-9-])t-({})-({})-({})(?![a-z0-9])".format(*map("|".join, (T_FIELD, T_KEY, T_PLACE))))
+T_NAMED = re.compile(r"(?<![a-z0-9-])t-({})-({})-({})(?![a-z0-9])".format(
+    *map("|".join, (T_FIELD, (*T_KEY, *T_KEY_ODD), T_PLACE))))
 T_STATES = ("active", "closed", "archived")
 T_PORTS = re.compile(r"(?<![a-z0-9-])port-(?:a|old)(?![a-z0-9-])")          # org-a's own portfolios
 # What settles a case, and what the per-run resolver exits with for it when org-a has not decided it.
@@ -3507,7 +3510,9 @@ T_ROWS = {"polluted": ("§ 7.1: its portfolio_id cannot be read, so nobody can t
           "key": ("§ 8.3: no Portfolio record carries a key for it, so its own key decides (V-PRJ-12)", 0),
           "folder": ("§ 8.5: its fields give it to nobody, and one organization owns the folder it is in", 11),
           "rollup": ("§ 8.5: the reading gives it to nobody, and its rollup names a portfolio of org-a's", 11),
-          "nobody": ("§ 8.5: it is nobody's", 11)}
+          "nobody": ("§ 8.5: it is nobody's", 11),
+          **{key: ("§ 8.5: a key that is there and gives no organization leaves it named", exits)
+             for key, exits in (("neutral", 15), ("unknown", 13), ("spoilt", 12))}}
 # Where a tool goes on counting what nobody can place, {(reader, row)}: the line lists a polluted
 # portfolio_id by the project's own key and then its rollup, whatever org-a's state is, and the add
 # tool changes no file that carries an ended organization's key, so it names none.
@@ -3536,6 +3541,8 @@ def by_the_rule(case: tuple, only=None, rollup=None) -> tuple:
         field = "porta"
     if field in ("porta", "old", "portb"):
         return "org-b" if field == "portb" else "org-a", "record"
+    if key in T_KEY_ODD:                                         # wherever it lies, whatever its rollup names
+        return None, key
     if key != "none":
         return "org-b" if key == "orgb" else "org-a", "key"
     if place == "out" and rollup == "porta":
@@ -3555,11 +3562,11 @@ def bare_by_the_rule(case: tuple, bare: str) -> tuple:
 
 
 def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T_FIELD), rollup=None, alone=False,
-               bare=None) -> Ending:
+               bare=None, keys=tuple(T_KEY)) -> Ending:
     """The tree of the table, with org-a in `state`. org-a has replaced org-a-old; port-old is an
     archived portfolio of org-a's, port-x is nobody's, port-two has two records with two owners, and
     no record carries port-gone. `damaged` damages every rollup, in its type or in a join key.
-    `only` leaves that portfolio the only active one, or none. `fields` are the rows it holds.
+    `only` leaves that portfolio the only active one, or none. `fields` and `keys` are the rows it holds.
     `rollup` is what every rollup names, a row of T_ROLLUP; without it, what its project names.
     port-past is an archived portfolio of org-b's. `alone` ends org-c too. `bare` takes each
     case's PROJECT.md away; those in nobody's folder then lie in no project either."""
@@ -3584,11 +3591,11 @@ def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T
     if "portb" not in fields or alone:                           # an unscoped run stops at two portfolios
         for side in "ab":
             (ws.root / f"proj-{side}/04-PMO-Operations/proj-{side}_Rollup.md").unlink()
-    for field, key, place in (case for case in T_CASES if case[0] in fields):
+    for field, key, place in ((field, key, place) for field in fields for key in keys for place in T_PLACE):
         name = f"t-{field}-{key}-{place}"
         folder = ("" if bare and place == "out" else T_PLACE[place]) + name
-        record = project(ws, folder, *filter(None, (T_FIELD[field], T_KEY[key])))
-        line = (T_FIELD[field].replace(" # zz", "")              # the rollup's own key is a sound one
+        record = project(ws, folder, *filter(None, (T_FIELD[field], {**T_KEY, **T_KEY_ODD}[key])))
+        line =(T_FIELD[field].replace(" # zz", "")              # the rollup's own key is a sound one
                 if rollup is None else T_ROLLUP[rollup].format(name))
         text = sheet.replace("proj-a", name).replace("portfolio_id: port-a\n", line + "\n" if line else "")
         if damaged:
@@ -3909,13 +3916,14 @@ def by_table(a: Arm, tmp: Path, asks: dict) -> None:
 def org_name_table(tmp: Path, a: Arm):
     """The composer, the per-run resolver, and the tools that label and guard."""
     def served(state):
-        return table_tree(tmp, state).ask(HARNESS, T_LOAD + """
+        return table_tree(tmp, state, keys=(*T_KEY, *T_KEY_ODD)).ask(HARNESS, T_LOAD + """
 R = LOAD('resolve-run-organization.py')
 for path in ROOT.rglob('t-*/PROJECT.md'):  # tree-walk: allow — this case's own throwaway projects folder
     out[path.parent.name] = R.resolve_run(ROOT, project=path).exit_code
 """)
-    want = {}
-    for case in T_CASES:                    # the table agrees with the tool that says whom a run serves
+    want, odd = {}, {"keys": tuple(T_KEY_ODD)}
+    for case in (*T_CASES, *((field, key, place) for field in T_FIELD for key in T_KEY_ODD for place in T_PLACE)):
+        # the table agrees with the tool that says whom a run serves
         owner, row = by_the_rule(case)
         want["t-" + "-".join(case)] = 31 if owner == "org-a" and row != "folder" else T_ROWS[row][1]
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -3937,6 +3945,13 @@ for path in ROOT.rglob('t-*/PROJECT.md'):  # tree-walk: allow — this case's ow
         "no project record, sound rollups": (t_report, {"bare": "sound"}, {
             "the report line, org-b": 24, "the report line, port-b": 24, "the report line, port-x": 36, "the report line, org-a": 36}),
         "the labels": (t_labels, {}, {"the document index": 42, **{name: 42 for name in NODE_TOOLS}}),
+        "a key that gives nobody, a rollup's type is damaged": (t_drift, {"damaged": "type", **odd}, {
+            "the composer's stop": 72, "the per-run resolver's notice": 72, "the move's stop": 72}),
+        "a key that gives nobody, rollups that name org-a's portfolio": (t_report, {"rollup": "porta", **odd}, {
+            "the report line, org-b": 36, "the report line, port-b": 36, "the report line, port-x": 36,
+            "the report line, org-a": 36}),
+        "a key that gives nobody, the labels": (t_labels, odd, {
+            "the document index": 18, **{name: 18 for name in NODE_TOOLS}}),
         "the guards": (t_guards, {}, {"the sweep": 0, "the protection list": 0, "the handoff index": 0})})
 
 
