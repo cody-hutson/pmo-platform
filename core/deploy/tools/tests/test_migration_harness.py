@@ -3894,7 +3894,9 @@ def org_name_table_previews(tmp: Path, a: Arm):
                      f": 6 project(s) of {whose} count as part of port-b and carry their own {KEY}",
                      f": 5 project(s) of {whose} are inside a folder an organization owns, and files do not move with a key; ",
                      f": 7 project(s) of {whose} hold a folder an organization owns, and files do not move with a key; ",
-                     f": 14 file(s) of {whose} carry an {KEY} that is not org-c's, or cannot be opened; "):
+                     f": 7 file(s) of {whose} carry an {KEY} that is not org-c's; put the move back first ",
+                     f": 7 file(s) of {whose} can't be opened, so their owner keys can't be checked; make every file of "
+                     f"its projects readable, or take them out: refused"):
             a.check(want in text, f"a move, half done, org-a {state}: does not say {want!r}")
 
 

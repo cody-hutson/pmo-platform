@@ -2510,9 +2510,12 @@ def _file_key_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving
     held_by = {rel: max((folder for folder, _files in moving.folders if rel.startswith(folder + "/")), key=len, default="")
                for rel in (*named, *unopened)}
     theirs = {rel: ended[folder] for rel, folder in held_by.items() if folder in ended}
+    stops = [f"{record}: {n} file(s) of {whose} carry an {KEY} that is not {target}'s; {_named_again(back)}"
+             for n, whose in _counted([theirs[rel] for rel in named if rel in theirs], facts.orgs)]
+    stops += [f"{record}: {n} file(s) of {whose} can't be opened, so their owner keys can't be checked; make every "
+              f"file of its projects readable, or take them out: refused"
+              for n, whose in _counted([theirs[rel] for rel in set(unopened) if rel in theirs], facts.orgs)]
     named = {rel: says for rel, says in named.items() if rel not in theirs}
-    stops = [f"{record}: {n} file(s) of {whose} carry an {KEY} that is not {target}'s, or cannot be opened; "
-             f"{_named_again(back)}" for n, whose in _counted(theirs.values(), facts.orgs)]
     stops += [f"{rel}: it can't be opened, so its owner key can't be checked; make it readable, or take it "
               f"out: refused" for rel in sorted(set(unopened) - set(theirs))]
     clearable = _clearable(facts.root, sorted(named)) if named else set()
