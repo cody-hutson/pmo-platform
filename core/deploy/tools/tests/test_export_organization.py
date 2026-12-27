@@ -2156,7 +2156,9 @@ def restless(box):
      ('or len(heads) != 1:', 'or not heads:'),
      ('rung="owned-paths" if owners else res.rung))', 'rung=res.rung))'),
      ('return self.settled(folder, True, res._replace(', 'return self.settled(self.root, True, res._replace('),
-     ('self.unread(self.around(entry, shut=path)))', 'self.unread(self.place(os.path.dirname(path), folder=True)[0]))'))
+     ('self.unread(self.around(entry, shut=path)))', 'self.unread(self.place(os.path.dirname(path), folder=True)[0]))'),
+     ('self.config_root, self.memory_root, self.theirs())', 'self.config_root, self.memory_root, {})'),
+     ('and ended(Path(folder).parent) == head', 'and False'))
 def export_names_no_unreadable_folder_of_another(box):
     """A folder that cannot be opened, and an entry that changes while the list is made, wait whoever
     they belong to: a folder can hide a project of this organization's. In another organization's place,
