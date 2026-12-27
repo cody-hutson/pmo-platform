@@ -1212,7 +1212,7 @@ def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
             pid = (scalars.get("portfolio_id") or "").strip()
             if projects is None:
                 projects = _project_records(root)
-                whose = cp.naming_rule(root, orgs, heads, portfolios, cp.portfolio_owner_keys(root, portfolios))
+                ended = _ended_project(root, orgs, heads, portfolios)
             for member in projects:
                 if _portfolio_of(view, member, portfolios) != pid:
                     continue
@@ -1220,7 +1220,7 @@ def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
                 if mraw is None:
                     continue
                 disp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
-                if disp == "ok" and mhead == target_head and _ended_head(*whose(root / member), orgs, heads) is None:
+                if disp == "ok" and mhead == target_head and ended(member) is None:
                     changes.append(Change(
                         member, "clear", KEY, None, "owner-key",
                         f"member project of portfolio {pid}: its fallback {mraw} names the "
@@ -1344,6 +1344,16 @@ def _ended_head(disp, head, orgs: dict, heads: dict) -> Optional[str]:
     """The composer's ended_owner() for a rule that also runs with one organization, where no
     reader looks at a state."""
     return _composer().ended_owner(disp, head, orgs) if len(set(heads.values())) > 1 else None
+
+
+def _ended_project(root: Path, orgs: dict, heads: dict, portfolios: list):
+    """`ended(project)`: the closed or archived organization the composer's naming_rule() gives a
+    project to, or None. Nothing is read while no organization has ended."""
+    cp, current = _composer(), set(heads.values())
+    if len(current) < 2 or all(orgs[head][1] == "active" for head in current):
+        return lambda rel: None
+    whose = cp.naming_rule(root, orgs, heads, portfolios, cp.portfolio_owner_keys(root, portfolios))
+    return lambda rel: cp.ended_owner(*whose(root / rel), orgs)
 
 
 def _placed(whose, root: Path, rels) -> dict:
@@ -3408,7 +3418,7 @@ def _judged(plan: Plan) -> Plan:
                 if cls == "Portfolio":
                     if projects is None:
                         projects = _project_records(root)
-                        whose_is = cp.naming_rule(root, orgs, heads, portfolios, pkeys)
+                        ended_project = _ended_project(root, orgs, heads, portfolios)
                     pid = (scalars.get("portfolio_id") or "").strip()
                     act_clears = {x.path for x in act.changes
                                   if x.write_class == "owner-key" and x.op == "clear"}
@@ -3421,7 +3431,7 @@ def _judged(plan: Plan) -> Plan:
                         if mraw is None:
                             continue
                         mdisp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
-                        told = _ended_head(*whose_is(root / member), orgs, heads)
+                        told = ended_project(member)
                         if told is not None and pkeys.get(pid, (None, False))[0] is not None:
                             by_record.append(told)
                         elif _ended_head(mdisp, mhead, orgs, heads) is not None:
