@@ -2139,6 +2139,12 @@ class _MoveFacts:
             placed[rel] = "ok" if res.cls == "resolved" else res.cls, res.organization_id
         return self.cp.ended_owner(*placed[rel], self.orgs)
 
+    def ended_members(self, moving: "_Moving") -> dict:
+        """{folder: organization} of the moving projects that ended() has an answer for: only in a
+        half-done move, where the record that placed them carries no key."""
+        found = {project.rpartition("/")[0]: self.ended(project) for project in moving.projects}
+        return {folder: head for folder, head in found.items() if head is not None}
+
     def state(self, organization_id: str) -> str:
         return self.orgs.get(self.heads.get(organization_id), (None, None))[1] or "unset"
 
@@ -2391,6 +2397,12 @@ def _moving(facts: _MoveFacts, record: str, kind: str) -> _Moving:
                    tuple(folder for folder in nested if folder not in own), tuple(unopened))
 
 
+def _named_again(back: str) -> str:
+    """The way on from a line of a half-done move that counts: put back, its record says whose the
+    projects are, so the preview names them."""
+    return f"{back}, then preview the move again, which names them: refused"
+
+
 def _member_stops(facts: _MoveFacts, record: str, source: str, moving: _Moving, finishing: bool,
                   back: str) -> list:
     """Why a Portfolio cannot take its projects with it: two records, a project that is a
@@ -2400,11 +2412,12 @@ def _member_stops(facts: _MoveFacts, record: str, source: str, moving: _Moving, 
     stops = [f"{record}: {count} records carry {PORTFOLIO_ID} {pid}; keep one first: refused"] if count > 1 else []
     how = "(--clear-key, or by hand when it names another organization)"
     way = (f"{back}, then clear it {how}, and move it again" if finishing else f"clear it first {how}") + ": refused"
-    ended = {project: facts.ended(project) for project in moving.projects}      # in a half-done move, by its own key
+    ended = facts.ended_members(moving)
     stops += [f"{record}: {n} project(s) of {whose} count as part of {pid} and carry their own {KEY}, which would "
               f"decide their organization between the two acts; {way}"
-              for n, whose in _counted(filter(None, ended.values()), facts.orgs)]
-    for project in (project for project in moving.projects if ended[project] is None):
+              for n, whose in _counted([head for folder, head in ended.items()
+                                        if _text(facts.scalars(f"{folder}/{PROJECT_RECORD}"), KEY)], facts.orgs)]
+    for project in (project for project in moving.projects if project.rpartition("/")[0] not in ended):
         scalars = facts.scalars(project)
         if not _text(scalars, PORTFOLIO_ID):
             stops.append(f"{project}: it names no portfolio, and belongs to {pid} only because {pid} is the "
@@ -2421,8 +2434,9 @@ def _home_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving, fi
                 back: str) -> tuple:
     """(stops, effects): what moves and lies inside a folder an organization owns. The path
     decides there, so a key that moved would disagree with it. A folder the target owns is no
-    obstacle to finishing a move."""
+    obstacle to finishing a move. A project of a closed or an archived organization is counted."""
     stops, effects = [], []
+    ended, within, around, still = facts.ended_members(moving), [], [], []
     clear = "a place under the projects folder that no organization owns"
 
     def way(what: str) -> str:
@@ -2431,6 +2445,13 @@ def _home_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving, fi
         return f". Move {what} to {clear}, then preview again"
 
     for folder, files in moving.folders:
+        if folder in ended:
+            if set(facts.folder_owners(folder)) - {target}:
+                within.append(ended[folder])
+                still += [ended[folder]] * len(files)
+            if any(head != target for _inner, head in facts.folders_owned_inside(folder)):
+                around.append(ended[folder])
+            continue
         for head in facts.folder_owners(folder):
             if head != target:
                 stops.append(f"{folder}/ is inside a folder {head} owns, and files do not move with a key"
@@ -2445,6 +2466,11 @@ def _home_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving, fi
                              f"a key{way('it')}: refused")
         stops += [f"{folder}/ holds {n} folder(s) of {whose}, and files do not move with a key{way('them')}: refused"
                   for n, whose in _counted(held, facts.orgs)]
+    for what, heads in (("are inside", within), ("hold", around)):
+        stops += [f"{record}: {n} project(s) of {whose} {what} a folder an organization owns, and files do not move "
+                  f"with a key; {_named_again(back)}" for n, whose in _counted(heads, facts.orgs)]
+    effects += [("old-home", f"{n} file(s) of {whose} are still in a folder an organization owns")
+                for n, whose in _counted(still, facts.orgs)]
     in_folders = {rel for _folder, files in moving.folders for rel in files}
     for rel in dict.fromkeys((record,) + moving.programs):
         for head in facts.folder_owners(rel) if rel not in in_folders else ():
@@ -2458,8 +2484,9 @@ def _file_key_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving
                     back: str) -> list:
     """The owner key of every file that moves, read before the first act. A key that names
     another organization, or none, would leave its file with no owner anyone can state, so it
-    is refused with the remedy that works for that file."""
-    named, unopened = {}, list(moving.unopened)
+    is refused with the remedy that works for that file. Those in a project of a closed or an
+    archived organization are counted."""
+    named, unopened, ended = {}, list(moving.unopened), facts.ended_members(moving)
     judged_already = {record, *moving.projects}
     for rel in moving.files(record):
         try:
@@ -2470,8 +2497,14 @@ def _file_key_stops(facts: _MoveFacts, record: str, target: str, moving: _Moving
         owner, head = facts.cp.owner_key_disposition(raw, facts.orgs, facts.heads)
         if rel not in judged_already and owner != "unkeyed" and head != target:
             named[rel] = {"ok": f"names {head}", "neutral": "is neutral"}.get(owner, "names no organization")
-    stops = [f"{rel}: it can't be opened, so its owner key can't be checked; make it readable, or take it "
-             f"out: refused" for rel in sorted(set(unopened))]
+    held_by = {rel: max((folder for folder, _files in moving.folders if rel.startswith(folder + "/")), key=len, default="")
+               for rel in (*named, *unopened)}
+    theirs = {rel: ended[folder] for rel, folder in held_by.items() if folder in ended}
+    named = {rel: says for rel, says in named.items() if rel not in theirs}
+    stops = [f"{record}: {n} file(s) of {whose} carry an {KEY} that is not {target}'s, or cannot be opened; "
+             f"{_named_again(back)}" for n, whose in _counted(theirs.values(), facts.orgs)]
+    stops += [f"{rel}: it can't be opened, so its owner key can't be checked; make it readable, or take it "
+              f"out: refused" for rel in sorted(set(unopened) - set(theirs))]
     clearable = _clearable(facts.root, sorted(named)) if named else set()
     for rel, says in named.items():
         et = _text(read_frontmatter(facts.root / rel)[0], "entity_type")

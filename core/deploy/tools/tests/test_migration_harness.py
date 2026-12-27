@@ -3673,6 +3673,8 @@ out['said'] = APPLIED(*{move!r}, first=lambda: H._FAULT.update(between_acts=BETW
     ws.edit("org-b", "- projects/org-b-home\n", "- projects/org-b-home\n" + "".join(
         f"- projects/{folder}/inner\n" for folder in folders))
     said = ws.run(tool, *move, store=False)[1]
+    for folder in folders:
+        (ws.root / folder / "shut.md").chmod(0o644)         # an apply reads every file
     ws.apply(tool, "--move-record", "org-b", move[2], store=False)
     again = set(T_NAMED.findall(ws.run(tool, *move, store=False)[1]))       # org-b's by the record again: all named
     off = [] if HALF in got["said"] else [f"not half done: {got['said']}"]
