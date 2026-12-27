@@ -3206,6 +3206,16 @@ out['verified, kept'] = [0, ' / '.join(H.verify(ROOT, run)['findings'])]
         ("previews", previews), ("one portfolio", one_portfolio), ("applied", applied))}
 
 
+def alone_and_closed(tmp: Path):
+    """With one organization, and that one closed, no line counts: the files keep their names."""
+    def case(tool):
+        ws = Ending(tmp, organizations=("org-a",))
+        ws.by_hand("org-a", "closed")
+        said = ws.ask(tool, "out = {'counted': H._ended_files(ROOT, ['proj-a/PROJECT.md'], [], WS)[0]}\n")
+        return [f"a line counts {said['counted']}"] if said["counted"] else []
+    return case
+
+
 def names_the_ended(case: str) -> tuple:
     """The break that lets every line name what a closed or an archived organization owns."""
     old = "    return None if may_name or head in given else head\n"
@@ -3249,7 +3259,10 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
     probed(a, tmp, {"split": split, "every one has a home": before_the_split(),
                     "one has no home": before_the_split("org-b"), "no handoff file": no_handoff,
                     **{f"{kind}, active": speaks(tmp, kind) for kind in SPEAKS_OF},
-                    **ended_files(tmp, "closed"), **others_lines(tmp, "closed")}, {
+                    **ended_files(tmp, "closed"), **others_lines(tmp, "closed"),
+                    "one organization, closed": alone_and_closed(tmp)}, {
+        "one closed organization's files are counted": (
+            "one organization, closed", "    if len(current) < 2 or not rels or all(", "    if not rels or all("),
         **{f"a closed one's work is named: {name}": names_the_ended(f"the harness's lines, {name}, closed")
            for name in ("previews", "one portfolio", "applied")},
         "the state is not written": ("no handoff file", "    if state != target_state:\n        write(", "    if False:\n        write("),
