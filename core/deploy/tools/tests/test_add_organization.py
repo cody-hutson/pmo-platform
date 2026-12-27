@@ -1367,8 +1367,9 @@ def ended_keys_refused(tmp: Path) -> list:
     every state a file of nobody that the spec keys to org-b."""
     p = []
     system, port, free = f"{B_HOME}/systems/sys-b.md", "_config/port-x/portfolio-record.md", "_pmo/systems/sys-a.md"
+    placed = f"{B_HOME}/proj-b9/PROJECT.md"     # no owner key, and no record of its portfolio: its folder tells
     member = "---\nentity_type: Project\nproject_id: proj-b7\nportfolio_id: port-x\n---\n# Project\n"
-    plant = {system: SYSTEM, free: SYSTEM, "proj-b7/PROJECT.md": _keyed(member, "org-b"),
+    plant = {placed: member.replace("proj-b7", "proj-b9").replace("port-x", "port-none"), system: SYSTEM, free: SYSTEM, "proj-b7/PROJECT.md": _keyed(member, "org-b"),
              port: "---\nentity_type: Portfolio\nportfolio_id: port-x\nlifecycle_state: active\n---\n# Portfolio\n"}
     also = (f"keys: keying {port} also concerns the own key of 1 project(s) of org-b [{{0}}], not named, and {LEAVES}: "
             f"leave {port} out of keys; {{1}}")
@@ -1376,6 +1377,9 @@ def ended_keys_refused(tmp: Path) -> list:
                         f"keys: {system} is a file of org-b [{{0}}], and {LEAVES}: leave it out of keys; {{1}}"),
              "its own path": (system, "org-b", f"  {system}  set {KEY}: org-b",
                               f"keys: {system} is a file of org-b [{{0}}], and {LEAVES}: leave it out of keys; {{1}}"),
+             "a project only its folder tells": (placed, "org-a", f"  {placed}  set {KEY}: org-a",
+                                                 f"keys: {placed} is a file of org-b [{{0}}], and {LEAVES}: leave it out "
+                                                 "of keys; {1}"),
              "a portfolio": (port, "org-b", f"  proj-b7/PROJECT.md  clear {KEY}", also),
              "a portfolio of another": (port, "org-a", "member proj-b7/PROJECT.md's own key 'org-b'", also),
              "nobody's": (free, "org-b", f"  {free}  set {KEY}: org-b", None)}

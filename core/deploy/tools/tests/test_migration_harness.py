@@ -3173,6 +3173,21 @@ def others_lines(tmp: Path, state: str) -> dict:
             rc, said, err = ws.other(str(tool), "--set-key", oid, PORT_X, roots=1)
             bad += ([] if rc == 1 else [f"the key plan for {oid}: exit {rc}, want a stop: {said}"]) + problems(
                 f"the key plan for {oid}", said + err, want)
+        for name, oid, key, way in (("second", "org-b", "", "Keep one record of that portfolio first"),
+                                    ("older", "org-a", "owner_org_id: org-a-old\n", "Take those keys out by hand first")):
+            text, record = (ws.root / PORT_X).read_text(encoding="utf-8"), f"_config/{name}/portfolio-record.md"
+            write(ws.root / record, text.replace("port-x", "port-a").replace("lifecycle_state:", f"{key}lifecycle_state:", 1))
+            if name == "second":
+                project(ws, "proj-a-second", "portfolio_id: port-a", "owner_org_id: org-b")
+            else:
+                write(ws.root / "_config/org-a-old.md", _org("org-a-old", "closed", "employer", "Organization A former"))
+                ws.edit("org-a", "relationship:", "supersedes: org-a-old\nrelationship:")
+                for path in (ws.root / RECORD_A, ws.root / "_config/second/portfolio-record.md"):
+                    path.unlink()
+            rc, said, err = ws.other(str(tool), "--set-key", oid, record, roots=1)
+            bad += ([] if rc == 1 else [f"the key plan for the {name} record: exit {rc}, want a stop: {said}"]) + problems(
+                f"the key plan for the {name} record", said + err, f"1 member(s) belong to {whose} by the key of a Portfolio "
+                f"record, and carry a key of their own; the act stops (§ 3.0d). {way}\n")
         path = ws.root / "proj-a-keyed/PROJECT.md"         # the guide's way on: that key is taken out by hand
         write(path, path.read_text(encoding="utf-8").replace("owner_org_id: org-a\n", ""))
         rc, said, err = ws.other(str(tool), "--set-key", "org-a", PORT_X, roots=1)
@@ -3640,21 +3655,47 @@ def t_close(ws, tool):
 
 
 def t_half_done(ws, tool):
-    """org-b's portfolio stops between two organizations, and a project of it gains a key of org-a's."""
-    folder, move = "proj-b/t-loose-orga-out", ("--move-record", "org-c", RECORD_A.replace("port-a", "port-b"))
-    project(ws, folder, "portfolio_id: port-b")
+    """org-b's portfolio stops between two organizations, so nobody owns it, and then projects of it
+    turn up with every key and in every place. Each holds a file with a key of its own, one that
+    cannot be opened, and a folder of org-b's."""
+    move = ("--move-record", "org-c", RECORD_A.replace("port-a", "port-b"))
     got = ws.ask(tool, COMMAND_LINE + f"""
 def BETWEEN(root):
     {STOPPED}
 out['said'] = APPLIED(*{move!r}, first=lambda: H._FAULT.update(between_acts=BETWEEN))[1]
 """)
-    project(ws, folder, "portfolio_id: port-b", "owner_org_id: org-a")
+    folders = [f"{T_PLACE[place]}t-loose-{key}-{place}" for key in T_KEY for place in T_PLACE]
+    for folder in folders:
+        project(ws, folder, *filter(None, ("portfolio_id: port-b", T_KEY[folder.rsplit("-", 2)[1]])))
+        write(ws.root / folder / "keyed.md", "---\nowner_org_id: org-a\n---\nA note.\n")
+        write(ws.root / folder / "shut.md", "A note.\n").chmod(0)
+        (ws.root / folder / "inner").mkdir()
+    ws.edit("org-b", "- projects/org-b-home\n", "- projects/org-b-home\n" + "".join(
+        f"- projects/{folder}/inner\n" for folder in folders))
     said = ws.run(tool, *move, store=False)[1]
-    return {"the finish of a move": said if HALF in got["said"] else f"Traceback: not half done: {got['said']}"}
+    ws.apply(tool, "--move-record", "org-b", move[2], store=False)
+    again = set(T_NAMED.findall(ws.run(tool, *move, store=False)[1]))       # org-b's by the record again: all named
+    off = [] if HALF in got["said"] else [f"not half done: {got['said']}"]
+    off += [f"put back, the preview names {len(again)} of {len(folders)}"] * (len(again) != len(folders))
+    return {"the finish of a move": said + "".join(f"Traceback: {what}" for what in off)}
 
 
 def t_key_plan(ws, tool):
     return {"the key plan": _heard(ws, tool, HARNESS.name, "--set-key", "org-b", PORT_X, roots=1)}
+
+
+def t_second(ws, tool):
+    """A second record of org-a's portfolio, with no owner key, is to get one; and a record that
+    carries org-a's older id is to carry org-a's own."""
+    def plan(oid, record):
+        return _heard(ws, tool, HARNESS.name, "--set-key", oid, record, roots=1)
+    second, older = "_config/second/portfolio-record.md", ws.root / "_config/port-old/portfolio-record.md"
+    write(ws.root / second, (ws.root / PORT_X).read_text(encoding="utf-8").replace("port-x", "port-a"))
+    write(ws.root / "_config/older/portfolio-record.md", older.read_text(encoding="utf-8").replace(
+        "owner_org_id: org-a", "owner_org_id: org-a-old"))
+    older.unlink()
+    return {**{f"the key plan of a second record, {oid}": plan(oid, second) for oid in ("org-a", "org-b", "org-c")},
+            "the key plan of a record with the older id": plan("org-a", "_config/older/portfolio-record.md")}
 
 
 def t_split(ws, tool):
@@ -3724,7 +3765,8 @@ def by_table(a: Arm, tmp: Path, asks: dict) -> None:
     """Ask on the table's tree with org-a active, closed and archived. `asks` maps a name to (the
     function, its tree, {reader: how many cases it names while org-a is active}). A reader is held
     to those cases once org-a has ended: it names each one that by_the_rule() gives to another
-    organization or to nobody, and counts org-a's, and it names no portfolio of org-a's."""
+    organization or to nobody, and counts org-a's, and it names no portfolio of org-a's. Returns
+    what each said, {(name, state): {reader: text}}."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         runs = {(name, state): pool.submit(lambda ask, state, kw: ask(table_tree(tmp, state, **kw), HARNESS),
                                            ask, state, kw)
@@ -3745,6 +3787,7 @@ def by_table(a: Arm, tmp: Path, asks: dict) -> None:
                     wrong.setdefault((may, row), []).append("t-" + "-".join(case))
             a.problems += [f"{name}: {reader}, org-a {state}: {'does not name' if may else 'names'} "
                            f"{', '.join(cases)} ({T_ROWS[row][0]})" for (may, row), cases in wrong.items()]
+    return {key: run.result() for key, run in runs.items()}
 
 
 @arm
@@ -3823,16 +3866,19 @@ def org_name_table_rollups(tmp: Path, a: Arm):
 @arm
 def org_name_table_previews(tmp: Path, a: Arm):
     """The harness's previews, its check and its undo, the split, the tool that adds an
-    organization, and the lists of another organization."""
-    by_table(a, tmp, {
+    organization, and the lists of another organization; and the counts of a half-done move."""
+    said = by_table(a, tmp, {
         "a move": (t_move, {}, {"the move, reference": 96, "the move, folder": 32, "the move, old-home": 32,
                                 "the move, the rest": 0}),
         "a move, a folder in the way": (t_inside, {}, {"the move, a folder in the way": 1}),
-        "a move, half done": (t_half_done, {"fields": ("gone",)}, {"the finish of a move": 1}),
+        "a move, half done": (t_half_done, {"fields": ("gone",)}, {"the finish of a move": 12}),
         "a close": (t_close, {}, {"the close": 6}),
         "a close, org-a's portfolio alone is active": (t_close, {"only": "port-a"}, {"the close": 15}),
         "a close, nobody's portfolio alone is active": (t_close, {"only": "port-x"}, {"the close": 15}),
         "a key for nobody's portfolio": (t_key_plan, {}, {"the key plan": 9}),
+        "a key for a second record": (t_second, {}, {
+            **{f"the key plan of a second record, {oid}": 9 for oid in ("org-a", "org-b", "org-c")},
+            "the key plan of a record with the older id": 9}),
         "the split": (t_split, {}, {"the split": 96}),
         "another organization": (t_add, {}, {"the add tool, an owner nobody can read": 12, "the add tool": 12}),
         "a run, checked and undone": (t_checked, {}, {
@@ -3840,6 +3886,14 @@ def org_name_table_previews(tmp: Path, a: Arm):
         "the lists": (t_lists, {}, {"another one, exported": 74, "another one, disposed of": 74, "their previews": 0}),
         "the lists, org-a's portfolio alone is active": (t_lists, {"only": "port-a", "fields": ("none",)}, {
             "another one, exported": 7, "another one, disposed of": 7, "their previews": 0})})
+    for state in T_STATES[1:]:
+        whose, text = f"organization org-a [{state}]", said["a move, half done", state]["the finish of a move"]
+        for want in (f"effect (old-home): 15 file(s) of {whose} are still in a folder an organization owns\n",
+                     f": 6 project(s) of {whose} count as part of port-b and carry their own {KEY}",
+                     f": 5 project(s) of {whose} are inside a folder an organization owns, and files do not move with a key; ",
+                     f": 7 project(s) of {whose} hold a folder an organization owns, and files do not move with a key; ",
+                     f": 14 file(s) of {whose} carry an {KEY} that is not org-c's, or cannot be opened; "):
+            a.check(want in text, f"a move, half done, org-a {state}: does not say {want!r}")
 
 
 @arm
