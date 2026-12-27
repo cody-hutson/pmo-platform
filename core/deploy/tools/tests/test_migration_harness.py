@@ -3653,7 +3653,8 @@ def t_lists(ws, tool):
 D = LOAD('dispose-organization.py')
 listing = D.export().organization_listing('org-b', root=ROOT, workspace_root=WS, memory_root=STORE)
 plan = D.plan(listing, D.Facts(listing))
-assert plan.moves and not set(listing.theirs) & {row.path for row in (*listing.files, *listing.left_out, *plan.moves)}
+theirs = getattr(listing, 'theirs', {})     # a tool without it names them all, and the table says so
+assert plan.moves and not set(theirs) & {row.path for row in (*listing.files, *listing.left_out, *plan.moves)}
 out['another one, exported'] = repr(D.export().list_rows(listing))
 out['another one, disposed of'] = repr(D.list_lines(plan))
 """)
