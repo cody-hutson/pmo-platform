@@ -2207,7 +2207,15 @@ def export_names_no_unreadable_folder_of_another(box):
                  f"their rows on the list, {state}")
             same({row[3] for row in rows if re.search("proj-a|org-a-home|second-a|grows-key|of-a", row[3])},
                  {"projects/proj-a/of-b", "projects/proj-a/of-c"}, f"what the list names in another organization's place, {state}")
-    with restless(box):
+    home = box.root / "org-a-home"
+
+    def looked_into(folder) -> bool:
+        """The look into its own home, which is shut, raises on every Python: an older is_file() raises
+        there by itself, and a newer one answers no."""
+        if folder == home:
+            raise PermissionError(13, "Permission denied")
+        return False
+    with restless(box), patched(box.mod.resolver(), "_in_platform_repository", looked_into):
         try:
             own = told(box.list("org-a").elsewhere)
         except PermissionError as exc:
