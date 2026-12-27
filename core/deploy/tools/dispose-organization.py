@@ -1135,14 +1135,18 @@ def _cell(value) -> bytes:
 def list_lines(plan) -> list:
     """The written list but its last line: the listing's own groups, each entry with its outcome.
     An entry that is not this organization's is in no line, so a record kept for one says only
-    that. The first line holds 32 random bytes, so that a checksum of the list confirms no guess
-    at a name in it."""
-    named = {row.path for row in plan.rows}
+    that. One in doubt that lies in a project of a closed or an archived organization has a line
+    with no path. The first line holds 32 random bytes, so that a checksum of the list confirms no
+    guess at a name in it."""
+    theirs = plan.listing.theirs
+    named = {row.path for row in plan.rows} - set(theirs)
     lines = [(LIST_FORMAT, secrets.token_hex(32)), *((line,) for line in retention(plan)),
              ("outcome", "group", "reason", "path", "bytes", "detail")]
     for row in plan.rows:
         kept_for = "" if not row.kept_for else (
             f" for {row.kept_for}" if row.kept_for in named else " for an entry that is not this organization's")
+        if row.path in theirs:
+            row = row._replace(path="", size=None, why=f"owner={theirs[row.path]}")
         need = f" ({row.need})" if row.need else ""
         lines.append((row.outcome, row.group, row.reason, row.path, row.size, row.why + TOLD.get(row.why, "") + need + kept_for))
     return lines

@@ -2161,7 +2161,9 @@ def export_names_no_unreadable_folder_of_another(box):
     """A folder that cannot be opened, and an entry that changes while the list is made, wait whoever
     they belong to: a folder can hide a project of this organization's. In another organization's place,
     whatever state that one is in, the row has its owner and no path, and that organization's own list
-    names the entry. This organization's own is named, and so is one whose owner nobody can tell."""
+    names the entry. This organization's own is named, and so is one whose owner nobody can tell. The
+    written list also leaves blank what lies in a project of an ended organization, by the one reading
+    of whose a project is: here `loose`, which org-a's one active portfolio holds."""
     box.steady()
     out = box.tmp / "out"
     out.mkdir()
@@ -2198,7 +2200,8 @@ def export_names_no_unreadable_folder_of_another(box):
             same(box.run(oid="org-b")[0], 1, f"the preview's exit code, {state}")
             rows = [line.split("\t") for line in (out / state).read_text(encoding="utf-8").splitlines()[2:-1]]
             same(sorted(row[1:] for row in rows if row[2] in (moved, shut) and not row[3]),
-                 [["open", moved, "", "", "owner=org-a"]] * 7 + [["open", shut, "", "", "owner=org-a"]] * 3,
+                 [["open", moved, "", "", "owner=org-a"]] * 7
+                 + [["open", shut, "", "", "owner=org-a"]] * (3 if state == "active" else 4),
                  f"their rows on the list, {state}")
             same({row[3] for row in rows if re.search("proj-a|org-a-home|second-a|grows-key|of-a", row[3])},
                  {"projects/proj-a/of-b", "projects/proj-a/of-c"}, f"what the list names in another organization's place, {state}")
