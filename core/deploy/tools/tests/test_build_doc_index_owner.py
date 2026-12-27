@@ -178,14 +178,14 @@ def run(ws: Path, tool: Path, *args, **env) -> tuple:
     return proc.returncode, proc.stdout, proc.stderr
 
 
-# The builder's own command line, once for each list of arguments on stdin.
+# The builder's own command line, once for each list of arguments in sys.argv[2].
 EACH = """
 import contextlib, importlib.util, io, json, sys
 spec = importlib.util.spec_from_file_location("builder", sys.argv[1])
 b = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 got = []
-for args in json.load(sys.stdin):
+for args in json.loads(sys.argv[2]):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
@@ -199,11 +199,9 @@ print(json.dumps(got))
 
 def run_each(ws: Path, calls: list) -> list:
     """What run() gives for each list of builder arguments in `calls`, all in one process."""
-    proc = subprocess.run([sys.executable, "-c", EACH, str(BUILDER)], capture_output=True, text=True,
-                          input=json.dumps([[str(a) for a in args] for args in calls]),
-                          env=env_for(ws), cwd=str(ws), timeout=180)
-    assert proc.returncode == 0, f"run_each exit {proc.returncode}: {proc.stderr[-400:]}"
-    return [tuple(got) for got in json.loads(proc.stdout)]
+    rc, out, err = run(ws, "-c", EACH, BUILDER, json.dumps([[str(a) for a in args] for args in calls]))
+    assert rc == 0, f"run_each exit {rc}: {err[-400:]}"
+    return [tuple(got) for got in json.loads(out)]
 
 
 def answer(ws: Path, tool: Path, *args) -> tuple:

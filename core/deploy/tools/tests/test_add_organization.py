@@ -172,10 +172,13 @@ def _env() -> dict:
     return {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
 
 
+def _python(args: list, **more) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, *args], capture_output=True, text=True, env=_env(),
+                          timeout=300, **more)
+
+
 def run_tool(root: Path, *args) -> tuple:
-    proc = subprocess.run([sys.executable, str(TOOL), "--root", str(root), *args],
-                          capture_output=True, text=True, env=_env(), cwd=str(root.parent),
-                          timeout=300)
+    proc = _python([str(TOOL), "--root", str(root), *args], cwd=str(root.parent))
     return proc.returncode, proc.stdout + proc.stderr
 
 
@@ -201,9 +204,8 @@ print(json.dumps(got))
 
 def run_each(calls: list) -> list:
     """What run_tool(root, *args) gives for each (root, *args) in `calls`, all in one process."""
-    proc = subprocess.run([sys.executable, "-c", EACH, str(TOOL)], capture_output=True, text=True,
-                          input=json.dumps([[str(root), [str(a) for a in args]] for root, *args in calls]),
-                          env=_env(), timeout=300)
+    proc = _python(["-c", EACH, str(TOOL)],
+                   input=json.dumps([[str(root), [str(a) for a in args]] for root, *args in calls]))
     if proc.returncode != 0:
         raise AssertionError(f"run_each exit {proc.returncode}: {proc.stderr[-400:]}")
     return [tuple(got) for got in json.loads(proc.stdout)]
