@@ -2564,6 +2564,41 @@ def dispose_left_out_rows(box):
     same(target.read_text(), "outside\n", "the target of two links")
 
 
+@arm(('    lines[-1] += [f"{export().ANOTHERS_UNREAD}={unread}"] if unread else []\n', ''),
+     ('        rows.append(Row("open", export().ANOTHERS_UNREAD, "", STAYS, f"files={unread}"))\n', '        pass\n'),
+     ('groups=GROUPS), _unread(listing)):', 'groups=GROUPS)):'),
+     ('reason == export().ANOTHERS_UNREAD or group in', 'group in'), moves=True)
+def dispose_counts_the_unread_files_of_another(box):
+    """Whose a file is can stand in the file alone. So the sign-off covers how many files in other organizations'
+    folders could not be read, and a number that changes asks for a new list. None of them is named."""
+    def shut(name) -> Path:
+        path = box.write(f"projects/proj-b/{name}.md")
+        path.chmod(0)
+        return path
+
+    def counted(listed) -> list:
+        same([line for line in listed if "proj-b" in "".join(line)], [], "another organization's file on the list")
+        return [line for line in listed if line[2:3] == ["another-organization-unread"]]
+    before = box.run()[1]
+    last = next(line for line in before.splitlines() if line.startswith("OPEN "))
+    expect("another-organization-unread" not in before, f"nothing is unread: {before}")
+    same(counted(box.listed()), [], "the row when nothing is unread")
+    first, second = shut("one"), shut("two")
+    expect(f"{last} another-organization-unread=2\n" in box.run()[1], f"the preview's count: {box.run()[1]}")
+    same(counted(box.listed()), [["stays", "open", "another-organization-unread", "", "", "files=2"]], "the row on the list")
+    digest = box.digest()
+    second.chmod(0o600)
+    box.refuses("stale-list", "--dispose", digest, typed="org-a\n")
+    digest = box.digest()
+    with box.at_rename((1, lambda *_: shut("three"))):
+        told = box.stops("rest-changed", digest=digest)
+    expect("1 files that stay are new" in told, f"one that is new during the run: {told}")
+    (box.root / "proj-b/three.md").chmod(0o600)
+    box.disposed(digest=digest)
+    expect(f"{last} another-organization-unread=1\n" in box.shown, f"what the sign-off shows: {box.shown}")
+    expect(first.exists() and second.exists(), "a file of another organization has moved")
+
+
 @arm(('elif row.reason == "accepted-findings" or row.owner != listing.organization_id:',
       'elif row.reason == "accepted-findings" or row.owner == "unknown":'),
      ('            if not harness()._inside(Path(top), self.ws):\n                return None, linked\n', ''),

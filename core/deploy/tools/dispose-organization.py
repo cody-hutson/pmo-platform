@@ -735,13 +735,19 @@ def _turn(row) -> tuple:
     return last, -row.path.count("/") if last == 1 else 0, os.fsencode(row.path)
 
 
+def _unread(listing) -> int:
+    """How many files in other organizations' folders could not be read. Only the own key of such a file
+    could say that it is this organization's, so they are counted, and never named here."""
+    return sum(row.reason == export().ANOTHERS_UNREAD for row in listing.elsewhere)
+
+
 def digest(listing, moves) -> str:
     """SHA-256 over this tool's format word, the organization, the listing's own digest of every
-    group, and what each entry that moves is on disk. Each value ends with a NUL byte, which no
-    path can hold."""
+    group, how many files of others are unread, and what each entry that moves is on disk. Each
+    value ends with a NUL byte, which no path can hold."""
     out = hashlib.sha256()
-    for value in (FORMAT, listing.organization_id, export().listing_digest(listing, groups=GROUPS)):
-        out.update(os.fsencode(value) + b"\0")
+    for value in (FORMAT, listing.organization_id, export().listing_digest(listing, groups=GROUPS), _unread(listing)):
+        out.update(os.fsencode(str(value)) + b"\0")
     for row in sorted(moves, key=lambda r: os.fsencode(r.path)):
         for value in row.seen.bound(row.path):
             out.update(os.fsencode(str(value)) + b"\0")
@@ -786,6 +792,9 @@ def plan(listing, facts, asked=None, organizations=0) -> Plan:
         own = {row.path for row in rows}
         stops[DEFAULTED] = len(reowned)
         rows += [Row("open", DEFAULTED, path if path in own else "", STAYS, DEFAULTED) for path in reowned]
+    unread = _unread(listing)
+    if unread:
+        rows.append(Row("open", export().ANOTHERS_UNREAD, "", STAYS, f"files={unread}"))
     for part in listing.parts:
         note = "remove this line when the disposal is done"
         if part.name == "people-roster" and part.path.split(":", 1)[1] in unprotected:
@@ -1049,6 +1058,8 @@ def summary(plan) -> list:
                               ("in-repository", sum(count[group, YOURS] for group in ("files", "left_out", "leftovers"))))),
         ["OPEN"] + _counted((reason, waits[reason]) for reason in STAYING
                             if waits[reason] or reason in ("unclassified", "owned-path-absent"))]
+    unread = _unread(listing)
+    lines[-1] += [f"{export().ANOTHERS_UNREAD}={unread}"] if unread else []
     return [" ".join(line) for line in lines]
 
 
@@ -1662,8 +1673,8 @@ def _look_at_the_rest(plan, run_id):
     was = {path: says for path, says in _standing(plan.listing, run_id).items() if path not in moved}
     changed = []
     for path, says in _standing(after, run_id).items():
-        ours = any(group in ("files", "left_out", "open") or (group, owner) == (
-            "leftovers", plan.listing.organization_id) for group, _reason, owner in says)
+        ours = any(reason == export().ANOTHERS_UNREAD or group in ("files", "left_out", "open") or (group, owner) == (
+            "leftovers", plan.listing.organization_id) for group, reason, owner in says)
         if says != was[path] if path in was else ours:
             changed.append(path)
     if changed:
