@@ -104,6 +104,9 @@ that shows the arm can pass:
     a close while sessions still share one handoff (org_close_leaves_every_reader); once
     archived it is read by protection only (org_archive_read_by_protection_only); reopened,
     its work is returned again, and no fourth transition exists (org_reopen_through_harness);
+  * whose a project is, for every message that may name it, is one answer: each case of its own
+    fields and of the folder it is in is held to the contract's rule in every tool of the reader
+    table (org_name_table, org_name_table_previews; they plant nothing);
   * each field is judged by the state the record has after the plan
     (org_transition_locked_field_refused) and by the producer that writes it
     (org_field_producer_pairs);
@@ -3437,6 +3440,308 @@ def org_reopen_through_harness(tmp: Path, a: Arm):
         "an archive is undone": ("an archived one reopened", pairs, pairs + ', ("archived", "active")'),
         "a close is skipped": ("an active one archived", pairs, pairs + ', ("active", "archived")'),
         "a reopen is stopped": ("while the handoff is shared", "if oid in unread and oid in orgs and state != before]", "if oid in orgs and state != before]")})
+
+
+# --------------------------------------------------------------------------- #
+# Whose a project is, for every message that may name it (contract § 8.5).
+# --------------------------------------------------------------------------- #
+
+# Every case of a project's own fields and of its place, with org-a the organization that ends. One
+# project stands for each, t-<portfolio field>-<own key>-<place>, and all of them lie in one tree,
+# so one run of a tool answers for the whole table.
+T_FIELD = {"none": "", "porta": "portfolio_id: port-a", "portb": "portfolio_id: port-b",
+           "loose": "portfolio_id: port-x", "gone": "portfolio_id: port-gone", "bad": "portfolio_id: port-a # zz",
+           "old": "portfolio_id: port-old", "two": "portfolio_id: port-two"}
+T_KEY = {"none": "", "orga": "owner_org_id: org-a", "older": "owner_org_id: org-a-old", "orgb": "owner_org_id: org-b"}
+T_PLACE = {"out": "proj-b/", "ina": "org-a-home/", "inb": "org-b-home/"}       # proj-b/ is in nobody's folder
+T_CASES = tuple((field, key, place) for field in T_FIELD for key in T_KEY for place in T_PLACE)
+T_NAMED = re.compile(r"(?<![a-z0-9-])t-({})-({})-({})(?![a-z0-9])".format(*map("|".join, (T_FIELD, T_KEY, T_PLACE))))
+T_STATES = ("active", "closed", "archived")
+T_PORTS = re.compile(r"(?<![a-z0-9-])port-(?:a|old)(?![a-z0-9-])")          # org-a's own portfolios
+# What settles a case, and what the per-run resolver exits with for it when org-a has not decided it.
+T_ROWS = {"polluted": ("§ 7.1: its portfolio_id cannot be read, so nobody can tell whose it is", 12),
+          "conflicting": ("§ 8.1: its portfolio has two records with two owners, so nobody can tell", 14),
+          "record": ("§ 8.3: it is its Portfolio record's organization's, in any state", 0),
+          "key": ("§ 8.3: no Portfolio record carries a key for it, so its own key decides (V-PRJ-12)", 0),
+          "folder": ("§ 8.5: its fields give it to nobody, and one organization owns the folder it is in", 11),
+          "nobody": ("§ 8.5: it is nobody's", 11)}
+# Where a tool goes on counting what nobody can place: the line lists a polluted portfolio_id by the
+# project's own key and its rollup, whatever org-a's state is.
+T_COUNTED = {("the report line, org-a", "polluted")}
+
+
+def by_the_rule(case: tuple, only=None) -> tuple:
+    """(the organization a case belongs to, or None; the row of T_ROWS that says so), from its
+    place in the table and from nothing a tool answers. `only` is the one active portfolio, which
+    a project that names none is part of (§ 7.2)."""
+    field, key, place = case
+    if field in ("bad", "two"):
+        return None, "polluted" if field == "bad" else "conflicting"
+    if field == "none" and only == "port-a":
+        field = "porta"
+    if field in ("porta", "old", "portb"):
+        return "org-b" if field == "portb" else "org-a", "record"
+    if key != "none":
+        return "org-b" if key == "orgb" else "org-a", "key"
+    return {"ina": ("org-a", "folder"), "inb": ("org-b", "folder"), "out": (None, "nobody")}[place]
+
+
+def table_tree(tmp: Path, state: str, *, damaged=None, only=None, fields=tuple(T_FIELD)) -> Ending:
+    """The tree of the table, with org-a in `state`. org-a has replaced org-a-old; port-old is an
+    archived portfolio of org-a's, port-x is nobody's, port-two has two records with two owners, and
+    no record carries port-gone. `damaged` damages every rollup, in its type or in a join key.
+    `only` leaves that portfolio the only active one, or none. `fields` are the rows it holds."""
+    ws = Ending(tmp)
+    third_organization(ws)
+    nobodys_portfolio(ws)
+    write(ws.root / "_config/org-a-old.md", _org("org-a-old", "closed", "employer", "Organization A former"))
+    ws.edit("org-a", "relationship:", "supersedes: org-a-old\nrelationship:")
+    record = (ws.root / RECORD_A).read_text(encoding="utf-8")
+    write(ws.root / "_config/port-old/portfolio-record.md",
+          record.replace("port-a", "port-old").replace("lifecycle_state: active", "lifecycle_state: archived"))
+    two = record.replace("port-a", "port-two")
+    write(ws.root / "_config/port-two/first-record.md", two.replace("owner_org_id: org-a", "owner_org_id: org-b"))
+    write(ws.root / "_config/port-two/second-record.md", two)
+    for path in ws.root.glob("_config/port-*/*-record.md") if only else ():
+        if path.parent.name != only:
+            write(path, path.read_text(encoding="utf-8").replace("lifecycle_state: active", "lifecycle_state: archived"))
+    rollup = (ws.root / ROLLUP_A).read_text(encoding="utf-8")
+    if "portb" not in fields:                                    # then no rollup names a portfolio of a record
+        for side in "ab":
+            (ws.root / f"proj-{side}/04-PMO-Operations/proj-{side}_Rollup.md").unlink()
+    for field, key, place in (case for case in T_CASES if case[0] in fields):
+        name = f"t-{field}-{key}-{place}"
+        folder = T_PLACE[place] + name
+        project(ws, folder, *filter(None, (T_FIELD[field], T_KEY[key])))
+        line = T_FIELD[field].replace(" # zz", "")               # the rollup's own key is a sound one
+        text = rollup.replace("proj-a", name).replace("portfolio_id: port-a\n", line + "\n" if line else "")
+        if damaged:
+            old, wrong = {"type": ("(composed)\n", "(composed) # zz\n"),
+                          "key": (f"project_id: {name}\n", f"project_id: {name} # zz\n")}[damaged]
+            text = text.replace(old, wrong)
+        write(ws.root / folder / f"04-PMO-Operations/{name}_Rollup.md", text)
+        write(ws.root / folder / "plan.md", (
+            f"---\npath: {folder}/plan.md\nfilename: plan.md\nfile_format: md\ndomain: managed\ntype: charter\n"
+            f"project: {name}\nfolder: {folder}\nmanaged_by: file-router\nlifecycle_state: active\n"
+            f"trust_category: controlled-truth\ncreated_date: 2026-06-01\n---\nA plan.\n"))
+    if state != "active":
+        ws.by_hand("org-a", state)
+    return ws
+
+
+# How each tool of the reader table (operational-artifact inventory § 10) is made to speak of the
+# cases. Each of these answers {reader: what it said, on both streams}.
+
+def _heard(ws: Ending, tool: Path, name: str, *args, **how) -> str:
+    here = tool.parent / name
+    _rc, out, err = ws.other(str(here) if here.exists() else name, *args, **how)
+    return out + err
+
+
+T_DATED = ("--as-of", "2026-07-16")
+T_MOVE = (*MOVE_B, "--portfolio", "port-c")
+T_LOAD = """
+import importlib.util
+def LOAD(name):
+    spec = importlib.util.spec_from_file_location('asked_' + name.split('-')[0], Path(H.__file__).with_name(name))
+    module = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+"""
+
+
+def t_halts(ws, tool):
+    return {"the composer's stop": "".join(_heard(ws, tool, COMPOSER, *args, *T_DATED, roots=1) for args in (
+        ("--organization", "org-b"), ("--portfolio", "port-b"), ()))}
+
+
+def t_drift(ws, tool):
+    return {**t_halts(ws, tool),
+            "the per-run resolver's notice": "".join(_heard(ws, tool, RESOLVER, "--org", "org-b", *args, roots=1)
+                                                     for args in ((), ("--json",))),
+            "the move's stop": ws.run(tool, *T_MOVE, store=False)[1]}
+
+
+def t_report(ws, tool):
+    """Each run's report line: org-b's, one that serves nobody, and org-a's own."""
+    said = {args: _heard(ws, tool, COMPOSER, *args, *T_DATED, roots=1).rpartition("compose-portfolio: ") for args in (
+        ("--organization", "org-b"), ("--portfolio", "port-b"), ("--portfolio", "port-x"), ("--organization", "org-a"))}
+    return {f"the report line, {args[1]}": line for args, (_body, _name, line) in said.items()}
+
+
+def t_unscoped(ws, tool):
+    return {"the unscoped report line": _heard(ws, tool, COMPOSER, *T_DATED, roots=1).rpartition("compose-portfolio: ")[2]}
+
+
+def t_move(ws, tool):
+    said = ws.run(tool, *T_MOVE, store=False)[1].splitlines()
+    kinds = ("reference", "folder", "old-home")
+    return {**{f"the move, {kind}": "\n".join(x for x in said if x.startswith(f"effect ({kind})")) for kind in kinds},
+            "the move, the rest": "\n".join(x for x in said if not re.match(f"effect .({'|'.join(kinds)})", x))}
+
+
+def t_inside(ws, tool):
+    """org-a owns a project's folder that lies in the project that moves."""
+    ws.edit("org-a", "- projects/org-a-home\n", "- projects/org-a-home\n- projects/proj-b/t-none-orga-out\n")
+    return {"the move, a folder in the way": ws.run(tool, *T_MOVE, store=False)[1]}
+
+
+def t_close(ws, tool):
+    return {"the close": ws.run(tool, *CLOSE, store=False)[1]}
+
+
+def t_half_done(ws, tool):
+    """org-b's portfolio stops between two organizations, and a project of it gains a key of org-a's."""
+    folder, move = "proj-b/t-loose-orga-out", ("--move-record", "org-c", RECORD_A.replace("port-a", "port-b"))
+    project(ws, folder, "portfolio_id: port-b")
+    got = ws.ask(tool, COMMAND_LINE + f"""
+def BETWEEN(root):
+    {STOPPED}
+out['said'] = APPLIED(*{move!r}, first=lambda: H._FAULT.update(between_acts=BETWEEN))[1]
+""")
+    project(ws, folder, "portfolio_id: port-b", "owner_org_id: org-a")
+    said = ws.run(tool, *move, store=False)[1]
+    return {"the finish of a move": said if HALF in got["said"] else f"Traceback: not half done: {got['said']}"}
+
+
+def t_key_plan(ws, tool):
+    return {"the key plan": _heard(ws, tool, HARNESS.name, "--set-key", "org-b", PORT_X, roots=1)}
+
+
+def t_split(ws, tool):
+    write(ws.root / HANDOFF, "# Session state\n\n" + "".join(f"- t-{'-'.join(case)}: open.\n" for case in T_CASES))
+    return {"the split": _heard(ws, tool, "build-handoff-index.py", "--split-to", "org-b")}
+
+
+def t_add(ws, tool):
+    spec = write(ws.home / "spec.json", json.dumps({"spec_version": 1, "organizations": [{
+        "organization_id": "org-d", "organization_name": "Organization D", "relationship": "client",
+        "protection": [{"kind": "name", "value": "Organization D", "confidence": "high"}],
+        "operator_person": {"person_id": "person-org-d", "full_name": "Operator (synthetic)",
+                            "primary_role": "Program manager"}}]}))
+    said = _heard(ws, tool, "add-organization.py", "--spec", str(spec), roots=1).splitlines()
+    return {"the add tool, an owner nobody can read": "\n".join(x for x in said if x.startswith("  ! ")),
+            "the add tool": "\n".join(x for x in said if not x.startswith("  ! "))}
+
+
+def t_checked(ws, tool):
+    """org-c is closed and archived; then two files of every case change, one with an owner key of
+    its own. The run is checked, and the archive undone."""
+    for path in ws.root.rglob("t-*/PROJECT.md"):
+        write(path.with_name("keyed.md"), "---\nowner_org_id: org-a\n---\nA note.\n")
+    ws.apply(tool, "--close-organization", "org-c", *CLOSE[2:], store=False)
+    _rc, _out, run_id = ws.apply(tool, "--archive-organization", "org-c", store=False)
+    for name in ("PROJECT.md", "keyed.md"):
+        for path in ws.root.rglob(f"t-*/{name}"):
+            write(path, path.read_text(encoding="utf-8") + "Edited.\n")
+    checked = ws.run(tool, "--verify", run_id)[1].splitlines()
+    rc, undone = ws.roll_back(tool, run_id)
+    return {"the check of a run": "\n".join(x for x in checked if "keyed.md" not in x),
+            "the check of a run, a keyed file": "\n".join(x for x in checked if "keyed.md" in x),
+            "the undo of an archive": undone if rc == 0 else f"Traceback: the undo ends with {rc}: {undone}"}
+
+
+def t_lists(ws, tool):
+    said = ws.ask(tool, T_LOAD + """
+D = LOAD('dispose-organization.py')
+listing = D.export().organization_listing('org-b', root=ROOT, workspace_root=WS, memory_root=STORE)
+out['another one, exported'] = repr(D.export().list_rows(listing))
+out['another one, disposed of'] = repr(D.list_lines(D.plan(listing, D.Facts(listing))))
+""")
+    return {**said, "their previews": "".join(_heard(ws, tool, name, "--org", "org-b", "--memory-root", str(ws.store))
+                                             for name in ("export-organization.py", "dispose-organization.py"))}
+
+
+def t_labels(ws, tool):
+    index = str(ws.home / "index.db")
+    _heard(ws, tool, "build-doc-index.py", "--rebuild", "--db", index)
+    return {"the document index": _heard(ws, tool, "build-doc-index.py", "--query", "orphan", "--db", index),
+            **{name: _heard(ws, tool, name, "--output-format", "json") for name in NODE_TOOLS}}
+
+
+def t_guards(ws, tool):
+    _instance, baseline = kept_beside(ws)
+    return {"the sweep": _heard(ws, tool, "sweep-organization-crossings.py", "--baseline-dir", str(baseline)),
+            "the protection list": _heard(ws, tool, "../generate-protection-needles.py", "--workspace-root",
+                                          str(ws.ws), "--apply", roots=0),
+            "the handoff index": "".join(_heard(ws, tool, "build-handoff-index.py", *args) for args in (
+                ("--check",), ("--served", "--org", "org-b"), ("--served", "--org", "org-a")))}
+
+
+def by_table(a: Arm, tmp: Path, asks: dict) -> None:
+    """Ask on the table's tree with org-a active, closed and archived. `asks` maps a name to (the
+    function, its tree, {reader: how many cases it names while org-a is active}). A reader is held
+    to those cases once org-a has ended: it names each one that by_the_rule() gives to another
+    organization or to nobody, and counts org-a's, and it names no portfolio of org-a's."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        runs = {(name, state): pool.submit(lambda ask, state, kw: ask(table_tree(tmp, state, **kw), HARNESS),
+                                           ask, state, kw)
+                for name, (ask, kw, _speaks_of) in asks.items() for state in T_STATES}
+    for name, (_ask, kw, speaks_of) in asks.items():
+        said = {state: runs[name, state].result() for state in T_STATES}
+        spoken = {reader: set(T_NAMED.findall(text)) for reader, text in said["active"].items()}
+        sizes = {reader: len(cases) for reader, cases in spoken.items()}
+        a.check(sizes == speaks_of, f"{name}: while org-a is active, {sizes}, not {speaks_of}")
+        for reader, state in ((reader, state) for reader in spoken for state in T_STATES[1:]):
+            text, wrong = said[state][reader], {}
+            named = set(T_NAMED.findall(text))
+            a.check("Traceback" not in text, f"{name}: {reader}, org-a {state}: {text[-600:]}")
+            a.check(not T_PORTS.search(text), f"{name}: {reader}, org-a {state}: names {T_PORTS.findall(text)[:3]}")
+            for case in sorted(spoken[reader] | named):
+                owner, row = by_the_rule(case, kw.get("only"))
+                may = owner != "org-a" and (reader, row) not in T_COUNTED and case in spoken[reader]
+                if may != (case in named):
+                    wrong.setdefault((may, row), []).append("t-" + "-".join(case))
+            a.problems += [f"{name}: {reader}, org-a {state}: {'does not name' if may else 'names'} "
+                           f"{', '.join(cases)} ({T_ROWS[row][0]})" for (may, row), cases in wrong.items()]
+
+
+@arm
+def org_name_table(tmp: Path, a: Arm):
+    """The composer, the per-run resolver, and the tools that label and guard."""
+    def served(state):
+        return table_tree(tmp, state).ask(HARNESS, T_LOAD + """
+R = LOAD('resolve-run-organization.py')
+for path in ROOT.rglob('t-*/PROJECT.md'):
+    out[path.parent.name] = R.resolve_run(ROOT, project=path).exit_code
+""")
+    want = {}
+    for case in T_CASES:                    # the table agrees with the tool that says whom a run serves
+        owner, row = by_the_rule(case)
+        want["t-" + "-".join(case)] = 31 if owner == "org-a" and row != "folder" else T_ROWS[row][1]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        for state, said in zip(T_STATES[1:], pool.map(served, T_STATES[1:])):
+            off = {case: (said.get(case), exits) for case, exits in want.items() if said.get(case) != exits}
+            a.check(not off, f"the per-run resolver, org-a {state}, (exit, expected): {off}")
+    by_table(a, tmp, {
+        "a rollup's type is damaged": (t_drift, {"damaged": "type"}, {
+            "the composer's stop": 96, "the per-run resolver's notice": 96, "the move's stop": 96}),
+        "a rollup's join key is damaged": (t_halts, {"damaged": "key"}, {"the composer's stop": 96}),
+        "sound rollups": (t_report, {}, {"the report line, org-b": 15, "the report line, port-b": 15,
+                                         "the report line, port-x": 9, "the report line, org-a": 39}),
+        "no active portfolio": (t_unscoped, {"only": "none", "fields": ("none", "gone")}, {"the unscoped report line": 6}),
+        "the labels": (t_labels, {}, {"the document index": 42, **{name: 42 for name in NODE_TOOLS}}),
+        "the guards": (t_guards, {}, {"the sweep": 0, "the protection list": 0, "the handoff index": 0})})
+
+
+@arm
+def org_name_table_previews(tmp: Path, a: Arm):
+    """The harness's previews, its check and its undo, the split, the tool that adds an
+    organization, and the lists of another organization."""
+    by_table(a, tmp, {
+        "a move": (t_move, {}, {"the move, reference": 96, "the move, folder": 32, "the move, old-home": 32,
+                                "the move, the rest": 0}),
+        "a move, a folder in the way": (t_inside, {}, {"the move, a folder in the way": 1}),
+        "a move, half done": (t_half_done, {"fields": ("gone",)}, {"the finish of a move": 1}),
+        "a close": (t_close, {}, {"the close": 6}),
+        "a close, org-a's portfolio alone is active": (t_close, {"only": "port-a"}, {"the close": 15}),
+        "a close, nobody's portfolio alone is active": (t_close, {"only": "port-x"}, {"the close": 15}),
+        "a key for nobody's portfolio": (t_key_plan, {}, {"the key plan": 9}),
+        "the split": (t_split, {}, {"the split": 96}),
+        "another organization": (t_add, {}, {"the add tool, an owner nobody can read": 12, "the add tool": 12}),
+        "a run, checked and undone": (t_checked, {}, {
+            "the check of a run": 96, "the check of a run, a keyed file": 96, "the undo of an archive": 0}),
+        "the lists": (t_lists, {}, {"another one, exported": 74, "another one, disposed of": 74, "their previews": 0})})
 
 
 @arm
