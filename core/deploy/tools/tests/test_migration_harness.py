@@ -3789,7 +3789,7 @@ def LATER(root):
     path.chmod(0)
 close = ('--close-organization', 'org-c', *{CLOSE[2:]!r})
 close += ('--apply', '--plan', CLI(*close)[1].rsplit('plan digest: ', 1)[1].split()[0])
-files = sorted(ROOT.rglob('t-*/shut.md'))
+files = sorted(ROOT.rglob('t-*/shut.md'))  # tree-walk: allow — this case's own throwaway projects folder
 facts = H._move_facts
 for path in files:
     def SHUT(*args):
@@ -3896,7 +3896,7 @@ def org_name_table(tmp: Path, a: Arm):
     def served(state):
         return table_tree(tmp, state).ask(HARNESS, T_LOAD + """
 R = LOAD('resolve-run-organization.py')
-for path in ROOT.rglob('t-*/PROJECT.md'):
+for path in ROOT.rglob('t-*/PROJECT.md'):  # tree-walk: allow — this case's own throwaway projects folder
     out[path.parent.name] = R.resolve_run(ROOT, project=path).exit_code
 """)
     want = {}
