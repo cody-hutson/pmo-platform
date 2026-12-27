@@ -3100,42 +3100,81 @@ def ended_files(tmp: Path, state: str) -> dict:
     return {f"{' and '.join(kinds)}, {state}": case_of(kinds, counts) for kinds, counts in COUNTS_OF.items()}
 
 
+def project(ws: Ending, folder: str, *lines: str) -> str:
+    """A project under `folder`: proj-a's PROJECT.md under that name, with `lines` in the place
+    of the line that names its portfolio. Its path."""
+    name = folder.rsplit("/", 1)[-1]
+    text = (ws.root / "proj-a/PROJECT.md").read_text(encoding="utf-8").replace("proj-a", name)
+    write(ws.root / folder / "PROJECT.md", text.replace("portfolio_id: port-a\n", "".join(f"{line}\n" for line in lines)))
+    return f"{folder}/PROJECT.md"
+
+
+PORT_X = "_config/port-x/portfolio-record.md"
+
+
+def nobodys_portfolio(ws: Ending) -> None:
+    """A Portfolio record that no organization owns, with one project, which is org-a's by its own key."""
+    text = (ws.root / RECORD_A).read_text(encoding="utf-8")
+    write(ws.root / PORT_X, text.replace("port-a", "port-x").replace("owner_org_id: org-a\n", ""))
+    project(ws, "proj-a-keyed", "portfolio_id: port-x", "owner_org_id: org-a")
+
+
+def says_of(work: tuple):
+    """problems(what, said, *want) for lines that may hold no word of `work`."""
+    def problems(what: str, said: str, *want: str) -> list:
+        return [f"{what} says {word}: {said}" for word in (*work, "Traceback") if word in said] + [
+            f"{what} does not say {text!r}: {said}" for text in want if text not in said]
+    return problems
+
+
+# Lifecycle plans for org-b, files that change beside a run, and what each apply says: for ask().
+APPLIES = """
+def PLAN(state, **kw): return H.admit(H.build_lifecycle_plan(ROOT, 'org-b', state, workspace_root=WS, **kw))
+def TOUCH(*rels):
+    for rel in rels:
+        (ROOT / rel).write_text((ROOT / rel).read_text() + 'Edited.' if (ROOT / rel).exists() else 'New.')
+def APPLY(name, plan, beside=None):
+    H._FAULT['before_verify'] = beside
+    res = H.apply(plan, plan_digest=H.digest(plan))
+    out[name] = [res['exit'], ' / '.join(res['findings'])]
+    return res['run_id']
+"""
+VERIFY_FAILED = "the files that V2 counts: this run's verify-failed entry in _config/.migration-harness-journal.jsonl names them"
+IN_INTENT = "compare with this run's intent entry in _config/.migration-harness-journal.jsonl, which holds every file as it was"
+
+
 def others_lines(tmp: Path, state: str) -> dict:
     """Every line of the harness's own that speaks of an organization the run was not given, asked
     for with org-a closed or archived, in runs on org-b. Each counts what is org-a's, under org-a's
     id and state, and none holds a path or an id of its work: a line added later that names one
     turns these cases red. The commands are previews on one tree, so nothing they say is of a write."""
     whose = f"organization org-a [{state}]"
-
-    def project(ws: Ending, folder: str, *lines: str) -> str:
-        """A project under `folder`: proj-a's PROJECT.md under that name, with `lines` in the place
-        of the line that names its portfolio. Its path."""
-        name = folder.rsplit("/", 1)[-1]
-        text = (ws.root / "proj-a/PROJECT.md").read_text(encoding="utf-8").replace("proj-a", name)
-        write(ws.root / folder / "PROJECT.md", text.replace("portfolio_id: port-a\n", "".join(f"{line}\n" for line in lines)))
-        return f"{folder}/PROJECT.md"
-
-    def problems(what: str, said: str, *want: str) -> list:
-        return [f"{what} says {word}: {said}" for word in (*WORK_A, "Traceback") if word in said] + [
-            f"{what} does not say {text!r}: {said}" for text in want if text not in said]
+    problems = says_of(WORK_A)
 
     def previews(tool):
         ws = Ending(tmp)
         third_organization(ws)
         project(ws, "proj-b/proj-a-inside", "portfolio_id: port-a")
-        shared = "_config/port-x/portfolio-record.md"      # nobody's, with a project that is org-a's by its own key
-        text = (ws.root / "_config/port-b/portfolio-record.md").read_text(encoding="utf-8")
-        write(ws.root / shared, text.replace("port-b", "port-x").replace(f"{KEY}: org-b\n", ""))
-        project(ws, "proj-a-keyed", "portfolio_id: port-x", f"{KEY}: org-a")
+        nobodys_portfolio(ws)
         ws.by_hand("org-a", state)
         bad = problems("the move", ws.run(tool, *MOVE_B, "--portfolio", "port-c", store=False)[1],
                        f"2 reference(s) in files of {whose} will cross and stay as they are: no file of a closed or an "
                        f"archived organization can be repaired",
                        f"1 folder(s) in it are projects of {whose} and do not move")
-        rc, said, _err = ws.other(str(tool), "--set-key", "org-b", shared, roots=1)
-        return bad + ([] if rc == 1 else [f"the key plan: exit {rc}, want a stop: {said}"]) + problems(
-            "the key plan", said, f"1 member(s) belong to {whose} by their own key; the act stops (§ 3.0d). Name another "
-                                  f"portfolio in the projects that are not of that organization, and key that one")
+        reopened = "; to key this record, reopen the organization first" if state == "closed" else ""
+        for oid, want in (
+                ("org-b", f"1 member(s) belong to {whose} by their own key; the act stops (§ 3.0d). Name another portfolio "
+                          f"in the projects that are not of that organization, and key that one\n"),
+                ("org-a", f"this act would clear the key of 1 member(s) of {whose}, so it stops (§ 3.0d). They are "
+                          f"placed by their own key as they are{reopened}\n")):
+            rc, said, err = ws.other(str(tool), "--set-key", oid, PORT_X, roots=1)
+            bad += ([] if rc == 1 else [f"the key plan for {oid}: exit {rc}, want a stop: {said}"]) + problems(
+                f"the key plan for {oid}", said + err, want)
+        path = ws.root / "proj-a-keyed/PROJECT.md"         # the guide's way on: that key is taken out by hand
+        write(path, path.read_text(encoding="utf-8").replace("owner_org_id: org-a\n", ""))
+        rc, said, err = ws.other(str(tool), "--set-key", "org-a", PORT_X, roots=1)
+        return bad + ([] if rc == 0 else [f"the key plan with the key taken out: exit {rc}, {said}"]) + problems(
+            "the key plan with the key taken out", said + err)
 
     def one_portfolio(tool):
         """org-a's portfolio is the only active one, so a project that names none counts as part of it."""
@@ -3159,16 +3198,7 @@ def others_lines(tmp: Path, state: str) -> dict:
         ws = Ending(tmp)
         write(ws.root / "proj-a/notes.md", "A note.\n")
         ws.by_hand("org-a", state)
-        said = ws.ask(tool, f"""
-def PLAN(state, **kw): return H.admit(H.build_lifecycle_plan(ROOT, 'org-b', state, workspace_root=WS, **kw))
-def TOUCH(*rels):
-    for rel in rels:
-        (ROOT / rel).write_text((ROOT / rel).read_text() + 'Edited.' if (ROOT / rel).exists() else 'New.')
-def APPLY(name, plan, beside=None):
-    H._FAULT['before_verify'] = beside
-    res = H.apply(plan, plan_digest=H.digest(plan))
-    out[name] = [res['exit'], ' / '.join(res['findings'])]
-    return res['run_id']
+        said = ws.ask(tool, APPLIES + f"""
 def BESIDE(root):
     TOUCH('proj-a/PROJECT.md', 'proj-a/new.md')
     (ROOT / 'proj-a/notes.md').unlink()
@@ -3187,12 +3217,11 @@ run = APPLY('kept', PLAN('active'), BESIDE)
 out['verified, kept'] = [0, ' / '.join(H.verify(ROOT, run)['findings'])]
 """)
         journal = "entry in _config/.migration-harness-journal.jsonl"
-        listed = f"the files that V2 counts: this run's verify-failed {journal} names them"
         beside = [f"V2: 1 file(s) of {whose} {how} outside the plan" for how in ("changed", "removed", "appeared")]
         want = {"the tree moved": (f"the tree moved since the plan was made (1 record(s) of {whose}); preview again",),
-                "failed": ("the run's own files were put back", beside[0], listed), "sound": (),
-                "verified": (beside[0], f"compare with this run's intent {journal}, which holds every file as it was"),
-                "kept": (*beside, f"check the files this run's verify-failed {journal} names"), "verified, kept": (*beside, listed)}
+                "failed": ("the run's own files were put back", beside[0], VERIFY_FAILED), "sound": (),
+                "verified": (beside[0], IN_INTENT),
+                "kept": (*beside, f"check the files this run's verify-failed {journal} names"), "verified, kept": (*beside, VERIFY_FAILED)}
         bad = [p for name, texts in want.items() for p in problems(name, said[name][1], *texts)]
         if said["sound"][0] != 0:
             bad.append(f"control: the sound run ends with {said['sound']}")
@@ -3206,19 +3235,72 @@ out['verified, kept'] = [0, ' / '.join(H.verify(ROOT, run)['findings'])]
         ("previews", previews), ("one portfolio", one_portfolio), ("applied", applied))}
 
 
+def own_lines(tmp: Path):
+    """What the harness says in the runs on the organization that they close, archive and reopen.
+    The run writes that organization's record, and names it; its work is counted as in any other
+    run, from the close to the reopen, and named again after that."""
+    problems = says_of((*WORK_B, "org-b-home/", "zz-own"))
+
+    def beside(state: str, *hows: str) -> list:
+        return [f"V2: 1 file(s) of organization org-b [{state}] {how} outside the plan" for how in hows]
+
+    def case(tool):
+        ws = Ending(tmp)
+        rc, said, closed = ws.apply(tool, *CLOSE, store=False)
+        bad = problems("the close", said.rpartition("plan digest:")[2]) + ([] if rc == 0 else [f"the close: exit {rc}, {said}"])
+        write(ws.root / "org-b-home/zz-own.md", "New.\n")
+        path = ws.root / "proj-b/PROJECT.md"
+        write(path, path.read_text(encoding="utf-8") + "Edited.\n")
+        bad += problems("--verify of the close", ws.run(tool, "--verify", closed)[1],
+                        *beside("closed", "changed", "appeared"), IN_INTENT)
+        bad += problems("the archive's preview", ws.run(tool, *ARCHIVE, store=False)[1], RECORD_B,
+                        "effect (portfolio): 1 Portfolio record(s) of organization org-b [closed] stay active and keep "
+                        "their owner key; they compose nothing while the organization is not active\n")
+        said = ws.ask(tool, APPLIES + f"""
+plan = PLAN('archived')
+TOUCH('_config/port-b/portfolio-record.md')
+APPLY('its work moved', plan)
+plan = PLAN('archived')
+TOUCH({RECORD_B!r})
+APPLY('its record moved', plan)
+out['run'] = APPLY('kept', PLAN('archived'), lambda root: TOUCH('proj-b/PROJECT.md', 'org-b-home/zz-own.md'))
+""")
+        archived = said.pop("run")
+        moved = "the tree moved since the plan was made ({}); preview again"
+        two = "V2: 2 file(s) of organization org-b [archived] changed outside the plan"
+        for name, want in (("its work moved", (moved.format("1 record(s) of organization org-b [closed]"),)),
+                           ("its record moved", (moved.format(RECORD_B),)), ("kept", (two, "verify-failed entry"))):
+            bad += problems(name, said[name][1], *want)
+        bad += problems("--verify of the archive", ws.run(tool, "--verify", archived)[1], two, VERIFY_FAILED)
+        rc, said = ws.run(tool, "--rollback", archived)
+        bad += problems("the rollback's preview", said, f"  {RECORD_B}  restore from its copy")
+        rc, said = ws.run(tool, "--rollback", archived, "--apply", "--plan", digest_of(said))
+        bad += problems("the rollback", said, "1 restored, 0 set aside")
+        rc, said, reopened = ws.apply(tool, *REOPEN, store=False)
+        bad += problems("the reopen", said) + ([] if rc == 0 else [f"the reopen: exit {rc}, {said}"])
+        write(path, path.read_text(encoding="utf-8") + "Edited.\n")
+        said = ws.run(tool, "--verify", reopened)[1]
+        return bad + [f"an active organization's file is not named: {said}"] * (
+            "V2: proj-b/PROJECT.md changed outside the plan" not in said)
+    return case
+
+
 def alone_and_closed(tmp: Path):
-    """With one organization, and that one closed, no line counts: the files keep their names."""
+    """With one organization, and that one closed, no line counts and no key plan stops."""
     def case(tool):
         ws = Ending(tmp, organizations=("org-a",))
+        nobodys_portfolio(ws)
         ws.by_hand("org-a", "closed")
-        said = ws.ask(tool, "out = {'counted': H._ended_files(ROOT, ['proj-a/PROJECT.md'], [], WS)[0]}\n")
-        return [f"a line counts {said['counted']}"] if said["counted"] else []
+        said = ws.ask(tool, "out = {'counted': H._ended_files(ROOT, ['proj-a/PROJECT.md'], WS)[0]}\n")
+        rc, plan, _err = ws.other(str(tool), "--set-key", "org-a", PORT_X, roots=1)
+        return ([f"a line counts {said['counted']}"] if said["counted"] else []) + (
+            [] if rc == 0 and "proj-a-keyed/PROJECT.md  clear " in plan else [f"the key plan: exit {rc}, {plan}"])
     return case
 
 
 def names_the_ended(case: str) -> tuple:
     """The break that lets every line name what a closed or an archived organization owns."""
-    old = "    return None if may_name or head in given else head\n"
+    old = "    return None if may_name else head\n"
     return case, old, "    return None\n", COMPOSER
 
 
@@ -3263,6 +3345,12 @@ def org_close_leaves_every_reader(tmp: Path, a: Arm):
                     "one organization, closed": alone_and_closed(tmp)}, {
         "one closed organization's files are counted": (
             "one organization, closed", "    if len(current) < 2 or not rels or all(", "    if not rels or all("),
+        "one closed organization's portfolio takes no key": (
+            "one organization, closed", "ended_owner(disp, head, orgs) if len(set(heads.values())) > 1 else None\n",
+            "ended_owner(disp, head, orgs)\n"),
+        "a closed one's key is cleared in the plan": (
+            "the harness's lines, previews, closed", '                and _ended_head("ok", target_head, orgs, heads) is None:\n',
+            "                and True:\n"),
         **{f"a closed one's work is named: {name}": names_the_ended(f"the harness's lines, {name}, closed")
            for name in ("previews", "one portfolio", "applied")},
         "the state is not written": ("no handoff file", "    if state != target_state:\n        write(", "    if False:\n        write("),
@@ -3292,8 +3380,11 @@ def org_archive_read_by_protection_only(tmp: Path, a: Arm):
             bad = ws.acts(tool, *ARCHIVE)
         return bad
 
-    probed(a, tmp, {"split": split, "before the split": before_the_split,
+    probed(a, tmp, {"split": split, "before the split": before_the_split, "its own runs": own_lines(tmp),
                     **ended_files(tmp, "archived"), **others_lines(tmp, "archived")}, {
+        "its own work is named": names_the_ended("its own runs"),
+        "its record, which the run changes, is counted": (
+            "its own runs", "[rel for rel in names if rel not in creates and rel not in edits]", "names"),
         "a run on an archived one's project is served": serves_a_project_when("archived"),
         "no stop": ("before the split", "    stops.extend(_handoff_stops(", "    list(_handoff_stops(")})
 
@@ -3462,6 +3553,10 @@ def org_lifecycle_effects_in_preview(tmp: Path, a: Arm):
     unread = handoff + "could not be judged; run build-handoff-index.py --check"
     portfolio = ("effect (portfolio): _config/port-b/portfolio-record.md stays active and keeps its owner key; it "
                  "composes nothing while the organization is not active")
+    its_portfolio = ("effect (portfolio): 1 Portfolio record(s) of organization org-b [closed] stay active and keep "
+                     "their owner key; they compose nothing while the organization is not active")
+    its_project = ("effect (project): 1 project(s) of organization org-b [closed] name no portfolio, so each counts as "
+                   "part of the one active portfolio")
     unkeyed = "effect (project): proj-c/PROJECT.md belongs to no organization, so it is not closed with this one; key it first"
     counted = ("effect (project): proj-c/PROJECT.md names no portfolio, so it counts as part of the one active "
                "portfolio (_config/port-b/portfolio-record.md)")
@@ -3488,6 +3583,10 @@ def org_lifecycle_effects_in_preview(tmp: Path, a: Arm):
         loose_project(ws)
         port = ws.root / "_config/port-a/portfolio-record.md"
         port.write_text(port.read_text().replace("lifecycle_state: active", "lifecycle_state: archived"))
+
+    def the_other_ended(ws):
+        one_portfolio(ws)
+        ws.by_hand("org-a", "closed")
 
     def keyed_project(ws):
         one_portfolio(ws)
@@ -3519,7 +3618,9 @@ def org_lifecycle_effects_in_preview(tmp: Path, a: Arm):
         "one active portfolio": shown([portfolio, unkeyed, counted], *CLOSE, plant=one_portfolio),
         "a keyed project in one": shown([portfolio, counted], *CLOSE, plant=keyed_project),
         "no active one left": shown([portfolio, runs], *CLOSE, plant=lambda ws: ws.by_hand("org-a", "closed")),
-        "an archive": shown([portfolio], *ARCHIVE, state="closed"),
+        "an archive": shown([its_portfolio], *ARCHIVE, state="closed"),
+        "an archive with the one active portfolio": shown([its_portfolio, its_project, runs], *ARCHIVE, state="closed",
+                                                          plant=the_other_ended),
         "a reopen": shown([], *REOPEN, state="closed"),
         "a reopen with no home": shown([no_home, still_shared], *REOPEN, state="closed", shared=True, homes={"org-b": None}),
         "a reopen after the split": shown([stale], *REOPEN, state="closed", shared=True, plant=Ending.split),

@@ -142,8 +142,8 @@ A V1, V3 or V4 failure restores the run's own files (ROLLBACK below), journals
 edit cannot go back there, so its moved file stays, and the message names the file that
 holds the note's content. A V2-only failure exits 1, keeps the run applied,
 journals `verify-failed` with `kept: true` and the foreign paths, and names them; a file of
-a closed or an archived organization that the run is not for is counted in the message, and
-named in the journal entry alone.
+a closed or an archived organization is counted in the message, also when the run is on that
+organization, and named in the journal entry alone.
 The copy idiom is repair-warn-log-escapes.py's, keyed by run id.
 
 ROLLBACK classifies each planned file against its intent:
@@ -232,8 +232,8 @@ the way back, whoever its fields say it belongs to.
 EFFECTS. A plan that closes, archives or reopens an organization, corrects the date one ended,
 or moves a record says what follows from it and what the operator does next: `Plan.effects`, one
 (class, text) pair each, printed as `effect (<class>): <text>`. An effect never stops a plan.
-What a closed or an archived organization owns, when the plan is not for that organization, an
-effect counts by the organization's id and state, and so do V2 and an apply's refusal (_counted()).
+What a closed or an archived organization owns, an effect counts by the organization's id and
+state, and so do V2 and an apply's refusal (_counted()). The files a plan changes are named.
 The digest covers the effects, so an apply is refused when one of them has changed since the
 preview.
 
@@ -1171,8 +1171,9 @@ def _protection_count_from_value(inline: str, block: list) -> int:
 def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
     """The owner-key plan for `records` (paths relative to root): SET to
     `organization_id`, or CLEAR. Keying a Portfolio adds, in the same act, the clear of
-    each member Project's fallback naming the same chain head. Nothing already in
-    place is planned, so a second run plans nothing. admit() judges the result."""
+    each member Project's fallback naming the same chain head, unless that organization is
+    closed or archived: admit() stops such an act. Nothing already in place is planned, so a
+    second run plans nothing. admit() judges the result."""
     root = Path(root).resolve()
     view = _View(root)
     try:
@@ -1205,7 +1206,8 @@ def build_key_plan(root, organization_id, records, *, clear=False) -> Plan:
         changes = [Change(rel, "set", KEY, organization_id, "owner-key",
                           f"{cls or 'record'} {'unkeyed' if raw is None else 'keyed ' + raw}; "
                           f"key it to {organization_id} (CW-7)")]
-        if cls == "Portfolio" and target_head not in (None, NEUTRAL):
+        if cls == "Portfolio" and target_head not in (None, NEUTRAL) \
+                and _ended_head("ok", target_head, orgs, heads) is None:
             scalars, _status = view.frontmatter(rel)
             pid = (scalars.get("portfolio_id") or "").strip()
             if projects is None:
@@ -1337,12 +1339,18 @@ def _counted(heads, orgs: dict) -> list:
     return [(n, _composer().ended_label(head, orgs)) for head, n in sorted(collections.Counter(heads).items())]
 
 
-def _ended_files(root: Path, rels, written, workspace_root=None) -> tuple:
+def _ended_head(disp, head, orgs: dict, heads: dict) -> Optional[str]:
+    """The composer's ended_owner() for a rule that also runs with one organization, where no
+    reader looks at a state."""
+    return _composer().ended_owner(disp, head, orgs) if len(set(heads.values())) > 1 else None
+
+
+def _ended_files(root: Path, rels, workspace_root=None) -> tuple:
     """`({path: organization_id}, orgs)`: which of these files a line counts instead of naming,
     by the composer's ended_owner(). Whose a file is, the path resolver says; when a damaged
-    record keeps it from answering, the file's own key does. The run may name the files of the
-    organizations whose records it writes (`written`). A file that is nobody's, or whose owner
-    cannot be told, is not in the answer: the line names it."""
+    record keeps it from answering, the file's own key does. A file that is nobody's, or whose
+    owner cannot be told, is not in the answer: the line names it. The caller leaves out the
+    files its run changes, which the preview named."""
     cp, rp = _composer(), _resolver()
     try:
         orgs, heads = _organizations(root)
@@ -1363,15 +1371,13 @@ def _ended_files(root: Path, rels, written, workspace_root=None) -> tuple:
             return by_key(rel)
         return "ok" if res.cls == "resolved" else res.cls, res.organization_id
 
-    asked = {*rels, *written}
     try:
         with rp.run_context(root=root, workspace_root=workspace_root) as run:
             leak_risk = rp._leak_risk_paths(workspace_root)
-            owners = {rel: owner(rel, run, leak_risk) for rel in asked}
+            owners = {rel: owner(rel, run, leak_risk) for rel in rels}
     except (rp.ResolverConfigError, rp.ResolverPathError):
-        owners = {rel: by_key(rel) for rel in asked}
-    given = {head for disp, head in map(owners.get, written) if disp == "ok"}
-    ended = {rel: cp.ended_owner(*owners[rel], orgs, given) for rel in rels}
+        owners = {rel: by_key(rel) for rel in rels}
+    ended = {rel: cp.ended_owner(*owners[rel], orgs) for rel in rels}
     return {rel: head for rel, head in ended.items() if head is not None}, orgs
 
 
@@ -1823,10 +1829,16 @@ def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, 
     active = [(rel, pid) for rel, pid, state in portfolios if state == "active"]
     for rel, _pid, _state in portfolios:
         view.consult(rel)
+    ended = []                                      # an archive's organization is closed already
     for rel, _pid in active:
         if cp.owner_key_disposition(view.key(rel), orgs, heads) == ("ok", organization_id):
+            if cp.ended_owner("ok", organization_id, orgs) is not None:
+                ended.append(organization_id)
+                continue
             out.append(("portfolio", f"{rel} stays active and keeps its owner key; it composes nothing "
                                      f"while the organization is not active"))
+    out += [("portfolio", f"{n} Portfolio record(s) of {whose} stay active and keep their owner key; they compose "
+                          f"nothing while the organization is not active") for n, whose in _counted(ended, orgs)]
     pkeys, ended = cp.portfolio_owner_keys(root, portfolios), []
     for rel in _project_records(root):
         scalars, _status = view.frontmatter(rel)
@@ -1842,7 +1854,7 @@ def _member_effects(view: _View, organization_id: str, orgs: dict, heads: dict, 
             placed, head, _record = cp.project_organization(
                 root / rel, root, pkeys, orgs, heads, strict=True,
                 portfolio_id=cp.project_portfolio(root / rel, root, portfolios))
-            if cp.ended_owner(placed, head, orgs, (organization_id,)) is not None:
+            if cp.ended_owner(placed, head, orgs) is not None:
                 ended.append(head)
                 continue
         out += told
@@ -3345,19 +3357,24 @@ def _judged(plan: Plan) -> Plan:
                         if mraw is None:
                             continue
                         mdisp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
-                        if mdisp == "ok" and mhead == new_head:
+                        if _ended_head(mdisp, mhead, orgs, heads) is not None:
+                            ended.append(mhead)
+                        elif mdisp == "ok" and mhead == new_head:
                             if member not in act_clears:
                                 stops.append(f"{where}: member {member}'s fallback {mraw} must be "
                                              f"cleared in the same act (§ 3.0d)")
-                        elif cp.ended_owner(mdisp, mhead, orgs, (new_head,)) is not None:
-                            ended.append(mhead)
                         else:
                             stops.append(f"{where}: member {member}'s own key {mraw!r} names "
                                          f"another organization ({mdisp}); the act stops (§ 3.0d)")
                     stops += [f"{where}: {n} member(s) belong to {whose} by their own key; the act stops "
                               f"(§ 3.0d). Name another portfolio in the projects that are not of that "
                               f"organization, and key that one"
-                              for n, whose in _counted(ended, orgs)]
+                              for n, whose in _counted([h for h in ended if h != new_head], orgs)]
+                    stops += [f"{where}: this act would clear the key of {n} member(s) of {whose}, so it stops "
+                              f"(§ 3.0d). They are placed by their own key as they are"
+                              + ("; to key this record, reopen the organization first"
+                                 if (orgs[new_head][1], "active") in ORG_TRANSITIONS else "")
+                              for n, whose in _counted([h for h in ended if h == new_head], orgs)]
             else:  # clear
                 if raw is None:
                     stops.append(f"{where}: carries no {KEY}: nothing to clear")
@@ -4460,7 +4477,7 @@ def _verify_run(root: Path, run_id: str, intent: dict, events: list) -> dict:
         v1_at.extend([CONFIG_KEY] * len(found))
     v4_at = []
     foreign = _v2(root, intent)
-    ended, orgs = _ended_files(root, [rel for rel, _how in foreign], [f["path"] for f in _intent_files(intent)],
+    ended, orgs = _ended_files(root, [rel for rel, _how in foreign],
                                intent.get("workspace_root") or (intent.get("move") or {}).get("workspace_root"))
     v2 = [f"V2: {rel} {how} outside the plan" for rel, how in foreign if rel not in ended]
     for how in ("changed", "removed", "appeared"):
@@ -4933,7 +4950,8 @@ def apply(plan: Plan, *, plan_digest, redact: bool = False, labels=None) -> dict
 
     def tree_moved(names) -> dict:
         names = sorted(set(names))
-        ended, orgs = ({}, {}) if say.redact else _ended_files(root, names, [*creates, *edits], plan.workspace_root)
+        ended, orgs = ({}, {}) if say.redact else _ended_files(
+            root, [rel for rel in names if rel not in creates and rel not in edits], plan.workspace_root)
         what = f"{len(names)} record(s)" if say.redact else ", ".join(
             [rel for rel in names if rel not in ended]
             + [f"{n} record(s) of {whose}" for n, whose in _counted(ended.values(), orgs)])

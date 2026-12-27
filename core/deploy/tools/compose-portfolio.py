@@ -1970,13 +1970,13 @@ class IdRule:
         return self._sift("portfolio", ids, self.portfolio_owner)
 
 
-def ended_owner(disp, head, orgs: dict, given=()):
+def ended_owner(disp, head, orgs: dict):
     """§8.5's rule for a message about a file, an id or a value: the organization that owns it
     when that one is closed or archived, else None, for what may be named. The message counts
-    what an ended organization owns, and may say whose it is with `ended_label`. `given` holds
-    the organizations the run was asked for, whose own files its own run may name."""
+    what an ended organization owns, and may say whose it is with `ended_label`. There is no
+    exception for a run on that organization itself."""
     may_name = IdRule(None, (), (), orgs, {}, {})._may_name(disp, head)
-    return None if may_name or head in given else head
+    return None if may_name else head
 
 
 def ended_label(head, orgs: dict) -> str:
@@ -4074,17 +4074,17 @@ def run_self_test() -> int:
         _here, _ended, _masks = globals(), ended_owner, _mask_sets
         for _name, _arm, _faults in (
                 ("aside", _aside, (
-                    ("a closed one's rollup is named", "ended_owner", lambda d, h, o, given=(): None),
-                    ("the state is not read", "ended_owner", lambda d, h, o, given=(): h),
+                    ("a closed one's rollup is named", "ended_owner", lambda d, h, o: None),
+                    ("the state is not read", "ended_owner", lambda d, h, o: h),
                     ("nobody's rollup is set aside", "ended_owner",
-                     lambda d, h, o, given=(): _ended(d, h, o) or (None if d == "ok" else "org-b")),
+                     lambda d, h, o: _ended(d, h, o) or (None if d == "ok" else "org-b")),
                     ("nothing is counted", "_aside_count", lambda r: ""),
                     ("its ids are not masked", "_mask_sets", lambda r, p, m, aside=(): _masks(r, p, m)))),
                 ("refused", _records, (
-                    ("a closed one's record is named", "ended_owner", lambda d, h, o, given=(): None),
-                    ("the state is not read", "ended_owner", lambda d, h, o, given=(): h),
+                    ("a closed one's record is named", "ended_owner", lambda d, h, o: None),
+                    ("the state is not read", "ended_owner", lambda d, h, o: h),
                     ("a record nobody can place is counted", "ended_owner",
-                     lambda d, h, o, given=(): _ended(d, h, o) or (None if d == "ok" else "org-b"))))):
+                     lambda d, h, o: _ended(d, h, o) or (None if d == "ok" else "org-b"))))):
             failures.extend(f"(organization-{_name}) {x}" for x in _arm())
             for _what, _attr, _fn in _faults:
                 _real = _here[_attr]
