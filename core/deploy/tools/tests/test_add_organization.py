@@ -1369,7 +1369,8 @@ def ended_keys_refused(tmp: Path) -> list:
     system, port, free = f"{B_HOME}/systems/sys-b.md", "_config/port-x/portfolio-record.md", "_pmo/systems/sys-a.md"
     placed = f"{B_HOME}/proj-b9/PROJECT.md"     # no owner key, and no record of its portfolio: its folder tells
     member = "---\nentity_type: Project\nproject_id: proj-b7\nportfolio_id: port-x\n---\n# Project\n"
-    plant = {placed: member.replace("proj-b7", "proj-b9").replace("port-x", "port-none"), system: SYSTEM, free: SYSTEM, "proj-b7/PROJECT.md": _keyed(member, "org-b"),
+    plant = {system: SYSTEM, free: SYSTEM, "proj-b7/PROJECT.md": _keyed(member, "org-b"),
+             placed: member.replace("proj-b7", "proj-b9").replace("port-x", "port-none"),
              port: "---\nentity_type: Portfolio\nportfolio_id: port-x\nlifecycle_state: active\n---\n# Portfolio\n"}
     also = (f"keys: keying {port} also concerns the own key of 1 project(s) of org-b [{{0}}], not named, and {LEAVES}: "
             f"leave {port} out of keys; {{1}}")

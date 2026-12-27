@@ -561,7 +561,8 @@ def _own_key(scalars: dict) -> Optional[str]:
 class _Tree:
     """What one run reads: organizations and their heads, the corpus index, Persons
     by person_id, Portfolio records and their keys. ended() says which files no run changes, and
-    told() which a line counts; ended() reads through `asking`, which build_run closes."""
+    told() which a line counts and which a keys entry may not name; ended() reads through
+    `asking`, which build_run closes."""
 
     def __init__(self, root: Path):
         H, CP = harness(), composer()
@@ -831,8 +832,8 @@ def plan_creates(tree: _Tree, entries: list, created_date: str, run: Run) -> tup
 def plan_keys(tree: _Tree, keys: dict, heads_after: dict, run: Run) -> tuple:
     """The mapped keys, through the harness's own owner-key producer (which adds a
     keyed Portfolio's member fallback clears in the same act). Returns (acts, stops). An entry
-    is refused when it would change a file ended() answers for, by its own path or as such a
-    member, whose own key either goes or stops the harness."""
+    is refused when it would change a file told() answers for by its own path, or one ended()
+    answers for as such a member, whose own key either goes or stops the harness."""
     H = harness()
     for rel in sorted(keys):
         value = keys[rel]
@@ -868,7 +869,7 @@ def plan_keys(tree: _Tree, keys: dict, heads_after: dict, run: Run) -> tuple:
             if disp == "ok" and target is not None and head == target:
                 run.report.append(f"already assigned: {rel} ({raw})")
                 continue
-        whose = tree.ended(rel) if (tree.root / rel).is_file() else None
+        whose = tree.told(rel) if (tree.root / rel).is_file() else None
         if whose:
             raise Refusal(f"keys: {rel} is a file of {whose}, and {LEAVES}: leave it out of keys; "
                           f"{_see(whose)}")
