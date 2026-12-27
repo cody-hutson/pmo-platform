@@ -872,8 +872,8 @@ REVIEWED = {
          ("--show",)),
     ("core/deploy/tools/export-organization.py", "dispose-organization.py"): (1, "", set(), ("--dispose",)),   # a message
     ("core/deploy/tools/dispose-organization.py", "export-organization.py"):
-        (1, "export()", {"CONDITIONS", "CONFIG", "DISPOSAL", "FileRow", "LeftOut", "Leftover", "Listing", "ListingError",
-                         "NO_LISTING", "OPEN_REASONS", "OpenRow", "Part", "_bytes", "_folders", "_holds_something",
+        (1, "export()", {"ANOTHERS_UNREAD", "CONDITIONS", "CONFIG", "DISPOSAL", "FileRow", "LeftOut", "Leftover", "Listing",
+                         "ListingError", "NO_LISTING", "OPEN_REASONS", "OpenRow", "Part", "_bytes", "_folders", "_holds_something",
                          "_os_metadata", "_records", "_target_refused", "_who_asks", "harness", "itself",
                          "listing_digest", "organization_listing", "protection", "resolver", "sweep", "target_refusal",
                          "unfinished_disposals"}, ("--bundle",)),
