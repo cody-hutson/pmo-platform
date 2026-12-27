@@ -412,8 +412,8 @@ class _Lister:
         try:
             home = self.rpo.organization_home(self.head, root=self.root, workspace_root=self.ws,
                                               leak_risk=self.leak_risk)
-        except self.rpo.ResolverConfigError:
-            return None                  # it has none that can be used; its files are still its own
+        except (self.rpo.ResolverConfigError, OSError):
+            return None                  # it has none that can be used, or looked into; its files are still its own
         return str(home) if home else None
 
     # -- one entry ------------------------------------------------------------ #
@@ -422,7 +422,11 @@ class _Lister:
         return os.path.relpath(path, self.ws)
 
     def wait(self, reason, path, detail="", size=None) -> None:
-        """An entry nobody can place, or that could not be read: listed, and it waits."""
+        """An entry nobody can place, or that could not be read: listed, and it waits. One that lies
+        in another organization's place, which its `detail` names, has no path here: that
+        organization's own list names it."""
+        if detail.startswith("owner="):
+            path, size = "", None
         self.elsewhere.append(Elsewhere(None, path, reason, detail, size))
         self.open.append(OpenRow(reason, path, detail))
 
@@ -453,18 +457,38 @@ class _Lister:
             return _Verdict("unassigned"), res
         if res.cls != "resolved":
             return _Verdict("unplaceable", self.both_sides(path, res) or res.reason or ""), res
+        return self.settled(path, folder, res), res
+
+    def settled(self, path, folder, res) -> _Verdict:
+        """Whose an entry is that the resolver gives to an organization."""
         doubt = self.project_doubt(path, folder, res) if self.count > 1 else None
         if doubt:
-            return doubt, res
+            return doubt
         if res.organization_id != self.head:
-            return _Verdict("another-organization", f"owner={res.organization_id}"), res
-        return OWN, res
+            return _Verdict("another-organization", f"owner={res.organization_id}")
+        return OWN
+
+    def owners(self, path) -> list:
+        """The organizations whose records own `path`, or a folder it lies in."""
+        return sorted({head for folder, head in self.context.owned_paths
+                       if harness()._inside(Path(path), Path(folder))})
+
+    def around(self, path, shut=None) -> _Verdict:
+        """Whose an entry is when nothing in it can say so: what lies around it does, that is the
+        folder it lies in and the records that own it. `shut` is that folder when it cannot be
+        entered either; then the folder around that one is asked. When they differ, nobody can tell."""
+        folder, owners = os.path.dirname(shut or path), self.owners(path)
+        verdict, res = self.place(folder, folder=True)
+        heads = {*owners, res.organization_id} - {None}
+        if verdict.reason == "unplaceable" or len(heads) != 1:
+            return _Verdict("unplaceable")
+        return self.settled(folder, True, res._replace(organization_id=heads.pop(),
+                                                       rung="owned-paths" if owners else res.rung))
 
     def both_sides(self, path, res) -> str:
         """Who the two sides of a disagreement are. The resolver says only where it lies: between
         two records' owned folders, an owned folder and the project, or a place and a key."""
-        owners = sorted({head for folder, head in self.context.owned_paths
-                         if harness()._inside(Path(path), Path(folder))})
+        owners = self.owners(path)
         if res.rung == "owned-paths":
             return f"owned-by={','.join(owners)}"
         records, keys = self.portfolios
@@ -531,13 +555,15 @@ class _Lister:
             return _Verdict("unplaceable", f"placed={res.organization_id} own-key=sidecar-unreadable")
 
     @staticmethod
-    def unread(verdict) -> _Verdict:
-        """The verdict of a file that cannot be opened, given that of its place. In another
-        organization's folder it is counted apart and never named: its own key may name this
-        organization, so whoever makes it readable and lists again learns whether it does."""
-        if verdict.reason == "another-organization":
-            return _Verdict(ANOTHERS_UNREAD, verdict.detail)
-        return _Verdict("file-unreadable")
+    def unread(verdict, reason="file-unreadable") -> _Verdict:
+        """The verdict of an entry that could not be read or listed, for `reason`, given whose it is.
+        Another organization's is never named. A file of it that cannot be opened is counted apart:
+        its own key may name this organization, so whoever makes it readable and lists again learns
+        whether it does. Anything else waits with its owner, because a folder can hide a project of
+        this organization's."""
+        if verdict.reason not in ("another-organization", ANOTHERS_UNREAD):
+            return _Verdict(reason)
+        return _Verdict(ANOTHERS_UNREAD if reason == "file-unreadable" else reason, verdict.detail)
 
     def judge(self, path) -> tuple:
         """(this organization's group or None, the kind or the reason in it, the verdict) of one
@@ -591,17 +617,17 @@ class _Lister:
         rel = self.rel(path)
         for _attempt in range(2):
             leftover = self.leftover(path)
-            group, kind, verdict = (None, "", OWN) if leftover else self.judge(path)
+            group, kind, verdict = (None, "", leftover[2]) if leftover else self.judge(path)
             now = _lstat(path)
             if now and _same_file(info, now):
                 break
             if now is None or not stat.S_ISREG(now.st_mode):
-                return self.wait("changed-while-listing", rel)
+                return self.not_own(rel, self.unread(verdict, "changed-while-listing"))
             info = now
         else:
-            return self.wait("changed-while-listing", rel, "", info.st_size)
+            return self.not_own(rel, self.unread(verdict, "changed-while-listing"), info.st_size)
         if leftover:
-            reason, owner, verdict = leftover
+            reason, owner, _verdict = leftover
             if verdict is OWN:
                 self.leftovers.append(Leftover(0, rel, reason, owner, info.st_size))
             else:
@@ -736,7 +762,7 @@ class _Lister:
             handle = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError as exc:
             gone = exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
-            self.wait("changed-while-listing" if gone else "folder-unreadable", rel)
+            self.not_own(rel, self.unread(self.around(path), "changed-while-listing" if gone else "folder-unreadable"))
             return []
         try:
             info = os.fstat(handle)
@@ -749,7 +775,7 @@ class _Lister:
                 return []
             names = sorted(os.listdir(handle), key=_bytes)
         except OSError:
-            self.wait("folder-unreadable", rel)
+            self.not_own(rel, self.unread(self.around(path), "folder-unreadable"))
             return []
         finally:
             os.close(handle)
@@ -763,8 +789,8 @@ class _Lister:
                 info = os.lstat(entry)
             except OSError as exc:
                 gone = exc.errno in (errno.ENOENT, errno.ENOTDIR)
-                self.not_own(self.rel(entry), _Verdict("changed-while-listing") if gone else
-                             self.unread(self.place(os.path.dirname(path), folder=True)[0]))      # `path` is shut
+                self.not_own(self.rel(entry), self.unread(self.around(entry), "changed-while-listing") if gone else
+                             self.unread(self.around(entry, shut=path)))
                 continue
             if not stat.S_ISDIR(info.st_mode) or name.casefold() == ".git":
                 self.entry(entry, info)

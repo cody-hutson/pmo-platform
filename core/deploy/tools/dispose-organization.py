@@ -767,7 +767,9 @@ def _known(asked) -> tuple:
 def plan(listing, facts, asked=None, organizations=0) -> Plan:
     """The outcome of every entry of the listing, what stops a disposal, and the digest that
     signs it off. It reads the disk through `facts` alone and changes nothing."""
-    waits = [Row("open", row.reason, row.path, STAYS, row.reason, size=None) for row in listing.open]
+    # A row of another organization's has no path, so the list says whose list names it.
+    waits = [Row("open", row.reason, row.path, STAYS, row.detail if row.detail.startswith("owner=") else row.reason)
+             for row in listing.open]
     rows = _settled(_first(listing, facts) + waits, facts)
     moves = tuple(sorted((row for row in rows if row.outcome == MOVES), key=_turn))
     moving = {row.path for row in moves}

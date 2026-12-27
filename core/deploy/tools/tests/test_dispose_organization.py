@@ -818,7 +818,8 @@ def dispose_opens_no_roster_that_is_no_file(box):
      ('GROUPS = ("files", "left_out", "parts", "open", "leftovers")', 'GROUPS = ("files", "left_out", "parts", "leftovers")'),
      ('if waits[reason] or reason in ("unclassified", "owned-path-absent"))]', 'if reason == "unclassified")]'),
      ('f"{STOPPING[reason]}.") for reason, count in plan.stops]', 'f"see the runbook.") for reason, count in plan.stops]'),
-     ('    unknown = set(stops) - set(STOPPING) - {DEFAULTED}\n    if unknown:\n', '    unknown = ()\n    if unknown:\n'))
+     ('    unknown = set(stops) - set(STOPPING) - {DEFAULTED}\n    if unknown:\n', '    unknown = ()\n    if unknown:\n'),
+     ('row.detail if row.detail.startswith("owner=") else row.reason)', 'row.reason)'))
 def dispose_open_reasons(box):
     mod, listing = box.mod, box.listing()
     same((STOP & WAIT, STOP | WAIT), (set(), set(mod.export().OPEN_REASONS)), "every open reason, once")
@@ -857,6 +858,19 @@ def dispose_open_reasons(box):
         expect(re.search(r"\n4\. .*?`folder-unreadable`.*?\n5\. ", theirs.guide(), re.S), "that step has no row for it")
     finally:
         task.chmod(0o700)
+    # Another organization's shut folder stops a disposal too, in any state of that organization: it can
+    # hide a project of org-a's. The list has whose it is and no path; that organization's own list has it.
+    (box.root / "proj-b/shut").mkdir()
+    for state in ("active", "closed", "archived"):
+        box.record("org-b", state=state, owned=("projects/org-b-home",))
+        with box.shut("proj-b/shut"):
+            told, listed = box.refuses("open-items", "--dispose", "x"), box.listed()
+            expect("folder-unreadable=1: make the folder readable" in told, f"a folder of an organization that is {state}: {told}")
+            same([line for line in listed if line[2:3] == ["folder-unreadable"]],
+                 [["stays", "open", "folder-unreadable", "", "", "owner=org-b"]], f"its row on the list, {state}")
+            same([line for line in listed if "proj-b" in "".join(line)], [], f"its name on the list, {state}")
+            same([row.path for row in box.listing("org-b").open], ["projects/proj-b/shut"], f"the list of its own, {state}")
+    box.record("org-b", owned=("projects/org-b-home",))
     try:
         planned("a-new-reason")
     except KeyError:
