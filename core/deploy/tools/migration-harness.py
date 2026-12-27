@@ -2795,7 +2795,7 @@ def build_move_plan(root, record, organization_id, *, workspace_root, portfolio=
     try:
         consulted, (move, acts, effects, _stops) = _move_now(root, workspace_root, record, organization_id, portfolio)
     except (HarnessStop, OSError) as exc:
-        return dataclasses.replace(plan, stops=(_error_text(exc, root),))
+        return dataclasses.replace(plan, stops=(_stopped_by(exc, root, _Say(), (record,), workspace_root),))
     return dataclasses.replace(plan, acts=acts, consulted=consulted, effects=effects, move=move)
 
 
@@ -2843,7 +2843,7 @@ def _move_stops(plan: Plan) -> list:
             root, Path(plan.workspace_root).resolve(), move.record,
             move.source if move.act == "return" else move.target, move.portfolio)
     except (HarnessStop, OSError) as exc:
-        return [_error_text(exc, root)]
+        return [_stopped_by(exc, root, _Say(), (move.record,), plan.workspace_root)]
     if not stops and (again, acts, effects) != (move, plan.acts, plan.effects):
         return [f"{move.record}: the planned lines are not the move the records give; preview again: refused"]
     return stops
@@ -3055,7 +3055,7 @@ def _half_done_stop(plan: Plan) -> list:
     try:
         opened = open_move(plan.root)
     except OSError as exc:
-        return [f"the journal cannot be read: {_error_text(exc, plan.root)}"]
+        return [f"the journal cannot be read: {_stopped_by(exc, plan.root, _Say(), (), plan.workspace_root)}"]
     if opened is None:
         return []
     ends = plan.move is not None and (plan.move.record, plan.move.first_run) == (opened.record, opened.first_run)
@@ -3100,7 +3100,7 @@ def _still_open(root: Path, said=()) -> list:
     try:
         opened = open_move(root)
     except OSError as exc:
-        return [f"the journal cannot be read: {_error_text(exc, root)}"]
+        return [f"the journal cannot be read: {_stopped_by(exc, root, _Say(), ())}"]
     told = {line for stop in said for line in stop.removeprefix("STOP: ").splitlines()}
     return [line for line in opened.lines if line not in told] if opened else []
 
@@ -3725,10 +3725,10 @@ def _run_workspace(intent: dict):
 
 
 def _stopped_by(exc: BaseException, root: Path, say: _Say, changes, workspace_root=None, why="") -> str:
-    """say.error() of what stopped a run or its check. Both read files that no plan names, so the
-    one that cannot be opened may be a closed or an archived organization's: _ended_files() says
-    so, and it is counted, with `why` after the count. The files the run `changes`, and the
-    harness's own, are named; a redacted run names and counts none."""
+    """say.error() of what stopped a run, its check or the plan of a move. Each reads files that
+    no plan names, so the one that cannot be opened may be a closed or an archived organization's:
+    _ended_files() says so, and it is counted, with `why` after the count. The files the run
+    `changes`, and the harness's own, are named; a redacted run names and counts none."""
     ended, orgs = {}, {}
     try:
         files = [Path(os.path.abspath(os.fsdecode(f))).relative_to(root).as_posix()

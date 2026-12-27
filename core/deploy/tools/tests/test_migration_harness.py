@@ -3684,6 +3684,15 @@ out['said'] = APPLIED(*{move!r}, first=lambda: H._FAULT.update(between_acts=BETW
     ws.edit("org-b", "- projects/org-b-home\n", "- projects/org-b-home\n" + "".join(
         f"- projects/{folder}/inner\n" for folder in folders))
     said = ws.run(tool, *move, store=False)[1]
+    shut = ws.ask(tool, COMMAND_LINE + f"""
+said = []
+for folder in {folders!r}:
+    def SHUT(*args):
+        raise PermissionError(13, 'Permission denied', str(ROOT / folder / 'shut.md'))
+    H._move_facts = SHUT
+    said += [CLI(*{move!r})[1], *H._still_open(ROOT)]
+out['said'] = '\\n'.join(said)
+""")["said"]
     stop = [x for x in ws.apply(tool, "--move-record", "org-b", move[2], store=False)[1].splitlines()
             if " stopped: Permission denied: " in x]            # the put-back reads every file, so it stops on one
     for folder in folders:
@@ -3693,7 +3702,8 @@ out['said'] = APPLIED(*{move!r}, first=lambda: H._FAULT.update(between_acts=BETW
     off = [] if HALF in got["said"] else [f"not half done: {got['said']}"]
     off += [] if len(stop) == 1 else [f"put back while files are shut, it stops with {stop}"]
     off += [f"put back, the preview names {len(again)} of {len(folders)}"] * (len(again) != len(folders))
-    return {"the finish of a move": "\n".join((said, *stop)) + "".join(f"Traceback: {what}" for what in off)}
+    return {"the finish of a move": "\n".join((said, *stop)) + "".join(f"Traceback: {what}" for what in off),
+            "a half-done move, a file nobody can open": shut}
 
 
 def t_key_plan(ws, tool):
@@ -3750,7 +3760,8 @@ def t_checked(ws, tool):
 def t_stopped(ws, tool):
     """An apply reads every file before it writes one, and reads again what changed when it checks
     itself; so does --verify. In each case's project in turn, one file cannot be opened, so the
-    run or the check stops there. A run that stops in its own check is undone each time."""
+    run or the check stops there. A run that stops in its own check is undone each time. A move
+    that such a file stops while its plan is made says so twice: as it is planned, and judged."""
     for path in list(ws.root.rglob("t-*/PROJECT.md")):
         write(path.with_name("shut.md"), "A note.\n")
     return ws.ask(tool, COMMAND_LINE + f"""
@@ -3766,6 +3777,13 @@ def LATER(root):
 close = ('--close-organization', 'org-c', *{CLOSE[2:]!r})
 close += ('--apply', '--plan', CLI(*close)[1].rsplit('plan digest: ', 1)[1].split()[0])
 files = sorted(ROOT.rglob('t-*/shut.md'))
+facts = H._move_facts
+for path in files:
+    def SHUT(*args):
+        raise PermissionError(13, 'Permission denied', str(path))
+    H._move_facts = SHUT
+    SAYS('a move, a file nobody can open', path, 'STOP: ', *{T_MOVE!r})
+H._move_facts = facts
 for path in files:
     path.chmod(0)
     text = SAYS('an apply, a file nobody can open', path, ' stopped: ', *close)
@@ -3926,7 +3944,8 @@ def org_name_table_previews(tmp: Path, a: Arm):
         "a move": (t_move, {}, {"the move, reference": 96, "the move, folder": 32, "the move, old-home": 32,
                                 "the move, the rest": 0}),
         "a move, a folder in the way": (t_inside, {}, {"the move, a folder in the way": 1}),
-        "a move, half done": (t_half_done, {"fields": ("gone",)}, {"the finish of a move": 12}),
+        "a move, half done": (t_half_done, {"fields": ("gone",)}, {
+            "the finish of a move": 12, "a half-done move, a file nobody can open": 12}),
         "a close": (t_close, {}, {"the close": 6}),
         "a close, org-a's portfolio alone is active": (t_close, {"only": "port-a"}, {"the close": 15}),
         "a close, nobody's portfolio alone is active": (t_close, {"only": "port-x"}, {"the close": 15}),
@@ -3939,7 +3958,8 @@ def org_name_table_previews(tmp: Path, a: Arm):
         "a run, checked and undone": (t_checked, {}, {
             "the check of a run": 96, "the check of a run, a keyed file": 96, "the undo of an archive": 0}),
         "a run that stops": (t_stopped, {"fields": ("porta", "portb", "gone")}, {
-            "an apply, a file nobody can open": 36, "an interrupted apply": 12, "a check, a file nobody can open": 36}),
+            "a move, a file nobody can open": 36, "an apply, a file nobody can open": 36, "an interrupted apply": 12,
+            "a check, a file nobody can open": 36}),
         "the lists": (t_lists, {}, {"another one, exported": 74, "another one, disposed of": 74, "their previews": 0}),
         "the lists, org-a's portfolio alone is active": (t_lists, {"only": "port-a", "fields": ("none",)}, {
             "another one, exported": 7, "another one, disposed of": 7, "their previews": 0})})
