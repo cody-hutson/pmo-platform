@@ -1369,8 +1369,9 @@ def ended_refusals_name_no_file(tmp: Path) -> list:
 def ended_keys_refused(tmp: Path) -> list:
     """A keys entry that would write into a file of org-b: a path the spec gives, which is
     repeated, and a Portfolio record of nobody whose project of org-b carries a key of its own,
-    which is counted. Listing org-b changes neither. Planned as before with org-b active, and in
-    every state a file of nobody that the spec keys to org-b."""
+    which is counted. The harness stops, and counts, when that project has no key and lies in
+    org-b's home. Listing org-b changes none of them. Planned as before with org-b active, and
+    in every state a file of nobody that the spec keys to org-b."""
     p = []
     system, port, free = f"{B_HOME}/systems/sys-b.md", "_config/port-x/portfolio-record.md", "_pmo/systems/sys-a.md"
     placed = f"{PLACED}/PROJECT.md"
@@ -1378,6 +1379,9 @@ def ended_keys_refused(tmp: Path) -> list:
     plant = {system: SYSTEM, free: SYSTEM, "proj-b7/PROJECT.md": _keyed(member, "org-b"),
              placed: PLACED_TEXT,
              port: "---\nentity_type: Portfolio\nportfolio_id: port-x\nlifecycle_state: active\n---\n# Portfolio\n"}
+    beside = port.replace("port-x", "port-y")
+    plant.update({beside: plant[port].replace("port-x", "port-y"),
+                  f"{B_HOME}/proj-b6/PROJECT.md": member.replace("proj-b7", "proj-b6").replace("port-x", "port-y")})
     also = (f"keys: keying {port} also concerns the own key of 1 project(s) of org-b [{{0}}], not named, and {LEAVES}: "
             f"leave {port} out of keys; {{1}}")
     cases = {"a path": (system, "org-a", f"  {system}  set {KEY}: org-a",
@@ -1389,6 +1393,10 @@ def ended_keys_refused(tmp: Path) -> list:
                                                  "of keys; {1}"),
              "a portfolio": (port, "org-b", f"  proj-b7/PROJECT.md  clear {KEY}", also),
              "a portfolio of another": (port, "org-a", "member proj-b7/PROJECT.md's own key 'org-b'", also),
+             "a portfolio whose project only its folder tells": (
+                 beside, "org-a", f"  {beside}  set {KEY}: org-a",
+                 f"STOP: {beside}: 1 member(s) belong to organization org-b [{{0}}] by the folder they are in; the act "
+                 "stops (§ 3.0d). Name another portfolio in the projects that are not of that organization, and key that one"),
              "nobody's": (free, "org-b", f"  {free}  set {KEY}: org-b", None)}
     runs, calls = [], []
     for state, orgs in (("active", ONLY_A), ("closed", ONLY_A), ("closed", WITH_B), ("archived", ONLY_A)):
@@ -1400,6 +1408,9 @@ def ended_keys_refused(tmp: Path) -> list:
     for (label, state, planned, refused), (rc, out) in zip(runs, run_each(calls)):
         if state == "active" or refused is None:
             expect(p, rc == 1 and planned in out, f"{label}: exit {rc}: {out[-900:]}")
+        elif refused.startswith("STOP: "):
+            expect(p, rc == 1 and refused.format(state) in out.splitlines() and not _said_of_b(out),
+                   f"{label}: exit {rc}, names {_said_of_b(out)}: {out[-900:]}")
         else:
             expect(p, (rc, out) == (2, f"add-organization: {refused.format(state, _see(state))}\n"),
                    f"{label}: exit {rc}: {out[-900:]}")

@@ -3159,15 +3159,17 @@ def others_lines(tmp: Path, state: str) -> dict:
         third_organization(ws)
         project(ws, "proj-b/proj-a-inside", "portfolio_id: port-a")
         nobodys_portfolio(ws)
+        project(ws, "org-a-home/proj-a-placed", "portfolio_id: port-x")       # its folder alone says whose it is
         ws.by_hand("org-a", state)
         bad = problems("the move", ws.run(tool, *MOVE_B, "--portfolio", "port-c", store=False)[1],
                        f"2 reference(s) in files of {whose} will cross and stay as they are: no file of a closed or an "
                        f"archived organization can be repaired",
                        f"1 folder(s) in it are projects of {whose} and do not move")
         reopened = "; to key this record, reopen the organization first" if state == "closed" else ""
+        way_on = "the act stops (§ 3.0d). Name another portfolio in the projects that are not of that organization, and key that one\n"
+        placed = f"1 member(s) belong to {whose} by the folder they are in; {way_on}"
         for oid, want in (
-                ("org-b", f"1 member(s) belong to {whose} by their own key; the act stops (§ 3.0d). Name another portfolio "
-                          f"in the projects that are not of that organization, and key that one\n"),
+                ("org-b", f"1 member(s) belong to {whose} by their own key; {way_on}"), ("org-b", placed),
                 ("org-a", f"this act would clear the key of 1 member(s) of {whose}, so it stops (§ 3.0d). They are "
                           f"placed by their own key as they are{reopened}\n")):
             rc, said, err = ws.other(str(tool), "--set-key", oid, PORT_X, roots=1)
@@ -3192,9 +3194,11 @@ def others_lines(tmp: Path, state: str) -> dict:
                 f"the key plan for the {name} record", said + err, want)
         path = ws.root / "proj-a-keyed/PROJECT.md"         # the guide's way on: that key is taken out by hand
         write(path, path.read_text(encoding="utf-8").replace("owner_org_id: org-a\n", ""))
-        rc, said, err = ws.other(str(tool), "--set-key", "org-a", PORT_X, roots=1)
-        return bad + ([] if rc == 0 else [f"the key plan with the key taken out: exit {rc}, {said}"]) + problems(
-            "the key plan with the key taken out", said + err)
+        for oid, exits, want in (("org-b", 1, (placed,)), ("org-a", 0, ())):     # it can still be keyed to its own
+            rc, said, err = ws.other(str(tool), "--set-key", oid, PORT_X, roots=1)
+            bad += ([] if rc == exits else [f"the key plan for {oid} with the key taken out: exit {rc}, {said}"]) + problems(
+                f"the key plan for {oid} with the key taken out", said + err, *want)
+        return bad
 
     def one_portfolio(tool):
         """org-a's portfolio is the only active one, so a project that names none counts as part of it."""

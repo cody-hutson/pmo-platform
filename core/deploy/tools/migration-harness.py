@@ -3424,7 +3424,7 @@ def _judged(plan: Plan) -> Plan:
                     pid = (scalars.get("portfolio_id") or "").strip()
                     act_clears = {x.path for x in act.changes
                                   if x.write_class == "owner-key" and x.op == "clear"}
-                    ended, by_record = [], []
+                    ended, by_record, by_place = [], [], []
                     several = sum(p == pid for _r, p, _s in portfolios) > 1     # this key would settle them all
                     for member in projects:
                         if _portfolio_of(view, member, portfolios) != pid:
@@ -3436,6 +3436,7 @@ def _judged(plan: Plan) -> Plan:
                             by_record.append(told)
                             continue
                         if mraw is None:
+                            by_place += [told] if told not in (None, new_head) else []
                             continue
                         mdisp, mhead = cp.owner_key_disposition(mraw, orgs, heads)
                         if _ended_head(mdisp, mhead, orgs, heads) is not None:
@@ -3447,10 +3448,12 @@ def _judged(plan: Plan) -> Plan:
                         else:
                             stops.append(f"{where}: member {member}'s own key {mraw!r} names "
                                          f"another organization ({mdisp}); the act stops (§ 3.0d)")
-                    stops += [f"{where}: {n} member(s) belong to {whose} by their own key; the act stops "
+                    stops += [f"{where}: {n} member(s) belong to {whose} by {what}; the act stops "
                               f"(§ 3.0d). Name another portfolio in the projects that are not of that "
                               f"organization, and key that one"
-                              for n, whose in _counted([h for h in ended if h != new_head], orgs)]
+                              for what, theirs in (("their own key", [h for h in ended if h != new_head]),
+                                                   ("the folder they are in", by_place))
+                              for n, whose in _counted(theirs, orgs)]
                     stops += [f"{where}: this act would clear the key of {n} member(s) of {whose}, so it stops "
                               f"(§ 3.0d). They are placed by their own key as they are"
                               + ("; to key this record, reopen the organization first"
