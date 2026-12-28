@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.09] - 2026-12-28
+
+You can now end an organization, move its work to another one, export its records, and dispose of its files.
+
+[Full notes](release/releases/notes/v7.09_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.09)
+
 ## [v7.08] - 2026-12-25
 
 Release-plan checks that passed without comparing a result now fail, and the message says what could not be read.

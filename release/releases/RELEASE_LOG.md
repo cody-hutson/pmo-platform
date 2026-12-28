@@ -298,7 +298,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.06 | note-resolver-and-corpus-lint | #4714, #4230, #4718 | #9898 | `a3ad3f7369ed36c2876d42e9f35d1bb82f4e551b` | `v7.06` | VERIFIED | 2026-12-24 |
 | v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | VERIFIED | 2026-12-24 |
 | v7.08 | plan-verifier-never-passes-unread-rows | #7646, #7899, #7898 | #9885 | `e03d2c322401c8fbc3a4a6ee3b1c8ffbe10eb86b` | `v7.08` | VERIFIED | 2026-12-25 |
-| v7.09 | organizations-close-cleanly | #9301, #9304, #9302, #9303 | #9967 | `eeb8a3145671ccc3fd7120498dd988961615f297` | `v7.09` | DEPLOYED | 2026-12-27 |
+| v7.09 | organizations-close-cleanly | #9301, #9304, #9302, #9303 | #9967 | `eeb8a3145671ccc3fd7120498dd988961615f297` | `v7.09` | VERIFIED | 2026-12-27 |
 
 #### Deployment Log v7.09
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy of 31 skills are complete and read back. So are the hook refresh, the charter sentence and the allowlist rows, which came with the operator's own `./update.sh` on 2026-12-28 (item 3).** Paths are repository-relative.
@@ -347,7 +347,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-27 23:06 UTC (Sunday). The `Date` cell is the merge's `mergedAt`, `2026-12-27T23:06:12Z`. The tag was made at `23:08:59Z`, the version-binding row followed at `23:31:49Z`, and the deploy's rows run from `23:33:09Z` to `23:33:20Z`.
 **Cycle-Time:** 47m — (T_GO=2026-12-27T22:45:26Z; T_DEPLOY=2026-12-27T23:33:17Z; mechanism: compute-cycle-time.sh)
+**Velocity:** planned 48 pts / delivered 48 pts (1.00); files-changed 152; allocation 48/0/0 pts (feature/debt/protocol-slack); class cross-cutting; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of 31 skills, 31 packages and the rules mirror are complete and read back. The operator-side rows of item 3 followed with the operator's `./update.sh` on 2026-12-28, and are read back.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 24/24 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.09
+
+**Synthesized at:** 2026-12-28T04:14:52Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.09`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-28T03:25:54Z`
+
+**Surprise:** leaving an ended organization out of every reader failed in one more place at each of three review passes
+**Would-change:** list every place that can name a file, error texts too, before the build
+**Watch-for:** a check that is red over a failed download still stops the run
 
 #### Deployment Log v7.08
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Nothing else is owed by this merge.** Paths are repository-relative.
