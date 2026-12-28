@@ -1,6 +1,6 @@
 ---
 title: ADR-255 — A damaged rollup of a closed or an archived organization halts no run
-status: Proposed
+status: Accepted — operator-ratified at the organizations-close-cleanly Stage 13 Close ratification beat (Phase A13), 2026-12-27; never inferred from milestone closure
 date: 2026-12-26
 release: organizations-close-cleanly
 deciders: "Release hub (the rule and its scope, Stage 6) + Stage 6 Engineering spoke (authorship); proposed to the workspace owner, who ratifies at this release's Stage 13 close"
@@ -15,7 +15,7 @@ source_observations:
 
 ## Status
 
-**Proposed.** Ratification is the workspace owner's, at this release's Stage 13 close, and it is recorded in this file's frontmatter `status:` field.
+**Accepted** — operator-ratified at the `organizations-close-cleanly` Stage 13 Close ratification beat (Phase A13), 2026-12-27, as one record of a decision rendered per record; Gate 13 row G-CL9 reads it on `main`. Authored at Stage 6 Engineering for that release as `Proposed`. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
 **Numbering provenance.** The number is the next free one `release/tools/renumber-adr.py --detect` reported immediately before this file was created. A branch claim is detection-only: the number binds at the Stage-12 claim, which renumbers this record if the mainline claimed the number first.
 
