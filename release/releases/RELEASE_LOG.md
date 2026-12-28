@@ -301,7 +301,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.09 | organizations-close-cleanly | #9301, #9304, #9302, #9303 | #9967 | `eeb8a3145671ccc3fd7120498dd988961615f297` | `v7.09` | DEPLOYED | 2026-12-27 |
 
 #### Deployment Log v7.09
-**Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy of 31 skills are complete and read back. The hook refresh, the charter sentence and the allowlist rows are deferred to the operator's own `./update.sh` (item 3).** Paths are repository-relative.
+**Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy of 31 skills are complete and read back. So are the hook refresh, the charter sentence and the allowlist rows, which came with the operator's own `./update.sh` on 2026-12-28 (item 3).** Paths are repository-relative.
 
 - **(1) The merge.** It carries 152 changed paths to `main` (6 added, 146 modified), measured at `eeb8a314` against its first parent `7a44d907`:
   - 32 paths under the skill roots: the `SKILL.md` of 31 skills, and `operations/skills/file-router/references/routing-patterns.md`;
@@ -315,7 +315,9 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - **Read-back.** Every installed file of the 31 skills matches the merge commit by content hash, the shared templates that the deploy injects included: 235 of 235 files in the user-local skills and 189 of 189 in the Cowork skills. So do 31 of 31 packages and the 9 mirrored rules files. **Control:** all 31 installed `SKILL.md` files differ from their copies at the merge's first parent.
   - **An unstamped deploy of the same commit came first.** The primary checkout was synced to the merge at `23:31:33Z`, and its post-merge hook installed the changed skills then. The stamped deploy ran after it, wrote the release's rows, and reports one skill whose files it changed.
   - **One warning.** The deploy found five Cowork sessions and wrote to the one with the fullest skill roster. It did not update the other four; none of them holds any of the 31 skills.
-- **(3) Deferred to the operator: what `deploy.sh --deploy` does not carry.** Three rows of the plan's Operational Deployment Manifest wait for the operator's own `./update.sh`, which this stage did not run: the hook refresh (`core/hooks/block-org-write-guard.sh`, `core/hooks/block-scope-segregation.sh` and the scan core), the one sentence in `core/CLAUDE.md.template`, and the new rows of `core/config/allowlists/script-execution-allowlist.txt`. Those last two files are the only two of the 21 registered composition surfaces among the 152 paths.
+- **(3) What `deploy.sh --deploy` does not carry, installed by the operator.** Three rows of the plan's Operational Deployment Manifest were left to the operator's own `./update.sh`, which Stage 12 did not run: the hook refresh (`core/hooks/block-org-write-guard.sh`, `core/hooks/block-scope-segregation.sh` and the scan core), the one sentence in `core/CLAUDE.md.template`, and the new rows of `core/config/allowlists/script-execution-allowlist.txt`. Those last two files are the only two of the 21 registered composition surfaces among the 152 paths.
+  - **It ran on 2026-12-28 at `02:57:15Z`.** Read back by the release hub (#9960, comment 8137482580): 27 of 27 installed hook files that have a source equal `v7.09`, both changed guards among them; the changed charter paragraph is in; and 16 of 16 new allowlist rows are in.
+  - The install's version snapshot still read `v7.08` then, because `.version` changes only with this release's close-out. The next update brings it up to date.
 
 **Mechanism:** a git merge commit, the atomic version claim with its plan stamp, and the release-stamped deploy.
 - **The merge.** PR #9967 merged at `eeb8a3145671ccc3fd7120498dd988961615f297` (parents `7a44d907` / `dc522b57`).
@@ -333,7 +335,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
   - `dark-branch sweep: base=main mode=push before=7a44d90 after=eeb8a31 status=fetched open=0 clear=0 newly-dark=0 still-dark=0 dark-unattributed=0 clear-disagrees=0 clear-unchecked=0 census-dark=0 not-evaluated=0`
   - `state=none-new`
 - **Phase B1.2:** the three process-catalog commands exited 0 on the merge commit's tree: 0 differing generated files, 487 of 487 citations current, 0 page-validation errors (7 warnings). So `repair owed at B5: no`.
-  - **The push-run read is partial, taken at `23:32:48Z`:** 43 check runs on the merge commit, 38 passed, one skipped (it runs its work on pull requests only) and four still running. None was red.
+  - **The push-run read, on the latest attempt of each check:** 44 check runs on the merge commit, 43 passed, one skipped (it runs its work on pull requests only), none red and none running. The release hub read it on 2026-12-28 at `00:03Z`, and the Stage 13 close read the same at `03:31Z`. Of the 26 required checks, 17 ran there and passed; the other nine run on pull requests only. The first read, at `23:32:48Z`, was partial, with four checks still running.
   - **One required check was red first.** `Workflow SAST (actionlint)` failed at `23:06:42Z`, on attempt 1 of run 52185648415. The step that installs the tool downloaded something that was not its installer script, so no workflow file was checked. Attempt 2 passed at `23:08:16Z`, on the same commit.
   - **How the run went on.** The Stage 12 authorization says that a red check stops the run and goes back to the operator. The executor read the red check, took it for a download failure and started the version claim at `23:07:17Z` without going back. The tag was made at `23:08:59Z`, before the release hub's hold reached the executor. The run was then held before the version-binding row and the deploy, and the operator answered to go on. The records are on #9960.
 - **The version claim** took one run of `claim-version.sh`, for bump class `minor`. It claimed **`v7.09`** by atomic ref-CAS, equal to the dry run.
@@ -345,7 +347,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-27 23:06 UTC (Sunday). The `Date` cell is the merge's `mergedAt`, `2026-12-27T23:06:12Z`. The tag was made at `23:08:59Z`, the version-binding row followed at `23:31:49Z`, and the deploy's rows run from `23:33:09Z` to `23:33:20Z`.
 **Cycle-Time:** 47m — (T_GO=2026-12-27T22:45:26Z; T_DEPLOY=2026-12-27T23:33:17Z; mechanism: compute-cycle-time.sh)
-**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of 31 skills, 31 packages and the rules mirror are complete and read back. The operator-side rows of item 3 are deferred.
+**Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of 31 skills, 31 packages and the rules mirror are complete and read back. The operator-side rows of item 3 followed with the operator's `./update.sh` on 2026-12-28, and are read back.
 
 #### Deployment Log v7.08
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy are complete and read back. Nothing else is owed by this merge.** Paths are repository-relative.
