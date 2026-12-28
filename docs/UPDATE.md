@@ -48,7 +48,7 @@ Extra permissions, `env` values, and your own hooks all belong in the overlay. T
 - OPERATOR ADDITIONS sections in composition-surface managed files (allowlists, exemption lists, `CLAUDE.md`)
 - Values you've set in `~/.config/pmo-platform/operator.toml`
 - **`.claude/settings.local.json`** — your settings overlay. Created empty once if absent, then never touched again.
-- User-scoped Claude config at `~/.claude/` — including the `PreToolUse` hook wiring. Extending hook coverage to repo- and worktree-rooted sessions is a **one-time operator step** `update.sh` deliberately never performs: see § 3.6
+- User-scoped Claude config at `~/.claude/` — including the `PreToolUse` hook wiring. Extending hook coverage to repo- and worktree-rooted sessions is an **operator step** that `update.sh` deliberately never performs: see § 3.6
 
 ## 3. Procedure
 
@@ -122,15 +122,26 @@ Re-homing the `PreToolUse` object into your **user-scope** settings file puts th
 bash ~/Claude/pmo-platform/docs/scripts/setup-workspace.sh --rehome-hook-wiring
 ```
 
-Preview first with `--dry-run` on the same command.
+Preview first with `--dry-run` on the same command. The preview names every entry it would keep that isn't the platform's, names every platform entry it would remove or reset, and changes nothing.
 
 **Order this AFTER reconciling your script allowlist.** The command turns enforcement **on** for sessions that previously had none, so any gap between the paths your tooling invokes and the entries in the allowlist becomes a live block rather than a latent one. Bring the allowlist current first (§ 3.5, `./update.sh --surfaces-only`), then re-home.
 
-**What it does and does not touch.** It merges the `PreToolUse` object **only** — never `SessionStart`, never `Stop`, never any non-hooks key — and preserves every unrelated key already in the target file. It backs the target up before writing and is idempotent, so re-running it is safe. Coverage stays bounded to your governed workspace root by a scope guard: a session rooted outside that root is still excluded by design.
+**What it does and does not touch.** It merges the `PreToolUse` object **only** — never `SessionStart`, never `Stop`, never any non-hooks key — and preserves every unrelated key already in the target file. Inside that list it adds the platform's entries, resets the ones that were edited, and removes the ones the platform has dropped, if an earlier run on this workspace wrote them. After you move the workspace, it replaces the entries that still point to the old folder. Every other entry stays, with its matcher, and the command names it: a hook of your own, a platform script that you added under another matcher, and the entries of another workspace. If a line says when to delete an entry, that is for you to do by hand. A run with nothing to change leaves your settings file as it is, so re-running it is safe. Run it again when a release note says that the platform's hook list changed. Apart from your settings file and its copies, it writes one thing: the list of the platform's entries, in the workspace's own install record, `.claude/.workspace-setup.state`. Coverage stays bounded to your governed workspace root by a scope guard: a session rooted outside that root is still excluded by design.
+
+**The copies.** Before it changes your settings file, the command copies it. The first copy is `settings.json.pmo-bak`, beside the file. If that name is already taken, the copy is called `settings.json.pmo-bak-<time>-<number>`. No copy is ever overwritten or deleted, so remove the ones you no longer need. The command names the copy it wrote.
+
+**If an older version of this command removed a hook of yours.** The older version replaced the whole list and overwrote its one copy, `settings.json.pmo-bak`, on each run. That copy therefore shows the list as it was before the *last* of those runs.
+
+1. Open `settings.json.pmo-bak` and look for your hook under `hooks.PreToolUse`.
+2. If it is there, copy that one entry, with its matcher, into the `PreToolUse` list of your settings file. Don't put the whole copy back, because that also undoes everything else that has changed in the file since.
+3. If it isn't there, the command kept no other copy. Add the hook again by hand, or take it from a backup of your own.
+4. Run the command with `--dry-run`. It names your hook as kept.
+
+Don't run an older version of this command afterwards. It would replace the list again.
 
 **Why it is a separate operator act rather than part of `update.sh`.** It writes **outside** the workspace root, which every other flow is forbidden to do, and it changes live enforcement state. Merging a release must not, by itself, alter what is enforced on your machine.
 
-**Reversibility: CHEAP.** Delete the `PreToolUse` key from your user-scope settings file, or restore the backup the command wrote beside it, and the prior posture returns immediately.
+**Reversibility: CHEAP.** To undo a run, put the copy it names at the end back over your settings file. That also takes back anything else that changed in the file since. To take the platform's hooks out and keep the rest, delete only the entries whose command is in your workspace's `.claude/hooks/` folder. Don't delete the whole `PreToolUse` key: your own hooks can be in it.
 
 ### 3.7 Organization data changes — offered, never run
 
