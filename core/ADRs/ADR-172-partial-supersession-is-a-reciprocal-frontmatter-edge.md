@@ -1,6 +1,6 @@
 ---
 title: ADR-172 — Partial supersession is a reciprocal frontmatter edge, not a status value
-status: Proposed — flips to Accepted when the operator ratifies it at the Stage 9 Plan Review gate. The flip is recorded in this file's `status:` field, which is where it must be verified — never inferred from milestone closure or from a review comment.
+status: Accepted — operator-ratified on 2026-12-28, after the adr-corpus-status-integrity release had closed with the record still Proposed; never inferred from milestone closure or from a review comment
 date: 2026-09-01
 release: adr-corpus-status-integrity
 deciders: "Workspace owner (architecture ratified at the Stage 9 review); design authored at Stage 5 Solutioning, implemented at Stage 6 Engineering"
@@ -22,7 +22,7 @@ source_observations:
 
 ## Status
 
-**Proposed.** Ratification flips this field at the Stage 9 Plan Review gate.
+**Accepted** — operator-ratified on 2026-12-28, as one record of a decision rendered per record. The `adr-corpus-status-integrity` release, which authored this record as `Proposed`, closed without the ratification its text promised at the Stage 9 Plan Review gate. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure or from a review comment.
 
 **Numbering provenance.** The number was READ from the allocation oracle at authoring, never reserved: `renumber-adr.py --next-free` reported `ANCHOR 169 (origin/main)` and `NEXT-FREE 170`, with `--detect` reporting `CLAIMED-SET-BRANCH-ONLY 170 (detection only — never binds)`. The claim binds at merge per ADR-115; if a sibling branch claims the same slot first, the merge-time renumber moves this record and writes its own provenance note.
 

@@ -1,6 +1,6 @@
 ---
 title: "ADR-253 — A write is checked against the other organizations' protection entries before it lands"
-status: Proposed
+status: Accepted — operator-ratified on 2026-12-28, after the cross-organization-writes-are-caught release had closed with the record held at Proposed; never inferred from milestone closure
 date: 2026-12-21
 release: cross-organization-writes-are-caught
 deciders: "Workspace owner (Stage 4 plan gate; Collective Review scope lock and plan amendments) + Stage 5 Solutioning spoke (design and addendum) + independent adversarial design reviews + Stage 6 Engineering spoke (authorship)"
@@ -17,7 +17,7 @@ source_observations:
 
 ## Status
 
-**Proposed.** Ratification is the workspace owner's, at this release's Stage 13 close, and it is recorded in this file's frontmatter `status:` field, where it must be verified. The founding organization-boundary record (ADR-245) must read Accepted first, because this record extends it.
+**Accepted** — operator-ratified on 2026-12-28, as one record of a decision rendered per record. The `cross-organization-writes-are-caught` release, which authored this record as `Proposed`, closed with it on hold, because the founding organization-boundary record (ADR-245), which this record extends, had to read Accepted first. ADR-245 was ratified in the same decision round. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
 **Numbering provenance.** The number is the next free one `release/tools/renumber-adr.py --detect` reported immediately before this file was created. A branch claim is detection-only: the number binds at the Stage-12 claim, which renumbers this record if the mainline claimed the number first. Citations elsewhere in the release used this record's slug token until its last sync with the mainline.
 

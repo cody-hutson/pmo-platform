@@ -1,6 +1,6 @@
 ---
 title: ADR-245 — The owning organization is the partition for shared records and session context
-status: Proposed
+status: Accepted — operator-ratified on 2026-12-28, after the organization-boundary-founded release had closed with the record held at Proposed; never inferred from milestone closure
 date: 2026-11-29
 release: organization-boundary-founded
 deciders: "Workspace owner (ratified the decision specification on 2026-11-29); design resolutions at Stage 5 Solutioning; authored at Stage 6 Engineering"
@@ -17,7 +17,7 @@ supersedes: ADR-058 in-part (Decision item 2 one-representation clause)
 
 ## Status
 
-**Proposed.** Ratification is the workspace owner's at this release's Stage 13 close, and it is recorded in this file's frontmatter `status:` field, where it must be verified. Two records this one depends on must read Accepted first: the portfolio-selection decision (ADR-243), which this record extends one tier, and the partial-supersession carrier (ADR-172), which carries the edge to ADR-058. If either still reads Proposed at the close, this record stays Proposed and the hold is recorded.
+**Accepted** — operator-ratified on 2026-12-28, as one record of a decision rendered per record. The `organization-boundary-founded` release, which authored this record as `Proposed`, closed with it on hold, because two records it depends on had to read Accepted first: the portfolio-selection decision (ADR-243), which this record extends one tier, and the partial-supersession carrier (ADR-172), which carries the edge to ADR-058. Both read Accepted now; ADR-172 was ratified in the same decision round. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
 **Numbering provenance.** Claimed as **244** against an anchor of **243** on `origin/main`, read from `release/tools/renumber-adr.py --detect` immediately before this file was created. A branch claim is detection-only and never binds; at authoring, sibling releases in flight held branch claims on the same slot. Whichever merges later is moved by the renumbering tool at merge time, which appends one provenance note per hop. Citations from other branch-authored artifacts use this record's slug as a citation token until the Stage-12 stamp binds the number.
 
@@ -87,7 +87,7 @@ This record is the founding slice of the organization-boundary epic. The operato
 - Supersedes in part the people-identity decision (ADR-058, Decision item 2 one-representation clause "one person is never represented twice"): within an organization once, across organizations deliberately twice, never linked. Both files carry the reciprocal frontmatter edge (ADR-172).
 - Amends Vendor's definition to external parties.
 - Extends the portfolio-selection decision (ADR-243) one tier. ADR-243 must read Accepted before this record is ratified at this milestone's Stage 13 and before the lifted-selection card merges; it does not gate this slice's start.
-- ADR-172 (the partial-supersession carrier) reads Proposed; it is a ratification dependency of this record beside ADR-243.
+- ADR-172 (the partial-supersession carrier) is a ratification dependency of this record beside ADR-243. Both were Accepted when this record was ratified.
 - Blocks every other child of the epic.
 - **Terms.** Level 0 is the scope above Portfolio (canonical level 1 of the work-organization hierarchy), where Strategic Initiatives link programs, and the one scope that may span organizations; the entity schema defines it where it states the crossing rule. The non-entity shared pages the owner key covers are named, with their schema home, by the entity schema's owner-key section.
 - **An Organization record belongs to itself — or, once superseded, to the head of its supersession chain (see the resolutions under Decision).** Its `operator_person_id` names the operator's Person record in that organization — a Person whose `owner_org_id` is that Organization — so the two records are created together, in the bootstrap order the entity schema states.
