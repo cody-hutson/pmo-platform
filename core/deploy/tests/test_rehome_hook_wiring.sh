@@ -22,9 +22,12 @@
 #   9. no OTHER flow performs the re-home (it writes outside the workspace root and
 #      turns enforcement on, so it must stay an explicit operator act) — while still
 #      SURFACING the command, or the enforcement point is undiscoverable
+#  10. the suite's own isolation: the installer runs in one place, under a clean
+#      environment whose home and config folder are in the sandbox
 #
 # Self-contained: every write lands under an mktemp sandbox, including the user-scope
-# target (via --user-settings). Never touches the operator's live ~/.claude. bash 3.2-safe.
+# target (via --user-settings) and the home and config folder that run_setup sets.
+# Never touches the operator's live ~/.claude. bash 3.2-safe.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -94,10 +97,20 @@ make_ws() {
   chmod +x "${ws}/.claude/hooks/"*.sh
 }
 
+# The ONE place this suite runs the installer. env -i drops the caller's home, config
+# folder and every PMO_*, CLAUDE_* and XDG_* setting, so no case can reach a real one.
+mkdir -p "${SBX}/home" "${SBX}/config" "${SBX}/tmp"
+run_setup() {
+  env -i PATH="${PATH}" HOME="${SBX}/home" TMPDIR="${SBX}/tmp" \
+    XDG_CONFIG_HOME="${SBX}/home/.config" XDG_DATA_HOME="${SBX}/home/.local/share" \
+    XDG_STATE_HOME="${SBX}/home/.local/state" PMO_PLATFORM_CONFIG_ROOT="${SBX}/config" \
+    PMO_USER_SETTINGS_FILE="${SBX}/home/.claude/settings.json" \
+    ${PMO_ALLOW_NON_DARWIN:+PMO_ALLOW_NON_DARWIN="${PMO_ALLOW_NON_DARWIN}"} \
+    bash "${SETUP}" --config-root "${SBX}/config" --source-repo "${REPO_ROOT}" "$@" 2>&1
+}
 rehome() {
   local ws="$1" target="$2"; shift 2
-  bash "${SETUP}" --rehome-hook-wiring \
-    --workspace-root "${ws}" --source-repo "${REPO_ROOT}" --user-settings "${target}" "$@" 2>&1
+  run_setup --rehome-hook-wiring --workspace-root "${ws}" --user-settings "${target}" "$@"
 }
 
 printf '\nCase 1-4: PreToolUse merged · SessionStart/Stop excluded · unrelated keys and events preserved\n'
@@ -232,13 +245,27 @@ OUT5="$(rehome "${WS4}" "${TGT4}")" || RC4=$?
 printf '\nCase 9: no other flow performs the re-home (it must stay an explicit operator act)\n'
 WS5="${SBX}/ws5"; make_ws "${WS5}"
 TGT5="${SBX}/home5/.claude/settings.json"
-NOTE="$(bash "${SETUP}" --refresh-hooks --workspace-root "${WS5}" --source-repo "${REPO_ROOT}" \
-  --user-settings "${TGT5}" 2>&1 || true)"
+NOTE="$(run_setup --refresh-hooks --workspace-root "${WS5}" --user-settings "${TGT5}" || true)"
 [ ! -e "${TGT5}" ] && report "--refresh-hooks does NOT write the user-scope surface" 1 \
   || report "--refresh-hooks does NOT write the user-scope surface" 0 "target was written"
 printf '%s' "${NOTE}" | grep -q -- '--rehome-hook-wiring' \
   && report "hook install surfaces the re-home command" 1 \
   || report "hook install surfaces the re-home command" 0 "notice absent"
+
+printf '\nCase 10: the suite itself stays in its sandbox\n'
+# The refresh in case 9 writes a hook snapshot into the config folder, so it shows which
+# config folder the installer used.
+SNAPSHOTS="$(find "${SBX}/config/hook-bundle-backups" -name MANIFEST.tsv 2>/dev/null | wc -l | tr -d ' ')"
+[ "${SNAPSHOTS:-0}" -ge 1 ] && report "[suite-isolated] the hook snapshot is in the sandbox config folder" 1 \
+  || report "[suite-isolated] the hook snapshot is in the sandbox config folder" 0 "snapshots=${SNAPSHOTS}"
+STRAY="$(ls -A "${SBX}/home/.config/pmo-platform" 2>/dev/null)"
+[ -z "${STRAY}" ] && report "[suite-isolated] nothing is under the home folder's default config folder" 1 \
+  || report "[suite-isolated] nothing is under the home folder's default config folder" 0 "found: ${STRAY}"
+# The search text is built from two pieces, so these lines do not count themselves.
+USES='${SET'; USES="${USES}UP}"
+STARTS="$(grep -c -F -- "${USES}" "${SCRIPT_DIR}/$(basename "$0")")"
+[ "${STARTS}" = "1" ] && report "[suite-isolated] the installer is started on exactly one line of this file" 1 \
+  || report "[suite-isolated] the installer is started on exactly one line of this file" 0 "lines=${STARTS}"
 
 printf '\nTotal: %d  PASS: %d  FAIL: %d\n' "$((PASS + FAIL))" "${PASS}" "${FAIL}"
 [ "${FAIL}" -eq 0 ] || exit 1
