@@ -17,7 +17,7 @@ source_observations:
 
 ## Status
 
-**Accepted** — operator-ratified on 2026-12-28, as one record of a decision rendered per record. The `cross-organization-writes-are-caught` release, which authored this record as `Proposed`, closed with it on hold, because the founding organization-boundary record (ADR-245), which this record extends, had to read Accepted first. ADR-245 was ratified in the same decision round. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
+**Accepted** — operator-ratified on 2026-12-28, in one answer that named ADR-172, ADR-245 and ADR-253 and what each decides. The `cross-organization-writes-are-caught` release, which authored this record as `Proposed`, closed with it on hold, because the founding organization-boundary record (ADR-245), which this record extends, had to read Accepted first. ADR-245 was ratified in the same decision round. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
 **Numbering provenance.** The number is the next free one `release/tools/renumber-adr.py --detect` reported immediately before this file was created. A branch claim is detection-only: the number binds at the Stage-12 claim, which renumbers this record if the mainline claimed the number first. Citations elsewhere in the release used this record's slug token until its last sync with the mainline.
 
