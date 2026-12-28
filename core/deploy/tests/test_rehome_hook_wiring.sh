@@ -16,14 +16,25 @@
 #      ~/.claude/settings.json carries operator keys a clobbering write would destroy)
 #   4. a pre-existing UNRELATED hook event in the target is preserved
 #   5. idempotent — a second run reports unchanged and leaves the file byte-equal
-#   6. an absent target is created; a backup is taken only when one already existed
+#   6. an absent target is created; a backup is taken only when one already existed and
+#      the run changes something
 #   7. --dry-run mutates nothing
 #   8. an invalid existing target fails closed rather than silently replacing it
 #   9. no OTHER flow performs the re-home (it writes outside the workspace root and
 #      turns enforcement on, so it must stay an explicit operator act) — while still
 #      SURFACING the command, or the enforcement point is undiscoverable
-#  10. the suite's own isolation: the installer runs in one place, under a clean
+#  10. an entry that is not the platform's is kept, with its matcher, and named
+#  11. an edited platform entry is reset; one that the template dropped goes only when an
+#      earlier run saved its pair in the install record
+#  12. order is not a change: a run with nothing to add or take out writes nothing
+#  13. no copy is ever overwritten, neither the first one nor a dated one
+#  14. a damaged target costs neither the target nor a copy
+#  15. a missing install record is not fatal, and the step never creates one
+#  16. one workspace never decides about the entries of another
+#  17. the suite's own isolation: the installer runs in one place, under a clean
 #      environment whose home and config folder are in the sandbox
+#
+# Cases 10 to 17 carry their arm's label in the reported name, in square brackets.
 #
 # Self-contained: every write lands under an mktemp sandbox, including the user-scope
 # target (via --user-settings) and the home and config folder that run_setup sets.
@@ -54,6 +65,12 @@ report() {
 #   top KEY              -> the top-level scalar at KEY (empty when absent)
 #   env KEY              -> the scalar at .env.KEY (empty when absent)
 #   first-command        -> the first wired PreToolUse command string
+#   count MATCHER CMD    -> how often that pair is in the PreToolUse list
+#   under PREFIX         -> how many wired commands start with PREFIX
+#   with-key KEY         -> how many entries carry KEY (a timeout, for example)
+#   distinct-pairs       -> how many different (matcher, script name) pairs there are
+#   first-pair | last-pair -> "MATCHER SCRIPT" of the first or the last entry
+#   saved-pairs          -> how many pairs a state file holds in hook_wiring_pairs
 q() {
   python3 - "$@" <<'PY'
 import json, sys
@@ -84,6 +101,21 @@ elif mode == "env":
     print(d.get("env", {}).get(arg, ""))
 elif mode == "first-command":
     print(pre[0]["hooks"][0]["command"] if pre and pre[0].get("hooks") else "")
+elif mode in ("count", "under", "with-key", "distinct-pairs", "first-pair", "last-pair"):
+    found = [(g.get("matcher"), h) for g in pre for h in g.get("hooks", [])]
+    pairs = [(m, h.get("command", "").rsplit("/", 1)[-1]) for m, h in found]
+    if mode == "count":
+        print(sum(m == arg and h.get("command") == sys.argv[4] for m, h in found))
+    elif mode == "under":
+        print(sum(h.get("command", "").startswith(arg) for _, h in found))
+    elif mode == "with-key":
+        print(sum(arg in h for _, h in found))
+    elif mode == "distinct-pairs":
+        print(len(set(pairs)))
+    else:
+        print(" ".join(pairs[0 if mode == "first-pair" else -1]) if pairs else "")
+elif mode == "saved-pairs":
+    print(len(d.get("hook_wiring_pairs") or []))
 else:
     print("")
 PY
@@ -111,6 +143,174 @@ run_setup() {
 rehome() {
   local ws="$1" target="$2"; shift 2
   run_setup --rehome-hook-wiring --workspace-root "${ws}" --user-settings "${target}" "$@"
+}
+
+# --- Helpers of cases 10 to 16. Every fixture is built up in a fresh folder: a file that
+# an arm needs to be absent never existed there.
+
+# same NAME GOT WANT [DETAIL] — one equality assertion. An empty WANT never passes, so a
+# fixture that could not be built cannot turn an arm green.
+same() {
+  local ok=0
+  if [ -n "$3" ] && [ "$2" = "$3" ]; then ok=1; fi
+  report "$1" "${ok}" "got=$2 want=$3${4:+ $4}"
+}
+
+# lines OUT PART... — how many lines of OUT hold every PART, taken as plain text.
+lines() {
+  local out="$1" line part all n=0
+  shift
+  while IFS= read -r line; do
+    all=1
+    for part in "$@"; do
+      case "${line}" in *"${part}"*) ;; *) all=0 ;; esac
+    done
+    n=$((n + all))
+  done <<<"${out}"
+  printf '%s\n' "${n}"
+}
+
+# sha FILE — its checksum, or nothing when there is no such file.
+sha() { if [ -f "$1" ]; then shasum -a 256 "$1" | awk '{print $1}'; fi; }
+
+# copies TARGET — how many copies of a settings file there are, the first one included.
+copies() {
+  local f n=0
+  for f in "$1.pmo-bak"*; do if [ -f "${f}" ]; then n=$((n + 1)); fi; done
+  printf '%s\n' "${n}"
+}
+
+# dated_like TARGET FILE — how many of its dated copies have the bytes of FILE.
+dated_like() {
+  local f n=0
+  for f in "$1.pmo-bak-"*; do if cmp -s "${f}" "$2"; then n=$((n + 1)); fi; done
+  printf '%s\n' "${n}"
+}
+
+# edit FILE MODE ARG... — the writing side of q: named changes to a PreToolUse list. Each
+# one builds the new list from the old one. An absent file counts as an empty list.
+#   list WS               -> the template's groups for that workspace, behind what is there
+#   add MATCHER CMD       -> one entry in a group of its own, at the end
+#   second CMD            -> an entry in second place in the first group
+#   move-first MATCHER    -> the first entry sits in a group under MATCHER, at the end
+#   timeout MATCHER CMD   -> that entry carries a timeout
+#   twice MATCHER CMD     -> that entry is there twice, in the same group
+#   front CMD             -> the groups that hold CMD come first
+#   all-but MATCHER       -> every group except those under MATCHER
+edit() {
+  python3 - "${TPL}" "$@" <<'PY'
+import json, os, sys
+template, path, mode, arg = sys.argv[1:5]
+command = sys.argv[5] if len(sys.argv) > 5 else ""
+d = {}
+if os.path.exists(path):
+    with open(path) as f:
+        d = json.load(f)
+hooks = d.get("hooks", {})
+pre = hooks.get("PreToolUse", [])
+
+def entry(c):
+    return {"type": "command", "command": c}
+
+def holds(g, c):
+    return any(h["command"] == c for h in g["hooks"])
+
+if mode == "list":
+    with open(template) as f:
+        raw = f.read().replace("[CLAUDE_WORKSPACE_ROOT]", arg)
+    pre = pre + json.loads(raw)["hooks"]["PreToolUse"]
+elif mode == "add":
+    pre = pre + [{"matcher": arg, "hooks": [entry(command)]}]
+elif mode == "second":
+    first = pre[0]["hooks"]
+    pre = [dict(pre[0], hooks=first[:1] + [entry(arg)] + first[1:])] + pre[1:]
+elif mode == "move-first":
+    first = pre[0]["hooks"]
+    pre = [dict(pre[0], hooks=first[1:])] + pre[1:] + [{"matcher": arg, "hooks": first[:1]}]
+elif mode == "timeout":
+    pre = [dict(g, hooks=[dict(h, timeout=5) if g["matcher"] == arg and h["command"] == command else h
+                          for h in g["hooks"]]) for g in pre]
+elif mode == "twice":
+    pre = [dict(g, hooks=g["hooks"] + [entry(command)]) if g["matcher"] == arg and holds(g, command) else g
+           for g in pre]
+elif mode == "front":
+    pre = [g for g in pre if holds(g, arg)] + [g for g in pre if not holds(g, arg)]
+elif mode == "all-but":
+    pre = [g for g in pre if g["matcher"] != arg]
+else:
+    sys.exit("edit: no such mode: " + mode)
+os.makedirs(os.path.dirname(path), exist_ok=True)
+with open(path, "w") as f:
+    json.dump(dict(d, hooks=dict(hooks, PreToolUse=pre)), f, indent=2)
+    f.write("\n")
+PY
+}
+
+# seed TARGET WS — the template's list for that workspace in a settings file.
+seed() { edit "$1" list "$2"; }
+
+# seed_state WS [PAIRS_JSON] — an install record that knows every shipped script. It has a
+# saved list of pairs only when one is given.
+seed_state() {
+  python3 - "${REPO_ROOT}/core/hooks" "$1/.claude/.workspace-setup.state" "${2:-}" <<'PY'
+import json, os, sys
+hooks, path, pairs = sys.argv[1:4]
+state = {"hook_checksums": {n: "fixture" for n in sorted(os.listdir(hooks)) if n.endswith(".sh")},
+         "kept_marker": "x"}
+if pairs:
+    state["hook_wiring_pairs"] = json.loads(pairs)
+with open(path, "w") as f:
+    json.dump(state, f, indent=2)
+    f.write("\n")
+PY
+}
+
+# short_source DIR MATCHER SCRIPT — a source folder of a later version, whose template
+# lacks that one entry. It holds what the installer asks of a source, and the scripts.
+short_source() {
+  mkdir -p "$1/core/hooks"
+  cp "${REPO_ROOT}/core/CLAUDE.md.template" "$1/core/"
+  cp "${REPO_ROOT}/core/hooks/"*.sh "$1/core/hooks/"
+  python3 - "${TPL}" "$1/core/settings.json.template" "$2" "$3" <<'PY'
+import json, os, sys
+source, path, matcher, script = sys.argv[1:5]
+with open(source) as f:
+    d = json.load(f)
+groups = [dict(g, hooks=[h for h in g["hooks"]
+                         if (g["matcher"], os.path.basename(h["command"])) != (matcher, script)])
+          for g in d["hooks"]["PreToolUse"]]
+d["hooks"]["PreToolUse"] = [g for g in groups if g["hooks"]]
+with open(path, "w") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+PY
+}
+
+# start NAME — a fresh workspace whose install record has no saved list, and the path of a
+# settings file that does not exist yet. Sets WS, ST and TGT.
+start() {
+  WS="${SBX}/$1/ws"; ST="${WS}/.claude/.workspace-setup.state"; TGT="${SBX}/$1/home/settings.json"
+  make_ws "${WS}"; seed_state "${WS}"; mkdir -p "${SBX}/$1/home"
+}
+
+# list_saved LABEL STATE_FILE — after a run with the full template: the record holds as many
+# pairs as the template has different ones, and what else was in it is still there.
+list_saved() {
+  same "$1 the record holds the template's ${EXP_PAIRS} pairs after run 1" "$(q "$2" saved-pairs)" "${EXP_PAIRS}"
+  same "$1 the rest of the record is still there after run 1" "$(q "$2" top kept_marker)" "x"
+}
+
+# start_drop LABEL NAME — what the arms about a dropped entry share: a list with only the
+# operator's hook and an extra registration of a platform script, then one run with the full
+# template. So the entry that SHORT lacks was written by the step itself.
+start_drop() {
+  start "$2"
+  edit "${TGT}" add Bash "${MY_HOOK}"
+  FIRST="${WS}/.claude/hooks/${S0}"
+  edit "${TGT}" add "${UNDECLARED}" "${FIRST}"
+  OUT="$(rehome "${WS}" "${TGT}")"
+  same "$1 run 1 wrote the entry that will be dropped" "$(q "${TGT}" count "${M0}" "${FIRST}")" 1
+  list_saved "$1" "${ST}"
 }
 
 printf '\nCase 1-4: PreToolUse merged · SessionStart/Stop excluded · unrelated keys and events preserved\n'
@@ -252,7 +452,298 @@ printf '%s' "${NOTE}" | grep -q -- '--rehome-hook-wiring' \
   && report "hook install surfaces the re-home command" 1 \
   || report "hook install surfaces the re-home command" 0 "notice absent"
 
-printf '\nCase 10: the suite itself stays in its sandbox\n'
+# What cases 10 to 16 share. The names and the counts are read from the template: its first
+# entry (the one that a later version drops), its last one, and its number of different pairs.
+read -r M0 S0 <<<"$(q "${TPL}" first-pair)"
+read -r LAST_M LAST_S <<<"$(q "${TPL}" last-pair)"
+EXP_PAIRS="$(q "${TPL}" distinct-pairs)"
+SHORT="${SBX}/short-source"
+short_source "${SHORT}" "${M0}" "${S0}"
+same "anti-vacuity: the short source lacks one entry" "$(q "${SHORT}/core/settings.json.template" registrations)" "$((EXP_REGS - 1))"
+# The operator's own hook. It takes an argument, as no platform entry does.
+printf '#!/bin/sh\nexit 0\n' > "${SBX}/my-hook.sh"
+chmod +x "${SBX}/my-hook.sh"
+MY_HOOK="${SBX}/my-hook.sh --flag"
+# What the step says about an entry that it keeps, and about one that it resets or drops.
+EXTRA_LINE="a platform script under a matcher the template does not have"
+IDLE_LINE="nothing at that path can run"
+RESET_LINE="or reset to the template: "
+
+printf '\nCase 10: an entry that is not the platform'"'"'s stays, with its matcher, and is named\n'
+start operator-hook
+edit "${TGT}" add Bash "${MY_HOOK}"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[operator-hook-kept] the operator's hook is there once, under its matcher" "$(q "${TGT}" count Bash "${MY_HOOK}")" 1
+same "[operator-hook-kept] the list holds the template's entries and that one" "$(q "${TGT}" registrations)" "$((EXP_REGS + 1))"
+same "[operator-hook-kept] the output names it as kept" "$(lines "${OUT}" "kept, " "[Bash] ${MY_HOOK}")" 1
+
+# The operator's hook sits second in the first platform group, and another group is missing.
+start mixed-group
+seed "${TGT}" "${WS}"
+edit "${TGT}" second "${MY_HOOK}"
+edit "${TGT}" all-but "${LAST_M}"
+same "[mixed-group-kept] fixture: the last platform group is not there yet" "$(q "${TGT}" has-matcher "${LAST_M}")" "no"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[mixed-group-kept] the operator's hook is there once, under that group's matcher" "$(q "${TGT}" count "${M0}" "${MY_HOOK}")" 1
+same "[mixed-group-kept] the missing group is back" "$(q "${TGT}" has-matcher "${LAST_M}")" "yes"
+same "[mixed-group-kept] the list holds the template's entries and that one" "$(q "${TGT}" registrations)" "$((EXP_REGS + 1))"
+
+start same-script-twice
+edit "${TGT}" add Bash "${MY_HOOK}"
+edit "${TGT}" add Edit "${MY_HOOK}"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[same-script-twice-kept] the operator's command is there once under Bash" "$(q "${TGT}" count Bash "${MY_HOOK}")" 1
+same "[same-script-twice-kept] and once under Edit" "$(q "${TGT}" count Edit "${MY_HOOK}")" 1
+
+# A complete list, and one platform script under a matcher that the template does not have.
+# The saved list of the second run knows that script, under the template's own matcher only.
+start extra-matcher
+EXTRA="${WS}/.claude/hooks/${S0}"
+seed "${TGT}" "${WS}"
+edit "${TGT}" add "${UNDECLARED}" "${EXTRA}"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[extra-matcher-kept] without a saved list the entry stays" "$(q "${TGT}" count "${UNDECLARED}" "${EXTRA}")" 1
+same "[extra-matcher-kept] and the output names it" "$(lines "${OUT}" "kept, ${EXTRA_LINE}" "[${UNDECLARED}] ${EXTRA}")" 1
+seed_state "${WS}" "[[\"${M0}\", \"${S0}\"]]"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[extra-matcher-kept] with a saved list that lacks the pair the entry stays" "$(q "${TGT}" count "${UNDECLARED}" "${EXTRA}")" 1
+same "[extra-matcher-kept] and the output names it again" "$(lines "${OUT}" "kept, ${EXTRA_LINE}" "[${UNDECLARED}] ${EXTRA}")" 1
+
+# Two entries with a platform script's name, under that script's own matcher: a command that
+# wraps the platform's copy, and a script of the operator's in another folder.
+start lookalikes
+WRAPPED="bash ${WS}/.claude/hooks/${S0}"
+NAMESAKE="${SBX}/lookalikes/my-tools/${S0}"
+mkdir -p "${SBX}/lookalikes/my-tools"
+cp "${SBX}/my-hook.sh" "${NAMESAKE}"
+edit "${TGT}" add "${M0}" "${WRAPPED}"
+edit "${TGT}" add "${M0}" "${NAMESAKE}"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[lookalikes-kept] a command that wraps a platform script stays" "$(q "${TGT}" count "${M0}" "${WRAPPED}")" 1
+same "[lookalikes-kept] a script with a platform name in another folder stays" "$(q "${TGT}" count "${M0}" "${NAMESAKE}")" 1
+
+printf '\nCase 11: an edited platform entry is reset, and a dropped one goes only with a saved list\n'
+# One platform entry moved to another matcher, and another one that carries a timeout.
+start moved-hook
+MOVED="${WS}/.claude/hooks/${S0}"
+TIMED="${WS}/.claude/hooks/${LAST_S}"
+seed "${TGT}" "${WS}"
+edit "${TGT}" move-first "${UNDECLARED}"
+edit "${TGT}" timeout "${LAST_M}" "${TIMED}"
+same "[moved-platform-hook-returned] fixture: the first entry is not in its place" "$(q "${TGT}" count "${M0}" "${MOVED}")" 0
+same "[moved-platform-hook-returned] fixture: one entry carries a timeout" "$(q "${TGT}" with-key timeout)" 1
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[moved-platform-hook-returned] the platform's entry is back in its place" "$(q "${TGT}" count "${M0}" "${MOVED}")" 1
+same "[moved-platform-hook-returned] the moved one stays" "$(q "${TGT}" count "${UNDECLARED}" "${MOVED}")" 1
+same "[moved-platform-hook-returned] and the output names it" "$(lines "${OUT}" "kept, ${EXTRA_LINE}" "[${UNDECLARED}] ${MOVED}")" 1
+same "[moved-platform-hook-returned] the entry with a timeout is there once" "$(q "${TGT}" count "${LAST_M}" "${TIMED}")" 1
+same "[moved-platform-hook-returned] without the timeout" "$(q "${TGT}" with-key timeout)" 0
+same "[moved-platform-hook-returned] and the output names it as reset" "$(lines "${OUT}" "${RESET_LINE}[${LAST_M}] ${TIMED}")" 1
+
+# By the step itself: run 1 writes the entry and saves its list, and run 2 has a template
+# without that entry. The extra registration is the same script under another matcher.
+start_drop "[dropped-entry-removed]" dropped-entry
+OUT="$(rehome "${WS}" "${TGT}" --source-repo "${SHORT}")"
+same "[dropped-entry-removed] the entry that the template dropped is gone" "$(q "${TGT}" count "${M0}" "${FIRST}")" 0
+same "[dropped-entry-removed] and the output names it" "$(lines "${OUT}" "${RESET_LINE}[${M0}] ${FIRST}")" 1
+same "[dropped-entry-removed] the operator's hook is still there" "$(q "${TGT}" count Bash "${MY_HOOK}")" 1
+same "[dropped-entry-removed] so is the extra registration" "$(q "${TGT}" count "${UNDECLARED}" "${FIRST}")" 1
+# Beside it, with a list written by hand: a script that no longer ships.
+start retired-entry
+RETIRED="${WS}/.claude/hooks/block-retired-fixture.sh"
+seed_state "${WS}" "[[\"${M0}\", \"block-retired-fixture.sh\"]]"
+seed "${TGT}" "${WS}"
+edit "${TGT}" add "${M0}" "${RETIRED}"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[dropped-entry-removed] a retired script whose pair is in the saved list is gone" "$(q "${TGT}" count "${M0}" "${RETIRED}")" 0
+same "[dropped-entry-removed] and the output names that one too" "$(lines "${OUT}" "${RESET_LINE}[${M0}] ${RETIRED}")" 1
+
+start_drop "[dry-run-names-kept]" dry-run
+BYTES="$(sha "${TGT}")"; RECORD="$(sha "${ST}")"; COPIES="$(copies "${TGT}")"
+OUT="$(rehome "${WS}" "${TGT}" --source-repo "${SHORT}" --dry-run)"
+same "[dry-run-names-kept] the preview names the operator's hook as kept" "$(lines "${OUT}" "[dry-run] kept, " "[Bash] ${MY_HOOK}")" 1
+same "[dry-run-names-kept] and the extra registration" "$(lines "${OUT}" "[dry-run] kept, " "[${UNDECLARED}] ${FIRST}")" 1
+same "[dry-run-names-kept] and the dropped entry as one that would go" "$(lines "${OUT}" "[dry-run] " "${RESET_LINE}[${M0}] ${FIRST}")" 1
+same "[dry-run-names-kept] the settings file has the same bytes" "$(sha "${TGT}")" "${BYTES}"
+same "[dry-run-names-kept] the install record has the same bytes" "$(sha "${ST}")" "${RECORD}"
+same "[dry-run-names-kept] there is no new copy" "$(copies "${TGT}")" "${COPIES}"
+
+# A plain re-run of the installer rebuilds the record. In this small workspace it then exits
+# 1, because most of an install is not there. The marker shows whether it was rebuilt at all:
+# without that, the list proves nothing.
+start rebuild
+seed_state "${WS}" "[[\"${M0}\", \"${S0}\"], [\"${LAST_M}\", \"${LAST_S}\"]]"
+PAIRS="$(q "${ST}" top hook_wiring_pairs)"
+RC=0
+OUT="$(run_setup --init-only-state --workspace-root "${WS}")" || RC=$?
+MARKER="$(q "${ST}" top kept_marker)"
+same "[saved-list-survives-rebuild] the record was rebuilt: it reads as JSON and its marker is gone" \
+  "$(q "${ST}" valid) ${MARKER:-gone}" "yes gone" "rc=${RC} out=${OUT}"
+if [ -z "${MARKER}" ]; then
+  same "[saved-list-survives-rebuild] the saved list is the same after it" "$(q "${ST}" top hook_wiring_pairs)" "${PAIRS}"
+else
+  report "[saved-list-survives-rebuild] the saved list is the same after it" 0 "not shown: the record was never rebuilt"
+fi
+
+printf '\nCase 12: a run with nothing to add or take out writes nothing, whatever the order\n'
+start_drop "[second-run-same]" second-run
+OUT="$(rehome "${WS}" "${TGT}" --source-repo "${SHORT}")"
+BYTES="$(sha "${TGT}")"; COPIES="$(copies "${TGT}")"
+OUT="$(rehome "${WS}" "${TGT}" --source-repo "${SHORT}")"
+same "[second-run-same] the settings file has the same bytes" "$(sha "${TGT}")" "${BYTES}"
+same "[second-run-same] the operator's hook is there once" "$(q "${TGT}" count Bash "${MY_HOOK}")" 1
+same "[second-run-same] the output says unchanged" "$(lines "${OUT}" "unchanged (idempotent re-run)")" 1
+same "[second-run-same] there is no new copy" "$(copies "${TGT}")" "${COPIES}"
+# The same entries in another order.
+edit "${TGT}" front "${MY_HOOK}"
+same "[second-run-same] fixture: the operator's group is in front" "$(q "${TGT}" first-command)" "${MY_HOOK}"
+BYTES="$(sha "${TGT}")"
+OUT="$(rehome "${WS}" "${TGT}" --source-repo "${SHORT}")"
+same "[second-run-same] with the operator's group in front the bytes stay the same" "$(sha "${TGT}")" "${BYTES}"
+same "[second-run-same] and there is no new copy" "$(copies "${TGT}")" "${COPIES}"
+# A platform entry that is there twice is a change.
+TWICE="${WS}/.claude/hooks/${LAST_S}"
+edit "${TGT}" twice "${LAST_M}" "${TWICE}"
+same "[second-run-same] fixture: one platform entry is there twice" "$(q "${TGT}" count "${LAST_M}" "${TWICE}")" 2
+OUT="$(rehome "${WS}" "${TGT}" --source-repo "${SHORT}")"
+same "[second-run-same] a doubled platform entry is there once again" "$(q "${TGT}" count "${LAST_M}" "${TWICE}")" 1
+
+printf '\nCase 13: no copy is ever overwritten\n'
+# two_changes — two runs that each change something: the first on the operator's hook alone,
+# the second on a list that lacks one platform group. BEFORE1 and BEFORE2 keep the bytes.
+two_changes() {
+  BEFORE1="${TGT}.before-run-1"; BEFORE2="${TGT}.before-run-2"
+  edit "${TGT}" add Bash "${MY_HOOK}"
+  cp "${TGT}" "${BEFORE1}"
+  OUT="$(rehome "${WS}" "${TGT}")"
+  edit "${TGT}" all-but "${LAST_M}"
+  cp "${TGT}" "${BEFORE2}"
+  OUT="$(rehome "${WS}" "${TGT}")"
+}
+start first-copy
+two_changes
+same "[first-backup-survives] .pmo-bak has the bytes from before run 1" "$(sha "${TGT}.pmo-bak")" "$(sha "${BEFORE1}")"
+same "[first-backup-survives] one dated copy has those from before run 2" "$(dated_like "${TGT}" "${BEFORE2}")" 1
+same "[first-backup-survives] there are two copies" "$(copies "${TGT}")" 2
+# An older version of the step left a copy.
+start older-copy
+printf 'an older copy\n' > "${TGT}.pmo-bak"
+two_changes
+same "[first-backup-survives] an older .pmo-bak keeps its text" "$(cat "${TGT}.pmo-bak")" "an older copy"
+same "[first-backup-survives] one dated copy has the bytes from before run 1" "$(dated_like "${TGT}" "${BEFORE1}")" 1
+same "[first-backup-survives] another has those from before run 2" "$(dated_like "${TGT}" "${BEFORE2}")" 1
+same "[first-backup-survives] there are three copies" "$(copies "${TGT}")" 3
+
+# The settings file is a link into another folder, and the file behind it has mode 640.
+start settings-link
+BEHIND="${SBX}/settings-link/dotfiles/settings.json"
+mkdir -p "${SBX}/settings-link/dotfiles"
+printf '{"model": "opus"}\n' > "${BEHIND}"
+chmod 640 "${BEHIND}"
+ln -s "${BEHIND}" "${TGT}"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[settings-link-kept] the settings file is still a link" "$(if [ -L "${TGT}" ]; then echo link; fi)" "link"
+same "[settings-link-kept] the file behind it has the new list" "$(q "${BEHIND}" registrations)" "${EXP_REGS}"
+same "[settings-link-kept] and still mode 640" \
+  "$(python3 -c 'import os, sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "${BEHIND}")" "0o640"
+LEFT=0
+for f in "${SBX}/settings-link/home/.pmo-tmp-"* "${SBX}/settings-link/dotfiles/.pmo-tmp-"*; do
+  if [ -e "${f}" ]; then LEFT=$((LEFT + 1)); fi
+done
+same "[settings-link-kept] no temporary file is left in either folder" "${LEFT}" 0
+
+printf '\nCase 14: a damaged settings file costs neither itself nor a copy\n'
+# damaged NAME WHAT TEXT — a settings file with TEXT beside an older copy, one real run and
+# one preview.
+damaged() {
+  start "$1"
+  printf '%s' "$3" > "${TGT}"
+  printf 'an older copy\n' > "${TGT}.pmo-bak"
+  RC=0; OUT="$(rehome "${WS}" "${TGT}")" || RC=$?
+  same "[damaged-target-untouched] $2: exit 74" "${RC}" 74 "out=${OUT}"
+  RC=0; OUT="$(rehome "${WS}" "${TGT}" --dry-run)" || RC=$?
+  same "[damaged-target-untouched] $2: exit 74 with --dry-run" "${RC}" 74 "out=${OUT}"
+  same "[damaged-target-untouched] $2: the settings file is unchanged" "$(cat "${TGT}")" "$3"
+  same "[damaged-target-untouched] $2: the older copy is unchanged" "$(cat "${TGT}.pmo-bak")" "an older copy"
+  same "[damaged-target-untouched] $2: there is no other copy" "$(copies "${TGT}")" 1
+}
+damaged cut-off "cut-off JSON" '{"hooks": {"PreToolUse": ['
+damaged wrong-shape "a hooks value of the wrong type" '{"hooks": []}'
+
+printf '\nCase 15: a missing install record does not stop the step, and the step never makes one\n'
+# no_record NAME WHAT — the run that both halves share, on a list with one shipped script
+# under the extra matcher. The caller has made the workspace and set WS and TGT.
+no_record() {
+  EXTRA="${WS}/.claude/hooks/${S0}"
+  edit "${TGT}" add "${UNDECLARED}" "${EXTRA}"
+  RC=0; OUT="$(rehome "${WS}" "${TGT}")" || RC=$?
+  same "[record-missing] $1: exit 0" "${RC}" 0 "out=${OUT}"
+  same "[record-missing] $1: a warning says so" "$(lines "${OUT}" "WARN: " "the install record " "cannot be read")" 1
+  same "[record-missing] $1: the extra registration stays" "$(q "${TGT}" count "${UNDECLARED}" "${EXTRA}")" 1
+  same "[record-missing] $1: and the output names it" "$(lines "${OUT}" "kept, ${EXTRA_LINE}" "[${UNDECLARED}] ${EXTRA}")" 1
+  same "[record-missing] $1: the platform's entries are complete beside it" "$(q "${TGT}" registrations)" "$((EXP_REGS + 1))"
+}
+WS="${SBX}/no-record/ws"; TGT="${SBX}/no-record/home/settings.json"
+make_ws "${WS}"
+no_record "no record"
+same "[record-missing] no record: the run made none" "$(if [ -e "${WS}/.claude/.workspace-setup.state" ]; then echo made; else echo none; fi)" "none"
+WS="${SBX}/damaged-record/ws"; TGT="${SBX}/damaged-record/home/settings.json"
+make_ws "${WS}"
+printf 'this is not json' > "${WS}/.claude/.workspace-setup.state"
+no_record "a record that is not JSON"
+same "[record-missing] a record that is not JSON: it keeps its bytes" "$(cat "${WS}/.claude/.workspace-setup.state")" "this is not json"
+
+printf '\nCase 16: one workspace never decides about the entries of another\n'
+# The workspace was moved: its old folder never existed here, and the folder that would
+# hold it does.
+start moved-workspace
+seed "${TGT}" "${WS} Old"
+same "[moved-workspace-cleaned] fixture: every entry points to the old folder" "$(q "${TGT}" under "${WS} Old/")" "${EXP_REGS}"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[moved-workspace-cleaned] no entry points to the old folder" "$(q "${TGT}" under "${WS} Old/")" 0
+same "[moved-workspace-cleaned] the list holds the template's entries and no other" "$(q "${TGT}" registrations)" "${EXP_REGS}"
+
+# A complete list that also holds the entries of two other workspaces: AWAY, whose parent
+# folder does not exist, as on a drive that is not mounted, and NEAR, which is there but
+# never got one script.
+start unreachable
+AWAY="${SBX}/unreachable/no-such-drive/ws"
+NEAR="${SBX}/unreachable/near"
+mkdir -p "${NEAR}/.claude/hooks"
+for h in "${REPO_ROOT}/core/hooks/"*.sh; do
+  if [ "$(basename "${h}")" != "${S0}" ]; then cp "${h}" "${NEAR}/.claude/hooks/"; fi
+done
+chmod +x "${NEAR}/.claude/hooks/"*.sh
+seed "${TGT}" "${WS}"
+seed "${TGT}" "${AWAY}"
+seed "${TGT}" "${NEAR}"
+IDLE_NEAR="$(q "${TGT}" under "${NEAR}/.claude/hooks/${S0}")"
+OUT="$(rehome "${WS}" "${TGT}")"
+same "[unreachable-workspace-kept] every entry of the workspace that is out of reach stays" "$(q "${TGT}" under "${AWAY}/")" "${EXP_REGS}"
+same "[unreachable-workspace-kept] each one is named as one that cannot run" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${AWAY}/")" "${EXP_REGS}"
+same "[unreachable-workspace-kept] every entry of the workspace that lacks a script stays" "$(q "${TGT}" under "${NEAR}/")" "${EXP_REGS}"
+same "[unreachable-workspace-kept] only those of that script are named as such" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${NEAR}/")" "${IDLE_NEAR}"
+
+# Two workspaces, A and B, share one settings file.
+start two-workspaces-b
+WS_B="${WS}"; ST_B="${ST}"
+start two-workspaces-a
+OUT="$(rehome "${WS}" "${TGT}")"
+list_saved "[two-workspaces] A:" "${ST}"
+OUT="$(rehome "${WS_B}" "${TGT}")"
+list_saved "[two-workspaces] B:" "${ST_B}"
+same "[two-workspaces] A's entries are complete" "$(q "${TGT}" under "${WS}/")" "${EXP_REGS}"
+same "[two-workspaces] B's entries are complete" "$(q "${TGT}" under "${WS_B}/")" "${EXP_REGS}"
+BYTES="$(sha "${TGT}")"; COPIES="$(copies "${TGT}")"
+OUT="$(rehome "${WS}" "${TGT}")"
+OUT="$(rehome "${WS_B}" "${TGT}")"
+same "[two-workspaces] another run in each leaves the same bytes" "$(sha "${TGT}")" "${BYTES}"
+same "[two-workspaces] and no new copy" "$(copies "${TGT}")" "${COPIES}"
+OUT="$(rehome "${WS}" "${TGT}" --source-repo "${SHORT}")"
+same "[two-workspaces] A's dropped entry is gone" "$(q "${TGT}" count "${M0}" "${WS}/.claude/hooks/${S0}")" 0
+same "[two-workspaces] B's is still there" "$(q "${TGT}" count "${M0}" "${WS_B}/.claude/hooks/${S0}")" 1
+
+printf '\nCase 17: the suite itself stays in its sandbox\n'
 # The refresh in case 9 writes a hook snapshot into the config folder, so it shows which
 # config folder the installer used.
 SNAPSHOTS="$(find "${SBX}/config/hook-bundle-backups" -name MANIFEST.tsv 2>/dev/null | wc -l | tr -d ' ')"
