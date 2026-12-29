@@ -240,12 +240,13 @@ readonly CLOSEOUT_ANCHOR_ROLLOUT_ARMED="2026-10-29"
 # constant with the reason.
 readonly ENUMERATION_DRIFT_ROLLOUT_ARMED="2026-11-13"
 # Check 86 (organization-crossings)'s warn-mode shakedown (W2). Its deadline arm
-# (_ox_deadline) reads this against the GATE_ROLLOUT_* windows and today's date. The flip is
-# the operator's decision, after a warn-log review. Turn a GRADUATION-OVERDUE finding green by
-# recording that decision in the repository: flip the check's committed default to
-# resolve_check_mode "organization-crossings" "enforce" and delete the deadline arm in the
-# same commit; record the flip declined in its flip-decision row; or re-date this constant
-# with the reason.
+# (_ox_deadline) reads this against the GATE_ROLLOUT_* windows and today's date. The deadline
+# applies where the sweep counts two or more organizations, or cannot count them;
+# _ox_shakedown decides that. The flip is the operator's decision, after a warn-log review.
+# Turn a GRADUATION-OVERDUE finding green by recording that decision in the repository: change
+# the check's committed default to resolve_check_mode "organization-crossings" "enforce" and
+# delete the deadline arm, its gate and their self-test arms in the same commit; record the
+# flip declined in its flip-decision row; or re-date this constant.
 readonly ORGANIZATION_CROSSINGS_ROLLOUT_ARMED="2026-12-22"
 # Basename of the whole warn-log family — the hot file and every segment share
 # it. Stated once so a consumer pattern cannot drift from the writer's spelling.
@@ -8273,20 +8274,29 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
   return 0
 }
 
-# ─── _ox_report / _ox_deadline — Check 86's verdict tail and deadline arm (TOP-LEVEL) ─────
+# ─── _ox_report / _ox_deadline / _ox_shakedown — Check 86's verdict tail, its deadline arm and
+#     that arm's gate (TOP-LEVEL) ─────────────────────────────────────────────────────────────
 #
 # HOISTED TO TOP LEVEL for flag_not_evaluated's reason: a definition inside cmd_check() is
 # registered only when execution reaches it, and --self-test group OX drives THESE bodies,
 # never a copy. Check 86 is `organization-crossings`. Its primitive is
 # core/deploy/tools/sweep-organization-crossings.py, whose header states every row class and
 # exit code. No row holds a path, a matched value or an organization id, and this tail echoes
-# nothing it has not matched against a whole-line shape.
+# nothing of a report that it has not matched against a whole-line shape.
 #
-# _ox_report <mode> <rc> <out>
-#   <mode>  enforce | warn, as a LITERAL, for _ed_report's reason (WE-K).
-#   <rc>    the sweep's exit: 0 clean · 1 new findings · 4 not evaluated · 5 inert. 2 (usage,
-#           or an internal error), 3 (a dependency) and any other exit fail closed.
-#   <out>   the sweep's stdout and stderr, captured together.
+# OX_ORGANIZATIONS — what the last _ox_report call learned about the number of organizations,
+# handed back through a global as json_escape_detail does. `fewer-than-two` after a report that
+# passed every test below and reads inert; empty after anything else, so a count nobody could
+# read is never taken for one. Set here so that an inherited variable has no effect.
+OX_ORGANIZATIONS=""
+
+# _ox_report <mode> <rc> <out> [<folder>]
+#   <mode>    enforce | warn, as a LITERAL, for _ed_report's reason (WE-K).
+#   <rc>      the sweep's exit: 0 clean · 1 new findings · 4 not evaluated · 5 inert. 2 (usage,
+#             or an internal error), 3 (a dependency) and any other exit fail closed.
+#   <out>     the sweep's stdout and stderr, captured together.
+#   <folder>  the folder the sweep read. It is printed on the inert line, beside the count, and
+#             nowhere else.
 # A FINDING row of any kind, and an accepted-findings line with no journal line, is a finding:
 # under enforce a FAIL line and one issue; under warn a WARN line and one warn-log row (W1),
 # never an issue. A CONFIG row warns on both postures: the records need a key, and nothing
@@ -8298,9 +8308,10 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
 # route. The OK line prints on exit 0 alone, and says how many files were read as text and how
 # many were not text and so were not read.
 _ox_report() {
-  local _m="$1" _rc="$2" _out="$3" _tab=$'\t' _n='[0-9]+'
+  OX_ORGANIZATIONS=""
+  local _m="$1" _rc="$2" _out="$3" _where="${4:-the projects folder}" _tab=$'\t' _n='[0-9]+'
   local _l _re _detail _bad="" _rows="" _token="" _state="" _parts="" _ctl="" _ms="-"
-  local _scopes=0 _printed=0 _found=0 _withheld=0 _hollow=0 _quiet=0 _status="not-run" _residual=""
+  local _scopes=0 _orgs=0 _printed=0 _found=0 _withheld=0 _hollow=0 _quiet=0 _status="not-run" _residual=""
   local _walked=0 _closed=0 _neutral=0 _unplaceable=0 _scanned=0 _nottext=0 _new=0 _baselined=0
   if [[ "$_m" != "enforce" && "$_m" != "warn" ]]; then
     log "  FAIL:  organization-crossings — the verdict tail was handed mode '${_m}', which it does not know; findings cannot be routed, so the check fails closed"
@@ -8323,7 +8334,7 @@ _ox_report() {
     [[ -n "$_l" ]] || continue
     _l="${_l//$_tab/ }"
     case "${_l%% *}" in
-      SCOPE)         _re="^SCOPE state=(EVALUATED|NOT-EVALUATED|INERT) organizations=$_n partitions=($_n) baseline=(present|absent)\$" ;;
+      SCOPE)         _re="^SCOPE state=(EVALUATED|NOT-EVALUATED|INERT) organizations=($_n) partitions=($_n) baseline=(present|absent)\$" ;;
       DENOM)         _re="^DENOM walked=($_n) active=$_n closed=($_n) neutral=($_n) unplaceable=($_n) leak-risk=$_n symlink=$_n vanished=$_n scanned=($_n) not-text=($_n) new=($_n) baselined=($_n) baseline-stale=$_n\$" ;;
       CONTROL)       _re='^CONTROL (PASS|FAIL) (-|sensitivity|specificity|wrapped)$' ;;
       PARTITION)     _re="^PARTITION p-[0-9a-f]{12} kind=(active|closed|neutral|unplaceable) state=(EVALUATED reason=(-|no-entries)|NOT-EVALUATED reason=(zero-files|empty-scan-set|spoke-stopped)) files=($_n)( [a-z-]+=$_n)+\$" ;;
@@ -8338,7 +8349,7 @@ _ox_report() {
     if [[ ! "$_l" =~ $_re ]]; then _bad="a ${_l%% *} row outside its grammar"; continue; fi
     _rows="${_rows}${_l}"$'\n'
     case "${_l%% *}" in
-      SCOPE)   _scopes=$((_scopes + 1)); _state="${BASH_REMATCH[1]}"; _parts="${BASH_REMATCH[2]}" ;;
+      SCOPE)   _scopes=$((_scopes + 1)); _state="${BASH_REMATCH[1]}"; _orgs="${BASH_REMATCH[2]}"; _parts="${BASH_REMATCH[3]}" ;;
       DENOM)   _status="degraded"; _walked="${BASH_REMATCH[1]}"; _closed="${BASH_REMATCH[2]}"
                _neutral="${BASH_REMATCH[3]}"; _unplaceable="${BASH_REMATCH[4]}"; _scanned="${BASH_REMATCH[5]}"
                _nottext="${BASH_REMATCH[6]}"; _new="${BASH_REMATCH[7]}"; _baselined="${BASH_REMATCH[8]}" ;;
@@ -8360,6 +8371,12 @@ _ox_report() {
       _bad="its SCOPE or DENOM row disagrees with the rows printed"
     elif [[ "$_rc" -eq 5 && "$_state" != "INERT" ]] || [[ "$_rc" -ne 5 && "$_state" == "INERT" ]]; then
       _bad="its SCOPE state disagrees with exit ${_rc}"
+    elif [[ "$_rc" -eq 5 && "$_orgs" -gt 1 ]]; then
+      _bad="an inert SCOPE row that counts more than one organization"
+    elif [[ "$_rc" -eq 5 && "$_withheld" -gt 0 ]]; then
+      _bad="an inert SCOPE row beside a part that was not evaluated"
+    elif [[ "$_rc" -eq 5 && "$_ctl" == "FAIL" ]]; then
+      _bad="an inert SCOPE row beside a failed control arm"
     elif [[ "$_rc" -le 1 && -z "$_ctl" ]]; then
       _bad="exit ${_rc} with no CONTROL row"
     elif [[ "$_rc" -eq 1 && "$_found" -eq 0 ]]; then
@@ -8380,7 +8397,8 @@ _ox_report() {
     return 0
   fi
   if [[ "$_rc" -eq 5 ]]; then
-    log "  INFO:  organization-crossings — inert: fewer than two organizations, and nothing names another, so there is nothing to compare; nothing was walked"
+    OX_ORGANIZATIONS="fewer-than-two"
+    log "  INFO:  organization-crossings — inert: ${_orgs} organization(s) counted under ${_where}, and nothing names another, so there is nothing to compare; nothing was walked"
     return 0
   fi
   if [[ -n "$_ctl" ]]; then
@@ -8441,6 +8459,21 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
     log "  OK:    organization-crossings shakedown — within the review window (${_days}d of ${GATE_ROLLOUT_REVIEW_DAYS}d)"
   fi
   return 0
+}
+
+# _ox_shakedown <armed-date> <organizations>
+#   Whether the shakedown still has something to ask on this install. <organizations> is
+#   OX_ORGANIZATIONS as _ox_report left it. One value stands the deadline down:
+#   `fewer-than-two`, because the check has no subject here and so no shakedown to end. Any
+#   other value, empty and missing included, runs _ox_deadline, which reads the committed
+#   constants and today's date and nothing else (ADR-167). The gate trusts the sweep's count
+#   and cannot see a record that is gone.
+_ox_shakedown() {
+  if [[ "${2:-}" == "fewer-than-two" ]]; then
+    log "  INFO:  organization-crossings shakedown — not applied: the sweep counted fewer than two organizations, so this check has nothing to compare here and no shakedown to end. With a second one the days count from ${1}: a decision is due at ${GATE_ROLLOUT_REVIEW_DAYS}d, and a finding at ${GATE_ROLLOUT_ESCALATE_DAYS}d."
+    return 0
+  fi
+  _ox_deadline "$1"
 }
 
 # ─── _pc_report — Check 84's verdict tail (TOP-LEVEL) ────────────────────────────────────
@@ -19304,9 +19337,10 @@ print((datetime.datetime.utcnow().date()-a).days)' "$GATE_ROLLOUT_ARMED" 2>/dev/
   #
   # POSTURE. Its own committed dial, resolve_check_mode "organization-crossings" "warn", tested
   # with `case`, so a shared-cohort flip does not arm it. W1: _ox_report appends one warn-log
-  # row per finding. W2: ORGANIZATION_CROSSINGS_ROLLOUT_ARMED, read by _ox_deadline. The flip is
-  # the operator's, after a warn-log review. A report that cannot be read, a failed control arm
-  # and an overdue shakedown raise an issue on every mode.
+  # row per finding. W2: ORGANIZATION_CROSSINGS_ROLLOUT_ARMED, read by _ox_deadline behind the
+  # gate _ox_shakedown, which stands it down on an inert run. The flip is the operator's, after
+  # a warn-log review. A report that cannot be read, a failed control arm and an overdue
+  # shakedown raise an issue on every mode.
   #
   # NO INLINE --self-test. Every sweep first matches a planted line and leaves a clean one
   # alone, in each of its processes, and says so on its CONTROL row, so each run proves the
@@ -19316,8 +19350,8 @@ print((datetime.datetime.utcnow().date()-a).days)' "$GATE_ROLLOUT_ARMED" 2>/dev/
   # `required`, and the check is absent from --check-required-subset. No projects root (CI, a
   # fresh checkout) reads NOT-EVALUATED; fewer than two organizations reads inert, and nothing
   # is walked. The sweep stops itself at its own time budget and reports what it did not reach.
-  # Verdict tail and deadline arm: _ox_report and _ox_deadline at top level, driven by
-  # --self-test group OX.
+  # Verdict tail, deadline arm and gate: _ox_report, _ox_deadline and _ox_shakedown at top
+  # level, driven by --self-test group OX.
   if [[ "$DEPLOY_CHECK_MODE" != "off" ]]; then
     local ox_mode
     ox_mode="$(resolve_check_mode "organization-crossings" "warn")"
@@ -19335,17 +19369,18 @@ print((datetime.datetime.utcnow().date()-a).days)' "$GATE_ROLLOUT_ARMED" 2>/dev/
         ox_ops="$(pmo_operations_path_for "$ox_ws")"
         ox_out=$(/usr/bin/python3 "$ox_script" --root "$ox_ops" --workspace-root "$ox_ws" 2>&1) || ox_rc=$?
         case "$ox_mode" in
-          enforce) _ox_report enforce "$ox_rc" "$ox_out" ;;
-          *) _ox_report warn "$ox_rc" "$ox_out" ;;
+          enforce) _ox_report enforce "$ox_rc" "$ox_out" "$ox_ops" ;;
+          *) _ox_report warn "$ox_rc" "$ox_out" "$ox_ops" ;;
         esac
       fi
-      _ox_deadline "$ORGANIZATION_CROSSINGS_ROLLOUT_ARMED"
+      _ox_shakedown "$ORGANIZATION_CROSSINGS_ROLLOUT_ARMED" "$OX_ORGANIZATIONS"
     else
       log "Check 86: organization crossings — skipped (organization-crossings.mode=off, the operator's override)"
     fi
   fi
 
   # Summary
+  log "Keep this run's exit status, its issue total and every line of Checks 84 to 86 off public pages: they depend on this install's private files."
   if [[ $ISSUES -eq 0 ]]; then
     log "All checks passed."
     exit 0
@@ -23460,19 +23495,24 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   # are not findings; OX-12 a dial that is Check 86's alone and no place on the required subset;
   # OX-13 a finding of each kind; OX-14 an entry in a folder's name, and a list with a header
   # line that is not well formed, both through the real sweep; OX-15 an organization with nothing
-  # to look for, through the real sweep, clean and then not.
+  # to look for, through the real sweep, clean and then not; OX-16 the shakedown with one
+  # organization, at every edge of its deadline; OX-17 the shakedown with two, and with a count
+  # nobody could read.
   #
   # WHAT THIS GROUP CANNOT SEE: Check 86's inline lines in cmd_check — its dial read, its
-  # roots, its missing-primitive branches — reached only by a --check run.
+  # roots, its missing-primitive branches — reached only by a --check run. OX-12 pins the text
+  # of its calls.
   echo "self-test: starting assertion group OX (organization crossings, Check 86)" >&2
   local _oxp; _oxp="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tools/sweep-organization-crossings.py"
-  if ! declare -F _ox_report >/dev/null || ! declare -F _ox_deadline >/dev/null || [[ ! -f "$_oxp" || ! -x /usr/bin/python3 ]]; then
-    _dp_fail "OX-0 the hoisted _ox_report / _ox_deadline are not both defined, or the sweep or /usr/bin/python3 is missing — every OX arm drives them"
+  if ! declare -F _ox_report >/dev/null || ! declare -F _ox_deadline >/dev/null || ! declare -F _ox_shakedown >/dev/null || [[ ! -f "$_oxp" || ! -x /usr/bin/python3 ]]; then
+    _dp_fail "OX-0 the hoisted _ox_report / _ox_deadline / _ox_shakedown are not all defined, or the sweep or /usr/bin/python3 is missing — every OX arm drives them"
   else
+    if [[ -n "${OX_ORGANIZATIONS-unset}" ]]; then _dp_fail "OX-0 OX_ORGANIZATIONS must be set, and empty, before the first report is read"; fi
     local _oxt; _oxt="$(cd "$(/usr/bin/mktemp -d -t organizationcrossings-selftest.XXXXXX)" && pwd -P)"
     local WARN_LOG="$_oxt/warn.jsonl"
     local ISSUES=0
     local _ox_out="" _ox_rc=0 _ox_di=0 _ox_dw=0 _ox_n=0 _ox_x _ox_case
+    local _ox_two="" _ox_none="" _ox_named="" _ox_one="" _ox_folder="synthetic-projects-folder"
     local _ox_a="org""-a" _ox_b="org""-b" _ox_value="Synthetic Crossing Entry"
     /bin/mkdir -p "$_oxt/home" "$_oxt/ws/projects/_config" "$_oxt/ws/pmo-instance"
     printf '# protection: organization=%s confidence=high\nSynthetic Own Entry\n# protection: organization=%s confidence=high\n%s\n' "$_ox_a" "$_ox_b" "$_ox_value" > "$_oxt/ws/pmo-instance/localized-context-needles.txt"
@@ -23488,11 +23528,12 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
       _ox_rc=0
       _ox_out="$(/usr/bin/env -u PMO_LOCALIZED_NEEDLES -u PMO_INSTANCE_PATH -u PMO_PEOPLE_ROSTER -u PMO_PLATFORM_CONFIG_ROOT -u XDG_STATE_HOME -u XDG_DATA_HOME -u XDG_CONFIG_HOME HOME="$_oxt/home" CLAUDE_WORKSPACE_ROOT="$_oxt/ws" /usr/bin/python3 "$_oxp" --root "$1" --workspace-root "$_oxt/ws" 2>&1)" || _ox_rc=$?
     }
-    # _ox_tail <mode> <rc> <rows>: the real tail; its lines go to $_oxt/out, and what it added
-    # to ISSUES and to the warn log goes to _ox_di and _ox_dw.
+    # _ox_tail <mode> <rc> <rows> [<folder>]: the real tail; its lines go to $_oxt/out, and what
+    # it added to ISSUES and to the warn log goes to _ox_di and _ox_dw. Every call hands it a
+    # made-up folder name, so that OX-8 can say where that name may stand.
     _ox_tail() {
       local _i0="$ISSUES" _w0; _w0="$(_dp_count "$WARN_LOG" '"check":"organization-crossings","detail"')"
-      _ox_report "$@" > "$_oxt/out" 2>&1
+      _ox_report "$1" "$2" "$3" "${4-$_ox_folder}" > "$_oxt/out" 2>&1
       _ox_di=$((ISSUES - _i0))
       _ox_dw=$(($(_dp_count "$WARN_LOG" '"check":"organization-crossings","detail"') - _w0))
       /bin/cat "$_oxt/out" >> "$_oxt/all.out"
@@ -23506,6 +23547,20 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
         if [[ "$(_dp_count "$_oxt/out" "$2")" != "$1" ]]; then _dp_fail "$_a must print $1 line(s) holding '$2' (got $(_dp_count "$_oxt/out" "$2"))"; fi
         shift 2
       done
+    }
+    # _ox_clock <days> [<organizations>]: the real gate, armed that many days ago (UTC), graded
+    # by _ox_want as a tail call is. The date goes to _ox_date, so that an arm can require it.
+    local _ox_date=""
+    _ox_clock() {
+      local _i0="$ISSUES" _w0 _iso='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; _w0="$(_dp_count "$WARN_LOG" '"check":"organization-crossings","detail"')"
+      _ox_date="$(/usr/bin/python3 -c 'import datetime,sys
+print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(days=int(sys.argv[1]))).isoformat())' "$1" 2>/dev/null || printf '')"
+      if [[ ! "$_ox_date" =~ $_iso ]]; then _dp_fail "OX-16 the date helper gave no date, so no arm that uses it proves anything"; fi
+      shift
+      _ox_shakedown "$_ox_date" "$@" > "$_oxt/out" 2>&1
+      _ox_di=$((ISSUES - _i0))
+      _ox_dw=$(($(_dp_count "$WARN_LOG" '"check":"organization-crossings","detail"') - _w0))
+      /bin/cat "$_oxt/out" >> "$_oxt/all.out"
     }
 
     # OX-1 — SENSITIVITY (W1 observed): org-b's entry in org-a's note.
@@ -23524,25 +23579,30 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     printf 'a\0b' > "$_oxt/ws/projects/proj-a/image.bin"
     _ox_sweep "$_oxt/ws/projects"
     _ox_tail warn "$_ox_rc" "$_ox_out"
+    _ox_two="${OX_ORGANIZATIONS-unset}"
     _ox_want "OX-3 a clean workspace" 0 0  1 'OK:    organization-crossings — 0 new findings over 4 partition(s): 7 file(s) read as text, 1 not-text file(s) not read; 0 baselined' 1 '; 0 organization(s) had nothing to look for' 1 'NOT-EVALUATED by design' 0 'WARN:' 0 'FAIL:' 0 'NOT-EVAL:'
 
     # OX-4 — no projects root (CI, a fresh checkout): withheld, never clean, never an issue.
     _ox_sweep "$_oxt/ws/absent"
     _ox_tail enforce "$_ox_rc" "$_ox_out"
+    _ox_none="${OX_ORGANIZATIONS-unset}"
     _ox_want "OX-4 no projects root (rc $_ox_rc)" 0 0  1 'NOT-EVAL: organization-crossings — status=not-run' 0 'FAIL:' 0 'OK:'
 
     # OX-5 — org-b's record gone, while the list and a portfolio still name it: the number of
-    # organizations is unknown, so withheld. Then with neither naming it: inert, and inert is not OK.
+    # organizations is unknown, so withheld. Then with neither naming it: inert, and inert is not
+    # OK. The inert line gives the count and the folder.
     /bin/mv "$_oxt/ws/projects/_config/org-b.md" "$_oxt/org-b.md"
     _ox_sweep "$_oxt/ws/projects"
     _ox_tail enforce "$_ox_rc" "$_ox_out"
+    _ox_named="${OX_ORGANIZATIONS-unset}"
     _ox_want "OX-5 one record, and another organization named (rc $_ox_rc)" 0 0  1 'NOT-EVAL:' 1 'organization-records' 0 'inert' 0 'FAIL:' 0 'OK:'
     /bin/mv "$_oxt/ws/projects/_config/port-b.md" "$_oxt/port-b.md"
     /bin/mv "$_oxt/ws/pmo-instance/localized-context-needles.txt" "$_oxt/list.txt"
     printf '# protection: organization=%s confidence=high\nSynthetic Own Entry\n' "$_ox_a" > "$_oxt/ws/pmo-instance/localized-context-needles.txt"
     _ox_sweep "$_oxt/ws/projects"
     _ox_tail enforce "$_ox_rc" "$_ox_out"
-    _ox_want "OX-5 one organization (rc $_ox_rc)" 0 0  1 'INFO:  organization-crossings — inert' 0 'FAIL:' 0 'NOT-EVAL:' 0 'OK:'
+    _ox_one="${OX_ORGANIZATIONS-unset}"
+    _ox_want "OX-5 one organization (rc $_ox_rc)" 0 0  1 'INFO:  organization-crossings — inert' 1 "1 organization(s) counted under $_ox_folder" 0 'FAIL:' 0 'NOT-EVAL:' 0 'OK:'
     /bin/mv "$_oxt/list.txt" "$_oxt/ws/pmo-instance/localized-context-needles.txt"
     /bin/mv "$_oxt/port-b.md" "$_oxt/ws/projects/_config/port-b.md"
     /bin/mv "$_oxt/org-b.md" "$_oxt/ws/projects/_config/org-b.md"
@@ -23587,6 +23647,8 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     local _ox_d=$'DENOM\twalked=2\tactive=2\tclosed=0\tneutral=0\tunplaceable=0\tleak-risk=0\tsymlink=0\tvanished=0\tscanned=2\tnot-text=0\tnew=0\tbaselined=3\tbaseline-stale=0'
     local _ox_c=$'CONTROL\tPASS\t-' _ox_f=$'FINDING\tp-0123456789ab\tf-0123456789abcdef\tkind=mixed\tconfidence=high'
     local _ox_ok="$_ox_s"$'\n'"$_ox_d"$'\n'"$_ox_c"$'\n'"$_ox_p"
+    # _ox_i is the inert report of one organization.
+    local _ox_i=$'SCOPE\tstate=INERT\torganizations=1\tpartitions=0\tbaseline=absent'
     _ox_tail warn 0 "$_ox_ok"
     _ox_want "OX-6 CONTROL the synthetic clean report" 0 0  1 'OK:' 1 '2 file(s) read as text, 0 not-text file(s) not read; 3 baselined'
 
@@ -23595,17 +23657,20 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     _ox_want "OX-6 a failed control arm" 1 0  1 'control arm did not pass' 1 'NOT-EVAL:' 0 'OK:'
 
     # OX-7 — reports that cannot carry a verdict: one issue each under warn, no OK line, no
-    # finding routed, and nothing of an unmatched row repeated.
+    # finding routed, and nothing of an unmatched row repeated. The last three are inert reports
+    # that contradict themselves: two organizations counted, a part not evaluated, and a failed
+    # control arm.
     for _ox_case in "0|" "0|$_ox_s"$'\n'"$_ox_c"$'\n'"$_ox_p" "0|$_ox_s"$'\n'"$_ox_d"$'\n'"$_ox_p" \
                     "0|$_ox_ok"$'\n'"$_ox_f" "0|${_ox_ok/new=0/new=1}"$'\n'"$_ox_f" "4|${_ox_ok/new=0/new=1}"$'\n'"$_ox_f" \
                     "1|${_ox_ok/new=0/new=2}"$'\n'"$_ox_f" "1|$_ox_ok" "2|$_ox_ok" "4|$_ox_ok" "5|$_ox_ok" "0|${_ox_ok/partitions=1/partitions=2}" \
                     "0|${_ox_ok/files=2/files=0}" "0|${_ox_ok/scanned=2/scanned=0}" \
                     "0|$_ox_ok"$'\nNOT-EVALUATED\tdeadline\t3' "0|$_ox_ok"$'\nBOGUS\tunmatched-text' \
                     "0|${_ox_ok/reason=-/reason=empty-scan-set}" "4|${_ox_ok/EVALUATED$'\t'reason=-/NOT-EVALUATED$'\t'reason=no-entries}" \
-                    "0|$_ox_ok"$'\nCONFIG\tunmatched-text' "2|SWEEP-ERROR class=grammar" "3|unmatched-text" "7|unmatched-text"; do
+                    "0|$_ox_ok"$'\nCONFIG\tunmatched-text' "2|SWEEP-ERROR class=grammar" "3|unmatched-text" "7|unmatched-text" \
+                    "5|${_ox_i/organizations=1/organizations=2}" "5|$_ox_i"$'\nNOT-EVALUATED\tdeadline\t3' "5|$_ox_i"$'\nCONTROL\tFAIL\tsensitivity'; do
       _ox_n=$((_ox_n + 1))
       _ox_tail warn "${_ox_case%%|*}" "${_ox_case#*|}"
-      _ox_want "OX-7 case $_ox_n (exit ${_ox_case%%|*})" 1 0  1 'FAIL:' 0 'OK:' 0 'WARN:' 0 'unmatched-text'
+      _ox_want "OX-7 case $_ox_n (exit ${_ox_case%%|*})" 1 0  1 'FAIL:' 0 'OK:' 0 'WARN:' 0 'unmatched-text' 0 'organization-crossings — inert'
     done
 
     # OX-9 — W2, one day either side of each edge, and a date that is not one.
@@ -23641,19 +23706,72 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
       _ox_want "OX-13 a finding, $_ox_case" 0 1  1 'WARN:' 1 "$_ox_x" 0 'FAIL:' 0 'OK:'
     done
 
+    # OX-16 — ONE ORGANIZATION: the shakedown has nothing to compare, so its deadline is not
+    # applied at any age, and the line names the start date. The word comes from the real sweep's
+    # report (OX-5) and from a written one that counts none, which is handed no folder. The
+    # committed start date is a date.
+    _ox_tail warn 5 "${_ox_i/organizations=1/organizations=0}" ""
+    _ox_want "OX-16 an inert report that counts none" 0 0  1 'inert: 0 organization(s) counted under the projects folder' 0 'FAIL:' 0 'OK:'
+    if [[ "$_ox_one" != "fewer-than-two" || "${OX_ORGANIZATIONS-unset}" != "fewer-than-two" ]]; then _dp_fail "OX-16 an inert report must leave the word fewer-than-two (got '$_ox_one' from the sweep, and '${OX_ORGANIZATIONS-unset}' from the written report)"; fi
+    for _ox_x in 59 60 89 90 400; do
+      _ox_clock "$_ox_x" "$_ox_one"
+      _ox_want "OX-16 one organization, $_ox_x days" 0 0  1 'INFO:  organization-crossings shakedown — not applied' 1 "the days count from $_ox_date" 0 'GRADUATION-' 0 'WARN:' 0 'FAIL:' 0 'OK:'
+    done
+    if ! /usr/bin/python3 -c 'import datetime,sys; datetime.date.fromisoformat(sys.argv[1])' "$ORGANIZATION_CROSSINGS_ROLLOUT_ARMED" 2>/dev/null; then _dp_fail "OX-16 ORGANIZATION_CROSSINGS_ROLLOUT_ARMED must read as a date"; fi
+
+    # OX-17 — TWO ORGANIZATIONS: the deadline applies as OX-9 has it.
+    _ox_clock 59 "$_ox_two"
+    _ox_want "OX-17 two organizations, 59 days" 0 0  1 'OK:    organization-crossings shakedown — within the review window (59d' 0 'GRADUATION-' 0 'not applied'
+    _ox_clock 60 "$_ox_two"
+    _ox_want "OX-17 two organizations, 60 days" 0 0  1 'GRADUATION-DUE: 60 days' 0 'GRADUATION-OVERDUE' 0 'not applied'
+    _ox_clock 90 "$_ox_two"
+    _ox_want "OX-17 two organizations, 90 days" 1 0  1 'GRADUATION-OVERDUE: 90 days' 0 'OK:' 0 'not applied'
+
+    # OX-17 — A COUNT NOBODY COULD READ is never one organization. First what OX-4 and OX-5's
+    # first half left, and values no tail leaves; then reports that carry no count, each read
+    # right after a valid inert one, so a word that outlives its report shows.
+    for _ox_x in "$_ox_none" "$_ox_named" "" 0 1 2 fewer; do
+      _ox_clock 90 "$_ox_x"
+      _ox_want "OX-17 the value '$_ox_x', 90 days" 1 0  1 'GRADUATION-OVERDUE: 90 days' 0 'not applied'
+    done
+    _ox_clock 90
+    _ox_want "OX-17 no value, 90 days" 1 0  1 'GRADUATION-OVERDUE: 90 days' 0 'not applied'
+    _ox_n=0
+    for _ox_case in "warn|5|" "warn|5|$_ox_ok" "warn|5|$_ox_i"$'\n'"$_ox_i" "warn|5|$_ox_i"$'\nBOGUS\tunmatched-text' \
+                    "warn|5|${_ox_i/organizations=1/organizations=2}" "warn|5|$_ox_i"$'\nNOT-EVALUATED\tdeadline\t3' "warn|5|$_ox_i"$'\nCONTROL\tFAIL\tsensitivity' \
+                    "warn|0|$_ox_i" "warn|4|$_ox_i" "warn|2|$_ox_i" "warn|3|$_ox_i" "warn|137|$_ox_i" "off|5|$_ox_i"; do
+      _ox_n=$((_ox_n + 1))
+      _ox_tail warn 5 "$_ox_i"
+      if [[ "${OX_ORGANIZATIONS-unset}" != "fewer-than-two" ]]; then _dp_fail "OX-17 CONTROL the valid inert report before report $_ox_n must leave its word (got '${OX_ORGANIZATIONS-unset}')"; fi
+      _ox_x="${_ox_case#*|}"
+      _ox_tail "${_ox_case%%|*}" "${_ox_x%%|*}" "${_ox_x#*|}"
+      _ox_want "OX-17 unreadable report $_ox_n (${_ox_case%%|*}, exit ${_ox_x%%|*})" 1 0  1 'FAIL:' 0 'organization-crossings — inert'
+      if [[ -n "${OX_ORGANIZATIONS-unset}" ]]; then _dp_fail "OX-17 unreadable report $_ox_n must leave no word (got '${OX_ORGANIZATIONS-unset}')"; fi
+      _ox_clock 90 "${OX_ORGANIZATIONS-}"
+      _ox_want "OX-17 after unreadable report $_ox_n, 90 days" 1 0  1 'GRADUATION-OVERDUE: 90 days' 0 'not applied'
+    done
+
     # OX-8 — LEAK: no line and no warn-log row above holds an organization id, a file or folder
     # name, the entry or the sandbox's path. CONTROL: the same probe finds each in the fixture.
+    # The folder every tail call was handed stands on the inert lines and nowhere else.
     /bin/cat "$_oxt/ws/projects/_config/"*.md "$_oxt/ws/pmo-instance/"*.txt > "$_oxt/fixture.txt"
     printf '%s\n' "$_oxt/ws/projects/proj-a/note.md" Synthetic-Crossing_Entry/named.md >> "$_oxt/fixture.txt"
     for _ox_x in "$_ox_a" "$_ox_b" "$_ox_value" "proj-a" "note.md" "Synthetic-Crossing_Entry" "named.md" "$_oxt"; do
       if [[ "$(_dp_count "$_oxt/all.out" "$_ox_x")" != "0" || "$(_dp_count "$WARN_LOG" "$_ox_x")" != "0" ]]; then _dp_fail "OX-8 a line or a warn-log row holds something of the workspace's"; fi
       if [[ "$(_dp_count "$_oxt/fixture.txt" "$_ox_x")" == "0" ]]; then _dp_fail "OX-8 CONTROL the probe must find each of its strings in the fixture"; fi
     done
+    _ox_n="$(_dp_count "$_oxt/all.out" "$_ox_folder")"
+    if [[ "$_ox_n" -eq 0 || "$(_dp_count "$_oxt/all.out" "organization(s) counted under $_ox_folder, and nothing names another")" != "$_ox_n" || "$(_dp_count "$WARN_LOG" "$_ox_folder")" != "0" ]]; then _dp_fail "OX-8 the folder the tail is handed must stand on the inert lines, and on no other line or warn-log row"; fi
 
-    # OX-12 — the dial read names this check and ships at warn, the tail is handed literals, and
-    # the check is not on the required subset. Read from bash's own parsed bodies.
+    # OX-12 — the dial read names this check and ships at warn; both tail calls are handed a
+    # literal mode and the folder; the gate comes after them with the start date and what they
+    # learned, and nothing calls the deadline past it; the run's last lines open with the
+    # reminder of what stays off public pages; the check is not on the required subset. Read
+    # from bash's own parsed bodies.
     _ox_x="$(declare -f cmd_check 2>/dev/null || true)"
-    if [[ "$_ox_x" != *'_mode "organization-crossings" "warn"'* || "$_ox_x" != *'_ox_report enforce '* || "$_ox_x" != *'_ox_report warn '* || "$_ox_x" != *'_ox_deadline "$ORGANIZATION_CROSSINGS_ROLLOUT_ARMED"'* ]]; then _dp_fail "OX-12 Check 86 must read its own dial at warn, hand the tail a literal mode and call the deadline"; fi
+    if [[ "$_ox_x" != *'_mode "organization-crossings" "warn"'*'_ox_report enforce "$ox_rc" "$ox_out" "$ox_ops"'*'_ox_report warn "$ox_rc" "$ox_out" "$ox_ops"'* ]]; then _dp_fail "OX-12 Check 86 must read its own dial at warn, and hand the tail a literal mode and the folder"; fi
+    if [[ "$_ox_x" != *'_ox_report warn '*'_ox_shakedown "$ORGANIZATION_CROSSINGS_ROLLOUT_ARMED" "$OX_ORGANIZATIONS"'* || "$_ox_x" == *_ox_deadline* ]]; then _dp_fail "OX-12 Check 86 must hand the gate the start date and the tail's count, and never call the deadline itself"; fi
+    if [[ "$_ox_x" != *"off public pages: they depend on this install's private files."*'All checks passed.'* ]]; then _dp_fail "OX-12 every run must say, before its result, what stays off public pages"; fi
     if [[ "$(declare -f cmd_check_required_subset 2>/dev/null || true)" == *organization-crossings* ]]; then _dp_fail "OX-12 Check 86 must not be on the required subset"; fi
   fi
 
@@ -23668,7 +23786,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
   echo "  protection coverage validated (group PC, Check 84): PC-0 the hoisted _pc_report and the generator are present / PC-1 a closed client with no entry beside a current list is one MISSING row and one FAIL line / PC-2 one record entry added without regenerating is one STALE row and one FAIL line / PC-3 regenerated, the clean OK line / PC-3b the OK line names the DENOM row's roster-unassigned count (2), and a row carrying 0 or 12 never reads 2 / PC-4 zero records withholds the verdict (NOT-EVAL), never OK / PC-5 exit 1 naming nothing, exit 0 beside a finding, no DENOM row, a DENOM short of its seven fields, a row of another class, a row carrying an extra field, exit 3 not in the INPUT-FAILURE form and an exit outside 0/1/3 each fail closed with one issue, no OK line and nothing echoed / PC-6 the tail's log carries no organization id, record file name or value / PC-7 PC-6's probe finds an injected id / PC-8 the real generator's input failure is logged as its class token alone / PC-9 warn writes one WARN line and one warn-log row, no issue / PC-10 a mode the tail does not know fails closed" >&2
   echo "  tracker organization policy validated (group TO, Check 85): TO-0 the hoisted _c85_compute_verdict and the resolver are present / TO-1 a jira tracker bound to an organization allowing only github-issues is one connector-not-allowed row / TO-2 no policy is one no-policy row per run and one connector-unchecked row per connector / TO-3 a policy without allowed_connector_ids is one allowed-ids-absent row, never allowing / TO-4 an empty list flags every bound connector / TO-5 CONTROL an allowed, bound connector gives no row and POP 1/1/2 / TO-6 unbound, neutral and an unknown id at two organizations each give their own row / TO-7 a superseded binding with a closed head gives binding-superseded and head-closed / TO-8 a damaged record beside a good one is one records-unreadable row; one record beside a list that names two organizations, a list that names only the other one, or a Portfolio keyed to it is one count-disagreement row each; two good records, a note that quotes a record and a renamed organization give none / TO-9 a trailing comment, the prefix sibling in both orders and owner/app before owner/app-docs read as the filing guard reads them / TO-10 no row carries an organization id / TO-11 TO-10's probe counts the id in the records / every arm returns 0 and leaves ISSUES unchanged" >&2
   echo "  operator/coworker needle pass validated (group NP, Check 25): NP-0 the hoisted _c25_needle_pass / _c25_report are defined / NP-1 one needle and a file that holds it is one DC1 finding naming file and line, unmarked / NP-2 the same list over a near miss only a pattern would match prints the unmarked OK line / NP-3 a list with zero needles, comments only or zero bytes, is one NOT-EVAL line with needles=0 and a marked OK line / NP-4 beside generic findings the FAIL and the DC2-DC6 lines are both marked, under warn and under enforce / NP-5 an unreadable list adds no second line and still marks the verdict / NP-6 a degraded population as well prints both markers / NP-7 on a not-run population the pass is silent and no OK line prints / NP-8 Check 25 itself calls the pass once, before its first report" >&2
-  echo "  organization crossings validated (group OX, Check 86): OX-0 the hoisted _ox_report / _ox_deadline and the sweep are present / OX-1 a planted crossing under warn is one WARN line and one warn-log row, no issue / OX-2 the same report under enforce is one FAIL line and one issue / OX-3 the entry removed prints the clean OK line, with the files read and the not-text ones not read / OX-4 no projects root is NOT-EVALUATED / OX-5 one organization is inert, never OK, and NOT-EVALUATED while the list or a page names another / OX-6 a failed control arm is an issue on warn / OX-7 a report that cannot carry a verdict fails closed with one issue and repeats nothing / OX-8 no line or row holds an organization id, a name, the entry or a path / OX-9 the deadline at 59, 60, 89 and 90 days and a non-date / OX-10 a mode it does not know fails closed / OX-11 configuration, access, by-design and withheld rows each go where they belong / OX-12 its own dial at warn, and no place on the required subset / OX-13 a finding of each kind is one WARN line and one warn-log row / OX-14 an entry in a folder's name is one finding, and a list with a malformed header is NOT-EVAL beside it and alone / OX-15 an organization with nothing to look for reads OK and is counted there, and one whose client has no entry is NOT-EVAL" >&2
+  echo "  organization crossings validated (group OX, Check 86): OX-0 the hoisted _ox_report / _ox_deadline / _ox_shakedown and the sweep are present, and the count's global is set and empty / OX-1 a planted crossing under warn is one WARN line and one warn-log row, no issue / OX-2 the same report under enforce is one FAIL line and one issue / OX-3 the entry removed prints the clean OK line, with the files read and the not-text ones not read / OX-4 no projects root is NOT-EVALUATED / OX-5 one organization is inert, never OK, with the count and the folder on its line, and NOT-EVALUATED while the list or a page names another / OX-6 a failed control arm is an issue on warn / OX-7 a report that cannot carry a verdict, an inert one that contradicts itself included, fails closed with one issue and repeats nothing / OX-8 no line or row holds an organization id, a name, the entry or a path, and the folder the tail is handed stands on the inert lines alone / OX-9 the deadline at 59, 60, 89 and 90 days and a non-date / OX-10 a mode it does not know fails closed / OX-11 configuration, access, by-design and withheld rows each go where they belong / OX-12 its own dial at warn, the deadline called through its gate alone, the reminder before every run's result, and no place on the required subset / OX-13 a finding of each kind is one WARN line and one warn-log row / OX-14 an entry in a folder's name is one finding, and a list with a malformed header is NOT-EVAL beside it and alone / OX-15 an organization with nothing to look for reads OK and is counted there, and one whose client has no entry is NOT-EVAL / OX-16 with one organization the deadline is not applied at 59, 60, 89, 90 or 400 days, and the line gives the start date / OX-17 with two it applies at 59, 60 and 90 days, and a count nobody could read, or one left by an earlier report, never stands it down" >&2
   echo "  version-freeness claimed-set column pinning validated (#3724 AC-N, group VF):" >&2
   echo "    VF-1 DEPLOYED row extracted / VF-2 VERIFIED row excluded / VF-3 State is NOT the Tag column / VF-4 column-order shift survived (name-pinned, not ordinal) / VF-5 malformed header reported on stderr / VF-6 malformed header returns non-zero + VF-6b well-formed returns 0 (control) / VF-7 the CALLER fails closed to UNDECIDABLE(partial-by-failure) + VF-7b FREE control + VF-7c gate surface (DT-2: loud failure is observable, not merely emitted)" >&2
   echo "  close-completeness invariant validated (#1290 AC5; mis-arm group #4176):" >&2
