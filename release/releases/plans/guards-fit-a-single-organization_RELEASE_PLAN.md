@@ -582,6 +582,7 @@ No schema migration and no new scheduled task. One skill deploy: `ppm-agent`.
 | DEV-5 | 5 | #9793 takes five additions that its card did not name one by one. They fall under its title and its proposed change; no criterion, file or point changed for them | Hub and the epic's coordinator, comment 8163879285 on #9986; named to the operator at Stage 9 |
 | DEV-6 | 5 | #9791 grows from 8 files at most to 14, still L: the disposal tool and its suite, the wrapper, one skill template with its package | Hub, comment 8165659744 on #9990 |
 | DEV-7 | 5 | Build order changed, and a push rule for the last three cards. The two new records and the lines on the older records land together, not at Stage 13 | Hub, Collective Review, comment 8165717186 on #9983 |
+| DEV-8 | 6 | #9934: a control refused a command while the wiring tests were being written. The tests were written again from the accepted design, and the first version was not used. No criterion, file or point changed | Hub and the epic's coordinator, comment 8169639640 on #9998; named to the operator at Stage 9 |
 
 ## Verification Evidence
 
