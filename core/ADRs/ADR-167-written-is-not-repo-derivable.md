@@ -6,6 +6,7 @@ date: 2026-08-29
 release: warn-mode-gate-graduation
 deciders: "Stage 5 Solutioning spoke (design, evidence-grounding) + operator ratification at Collective Review (D-5 AC re-render, D-6 window acceptance, D-9 fork resolution, D-11/D-23 ADR authorization) + Stage 6 Engineering spoke (build, cross-sibling reconciliation)"
 tags: [gate-efficacy, warn-mode, progressive-rollout, deploy-check, flip-decision-register, drain-evidence, ADR-166, ADR-106]
+superseded_by: ADR-256 in-part (W2 exit criterion for Check 86 on an install that has answered)
 source_observations:
   - "The ticket named the defect as `the declared *-warn-log drain sinks are never written`. Measured at the release baseline, that premise was 2-of-3 true: the two per-gate sinks (`gate-g3-14-warn-log.jsonl`, `gate-g3-15-warn-log.jsonl`) are genuinely absent, but the third named sink — the shared `deploy-check-warn-log.jsonl` — carries 385,770 rows across 62 distinct check ids and is written continuously."
   - "The cohort whose sink IS written cannot graduate either. Checks 8 / 10 / 13b / 34–37 write to that shared sink at scale and have been held at an undated `shakedown continues` throughout. Writtenness was therefore never the binding constraint, and a convention naming only that axis would have licensed the identical dead end."

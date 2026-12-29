@@ -116,7 +116,7 @@ core/deploy/deploy.sh  EDIT
 core/standards/gate-efficacy-standard.md  EDIT
 release/references/pipeline/stage-13-close.md  EDIT
 docs/organizations.md  EDIT
-core/ADRs/ADR-NNN-install-answers-its-own-shakedown.md  ADD
+core/ADRs/ADR-256-install-answers-its-own-shakedown.md  ADD
 core/ADRs/ADR-167-written-is-not-repo-derivable.md  EDIT
 ```
 
