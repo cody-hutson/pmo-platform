@@ -289,14 +289,21 @@ FIELDS="$(printf '%s' "$INPUT" | "$JQ" -rcs '
   (.tool_name | text), (.cwd // "" | text),
   (.tool_input | if type == "object" then . else error("not an object") end |
     (.file_path // .notebook_path // "" | text), .)' 2>/dev/null)" || FIELDS=""
+# The two patterns read the whole text, which is slow on a very long one when the shell compares
+# characters. So they alone run in the C locale, where it compares bytes: jq prints UTF-8, in which a
+# line break is one byte that is part of no other character. Then LC_ALL is what it was: set, empty
+# or unset. A newer bash warns of a locale it cannot load, once at its start and not again here.
+LOCALE_SET="${LC_ALL+yes}"; LOCALE_WAS="${LC_ALL:-}"; LC_ALL=C
 case "$FIELDS" in
   *$'\n'*$'\n'*$'\n'*$'\n'*) ;;
-  *$'\n'*$'\n'*$'\n'*)
-    AT_ONCE=yes
-    TOOL_NAME="${FIELDS%%$'\n'*}"; FIELDS="${FIELDS#*$'\n'}"
-    CWD="${FIELDS%%$'\n'*}"; FIELDS="${FIELDS#*$'\n'}"
-    SENT_PATH="${FIELDS%%$'\n'*}"; TOOL_INPUT="${FIELDS#*$'\n'}" ;;
+  *$'\n'*$'\n'*$'\n'*) AT_ONCE=yes ;;
 esac
+if [ -n "$LOCALE_SET" ]; then { LC_ALL="$LOCALE_WAS"; } 2>/dev/null; else unset LC_ALL; fi
+if [ "$AT_ONCE" = yes ]; then
+  TOOL_NAME="${FIELDS%%$'\n'*}"; FIELDS="${FIELDS#*$'\n'}"
+  CWD="${FIELDS%%$'\n'*}"; FIELDS="${FIELDS#*$'\n'}"
+  SENT_PATH="${FIELDS%%$'\n'*}"; TOOL_INPUT="${FIELDS#*$'\n'}"
+fi
 
 # --- VALIDATE INPUT ---
 if [ "$AT_ONCE" = no ]; then

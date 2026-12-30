@@ -177,6 +177,21 @@ p_multi() { "$JQ" -nc --arg f "$1" --arg o "$2" --arg n "$3" '{tool_name:"MultiE
 p_cell()  { "$JQ" -nc --arg f "$1" --arg s "$2" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$f,cell_id:"c1",new_source:$s}}'; }
 p_bash()  { "$JQ" -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
 p_panel() { "$JQ" -nc --arg c "$1" --arg d "${2:-}" '{tool_name:"mcp__terminal__run_in_terminal",tool_input:({command:$c} + (if $d == "" then {} else {cwd:$d} end))}'; }
+# long_write PATH LINES LAST — a Write of LINES lines whose letters take two, three and four bytes, then
+# LAST. The numbers of three of the letters hold the number of a line break. 30000 lines are 1 MB.
+long_write() {
+  "$PY" - "$@" <<'PY'
+import json, sys
+path, lines, last = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+text = "\u00e9 \u010a \u0a0a \U0001f60a, an ordinary line.\n" * lines + last + "\n"
+print(json.dumps({"tool_name": "Write", "tool_input": {"file_path": path, "content": text}}))
+PY
+}
+# A UTF-8 locale of this machine, in which the shell counts such a letter as one. Empty when it has none.
+UTF8=""
+for l in C.UTF-8 en_US.UTF-8; do
+  if [ "$(LC_ALL="$l" /bin/bash -c 'x="$(printf "\303\251")"; echo "${#x}"' 2>/dev/null)" = 1 ]; then UTF8="$l"; break; fi
+done
 
 # The settings an arm runs under. arm() puts the defaults back afterwards.
 # With no list named, the world with four organizations gets the full one and any other ONE_LIST.
@@ -1303,6 +1318,10 @@ CASE_RAW=1; arm "[one-read:path] a line break in the path" enforce "$HIGH" "$(re
 CASE_RAW=1; arm "[one-read:moved] no tool, and a working directory that would fill its line" enforce 0 "$(read_as 'del(.tool_name) | .cwd = "Write\n" + $d')"
 CASE_RAW=1; arm "[one-read:kind] a path that is a number" enforce "2 005 neutral -" "$(read_as '.tool_input.file_path = 5')"
 CASE_RAW=1; arm "[one-read:documents] more than one document in one call" enforce "2 007 unplaceable scan-core-unavailable" "{} $(read_as .)"
+# A long text is looked through byte by byte, and the verdict is the one of a short text.
+for n in 1 30000; do
+  CASE_ENV="LC_ALL=${UTF8}"; arm "[one-read:long] an entry below ${n} line(s) of letters of more than one byte" enforce "$HIGH" "$(long_write "$AT" "$n" "$B_HIGH")"
+done
 
 echo "===== The scan core's answer ====="
 if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" "$LIST" <<'PY'
@@ -1509,6 +1528,7 @@ for w in w0 w1 w4; do
 done
 printf '# protection-list: generated v1\n# protection: organization=neutral confidence=high\nExample Person\n' > "${SB}/roster.txt"
 printf warn > "${SB}/full/.claude/hooks/.org-write-guard-mode"
+long_write "${SB}/w1/projects/proj-a/new.md" 30000 "Done." | "$JQ" -c --arg d "${SB}/w1" '. + {cwd:$d}' > "${SB}/long-write"
 # One round runs every case once, in a new order, so a busy moment falls on all of them alike. The
 # resolver is timed in the workspace the guard is timed in, on the file the guard is asked about.
 # Each case is read by the clock and in CPU time: the user and system time of the case and of every
@@ -1517,9 +1537,9 @@ printf warn > "${SB}/full/.claude/hooks/.org-write-guard-mode"
 # control is a file write with one more resolver call in front of it, timed as one case: a guard
 # slower by that much has to come out over the limit. The last cases are for scale: other hooks on
 # the same two calls.
-"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}" "$LIST" "$ONE_LIST" "$SRC_HOOK_DIR" > "${SB}/cost" <<'PY' || true
+"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}" "$LIST" "$ONE_LIST" "$SRC_HOOK_DIR" "$UTF8" > "${SB}/cost" <<'PY' || true
 import json, os, platform, random, resource, statistics, subprocess, sys, time
-hooks, name, box, four, one, shipped = sys.argv[1:]
+hooks, name, box, four, one, shipped, utf8 = sys.argv[1:]
 LIMIT, ROUNDS = 1.25, 10 if os.environ.get("GITHUB_ACTIONS") == "true" else 20
 installs = (("no organization", "w0", box + "/no-such-list.txt"), ("no organization, a roster", "w0", box + "/roster.txt"),
             ("one organization", "w1", one), ("four organizations", "w4", four))
@@ -1587,6 +1607,16 @@ def verdict(what, against):
             f" room {LIMIT * one_call - now:.0f} ms, CPU {LIMIT * cpu_call - cpu_now:.0f} ms")
 for what, against in [(what, what) for what, _world, _needles in installs] + [(control, "no organization")]:
     print(f"MEASURED: ratio, {what}: {verdict(what, against)}")
+# Printed and never graded: a very long write. The cases above set no locale, so the shell reads bytes
+# there. This one sets a UTF-8 locale, in which a long text costs the shell most.
+with open(box + "/long-write", "rb") as file: text = file.read()
+(calls, env), taken, ended = cases["guard, one file write, one organization"], [], set()
+for _ in range(5):
+    start = time.perf_counter()
+    ended.add(subprocess.run(calls[0][0], input=text, env={**env, "LC_ALL": utf8}, capture_output=True).returncode)
+    taken.append((time.perf_counter() - start) * 1000)
+print(f"MEASURED: not graded: guard, a file write of {len(text) / 1e6:.1f} MB, one organization, locale"
+      f" {utf8 or 'none'}: {spread(taken)}, median of {len(taken)} rounds, exit {'+'.join(map(str, sorted(ended)))}")
 PY
 cat "${SB}/cost"
 # cost_limit NAME INSTALL SIDE — the write there costs at most 1.25 resolver calls (SIDE within), or
@@ -1657,6 +1687,27 @@ starts "[starts:none] no organization, a roster" starts w0 "${SB}/roster.txt" "a
 starts "[starts:one] one organization" starts w1 "$ONE_LIST" "awk 3 bash 4 cat 1 grep 1 jq 1 scope-question 1 stat 1"
 starts "[starts:control] one more program, in a subshell, its errors hidden" starts-more w1 "$ONE_LIST" "awk 3 bash 4 cat 1 grep 1 jq 1 scope-question 1 stat 1 tr 1"
 starts "[starts:control] four organizations, where the scan core is asked" starts w4 "$LIST" "awk 3 bash 4 cat 2 jq 1 python3 1 scope-question 1 stat 1 tr 1"
+
+echo "===== The locale after the one read ====="
+# The guard looks for a call's line breaks in the C locale, and all it does afterwards is done in the
+# locale of the call. This copy writes down, right after the read of a long write: that the one read
+# was enough, the LC_ALL a program started there gets, and how many characters the shell counts in
+# one letter of two bytes.
+noting locale 'x="$(printf "\303\251")"; printf "%s|%s|%s" "$AT_ONCE" "$(/usr/bin/printenv LC_ALL || echo unset)" "${#x}" > "${HOOK_DIR}/locale-said"'
+in_locale() {   # NAME WANT ENV… — with ENV set and no other locale, a program gets WANT as its LC_ALL
+  local name="[one-read:locale] $1" want="0 yes|$2|1" h="${SB}/locale/.claude/hooks" rc=0 got; shift 2
+  : > "${h}/locale-said"
+  env -u CLAUDE_HOOK_BYPASS -u PMO_PLATFORM_CONFIG_ROOT -u LC_ALL -u LC_CTYPE -u LANG HOME="${SB}/w1/home" \
+    CLAUDE_WORKSPACE_ROOT="${SB}/w1" PMO_SCOPE_GUARD_ROOT="${SB}/w1" PMO_LOCALIZED_NEEDLES="$ONE_LIST" "$@" \
+    "${SB}/locale/bin/bash" "${h}/${HOOK_FILE}" < "${SB}/long-write" > "${SB}/out" 2>&1 || rc=$?
+  cat "${SB}/out" >> "$ALL_OUTPUT"
+  got="${rc} $(cat "${h}/locale-said")"
+  if [ "$got" = "$want" ]; then ok "$name"; else bad "$name" "want [${want}] got [${got}]"; fi
+}
+in_locale "LC_ALL is set" "$UTF8" LC_ALL="$UTF8"
+in_locale "LC_ALL is empty, and LANG says which" "" LC_ALL= LANG="$UTF8"
+in_locale "LC_ALL is unset, and LANG says which" unset LANG="$UTF8"
+in_locale "LC_ALL and LANG are unset, and LC_CTYPE says which" unset LC_CTYPE="$UTF8"
 
 echo "===== Where a path lies ====="
 # A folder test asks the disk first and the scope library second, and either yes is a yes. At four
