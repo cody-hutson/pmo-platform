@@ -6,7 +6,7 @@ canonical_path: operations/templates/people-graph-clarification-queue-template.m
 owner: [OPERATOR_NAME]
 review_status: DRAFT
 created: 2026-06-25
-updated: 2026-12-24
+updated: 2026-12-30
 generated_by: release-pipeline v4.06
 reviewer: N/A
 canon: PMBOK 7 §Stakeholder Performance Domain
@@ -83,7 +83,7 @@ The draft goes to the operator with four steps:
 2. Key it through the migration harness, from the platform checkout:
    `python3 core/deploy/tools/migration-harness.py --root <projects folder> --set-key <organization_id> _pmo/people/<person_id>.md`
    then, after reading the preview, the same command with `--apply --plan <digest>` using the `plan digest:` it printed.
-3. Add the person's entry to the people roster under the same `person_id`, with the `preferred_name` and `name_spelling` the person goes by in this organization. A roster entry that already carries this `person_id` needs no second entry. A name the roster does not carry is never a protection entry.
-4. Regenerate the protection list from the platform checkout: `python3 core/deploy/generate-protection-needles.py`, and check that its preview prints no `UNASSIGNED person_id=<person_id>` row; then `python3 core/deploy/generate-protection-needles.py --apply`; then `python3 core/deploy/generate-protection-needles.py --check`, which must exit 0. The row's status then reads `confirmed`.
+3. Add the person's entry to the people roster under the same `person_id`, with the `preferred_name` and `name_spelling` the person goes by in this organization. A roster entry that already carries this `person_id` needs no second entry. The generator also reads the name and aliases on the Person record, so the name is protected even without a roster entry.
+4. Regenerate the protection list from the platform checkout: `python3 core/deploy/generate-protection-needles.py`, and check that its preview prints no `UNASSIGNED person_id=<person_id>` row; then `python3 core/deploy/generate-protection-needles.py --apply`; then `python3 core/deploy/generate-protection-needles.py --check`, which must exit 0. If `--apply` stops with names that wait for your answer, settle each row as `docs/organizations.md` § People on the roster says. The row's status then reads `confirmed`.
 
-All four steps are the operator's. `map-to-existing` names only a Person of the same organization. A match in another organization is `add-as-new` for this one. With zero or one organization this section does not apply.
+All four steps are the operator's. `map-to-existing` names only a Person of the same organization. A match in another organization is `add-as-new` for this one. With one organization, only step 4 applies: run it after you add a Person page or change a name on one. With no organization, nothing here applies.
