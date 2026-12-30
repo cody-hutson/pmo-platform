@@ -22,7 +22,7 @@ Beyond the ten security hooks, this registry also documents one **workflow-class
 | Hook | Scope |
 |---|---|
 | [`block-autonomy-ceiling.sh` (BLOCK-AUTONOMY-001..099)](#block-autonomy-ceilingsh-block-autonomy-001099) | Autonomy-tier ceiling enforcement: an irreducible Tier-0 always-block floor (governance-file writes, cross-domain bridge writes **into** the tracked platform repository or a clone of it, and git repository creation or publication from the operations workspace) · a mode-gated layer-discipline signal on the converse cross-domain direction · a ceiling check that blocks an action whose required Autonomy Tier exceeds the resolved `[automation].automation_level`. Composes with (does not duplicate) the destructive / fs-boundary / rm safety hooks — it adds the autonomy-tier dimension they do not gate. |
-| [`block-credential-reads.sh` (BLOCK-CREDENTIAL-READ-001..006)](#block-credential-readssh-block-credential-read-001006) | Claude Read-tool access to ~/.ssh, ~/.aws, ~/.config/gh, .env variants, id_rsa, *.pem, *.key |
+| [`block-credential-reads.sh` (BLOCK-CREDENTIAL-READ-001..006)](#block-credential-readssh-block-credential-read-001006) | Claude Read-tool access to ~/.ssh, ~/.aws, ~/.config/gh, .env variants, SSH private keys, and the key and credential files listed under rule 006 |
 | [`block-destructive.sh` (BLOCK-DESTRUCTIVE-001..024)](#block-destructivesh-block-destructive-001024) | Destructive git ops, rm -rf catastrophic paths, primary-write guard, tamper resistance, script-exec ban, commit-time PII-guard skip |
 | [`block-egress.sh` (BLOCK-EGRESS-001..013)](#block-egresssh-block-egress-001013) | Credential reads via Bash, network upload (curl/wget/gh gist), network tools (nc/scp/ssh), WebFetch domain allowlist |
 | [`block-fs-boundary.sh` (BLOCK-FS-BOUNDARY-001..004)](#block-fs-boundarysh-block-fs-boundary-001004) | Workspace-boundary scoping for Bash file commands beyond settings.deny coverage (cat/head/tail/sed); file-read (cat/head/tail/less/more/base64/xxd/od/hexdump/strings) + file-write (cp/mv/tee/dd) source+target; resolved-path prefix-match against `.claude/fs-boundary-allowlist.txt`; expansion-bearing operands dispositioned by an ordered guard cascade over their literal spans (refuse the ambiguous, the operands whose path only an evaluation produces — `$(`, a backtick, a parameter-transformation operator's shape — and the traversing, classify a decidable prefix, admit-and-record the undecidable) |
@@ -85,8 +85,8 @@ The cwd input is the resolved working directory described in the parity paragrap
 |---|---|
 | Hook | `.claude/hooks/block-credential-reads.sh` |
 | Matcher | Read |
-| Scope | Claude Read-tool access to ~/.ssh, ~/.aws, ~/.config/gh, .env variants, id_rsa, *.pem, *.key |
-| Mode | Always-enforce (high-confidence, narrow rules, low false-positive risk; not gated by `.claude/hooks/.mode`) |
+| Scope | Claude Read-tool access to ~/.ssh, ~/.aws, ~/.config/gh, .env variants, SSH private keys, and the key and credential files listed under rule 006 |
+| Mode | Always-enforce (narrow rules: each names a file, a file ending or a tool's own folder; not gated by `.claude/hooks/.mode`) |
 
 ### Rule registry
 
@@ -95,11 +95,22 @@ The cwd input is the resolved working directory described in the parity paragrap
 | BLOCK-CREDENTIAL-READ-001 | Read of `~/.ssh/*` (allows `.pub` public keys) |
 | BLOCK-CREDENTIAL-READ-002 | Read of `~/.aws/*` credentials |
 | BLOCK-CREDENTIAL-READ-003 | Read of `~/.config/gh/*` auth config |
-| BLOCK-CREDENTIAL-READ-004 | Read of `.env` variants (allows `.env.example` / `.env.sample` / `.env.template`) |
+| BLOCK-CREDENTIAL-READ-004 | Read of `.env` and its variants (`local`, `*.local`, `dev`, `development`, `test`, `testing`, `qa`, `uat`, `stage`, `staging`, `prod`, `production`, `secret`, `secrets`, `keys`, `bak`, `backup`, `orig`, `old`), and `.envrc` (allows `.env.example` / `.env.sample` / `.env.template`) |
 | BLOCK-CREDENTIAL-READ-005 | Read of SSH private keys outside `~/.ssh` |
-| BLOCK-CREDENTIAL-READ-006 | Read of `*.pem` / `*.key` / `*.p12` / `*.pfx` / `*.keystore` |
+| BLOCK-CREDENTIAL-READ-006 | Read of a key file, a tool's stored login, a credential file, or a file that stores secrets. The names are listed below |
 
-This hook is Read-tool-matched, not Bash-verb-anchored — the absolute-path-prefix bypass is structurally irrelevant to it, and it performs no path normalization (regex/prefix matchers that need no symlink/`..` resolution). See [`§ Known Limitations`](bypass-mode-readiness.md) for the ssh-agent-socket side-channel residual (this hook gates *file reads* of credential paths, not *use of a key already loaded into the OS ssh-agent socket*).
+### What rule 006 covers
+
+| Kind | Names |
+|---|---|
+| Key files | `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `*.ppk`, `AuthKey_*.p8` |
+| Stored logins | `~/.npmrc`, `.pypirc`, `.netrc`, `_netrc`, `.git-credentials`, `.pgpass`, `.my.cnf`, `.htpasswd`, `.docker/config.json`, `.kube/config`, `kubeconfig`, `.config/gcloud/*`, `.azure/msal_token_cache.*`, `.azure/service_principal_entries.*`, `.azure/accessTokens.json`, `.gnupg/*` |
+| Credential files | `credentials`, `credentials.json`, `credentials.toml`, `credentials.xml`, `credentials.tfrc.json`, `client_secret.json`, `client_secrets.json`, `client_secret_*.apps.googleusercontent.com.json`, `service-account.json`, `service_account.json`, `service-account-key.json`, `service_account_key.json` |
+| Files that store secrets | `config/secrets.yml`, `.streamlit/secrets.toml`, `secrets.json`, `terraform.tfvars`, `*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.ovpn` |
+
+This rule refuses the names listed here. A listed file is refused whether or not it holds a secret. A template beside it, such as `.pgpass.example`, still opens.
+
+This hook is Read-tool-matched, not Bash-verb-anchored — the absolute-path-prefix bypass is structurally irrelevant to it, and it performs no path normalization (regex/prefix matchers that need no symlink/`..` resolution). Every rule ignores letter case, as a macOS disk does. The allowed names stay exact. See [`§ Known Limitations`](bypass-mode-readiness.md) for the ssh-agent-socket side-channel residual (this hook gates *file reads* of credential paths, not *use of a key already loaded into the OS ssh-agent socket*).
 
 ## `block-destructive.sh` (BLOCK-DESTRUCTIVE-001..024)
 

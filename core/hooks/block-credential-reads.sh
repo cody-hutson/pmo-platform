@@ -2,12 +2,12 @@
 # block-credential-reads.sh — PreToolUse hook blocking Claude Read-tool access to credential-like files.
 # hook-owner: core/rules/bypass-mode-readiness/block-credential-reads.md
 #
-# Defense-in-depth companion to block-egress.sh BLOCK-EGRESS-001/002/003 (which handles Bash
-# subprocess reads). Together they ensure credentials can't leak via either the Read tool or
-# `cat` / `base64` / etc. in Bash.
+# This hook judges the Read tool: it refuses a path that one of its rules names.
+# block-egress.sh BLOCK-EGRESS-001/002/003 judge shell commands that read or encode
+# credential paths.
 #
 # Matcher scope: Read
-# Rule IDs: BLOCK-CREDENTIAL-READ-001..010
+# Rule IDs: BLOCK-CREDENTIAL-READ-001..006
 
 set -euo pipefail
 
@@ -194,6 +194,18 @@ case "$FILE_PATH" in
     ;;
 esac
 
+# --- THE RULES BELOW COMPARE AS A macOS DISK DOES ---
+# The disk ignores letter case by default, and it opens the same file when one of the letters
+# below stands for its plain spelling. So the rules below ignore case and read those letters as
+# plain ones. The allow block above stays exact, so nothing new is let through. The list holds
+# the letters a rule below can contain: when a rule first contains "ff" or "fl", add that letter.
+# The loop comes before the switch, because later bash versions apply the switch to it too.
+for _pair in $'\305\277 s' $'\342\204\252 k' $'\303\237 ss' $'\341\272\236 ss' \
+             $'\357\254\201 fi' $'\357\254\205 st' $'\357\254\206 st'; do
+  FILE_PATH="${FILE_PATH//${_pair% *}/${_pair#* }}"
+done
+shopt -s nocasematch
+
 # --- DENY RULES ---
 
 # BLOCK-CREDENTIAL-READ-001 — SSH private keys and ~/.ssh contents
@@ -230,7 +242,7 @@ esac
 
 # BLOCK-CREDENTIAL-READ-004 — .env variants (excluding .env.example handled above)
 case "$FILE_PATH" in
-  *.env|*/.env|*.env.local|*/.env.local|*.env.production|*/.env.production|*.env.dev|*/.env.dev|*.env.development|*/.env.development|*.env.staging|*/.env.staging|*.env.test|*/.env.test|*.env.testing|*/.env.testing|*.env.prod|*/.env.prod|*.env.secrets|*/.env.secrets|*.env.secret|*/.env.secret)
+  *.env|*/.env|*.env.local|*/.env.local|*.env.production|*/.env.production|*.env.dev|*/.env.dev|*.env.development|*/.env.development|*.env.staging|*/.env.staging|*.env.test|*/.env.test|*.env.testing|*/.env.testing|*.env.prod|*/.env.prod|*.env.secrets|*/.env.secrets|*.env.secret|*/.env.secret|*/.env.*.local|*/.envrc|*/.env.keys|*/.env.qa|*/.env.uat|*/.env.stage|*/.env.bak|*/.env.backup|*/.env.orig|*/.env.old)
     block "BLOCK-CREDENTIAL-READ-004" \
       "Read of .env file denied: $FILE_PATH" \
       ".env.example / .env.sample / .env.template are allowed; for actual .env values set CLAUDE_HOOK_BYPASS=1"
@@ -246,12 +258,27 @@ case "$FILE_PATH" in
     ;;
 esac
 
-# BLOCK-CREDENTIAL-READ-006 — *.pem / *.key files
+# BLOCK-CREDENTIAL-READ-006 — key files by ending, and well-known credential files by name
 case "$FILE_PATH" in
-  *.pem|*.key|*.p12|*.pfx|*.keystore)
+  *.pem|*.key|*.p12|*.pfx|*.keystore|*.jks|*.ppk|*/AuthKey_*.p8)
     block "BLOCK-CREDENTIAL-READ-006" \
       "Read of cryptographic key file denied: $FILE_PATH" \
       "set CLAUDE_HOOK_BYPASS=1 if this is a non-sensitive cert/key"
+    ;;
+  "${HOME:-/nonexistent}"/.npmrc|*/.pypirc|*/.netrc|*/_netrc|*/.git-credentials|*/.pgpass|*/.my.cnf|*/.htpasswd|*/.docker/config.json|*/.kube/config|*/kubeconfig|*/.config/gcloud/*|*/.azure/msal_token_cache.*|*/.azure/service_principal_entries.*|*/.azure/accessTokens.json|*/.gnupg/*)
+    block "BLOCK-CREDENTIAL-READ-006" \
+      "Read of a tool's stored login denied: $FILE_PATH" \
+      "set CLAUDE_HOOK_BYPASS=1 only if the read is truly required"
+    ;;
+  */credentials|*/credentials.json|*/credentials.toml|*/credentials.xml|*/credentials.tfrc.json|*/client_secret.json|*/client_secrets.json|*/client_secret_*.apps.googleusercontent.com.json|*/service-account.json|*/service_account.json|*/service-account-key.json|*/service_account_key.json)
+    block "BLOCK-CREDENTIAL-READ-006" \
+      "Read of credential file denied: $FILE_PATH" \
+      "set CLAUDE_HOOK_BYPASS=1 only if the read is truly required"
+    ;;
+  */config/secrets.yml|*/.streamlit/secrets.toml|*/secrets.json|*/terraform.tfvars|*.tfstate|*.tfstate.backup|*.kdbx|*.ovpn)
+    block "BLOCK-CREDENTIAL-READ-006" \
+      "Read of a file that stores secrets denied: $FILE_PATH" \
+      "set CLAUDE_HOOK_BYPASS=1 only if the read is truly required"
     ;;
 esac
 
