@@ -23756,7 +23756,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
 
     # OX-17 — A COUNT NOBODY COULD READ is never one organization. First what OX-4 and OX-5's
     # first half left, and values no tail leaves; then reports that carry no count, each read
-    # right after a valid inert one, so a word that outlives its report shows. The last twelve
+    # right after a valid inert one, so a word that outlives its report shows. The last thirteen
     # hold a count that is not exactly 0 or 1, or a row that only a comparison prints.
     for _ox_x in "$_ox_none" "$_ox_named" "" 0 1 2 fewer; do
       _ox_clock 90 "$_ox_x" open
@@ -23768,7 +23768,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     for _ox_case in "warn|5|" "warn|5|$_ox_ok" "warn|5|$_ox_i"$'\n'"$_ox_i" "warn|5|$_ox_i"$'\nBOGUS\tunmatched-text' \
                     "warn|5|${_ox_i/organizations=1/organizations=2}" "warn|5|$_ox_i"$'\nNOT-EVALUATED\tdeadline\t3' "warn|5|$_ox_i"$'\nCONTROL\tFAIL\tsensitivity' \
                     "warn|0|$_ox_i" "warn|4|$_ox_i" "warn|2|$_ox_i" "warn|3|$_ox_i" "warn|137|$_ox_i" "off|5|$_ox_i" \
-                    "warn|5|${_ox_i/organizations=1/organizations=08}" "warn|5|${_ox_i/organizations=1/organizations=09}" \
+                    "warn|5|${_ox_i/organizations=1/organizations=08}" "warn|5|${_ox_i/organizations=1/organizations=09}" "warn|5|${_ox_i/organizations=1/organizations=11}" \
                     "warn|5|${_ox_i/organizations=1/organizations=9223372036854775808}" "warn|5|${_ox_i/organizations=1/organizations=18446744073709551616}" \
                     "warn|5|${_ox_i/organizations=1/organizations=18446744073709551617}" "warn|5|${_ox_i/organizations=1/organizations=99999999999999999999999999}" \
                     "warn|5|$_ox_i"$'\n'"$_ox_c" "warn|5|$_ox_i"$'\nRESIDUAL\tgit-ignored\ttrees=1' \

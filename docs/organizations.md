@@ -310,7 +310,7 @@ It reads, as text, every file under your projects folder, archived projects incl
 | `WARN` | a new finding, a record that needs a key, or an accepted finding the access journal cannot explain. While the check is at `warn`, none of these fails `deploy.sh --check` |
 | `NOT-EVAL` | part of the work was not done, so the result is not clean. The line gives the reason, and the next table says what to do about it |
 | `FAIL` | the report cannot be trusted: it is incomplete, or the sweep missed the entry it plants to test itself. At `enforce`, a new finding also reads `FAIL`, and so does an accepted finding the access journal cannot explain |
-| `FAIL` with `cannot be evaluated` | the start date of the check's shakedown could not be read. That is a fault of the platform, not of your records |
+| `FAIL` with `cannot be evaluated` | the check could not work out how many days have passed. That is a fault of the platform or of Python on this machine, not of your records |
 | `INFO … inert` | fewer than two organizations, and nothing that shows another one. The line gives the number it counted and the folder it read. Compare the number with the last one you noted, because a lost record reads the same way |
 | `… shakedown — …` | whether this check still wants your decision on its setting. `OK`: not yet. `WARN` with `GRADUATION-DUE`: it is due. `FAIL` with `GRADUATION-OVERDUE`: it is late. `INFO` with `shakedown — not applied`: fewer than two organizations, so there is nothing to decide. `INFO` with `decided on this install`: your own file holds your decision, and deleting that file takes it back |
 
