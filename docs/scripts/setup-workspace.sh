@@ -4528,9 +4528,10 @@ PY
 #
 # "This PreToolUse entry is the platform's": a bare command, no arguments, to a script
 # whose name the platform knows, in this workspace's hooks folder, or in the hooks folder
-# of a workspace that moved: the folder is gone and the folder that held it is still there.
-# A workspace that is only out of reach (a drive that is not mounted) is not a moved one.
-# This is what the install check GRADES. The step takes out less: see merge()
+# of a workspace that moved: the workspace folder itself is gone (a dead link in its place
+# counts as gone), and the folder that held it is still there. A workspace whose folder is
+# there has not moved, and neither has one that is only out of reach (a drive that is not
+# mounted). This is what the install check GRADES. The step takes out less: see merge()
 # in setup-workspace.sh.
 # No apostrophe inside the string.
 # BEGIN TWIN: platform_hook_rule
@@ -4594,8 +4595,9 @@ def place(h, ws):
         return "here"
     if os.path.isdir(folder):
         return "here" if os.path.isdir(here) and os.path.samefile(folder, here) else "elsewhere"
-    held_by = os.path.dirname(folder[:-len(HOOKS)])
-    return "moved" if dead(c) and os.path.isdir(held_by) else "elsewhere"
+    old = folder[:-len(HOOKS)]
+    gone = not os.path.exists(old) and os.path.isdir(os.path.dirname(old))
+    return "moved" if gone and dead(c) else "elsewhere"
 
 def is_platform(h, known, ws):
     return place(h, ws) in ("here", "moved") and os.path.basename(h["command"]) in known
@@ -4648,9 +4650,10 @@ def is_platform(h, known, ws):
 #      so an unqualified id resolves to several unrelated items, and this one matched
 #      none of them. Cite such ids as "<release> AI-NNN" or not at all.)
 #
-# Idempotent, backup-first, and reversible: restore the copy the run names, or delete only
-# the entries under this workspace's hooks folder. Never the whole key: the operator's own
-# hooks can be in it.
+# Idempotent, backup-first, and reversible: restore the copy the run names. To take only the
+# platform's hooks out, run it with --dry-run and delete the entries under this workspace's
+# hooks folder that it does not name as kept. Never the whole key: the operator's own hooks
+# can be in it, and an entry of theirs can point into that folder too.
 rehome_pretooluse_wiring() {
   local template="${SOURCE_REPO}/core/settings.json.template"
   local target="${USER_SETTINGS}"
@@ -4854,7 +4857,7 @@ print("\n".join(sorted(c for c in ours if not runnable(c))))
   if [ -n "${copy}" ]; then
     info "To undo this run: put ${copy} back over ${target}. That also takes back any later change to that file."
   fi
-  info "To take the platform hooks out: delete only the entries under ${WORKSPACE_ROOT}/.claude/hooks/ from hooks.PreToolUse in ${target}."
+  info "To take the platform hooks out: run this command with --dry-run, then delete from hooks.PreToolUse in ${target} the entries under ${WORKSPACE_ROOT}/.claude/hooks/ that it does not name as kept. Compare the matcher too."
   info "Do not delete the whole PreToolUse key: your own hooks can be in it."
 }
 

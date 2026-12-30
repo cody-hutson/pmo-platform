@@ -49,7 +49,8 @@
 #
 # The A6b arms (after the T8024-V arms) are check A6b's, INSTALL-HOOK-WIRING-REHOME: in the
 # user-scope hook list only the platform's entries are graded. An operator's hook is counted
-# and left alone, a broken platform entry still FAILs, and a list that nothing can judge is
+# and left alone, and so is an entry of another workspace whose folder is there. A broken
+# platform entry and one of a workspace that moved FAIL, and a list that nothing can judge is
 # SKIPped. The last one holds the rule itself to one text in the two scripts that carry it.
 #
 # HARD SANDBOX. Every arm runs under its own mktemp root with
@@ -748,15 +749,42 @@ a6b_list() {
     > "${A6B_USER_SETTINGS}"
 }
 
+# The third of the others is a live hook of another workspace: it is counted, and not among
+# those that cannot run.
 a6b_arm
 a6b_record block-fixture-1.sh block-fixture-2.sh
+mkdir -p "${SBX}/live-ws/.claude/hooks"
+printf '#!/usr/bin/env bash\ntrue\n' > "${SBX}/live-ws/.claude/hooks/block-fixture-1.sh"
+chmod +x "${SBX}/live-ws/.claude/hooks/block-fixture-1.sh"
 a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" "${SBX}/my-hook.sh --flag" \
-  "${SBX}/no-such-drive/ws/.claude/hooks/block-fixture-1.sh"
+  "${SBX}/no-such-drive/ws/.claude/hooks/block-fixture-1.sh" "${SBX}/live-ws/.claude/hooks/block-fixture-1.sh"
 _run "${SBX}" "${SBX}/src" "install"
 assert_line "${OUT}" '^\[A6b\] PASS.*2/2 platform'  "[kept-hook-with-arguments] A6b PASSes and grades the two platform entries"
-assert_contains "${OUT}" "2 other hook(s) in the list, not graded, 1 of them in a .claude/hooks folder without a file that can run" \
-                                                    "[kept-hook-with-arguments] it counts the other two and the one that cannot run"
+assert_contains "${OUT}" "3 other hook(s) in the list, not graded, 1 of them in a .claude/hooks folder without a file that can run" \
+                                                    "[kept-hook-with-arguments] it counts the other three and the one that cannot run"
 assert_eq "${RC}" "0"                               "[kept-hook-with-arguments] run exits 0"
+
+# Another workspace whose folder is there has not moved. Its hooks folder was never made here.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+mkdir -p "${SBX}/standing-ws/.claude"
+a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" \
+  "${SBX}/standing-ws/.claude/hooks/block-fixture-1.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] PASS.*2/2 platform'  "[standing-workspace-not-graded] A6b PASSes and grades the two platform entries"
+assert_contains "${OUT}" "1 other hook(s) in the list, not graded, 1 of them in a .claude/hooks folder without a file that can run" \
+                                                    "[standing-workspace-not-graded] it counts the entry of the workspace that is there among the others"
+assert_eq "${RC}" "0"                               "[standing-workspace-not-graded] run exits 0"
+
+# A workspace that moved is graded: its folder is gone, and so is one that is only a dead link.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+ln -s "${SBX}/never-made" "${SBX}/linked-ws"
+a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" \
+  "${SBX}/moved-ws/.claude/hooks/block-fixture-1.sh" "${SBX}/linked-ws/.claude/hooks/block-fixture-2.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] FAIL.*references 2 of 4 platform'  "[moved-workspace-graded] A6b FAILs for both entries: the folder that is gone, and the one that is a dead link"
+assert_eq "${RC}" "1"                                             "[moved-workspace-graded] run exits 1"
 
 a6b_arm
 a6b_record block-fixture-1.sh block-fixture-2.sh block-fixture-9.sh

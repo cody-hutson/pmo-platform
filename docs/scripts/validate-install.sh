@@ -1086,9 +1086,10 @@ else:
 #
 # "This PreToolUse entry is the platform's": a bare command, no arguments, to a script
 # whose name the platform knows, in this workspace's hooks folder, or in the hooks folder
-# of a workspace that moved: the folder is gone and the folder that held it is still there.
-# A workspace that is only out of reach (a drive that is not mounted) is not a moved one.
-# This is what the install check GRADES. The step takes out less: see merge()
+# of a workspace that moved: the workspace folder itself is gone (a dead link in its place
+# counts as gone), and the folder that held it is still there. A workspace whose folder is
+# there has not moved, and neither has one that is only out of reach (a drive that is not
+# mounted). This is what the install check GRADES. The step takes out less: see merge()
 # in setup-workspace.sh.
 # No apostrophe inside the string.
 # BEGIN TWIN: platform_hook_rule
@@ -1152,8 +1153,9 @@ def place(h, ws):
         return "here"
     if os.path.isdir(folder):
         return "here" if os.path.isdir(here) and os.path.samefile(folder, here) else "elsewhere"
-    held_by = os.path.dirname(folder[:-len(HOOKS)])
-    return "moved" if dead(c) and os.path.isdir(held_by) else "elsewhere"
+    old = folder[:-len(HOOKS)]
+    gone = not os.path.exists(old) and os.path.isdir(os.path.dirname(old))
+    return "moved" if gone and dead(c) else "elsewhere"
 
 def is_platform(h, known, ws):
     return place(h, ws) in ("here", "moved") and os.path.basename(h["command"]) in known

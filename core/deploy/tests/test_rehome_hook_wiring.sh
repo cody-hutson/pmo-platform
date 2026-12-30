@@ -703,13 +703,14 @@ OUT="$(rehome "${WS}" "${TGT}")"
 same "[moved-workspace-cleaned] no entry points to the old folder" "$(q "${TGT}" under "${WS} Old/")" 0
 same "[moved-workspace-cleaned] the list holds the template's entries and no other" "$(q "${TGT}" registrations)" "${EXP_REGS}"
 
-# A complete list that also holds the entries of two other workspaces: AWAY, whose parent
-# folder does not exist, as on a drive that is not mounted, and NEAR, which is there but
-# never got one script.
+# A complete list that also holds the entries of three other workspaces: AWAY, whose parent
+# folder does not exist, as on a drive that is not mounted; NEAR, which is there but never
+# got one script; and BARE, which is there without a hooks folder.
 start unreachable
 AWAY="${SBX}/unreachable/no-such-drive/ws"
 NEAR="${SBX}/unreachable/near"
-mkdir -p "${NEAR}/.claude/hooks"
+BARE="${SBX}/unreachable/bare"
+mkdir -p "${NEAR}/.claude/hooks" "${BARE}/.claude"
 for h in "${REPO_ROOT}/core/hooks/"*.sh; do
   if [ "$(basename "${h}")" != "${S0}" ]; then cp "${h}" "${NEAR}/.claude/hooks/"; fi
 done
@@ -717,12 +718,15 @@ chmod +x "${NEAR}/.claude/hooks/"*.sh
 seed "${TGT}" "${WS}"
 seed "${TGT}" "${AWAY}"
 seed "${TGT}" "${NEAR}"
+seed "${TGT}" "${BARE}"
 IDLE_NEAR="$(q "${TGT}" under "${NEAR}/.claude/hooks/${S0}")"
 OUT="$(rehome "${WS}" "${TGT}")"
 same "[unreachable-workspace-kept] every entry of the workspace that is out of reach stays" "$(q "${TGT}" under "${AWAY}/")" "${EXP_REGS}"
 same "[unreachable-workspace-kept] each one is named as one that cannot run" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${AWAY}/")" "${EXP_REGS}"
 same "[unreachable-workspace-kept] every entry of the workspace that lacks a script stays" "$(q "${TGT}" under "${NEAR}/")" "${EXP_REGS}"
 same "[unreachable-workspace-kept] only those of that script are named as such" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${NEAR}/")" "${IDLE_NEAR}"
+same "[unreachable-workspace-kept] every entry of the workspace without a hooks folder stays" "$(q "${TGT}" under "${BARE}/")" "${EXP_REGS}"
+same "[unreachable-workspace-kept] and each one is named as kept" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${BARE}/")" "${EXP_REGS}"
 
 # Two workspaces, A and B, share one settings file.
 start two-workspaces-b

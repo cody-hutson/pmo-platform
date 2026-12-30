@@ -128,7 +128,7 @@ Preview first with `--dry-run` on the same command. The preview names every entr
 
 **What it does and does not touch.** It merges the `PreToolUse` object **only** — never `SessionStart`, never `Stop`, never any non-hooks key — and preserves every unrelated key already in the target file. Inside that list it adds the platform's entries, resets the ones that were edited, and removes the ones the platform has dropped, if an earlier run on this workspace wrote them. After you move the workspace, it replaces the entries that still point to the old folder. Every other entry stays, with its matcher, and the command names it: a hook of your own, a platform script that you added under another matcher, and the entries of another workspace. If a line says when to delete an entry, that is for you to do by hand. A run with nothing to change leaves your settings file as it is, so re-running it is safe. Run it again when a release note says that the platform's hook list changed. Apart from your settings file and its copies, it writes one thing: the list of the platform's entries, in the workspace's own install record, `.claude/.workspace-setup.state`. Coverage stays bounded to your governed workspace root by a scope guard: a session rooted outside that root is still excluded by design.
 
-**The copies.** Before it changes your settings file, the command copies it. The first copy is `settings.json.pmo-bak`, beside the file. If that name is already taken, the copy is called `settings.json.pmo-bak-<time>-<number>`. No copy is ever overwritten or deleted, so remove the ones you no longer need. The command names the copy it wrote.
+**The copies.** Before it changes your settings file, the command copies it. The first copy is `settings.json.pmo-bak`, beside the file. If that name is already taken, the copy is called `settings.json.pmo-bak-<time>-<number>`. No copy is ever overwritten or deleted, so remove the ones you no longer need. The command names the copy it wrote. If there was no settings file before the run, there is nothing to copy, and no copy is made.
 
 **If an older version of this command removed a hook of yours.** The older version replaced the whole list and overwrote its one copy, `settings.json.pmo-bak`, on each run. That copy therefore shows the list as it was before the *last* of those runs.
 
@@ -137,11 +137,11 @@ Preview first with `--dry-run` on the same command. The preview names every entr
 3. If it isn't there, the command kept no other copy. Add the hook again by hand, or take it from a backup of your own.
 4. Run the command with `--dry-run`. It names your hook as kept.
 
-Don't run an older version of this command afterwards. It would replace the list again.
+Don't run an older version of this command afterwards. It would replace the list again, and it would overwrite the first copy, `settings.json.pmo-bak`, too.
 
 **Why it is a separate operator act rather than part of `update.sh`.** It writes **outside** the workspace root, which every other flow is forbidden to do, and it changes live enforcement state. Merging a release must not, by itself, alter what is enforced on your machine.
 
-**Reversibility: CHEAP.** To undo a run, put the copy it names at the end back over your settings file. That also takes back anything else that changed in the file since. To take the platform's hooks out and keep the rest, delete only the entries whose command is in your workspace's `.claude/hooks/` folder. Don't delete the whole `PreToolUse` key: your own hooks can be in it.
+**Reversibility: CHEAP.** To undo a run, put the copy it names at the end back over your settings file. That also takes back anything else that changed in the file since. It can bring back an entry that the platform has dropped, and later runs then keep that entry and name it: delete it by hand. To take the platform's hooks out and keep the rest, run the command with `--dry-run`, and delete the entries under your workspace's `.claude/hooks/` folder that it does not name as kept. Compare the matcher as well as the command, because the same script can be there under two matchers. Don't delete the whole `PreToolUse` key: your own hooks can be in it.
 
 ### 3.7 Organization data changes — offered, never run
 
