@@ -64,11 +64,15 @@
 # organizations an ordinary write starts no Python, and with none it leaves before its destination
 # is worked out. Every evaluated write starts exactly one process of the scan core. A write
 # outside the workspace starts one only when a text match says an entry may be there, or when the
-# list the match needs cannot be used.
+# list the match needs cannot be used. Below two organizations the limit for a file write is 1.25
+# resolver calls; the suite's Cost section measures it, grades it on a person's machine and prints
+# it on CI.
 #
 # FAILURE. A scan core that is missing, fails or answers badly is -007, on the dial: a row at
 # warn, a refusal at enforce, never a silent allow. A row that cannot be written is said in the
-# message, which is printed either way. -011 and -012 need no part of the scan core.
+# message, which is printed either way. -011 and -012 need no part of the scan core. A workspace
+# setting that names a folder that was not found refuses nothing: one WORKSPACE-MISSING line a day
+# in hook-errors.log, and a notice.
 #
 # NOTHING THIS HOOK WRITES names an organization, an entry's value, a path or a command. A row
 # carries the rule, a reason and a cause from a fixed vocabulary, and a digest. The digest is `-`
@@ -91,7 +95,7 @@
 #      unplaceable / outside-root.
 #   5  A subagent whose tool calls run no PreToolUse hook. Monitor: the platform's subagent
 #      hook-inheritance work item, which owns the gap and its probe.
-#   6  Roster names the protection list holds in its neutral block, which no scan uses.
+#   6  Names of people the protection list holds in its neutral block, which no scan uses.
 #      Monitor: deploy check 84's roster-unassigned count.
 #   7  Operator configuration outside the workspace root. Monitor: the count of rows reading
 #      unplaceable / outside-root; closes when configuration is held per organization.
@@ -120,6 +124,9 @@
 #      the number of organizations, lower than at the last warn-log review: organizations= on the
 #      SCOPE row of the at-rest sweep's report, and head(s) on the OK line of deploy check 84,
 #      which says there are no Organization records when the folder is gone.
+#   14 A workspace setting that names a folder that was not found: the guard does not run its
+#      checks. Monitor: this hook's WORKSPACE-MISSING lines in hook-errors.log, at most one a day,
+#      at each review. A missing line is no proof that the setting is right.
 #
 # Matcher scope: Write, Edit, MultiEdit, NotebookEdit, Bash, mcp__terminal__run_in_terminal.
 #   Registered after the hooks already on the shared matchers.
@@ -203,7 +210,17 @@ readonly ORG_SCAN_LIB="${HOOK_DIR}/lib/org-scan.sh"
 # --- ERROR HANDLERS ---
 log_error() {
   local ts; ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
-  "$PRINTF" '%s [%s] %s\n' "$ts" "$HOOK_NAME" "$1" >> "$ERROR_LOG" 2>/dev/null || true
+  "$PRINTF" '%s [%s] %s\n' "$ts" "$HOOK_NAME" "$1" 2>/dev/null >> "$ERROR_LOG" || true
+}
+
+# workspace_missing — a workspace setting names a folder that was not found, so the checks do not
+# run. One line a UTC day: the log is the memory, and today's line is looked for first. It never
+# refuses, and neither text carries anything from the setting or the call.
+workspace_missing() {
+  local day; day="$("$DATE" -u +%Y-%m-%d 2>/dev/null || echo unknown)"
+  if "$GREP" -q "^${day}[^ ]* \[${HOOK_NAME}\] WORKSPACE-MISSING" "$ERROR_LOG" 2>/dev/null; then return 0; fi
+  log_error "WORKSPACE-MISSING: a workspace setting names a folder that was not found; the checks did not run"
+  "$PRINTF" '[CLAUDE-HOOK:%s:WORKSPACE-MISSING] WARN (degraded, %s=%s): a workspace setting names a folder that was not found, so this guard did not run its checks. Correct the setting.\n' "$HOOK_NAME" "${MODE_FILE##*/}" "$LIB_GUARD_MODE" >&2
 }
 
 # A control that errors must not fail open: exit 2 blocks.
@@ -737,7 +754,11 @@ readonly DEST
 # than its gate, because the gate knows only the working directory. A missing library does not
 # narrow anything. ---
 if command -v scope_guard_in_scope >/dev/null 2>&1 && ! scope_guard_in_scope "$CWD"; then
-  if ! path_under "$DEST" "$(scope_guard_root)"; then exit 0; fi
+  SCOPE_ROOT="$(scope_guard_root)"
+  if ! path_under "$DEST" "$SCOPE_ROOT"; then
+    if [ ! -d "$SCOPE_ROOT" ]; then workspace_missing; fi
+    exit 0
+  fi
 fi
 
 if [ "$SURVEYED" = no ]; then survey; fi
