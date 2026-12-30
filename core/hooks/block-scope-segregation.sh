@@ -5,8 +5,11 @@
 #
 # WHAT IT DOES (destination-sensitivity content gate — payload-triggered, per the
 # ADR-031 precedent; NOT session-detection):
-#   Fires on tracker-FILING verbs (Bash `gh issue create` / `gh api … issues` /
-#   `gh issue|pr comment` / `gh project item-*`; MCP filing write-verbs). Resolves
+#   Fires on a call that can post text to a hosted work item, project item or release
+#   (Bash: the gh forms in the table of core/standards/gh-api-convention.md § 2.2; MCP:
+#   the filing write-verbs, and `save` and `transition`, whose text is optional). A call
+#   shown to post no text is not a filing and leaves before any rule below
+#   ({{ADR:filing-guard-posting-forms}}). For every other call the hook resolves
 #   the filing DESTINATION → its `scope` (and its `organization` binding) from
 #   operator.toml `[trackers.<id>]`, through lib/tracker-config.sh, then:
 #     scope:private, one organization or none → ALLOW (PII is permitted on a private
@@ -54,18 +57,20 @@
 #         On the MCP surface (Jira ADF description, Smartsheet cell values, Linear
 #         description) empty-extraction is the common case, not the edge case.
 #
-# WHAT IT READS (#8332): on the Bash surface, the title and body the command posts,
-#   through the shared reader lib/hosted-body.sh — inline --title / --body, --body-file
-#   and -F body=@ files (quoted, variable or bare), a `gh api --input` JSON payload, a
-#   here-document fed to the gh invocation, and the body of a $( … ) — never the command
-#   string itself, so an operand PATH is not scanned as content. The reader's closed
-#   resolution grammar is stated in its header. On a mapped scope:public destination the
-#   readable text is scanned first, so a needle there is always blocked (SEG-004); then an
-#   operand the reader could not read (a path built at run time, a file the same command
-#   writes, an absent file, stdin it cannot see), a failed canary or an unusable reader is
-#   CD-3's incomplete extraction (SEG-002). The read runs once, before routing, so the
-#   private branch's organization scan reads the same text (#9289). The MCP surface reads its
-#   content fields, the comment field (commentBody) included.
+# WHAT IT READS (#8332): on the Bash surface, the title and text the command posts,
+#   through the shared reader lib/hosted-body.sh — inline titles, bodies, comments, release
+#   notes and project field text, the files that hold them (quoted, variable or bare), a
+#   `gh api --input` JSON payload, a here-document fed to the gh invocation, and the body of
+#   a $( … ) — never the command string itself, so an operand PATH is not scanned as content.
+#   The reader's closed resolution grammar is stated in its header. On a mapped scope:public
+#   destination the readable text is scanned first, so a needle there is always blocked
+#   (SEG-004); then an operand the reader could not read (a path built at run time, a file the
+#   same command writes, an absent file, stdin it cannot see), a failed canary or an unusable
+#   reader is CD-3's incomplete extraction (SEG-002). The read runs once, before routing, so
+#   the private branch's organization scan reads the same text (#9289). The MCP surface reads
+#   its content fields, the comment field (commentBody) included, whatever their shape. For `save`
+#   and `transition` it reads every string outside a closed list of selector fields, and inside
+#   a selector everything but its plain id, name or key.
 #
 # ORGANIZATIONS (#9289): two numbers need no resolver: the files in the operations root's
 #   _config/ that are an Organization record or a damaged one, and the organizations shown, by
@@ -83,13 +88,16 @@
 #   run, the line scan's answer stands and the missing pass is SEG-003, on the dial.
 #
 # NAMED LIMITS: the MCP destination and content field unions are best-effort per server. A verb
-#   whose destination or body field is outside them is unplaceable or unread. The reader gives
+#   whose destination or body field is outside them is unplaceable or unread. A content field is
+#   read whatever its shape: nested text, a list, a string or a number. A read that fails is an
+#   incomplete extraction (SEG-002), never an empty one. The reader gives
 #   a `gh api --input` payload as one source, its body and then its title, so a name can still
 #   match from the end of that body to the start of that title, and the filing is refused.
 #
-# NOT REACHED: a nested operand the reader cannot read (tagged nested-unread, never
-#   reported); nesting deeper than 3; gh run inside a script the command runs. gh project
-#   item-* IS read here (the path-leak guard's gate does not admit that family).
+# NOT REACHED: a gh form that isn't in the table of core/standards/gh-api-convention.md § 2.2;
+#   a nested operand the reader cannot read (tagged nested-unread, never reported); nesting
+#   deeper than 3; gh run inside a script the command runs. The path-leak guard admits the
+#   same gh forms.
 #
 # DETECTOR REUSE (honors the AC#3 "reuse the existing PII surface" mandate — no
 #   new detector). Inline-reuse variant (DD-4 fallback — avoids regressing the
@@ -129,6 +137,9 @@ readonly SHASUM="/usr/bin/shasum"
 readonly AWK="/usr/bin/awk"
 readonly SED="/usr/bin/sed"
 readonly HEAD="/usr/bin/head"
+# Every gh form that can post text to a hosted work item, project item or release. The list is the
+# table in core/standards/gh-api-convention.md § 2.2; both filing guards carry this same line.
+readonly GH_POSTING_FORMS='gh[[:space:]]+(issue|pr)[[:space:]]+(create|new|edit|comment|close|reopen)|gh[[:space:]]+api[[:space:]]+[^|;&]*(issues|pulls)|gh[[:space:]]+project[[:space:]]+item-(create|add|edit)|gh[[:space:]]+release[[:space:]]+(create|new|edit)'
 # jq is resolved below via lib/dep-resolve.sh (once HOOK_DIR is known), from a fixed
 # absolute-path allowlist — never $PATH — so the anti-hijack PATH pin still holds
 # (GHSA-9cjm-v22x-4x33).
@@ -397,15 +408,24 @@ filing_gate_not_evaluated() {
 # ==========================================================================
 # STEP 1 — FILING-VERB EARLY EXIT (performance: fires on every Bash/MCP call)
 # ==========================================================================
-# Only content-BEARING filing verbs to a work tracker are in scope. Everything
-# else (reads, non-filing writes, arbitrary Bash) → allow.
+# Only a call that can post text to a hosted work item, project item or release is in
+# scope. Everything else (reads, non-filing writes, arbitrary Bash) → allow.
 COMMAND=""
 FILING=0
+TOOL_TEXT_OPTIONAL=0
 case "$TOOL_NAME" in
   Bash)
     COMMAND="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r '.tool_input.command // empty')"
     [ -z "$COMMAND" ] && exit 0
-    # gh issue/pr create|comment ; gh api POST-ish to issues/pulls ; gh project item-*
+    # A command may go on over several lines. The gate reads line by line, so it is given the text
+    # with its continued lines joined. The reader always gets the command as it was received.
+    COMMAND_CMDPOS="$COMMAND"
+    case "$COMMAND" in
+      *"\\"$'\n'*)
+        COMMAND_CMDPOS="$(LC_ALL=C "$AWK" '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' <<< "$COMMAND" 2>/dev/null)" || COMMAND_CMDPOS=""
+        if [ -z "$COMMAND_CMDPOS" ]; then COMMAND_CMDPOS="$COMMAND"; fi ;;
+    esac
+    # Every gh form that can post text (GH_POSTING_FORMS).
     # FED BY HERE-STRING, NEVER BY A PIPE (GHSA-xxjm-mhfm-xq5v). Piped into `grep -q`, a filing
     # command longer than the pipe's capacity (64 KiB) killed its writer with SIGPIPE,
     # `pipefail` turned that into this test's status, and the filing read as "not a filing" —
@@ -414,7 +434,7 @@ case "$TOOL_NAME" in
     # tests/ghsa-xxjm-long-input-matchers.test.sh — keep the gate line's shape in step with
     # that suite's to_old_shape.
     _gate_rc=
-    { _gate_rc=0; "$GREP" -qE 'gh[[:space:]]+(issue|pr)[[:space:]]+(create|comment)|gh[[:space:]]+api[[:space:]]+[^|;&]*(issues|pulls)|gh[[:space:]]+project[[:space:]]+item-(create|add)' || _gate_rc=$?; } <<< "$COMMAND" || true
+    { _gate_rc=0; "$GREP" -qE "$GH_POSTING_FORMS" || _gate_rc=$?; } <<< "$COMMAND_CMDPOS" || true
     [ -n "$_gate_rc" ] || filing_gate_not_evaluated
     if [ "$_gate_rc" = 0 ]; then
       FILING=1
@@ -427,6 +447,10 @@ case "$TOOL_NAME" in
     # MCP reads are out of scope.
     if "$PRINTF" '%s' "$TOOL_NAME" | "$GREP" -qE '^mcp__[^_]+__(create|add|comment|post|insert|update|edit|replace)(_|[A-Z]|$)'; then
       FILING=1
+    # The second class: verbs that may post text and often post none. Their text is optional, so
+    # STEP 3 reads it by its own rule and a call that holds none leaves early.
+    elif "$PRINTF" '%s' "$TOOL_NAME" | "$GREP" -qE '^mcp__[^_]+__(save|transition)(_|[A-Z]|$)'; then
+      FILING=1; TOOL_TEXT_OPTIONAL=1
     fi
     ;;
 esac
@@ -500,22 +524,42 @@ fi
 # STEP 3 — CONTENT EXTRACTION (one read, before any routing)
 # ==========================================================================
 # Extract the authored content (title + body + comment). Bash: through the shared reader
-# lib/hosted-body.sh (#8332), fields body,title. MCP: the content-bearing fields. The read
-# runs once, here, above every scope exit: the private branch scans for other organizations'
+# lib/hosted-body.sh (#8332), fields body,title. MCP: the content-bearing fields, or, for a verb
+# whose text is optional, everything outside the selector fields. The read runs once, here, above every scope exit: the private branch scans for other organizations'
 # entries at two or more organizations, so it reads the same text the public scan reads.
 # An install with one organization or none takes the same exits as before; it only pays the
-# read. NE_WHAT is set when the Bash read was incomplete — an operand the reader could not
-# read, a failed canary, or an unusable reader. Every branch reports it only AFTER its own
+# read. NE_WHAT is set when the read was incomplete — an operand the reader could not read, a
+# failed canary, an unusable reader, or a tool call whose arguments could not be read. NO_TEXT is
+# 1 when the call was shown to post no text. Every branch reports NE_WHAT only AFTER its own
 # needle scan (AT-2: the order is load-bearing, so a needle in readable text is always
 # reported even when a sibling operand is unread).
 CONTENT=""
 NE_WHAT=""
-HB_STATUS=not-evaluated; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""
-# The content-bearing fields of an MCP filing, in order, the empty ones dropped.
-readonly MCP_FIELDS='.tool_input // {} |
-      [ .title, .body, .description, .text, .comment, .commentBody, .summary, .name,
-        ( .fields // {} | .summary ), ( .fields // {} | .description | tostring ) ]
-      | map(select(. != null and . != ""))'
+NO_TEXT=0
+HB_STATUS=not-evaluated; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""; HB_NO_TEXT=0
+# The text of an MCP filing. TEXTS walks a value of any shape: strings, numbers and the names of
+# nested fields, at any depth. Booleans and null hold none. PICK says where to look, by verb class.
+readonly MCP_TEXTS='def texts: .. | if type == "object" then keys_unsorted[] elif type == "string" then . elif type == "number" then tostring else empty end;
+    def beside: if type == "array" then .[] | beside elif type == "object" then with_entries(select((.key as $k | ["id","name","key"] | index($k) | not) or (.value | type == "object" or type == "array"))) else empty end;'
+if [ "$TOOL_TEXT_OPTIONAL" = 1 ]; then
+  # Selectors name the item, its place or its state. Of a selector's own value only a plain id, name
+  # or key is left out (BESIDE gives the rest); everything else in the payload is read.
+  readonly MCP_PICK='.tool_input | if type == "object" then ( to_entries[] | if (.key as $k |
+      ["cloudId","issueIdOrKey","issueKey","issueId","issue_id","id","key","projectKey","project",
+       "projectId","repo","repository","owner","teamId","team_id","team","sheetId","sheet_id","boardId",
+       "board_id","board","space","spaceKey","sprint","assignToBacklog","transition","transitionId",
+       "transition_id","targetStatus","state","stateId","status","statusId","priority","estimate",
+       "actionSource","assignee","assigneeId","assignee_id","assigneeAccountId","labels","labelIds",
+       "label_ids","dueDate","due_date","duedate","cycle","cycleId","cycle_id","parent","parentId",
+       "parent_id","parentKey","resolution","resolutionId","resolution_id"] | index($k))
+      then (.value | beside) else .value end ) else . end'
+else
+  readonly MCP_PICK='.tool_input | if type == "object" then ( .title, .body, .description, .text,
+      .comment, .commentBody, .summary, .name,
+      ( .fields | if type == "object" then ( .summary, .description ) else . end ) ) else . end'
+fi
+readonly MCP_FIELDS="${MCP_TEXTS} [ ${MCP_PICK} | texts ] | map(select(. != \"\"))"
+readonly MCP_COUNT="${MCP_TEXTS} if (.tool_input | type) == \"object\" then ( [ ${MCP_PICK} | texts ] | length ) else 1 end"
 case "$TOOL_NAME" in
   Bash)
     # Reader gate (DD-5; ADR-078 D6/D7). Missing, syntactically broken (bash -n), or
@@ -544,12 +588,24 @@ case "$TOOL_NAME" in
       if [ "$HB_STATUS" = "ok" ] && [ "$HB_TEXT" = "hb-canary-7f3a" ]; then
         hosted_body_extract "$COMMAND" "$CWD" "$JQ" body,title
         CONTENT="$HB_TEXT"
+        # A call that posts no text leaves early, further down ({{ADR:filing-guard-posting-forms}}).
+        # The reader vouches only for the calls it recognised. If the raw command shows more posting
+        # forms than that, one of them is hidden from the reader, and the rules below decide as they
+        # always did.
+        if [ "${HB_NO_TEXT:-0}" -gt 0 ]; then
+          _forms="$("$GREP" -oE "$GH_POSTING_FORMS" <<< "$COMMAND_CMDPOS")" || _forms=""
+          _nl=$'\n'; _breaks="${_forms//[!$_nl]/}"
+          case "$_forms" in
+            ''|*[[:space:]]api[[:space:]]*) ;;
+            *) if [ $(( ${#_breaks} + 1 )) -le "$HB_NO_TEXT" ]; then NO_TEXT=1; fi ;;
+          esac
+        fi
         if [ -n "$HB_UNREAD" ]; then
           _first="${HB_UNREAD%%$'\n'*}"
           _op="${_first#*$'\t'}"
-          NE_WHAT="the body operand '${_op:0:120}' could not be read (${_first%%$'\t'*})"
+          NE_WHAT="the title or body operand '${_op:0:120}' could not be read (${_first%%$'\t'*})"
         elif [ "$HB_STATUS" != "ok" ]; then
-          NE_WHAT="the body could not be read (${HB_FORMS//$'\n'/, })"
+          NE_WHAT="the title or body could not be read (${HB_FORMS//$'\n'/, })"
         fi
       else
         HB_STATUS=not-evaluated; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""
@@ -558,12 +614,27 @@ case "$TOOL_NAME" in
     fi
     ;;
   mcp__*)
-    CONTENT="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r "$MCP_FIELDS"' | join("\n")' 2>/dev/null || true)"
-    [ "$CONTENT" = "null" ] && CONTENT=""
+    # A read that fails is an incomplete extraction, never an empty one: it is reported after the
+    # needle scan like an operand the reader could not read (SEG-002, mode-coupled).
+    _mcp_rc=0
+    CONTENT="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r "${MCP_FIELDS} | join(\"\\n\")" 2>/dev/null)" || _mcp_rc=$?
+    if [ "$_mcp_rc" -ne 0 ]; then
+      CONTENT=""
+      log_error "INPUT-NOT-EVALUATED: the tool call's arguments could not be read (jq exit ${_mcp_rc})"
+      NE_WHAT="the tool call's arguments could not be read (jq exit ${_mcp_rc})"
+    elif [ "$TOOL_TEXT_OPTIONAL" = 1 ]; then
+      _mcp_n="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r "$MCP_COUNT" 2>/dev/null)" || _mcp_n="unread"
+      if [ "$_mcp_n" = 0 ]; then NO_TEXT=1; fi
+    fi
     ;;
 esac
 
 CONTENT_STRIPPED="$("$TR" -d '[:space:]' <<< "$CONTENT" || true)"
+
+# A call that posts no text is not a filing ({{ADR:filing-guard-posting-forms}}): no destination
+# rule and no content rule applies. The reader or the payload has to show it; an empty read alone
+# never does.
+if [ "$NO_TEXT" = 1 ] && [ -z "$CONTENT_STRIPPED" ] && [ -z "$NE_WHAT" ]; then exit 0; fi
 
 # --- Allowlist exemption (fixed-string, whole-line): a known-safe content line the
 # operator has registered as a false-positive escape. ---
@@ -813,7 +884,7 @@ if [ "$SCOPE" = "private" ]; then
     if [ -n "$NE_WHAT" ]; then _x_what="INCOMPLETE (${NE_WHAT})"; else _x_what="EMPTY / unparseable"; fi
     apply_block "BLOCK-SCOPE-SEG-002" \
       "content extraction was ${_x_what} for a filing to a bound scope:private destination ('${DEST_ID}') while two or more organizations exist — cannot verify the content carries no other organization's entries (fail-closed). Tool: ${TOOL_NAME}." \
-      "make the body readable before the call (an inline --body, a --body-file with a literal path or a variable assigned a literal earlier in the same command; a recognized content field for MCP), reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+      "make the body readable before the call (an inline --body, a --body-file with a literal path or a variable assigned a literal earlier in the same command; for MCP, send the text as a string in the call's text field), for a change that posts no text, write its arguments as literals in the call, reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
       "${DEST_ID}:${TOOL_NAME}:private-extraction"
   fi
   exit 0
@@ -874,7 +945,7 @@ fi
 if [ -z "$CONTENT_STRIPPED" ] && [ -z "$NE_WHAT" ]; then
   apply_block "BLOCK-SCOPE-SEG-002" \
     "content extraction was EMPTY / unparseable for a filing to a scope:public destination ('${DEST_ID}') — cannot verify the content carries no private markers (fail-closed; the MCP surface commonly yields empty extraction). Tool: ${TOOL_NAME}." \
-    "file via an extractable form (inline --body / --body-file for gh; a recognized content field for MCP), add an exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "file via an extractable form (inline --body / --body-file for gh; a recognized content field for MCP), for a change that posts no text, write its arguments as literals in the call, add an exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "${DEST_ID}:${TOOL_NAME}:empty-extraction"
 fi
 
@@ -967,7 +1038,7 @@ fi
 if [ -n "$NE_WHAT" ]; then
   apply_block "BLOCK-SCOPE-SEG-002" \
     "content extraction was INCOMPLETE for a filing to a scope:public destination ('${DEST_ID}'): ${NE_WHAT} — cannot verify the content carries no private markers (fail-closed). Tool: ${TOOL_NAME}." \
-    "make the body readable before the call (give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it), reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "make the body readable before the call (give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it; for MCP, send the text as a string in the call's text field), reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "${DEST_ID}:${TOOL_NAME}:incomplete-extraction"
 fi
 

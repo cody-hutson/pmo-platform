@@ -1,6 +1,6 @@
 #!/bin/bash
-# block-gh-path-leak.sh — PreToolUse hook: catch operator-local path leaks in
-# gh issue/PR bodies before they post to a PUBLIC repo (#1137).
+# block-gh-path-leak.sh — PreToolUse hook: catch operator-local path leaks in the
+# text a gh command posts, before it reaches a PUBLIC repo (#1137).
 # hook-owner: core/rules/git-workflow.md
 #
 # Extends the path-portability guard (#529) to the gh-issue-ops surface. The #529
@@ -10,13 +10,14 @@
 #
 # Consumes the SHARED primitive core/deploy/tools/path-leak-patterns.sh
 # (PATH_LEAK_RE_* + path_leak_scan_line) — patterns + exempt predicate are shared;
-# the gh-body corpus + the body-extraction below are this hook's per-surface job.
+# the gh-text corpus + the extraction below are this hook's per-surface job.
 #
-# WHAT IT READS (#8332): the text the command posts, through the shared reader
-# lib/hosted-body.sh — inline bodies, --body-file and -F body=@ files (quoted, variable
-# or bare), a `gh api --input` JSON payload, a here-document fed to the gh invocation, and
-# the body of a $( … ) — never the command string itself, so an operand PATH is not
-# scanned as body text. The reader's closed resolution grammar is stated in its header.
+# WHAT IT READS (#8332): the text the command posts, in every gh form of the table in
+# core/standards/gh-api-convention.md § 2.2, through the shared reader lib/hosted-body.sh —
+# inline bodies, comments, release notes and project field text, the files that hold them
+# (quoted, variable or bare), a `gh api --input` JSON payload, a here-document fed to the gh
+# invocation, and the body of a $( … ) — never the command string itself, so an operand PATH
+# is not scanned as body text. The reader's closed resolution grammar is stated in its header.
 # An operand it cannot read (a path built at run time, a file the same command writes, an
 # absent file, stdin it cannot see) is NOT a clean result: it gets the mode-coupled
 # INPUT-NOT-EVALUATED verdict (ADR-078 D2), with a notice saying how to make it readable.
@@ -27,10 +28,10 @@
 # report BLOCK-GH-PATH-001; each warn-log and block-log row carries `class` (path or
 # memory) and each notice names its own class's escape.
 #
-# NOT REACHED: gh project item-* (the gh-write gate below does not admit the family; the
-# scope-segregation guard reads it); a nested operand the reader cannot read (tagged
-# nested-unread, never reported); nesting deeper than 3; gh run inside a script the
-# command runs.
+# NOT REACHED: a gh form that isn't in the table of core/standards/gh-api-convention.md
+# § 2.2; a nested operand the reader cannot read (tagged nested-unread, never reported);
+# nesting deeper than 3; gh run inside a script the command runs. The scope-segregation
+# guard admits the same gh forms.
 #
 # HONEST coverage limit: a PreToolUse hook fires only on Claude's OWN gh tool calls.
 # It does NOT cover operator-typed gh in a separate shell or GitHub web-UI edits —
@@ -65,10 +66,14 @@ set -euo pipefail
 export PATH="/usr/bin:/bin"
 
 readonly GREP="/usr/bin/grep"
+readonly AWK="/usr/bin/awk"
 readonly PRINTF="/usr/bin/printf"
 readonly CAT="/bin/cat"
 readonly TR="/usr/bin/tr"
 readonly DATE="/bin/date"
+# Every gh form that can post text to a hosted work item, project item or release. The list is the
+# table in core/standards/gh-api-convention.md § 2.2; both filing guards carry this same line.
+readonly GH_POSTING_FORMS='gh[[:space:]]+(issue|pr)[[:space:]]+(create|new|edit|comment|close|reopen)|gh[[:space:]]+api[[:space:]]+[^|;&]*(issues|pulls)|gh[[:space:]]+project[[:space:]]+item-(create|add|edit)|gh[[:space:]]+release[[:space:]]+(create|new|edit)'
 # jq is resolved below via lib/dep-resolve.sh (once HOOK_DIR is known), from a fixed
 # absolute-path allowlist — never $PATH — so the anti-hijack PATH pin still holds
 # (GHSA-9cjm-v22x-4x33).
@@ -205,8 +210,17 @@ if command -v scope_guard_gate >/dev/null 2>&1; then scope_guard_gate "$CWD"; fi
 COMMAND="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r '.tool_input.command // empty')"
 [ -z "$COMMAND" ] && exit 0
 
-# Only act on gh issue/PR WRITES (create / edit / comment) or gh api writes to
-# issues/pulls. Reads (view/list) carry no authored body → skip.
+# A command may go on over several lines. The gate reads line by line, so it is given the text with
+# its continued lines joined. The reader always gets the command as it was received.
+COMMAND_CMDPOS="$COMMAND"
+case "$COMMAND" in
+  *"\\"$'\n'*)
+    COMMAND_CMDPOS="$(LC_ALL=C "$AWK" '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' <<< "$COMMAND" 2>/dev/null)" || COMMAND_CMDPOS=""
+    if [ -z "$COMMAND_CMDPOS" ]; then COMMAND_CMDPOS="$COMMAND"; fi ;;
+esac
+
+# Only act on a gh form that can post text (GH_POSTING_FORMS). Reads (view/list) carry no
+# authored text → skip.
 #
 # FED BY HERE-STRING, NEVER BY A PIPE (GHSA-xxjm-mhfm-xq5v). Piped into `grep -q`, a write
 # command longer than the pipe's capacity (64 KiB) killed its writer with SIGPIPE, `pipefail`
@@ -216,7 +230,7 @@ COMMAND="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r '.tool_input.command // empty')"
 # Pinned by tests/ghsa-xxjm-long-input-matchers.test.sh — keep the gate line's shape in step
 # with that suite's to_old_shape.
 _gate_rc=
-{ _gate_rc=0; "$GREP" -qE 'gh[[:space:]]+(issue|pr)[[:space:]]+(create|edit|comment)|gh[[:space:]]+api[[:space:]]+[^|;&]*(issues|pulls)' || _gate_rc=$?; } <<< "$COMMAND" || true
+{ _gate_rc=0; "$GREP" -qE "$GH_POSTING_FORMS" || _gate_rc=$?; } <<< "$COMMAND_CMDPOS" || true
 if [ -z "$_gate_rc" ]; then
   log_error "INPUT-NOT-EVALUATED: the gh-write gate's here-string could not be created (temp file)"
   _pmode="$(get_mode)"
@@ -230,7 +244,7 @@ fi
 [ "$_gate_rc" = 0 ] || exit 0
 
 # --- SHARED PRIMITIVE gate (mode-gated posture — GHSA-g9g6-28c9-vrx5). We are now
-# committed to scanning a gh issue/PR body, which REQUIRES the co-shipped primitive's API
+# committed to scanning the text a gh command posts, which REQUIRES the co-shipped primitive's API
 # (path_leak_scan_line). Missing, syntactically broken (bash -n), OR present-but-empty/
 # truncated (sources cleanly yet defines nothing) all mean the scan cannot run — treat
 # exactly like a missing jq (GHSA-9cjm posture): enforce fails CLOSED (deny the gh write),
@@ -390,9 +404,9 @@ if [ -z "$LEAK" ]; then
   elif [ "$SCAN_NE" -ne 0 ]; then
     _ne_what="a body scan could not run (here-string or grep failure)"
   else
-    _ne_what="the body could not be read (${HB_FORMS//$'\n'/, })"
+    _ne_what="the text could not be read (${HB_FORMS//$'\n'/, })"
   fi
-  _fix="Make the body readable before the call: give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it."
+  _fix="Make the text readable before the call: give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it."
   log_error "INPUT-NOT-EVALUATED: ${_ne_what}"
   if [ "$mode" = "enforce" ]; then
     "$PRINTF" '[CLAUDE-HOOK:%s:INPUT-NOT-EVALUATED] BLOCKED (fail-closed): %s; this is not a clean result: the hook could not read the body it would scan. %s See %s.\n' "$HOOK_NAME" "$_ne_what" "$_fix" "$ERROR_LOG" >&2
@@ -403,12 +417,12 @@ if [ -z "$LEAK" ]; then
 fi
 
 if [ "$LEAK_CLASS" = "memory" ]; then
-  reason="operator auto-memory entry reference: encode the principle inline instead. A gh issue/PR body bound for a PUBLIC repo cites '${LEAK}', an entry in the operator's local memory store that no reader of the public record can open; state the rule it carries in the body itself."
+  reason="operator auto-memory entry reference: encode the principle inline instead. The text a gh command posts to a PUBLIC repo cites '${LEAK}', an entry in the operator's local memory store that no reader of the public record can open; state the rule it carries in the text itself."
   # The class's own escape is the allow-memory-ref marker, named here by its stem only: the
   # marker's full comment form in this file would exempt the whole file from the PR-time gate.
   escapes="Escapes: when the reference is a deliberately documented exception, declare the allow-memory-ref marker in the source that carries it; set CLAUDE_HOOK_BYPASS=1 for the session; or set ${MODE_FILE##*/}=off. Never alter the text's spelling to avoid the match — that evades the control rather than answering it."
 else
-  reason="operator-local path leak in a gh issue/PR body bound for a PUBLIC repo: '${LEAK}'. Rewrite it in a sanctioned form per core/standards/analysis-workspace-standard.md section 6.1 — repo-relative, \$HOME-relative, the \${VAR:-\$HOME/Claude} default-expansion, or a registered operator-instance token — instead of an absolute machine path with a username segment or a bare relative operator-instance path."
+  reason="operator-local path leak in the text a gh command posts to a PUBLIC repo: '${LEAK}'. Rewrite it in a sanctioned form per core/standards/analysis-workspace-standard.md section 6.1 — repo-relative, \$HOME-relative, the \${VAR:-\$HOME/Claude} default-expansion, or a registered operator-instance token — instead of an absolute machine path with a username segment or a bare relative operator-instance path."
   # The three sanctioned escapes, named in BOTH branches. Under the shipped warn posture the
   # enforce branch never executes, so an escape list that lives only there is an escape list
   # no operator ever reads. ${MODE_FILE##*/} rather than a literal: parameter expansion, so
