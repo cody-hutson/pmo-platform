@@ -12,16 +12,20 @@ if [ ! -x "$HOOK" ]; then echo "FAIL: hook not executable at $HOOK" >&2; exit 1;
 PASS=0
 FAIL=0
 
+# The hook reads nothing outside its scope: without test_case's settings, an arm that expects no refusal tests nothing.
+CONFIG_DIR="$(/usr/bin/mktemp -d)"
+
+# test_case <name> <payload> <expected exit> [<stderr pattern> [<one setting for env>]]
+# The one setting comes first, because env takes an option such as -uNAME only before assignments.
 test_case() {
   local name="$1"; local payload="$2"; local expected_exit="$3"; local expected_pattern="${4:-}"
   local env_var="${5:-}"
+  local config="PMO_PLATFORM_CONFIG_ROOT=${CONFIG_DIR}"
   local tmp_stderr; tmp_stderr="$(/usr/bin/mktemp)"
   local actual_exit=0
-  if [ -n "$env_var" ]; then
-    /usr/bin/printf '%s' "$payload" | /usr/bin/env "$env_var" /bin/bash "$HOOK" 2>"$tmp_stderr" >/dev/null || actual_exit="$?"
-  else
-    /usr/bin/printf '%s' "$payload" | /bin/bash "$HOOK" 2>"$tmp_stderr" >/dev/null || actual_exit="$?"
-  fi
+  /usr/bin/printf '%s' "$payload" \
+    | /usr/bin/env ${env_var:+"$env_var"} "$config" "PMO_SCOPE_GUARD_ROOT=/" \
+        /bin/bash "$HOOK" 2>"$tmp_stderr" >/dev/null || actual_exit="$?"
   local actual_stderr; actual_stderr="$(/bin/cat "$tmp_stderr")"; /bin/rm -f "$tmp_stderr"
   local ok=1
   [ "$actual_exit" != "$expected_exit" ] && ok=0
@@ -147,7 +151,7 @@ fi
 # now short-circuits to exit 0 before the gate.
 _byp_exit=0
 /usr/bin/printf '%s' "$(read_payload '/Users/testuser/.ssh/id_rsa')" | /usr/bin/env CLAUDE_HOOK_BYPASS=1 /bin/bash "$_sbox/block-credential-reads.sh" >/dev/null 2>&1 || _byp_exit="$?"
-/bin/rm -rf "$_sbox"
+/bin/rm -rf "$_sbox" "$CONFIG_DIR"
 if [ "$_byp_exit" = 0 ]; then
   /usr/bin/printf 'PASS: CLAUDE_HOOK_BYPASS=1 works even when jq is unresolvable (V1-F3)\n'; PASS=$((PASS + 1))
 else
