@@ -918,7 +918,7 @@ def dispose_stops_when_protection_would_drop(box):
     same([line[-1] for line in box.listed() if line[1:2] == ["parts"]], ["remove this line when the disposal is done"],
          "the line once the record holds the name")
     # The same person with no entry on the roster: the Person record alone puts the name on the list.
-    (box.ws / "pmo-instance/people-roster.yaml").unlink()
+    box.write("pmo-instance/people-roster.yaml", "people: []\n")
 
     def person(pid, **kv):
         box.write(f"projects/_pmo/people/{pid}.md", rec(entity_type="Person", person_id=pid, **kv))
