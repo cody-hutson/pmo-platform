@@ -251,6 +251,8 @@ arm "[2-crlf-held] an Edit of such a file that keeps the line that was there" wa
 HOOKS=no-mode; arm "[2-mode-absent] no mode file reads as warn" - "0 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
 arm "[2-warn-fuzzy] a fuzzy entry at warn" warn "0 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the OrgB Nickname")"
 arm "[2-enforce-fuzzy] a fuzzy entry at enforce" enforce "2 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
+arm "[2-mode-space] a mode file whose word ends in a carriage return" $'enforce\r\n' "2 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
+arm "[2-mode-space] a mode file whose word ends in a space" "enforce " "2 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
 arm "[2-high-wins] a fuzzy line before a high one" warn "$HIGH" "$(p_write "${OPS4}/proj-a/new.md" "the orgb nickname"$'\n'"$B_HIGH")"
 arm "[2-warn-neutral] an entry at a neutral page" warn "0 005 neutral -" "$(p_edit "${OPS4}/_config/page.md" "First line." "$B_HIGH")"
 arm "[2-corrections] an entry in the program-wide corrections file" warn "0 005 neutral program-corrections" "$(p_edit "${OPS4}/_config/CORRECTIONS.md" "First line." "$B_HIGH")"
@@ -1647,7 +1649,7 @@ starts() {   # NAME FOLDER WORLD LIST WANT — an ordinary write there is let th
     "${SB}/$2/bin/bash" "${SB}/$2/.claude/hooks/${HOOK_FILE}" > "${SB}/out" 2>&1 || rc=$?
   cat "${SB}/out" >> "$ALL_OUTPUT"
   got="exit ${rc}:$(LC_ALL=C sort "${SB}/$2/starts" | uniq -c | awk '{ printf " %s %s", $2, $1 }')"
-  if [ "$got" = "exit 0: $5" ]; then ok "$1"; else bad "$1" "want [exit 0: $5] got [${got}]"; fi
+  if [ "$got" = "exit 0: $5" ]; then ok "$1"; else bad "$1" "want [exit 0: $5] got [${got}]. Find the new start in the guard, or, if the guard did not change, correct this list on purpose."; fi
 }
 noting starts; noting starts-more ': "$(tr -d x < /dev/null 2> /dev/null)"'
 starts "[starts:none] no organization" starts w0 "${SB}/no-such-list.txt" "awk 3 bash 4 cat 1 jq 1 stat 1"
@@ -1716,6 +1718,16 @@ else bad "[missing-setting:one-row] two writes, one new line, nothing refused" "
 setting "$CORRECT_ENV"
 if [ "${CODES}${TOLD} ${ROWS}" = "0 0 0 0" ] && [ ! -s "${SB}/err" ]; then ok "[correct-setting:no-row] two writes, no line, nothing printed"
 else bad "[correct-setting:no-row] two writes, no line, nothing printed" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
+# A day is a UTC day, whatever the machine's time zone. One of these two zones is 14 hours ahead of
+# UTC and the other 12 hours behind, so at any hour one of them has another date than UTC.
+GOT=""
+for zone in UTC-14 UTC+12; do setting "${MISSING_ENV} TZ=${zone}"; GOT="${GOT}${CODES}${TOLD} ${ROWS} "; done
+if [ "$GOT" = "0 0 1 0 0 0 1 0 " ]; then ok "[missing-setting:utc-day] two writes, one new line, in a time zone with another date"
+else bad "[missing-setting:utc-day] two writes, one new line, in a time zone with another date" "exits, lines and rows in each zone: ${GOT}"; fi
+# A setting that names a file names no folder.
+setting "PMO_SCOPE_GUARD_ROOT= CLAUDE_WORKSPACE_ROOT=${LIST}"
+if [ "${CODES}${TOLD} ${ROWS}" = "0 0 1 0" ] && grep -qF ":WORKSPACE-MISSING] WARN" "${SB}/err"; then ok "[missing-setting:file] a setting that names a file: one new line"
+else bad "[missing-setting:file] a setting that names a file: one new line" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
 # A log that cannot be opened: the notice comes each time, and nothing else is printed.
 mk_hooks no-error-log; mkdir "${SB}/no-error-log/.claude/hooks/hook-errors.log"
 setting "$MISSING_ENV" no-error-log
