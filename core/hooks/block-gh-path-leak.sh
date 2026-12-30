@@ -71,6 +71,7 @@ readonly PRINTF="/usr/bin/printf"
 readonly CAT="/bin/cat"
 readonly TR="/usr/bin/tr"
 readonly DATE="/bin/date"
+readonly SHASUM="/usr/bin/shasum"
 # Every gh form that can post text to a hosted work item, project item or release. The list is the
 # table in core/standards/gh-api-convention.md § 2.2; both filing guards carry this same line.
 readonly GH_POSTING_FORMS='gh[[:space:]]+(issue|pr)[[:space:]]+(create|new|edit|comment|close|reopen)|gh[[:space:]]+api[[:space:]]+[^|;&]*(issues|pulls)|gh[[:space:]]+project[[:space:]]+item-(create|add|edit)|gh[[:space:]]+release[[:space:]]+(create|new|edit)'
@@ -303,35 +304,36 @@ if [ "$_libs_ok" -ne 1 ]; then
   exit 0
 fi
 
-# --- Body extraction through the shared reader (#8332). The canary runs first: a reader
-# that parses and sources yet reads nothing (a broken awk, a stale or tampered lib) must
-# fail closed rather than report an empty body. The extractor is then called once, as a
-# plain statement — never a condition, never with `|| …`, never in a command substitution
-# — so a fault inside it can only surface through HB_STATUS. ---
+# --- Extraction through the shared reader (#8332), titles and bodies in one call. The canary
+# runs first: a reader that parses and sources yet reads nothing (a broken awk, a stale or
+# tampered lib) must fail closed rather than report empty text. The extractor is then called
+# once, as a plain statement — never a condition, never with `|| …`, never in a command
+# substitution — so a fault inside it can only surface through HB_STATUS. ---
 HB_STATUS=not-evaluated; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""
 _canary_ok=0
 hosted_body_canary "$JQ"
 if [ "$HB_STATUS" = "ok" ] && [ "$HB_TEXT" = "hb-canary-7f3a" ]; then
   _canary_ok=1
-  hosted_body_extract "$COMMAND" "$CWD" "$JQ" body
+  hosted_body_extract "$COMMAND" "$CWD" "$JQ" body,title
 else
   HB_STATUS=not-evaluated; HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""
 fi
 
-# --- Scan, source by source. HB_SOURCES gives each source's line count in HB_TEXT order,
-# so the allow-memory-ref override applies to the source that carries it (the PR-time
+# --- Scan, source by source. HB_SOURCES gives each source's kind and line count in HB_TEXT
+# order, so the allow-memory-ref override applies to the source that carries it (the PR-time
 # gate's per-file semantics) and a marker in one here-document cannot excuse a line in a
-# different operand. 'path-leak: allow' stays per line, inside the primitive. Pass 1 marks
-# the overridden sources; pass 2 checks the path class, then the memory class. A loop
-# whose here-string could not be created never ran, so it records not-evaluated. ---
-SRC_LINES=(); SRC_OVER=(); SRC_COUNT=0
+# different operand, nor a marker in a body its title. 'path-leak: allow' stays per line,
+# inside the primitive. Pass 1 marks the overridden sources; pass 2 checks the path class,
+# then the memory class. A loop whose here-string could not be created never ran, so it
+# records not-evaluated. ---
+SRC_KIND=(); SRC_LINES=(); SRC_OVER=(); SRC_COUNT=0
 _rest="$HB_SOURCES"
 while [ -n "$_rest" ]; do
   _row="${_rest%%$'\n'*}"
   if [ "$_row" = "$_rest" ]; then _rest=""; else _rest="${_rest#*$'\n'}"; fi
   _n="${_row##*$'\t'}"
   case "$_n" in ''|*[!0-9]*) _n=0; HB_STATUS=not-evaluated ;; esac
-  SRC_LINES[$SRC_COUNT]="$_n"; SRC_OVER[$SRC_COUNT]=0
+  SRC_KIND[$SRC_COUNT]="${_row%%$'\t'*}"; SRC_LINES[$SRC_COUNT]="$_n"; SRC_OVER[$SRC_COUNT]=0
   SRC_COUNT=$((SRC_COUNT+1))
 done
 
@@ -360,25 +362,57 @@ if [ "$SRC_COUNT" -gt 0 ]; then
   done <<< "$HB_TEXT" || SCAN_NE=1
 fi
 
-LEAK=""; LEAK_CLASS=""
+# The words for one source, by the reader's kind. A notice and a log row carry these words, a line
+# number and a one-way digest, never the text.
+_place_of() {
+  PLACE_OF=""
+  case "${1-}" in
+    title)               PLACE="title" ;;
+    inline|operand-file) PLACE="body" ;;
+    input)               PLACE="--input payload (title or body)"; PLACE_OF=" of the text read from the payload" ;;
+    heredoc)             PLACE="here-document" ;;
+    nested)              PLACE="quoted command" ;;
+    *)                   PLACE="posted text" ;;
+  esac
+  return 0
+}
+
+# Two hits at most: the first in a title and the first in any other text, so a hit in the title
+# cannot hide one in the body. After a hit, the lines of that half are walked and not matched: a
+# scan that read on for every hit would make a long text with an early hit as slow as a clean one.
+T_CLASS=""; T_AT=""; T_TEXT=""; T_SHAPE=""   # the first hit in a title
+B_CLASS=""; B_AT=""; B_TEXT=""; B_SHAPE=""   # the first hit in any other text
 if [ "$SRC_COUNT" -gt 0 ]; then
-  _si=0; _left="${SRC_LINES[0]}"
+  _si=0; _ln=0; _left="${SRC_LINES[0]}"
   while IFS= read -r line || [ -n "$line" ]; do
     [ "$_si" -lt "$SRC_COUNT" ] || break
-    if path_leak_scan_line "$line"; then
-      LEAK_CLASS="path"
-    elif [ "${SRC_OVER[$_si]-0}" != 1 ]; then
-      memory_ref_scan_line "$line"
-      [ "$MEMORY_REF_SCAN_STATUS" = "ok" ] || SCAN_NE=1
-      [ "$MEMORY_REF_MATCH" = 1 ] && LEAK_CLASS="memory"
+    _ln=$((_ln+1)); _kind="${SRC_KIND[$_si]-}"; _cls=""
+    if [ "$_kind" = title ]; then _seen="$T_CLASS"; else _seen="$B_CLASS"; fi
+    if [ -z "$_seen" ]; then
+      if path_leak_scan_line "$line"; then
+        _cls="path"
+      elif [ "${SRC_OVER[$_si]-0}" != 1 ]; then
+        memory_ref_scan_line "$line"
+        if [ "$MEMORY_REF_SCAN_STATUS" != "ok" ]; then SCAN_NE=1; fi
+        if [ "$MEMORY_REF_MATCH" = 1 ]; then _cls="memory"; fi
+      fi
     fi
-    if [ -n "$LEAK_CLASS" ]; then
-      _l="${line#"${line%%[![:space:]]*}"}"
-      LEAK="${_l:0:80}"
-      break
+    if [ -n "$_cls" ]; then
+      _l="${line#"${line%%[![:space:]]*}"}"; _l="${_l:0:80}"
+      _place_of "$_kind"
+      # Which kind of path: one fixed word, never the text. A shell test, so it starts no process
+      # and a fault in it costs neither the report nor the exit code.
+      _shape="-"
+      if [ "$_cls" = path ]; then
+        _shape="instance-path"
+        if [ -n "${PATH_LEAK_RE_MACHINE-}" ] && [[ "$line" =~ $PATH_LEAK_RE_MACHINE ]]; then _shape="home-path"; fi
+      fi
+      if [ "$_kind" = title ]; then T_CLASS="$_cls"; T_AT="$PLACE"; T_TEXT="$_l"; T_SHAPE="$_shape"
+      else B_CLASS="$_cls"; B_AT="${PLACE}, line ${_ln}${PLACE_OF}"; B_TEXT="$_l"; B_SHAPE="$_shape"; fi
     fi
+    if [ -n "$T_CLASS" ] && [ -n "$B_CLASS" ]; then break; fi
     _left=$((_left-1))
-    if [ "$_left" -le 0 ]; then _si=$((_si+1)); _left="${SRC_LINES[$_si]-0}"; fi
+    if [ "$_left" -le 0 ]; then _si=$((_si+1)); _ln=0; _left="${SRC_LINES[$_si]-0}"; fi
     :
   done <<< "$HB_TEXT" || SCAN_NE=1
 fi
@@ -386,60 +420,87 @@ fi
 mode="$(get_mode)"
 ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
 
-# --- Not evaluated (DD-4, Option A; ADR-078 D2). No hit, but the reader could not read
-# every operand, failed its canary, or a scan could not run: that is not a clean result.
-# Mode-coupled: log_error + stderr; enforce exits 2, warn/off exit 0 with a notice that
-# says how to make the operand readable. A hit above outranks this — a leak the reader
-# did see is reported as a leak. ---
-if [ -z "$LEAK" ]; then
-  if [ "$HB_STATUS" = "ok" ] && [ -z "$HB_UNREAD" ] && [ "$SCAN_NE" -eq 0 ]; then
-    exit 0
-  fi
+# --- Not evaluated (DD-4, Option A; ADR-078 D2). The reader could not read every operand,
+# failed its canary, or a scan could not run: that is not a clean result. With no hit it is
+# the verdict, mode-coupled: log_error + stderr; enforce exits 2, warn/off exit 0 with a
+# notice that says how to make the operand readable. A hit above outranks this — a leak the
+# reader did see is reported as a leak, and the unread operand is named after it. ---
+_ne_what=""
+if [ "$HB_STATUS" != ok ] || [ -n "$HB_UNREAD" ] || [ "$SCAN_NE" -ne 0 ]; then
   if [ -n "$HB_UNREAD" ]; then
     _first="${HB_UNREAD%%$'\n'*}"
     _op="${_first#*$'\t'}"
-    _ne_what="the body operand '${_op:0:120}' could not be read (${_first%%$'\t'*})"
+    # Which field: the reader tags an unread title. One row and the tag: it is the title.
+    case $'\n'"${HB_FORMS}"$'\n' in
+      *$'\n'title-unread$'\n'*)
+        if [ "$HB_UNREAD" = "$_first" ]; then _field="title"; else _field="title or body"; fi ;;
+      *) _field="body" ;;
+    esac
+    _ne_what="the ${_field} operand '${_op:0:120}' could not be read (${_first%%$'\t'*})"
   elif [ "$_canary_ok" -ne 1 ]; then
     _ne_what="the hosted-body reader failed its canary, so nothing it reports can be trusted"
   elif [ "$SCAN_NE" -ne 0 ]; then
-    _ne_what="a body scan could not run (here-string or grep failure)"
+    _ne_what="a scan could not run (here-string or grep failure)"
   else
     _ne_what="the text could not be read (${HB_FORMS//$'\n'/, })"
   fi
-  _fix="Make the text readable before the call: give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it."
+fi
+_fix="Make the text readable before the call: type a title in the command, or assign it as a literal earlier in the same command; give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it."
+
+if [ -z "$T_CLASS" ] && [ -z "$B_CLASS" ]; then
+  if [ -z "$_ne_what" ]; then exit 0; fi
   log_error "INPUT-NOT-EVALUATED: ${_ne_what}"
   if [ "$mode" = "enforce" ]; then
-    "$PRINTF" '[CLAUDE-HOOK:%s:INPUT-NOT-EVALUATED] BLOCKED (fail-closed): %s; this is not a clean result: the hook could not read the body it would scan. %s See %s.\n' "$HOOK_NAME" "$_ne_what" "$_fix" "$ERROR_LOG" >&2
+    "$PRINTF" '[CLAUDE-HOOK:%s:INPUT-NOT-EVALUATED] BLOCKED (fail-closed): %s; this is not a clean result: the hook could not read the text it would scan. %s See %s.\n' "$HOOK_NAME" "$_ne_what" "$_fix" "$ERROR_LOG" >&2
     exit 2
   fi
   "$PRINTF" '[CLAUDE-HOOK:%s:INPUT-NOT-EVALUATED] WARN (degraded, %s=%s): %s; this is not a clean result: gh path-leak scan incomplete. %s\n' "$HOOK_NAME" "${MODE_FILE##*/}" "$mode" "$_ne_what" "$_fix" >&2
   exit 0
 fi
 
-if [ "$LEAK_CLASS" = "memory" ]; then
-  reason="operator auto-memory entry reference: encode the principle inline instead. The text a gh command posts to a PUBLIC repo cites '${LEAK}', an entry in the operator's local memory store that no reader of the public record can open; state the rule it carries in the text itself."
-  # The class's own escape is the allow-memory-ref marker, named here by its stem only: the
-  # marker's full comment form in this file would exempt the whole file from the PR-time gate.
-  escapes="Escapes: when the reference is a deliberately documented exception, declare the allow-memory-ref marker in the source that carries it; set CLAUDE_HOOK_BYPASS=1 for the session; or set ${MODE_FILE##*/}=off. Never alter the text's spelling to avoid the match — that evades the control rather than answering it."
+# _report CLASS PLACE TEXT SHAPE — one notice and one log row for one hit. TEXT is only digested:
+# the row's evidence_digest covers the first 80 characters of the line, without the spaces in
+# front. The ERR trap is not inherited by a function, so every command here that can fail ends in
+# `|| …`: a failing digest, row or notice must not end the hook with a status that does not block.
+_report() {
+  local _rp_d="" _rp_why="" _rp_esc="" _rp_kind=""
+  _rp_d="$("$PRINTF" '%s' "${3-}" | "$SHASUM" -a 256 2>/dev/null)" || _rp_d=""
+  _rp_d="${_rp_d:0:16}"
+  if [ "${1-}" = memory ]; then
+    _rp_why="operator auto-memory entry reference: encode the principle inline instead. Where: ${2-}. The text a gh command posts to a PUBLIC repo cites an entry in the operator's local memory store that no reader of the public record can open; state the rule it carries in the text itself."
+    # The class's own escape is the allow-memory-ref marker, named here by its stem only: the
+    # marker's full comment form in this file would exempt the whole file from the PR-time gate.
+    _rp_esc="Escapes: when the reference in a body is a deliberately documented exception, declare the allow-memory-ref marker in the source that carries it; a title is posted as typed, so reword it; set CLAUDE_HOOK_BYPASS=1 for the session; or set ${MODE_FILE##*/}=off. Never alter the text's spelling to avoid the match — that evades the control rather than answering it."
+  else
+    if [ "${4-}" = home-path ]; then _rp_kind="an absolute machine path with a username segment"
+    else _rp_kind="a bare relative operator-instance path"; fi
+    _rp_why="operator-local path leak in the text a gh command posts to a PUBLIC repo. Where: ${2-}. It is ${_rp_kind}. Rewrite it in a sanctioned form per core/standards/analysis-workspace-standard.md section 6.1 — repo-relative, \$HOME-relative, the \${VAR:-\$HOME/Claude} default-expansion, or a registered operator-instance token."
+    # The three sanctioned escapes, named in BOTH postures. Under the shipped warn posture the
+    # enforce branch never executes, so an escape list that lives only there is an escape list
+    # no operator ever reads. ${MODE_FILE##*/} rather than a literal: parameter expansion, so
+    # the notice stays accurate if this hook's mode file is ever renamed again, and it takes no
+    # dependency on an external binary resolving.
+    _rp_esc="Escapes: in a body, mark a worked-example line with 'path-leak: allow'; a title is posted as typed, so reword it; set CLAUDE_HOOK_BYPASS=1 for the session; or set ${MODE_FILE##*/}=off. Never alter the text's spelling to avoid the match — that evades the control rather than answering it."
+  fi
+  "$JQ" -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "BLOCK-GH-PATH-001" --arg class "${1-}" \
+    --arg shape "${4:--}" --arg place "${2-}" --arg evidence_digest "$_rp_d" \
+    '{ts:$ts,hook:$hook,rule:$rule,class:$class,shape:$shape,place:$place,evidence_digest:$evidence_digest}' >> "$_dest" 2>/dev/null || true
+  "$PRINTF" '[CLAUDE-HOOK:%s:BLOCK-GH-PATH-001] %s: %s\n%s\n' "$HOOK_NAME" "$_word" "$_rp_why" "$_rp_esc" >&2 || true
+  return 0
+}
+
+# The exit code is set before the first report, so nothing in a report can change it.
+if [ "$mode" = off ]; then exit 0; fi
+if [ "$mode" = warn ]; then
+  _dest="$WARN_LOG"; _word="WARN (would-block, ${MODE_FILE##*/}=${mode})"; _rc=0
 else
-  reason="operator-local path leak in the text a gh command posts to a PUBLIC repo: '${LEAK}'. Rewrite it in a sanctioned form per core/standards/analysis-workspace-standard.md section 6.1 — repo-relative, \$HOME-relative, the \${VAR:-\$HOME/Claude} default-expansion, or a registered operator-instance token — instead of an absolute machine path with a username segment or a bare relative operator-instance path."
-  # The three sanctioned escapes, named in BOTH branches. Under the shipped warn posture the
-  # enforce branch never executes, so an escape list that lives only there is an escape list
-  # no operator ever reads. ${MODE_FILE##*/} rather than a literal: parameter expansion, so
-  # the notice stays accurate if this hook's mode file is ever renamed again, and it takes no
-  # dependency on an external binary resolving.
-  escapes="Escapes: mark a worked-example line with 'path-leak: allow'; set CLAUDE_HOOK_BYPASS=1 for the session; or set ${MODE_FILE##*/}=off. Never alter the text's spelling to avoid the match — that evades the control rather than answering it."
+  _dest="$BLOCK_LOG"; _word="BLOCKED"; _rc=2
 fi
-case "$mode" in
-  off) exit 0 ;;
-  warn)
-    "$JQ" -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "BLOCK-GH-PATH-001" --arg class "$LEAK_CLASS" --arg evidence "$LEAK" \
-      '{ts:$ts,hook:$hook,rule:$rule,class:$class,evidence:$evidence}' >> "$WARN_LOG" 2>/dev/null || true
-    "$PRINTF" '[CLAUDE-HOOK:%s:BLOCK-GH-PATH-001] WARN (would-block, %s=%s): %s\n%s\n' "$HOOK_NAME" "${MODE_FILE##*/}" "$mode" "$reason" "$escapes" >&2
-    exit 0 ;;
-  enforce|*)
-    "$JQ" -n --arg ts "$ts" --arg hook "$HOOK_NAME" --arg rule "BLOCK-GH-PATH-001" --arg class "$LEAK_CLASS" --arg evidence "$LEAK" \
-      '{ts:$ts,hook:$hook,rule:$rule,class:$class,evidence:$evidence}' >> "$BLOCK_LOG" 2>/dev/null || true
-    "$PRINTF" '[CLAUDE-HOOK:%s:BLOCK-GH-PATH-001] BLOCKED: %s\n%s\n' "$HOOK_NAME" "$reason" "$escapes" >&2
-    exit 2 ;;
-esac
+if [ -n "$T_CLASS" ]; then _report "$T_CLASS" "$T_AT" "$T_TEXT" "$T_SHAPE"; fi
+if [ -n "$B_CLASS" ]; then _report "$B_CLASS" "$B_AT" "$B_TEXT" "$B_SHAPE"; fi
+# A match must not hide that another operand was not read. The exit code stays the match's own.
+if [ -n "$_ne_what" ]; then
+  log_error "INPUT-NOT-EVALUATED: ${_ne_what}" || true
+  "$PRINTF" '[CLAUDE-HOOK:%s:INPUT-NOT-EVALUATED] The report above is not the whole result: %s. %s\n' "$HOOK_NAME" "$_ne_what" "$_fix" >&2 || true
+fi
+exit "$_rc"
