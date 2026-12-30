@@ -380,7 +380,7 @@ REFUSED_VALUE = "holds a value the protection rules refuse"
 _PERSON_FIELD = re.compile(r"^(full_name|aliases):(.*)$")
 # The same two fields under a key the pattern above does not take: a form the reader stops on,
 # never a name it passes over.
-_PERSON_FIELD_OTHER = re.compile(r"""^[ \t]*["']?(full[ _-]?name|aliases)["']?[ \t]*:""", re.IGNORECASE)
+_PERSON_FIELD_OTHER = re.compile(r"""(?i)\s*["']?(?:full[ _-]?name|(alias)(?:es)?)["']?\s*:""")
 _NO_NAME = re.compile(r"^(unknown|\[[A-Z0-9_]+\]|\{\{[A-Z0-9_]+\}\})$")      # a placeholder, or `unknown`
 _QUOTED = re.compile(r"""(?:"([^"\\]*)"|'((?:[^']|'')*)')(?:\s+#.*|\s*)""")
 _FLOW_ITEM = re.compile(
@@ -475,7 +475,7 @@ def _person_names(pid, path):
         if not m:
             other = _PERSON_FIELD_OTHER.match(line)
             if other:
-                stop("aliases" if other[1].lower() == "aliases" else "full_name", UNREAD_FORM)
+                stop("aliases" if other[1] else "full_name", UNREAD_FORM)
             continue
         field, below = m[1], []
         while at < len(lines) and (not lines[at].strip() or lines[at][0] in " \t#-"):

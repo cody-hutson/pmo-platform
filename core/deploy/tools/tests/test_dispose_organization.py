@@ -852,8 +852,10 @@ def dispose_open_reasons(box):
     box.write("pmo-instance/people-roster.yaml", theirs.UNCLEAR[0][1])
     with box.unchanged("a disposal with an unclear roster"):
         told = box.refuses("open-items", "--dispose", "x")
-        expect("roster-unreadable=1: repair the people roster, or the Person or Organization record that the generator's "
-               "preview names." in told, f"an unclear roster: {told}")
+        expect("roster-unreadable=1: repair the people roster, or the Person record, Organization record or exemption file "
+               "that stops the generator's preview. In docs/organizations.md, the part \"Person records that stop a run\" "
+               "says how to find a Person page that the preview does not name." in told, f"an unclear roster: {told}")
+        expect("\n**Person records that stop a run.** " in theirs.GUIDE.read_text(encoding="utf-8"), "the guide has no such part")
         same([line for line in box.listed() if "roster:bee" in line], [], "its entries on the list")
     (box.ws / "pmo-instance/people-roster.yaml").unlink()
     # A folder of the platform's own state that nobody could look into may hold more of org-a's.

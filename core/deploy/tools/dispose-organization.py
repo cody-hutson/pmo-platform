@@ -76,8 +76,9 @@ STOPPING = {
     "folder-unreadable": "make the folder readable, or put the folder itself in the place of a link. In "
                          "docs/organizations.md, step 4 of \"Export an organization\" says what to do for each path "
                          "and detail",
-    "roster-unreadable": "repair the people roster, or the Person or Organization record that the generator's preview "
-                         "names",
+    "roster-unreadable": "repair the people roster, or the Person record, Organization record or exemption file that "
+                         "stops the generator's preview. In docs/organizations.md, the part \"Person records that stop "
+                         "a run\" says how to find a Person page that the preview does not name",
     "config-unreadable": "repair the operator config",
     "config-root-not-given": "give --config-root",
     "memory-root-not-given": "give --memory-root, the folder with MEMORY.md",

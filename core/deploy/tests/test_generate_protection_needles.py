@@ -2295,6 +2295,7 @@ FORMS_THAT_STOP = (
     ("text that is not UTF-8", ["full_name: Casey S\udcffmple"], "full_name", UNREAD),
     ("a map without braces, as an item", [_FIRST, "aliases:", "  - name: Annie Sample"], "aliases", UNREAD),
     ("the field written another way", [_FIRST, 'aliases : ["Annie Sample"]'], "aliases", UNREAD),
+    ("one more form of the field's name", [_FIRST, "alias: Annie Sample"], "aliases", UNREAD),
     ("a number sign in a value", ["full_name: Casey#Sample"], "full_name", REFUSED),
     ("a backslash in a value", [_FIRST, "aliases: [Annie\\Sample]"], "aliases", REFUSED),
 )
