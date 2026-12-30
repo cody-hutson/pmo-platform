@@ -164,7 +164,7 @@ core/rules/bypass-mode-readiness.md  EDIT
 docs/module-apis.md  EDIT
 core/process-catalog/definitions/controls-register.tsv  EDIT
 core/process-catalog/views/controls-hook-rule.md  EDIT
-core/ADRs/ADR-NNN-filing-guard-posting-forms.md  ADD
+core/ADRs/ADR-257-filing-guard-posting-forms.md  ADD
 core/ADRs/ADR-091-scope-segregation-action-gating-hook.md  EDIT
 ```
 
