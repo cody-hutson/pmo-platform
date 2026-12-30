@@ -71,9 +71,10 @@
 #
 # FAILURE. A scan core that is missing, fails or answers badly is -007, on the dial: a row at
 # warn, a refusal at enforce, never a silent allow. A row that cannot be written is said in the
-# message, which is printed either way. -011 and -012 need no part of the scan core. A workspace
-# setting that names a folder that was not found refuses nothing: one WORKSPACE-MISSING line a day
-# in hook-errors.log, and a notice.
+# message, which is printed either way. -011 and -012 need no part of the scan core. When a
+# workspace setting, CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT, names a folder that was not
+# found, the guard may not have run its checks. The sign is a notice and a WORKSPACE-MISSING line in
+# hook-errors.log, one a day, or more when calls come at the same moment.
 #
 # NOTHING THIS HOOK WRITES names an organization, an entry's value, a path or a command. A row
 # carries the rule, a reason and a cause from a fixed vocabulary, and a digest. The digest is `-`
@@ -125,9 +126,10 @@
 #      the number of organizations, lower than at the last warn-log review: organizations= on the
 #      SCOPE row of the at-rest sweep's report, and head(s) on the OK line of deploy check 84,
 #      which says there are no Organization records when the folder is gone.
-#   14 A workspace setting that names a folder that was not found: the guard does not run its
-#      checks. Monitor: this hook's WORKSPACE-MISSING lines in hook-errors.log, at most one a day,
-#      at each review. A missing line is no proof that the setting is right.
+#   14 A workspace setting, CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT, that names a folder that
+#      was not found: the guard may not have run its checks. Monitor: this hook's WORKSPACE-MISSING
+#      lines in hook-errors.log, one a day, or more when calls come at the same moment, at each
+#      review. A missing line is no proof that the setting is right.
 #
 # Matcher scope: Write, Edit, MultiEdit, NotebookEdit, Bash, mcp__terminal__run_in_terminal.
 #   Registered after the hooks already on the shared matchers.
@@ -216,14 +218,15 @@ log_error() {
   "$PRINTF" '%s [%s] %s\n' "$ts" "$HOOK_NAME" "$1" 2>/dev/null >> "$ERROR_LOG" || true
 }
 
-# workspace_missing — a workspace setting names a folder that was not found, so the checks do not
-# run. One line a UTC day: the log is the memory, and today's line is looked for first. It never
-# refuses, and neither text carries anything from the setting or the call.
+# workspace_missing — a workspace setting names a folder that was not found, so the checks may not
+# have run. One line a UTC day: the log is the memory, and today's line is looked for first. Calls
+# at the same moment can each leave one. It never refuses, and both texts name the two settings and
+# carry nothing of their values or of the call.
 workspace_missing() {
   local day; day="$("$DATE" -u +%Y-%m-%d 2>/dev/null || echo unknown)"
   if "$GREP" -q "^${day}[^ ]* \[${HOOK_NAME}\] WORKSPACE-MISSING" "$ERROR_LOG" 2>/dev/null; then return 0; fi
-  log_error "WORKSPACE-MISSING: a workspace setting names a folder that was not found; the checks did not run"
-  "$PRINTF" '[CLAUDE-HOOK:%s:WORKSPACE-MISSING] WARN (degraded, %s=%s): a workspace setting names a folder that was not found, so this guard did not run its checks. Correct the setting.\n' "$HOOK_NAME" "${MODE_FILE##*/}" "$LIB_GUARD_MODE" >&2
+  log_error "WORKSPACE-MISSING: a workspace setting, CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT, names a folder that was not found; the checks may not have run"
+  "$PRINTF" '[CLAUDE-HOOK:%s:WORKSPACE-MISSING] WARN (degraded, %s=%s): a workspace setting names a folder that was not found, so this guard may not have run its checks. Correct the setting: CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT.\n' "$HOOK_NAME" "${MODE_FILE##*/}" "$LIB_GUARD_MODE" >&2
 }
 
 # A control that errors must not fail open: exit 2 blocks.

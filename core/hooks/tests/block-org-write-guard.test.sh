@@ -1690,7 +1690,7 @@ echo "===== A workspace setting that names a folder that was not found ====="
 # the log, the most on one day, or "other" when a line that is not this one was added.
 setting() {
   local h="${SB}/${2:-full}/.claude/hooks" rc i
-  local said="WORKSPACE-MISSING: a workspace setting names a folder that was not found; the checks did not run"
+  local said="WORKSPACE-MISSING: a workspace setting, CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT, names a folder that was not found; the checks may not have run"
   CODES=""; : > "${SB}/err"; : > "${h}/org-write-guard-warn-log.jsonl"; : > "${h}/block-log.jsonl"
   [ -d "${h}/hook-errors.log" ] || printf '2001-01-01T00:00:00Z [block-org-write-guard] %s\n%s [another-hook] %s\n' \
     "$said" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$said" > "${h}/hook-errors.log"
@@ -1702,8 +1702,8 @@ setting() {
       PMO_LOCALIZED_NEEDLES="$LIST" $1 /bin/bash "${h}/${HOOK_FILE}" >> "${SB}/err" 2>&1 || rc=$?
     CODES="${CODES}${rc} "
   done
-  TOLD="$(sed 1,2d "${h}/hook-errors.log" 2>/dev/null | awk '
-    !/ \[block-org-write-guard\] WORKSPACE-MISSING: / { other = 1 }
+  TOLD="$(sed 1,2d "${h}/hook-errors.log" 2>/dev/null | awk -v said=" [block-org-write-guard] ${said}" '
+    substr($0, 21) != said { other = 1 }   # the time stamp is 20 characters
     { day = substr($0, 1, 10); if (++n[day] > most) most = n[day] }
     END { print (other ? "other" : most + 0) }')"
   ROWS="$(cat "${h}/org-write-guard-warn-log.jsonl" "${h}/block-log.jsonl" | wc -l | tr -d ' ')"
@@ -1715,6 +1715,7 @@ CORRECT_ENV="PMO_SCOPE_GUARD_ROOT= CLAUDE_WORKSPACE_ROOT=${SB}/w4"
 setting "$MISSING_ENV"
 if [ "${CODES}${TOLD} ${ROWS}" = "0 0 1 0" ] && grep -qF ":WORKSPACE-MISSING] WARN" "${SB}/err"; then ok "[missing-setting:one-row] two writes, one new line, nothing refused"
 else bad "[missing-setting:one-row] two writes, one new line, nothing refused" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
+says "[missing-setting:named] the notice names the two settings, as the line does" "Correct the setting: CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT."
 setting "$CORRECT_ENV"
 if [ "${CODES}${TOLD} ${ROWS}" = "0 0 0 0" ] && [ ! -s "${SB}/err" ]; then ok "[correct-setting:no-row] two writes, no line, nothing printed"
 else bad "[correct-setting:no-row] two writes, no line, nothing printed" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
