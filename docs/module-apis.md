@@ -181,7 +181,7 @@ Canary (not part of Public API, source-only): [`pmo-skill-refiner-selftest-canar
 - [`block-external-seam-shape.sh`](../core/hooks/block-external-seam-shape.sh) — refuse register-shaped agent content on an external-seam comment write.
 - [`block-fragile-refs.sh`](../core/hooks/block-fragile-refs.sh) — flag fragile references in content written to durable-corpus files.
 - [`block-fs-boundary.sh`](../core/hooks/block-fs-boundary.sh) — block file ops outside the workspace boundary.
-- [`block-gh-path-leak.sh`](../core/hooks/block-gh-path-leak.sh) — catch operator-local path leaks and operator auto-memory entry references in gh issue and pull-request bodies.
+- [`block-gh-path-leak.sh`](../core/hooks/block-gh-path-leak.sh) — catch operator-local path leaks and operator auto-memory entry references in the text a gh command posts.
 - [`block-mcp-writes.sh`](../core/hooks/block-mcp-writes.sh) — block MCP write tools without allowlist entry.
 - [`block-org-write-guard.sh`](../core/hooks/block-org-write-guard.sh) — refuse a file write that carries one organization's protected content into another's record, or changes who owns a record, and refuse an agent's apply of the organization tools to the live projects folder, the operator config or the memory store, and of a rollback on any folder.
 - [`block-rm-prefer-trash.sh`](../core/hooks/block-rm-prefer-trash.sh) — redirect workspace deletions to Trash.
