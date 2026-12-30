@@ -723,7 +723,8 @@ def migration_inputs(workspace_root, operations_root):
     the roster and the Person records against the Organization records under operations_root.
     `placed` holds the names of both sources, `filtered` the roster's alone: its lines are the
     ones the operator is told to delete. A Person page that stops the generator stops the
-    migration by its class alone; the generator's preview says which page. Writes nothing."""
+    migration by its class alone; the generator's preview names the record and the field where
+    it can, and otherwise gives a count of pages or the class alone. Writes nothing."""
     _load_dependencies()
     list_path, _ops, roster_path = resolve_paths(workspace_root)
     _n, heads, orgs, head_of = read_records_full(operations_root)
