@@ -1199,6 +1199,27 @@ done
 # The page itself still shows the organization, when the list and every Portfolio name only org-a.
 W=wlost-page; mk_world "$W" "org-a:active"; lose "$W" another-type
 WORLD="$W"; CASE_LIST="$ONE_LIST"; arm "[7-lost-page] only the page's own organization_id names org-b" warn "$COUNT" "$(ordinary "$W")"
+
+# --- Two organizations that one source alone shows, and a folder of records that leads nowhere. The
+# write names nothing that has to do with an organization, so only the count keeps it from the ways
+# out below two.
+mk_world two-records "org-a:active org-b:active"
+mk_world two-keys ""
+for o in a b; do put "${SB}/two-keys/projects/_config/port-${o}.md" "$(port_text "port-${o}" "org-${o}")"; done
+mk_world two-loop "org-a:active"; ln -s old "${SB}/two-loop/projects/_config/old"
+CASE_LIST="${SB}/absent.txt"; counted "[two:records] two record files, no list, no key" 1 two-records "" "$(ordinary two-records)"
+CASE_LIST="${SB}/absent.txt"; counted "[two:keys] two owner keys, no record, no list" 1 two-keys "" "$(ordinary two-keys)"
+CASE_LIST="${SB}/absent.txt"; counted "[two:unread] one record beside a folder that is a dead link" 1 two-loop "" "$(ordinary two-loop)"
+# And one organization: a page in _config with a record's id and no type, and a page that cannot be
+# read, which may hold an owner key.
+mk_world one-asked "org-a:active"; ASKED="${SB}/one-asked/projects"
+put "${ASKED}/_config/named.md" $'---\ntitle: Named\n---\n\norganization_id: org-a\nFirst line.\n'
+counted "[one:asked] the page has a record's id" 1 one-asked "" "$(p_edit "${ASKED}/_config/named.md" "First line." "A new line.")"
+chmod 000 "${ASKED}/proj-a/notes.md"
+if [ ! -r "${ASKED}/proj-a/notes.md" ]; then   # root reads any file
+  counted "[one:asked] the page cannot be read" 1 one-asked "" "$(ordinary one-asked)"
+fi
+
 # One organization, however often it is named: the list, its Portfolio keys, and pages that quote the
 # fields. And none, with a list that names nobody.
 mk_world wsame "org-a:active"
@@ -1269,6 +1290,17 @@ if grep -qF "could not be written" "${SB}/err"; then bad "[7-logged-said] and th
 
 if printf 'not json' | env HOME="${SB}/home" /bin/bash "${SB}/full/.claude/hooks/${HOOK_FILE}" 2>/dev/null; then rc=0; else rc=$?; fi
 if [ "$rc" = 2 ]; then ok "[7-input] a payload that is not JSON is refused"; else bad "[7-input] a payload that is not JSON is refused" "exit $rc"; fi
+
+# --- One jq reads the call, and the values arrive a line each. A value with a line break in it, a
+# value of another kind, or a second document would move them, so each is read by itself then.
+AT="${OPS4}/proj-a/new.md"
+read_as() { p_write "$AT" "$B_HIGH" | "$JQ" -c --arg d "$OPS4" ". + {cwd:\$d} | $1"; }   # FILTER
+CASE_RAW=1; arm "[one-read:plain] control: the call as the harness sends it" enforce "$HIGH" "$(read_as .)"
+CASE_RAW=1; arm "[one-read:folder] a line break in the working directory" enforce "$HIGH" "$(read_as '.cwd += "\n/x"')"
+CASE_RAW=1; arm "[one-read:path] a line break in the path" enforce "$HIGH" "$(read_as '.tool_input.file_path += "\nx.md"')"
+CASE_RAW=1; arm "[one-read:moved] no tool, and a working directory that would fill its line" enforce 0 "$(read_as 'del(.tool_name) | .cwd = "Write\n" + $d')"
+CASE_RAW=1; arm "[one-read:kind] a path that is a number" enforce "2 005 neutral -" "$(read_as '.tool_input.file_path = 5')"
+CASE_RAW=1; arm "[one-read:documents] more than one document in one call" enforce "2 007 unplaceable scan-core-unavailable" "{} $(read_as .)"
 
 echo "===== The scan core's answer ====="
 if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" "$LIST" <<'PY'
@@ -1574,6 +1606,81 @@ cost_limit "[cost-limit:none]" "no organization, a roster" within
 cost_limit "[cost-limit:one]" "one organization" within
 cost_limit "[cost-limit:control]" "no organization, one more resolver call" over
 
+echo "===== The programs one call starts ====="
+# A start costs more on a busy machine, so what a write starts below two organizations is held as a
+# list, which no load changes. The copy of the hook folder looks for every program in a folder of its
+# own, the bare names included: each name there writes itself down and then runs the real program. It
+# also writes down each question to the scope library, which starts subshells and no program. Not
+# seen: any other subshell, and a program named by a path outside /usr/bin and /bin. The lists also
+# depend on files that the Cost section creates in w0, w1 and w4, so a change there can change them.
+noting() {   # FOLDER [LINE] — make the hook folder FOLDER such a copy, with LINE first in survey()
+  mk_hooks "$1"; printf warn > "${SB}/$1/.claude/hooks/.org-write-guard-mode"
+  "$PY" - "${SB}/$1" "$JQ" "${2:-}" <<'PY'
+import pathlib, re, sys
+base, jq, line = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+programs, hooks = base / "bin", base / ".claude/hooks"
+programs.mkdir()
+note = programs / ".note"
+note.write_text(f'''#!/bin/bash
+name="${{0##*/}}"
+printf '%s\\n' "$name" >> "{base}/starts"
+case "$name" in
+  stat) echo 0; exit 0 ;;                 # the owner of a jq is root, so the first one found is taken
+  jq) exec "{jq}" "$@" ;;
+  bash) exec -a "$0" /bin/bash "$@" ;;    # by this name, so that $BASH leads here too
+esac
+for real in "/usr/bin/$name" "/bin/$name"; do if [ -x "$real" ]; then exec "$real" "$@"; fi; done
+''', encoding="utf-8")
+note.chmod(0o755)
+for name in {"jq"} | {p.name for folder in ("/usr/bin", "/bin") for p in pathlib.Path(folder).iterdir()}:
+    (programs / name).symlink_to(note.name)
+for path in [*hooks.glob("*.sh"), *hooks.glob("lib/*.sh")]:
+    text = re.sub(r'(?<![\w.}/])(?:/usr)?/bin(?=[/:"])', str(programs), path.read_text(encoding="utf-8"))
+    text = text.replace("\nscope_guard_in_scope() {\n", f"\nscope_guard_in_scope() {{\n  echo scope-question >> '{base}/starts'\n")
+    path.write_text(text.replace("\nsurvey() {\n", f"\nsurvey() {{\n  {line}\n") if line else text, encoding="utf-8")
+PY
+}
+starts() {   # NAME FOLDER WORLD LIST WANT — an ordinary write there is let through and starts WANT
+  local rc=0 got; : > "${SB}/$2/starts"
+  ordinary "$3" | "$JQ" -c --arg d "${SB}/$3" '. + {cwd:$d}' | env -u CLAUDE_HOOK_BYPASS -u PMO_PLATFORM_CONFIG_ROOT HOME="${SB}/$3/home" \
+    CLAUDE_WORKSPACE_ROOT="${SB}/$3" PMO_SCOPE_GUARD_ROOT="${SB}/$3" PMO_LOCALIZED_NEEDLES="$4" \
+    "${SB}/$2/bin/bash" "${SB}/$2/.claude/hooks/${HOOK_FILE}" > "${SB}/out" 2>&1 || rc=$?
+  cat "${SB}/out" >> "$ALL_OUTPUT"
+  got="exit ${rc}:$(LC_ALL=C sort "${SB}/$2/starts" | uniq -c | awk '{ printf " %s %s", $2, $1 }')"
+  if [ "$got" = "exit 0: $5" ]; then ok "$1"; else bad "$1" "want [exit 0: $5] got [${got}]"; fi
+}
+noting starts; noting starts-more ': "$(tr -d x < /dev/null 2> /dev/null)"'
+starts "[starts:none] no organization" starts w0 "${SB}/no-such-list.txt" "awk 3 bash 4 cat 1 jq 1 stat 1"
+starts "[starts:none] no organization, a roster" starts w0 "${SB}/roster.txt" "awk 3 bash 4 cat 1 jq 1 stat 1"
+starts "[starts:one] one organization" starts w1 "$ONE_LIST" "awk 3 bash 4 cat 1 grep 1 jq 1 scope-question 1 stat 1"
+starts "[starts:control] one more program, in a subshell, its errors hidden" starts-more w1 "$ONE_LIST" "awk 3 bash 4 cat 1 grep 1 jq 1 scope-question 1 stat 1 tr 1"
+starts "[starts:control] four organizations, where the scan core is asked" starts w4 "$LIST" "awk 3 bash 4 cat 2 jq 1 python3 1 scope-question 1 stat 1 tr 1"
+
+echo "===== Where a path lies ====="
+# A folder test asks the disk first and the scope library second, and either yes is a yes. At four
+# organizations a write taken as inside the workspace starts the scan core once. One taken as outside
+# starts nothing, because its text holds no entry.
+lies() { counted "[folders:$1] $2" "$3" w4 "$4" "$(p_write "$5" "A new line.")"; }   # NAME WHAT WANT CWD PATH
+lies link "through a linked folder that leads in" 1 "$OUT" "${SB}/link-ws/projects/proj-a/notes.md"
+lies link "the same, to a folder that is not there yet" 1 "$OUT" "${SB}/link-ws/projects/new/deep/page.md"
+ln -s "$OUT" "${OPS4}/link-out"
+lies link "a link in the projects folder that leads out" 1 "$OUT" "${OPS4}/link-out/page.md"
+lies new "a folder that is not there yet" 1 "$OUT" "${OPS4}/new/deep/page.md"
+lies dots "a path with .. that leads in" 1 "$OUT" "${OUT}/../w4/projects/new/page.md"
+lies dots "a path with .. that leads out" 0 "" "${SB}/w4/../outside/page.md"
+lies slash "a path with a slash at its end" 1 "$OUT" "${OPS4}/new/"
+CASE_ENV="CLAUDE_WORKSPACE_ROOT=${SB}/w4/ PMO_SCOPE_GUARD_ROOT=${SB}/w4/"
+lies slash "a workspace set with a slash at its end" 1 "$OUT" "${OPS4}/proj-a/notes.md"
+lies sibling "a folder whose name only begins like the workspace's" 0 "" "${SB}/w4Sandbox/projects/proj-a/page.md"
+counted "[folders:sibling] an owner key, in a folder whose name only begins like the projects folder's" 0 w1 "" "$(p_write "${SB}/w1/projects-more/page.md" "$(person_text new org-a)")"
+counted "[folders:sibling] the word, in a folder whose name only begins like _config" 0 w1 "" "$(p_write "${SB}/w1/projects/_config-more/page.md" "An Organization.")"
+counted "[folders:sibling] control: the word, in _config" 1 w1 "" "$(p_write "${SB}/w1/projects/_config/page.md" "An Organization.")"
+CASE_ENV="PMO_PLATFORM_CONFIG_ROOT=${SB}/new-config/"
+arm "[folders:slash] a config folder that is not there yet, set with a slash at its end" warn "$(CLASS config-apply)" "$(p_bash "$MC ${SB}/new-config --apply")"
+# The disk cannot answer for a folder that is not there, so here only the library says yes.
+mk_world wfirst ""; ln -s "${SB}/wfirst/projects" "${SB}/wfirst/linked"
+counted "[folders:library] the first record, through a link, before _config is there" 1 wfirst "" "$(p_write "${SB}/wfirst/linked/_config/org-a.md" "$(org_text org-a active)")"
+
 echo "===== A workspace setting that names a folder that was not found ====="
 # setting ENV [HOOKS] — one file write, sent twice at enforce with ENV set. The error log already holds
 # an older line of this guard and today's line of another hook, and neither may stand in for today's
@@ -1615,6 +1722,11 @@ setting "$MISSING_ENV" no-error-log
 SAID="$(wc -l < "${SB}/err" | tr -d ' ') $(grep -cF ":WORKSPACE-MISSING] WARN" "${SB}/err")"
 if [ "${CODES}${ROWS} ${SAID}" = "0 0 0 2 2" ]; then ok "[missing-setting:no-log] a log that cannot be opened: two notices and nothing else"
 else bad "[missing-setting:no-log] a log that cannot be opened: two notices and nothing else" "exits ${CODES}rows ${ROWS}, lines and notices ${SAID}"; fi
+# One organization, a session inside the workspace, and the setting for the governed folder wrong.
+SETTING_CALL="$(ordinary w1 | "$JQ" -c --arg d "${SB}/w1" '. + {cwd:$d}')"
+setting "PMO_SCOPE_GUARD_ROOT=${SB}/not-there CLAUDE_WORKSPACE_ROOT=${SB}/w1 PMO_LOCALIZED_NEEDLES=${ONE_LIST}"
+if [ "${CODES}${TOLD} ${ROWS}" = "0 0 1 0" ] && grep -qF ":WORKSPACE-MISSING] WARN" "${SB}/err"; then ok "[missing-setting:inside] one organization, a session inside the workspace: one new line"
+else bad "[missing-setting:inside] one organization, a session inside the workspace: one new line" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
 
 echo "===== What the hook says ====="
 LEAKS=""
