@@ -168,9 +168,11 @@ Two controls do reach the body surface: the agent-side pre-write guards that rea
 the text a gh command posts, through one shared reader,
 `core/hooks/lib/hosted-body.sh`.
 
-- The **path-leak guard** scans a posted body for an operator-local path and for
-  a reference to the operator's local auto-memory store. Both classes report one
-  rule ID, and each log row names its class.
+- The **path-leak guard** scans a posted title and body for an operator-local path
+  and for a reference to the operator's local auto-memory store. Both classes
+  report one rule ID. Each notice of a match and its log row name the class and the
+  place, and neither repeats the text. A notice about an operand that can't be read
+  quotes the operand as it was written.
 - The **scope-segregation guard** scans a posted title and body bound for a
   mapped public destination for private markers.
 
@@ -191,14 +193,14 @@ the stripped body to a file in an earlier command and pass
 <!-- design-artifact: flow-class=data-flow; name=hosted-body-posting-forms; depicts=core/hooks/lib/hosted-body.sh -->
 | Form | Operand as written | Resolution | Read by path-leak | Read by scope-seg | Unread reason |
 |---|---|---|---|---|---|
-| Inline body or title | `--body` / `-b`, `--title` / `-t` on an issue or pull-request create, edit or comment; `gh api -f` / `--raw-field` and `-F` / `--field` with `body=` (and `title=`); `--comment` / `-c` on a close or a reopen; `--notes` / `-n` and `--title` / `-t` on a release create or edit. `gh issue new`, `gh pr new` and `gh release new` are read as `create` | Literal text, and variables from a literal assignment earlier in the same command | Body only | Body and title | `unresolved` when the value is made only of unresolved expansions; literal text beside them is scanned |
-| Body file | `--body-file P`, `--body-file=P`, `-F P`, `-FP`; `-F` / `--field body=@P` in every family, and `title=@P` in `gh api` (scope guard only); `--notes-file P`, `-F P` on a release create or edit | `P` quoted, bare or a variable, by the closed grammar; a relative `P` against the last literal `cd`, else the payload's working directory | Yes | Yes | `unresolved` (built at run time, or after a `cd` whose target is not literal); `absent`; `unreadable` (including a FIFO or a device); `oversize` (over 1 MiB); `written-in-command` (a `>`, `>>` or `tee` earlier in the same command targets it) |
-| Stdin body | `--body-file -`, `-F body=@-`, `--input -`, `--notes-file -` | The invocation's own here-document, a `cat <<…` stage piped into it, a here-string, or a `< path` redirect | Yes | Yes | `stdin` for any other stdin |
-| `gh api --input` payload | `--input P` | Valid JSON: the string values of `body` (and `title`, for the scope guard) at any depth. Anything else is scanned raw and is not evaluated | Yes | Yes | As a body file |
+| Inline body or title | `--body` / `-b`, `--title` / `-t` on an issue or pull-request create, edit or comment; `gh api -f` / `--raw-field` and `-F` / `--field` with `body=` (and `title=`); `--comment` / `-c` on a close or a reopen; `--notes` / `-n` and `--title` / `-t` on a release create or edit. `gh issue new`, `gh pr new` and `gh release new` are read as `create` | Literal text, and variables from a literal assignment earlier in the same command | Body and title | Body and title | `unresolved` when the value is made only of unresolved expansions; literal text beside them is scanned |
+| Body file | `--body-file P`, `--body-file=P`, `-F P`, `-FP`; `-F` / `--field body=@P` in every family, and `title=@P` in `gh api`; `--notes-file P`, `-F P` on a release create or edit | `P` quoted, bare or a variable, by the closed grammar; a relative `P` against the last literal `cd`, else the payload's working directory | Yes | Yes | `unresolved` (built at run time, or after a `cd` whose target is not literal); `absent`; `unreadable` (including a FIFO or a device); `oversize` (over 1 MiB); `written-in-command` (a `>`, `>>` or `tee` earlier in the same command targets it) |
+| Stdin body or title | `--body-file -`, `-F body=@-`, `-F title=@-` in `gh api`, `--input -`, `--notes-file -` | The invocation's own here-document, a `cat <<…` stage piped into it, a here-string, or a `< path` redirect | Yes | Yes | `stdin` for any other stdin |
+| `gh api --input` payload | `--input P` | Valid JSON: the string values of `body` and `title` at any depth. Anything else is scanned raw and is not evaluated | Yes | Yes | As a body file |
 | Here-document | `cat > P <<'EOF'` before `--body-file P`; `--body "$(cat <<'EOF' … )"` | Counts as read for an operand only when it is the invocation's own stdin, or its `cat` / `tee` consumer writes the operand's path. Every payload is scanned as content | Yes | Yes | Otherwise the operand keeps its own reason |
-| Command substitution | `--body "$(cat P)"`, `$(< P)`, `$(/bin/cat P)`; the body of `$( … )` or a backtick pair | Read with the same grammar, to a depth of 3 | Yes | Yes | `unresolved` for any other substitution |
-| Program string | `bash -c '…'`, `eval "…"`, `echo "…"` holding a gh invocation | Scan-only: its readable bodies are scanned | Yes | Yes | Tagged `nested-unread`, never reported |
-| Project item | `gh project item-create` / `item-add` / `item-edit` with `--body`, `--title`, `--text`, `--value` | As inline | Body only | Body and title | As inline |
+| Command substitution | `--body "$(cat P)"`, `--title "$(cat P)"`, `$(< P)`, `$(/bin/cat P)`; the body of `$( … )` or a backtick pair | Read with the same grammar, to a depth of 3 | Yes | Yes | `unresolved` for any other substitution |
+| Program string | `bash -c '…'`, `eval "…"`, `echo "…"` holding a gh invocation | Scan-only: its readable titles and bodies are scanned | Yes | Yes | Tagged `nested-unread`, never reported |
+| Project item | `gh project item-create` / `item-add` / `item-edit` with `--body`, `--title`, `--text`, `--value` | As inline | Body and title | Body and title | As inline |
 | **Not reached** | A gh form that isn't in this table; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs. Both guards admit the same gh forms | — | — | — | — |
 
 **Their limits are their own, and they are stated where they live:** they fire

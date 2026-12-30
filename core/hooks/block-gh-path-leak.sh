@@ -5,7 +5,7 @@
 #
 # Extends the path-portability guard (#529) to the gh-issue-ops surface. The #529
 # deploy-check covers tracked FILES; this hook covers the OTHER public surface —
-# issue/PR bodies + comments authored via `gh`. Composed with #529's file-gate and
+# titles, bodies and comments authored via `gh`. Composed with #529's file-gate and
 # the self-containment convention (core/rules/git-workflow.md § Draft / scratch).
 #
 # Consumes the SHARED primitive core/deploy/tools/path-leak-patterns.sh
@@ -14,19 +14,22 @@
 #
 # WHAT IT READS (#8332): the text the command posts, in every gh form of the table in
 # core/standards/gh-api-convention.md § 2.2, through the shared reader lib/hosted-body.sh —
-# inline bodies, comments, release notes and project field text, the files that hold them
-# (quoted, variable or bare), a `gh api --input` JSON payload, a here-document fed to the gh
-# invocation, and the body of a $( … ) — never the command string itself, so an operand PATH
-# is not scanned as body text. The reader's closed resolution grammar is stated in its header.
+# inline titles and bodies, comments, release notes and project field text, the files that hold
+# them (quoted, variable or bare), a `gh api --input` JSON payload, a here-document fed to the gh
+# invocation, and the body of a $( … ) — never the command string itself, so an operand PATH is
+# not scanned as title or body text. The reader's closed resolution grammar is in its header.
 # An operand it cannot read (a path built at run time, a file the same command writes, an
 # absent file, stdin it cannot see) is NOT a clean result: it gets the mode-coupled
 # INPUT-NOT-EVALUATED verdict (ADR-078 D2), with a notice saying how to make it readable.
 #
-# TWO CLASSES, ONE RULE ID. The body is scanned for an operator-local path (the shared
+# TWO CLASSES, ONE RULE ID. The text is scanned for an operator-local path (the shared
 # primitive) and for a reference to the operator's local auto-memory store (the shape
 # declared once in lib/memory-ref-patterns.sh, also read by the PR-time gate). Both
 # report BLOCK-GH-PATH-001; each warn-log and block-log row carries `class` (path or
-# memory) and each notice names its own class's escape.
+# memory), `shape` (one fixed word for the kind of path, `-` for a memory reference), `place`
+# and a one-way digest of the first 80 characters, never the text; each notice of a match names
+# the place and its own class's escape. A match doesn't hide an operand that could not be read: a
+# second notice names it.
 #
 # NOT REACHED: a gh form that isn't in the table of core/standards/gh-api-convention.md
 # § 2.2; a nested operand the reader cannot read (tagged nested-unread, never reported);
@@ -271,7 +274,7 @@ if [ "$_primitive_ok" -ne 1 ]; then
 fi
 
 # --- READER + MEMORY-SHAPE gate (DD-5; ADR-078 D6/D7, same posture as the primitive gate
-# above). The body is read through lib/hosted-body.sh and the memory class needs
+# above). The text is read through lib/hosted-body.sh and the memory class needs
 # lib/memory-ref-patterns.sh. Either one missing, syntactically broken (bash -n), or
 # sourcing cleanly yet defining nothing means the scan cannot run: enforce fails CLOSED,
 # warn/off degrade to a note + exit 0. The API is verified (command -v, and the three
