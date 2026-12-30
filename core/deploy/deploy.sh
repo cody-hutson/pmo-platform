@@ -23785,11 +23785,14 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
       _ox_want "OX-17 after unreadable report $_ox_n, 90 days" 1 0  1 'GRADUATION-OVERDUE: 90 days' 0 'not applied'
     done
 
-    # OX-18 — THE INSTALL'S OWN ANSWER, with two organizations and the deadline past: the one
-    # word `answered` stands it down and says so. No other word does, a mode word included.
-    # Beside one organization, the line says that the install has decided.
-    _ox_clock 90 "$_ox_two" answered
-    _ox_want "OX-18 answered, 90 days" 0 0  1 'INFO:  organization-crossings shakedown — decided on this install' 0 'GRADUATION-' 0 'shakedown — not applied' 0 'FAIL:'
+    # OX-18 — THE INSTALL'S OWN ANSWER, with two organizations, on the day the decision is due
+    # and on the day it is late: the one word `answered` stands the deadline down and says so.
+    # No other word does, a mode word included. Beside one organization, the line says that the
+    # install has decided.
+    for _ox_x in 60 90; do
+      _ox_clock "$_ox_x" "$_ox_two" answered
+      _ox_want "OX-18 answered, $_ox_x days" 0 0  1 'INFO:  organization-crossings shakedown — decided on this install' 0 'GRADUATION-' 0 'shakedown — not applied' 0 'FAIL:'
+    done
     for _ox_x in open "" warn enforce undecided; do
       _ox_clock 90 "$_ox_two" "$_ox_x"
       _ox_want "OX-18 the word '$_ox_x', 90 days" 1 0  1 'GRADUATION-OVERDUE: 90 days' 0 'decided on this install'
