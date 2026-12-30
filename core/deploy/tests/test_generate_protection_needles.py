@@ -35,9 +35,12 @@ fixture.
   Z-1, Z-2   zero Organization records with and without a roster.
   S-1        a roster edit makes the list stale.
   H-1        AC-3 through the commit hook, with an exempted common word.
-  U-1        a list whose line 2 predates the roster is upgraded without a backup.
+  U-1        a list whose line 2 is one an older generator wrote is upgraded without a backup.
   M-1        add-organization.py --migrate-protection, then the generator: a moved line is
              placed in its organization's block and an unowned one stays in neutral.
+  [person-names:*]  the names on Person records: where each is placed, whose are left out,
+             the forms the reader takes, the names that wait for the operator's answer, and
+             the pages that stop a run.
 
 Hermetic. Fixtures are synthetic (Example Client / example-client, Organization A /
 organization-a, Person A / person-a-001, Person B / person-b-001, Sample, example.org)
@@ -56,9 +59,11 @@ import os
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -78,7 +83,8 @@ PY = sys.executable
 LIST_NAME = "localized-context-needles.txt"
 MARKER = "# protection-list: generated v1"
 GENERATED_COMMENTS = (
-    "# Generated from Organization records and the people roster by core/deploy/generate-protection-needles.py.",
+    "# Generated from Organization records, Person records and the people roster by "
+    "core/deploy/generate-protection-needles.py.",
     "# Do not add entries by hand: a hand-added line is kept, moved to the neutral block.",
 )
 NEUTRAL_HDR = "# protection: organization=neutral confidence=high"
@@ -1459,9 +1465,12 @@ ROSTER_NAME = "people-roster.yaml"
 EXEMPT_NAME = LIST_NAME + ".exempt"
 PA_ID, PA_NAME = "person-a-001", "Person A"
 PB_ID, PB_NAME = "person-b-001", "Person B"
-ROSTER_CORPUS = []    # (arm, stdout + stderr) of the R-3 and Z-1 runs R-11 covers
+ROSTER_CORPUS = []    # (arm, stdout + stderr) of the R-3, Z-1 and [person-names:*] runs R-11 covers
 ROSTER_VALUES = {PA_NAME, PB_NAME}
-PRIOR_LINE2 = "# Generated from Organization records by core/deploy/generate-protection-needles.py."
+PRIOR_LINES2 = (
+    "# Generated from Organization records and the people roster by core/deploy/generate-protection-needles.py.",
+    "# Generated from Organization records by core/deploy/generate-protection-needles.py.",
+)
 
 # The extractor's pipeline before W3, as a literal (extract-roster-needles.sh's
 # extract_names), with the system tools named: R-1's reference for byte parity.
@@ -1489,10 +1498,12 @@ def write_roster(ws, *entries):
     return path
 
 
-def write_person(ws, pid, name, key=None, fname=None):
+def write_person(ws, pid, name, key=None, fname=None, aliases=()):
     folder = ws / "projects" / "_pmo" / "people"
     folder.mkdir(parents=True, exist_ok=True)
     lines = ["---", "entity_type: Person", f"person_id: {pid}", f'full_name: "{name}"']
+    if aliases:
+        lines.append(f"aliases: {json.dumps(list(aliases))}")
     if key is not None:
         lines.append(f"owner_org_id: {key}")
     lines += ["lifecycle_state: active", "---", f"# {name}", ""]
@@ -1997,16 +2008,618 @@ def arm_s1():
            f"before={rows(out1)} after={rows(out2)}")
 
 
+# --------------------------------------------------------------------------- #
+# [person-names:*]: the names and aliases on Person records. org_record() names person-a as
+# the operator of every organization; the new arms give that person a page, "Ann Example".
+# --------------------------------------------------------------------------- #
+
+EXTRACT = DEPLOY / "extract-roster-needles.sh"
+PERSON_TEMPLATE = REPO / "operations" / "templates" / "person-entity-template.md"
+PEOPLE_README = REPO / "operations" / "templates" / "operations-tiers" / "_pmo" / "people" / "README.md"
+OPER_ID, OPER_NAME = "person-a", "Ann Example"
+PC_ID, PD_ID = "person-c-001", "person-d-001"
+PERSON_VALUES = (OPER_NAME, "ann example", "Anna Sample", "Annie", "Anya", "Common Words", "Samplia", "Example Sample",
+                 "Casey", "Devon", "Emery", "Frankie", "Gale", "Harper", "Indy", "Jules")
+PASTE = ("generate-protection-needles: organizations are named by ordinal only, but do not paste this "
+         "output publicly.\n")
+COPIES = ("(if one is a copy or a note, move it out of the folder, or give it a name that begins with a dot)")
+PART, WORD = "PART-OF-OPERATOR", "ONE-WORD"
+PERSON_ARMS = []
+
+
+def person_arm(what):
+    """An arm of the group. Its body returns the problems it found, None and "" left out; an
+    exception is one, so an arm that asks for a function the generator lacks fails by its label."""
+    def register(body):
+        def arm():
+            try:
+                problems = [p for p in body() if p]
+            except SuiteError:
+                raise
+            except Exception as exc:
+                problems = [f"{type(exc).__name__}: {exc}"]
+            report(what, not problems, "; ".join(problems)[:1800])
+        PERSON_ARMS.append(arm)
+        return arm
+    return register
+
+
+def off(wrong, message):
+    return message if wrong else None
+
+
+def pgen(ws, *args, **settings):
+    """gen(), kept for R-11. A workspace's name is its arm's."""
+    rc, out, err = run([PY, GEN, *args], SBX, env_for(ws, **settings))
+    ROSTER_CORPUS.append((f"{ws.name} {'preview' if not args else args[-1]}", out + err))
+    return rc, out, err
+
+
+def write_page(ws, rel, text):
+    path = ws / "projects" / "_pmo" / "people" / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+    return path
+
+
+def page(*lines):
+    return "\n".join(["---", *lines, "---", "# A page", ""])
+
+
+def exempt_place(there=False, place='"${CLAUDE_WORKSPACE_ROOT:-$HOME/Claude}/pmo-instance/' + EXEMPT_NAME + '"'):
+    return f"  The exemption file is {place}. " + ("It is there." if there else (
+        "It is not there yet: copy core/config/localized-context-needles.txt.exempt.example to that path."))
+
+
+def waits(*found, there=False):
+    """The text of the stop for names that wait, whole, for the rows found."""
+    says = {PART: "  PART-OF-OPERATOR: the name is part of the operator's own name. To leave it off the list, add "
+                  "it to the exemption file. To put it on the list, add it to the protection of the person's "
+                  "organization. With two or more organizations, a person without an owner key takes an exemption "
+                  "line, or gets the owner key first. Then run again.",
+            WORD: "  ONE-WORD: add an ordinary word to the exemption file. When you have read each of these rows, "
+                  "run again with --apply --names-read."}
+    return "\n".join([f"{len(found)} name(s) from Person records wait for the operator's answer; nothing was written",
+                      *(f"  {row}" for row in found),
+                      *(text for kind, text in says.items() if any(row.startswith(kind) for row in found)),
+                      "  An agent reports these rows to the operator. It answers none of them and does not add "
+                      "--names-read.", exempt_place(there)])
+
+
+def stopped(ws, *args, want):
+    """The problems with an --apply that must stop with `want`, write nothing and leave the
+    list not current."""
+    before = list_path(ws).read_bytes()
+    rc, out, err = pgen(ws, "--apply", *args)
+    rc_c, out_c, _e = pgen(ws, "--check")
+    return [off(rc != 2 or out != f"refused: {want}\n" or err != PASTE, f"{args}: exit {rc}: {flat(out + err, 900)}"),
+            off(list_path(ws).read_bytes() != before, f"{args}: a stopped run changed the list"),
+            off(rc_c != 1 or "STALE\treason=differs" not in out_c or "person_id" in out_c,
+                f"--check while names wait: exit {rc_c}: {out_c!r}")]
+
+
+def settled(ws, *args):
+    """The problems with an --apply that must write, after which nothing is left to ask."""
+    rc, out, err = pgen(ws, "--apply", *args)
+    rc_n, out_n, _e = pgen(ws, "--apply")
+    rc_c, out_c, _e2 = pgen(ws, "--check")
+    return [off(rc != 0, f"settled {args}: exit {rc}: {flat(out + err, 900)}"),
+            off(rc_n != 0 or PART in out_n or WORD in out_n, f"the next run: exit {rc_n}: {flat(out_n)}"),
+            off(rc_c != 0 or len(rows(out_c)) != 1, f"--check once settled: exit {rc_c}: {out_c!r}")]
+
+
+@person_arm("[person-names:placed] built through extract-roster-needles.sh with no roster file, the list holds a "
+            "Person record's full_name and alias in its organization's block, and no alias that is under five "
+            "characters or exempt")
+def arm_pn_placed():
+    ws = make_ws("pn-placed", [work_org_a()])
+    write_person(ws, OPER_ID, OPER_NAME)
+    write_person(ws, PB_ID, PB_NAME, WORK_ORG_ID, aliases=["Anna Sample", "Anya", "Common Words"])
+    write_exempt(ws, "common words\n")
+    rc, out, err = run(["/bin/bash", EXTRACT], SBX, env_for(ws))
+    ROSTER_CORPUS.append(("pn-placed wrapper", out + err))
+    text = read_list(ws)
+    here = [hdr(WORK_ORG_ID, "high")]
+    counts = ("  person records: 2 name(s) placed, 2 not on the roster; filtered: 1 operator, 0 equal to an "
+              "operator's name, 1 under five characters, 1 exempt")
+    return [off(rc != 0, f"the wrapper: exit {rc}: {flat(out + err)}"),
+            off("the names come from Person records alone." not in err, f"the wrapper says: {err!r}"),
+            off(placed_under(text, PB_NAME) != here, f"full_name under {placed_under(text, PB_NAME)}"),
+            off(placed_under(text, "Anna Sample") != here, f"alias under {placed_under(text, 'Anna Sample')}"),
+            off("Anya" in text, "an alias under five characters is on the list"),
+            off("Common Words" in text, "an exempt alias is on the list"),
+            off(counts not in out.split("\n"), f"the count line: {flat(out, 900)}")]
+
+
+# What the migration gets, in a process of its own: resolve_paths() reads the environment.
+_MIGRATION_PROBE = """
+import importlib.util, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("generator", sys.argv[1])
+G = importlib.util.module_from_spec(spec)
+sys.modules["generator"] = G
+spec.loader.exec_module(G)
+ws = Path(sys.argv[2])
+try:
+    got = G.migration_inputs(str(ws), ws / "projects")
+    print(json.dumps([sorted(got["placed"]), sorted(got["filtered"])]))
+except G.InputFailure as exc:
+    print(json.dumps([exc.cls, exc.detail]))
+"""
+
+
+@person_arm("[person-names:operator-left-out] the operator's name is not on the list, nor an equal name on a second "
+            "page, which has its row; --migrate-protection is told of the names on Person records as placed, of "
+            "the roster's alone as filtered, and of a page that stops the run by its class alone")
+def arm_pn_operator():
+    ws = make_ws("pn-operator", [work_org_a()])
+    write_person(ws, OPER_ID, OPER_NAME)
+    write_person(ws, PB_ID, "ann example", aliases=[PB_NAME])
+    rc, out, err = pgen(ws, "--apply")
+    text = read_list(ws)
+    problems = [off(rc != 0, f"exit {rc}: {flat(out + err)}"),
+                off(OPER_NAME.lower() in text.lower(), "the operator's name is on the list"),
+                off(placed_under(text, PB_NAME) != [hdr(WORK_ORG_ID, "high")], "the second page's alias is not"),
+                off(f"SKIP operator person_id={OPER_ID}" not in out_rows(out), "no row for the operator's page"),
+                off(f"SKIP operator-name person_id={PB_ID} field=full_name value=1" not in out_rows(out),
+                    f"no row for the equal name: {flat(out, 900)}")]
+
+    def told(ws):
+        rc, out, err = run([PY, "-c", _MIGRATION_PROBE, GEN, ws], SBX, env_for(ws))
+        if rc != 0:
+            raise SuiteError(f"the migration probe: exit {rc}: {flat(err)}")
+        return json.loads(out)
+
+    two = make_ws("pn-migration", two_heads())
+    write_person(two, OPER_ID, OPER_NAME)
+    write_person(two, PC_ID, "Anna Sample", CLIENT_ID, aliases=["Anya", "ANN EXAMPLE", "Samplia"])
+    write_person(two, PD_ID, "Emery Sample")
+    write_roster(two, person(OPER_ID, name_line("preferred_name", OPER_NAME)),
+                 person(PB_ID, name_line("preferred_name", PB_NAME), name_line("name_spelling", "Abcd")))
+    got = told(two)
+    problems.append(off(got != [["Anna Sample", "Emery Sample", PB_NAME, "Samplia"], ["Abcd", OPER_NAME]],
+                        f"the migration is told {got}"))
+    write_page(two, "damaged.md", "entity_type: Person\nfull_name: Casey Sample\n")
+    problems.append(off(told(two) != ["person", None], f"a page that stops the run: {told(two)}"))
+    return problems
+
+
+@person_arm("[person-names:list-is-superset] with a Person record added, --apply keeps every entry the list had (a "
+            "record's, a hand-added line, one under five characters, the operator's name) and adds the new name")
+def arm_pn_superset():
+    had = [WORK_ORG_NAME, "hand-added line", "abc", OPER_NAME]
+    ws = make_ws("pn-superset", [work_org_a()], list_text="".join(f"{line}\n" for line in had))
+    write_person(ws, OPER_ID, OPER_NAME)
+    write_person(ws, PB_ID, PB_NAME)
+    rc, out, err = pgen(ws, "--apply")
+    text = read_list(ws)
+    lost = [line for line in had if not placed_under(text, line)]
+    return [off(rc != 0, f"exit {rc}: {flat(out + err)}"), off(lost, f"lost: {lost}"),
+            off(placed_under(text, PB_NAME) != [hdr(WORK_ORG_ID, "high")], "the new name is not on the list")]
+
+
+@person_arm("[person-names:no-new-organization] a Person keyed to an organization with no record adds none: the "
+            "headers are the recorded organization and neutral, the name is in neutral, and the scan core still "
+            "counts one organization; control: a header for that organization, added by hand, makes it count two")
+def arm_pn_no_new():
+    ws = make_ws("pn-no-new", [work_org_a()])
+    write_person(ws, OPER_ID, OPER_NAME)
+    write_person(ws, PB_ID, PB_NAME, "org-z")
+    rc, out, err = pgen(ws, "--apply")
+    text = read_list(ws)
+    core = load("_pn_suite_org_scan_person", ORG_SCAN)
+
+    def several():
+        return core.several_organizations(ws / "projects", core.read_list(list_path(ws)).named)
+
+    before = several()
+    list_path(ws).write_text(text + hdr("org-z", "high") + "\nPerson Z\n", encoding="utf-8")
+    return [off(rc != 0, f"exit {rc}: {flat(out + err)}"),
+            off(headers(text) != [hdr(WORK_ORG_ID, "high"), NEUTRAL_HDR], f"headers {headers(text)}"),
+            off(placed_under(text, PB_NAME) != [NEUTRAL_HDR], f"the name is under {placed_under(text, PB_NAME)}"),
+            off(f"INVALID-KEY person_id={PB_ID}" not in out_rows(out), "no row for the key"),
+            off(before is not False, "the scan core counts a second organization"),
+            off(several() is not True, "control: a header added by hand is not counted")]
+
+
+@person_arm("[person-names:cases] each case of the placement table: a key, a superseded one, none with one organization "
+            "and with two, an unknown and an unreadable one, a name two people share in one organization and in two, "
+            "a name that is an entry already, a person on the roster too, and no Organization record")
+def arm_pn_cases():
+    old = ("old-record.md", org_record("example-old", "Example Old", "client",
+                                       [entry("name", "Example Old", "high")], state="closed"))
+    fname, text = client_c(extra=[entry("alias", "Harper Placeholder", "fuzzy")])
+    new = (fname, text.replace("lifecycle_state: active\n", "lifecycle_state: active\nsupersedes: example-old\n", 1))
+    ws = make_ws("pn-cases", [work_org_a(), old, new])
+    ours, theirs = hdr(WORK_ORG_ID, "high"), hdr(CLIENT_ID, "high")
+    people = {                                         # id: (name, owner key, the blocks that hold it)
+        "p-01": ("Casey Sample", CLIENT_ID, [theirs]),
+        "p-02": ("Devon Sample", "example-old", [theirs]),
+        "p-03": ("Emery Sample", None, [NEUTRAL_HDR]),
+        "p-04": ("Frankie Sample", "org-z", [NEUTRAL_HDR]),
+        "p-05": ("Gale Sample", "[a, b]", [NEUTRAL_HDR]),
+        "p-06": ("Harper Sample", CLIENT_ID, [theirs]),
+        "p-07": ("Harper Sample", CLIENT_ID, [theirs]),
+        "p-08": ("Indy Sample", CLIENT_ID, [theirs, ours]),
+        "p-09": ("Indy Sample", WORK_ORG_ID, [theirs, ours]),
+        "p-10": ("Harper Placeholder", CLIENT_ID, [theirs]),
+        "p-11": ("Jules Sample", None, [NEUTRAL_HDR])}
+    write_person(ws, OPER_ID, OPER_NAME)
+    for pid, (name, key, _blocks) in people.items():
+        write_person(ws, pid, name, key)
+    write_roster(ws, person("p-11", name_line("preferred_name", "Jules Sample")))
+    rc, out, err = pgen(ws, "--apply")
+    text = read_list(ws)
+    found = {pid: placed_under(text, name) for pid, (name, _key, _blocks) in people.items()}
+    asked = sorted(row for row in out_rows(out) if row.startswith(("UNASSIGNED", "INVALID-KEY")))
+    problems = [off(rc != 0, f"exit {rc}: {flat(out + err)}"),
+                *(off(found[pid] != blocks, f"{pid} is under {found[pid]}, want {blocks}")
+                  for pid, (_name, _key, blocks) in people.items()),
+                off(text.split("\n").count("Harper Sample") != 1, "a name two people share is written twice"),
+                off(asked != ["INVALID-KEY person_id=p-04", "INVALID-KEY person_id=p-05",
+                              "UNASSIGNED person_id=p-03", "UNASSIGNED person_id=p-11"], f"rows {asked}"),
+                off("  roster-unassigned: 4 name(s) of people are in the neutral block and belong to no "
+                    "organization until their owner is keyed" not in out.split("\n"), f"the count: {flat(out, 900)}")]
+    one = make_ws("pn-cases-one", [work_org_a()])
+    write_person(one, OPER_ID, OPER_NAME)
+    write_person(one, "p-03", "Emery Sample")
+    rc, out, _e = pgen(one, "--apply")
+    problems.append(off(rc != 0 or placed_under(read_list(one), "Emery Sample") != [ours] or "UNASSIGNED" in out,
+                        f"no key and one organization: exit {rc}: {flat(out)}"))
+    none = make_ws("pn-cases-none", [])
+    write_page(none, "p-03.md", page("entity_type: Person", "person_id: p-03", "full_name: *a"))
+    rc, out, _e = pgen(none, "--apply")
+    problems.append(off(rc != 0 or "no Organization records" not in out or list_path(none).exists(),
+                        f"no Organization record: exit {rc}: {flat(out)}"))
+    return problems
+
+
+UNREAD, REFUSED = "holds a form the generator does not read", "holds a value the protection rules refuse"
+_FIRST = "full_name: Casey Sample"
+# (form, the page's lines after its id, the field a stop names, what it says of it)
+FORMS_THAT_STOP = (
+    ("a bare word after aliases", [_FIRST, "aliases: Annie Sample"], "aliases", UNREAD),
+    ("a list over several lines", [_FIRST, 'aliases: ["Annie Sample",', '  "Casey Two"]'], "aliases", UNREAD),
+    ("a folded block", ["full_name: >", "  Casey Sample"], "full_name", UNREAD),
+    ("a literal block", ["full_name: |", "  Casey Sample"], "full_name", UNREAD),
+    ("a value on two lines", ["full_name: Casey", "  Sample"], "full_name", UNREAD),
+    ("an anchor", ["full_name: &a Casey Sample"], "full_name", UNREAD),
+    ("an alias of an anchor", ["full_name: *a"], "full_name", UNREAD),
+    ("a tag", ["full_name: !!str Casey Sample"], "full_name", UNREAD),
+    ("a map", ["full_name: {first: Casey}"], "full_name", UNREAD),
+    ("a map in a list", [_FIRST, "aliases: [{name: Annie Sample}]"], "aliases", UNREAD),
+    ("a list in a list", [_FIRST, "aliases: [[Annie Sample]]"], "aliases", UNREAD),
+    ("an escape", ['full_name: "Casey \\x53ample"'], "full_name", UNREAD),
+    ("text after the closing quote", ['full_name: "Casey" Sample'], "full_name", UNREAD),
+    ("a form in one item of a list", [_FIRST, "aliases:", "  - Annie Sample", "  - *a"], "aliases", UNREAD),
+    ("text that is not UTF-8", ["full_name: Casey S\udcffmple"], "full_name", UNREAD),
+    ("a map without braces, as an item", [_FIRST, "aliases:", "  - name: Annie Sample"], "aliases", UNREAD),
+    ("the field written another way", [_FIRST, 'aliases : ["Annie Sample"]'], "aliases", UNREAD),
+    ("a number sign in a value", ["full_name: Casey#Sample"], "full_name", REFUSED),
+    ("a backslash in a value", [_FIRST, "aliases: [Annie\\Sample]"], "aliases", REFUSED),
+)
+# (form, the page's lines after its id, the names read from it)
+FORMS_THAT_READ = (
+    ("plain, with a comment", ["full_name: Casey Sample   # as on the badge"], [("full_name", 1, "Casey Sample")]),
+    ("double quotes", ['full_name: "Casey: Sample"  # quoted'], [("full_name", 1, "Casey: Sample")]),
+    ("single quotes", ["full_name: 'Casey O''Sample'"], [("full_name", 1, "Casey O'Sample")]),
+    ("a list on one line", [_FIRST, "aliases: [\"Annie Sample\", 'Casey Two', Casey Three]  # three"],
+     [("full_name", 1, "Casey Sample"), ("aliases", 1, "Annie Sample"), ("aliases", 2, "Casey Two"),
+      ("aliases", 3, "Casey Three")]),
+    ("a list of items", [_FIRST, "aliases:   # two", "- Annie Sample", "", "# a note", '- "Casey Two"'],
+     [("full_name", 1, "Casey Sample"), ("aliases", 1, "Annie Sample"), ("aliases", 2, "Casey Two")]),
+    ("an empty list", [_FIRST, "aliases: []   # none yet"], [("full_name", 1, "Casey Sample")]),
+    ("nothing after aliases", [_FIRST, "aliases:"], [("full_name", 1, "Casey Sample")]),
+    ("null", [_FIRST, "aliases: ~"], [("full_name", 1, "Casey Sample")]),
+    ("placeholders in a list", [_FIRST, "aliases: [unknown, {{ALIAS}}, null, Annie Sample]"],
+     [("full_name", 1, "Casey Sample"), ("aliases", 4, "Annie Sample")]),
+    ("the template as it ships", None, [("full_name", 1, "Casey Sample")]),
+)
+
+
+@person_arm(f"[person-names:forms] {len(FORMS_THAT_STOP)} forms of the two fields stop the run and "
+            f"{len(FORMS_THAT_READ)} are read or skipped, the Person template among them; the message names the "
+            f"record and the field, never the value, and the paste warning follows it, but not in --check")
+def arm_pn_forms():
+    mod, problems = _gen_module(), []
+
+    def read(n, lines):
+        ws = make_ws(f"pn-forms-{n}", [])
+        if lines is None:
+            text = PERSON_TEMPLATE.read_text(encoding="utf-8")
+            for slot, value in (("PERSON_ID", PC_ID), ("FULL_NAME", "Casey Sample"), ("CREATION_DATE", DATE)):
+                text = text.replace("{{" + slot + "}}", value)
+        else:
+            text = page("entity_type: Person", f"person_id: {PC_ID}", *lines, "lifecycle_state: active")
+        write_page(ws, "page.md", text.encode("utf-8", errors="surrogateescape"))
+        try:
+            return mod.read_persons(ws / "projects")[0][PC_ID]["names"]
+        except mod.InputFailure as exc:
+            return exc.cls, exc.detail
+
+    for n, (form, lines, field, what) in enumerate(FORMS_THAT_STOP):
+        got = read(f"stop-{n}", lines)
+        problems.append(off(got != ("person", f"the Person record person_id={PC_ID} ({field}) {what}"),
+                            f"{form}: {got}"))
+    for n, (form, lines, names) in enumerate(FORMS_THAT_READ):
+        got = read(f"read-{n}", lines)
+        problems.append(off(got != names, f"{form}: {got}"))
+    ws = make_ws("pn-forms", [work_org_a()])
+    write_person(ws, OPER_ID, OPER_NAME)
+    write_page(ws, "page.md", page("entity_type: Person", f"person_id: {PC_ID}", "full_name: *a"))
+    says = f"generate-protection-needles: the Person record person_id={PC_ID} (full_name) {UNREAD}; nothing written\n"
+    for args, want in (((), says + PASTE), (("--apply",), says + PASTE), (("--check",), "")):
+        got = pgen(ws, *args)
+        problems.append(off(got != (3, "INPUT-FAILURE class=person\n", want), f"{args}: {got}"))
+    return problems
+
+
+@person_arm("[person-names:operator-unknown] a Person record would add a name while an operator has no name on a Person "
+            "record or the roster: every mode stops with exit 3 and the list stays as it was; no stop when the roster "
+            "or a record already puts that name on the list, or once the operator has a page")
+def arm_pn_unknown():
+    ws = make_ws("pn-unknown", [work_org_a()])
+    problems = [off(pgen(ws, "--apply")[0] != 0, "fixture: the first list")]
+    before = list_path(ws).read_bytes()
+    write_person(ws, PB_ID, PB_NAME)
+    says = ("generate-protection-needles: the Organization record of organization 1 (operator_person_id) holds an id "
+            "with no name on a Person record or the roster; nothing written\n")
+    for args, want in (((), says + PASTE), (("--apply",), says + PASTE), (("--check",), "")):
+        got = pgen(ws, *args)
+        problems.append(off(got != (3, "INPUT-FAILURE class=person\n", want), f"{args}: {got}"))
+    problems.append(off(list_path(ws).read_bytes() != before, "a stopped run changed the list"))
+    write_roster(ws, person(PB_ID, name_line("preferred_name", PB_NAME)))
+    problems += [f"on the roster: {p}" for p in settled(ws) if p]
+    held = make_ws("pn-unknown-held", [(WORK_ORG_FILE, org_record(WORK_ORG_ID, WORK_ORG_NAME, "employer", [
+        entry("name", WORK_ORG_NAME, "high"), entry("name", PB_NAME, "high")]))])
+    write_person(held, PB_ID, PB_NAME)
+    problems += [f"in protection: {p}" for p in settled(held) if p]
+    write_person(held, PC_ID, "Anna Sample")
+    problems.append(off(pgen(held, "--apply")[0] != 3, "one new name more: no stop"))
+    write_person(held, OPER_ID, OPER_NAME)
+    return problems + [f"with a page: {p}" for p in settled(held) if p]
+
+
+@person_arm("[person-names:one-word] a new one-word name stops --apply with its row and leaves the list as it was; "
+            "--apply --names-read writes it, prints the row again, and the next run asks nothing; a one-word name on "
+            "the roster goes through as before; the flag without --apply is an argument error")
+def arm_pn_one_word():
+    ws = make_ws("pn-one-word", [work_org_a()])
+    write_person(ws, OPER_ID, OPER_NAME)
+    problems = [off(pgen(ws, "--apply")[0] != 0, "fixture: the first list")]
+    write_person(ws, PB_ID, PB_NAME, aliases=["Anna Sample", "Samplia"])
+    row = f"{WORD} person_id={PB_ID} field=aliases value=2"
+    rc, out, _e = pgen(ws)
+    problems += [off(rc != 0 or f"  --apply would refuse: {waits(row)}\n" not in out or "run with --apply" in out,
+                     f"the preview: exit {rc}: {flat(out, 900)}"),
+                 *stopped(ws, want=waits(row))]
+    for args in (("--names-read",), ("--check", "--names-read")):
+        rc, out, err = pgen(ws, *args)
+        problems.append(off(rc != 2 or out or "--names-read" not in err, f"{args}: exit {rc}: {out!r} {err!r}"))
+    rc, out, _e = pgen(ws, "--apply", "--names-read")
+    text = read_list(ws)
+    problems += [off(rc != 0 or row not in out_rows(out), f"--names-read: exit {rc}: {flat(out, 900)}"),
+                 off(placed_under(text, "Samplia") != [hdr(WORK_ORG_ID, "fuzzy")],
+                     f"the name is under {placed_under(text, 'Samplia')}"), *settled(ws)]
+    also = make_ws("pn-one-word-roster", [work_org_a()])
+    write_person(also, OPER_ID, OPER_NAME)
+    write_person(also, PB_ID, PB_NAME, aliases=["SAMPLIA"])
+    write_roster(also, person(PB_ID, name_line("preferred_name", "Samplia")))
+    rc, out, err = pgen(also, "--apply")
+    problems.append(off(rc != 0 or WORD in out or placed_under(read_list(also), "Samplia") != [hdr(WORK_ORG_ID, "fuzzy")],
+                        f"on the roster: exit {rc}: {flat(out + err, 900)}"))
+    return problems
+
+
+@person_arm("[person-names:part-of-operator] a full_name or an alias that is part of the operator's name stops --apply, "
+            "and --names-read does not settle it; the exemption file does, and so does protection; a value on the "
+            "list already is not asked about; the stop's last line gives the exemption file's path in a form a shell "
+            "expands, by the name of the setting that moves it, and no output holds the workspace's full path")
+def arm_pn_part():
+    problems, part = [], "Example Sample"
+    paths = []                                          # (workspace, its output): none holds the full path
+
+    def fixture(name, records=None, **people):
+        ws = make_ws(f"pn-part-{name}", records or [work_org_a()])
+        write_person(ws, OPER_ID, f"Ann {part}")
+        problems.append(off(pgen(ws, "--apply")[0] != 0, f"fixture {name}: the first list"))
+        return ws
+
+    ways = {"full_name": lambda ws, key=None: write_person(ws, PB_ID, part, key),
+            "aliases": lambda ws, key=None: write_person(ws, PB_ID, PB_NAME, key, aliases=[part])}
+    for field, add in ways.items():
+        row = f"{PART} person_id={PB_ID} field={field} value=1"
+        for way in ("exempt", "protection"):
+            ws = fixture(f"{field}-{way}")
+            add(ws)
+            problems += [f"{field}: {p}" for p in (*stopped(ws, want=waits(row)),
+                                                   *stopped(ws, "--names-read", want=waits(row))) if p]
+            if way == "exempt":
+                write_exempt(ws, "Sample\n")
+                problems += [f"{field}, a part of the value exempt: {p}"
+                             for p in stopped(ws, want=waits(row, there=True)) if p]
+                write_exempt(ws, "example sample\n")
+            else:
+                write_record(ws, (WORK_ORG_FILE, org_record(WORK_ORG_ID, WORK_ORG_NAME, "employer", [
+                    entry("name", WORK_ORG_NAME, "high"), entry("name", part, "fuzzy")])))
+            problems += [f"{field}, {way}: {p}" for p in settled(ws) if p]
+            under = placed_under(read_list(ws), part)
+            problems.append(off(under != ([] if way == "exempt" else [hdr(WORK_ORG_ID, "high")]),
+                                f"{field}, {way}: the name is under {under}"))
+
+    ws = fixture("listed")
+    list_path(ws).write_text(read_list(ws) + part.upper() + "\n", encoding="utf-8")
+    ways["full_name"](ws)
+    problems += [f"on the list already: {p}" for p in settled(ws) if p]
+
+    ws = fixture("both")
+    ways["full_name"](ws)
+    write_person(ws, PC_ID, "Anna Sample", aliases=["Samplia"])
+    both = (f"{PART} person_id={PB_ID} field=full_name value=1", f"{WORD} person_id={PC_ID} field=aliases value=1")
+    problems += [f"both kinds: {p}" for p in stopped(ws, want=waits(*both)) if p]
+    problems += [f"both kinds: {p}" for p in stopped(ws, "--names-read", want=waits(both[0])) if p]
+
+    def last_line(ws, *args, **settings):
+        """(what the line gives as the place, what it says of the file) of a preview."""
+        rc, out, err = pgen(ws, *args, **settings)
+        paths.append((ws, out + err))
+        found = re.findall(r"^  The exemption file is (.+)\. (It is [^.]*\.)", out, re.MULTILINE)
+        return found[0] if rc == 0 and len(found) == 1 else (f"exit {rc}: {flat(out + err, 900)}", "")
+
+    def expands(place, **settings):
+        return run(["/bin/bash", "-c", f"printf %s {place}"], SBX, env_for(ws, **settings))[1]
+
+    for folder in ("alt", "other"):
+        (ws / folder).mkdir()
+    for settings, place, real in (
+            ({}, '"${CLAUDE_WORKSPACE_ROOT:-$HOME/Claude}/pmo-instance/' + EXEMPT_NAME + '"', list_path(ws)),
+            ({"PMO_LOCALIZED_NEEDLES": ws / "alt" / "needles.txt"}, '"${PMO_LOCALIZED_NEEDLES}.exempt"',
+             ws / "alt" / "needles.txt"),
+            ({"PMO_INSTANCE_PATH": ws / "other"}, '"${PMO_INSTANCE_PATH}/' + EXEMPT_NAME + '"',
+             ws / "other" / LIST_NAME)):
+        for there in (False, True):
+            if there:
+                Path(f"{real}.exempt").write_text("another word\n", encoding="utf-8")
+            got = last_line(ws, **settings)
+            problems += [off(got[0] != place, f"{sorted(settings)}: the place is {got}"),
+                         off(got[1].startswith("It is there.") != there, f"{sorted(settings)}, there {there}: {got}"),
+                         off(expands(got[0], **settings) != f"{real}.exempt",
+                             f"{sorted(settings)}: a shell reads {expands(got[0], **settings)!r}")]
+    elsewhere = make_ws("pn-part-elsewhere", [])
+    rc, out, err = run([PY, GEN, "--workspace-root", ws], SBX, env_for(elsewhere))
+    paths.append((ws, out + err))
+    problems.append(off(rc != 0 or exempt_place(True, '"<the folder given with --workspace-root>/pmo-instance/'
+                                                + EXEMPT_NAME + '"') not in out,
+                        f"--workspace-root: exit {rc}: {flat(out + err, 900)}"))
+    line = _gen_module()._exemption_line(SBX / "beside" / "a-list.txt", None, {"HOME": str(SBX)})
+    problems.append(off(line != exempt_place(False, 'beside the list, under its name with ".exempt" added'),
+                        f"a list outside its base folder: {line!r}"))
+    problems += [off(str(ws) in text, f"an output holds the full path of {ws.name}") for ws, text in paths]
+
+    for way in ("exempt", "key and protection"):
+        ws = fixture(f"no-key-{way.split()[0]}", records=two_heads())
+        ways["full_name"](ws)
+        problems += [f"no owner key: {p}" for p in
+                     stopped(ws, want=waits(f"{PART} person_id={PB_ID} field=full_name value=1")) if p]
+        if way == "exempt":
+            write_exempt(ws, part + "\n")
+        else:
+            ways["full_name"](ws, CLIENT_ID)
+            write_record(ws, client_c(extra=[entry("name", part, "high")]))
+        problems += [f"no owner key, {way}: {p}" for p in settled(ws) if p]
+        under = placed_under(read_list(ws), part)
+        problems.append(off(under != ([] if way == "exempt" else [hdr(CLIENT_ID, "high")]),
+                            f"no owner key, {way}: the name is under {under}"))
+    return problems
+
+
+def _picture(caption):
+    """A whole 1x1 PNG with a text chunk."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+            + chunk(b"tEXt", b"Comment\0" + caption.encode("utf-8"))
+            + chunk(b"IDAT", zlib.compress(b"\0\0")) + chunk(b"IEND", b""))
+
+
+_WHOLE = ("entity_type: Person", f"person_id: {PC_ID}", "full_name: Casey Sample")
+# Each kind of page or file in the people folder that stops a run, and how the fixture makes it.
+PAGES_THAT_STOP = {
+    "no fence before the fields": lambda ws: write_page(ws, "p.md", page(*_WHOLE).split("\n", 1)[1]),
+    "a comment after the type": lambda ws: write_page(ws, "p.md", page("entity_type: Person   # a note", *_WHOLE[1:])),
+    "the type's key written another way": lambda ws: write_page(ws, "p.md", page("Entity Type: Person", *_WHOLE[1:])),
+    "no id": lambda ws: write_page(ws, "p.md", page(_WHOLE[0], _WHOLE[2])),
+    "no type, with a name": lambda ws: write_page(ws, "p.md", page(*_WHOLE[1:])),
+    "no type and no name, an id alone": lambda ws: write_page(ws, "p.md", page(_WHOLE[1])),
+    "pasted as a quote, in lower case": lambda ws: write_page(
+        ws, "p.md", "".join(f"> {line}\n" for line in page(*_WHOLE).lower().split("\n"))),
+    "saved as UTF-16": lambda ws: write_page(ws, "p.md", page(*_WHOLE).encode("utf-16")),
+    "a byte-order mark first": lambda ws: write_page(ws, "p.md", b"\xef\xbb\xbf" + page(*_WHOLE).encode("utf-8")),
+    "another file ending, in a subfolder": lambda ws: write_page(ws, "team/p.txt", page(*_WHOLE)),
+    "a link that leads nowhere": lambda ws: write_page(ws, "x.md", page(*_WHOLE)).with_name("p.md").symlink_to("none"),
+    "a file that cannot be opened": lambda ws: write_page(ws, "p.md", page(*_WHOLE)).chmod(0),
+}
+RECORDS_THAT_STOP = {
+    "no full_name": page(*_WHOLE[:2]),
+    "a placeholder for a name": page(*_WHOLE[:2], "full_name: {{FULL_NAME}}"),
+}
+
+
+@person_arm(f"[person-names:page-not-usable] {len(PAGES_THAT_STOP) + len(RECORDS_THAT_STOP)} kinds of page or file in "
+            f"the people folder stop the run, by count or id and with no name, and so does a subfolder that cannot be "
+            f"listed; controls: the shipped folder passes with no line, four other files are counted, a picture "
+            f"whose caption reads like a Person page among them, and copies whose names begin with a dot stop nothing")
+def arm_pn_pages():
+    mod, problems = _gen_module(), []
+    pages = ("in the people folder, 1 page(s) say they are a Person, or cannot be opened, and give no usable record "
+             + COPIES)
+    nameless = f"1 Person record(s) give no full_name: person_id={PC_ID}"
+
+    def folder(name):
+        ws = make_ws(f"pn-pages-{name}", [work_org_a()])
+        write_page(ws, "README.md", PEOPLE_README.read_bytes())
+        write_person(ws, OPER_ID, OPER_NAME)
+        return ws
+
+    def stops(ws):
+        try:
+            return mod.read_persons(ws / "projects")
+        except mod.InputFailure as exc:
+            return exc.cls, exc.detail
+
+    root = os.geteuid() == 0                            # root opens every file, so that plant does not bite
+    for n, (kind, make) in enumerate(PAGES_THAT_STOP.items()):
+        if root and "cannot be opened" in kind:
+            continue
+        ws = folder(n)
+        make(ws)
+        problems.append(off(stops(ws) != ("person", pages), f"{kind}: {stops(ws)}"))
+    for n, (kind, text) in enumerate(RECORDS_THAT_STOP.items()):
+        ws = folder(f"record-{n}")
+        write_page(ws, "p.md", text)
+        problems.append(off(stops(ws) != ("person", nameless), f"{kind}: {stops(ws)}"))
+    if not root:
+        ws = folder("shut")
+        shut = write_page(ws, "team/p.md", page(*_WHOLE)).parent
+        shut.chmod(0)
+        problems.append(off(stops(ws) != ("person", pages), f"a subfolder that cannot be listed: {stops(ws)}"))
+        shut.chmod(0o700)
+
+    ws = folder("both")
+    write_page(ws, "p.md", RECORDS_THAT_STOP["no full_name"])
+    write_page(ws, "q.md", page(*_WHOLE[1:]))
+    got = pgen(ws, "--apply")
+    problems.append(off(got != (3, "INPUT-FAILURE class=person\n", f"generate-protection-needles: {pages}; {nameless}; "
+                                f"nothing written\n{PASTE}") or list_path(ws).exists(), f"both halves: {got}"))
+
+    ws = folder("controls")
+    rc, out, _e = pgen(ws)
+    problems.append(off(rc != 0 or "people folder" in out, f"the shipped folder: exit {rc}: {flat(out)}"))
+    write_page(ws, "photo.png", _picture("\n" + "\n".join(_WHOLE)))
+    write_page(ws, "notes.md", "Ask Casey about the badge.\n")
+    write_page(ws, "badge.md", page("entity_type: System", "system_id: badge", _WHOLE[1]))
+    write_page(ws, "lists/phones.csv", "name,phone\n")
+    for name, text in ((".person-c-001.md.pre-migration-1", page(*_WHOLE)), (".copy.md", page(*_WHOLE[1:])),
+                       (".old/p.md", page(*_WHOLE[1:]))):
+        write_page(ws, name, text)
+    rc, out, _e = pgen(ws)
+    problems.append(off(rc != 0 or "  people folder: 4 other file(s), not read for names" not in out.split("\n"),
+                        f"four other files: exit {rc}: {flat(out, 900)}"))
+    return problems
+
+
 def arm_r11():
-    words = (*FORBIDDEN, *ROSTER_VALUES)
+    words = (*FORBIDDEN, *ROSTER_VALUES, *PERSON_VALUES)
     hits = [(arm, word) for arm, text in ROSTER_CORPUS for word in words if word in text]
     arms = sorted({arm.rsplit(" ", 1)[0] for arm, _t in ROSTER_CORPUS})
     roster = (SBX / "g" / "z1" / "pmo-instance" / ROSTER_NAME).read_text(encoding="utf-8")
     control = PA_NAME in roster and PB_NAME in roster
-    report(f"R-11 preview, --apply and --check over the R-3 and Z-1 fixtures ({len(ROSTER_CORPUS)} runs, "
-           f"stdout and stderr) carry no organization id, record file name, protection value or roster "
-           f"value; control: the Z-1 roster file holds the values",
-           not hits and control and "z1" in arms and sum(1 for a in arms if a.startswith("r3-")) >= 10,
+    report(f"R-11 preview, --apply and --check over the R-3, Z-1 and [person-names:*] fixtures "
+           f"({len(ROSTER_CORPUS)} runs, stdout and stderr) carry no organization id, record file name, "
+           f"protection value, roster value or name of a Person record; control: the Z-1 roster file "
+           f"holds the values",
+           not hits and control and "z1" in arms and sum(1 for a in arms if a.startswith("r3-")) >= 10
+           and sum(1 for a in arms if a.startswith("pn-")) >= 8,
            f"hits={hits[:6]} arms={arms}")
 
 
@@ -2035,6 +2648,7 @@ def arm_h1():
     def fixture(name, exempt):
         ws = make_ws(name, [work_org_a(), client_c(extra=[entry("alias", alias, "high")])])
         write_person(ws, PA_ID, PA_NAME, WORK_ORG_ID)
+        write_person(ws, OPER_ID, OPER_NAME)
         write_roster(ws, person(PA_ID, name_line("preferred_name", "Sample Placeholder"),
                                 name_line("name_spelling", "Sample")))
         if exempt:
@@ -2062,7 +2676,8 @@ def arm_h1():
 
 
 def arm_u1():
-    """DEV (W3): a list header line 2 written before the roster joined is still a generated line."""
+    """DEV (W3): a header line 2 written before the roster joined, or before the Person records
+    did, is still a generated line."""
     def fixture(name, line2):
         ws = make_ws(name, [work_org_a()])
         gen(ws, "--apply")
@@ -2070,17 +2685,21 @@ def arm_u1():
         lines[1] = line2
         list_path(ws).write_text("\n".join(lines), encoding="utf-8")
         return ws
-    ws = fixture("u1", PRIOR_LINE2)
-    rc_c, out_c, _e = gen(ws, "--check")
-    rc_a, out_a, _e2 = gen(ws, "--apply")
-    new_lines = read_list(ws).split("\n")
+    wrong = []
+    for n, line2 in enumerate(PRIOR_LINES2, start=1):
+        ws = fixture(f"u1-{n}", line2)
+        rc_c, out_c, _e = gen(ws, "--check")
+        rc_a, out_a, _e2 = gen(ws, "--apply")
+        if not (rc_c == 0 and len(rows(out_c)) == 1 and rc_a == 0
+                and read_list(ws).split("\n")[1] == GENERATED_COMMENTS[0] and not backups(ws)
+                and "the backup: not needed" in out_a):
+            wrong.append(f"older line {n}: check={rows(out_c)} apply={rc_a} out: {flat(out_a)}")
     ws2 = fixture("u1-control", "# a hand note")
     rc2, _out2, _e3 = gen(ws2, "--apply")
-    report("U-1 a list whose line 2 is the pre-roster generated line: --check reads current (exit 0), "
-           "--apply rewrites line 2 and makes no backup; control: a hand comment in its place is "
-           "backed up", rc_c == 0 and len(rows(out_c)) == 1 and rc_a == 0
-           and new_lines[1] == GENERATED_COMMENTS[0] and not backups(ws) and "the backup: not needed" in out_a
-           and rc2 == 0 and len(backups(ws2)) == 1, f"check={rows(out_c)} apply={rc_a} out: {flat(out_a)}")
+    report("U-1 a list whose line 2 is one of the two older generated lines: --check reads current "
+           "(exit 0), --apply rewrites line 2 and makes no backup; control: a hand comment in its place "
+           "is backed up", not wrong and rc2 == 0 and len(backups(ws2)) == 1,
+           f"{wrong} control={rc2}/{len(backups(ws2))}")
 
 
 def arm_m1():
@@ -2163,6 +2782,8 @@ def main():
         arm_z1()
         arm_z2()
         arm_s1()
+        for person_names in PERSON_ARMS:
+            person_names()
         arm_r11()
         arm_h1()
         arm_u1()
