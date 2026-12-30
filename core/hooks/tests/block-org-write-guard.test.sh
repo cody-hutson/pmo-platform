@@ -1574,6 +1574,48 @@ cost_limit "[cost-limit:none]" "no organization, a roster" within
 cost_limit "[cost-limit:one]" "one organization" within
 cost_limit "[cost-limit:control]" "no organization, one more resolver call" over
 
+echo "===== A workspace setting that names a folder that was not found ====="
+# setting ENV [HOOKS] — one file write, sent twice at enforce with ENV set. The error log already holds
+# an older line of this guard and today's line of another hook, and neither may stand in for today's
+# own. Leaves both exit codes in CODES, what was printed in ${SB}/err, and in TOLD the lines added to
+# the log, the most on one day, or "other" when a line that is not this one was added.
+setting() {
+  local h="${SB}/${2:-full}/.claude/hooks" rc i
+  local said="WORKSPACE-MISSING: a workspace setting names a folder that was not found; the checks did not run"
+  CODES=""; : > "${SB}/err"; : > "${h}/org-write-guard-warn-log.jsonl"; : > "${h}/block-log.jsonl"
+  [ -d "${h}/hook-errors.log" ] || printf '2001-01-01T00:00:00Z [block-org-write-guard] %s\n%s [another-hook] %s\n' \
+    "$said" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$said" > "${h}/hook-errors.log"
+  printf enforce > "${h}/.org-write-guard-mode"
+  for i in 1 2; do
+    rc=0
+    # shellcheck disable=SC2086
+    printf '%s' "$SETTING_CALL" | env -u CLAUDE_HOOK_BYPASS -u PMO_PLATFORM_CONFIG_ROOT HOME="${SB}/home" \
+      PMO_LOCALIZED_NEEDLES="$LIST" $1 /bin/bash "${h}/${HOOK_FILE}" >> "${SB}/err" 2>&1 || rc=$?
+    CODES="${CODES}${rc} "
+  done
+  TOLD="$(sed 1,2d "${h}/hook-errors.log" 2>/dev/null | awk '
+    !/ \[block-org-write-guard\] WORKSPACE-MISSING: / { other = 1 }
+    { day = substr($0, 1, 10); if (++n[day] > most) most = n[day] }
+    END { print (other ? "other" : most + 0) }')"
+  ROWS="$(cat "${h}/org-write-guard-warn-log.jsonl" "${h}/block-log.jsonl" | wc -l | tr -d ' ')"
+  cat "${SB}/err" "${h}/hook-errors.log" >> "$ALL_OUTPUT" 2>/dev/null
+}
+SETTING_CALL="$(p_edit "${OUT}/file.md" "First line." "A new line." | "$JQ" -c --arg d "$OUT" '. + {cwd:$d}')"
+MISSING_ENV="PMO_SCOPE_GUARD_ROOT= CLAUDE_WORKSPACE_ROOT=${SB}/not-there"
+CORRECT_ENV="PMO_SCOPE_GUARD_ROOT= CLAUDE_WORKSPACE_ROOT=${SB}/w4"
+setting "$MISSING_ENV"
+if [ "${CODES}${TOLD} ${ROWS}" = "0 0 1 0" ] && grep -qF ":WORKSPACE-MISSING] WARN" "${SB}/err"; then ok "[missing-setting:one-row] two writes, one new line, nothing refused"
+else bad "[missing-setting:one-row] two writes, one new line, nothing refused" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
+setting "$CORRECT_ENV"
+if [ "${CODES}${TOLD} ${ROWS}" = "0 0 0 0" ] && [ ! -s "${SB}/err" ]; then ok "[correct-setting:no-row] two writes, no line, nothing printed"
+else bad "[correct-setting:no-row] two writes, no line, nothing printed" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
+# A log that cannot be opened: the notice comes each time, and nothing else is printed.
+mk_hooks no-error-log; mkdir "${SB}/no-error-log/.claude/hooks/hook-errors.log"
+setting "$MISSING_ENV" no-error-log
+SAID="$(wc -l < "${SB}/err" | tr -d ' ') $(grep -cF ":WORKSPACE-MISSING] WARN" "${SB}/err")"
+if [ "${CODES}${ROWS} ${SAID}" = "0 0 0 2 2" ]; then ok "[missing-setting:no-log] a log that cannot be opened: two notices and nothing else"
+else bad "[missing-setting:no-log] a log that cannot be opened: two notices and nothing else" "exits ${CODES}rows ${ROWS}, lines and notices ${SAID}"; fi
+
 echo "===== What the hook says ====="
 LEAKS=""
 for secret in org-a org-b org-c org-d "OrgA Only" "OrgB Only" "OrgB Second" "OrgC Only" "Neutral Only" nickname "Held By Both" \
