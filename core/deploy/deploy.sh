@@ -8367,18 +8367,16 @@ _ox_report() {
     esac
   done <<<"$_out"
 
-  # Can the rows carry the exit code's verdict?
+  # Can the rows carry the exit code's verdict? An inert report is matched whole, and before any
+  # arithmetic: one SCOPE row that counts exactly 0 or 1, and no row beside it but the time.
+  _re=$'^SCOPE state=INERT organizations=[01] partitions=0 baseline=(present|absent)\n(ELAPSED ms=[0-9]+\n)?$'
   if [[ -z "$_bad" ]]; then
-    if [[ "$_scopes" -ne 1 || "$_parts" -ne "$_printed" || "$_new" -ne "$_found" ]]; then
+    if [[ "$_rc" -eq 5 && ! "$_rows" =~ $_re ]]; then
+      _bad="exit 5 with anything but one inert SCOPE row that counts exactly 0 or 1"
+    elif [[ "$_scopes" -ne 1 || "$_parts" -ne "$_printed" || "$_new" -ne "$_found" ]]; then
       _bad="its SCOPE or DENOM row disagrees with the rows printed"
-    elif [[ "$_rc" -eq 5 && "$_state" != "INERT" ]] || [[ "$_rc" -ne 5 && "$_state" == "INERT" ]]; then
+    elif [[ "$_rc" -ne 5 && "$_state" == "INERT" ]]; then
       _bad="its SCOPE state disagrees with exit ${_rc}"
-    elif [[ "$_rc" -eq 5 && "$_orgs" -gt 1 ]]; then
-      _bad="an inert SCOPE row that counts more than one organization"
-    elif [[ "$_rc" -eq 5 && "$_withheld" -gt 0 ]]; then
-      _bad="an inert SCOPE row beside a part that was not evaluated"
-    elif [[ "$_rc" -eq 5 && "$_ctl" == "FAIL" ]]; then
-      _bad="an inert SCOPE row beside a failed control arm"
     elif [[ "$_rc" -le 1 && -z "$_ctl" ]]; then
       _bad="exit ${_rc} with no CONTROL row"
     elif [[ "$_rc" -eq 1 && "$_found" -eq 0 ]]; then
@@ -23744,6 +23742,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     for _ox_x in 59 60 89 90 400; do
       _ox_clock "$_ox_x" "$_ox_one" open
       _ox_want "OX-16 one organization, $_ox_x days" 0 0  1 'INFO:  organization-crossings shakedown — not applied' 1 "the days count from $_ox_date" 0 'GRADUATION-' 0 'WARN:' 0 'FAIL:' 0 'OK:'
+      _ox_want "OX-16 one organization, $_ox_x days, both day numbers" 0 0  1 "a decision is due at ${GATE_ROLLOUT_REVIEW_DAYS}d, and a finding at ${GATE_ROLLOUT_ESCALATE_DAYS}d"
     done
     if ! /usr/bin/python3 -c 'import datetime,sys; datetime.date.fromisoformat(sys.argv[1])' "$ORGANIZATION_CROSSINGS_ROLLOUT_ARMED" 2>/dev/null; then _dp_fail "OX-16 ORGANIZATION_CROSSINGS_ROLLOUT_ARMED must read as a date"; fi
 
@@ -23757,7 +23756,8 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
 
     # OX-17 — A COUNT NOBODY COULD READ is never one organization. First what OX-4 and OX-5's
     # first half left, and values no tail leaves; then reports that carry no count, each read
-    # right after a valid inert one, so a word that outlives its report shows.
+    # right after a valid inert one, so a word that outlives its report shows. The last twelve
+    # hold a count that is not exactly 0 or 1, or a row that only a comparison prints.
     for _ox_x in "$_ox_none" "$_ox_named" "" 0 1 2 fewer; do
       _ox_clock 90 "$_ox_x" open
       _ox_want "OX-17 the value '$_ox_x', 90 days" 1 0  1 'GRADUATION-OVERDUE: 90 days' 0 'not applied'
@@ -23767,7 +23767,13 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(da
     _ox_n=0
     for _ox_case in "warn|5|" "warn|5|$_ox_ok" "warn|5|$_ox_i"$'\n'"$_ox_i" "warn|5|$_ox_i"$'\nBOGUS\tunmatched-text' \
                     "warn|5|${_ox_i/organizations=1/organizations=2}" "warn|5|$_ox_i"$'\nNOT-EVALUATED\tdeadline\t3' "warn|5|$_ox_i"$'\nCONTROL\tFAIL\tsensitivity' \
-                    "warn|0|$_ox_i" "warn|4|$_ox_i" "warn|2|$_ox_i" "warn|3|$_ox_i" "warn|137|$_ox_i" "off|5|$_ox_i"; do
+                    "warn|0|$_ox_i" "warn|4|$_ox_i" "warn|2|$_ox_i" "warn|3|$_ox_i" "warn|137|$_ox_i" "off|5|$_ox_i" \
+                    "warn|5|${_ox_i/organizations=1/organizations=08}" "warn|5|${_ox_i/organizations=1/organizations=09}" \
+                    "warn|5|${_ox_i/organizations=1/organizations=9223372036854775808}" "warn|5|${_ox_i/organizations=1/organizations=18446744073709551616}" \
+                    "warn|5|${_ox_i/organizations=1/organizations=18446744073709551617}" "warn|5|${_ox_i/organizations=1/organizations=99999999999999999999999999}" \
+                    "warn|5|$_ox_i"$'\n'"$_ox_c" "warn|5|$_ox_i"$'\nRESIDUAL\tgit-ignored\ttrees=1' \
+                    "warn|5|$_ox_i"$'\nCONFIG\tunplaceable\tclass=unassigned\treason=-\trung=project-link\tfiles=3' "warn|5|$_ox_i"$'\nACCESS\tadmitted=1\tunjournaled=0' \
+                    "warn|5|$_ox_i"$'\n'"$_ox_d" "warn|5|${_ox_i/partitions=0/partitions=1}"$'\n'"$_ox_p"; do
       _ox_n=$((_ox_n + 1))
       _ox_tail warn 5 "$_ox_i"
       if [[ "${OX_ORGANIZATIONS-unset}" != "fewer-than-two" ]]; then _dp_fail "OX-17 CONTROL the valid inert report before report $_ox_n must leave its word (got '${OX_ORGANIZATIONS-unset}')"; fi
