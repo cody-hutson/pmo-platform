@@ -584,6 +584,7 @@ No schema migration and no new scheduled task. One skill deploy: `ppm-agent`.
 | DEV-7 | 5 | Build order changed, and a push rule for the last three cards. The two new records and the lines on the older records land together, not at Stage 13 | Hub, Collective Review, comment 8165717186 on #9983 |
 | DEV-8 | 6 | #9934: a control refused a command while the wiring tests were being written. The tests were written again from the accepted design, and the first version was not used. No criterion, file or point changed | Hub and the epic's coordinator, comment 8169639640 on #9998; named to the operator at Stage 9 |
 | DEV-9 | 6 | From #9929 on, agents are launched past the usage threshold at which the quota check recommends waiting (quota-budget protocol, section 4.5). One writer at a time, and each finished part is committed at once. No check, brief or model changes | Operator, 2026-12-29, recorded on #10003 |
+| DEV-10 | 6 | #9929: with one organization the limit is not met on the build machine, 1.37 to 1.47 against 1.25 by the clock in seven runs. Design decision D-1, no early exit, is open again, and risk R8 is back in force until the new design is reviewed. The limit does not move | Hub, comment 8224286932 on #9989; named to the operator at Stage 9 |
 
 ## Verification Evidence
 
