@@ -1465,38 +1465,114 @@ counted "[L-1] an ordinary write, one organization" 0 w1 "" "$(p_edit "${SB}/w1/
 counted "[L-1] a write that names the key, one organization" 1 w1 "" "$(p_write "${SB}/w1/projects/_pmo/people/new.md" "$(person_text new org-a)")"
 counted "[L-1] a write outside the workspace with no entry" 0 w4 "" "$(p_edit "${OUT}/file.md" "First line." "A new line.")"
 counted "[L-1] a write outside the workspace with an entry" 1 w4 "" "$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
-# Reported, never graded. The last lines are for scale: other hooks on the same two calls.
-"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}" "$LIST" "$N" "$SRC_HOOK_DIR" <<'PY'
-import json, os, statistics, subprocess, sys, time
-hooks, name, box, needles, payload, shipped = sys.argv[1:]
-ws = box + "/w4"
-def median(argv, text, ws=ws):
-    env = {"PATH": "/usr/bin:/bin", "HOME": ws, "CLAUDE_WORKSPACE_ROOT": ws, "PMO_SCOPE_GUARD_ROOT": ws,
-           "PMO_LOCALIZED_NEEDLES": needles}
-    times = []
-    for _ in range(10):
-        start = time.perf_counter()
-        subprocess.run(argv, input=text, env=env, capture_output=True, text=True)
-        times.append((time.perf_counter() - start) * 1000)
-    return statistics.median(times)
-guard = median(["/bin/bash", os.path.join(hooks, name)], payload)
-alone = median([sys.executable, os.path.join(hooks, "lib", "resolve-path-organization.py"), "--root",
-                ws + "/projects", "--workspace-root", ws, ws + "/projects/proj-a/notes.md"], "")
-print(f"MEASURED: one evaluated write, median of 10: guard {guard:.0f} ms, resolver alone {alone:.0f} ms")
-def call(ws, kind):
+# --- The time of one call, on what each install really has: a config file, the pages an install
+# keeps in _config, its own protection list, and the mode the guard ships in. With no organization
+# the generator writes no list, or one with a neutral block alone when the people roster names
+# somebody.
+for w in w0 w1 w4; do
+  put "${SB}/${w}/home/.config/pmo-platform/platform-config.toml" $'[security_hooks]\nmaster_enabled = false\n'
+  for f in SESSION_STATE CORRECTIONS PORTFOLIO; do put "${SB}/${w}/projects/_config/${f}.md" $'First line.\n'; done
+done
+printf '# protection-list: generated v1\n# protection: organization=neutral confidence=high\nExample Person\n' > "${SB}/roster.txt"
+printf warn > "${SB}/full/.claude/hooks/.org-write-guard-mode"
+# One round runs every case once, in a new order, so a busy moment falls on all of them alike. The
+# resolver is timed in the workspace the guard is timed in, on the file the guard is asked about.
+# Each case is read by the clock and in CPU time: the user and system time of the case and of every
+# process it waits for. The clock also counts the wait for a free CPU, which on a shared runner can
+# be most of it; CPU time leaves that wait out (HDATA-COST in block-rm-prefer-trash.test.sh). The
+# control is a file write with one more resolver call in front of it, timed as one case: a guard
+# slower by that much has to come out over the limit. The last cases are for scale: other hooks on
+# the same two calls.
+"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}" "$LIST" "$ONE_LIST" "$SRC_HOOK_DIR" > "${SB}/cost" <<'PY' || true
+import json, os, platform, random, resource, statistics, subprocess, sys, time
+hooks, name, box, four, one, shipped = sys.argv[1:]
+LIMIT, ROUNDS = 1.25, 10 if os.environ.get("GITHUB_ACTIONS") == "true" else 20
+installs = (("no organization", "w0", box + "/no-such-list.txt"), ("no organization, a roster", "w0", box + "/roster.txt"),
+            ("one organization", "w1", one), ("four organizations", "w4", four))
+def payload(ws, kind):
     if kind == "shell command":
-        return json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status --short && ls docs"}})
-    return json.dumps({"tool_name": "Edit", "tool_input": {"file_path": ws + "/projects/proj-a/notes.md",
+        return json.dumps({"tool_name": "Bash", "cwd": ws, "tool_input": {"command": "git status --short && ls docs"}})
+    return json.dumps({"tool_name": "Edit", "cwd": ws, "tool_input": {"file_path": ws + "/projects/proj-a/notes.md",
                        "old_string": "Second line.", "new_string": "A new line."}})
+control = "no organization, one more resolver call"
+cases = {}   # what is timed: the calls, one after the other, and their environment
+for what, world, needles in installs:
+    ws = f"{box}/{world}"
+    env = {"PATH": "/usr/bin:/bin", "HOME": ws + "/home", "CLAUDE_WORKSPACE_ROOT": ws,
+           "PMO_SCOPE_GUARD_ROOT": ws, "PMO_LOCALIZED_NEEDLES": needles}
+    resolver = ([sys.executable, os.path.join(hooks, "lib", "resolve-path-organization.py"),
+                 "--root", ws + "/projects", "--workspace-root", ws, ws + "/projects/proj-a/notes.md"], "")
+    for kind in ("file write", "shell command"):
+        cases[f"guard, one {kind}, {what}"] = ([(["/bin/bash", os.path.join(hooks, name)], payload(ws, kind))], env)
+    cases[f"resolver alone, {what}"] = ([resolver], env)
+    if what == "no organization":
+        cases[f"guard, one file write, {control}"] = ([resolver] + cases[f"guard, one file write, {what}"][0], env)
 for kind in ("file write", "shell command"):
-    for world, count in (("w0", "no organization"), ("w1", "one organization"), ("w4", "four organizations")):
-        ms = median(["/bin/bash", os.path.join(hooks, name)], call(f"{box}/{world}", kind), f"{box}/{world}")
-        print(f"MEASURED: guard, one {kind}, {count}: {ms:.0f} ms")
     for other in ("block-destructive.sh", "block-autonomy-ceiling.sh"):
         path = os.path.join(shipped, other)
         if os.path.isfile(path):
-            print(f"MEASURED: {other}, one {kind}, for scale: {median(['/bin/bash', path], call(ws, kind)):.0f} ms")
+            cases[f"{other}, one {kind}, for scale"] = ([(["/bin/bash", path], payload(ws, kind))], env)
+def cpu():
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return used.ru_utime + used.ru_stime
+def load(): return " ".join(f"{n:.1f}" for n in os.getloadavg())
+print(f"MEASURED: on {platform.system()} {platform.release()} {platform.machine()}, {os.cpu_count()} cores; load before: {load()}")
+clock, spent, ends, order = {c: [] for c in cases}, {c: [] for c in cases}, {c: set() for c in cases}, list(cases)
+for _ in range(ROUNDS):
+    random.shuffle(order)
+    for case in order:
+        calls, env = cases[case]
+        used, start = cpu(), time.perf_counter()
+        ended = tuple(subprocess.run(argv, input=text, env=env, capture_output=True, text=True).returncode for argv, text in calls)
+        clock[case].append((time.perf_counter() - start) * 1000)
+        spent[case].append((cpu() - used) * 1000)
+        ends[case].add(ended)
+print(f"MEASURED: load after: {load()}; median of {ROUNDS} rounds, fastest and slowest beside it")
+middle = {case: (statistics.median(clock[case]), statistics.median(spent[case])) for case in cases}
+def spread(taken): return f"{statistics.median(taken):.0f} ms ({min(taken):.0f} to {max(taken):.0f})"
+for case in cases:
+    ended = ", ".join(sorted("+".join(map(str, codes)) for codes in ends[case]))
+    print(f"MEASURED: {case}: {spread(clock[case])}, CPU {spread(spent[case])}, exit {ended}")
+# A call that failed is quick, so a time counts only when every call ended as it should: the guard
+# lets the write through, and the resolver gives one answer (1, 2 and 3 are its errors). A call that
+# shows no CPU time was not measured. Neither holds a time against a limit, so both are judged on
+# every machine. "Room" is how much slower the write could be and still be within the limit, so a
+# smaller slowdown is not seen. Below zero, the write is over by that much.
+def verdict(what, against):
+    write, alone = f"guard, one file write, {what}", f"resolver alone, {against}"
+    (now, cpu_now), (one_call, cpu_call) = middle[write], middle[alone]
+    if min(spent[write] + spent[alone]) <= 0:
+        return "broken, a call with no CPU time"
+    ratio, cpu_ratio = now / one_call, cpu_now / cpu_call
+    sides = ["within" if r <= LIMIT else "over" for r in (ratio, cpu_ratio)]
+    if (len(ends[alone]) != 1 or ends[alone] & {(1,), (2,), (3,)} or any(codes[-1] != 0 for codes in ends[write])
+            or any(codes[:-1] not in {(), *ends[alone]} for codes in ends[write])):
+        sides = ["broken", "broken"]
+    return (f"clock {sides[0]} {ratio:.2f}, CPU {sides[1]} {cpu_ratio:.2f} times one resolver call"
+            f" ({now:.0f} and {one_call:.0f} ms, CPU {cpu_now:.0f} and {cpu_call:.0f} ms), limit {LIMIT},"
+            f" room {LIMIT * one_call - now:.0f} ms, CPU {LIMIT * cpu_call - cpu_now:.0f} ms")
+for what, against in [(what, what) for what, _world, _needles in installs] + [(control, "no organization")]:
+    print(f"MEASURED: ratio, {what}: {verdict(what, against)}")
 PY
+cat "${SB}/cost"
+# cost_limit NAME INSTALL SIDE — the write there costs at most 1.25 resolver calls (SIDE within), or
+# the control costs more (SIDE over). The guard runs on a person's machine, so that is where the
+# limit is graded, by the clock. A shared CI runner starts programs at a pace of its own: there both
+# ratios are printed, and only a measurement that broke fails. Each line of a figure starts with
+# MEASURED:, the one prefix the runner shows from a run that passed.
+cost_limit() {
+  local got; got="$(sed -n "s/^MEASURED: ratio, ${2}: //p" "${SB}/cost")"
+  case "${GITHUB_ACTIONS:-}/${got}" in
+    */|*/*broken*) bad "${1} ${2}" "${got:-no figure}" ;;
+    true/*) echo "MEASURED: not graded on a shared runner: ${1} ${2}: ${got}" ;;
+    */"clock ${3} "*) ok "${1} ${2}: ${got}" ;;
+    *) bad "${1} ${2}" "${got}" ;;
+  esac
+}
+cost_limit "[cost-limit:none]" "no organization" within
+cost_limit "[cost-limit:none]" "no organization, a roster" within
+cost_limit "[cost-limit:one]" "one organization" within
+cost_limit "[cost-limit:control]" "no organization, one more resolver call" over
 
 echo "===== What the hook says ====="
 LEAKS=""
