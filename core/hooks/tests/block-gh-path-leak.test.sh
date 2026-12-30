@@ -280,6 +280,62 @@ log_case "CD-2: memory hit under warn logs class memory and names allow-memory-r
 log_case "CD-2: path hit under warn logs class path and names path-leak: allow" \
   "gh issue comment 1 --body-file ${WORK}/leak_machine.md" '"class":"path"' "path-leak: allow"
 
+# --- POSTING FORMS (#9793): every form in the table of core/standards/gh-api-convention.md § 2.2.
+# A label names a family and a kind of arm: planted (the text carries a path), clean (it carries
+# none), clean-2 (the call posts no text) and clean-2-twin (an operand nobody can read before the
+# command runs). ---
+# form_case <name> <gh-command> <expected_exit> <stderr_pattern | quiet> — quiet wants no output.
+form_case() {
+  local name="$1" cmd="$2" expected_exit="$3" want="$4" rc=0 ok=1 tmp err
+  tmp="$(/usr/bin/mktemp)"
+  /bin/bash "$HOOK" <<< "$("$JQ" -n --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}')" 2>"$tmp" >/dev/null || rc="$?"
+  err="$(/bin/cat "$tmp")"; /bin/rm -f "$tmp"
+  [ "$rc" = "$expected_exit" ] || ok=0
+  if [ "$want" = quiet ]; then [ -z "$err" ] || ok=0
+  else /usr/bin/grep -qE "$want" <<< "$err" || ok=0; fi
+  if [ "$ok" = 1 ]; then /usr/bin/printf 'PASS: %s\n' "$name"; PASS=$((PASS+1));
+  else /usr/bin/printf 'FAIL: %s (expected_exit=%s actual=%s)\n  stderr: %s\n' "$name" "$expected_exit" "$rc" "$err"; FAIL=$((FAIL+1)); fi
+}
+planted() { form_case "$1 → BLOCKED" "$2" 2 "BLOCK-GH-PATH-001"; }
+passes()  { form_case "$1 → ALLOWED, no output" "$2" 0 quiet; }
+unread()  { form_case "$1 → INPUT-NOT-EVALUATED" "$2" 2 "$NE_BLOCK"; }
+CLEAN_TEXT="generic status update"
+NEXT=$' \\\n' # the command goes on over the next line
+
+set_mode enforce
+planted "[family-1:planted]"      "gh issue edit 5 --body \"${LEAKLINE}\""
+planted "[family-2:planted] 1"    "gh project item-create 1 --owner o --title T --body \"${LEAKLINE}\""
+planted "[family-2:planted] 2"    "gh project item-add 1 --owner o --url https://example.com/1 --body \"${LEAKLINE}\""
+planted "[family-3:planted]"      "gh release create v1 -p --notes \"${LEAKLINE}\""
+planted "[held-item-1:planted]"   "gh issue close 5 --comment \"${LEAKLINE}\""
+planted "[held-item-2:planted]"   "gh project item-edit --id I --field-id F --text \"${LEAKLINE}\""
+planted "[sibling-1:planted]"     "gh issue reopen 5 -c \"${LEAKLINE}\""
+planted "[sibling-2:planted]"     "gh release edit v1 --notes \"${LEAKLINE}\""
+planted "[one-more:planted] 1"    "gh issue new --title T --body \"${LEAKLINE}\""
+planted "[one-more:planted] 2"    "gh release new v1 --notes \"${LEAKLINE}\""
+planted "[one-more-2:planted]"    "gh issue${NEXT}  comment 5 --body \"${LEAKLINE}\""
+planted "[reader-line:planted]"   "gh issue comment 5${NEXT}  --body${NEXT}    \"${LEAKLINE}\""
+
+passes "[family-1:clean]"         "gh issue edit 5 --body \"${CLEAN_TEXT}\""
+passes "[family-2:clean]"         "gh project item-create 1 --owner o --title T --body \"${CLEAN_TEXT}\""
+passes "[family-3:clean]"         "gh release create v1 --notes \"${CLEAN_TEXT}\""
+passes "[held-item-1:clean]"      "gh issue close 5 --comment \"${CLEAN_TEXT}\""
+passes "[held-item-2:clean]"      "gh project item-edit --id I --field-id F --text \"${CLEAN_TEXT}\""
+passes "[sibling-1:clean]"        "gh issue reopen 5 -c \"${CLEAN_TEXT}\""
+passes "[sibling-2:clean]"        "gh release edit v1 --notes \"${CLEAN_TEXT}\""
+
+passes "[family-1:clean-2]"       "gh issue edit 5 --add-label x"
+passes "[held-item-1:clean-2]"    "gh issue close 5 --reason completed"
+passes "[held-item-2:clean-2]"    "gh project item-edit --id I --field-id F --single-select-option-id O"
+passes "[sibling-1:clean-2]"      "gh issue reopen 5"
+passes "[sibling-2:clean-2]"      "gh release edit v1 --draft=false"
+
+unread "[family-3:clean-2-twin]"    "gh release create v1 --notes \"\$BODY\""
+unread "[held-item-1:clean-2-twin]" "gh issue close 5 --comment \"\$X\""
+unread "[held-item-2:clean-2-twin]" "gh project item-edit --id I --field-id F --text \"\$X\""
+unread "[sibling-1:clean-2-twin]"   "gh issue reopen 5 --comment \"\$X\""
+unread "[sibling-2:clean-2-twin]"   "gh release edit v1 --notes \"\$BODY\""
+
 # --- MISSING JQ regression (GHSA-9cjm-v22x-4x33) ---
 # jq resolution now lives in the shared helper lib/dep-resolve.sh, so to simulate a
 # missing jq we sandbox BOTH files into a temp dir: the hook + a COPY of the helper

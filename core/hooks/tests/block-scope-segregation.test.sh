@@ -949,6 +949,150 @@ CUR_NEEDLES="$NEEDLES"
 seed_trackers
 
 # ==========================================================================
+# The posting forms (#9793): every form in the table of core/standards/gh-api-convention.md
+# § 2.2, and the tool calls whose text is optional. A label names a family and a kind of arm:
+# planted (the text carries an entry), clean (the text carries none), clean-2 (the call posts no
+# text) and clean-2-twin (its near neighbour, which is not shown to post none). A planted arm at a
+# mapped public destination runs in warn and wants exit 2: only the text itself can give that.
+# ==========================================================================
+echo "===== POSTING FORMS (#9793): the text of every form, and a call that posts none ====="
+ERRLOG="${HDIR}/hook-errors.log"
+unread_rows() { local _n=0; [ -f "$ERRLOG" ] && _n="$(/usr/bin/grep -c 'INPUT-NOT-EVALUATED' "$ERRLOG")"; printf '%s' "$_n"; }
+# form <name> <payload> <mode> <expected_exit> [stderr_pattern | quiet] [rows] — run() with two more
+# verdicts in the same line: quiet wants an empty stderr, and rows wants that many new
+# INPUT-NOT-EVALUATED rows in the error log.
+form() {
+  local name="$1" payload="$2" mode="$3" exp="$4" pat="${5:-}" rows="${6:-}" rc=0 ok=1 err was
+  set_mode "$mode"; was="$(unread_rows)"
+  env HOME="$SB" CLAUDE_WORKSPACE_ROOT="${SB}/Claude" PMO_PLATFORM_CONFIG_ROOT="${SB}/.config/pmo-platform" \
+    PMO_LOCALIZED_NEEDLES="$CUR_NEEDLES" /bin/bash "$HOOK" <<< "$payload" >/dev/null 2>"${SB}/err" || rc=$?
+  err="$(/bin/cat "${SB}/err")"
+  [ "$rc" = "$exp" ] || ok=0
+  case "$pat" in
+    '')    ;;
+    quiet) [ -z "$err" ] || ok=0 ;;
+    *)     /usr/bin/grep -qE "$pat" <<< "$err" || ok=0 ;;
+  esac
+  if [ -n "$rows" ] && [ "$(( $(unread_rows) - was ))" != "$rows" ]; then ok=0; fi
+  if [ "$ok" = 1 ]; then printf 'PASS: %s\n' "$name"; PASS=$((PASS+1));
+  else printf 'FAIL: %s (exp_exit=%s got=%s pat=[%s])\n  stderr: %s\n' "$name" "$exp" "$rc" "$pat" "$err"; FAIL=$((FAIL+1)); fi
+}
+# mcp_form <tool> <jq object> — a tool call to the public tracker: $r is its repository, $p the entry.
+mcp_form() { p_mcp "$1" "$("$JQ" -n --arg r owner/public-repo --arg p "$NLINE" "$2")"; }
+one_world()  { clear_orgs; seed_trackers; CUR_NEEDLES="$NEEDLES"; }
+two_world()  { clear_orgs; seed_org "$OA"; seed_org "$OB"; seed_org_trackers "$BIND_A"; CUR_NEEDLES="$TAGGED"; }
+F_SEG1='BLOCK-SCOPE-SEG-001\] BLOCKED'
+F_SEG2='BLOCK-SCOPE-SEG-002\] BLOCKED'
+F_SEG4='BLOCK-SCOPE-SEG-004\] BLOCKED .always-enforce'
+CLEAN_TEXT="generic status update"
+NEXT=$' \\\n' # the command goes on over the next line
+
+one_world
+form "[family-1:planted] 1 → SEG-004 (warn)" "$(p_bash "gh issue edit 5 ${PUB} --body \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[family-1:planted] 2 → SEG-004 (warn)" "$(p_bash "gh pr edit 5 ${PUB} --body-file ${WORK}/needle.md")" warn 2 "$F_SEG4"
+form "[family-1:clean] → allow" "$(p_bash "gh issue edit 5 ${PUB} --body \"${CLEAN_TEXT}\"")" enforce 0
+form "[family-1:clean-2] 1 → allow, no output" "$(p_bash "gh issue edit 5 ${PUB} --add-label x")" enforce 0 quiet
+form "[family-1:clean-2] 2 → allow" "$(p_bash "gh issue edit 5 ${PUB} --add-label x && gh issue view 5 ${PUB}")" enforce 0
+form "[family-1:clean-2] 3 → allow, no output" \
+  "$(p_bash "gh issue edit 5 --add-label \"status: deferred\"${NEXT}    --remove-label \"status: bundled\" --remove-label \"status: in-progress\"")" enforce 0 quiet
+form "[family-1:clean-2-twin] 1 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} --body-file /nonexistent/x")" enforce 2 "$F_SEG2"
+form "[family-1:clean-2-twin] 2 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} \$ARGS --add-label x")" enforce 2 "$F_SEG2"
+form "[family-1:clean-2-twin] 3 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} --add-label x --future-flag y")" enforce 2 "$F_SEG2"
+form "[family-1:clean-2-twin] 4 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} --add-label x; gh issue comment 5 ${PUB}")" enforce 2 "$F_SEG2"
+form "[family-1:clean-2-twin] 5 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} --add-label {x,--body=${NDL}}")" enforce 2 "$F_SEG2"
+form "[family-1:clean-2-twin] 6 → SEG-002" \
+  "$(p_bash "gh issue edit 5 ${PUB} --add-label x; bash <<< \"gh issue comment 5 ${PUB} --body ${NDL}\"")" enforce 2 "$F_SEG2"
+
+state_world closed
+form "[order] a closed organization's tracker, a call that posts no text → allow" "$(p_bash "gh issue edit 5 ${PRIV} --add-label x")" enforce 0
+form "[order] a closed organization's tracker, the same call with text → SEG-008" \
+  "$(p_bash "gh issue edit 5 ${PRIV} --add-label x --body \"${CLEAN_TEXT}\"")" enforce 2 "$SEG8_CLOSED"
+
+two_world
+form "[family-2:planted] → SEG-006" "$(p_bash "gh project item-create 1 --owner o --title T --body \"${E_HIGH} kickoff\"")" enforce 2 "$SEG6_BLOCK"
+form "[family-2:clean] 1 → SEG-001" "$(p_bash "gh project item-create 1 --owner o --title T --body \"${CLEAN_TEXT}\"")" enforce 2 "$F_SEG1"
+seed_no_trackers
+form "[family-2:clean] 2, no trackers declared → allow" "$(p_bash "gh project item-create 1 --owner o --title T --body \"${CLEAN_TEXT}\"")" enforce 0
+one_world
+form "[family-2:clean] 3 → SEG-001" "$(p_bash "gh project item-add 1 --owner o --url https://example.com/1")" enforce 2 "$F_SEG1"
+
+form "[family-3:planted] 1 → SEG-004 (warn)" "$(p_bash "gh release create v1 ${PUB} -p --notes \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[family-3:planted] 2 → SEG-004 (warn)" "$(p_bash "gh release create v1 ${PUB} --notes-file ${WORK}/needle.md")" warn 2 "$F_SEG4"
+form "[family-3:clean] → allow" "$(p_bash "gh release create v1 ${PUB} --notes \"${CLEAN_TEXT}\"")" enforce 0
+form "[family-3:clean-2-twin] → SEG-002" "$(p_bash "gh release create v1 ${PUB} --notes \"\$BODY\"")" enforce 2 "$F_SEG2"
+
+form "[held-item-1:planted] 1 → SEG-004 (warn)" "$(p_bash "gh issue close 5 ${PUB} --comment \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[held-item-1:planted] 2 → SEG-004 (warn)" "$(p_bash "gh pr close 5 ${PUB} -dc \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[held-item-1:clean] → allow" "$(p_bash "gh issue close 5 ${PUB} --comment \"${CLEAN_TEXT}\"")" enforce 0
+form "[held-item-1:clean-2] → allow" "$(p_bash "gh issue close 5 ${PUB} --reason completed")" enforce 0
+form "[held-item-1:clean-2-twin] → SEG-002" "$(p_bash "gh issue close 5 ${PUB} --comment \"\$X\"")" enforce 2 "$F_SEG2"
+
+two_world
+form "[held-item-2:planted] → SEG-006" "$(p_bash "gh project item-edit --id I --field-id F --text \"${E_HIGH}\"")" enforce 2 "$SEG6_BLOCK"
+seed_no_trackers
+form "[held-item-2:clean] no trackers declared → allow" "$(p_bash "gh project item-edit --id I --field-id F --text \"${CLEAN_TEXT}\"")" enforce 0
+one_world
+form "[held-item-2:clean-2] → allow" "$(p_bash "gh project item-edit --id I --field-id F --single-select-option-id O")" enforce 0
+
+form "[held-item-3:planted] 1 → SEG-004 (warn)" \
+  "$(mcp_form mcp__srv__transitionIssue '{repo:$r,transition:{id:"5"},update:{comment:[{add:{body:$p}}]}}')" warn 2 "$F_SEG4"
+form "[held-item-3:planted] 2 → SEG-004 (warn)" "$(mcp_form mcp__srv__save_comment '{repo:$r,body:$p}')" warn 2 "$F_SEG4"
+form "[held-item-3:planted] 3 → SEG-004 (warn)" "$(mcp_form mcp__srv__transitionIssue '{repo:$r,transition:{id:"5",comment:$p}}')" warn 2 "$F_SEG4"
+form "[held-item-3:clean] → allow" "$(mcp_form mcp__srv__save_comment '{repo:$r,body:"generic status update"}')" enforce 0
+form "[held-item-3:clean-2] 1 → allow" "$(mcp_form mcp__srv__transitionIssue '{repo:$r,transition:{id:"5"}}')" enforce 0
+form "[held-item-3:clean-2] 2 → allow, no output" \
+  "$(mcp_form mcp__srv__saveIssue '{repo:$r,id:"X-1",assignee:"me",labels:["x"],dueDate:"2026-01-02",parentId:"X-0"}')" enforce 0 quiet
+form "[held-item-3:clean-2-twin] → SEG-002" "$(mcp_form mcp__srv__save_comment '{repo:$r,body:""}')" enforce 2 "$F_SEG2"
+
+form "[sibling-1:planted] 1 → SEG-004 (warn)" "$(p_bash "gh issue reopen 5 ${PUB} -c \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[sibling-1:planted] 2 → SEG-004 (warn)" "$(p_bash "gh pr reopen 5 ${PUB} --comment=\"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[sibling-1:clean] → allow" "$(p_bash "gh issue reopen 5 ${PUB} -c \"${CLEAN_TEXT}\"")" enforce 0
+form "[sibling-1:clean-2] → allow, no output" "$(p_bash "gh issue reopen 5 ${PUB}")" enforce 0 quiet
+form "[sibling-1:clean-2-twin] → SEG-002" "$(p_bash "gh issue reopen 5 ${PUB} --comment \"\$X\"")" enforce 2 "$F_SEG2"
+
+form "[sibling-2:planted] 1 → SEG-004 (warn)" "$(p_bash "gh release edit v1 ${PUB} --notes \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[sibling-2:planted] 2 → SEG-004 (warn)" "$(p_bash "gh release edit v1 ${PUB} --notes-file ${WORK}/needle.md")" warn 2 "$F_SEG4"
+form "[sibling-2:clean] → allow" "$(p_bash "gh release edit v1 ${PUB} --notes \"${CLEAN_TEXT}\"")" enforce 0
+form "[sibling-2:clean-2] → allow, no output" "$(p_bash "gh release edit v1 ${PUB} --draft=false")" enforce 0 quiet
+form "[sibling-2:clean-2-twin] → SEG-002" "$(p_bash "gh release edit v1 ${PUB} --notes \"\$BODY\"")" enforce 2 "$F_SEG2"
+
+form "[one-more:planted] 1 → SEG-004 (warn)" "$(p_bash "gh issue new ${PUB} --title T --body \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[one-more:planted] 2 → SEG-004 (warn)" "$(p_bash "gh release new v1 ${PUB} --notes \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[one-more-2:planted] → SEG-004 (warn)" "$(p_bash "gh issue${NEXT}  comment 5 ${PUB} --body \"${NLINE}\"")" warn 2 "$F_SEG4"
+form "[reader-line:planted] → SEG-004 (warn)" "$(p_bash "gh issue comment 5 ${PUB}${NEXT}  --body${NEXT}    \"${NLINE}\"")" warn 2 "$F_SEG4"
+
+# The arguments of a tool call, in every shape a value can have.
+form "[shape:planted] 1 → SEG-004 (warn)" "$(mcp_form mcp__srv__editIssue '{repo:$r,body:$p,fields:[{id:"c",value:"v"}]}')" warn 2 "$F_SEG4"
+form "[shape:planted] 2 → SEG-004 (warn)" \
+  "$(mcp_form mcp__srv__editIssue '{repo:$r,body:"generic status update",fields:[{id:"c",value:{text:$p}}]}')" warn 2 "$F_SEG4"
+form "[shape:planted] 3 → SEG-004 (warn)" "$(mcp_form mcp__srv__editIssue '{repo:$r,fields:$p}')" warn 2 "$F_SEG4"
+form "[shape:planted] 4 → SEG-004 (warn)" "$(mcp_form mcp__srv__editIssue '{repo:$r,body:$p,fields:7}')" warn 2 "$F_SEG4"
+form "[shape:planted] 5 → SEG-004 (warn)" \
+  "$(mcp_form mcp__srv__editIssue '{repo:$r,description:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:$p}]}]}}')" warn 2 "$F_SEG4"
+form "[shape:planted] 6 → SEG-004 (warn)" "$(mcp_form mcp__srv__saveIssue '{repo:$r,id:"X-1",fields:[{id:"c",value:$p}]}')" warn 2 "$F_SEG4"
+two_world
+form "[shape:planted] 7 → SEG-006" "$(p_mcp mcp__srv__editIssue "$("$JQ" -n --arg b "${E_HIGH} kickoff" '[$b]')")" enforce 2 "$SEG6_BLOCK"
+one_world
+form "[shape:clean] 1 → allow" "$(mcp_form mcp__srv__editIssue '{repo:$r,body:"generic status update",fields:[{id:"c",value:"v"}]}')" enforce 0
+form "[shape:clean] 2 → allow" "$(mcp_form mcp__srv__editIssue '{repo:$r,fields:"generic status update"}')" enforce 0
+form "[shape:clean] 3 → allow" "$(mcp_form mcp__srv__editIssue '{repo:$r,fields:7}')" enforce 0
+form "[shape:clean] 4 → allow, no output" "$(mcp_form mcp__srv__saveIssue '{repo:$r,transitionId:"5",priority:2}')" enforce 0 quiet
+# A content read that fails: a stand-in for jq stops with status 5 on the content expression alone
+# and hands every other call to the real one, so the tool name, the mode and the destination read
+# as they always do.
+cp "${HDIR}/lib/dep-resolve.sh" "${SB}/dep-resolve.real"
+{ printf '#!/bin/bash\n'
+  printf 'case "$*" in *commentBody*) exit 5 ;; esac\n'
+  printf 'exec /usr/bin/jq "$@"\n'; } > "${SB}/jq-stand-in"
+/bin/chmod +x "${SB}/jq-stand-in"
+printf 'resolve_jq() { printf "%%s" "%s"; }\n' "${SB}/jq-stand-in" >> "${HDIR}/lib/dep-resolve.sh"
+P_UNREAD="$(p_mcp mcp__gh__createIssue '{"repo":"owner/public-repo","title":"T","body":"generic status update"}')"
+form "[shape:unread] 1 → SEG-002, the read is named" "$P_UNREAD" enforce 2 "${F_SEG2}.*could not be read"
+form "[shape:unread] 2 → SEG-002 would-block (warn), one error-log row" "$P_UNREAD" warn 0 'BLOCK-SCOPE-SEG-002\] WARN .would-block.*could not be read' 1
+cp "${SB}/dep-resolve.real" "${HDIR}/lib/dep-resolve.sh"
+one_world
+
+# ==========================================================================
 # Missing-jq / missing-primitive fail-closed regressions (own sandbox copy).
 # ==========================================================================
 echo "===== FAIL-CLOSED: missing jq / missing helper ====="
