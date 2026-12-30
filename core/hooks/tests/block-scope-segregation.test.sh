@@ -999,7 +999,10 @@ form "[family-1:clean-2-twin] 1 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} -
 form "[family-1:clean-2-twin] 2 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} \$ARGS --add-label x")" enforce 2 "$F_SEG2"
 form "[family-1:clean-2-twin] 3 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} --add-label x --future-flag y")" enforce 2 "$F_SEG2"
 form "[family-1:clean-2-twin] 4 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} --add-label x; gh issue comment 5 ${PUB}")" enforce 2 "$F_SEG2"
-form "[family-1:clean-2-twin] 5 → SEG-002" "$(p_bash "gh issue edit 5 ${PUB} --add-label {x,--body=${NDL}}")" enforce 2 "$F_SEG2"
+# The command goes through a variable: bash 3.2 expands a brace inside a nested "$( … )" even when it
+# is quoted, and the arm would then hand over two payloads.
+BRACED="gh issue edit 5 ${PUB} --add-label {x,--body=${NDL}}"
+form "[family-1:clean-2-twin] 5 → SEG-002" "$(p_bash "$BRACED")" enforce 2 "$F_SEG2"
 form "[family-1:clean-2-twin] 6 → SEG-002" \
   "$(p_bash "gh issue edit 5 ${PUB} --add-label x; bash <<< \"gh issue comment 5 ${PUB} --body ${NDL}\"")" enforce 2 "$F_SEG2"
 
