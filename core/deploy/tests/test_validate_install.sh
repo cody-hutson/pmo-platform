@@ -49,9 +49,9 @@
 #
 # The A6b arms (after the T8024-V arms) are check A6b's, INSTALL-HOOK-WIRING-REHOME: in the
 # user-scope hook list only the platform's entries are graded. An operator's hook is counted
-# and left alone, and so is an entry of another workspace whose folder is there. A broken
-# platform entry and one of a workspace that moved FAIL, and a list that nothing can judge is
-# SKIPped. The last one holds the rule itself to one text in the two scripts that carry it.
+# and left alone, and so is an entry of another workspace whose folder is there or only out of
+# reach. A broken platform entry and one of a workspace that moved FAIL, and a list that
+# nothing can judge is SKIPped. The last one holds the rule itself to one text in the two scripts that carry it.
 #
 # HARD SANDBOX. Every arm runs under its own mktemp root with
 # PMO_PLATFORM_DEPLOY_ROOT, HOME, --source-repo, --workspace-root and
@@ -764,10 +764,11 @@ assert_contains "${OUT}" "3 other hook(s) in the list, not graded, 1 of them in 
                                                     "[kept-hook-with-arguments] it counts the other three and the one that cannot run"
 assert_eq "${RC}" "0"                               "[kept-hook-with-arguments] run exits 0"
 
-# Another workspace whose folder is there has not moved. Its hooks folder was never made here.
+# Another workspace whose folder is there has not moved. Only that folder was made here, and
+# nothing in it: the workspace folder decides, not a folder inside it.
 a6b_arm
 a6b_record block-fixture-1.sh block-fixture-2.sh
-mkdir -p "${SBX}/standing-ws/.claude"
+mkdir -p "${SBX}/standing-ws"
 a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" \
   "${SBX}/standing-ws/.claude/hooks/block-fixture-1.sh"
 _run "${SBX}" "${SBX}/src" "install"
@@ -776,14 +777,58 @@ assert_contains "${OUT}" "1 other hook(s) in the list, not graded, 1 of them in 
                                                     "[standing-workspace-not-graded] it counts the entry of the workspace that is there among the others"
 assert_eq "${RC}" "0"                               "[standing-workspace-not-graded] run exits 0"
 
-# A workspace that moved is graded: its folder is gone, and so is one that is only a dead link.
+# Three workspaces that are out of reach, so nobody can see whether their folder is gone. Each
+# has an arm of its own, and its entry is one of the others.
+# a6b_out_of_reach WS — the list: the two platform entries, and one of the workspace at WS.
+a6b_out_of_reach() {
+  a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" "$1/.claude/hooks/block-fixture-1.sh"
+}
+# a6b_not_graded LABEL — the last run graded the two platform entries, and not the third.
+a6b_not_graded() {
+  assert_line "${OUT}" '^\[A6b\] PASS.*2/2 platform'  "[$1] A6b PASSes and grades the two platform entries"
+  assert_contains "${OUT}" "1 other hook(s) in the list, not graded, 1 of them in a .claude/hooks folder without a file that can run" \
+                                                      "[$1] it counts the entry of the workspace that is out of reach among the others"
+  assert_eq "${RC}" "0"                               "[$1] run exits 0"
+}
+
+# The workspace path is a link, and its target cannot be reached.
 a6b_arm
 a6b_record block-fixture-1.sh block-fixture-2.sh
 ln -s "${SBX}/never-made" "${SBX}/linked-ws"
-a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" \
-  "${SBX}/moved-ws/.claude/hooks/block-fixture-1.sh" "${SBX}/linked-ws/.claude/hooks/block-fixture-2.sh"
+a6b_out_of_reach "${SBX}/linked-ws"
 _run "${SBX}" "${SBX}/src" "install"
-assert_line "${OUT}" '^\[A6b\] FAIL.*references 2 of 4 platform'  "[moved-workspace-graded] A6b FAILs for both entries: the folder that is gone, and the one that is a dead link"
+a6b_not_graded "linked-workspace-not-graded"
+
+# The folder that holds the workspace is there, and this user may not search it. The
+# permission is back before the first assertion. For root no folder is closed.
+if [ "$(id -u)" = "0" ]; then
+  printf '  SKIP: %s\n' "[closed-parent-not-graded] the suite runs as root, which may search every folder"
+else
+  a6b_arm
+  a6b_record block-fixture-1.sh block-fixture-2.sh
+  mkdir -p "${SBX}/closed"
+  a6b_out_of_reach "${SBX}/closed/ws"
+  chmod 600 "${SBX}/closed"
+  _run "${SBX}" "${SBX}/src" "install"
+  chmod 700 "${SBX}/closed"
+  a6b_not_graded "closed-parent-not-graded"
+fi
+
+# The workspace is the top folder of a drive that is not mounted. The name is the one that
+# mktemp made up for this sandbox, and nothing is created under /Volumes.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+a6b_out_of_reach "/Volumes/$(basename "${SBX}")"
+_run "${SBX}" "${SBX}/src" "install"
+a6b_not_graded "unmounted-drive-not-graded"
+
+# A workspace that moved is graded: its folder can be seen to be gone.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" \
+  "${SBX}/moved-ws/.claude/hooks/block-fixture-1.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] FAIL.*references 1 of 3 platform'  "[moved-workspace-graded] A6b FAILs for the entry of the workspace whose folder is gone"
 assert_eq "${RC}" "1"                                             "[moved-workspace-graded] run exits 1"
 
 a6b_arm

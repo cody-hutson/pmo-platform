@@ -705,12 +705,12 @@ same "[moved-workspace-cleaned] the list holds the template's entries and no oth
 
 # A complete list that also holds the entries of three other workspaces: AWAY, whose parent
 # folder does not exist, as on a drive that is not mounted; NEAR, which is there but never
-# got one script; and BARE, which is there without a hooks folder.
+# got one script; and BARE, which is there with nothing in it.
 start unreachable
 AWAY="${SBX}/unreachable/no-such-drive/ws"
 NEAR="${SBX}/unreachable/near"
 BARE="${SBX}/unreachable/bare"
-mkdir -p "${NEAR}/.claude/hooks" "${BARE}/.claude"
+mkdir -p "${NEAR}/.claude/hooks" "${BARE}"
 for h in "${REPO_ROOT}/core/hooks/"*.sh; do
   if [ "$(basename "${h}")" != "${S0}" ]; then cp "${h}" "${NEAR}/.claude/hooks/"; fi
 done
@@ -727,6 +727,36 @@ same "[unreachable-workspace-kept] every entry of the workspace that lacks a scr
 same "[unreachable-workspace-kept] only those of that script are named as such" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${NEAR}/")" "${IDLE_NEAR}"
 same "[unreachable-workspace-kept] every entry of the workspace without a hooks folder stays" "$(q "${TGT}" under "${BARE}/")" "${EXP_REGS}"
 same "[unreachable-workspace-kept] and each one is named as kept" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${BARE}/")" "${EXP_REGS}"
+
+# The same for three more that are only out of reach, so nobody can see whether their folder
+# is gone: LINKED, whose path is a link to a target that cannot be reached; CLOSED, in a
+# folder that this user may not search; and DRIVE, the top folder of a drive that is not
+# mounted. DRIVE has the name that mktemp made up for this sandbox, and nothing is created
+# under /Volumes. For root no folder is closed, so CLOSED is left out there.
+start out-of-reach
+LINKED="${SBX}/out-of-reach/linked"
+CLOSED="${SBX}/out-of-reach/closed/ws"
+DRIVE="/Volumes/$(basename "${SBX}")"
+ln -s "${SBX}/out-of-reach/never-made" "${LINKED}"
+mkdir -p "${SBX}/out-of-reach/closed"
+seed "${TGT}" "${WS}"
+seed "${TGT}" "${LINKED}"
+seed "${TGT}" "${DRIVE}"
+if [ "$(id -u)" != "0" ]; then seed "${TGT}" "${CLOSED}"; fi
+# The permission is back before the first assertion, and so before the trap cleans up.
+chmod 600 "${SBX}/out-of-reach/closed"
+OUT="$(rehome "${WS}" "${TGT}")"
+chmod 700 "${SBX}/out-of-reach/closed"
+same "[unreachable-workspace-kept] every entry of the workspace behind a link without a target stays" "$(q "${TGT}" under "${LINKED}/")" "${EXP_REGS}"
+same "[unreachable-workspace-kept] each one behind that link is named as kept" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${LINKED}/")" "${EXP_REGS}"
+same "[unreachable-workspace-kept] every entry of the workspace on a drive that is not mounted stays" "$(q "${TGT}" under "${DRIVE}/")" "${EXP_REGS}"
+same "[unreachable-workspace-kept] each one on that drive is named as kept" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${DRIVE}/")" "${EXP_REGS}"
+if [ "$(id -u)" = "0" ]; then
+  printf '  SKIP: %s\n' "[unreachable-workspace-kept] a folder that this user may not search: the suite runs as root, which may search every folder"
+else
+  same "[unreachable-workspace-kept] every entry of the workspace in a folder that this user may not search stays" "$(q "${TGT}" under "${CLOSED}/")" "${EXP_REGS}"
+  same "[unreachable-workspace-kept] each one in that folder is named as kept" "$(lines "${OUT}" "kept, ${IDLE_LINE}" "${CLOSED}/")" "${EXP_REGS}"
+fi
 
 # Two workspaces, A and B, share one settings file.
 start two-workspaces-b
